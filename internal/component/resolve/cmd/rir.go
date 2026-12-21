@@ -57,7 +57,7 @@ func handleRIRASN(_ *pluginserver.CommandContext, validated command.ValidatedArg
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
-			"asn":         asn,
+			fieldASN:      asn,
 			"registry":    entry.RIR,
 			"whois":       entry.Whois,
 			"range-start": entry.Start,

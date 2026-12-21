@@ -5,6 +5,7 @@ module ze-ntp-cmd {
     // The handlers read NTP peer and sync state.
     // See ai/rules/plugin-self-containment.md.
     description "The show system ntp command tree, owned by the ntp plugin.";
+    revision 2026-12-21 { description "State that show system ntp returns an error until an enabled client has recorded its first state."; }
     revision 2026-06-06 { description "Relocated show system ntp out of the central show schema (plugin self-containment)."; }
 
     container show {
@@ -16,10 +17,11 @@ module ze-ntp-cmd {
 
             container ntp {
                 config false;
-                description "The answer carries enabled false alone when NTP is off. It carries the
-                             same when the daemon has recorded no state yet, so the two cases read
-                             alike. An enabled client answers whether it is synced, its source, the
-                             offset, the stratum and the poll interval. The last-sync time is
+                description "The answer carries enabled false alone when NTP is off. Until an enabled
+                             client has recorded its first state, the command returns an error,
+                             because a state not known yet is not NTP off. An enabled client
+                             answers whether it is synced, its source, the offset, the stratum
+                             and the poll interval. The last-sync time is
                              present only after a synchronization has happened.";
                 ze:help "NTP clock synchronization status.";
 

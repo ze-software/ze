@@ -4,6 +4,7 @@ module ze-rib-cmd {
     import ze-extensions { prefix ze; }
     import ze-types { prefix zt; }
     description "BGP RIB operations: query routes, manage Adj-RIB, inject test routes";
+    revision 2026-12-21 { description "Rename the router leaf of request bgp rib withdraw router to router-prefix, so the protocol typed first is read as the protocol."; }
     revision 2026-12-19 { description "The hidden source mark-stale command carries the remaining duration of each long-lived family timer. request bgp rib query-retained, a hidden command, counts the stale routes retained for the peer at one address. The peer of request bgp rib inject, withdraw peer, mark-stale, purge-stale, attach-community and delete-with-community can carry the interface zone of an IPv6 link-local address. The typedef replay-peer-address is renamed scoped-peer-address, as commands other than replay use it."; }
     revision 2026-12-17 { description "show bgp rib and show bgp rib rpf are deleted: BGP's table is the bgp provider of show rib (show rib bgp, show rib | limit protocol bgp), and the RPF lookup is show rib rpf. request bgp rib provider-query, the hidden RPC of the bgp provider, gains its node, as does request bgp rib query-routes, the hidden command bgp-rib answers with BGP's table, which carries the rpc ze-rib-api:query-routes, and request bgp rib query-selected, the hidden JSON batch command bgp-rib answers for bgp-adj-rib-in. The descriptions of the hidden Adj-RIB-In queries name show rib bgp."; }
     revision 2026-12-13 { description "Keep the interface zone of IPv6 link-local peers in hidden replay requests."; }
@@ -373,7 +374,9 @@ a monitored router goes away. The protocol comes first, then the router prefix."
                             description "The protocol the routes were filed under.";
                             ze:help "Protocol name";
                         }
-                        leaf router {
+                        // Not named router: a leaf that repeats the command's last word
+                        // takes the first word typed after it, which is the protocol.
+                        leaf router-prefix {
                             type string;
                             mandatory true;
                             description "The prefix of the keys the protocol filed the router's routes under.";

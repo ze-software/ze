@@ -39,7 +39,7 @@ func TestTracerouteMonitorDeclaresItsStreamShape(t *testing.T) {
 func TestStartTraceroutePipedRemoteSaveRefusesBeforeFactory(t *testing.T) {
 	called := false
 	m := NewCommandModel(FilesystemAuthorityUnknown)
-	m.setTracerouteFactory(func(_ context.Context, _ string, _ int) (<-chan map[string]any, context.CancelFunc, error) {
+	m.setTracerouteFactory(func(_ context.Context, _ string, _ int, _ time.Duration) (<-chan map[string]any, context.CancelFunc, error) {
 		called = true
 		return nil, nil, nil
 	})
@@ -67,33 +67,32 @@ func TestIsTracerouteMonitorCommand(t *testing.T) {
 }
 
 func TestParseTracerouteMonitorArgs(t *testing.T) {
-	target, maxHops, errMsg := parseTracerouteMonitorArgs("monitor traceroute 8.8.8.8")
+	target, maxHops, _, errMsg := parseTracerouteMonitorArgs("monitor traceroute 8.8.8.8")
 	assert.Equal(t, "8.8.8.8", target)
 	assert.Equal(t, 16, maxHops)
 	assert.Empty(t, errMsg)
 }
 
 func TestParseTracerouteMonitorArgs_AllOptions(t *testing.T) {
-	target, maxHops, errMsg := parseTracerouteMonitorArgs("monitor traceroute 10.0.0.1 max-hops 10")
+	target, maxHops, _, errMsg := parseTracerouteMonitorArgs("monitor traceroute 10.0.0.1 max-hops 10")
 	assert.Equal(t, "10.0.0.1", target)
 	assert.Equal(t, 10, maxHops)
 	assert.Empty(t, errMsg)
 }
 
 func TestParseTracerouteMonitorArgs_InvalidMaxHops(t *testing.T) {
-	_, maxHops, errMsg := parseTracerouteMonitorArgs("monitor traceroute 8.8.8.8 max-hops 100")
-	assert.Equal(t, 16, maxHops)
-	assert.Empty(t, errMsg)
+	_, _, _, errMsg := parseTracerouteMonitorArgs("monitor traceroute 8.8.8.8 max-hops 100")
+	assert.Contains(t, errMsg, "max-hops must be 1 to 64")
 }
 
 func TestParseTracerouteMonitorArgs_KeywordsOnly(t *testing.T) {
-	target, _, errMsg := parseTracerouteMonitorArgs("monitor traceroute max-hops 10")
+	target, _, _, errMsg := parseTracerouteMonitorArgs("monitor traceroute max-hops 10")
 	assert.Equal(t, "", target)
 	assert.Empty(t, errMsg)
 }
 
 func TestParseTracerouteMonitorArgs_UnexpectedArg(t *testing.T) {
-	_, _, errMsg := parseTracerouteMonitorArgs("monitor traceroute 1.1.1.1 resolve")
+	_, _, _, errMsg := parseTracerouteMonitorArgs("monitor traceroute 1.1.1.1 resolve")
 	assert.Contains(t, errMsg, "unexpected argument: resolve")
 	assert.Contains(t, errMsg, "| for pipe operators")
 }
@@ -137,7 +136,7 @@ func TestPathStats_Stddev(t *testing.T) {
 }
 
 func testFactory(hops []map[string]any) TracerouteFactory {
-	return func(_ context.Context, _ string, _ int) (<-chan map[string]any, context.CancelFunc, error) {
+	return func(_ context.Context, _ string, _ int, _ time.Duration) (<-chan map[string]any, context.CancelFunc, error) {
 		ch := make(chan map[string]any, len(hops)+1)
 		for _, h := range hops {
 			ch <- h
@@ -460,7 +459,7 @@ func TestHandleTraceroutePoll_Partial(t *testing.T) {
 
 func TestHandleTraceroutePoll_MultiRound(t *testing.T) {
 	roundCount := 0
-	factory := func(_ context.Context, _ string, _ int) (<-chan map[string]any, context.CancelFunc, error) {
+	factory := func(_ context.Context, _ string, _ int, _ time.Duration) (<-chan map[string]any, context.CancelFunc, error) {
 		roundCount++
 		ch := make(chan map[string]any, 2)
 		ch <- map[string]any{"ttl": 1, "addr": "10.0.0.1", "rtt-ms": float64(roundCount)}

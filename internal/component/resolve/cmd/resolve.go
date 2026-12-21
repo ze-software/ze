@@ -75,6 +75,25 @@ func init() {
 	)
 }
 
+// fieldASN is the AS number: the argument of the lookups that take one, and its
+// key in their answers.
+const fieldASN = "asn"
+
+// lookupLeaves are the leaves ze-resolve-cmd.yang declares on the lookups, one
+// on each command.
+var lookupLeaves = [...]string{"hostname", "ip-address", fieldASN, "as-set"}
+
+// lookupWords answers the one value of a lookup, typed bare or after its
+// keyword (`as-set AS-EXAMPLE`), so the keyword is never looked up as the value.
+func lookupWords(validated command.ValidatedArgs) []string {
+	for _, leaf := range lookupLeaves {
+		if value, typed := validated.Keyed(leaf); typed {
+			return []string{value}
+		}
+	}
+	return validated.PositionalTokens()
+}
+
 func requireArg(args []string, name string) (string, *plugin.Response) {
 	if len(args) == 0 {
 		return "", &plugin.Response{
@@ -86,7 +105,7 @@ func requireArg(args []string, name string) (string, *plugin.Response) {
 }
 
 func requireASN(args []string) (uint32, *plugin.Response) {
-	s, errResp := requireArg(args, "asn")
+	s, errResp := requireArg(args, fieldASN)
 	if errResp != nil {
 		return 0, errResp
 	}
@@ -119,7 +138,7 @@ func dnsResult(records []string, resolveErr error) (*plugin.Response, error) {
 // DNS handlers.
 
 func handleDNSA(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	args := lookupWords(validated)
 	if resolvers == nil || resolvers.DNS == nil {
 		return errResponse("DNS resolver not available")
 	}
@@ -132,7 +151,7 @@ func handleDNSA(_ *pluginserver.CommandContext, validated command.ValidatedArgs)
 }
 
 func handleDNSAAAA(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	args := lookupWords(validated)
 	if resolvers == nil || resolvers.DNS == nil {
 		return errResponse("DNS resolver not available")
 	}
@@ -145,7 +164,7 @@ func handleDNSAAAA(_ *pluginserver.CommandContext, validated command.ValidatedAr
 }
 
 func handleDNSTXT(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	args := lookupWords(validated)
 	if resolvers == nil || resolvers.DNS == nil {
 		return errResponse("DNS resolver not available")
 	}
@@ -158,7 +177,7 @@ func handleDNSTXT(_ *pluginserver.CommandContext, validated command.ValidatedArg
 }
 
 func handleDNSPTR(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	args := lookupWords(validated)
 	if resolvers == nil || resolvers.DNS == nil {
 		return errResponse("DNS resolver not available")
 	}
@@ -173,7 +192,7 @@ func handleDNSPTR(_ *pluginserver.CommandContext, validated command.ValidatedArg
 // Cymru handler.
 
 func handleCymruASNName(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	args := lookupWords(validated)
 	if resolvers == nil || resolvers.Cymru == nil {
 		return errResponse("Cymru resolver not available")
 	}
@@ -194,7 +213,7 @@ func handleCymruASNName(ctx *pluginserver.CommandContext, validated command.Vali
 // PeeringDB handlers.
 
 func handlePeeringDBMaxPrefix(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	args := lookupWords(validated)
 	if resolvers == nil || resolvers.PeeringDB == nil {
 		return errResponse("PeeringDB client not available")
 	}
@@ -209,15 +228,15 @@ func handlePeeringDBMaxPrefix(ctx *pluginserver.CommandContext, validated comman
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
-			"asn":  asn,
-			"ipv4": counts.IPv4,
-			"ipv6": counts.IPv6,
+			fieldASN: asn,
+			"ipv4":   counts.IPv4,
+			"ipv6":   counts.IPv6,
 		},
 	}, nil
 }
 
 func handlePeeringDBASSet(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	args := lookupWords(validated)
 	if resolvers == nil || resolvers.PeeringDB == nil {
 		return errResponse("PeeringDB client not available")
 	}
@@ -238,7 +257,7 @@ func handlePeeringDBASSet(ctx *pluginserver.CommandContext, validated command.Va
 // IRR handlers.
 
 func handleIRRExpand(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	args := lookupWords(validated)
 	if resolvers == nil || resolvers.IRR == nil {
 		return errResponse("IRR client not available")
 	}
@@ -261,7 +280,7 @@ func handleIRRExpand(ctx *pluginserver.CommandContext, validated command.Validat
 }
 
 func handleIRRPrefix(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	args := lookupWords(validated)
 	if resolvers == nil || resolvers.IRR == nil {
 		return errResponse("IRR client not available")
 	}

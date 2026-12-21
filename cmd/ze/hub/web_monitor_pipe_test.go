@@ -74,7 +74,7 @@ func TestWebMonitorPipesSharedViews(t *testing.T) {
 					return replies, func() { release.Do(func() { close(probeEnded) }) }, nil
 				}))
 				rounds := 0
-				model.SetViewFactory(cli.ViewKeyTraceroute, cli.TracerouteFactory(func(bound context.Context, target string, maxHops int) (<-chan map[string]any, context.CancelFunc, error) {
+				model.SetViewFactory(cli.ViewKeyTraceroute, cli.TracerouteFactory(func(bound context.Context, target string, maxHops int, _ time.Duration) (<-chan map[string]any, context.CancelFunc, error) {
 					assert.Equal(t, "original-request", bound.Value(webViewContextKey{}))
 					assert.Equal(t, "192.0.2.1", target)
 					if rounds == 0 {

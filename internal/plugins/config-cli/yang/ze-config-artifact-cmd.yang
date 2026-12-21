@@ -4,23 +4,24 @@ module ze-config-artifact-cmd {
  import ze-extensions { prefix ze; }
  import ze-config-cli-cmd { prefix configclicmd; }
  description "Private detached artifact workspaces shared by every authenticated command surface.";
+ revision 2026-12-21 { description "Mark every value leaf keyword-only, so the usage prints the keyword the commands need."; }
  revision 2026-11-17 { description "Expose bounded artifact and text transfers, committed-source editing and complete immutable snapshots."; }
 grouping workspace {
-leaf artifact { type string { length "64"; pattern "[0-9a-f]{64}"; } mandatory true; description "Artifact for this private operation; ownership comes only from authentication."; ze:help "Artifact."; }
+leaf artifact { type string { length "64"; pattern "[0-9a-f]{64}"; } mandatory true; ze:keyword-only; description "Artifact for this private operation; ownership comes only from authentication."; ze:help "Artifact."; }
 }
 grouping transfer {
-leaf transfer { type string { length "64"; pattern "[0-9a-f]{64}"; } mandatory true; description "Transfer for this private operation; ownership comes only from authentication."; ze:help "Transfer."; }
+leaf transfer { type string { length "64"; pattern "[0-9a-f]{64}"; } mandatory true; ze:keyword-only; description "Transfer for this private operation; ownership comes only from authentication."; ze:help "Transfer."; }
 }
 grouping configuration {
-leaf name { type string { length "1..256"; } mandatory true; description "Name for this private operation; ownership comes only from authentication."; ze:help "Name."; }
+leaf name { type string { length "1..256"; } mandatory true; ze:keyword-only; description "Name for this private operation; ownership comes only from authentication."; ze:help "Name."; }
 }
 grouping offset {
-leaf offset { type uint64 { range "0..67108864"; } mandatory true; description "Offset for this private operation; ownership comes only from authentication."; ze:help "Offset."; }
+leaf offset { type uint64 { range "0..67108864"; } mandatory true; ze:keyword-only; description "Offset for this private operation; ownership comes only from authentication."; ze:help "Offset."; }
 }
 grouping edit {
 uses workspace; uses configuration;
-leaf text { type string { length "64"; pattern "[0-9a-f]{64}"; } mandatory true; description "Text for this private operation; ownership comes only from authentication."; ze:help "Text."; }
-leaf base { type string { length "64"; pattern "[0-9a-f]{64}"; } mandatory true; description "Base for this private operation; ownership comes only from authentication."; ze:help "Base."; }
+leaf text { type string { length "64"; pattern "[0-9a-f]{64}"; } mandatory true; ze:keyword-only; description "Text for this private operation; ownership comes only from authentication."; ze:help "Text."; }
+leaf base { type string { length "64"; pattern "[0-9a-f]{64}"; } mandatory true; ze:keyword-only; description "Base for this private operation; ownership comes only from authentication."; ze:help "Base."; }
 }
 grouping content {
 leaf content {
@@ -32,31 +33,31 @@ leaf content {
 }
 grouping native-change {
 uses workspace; uses configuration;
-leaf text { type string { length "64"; pattern "[0-9a-f]{64}"; } mandatory true; description "Completed private text transfer containing one editing statement, or replacement configuration for replace. The transfer belongs to the authenticated account."; ze:help "Completed private editing text transfer."; }
+leaf text { type string { length "64"; pattern "[0-9a-f]{64}"; } mandatory true; ze:keyword-only; description "Completed private text transfer containing one editing statement, or replacement configuration for replace. The transfer belongs to the authenticated account."; ze:help "Completed private editing text transfer."; }
 leaf dry-run { type empty; description "Return the native masked difference without changing the retained artifact."; ze:help "Preview without publishing."; }
 }
 grouping revision {
-leaf revision { type uint32 { range "1..max"; } mandatory true; description "One-based ordinal in the native stored history, newest first."; ze:help "One-based history revision."; }
+leaf revision { type uint32 { range "1..max"; } mandatory true; ze:keyword-only; description "One-based ordinal in the native stored history, newest first."; ze:help "One-based history revision."; }
 }
 grouping raw-key {
 uses workspace;
-leaf key { type string { length "1..4096"; } mandatory true; description "One explicit raw storage key. The native store validates its complete key grammar before reading or writing it."; ze:help "Explicit raw storage key."; }
+leaf key { type string { length "1..4096"; } mandatory true; ze:keyword-only; description "One explicit raw storage key. The native store validates its complete key grammar before reading or writing it."; ze:help "Explicit raw storage key."; }
 }
 grouping session-target { uses workspace; uses configuration; }
 grouping session-change {
 uses session-target;
-leaf text { type string { length "64"; pattern "[0-9a-f]{64}"; } mandatory true; description "Completed private text transfer containing one declared editing statement or native load input."; ze:help "Complete private editing text."; }
+leaf text { type string { length "64"; pattern "[0-9a-f]{64}"; } mandatory true; ze:keyword-only; description "Completed private text transfer containing one declared editing statement or native load input."; ze:help "Complete private editing text."; }
 }
 augment "/configclicmd:show/configclicmd:config" {
 container artifact { config false; description "Inspect private detached artifacts. Select one declared operation below this keyword."; ze:help "Inspect private detached artifacts.";
 container key { config false; description "Inspect raw keys in a private artifact."; ze:help "Inspect private raw artifact keys.";
 container list { config false; ze:command "ze-config:artifact-key-list"; description "List literal-prefix raw keys from the existing native store inventory. This private answer requires edit authorization."; ze:help "List raw artifact keys."; uses workspace;
-leaf prefix { type string { length "0..4096"; } description "Optional literal raw-key prefix. Omission lists the entire selected artifact."; ze:help "Literal raw-key prefix."; }
+leaf prefix { type string { length "0..4096"; } ze:keyword-only; description "Optional literal raw-key prefix. Omission lists the entire selected artifact."; ze:help "Literal raw-key prefix."; }
 }
 }
 container check { config false; ze:command "ze-config:artifact-check"; description "Run the native frame and history integrity checker on exactly one private artifact or completed binary source. Failed verdicts retain their finding rows."; ze:help "Check a private artifact or binary source.";
-leaf artifact { type string { length "64"; pattern "[0-9a-f]{64}"; } description "Private artifact to inspect; select this or transfer, never both."; ze:help "Private artifact to check."; }
-leaf transfer { type string { length "64"; pattern "[0-9a-f]{64}"; } description "Completed private binary source, including a corrupt artifact; select this or artifact, never both."; ze:help "Complete source to check."; }
+leaf artifact { type string { length "64"; pattern "[0-9a-f]{64}"; } ze:keyword-only; description "Private artifact to inspect; select this or transfer, never both."; ze:help "Private artifact to check."; }
+leaf transfer { type string { length "64"; pattern "[0-9a-f]{64}"; } ze:keyword-only; description "Completed private binary source, including a corrupt artifact; select this or artifact, never both."; ze:help "Complete source to check."; }
 }
 container list { config false; ze:command "ze-config:artifact-list"; description "List private uploaded artifacts. The private owner checks the authenticated account, cancellation and resource allowance."; ze:help "List private uploaded artifacts.";
 }
@@ -68,12 +69,12 @@ container list { config false; ze:command "ze-config:artifact-configs"; descript
 container history { config false; ze:command "ze-config:artifact-history"; description "List native indexed configuration history and retained draft state in one artifact."; ze:help "List artifact configuration history."; uses workspace; uses configuration; }
 container diff { config false; ze:command "ze-config:artifact-diff"; description "Compare resolved configurations or one history revision, with the native secret masking and ordered-list semantics. Select exactly one of other or revision."; ze:help "Compare artifact configurations or a revision.";
 uses workspace; uses configuration;
-leaf other { type string { length "1..256"; } description "Another configuration in the same artifact. Select this or revision, never both."; ze:help "Other artifact configuration."; }
-leaf revision { type uint32 { range "1..max"; } description "One-based native history revision of name. Select this or other, never both."; ze:help "History revision to compare."; }
+leaf other { type string { length "1..256"; } ze:keyword-only; description "Another configuration in the same artifact. Select this or revision, never both."; ze:help "Other artifact configuration."; }
+leaf revision { type uint32 { range "1..max"; } ze:keyword-only; description "One-based native history revision of name. Select this or other, never both."; ze:help "History revision to compare."; }
 }
 container source { config false; ze:command "ze-config:artifact-source"; description "Inspect masked committed configuration source. The private owner checks the authenticated account, cancellation and resource allowance."; ze:help "Inspect masked committed configuration source.";
 uses workspace; uses configuration;
-leaf path { type string { length "1..4096"; } description "Path for this private operation; ownership comes only from authentication."; ze:help "Path."; }
+leaf path { type string { length "1..4096"; } ze:keyword-only; description "Path for this private operation; ownership comes only from authentication."; ze:help "Path."; }
 }
 container transfer { config false; description "Inspect a private snapshot transfer. Select one declared operation below this keyword."; ze:help "Inspect a private snapshot transfer.";
 container read { config false; ze:command "ze-config:artifact-transfer-read"; description "Read one bounded immutable snapshot chunk. The private owner checks the authenticated account, cancellation and resource allowance."; ze:help "Read one bounded immutable snapshot chunk.";
@@ -86,8 +87,8 @@ container config { config false;
 container artifact { config false; description "Manage private detached artifact workspaces. Select one declared operation below this keyword."; ze:help "Manage private detached artifact workspaces.";
 container bytes { config false; description "Transfer arbitrary private bytes through the existing chunk protocol."; ze:help "Transfer private binary source bytes.";
 container begin { config false; ze:command "ze-config:artifact-bytes-begin"; description "Begin a bounded binary source transfer. Unlike a workspace upload, finishing retains arbitrary bytes for raw-key writes or native check and repair."; ze:help "Begin a private binary source transfer.";
-leaf name { type string { length "1..128"; } mandatory true; description "Display label without a directory or control characters."; ze:help "Private source display label."; }
-leaf total { type uint64 { range "0..67108864"; } description "Optional exact byte count, checked before completion. Omission permits bounded unknown-length streaming."; ze:help "Optional exact binary length."; }
+leaf name { type string { length "1..128"; } mandatory true; ze:keyword-only; description "Display label without a directory or control characters."; ze:help "Private source display label."; }
+leaf total { type uint64 { range "0..67108864"; } ze:keyword-only; description "Optional exact byte count, checked before completion. Omission permits bounded unknown-length streaming."; ze:help "Optional exact binary length."; }
 }
 }
 container key { config false; description "Maintain explicit raw keys in a detached private artifact."; ze:help "Maintain private artifact raw keys.";
@@ -124,15 +125,15 @@ container rollback { config false; ze:command "ze-config:artifact-rollback"; des
 container import { config false; ze:command "ze-config:artifact-import"; description "Import complete raw source bytes under one configuration basename through native data import, preserving other artifact keys and recorded publication fences. Input need not be valid configuration."; ze:help "Import private bytes into an artifact configuration."; uses workspace; uses configuration; uses transfer; }
 container restore { config false; description "Hand a private artifact to the daemon's existing restore lifecycle."; ze:help "Restore from a private artifact.";
 container config { config false; ze:command "ze-config:artifact-restore-config"; description "Read a checked active configuration from the private artifact and publish it through the current live reload or configured managed-client owner. Refuse ambiguous source selection and targets without a reload owner."; ze:help "Restore one selected artifact configuration."; uses workspace;
-leaf name { type string { length "1..255"; } description "Optional source configuration basename. Omission uses native restore selection: only configuration, then the current target's name, otherwise refusal."; ze:help "Configuration name inside the artifact."; }
-leaf client { type string { length "1..64"; } description "Optional managed client this hub is configured to serve. Its configuration is published without reloading the hub."; ze:help "Configured managed client to restore."; }
+leaf name { type string { length "1..255"; } ze:keyword-only; description "Optional source configuration basename. Omission uses native restore selection: only configuration, then the current target's name, otherwise refusal."; ze:help "Configuration name inside the artifact."; }
+leaf client { type string { length "1..64"; } ze:keyword-only; description "Optional managed client this hub is configured to serve. Its configuration is published without reloading the hub."; ze:help "Configured managed client to restore."; }
 }
 container full { config false; ze:command "ze-config:artifact-restore-full"; description "Accept a complete independently retained recovery source, then restart only after the response transport completes. The outer owner replaces storage only after successful shutdown and store closure."; ze:help "Restore the whole store after clean shutdown."; uses workspace; }
 }
 container upload { config false; description "Transfer a complete private artifact. Select one declared operation below this keyword."; ze:help "Transfer a complete private artifact.";
 container begin { config false; ze:command "ze-config:artifact-upload-begin"; description "Begin a private artifact upload. The private owner checks the authenticated account, cancellation and resource allowance."; ze:help "Begin a private artifact upload.";
-leaf name { type string { length "1..128"; } mandatory true; description "Name for this private operation; ownership comes only from authentication."; ze:help "Name."; }
-leaf total { type uint64 { range "0..67108864"; } description "Total for this private operation; ownership comes only from authentication."; ze:help "Total."; }
+leaf name { type string { length "1..128"; } mandatory true; ze:keyword-only; description "Name for this private operation; ownership comes only from authentication."; ze:help "Name."; }
+leaf total { type uint64 { range "0..67108864"; } ze:keyword-only; description "Total for this private operation; ownership comes only from authentication."; ze:help "Total."; }
 }
 container append { config false; ze:command "ze-config:artifact-upload-append"; description "Append bytes at the expected upload offset. The private owner checks the authenticated account, cancellation and resource allowance."; ze:help "Append bytes at the expected upload offset.";
 uses transfer; uses offset; uses content;}
@@ -143,7 +144,7 @@ uses transfer;}
 }
 container text { config false; description "Transfer detached configuration text. Select one declared operation below this keyword."; ze:help "Transfer detached configuration text.";
 container begin { config false; ze:command "ze-config:artifact-text-begin"; description "Begin bounded configuration text upload. The private owner checks the authenticated account, cancellation and resource allowance."; ze:help "Begin bounded configuration text upload.";
-leaf total { type uint64 { range "0..67108864"; } description "Total for this private operation; ownership comes only from authentication."; ze:help "Total."; }
+leaf total { type uint64 { range "0..67108864"; } ze:keyword-only; description "Total for this private operation; ownership comes only from authentication."; ze:help "Total."; }
 }
 }
 container download { config false; description "Download an immutable private artifact. Select one declared operation below this keyword."; ze:help "Download an immutable private artifact.";
@@ -162,7 +163,7 @@ uses edit;
 }
 container save { config false; ze:command "ze-config:artifact-save"; description "Save reviewed text into its private artifact. The private owner checks the authenticated account, cancellation and resource allowance."; ze:help "Save reviewed text into its private artifact.";
 uses edit;
-leaf review { type string { length "64"; pattern "[0-9a-f]{64}"; } mandatory true; description "Review for this private operation; ownership comes only from authentication."; ze:help "Review."; }
+leaf review { type string { length "64"; pattern "[0-9a-f]{64}"; } mandatory true; ze:keyword-only; description "Review for this private operation; ownership comes only from authentication."; ze:help "Review."; }
 }
 }
 }

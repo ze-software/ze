@@ -35,9 +35,15 @@ func identifierHex(echoID uint16) []byte {
 	return []byte{byte(echoID >> 8), byte(echoID)}
 }
 
-// NewTracerouteSession starts a streaming probe round for the given target.
+// tracerouteRoundMin is the shortest streaming round. A live view starts the
+// next round as soon as one ends, so a round that settled early still lasts
+// this long, or a close target would be probed as fast as it answers.
+const tracerouteRoundMin = time.Second
+
+// NewTracerouteSession starts a streaming probe round for the given target. A
+// hop that has not answered after wait is reported unanswered.
 // Returns a channel of hop results, a cancel function, and an error.
-func NewTracerouteSession(ctx context.Context, target string, maxHops int) (<-chan map[string]any, context.CancelFunc, error) {
+func NewTracerouteSession(ctx context.Context, target string, maxHops int, wait time.Duration) (<-chan map[string]any, context.CancelFunc, error) {
 	addr, err := probe.ResolveTarget(target, probe.FamilyAny)
 	if err != nil {
 		return nil, nil, err
@@ -46,14 +52,16 @@ func NewTracerouteSession(ctx context.Context, target string, maxHops int) (<-ch
 	ch := make(chan map[string]any, maxHops)
 	roundCtx, cancel := context.WithCancel(ctx)
 
-	go streamProbeRound(roundCtx, addr, maxHops, time.Second, ch)
+	go streamProbeRound(roundCtx, addr, maxHops, wait, ch)
 
 	return ch, cancel, nil
 }
 
-// streamProbeRound sends all TTL probes simultaneously and writes hop results
-// to out as ICMP responses arrive. After deadline, unanswered hops are sent
-// with addr="*" and rtt-ms=nil. The channel is closed when the round ends.
+// streamProbeRound sends one probe at each TTL, all at the same time, and
+// writes the hop results to out when the round ends: once it is settled
+// (probeRoundSettled) and tracerouteRoundMin has passed, or after deadline.
+// Unanswered hops are sent with addr="*" and rtt-ms=nil. Canceling ctx ends
+// the round at once. The channel is closed when the round ends.
 // Each message is a map with keys: "ttl" (int), "addr" (string), "rtt-ms" (float64 or nil).
 //
 // Set ze.trace.probe=true to emit per-packet diagnostics to stderr.
@@ -127,29 +135,23 @@ func streamProbeRound(ctx context.Context, dest netip.Addr, maxHops int, deadlin
 		}
 	}
 
-	type hopResult struct {
-		addr    string
-		rttMS   float64
-		hasRTT  bool
-		reached bool
-	}
-
-	results := make([]hopResult, maxHops)
+	results := make([]probeResult, maxHops)
 	reachedTTL := 0
-	end := time.Now().Add(deadline)
+	collecting := time.Now()
+	// Without a deadline a read could block for good, so a socket that refuses
+	// one is never read and every hop is reported unanswered.
+	bounded := conn.SetDeadline(collecting.Add(deadline)) == nil
+	// A canceled round wakes the read below rather than hold its socket until
+	// the deadline.
+	stopWake := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
+	defer stopWake()
 	rb := make([]byte, 1500)
 	total := 0
 
-	for total < maxHops {
+	// The deadline bounds this loop: a read past it fails and ends the round.
+	for bounded && !probeRoundSettled(results, defaultHopProbes) {
 		if ctx.Err() != nil {
 			return
-		}
-		remaining := time.Until(end)
-		if remaining <= 0 {
-			break
-		}
-		if setErr := conn.SetDeadline(time.Now().Add(remaining)); setErr != nil {
-			break
 		}
 
 		n, from, readErr := conn.ReadFrom(rb)
@@ -295,8 +297,14 @@ func streamProbeRound(ctx context.Context, dest netip.Addr, maxHops int, deadlin
 		}
 	}
 
-	if wait := time.Until(end); wait > 0 {
-		time.Sleep(wait)
+	if pause := time.Until(collecting.Add(min(deadline, tracerouteRoundMin))); pause > 0 {
+		rest := time.NewTimer(pause)
+		defer rest.Stop()
+		select {
+		case <-rest.C:
+		case <-ctx.Done():
+			return
+		}
 	}
 
 	limit := maxHops
@@ -316,10 +324,10 @@ func streamProbeRound(ctx context.Context, dest netip.Addr, maxHops int, deadlin
 		hop := map[string]any{fieldTTL: i + 1}
 		if r.hasRTT {
 			hop[fieldAddr] = r.addr
-			hop["rtt-ms"] = r.rttMS
+			hop[fieldRTT] = r.rttMS
 		} else {
 			hop[fieldAddr] = "*"
-			hop["rtt-ms"] = nil
+			hop[fieldRTT] = nil
 		}
 		select {
 		case out <- hop:

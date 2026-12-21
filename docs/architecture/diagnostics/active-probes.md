@@ -67,7 +67,8 @@ The keyword is the same word on `show ping`, `resolve ping`, `show traceroute`
 and `resolve traceroute`, and it is additive: a command that never names it
 asks for `DFOff` explicitly. `monitor ping`, `monitor traceroute` and
 `show probe-round` open their sockets through the same constructor with
-`DFOff` and carry no keyword yet.
+`DFOff` and carry no keyword. A probe round stops at its first read error and
+never drains the error queue, so a refused DF probe would end the round.
 
 Off Linux the socket layer has no `IP_MTU_DISCOVER`. The package still
 compiles there (`socket_other.go`), a probe with DF off opens as before, and a
@@ -271,6 +272,46 @@ quoted identifier and sequence with the probe they sent. An error that quotes
 another process's probe is skipped. Only an error too short to carry the
 quoted header (under 36 bytes for IPv4, 56 for IPv6) is accepted unmatched, so
 a truncated answer still records the hop rather than a timeout.
+
+## The probe round
+
+`show probe-round` and `monitor traceroute` send the probes of every
+time-to-live at the same time.
+
+| Setting | `show probe-round` | One-shot `monitor traceroute` | Live view | Text streams |
+|---------|--------------------|-------------------------------|-----------|--------------|
+| `max-hops` absent | 16 | 16 | 16 | 30 |
+| `timeout` absent | 1s | 1s | 1s | 1s |
+| Probes at each hop | `probes`, 1 to 10, 1 when absent | 1 | 1 | 1 |
+| Shortest round | none | none | 1s | 1s |
+
+`probes` has the bounds of `show traceroute`, and its default is 1, not 3: a line
+that names no `probes` sends one packet to each hop. A probe's sequence number is
+its position in the round, `(hop - 1) * probes + n`, so each answer names its hop.
+A hop with several probes is still one row, as on `show traceroute`: the address
+of its first answered probe, and the round-trip time of its last answered one.
+`monitor traceroute` takes no `probes`.
+
+`timeout` is the longest wait, 1s to 30s. A round is settled when every hop up
+to the first that reached the target has answered all its probes, because no
+later answer changes the result, and a settled round ends early. One lost probe
+therefore makes a round last its whole `timeout`. A streamed round still lasts
+one second: the live view starts the next round as soon as one ends, and it
+would otherwise probe a close target as fast as it answers. Canceling a streamed
+round wakes its blocked read, so a closed view does not hold a raw socket until
+the timeout.
+
+The longest `timeout` does not fit the REST and MCP servers. Both set a write
+timeout of 30 seconds, which starts when the request header has been read, and
+nothing extends it for a command. A `show probe-round` with `timeout 30s` and one
+lost probe lasts at least 30 seconds, so the server closes the connection and the
+client gets no answer. The one-shot `monitor traceroute` over REST has the same
+limit. A caller there uses a shorter `timeout`, such as `timeout 25s`.
+<!-- source: internal/component/api/rest/server.go -- WriteTimeout -->
+<!-- source: cmd/ze/hub/service_mcp.go -- WriteTimeout -->
+<!-- source: internal/component/traceroute/cmd/probe_round.go -- roundArgsOf, handleProbeRound, probeRoundSettled, roundHopOf, doProbeRound -->
+<!-- source: internal/component/traceroute/cmd/stream.go -- streamProbeRound, tracerouteRoundMin -->
+<!-- source: internal/component/cli/model_traceroute.go -- parseTracerouteMonitorArgs -->
 
 ## Bounds and privileges
 

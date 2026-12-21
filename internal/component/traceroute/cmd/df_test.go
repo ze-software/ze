@@ -150,7 +150,7 @@ func TestTracerouteRefusesTheDatagramSocket(t *testing.T) {
 	if !sock.closed {
 		t.Error("the refused socket was left open")
 	}
-	if _, roundErr := doProbeRound(netip.MustParseAddr("192.0.2.1"), 3, time.Second); !errors.Is(roundErr, errTracerouteNeedsRawSocket) {
+	if _, roundErr := doProbeRound(netip.MustParseAddr("192.0.2.1"), 3, 1, time.Second); !errors.Is(roundErr, errTracerouteNeedsRawSocket) {
 		t.Errorf("show probe-round error %v, want errTracerouteNeedsRawSocket", roundErr)
 	}
 }

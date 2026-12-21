@@ -269,7 +269,7 @@ func positionalCommands() []positionalCommand {
 		{wireMethod: "ze-bgp:rib-withdraw-protocol", path: "request bgp rib withdraw protocol",
 			leaves: []positionalLeaf{value(leafProtocol), value("peer-key")}},
 		{wireMethod: "ze-bgp:rib-withdraw-router", path: "request bgp rib withdraw router",
-			leaves: []positionalLeaf{value(leafProtocol), value("router")}},
+			leaves: []positionalLeaf{value(leafProtocol), value("router-prefix")}},
 		{wireMethod: "ze-bgp:adj-rib-in-replay", path: "request bgp adj-rib-in replay peer",
 			adjRIBIn: true,
 			leaves:   []positionalLeaf{value(leafPeer), value("from-index"), value("max-msg-id")}},

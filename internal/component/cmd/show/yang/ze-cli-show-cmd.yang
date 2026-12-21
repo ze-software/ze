@@ -3,6 +3,7 @@ module ze-cli-show-cmd {
     prefix clishowcmd;
     import ze-extensions { prefix ze; }
     description "Show command tree for read-only inspection of system and protocol state";
+    revision 2026-12-21 { description "State that show event namespaces counts the events the ring holds now."; }
     revision 2026-12-07 { description "Document process-mode and pid fields on show system subsystem list."; }
     revision 2026-12-06 { description "Move show metrics query onto show metrics and narrow metric name through | limit name <name>."; }
     // The packed label=value form put a keyword from an open set inside a value
@@ -395,9 +396,10 @@ reconstructing what happened before an incident.";
                 config false;
                 ze:command "ze-cmd:show-event-namespaces";
                 ze:rpc "ze-cli-show-api:event-namespaces";
-                description "Tells you which subsystems are generating events and how active
-they are.";
-                ze:help "List all event namespaces and how many events each has logged.";
+                description "Counts the events the ring of recent events holds now, by namespace.
+A full ring drops its oldest event for each new one, so a count is not a total since the
+daemon started, and a namespace with no event left in the ring is absent.";
+                ze:help "Count the recent events Ze still holds, by namespace.";
             }
 
             container delivery {

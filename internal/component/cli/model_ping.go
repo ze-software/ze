@@ -228,7 +228,7 @@ func isPipedPingMonitorCommand(input string) bool {
 }
 
 // parsePingMonitorArgs parses
-// `monitor ping <target> [interval <dur>] [timeout <dur>] [count <n>] [size <bytes>]`.
+// `monitor ping [destination] <target> [interval <dur>] [timeout <dur>] [count <n>] [size <bytes>]`.
 //
 // count 0 streams until stopped; size 0 sends the engine's default payload.
 // Bounds here must match the offline parser (internal/component/ping/cmd/ping.go
@@ -255,6 +255,15 @@ func parsePingMonitorArgs(input string) (pingMonitorArgs, string) {
 
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
+		case viewDestinationKeyword:
+			if out.Target != "" {
+				return pingMonitorArgs{}, unexpectedViewArgument(args[i])
+			}
+			if i+1 == len(args) {
+				return pingMonitorArgs{}, viewDestinationMissing
+			}
+			i++
+			out.Target = args[i]
 		case "interval":
 			if i+1 >= len(args) {
 				return pingMonitorArgs{}, "interval requires a value"
@@ -305,8 +314,7 @@ func parsePingMonitorArgs(input string) (pingMonitorArgs, string) {
 			i++
 		default:
 			if out.Target != "" {
-				var tb textbuf.Buffer
-				return pingMonitorArgs{}, tb.Str("unexpected argument: ").Str(args[i]).Str(" (use | for pipe operators)").String()
+				return pingMonitorArgs{}, unexpectedViewArgument(args[i])
 			}
 
 			out.Target = args[i]

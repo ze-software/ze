@@ -211,7 +211,7 @@ func TestModelCloseCancelsPollerContexts(t *testing.T) {
 			m.SetPingFactory(func(ctx context.Context, _ string, _, _ time.Duration, _, _ int) (<-chan map[string]any, context.CancelFunc, error) {
 				return make(chan map[string]any), capture(ctx), nil
 			})
-			m.setTracerouteFactory(func(ctx context.Context, _ string, _ int) (<-chan map[string]any, context.CancelFunc, error) {
+			m.setTracerouteFactory(func(ctx context.Context, _ string, _ int, _ time.Duration) (<-chan map[string]any, context.CancelFunc, error) {
 				return make(chan map[string]any), capture(ctx), nil
 			})
 			m.SetMonitorFactory(func(ctx context.Context, _ string) (*MonitorSession, error) {

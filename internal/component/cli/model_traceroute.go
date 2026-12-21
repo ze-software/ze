@@ -24,9 +24,9 @@ const tracerouteDrainInterval = 50 * time.Millisecond
 const hopUnanswered = "???"
 
 // TracerouteFactory starts a streaming probe round. The returned channel
-// receives individual hop results as ICMP responses arrive. It is closed
-// when the round completes (after ~1s). Cancel stops the round early.
-type TracerouteFactory func(ctx context.Context, target string, maxHops int) (<-chan map[string]any, context.CancelFunc, error)
+// receives the hop results when the round ends, and is then closed. wait is
+// the longest the round waits for its answers. Cancel stops the round early.
+type TracerouteFactory func(ctx context.Context, target string, maxHops int, wait time.Duration) (<-chan map[string]any, context.CancelFunc, error)
 
 // ViewKeyTraceroute is the registry/factory key for the monitor-traceroute live
 // view. Consumers inject a TracerouteFactory under this key via SetViewFactory.
@@ -136,6 +136,7 @@ func (h *tracerouteHop) absorbStar(addr string) {
 type tracerouteState struct {
 	target       string
 	maxHops      int
+	wait         time.Duration
 	hops         []tracerouteHop
 	rounds       int
 	lastPollTime time.Time
@@ -151,6 +152,7 @@ type tracerouteState struct {
 type traceroutePipedState struct {
 	target        string
 	maxHops       int
+	wait          time.Duration
 	hops          []tracerouteHop
 	rounds        int
 	poller        TracerouteFactory
@@ -184,8 +186,27 @@ func isPipedTracerouteMonitorCommand(input string) bool {
 	return strings.HasPrefix(commandPart, "monitor traceroute ")
 }
 
-func parseTracerouteMonitorArgs(input string) (target string, maxHops int, errMsg string) {
-	maxHops = 16
+// The wait of one probe round, as ze-traceroute-cmd.yang states it for monitor
+// traceroute: the default is also the shortest wait.
+const (
+	tracerouteWaitDefault = time.Second
+	tracerouteWaitMax     = 30 * time.Second
+)
+
+// The hops one probe round of a live view covers, as ze-traceroute-cmd.yang
+// states them for monitor traceroute.
+const (
+	tracerouteHopsDefault = 16
+	tracerouteHopsMax     = 64
+)
+
+// parseTracerouteMonitorArgs reads a monitor traceroute line for the live
+// views. The target is the first bare word, or follows the destination
+// keyword. wait is the longest a round waits for its answers. errMsg refuses a
+// line the model does not allow, and is empty when the view can open.
+func parseTracerouteMonitorArgs(input string) (target string, maxHops int, wait time.Duration, errMsg string) {
+	maxHops = tracerouteHopsDefault
+	wait = tracerouteWaitDefault
 
 	trimmed := strings.TrimSpace(input)
 	after := strings.TrimPrefix(trimmed, "monitor traceroute ")
@@ -193,23 +214,74 @@ func parseTracerouteMonitorArgs(input string) (target string, maxHops int, errMs
 
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
-		case "max-hops":
-			if i+1 < len(args) {
-				if n := parsePositiveInt(args[i+1]); n > 0 && n <= 64 {
-					maxHops = n
-				}
-				i++
+		case viewDestinationKeyword:
+			if target != "" {
+				return "", maxHops, wait, unexpectedViewArgument(args[i])
 			}
+			if i+1 == len(args) {
+				return "", maxHops, wait, viewDestinationMissing
+			}
+			i++
+			target = args[i]
+		case "max-hops":
+			if i+1 == len(args) {
+				return "", maxHops, wait, "max-hops needs a value from 1 to 64, such as max-hops 20"
+			}
+			i++
+			maxHops = parsePositiveInt(args[i])
+			if maxHops < 1 {
+				return "", maxHops, wait, tracerouteMaxHopsRefusal(args[i])
+			}
+			if maxHops > tracerouteHopsMax {
+				return "", maxHops, wait, tracerouteMaxHopsRefusal(args[i])
+			}
+		case "timeout":
+			const refusal = "timeout must be 1s to 30s, such as timeout 5s"
+			if i+1 == len(args) {
+				return "", maxHops, wait, refusal
+			}
+			i++
+			typed, err := time.ParseDuration(args[i])
+			if err != nil {
+				return "", maxHops, wait, refusal
+			}
+			if typed < tracerouteWaitDefault {
+				return "", maxHops, wait, refusal
+			}
+			if typed > tracerouteWaitMax {
+				return "", maxHops, wait, refusal
+			}
+			wait = typed
 		default:
 			if target != "" {
-				var tb textbuf.Buffer
-				return "", maxHops, tb.Str("unexpected argument: ").Str(args[i]).Str(" (use | for pipe operators)").String()
+				return "", maxHops, wait, unexpectedViewArgument(args[i])
 			}
 
 			target = args[i]
 		}
 	}
-	return target, maxHops, ""
+	return target, maxHops, wait, ""
+}
+
+// tracerouteMaxHopsRefusal refuses the word typed after max-hops when it is not
+// a number from 1 to tracerouteHopsMax.
+func tracerouteMaxHopsRefusal(typed string) string {
+	var tb textbuf.Buffer
+	return tb.Str("max-hops must be 1 to ").Int(tracerouteHopsMax).Str(", not ").Str(typed).
+		Str(", so the trace did not start. Type a value in that range, such as max-hops 20").String()
+}
+
+// The target of the monitor traceroute and monitor ping views is the first bare
+// word of the line, or follows this keyword, the leaf both models declare.
+const (
+	viewDestinationKeyword = "destination"
+	viewDestinationMissing = "destination needs a host or an address, such as destination 192.0.2.1"
+)
+
+// unexpectedViewArgument refuses a word a live view line has no place for.
+func unexpectedViewArgument(word string) string {
+	var tb textbuf.Buffer
+	return tb.Str("unexpected argument: ").Str(word).Str(" (use | for pipe operators)").String()
 }
 
 func hopInt(v any) int {
@@ -232,6 +304,9 @@ func hopFloat(v any) (float64, bool) {
 	return 0, false
 }
 
+// parsePositiveInt reads a positive decimal number. It answers 0 for any other
+// word, and for a number above math.MaxInt32, which would otherwise wrap around
+// into a small number the operator did not type.
 func parsePositiveInt(s string) int {
 	n := 0
 	for _, c := range s {
@@ -239,6 +314,9 @@ func parsePositiveInt(s string) int {
 			return 0
 		}
 		n = n*10 + int(c-'0')
+		if n > math.MaxInt32 {
+			return 0
+		}
 	}
 	return n
 }
@@ -250,7 +328,7 @@ func (m *Model) startTraceroute(input string) tea.Cmd {
 		return nil
 	}
 
-	target, maxHops, argErr := parseTracerouteMonitorArgs(input)
+	target, maxHops, wait, argErr := parseTracerouteMonitorArgs(input)
 	if argErr != "" {
 		var tb textbuf.Buffer
 		m.statusMessage = tb.Str("monitor traceroute: ").Str(argErr).String()
@@ -264,6 +342,7 @@ func (m *Model) startTraceroute(input string) tea.Cmd {
 	m.activeView = &tracerouteView{st: &tracerouteState{
 		target:  target,
 		maxHops: maxHops,
+		wait:    wait,
 		poller:  factory,
 	}}
 
@@ -278,8 +357,8 @@ func tracerouteFactoryWithOperations(factory TracerouteFactory, operations []com
 	if len(operations) == 0 {
 		return factory
 	}
-	return func(ctx context.Context, target string, maxHops int) (<-chan map[string]any, context.CancelFunc, error) {
-		return factory(command.ContextWithPipeOperations(ctx, operations), target, maxHops)
+	return func(ctx context.Context, target string, maxHops int, wait time.Duration) (<-chan map[string]any, context.CancelFunc, error) {
+		return factory(command.ContextWithPipeOperations(ctx, operations), target, maxHops, wait)
 	}
 }
 
@@ -300,7 +379,7 @@ func (m *Model) startTraceroutePiped(input string) tea.Cmd {
 		return nil
 	}
 	factory = tracerouteFactoryWithOperations(factory, pipeFlags.Declared)
-	target, maxHops, argErr := parseTracerouteMonitorArgs(cmdStr)
+	target, maxHops, wait, argErr := parseTracerouteMonitorArgs(cmdStr)
 	if argErr != "" {
 		if saves != nil {
 			_ = saves.Abort()
@@ -320,6 +399,7 @@ func (m *Model) startTraceroutePiped(input string) tea.Cmd {
 	m.activeView = &traceroutePipedView{st: &traceroutePipedState{
 		target:        target,
 		maxHops:       maxHops,
+		wait:          wait,
 		poller:        factory,
 		formatFn:      formatFn,
 		logMode:       pipeFlags.Log,
@@ -344,7 +424,7 @@ func (m *Model) startTracerouteRound() tea.Cmd {
 		return nil
 	}
 
-	ch, cancel, err := ts.poller(m.dispatch.ctx, ts.target, ts.maxHops)
+	ch, cancel, err := ts.poller(m.dispatch.ctx, ts.target, ts.maxHops, ts.wait)
 	if err != nil {
 		ts.pollError = err.Error()
 		return nil
@@ -362,7 +442,7 @@ func (m *Model) startTraceroutePipedRound() tea.Cmd {
 		return nil
 	}
 
-	ch, cancel, err := ps.poller(m.dispatch.ctx, ps.target, ps.maxHops)
+	ch, cancel, err := ps.poller(m.dispatch.ctx, ps.target, ps.maxHops, ps.wait)
 	if err != nil {
 		if ps.saves != nil {
 			_ = ps.saves.Abort()

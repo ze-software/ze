@@ -133,7 +133,7 @@ func TestBrowserViewProbeParametersAndLifetime(t *testing.T) {
 							return make(chan map[string]any), func() { released <- struct{}{} }, nil
 						}))
 					} else {
-						m.SetViewFactory(ViewKeyTraceroute, TracerouteFactory(func(probeCtx context.Context, target string, hops int) (<-chan map[string]any, context.CancelFunc, error) {
+						m.SetViewFactory(ViewKeyTraceroute, TracerouteFactory(func(probeCtx context.Context, target string, hops int, _ time.Duration) (<-chan map[string]any, context.CancelFunc, error) {
 							if target != "192.0.2.9" {
 								t.Error("traceroute target changed")
 							}

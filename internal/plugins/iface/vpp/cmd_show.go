@@ -11,9 +11,63 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-const maxTraceCount = 10000
+// What `show vpp trace start` captures when it names no node and no count, and
+// the most one trace holds: the bounds ze-vpp-cmd.yang declares.
+const (
+	defaultTraceNode  = "dpdk-input"
+	defaultTraceCount = 100
+	maxTraceCount     = 10000
+)
+
+// traceStart arms the VPP trace. It is a variable so a test can read the node
+// and the count a typed command arms, with no VPP running.
+var traceStart = vppcomp.TraceStart
+
+// parseTraceStart reads `[node <node>] [count <n>]`, the keyword leaves of
+// show vpp trace start. A value it cannot use is refused, never replaced by a
+// default, so the capture is the one the operator typed.
+func parseTraceStart(args []string) (string, int, *opererr.Error) {
+	const grammar = "the command takes node and count, each followed by its value"
+	node, count := defaultTraceNode, defaultTraceCount
+	for i := 0; i < len(args); i += 2 {
+		if i+1 == len(args) {
+			return "", 0, opererr.New("show vpp trace start holds a word with no value: "+args[i], grammar,
+				"show vpp trace start node dpdk-input count 100")
+		}
+		value := args[i+1]
+		switch args[i] {
+		case "node":
+			if !validNodeName.MatchString(value) {
+				return "", 0, opererr.New("invalid node name: "+value,
+					"a VPP graph node name holds only letters, digits, - and _",
+					"show vpp trace start node dpdk-input")
+			}
+			node = value
+		case "count":
+			refusal := opererr.New("invalid count: "+value,
+				"one trace captures 1 to 10000 packets",
+				"show vpp trace start node "+node+" count 100")
+			n, err := strconv.Atoi(value)
+			if err != nil {
+				return "", 0, refusal
+			}
+			if n < 1 {
+				return "", 0, refusal
+			}
+			if n > maxTraceCount {
+				return "", 0, refusal
+			}
+			count = n
+		default:
+			return "", 0, opererr.New("show vpp trace start does not take "+args[i], grammar,
+				"show vpp trace start node dpdk-input count 100")
+		}
+	}
+	return node, count, nil
+}
 
 // Keys in the plugin.Map payload the trace and runtime handlers return: the
 // vppctl command that was run, and what it printed.
@@ -42,27 +96,11 @@ func init() {
 }
 
 func handleVPPTraceStart(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	inputNode := "dpdk-input"
-	count := 100
-	for i, a := range args {
-		switch a {
-		case "node":
-			if i+1 < len(args) {
-				inputNode = args[i+1]
-			}
-		case "count":
-			if i+1 < len(args) {
-				if n, err := strconv.Atoi(args[i+1]); err == nil && n > 0 {
-					count = min(n, maxTraceCount)
-				}
-			}
-		}
+	inputNode, count, fault := parseTraceStart(validated.Tokens())
+	if fault != nil {
+		return plugin.OperatorErrorResponse(fault), nil
 	}
-	if !validNodeName.MatchString(inputNode) {
-		return &plugin.Response{Status: plugin.StatusError, Error: "invalid node name: must match [a-zA-Z0-9_-]+"}, nil
-	}
-	output, err := vppcomp.TraceStart(inputNode, count)
+	output, err := traceStart(inputNode, count)
 	if err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error
 	}

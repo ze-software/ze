@@ -41,10 +41,10 @@ func init() {
 	// AddressFields("addr") in internal/component/cli/register_view_traceroute.go).
 	command.RegisterShape([]string{showTraceroutePath, showProbeRoundPath}, command.ShapeTab)
 	command.RegisterColumns([]string{showTraceroutePath}, command.ColumnOrder{
-		fieldTTL, fieldAddr, "rtt-ms", "status", "next-hop-mtu", "next-hop-mtu-reported",
+		fieldTTL, fieldAddr, fieldRTT, "status", "next-hop-mtu", "next-hop-mtu-reported",
 	})
 	command.RegisterColumns([]string{showProbeRoundPath, "monitor traceroute"}, command.ColumnOrder{
-		fieldTTL, fieldAddr, "rtt-ms",
+		fieldTTL, fieldAddr, fieldRTT,
 	})
 	command.RegisterAddressFields([]string{showTraceroutePath, showProbeRoundPath}, fieldAddr)
 

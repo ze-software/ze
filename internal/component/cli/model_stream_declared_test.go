@@ -47,7 +47,7 @@ func TestLiveViewsHandDeclaredOperationsToTheirHandler(t *testing.T) {
 
 	var traced [][]command.PipeOperation
 	m = NewCommandModel(FilesystemAuthorityOperatorLocal)
-	m.setTracerouteFactory(func(ctx context.Context, _ string, _ int) (<-chan map[string]any, context.CancelFunc, error) {
+	m.setTracerouteFactory(func(ctx context.Context, _ string, _ int, _ time.Duration) (<-chan map[string]any, context.CancelFunc, error) {
 		traced = append(traced, command.PipeOperationsFromContext(ctx))
 		ch := make(chan map[string]any)
 		close(ch)

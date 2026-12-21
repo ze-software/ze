@@ -22,16 +22,16 @@ const monitorTracerouteRoundGap = time.Second
 
 // handleMonitorTraceroute is the RPC handler for `monitor traceroute`
 // (ze-traceroute:monitor-traceroute), the one-shot answer for the surfaces
-// that cannot show a stream: a single parallel probe round, identical to
-// `show probe-round`, run on the leaves the model validated. The terminal
-// routes stream rounds through streamMonitorTraceroute, and the TUI views
-// drive NewTracerouteSession.
+// that cannot show a stream: a single parallel round with one probe at each
+// hop, as `show probe-round` runs when no probes are typed, on the leaves the
+// model validated. The terminal routes stream rounds through
+// streamMonitorTraceroute, and the TUI views drive NewTracerouteSession.
 func handleMonitorTraceroute(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	req, err := monitorTracerouteArgsOf(validated)
+	req, err := roundArgsOf(validated, leafMonitorDestination, defaultProbeMaxHops)
 	if err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error in Response
 	}
-	return probeRoundAnswer(req), nil
+	return probeRoundAnswer(req, defaultHopProbes), nil
 }
 
 // streamMonitorTraceroute is the streaming route of `monitor traceroute`
@@ -50,7 +50,7 @@ func streamMonitorTraceroute(ctx context.Context, _ *pluginserver.Server, w io.W
 // (nil) or a write fails (that error). A session that cannot start on the
 // first round is that error; on a later round it ends the stream. Every
 // terminal route of `monitor traceroute` prints through it.
-func writeTracerouteRounds(ctx context.Context, w io.Writer, req tracerouteArgs) error {
+func writeTracerouteRounds(ctx context.Context, w io.Writer, req probeRoundArgs) error {
 	var tb textbuf.Buffer
 	tb.Str("traceroute to ").Str(req.target.String()).Str(" (Ctrl-C to stop)\n")
 	if _, err := w.Write(tb.Bytes()); err != nil {
@@ -63,7 +63,7 @@ func writeTracerouteRounds(ctx context.Context, w io.Writer, req tracerouteArgs)
 	// The loop has no count bound on purpose: it ends when ctx does, which is
 	// when the caller disconnects or interrupts.
 	for round := 1; ; round++ {
-		ch, cancel, sessionErr := NewTracerouteSession(ctx, req.target.String(), req.maxHops)
+		ch, cancel, sessionErr := NewTracerouteSession(ctx, req.target.String(), req.maxHops, req.wait)
 		if sessionErr != nil {
 			if round == 1 {
 				return sessionErr
@@ -102,7 +102,7 @@ func appendTracerouteRound(tb *textbuf.Buffer, round int, hops []map[string]any)
 		ttl, _ := hop[fieldTTL].(int)
 		addr, _ := hop[fieldAddr].(string)
 		tb.Str("  ").Int(int64(ttl)).Str("  ").Str(addr)
-		if rtt, ok := hop["rtt-ms"].(float64); ok {
+		if rtt, ok := hop[fieldRTT].(float64); ok {
 			tb.Str("  ").Str(strconv.FormatFloat(rtt, 'f', 3, 64)).Str(" ms")
 		}
 		tb.Byte('\n')

@@ -35,6 +35,7 @@ const (
 	fieldHops = "hops"
 	fieldTTL  = "ttl"
 	fieldAddr = "addr"
+	fieldRTT  = "rtt-ms"
 )
 
 var (
@@ -118,7 +119,7 @@ func renderTraceroute(path string, payload any) int {
 }
 
 // tracerouteArgs is the parsed form of a `show traceroute` invocation, shared
-// by show traceroute, show probe-round and the offline local handlers.
+// by its daemon and offline routes.
 type tracerouteArgs struct {
 	target  netip.Addr
 	maxHops int
@@ -142,7 +143,13 @@ func parseTracerouteArgs(args []string) (tracerouteArgs, error) {
 	for i := 0; i < len(args); i++ {
 		var err error
 		switch args[i] {
-		case "max-hops":
+		case leafDest:
+			if i+1 >= len(args) {
+				return req, errTracerouteMissingTarget
+			}
+			req.target, err = tracerouteTargetOf(args[i+1])
+			i++
+		case leafMaxHops:
 			if i+1 >= len(args) {
 				return req, errTracerouteMaxHopsRequiresVal
 			}
@@ -154,7 +161,7 @@ func parseTracerouteArgs(args []string) (tracerouteArgs, error) {
 			}
 			req.timeout, err = tracerouteTimeoutOf(args[i+1])
 			i++
-		case "probes":
+		case leafProbes:
 			if i+1 >= len(args) {
 				return req, errTracerouteProbesRequiresVal
 			}
@@ -181,55 +188,20 @@ func parseTracerouteArgs(args []string) (tracerouteArgs, error) {
 	return req, nil
 }
 
-// Leaf names of `monitor traceroute`, as ze-traceroute-cmd.yang declares them.
+// Leaf names of the traceroute commands, as ze-traceroute-cmd.yang declares
+// them. The target leaf is dest on `show traceroute` and `show probe-round`,
+// and destination on `monitor traceroute`; either is also typed bare.
 const (
+	leafDest               = "dest"
 	leafMonitorDestination = "destination"
-	leafMonitorMaxHops     = "max-hops"
-	leafMonitorTimeout     = "timeout"
-	leafMonitorProbes      = "probes"
+	leafMaxHops            = "max-hops"
+	leafProbes             = "probes"
 )
 
-// monitorTracerouteArgsOf reads `monitor traceroute <dest> [max-hops <n>]
-// [timeout <dur>] [probes <n>] [do-not-fragment honor-cache|bypass-cache]`
-// from the leaves the model validated (ze-traceroute-cmd.yang). Each value
-// goes through the reader parseTracerouteArgs uses for the same keyword, so
-// the bounds and the refusals are the ones `show traceroute` gives.
-func monitorTracerouteArgsOf(validated command.ValidatedArgs) (tracerouteArgs, error) {
-	req := tracerouteArgs{
-		maxHops: defaultTracerouteMaxHops,
-		timeout: defaultTracerouteTimeout,
-		probes:  defaultTracerouteProbes,
-		opts:    tracerouteOpts{df: probe.DFOff},
-	}
-	target, found := validated.Value(leafMonitorDestination)
-	if !found {
-		return req, errTracerouteMissingTarget
-	}
-	var err error
-	if req.target, err = tracerouteTargetOf(target); err != nil {
-		return req, err
-	}
-	if value, found := validated.Keyed(leafMonitorMaxHops); found {
-		if req.maxHops, err = tracerouteMaxHopsOf(value); err != nil {
-			return req, err
-		}
-	}
-	if value, found := validated.Keyed(leafMonitorTimeout); found {
-		if req.timeout, err = tracerouteTimeoutOf(value); err != nil {
-			return req, err
-		}
-	}
-	if value, found := validated.Keyed(leafMonitorProbes); found {
-		if req.probes, err = tracerouteProbesOf(value); err != nil {
-			return req, err
-		}
-	}
-	if value, found := validated.Keyed(probe.DFKeyword); found {
-		if req.opts.df, err = tracerouteDFOf(value); err != nil {
-			return req, err
-		}
-	}
-	return req, nil
+// monitorTracerouteArgsOf reads `monitor traceroute <destination>
+// [max-hops <n>] [timeout <dur>]` for the routes that stream rounds.
+func monitorTracerouteArgsOf(validated command.ValidatedArgs) (probeRoundArgs, error) {
+	return roundArgsOf(validated, leafMonitorDestination, defaultTracerouteMaxHops)
 }
 
 // tracerouteTargetOf resolves a traceroute target in either address family.
@@ -662,9 +634,9 @@ func doTracerouteCtx(ctx context.Context, dest netip.Addr, maxHops int, timeout 
 			fieldAddr: bestAddr,
 		}
 		if bestRTT != nil {
-			hop["rtt-ms"] = *bestRTT
+			hop[fieldRTT] = *bestRTT
 		} else {
-			hop["rtt-ms"] = nil
+			hop[fieldRTT] = nil
 		}
 		if refused != nil {
 			writeRefusedHop(hop, refused.entry)

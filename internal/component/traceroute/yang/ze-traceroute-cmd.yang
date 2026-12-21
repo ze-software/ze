@@ -3,6 +3,7 @@ module ze-traceroute-cmd {
     prefix traceroutecmd;
     import ze-extensions { prefix ze; }
     description "traceroute command tree (show traceroute, show probe-round, monitor traceroute, resolve traceroute). Owned by the dedicated traceroute feature module so that the whole traceroute surface lives in one place and container-merges onto the show, monitor, and resolve verb roots. See ai/rules/plugin-self-containment.md.";
+    revision 2026-12-21 { description "Honor the timeout of show probe-round and monitor traceroute, and the probes of show probe-round. Stop declaring the values monitor traceroute never read, probes and do-not-fragment. show probe-round needs its destination. Say which round-trip time a hop with several probes reports."; }
     // The handlers read them as keyword pairs and a bare destination; the model
     // declared none, so no surface could validate or offer them.
     revision 2026-11-02 { description "Declare the destination and the four optional values of monitor traceroute."; }
@@ -44,8 +45,8 @@ to 30s. Absent, the value is 3s.";
             }
             leaf probes {
                 type uint32;
-                description "The value is the number of probes Ze sends at each time-to-live, 1 to 10,
-and each probe reports its own round-trip time. Absent, the value is 3.";
+                description "The value is the number of probes Ze sends at each time-to-live, 1 to 10.
+A hop reports the round-trip time of the last probe it answered. Absent, the value is 3.";
                 ze:help "Number of probes per hop.";
             }
             leaf do-not-fragment {
@@ -66,34 +67,39 @@ the keyword existed.";
         container probe-round {
             config false;
             ze:command "ze-traceroute:show-probe-round";
-            description "Sends all probes concurrently for faster results than sequential traceroute.
-Returns per-hop RTT and IP. Use probes and max-hops to tune accuracy vs speed.";
+            description "Sends the probes of every time-to-live at the same time, so it answers
+sooner than the sequential traceroute. Returns per-hop RTT and IP as soon as every hop up
+to the target has answered all its probes, or when the timeout ends.";
             ze:help "Run a parallel traceroute probe round to a target.";
             leaf dest {
                 type string;
+                mandatory true;
                 description "The value is the first bare word of the command. A host name is resolved
 in either address family, and the family of the answer selects ICMPv4 or ICMPv6.";
                 ze:help "Target host or IP address.";
             }
             leaf probes {
-                type uint32;
-                description "The value is accepted in the range 1 to 10 and then not read: a probe
-round sends one probe at each time-to-live.";
+                type uint32 { range "1..10"; }
+                ze:keyword-only;
+                description "The value is the number of probes Ze sends at each time-to-live. A hop
+reports the round-trip time of the last probe it answered. A lost probe makes the round
+last the whole timeout. Absent, the round sends 1.";
                 ze:help "Number of probes per hop.";
             }
             leaf max-hops {
-                type uint32;
-                description "The value is the largest time-to-live Ze probes, 1 to 64. Absent, or set
-to 30, the round probes 16 hops.";
+                type uint32 { range "1..64"; }
+                ze:keyword-only;
+                description "The value is the largest time-to-live Ze probes. Absent, the round probes
+16 hops.";
                 ze:help "Maximum number of hops.";
             }
             leaf timeout {
-                type string {
-                    pattern '\d+[smh]?';
-                }
-                description "The value is accepted in Go duration syntax, 1s to 30s, and then not read:
-a probe round waits one second for every answer.";
-                ze:help "Timeout duration.";
+                type string { pattern '([0-9]+(\.[0-9]+)?(ns|us|ms|s|m|h))+'; }
+                ze:keyword-only;
+                description "The value is the longest time the round waits for its answers, in Go
+duration syntax, 1s to 30s. A hop that has not answered by then reads *. Absent, the
+value is 1s.";
+                ze:help "Longest wait for the answers, 1s to 30s.";
             }
         }
     }
@@ -119,31 +125,19 @@ answer selects ICMPv4 or ICMPv6.";
             }
             leaf max-hops {
                 type uint32 { range "1..64"; }
+                ze:keyword-only;
                 description "The value is the largest time-to-live the stream probes. Absent, the
-stream probes 30 hops, and the one-shot round of the API surfaces probes 16.";
+stream probes 30 hops, and the live view and the one-shot round of the API surfaces probe 16.";
                 ze:help "Maximum number of hops.";
             }
             leaf timeout {
                 type string { pattern '([0-9]+(\.[0-9]+)?(ns|us|ms|s|m|h))+'; }
-                description "The value is accepted in Go duration syntax, 1s to 30s, and then not read:
-each probe round waits one second for every answer.";
-                ze:help "Timeout duration, accepted and not read.";
-            }
-            leaf probes {
-                type uint32 { range "1..10"; }
-                description "The value is accepted in the range 1 to 10 and then not read: a probe
-round sends one probe at each time-to-live.";
-                ze:help "Number of probes per hop, accepted and not read.";
-            }
-            leaf do-not-fragment {
-                type enumeration {
-                    enum honor-cache { ze:help "Accepted and not read: the probe round sends with DF off."; }
-                    enum bypass-cache { ze:help "Accepted and not read: the probe round sends with DF off."; }
-                }
-                description "The keyword takes one of two values, honor-cache or bypass-cache, as on show
-traceroute, and then neither is read: a probe round sends every probe with the Don't
-Fragment bit off.";
-                ze:help "Don't Fragment mode, accepted and not read.";
+                ze:keyword-only;
+                description "The value is the longest time each round waits for its answers, in Go
+duration syntax, 1s to 30s. A hop that has not answered by then reads *. A round ends
+sooner once every hop up to the target has answered. A streamed round lasts at least one
+second. Absent, the value is 1s.";
+                ze:help "Longest wait of each round, 1s to 30s.";
             }
         }
     }
@@ -188,7 +182,7 @@ answer. Absent, the value is 3s.";
             }
             leaf probes {
                 type uint32 { range "1..10"; }
-                description "Each probe at one time-to-live reports its own round-trip time. Absent,
+                description "A hop reports the round-trip time of the last probe it answered. Absent,
 the value is 3.";
                 ze:help "Number of probes per hop.";
             }
