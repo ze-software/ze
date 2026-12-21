@@ -85,6 +85,16 @@ rule: it goes in the spec or commit it applies to.
   declarations, website, release notes, appliance image) presents VPP as a
   supported dataplane: a surface that describes VPP says it works but is not
   supported in the first release.
+- Every shipped optional feature is default-on and compile-out-able: it lives
+  in `feature-gates.txt` under its own `ze_<feature>` build tag so every
+  standard `ze` build (distro, appliance, Docker image, `go install`, and
+  `./ze`) includes it automatically, while stripped custom builds can still
+  omit the tag to drop its code, dependencies, and attack surface. Making a
+  feature default or always present in `ze` means listing it in
+  `feature-gates.txt` and presenting it as built in for operators — never
+  removing its compile-out gate or proposing to link it unconditionally.
+  Keeping a feature opt-in (outside `feature-gates.txt`) is an explicit
+  exception only, such as `ze_fleet_ui` below.
 - The fleet web interface (`ze_fleet_ui`, `internal/component/web/fleetui`) is
   off by default in `ze` and is built by default only in the fleet manager
   (`zem` and `zem-demo`). `ze_fleet_ui` stays outside `feature-gates.txt` so no
