@@ -7,6 +7,9 @@
 package hub
 
 import (
+	"context"
+
+	"github.com/ze-software/ze/internal/component/ai"
 	"github.com/ze-software/ze/internal/component/cli"
 	pingcmd "github.com/ze-software/ze/internal/component/ping/cmd"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -57,6 +60,8 @@ func injectViewFactories(m *cli.Model, executor func(string) (*plugin.RenderedRe
 			m.SetViewFactory(v.Key, cli.TracerouteFactory(traceroutecmd.NewTracerouteSession))
 		case cli.ViewKeyPing:
 			m.SetViewFactory(v.Key, cli.PingFactory(pingcmd.NewPingSession))
+		case cli.ViewKeyAI:
+			m.SetViewFactory(v.Key, aiFactoryFromRunner())
 		}
 	}
 }
@@ -71,5 +76,14 @@ func dashboardFactoryFromExecutor(execute func(string) (*plugin.RenderedResponse
 			}
 			return "", err
 		}, nil
+	}
+}
+
+func aiFactoryFromRunner() cli.AIFactory {
+	return func(_ context.Context, _ string) (string, error) {
+		if ai.RegisteredRunner() == nil {
+			return "", ai.AbsentFeatureError()
+		}
+		return "", ai.InteractiveRequiredError()
 	}
 }

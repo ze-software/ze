@@ -9,6 +9,7 @@ package all
 
 import (
 	// Infrastructure schema packages — YANG module registration.
+	_ "github.com/ze-software/ze/internal/component/ai/yang"
 	_ "github.com/ze-software/ze/internal/component/api/yang"
 	_ "github.com/ze-software/ze/internal/component/authz/yang"
 	_ "github.com/ze-software/ze/internal/component/cmd/clear/yang"
@@ -138,6 +139,7 @@ import (
 
 	// RPC command packages -- pluginserver.RegisterRPCs registration.
 	_ "github.com/ze-software/ze/internal/component/aaa/cmd"
+	_ "github.com/ze-software/ze/internal/component/ai"
 	_ "github.com/ze-software/ze/internal/component/aihelp"
 	_ "github.com/ze-software/ze/internal/component/cli"
 	_ "github.com/ze-software/ze/internal/component/cmd/metrics"

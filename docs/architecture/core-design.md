@@ -4696,6 +4696,7 @@ Cross-component coupling follows a strict hierarchy:
 | Component | Allowed imports (other components) |
 |-----------|-----------------------------------|
 | aaa | config, config/loginservice, plugin/registry |
+| ai | command, plugin, plugin/server (always-on zero-Fantasy seam; opt-in `ai/runner` imports `ai` and `charm.land/fantasy` behind `ze_ai`) |
 | api | aaa, audit, command, config, config/confirm, config/loginservice, config/yang, plugin |
 | authz | aaa, config/yang (schema registration) |
 | bgp | config, plugin (no cli, ssh, web, iface) |
