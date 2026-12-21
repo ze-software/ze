@@ -1,4 +1,4 @@
-# Spec: vrf-1-config-delivery -- Network instance schema, nested delivery, and phased refusals
+# Spec: vrf-1-config-delivery -- Network instance schema, validation, phased refusals, and CLI grammar
 
 | Field | Value |
 |-------|-------|
@@ -6,7 +6,7 @@
 | Scope | config |
 | Priority | P3 |
 | Subsystem | config-cli |
-| Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); Phase 1 delivers schema, nested config delivery, and verdict walking while refusing unimplemented blocks so no config is silently accepted. |
+| Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); Phase 1 delivers schema, validation, verdict walking, CLI grammar, and phased refusals so no config is silently accepted. |
 | RFC gaps | - |
 | Depends | - |
 | Phase | 1 |
@@ -17,11 +17,10 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Phase 1 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Delivers the configuration schema, registry, nested list delivery mechanism, `DataPlaneFeature` nested walk, and instance-first CLI grammar for `network { instance <name> { ... } }`:
+Phase 1 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Delivers the configuration schema, registry, `DataPlaneFeature` nested walk, instance-first CLI grammar, and phased refusals for `network { instance <name> { ... } }`. Nested list config delivery to components moves to Phase 4 (`spec-vrf-4-protocols-and-services.md`), where routing protocols first consume nested subtrees:
 
 - **Schema and registry:** `network { instance <name> { table <1000..1999>; interface [ ... ]; bgp { ... }; ospf { ... }; isis { ... }; static { ... }; import { ... }; route-distinguisher ...; route-target { ... }; } }`.
 - **Instance validation:** instance names must be 1..15 bytes (Linux `IFNAMSIZ-1`), must not be the reserved names `default` or `all`, and must not collide with any configured interface name. Each non-default instance requires a unique manual `table` ID in `iprule.VRFTables` (`1000..1999`). No interface unit may appear in more than one instance.
-- **Nested list config delivery:** extend the config loader so it walks inside `network { instance <name> }` list entries and delivers nested component subtrees once their owning phase activates.
 - **`DataPlaneFeature` nested walk:** extend `dataplane_verdict.go` / `backend_gate.go` so kernel-only features inside a nested `network { instance }` are evaluated and refused under `vpp`.
 - **Instance-first CLI grammar:** add grammar routes for `show network instance`, `show network instance <name> <command>`, `clear network instance <name> <command>`, and `request network instance <name> <command>`.
 - **Phased silent-gap refusals (mandatory):** no committed configuration may appear accepted while doing nothing:
@@ -44,7 +43,7 @@ Phase 1 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Delivers t
 ## Current Behavior
 
 **Source files verified / to read at design time:**
-- [ ] `internal/component/config/dataplane_verdict.go` and `backend_gate.go` - do not walk inside list entries for nested components or `DataPlaneFeature`.
+- [ ] `internal/component/config/dataplane_verdict.go` and `backend_gate.go` - do not walk inside list entries for `DataPlaneFeature` checks.
 - [x] `internal/core/iprule/iprule.go` (`VRFTables`) - reserves `1000..1999`.
 
 ## Existing Mechanisms
@@ -52,7 +51,7 @@ Phase 1 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Delivers t
 | Mechanism | Where | What it does today | This spec |
 |-----------|-------|--------------------|-----------|
 | Reserved VRF table range | `internal/core/iprule/iprule.go` | Reserves `1000..1999` | Reuses for `network { instance }` validation |
-| Config loader & verdict gate | `internal/component/config/` (`dataplane_verdict.go`) | Walks top-level containers only | Extends to walk inside `network { instance <name> }` |
+| Verdict gate | `internal/component/config/` (`dataplane_verdict.go`, `backend_gate.go`) | Walks top-level containers only | Extends to walk inside `network { instance <name> }` for `DataPlaneFeature` checks (nested component delivery moves to Phase 4) |
 
 ## Acceptance Criteria
 
@@ -79,7 +78,7 @@ Phase 1 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Delivers t
 | `ni-config-refusals` | `test/parse/ni-config-refusals.ci` | AC-1, AC-2, AC-3, AC-4 | |
 
 ## Files to Modify
-- `internal/component/config/` (`dataplane_verdict.go`, `backend_gate.go`, loader, `network { instance }` YANG and registry)
+- `internal/component/config/` (`dataplane_verdict.go`, `backend_gate.go`, `network { instance }` YANG and registry)
 - CLI grammar registration for `show`/`clear`/`request network instance`
 
 ## Checklist

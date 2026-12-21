@@ -8,7 +8,7 @@
 | Subsystem | forwarding |
 | Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); Phase 7 adds `from/to { network-instance }` matching, the full VyOS conntrack-zone fix, and completes the stateful LNS Surfprotect return path. |
 | RFC gaps | - |
-| Depends | spec-vrf-4-protocols-and-services.md |
+| Depends | spec-vrf-4-protocols-and-services.md, spec-vrf-6-redistribution.md |
 | Phase | 7 |
 | Handoff | - |
 | Updated | 2026-12-21 |

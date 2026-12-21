@@ -54,7 +54,7 @@ Phase 8b child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Lifts Pha
 ### Interop Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `l3vpn-pe-frr` | `test/bgp/` (kernel & VPP) | AC-2 | |
+| `l3vpn-pe-frr` | `test/interop/` (kernel & VPP) | AC-2 | |
 
 ## Files to Modify
 - BGP PE RD/RT instance model, VPNv4/VPNv6 import/export, label allocation
