@@ -32,7 +32,7 @@ By the 2026-11-17 owner ruling, Phase 6 capped storage (`projquota`,
 `container-quota`, `doctor-container-kernel-quota-unavailable`,
 `doctor-container-kernel-quota-unknown`, `doctor-container-storage-full`,
 `instance storage`, AC-15, AC-16, AC-22) is deferred post-release to
-`plan/post-release/features/spec-appliance-perm-grows-at-install.md` and
+`spec-appliance-perm-grows-at-install` and
 `plan/post-release/features/spec-container-8-capped-storage.md`; volumes are uncapped
 and `caps-enforced` is `false`. Docker and live registry interop tests
 (`TestRegistryInteropDistribution`, `TestRegistryInteropRedis`,
@@ -675,7 +675,7 @@ capability `container-quota` (`doctor-container-kernel-quota-unavailable`,
 `doctor-container-kernel-quota-unknown`), `instance storage`, and the runtime
 check `container-storage-usage` (`doctor-container-storage-full`) — is deferred
 post-release by the 2026-11-17 owner ruling to
-`plan/post-release/features/spec-appliance-perm-grows-at-install.md` and
+`spec-appliance-perm-grows-at-install` and
 `plan/post-release/features/spec-container-8-capped-storage.md`. Each code is
 registered with the probe or the check that reports it.
 

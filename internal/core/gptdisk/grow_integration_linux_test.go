@@ -174,7 +174,7 @@ func requireFilesystem(t *testing.T, node, dir string, blocks uint64, witness []
 }
 
 // TestKernelReadsATableAtEveryStopOfTheRewrite checks AC-9 of
-// plan/post-release/features/spec-appliance-perm-grows-at-install.md, and its
+// spec-appliance-perm-grows-at-install, and its
 // assumption A-15, with the kernel's own reader: after the table rewrite is
 // stopped at any sector it writes, the kernel's partition scan finds partition
 // 4 at its old or its new bounds.
