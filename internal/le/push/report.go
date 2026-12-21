@@ -22,11 +22,14 @@ const (
 
 // Report is the answer of `./le push check`.
 type Report struct {
-	// Commit is the HEAD the check judged, with the working tree beside it.
-	Commit string `json:"commit"`
+	// Commit is the HEAD the check started on. Its stages read the working tree
+	// as it was when each ran, and Record says so when HEAD moved meanwhile. It
+	// is empty, as WorkingTree, Anchor and Upstream are, when the check shared
+	// another one (Attached), whose own record names the commit.
+	Commit string `json:"commit,omitempty"`
 	// WorkingTree is what the working tree held as the check started: clean,
 	// uncommitted changes, or unknown with the reason.
-	WorkingTree string `json:"working-tree"`
+	WorkingTree string `json:"working-tree,omitempty"`
 	// Anchor is where the change set starts, and Upstream the ref it was
 	// computed against.
 	Anchor   string `json:"anchor,omitempty"`

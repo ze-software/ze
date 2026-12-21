@@ -17,16 +17,17 @@ const area = "push"
 const areaDescription = "check before a push what CI's verify would refuse in minutes: run in this checkout, " +
 	"over the change set the next push publishes plus the uncommitted work, every verify stage that judges " +
 	"structure or text (the doc, arch, plugin, config, rule and RFC gates, and the lint of the packages the " +
-	"change set reaches), report every red with the line that reruns it, and record the verdict that " +
-	"./le commit push prints; the tests, the Staticcheck matrix, the whole-tree compile and the stages that " +
-	"need the network stay CI's; it refuses nothing, and its exit code is 0 clean, 1 red, 3 could not run"
+	"change set reaches), report every red with the line that reruns it, and record, against the commit the " +
+	"check started on even when HEAD moves meanwhile, the verdict that ./le commit push prints; the tests, " +
+	"the Staticcheck matrix, the whole-tree compile and the stages that need the network stay CI's; it " +
+	"refuses nothing, and its exit code is 0 clean, 1 red, 3 could not run"
 
 var actions = leaction.New(area, leaction.Action{
 	Verb:    "check",
 	Summary: "run the minutes-long CI gates before a push",
 	Why:     areaDescription,
 	// It runs a lint and a set of gates, so the main thread schedules it, and
-	// it takes its own job slot (runCheck).
+	// it takes its own job slot (machine's admit, check.go).
 	Heavy:        true,
 	AdmitsItself: true,
 	Answer:       answerCheck,

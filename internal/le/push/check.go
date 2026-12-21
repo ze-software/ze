@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -34,7 +35,7 @@ import (
 // tree takes the running one's verdict.
 const jobLabel = "push-check"
 
-// gitDeadline bounds each git query the check makes before its stages start.
+// gitDeadline bounds each git query the check makes around its stages.
 const gitDeadline = 30 * time.Second
 
 // The exit codes, in le's vocabulary: 0 nothing red, 1 a stage judged the
@@ -113,30 +114,40 @@ func checkAnswer(ctx context.Context, root string, with checking) (Report, *oper
 	return report, report.failure
 }
 
-// check runs the push check at root and records its verdict.
-func check(ctx context.Context, root string, with checking) Report {
+// begin reads what a check starts on: HEAD, the working tree and where the
+// change set starts. A report that carries a failure started on nothing.
+func begin(root string, with checking) (Report, recordFacts) {
+	facts := recordFacts{with: with}
 	head := with.head(root)
 	if head == job.Unknown {
 		return notRun(Report{}, opererr.New(
-			"push check: git names no HEAD commit in "+root,
-			"so there is no change to check",
-			"make the first commit, then run "+pushrecord.Command,
-		))
+			"push check: git named no HEAD commit in "+root,
+			"so there is no change set to check: the checkout has no commit yet, or git could not read it",
+			"run git -C "+root+" rev-parse HEAD to see the cause, then run "+pushrecord.Command,
+		)), facts
 	}
 	report := Report{Commit: head}
-	dirtyBefore, dirtyErr := with.dirty(root)
-	report.WorkingTree = treeState(dirtyBefore, dirtyErr)
+	facts.dirtyBefore, facts.dirtyErr = with.dirty(root)
+	report.WorkingTree = treeState(facts.dirtyBefore, facts.dirtyErr)
 	anchor, err := with.anchor(root)
 	if err != nil {
 		return notRun(report, opererr.New(
 			"push check: the change set has no start ("+oneLine(err.Error())+")",
 			"so no stage can be scoped to it",
 			"git branch --set-upstream-to=origin/<branch>",
-		))
+		)), facts
 	}
 	report.Anchor = anchor.Commit
 	report.Upstream = anchor.Upstream
+	return report, facts
+}
 
+// check runs the push check at root and records its verdict.
+func check(ctx context.Context, root string, with checking) Report {
+	report, _ := begin(root, with)
+	if report.failure != nil {
+		return report
+	}
 	ticket, err := with.admit(ctx, root)
 	if err != nil {
 		return notRun(report, opererr.New(
@@ -146,9 +157,17 @@ func check(ctx context.Context, root string, with checking) Report {
 		))
 	}
 	if ticket.Kind == job.KindAttached {
-		report.Code = ticket.Code
-		report.Attached = ticket.Log
-		report.Record = "not written by this run: the check it shared writes it"
+		// What was read above is where this check queued, not what the shared
+		// one started on, so the answer names no commit and no change set.
+		return Report{Code: ticket.Code, Attached: ticket.Log,
+			Record: "not written by this run: the check it shared writes it"}
+	}
+	// HEAD can move while the claim waits behind other jobs, so what the stages
+	// start on is read again now that the slot is held. The read above only
+	// refuses, before the wait, a check that could never run.
+	report, facts := begin(root, with)
+	if report.failure != nil {
+		ticket.Release(report.Code)
 		return report
 	}
 	slot, closeSlot := slotFor(root, ticket)
@@ -157,9 +176,7 @@ func check(ctx context.Context, root string, with checking) Report {
 	fillStages(&report, run)
 	ticket.Release(report.Code)
 
-	report.Record = record(root, &report, run, recordFacts{
-		dirtyBefore: dirtyBefore, dirtyErr: dirtyErr, with: with,
-	})
+	report.Record = record(root, &report, run, facts)
 	return report
 }
 
@@ -171,13 +188,17 @@ type recordFacts struct {
 	with        checking
 }
 
-// record writes the verdict of a finished run against the commit it judged,
+// record writes the verdict of a finished run against the commit it started on,
 // and answers the line that says what it wrote or why it wrote nothing. Only a
 // run that reached every stage and found it clean or red is recorded: a run
-// that could not judge a stage, and had no red, has no verdict to keep.
+// that could not judge a stage, and had no red, has no verdict to keep. A HEAD
+// that moved during the run does not lose the verdict: the record names the
+// commit HEAD ended on too, and never claims to have judged it. It does not
+// replace the verdict of a check that started on one of the commits that landed
+// during the run and finished first, because that verdict is the newer one.
 func record(root string, report *Report, run verifyengine.CheckRun, facts recordFacts) string {
 	if stoppedEarly(run) {
-		return "not written: the check stopped before its last stage"
+		return "not written: the check stopped before its last stage; to record a verdict, run " + pushrecord.Command
 	}
 	var verdict pushrecord.Verdict
 	switch report.Code {
@@ -186,35 +207,77 @@ func record(root string, report *Report, run verifyengine.CheckRun, facts record
 	case codeRed:
 		verdict = pushrecord.VerdictRed
 	default:
-		return "not written: no verdict, because a stage could not run and none was red"
+		return "not written: no verdict, because a stage could not run and none was red; fix what stopped it, then run " +
+			pushrecord.Command
 	}
 	if facts.dirtyErr != nil {
 		return "not written: whether the working tree held uncommitted changes could not be read (" +
-			oneLine(facts.dirtyErr.Error()) + ")"
+			oneLine(facts.dirtyErr.Error()) + "); run git status to see the cause, then run " + pushrecord.Command
 	}
 	after := facts.with.head(root)
-	if after != report.Commit {
-		return "not written: HEAD moved from " + report.Commit + " to " + after +
-			" during the check, so its verdict describes neither commit; run " + pushrecord.Command + " again"
+	if after == job.Unknown {
+		return "not written: git named no HEAD commit at the end, so whether HEAD moved during the check could not be read; " +
+			"run git rev-parse HEAD to see the cause, then run " + pushrecord.Command
 	}
 	dirtyAfter, err := facts.with.dirty(root)
 	if err != nil {
 		return "not written: whether the working tree held uncommitted changes could not be read (" +
-			oneLine(err.Error()) + ")"
+			oneLine(err.Error()) + "); run git status to see the cause, then run " + pushrecord.Command
+	}
+	moved := ""
+	if after != report.Commit {
+		movement := "HEAD moved from " + report.Commit + " to " + after + " during the check"
+		newer, found, err := judgedSince(root, report.Commit, after)
+		if err != nil {
+			return "not written: " + movement + ", and whether the record there is about a newer commit could not be read (" +
+				oneLine(err.Error()) + "); fix that, then run " + pushrecord.Command
+		}
+		if found {
+			return "not written: " + movement + ", and " + pushrecord.Path + " already holds the verdict of a check that started on " +
+				newer + ", which is newer; ./le commit push prints it as push-check=" + pushrecord.Line(root, after)
+		}
+		moved = " against " + report.Commit + ", the commit the check started on; " + movement +
+			", so its stages may have read content that is not in " + report.Commit + ", and no check has judged " + after
 	}
 	// A tree that was clean when the check started and is dirty now was judged
 	// partly dirty, so the record says it was not clean.
 	clean := !facts.dirtyBefore && !dirtyAfter
 	reds, notRun := report.counts()
-	written, err := pushrecord.New(report.Commit, clean, verdict, len(report.Stages), reds, notRun, facts.with.now())
+	written, err := pushrecord.New(report.Commit, after, clean, verdict, len(report.Stages), reds, notRun, facts.with.now())
 	if err != nil {
-		return "not written: " + oneLine(err.Error())
+		return "not written: " + oneLine(err.Error()) + "; run " + pushrecord.Command + " again"
 	}
 	if err := pushrecord.Write(root, written); err != nil {
-		return "not written: " + oneLine(err.Error())
+		return "not written: " + oneLine(err.Error()) + "; make tmp/ writable, then run " + pushrecord.Command
 	}
-	return "written to " + pushrecord.Path + "; ./le commit push prints it as push-check=" +
-		pushrecord.Line(root, report.Commit)
+	return "written to " + pushrecord.Path + moved + "; ./le commit push prints it as push-check=" +
+		pushrecord.Line(root, after)
+}
+
+// judgedSince answers the commit the record at root is about when that commit
+// landed after start and is in end, so a check that started on it judged newer
+// content than one that started on start. An absent or malformed record holds no
+// verdict to keep. It asks git for the commits that landed rather than about
+// the recorded one, which a rebase may have removed from the repository.
+func judgedSince(root, start, end string) (string, bool, error) {
+	existing, err := pushrecord.Read(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", false, nil
+	}
+	if errors.Is(err, pushrecord.ErrMalformed) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	landed, err := gitQuery(root, "rev-list", start+".."+end)
+	if err != nil {
+		return "", false, err
+	}
+	if !slices.Contains(strings.Fields(landed), existing.Commit()) {
+		return "", false, nil
+	}
+	return existing.Commit(), true, nil
 }
 
 // stoppedEarly reports whether the run ended before its last stage: an

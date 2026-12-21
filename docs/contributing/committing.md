@@ -880,14 +880,22 @@ script runs.
 
 | `push-check=` | Meaning |
 |---------------|---------|
-| `CLEAN at <sha>` | The last check judged P and every stage passed. `(working tree had uncommitted changes)` follows when it judged P with uncommitted work beside it |
-| `RED at <sha> (<n> stage(s)); fix each red, then run: ./le push check` | The last check judged P and `<n>` stages were red; `./le push check` names each with its fix |
-| `NOT RUN on <P> (last run on <sha>); run: ./le push check` | The last check judged another commit |
+| `CLEAN at <sha>` | The last check started on P and every stage passed. `; run: ./le push check` follows when HEAD moved during that check |
+| `RED at <sha> (<n> stage(s)); fix each red, then run: ./le push check` | The last check started on P and `<n>` stages were red; `./le push check` names each with its fix |
+| `NOT RUN on <P>, only on its ancestor <sha>: CLEAN; run: ./le push check` | The last check started on `<sha>`, an ancestor of P, and every stage passed there. No check judged P |
+| `NOT RUN on <P>, only on its ancestor <sha>: RED (<n> stage(s)); fix each red that is left, then run: ./le push check` | The same, with `<n>` stages red; a commit made since may have fixed some |
+| `NOT RUN on <P> (last run on <sha>); run: ./le push check` | The last check started on a commit that is not an ancestor of P, so its verdict is left out. When git could not say whether it is one, `; whether <sha> is an ancestor could not be read: <why>` follows the parenthesis |
 | `NOT RUN on <P> (no push check is recorded in this checkout); run: ./le push check` | No check has run in this checkout |
 | `NOT RUN on <P> (the record ... could not be read: <why>); run: ./le push check` | The record is unreadable or malformed, and is read as no record |
 | `NOT-APPLICABLE (...)` | Outside the Ze checkout, where no push check runs |
+
+Two notes can follow a `CLEAN` or a `RED` verdict in parentheses, after the
+stage count of a red. `HEAD moved to <sha> during the run, so its stages may
+have read content that is not in <start>` says another commit landed while the
+check ran. `working tree had uncommitted changes` says uncommitted work sat in
+the checkout when the check started or when it ended.
 <!-- source: internal/le/commit/push.go -- pushCheckLine -->
-<!-- source: internal/le/push/record/record.go -- Line, lineOf, lineWithoutRecord -->
+<!-- source: internal/le/push/record/record.go -- Line, lineOf, lineOfAncestor, lineOfAnother, lineWithoutRecord, detail -->
 
 | Script already at the session's path | `./le commit push` | `create ... append` |
 |--------------------------------------|--------------------|---------------------|
@@ -947,7 +955,7 @@ command that sets the upstream.
 
 **How it runs.** It claims the `push-check` label in the job registry, so it
 waits for a slot like any heavy job, and a second check of the same tree
-shares the running one's verdict. Each stage runs through the verify stage
+shares the running one's verdict and names its log, not a commit. Each stage runs through the verify stage
 runner (`verifydispatch.RunAction`) inside that slot, one at a time, in
 declared order. A red stage or one that could not run does not stop it, so one
 run names every red. An interrupt stops it before the next stage.
@@ -980,15 +988,33 @@ when every stage is fixed, run the whole check again: ./le push check
 
 **The record.** A run that reached every stage and found it clean or red
 writes `tmp/ze-push-check.status`, beside the verify records, by one rename:
-the commit it judged, whether the working tree held uncommitted changes (a
-tree dirty at the start or at the end of the run counts as dirty), the
-verdict, the stage counts and the time. A run with no red and a stage that
-could not run, an interrupted run, a run whose HEAD moved while it ran, and a
-run that could not read the working tree write none, and leave the previous
-record, which is still true about its own commit. The report's `record:` line
-says which. `./le commit push` reads it for its `push-check=` line
-("Pushing", above).
-<!-- source: internal/le/push/check.go -- check, record, gitQuery -->
+the commit it started on (`start-commit`), the commit HEAD named when it ended
+(`end-commit`), whether the working tree held uncommitted changes (a tree
+dirty at the start or at the end of the run counts as dirty), the verdict, the
+stage counts and the time. The start commit is read once the job slot is held,
+so a commit that lands while the check waits in the queue is part of what it
+starts on. A run with no red and a stage that could not run, an interrupted
+run, and a run that could not read HEAD or the working tree write none, and
+leave the previous record, which is still true about its own commit. The
+report's `record:` line says which. `./le commit push` reads the record for its
+`push-check=` line ("Pushing", above).
+
+**When HEAD moves during the run.** The verdict is recorded against the start
+commit, and the `record:` line names the start commit and the one HEAD moved
+to. The check never claims to have judged the new HEAD: a push of it reads
+`NOT RUN on <P>, only on its ancestor <start>`. The verdict is not about the
+start commit alone either. Each stage reads the working tree as it is when that
+stage runs, so a later stage can read what a commit made during the run
+changed, as every stage reads the uncommitted work in the checkout. A red may
+come from that content, and a pass may depend on it. The record keeps both
+commits so the reader is told so, and CI judges the pushed commit alone.
+
+Two checks can overlap: one starts on A, B lands, and a second starts on B and
+finishes first. The first then leaves the record alone, because the verdict
+about B is the newer one, and its `record:` line says so and prints that
+verdict. The rule covers a record about any commit that landed while the check
+ran.
+<!-- source: internal/le/push/check.go -- begin, check, record, judgedSince, gitQuery -->
 <!-- source: internal/le/push/report.go -- fillStages, codeOf -->
 <!-- source: internal/le/push/record/record.go -- Write, Read, Parse -->
 <!-- source: internal/le/verify/engine/check.go -- RunChecks, checkVerdict -->
