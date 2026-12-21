@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Scope | cli |
 | Priority | P3 |
 | Subsystem | appliance |
 | Release reason | Sharing a disk with other partitions is added platform support; every device installed today owns its whole disk and is unaffected. |
 | RFC gaps | LINUX-EXT4-DISK-LAYOUT-Checksums-1, LINUX-EXT4-DISK-LAYOUT-Checksums-2, LINUX-EXT4-DISK-LAYOUT-Super-10, LINUX-EXT4-DISK-LAYOUT-Super-12, LINUX-EXT4-DISK-LAYOUT-Super-16 |
 | Depends | `spec-appliance-perm-grows-at-install` phases 4 and 5 (landed and closed on `main`: `permformat` carries `metadata_csum`, `injectZeFS` uses `permformat`, `ext4fs.Superblock` exposes `MetadataCsumFeature`, `gptdisk` `Grow` writes in five synced steps via `tableCopies`, and `Parse` accepts `Table.RewriteInProgress`). This spec adds to `ext4fs.ReadSuperblock` only the check of the checksum type and the checksum, and its known answer is a superblock of that format (Files to Create). Placement writes its table through `tableCopies` (Data Flow step 7). `spec-onie-6-relative-runtime` (landed in `dd32ddcc44`): `internal/core/bootcode` exists with `PackerBootStartLBA = 8192`, from which the judgment measures a run's shift (step 6). The other way round: `spec-onie-4-update-in-place` and `spec-onie-5-stopped-install-recovery` extend this spec's placement, `spec-onie-7-relocated-proof` proves it on QEMU, and `spec-appliance-perm-kept-on-reinstall.md` calls this spec's judgment, copy and mark builder with `spec-onie-4`'s operations. Order: this spec, `spec-onie-4`, then `spec-appliance-perm-kept-on-reinstall`; `spec-onie-5` and `spec-onie-7` follow `spec-onie-4` |
-| Phase | DESIGN |
+| Phase | IMPLEMENT |
 | Handoff | - |
 | Design tier | strongest tier |
 | Updated | 2026-12-21 |
