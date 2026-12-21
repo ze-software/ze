@@ -156,6 +156,13 @@ internet access, no API keys, and no extra listening TCP ports, build `ze` with
 (`ze-ai-forward@ze-software.com`) back to your laptop's `ze cli` process, which
 injects your local credentials and calls your chosen OpenAI-compatible LLM. See
 [SSH-Forwarded AI Assistant](ssh-ai-assistant.md).
+
+External coding agents set up by `ze create agent skill` work with consumer
+subscription plans (Claude Pro/Max, ChatGPT Plus/Pro, Google AI Pro) via their
+own OAuth login. The SSH-forwarded `ze_ai` assistant instead uses static
+pay-as-you-go API keys (`OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`)
+or a local/on-prem OpenAI-compatible server such as Ollama. See
+[Subscription Plans vs API Keys](ssh-ai-assistant.md#subscription-plans-vs-api-keys-choosing-the-right-mode).
 <!-- source: internal/component/cli/sshclient/ai_relay.go -- ChannelTypeAIForward, RegisterAIRelay -->
 <!-- source: cmd/ze/hub/register_ai.go -- build tag ze_ssh && ze_ai -->
 

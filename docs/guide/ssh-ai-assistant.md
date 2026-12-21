@@ -184,20 +184,30 @@ ai {
         model "gpt-4o";
         api-key-env "OPENAI_API_KEY";
     }
+
+    profile google-gemini {
+        type openai-compatible;
+        base-url "https://generativelanguage.googleapis.com/v1beta/openai";
+        model "gemini-2.5-flash";
+        api-key-env "GEMINI_API_KEY";
+    }
 }
 ```
 
 Supported profile types are `openai-compatible` (local Ollama, llama.cpp, vLLM,
-and OpenAI-compatible corporate gateways), `anthropic`, and `openai`. Native
-`anthropic` defaults `base-url` to `https://api.anthropic.com` (injecting
-`X-Api-Key`), and native `openai` defaults `base-url` to
-`https://api.openai.com/v1` (injecting `Authorization: Bearer`); either accepts
-an optional `base-url` override for a corporate gateway. When both `base-url`
-and the request path carry `/v1`, the relay deduplicates the overlapping
-`/v1/v1` segment. Comments use `#` or `//`, semicolons are optional, and values
-may be unquoted or single-/double-quoted.
+Google Gemini's OpenAI-compatible endpoint, and OpenAI-compatible corporate
+gateways), `anthropic`, and `openai`. Native `anthropic` defaults `base-url` to
+`https://api.anthropic.com` (injecting `X-Api-Key`), and native `openai`
+defaults `base-url` to `https://api.openai.com/v1` (injecting
+`Authorization: Bearer`); either accepts an optional `base-url` override for a
+corporate gateway. For `openai` and `openai-compatible` profiles whose
+`base-url` includes a path (such as `/v1`, `/openai/v1`, or Google Gemini's
+`/v1beta/openai`), the relay strips the router's single synthetic `/v1` prefix
+so `/chat/completions` appends directly to the configured path; for `anthropic`,
+it deduplicates only an overlapping `/v1/v1` segment. Comments use `#` or `//`,
+semicolons are optional, and values may be unquoted or single-/double-quoted.
 <!-- source: internal/component/cli/client/ai_config.go -- parseProfileBlock, tokenizeAIConfig, aiDefaultAnthropicBaseURL, aiDefaultOpenAIBaseURL -->
-<!-- source: internal/component/cli/sshclient/ai_relay.go -- injectAIAPIKey, rewriteAIRelayURL, IsSupportedAIProvider -->
+<!-- source: internal/component/cli/sshclient/ai_relay.go -- injectAIAPIKey, rewriteAIRelayURL, shouldStripLeadingV1, IsSupportedAIProvider -->
 <!-- source: internal/component/ai/runner/providers.go -- registerDefaultProviders -->
 
 | Key | Required | Rules and behavior |
@@ -210,6 +220,100 @@ may be unquoted or single-/double-quoted.
 | `profile <name> api-key-env` | No | Valid POSIX environment variable name (`[A-Za-z_][A-Za-z0-9_]*`). Read only on the laptop and sent as `X-Api-Key: <value>` for `anthropic` or `Authorization: Bearer <value>` for `openai` and `openai-compatible`. |
 <!-- source: internal/component/cli/client/ai_config.go -- parseAIBlock, parseProfileBlock, validateAIConfigCrossRefs, validateAPIKeyEnv, validateAIModel, parseAndValidateAIBaseURL, aiDefaultAnthropicBaseURL, aiDefaultOpenAIBaseURL -->
 <!-- source: internal/component/cli/sshclient/ai_relay.go -- injectAIAPIKey, IsSupportedAIProvider -->
+
+## Getting an API Key
+
+Cloud profiles store only the **name** of a laptop environment variable in
+`api-key-env`, never the key itself. Create the key in the vendor's developer
+console, export it in your shell on the laptop, and keep `~/.config/ze/ai.conf`
+at mode `0600`.
+
+### OpenAI
+
+1. Sign in to the OpenAI developer platform and open
+   [API Keys](https://platform.openai.com/settings/organization/api-keys).
+2. Add API credit or check your spend limit under
+   [Billing](https://platform.openai.com/settings/organization/billing/overview).
+   API billing is separate from a ChatGPT Plus/Pro subscription; you can disable
+   auto-recharge and cap monthly spend.
+3. Click **Create new secret key**, copy it once, and export it on your laptop:
+
+```bash
+export OPENAI_API_KEY="sk-proj-..."
+```
+
+4. Use `type openai` in `~/.config/ze/ai.conf` (default `base-url` is
+   `https://api.openai.com/v1`, so `base-url` can be omitted).
+
+### Google Gemini (Google AI Studio)
+
+1. Sign in to [Google AI Studio](https://aistudio.google.com/apikey) (separate
+   from consumer Google AI Pro / Gemini subscriptions).
+2. Click **Create API key**, choose or create a Google Cloud project, and copy
+   the key.
+3. Gemini offers a rate-limited free tier and pay-as-you-go Cloud Billing.
+   Export the key on your laptop:
+
+```bash
+export GEMINI_API_KEY="..."
+```
+
+4. Configure `type openai-compatible` with
+   `base-url "https://generativelanguage.googleapis.com/v1beta/openai"` and a
+   Gemini model such as `gemini-2.5-flash` (see the `google-gemini` profile
+   above).
+
+### Anthropic (Claude)
+
+1. Sign in to the
+   [Anthropic Console](https://console.anthropic.com/settings/keys) (separate from
+   your consumer `claude.ai` subscription).
+2. Add API credit under Billing and click **Create Key**.
+3. Export the key on your laptop:
+
+```bash
+export ANTHROPIC_API_KEY="sk-ant-..."
+```
+
+4. Use `type anthropic` in `~/.config/ze/ai.conf` (default `base-url` is
+   `https://api.anthropic.com`, so `base-url` can be omitted).
+
+### Local or On-Prem LLM (No API Key)
+
+Tools such as Ollama, llama.cpp, or an unauthenticated internal vLLM instance
+need no cloud account or API key. Set `type openai-compatible`, point
+`base-url` at `http://127.0.0.1:11434/v1` (or your internal server), and omit
+`api-key-env`.
+
+Connecting `ze cli` over an out-of-band (OOB) management network (dedicated
+management VRF support is coming) to a local LLM on your laptop (`127.0.0.1`)
+or an internal OOB LLM server keeps all AI traffic off production interfaces and
+off the public internet.
+
+## Subscription Plans vs API Keys (Choosing the Right Mode)
+
+Ze supports two distinct ways to pair an AI model with a router. Choose the
+mode that matches both your billing model and your network topology:
+
+| Mode | Auth & billing | How it connects | Best for |
+|------|----------------|-----------------|----------|
+| **Local AI agent with a subscription plan** (`ze create agent skill` + Claude Code, Codex CLI, Gemini CLI, OpenCode, or Pi) | Consumer OAuth login (Claude Pro/Max, ChatGPT Plus/Pro, Google AI Pro) — no separate API key needed | External agent runs on your workstation and calls local `ze` or connects inbound over MCP / SSH exec | Lab and dev work using an existing monthly plan, where your workstation can reach Ze directly |
+| **SSH-forwarded assistant with a cloud API key** (`ze cli` + `ze_ai`) | Static pay-per-token API key (`OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`) exported on the laptop | Reverse SSH channel (`ze-ai-forward@ze-software.com`) inside one authenticated `ze cli` session | Air-gapped routers where you want zero router config, keys, internet, or extra ports, plus staging-only edits, `[y/N]` confirmation, RBAC, and audit logs |
+| **SSH-forwarded assistant with a local / on-prem LLM** (`ze cli` + `ze_ai` + Ollama / llama.cpp / vLLM) | No account, no API key, no per-token cloud cost | Same reverse SSH channel back to `127.0.0.1` or an internal management-network server | Strict air-gapped or data-sovereignty environments where router output must never leave your laptop or management network |
+
+### Why consumer subscription plans cannot back SSH forwarding directly
+
+OpenAI, Anthropic, and Google do **not** issue static API keys from consumer
+web subscriptions (ChatGPT Plus/Pro, Claude Pro/Max, or Google AI Pro). Those
+plans authenticate through short-lived OAuth tokens restricted to each vendor's
+own apps and official coding CLIs. Because Ze's SSH relay uses the vendors'
+standard server-to-server HTTP APIs with static `api-key-env` credentials
+(`Authorization: Bearer` or `X-Api-Key`), use either:
+
+- `ze create agent skill` (see [Use Ze with an AI agent](ai-agent.md)) to use an
+  existing consumer subscription plan from outside the router, or
+- a pay-as-you-go API key from OpenAI, Google AI Studio, or Anthropic — or a
+  local model via Ollama — with SSH forwarding.
 
 ## `ze cli` Flags
 
@@ -451,7 +555,14 @@ constrains the laptop's `base-url`.**
 |--------------|------------------------|-------------|
 | Local laptop LLM (`type openai-compatible` on `127.0.0.1`) | Stays inside the laptop's loopback interface | Air-gapped troubleshooting with Ollama / llama.cpp |
 | Internal OOB corporate LLM (`type openai-compatible`, or `openai`/`anthropic` with gateway `base-url`) | Stays on the internal management network | Shared on-prem vLLM / LiteLLM / enterprise proxy |
-| Cloud LLM (`type anthropic` or `type openai`, default `base-url`) | Leaves the air-gapped enclave via the laptop to a third-party cloud API | Only where policy permits sending router state to that vendor |
+| Cloud LLM (`type anthropic`, `type openai`, or Google Gemini via `type openai-compatible`) | Leaves the air-gapped enclave via the laptop to a third-party cloud API | Only where policy permits sending router state to that vendor |
+
+To keep the AI connection isolated, connect `ze cli` over a dedicated
+out-of-band (OOB) management network (dedicated management VRF support is
+coming) and point the laptop profile at a local laptop LLM (`127.0.0.1`) or an
+internal OOB LLM server. Prompts and router state then stay strictly inside the
+OOB management plane and never cross production/transit interfaces or the
+public internet.
 
 Organizations enforcing strict data-egress rules should control allowed
 endpoints via laptop/proxy egress policy or disable `request ai` on routers

@@ -81,10 +81,13 @@ File permissions must be owner-only (`0600`). Supported profile types are
 `openai-compatible`, `anthropic` (default `base-url "https://api.anthropic.com"`,
 injecting `X-Api-Key`), and `openai` (default
 `base-url "https://api.openai.com/v1"`, injecting `Authorization: Bearer`); both
-native types accept an optional corporate gateway `base-url` override, and the
-relay deduplicates overlapping `/v1/v1` segments.
+native types accept an optional corporate gateway `base-url` override. For
+`openai` and `openai-compatible` profiles whose `base-url` includes a path
+(such as `/v1`, `/openai/v1`, or Google Gemini's `/v1beta/openai`), the relay
+strips the router's single synthetic `/v1` prefix; for `anthropic`, it
+deduplicates only an overlapping `/v1/v1` segment.
 <!-- source: internal/component/cli/client/ai_config.go -- loadAIConfigFile, parseProfileBlock, aiDefaultAnthropicBaseURL, aiDefaultOpenAIBaseURL -->
-<!-- source: internal/component/cli/sshclient/ai_relay.go -- injectAIAPIKey, rewriteAIRelayURL, IsSupportedAIProvider -->
+<!-- source: internal/component/cli/sshclient/ai_relay.go -- injectAIAPIKey, rewriteAIRelayURL, shouldStripLeadingV1, IsSupportedAIProvider -->
 
 ```text
 ai {
