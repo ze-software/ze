@@ -343,9 +343,9 @@ still tells the author to fill `Work Not Done`, which closure owes anyway.
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Commit code to a check | The change-set seam; the check returns text or an error | No |
-| Feature tooling to RFC tooling | The feature package already imports the RFC package | No |
-| Commit code to RFC figures | The commit package already imports the RFC package; the tree is exported for reading and removed afterwards | No |
+| Commit code to a check | The change-set seam; the check returns text or an error | Yes: `judgeChange` in `internal/le/rfc/change.go` and in `internal/le/feature/change.go`, reached by the `TestCreate...` tests |
+| Feature tooling to RFC tooling | The feature package already imports the RFC package | Yes: `judgeDeclarations` calls `rfc.AccountFor` and `rfc.CommitLeaves` |
+| Commit code to RFC figures | The commit package already imports the RFC package; the tree is exported for reading and removed afterwards | Yes: `internal/le/commit/rfcgaps.go`; `judgeGapCommit` in its test fails on an export left behind |
 
 ### Changed-Wire Census
 
@@ -374,22 +374,22 @@ still tells the author to fill `Work Not Done`, which closure owes anyway.
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | |
-| No unintended coupling (components stay isolated) | No | |
-| No duplicated functionality (extends existing, does not recreate) | No | |
-| Zero-copy preserved where applicable (refs, not copies) | No | |
-| Registration over hardcoding, outbound | No | |
-| Registration over hardcoding, inbound | No | |
+| No bypassed layers (data flows through the intended path) | Yes | Every judge reads the commit through `changecheck.Change`, never the working tree (`CommitLeaves`) |
+| No unintended coupling (components stay isolated) | Yes | `internal/le/feature` asks `rfc.AccountFor`, and `internal/le/commit` asks `feature.OwnersOf` and `rfc.JudgeGaps`; no cycle, and nothing shipped changes |
+| No duplicated functionality (extends existing, does not recreate) | Yes | `newSummaryOwes`, `lostRequirementIDs`, `leftGatedLevels` and `rowOwes` serve the whole-tree check and the commit |
+| Zero-copy preserved where applicable (refs, not copies) | N/A | No wire code |
+| Registration over hardcoding, outbound | Yes | Checks 1, 2a, 4 and 5 run behind the two names registered with `changecheck.Register` |
+| Registration over hardcoding, inbound | Yes | A new plugin, declaration or summary is found from the tree. `registrantParents` names the three parent directories, not their children |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Every shipped plugin and component directory that ships a feature has a package `init` function or a YANG module somewhere below it | Measured above: four directories have none, and all four are internal infrastructure | A new plugin escapes check 2a | `TestEveryShippedPluginDirectoryRegisters` | unvalidated |
-| A-2 | The figures can be derived from an exported tree with no generated file present | GitHub CI runs `./le rfc check` from a clean checkout | The closure gate cannot judge | A test that derives one row's state from an export | unvalidated |
-| A-3 | One closure with RFC gaps costs seconds, not minutes | `./le rfc tree profile dns` derives the whole corpus in 5.8 seconds | The gate slows closures | Timing on a real closed spec | unvalidated |
-| A-4 | The parsers can judge text rather than a path on disk | `ParseMeta` and `ParseSummaryText` take text; the sign-off parser reads a path | The sign-off parser is split into a read and a parse | Unit test over carried text | unvalidated |
+| A-1 | Every shipped plugin and component directory that ships a feature has a package `init` function or a YANG module somewhere below it | Measured above: four directories have none, and all four are internal infrastructure | A new plugin escapes check 2a | `TestEveryShippedPluginDirectoryRegisters` | validated |
+| A-2 | The figures can be derived from an exported tree with no generated file present | GitHub CI runs `./le rfc check` from a clean checkout | The closure gate cannot judge | `TestCreateRefusesAClosureLeavingANamedGapOpen`, which derives one row's state from an export | validated |
+| A-3 | One closure with RFC gaps costs seconds, not minutes | `./le rfc tree profile dns` derives the whole corpus in 5.8 seconds | The gate slows closures | Timing on a real open spec: 13 seconds | validated |
+| A-4 | The parsers can judge text rather than a path on disk | `ParseMeta` and `ParseSummaryText` take text; the sign-off parser reads a path | The sign-off parser is split into a read and a parse | `TestAccountForEachState`, over carried text | validated |
 | A-5 | The comment shape names a claim about the RFC's text, not incidental prose | 7,191 comments of this shape in the shipped trees today; RFC 2119 wording and RFC 3339 timestamps are written without a section | A refusal on prose | The replay of AC-10 | validated: 15 refusals, each a comment on code that follows the RFC |
 
 ### Risks
@@ -712,17 +712,9 @@ change after its run.
 ## Known Limitations
 - A spec that changes only `internal/component/bgp/reactor` and is tagged `daemon` still passes. Declarations of three components name that directory, so no single owner exists.
 - The 52 RFCs already cited with no summary, and the directories already registered with no declaration, are not refused and not repaired here. The request excludes existing debt.
-- The tiles' `capabilities` and `limitations` text stays hand-written (Choice C-2).
+- The tiles' `capabilities` and `limitations` text stays hand-written (Choice C-2, "Work Not Done").
 - A new address family under `internal/component/bgp/plugins/nlri`, or a new command under `internal/component/bgp/plugins/cmd`, is not judged by check 2a, because `nlri` and `cmd` are the direct children.
 - The replay of AC-10 covers the citation, summary, directory and declaration checks. It does not cover the scope records, which did not exist in history, the lost rows of another publisher's summary, check 2b, which was measured over the 24 comparable specs, or check 3, which was measured over the 34 closed specs that named gaps. Unit tests and tests through `Create` prove those.
-
-## Review Gate
-
-Filled by `/ze-close` before closure.
-
-### Run 1 (initial)
-| # | Severity | Finding | Location | Status |
-|---|----------|---------|----------|--------|
 
 ## Checklist
 
@@ -764,3 +756,180 @@ Filled by `/ze-close` before closure.
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script
+
+## Implementation Summary
+
+The code landed in `1943d59897`, `ca54fab155` and `f175ba1cee`, and the fixes of
+review pass 3 in `81093137bb`.
+
+### What Was Implemented
+- `./le commit create` refuses the five drifts of the Task. Checks 1 and 4 join the registered `rfc check` (`judgeChange`, `internal/le/rfc/change.go`). Checks 2a and 5 are the registered `feature check` (`judgeChange`, `internal/le/feature/change.go`). Check 2b is in `specSubsystemRefusal`, and check 3 is `rfcGapsRefusal` (`internal/le/commit/rfcgaps.go`).
+- `AccountFor` (`internal/le/rfc/account.go`) answers whether an RFC is accounted for, from what the commit leaves.
+- `./le rfc scope` writes Thomas's scope decision and its receipt. `./le rfc check` judges the form of every record.
+
+### Bugs Found/Fixed
+- `./le rfc check` called a source text it could not read absent. It now answers that it could not run: `TestUnreadableSourceTextIsAnError`.
+- The check that binds a new decision page to changed shipped code missed five shipped source trees: `TestShippedTreesHoldWhatShippedCodeImports`, `TestDecisionPageCheckCoversTheAddedTrees`.
+
+### Documentation Updates
+- `docs/contributing/committing.md`, `docs/contributing/feature-maturity.md`, `docs/contributing/rfc-conformance-gates.md`, `docs/contributing/spec-workflow.md`, `docs/architecture/README.md`, `ai/patterns/plugin.md`, `ai/patterns/registration.md`, `ai/skills/ze-rfc.md`, `standards/rfc/README.md`, `standards/rfc/scope/README.md`.
+- The recorded `./le doc check links` run ends with "every path reference resolves".
+
+### Deviations from Plan
+- Check 2a also accepts a renamed directory that was already undeclared (review finding code-2). AC-3 does not list that survivor.
+- Check 4 also judges the lost rows of a summary under `standards/<publisher>/short/` (`judgePublisherSummaries`, review finding code-6).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | The owner of a directory was its longest declared path | `features/plugins.md` names a whole plugin directory and covers no plugin below it | Review pass 1, code-1 | `holdsDirectory` applies the rule of check 2a |
+| approach | The fix for code-4 let a gap of any uncounted summary close | Only a numbered RFC needs Thomas's record to become uncounted | Review pass 2, r2-1 | The exemption is asked only of a numbered RFC |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| 1, a new citation | Done | `internal/le/rfc/citation_commit.go` `judgeCitations` | |
+| 2, a new directory, and a spec's Subsystem | Done | `internal/le/feature/change.go` `judgeDirectories`; `internal/le/commit/specsubsystem.go` `specOwnerRefusals` | |
+| 3, a closure with an open gap | Done | `internal/le/commit/rfcgaps.go` `rfcGapsRefusal` | |
+| 4, a summary leaving the count | Done | `internal/le/rfc/summary_commit.go` `judgeSummaries`; `internal/le/rfc/publisher_commit.go` `judgePublisherSummaries` | |
+| 5, a declaration's new RFC | Done | `internal/le/feature/change.go` `judgeDeclarations` | |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestCreateRefusesANewCitationOfAnUnaccountedRFC` | |
+| AC-2 | Done | `TestCreateAcceptsACitationWithItsScopeRecord`, `TestScopeWritesTheRecordAndItsReceipt` | |
+| AC-3 | Done | `TestCreateRefusesANewPluginNoFeatureCovers` | |
+| AC-4 | Done | `TestCreateRefusesASpecTaggedAgainstItsOwner` | |
+| AC-5 | Done | `TestCreateRefusesAClosureLeavingANamedGapOpen` | |
+| AC-6 | Done | `TestCreateRefusesASummaryLeavingThePublishedCount`, `TestNewSummaryIsJudgedAsTheWholeTreeJudgesIt`, `TestAnotherPublishersSummaryLosingARowIsRefused` | |
+| AC-7 | Done | `TestCreateRefusesAFeatureListingAnUnaccountedRFC` | |
+| AC-8 | Done | `TestCitationJudgeReadsTheCarriedHunks`, `TestFeatureAndOwnerChecksJudgeTheCarriedHunks`, `TestGapRowJudgesTheCarriedHunks` | |
+| AC-9 | Done | `TestRFCCheckAnswersExitThreeOnAnUnreadableParent`, `TestFeatureAndOwnerChecksAnswerExitThreeOnAnUnreadableParent`, `TestAnUnreadableCorpusIsNoAcceptance` | |
+| AC-10 | Done | "Replay over history" above | |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| All 37 unit tests of the plan | Done | `internal/le/{rfc,feature,commit,hookruntime,doc/consistency}` | Each name was found as a function in those packages |
+| The six `TestCreate...` tests of the Wiring Test table | Done | `rfcjudges_test.go`, `rfcgaps_test.go`, `feature_gate_test.go` in `internal/le/commit` | |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| The six declared directories | Done | `internal/le/spec/path/closure.go` changed beside them: it holds the closure rule that the gap gate shares |
+
+### Audit Summary
+- **Total items:** 5 requirements, 10 acceptance criteria, 37 unit tests
+- **Done:** all
+- **Partial:** none
+- **Skipped:** none
+- **Changed:** two, recorded in Deviations
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| `./le commit create` refuses the drift when it is introduced | Tests through `Create`, and a replay over history | The six `TestCreate...` tests compare the whole refusal. The replay refuses the 15 commits measured before the work, 19 that broke the rules for directories and declarations, and the one move of the whole RFC store |
+| Existing debt is never judged | Tests with the debt at the parent | `TestCitationJudgesOnlyAnRFCTheParentDoesNotCite`, `TestSummaryRefusesOnlyNewProblemKinds`, `TestSpecOwnerComparisonAdmitsWhatTheParentHeld` |
+| Each refusal names the exact fix | Whole-message comparison, and review | The refusal tests compare whole messages, and review pass 4 read the repairs r3-2 had found wrong and found that they hold |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| The tiles' `capabilities` and `limitations` text derived from the declarations | Choice C-2: it changes website wording, which the rulings of `website/AI.md` govern. It was presented to Thomas as the way the work goes unless he objects, and his answer does not mention it | `plan/post-release/engineering/spec-commits-keep-website-counts-honest-tile-text.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | recorded with `./le spec review record`, verdict CLEAN, over the Go files of the four commits |
+| `./le spec review check` | run after the record, and again by `./le commit create` on the closure |
+| Rounds | 4 |
+| Reviewer lenses used | logic, wiring, edge cases, security, spec conformance, tests, documentation |
+
+### Findings fixed
+
+Pass 1 found 1 BLOCKER, 11 ISSUEs and 9 NOTEs. Pass 2 found 2 ISSUEs and 3 NOTEs.
+
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-1 | BLOCKER | A spec for most BGP plugins was told to write `daemon` | `internal/le/feature/owner.go` | `holdsDirectory` |
+| code-2 | ISSUE | Renaming a directory already undeclared was refused as new | `internal/le/feature/change.go` | `retiredDirectories`, `movedFrom` |
+| code-3 | ISSUE | An `RFCs` entry moved between two declarations was refused as added | `internal/le/feature/change.go` | `droppedRFCs` |
+| code-4 | ISSUE | A spec could not close once its RFC was ruled out of scope | `internal/le/rfc/gapitems.go` | `gapCorpus.uncounted` |
+| code-5 | ISSUE | MUST rows lowered to SHOULD left the count | `internal/le/rfc/summary_commit.go` | `loweredLevels` |
+| code-6 | ISSUE | A gap in another publisher's contract could be dropped in two commits | `internal/le/rfc/publisher_commit.go` | `judgePublisherSummaries` |
+| code-7 | ISSUE | The summary judge restated the whole-tree rules | `internal/le/rfc/check_ratchets.go` | One shared rule each, called by both |
+| code-8 | ISSUE | A misspelled `RFCs` entry answered exit 3 | `internal/le/feature/change.go` | `misspelledRefusal` |
+| code-9 | ISSUE | A profile of the wrong kind was not told apart | `internal/le/rfc/meta.go` | `checkAggregateKind` |
+| spec-1 | ISSUE | No test drove `./le rfc scope` through its action | `internal/le/rfc/scope_test.go` | Tests through the action |
+| spec-2 | ISSUE | Three pages were wrong or incomplete | the contributor pages | The pages of Documentation Updates |
+| spec-3, r2-2 | ISSUE | AC-10 had no evidence about the finished checks | this spec | The replay table, run again on the finished code |
+| r2-1 | ISSUE | A gap in a contract closed by marking its summary uncounted | `internal/le/rfc/gapitems.go`, `summary_commit.go` | The exemption is asked only of a numbered RFC |
+
+### Run 4: clean
+
+An independent reviewer read the fixes of passes 2 and 3 at their producers: 0 BLOCKER, 0 ISSUE, r3-1 and r3-2 resolved.
+
+| # | Severity | Finding | Location | Status |
+|---|----------|---------|----------|--------|
+| r4-1, r4-2 | NOTE | `ai/skills/ze-rfc.md` and three texts about a dropped row did not name the new cases | the pages, and the header of `publisher_commit.go` | fixed |
+| r4-3 | NOTE | The commit accepts an `out-of-scope` reason with no date, and an empty `backlog` summary moved out of scope with Thomas's record. `./le rfc check` refuses both | `internal/le/rfc/summary_commit.go` `unenrolledSummary` | recorded |
+
+### Run 3
+
+| # | Severity | Finding | Location | Status |
+|---|----------|---------|----------|--------|
+| r3-1 | ISSUE | Removing the whole summary of a draft or a contract kept in `standards/rfc/short/` is refused by no judge. `removedSummary` accepts every stem that is no numbered RFC, and `judgePublisherSummaries` skips a stem whose only home is the RFC store. A gap in it can then be dropped from a spec's row, because no summary lists it | `internal/le/rfc/summary_commit.go` `judgeSummaries`, `removedSummary` | fixed: `judgePublisherSummaries` judges that removal by its rows. A draft replaced by its published RFC therefore owes `Retired` paragraphs, as any dropped row does |
+| r3-2 | ISSUE | For a new summary in an uncounted state with no gated row, the refusal offers `out-of-scope` without listing the obligations first. `checkOutOfScope` refuses that summary, so following the message turns `./le rfc check` red | `internal/le/rfc/summary_commit.go` `unenrolledSummary` | fixed: the message lists the obligations first, and a new empty `out-of-scope` summary is refused |
+| r3-3 | NOTE | `uncountedState` reads the Meta table alone, and `AccountFor` also asks whether the profile exists. They can disagree only over existing debt | `internal/le/rfc/summary_commit.go`, `account.go` | recorded |
+| r3-4 | NOTE | A summary broken at the parent can be repaired into `backlog` with no refusal. `./le rfc check` reports it | `internal/le/rfc/summary_commit.go` | recorded |
+| r3-5 | NOTE | A run that is killed can leave `tmp/commit-gaps-*` behind | `internal/le/commit/rfcgaps.go` `exportTree` | recorded |
+
+## Pre-Commit Verification
+
+The test runs are those of 2026-12-21 over the code after the last fix.
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/le/commit/`: `feature_gate_test.go`, `rfcgaps.go`, `rfcgaps_test.go`, `rfcjudges_test.go` | Yes | `ls -l` lists each, 11,150 to 23,308 bytes |
+| `internal/le/feature/`: `change.go`, `change_test.go`, `owner.go`, `owner_test.go` | Yes | `ls -l` lists each, 2,015 to 24,183 bytes |
+| `internal/le/rfc/`: `account.go`, `account_test.go`, `change.go`, `check_scope.go`, `citation_commit.go`, `citation_commit_test.go`, `gapitems.go`, `gapitems_test.go`, `leaves.go`, `publisher_commit.go`, `publisher_commit_test.go`, `scope.go`, `scope_commit.go`, `scope_test.go`, `summary_commit.go`, `summary_commit_test.go` | Yes | `ls -l` lists each, 2,263 to 28,950 bytes |
+| `internal/le/doc/consistency/shippedtrees_test.go`, `standards/rfc/scope/README.md` | Yes | `ls -l`: 5,497 and 1,515 bytes |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1, AC-2, AC-5, AC-8, AC-9 | The named tests pass | Both packages in full, split by test name: `internal/le/commit` 53.918s and 217.731s, `internal/le/rfc` 125.399s, 274.865s and 57.349s, every part exit 0 |
+| AC-3, AC-4, AC-7 | The named tests pass | `ok github.com/ze-software/ze/internal/le/feature 11.721s`; the `commit` run above |
+| AC-6 | The named tests pass | The same `rfc` and `commit` runs |
+| AC-10 | The replay was read | the table "Replay over history" |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `./le commit create`, all six rows | none planned (Functional Tests) | Each test was read: it calls `Create` over a temporary repository and compares the refusal |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestEveryShippedPluginDirectoryRegisters` walks the real tree; it is in the green `feature` run |
+| A-2 | confirmed | `TestCreateRefusesAClosureLeavingANamedGapOpen` derives a row's state from an exported tree that holds no generated file |
+| A-3 | confirmed | `./le commit create dry-run` of an edit that drops RFC5882-4.4-1 from its real spec was refused in 13 seconds, export and figures included |
+| A-4 | confirmed | `AccountFor` reads the summary, the sign-off and the source text through the commit's readers; `TestAccountForEachState` gives it carried text |
+| A-5 | confirmed | The replay: 15 refusals, each a comment on code that follows the RFC |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `committing.md`, the check table and the gap gate | `judgeChange` in both packages, `rfcGapsRefusal` | Yes |
+| `rfc-conformance-gates.md`, what a commit is refused for | `unenrolledSummary`, `lostRequirements`, `judgeScopeRecords` | Yes |
+| `feature-maturity.md`, what a commit is refused for | `judgeDirectories`, `judgeDeclarations` | Yes |
+| `spec-workflow.md`, the receipt | `writeScope` | Yes |
+| No `ze` command, config, API, wire or plugin change | The three commits change Go only under `internal/le` | Yes |
