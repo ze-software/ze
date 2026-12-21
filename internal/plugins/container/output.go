@@ -6,6 +6,10 @@
 package container
 
 import (
+	"bytes"
+	"errors"
+	"io"
+	"log/slog"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,6 +17,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 )
+
+// outputReadBytes is the size of one read from a container's pipe.
+const outputReadBytes = 32 << 10
 
 // outputStream names the standard stream a row of output came from. Zero is
 // reserved and names no stream, so a row nobody filled never reads as one.
@@ -251,4 +258,79 @@ func quotedLine(line string) string {
 		return line
 	}
 	return line[:runeCut([]byte(line[:endedOutputLineBytesMax]))] + "..."
+}
+
+// copyOutputLines reads source to its end and adds one row of stream to
+// buffer for each line, without its line end. A line longer than
+// outputLineBytesMax is added as several rows, cut at character boundaries,
+// and a last line with no line end is added at the end of the stream.
+func copyOutputLines(source io.Reader, buffer *outputBuffer, stream outputStream) error {
+	return copyOutputLinesWithMode("", source, buffer, stream, logModeBuffer, nil)
+}
+
+// emitOutputLine dispatches one sanitized, length-bounded line according to
+// the container's log mode.
+func emitOutputLine(name string, buffer *outputBuffer, stream outputStream, line string, mode logMode, log *slog.Logger) {
+	switch mode {
+	case logModeBuffer, logModeUnspecified:
+		if buffer != nil {
+			buffer.add(stream, line)
+		}
+	case logModeSystem:
+		if buffer != nil {
+			buffer.add(stream, line)
+		}
+		if log != nil {
+			log.Info("container output", "name", name, "stream", stream.String(), "line", line)
+		}
+	case logModeNone:
+		return
+	}
+}
+
+// copyOutputLinesWithMode drains source according to mode: buffer keeps the
+// newest 1 MiB in memory, system also logs each sanitized line via log, and
+// none discards all bytes without buffering or logging.
+func copyOutputLinesWithMode(name string, source io.Reader, buffer *outputBuffer, stream outputStream, mode logMode, log *slog.Logger) error {
+	if mode == logModeNone {
+		_, err := io.Copy(io.Discard, source)
+		return err
+	}
+	chunk := make([]byte, outputReadBytes)
+	pending := make([]byte, 0, outputLineBytesMax)
+	for {
+		count, readErr := source.Read(chunk)
+		data := chunk[:count]
+		for len(data) > 0 {
+			line, rest, complete := bytes.Cut(data, []byte{'\n'})
+			room := outputLineBytesMax - len(pending)
+			if len(line) > room {
+				pending = append(pending, line[:room]...)
+				cut := runeCut(pending)
+				emitOutputLine(name, buffer, stream, outputText(pending[:cut]), mode, log)
+				// What follows the cut, at most the start of one character,
+				// opens the next row.
+				pending = append(pending[:0], pending[cut:]...)
+				data = data[room:]
+				continue
+			}
+			pending = append(pending, line...)
+			if !complete {
+				break
+			}
+			emitOutputLine(name, buffer, stream, outputText(pending), mode, log)
+			pending = pending[:0]
+			data = rest
+		}
+		if readErr == nil {
+			continue
+		}
+		if len(pending) > 0 {
+			emitOutputLine(name, buffer, stream, outputText(pending), mode, log)
+		}
+		if errors.Is(readErr, io.EOF) {
+			return nil
+		}
+		return readErr
+	}
 }

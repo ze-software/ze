@@ -147,7 +147,7 @@ way back.
   → Constraint: `RunBootEffects` calls each effect in line, before the daemon starts its manager, so an effect that mounts, writes or resizes holds Ze's start; that work runs after the effect returns.
 - [ ] `internal/component/plugin/server/startup_autoload.go`, the reason kinds `config-path`, `family`, `dependency`, `config-need`, `data-plane`
   → Constraint: an engine starts only for one of those reasons or for a written bus endpoint block; none of them is the presence of ONIE on the disk, so the design starts no engine.
-- [ ] `plan/post-release/features/spec-appliance-perm-grows-at-install.md`, "Decisions taken" (D-1 to D-3) and "Growing the filesystem: the approaches"
+- [ ] `spec-appliance-perm-grows-at-install` (closed in 9b6e1bc6eb), "Decisions taken" (D-1 to D-3) and "Growing the filesystem: the approaches"
   → Decision: the owner ruled growth at install; a device not grown at install grows only on `request system storage grow`, which `ze doctor` names under `doctor-storage-not-grown`; a growth step that fails at install finishes the install and is reported on the booted device.
 
 **Key insights:**

@@ -158,16 +158,16 @@ func QuotaFeatureArgs() []string {
 	return []string{"-Q", ProjectQuotaType}
 }
 
-// MountOptionArgs answers the half of the quota step that stores the
+// mountOptionArgs answers the half of the quota step that stores the
 // project-quota mount option in the superblock (tune2fs(8), "-E mount_opts").
-func MountOptionArgs() []string {
+func mountOptionArgs() []string {
 	return []string{"-E", "mount_opts=" + MountOption}
 }
 
 // QuotaStepArgs answers the whole quota step, without the filesystem file,
 // which the caller appends.
 func QuotaStepArgs() []string {
-	return append(QuotaFeatureArgs(), MountOptionArgs()...)
+	return append(QuotaFeatureArgs(), mountOptionArgs()...)
 }
 
 // VerifySuperblock checks that sb holds every property required for the
