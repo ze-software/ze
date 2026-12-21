@@ -89,10 +89,6 @@ const (
 	containerStoreFillLayer    = `request container shell name app command "/ze-containerprobe fill /big 4194304"`
 	containerStoreFillVolume   = `request container shell name app command "/ze-containerprobe fill /data/big 2097152"`
 
-	codeContainerKernelQuotaUnavailable = "doctor-container-kernel-quota-unavailable"
-	codeContainerKernelQuotaUnknown     = "doctor-container-kernel-quota-unknown"
-	codeContainerStorageFull            = "doctor-container-storage-full"
-
 	containerStoreProbeBinary     = "ze-containerprobe"
 	containerStoreProbeRepository = "library/probe"
 	containerStoreProbeTag        = "latest"
@@ -103,6 +99,15 @@ const (
 	containerStorePhaseBoot2      = "boot 2"
 	containerStoreFetchTimeout    = 2 * time.Minute
 	containerStoreCmdTimeout      = 45 * time.Second
+)
+
+// The container plugin's doctor codes this proof reads.
+//
+// enumeration: exempt (this proof reads the three codes its capped store must clear or raise; the plugin's other codes report conditions the proof never sets up, and le does not link the plugin, whose code table is unexported)
+const (
+	codeContainerKernelQuotaUnavailable = "doctor-container-kernel-quota-unavailable"
+	codeContainerKernelQuotaUnknown     = "doctor-container-kernel-quota-unknown"
+	codeContainerStorageFull            = "doctor-container-storage-full"
 )
 
 // containerStoreLayerTime fixes the probe tar entry timestamp so repeated runs
