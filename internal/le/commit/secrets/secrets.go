@@ -64,6 +64,13 @@ var knownTokenPrefixes = [...]tokenPrefix{
 	{prefix: "sk_" + "live_", minTail: 20},
 }
 
+// knownExampleTokens lists published vendor documentation placeholders that
+// match a token prefix rule but are never live credentials. Split across
+// literals so this source file never triggers itself.
+var knownExampleTokens = map[string]bool{
+	"AK" + "IA" + "IOSFODNN7EXAMPLE": true,
+}
+
 // privateKeyHeaders lists PEM private-key markers split across literals so this
 // file never triggers itself.
 var privateKeyHeaders = [...]string{
@@ -398,7 +405,10 @@ func hasTokenPrefix(text, prefix string, minTail int) bool {
 			run++
 		}
 		if run >= minTail {
-			return true
+			token := rest[idx : idx+len(prefix)+run]
+			if !knownExampleTokens[token] {
+				return true
+			}
 		}
 		rest = tail[run:]
 	}

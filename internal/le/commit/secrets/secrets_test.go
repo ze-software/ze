@@ -201,3 +201,41 @@ func TestScanChangeAllowsVerbatimStandardPEMExampleButStillRefusesKeyFiles(t *te
 		t.Fatalf("expected refusal for real.pem under standards/rfc/full/, got none")
 	}
 }
+
+// VALIDATES: the official AWS IAM documentation placeholder is allowed while
+// any other token matching the AKIA prefix (alone or on the same line after
+// the placeholder) is still refused.
+// PREVENTS: false refusals when vendoring upstream AWS SDK documentation
+// without weakening API token detection.
+func TestScanChangeAllowsOfficialAWSExampleKeyAndStillRefusesRealAKIA(t *testing.T) {
+	exampleKey := "AK" + "IA" + "IOSFODNN7EXAMPLE"
+	realShaped := "AK" + "IA" + "1234567890ABCDEF"
+	change := changecheck.Change{
+		Paths:  []string{"vendor/example/doc.go", "vendor/example/real.go", "vendor/example/mixed.go"},
+		Before: memSide(nil),
+		After: memSide(map[string]string{
+			"vendor/example/doc.go":   "// " + exampleKey + " )\n",
+			"vendor/example/real.go":  "key := \"" + realShaped + "\"\n",
+			"vendor/example/mixed.go": "// " + exampleKey + " " + realShaped + "\n",
+		}),
+	}
+	findings, err := ScanChange(change, nil)
+	if err != nil {
+		t.Fatalf("ScanChange error: %v", err)
+	}
+	sawReal, sawMixed := false, false
+	for _, f := range findings {
+		if f.Path == "vendor/example/doc.go" {
+			t.Errorf("official AWS doc example should be allowed, got: %+v", f)
+		}
+		if f.Path == "vendor/example/real.go" && strings.Contains(f.Err.Error(), "API token prefix detected") {
+			sawReal = true
+		}
+		if f.Path == "vendor/example/mixed.go" && strings.Contains(f.Err.Error(), "API token prefix detected") {
+			sawMixed = true
+		}
+	}
+	if !sawReal || !sawMixed {
+		t.Fatalf("want findings for real.go (%v) and mixed.go (%v), got: %+v", sawReal, sawMixed, findings)
+	}
+}
