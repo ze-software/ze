@@ -268,7 +268,7 @@ The goal: enforce per-instance writable layer and per-volume storage caps with L
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | Appliance `/perm` provides `metadata_csum` + `prjquota`-enabled ext4 | `docs/architecture/appliance/on-device-installer.md` (closed `5968aa892a` and `9b6e1bc6eb`), verified by `storage-grow-qemu.ci` reporting `project-quota: "enforced"` | Appliance caps cannot be enforced | Already confirmed on `main`; re-verified by `test/appliance/container-store-qemu.ci` | confirmed |
 | A-2 | `FS_IOC_FSGETXATTR` reads back the `ProjID` written by `AssignProject` even on non-empty folders | Linux `fs/ext4/ioctl.c` `ext4_ioctl_getxattr` (same ioctl `AssignProject` calls) | `ReadProject` could not recover a folder's ID across restarts | `TestReadProjectMatchesAssignedID` PASS (`15.77s`) in QEMU guest on `7.3.0-ze` | confirmed |
-| A-3 | Capped containers cannot bypass hard quota limits because `CAP_SYS_RESOURCE` is absent | `internal/plugins/container/config_grants.go` omits `CAP_SYS_RESOURCE` from `defaultCapabilities` and `capabilityAddNames` | Container could write past configured cap | Unit test on `config_grants.go` + `test/appliance/container-store-qemu.ci` | unvalidated |
+| A-3 | Capped containers cannot bypass hard quota limits because `CAP_SYS_RESOURCE` is absent | `internal/plugins/container/config_grants.go` omits `CAP_SYS_RESOURCE` from `defaultCapabilities` and `capabilityAddNames` | Container could write past configured cap | `TestNoCapSysResourceInContainerCapabilities` PASS and `./le test qemu container-store` PASS (`APPLIANCE-CONTAINER-STORE-QEMU: PASS`) | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
