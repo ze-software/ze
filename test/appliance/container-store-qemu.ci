@@ -1,0 +1,25 @@
+# End-to-end QEMU coverage of appliance container capped storage
+# (spec-container-8-capped-storage AC-1, AC-3, AC-4, AC-5; A-3).
+#
+# Drives internal/le/test/qemu/container_store.go, which builds a HOST ze,
+# cross-compiles ze-containerprobe, serves library/probe:latest from an
+# in-process ociregistry on 127.0.0.1:0 (AuthNone), builds an appliance image
+# seeded with a 2 MiB writable layer and 1 MiB volume for instance `app`, and
+# boots it twice on the same disk in QEMU.
+#
+# Boot 1 fetches `probe`, verifies `caps-enforced: true`, layer size 2097152,
+# volume size 1048576 / `in-use`, no `doctor-container-kernel-quota-*` findings,
+# quota-exceeded refusal when filling `/big` (4 MiB) and `/data/big` (2 MiB),
+# warning `doctor-container-storage-full`, and `clear container layer name app`.
+# Boot 2 verifies `caps-enforced: true`, `app` reaching `running`, and volume
+# `app`/`data` remaining `in-use` on the same disk image.
+#
+# Self-skips like appliance-container-qemu.ci: missing QEMU, sshpass,
+# e2fsprogs, go, or aarch64 UEFI firmware is a SKIP, and an unanswered guest is
+# a SKIP only under software emulation. Under kvm or hvf it is a FAIL. Both PASS
+# and SKIP exit 0.
+
+option=timeout:value=900s
+cmd=foreground:seq=1:exec=le test qemu container-store
+expect=exit:code=0
+expect=stdout:pattern=APPLIANCE-CONTAINER-STORE-QEMU: (PASS|SKIP)

@@ -1734,6 +1734,32 @@ The functional wrapper is `test/appliance/appliance-container-qemu.ci`.
 <!-- source: internal/le/test/qemu/containerboot.go -- ContainerBoot, containerSeedLines, judgeContainerDoctor -->
 <!-- source: test/appliance/appliance-container-qemu.ci -- container boot QEMU wrapper -->
 
+`./le test qemu container-store` proves ext4 project-quota enforcement on a
+booted appliance image (`spec-container-8-capped-storage` AC-1, AC-3, AC-4,
+AC-5; A-3). It builds a host `ze`, cross-compiles the static target-arch
+`ze-containerprobe`, serves it as `library/probe:latest` from an in-process
+`ociregistry` on `127.0.0.1:0` (`AuthNone`, avoiding a `127.0.0.1` bearer
+realm inside the guest), and boots a seeded image twice on the same disk.
+Boot 1 configures `docker.io` over HTTP mirroring `10.0.2.2:<port>` and
+instance `app` with `storage 2` (2 MiB) and `volume data` (`size 1`, 1 MiB),
+fetches `probe`, verifies `show container store | json` (`caps-enforced: true`
+and `size == 2097152`), `show container volume list | json` (`size == 1048576`,
+`state == "in-use"`), and no `doctor-container-kernel-quota-unavailable` or
+`doctor-container-kernel-quota-unknown` finding. It then runs
+`/ze-containerprobe fill /big 4194304` and
+`/ze-containerprobe fill /data/big 2097152` over SSH and requires non-zero
+exit status mentioning quota exceeded or `EDQUOT`, checks that
+`show doctor | json` warns under `doctor-container-storage-full`, and runs
+`clear container layer name app | json` (`cleared: true`, `restarted: true`).
+After stopping VM 1 cleanly, Boot 2 starts on the same disk image and verifies
+`caps-enforced: true`, `app` reaching `running`, and volume `app`/`data`
+remaining `in-use`. It shares the same self-skip contract as `container-boot`,
+and its functional wrapper is `test/appliance/container-store-qemu.ci`.
+
+<!-- source: internal/le/test/qemu/container_store.go -- ContainerStore, containerStoreSeed, judgeContainerStoreTotals, judgeContainerVolume, judgeQuotaDoctor, judgeQuotaDoctorHasStorageFull, judgeQuotaExceededOutput, judgeClearLayerAnswer -->
+<!-- source: internal/test/containerprobe/fill.go -- fillFile, runFill -->
+<!-- source: test/appliance/container-store-qemu.ci -- container capped-storage QEMU wrapper -->
+
 ## Writing Integration Tests
 
 ### Which test each Linux-only change needs

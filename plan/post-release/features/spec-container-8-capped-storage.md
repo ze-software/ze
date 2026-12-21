@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | containers |
 | Release reason | A post-release feature split from `spec-container-7-followup` (F-8). By the 2026-11-17 owner ruling, container storage caps were deferred post-release until `spec-appliance-perm-format` and `spec-appliance-perm-grows-at-install` landed. Both dependencies are now closed on `main` (`5968aa892a`, `9b6e1bc6eb`). |
 | RFC gaps | - |
 | Depends | - (`spec-appliance-perm-format`, closed in `5968aa892a`, and `spec-appliance-perm-grows-at-install`, closed in `9b6e1bc6eb`, provide the `metadata_csum` + `prjquota` persistent partition format and online growth) |
-| Phase | - |
+| Phase | 4/4 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | strongest tier |
@@ -267,7 +267,7 @@ The goal: enforce per-instance writable layer and per-volume storage caps with L
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | Appliance `/perm` provides `metadata_csum` + `prjquota`-enabled ext4 | `docs/architecture/appliance/on-device-installer.md` (closed `5968aa892a` and `9b6e1bc6eb`), verified by `storage-grow-qemu.ci` reporting `project-quota: "enforced"` | Appliance caps cannot be enforced | Already confirmed on `main`; re-verified by `test/appliance/container-store-qemu.ci` | confirmed |
-| A-2 | `FS_IOC_FSGETXATTR` reads back the `ProjID` written by `AssignProject` even on non-empty folders | Linux `fs/ext4/ioctl.c` `ext4_ioctl_getxattr` (same ioctl `AssignProject` calls) | `ReadProject` could not recover a folder's ID across restarts | Guest test in `internal/core/projquota` | unvalidated |
+| A-2 | `FS_IOC_FSGETXATTR` reads back the `ProjID` written by `AssignProject` even on non-empty folders | Linux `fs/ext4/ioctl.c` `ext4_ioctl_getxattr` (same ioctl `AssignProject` calls) | `ReadProject` could not recover a folder's ID across restarts | `TestReadProjectMatchesAssignedID` PASS (`15.77s`) in QEMU guest on `7.3.0-ze` | confirmed |
 | A-3 | Capped containers cannot bypass hard quota limits because `CAP_SYS_RESOURCE` is absent | `internal/plugins/container/config_grants.go` omits `CAP_SYS_RESOURCE` from `defaultCapabilities` and `capabilityAddNames` | Container could write past configured cap | Unit test on `config_grants.go` + `test/appliance/container-store-qemu.ci` | unvalidated |
 
 ### Risks

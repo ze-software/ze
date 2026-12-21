@@ -241,6 +241,7 @@ const usage = "usage: ze-containerprobe run | run-ignoring-stop | run-networked 
 	" | stopped-finding NAME SECONDS | limit-finding NAME CODE FIX SECONDS" +
 	" | process-limit-ok STORE NAME SECONDS | cpu-limit STORE NAME QUOTA_US" +
 	" | confined STORE NAME | networked STORE NAME ADDRESS GATEWAY MTU | host-end BRIDGE OWNER FILE" +
+	" | fill PATH BYTES" +
 	" | published ADDRESS PORT | refused ADDRESS PORT | blocked ADDRESS PORT | resp ADDRESS PORT [save|kept]" +
 	" | adopt CONFIG REPLACEMENT" +
 	" | fetch TYPED LISTED SECONDS | running NAME COMMAND | listed NAME REFERENCE | diagnose NAME" +
@@ -605,6 +606,8 @@ func main() {
 		if !confined(os.Args[2], os.Args[3]) {
 			os.Exit(1)
 		}
+	case "fill":
+		os.Exit(runFill(os.Args[2:]))
 	default:
 		os.Exit(runExtraMode(os.Args[1], os.Args[2:]))
 	}

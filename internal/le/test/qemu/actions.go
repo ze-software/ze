@@ -2,6 +2,7 @@
 // Detail: hugepages.go -- the proof this table reaches
 // Detail: mplsboot.go -- the appliance MPLS boot proof
 // Detail: containerboot.go -- the appliance container boot proof
+// Detail: container_store.go -- the appliance container capped-storage proof
 // Detail: hostname.go -- the appliance kernel host name proof
 // Detail: crashcapture.go -- the two kernel crash-capture proofs
 // Detail: run.go -- the host harness this table reaches
@@ -89,6 +90,12 @@ var actions = leaction.New(area,
 		" `show doctor | json` reports a diagnostics array with no cgroup-unavailable," +
 		" seal-copies-binary, or not-privileged container findings. Self-skips like vpp-hugepages",
 		Answer: runContainerBootHere},
+	leaction.Action{Verb: "container-store", Does: doesRun, Summary: "test appliance container storage quota enforcement", Why: "container writable-layer and volume project quotas, end to end: build an appliance" +
+		" with a capped container pulling ze-containerprobe from an in-process host registry," +
+		" verify caps-enforced, EDQUOT on writes past layer and volume caps," +
+		" doctor-container-storage-full, clear container layer, and survival across reboot." +
+		" Self-skips like vpp-hugepages",
+		Answer: runContainerStoreHere},
 	leaction.Action{Verb: "appliance-hostname", Does: doesRun, Summary: "test the appliance host name follows system host", Why: "the appliance's kernel host name follows `system host`, end to end: build an appliance whose" +
 		" seed adds `set system host cpe-lab`, boot it, assert `show host` reports cpe-lab, upload the same" +
 		" configuration with cpe-lab2 through the web UI and assert the name changes without a reboot, then boot an" +
@@ -379,6 +386,34 @@ func runContainerBootHere() (any, int) {
 	return report, 0
 }
 
+// runContainerStoreHere proves appliance container storage caps end to end,
+// over the checkout this command was run in.
+func runContainerStoreHere() (any, int) {
+	root, err := lepath.Root()
+	if err != nil {
+		leaction.ReportError(opererr.Wrap(err,
+			"cannot locate the repository root for the container-store proof",
+			"the proof builds the host binary and probe from the checkout",
+			"cd <ze-checkout> && ./le test qemu container-store"))
+		return nil, 1
+	}
+	report, err := newContainerStore(root).Run()
+	if err != nil {
+		leaction.ReportError(opererr.Wrap(err,
+			"the container-store QEMU proof did not finish",
+			"the image build, probe registry, or QEMU boot encountered an unexpected error",
+			"./le test qemu container-store"))
+		return report, 1
+	}
+	if report.Verdict == VerdictFail {
+		return report, 1
+	}
+	if report.Verdict == VerdictUnspecified {
+		return report, 1
+	}
+	return report, 0
+}
+
 // runHostnameHere proves the appliance's kernel host name follows system host,
 // over the checkout this command was run in.
 func runHostnameHere() (any, int) {
@@ -512,7 +547,10 @@ func runQEMUInSlot(ctx context.Context, root string, options RunOptions) (any, i
 
 	report, runErr := NewRun(root, options).Execute(ctx)
 	if runErr != nil {
-		leaction.ReportError(runErr)
+		leaction.ReportError(opererr.Wrap(runErr,
+			"the QEMU guest run did not finish",
+			"the guest harness or VM execution returned an error",
+			"./le test qemu run"))
 		return nil, 1
 	}
 	return &report, runExitCode(&report)
@@ -586,7 +624,10 @@ func runApplianceConfigPushHere() (any, int) {
 func runInstallerHere(kind InstallKind) (any, int) {
 	options, err := DefaultInstallOptions(kind)
 	if err != nil {
-		leaction.ReportError(err)
+		leaction.ReportError(opererr.Wrap(err,
+			"cannot configure the installer proof",
+			"a ZE_INSTALL setting is invalid; correct the named setting before retrying",
+			"./le test qemu installer"))
 		return nil, 1
 	}
 	root, err := lepath.Root()
