@@ -1,6 +1,6 @@
-# Test: Default !ze_ai build operates normally and refuses `request ai` naming `ze_ai`.
+# Test: Stripped !ze_ai build operates normally and refuses `request ai` naming `ze_ai`.
 #
-# QUESTION: On a live default `ze` daemon built without the opt-in `ze_ai` tag,
+# QUESTION: On a live stripped `ze` daemon built without the `ze_ai` tag,
 # does ordinary CLI operation (`show version`) succeed while `request ai prompt <text>`
 # reaches the always-on `ze-ai:request` stub handler and returns the exact
 # refusal naming `ze_ai` and the `-tags "... ze_ai"` rebuild command?
@@ -11,8 +11,9 @@
 #
 # VALIDATES: spec-ssh-ai-1-relay-and-agent AC-7 -- absent-build behavior on live daemon.
 # PREVENTS: `request ai` returning unknown command, silent success, or missing
-#   rebuild guidance on default builds without `ze_ai`.
+#   rebuild guidance on stripped builds without `ze_ai`.
 
+option=needs-build-tag:value=ze_ai:state=absent
 option=timeout:value=60s
 option=env:var=ZE_CONFIG_DIR:value=.
 option=env:var=XDG_DATA_HOME:value=.

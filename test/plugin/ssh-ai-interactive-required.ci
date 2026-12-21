@@ -1,0 +1,58 @@
+# Test: Default ze_ai build serves normal CLI and refuses non-interactive `request ai`.
+#
+# QUESTION: On a live default `ze` daemon built with `ze_ai`, does ordinary CLI
+# operation (`show version`) succeed while non-interactive `ze cli -c "request ai prompt <text>"`
+# reaches the runner-backed `ze-ai:request` handler and returns the exact refusal
+# requiring an interactive `ze cli` SSH session with AI forwarding?
+# WHY NOT A UNIT TEST: Unit tests call `handleAIRequest` directly in-process;
+# only a live daemon proves the `ze_ai` runner registration, `ze-ai-cmd.yang`
+# schema, `ze:rest-of-line` parsing, RPC dispatch, SSH exec surface, and exit
+# status work end-to-end on the default build.
+#
+# VALIDATES: spec-ssh-ai-1-relay-and-agent -- default ze_ai build non-interactive refusal.
+# PREVENTS: default builds dropping the `ze_ai` runner or silently accepting
+#   non-interactive `request ai` invocations.
+
+option=needs-build-tag:value=ze_ai:state=present
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=ssh-ai-interactive-required.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start ssh-ai-interactive-required.conf:name=daemon:ready=Ze running.
+
+# Normal CLI works identically on the default ze_ai build.
+cmd=foreground:seq=3:exec=ze cli -c "show version":exit=0
+expect=stdout:contains=ze
+
+# Non-interactive request ai reaches the registered runner path and requires interactive forwarding.
+cmd=foreground:seq=4:exec=ze cli -c "request ai prompt hello world":exit=1
+expect=stderr:contains=request ai requires an interactive ze cli SSH session with AI forwarding

@@ -51,7 +51,7 @@ Architecture documents describe how the current implementation is wired. Prefer 
 | Provisioning services | [provisioning/](provisioning/README.md) | `internal/plugins/dhcpserver/`, `internal/plugins/tftpserver/`, `internal/plugins/imageserver/` |
 | AAA, PKI, and SSH | [aaa-tacacs.md](aaa-tacacs.md), [pki/](pki/README.md), [ssh/](ssh/README.md) | `internal/component/aaa/`, `internal/component/pki/`, `internal/component/ssh/` |
 | MCP server | [mcp/](mcp/README.md) | `internal/component/mcp/` |
-| SSH AI assistant | [ai-assistant.md](ai-assistant.md) | Planned (`ze_ai`), `internal/component/cli/sshclient/`, `internal/component/ssh/` |
+| SSH AI assistant | [ai-assistant.md](ai-assistant.md) | Implemented (`ze_ai`, default-on), `internal/component/cli/sshclient/`, `internal/component/ssh/` |
 | Plugin boundaries and RIB storage | [plugin/](plugin/README.md) | `internal/component/plugin/`, `pkg/ze/` |
 | Plugin test tools | [debugging/](debugging/README.md) | `internal/component/plugin/cli/`, `internal/test/plugins/` |
 | CLI surface | [cli/](cli/README.md) | `cmd/ze/`, `internal/component/command/` |

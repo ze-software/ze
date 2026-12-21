@@ -4,9 +4,9 @@ Owns the always-on, zero-Fantasy seam for `request ai`: the nil-able `Runner`
 registry (`seam.go`), the command-only (`config false`) YANG schema
 (`yang/ze-ai-cmd.yang`), and the `pluginserver.RegisterRPCs` stub handler
 (`register.go`). Does not own `charm.land/fantasy`, provider HTTP clients, or
-the tool loop; those live in the opt-in `ze_ai` sub-package `runner/` outside
-`feature-gates.txt`, linked solely by `cmd/ze/hub/register_ai.go`
-(`//go:build ze_ssh && ze_ai`).
+the tool loop; those live in the compile-out-able `ze_ai` sub-package `runner/`
+(listed in `feature-gates.txt`, default-on), linked solely by
+`cmd/ze/hub/register_ai.go` (`//go:build ze_ssh && ze_ai`).
 
 ## Primary design document (read first)
 
@@ -30,4 +30,4 @@ the tool loop; those live in the opt-in `ze_ai` sub-package `runner/` outside
 |---------|------------|----------------|
 | `.` | always-on | Zero-Fantasy `Runner` / `ToolBridge` / `Event` seam, `RegisterRunner` / `RegisteredRunner`, operator errors, and `ze-ai:request` / `ze-ai:chat` RPC stubs |
 | `yang` | always-on | Command-only (`config false`) `ze-ai-cmd.yang` declaring `request ai prompt` (with a `ze:rest-of-line` text leaf) and `request ai chat` |
-| `runner` | `ze_ai` (via `cmd/ze/hub/register_ai.go`) | Opt-in `charm.land/fantasy` runner (`openaicompat`, `openai`, `anthropic`); declares no `yang/`, RPC, plugin, or command registration |
+| `runner` | `ze_ai` (default-on, via `cmd/ze/hub/register_ai.go`) | `charm.land/fantasy` runner (`openaicompat`, `openai`, `anthropic`); declares no `yang/`, RPC, plugin, or command registration |

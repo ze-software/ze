@@ -64,7 +64,7 @@ Ze checks `configure` as `config enter` and `commit` as `config commit`.
 [Authorization](authorization.md), "Configuration mode", lists the strings.
 <!-- source: internal/component/cli/config_permission.go -- ConfigPermission -->
 
-On opt-in `ze_ai` builds, `request ai prompt` and `request ai chat` also evaluate
+`request ai prompt` and `request ai chat` also evaluate
 under `edit` (so built-in `read-only` denies them before any reverse SSH
 channel opens). See [SSH-Forwarded AI Assistant](ssh-ai-assistant.md) for the
 reverse channel forwarding mechanics and threat model.

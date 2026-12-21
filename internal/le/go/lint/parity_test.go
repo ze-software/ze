@@ -234,7 +234,7 @@ func TestFlavorMatrixPinsEveryCurrentBuildInOrder(t *testing.T) {
 		{Name: "linux-amd64", GOOS: "linux", GOARCH: "amd64", Why: "the amd64 filename-selected netlink socket implementations, which the base Linux pass covers only on an amd64 host"},
 		{Name: "linux-arm64", GOOS: "linux", GOARCH: "arm64", Why: "the arm64 filename-selected netlink socket implementations shipped by the appliance"},
 		{Name: "linux-other-arch", GOOS: "linux", GOARCH: "riscv64", Why: "the linux && !amd64 && !arm64 netlink socket fallback"},
-		{Name: "capability", GOOS: "linux", Tags: []string{"debug", "race", "live", "stress", "maprib", "fleetperf", "zetest", "gokrazy", "ze_le", "ze_fleet_ui", "ze_fleet_ui_sample", "ze_ai", "integration", "docker", "routerlab"}, Why: "every additive capability tag that is not a mutually exclusive personality"},
+		{Name: "capability", GOOS: "linux", Tags: []string{"debug", "race", "live", "stress", "maprib", "fleetperf", "zetest", "gokrazy", "ze_le", "ze_fleet_ui", "ze_fleet_ui_sample", "integration", "docker", "routerlab"}, Why: "every additive capability tag that is not a mutually exclusive personality"},
 		{Name: "distro", GOOS: "linux", Tags: []string{"ze_distro"}, Why: "the distro daemon build"},
 		{Name: "appliance", GOOS: "linux", Tags: []string{"ze_appliance"}, Why: "the daemon packed into the appliance image"},
 		{Name: "setup", GOOS: "linux", Tags: []string{"ze_setup"}, Why: "the appliance setup build driver"},
@@ -242,7 +242,6 @@ func TestFlavorMatrixPinsEveryCurrentBuildInOrder(t *testing.T) {
 		{Name: "installer", GOOS: "linux", Tags: []string{"ze_installer", "ze_installer_fault"}, Why: "the installer initrd and its fault-injection files"},
 		{Name: "installer-nofault", GOOS: "linux", Tags: []string{"ze_installer"}, Why: "the installer files selected when fault injection is off"},
 		{Name: "fleet-ui", GOOS: "linux", Tags: []string{"ze_fleet_ui"}, Why: "the fleet interface files selected when ze_fleet_ui is on and ze_fleet_ui_sample is off"},
-		{Name: "ai", GOOS: "linux", Tags: []string{"ze_ai"}, Why: "the SSH-forwarded AI runner files selected when ze_ai is on"},
 		{Name: "tinygo", GOOS: "linux", Tags: []string{"tinygo"}, Why: "the TinyGo pprof stub"},
 		{Name: "setup-standalone", GOOS: "linux", Tags: []string{"ze_setup"}, Without: []string{"ze_core"}, Why: "the standalone ze_setup && !ze_core program"},
 		{Name: "compile-out", GOOS: "linux", Without: []string{"ze_a", "ze_b"}, Why: "every !ze_<feature> stub selected with ze_core and no feature gate"},
@@ -267,7 +266,7 @@ func TestPlanPinsEveryArgvEnvironmentScopeAndOrder(t *testing.T) {
 	wantNames := []string{
 		"host", "linux-integration",
 		"linux-amd64", "linux-arm64", "linux-other-arch", "capability", "distro", "appliance", "setup",
-		"personalities", "installer", "installer-nofault", "fleet-ui", "ai", "tinygo", "setup-standalone", "compile-out",
+		"personalities", "installer", "installer-nofault", "fleet-ui", "tinygo", "setup-standalone", "compile-out",
 	}
 	if len(plan.Passes) != len(wantNames) {
 		t.Fatalf("Plan produced %d passes, want %d", len(plan.Passes), len(wantNames))
@@ -285,7 +284,7 @@ func TestPlanPinsEveryArgvEnvironmentScopeAndOrder(t *testing.T) {
 		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "./pkg/p02"},
 		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "./pkg/p03"},
 		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "./pkg/p04"},
-		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "debug,race,live,stress,maprib,fleetperf,zetest,gokrazy,ze_le,ze_fleet_ui,ze_fleet_ui_sample,ze_ai,integration,docker,routerlab", "./pkg/p05"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "debug,race,live,stress,maprib,fleetperf,zetest,gokrazy,ze_le,ze_fleet_ui,ze_fleet_ui_sample,integration,docker,routerlab", "./pkg/p05"},
 		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "ze_distro", "./pkg/p06"},
 		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "ze_appliance", "./pkg/p07"},
 		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "ze_setup", "./pkg/p08"},
@@ -293,10 +292,9 @@ func TestPlanPinsEveryArgvEnvironmentScopeAndOrder(t *testing.T) {
 		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "ze_installer,ze_installer_fault", "./pkg/p10"},
 		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "ze_installer", "./pkg/p11"},
 		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "ze_fleet_ui", "./pkg/p12"},
-		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "ze_ai", "./pkg/p13"},
-		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "tinygo", "./pkg/p14"},
-		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "-c", plan.TaglessConfig, "--build-tags", "ze_a,ze_b,ze_setup", "./pkg/p15"},
-		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "-c", plan.TaglessConfig, "--build-tags", "ze_core", "./pkg/p16"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "tinygo", "./pkg/p13"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "-c", plan.TaglessConfig, "--build-tags", "ze_a,ze_b,ze_setup", "./pkg/p14"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "-c", plan.TaglessConfig, "--build-tags", "ze_core", "./pkg/p15"},
 	}
 	for index := range plan.Passes {
 		pass := &plan.Passes[index]
@@ -317,12 +315,12 @@ func TestPlanPinsEveryArgvEnvironmentScopeAndOrder(t *testing.T) {
 		toolchaintest.CheckEnvironmentTail(t, pass.Name+" environment", pass.Environment, wantOverrides, root)
 	}
 	if len(*captureCalls) != len(wantNames)+1 {
-		t.Fatalf("planning ran %d capture commands, want 17 go list plus git", len(*captureCalls))
+		t.Fatalf("planning ran %d capture commands, want 16 go list plus git", len(*captureCalls))
 	}
 	wantListCalls := map[int][]string{
 		0:  {"go", "list", "-e", "-deps", "-test", "-tags", "ze_core ze_a ze_b", listFormat, "./..."},
 		1:  {"go", "list", "-e", "-deps", "-test", "-tags", "ze_core ze_a ze_b integration", listFormat, "./..."},
-		16: {"go", "list", "-e", "-deps", "-test", "-tags", "ze_core", listFormat, "./..."},
+		15: {"go", "list", "-e", "-deps", "-test", "-tags", "ze_core", listFormat, "./..."},
 	}
 	for index, want := range wantListCalls {
 		call := (*captureCalls)[index]
@@ -335,7 +333,7 @@ func TestPlanPinsEveryArgvEnvironmentScopeAndOrder(t *testing.T) {
 			"CGO_ENABLED=0", "GOMEMLIMIT=9GiB",
 		}
 		switch index {
-		case 1, 16:
+		case 1, 15:
 			wantOverrides = append(wantOverrides, "GOOS=linux")
 		}
 		toolchaintest.CheckEnvironmentTail(t, "go-list call "+strconv.Itoa(index)+" environment", call.environment, wantOverrides, root)
@@ -353,10 +351,10 @@ func TestPlanPinsEveryArgvEnvironmentScopeAndOrder(t *testing.T) {
 	if plan.Coverage.Code != 0 {
 		t.Fatalf("coverage differs: %#v", plan.Coverage)
 	}
-	if plan.Coverage.Population != 20 {
+	if plan.Coverage.Population != 19 {
 		t.Fatalf("coverage differs: %#v", plan.Coverage)
 	}
-	if plan.Coverage.Walked != 17 {
+	if plan.Coverage.Walked != 16 {
 		t.Fatalf("coverage differs: %#v", plan.Coverage)
 	}
 	if len(plan.Coverage.Blind) != 3 {

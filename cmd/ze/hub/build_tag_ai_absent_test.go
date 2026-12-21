@@ -7,7 +7,7 @@ package hub
 // VALIDATES: a build with ze_core and ze_ssh and without ze_ai links the
 // always-on internal/component/ai seam and zero charm.land/fantasy or
 // internal/component/ai/runner symbols.
-// PREVENTS: Fantasy or runner code leaking into default shipped ze builds
+// PREVENTS: Fantasy or runner code leaking into stripped !ze_ai builds
 // through an always-on import or ungated registration.
 
 import (

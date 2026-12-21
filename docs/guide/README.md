@@ -52,7 +52,7 @@ Parent: [Ze Documentation](../README.md)
 | [Audit Trail](audit.md) | Local structured records for config changes, reloads, and failed logins |
 | [Web Interface](web-interface.md) | HTTPS web UI for config viewing, editing, and admin commands |
 | [Use Ze with an AI agent](ai-agent.md) | `ze create agent skill` for Claude Code and Codex |
-| [SSH-Forwarded AI Assistant](ssh-ai-assistant.md) | Outbound reverse SSH forwarding (`ze_ai`) for air-gapped routers |
+| [SSH-Forwarded AI Assistant](ssh-ai-assistant.md) | Outbound reverse SSH forwarding for air-gapped routers |
 | [MCP User Guides](mcp/README.md) | Daemon MCP server, remote access, tasks, elicitation, and chaos MCP |
 | [Terminal Demonstrations](terminal-demonstrations.md) | Checked-in terminal recording tapes and local fixtures |
 
@@ -139,6 +139,6 @@ Parent: [Ze Documentation](../README.md)
 
 ## Reference
 
-- [Feature Inventory](https://ze-software.net/reference/feature-status/) -- complete list of protocols, attributes, and CLI commands
+- [Feature Inventory](https://ze-software.net/release/master/reference/feature-status/) -- complete list of protocols, attributes, and CLI commands
 - [Architecture](../architecture/README.md) -- internal design, wire format, pool architecture
 - [Plugin Development](../plugin-development/README.md) -- writing external plugins, IPC protocol, SDK

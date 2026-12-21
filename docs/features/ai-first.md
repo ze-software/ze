@@ -324,10 +324,11 @@ an event subscription.
 
 Start with `ze start --mcp <port>` or configure via YANG (`environment/mcp`).
 
-## SSH-Forwarded AI Assistant (Opt-In `ze_ai`)
+## SSH-Forwarded AI Assistant (`ze_ai`)
 
-Alongside inbound MCP and the shared command reference, Ze offers an opt-in
-outbound assistant (`-tags "... ze_ai"`) for air-gapped routers. Inside an
+Alongside inbound MCP and the shared command reference, default builds of Ze
+include an outbound assistant (`ze_ai`, compile-out-able by omitting it from
+`-tags`) for air-gapped routers. Inside an
 interactive `ze cli` SSH session, `request ai prompt <text>` and the multi-turn
 `request ai chat` overlay run a router-side `charm.land/fantasy` agent
 (`openai-compatible`, native `anthropic`, and native `openai` providers) over a

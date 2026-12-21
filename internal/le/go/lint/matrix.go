@@ -80,7 +80,7 @@ func flavorMatrix(featureTags []string) []Flavor {
 			Name: "capability", GOOS: goosLinux,
 			Tags: []string{
 				"debug", "race", "live", "stress", "maprib", "fleetperf", "zetest",
-				"gokrazy", "ze_le", "ze_fleet_ui", "ze_fleet_ui_sample", "ze_ai",
+				"gokrazy", "ze_le", "ze_fleet_ui", "ze_fleet_ui_sample",
 				"integration", "docker", "routerlab",
 			},
 			Why: "every additive capability tag that is not a mutually exclusive personality",
@@ -114,10 +114,6 @@ func flavorMatrix(featureTags []string) []Flavor {
 		{
 			Name: "fleet-ui", GOOS: goosLinux, Tags: []string{"ze_fleet_ui"},
 			Why: "the fleet interface files selected when ze_fleet_ui is on and ze_fleet_ui_sample is off",
-		},
-		{
-			Name: "ai", GOOS: goosLinux, Tags: []string{"ze_ai"},
-			Why: "the SSH-forwarded AI runner files selected when ze_ai is on",
 		},
 		{
 			Name: "tinygo", GOOS: goosLinux, Tags: []string{"tinygo"},

@@ -1,9 +1,9 @@
 // Design: docs/architecture/ai-assistant.md -- always-on zero-Fantasy AI runner seam
 // Related: register.go -- always-on ze-ai:request and ze-ai:chat RPC stubs
-// Related: runner/register.go -- opt-in ze_ai Fantasy runner registration
+// Related: runner/register.go -- ze_ai Fantasy runner registration
 
 // Package ai defines the always-on, zero-Fantasy seam between Ze's command
-// dispatcher and the opt-in ze_ai agent runner in internal/component/ai/runner.
+// dispatcher and the compile-out-able ze_ai agent runner in internal/component/ai/runner.
 package ai
 
 import (
@@ -315,12 +315,12 @@ func ResetRunnerForTest() {
 	registeredRunner = nil
 }
 
-// AbsentFeatureError returns the operator-facing refusal used when a build
-// omits the opt-in ze_ai runner.
+// AbsentFeatureError returns the operator-facing refusal used when a stripped
+// build omits the ze_ai runner.
 func AbsentFeatureError() *opererr.Error {
 	return opererr.New(
 		"request ai is unavailable in this build of ze",
-		"the opt-in ze_ai agent runner is not compiled into this binary",
+		"the ze_ai agent runner was compiled out of this binary",
 		`rebuild ze with ze_ai added to -tags (for example: go build -tags "... ze_ai" ./cmd/ze)`,
 	)
 }

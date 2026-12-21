@@ -44,6 +44,13 @@ ze_web   internal/component/web/serviceblock
 ze_gnmi  internal/component/gnmi
 ze_gnmi  internal/plugins/gnmi-cmd
 ze_mcp   internal/component/mcp
+# ze_ai -- SSH-forwarded AI assistant runner (charm.land/fantasy and provider
+# clients). Included in default builds and compile-out-able by omitting ze_ai
+# from -tags; internal/component/ai (the zero-Fantasy seam and command-only
+# YANG schema) stays always-on so a !ze_ai build refuses `request ai` cleanly
+# while dropping all Fantasy and provider SDK symbols. Linked via
+# cmd/ze/hub/register_ai.go (//go:build ze_ssh && ze_ai).
+ze_ai    internal/component/ai/runner
 ze_rest  internal/component/api/rest
 ze_grpc  internal/component/api/grpc
 ze_telemetry  internal/component/telemetry/exporter

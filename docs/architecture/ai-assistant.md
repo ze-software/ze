@@ -1,13 +1,14 @@
 # SSH-Forwarded AI Assistant Architecture
 
-> **Status: Implemented (opt-in `ze_ai` build tag).**
+> **Status: Implemented (default-on `ze_ai` feature gate).**
 > Both `spec-ssh-ai-1-relay-and-agent` and
 > `spec-ssh-ai-2-interactive-tui-and-providers` are implemented behind the
-> opt-in `ze_ai` build tag (`//go:build ze_ssh && ze_ai`). Together they deliver
+> compile-out-able `ze_ai` build tag (`//go:build ze_ssh && ze_ai`, listed in
+> `feature-gates.txt`). Together they deliver
 > the reverse SSH channel (`ze-ai-forward@ze-software.com`), laptop `ai.conf`
 > (`openai-compatible`, native `anthropic`, and native `openai`) and `ze cli`
 > forwarding flags, the always-on `internal/component/ai` seam and command-only
-> `ze-ai-cmd.yang` (`ze-ai:request` and `ze-ai:chat`), the opt-in
+> `ze-ai-cmd.yang` (`ze-ai:request` and `ze-ai:chat`), the compile-out-able
 > `internal/component/ai/runner` agent runner (`providers.go`), the compact
 > 7-tool bridge with read-only `ze_execute` plus interactive `[y/N]` action
 > confirmation, `request ai prompt <text>` (`aiView`), multi-turn `request ai chat`
@@ -20,7 +21,7 @@ Ze supports two distinct AI connectivity directions:
 | Direction | Surface | Who initiates the network connection | Where credentials and internet access live |
 |-----------|---------|--------------------------------------|--------------------------------------------|
 | **Inbound** | MCP server ([overview.md](mcp/overview.md)) | External AI client dials the router's HTTP listener | On the external client and router listener config |
-| **Outbound (opt-in `ze_ai`)** | SSH-forwarded AI assistant (this page, [guide](../guide/ssh-ai-assistant.md)) | The router opens a reverse SSH channel back to the engineer's `ze cli` process | On the engineer's laptop only (`~/.config/ze/ai.conf`) |
+| **Outbound (`ze_ai`, default-on)** | SSH-forwarded AI assistant (this page, [guide](../guide/ssh-ai-assistant.md)) | The router opens a reverse SSH channel back to the engineer's `ze cli` process | On the engineer's laptop only (`~/.config/ze/ai.conf`) |
 
 The SSH-forwarded assistant keeps an air-gapped router free of `ai {}`
 configuration, LLM API keys, outbound internet routes, external DNS, private CA
@@ -183,7 +184,7 @@ ze cli --remote router.mgmt:2222 --no-ai             # disables AI for this sess
 ## Router-Side Agent (`ze_ai`) and Tool Bridge
 
 The router splits AI support into two packages to preserve clean compile-out
-without modifying `pluginimports.go`, `yangglue`, or `feature-gates.txt`:
+without modifying `pluginimports.go` or `yangglue`:
 
 - `internal/component/ai` (always-on, zero `charm.land/fantasy` imports,
   mirroring `bfd/api` in [plugin/feature-gates.md](plugin/feature-gates.md)
@@ -194,13 +195,12 @@ without modifying `pluginimports.go`, `yangglue`, or `feature-gates.txt`:
   `internal/component/ai/yang/ze-ai-cmd.yang` (declaring `request ai prompt` with a
   `ze:rest-of-line` text leaf, and `request ai chat`, with zero `ai {}`
   router configuration root), and the always-on `ze-ai:request` and `ze-ai:chat`
-  RPC stubs that report `ze_ai` absent on default builds.
+  RPC stubs that report `ze_ai` absent on stripped builds.
 <!-- source: internal/component/ai/seam.go -- RegisterRunner, RegisteredRunner, ChatHistory, DefaultChatMaxMessages, DefaultChatMaxBytes, AbsentFeatureError, InteractiveRequiredError -->
 <!-- source: internal/component/ai/register.go -- handleAIRequest -->
 <!-- source: internal/component/ai/yang/ze-ai-cmd.yang -- container ai, container prompt, leaf text, container chat -->
-- `internal/component/ai/runner` (opt-in `ze_ai` package **outside**
-  `feature-gates.txt`, matching `ze_fleet_ui` in
-  [plugin/feature-gates.md](plugin/feature-gates.md)) holds all
+- `internal/component/ai/runner` (gated by `ze_ai` in `feature-gates.txt`,
+  included in default shipped and appliance builds) holds all
   `charm.land/fantasy` imports, the provider registry (`providers.go` wiring
   `openaicompat`, `openai`, and `anthropic`), reverse-channel HTTP transport,
   and the compact tool bridge. It declares **no** `yang/` schema, RPC, plugin,
@@ -241,9 +241,11 @@ without modifying `pluginimports.go`, `yangglue`, or `feature-gates.txt`:
 <!-- source: cmd/ze/hub/view_factory.go -- injectViewFactories -->
 <!-- source: cmd/ze/hub/view_ai.go -- aiFactoryForSession, aiChatFactoryForSession, runAISessionTurn, authorizeAIAction, recordAITurn -->
 
-Default shipped `ze` and appliance builds omit `charm.land/fantasy` and
-`internal/component/ai/runner` completely; `ze cli` connects normally and
-`request ai` answers cleanly through the always-on stub that `ze_ai` is absent.
+Default shipped `ze` and appliance builds include `ze_ai`; stripped builds
+can omit `ze_ai` from `-tags` to drop `charm.land/fantasy` and
+`internal/component/ai/runner` completely, in which case `ze cli` connects
+normally and `request ai` answers cleanly through the always-on stub that
+`ze_ai` was compiled out.
 
 ### Compact Tool Set
 

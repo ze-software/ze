@@ -761,8 +761,9 @@ session using a reverse SSH channel (`ze-ai-forward@ze-software.com`). The
 text after `prompt` is one `ze:rest-of-line` leaf (`1..16384` bytes), so words in the prompt
 are never interpreted as command keywords.
 
-- **Opt-in build gate:** `ze_ai` is outside `feature-gates.txt`. Default builds
-  omit `charm.land/fantasy` and `internal/component/ai/runner`, and answer
+- **Compile-out-able build gate:** `ze_ai` is listed in `feature-gates.txt`,
+  so default builds include it. Stripped builds that omit `ze_ai` from `-tags`
+  drop `charm.land/fantasy` and `internal/component/ai/runner`, and answer
   `request ai is unavailable in this build of ze` with the rebuild command
   (`go build -tags "... ze_ai" ./cmd/ze`).
 - **Interactive session required:** REST, gRPC, MCP, `ze cli -c`, and plain SSH
@@ -4640,7 +4641,7 @@ parsed locally by `ze cli` and are never sent to the daemon.
 
 Use them alongside `--remote <host:port>`. See
 [SSH-Forwarded AI Assistant](ssh-ai-assistant.md) for `ai.conf` syntax,
-owner-only (`0600`) permission checks, and the `ze_ai` build tag.
+owner-only (`0600`) permission checks, and the default-on `ze_ai` build gate.
 <!-- source: internal/component/cli/client/main.go -- usage, runBGP -->
 <!-- source: internal/component/cli/client/ai_config.go -- loadAndResolveAI, resolveAIConfig -->
 

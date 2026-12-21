@@ -145,13 +145,13 @@ over the connection it already uses. There is no hook, because the hook needs
 a local `ze`. To connect an agent over MCP, see [MCP Integration](mcp/overview.md).
 <!-- source: internal/plugins/skills/agent_skill.go -- remoteAnswer, remoteNote, stubText -->
 
-## Built-in SSH-forwarded AI assistant (`ze_ai`)
+## Built-in SSH-forwarded AI assistant
 
 The setup commands on this page configure an external coding agent (Claude
 Code, Codex, OpenCode, or Pi) that invokes `ze` locally or dials the router
 inbound over MCP (`ze_mcp`). If you instead manage an air-gapped router with no
-internet access, no API keys, and no extra listening TCP ports, build `ze` with
-`-tags "... ze_ai"` and use `request ai prompt <text>` inside an interactive
+internet access, no API keys, and no extra listening TCP ports, standard builds of `ze` include the SSH-forwarded assistant, so you can run `request ai prompt <text>` inside an
+interactive
 `ze cli` SSH session. The router opens a reverse SSH channel
 (`ze-ai-forward@ze-software.com`) back to your laptop's `ze cli` process, which
 injects your local credentials and calls your chosen OpenAI-compatible LLM. See
@@ -159,7 +159,7 @@ injects your local credentials and calls your chosen OpenAI-compatible LLM. See
 
 External coding agents set up by `ze create agent skill` work with consumer
 subscription plans (Claude Pro/Max, ChatGPT Plus/Pro, Google AI Pro) via their
-own OAuth login. The SSH-forwarded `ze_ai` assistant instead uses static
+own OAuth login. The SSH-forwarded assistant instead uses static
 pay-as-you-go API keys (`OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`)
 or a local/on-prem OpenAI-compatible server such as Ollama. See
 [Subscription Plans vs API Keys](ssh-ai-assistant.md#subscription-plans-vs-api-keys-choosing-the-right-mode).
