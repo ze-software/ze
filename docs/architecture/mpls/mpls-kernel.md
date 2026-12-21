@@ -359,7 +359,7 @@ and forwards a frame through the swap.
 slots across exact-fit forwarding, first-fragment preservation, later-fragment
 omission and DF-set ICMP quotation.
 
-<!-- source: internal/plugins/fib/kernel/mplsmtu_integration_linux_test.go -- TestMPLSIntegration_PathMTU, mplsIPMTUGateProbe -->
+<!-- source: internal/plugins/fib/kernel/rfc3209_mplsmtu_integration_linux_test.go -- TestMPLSIntegration_PathMTU, mplsIPMTUGateProbe -->
 <!-- source: internal/plugins/fib/kernel/mplstransitmtu_integration_linux_test.go -- TestMPLSIntegration_TransitPathMTUFollowsTheProbe -->
 
 ## Label entries on VPP

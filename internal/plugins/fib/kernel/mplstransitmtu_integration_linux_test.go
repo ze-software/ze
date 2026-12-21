@@ -2,7 +2,7 @@
 
 // Design: docs/architecture/mpls/mpls-kernel.md -- Path MTU and label overhead
 // Related: mplstransitmtu_linux_test.go -- the same decision with the probe faked
-// Related: mplsmtu_integration_linux_test.go -- enforcement on the patched kernel
+// Related: rfc3209_mplsmtu_integration_linux_test.go -- enforcement on the patched kernel
 
 package fibkernel
 

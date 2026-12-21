@@ -2,7 +2,7 @@
 
 // Design: docs/architecture/fib/fib-depth-4-srv6.md -- selected Service SID reaches the wire as IPv6 encapsulation.
 // Related: srv6probe_integration_linux_test.go -- throwaway-namespace probe verification for srv6-encap, srv6-forward-ttl, and srv6-forward-frag.
-// Related: mplsmtu_integration_linux_test.go -- shared veth testbed, return routes, packet injection, and checksum helpers.
+// Related: rfc3209_mplsmtu_integration_linux_test.go -- shared veth testbed, return routes, packet injection, and checksum helpers.
 package fibkernel
 
 import (
