@@ -52,6 +52,12 @@ such an apply for two reasons, both read at the producer
 3. Finish the audit: the handlers listed as `not read` in `## Re-apply audit`
    are classified at the producer, and each one found to tear down on an
    unchanged config is fixed here by the same contract, with a test.
+4. Fix the converse defect in `bgp-healthcheck` (added 2026-12-21, AC-12). An
+   unchanged apply rightly leaves the probe running, but the same reload can
+   add the probe's watchdog group to another peer. The probe then owes that
+   peer its standing command and sends nothing. The contract stays as it is:
+   the probe is not restarted. How the command reaches the new entry is not
+   designed yet: `## Open design question`.
 
 **Out of scope.** Root-granularity delivery stays as it is: verifiers that
 check a relation across roots depend on receiving sibling sections
@@ -90,6 +96,10 @@ against dataplane objects a previous run left) is not designed here; see
 - [ ] `internal/component/bgp/plugins/rpki/rpki.go` - `OnConfigVerify` composes the delivered sections over the running config, so a candidate always exists; `OnConfigApply` calls `replaceConfig(current, next)`; `startSessions` opens with `stopSessions` and builds new `RTRSession` values and a new cache group
 - [ ] `internal/component/bgp/plugins/rpki/rpki_reload.go` - `replaceConfig`: when both configs have cache servers and `sameRPKIPolicy` holds, it calls `startSessions(next)` with no check that the transport changed
 - [ ] `internal/component/l2tp/plugins/authradius/register.go` - `OnConfigApply` calls `replaceConfig(pending)` for every verified transaction; `activateRadiusConfig` builds the authentication and accounting clients, swaps them in, closes the replaced authentication client, closes `activeCoA` and calls `startCoAListener`; the apply then sets `applied` and clears `awaitingAcceptance`
+- [ ] `internal/component/bgp/plugins/healthcheck/healthcheck.go` - `runProbe` sends the state's command when the state changed, when `debounce` is false, or when the last command failed (`standingWatchdogFailure`). With `interval 0` it enters END after a command succeeded and only waits to be stopped. A disabled probe sends again only after a failure, whatever `debounce` says. `applyConfig` keeps an unchanged probe running and tells it nothing (read 2026-12-21)
+- [ ] `internal/component/bgp/plugins/healthcheck/config_tx.go` - the probe set is a `sdk.ConfigTx`, so a reload that changes no probe does not even call `applyConfig`
+- [ ] `internal/component/bgp/plugins/watchdog/config_tx.go` - `carryEntryState` gives an entry new to an up peer the state its config writes (`withdraw true`: withheld). It does not look at the state of the same group on other peers
+- [ ] `internal/component/bgp/plugins/watchdog/server.go` - `handlePoolActionAll` moves the peers that carry the group when the command arrives and keeps no record of the command; `handleStateUp` announces only entries already marked announced or announced by config, so a new session of the added peer does not repair it
 
 **Behavior to preserve:**
 - Root-granularity delivery, and whole delivery to a plugin that declares a read root.
@@ -101,6 +111,7 @@ against dataplane objects a previous run left) is not designed here; see
 **Behavior to change:**
 - NTP, RPKI and subscriber RADIUS do nothing on an apply whose candidate equals the running config.
 - NTP's rollback puts the previous config back.
+- An entry that a reload adds to a watchdog group takes the standing state of the unchanged probe that drives the group.
 
 ## Re-apply audit
 
@@ -129,6 +140,21 @@ symbol that decides.
 | `component/firewall` and its `plugins/domain`, `plugins/irr` | `firewall` | `stageConfig`, `domainPlugin.configure`, `irrPlugin.configure` then `passNow` | not read past the entry |
 | every other package with an `OnConfigApply` and no read root (`bfd`, `sysctl`, `traffic`, `copp`, `fib/*`, `flowexport`, `ldp`, `mrt`, `rsvpte`, `trafficusage`, `anomaly/*`, `ddos/*`) | none found | - | enrolled only when its own root has a diff, provided no other participant declares the same root: the root constants of these packages are not resolved |
 
+## Open design question
+
+Undecided, recorded 2026-12-21: how the standing command of an unchanged probe
+reaches an entry the same reload added (AC-12). `bgp-healthcheck` and
+`bgp-watchdog` are two participants of one transaction, and the healthcheck
+design relies on their applies being order-independent. A command sent before
+bgp-watchdog reconciled its pools moves the old entries, succeeds, and misses
+the new one, so a resend from the healthcheck apply alone does not fix the
+defect. Candidates, none chosen:
+
+| Candidate | What it must settle |
+|-----------|---------------------|
+| bgp-healthcheck sends the standing command again after the reload | A signal that comes after bgp-watchdog's apply, since `ConfigTx.Apply` skips the install of an unchanged probe set and gives no order between the two. An announce with a MED bypasses the pool's dedup, so a plain resend also sends an UPDATE to every peer that already has the route |
+| bgp-watchdog keeps the last command of each group and gives it to an added entry in `reconcile` | It needs no order between the two applies. It qualifies "Newly added routes use the initial state that their configuration selects" (`docs/architecture/rib-transition.md`, "Watchdog initial announcement state"), and must say when a kept command ends: a probe that exited, a command an operator typed |
+
 ## Existing Mechanisms
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
@@ -138,6 +164,8 @@ symbol that decides.
 | `sameRPKIPolicy` | `bgp/plugins/rpki/rpki_reload.go` | Decides whether a config change needs the RIB revalidated | does not apply to the skip: it is a list of named policy fields and says nothing about the transport. It keeps its one job |
 | Root-granularity delivery | `plugin/server` `reloadConfigSections`, `rootHasChanges` | Enrolls a plugin by declared root | does not apply: unchanged, out of scope |
 | Reload conformance round trip | `plan/release/fixes/spec-single-owner-reload-reconcile-1-tx-conformance.md` (design, not built) | Plans a registry-derived test of apply, change, rollback and restart for every participant that owns a root | does not apply yet: nothing exists to extend. Once it lands, an unchanged second apply is one more step of that round trip, and this spec's per-plugin tests stay |
+| Resend of a refused watchdog command | `bgp/plugins/healthcheck/healthcheck.go` `runProbe`, `resendRefusedCommand`; `docs/architecture/bgp/healthcheck-plugin.md`, "The decisions" | Sends the state's command again while the last one failed, so a pool a later reload adds gets the probe's state | extends: it covers a group that no peer carried. A command that succeeded for one peer leaves no failure, so an entry added to a second peer is missed (AC-12) |
+| Announce state carried over a reload | `bgp/plugins/watchdog/config_tx.go` `reconcile`, `carryEntryState` | Keeps each kept entry's state per peer; an added entry takes its configured state | extends or stays, by the answer to `## Open design question` |
 
 ## Design documents
 
@@ -179,6 +207,13 @@ symbol that decides.
 | `docs/architecture/config/yang-config-design.md` | Design decisions | same | "A fresh download generates the built-in YANG cache on its first build" | agrees | No generated file is added |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | same | "The interactive CLI and config editor follow shell key conventions" | agrees | No editor key handling is touched |
 | `ai/doors/system.md` | A plugin can run in another process | the door every change reads | "Code that only works internal is broken." | agrees | Each fix is inside the plugin's own verify, apply and rollback callbacks, which the SDK serves internal and forked alike |
+| `docs/architecture/bgp/healthcheck-plugin.md` | The decisions | the primary design page of `bgp/plugins/healthcheck` | "A refused watchdog command is sent again until it succeeds." | agrees | AC-12 keeps that resend and covers the case it cannot see: a command that succeeded before the reload added an entry |
+| `docs/architecture/rib-transition.md` | Watchdog initial announcement state | `// Design:` page of `bgp/plugins/watchdog/server.go` | "true holds the route until an explicit announce command" | agrees | The added entry is withheld until a command moves it; AC-12 makes the probe's standing command that command. A candidate that departs from this section is judged when the open question is settled |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `// Design:` page of `bgp/plugins/watchdog/given.go` | "answers a route refresh the way ExaBGP does" | agrees | Route refresh is not touched |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | same | "Use the 5.0 format for API 4 neighbor inspection." | agrees | No ExaBGP output is touched |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | same | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper" | agrees | No config root or runner is added; AC-12 is about configured entries, not routes a script gave |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | same | "The routes of a migrated ExaBGP script skip the RIB" | agrees | The bus `rib` switch is not touched |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | same | "ExaBGP wrapper endpoints request `base64`" | agrees | UPDATE delivery to a wrapper is not touched |
 
 ## Data Flow
 
@@ -222,6 +257,7 @@ a plugin acts on an apply it already receives.
 | R-3 | A nil slice and an empty slice differ under deep equality | One needless restart, never a missed change | Accepted: the error is on the safe side |  |
 | R-4 | A skip hides a config the plugin failed to install | An install that failed and lost the running config | NTP: `ConfigTx` skips the comparison while broken. RPKI and RADIUS: `current` is advanced only after a successful replace, which stays |  |
 | R-5 | The skip compares against the last delivered config instead of the one applied | A verify that was never applied changes the baseline | The baseline is the plugin's `current` (RPKI, RADIUS) or `ConfigTx.running`, each written only by a successful apply |  |
+| R-6 | The fix for AC-12 announces again to peers that already have the route, on every `bgp` reload | An UPDATE to an unchanged peer after an unrelated edit | AC-12 forbids it, and its `.ci` counts the UPDATEs of the first peer |  |
 
 ## Wiring Test
 
@@ -230,6 +266,7 @@ a plugin acts on an apply it already receives.
 | Reload that edits an `environment` leaf outside `ntp` | → | NTP `ConfigTx.Apply` skips `startWorker` | `test/reload/ntp-unrelated-environment-edit.ci` |
 | Reload that edits a BGP peer description, RPKI configured | → | RPKI `replaceConfig` keeps the sessions | `test/reload/rpki-unrelated-bgp-edit.ci` |
 | Reload that edits the L2TP shaper rate, RADIUS configured | → | RADIUS apply keeps clients and CoA listener | `test/reload/radius-unrelated-l2tp-edit.ci` |
+| Reload that adds an UP probe's watchdog group to a second peer | → | The probe's standing command reaches the added entry (producer open) | `test/reload/bgp-healthcheck-group-added-to-second-peer.ci` |
 
 ## Acceptance Criteria
 
@@ -246,6 +283,7 @@ a plugin acts on an apply it already receives.
 | AC-9 | A rollback follows an equal apply in RADIUS, after an earlier committed transaction had replaced the config | RADIUS keeps the config that earlier transaction installed | None: the equal apply cleared the undo state, so nothing older can come back |
 | AC-10 | A field is added to `rpkiConfig`, to a cache server, or to `radiusConfig` | A change of that field alone is applied, not skipped: a test that walks the fields by reflection and changes each in turn sees a replace for every one | A field the test documents as not part of the running state, with the reason; none exists today |
 | AC-11 | Each `## Re-apply audit` row marked `not read` | The row carries a verdict with its deciding symbol; a handler that tears down on an unchanged config is fixed in this spec under the same contract, with a unit test red before and green after, and its own AC added here | A handler that reconciles by difference stays as it is, because it already meets the contract |
+| AC-12 | A probe announced its watchdog group and the command succeeded. A reload leaves the probe unchanged and adds that group, with `withdraw true`, to a second peer. Cases: UP with `debounce true`; `interval 0` after END; `disable true` in metric mode | The second peer receives the route with the MED of the probe's state, with no state change and no `clear bgp healthcheck`, whichever of bgp-healthcheck and bgp-watchdog applies first. The probe is not restarted, and a peer whose group the reload did not change receives no UPDATE | An entry no probe drives keeps its configured state, because no command stands for it |
 
 ## 🧪 TDD Test Plan
 
@@ -262,6 +300,7 @@ a plugin acts on an apply it already receives.
 | `TestRadiusApplyChangedConfigReplacesClients` | AC-8 | |
 | `TestRadiusRollbackAfterUnchangedApplyDoesNothing` | AC-9 | |
 | `TestRPKIConfigEqualityCoversEveryField`, `TestRadiusConfigEqualityCoversEveryField` | AC-10 | |
+| `TestStandingCommandReachesEntryAddedByReload` (`bgp/plugins/healthcheck` or `bgp/plugins/watchdog`, by the open question; `ze_bgp`) | AC-12: each case, in both apply orders; red today | |
 
 A test that replaces an existing one (`errApplyWithoutVerify`, `applyStagedConfig`) goes to `ze-test-judge` before it lands.
 
@@ -271,6 +310,7 @@ A test that replaces an existing one (`errApplyWithoutVerify`, `applyStagedConfi
 | `ntp-unrelated-environment-edit` | `test/reload/ntp-unrelated-environment-edit.ci` | NTP enabled, operator edits another `environment` leaf and reloads; the reload completes, the log holds one worker start, `show system ntp` still answers | |
 | `rpki-unrelated-bgp-edit` | `test/reload/rpki-unrelated-bgp-edit.ci` | RPKI cache configured, operator edits a peer description and reloads; the log holds one `rpki: configured RTR cache server` line per server | |
 | `radius-unrelated-l2tp-edit` | `test/reload/radius-unrelated-l2tp-edit.ci` | RADIUS configured, operator edits the shaper rate and reloads; the log holds one `l2tp-auth-radius: configured` line | |
+| `bgp-healthcheck-group-added-to-second-peer` | `test/reload/bgp-healthcheck-group-added-to-second-peer.ci` | A probe with `debounce true` is UP and its route is at peer 1; the operator adds the group to peer 2 and reloads; peer 2 receives the route with the probe's MED, and peer 1 receives no further UPDATE (AC-12) | |
 
 Each `.ci` waits on the reload generation, never on time, and is written through `ze-test`.
 
@@ -278,6 +318,8 @@ Each `.ci` waits on the reload generation, never on time, and is written through
 - `internal/plugins/ntp` - the config transaction becomes a `sdk.ConfigTx` over `ntpConfig`; the hand-written staging is deleted
 - `internal/component/bgp/plugins/rpki` - an apply whose candidate equals the running config in policy and transport keeps the sessions
 - `internal/component/l2tp/plugins/authradius` - an apply whose candidate equals the running config changes nothing and clears the undo state
+- `internal/component/bgp/plugins/healthcheck` - the standing command of an unchanged probe reaches an entry the same reload added (AC-12)
+- `internal/component/bgp/plugins/watchdog` - the other side of AC-12: which of the two plugins carries the change is the open question
 
 ### Integration Checklist
 - [ ] YANG, CLI grammar, completion, env var, doctor check, metrics: N-A, the fix adds no config, command, dependency or message
@@ -285,6 +327,7 @@ Each `.ci` waits on the reload generation, never on time, and is written through
 ### Documentation Update Checklist
 - [ ] `docs/architecture/config/transaction-protocol.md`, "Phase 3: Rollback (conditional)": state that a participant on a shared or read root answers an unchanged config with a no-op, by `ConfigTx` or by its own comparison, and name RPKI and RADIUS as the hand-written cases
 - [ ] `docs/guide/rpki.md` (the `// Design:` page of the reload code): an edit outside the RPKI config keeps the cache sessions
+- [ ] `docs/architecture/bgp/healthcheck-plugin.md`, "The decisions": what an unchanged probe owes an entry a reload adds (AC-12), and `docs/architecture/rib-transition.md` if the chosen candidate changes it
 - [ ] Other pages verified through `./le spec citation anchors spec <path>` in the phase that edits the code
 
 ## Design presentation
@@ -292,6 +335,7 @@ Each `.ci` waits on the reload generation, never on time, and is written through
 ### What changes
 - An edit elsewhere in `environment`, `bgp` or `l2tp` no longer restarts NTP's sync worker, RPKI's cache sessions, or the subscriber RADIUS clients and CoA listener.
 - A rolled-back commit leaves NTP on the config it ran before the commit.
+- A peer added to a health-checked watchdog group gets the route at that commit, not at the next state change of the probe. The mechanism is not chosen yet (`## Open design question`), so this design is not ready to present.
 
 ### Before and after
 - **Before:** an operator sets `environment { web { ... } }` and commits. NTP logs `ntp: sync worker started` again and its status answers unknown until the new worker publishes. An operator edits a peer description: every RPKI cache connection is closed and reopened. An operator edits the L2TP shaper rate: the RADIUS clients are rebuilt and the CoA port is closed and bound again, so a Disconnect-Request sent in that window is lost.
@@ -314,13 +358,15 @@ none
 2. **Phase: RPKI** -- read `cacheGroup.Run` (A-2); write the RPKI tests and `.ci`; add the whole-value comparison ahead of `startSessions` in the equal-policy branch of `replaceConfig`.
 3. **Phase: RADIUS** -- read the handler from verify to the acceptance subscriber; write the RADIUS tests and `.ci`; an equal apply returns after clearing the undo state and before `replaceConfig`.
 4. **Phase: Audit** -- resolve the root constants, read each `not read` row to its deciding symbol, fill the verdict, and fix what tears down (AC-11).
-5. **Phase: Pages** -- the documentation rows above, each in the phase whose code makes it true.
+5. **Phase: Healthcheck** -- only after `## Open design question` is settled in this spec: write the AC-12 tests (red: the second peer receives nothing), then the chosen candidate.
+6. **Phase: Pages** -- the documentation rows above, each in the phase whose code makes it true.
 
 Each phase hands the main thread its owed commands: the scoped package test (`-tags ze_bgp` for RPKI), `./le go lint run scope "<pkg>"`, and the named `.ci`.
 
 ## Owned journal rows
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
+| `announced-state-never-replayed.md` | 2026-12-21 | bgp-healthcheck `runProbe` sends nothing for a group a reload adds to a second peer (AC-12) |
 
 ## Disposition
 
