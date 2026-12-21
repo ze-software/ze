@@ -482,7 +482,7 @@ func (m *Model) handleDashboardKey(keyStr string) bool {
 		ds.moveSelection(1)
 	case "k", "up":
 		ds.moveSelection(-1)
-	case "enter":
+	case keyEnter:
 		peers := ds.sortedPeers()
 		if ds.selectedIdx < len(peers) {
 			ds.detailAddr = peers[ds.selectedIdx].Address

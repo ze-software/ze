@@ -79,7 +79,7 @@ func dashboardBrowserControls(m *Model) []browserViewControl {
 		{ID: "reverse", Label: "Reverse order", key: "S"},
 		{ID: "previous", Label: "Previous peer", key: "up"},
 		{ID: "next", Label: "Next peer", key: "down"},
-		{ID: "detail", Label: "Peer detail", key: "enter"},
+		{ID: "detail", Label: "Peer detail", key: keyEnter},
 		{ID: "help", Label: "Help", key: "?"}, stop,
 	}
 }

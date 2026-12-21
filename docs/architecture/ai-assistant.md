@@ -6,9 +6,9 @@
 > `ze cli` forwarding flags, the always-on `internal/component/ai` seam and
 > command-only `ze-ai-cmd.yang`, the opt-in `internal/component/ai/runner`
 > (`openaicompat`) runner linked by `cmd/ze/hub/register_ai.go`
-> (`//go:build ze_ssh && ze_ai`), the compact 7-tool bridge with a strict
-> read-only `ze_execute` allowlist, `request ai <prompt>`, and the streaming
-> `aiView`.
+> (`//go:build ze_ssh && ze_ai`), the compact 7-tool bridge with read-only
+> `ze_execute` plus interactive `[y/N]` confirmation for operational action
+> commands, `request ai <prompt>`, and the streaming `aiView`.
 > `plan/post-release/features/spec-ssh-ai-2-interactive-tui-and-providers.md`
 > (multi-turn `request ai chat` overlay, native Anthropic/OpenAI providers, and
 > RBAC kill-switch/audit polish) remains planned.
@@ -218,13 +218,13 @@ every generated MCP command schema into every prompt:
 |------|----------------------|--------|
 | `ze_reference` | `internal/component/aihelp` (`aihelp.Build`) | Read-only command, RPC, plugin, family, and config reference |
 | `show_skill` | `internal/plugins/skills` (`show skill`) | Read-only bundled workflow guides (`ze`, `ze-config`, `ze-diagnostics`, `ze-commands`, `ze-agent`) |
-| `ze_execute` | Shared command dispatcher (`internal/component/command`) | Strict read-only allowlist (`command.IsReadOnlyVerb` minus `command.VerbMonitor`: `show`, `resolve` only); refuses `LocalOnly` pipe operators (such as `| save`), continuous `| log`, and action/mutating verbs before dispatch |
+| `ze_execute` | Shared command dispatcher (`internal/component/command`) | Runs finite read-only verbs (`show`, `resolve`) directly; prompts the operator `[y/N]` (redacted via `redact.Command`) for eligible `RoleAction` verbs (`clear`, `request`, `create`, `send`, `update`, `cache`, `debug`); unconditionally refuses `commit`, `request commit`, `request data config commit`, recursive `request ai`, `set`/`delete`, `monitor`, `LocalOnly` pipe operators (`| save`), and continuous `| log` |
 | `candidate_set` | Session candidate config editor (`internal/component/cli`) | Stages one `set ...` change in the session's candidate tree (masked secrets, YANG-checked) |
 | `candidate_delete` | Session candidate config editor (`internal/component/cli`) | Stages one `delete ...` change in the session's candidate tree |
 | `candidate_diff` | Session candidate config editor (`internal/component/cli`) | Returns the masked `show config diff` of staged changes |
 | `candidate_validate` | Config YANG validator | Validates the staged candidate tree without committing |
 <!-- source: internal/component/ai/runner/tools.go -- buildTools, maskToolSecrets, truncateToolOutput -->
-<!-- source: cmd/ze/hub/view_ai.go -- hubAIToolBridge, checkAIExecuteReadOnly, isAllowedAIReadVerb, checkAIPipeStages -->
+<!-- source: cmd/ze/hub/view_ai.go -- hubAIToolBridge, classifyAIExecuteCommand, isPermanentlyRefusedAIBase, checkAIPipeStages -->
 
 ### Strict Staging-Only Invariant
 
@@ -254,14 +254,15 @@ to the previous mode (guarded by pending changes).
 | **Router configuration** | Zero `ai {}` configuration required on the router |
 | **Credentials** | API keys stay in the laptop's environment/config and are injected only by the laptop's relay handler; router-supplied `Authorization`, `X-Api-Key`, `Proxy-Authorization`, and `Host` headers are stripped; SSRF/path-traversal attempts return HTTP `400` and cross-origin redirects return HTTP `403` |
 | **Network exposure** | Router opens no TCP listener for AI and needs no internet route, external DNS, or external CA roots |
-| **Tool execution (`ze_execute`)** | Enforces a strict read-only allowlist (`command.IsReadOnlyVerb` minus `command.VerbMonitor`: `show` and `resolve` only) before dispatch, refusing mutating/action verbs, `LocalOnly` pipe operators (such as `| save`), continuous `| log`, empty pipe stages, and more than `16` pipe stages; operational actions are proposed to the human operator instead |
+| **Tool execution (`ze_execute`)** | Finite read-only verbs (`show`, `resolve`) execute directly; eligible `RoleAction` verbs (`clear`, `request`, `create`, `send`, `update`, `cache`, `debug`) require interactive `[y/N]` operator confirmation per command (redacted via `redact.Command`, fail-closed on `n`/`Esc`/`Enter` or nil confirmer); `commit`, `request commit`, `request data config commit`, recursive `request ai`, `set`/`delete`, `monitor`, unknown verbs, `LocalOnly` pipe operators (`| save`), continuous `| log`, empty pipe stages, and more than `16` pipe stages are unconditionally refused |
 | **Authorization** | `request ai` and `request ai chat` carry the `request` (`RoleAction`) verb and are evaluated under `authz` **`edit`** rules (so built-in `read-only` denies them by default, while a custom profile can allow `request ai` in `edit` and still deny config mutations); every tool call runs under the authenticated SSH operator's `authz` profile; denying `request ai` acts as a zero-config router-side kill switch (enforced end-to-end in Spec 2) |
 | **Audit attribution** | Structured AI turn and tool records are written through `internal/core/audit` alongside the shared command dispatcher's AAA accounting hook (`docs/architecture/aaa-tacacs.md`), with secret leaves masked |
 | **Change safety** | Candidate-config staging only; secret leaves and credential-like tool output values stay masked; human executes `commit` / `commit confirmed` |
 | **Session isolation** | Reverse channel belongs exclusively to one authenticated `gossh.Conn` (max `4` concurrent channels); concurrent engineers never collide or cross-talk |
 | **Prompt/tool output** | Tool output and error strings are capped (`32768` bytes default, range `1024..262144`, UTF-8 rune-safe) and passed as data, never auto-committed or executed outside the operator's permissions |
 <!-- source: internal/component/cli/sshclient/ai_relay.go -- aiStrippedRequestHeaders, rewriteAIRelayURL, buildAIRelayHTTPClient, MaxAIConcurrentChannels -->
-<!-- source: cmd/ze/hub/view_ai.go -- checkAIExecuteReadOnly, isAllowedAIReadVerb, checkAIPipeStages, maxAIPipeStages -->
+<!-- source: cmd/ze/hub/view_ai.go -- classifyAIExecuteCommand, isPermanentlyRefusedAIBase, checkAIPipeStages, maxAIPipeStages -->
+<!-- source: internal/component/cli/model_ai.go -- sendAIConfirmReq, aiView.key -->
 <!-- source: internal/component/ai/seam.go -- DefaultToolOutputMaxBytes, MinToolOutputMaxBytes, MaxToolOutputMaxBytes -->
 <!-- source: internal/component/ai/runner/tools.go -- maskToolSecrets, truncateToolOutput -->
 

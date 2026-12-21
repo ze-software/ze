@@ -609,17 +609,21 @@ are never interpreted as command keywords.
 - **Staging-only invariant:** Configuration edits land only in the session
   candidate tree. The agent never commits automatically; the view prints
   `show config diff` with a reminder to run `commit` or `commit confirmed`.
-- **Strict read-only `ze_execute`:** The agent's `ze_execute` tool allows only
-  finite read-only verbs from `command.Verbs` (`show`, `resolve`, excluding
-  `monitor`) and refuses `LocalOnly` pipe operators (such as `| save`) and
-  continuous `| log` before dispatch.
+- **Gated `ze_execute`:** Finite read-only verbs from `command.Verbs`
+  (`show`, `resolve`) run directly. Operational action verbs (`clear`,
+  `request`, `create`, `send`, `update`, `cache`, `debug`) require interactive
+  `[y/N]` operator confirmation per command (redacted via `redact.Command`;
+  `n`, `Esc`, and `Enter` deny). `commit`, `request commit`,
+  `request data config commit`, recursive `request ai`, `set`/`delete`,
+  `monitor`, `LocalOnly` pipe operators (`| save`), and continuous `| log` are
+  always refused.
 
 See [SSH-Forwarded AI Assistant](ssh-ai-assistant.md) for laptop
 configuration, tool descriptions, resource caps, and security boundaries.
 <!-- source: internal/component/ai/yang/ze-ai-cmd.yang -- container ai, leaf prompt -->
 <!-- source: internal/component/ai/register.go -- handleAIRequest -->
 <!-- source: internal/component/ai/seam.go -- AbsentFeatureError, InteractiveRequiredError -->
-<!-- source: cmd/ze/hub/view_ai.go -- checkAIExecuteReadOnly, isAllowedAIReadVerb, checkAIPipeStages -->
+<!-- source: cmd/ze/hub/view_ai.go -- classifyAIExecuteCommand, isPermanentlyRefusedAIBase, checkAIPipeStages -->
 
 ### ze signal
 

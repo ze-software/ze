@@ -400,6 +400,7 @@ const (
 const (
 	keyCtrlC = "ctrl+c"
 	keyCtrlD = "ctrl+d"
+	keyEnter = "enter"
 	keyEsc   = "esc"
 )
 

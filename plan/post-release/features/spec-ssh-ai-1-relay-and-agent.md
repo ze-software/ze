@@ -338,7 +338,7 @@ providers, and full RBAC kill-switch/audit polish live in the follow-up spec
 | Laptop `ze cli` ↔ Router SSH server | RFC 4254 `Setenv` (non-secret metadata) and `ze-ai-forward@ze-software.com` reverse SSH channel carrying HTTP/1.1 + SSE | Yes (`TestZeCLIAISessionHandshakeAndRelay`, `TestReverseAIChannelDialerRoundTripAndCancel`) |
 | Laptop relay ↔ Upstream LLM | Standard Go `http.Client` using laptop DNS, TLS roots, and `api-key-env` credential | Yes (`TestRelayStripsAuthAndPreventsSSRF`, `TestRelayStreamsSSEChunks`) |
 | Router SSH session ↔ `ze_ai` runner | Nil-able seam in always-on `internal/component/ai` filled by `internal/component/ai/runner` `init()` via `cmd/ze/hub/register_ai.go` (`//go:build ze_ssh && ze_ai`) | Yes (`TestBuildTag_AI_PresentLinksAgent`, `TestBuildTag_AI_AbsentBinaryDropsFantasySymbols`) |
-| `ze_ai` tool bridge ↔ Command dispatcher / candidate editor | In-process calls under the authenticated SSH operator's identity and RBAC profile, with strict read-only `ze_execute` allowlist | Yes (`TestSSHAIEndToEndStagesCandidateWithoutCommit`, `TestHubAIToolBridgeExecuteReadOnlyAllowlist`) |
+| `ze_ai` tool bridge ↔ Command dispatcher / candidate editor | In-process calls under the authenticated SSH operator's identity and RBAC profile, with read-only `ze_execute` plus interactive `[y/N]` confirmation for operational action commands | Yes (`TestSSHAIEndToEndStagesCandidateWithoutCommit`, `TestHubAIToolBridgeExecuteReadOnlyAllowlist`, `TestHubAIToolBridgeExecuteActionConfirmation`, `TestSSHAIActionCommandRequiresInteractiveConfirm`) |
 
 ### Changed-Wire Census
 
@@ -475,7 +475,10 @@ providers, and full RBAC kill-switch/audit polish live in the follow-up spec
 | `TestZeCLIAISessionHandshakeAndRelay` | `internal/component/cli/sshclient/` | Full SSH client-to-server handshake, reverse channel HTTP/SSE round-trip to in-process fake LLM | PASS |
 | `TestSSHAIEndToEndStagesCandidateWithoutCommit` | `cmd/ze/hub/` (`ze_ssh && ze_ai`) | Full `request ai <prompt>` tool loop stages BGP peer edit, prints `show config diff`, leaves running config unchanged | PASS |
 | `TestSSHAIInterruptAndDisconnectCleansUp` | `internal/component/ssh/` | `Ctrl+C` and abrupt SSH drop cancel upstream HTTP request and leave zero leaked goroutines | PASS |
-| `TestHubAIToolBridgeExecuteReadOnlyAllowlist` | `cmd/ze/hub/` (`ze_ssh \|\| ze_web`) | Verifies `ze_execute` permits only finite read-only verbs (`show`, `resolve`) derived from `command.Verbs` and refuses all mutating/action verbs, `monitor`, `\| save` (`LocalOnly`), and `\| log` before calling executor | PASS |
+| `TestHubAIToolBridgeExecuteReadOnlyAllowlist` | `cmd/ze/hub/` (`ze_ssh \|\| ze_web`) | Verifies `ze_execute` runs finite read-only verbs (`show`, `resolve`) directly and unconditionally refuses `commit`, `request commit`, `request data config commit`, recursive `request ai`, `set`/`delete`, `monitor`, `\| save` (`LocalOnly`), and `\| log` | PASS |
+| `TestHubAIToolBridgeExecuteActionConfirmation` | `cmd/ze/hub/` (`ze_ssh \|\| ze_web`) | Verifies eligible `RoleAction` verbs fail closed with nil confirmer, skip execution when denied, and execute once when approved | PASS |
+| `TestSSHAIActionCommandRequiresInteractiveConfirm` | `cmd/ze/hub/` (`ze_ssh && ze_ai`) | End-to-end SSH/Fantasy test verifying `[y/N]` prompt denies `clear` on `'n'` and executes `flush` once on `'y'` | PASS |
+| `TestAIViewConfirmActionApproveDenyAndCancel` | `internal/component/cli/` | Verifies secret redaction in `[y/N]` prompt, deny on `'n'`/`Esc`/`Enter`, approve on `'y'`, `Ctrl+C` turn cancel, and `Model.Close()` worker join | PASS |
 | `ssh-ai-absent-build` | `test/plugin/ssh-ai-absent-build.ci` | Verifies normal CLI behavior and clear absent-feature refusal when built without `ze_ai` (80/80 under `stress-repro`) | PASS |
 
 ### Interop Tests (Scope: protocol)

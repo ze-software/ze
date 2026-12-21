@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -20,6 +21,9 @@ const (
 	aiPollInterval    = 25 * time.Millisecond
 	aiEventBuffer     = 64
 	aiCandidateBuffer = 1
+	aiConfirmBuffer   = 1
+	aiStatusThinking  = "AI thinking (Ctrl+C to cancel)"
+	aiStatusConfirm   = "Confirm AI command: y to run, n/Esc/Enter to deny, Ctrl+C to cancel"
 )
 
 type aiPollMsg struct{}
@@ -47,19 +51,26 @@ type aiCandidateReq struct {
 	reply chan aiCandidateReply
 }
 
+type aiConfirmReq struct {
+	cmdline string
+	reply   chan bool
+}
+
 // aiView owns one active request ai turn, its bounded transcript buffer, and
 // the channels connecting the background AI worker to Bubble Tea's Update loop.
 // NOT safe for concurrent use: only the Update loop reads or mutates fields
 // other than canceled (atomic) and cancel (context.CancelFunc).
 type aiView struct {
 	viewAccounting
-	cancel     context.CancelFunc
-	eventCh    <-chan AIEvent
-	candCh     <-chan aiCandidateReq
-	doneCh     <-chan error
-	transcript outputBuffer
-	canceled   atomic.Bool
-	turnErr    error
+	cancel         context.CancelFunc
+	eventCh        <-chan AIEvent
+	candCh         <-chan aiCandidateReq
+	confirmCh      <-chan aiConfirmReq
+	pendingConfirm *aiConfirmReq
+	doneCh         <-chan error
+	transcript     outputBuffer
+	canceled       atomic.Bool
+	turnErr        error
 }
 
 func (m *Model) startAIView(input string) tea.Cmd {
@@ -83,6 +94,7 @@ func (m *Model) startAIView(input string) tea.Cmd {
 	turnCtx, cancel := context.WithCancel(m.dispatch.ctx)
 	eventCh := make(chan AIEvent, aiEventBuffer)
 	candCh := make(chan aiCandidateReq, aiCandidateBuffer)
+	confirmCh := make(chan aiConfirmReq, aiConfirmBuffer)
 	doneCh := make(chan error, 1)
 
 	candOps := AICandidateOps{
@@ -98,13 +110,17 @@ func (m *Model) startAIView(input string) tea.Cmd {
 		Validate: func(ctx context.Context) (string, error) {
 			return sendAICandidateReq(ctx, turnCtx, candCh, aiCandidateOpValidate, "")
 		},
+		ConfirmAction: func(ctx context.Context, cmdline string) (bool, error) {
+			return sendAIConfirmReq(ctx, turnCtx, confirmCh, cmdline)
+		},
 	}
 
 	view := &aiView{
-		cancel:  cancel,
-		eventCh: eventCh,
-		candCh:  candCh,
-		doneCh:  doneCh,
+		cancel:    cancel,
+		eventCh:   eventCh,
+		candCh:    candCh,
+		confirmCh: confirmCh,
+		doneCh:    doneCh,
 	}
 	var hdr textbuf.Buffer
 	view.transcript.WriteString(hdr.Str("AI: ").Str(prompt).Byte('\n').String())
@@ -116,7 +132,7 @@ func (m *Model) startAIView(input string) tea.Cmd {
 
 	m.activeView = view
 	m.setViewportText(view.transcript.String())
-	m.statusMessage = "AI thinking (Ctrl+C to cancel)"
+	m.statusMessage = aiStatusThinking
 	return m.tick(aiPollInterval, aiPollMsg{})
 }
 
@@ -175,6 +191,33 @@ func sendAICandidateReq(
 	}
 }
 
+func sendAIConfirmReq(
+	callCtx context.Context,
+	turnCtx context.Context,
+	confirmCh chan<- aiConfirmReq,
+	cmdline string,
+) (bool, error) {
+	req := aiConfirmReq{
+		cmdline: cmdline,
+		reply:   make(chan bool, 1),
+	}
+	select {
+	case confirmCh <- req:
+	case <-turnCtx.Done():
+		return false, turnCtx.Err()
+	case <-callCtx.Done():
+		return false, callCtx.Err()
+	}
+	select {
+	case approved := <-req.reply:
+		return approved, nil
+	case <-turnCtx.Done():
+		return false, turnCtx.Err()
+	case <-callCtx.Done():
+		return false, callCtx.Err()
+	}
+}
+
 func (v *aiView) update(m *Model, msg tea.Msg) (tea.Model, tea.Cmd) {
 	if _, ok := msg.(aiPollMsg); !ok {
 		return *m, nil
@@ -212,6 +255,19 @@ drainEvents:
 	}
 
 drained:
+	if v.pendingConfirm == nil {
+		select {
+		case req := <-v.confirmCh:
+			reqCopy := req
+			v.pendingConfirm = &reqCopy
+			var confirmBuf textbuf.Buffer
+			v.transcript.WriteString(confirmBuf.Str("\n[confirm] Allow AI to run: ").Str(redact.Command(reqCopy.cmdline)).Str(" [y/N]? ").String())
+			m.statusMessage = aiStatusConfirm
+			dirty = true
+		default:
+		}
+	}
+
 	if !closed {
 		if dirty {
 			m.setViewportText(v.transcript.String())
@@ -257,6 +313,7 @@ drained:
 	if v.cancel != nil {
 		v.cancel()
 	}
+	v.pendingConfirm = nil
 	v.closeAccounting()
 	m.activeView = nil
 	return *m, nil
@@ -291,15 +348,37 @@ func (v *aiView) render(_ *Model) string {
 	return ""
 }
 
-func (v *aiView) key(_ *Model, keyStr string) bool {
+func (v *aiView) key(m *Model, keyStr string) bool {
 	if keyStr == keyCtrlC {
 		v.canceled.Store(true)
+		v.pendingConfirm = nil
 		if v.cancel != nil {
 			v.cancel()
 		}
 		return true
 	}
-	return false
+	if v.pendingConfirm == nil {
+		return false
+	}
+	switch keyStr {
+	case "y", "Y":
+		v.pendingConfirm.reply <- true
+		v.pendingConfirm = nil
+		v.transcript.WriteString("yes\n")
+		m.setViewportText(v.transcript.String())
+		m.statusMessage = aiStatusThinking
+		return true
+	case "n", "N", keyEsc, keyEnter:
+		v.pendingConfirm.reply <- false
+		v.pendingConfirm = nil
+		v.transcript.WriteString("no (denied)\n")
+		m.setViewportText(v.transcript.String())
+		m.statusMessage = aiStatusThinking
+		return true
+	default:
+		// Absorb unrelated keys while an action confirmation is pending.
+		return true
+	}
 }
 
 func (v *aiView) problem(_ *Model) string {

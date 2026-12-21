@@ -86,7 +86,7 @@ func (b *hubAIToolBridge) ShowSkill(_ context.Context, name string) (string, err
 	return runAIExecutorCommand(b.executor, cmd)
 }
 
-func (b *hubAIToolBridge) Execute(_ context.Context, cmdline string) (string, error) {
+func (b *hubAIToolBridge) Execute(ctx context.Context, cmdline string) (string, error) {
 	trimmed := strings.TrimSpace(cmdline)
 	if trimmed == "" {
 		return "", opererr.New(
@@ -102,8 +102,31 @@ func (b *hubAIToolBridge) Execute(_ context.Context, cmdline string) (string, er
 			"pass one single-line operational command",
 		)
 	}
-	if err := checkAIExecuteReadOnly(trimmed); err != nil {
+	class, err := classifyAIExecuteCommand(trimmed)
+	if err != nil {
 		return "", err
+	}
+	if class == aiExecuteConfirmAction {
+		if b.candidate.ConfirmAction == nil {
+			var problem textbuf.Buffer
+			return "", opererr.New(
+				problem.Str("ze_execute refused action command ").Quoted(trimmed).String(),
+				"operational action commands require interactive operator confirmation",
+				"run this command inside an interactive ze cli SSH session with confirmation enabled, or run it manually",
+			)
+		}
+		approved, confirmErr := b.candidate.ConfirmAction(ctx, trimmed)
+		if confirmErr != nil {
+			return "", confirmErr
+		}
+		if !approved {
+			var problem textbuf.Buffer
+			return "", opererr.New(
+				problem.Str("operator denied execution of ").Quoted(trimmed).String(),
+				"the operator declined the interactive confirmation prompt",
+				"propose an alternative or ask the operator before retrying",
+			)
+		}
 	}
 	return runAIExecutorCommand(b.executor, trimmed)
 }
@@ -136,41 +159,79 @@ func (b *hubAIToolBridge) CandidateValidate(ctx context.Context) (string, error)
 	return b.candidate.Validate(ctx)
 }
 
-// checkAIExecuteReadOnly enforces a strict read-only allowlist on ze_execute:
-// only finite read verbs derived from command.Verbs (excluding monitor) are
-// permitted, and pipe stages carrying LocalOnly side effects (such as | save)
-// or continuous streaming (| log) are refused before dispatch.
-func checkAIExecuteReadOnly(cmdline string) error {
+type aiExecuteClass uint8
+
+const (
+	aiExecuteUnspecified aiExecuteClass = iota
+	aiExecuteReadOnly
+	aiExecuteConfirmAction
+)
+
+// classifyAIExecuteCommand classifies a ze_execute command using Ze's
+// canonical verb and pipe registries:
+//   - finite read verbs (show, resolve) run directly;
+//   - eligible RoleAction verbs (clear, request, create, send, update, cache,
+//     debug) require interactive [y/N] operator confirmation;
+//   - commit, request commit, request data config commit, request ai, config
+//     mutations (set, delete), continuous monitor, unknown verbs, LocalOnly
+//     pipes (such as | save), and | log are unconditionally refused.
+func classifyAIExecuteCommand(cmdline string) (aiExecuteClass, error) {
 	words, err := cli.ParseCommandWords(cmdline)
 	if err != nil {
-		return err
+		return aiExecuteUnspecified, err
 	}
 	base, rest := words.SplitPipe()
 	baseTokens := base.Tokens()
 	if len(baseTokens) == 0 {
-		return opererr.New(
+		return aiExecuteUnspecified, opererr.New(
 			"ze_execute command is empty",
-			"a non-empty read-only operational command is required",
-			"pass a read-only command such as 'show bgp' or 'resolve 1.1.1.1'",
+			"a non-empty operational command is required",
+			"pass a read-only query such as 'show bgp' or propose an action command for confirmation",
 		)
+	}
+	if err := checkAIPipeStages(cmdline, words, rest); err != nil {
+		return aiExecuteUnspecified, err
 	}
 	verb := strings.ToLower(baseTokens[0])
-	if !isAllowedAIReadVerb(verb) {
+	if isPermanentlyRefusedAIBase(baseTokens, verb) {
 		var problem textbuf.Buffer
-		return opererr.New(
+		return aiExecuteUnspecified, opererr.New(
 			problem.Str("ze_execute refused command ").Quoted(cmdline).String(),
-			"ze_execute allows only finite read-only queries (show, resolve); mutating, operational action, continuous monitor, and unknown commands are refused",
-			"use candidate_set/candidate_delete to stage config edits, or propose operational action commands for the human operator to run",
+			"commit, recursive request ai, config mutations (set, delete), continuous monitor, and unknown verbs are never executed via ze_execute",
+			"use candidate_set/candidate_delete to stage config edits; the human operator reviews show config diff and runs commit",
 		)
 	}
-	return checkAIPipeStages(cmdline, words, rest)
+	if command.IsReadOnlyVerb(verb) {
+		return aiExecuteReadOnly, nil
+	}
+	return aiExecuteConfirmAction, nil
 }
 
-func isAllowedAIReadVerb(verb string) bool {
-	if !command.IsReadOnlyVerb(verb) {
-		return false
+func isPermanentlyRefusedAIBase(baseTokens []string, verb string) bool {
+	if !command.IsVerb(verb) {
+		return true
 	}
-	return verb != command.VerbMonitor
+	if verb == command.VerbMonitor {
+		return true
+	}
+	if verb == command.VerbCommit {
+		return true
+	}
+	if command.Verbs[verb] == command.RoleMutation {
+		return true
+	}
+	normalized := strings.ToLower(strings.Join(baseTokens, " "))
+	if hasCommandPrefix(normalized, "request ai") {
+		return true
+	}
+	if hasCommandPrefix(normalized, "request commit") {
+		return true
+	}
+	return hasCommandPrefix(normalized, "request data config commit")
+}
+
+func hasCommandPrefix(normalized, prefix string) bool {
+	return normalized == prefix || strings.HasPrefix(normalized, prefix+" ")
 }
 
 func checkAIPipeStages(cmdline string, fullWords, rest cli.CommandWords) error {

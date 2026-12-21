@@ -208,6 +208,170 @@ func TestSSHAIEndToEndStagesCandidateWithoutCommit(t *testing.T) {
 	assert.Equal(t, e2eInitialBGPConfig, string(onDisk), "committed/original config file must remain unchanged")
 }
 
+// TestSSHAIActionCommandRequiresInteractiveConfirm verifies end-to-end over a
+// loopback SSH reverse relay and Fantasy openaicompat runner that an
+// operational action command requested via ze_execute triggers an interactive
+// [y/N] confirmation prompt in cli.Model: pressing 'n' denies it without
+// calling the executor, and pressing 'y' on a second action executes it once.
+//
+// VALIDATES: AC-4 -- end-to-end interactive confirmation for operational action commands.
+// PREVENTS: AI-initiated action commands executing without operator approval on
+// the real SSH/Fantasy/Bubble Tea path.
+func TestSSHAIActionCommandRequiresInteractiveConfirm(t *testing.T) {
+	require.NotNil(t, ai.RegisteredRunner(), "ze_ai runner must be registered via register_ai.go init()")
+
+	var step atomic.Int32
+	fakeLLM := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/chat/completions") {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.Copy(io.Discard, r.Body) //nolint:errcheck // drain request body
+		switch step.Add(1) {
+		case 1:
+			writeE2ESSEToolCall(w, "call_deny", "ze_execute", `{"command":"clear bgp peer edge1"}`)
+		case 2:
+			writeE2ESSEToolCall(w, "call_allow", "ze_execute", `{"command":"request peer edge1 flush"}`)
+		default:
+			writeE2ESSEText(w, "Denied clear and ran approved flush.")
+		}
+	}))
+	t.Cleanup(fakeLLM.Close)
+
+	hostSigner, err := gossh.ParsePrivateKey(generateE2EHostKeyPEM(t))
+	require.NoError(t, err)
+
+	dialerCh := make(chan func(context.Context, string, string) (net.Conn, error), 1)
+	releaseSession := make(chan struct{})
+	srv := &charmssh.Server{
+		Handler: func(sess charmssh.Session) {
+			dialerCh <- newE2EReverseDialer(sess)
+			<-releaseSession
+		},
+	}
+	srv.AddHostKey(hostSigner)
+
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	srvDone := make(chan error, 1)
+	go func() { srvDone <- srv.Serve(ln) }()
+	t.Cleanup(func() {
+		close(releaseSession)
+		_ = srv.Close() //nolint:errcheck // test cleanup
+		if serveErr := <-srvDone; serveErr != nil && !errors.Is(serveErr, charmssh.ErrServerClosed) {
+			t.Errorf("test SSH server exited with error: %v", serveErr)
+		}
+	})
+
+	client, err := gossh.Dial("tcp", ln.Addr().String(), &gossh.ClientConfig{
+		User:            "operator",
+		HostKeyCallback: gossh.InsecureIgnoreHostKey(), //nolint:gosec // loopback test fixture
+		Timeout:         5 * time.Second,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = client.Close() }) //nolint:errcheck // test cleanup
+
+	baseURL, err := url.Parse(fakeLLM.URL + "/v1")
+	require.NoError(t, err)
+	cleanupRelay, err := sshclient.RegisterAIRelay(t.Context(), client, &sshclient.AIForwardConfig{
+		Provider: sshclient.AIProviderOpenAICompat,
+		BaseURL:  baseURL,
+		Model:    "test-model",
+	})
+	require.NoError(t, err)
+	t.Cleanup(cleanupRelay)
+
+	sess, err := client.NewSession()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sess.Close() }) //nolint:errcheck // test cleanup
+	require.NoError(t, sess.Shell())
+
+	var dialAI func(context.Context, string, string) (net.Conn, error)
+	select {
+	case dialAI = <-dialerCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for SSH session reverse dialer")
+	}
+
+	configPath := filepath.Join(t.TempDir(), "ze.conf")
+	require.NoError(t, os.WriteFile(configPath, []byte(e2eInitialBGPConfig), 0o600))
+
+	ed, err := cli.NewLooseFileEditor(nil, configPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ed.Close() }) //nolint:errcheck // test cleanup
+
+	m, err := cli.NewModel(ed, cli.FilesystemAuthorityOperatorLocal)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = m.Close() }) //nolint:errcheck // test cleanup
+
+	var executedCmds []string
+	var execMu sync.Mutex
+	fakeExec := func(cmdline string) (*plugin.RenderedResponse, error) {
+		execMu.Lock()
+		executedCmds = append(executedCmds, cmdline)
+		execMu.Unlock()
+		return &plugin.RenderedResponse{Output: "ok"}, nil
+	}
+
+	m.SetViewFactory(cli.ViewKeyAI, aiFactoryForSession(fakeExec, &aiSessionContext{
+		Enabled:  true,
+		Provider: sshclient.AIProviderOpenAICompat,
+		Model:    "test-model",
+		DialAI:   dialAI,
+	}))
+
+	cmd := typeAndEnterLine(t, &m, "run request ai clear and flush edge1")
+	require.NotNil(t, cmd)
+
+	responded := make(map[string]bool)
+	deadline := time.Now().Add(10 * time.Second)
+	for cmd != nil && time.Now().Before(deadline) {
+		msg := cmd()
+		if timer, ok := msg.(cli.TimerMsg); ok {
+			msg = timer.Wait()
+		}
+		if msg == nil {
+			cmd = nil
+			break
+		}
+		updated, next := m.Update(msg)
+		model, ok := updated.(cli.Model)
+		require.True(t, ok, "Update must return cli.Model")
+		m = model
+		cmd = next
+
+		vp := m.ViewportContent()
+		if !responded["clear"] && strings.Contains(vp, "Allow AI to run: clear bgp peer edge1 [y/N]?") {
+			responded["clear"] = true
+			updated, _ = m.Update(tea.KeyPressMsg{Code: 'n', Text: "n"})
+			model, ok = updated.(cli.Model)
+			require.True(t, ok, "Update must return cli.Model")
+			m = model
+		}
+		if !responded["flush"] && strings.Contains(vp, "Allow AI to run: request peer edge1 flush [y/N]?") {
+			responded["flush"] = true
+			updated, _ = m.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+			model, ok = updated.(cli.Model)
+			require.True(t, ok, "Update must return cli.Model")
+			m = model
+		}
+	}
+	require.Nil(t, cmd, "AI turn timer loop did not terminate before timeout")
+	require.True(t, responded["clear"], "expected confirmation prompt for clear bgp peer edge1")
+	require.True(t, responded["flush"], "expected confirmation prompt for request peer edge1 flush")
+
+	execMu.Lock()
+	assert.Equal(t, []string{"request peer edge1 flush"}, executedCmds)
+	execMu.Unlock()
+
+	vp := m.ViewportContent()
+	assert.Contains(t, vp, "no (denied)")
+	assert.Contains(t, vp, "yes")
+	assert.Contains(t, vp, "Denied clear and ran approved flush.")
+}
+
 func typeAndEnterLine(t *testing.T, m *cli.Model, line string) tea.Cmd {
 	t.Helper()
 	for _, r := range line {

@@ -223,7 +223,7 @@ sending the entire command catalog on every prompt:
 |------|----------------------|--------|
 | `ze_reference` | `internal/component/aihelp` (`aihelp.Build`) | Read-only command, RPC, plugin, family, and config reference (optional keyword filter). |
 | `show_skill` | `internal/plugins/skills` (`show skills` / `show skill \| limit name <name>`) | Read-only bundled guides (`ze`, `ze-config`, `ze-diagnostics`, `ze-commands`, `ze-agent`). |
-| `ze_execute` | Shared command dispatcher (`internal/component/command`) | Runs finite read-only queries under the authenticated operator's RBAC profile. |
+| `ze_execute` | Shared command dispatcher (`internal/component/command`) | Runs finite read-only queries directly and prompts `[y/N]` for operational action commands under the authenticated operator's RBAC profile. |
 | `candidate_set` | Session candidate config editor (`internal/component/cli`) | Stages one `set` statement in the session candidate tree (masked echo, no commit). |
 | `candidate_delete` | Session candidate config editor (`internal/component/cli`) | Stages one `delete` statement in the session candidate tree (masked echo, no commit). |
 | `candidate_diff` | Session candidate config editor (`internal/component/cli`) | Returns the masked candidate configuration diff. |
@@ -231,22 +231,31 @@ sending the entire command catalog on every prompt:
 <!-- source: internal/component/ai/runner/tools.go -- buildTools -->
 <!-- source: cmd/ze/hub/view_ai.go -- hubAIToolBridge -->
 
-### Strict Read-Only `ze_execute` Allowlist
+### `ze_execute` Classification and Interactive Confirmation
 
-Before dispatching any `ze_execute` command, the hub checks its base verb and
-every pipe stage:
+Before dispatching any `ze_execute` command, the hub classifies its base verb
+and checks every pipe stage against Ze's canonical registries:
 
-- Only finite read-only verbs from `command.Verbs` (`command.IsReadOnlyVerb`
-  excluding `command.VerbMonitor`) are permitted: `show` and `resolve`.
-- Mutating, operational action, streaming, and unknown verbs (`request`,
-  `clear`, `create`, `delete`, `set`, `commit`, `send`, `update`, `cache`,
-  `debug`, `monitor`) are refused before dispatch. Operational actions are
-  proposed to the human operator instead.
-- `LocalOnly` pipe operators from `command.PipeOperatorCatalog()` (such as
-  `| save`), continuous streaming `| log`, empty pipe stages, and commands with
-  more than `16` pipe stages are refused before dispatch.
-<!-- source: cmd/ze/hub/view_ai.go -- checkAIExecuteReadOnly, isAllowedAIReadVerb, checkAIPipeStages, localOnlyPipeOperators, maxAIPipeStages -->
-<!-- source: internal/component/command/verbs.go -- Verbs, IsReadOnlyVerb, VerbMonitor -->
+- **Read-only queries (automatic):** finite read-only verbs from
+  `command.Verbs` (`command.IsReadOnlyVerb` excluding `command.VerbMonitor`) —
+  `show` and `resolve` — execute immediately under the operator's RBAC profile.
+- **Operational action commands (`[y/N]` confirmation):** eligible
+  `command.RoleAction` verbs (`clear`, `request`, `create`, `send`, `update`,
+  `cache`, `debug`) pause and display a redacted prompt
+  `[confirm] Allow AI to run: <cmd> [y/N]?` (via `redact.Command`). Press `y`
+  to execute that single command; `n`, `Esc`, and `Enter` deny it (fail-closed);
+  `Ctrl+C` cancels the active AI turn without quitting the editor; unrelated
+  keys are absorbed while the prompt is pending. When no interactive confirmer
+  is attached, action commands fail closed.
+- **Unconditionally refused (never prompted or executed):** `commit`,
+  `request commit`, `request data config commit`, recursive `request ai`,
+  config mutations (`set`, `delete` — use `candidate_set`/`candidate_delete`),
+  continuous `monitor`, unknown verbs, `LocalOnly` pipe operators from
+  `command.PipeOperatorCatalog()` (such as `| save`), continuous streaming
+  `| log`, empty pipe stages, and commands with more than `16` pipe stages.
+<!-- source: cmd/ze/hub/view_ai.go -- classifyAIExecuteCommand, isPermanentlyRefusedAIBase, checkAIPipeStages, localOnlyPipeOperators, maxAIPipeStages -->
+<!-- source: internal/component/cli/model_ai.go -- sendAIConfirmReq, aiView.key -->
+<!-- source: internal/component/command/verbs.go -- Verbs, IsReadOnlyVerb, RoleAction, RoleMutation, VerbMonitor, VerbCommit -->
 
 `candidate_set` and `candidate_delete` independently refuse empty statements,
 control characters, pipe operators, and disallowed verbs (`commit`, `rollback`,

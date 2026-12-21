@@ -48,14 +48,16 @@ type AIEvent struct {
 	Err      error
 }
 
-// AICandidateOps exposes session candidate-editor staging operations to an
-// injected AIFactory. Every callback marshals onto the Bubble Tea Update loop
-// so the worker goroutine never touches Model or Editor directly.
+// AICandidateOps exposes session candidate-editor staging operations and
+// interactive action-command confirmation to an injected AIFactory. Every
+// callback marshals onto the Bubble Tea Update loop so the worker goroutine
+// never touches Model or Editor directly.
 type AICandidateOps struct {
-	Set      func(ctx context.Context, stmt string) (string, error)
-	Delete   func(ctx context.Context, stmt string) (string, error)
-	Diff     func(ctx context.Context) (string, error)
-	Validate func(ctx context.Context) (string, error)
+	Set           func(ctx context.Context, stmt string) (string, error)
+	Delete        func(ctx context.Context, stmt string) (string, error)
+	Diff          func(ctx context.Context) (string, error)
+	Validate      func(ctx context.Context) (string, error)
+	ConfirmAction func(ctx context.Context, cmdline string) (bool, error)
 }
 
 // AIFactory runs one SSH-forwarded AI prompt turn, invoking candidate staging

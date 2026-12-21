@@ -217,3 +217,149 @@ func TestAIViewCloseJoinsWorker(t *testing.T) {
 	require.NoError(t, orig.Close())
 	assert.True(t, workerExited.Load(), "Model.Close returned before active AI worker exited")
 }
+
+func waitForPendingConfirm(t *testing.T, m *Model) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		updated, _ := m.Update(aiPollMsg{})
+		next, ok := updated.(Model)
+		require.True(t, ok, "Update must return Model")
+		*m = next
+		if view, isAI := m.activeView.(*aiView); isAI && view.pendingConfirm != nil {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("timed out waiting for pending AI action confirmation")
+}
+
+// TestAIViewConfirmActionApproveDenyAndCancel verifies secret redaction in the
+// confirmation prompt, fail-closed denial on 'n'/Esc/Enter, approval on 'y',
+// Ctrl+C turn cancel without quitting, and Model.Close joining a pending prompt.
+//
+// VALIDATES: AC-4, AC-6 -- interactive [y/N] action confirmation lifecycle.
+// PREVENTS: leaked credentials in confirmation prompts, accidental approval on
+// Enter/Esc, or deadlocks when canceling or closing mid-prompt.
+func TestAIViewConfirmActionApproveDenyAndCancel(t *testing.T) {
+	t.Run("approve deny and secret redaction", func(t *testing.T) {
+		m := NewCommandModel(FilesystemAuthorityOperatorLocal)
+		t.Cleanup(func() { _ = m.Close() }) //nolint:errcheck // test cleanup
+
+		const secretToken = "super-secret-action-token-42"
+		var (
+			gotDenyN     bool
+			gotDenyEsc   bool
+			gotDenyEnter bool
+			gotApproveY  bool
+			errDenyN     error
+			errDenyEsc   error
+			errDenyEnter error
+			errApproveY  error
+		)
+		m.SetViewFactory(ViewKeyAI, AIFactory(func(ctx context.Context, _ string, ops AICandidateOps, _ func(AIEvent)) error {
+			gotDenyN, errDenyN = ops.ConfirmAction(ctx, "request test token "+secretToken)
+			gotDenyEsc, errDenyEsc = ops.ConfirmAction(ctx, "clear bgp peer edge1")
+			gotDenyEnter, errDenyEnter = ops.ConfirmAction(ctx, "request reload")
+			gotApproveY, errApproveY = ops.ConfirmAction(ctx, "request peer edge1 flush")
+			return nil
+		}))
+
+		require.NotNil(t, m.startAIView("request ai run actions"))
+
+		steps := []struct {
+			key   tea.KeyPressMsg
+			check func(vp string)
+		}{
+			{
+				key: tea.KeyPressMsg{Code: 'n', Text: "n"},
+				check: func(vp string) {
+					assert.NotContains(t, vp, secretToken, "confirmation prompt leaked secret token")
+					assert.Contains(t, vp, redact.Placeholder, "confirmation prompt must redact secret token")
+				},
+			},
+			{key: tea.KeyPressMsg{Code: tea.KeyEsc}},
+			{key: tea.KeyPressMsg{Code: tea.KeyEnter}},
+			{key: tea.KeyPressMsg{Code: 'y', Text: "y"}},
+		}
+		for _, step := range steps {
+			waitForPendingConfirm(t, &m)
+			if step.check != nil {
+				step.check(m.ViewportContent())
+			}
+			// Unrelated key must be absorbed while confirmation is pending.
+			updated, _ := m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+			next, ok := updated.(Model)
+			require.True(t, ok, "Update must return Model")
+			m = next
+			view, isAI := m.activeView.(*aiView)
+			require.True(t, isAI)
+			require.NotNil(t, view.pendingConfirm, "unrelated key must not dismiss confirmation")
+
+			updated, _ = m.Update(step.key)
+			next, ok = updated.(Model)
+			require.True(t, ok, "Update must return Model")
+			m = next
+		}
+
+		m = pumpAIView(t, m)
+		require.NoError(t, errDenyN)
+		require.NoError(t, errDenyEsc)
+		require.NoError(t, errDenyEnter)
+		require.NoError(t, errApproveY)
+		assert.False(t, gotDenyN, "'n' must deny")
+		assert.False(t, gotDenyEsc, "Esc must deny")
+		assert.False(t, gotDenyEnter, "Enter must deny")
+		assert.True(t, gotApproveY, "'y' must approve")
+	})
+
+	t.Run("ctrl+c cancels pending confirmation without quitting", func(t *testing.T) {
+		m := NewCommandModel(FilesystemAuthorityOperatorLocal)
+		t.Cleanup(func() { _ = m.Close() }) //nolint:errcheck // test cleanup
+
+		var confirmErr error
+		exited := make(chan struct{})
+		m.SetViewFactory(ViewKeyAI, AIFactory(func(ctx context.Context, _ string, ops AICandidateOps, _ func(AIEvent)) error {
+			defer close(exited)
+			_, confirmErr = ops.ConfirmAction(ctx, "request reload")
+			return confirmErr
+		}))
+
+		require.NotNil(t, m.startAIView("request ai reload"))
+		waitForPendingConfirm(t, &m)
+
+		updated, _ := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+		next, ok := updated.(Model)
+		require.True(t, ok, "Update must return Model")
+		m = next
+
+		select {
+		case <-exited:
+		case <-time.After(5 * time.Second):
+			t.Fatal("AI worker did not exit after Ctrl+C on pending confirmation")
+		}
+		require.ErrorIs(t, confirmErr, context.Canceled)
+		m = pumpAIView(t, m)
+		assert.False(t, m.quitting, "Ctrl+C must not quit the editor")
+		assert.Nil(t, m.activeView)
+	})
+
+	t.Run("Close unblocks pending confirmation and joins worker", func(t *testing.T) {
+		m := NewCommandModel(FilesystemAuthorityOperatorLocal)
+		orig := m
+
+		var workerExited atomic.Bool
+		m.SetViewFactory(ViewKeyAI, AIFactory(func(ctx context.Context, _ string, ops AICandidateOps, _ func(AIEvent)) error {
+			_, err := ops.ConfirmAction(ctx, "request reload")
+			time.Sleep(40 * time.Millisecond)
+			workerExited.Store(true)
+			return err
+		}))
+
+		require.NotNil(t, m.startAIView("request ai close pending"))
+		waitForPendingConfirm(t, &m)
+
+		require.NoError(t, orig.Close())
+		assert.True(t, workerExited.Load(), "Model.Close returned before pending confirmation worker exited")
+	})
+}
