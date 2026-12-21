@@ -238,12 +238,48 @@ reachable but unprovisioned state, gated on `ze.gokrazy.enabled`.
   `TestKernelReadsATableAtEveryStopOfTheRewrite` reads it with the kernel in
   the QEMU guest.
   <!-- source: internal/core/gptdisk/gptdisk.go -- Parse, Table, Entry, checkPrimaryBounds -->
-  <!-- source: internal/core/gptdisk/grow.go -- Grow, IsPartitionGrown, RewritePrimaryFromBackup, finishRewrite, planGrowth, tableCopies, clearStaleBackup -->
+  <!-- source: internal/core/gptdisk/grow.go -- Grow, IsPartitionGrown, RewritePrimaryFromBackup, finishRewrite, planGrowth, tableCopies, clearStaleBackup, clearStaleBackupRange -->
   <!-- test: internal/core/gptdisk/grow_test.go -- TestGrowLeavesValidTableAtEveryWrite, TestGrowSyncsEachOfItsFiveSteps, TestGrowSyncsAnEarlierRunBeforeItsFirstStep, TestGrowFinishesAStoppedRewrite, TestGrowFinishesARewriteFromTheEntriesThePrimaryNames, TestRewritePrimaryFromBackupWritesStepsTwoToFour -->
   <!-- test: internal/core/gptdisk/grow_integration_linux_test.go -- TestKernelReadsATableAtEveryStopOfTheRewrite -->
   <!-- source: internal/core/gptdisk/kernel_linux.go -- ResizeInKernel -->
-  <!-- source: internal/core/ext4fs/superblock.go -- ReadSuperblock -->
+  <!-- source: internal/core/ext4fs/superblock.go -- ReadSuperblock, ErrInvalidChecksum, verifySuperblockChecksum -->
+  <!-- test: internal/core/ext4fs/superblock_test.go -- TestReadSuperblockVerifiesTheChecksum -->
   <!-- source: internal/core/projquota/quota_linux.go -- Probe, Enable, AssignProject, SetLimit, ReadUsage -->
+
+- **Relative placement and superblock checksum verification.** `internal/core/gptdisk/place.go`
+  places Ze's four-partition run (boot, root A, root B, persistent) after any
+  existing foreign entries on a 512-byte-sector GPT disk without modifying
+  foreign entries or sectors (or drops a lone Ze boot partition that ONIE's
+  uninstall left, laying the run from its entry and first sector). It exposes
+  the shared judgment (`Judge`, reading only the disk), persistent-partition
+  judgment (`JudgePersistent`), mark builder (`BuildMark`), placement planner
+  (`Place`), and single-pass streaming writer (`Perform`). Before writing a
+  first-install table through `tableCopies` (all five synced steps), `Place`
+  writes and syncs a one-sector in-progress mark into the persistent
+  partition's third sector (offset 1024). `Perform` reads the image once in
+  order, validates the header and boot filesystem root argument via
+  `bootcode.FindRootArgs` before its first write, syncs after writing all
+  ranges including the superblock's fourth sector (`s_checksum`), writes the
+  third sector (`s_magic`) last, syncs again, never writes sector 0, and
+  returns the image's first 440 bytes of MBR boot code.
+  `ext4fs.ReadSuperblock` verifies `s_checksum_type` (`0x175`, must be `1`) and
+  little-endian `s_checksum` (`0x3FC`, crc32c over bytes `0..0x3FB` seeded with
+  all ones) whenever `RO_COMPAT_METADATA_CSUM` (`0x400`) is set, returning
+  `ErrInvalidChecksum` otherwise; superblocks without `metadata_csum` are read
+  unchanged. A superblock is treated as a completed install only when it
+  carries `metadata_csum` and passes its checksum.
+
+  | Mark field | Offset | Size | Content |
+  |------------|--------|------|---------|
+  | Text | 0 | 32 | ASCII padded with zero bytes: `ze-first-install-in-progress-v1` (first install) or `ze-reformat-in-progress-v1` (reformat) |
+  | Disk ID | 32 | 16 | Primary GPT header's `DiskGUID`, in on-disk order |
+  | First sector | 48 | 8 | Persistent partition's first sector, little-endian 64-bit |
+  | Rest | 56 | 456 | Zero bytes (covers ext4 `s_magic` at 56..57, so a mark is never read as a superblock) |
+
+  <!-- source: internal/core/gptdisk/place.go -- Judge, JudgePersistent, BuildMark, Place, Perform, placeFirstInstall, ReformatAnswer, BootPartitionType, NoRoomError, PersistentUnusableError -->
+  <!-- source: internal/core/bootcode/rootarg.go -- FindRootArgs, FormatGPTPartUUID, ErrInvalidBootRootArg -->
+  <!-- test: internal/core/gptdisk/place_test.go -- TestPlaceAfterForeignPartitions, TestPlaceRefusesWithoutRoom, TestPlaceRefusesAnImageWithoutARootArgument, TestPlaceTakesABootPartitionAnUninstallLeft, TestPlaceTakesALoneBootPartitionOfAnySizeWhereTheRunFits, TestPlaceWritesTheBootTypeItIsGiven, TestPlaceSyncsBeforeTheLastCopy, TestPlaceMarkIsNeverASuperblock, TestPlaceRefusesAnImageWithoutAPersistentFilesystem, TestPlaceRefusesASectorSizeOtherThan512, TestJudgeReadsOnlyTheDisk, TestPlaceActsOnTheJudgment, TestMarkBuilderIsTheMarkPlacementWrites, TestPlaceRecognisesOnlyAWholeZeRun, TestPlaceRefusesAGokrazyIDOutsideTheLastRun -->
+  <!-- test: internal/core/bootcode/rootarg_test.go -- TestRootArgumentIsFoundInBothFiles -->
 
 ## Constraints the code does not state
 

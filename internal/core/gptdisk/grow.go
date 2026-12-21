@@ -297,11 +297,15 @@ func (plan growthPlan) apply(disk Disk, table Table) error {
 // filesystem. A sector the new backup copy took is left alone: on a disk a
 // few sectors larger than the table, the two copies overlap.
 func (plan growthPlan) clearStaleBackup(disk Disk, table Table, backupEntries uint64) error {
-	if table.AlternateLBA == plan.diskLast {
+	return clearStaleBackupRange(disk, table.AlternateLBA, plan.diskLast, table.entrySectors(), backupEntries)
+}
+
+func clearStaleBackupRange(disk Disk, oldAlternateLBA, newDiskLast, entrySectors, newBackupEntries uint64) error {
+	if oldAlternateLBA == newDiskLast {
 		return nil
 	}
-	first := table.AlternateLBA - table.entrySectors()
-	last := min(table.AlternateLBA, backupEntries-1)
+	first := oldAlternateLBA - entrySectors
+	last := min(oldAlternateLBA, newBackupEntries-1)
 	if last < first {
 		return nil
 	}

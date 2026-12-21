@@ -12,7 +12,10 @@
 // The superblock read answers the block size, block count, inode geometry,
 // feature sets (including metadata_csum and gdt_csum), reserved GDT blocks,
 // journal inode, descriptor size, stored mount options, and project quota
-// inode. Superblocks without metadata_csum are read without error.
+// inode. When metadata_csum is set, ReadSuperblock verifies s_checksum_type
+// (0x175) is 1 (crc32c) and s_checksum (0x3FC) matches the crc32c over bytes
+// 0..0x3FB seeded with all ones. Superblocks without metadata_csum are read
+// without error.
 //
 // Safe for concurrent use: no function holds state.
 package ext4fs
@@ -22,6 +25,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 )
 
@@ -32,8 +36,16 @@ var ErrUnsupported = errors.New("ext4fs: an ext4 filesystem is resized on Linux 
 // superblock.
 var ErrNotExt4 = errors.New("ext4fs: no ext4 superblock")
 
+// ErrInvalidChecksum is what ReadSuperblock answers when metadata_csum is set
+// and s_checksum_type is not crc32c or s_checksum does not match.
+var ErrInvalidChecksum = errors.New("ext4fs: invalid superblock checksum")
+
 // ErrZeroBlockCount is what Resize answers for a block count of zero.
 var ErrZeroBlockCount = errors.New("ext4fs: a filesystem cannot be resized to zero blocks")
+
+// crc32cTable is the Castagnoli table Linux uses for ext4 metadata checksums.
+// LINUX-EXT4-DISK-LAYOUT Section Checksums: "The desired checksum algorithm is indicated in the superblock, though as of October 2012 the only supported algorithm is crc32c."
+var crc32cTable = crc32.MakeTable(crc32.Castagnoli)
 
 // Superblock holds the properties of an ext4 filesystem read from its
 // superblock.
@@ -174,11 +186,18 @@ const (
 	descSizeOffset = 0xFE
 	// s_blocks_count_hi, the high half of the block count with 64bit.
 	blocksCountHiOffset = 0x150
+	// s_checksum_type, a single byte naming the metadata checksum algorithm.
+	// LINUX-EXT4-DISK-LAYOUT Section Super Block: "0x175 - __u8 - s_checksum_type - Metadata checksum algorithm type. The only valid value is 1 (crc32c)."
+	checksumTypeOffset = 0x175
+	checksumTypeCRC32C = 1
 	// s_mount_opts, a 64-byte NUL-terminated ASCIIZ string.
 	mountOptsOffset = 0x200
 	mountOptsLen    = 64
 	// s_prj_quota_inum, a little-endian 32-bit inode number.
 	projectQuotaInumOffset = 0x26C
+	// s_checksum, a little-endian 32-bit crc32c over bytes 0..0x3FB.
+	// LINUX-EXT4-DISK-LAYOUT Section Super Block: "0x3FC - __le32 - s_checksum - Superblock checksum."
+	checksumOffset = 0x3FC
 	// ext4Magic is EXT4_SUPER_MAGIC (golang.org/x/sys/unix carries it too).
 	ext4Magic = 0xEF53
 	// logBlockSizeMax bounds s_log_block_size: 64 KiB blocks, the largest
@@ -187,8 +206,10 @@ const (
 )
 
 // ReadSuperblock reads the superblock of the ext4 filesystem that starts at
-// the first byte of filesystem. Superblocks without metadata_csum are read
-// cleanly with MetadataCsumFeature set to false.
+// the first byte of filesystem. When metadata_csum is set, it verifies
+// s_checksum_type (0x175) and s_checksum (0x3FC) before reading or judging any
+// other field. Superblocks without metadata_csum are read cleanly with
+// MetadataCsumFeature set to false.
 func ReadSuperblock(filesystem io.ReaderAt) (Superblock, error) {
 	raw := make([]byte, superblockBytes)
 	if _, err := filesystem.ReadAt(raw, superblockOffset); err != nil {
@@ -197,14 +218,19 @@ func ReadSuperblock(filesystem io.ReaderAt) (Superblock, error) {
 	if binary.LittleEndian.Uint16(raw[magicOffset:]) != ext4Magic {
 		return Superblock{}, ErrNotExt4
 	}
+	// LINUX-EXT4-DISK-LAYOUT-Super-8: "0x64 - __le32 - s_feature_ro_compat - Readonly-compatible feature set."
+	featureROCompat := binary.LittleEndian.Uint32(raw[featureROCompatOffset:])
+	if featureROCompat&ROCompatMetadataCsum != 0 {
+		if err := verifySuperblockChecksum(raw); err != nil {
+			return Superblock{}, err
+		}
+	}
 	logBlockSize := binary.LittleEndian.Uint32(raw[logBlockSizeOffset:])
 	if logBlockSize > logBlockSizeMax {
 		return Superblock{}, fmt.Errorf("ext4fs: the superblock's block size exponent %d is above %d", logBlockSize, logBlockSizeMax)
 	}
 	featureCompat := binary.LittleEndian.Uint32(raw[featureCompatOffset:])
 	featureIncompat := binary.LittleEndian.Uint32(raw[featureIncompatOffset:])
-	// LINUX-EXT4-DISK-LAYOUT-Super-8: "0x64 - __le32 - s_feature_ro_compat - Readonly-compatible feature set."
-	featureROCompat := binary.LittleEndian.Uint32(raw[featureROCompatOffset:])
 	count := uint64(binary.LittleEndian.Uint32(raw[blocksCountLoOffset:]))
 	if featureIncompat&Incompat64Bit != 0 {
 		count |= uint64(binary.LittleEndian.Uint32(raw[blocksCountHiOffset:])) << 32
@@ -236,4 +262,24 @@ func ReadSuperblock(filesystem io.ReaderAt) (Superblock, error) {
 		MetadataCsumFeature: featureROCompat&ROCompatMetadataCsum != 0,
 		GDTCsumFeature:      featureROCompat&ROCompatGDTCsum != 0,
 	}, nil
+}
+
+// verifySuperblockChecksum verifies s_checksum_type and s_checksum of an ext4
+// superblock with RO_COMPAT_METADATA_CSUM set.
+func verifySuperblockChecksum(raw []byte) error {
+	// LINUX-EXT4-DISK-LAYOUT Section Super Block: "0x175 - __u8 - s_checksum_type - Metadata checksum algorithm type. The only valid value is 1 (crc32c)."
+	if csumType := raw[checksumTypeOffset]; csumType != checksumTypeCRC32C {
+		return fmt.Errorf("%w: checksum type %d, want %d (crc32c)", ErrInvalidChecksum, csumType, checksumTypeCRC32C)
+	}
+	// LINUX-EXT4-DISK-LAYOUT Section High Level Design: "All fields in ext4 are written to disk in little-endian order."
+	// LINUX-EXT4-DISK-LAYOUT Section Super Block: "0x3FC - __le32 - s_checksum - Superblock checksum."
+	stored := binary.LittleEndian.Uint32(raw[checksumOffset:])
+	// LINUX-EXT4-DISK-LAYOUT Section Checksums: "Superblock - __le32 - The entire superblock up to the checksum field."
+	// LINUX-EXT4-DISK-LAYOUT Section Checksums: "The desired checksum algorithm is indicated in the superblock, though as of October 2012 the only supported algorithm is crc32c."
+	// Linux computes crc32c(~0, es, offsetof(es, s_checksum)) without final inversion.
+	computed := ^crc32.Checksum(raw[:checksumOffset], crc32cTable)
+	if stored != computed {
+		return fmt.Errorf("%w: stored 0x%08x, computed 0x%08x", ErrInvalidChecksum, stored, computed)
+	}
+	return nil
 }

@@ -18,6 +18,7 @@ import (
 	"encoding/binary"
 	"hash/crc32"
 	"io"
+	"unicode/utf16"
 )
 
 // SectorBytes is the logical sector the packer writes the table in.
@@ -36,6 +37,12 @@ var (
 	// TypeLinuxFilesystem is 0FC63DAF-8483-4772-8E79-3D69D8477DE4,
 	// partitions 3 and 4.
 	TypeLinuxFilesystem = [16]byte{0xaf, 0x3d, 0xc6, 0x0f, 0x83, 0x84, 0x72, 0x47, 0x8e, 0x79, 0x3d, 0x69, 0xd8, 0x47, 0x7d, 0xe4}
+	// TypeGRUBBoot is 21686148-6449-6E6F-744E-656564454649 (ONIE GRUB-BOOT).
+	TypeGRUBBoot = [16]byte{0x48, 0x61, 0x68, 0x21, 0x49, 0x64, 0x6f, 0x6e, 0x74, 0x4e, 0x65, 0x65, 0x64, 0x45, 0x46, 0x49}
+	// TypeONIEBoot is 7412F7D5-A156-4B13-81DC-867174929325 (ONIE-BOOT).
+	TypeONIEBoot = [16]byte{0xd5, 0xf7, 0x12, 0x74, 0x56, 0xa1, 0x13, 0x4b, 0x81, 0xdc, 0x86, 0x71, 0x74, 0x92, 0x93, 0x25}
+	// TypeExtendedBootLoader is BC13C2FF-59E6-4262-A352-B275FD6F7172 (XBOOTLDR).
+	TypeExtendedBootLoader = [16]byte{0xff, 0xc2, 0x13, 0xbc, 0xe6, 0x59, 0x62, 0x42, 0xa3, 0x52, 0xb2, 0x75, 0xfd, 0x6f, 0x71, 0x72}
 )
 
 // Partition is one entry of the array, written at its place in Layout.
@@ -47,6 +54,10 @@ type Partition struct {
 	// First and Last are the partition's first and last sector, inclusive.
 	First uint64
 	Last  uint64
+	// Attributes are the 64-bit GPT entry attribute flags.
+	Attributes uint64
+	// Name is the UTF-16LE partition name; empty writes "Linux".
+	Name string
 }
 
 // Layout is a whole disk: a hybrid MBR, the primary header and entries at
@@ -84,6 +95,27 @@ func Appliance(permSectors uint64) Layout {
 	// The last usable sector is last+1, and the backup entries and header
 	// follow it: 32 sectors of entries and one of header.
 	layout.DiskSectors = last + 2 + layout.entrySectors() + 1
+	return layout
+}
+
+// WithForeign answers a valid 128-entry GPT layout carrying foreign entries
+// followed by freeSectors usable sectors before the backup entry array and
+// header.
+func WithForeign(foreign []Partition, freeSectors uint64) Layout {
+	layout := Layout{
+		EntryCount:  128,
+		FirstUsable: 34,
+		DiskGUID:    [16]byte{0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x90, 0xa0, 0xb0, 0xc0, 0xd0, 0xe0, 0xf0, 0x01},
+		Partitions:  append([]Partition(nil), foreign...),
+	}
+	highest := layout.FirstUsable - 1
+	for _, part := range foreign {
+		if part.Last > highest {
+			highest = part.Last
+		}
+	}
+	lastUsable := highest + freeSectors
+	layout.DiskSectors = lastUsable + 1 + layout.entrySectors() + 1
 	return layout
 }
 
@@ -160,7 +192,17 @@ func (layout Layout) entries() []byte {
 		copy(entry[16:32], partition.GUID[:])
 		binary.LittleEndian.PutUint64(entry[32:40], partition.First)
 		binary.LittleEndian.PutUint64(entry[40:48], partition.Last)
-		copy(entry[56:], "\x4c\x00\x69\x00\x6e\x00\x75\x00\x78\x00") // "Linux" in UTF-16LE
+		binary.LittleEndian.PutUint64(entry[48:56], partition.Attributes)
+		if partition.Name == "" {
+			copy(entry[56:], "\x4c\x00\x69\x00\x6e\x00\x75\x00\x78\x00") // "Linux" in UTF-16LE
+			continue
+		}
+		for i, u := range utf16.Encode([]rune(partition.Name)) {
+			if i >= 36 {
+				break
+			}
+			binary.LittleEndian.PutUint16(entry[56+2*i:56+2*i+2], u)
+		}
 	}
 	return array
 }
@@ -184,13 +226,22 @@ func (layout Layout) header(myLBA, alternateLBA, entriesLBA uint64, entries []by
 	return sector
 }
 
+// GokrazyGUID returns the mixed-endian on-disk GPT GUID for a gokrazy
+// partition with hostname hash host and 1-based partition number part.
+// It matches packer.GPTPARTUUID encoded by packer.mustParseGUID:
+// 60c24cc1-f3f9-427a-8199-<host:8hex>00<part:2hex>.
+func GokrazyGUID(host uint32, part byte) [16]byte {
+	value := [16]byte{0xc1, 0x4c, 0xc2, 0x60, 0xf9, 0xf3, 0x7a, 0x42, 0x81, 0x99}
+	binary.BigEndian.PutUint32(value[10:14], host)
+	value[14] = 0x00
+	value[15] = part
+	return value
+}
+
 // guid answers a GUID that differs per partition, as the packer's
 // GPTPARTUUID does.
 func guid(number int) [16]byte {
-	var value [16]byte
-	copy(value[:], "\x60\xc2\x4c\xc1\xf3\xf9\x42\x7a\x81\x99")
-	value[15] = byte(number)
-	return value
+	return GokrazyGUID(0, byte(number))
 }
 
 // sliceWriter writes into a byte slice of fixed size.

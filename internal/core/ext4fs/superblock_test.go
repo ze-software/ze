@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"hash/crc32"
+	"os"
 	"testing"
 )
 
@@ -27,10 +29,14 @@ func makeSuperblockImage(modify func(raw []byte)) *bytes.Reader {
 	binary.LittleEndian.PutUint32(raw[journalInumOffset:], 8)
 	binary.LittleEndian.PutUint16(raw[descSizeOffset:], 64)
 	binary.LittleEndian.PutUint32(raw[blocksCountHiOffset:], 2)
+	raw[checksumTypeOffset] = checksumTypeCRC32C
 	copy(raw[mountOptsOffset:], "prjquota\x00trailing")
 	binary.LittleEndian.PutUint32(raw[projectQuotaInumOffset:], 14)
 	if modify != nil {
 		modify(raw)
+	}
+	if binary.LittleEndian.Uint32(raw[featureROCompatOffset:])&ROCompatMetadataCsum != 0 {
+		binary.LittleEndian.PutUint32(raw[checksumOffset:], ^crc32.Checksum(raw[:checksumOffset], crc32cTable))
 	}
 	return bytes.NewReader(img)
 }
@@ -249,6 +255,113 @@ func TestReadSuperblockProperties(t *testing.T) {
 		}
 		if sbClear.ProjectFeature {
 			t.Error("ProjectFeature = true, want false")
+		}
+	})
+}
+
+// TestReadSuperblockVerifiesTheChecksum verifies ReadSuperblock against a real
+// superblock formatted with mkfs.ext4 and tune2fs (the PermFormat recipe of
+// ./le test qemu guest-binaries / internal/test/ext4fixture, checked in as
+// testdata/superblock-metadata-csum.bin). The test does not compute the
+// expected checksum itself.
+//
+// RFC requirement: LINUX-EXT4-DISK-LAYOUT-Checksums-1 positive -- accepts a real crc32c-checksummed ext4 superblock.
+// RFC requirement: LINUX-EXT4-DISK-LAYOUT-Checksums-1 negative -- refuses a superblock with metadata_csum whose checksum does not match crc32c.
+// RFC requirement: LINUX-EXT4-DISK-LAYOUT-Checksums-2 positive -- accepts the unmodified superblock whose checksum covers bytes 0..0x3FB.
+// RFC requirement: LINUX-EXT4-DISK-LAYOUT-Checksums-2 negative -- refuses the superblock when any byte below 0x3FC changes.
+// RFC requirement: LINUX-EXT4-DISK-LAYOUT-Super-10 positive -- accepts s_checksum_type 1 (crc32c) at offset 0x175.
+// RFC requirement: LINUX-EXT4-DISK-LAYOUT-Super-10 negative -- refuses s_checksum_type 0 and 2 at offset 0x175.
+// RFC requirement: LINUX-EXT4-DISK-LAYOUT-Super-12 positive -- accepts the little-endian stored s_checksum at offset 0x3FC.
+// RFC requirement: LINUX-EXT4-DISK-LAYOUT-Super-12 negative -- refuses a flipped stored s_checksum at offset 0x3FC.
+// RFC requirement: LINUX-EXT4-DISK-LAYOUT-High-1 positive -- reads s_checksum in little-endian byte order matching mkfs.ext4 output.
+// RFC requirement: LINUX-EXT4-DISK-LAYOUT-High-1 negative -- refuses a byte-swapped s_checksum at offset 0x3FC.
+func TestReadSuperblockVerifiesTheChecksum(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/superblock-metadata-csum.bin")
+	if err != nil {
+		t.Fatalf("read superblock fixture: %v", err)
+	}
+	if len(fixture) != superblockBytes {
+		t.Fatalf("fixture len = %d, want %d", len(fixture), superblockBytes)
+	}
+	wrap := func(sb []byte) *bytes.Reader {
+		img := make([]byte, superblockOffset+superblockBytes)
+		copy(img[superblockOffset:], sb)
+		return bytes.NewReader(img)
+	}
+
+	t.Run("real fixture passes", func(t *testing.T) {
+		sb, err := ReadSuperblock(wrap(fixture))
+		if err != nil {
+			t.Fatalf("ReadSuperblock(fixture): %v", err)
+		}
+		if !sb.MetadataCsumFeature {
+			t.Error("MetadataCsumFeature = false, want true")
+		}
+	})
+
+	t.Run("corrupted byte below 0x3FC refused", func(t *testing.T) {
+		mut := bytes.Clone(fixture)
+		mut[0x200] ^= 0x01
+		sb, err := ReadSuperblock(wrap(mut))
+		if !errors.Is(err, ErrInvalidChecksum) {
+			t.Fatalf("err = %v, want ErrInvalidChecksum", err)
+		}
+		if sb != (Superblock{}) {
+			t.Errorf("got non-zero Superblock %+v on checksum failure", sb)
+		}
+	})
+
+	t.Run("flipped stored checksum at 0x3FC refused", func(t *testing.T) {
+		mut := bytes.Clone(fixture)
+		mut[checksumOffset] ^= 0x01
+		sb, err := ReadSuperblock(wrap(mut))
+		if !errors.Is(err, ErrInvalidChecksum) {
+			t.Fatalf("err = %v, want ErrInvalidChecksum", err)
+		}
+		if sb != (Superblock{}) {
+			t.Errorf("got non-zero Superblock %+v on checksum failure", sb)
+		}
+	})
+
+	t.Run("byte-swapped stored checksum refused", func(t *testing.T) {
+		mut := bytes.Clone(fixture)
+		mut[checksumOffset], mut[checksumOffset+3] = mut[checksumOffset+3], mut[checksumOffset]
+		mut[checksumOffset+1], mut[checksumOffset+2] = mut[checksumOffset+2], mut[checksumOffset+1]
+		sb, err := ReadSuperblock(wrap(mut))
+		if !errors.Is(err, ErrInvalidChecksum) {
+			t.Fatalf("err = %v, want ErrInvalidChecksum", err)
+		}
+		if sb != (Superblock{}) {
+			t.Errorf("got non-zero Superblock %+v on checksum failure", sb)
+		}
+	})
+
+	for _, badType := range []byte{0, 2} {
+		t.Run("checksum type boundary refused", func(t *testing.T) {
+			mut := bytes.Clone(fixture)
+			mut[checksumTypeOffset] = badType
+			sb, err := ReadSuperblock(wrap(mut))
+			if !errors.Is(err, ErrInvalidChecksum) {
+				t.Fatalf("type %d: err = %v, want ErrInvalidChecksum", badType, err)
+			}
+			if sb != (Superblock{}) {
+				t.Errorf("type %d: got non-zero Superblock %+v", badType, sb)
+			}
+		})
+	}
+
+	t.Run("without metadata_csum ignores checksum type and value", func(t *testing.T) {
+		mut := bytes.Clone(fixture)
+		ro := binary.LittleEndian.Uint32(mut[featureROCompatOffset:])
+		binary.LittleEndian.PutUint32(mut[featureROCompatOffset:], ro&^uint32(ROCompatMetadataCsum))
+		mut[checksumTypeOffset] = 0x7f
+		binary.LittleEndian.PutUint32(mut[checksumOffset:], 0xdeadbeef)
+		sb, err := ReadSuperblock(wrap(mut))
+		if err != nil {
+			t.Fatalf("ReadSuperblock without metadata_csum: %v", err)
+		}
+		if sb.MetadataCsumFeature {
+			t.Error("MetadataCsumFeature = true, want false")
 		}
 	})
 }

@@ -107,6 +107,10 @@ type Entry struct {
 	// inclusive.
 	FirstLBA uint64
 	LastLBA  uint64
+	// Attributes are the 64-bit GPT entry attribute flags.
+	Attributes uint64
+	// Name is the raw 72-byte UTF-16LE partition name.
+	Name [72]byte
 }
 
 // OffsetBytes is where the partition starts on the disk.
@@ -125,6 +129,10 @@ type Table struct {
 	// FirstUsableLBA and LastUsableLBA bound every partition.
 	FirstUsableLBA uint64
 	LastUsableLBA  uint64
+	// DiskGUID is the disk's unique GUID from the header, in on-disk order.
+	DiskGUID [16]byte
+	// EntryCount is the number of entries declared in the header's entry array.
+	EntryCount uint32
 	// RewriteInProgress says the primary header names the backup's entry
 	// array, because a run of Grow stopped before it gave the primary its own
 	// array back. The table is whole and the kernel reads it, and the disk is
@@ -170,8 +178,8 @@ func Parse(disk io.ReaderAt, diskBytes uint64) (Table, error) {
 }
 
 // parseAt validates the table whose header is at headerAt. Parse reads the
-// primary; the tests read the backup with it, the way UEFI firmware falls
-// back to it.
+// primary; placement (Judge) and the tests read the backup with it, the way
+// UEFI firmware falls back to it.
 func parseAt(disk io.ReaderAt, diskBytes, headerAt uint64) (Table, error) {
 	if diskBytes%SectorBytes != 0 {
 		return Table{}, fmt.Errorf("%w: the disk is %d bytes, not a whole number of %d-byte sectors", ErrInvalidTable, diskBytes, SectorBytes)
@@ -194,11 +202,13 @@ func parseAt(disk io.ReaderAt, diskBytes, headerAt uint64) (Table, error) {
 	table.AlternateLBA = binary.LittleEndian.Uint64(header[32:40])
 	table.FirstUsableLBA = binary.LittleEndian.Uint64(header[40:48])
 	table.LastUsableLBA = binary.LittleEndian.Uint64(header[48:56])
+	copy(table.DiskGUID[:], header[56:72])
 	table.entriesLBA = binary.LittleEndian.Uint64(header[72:80])
-	if err := table.checkBounds(binary.LittleEndian.Uint32(header[80:84]), binary.LittleEndian.Uint32(header[84:88]), headerAt); err != nil {
+	table.EntryCount = binary.LittleEndian.Uint32(header[80:84])
+	if err := table.checkBounds(table.EntryCount, binary.LittleEndian.Uint32(header[84:88]), headerAt); err != nil {
 		return Table{}, err
 	}
-	table.entries = make([]byte, uint64(binary.LittleEndian.Uint32(header[80:84]))*entryBytes)
+	table.entries = make([]byte, uint64(table.EntryCount)*entryBytes)
 	if _, err := disk.ReadAt(table.entries, int64(table.entriesLBA*SectorBytes)); err != nil { //nolint:gosec // bounded by checkBounds: below the disk's size
 		return Table{}, fmt.Errorf("read the GPT entries: %w", err)
 	}
@@ -344,9 +354,15 @@ func (table *Table) readEntries() error {
 		if bytes.Equal(raw[:16], unused[:]) {
 			continue
 		}
-		entry := Entry{Number: index + 1, FirstLBA: binary.LittleEndian.Uint64(raw[32:40]), LastLBA: binary.LittleEndian.Uint64(raw[40:48])}
+		entry := Entry{
+			Number:     index + 1,
+			FirstLBA:   binary.LittleEndian.Uint64(raw[32:40]),
+			LastLBA:    binary.LittleEndian.Uint64(raw[40:48]),
+			Attributes: binary.LittleEndian.Uint64(raw[48:56]),
+		}
 		copy(entry.Type[:], raw[0:16])
 		copy(entry.GUID[:], raw[16:32])
+		copy(entry.Name[:], raw[56:128])
 		if entry.LastLBA < entry.FirstLBA {
 			return fmt.Errorf("%w: partition %d ends at sector %d, before it starts at sector %d", ErrInvalidTable, entry.Number, entry.LastLBA, entry.FirstLBA)
 		}

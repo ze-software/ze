@@ -13,9 +13,9 @@
 | Source capture | `cd Documentation/filesystems/ext4 && cat overview.rst blockgroup.rst checksums.rst super.rst group_descr.rst` |
 | Licence | GPL-2.0, the `SPDX-License-Identifier` line each of the five files opens with, kept in the capture; the licence text, `LICENSES/preferred/GPL-2.0` at the same commit, unchanged, is `standards/linux/full/linux-ext4-disk-layout.GPL-2.0` |
 | Enrolment | enrolled |
-| Enrolment reason | The on-disk format of the appliance persistent partition. Walked on 2026-11-29: the five lowercase must sites and every layout row the appliance designs rest on. `internal/core/ext4fs` ReadSuperblock reads the superblock fields including `s_feature_compat`, `s_feature_ro_compat` (`metadata_csum` and `gdt_csum`), `s_reserved_gdt_blocks`, `s_desc_size`, `s_mount_opts[64]`, `s_prj_quota_inum`, inode geometry, and `s_journal_inum`, and `internal/appliance/permformat` FormatArgs names `metadata_csum`; `s_checksum_type` and `s_checksum` remain owed to `spec-onie-2-relative-partitions.md`. |
+| Enrolment reason | The on-disk format of the appliance persistent partition. Walked on 2026-11-29: the five lowercase must sites and every layout row the appliance designs rest on. `internal/core/ext4fs` ReadSuperblock reads the superblock fields including `s_feature_compat`, `s_feature_ro_compat` (`metadata_csum` and `gdt_csum`), `s_reserved_gdt_blocks`, `s_desc_size`, `s_mount_opts[64]`, `s_prj_quota_inum`, inode geometry, `s_journal_inum`, and verifies `s_checksum_type` and `s_checksum` whenever `metadata_csum` is set; `internal/appliance/permformat` FormatArgs names `metadata_csum`. |
 | Implementation | mixed |
-| Implementation reason | Ze's Go reads the superblock (internal/core/ext4fs/superblock.go ReadSuperblock) and decides the format's block size, feature list (including `metadata_csum`), and stored mount option (internal/appliance/permformat/permformat.go FormatArgs, QuotaStepArgs), and verifies those properties with VerifySuperblock. e2fsprogs `mke2fs` and `tune2fs` write the format from those arguments, `e2fsck -f -n` checks the written filesystem, and the Linux ext4 driver (`fs/ext4/super.c`) rewrites the superblock and its checksum at every read-write mount. `s_checksum_type` and `s_checksum` verification remain owed to `spec-onie-2-relative-partitions.md`. |
+| Implementation reason | Ze's Go reads and verifies the superblock (internal/core/ext4fs/superblock.go ReadSuperblock, including `s_checksum_type` and `s_checksum` when `metadata_csum` is set) and decides the format's block size, feature list (including `metadata_csum`), and stored mount option (internal/appliance/permformat/permformat.go FormatArgs, QuotaStepArgs), and verifies those properties with VerifySuperblock. e2fsprogs `mke2fs` and `tune2fs` write the format from those arguments, `e2fsck -f -n` checks the written filesystem, and the Linux ext4 driver (`fs/ext4/super.c`) rewrites the superblock and its checksum at every read-write mount. |
 | Support | drafts |
 | Support area | ext4 on-disk format of the appliance persistent partition |
 | Use cases | - |
@@ -86,11 +86,11 @@ All on-disk fields are little-endian; the journal (jbd2) is big-endian
 | 0xE0 | __le32 | s_journal_inum | inode number of journal file | `ReadSuperblock` |
 | 0xFE | __le16 | s_desc_size | group descriptor size with 64bit | `ReadSuperblock` |
 | 0x150 | __le32 | s_blocks_count_hi | block count, high half with 64bit | `ReadSuperblock` |
-| 0x175 | __u8 | s_checksum_type | 1, crc32c, the only valid value | owed |
+| 0x175 | __u8 | s_checksum_type | 1, crc32c, the only valid value | `ReadSuperblock` |
 | 0x200 | __u8 | s_mount_opts[64] | ASCIIZ mount option string | `ReadSuperblock` + `mountOptionArgs` (`tune2fs` stores `prjquota`) |
 | 0x26C | __le32 | s_prj_quota_inum | project quota inode | `ReadSuperblock` |
 | 0x270 | __le32 | s_checksum_seed | crc32c(~0, original UUID), with `csum_seed` | none |
-| 0x3FC | __le32 | s_checksum | superblock checksum | owed |
+| 0x3FC | __le32 | s_checksum | superblock checksum | `ReadSuperblock` |
 
 ## Feature bits Ze reads or decides
 
@@ -147,8 +147,8 @@ boundary is read in `fs/ext4/resize.c`, not here.
 
 - [ ] [LINUX-EXT4-DISK-LAYOUT-High-1] [MUST] All fields in ext4 are written to disk in little-endian order. (§High Level Design)
 - [ ] [LINUX-EXT4-DISK-LAYOUT-Layout-1] [MUST] The superblock will start at offset 1024 bytes, whichever block that happens to be (usually 0). (§Layout)
-- [ ] [LINUX-EXT4-DISK-LAYOUT-Checksums-1] [MUST] The desired checksum algorithm is indicated in the superblock, though as of October 2012 the only supported algorithm is crc32c. (§Checksums) {gap: internal/core/ext4fs/superblock.go::ReadSuperblock computes no checksum; plan/post-release/features/spec-onie-2-relative-partitions.md owns the superblock checksum verification}
-- [ ] [LINUX-EXT4-DISK-LAYOUT-Checksums-2] [MUST] Superblock - __le32 - The entire superblock up to the checksum field. (§Checksums) {gap: internal/core/ext4fs/superblock.go::ReadSuperblock computes no superblock checksum; plan/post-release/features/spec-onie-2-relative-partitions.md owns the check}
+- [ ] [LINUX-EXT4-DISK-LAYOUT-Checksums-1] [MUST] The desired checksum algorithm is indicated in the superblock, though as of October 2012 the only supported algorithm is crc32c. (§Checksums)
+- [ ] [LINUX-EXT4-DISK-LAYOUT-Checksums-2] [MUST] Superblock - __le32 - The entire superblock up to the checksum field. (§Checksums)
 - [ ] [LINUX-EXT4-DISK-LAYOUT-Super-1] [MUST] 0x4 - __le32 - s_blocks_count_lo - Total block count. (§Super Block)
 - [ ] [LINUX-EXT4-DISK-LAYOUT-Super-2] [MUST] 0x14 - __le32 - s_first_data_block - First data block. This must be at least 1 for 1k-block filesystems and is typically 0 for all other block sizes. (§Super Block)
 - [ ] [LINUX-EXT4-DISK-LAYOUT-Super-3] [MUST] 0x18 - __le32 - s_log_block_size - Block size is 2 ^ (10 + s_log_block_size). (§Super Block)
@@ -158,13 +158,13 @@ boundary is read in `fs/ext4/resize.c`, not here.
 - [ ] [LINUX-EXT4-DISK-LAYOUT-Super-7] [MUST] 0x60 - __le32 - s_feature_incompat - Incompatible feature set. (§Super Block)
 - [ ] [LINUX-EXT4-DISK-LAYOUT-Super-8] [MUST] 0x64 - __le32 - s_feature_ro_compat - Readonly-compatible feature set. (§Super Block)
 - [ ] [LINUX-EXT4-DISK-LAYOUT-Super-9] [MUST] 0x150 - __le32 - s_blocks_count_hi - High 32-bits of the block count. (§Super Block)
-- [ ] [LINUX-EXT4-DISK-LAYOUT-Super-10] [MUST] 0x175 - __u8 - s_checksum_type - Metadata checksum algorithm type. The only valid value is 1 (crc32c). (§Super Block) {gap: internal/core/ext4fs/superblock.go::ReadSuperblock does not read s_checksum_type; plan/post-release/features/spec-onie-2-relative-partitions.md owns the check}
+- [ ] [LINUX-EXT4-DISK-LAYOUT-Super-10] [MUST] 0x175 - __u8 - s_checksum_type - Metadata checksum algorithm type. The only valid value is 1 (crc32c). (§Super Block)
 - [ ] [LINUX-EXT4-DISK-LAYOUT-Super-11] [MUST] 0x200 - __u8 - s_mount_opts[64] - ASCIIZ string of mount options. (§Super Block)
-- [ ] [LINUX-EXT4-DISK-LAYOUT-Super-12] [MUST] 0x3FC - __le32 - s_checksum - Superblock checksum. (§Super Block) {gap: internal/core/ext4fs/superblock.go::ReadSuperblock does not read s_checksum; plan/post-release/features/spec-onie-2-relative-partitions.md owns the check}
+- [ ] [LINUX-EXT4-DISK-LAYOUT-Super-12] [MUST] 0x3FC - __le32 - s_checksum - Superblock checksum. (§Super Block)
 - [ ] [LINUX-EXT4-DISK-LAYOUT-Super-13] [MUST] 0x10 - Has reserved GDT blocks for filesystem expansion (COMPAT_RESIZE_INODE). Requires RO_COMPAT_SPARSE_SUPER. (§Super Block)
 - [ ] [LINUX-EXT4-DISK-LAYOUT-Super-14] [MUST] 0x80 - Enable a filesystem size of 2^64 blocks (INCOMPAT_64BIT). (§Super Block)
 - [ ] [LINUX-EXT4-DISK-LAYOUT-Super-15] [MUST] 0x100 - `Quota <Quota>`__ (RO_COMPAT_QUOTA). (§Super Block)
-- [ ] [LINUX-EXT4-DISK-LAYOUT-Super-16] [MUST] 0x400 - This filesystem supports metadata checksumming. (§Super Block) {gap: internal/core/ext4fs/superblock.go::ReadSuperblock computes no superblock checksum; plan/post-release/features/spec-onie-2-relative-partitions.md owns the superblock checksum verification}
+- [ ] [LINUX-EXT4-DISK-LAYOUT-Super-16] [MUST] 0x400 - This filesystem supports metadata checksumming. (§Super Block)
 - [ ] [LINUX-EXT4-DISK-LAYOUT-Super-17] [MUST NOT] This filesystem supports metadata checksumming. (RO_COMPAT_METADATA_CSUM; implies RO_COMPAT_GDT_CSUM, though GDT_CSUM must not be set) (§Super Block)
 - [ ] [LINUX-EXT4-DISK-LAYOUT-Super-18] [MUST] 0x2000 - Filesystem tracks project quotas. (RO_COMPAT_PROJECT) (§Super Block)
 - [ ] [LINUX-EXT4-DISK-LAYOUT-Super-19] [MUST] Total size of the superblock is 1024 bytes. (§Super Block)
