@@ -172,6 +172,10 @@ rule: it goes in the spec or commit it applies to.
   and preparing a push prints the lint findings of the range it publishes. A
   lint run that could not answer says so as loudly as a finding. A finding is
   simple to fix, so the agent fixes it before asking for the push.
+- Before asking Thomas for a push, the agent runs `./le push check` (CI's
+  quick structural gates and lint over what the push publishes, no tests)
+  and fixes what it reports. It blocks nothing, and it is not a `./le verify`
+  command, so any agent may run it.
 - Day-to-day work is judged only by the tests of the components it changed
   (BGP, OSPF, IS-IS, a plugin, the tooling), found from the change itself: the
   packages it reaches, the feature tags those packages build under, and the
