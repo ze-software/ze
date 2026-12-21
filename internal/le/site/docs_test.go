@@ -76,10 +76,11 @@ func TestDocsManifestNamesEachSourceOnce(t *testing.T) {
 		seen[row.Source] = true
 	}
 	// 115 recovered rows, plus ai-development.md, the Docker deployment guide,
-	// the AI agent guide, the features-by-data-plane guide and the 11 guides
-	// TestEveryGuideIsPublished found left off the site.
-	if len(docsManifest) != 130 {
-		t.Errorf("the manifest holds %d rows, want the 115 recovered rows plus ai-development.md, Docker, guide/ai-agent.md, guide/dataplane-features.md and 11 more guides", len(docsManifest))
+	// the AI agent guide, the features-by-data-plane guide, the SSH-forwarded
+	// AI assistant guide and the 11 guides TestEveryGuideIsPublished found left
+	// off the site.
+	if len(docsManifest) != 131 {
+		t.Errorf("the manifest holds %d rows, want the 115 recovered rows plus ai-development.md, Docker, guide/ai-agent.md, guide/dataplane-features.md, guide/ssh-ai-assistant.md and 11 more guides", len(docsManifest))
 	}
 }
 
@@ -92,7 +93,6 @@ var unpublishedGuides = map[string]string{
 	"guide/REVIEW-LOG.md":        "a record of documentation reviews, not a guide",
 	"guide/command-catalogue.md": "generated from the binary; the site renders its own command pages",
 	"guide/status.md":            "the site publishes the generated feature status at reference/feature-status/",
-	"guide/ssh-ai-assistant.md":  "the assistant is behind the ze_ai build tag, which no shipped build sets",
 }
 
 // VALIDATES: every guide reaches the site, and a reader can find it there.
@@ -161,9 +161,10 @@ func TestEveryDocsProducerSourceExists(t *testing.T) {
 	// 148 recovered pages, less project/roadmap/, project/ and
 	// reference/feature-status/ (owned by their dedicated producers), plus
 	// legal/, project/ai-development/, Docker, guides/ai-agent/, the 5 non-BGP
-	// use cases, guides/dataplane-features/ and 11 more guides.
-	if len(pages) != 166 {
-		t.Errorf("the docs producer publishes %d pages, want 166 (145 recovered pages plus legal/, project/ai-development/, Docker, guides/ai-agent/, the 5 non-BGP use cases, guides/dataplane-features/ and 11 more guides)", len(pages))
+	// use cases, guides/dataplane-features/, guides/ssh-ai-assistant/ and 11
+	// more guides.
+	if len(pages) != 167 {
+		t.Errorf("the docs producer publishes %d pages, want 167 (145 recovered pages plus legal/, project/ai-development/, Docker, guides/ai-agent/, the 5 non-BGP use cases, guides/dataplane-features/, guides/ssh-ai-assistant/ and 11 more guides)", len(pages))
 	}
 	destinations := map[string]string{}
 	for _, page := range pages {

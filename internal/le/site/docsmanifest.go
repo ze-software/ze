@@ -204,6 +204,7 @@ var docsManifest = []docsManifestRow{
 	{Source: "guide/route-policy.md", Category: categoryRouting},
 	{Source: "guide/route-reflection.md", Category: categoryRouting},
 	{Source: "guide/source-access-lists.md", Category: categorySecure},
+	{Source: "guide/ssh-ai-assistant.md", Category: categoryAutomate},
 	{Source: "history.md", Category: ""},
 	{Source: "plugin-development.md", Category: categoryAutomate},
 	{Source: "plugin-development/commands.md", Category: categoryAutomate},
@@ -291,6 +292,7 @@ var labDetailPages = []sitePage{
 var comparePages = []sitePage{
 	{Source: "website/compare/comparison.md", Dest: "compare/index.html", Desc: "Comparisons between Ze, BGP daemons, and router network operating systems.", Category: categoryRouting},
 	{Source: "website/compare/bgp.md", Dest: "compare/bgp/index.html", Desc: "How Ze compares to mature BGP daemons, including current gaps.", Category: categoryRouting},
+	{Source: "website/compare/igp.md", Dest: "compare/igp/index.html", Desc: "How OSPF and IS-IS in Ze compare with FRR and BIRD.", Category: categoryRouting},
 	{Source: "website/compare/nos.md", Dest: "compare/nos/index.html", Desc: "How Ze compares to VyOS and freeRtr as full router operating systems.", Category: categoryPlatform},
 }
 

@@ -43,6 +43,7 @@ To test Ze with an AI coding agent, start with [Use Ze with an AI agent](ai-agen
 ## Interfaces and automation
 
 - [Use Ze with an AI agent](ai-agent/): set up Claude Code, Codex, OpenCode or Pi with `ze create agent skill`.
+- [SSH-forwarded AI assistant](ssh-ai-assistant/): run an opt-in (`ze_ai`) AI assistant over a reverse SSH channel with credentials kept on the operator's laptop.
 - [REST and gRPC](api/): use authenticated management APIs.
 - [gNMI](gnmi/): use Capabilities, Get, Set, and Subscribe.
 - [Web interface](web-interface/): edit configuration and run commands in the browser.
