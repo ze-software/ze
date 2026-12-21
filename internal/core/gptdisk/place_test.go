@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1008,5 +1009,1036 @@ func TestPlaceRefusesAGokrazyIDOutsideTheLastRun(t *testing.T) {
 	}
 	if len(disk.writes) != 0 {
 		t.Fatalf("expected 0 writes, got %d", len(disk.writes))
+	}
+}
+
+func makeInstalledRunDisk(t *testing.T, host uint32, permExtraSectors uint64) (disk *placeTestDisk, geom Geometry, table Table, run Run) {
+	t.Helper()
+	foreign := foreignONIEPartitions()
+	img := buildTestImage(t, testImageOpts{host: host})
+	base := gptfixture.WithForeign(foreign, 2048).Image()
+	seedForeignData(base, foreign)
+	disk = newPlaceTestDisk(base)
+	geom = Geometry{DiskBytes: uint64(len(base)), SectorBytes: SectorBytes}
+	plan, err := Place(disk, geom, bytes.NewReader(img), uint64(len(img)), ReformatRefuse, BootTypeEFISystem)
+	if err != nil {
+		t.Fatalf("initial Place: %v", err)
+	}
+	if _, err := Perform(&plan, disk, bytes.NewReader(img)); err != nil {
+		t.Fatalf("initial Perform: %v", err)
+	}
+	if permExtraSectors > 0 {
+		grown := make([]byte, len(disk.data)+int(permExtraSectors*SectorBytes))
+		copy(grown, disk.data)
+		disk = newPlaceTestDisk(grown)
+		geom = Geometry{DiskBytes: uint64(len(grown)), SectorBytes: SectorBytes}
+		if _, err := Grow(disk, geom, plan.PersistentEntry); err != nil {
+			t.Fatalf("Grow: %v", err)
+		}
+	}
+	j, err := Judge(disk, geom)
+	if err != nil {
+		t.Fatalf("Judge installed run: %v", err)
+	}
+	if j.Layout != LayoutRun {
+		t.Fatalf("layout = %v, want LayoutRun", j.Layout)
+	}
+	disk.resetCounters()
+	return disk, geom, j.Table, j.Run
+}
+
+func makeSuperblockWithoutChecksum(t *testing.T) []byte {
+	t.Helper()
+	sb := bytes.Clone(loadPermSuperblockFixture(t))
+	roCompat := binary.LittleEndian.Uint32(sb[0x64:0x68])
+	roCompat &^= ext4fs.ROCompatMetadataCsum
+	binary.LittleEndian.PutUint32(sb[0x64:0x68], roCompat)
+	return sb
+}
+
+func makeSuperblockBadChecksum(t *testing.T) []byte {
+	t.Helper()
+	sb := bytes.Clone(loadPermSuperblockFixture(t))
+	sb[0x10] ^= 0x40
+	return sb
+}
+
+func makeSuperblockBadChecksumType(t *testing.T) []byte {
+	t.Helper()
+	sb := bytes.Clone(loadPermSuperblockFixture(t))
+	sb[0x175] = 2
+	return sb
+}
+
+func makeSuperblockBadBlockLog(t *testing.T) []byte {
+	t.Helper()
+	sb := makeSuperblockWithoutChecksum(t)
+	binary.LittleEndian.PutUint32(sb[0x18:0x1C], 9)
+	return sb
+}
+
+type unusableSectorCase struct {
+	name      string
+	sector    []byte
+	wantKind  PersistentKind
+	wantCause bool
+}
+
+func unusableSectorCases(t *testing.T, diskID [16]byte, permFirstLBA uint64) []unusableSectorCase {
+	t.Helper()
+	var otherDiskID [16]byte
+	copy(otherDiskID[:], diskID[:])
+	otherDiskID[0] ^= 0xFF
+
+	firstWrongDisk, _ := BuildMark(MarkFirstInstall, otherDiskID, permFirstLBA)
+	firstWrongLBA, _ := BuildMark(MarkFirstInstall, diskID, permFirstLBA+8)
+	firstDirtyTail, _ := BuildMark(MarkFirstInstall, diskID, permFirstLBA)
+	firstDirtyTail[511] = 0x01
+
+	reformatMark, _ := BuildMark(MarkReformat, diskID, permFirstLBA)
+	reformatWrongDisk, _ := BuildMark(MarkReformat, otherDiskID, permFirstLBA)
+	reformatWrongLBA, _ := BuildMark(MarkReformat, diskID, permFirstLBA+8)
+	reformatDirtyTail, _ := BuildMark(MarkReformat, diskID, permFirstLBA)
+	reformatDirtyTail[200] = 0x42
+
+	destroyedMagic := bytes.Clone(loadPermSuperblockFixture(t)[:SectorBytes])
+	destroyedMagic[0x38] = 0x00
+	destroyedMagic[0x39] = 0x00
+
+	noCsum := makeSuperblockWithoutChecksum(t)
+	badCsum := makeSuperblockBadChecksum(t)
+
+	return []unusableSectorCase{
+		{name: "zeros", sector: make([]byte, SectorBytes), wantKind: PersistentZeros},
+		{name: "destroyed-magic", sector: destroyedMagic, wantKind: PersistentOtherContent},
+		{name: "first-mark-wrong-disk", sector: firstWrongDisk, wantKind: PersistentForeignMark},
+		{name: "first-mark-wrong-lba", sector: firstWrongLBA, wantKind: PersistentForeignMark},
+		{name: "first-mark-dirty-tail", sector: firstDirtyTail, wantKind: PersistentOtherContent},
+		{name: "reformat-mark-whole", sector: reformatMark, wantKind: PersistentInterruptedReformat},
+		{name: "reformat-mark-wrong-disk", sector: reformatWrongDisk, wantKind: PersistentForeignMark},
+		{name: "reformat-mark-wrong-lba", sector: reformatWrongLBA, wantKind: PersistentForeignMark},
+		{name: "reformat-mark-dirty-tail", sector: reformatDirtyTail, wantKind: PersistentOtherContent},
+		{name: "no-metadata-csum", sector: noCsum[:SectorBytes], wantKind: PersistentNoChecksum},
+		{name: "bad-checksum", sector: badCsum[:SectorBytes], wantKind: PersistentUnreadable, wantCause: true},
+	}
+}
+
+func writePermSuperblockSector(disk *placeTestDisk, perm Entry, raw []byte) {
+	off := int(perm.OffsetBytes() + permSuperblockSector*SectorBytes)
+	clear(disk.data[off : off+1024])
+	copy(disk.data[off:], raw)
+}
+
+func primaryAndBackupTableBytes(disk *placeTestDisk, geom Geometry) (primary, backup []byte) {
+	total := len(disk.data)
+	backupStart := total - 33*SectorBytes
+	_ = geom
+	return bytes.Clone(disk.data[SectorBytes : 34*SectorBytes]), bytes.Clone(disk.data[backupStart:])
+}
+
+type failingReadDisk struct {
+	*placeTestDisk
+	failAtLBA uint64
+	failOnNth int
+	hits      int
+	err       error
+}
+
+func (d *failingReadDisk) ReadAt(p []byte, off int64) (int, error) {
+	start := uint64(off) / SectorBytes
+	end := uint64(off+int64(len(p))-1) / SectorBytes
+	if d.failAtLBA >= start {
+		if d.failAtLBA <= end {
+			d.hits++
+			if d.hits >= d.failOnNth {
+				return 0, d.err
+			}
+		}
+	}
+	return d.placeTestDisk.ReadAt(p, off)
+}
+
+type readOnlyRecordDisk struct {
+	data   []byte
+	reads  []readRange
+	writes int
+}
+
+type readRange struct {
+	off int64
+	n   int
+}
+
+func (d *readOnlyRecordDisk) ReadAt(p []byte, off int64) (int, error) {
+	d.reads = append(d.reads, readRange{off: off, n: len(p)})
+	if off < 0 {
+		return 0, errors.New("negative offset")
+	}
+	if off >= int64(len(d.data)) {
+		return 0, errors.New("offset past end")
+	}
+	return copy(p, d.data[off:]), nil
+}
+
+func (d *readOnlyRecordDisk) WriteAt(p []byte, off int64) (int, error) {
+	d.writes++
+	return 0, errors.New("unexpected write")
+}
+
+func (d *readOnlyRecordDisk) Sync() error {
+	d.writes++
+	return errors.New("unexpected sync")
+}
+
+type sequentialImageReader struct {
+	data   []byte
+	pos    int64
+	maxPos int64
+}
+
+func (r *sequentialImageReader) Read(p []byte) (int, error) {
+	if r.pos >= int64(len(r.data)) {
+		return 0, io.EOF
+	}
+	n := copy(p, r.data[r.pos:])
+	r.pos += int64(n)
+	if r.pos > r.maxPos {
+		r.maxPos = r.pos
+	}
+	return n, nil
+}
+
+func TestPlaceUpdatesARunInPlace(t *testing.T) {
+	for _, answer := range []ReformatAnswer{ReformatRefuse, ReformatAccept} {
+		disk, geom, _, run := makeInstalledRunDisk(t, 0x11112222, 64)
+		// Write distinctive persistent data to prove no byte of /perm changes.
+		permStart := int(run.Entries[3].OffsetBytes())
+		permEnd := permStart + int(run.Entries[3].SizeBytes())
+		for i := permStart + 4096; i < permEnd; i++ {
+			disk.data[i] = byte(0x73 ^ (i % 97))
+		}
+		permBefore := bytes.Clone(disk.data[permStart:permEnd])
+		primaryBefore, backupBefore := primaryAndBackupTableBytes(disk, geom)
+
+		newImg := buildTestImage(t, testImageOpts{host: 0x11112222})
+		plan, err := Place(disk, geom, bytes.NewReader(newImg), uint64(len(newImg)), answer, BootTypeEFISystem)
+		if err != nil {
+			t.Fatalf("answer=%d Place: %v", answer, err)
+		}
+		if plan.TableWrite != TableWriteNone {
+			t.Fatalf("TableWrite = %v, want TableWriteNone", plan.TableWrite)
+		}
+		if plan.WritePersistent {
+			t.Fatal("update plan must not write persistent partition")
+		}
+		if plan.PersistentAction != PersistentActionKept {
+			t.Fatalf("PersistentAction = %v, want PersistentActionKept", plan.PersistentAction)
+		}
+		if plan.PersistentEntry != run.PersistentEntry {
+			t.Fatalf("PersistentEntry = %d, want %d", plan.PersistentEntry, run.PersistentEntry)
+		}
+		if len(disk.writes) != 0 {
+			t.Fatalf("Place wrote %d times, want 0", len(disk.writes))
+		}
+
+		// Perform update and also verify resuming cleanly after simulated partial update.
+		for _, stage := range []string{"fresh", "after-boot-write", "partial-rootA", "partial-rootB"} {
+			copyDisk := newPlaceTestDisk(disk.data)
+			switch stage {
+			case "after-boot-write":
+				copy(copyDisk.data[run.Entries[0].OffsetBytes():], bytes.Repeat([]byte{0xEE}, 1024))
+			case "partial-rootA":
+				copy(copyDisk.data[run.Entries[1].OffsetBytes():], bytes.Repeat([]byte{0xEE}, 4096))
+			case "partial-rootB":
+				copy(copyDisk.data[run.Entries[2].OffsetBytes():], bytes.Repeat([]byte{0xEE}, 4096))
+			}
+			p, err := Place(copyDisk, geom, bytes.NewReader(newImg), uint64(len(newImg)), answer, BootTypeEFISystem)
+			if err != nil {
+				t.Fatalf("stage %s Place: %v", stage, err)
+			}
+			if _, err := Perform(&p, copyDisk, bytes.NewReader(newImg)); err != nil {
+				t.Fatalf("stage %s Perform: %v", stage, err)
+			}
+			pAfter, bAfter := primaryAndBackupTableBytes(copyDisk, geom)
+			if !bytes.Equal(primaryBefore, pAfter) {
+				t.Fatalf("stage %s changed primary GPT", stage)
+			}
+			if !bytes.Equal(backupBefore, bAfter) {
+				t.Fatalf("stage %s changed backup GPT", stage)
+			}
+			if !bytes.Equal(permBefore, copyDisk.data[permStart:permEnd]) {
+				t.Fatalf("stage %s modified persistent partition bytes", stage)
+			}
+		}
+	}
+}
+
+func TestPlaceUpdateNamesTheRunsBootID(t *testing.T) {
+	disk, geom, _, run := makeInstalledRunDisk(t, 0x10203040, 0)
+	primaryBefore, backupBefore := primaryAndBackupTableBytes(disk, geom)
+
+	// Image built under a different hostname.
+	otherImg := buildTestImage(t, testImageOpts{host: 0xAABBCCDD})
+	otherTable, err := Parse(bytes.NewReader(otherImg), uint64(len(otherImg)))
+	if err != nil {
+		t.Fatalf("Parse otherImg: %v", err)
+	}
+	imgBoot := otherImg[otherTable.Entries[0].OffsetBytes() : otherTable.Entries[0].OffsetBytes()+otherTable.Entries[0].SizeBytes()]
+	locs, err := bootcode.FindRootArgs(imgBoot, otherTable.Entries[0].GUID)
+	if err != nil {
+		t.Fatalf("FindRootArgs otherImg: %v", err)
+	}
+
+	plan, err := Place(disk, geom, bytes.NewReader(otherImg), uint64(len(otherImg)), ReformatRefuse, BootTypeEFISystem)
+	if err != nil {
+		t.Fatalf("Place otherImg: %v", err)
+	}
+	if _, err := Perform(&plan, disk, bytes.NewReader(otherImg)); err != nil {
+		t.Fatalf("Perform otherImg: %v", err)
+	}
+
+	wantBoot := bytes.Clone(imgBoot)
+	runBootID := bootcode.FormatGPTPartUUID(run.BootGUID)
+	copy(wantBoot[locs.Cmdline.Offset:locs.Cmdline.Offset+locs.Cmdline.Length], runBootID)
+	copy(wantBoot[locs.LoaderEntry.Offset:locs.LoaderEntry.Offset+locs.LoaderEntry.Length], runBootID)
+
+	gotBoot := disk.data[run.Entries[0].OffsetBytes() : run.Entries[0].OffsetBytes()+run.Entries[0].SizeBytes()]
+	if !bytes.Equal(gotBoot, wantBoot) {
+		t.Fatal("written boot partition does not match image with only the two root ID ranges replaced")
+	}
+	pAfter, bAfter := primaryAndBackupTableBytes(disk, geom)
+	if !bytes.Equal(primaryBefore, pAfter) {
+		t.Fatal("update changed primary GPT")
+	}
+	if !bytes.Equal(backupBefore, bAfter) {
+		t.Fatal("update changed backup GPT")
+	}
+
+	// Same hostname image leaves boot partition byte-for-byte equal to image's.
+	sameImg := buildTestImage(t, testImageOpts{host: 0x10203040})
+	sameTable, err := Parse(bytes.NewReader(sameImg), uint64(len(sameImg)))
+	if err != nil {
+		t.Fatalf("Parse sameImg: %v", err)
+	}
+	wantSameBoot := sameImg[sameTable.Entries[0].OffsetBytes() : sameTable.Entries[0].OffsetBytes()+sameTable.Entries[0].SizeBytes()]
+	samePlan, err := Place(disk, geom, bytes.NewReader(sameImg), uint64(len(sameImg)), ReformatRefuse, BootTypeEFISystem)
+	if err != nil {
+		t.Fatalf("Place sameImg: %v", err)
+	}
+	if _, err := Perform(&samePlan, disk, bytes.NewReader(sameImg)); err != nil {
+		t.Fatalf("Perform sameImg: %v", err)
+	}
+	gotSameBoot := disk.data[run.Entries[0].OffsetBytes() : run.Entries[0].OffsetBytes()+run.Entries[0].SizeBytes()]
+	if !bytes.Equal(gotSameBoot, wantSameBoot) {
+		t.Fatal("same-hostname update changed boot partition bytes")
+	}
+}
+
+func TestPlaceRefusesAnUpdateOfAnotherSize(t *testing.T) {
+	disk, geom, table, run := makeInstalledRunDisk(t, 0x33445566, 0)
+
+	mismatchCases := []struct {
+		name string
+		opts testImageOpts
+	}{
+		{name: "boot-size-differs", opts: testImageOpts{host: 0x33445566, bootSectors: 160}},
+		{name: "root-size-differs", opts: testImageOpts{host: 0x33445566, rootSectors: 96}},
+	}
+	for _, tc := range mismatchCases {
+		t.Run(tc.name, func(t *testing.T) {
+			disk.resetCounters()
+			img := buildTestImage(t, tc.opts)
+			_, err := Place(disk, geom, bytes.NewReader(img), uint64(len(img)), ReformatRefuse, BootTypeEFISystem)
+			if !errors.Is(err, ErrInvalidImage) {
+				t.Fatalf("err = %v, want ErrInvalidImage", err)
+			}
+			if !strings.Contains(err.Error(), "size") {
+				t.Fatalf("err = %q, expected sizes named", err.Error())
+			}
+			if len(disk.writes) != 0 {
+				t.Fatalf("expected 0 writes, got %d", len(disk.writes))
+			}
+		})
+	}
+
+	// Persistent partition larger than run's entry refused on resumed first install and accepted reformat.
+	largerPerm := buildTestImage(t, testImageOpts{host: 0x33445566, permSectors: 96})
+	for _, tc := range []struct {
+		name   string
+		mark   MarkKind
+		answer ReformatAnswer
+	}{
+		{name: "resumed-first-install-perm-too-large", mark: MarkFirstInstall, answer: ReformatRefuse},
+		{name: "accepted-reformat-perm-too-large", mark: MarkReformat, answer: ReformatAccept},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newPlaceTestDisk(disk.data)
+			mark, _ := BuildMark(tc.mark, table.DiskGUID, run.Entries[3].FirstLBA)
+			writePermSuperblockSector(d, run.Entries[3], mark)
+			d.resetCounters()
+			_, err := Place(d, geom, bytes.NewReader(largerPerm), uint64(len(largerPerm)), tc.answer, BootTypeEFISystem)
+			if !errors.Is(err, ErrInvalidImage) {
+				t.Fatalf("err = %v, want ErrInvalidImage", err)
+			}
+			if !strings.Contains(err.Error(), "persistent partition size") {
+				t.Fatalf("err = %q, expected persistent partition sizes named", err.Error())
+			}
+			if len(d.writes) != 0 {
+				t.Fatalf("expected 0 writes, got %d", len(d.writes))
+			}
+		})
+	}
+}
+
+// TestPlaceRefusesAPersistentPartitionWithNeitherASuperblockNorTheMark checks
+// every non-usable sector shape under ReformatRefuse.
+//
+// RFC requirement: LINUX-EXT4-DISK-LAYOUT-Super-16 positive -- a superblock lacking RO_COMPAT_METADATA_CSUM (0x400) is refused as PersistentNoChecksum rather than accepted as a finished install.
+func TestPlaceRefusesAPersistentPartitionWithNeitherASuperblockNorTheMark(t *testing.T) {
+	baseDisk, geom, table, run := makeInstalledRunDisk(t, 0x44556677, 0)
+	img := buildTestImage(t, testImageOpts{host: 0x44556677})
+
+	for _, tc := range unusableSectorCases(t, table.DiskGUID, run.Entries[3].FirstLBA) {
+		if tc.wantCause {
+			continue
+		}
+		t.Run(tc.name, func(t *testing.T) {
+			d := newPlaceTestDisk(baseDisk.data)
+			writePermSuperblockSector(d, run.Entries[3], tc.sector)
+			d.resetCounters()
+
+			_, err := Place(d, geom, bytes.NewReader(img), uint64(len(img)), ReformatRefuse, BootTypeEFISystem)
+			refusal, ok := errors.AsType[*PersistentUnusableError](err)
+			if !ok {
+				t.Fatalf("err = %v (%T), want *PersistentUnusableError", err, err)
+			}
+			if refusal.Found != tc.wantKind {
+				t.Fatalf("Found = %v, want %v", refusal.Found, tc.wantKind)
+			}
+			if len(d.writes) != 0 {
+				t.Fatalf("expected 0 writes, got %d", len(d.writes))
+			}
+		})
+	}
+}
+
+func TestPlaceRefusalCarriesWhatItFound(t *testing.T) {
+	baseDisk, geom, table, run := makeInstalledRunDisk(t, 0x55667788, 0)
+	img := buildTestImage(t, testImageOpts{host: 0x55667788})
+	injected := errors.New("injected media error")
+
+	reformatMark, _ := BuildMark(MarkReformat, table.DiskGUID, run.Entries[3].FirstLBA)
+	foreignMark, _ := BuildMark(MarkFirstInstall, [16]byte{0xFF}, run.Entries[3].FirstLBA)
+	noCsum := makeSuperblockWithoutChecksum(t)
+	other := make([]byte, SectorBytes)
+	other[0] = 0xAA
+
+	cases := []struct {
+		name     string
+		sector   []byte
+		failRead bool
+		wantKind PersistentKind
+	}{
+		{name: "zeros", sector: make([]byte, SectorBytes), wantKind: PersistentZeros},
+		{name: "foreign-mark", sector: foreignMark, wantKind: PersistentForeignMark},
+		{name: "interrupted-reformat", sector: reformatMark, wantKind: PersistentInterruptedReformat},
+		{name: "other-content", sector: other, wantKind: PersistentOtherContent},
+		{name: "no-checksum", sector: noCsum[:SectorBytes], wantKind: PersistentNoChecksum},
+		{name: "unreadable", failRead: true, wantKind: PersistentUnreadable},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newPlaceTestDisk(baseDisk.data)
+			if !tc.failRead {
+				writePermSuperblockSector(d, run.Entries[3], tc.sector)
+			}
+			d.resetCounters()
+			var target Disk = d
+			if tc.failRead {
+				target = &failingReadDisk{
+					placeTestDisk: d,
+					failAtLBA:     run.Entries[3].FirstLBA + permSuperblockSector,
+					failOnNth:     1,
+					err:           injected,
+				}
+			}
+			_, err := Place(target, geom, bytes.NewReader(img), uint64(len(img)), ReformatRefuse, BootTypeEFISystem)
+			if err == nil {
+				t.Fatal("expected refusal error, got nil")
+			}
+			for _, candidate := range []error{err, errors.Join(errors.New("wrapped"), err)} {
+				refusal, ok := errors.AsType[*PersistentUnusableError](candidate)
+				if !ok {
+					t.Fatalf("errors.AsType failed on %v", candidate)
+				}
+				if refusal.Found != tc.wantKind {
+					t.Fatalf("Found = %v, want %v", refusal.Found, tc.wantKind)
+				}
+				if refusal.Disk != table.DiskGUID {
+					t.Fatalf("Disk = %x, want %x", refusal.Disk, table.DiskGUID)
+				}
+				if refusal.Entry != run.PersistentEntry {
+					t.Fatalf("Entry = %d, want %d", refusal.Entry, run.PersistentEntry)
+				}
+				if !errors.Is(candidate, ErrPersistentUnusable) {
+					t.Fatalf("errors.Is(%v, ErrPersistentUnusable) = false, want true", candidate)
+				}
+				if tc.failRead {
+					if !errors.Is(candidate, injected) {
+						t.Fatalf("expected injected cause under %v", candidate)
+					}
+				} else {
+					if refusal.Cause != nil {
+						t.Fatalf("Cause = %v, want nil", refusal.Cause)
+					}
+					if refusal.Unwrap() != nil {
+						t.Fatalf("Unwrap() = %v, want nil", refusal.Unwrap())
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestPlaceRefusesAnUnreadablePersistentPartition(t *testing.T) {
+	baseDisk, geom, _, run := makeInstalledRunDisk(t, 0x66778899, 0)
+	img := buildTestImage(t, testImageOpts{host: 0x66778899})
+	sbLBA := run.Entries[3].FirstLBA + permSuperblockSector
+	firstReadErr := errors.New("first read failed")
+	secondReadErr := errors.New("second read failed")
+
+	t.Run("first-read-error", func(t *testing.T) {
+		d := newPlaceTestDisk(baseDisk.data)
+		fd := &failingReadDisk{placeTestDisk: d, failAtLBA: sbLBA, failOnNth: 1, err: firstReadErr}
+		_, err := Place(fd, geom, bytes.NewReader(img), uint64(len(img)), ReformatRefuse, BootTypeEFISystem)
+		refusal, ok := errors.AsType[*PersistentUnusableError](err)
+		if !ok {
+			t.Fatalf("err = %v, want *PersistentUnusableError", err)
+		}
+		if refusal.Found != PersistentUnreadable {
+			t.Fatalf("Found = %v, want PersistentUnreadable", refusal.Found)
+		}
+		if !errors.Is(err, firstReadErr) {
+			t.Fatalf("err = %v, want cause %v", err, firstReadErr)
+		}
+		if len(d.writes) != 0 {
+			t.Fatalf("expected 0 writes, got %d", len(d.writes))
+		}
+	})
+
+	t.Run("bad-block-log", func(t *testing.T) {
+		d := newPlaceTestDisk(baseDisk.data)
+		writePermSuperblockSector(d, run.Entries[3], makeSuperblockBadBlockLog(t))
+		d.resetCounters()
+		_, err := Place(d, geom, bytes.NewReader(img), uint64(len(img)), ReformatRefuse, BootTypeEFISystem)
+		refusal, ok := errors.AsType[*PersistentUnusableError](err)
+		if !ok {
+			t.Fatalf("err = %v, want *PersistentUnusableError", err)
+		}
+		if refusal.Found != PersistentUnreadable {
+			t.Fatalf("Found = %v, want PersistentUnreadable", refusal.Found)
+		}
+		if refusal.Cause == nil {
+			t.Fatal("expected non-nil cause for invalid superblock")
+		}
+		if len(d.writes) != 0 {
+			t.Fatalf("expected 0 writes, got %d", len(d.writes))
+		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		sb   []byte
+	}{
+		{name: "bad-checksum", sb: makeSuperblockBadChecksum(t)},
+		{name: "bad-checksum-type", sb: makeSuperblockBadChecksumType(t)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newPlaceTestDisk(baseDisk.data)
+			writePermSuperblockSector(d, run.Entries[3], tc.sb)
+			d.resetCounters()
+			_, err := Place(d, geom, bytes.NewReader(img), uint64(len(img)), ReformatRefuse, BootTypeEFISystem)
+			refusal, ok := errors.AsType[*PersistentUnusableError](err)
+			if !ok {
+				t.Fatalf("err = %v, want *PersistentUnusableError", err)
+			}
+			if refusal.Found != PersistentUnreadable {
+				t.Fatalf("Found = %v, want PersistentUnreadable", refusal.Found)
+			}
+			if !errors.Is(err, ext4fs.ErrInvalidChecksum) {
+				t.Fatalf("err = %v, want ErrInvalidChecksum cause", err)
+			}
+			if len(d.writes) != 0 {
+				t.Fatalf("expected 0 writes, got %d", len(d.writes))
+			}
+		})
+	}
+
+	t.Run("second-read-error", func(t *testing.T) {
+		d := newPlaceTestDisk(baseDisk.data)
+		writePermSuperblockSector(d, run.Entries[3], make([]byte, SectorBytes))
+		d.resetCounters()
+		fd := &failingReadDisk{placeTestDisk: d, failAtLBA: sbLBA, failOnNth: 2, err: secondReadErr}
+		_, err := Place(fd, geom, bytes.NewReader(img), uint64(len(img)), ReformatRefuse, BootTypeEFISystem)
+		refusal, ok := errors.AsType[*PersistentUnusableError](err)
+		if !ok {
+			t.Fatalf("err = %v, want *PersistentUnusableError", err)
+		}
+		if refusal.Found != PersistentUnreadable {
+			t.Fatalf("Found = %v, want PersistentUnreadable", refusal.Found)
+		}
+		if !errors.Is(err, secondReadErr) {
+			t.Fatalf("err = %v, want cause %v", err, secondReadErr)
+		}
+		if len(d.writes) != 0 {
+			t.Fatalf("expected 0 writes, got %d", len(d.writes))
+		}
+	})
+}
+
+func TestJudgePersistentAtAGivenEntry(t *testing.T) {
+	baseDisk, geom, table, run := makeInstalledRunDisk(t, 0x778899AA, 0)
+
+	// Identical classification on a run entry and on a non-run Ze layout entry 4.
+	nonRunParts := []gptfixture.Partition{
+		{Type: gptfixture.TypeEFISystem, GUID: gptfixture.GokrazyGUID(5, 1), First: 34, Last: 65},
+		{Type: gptfixture.TypeLinuxRootAMD64, GUID: gptfixture.GokrazyGUID(5, 2), First: 66, Last: 97},
+		// root B intentionally missing.
+		{Type: gptfixture.TypeLinuxFilesystem, GUID: gptfixture.GokrazyGUID(5, 4), First: 130, Last: 193},
+	}
+	nonRunLayout := gptfixture.Layout{
+		EntryCount:  128,
+		FirstUsable: 34,
+		DiskGUID:    table.DiskGUID,
+		DiskSectors: 512,
+		Partitions:  nonRunParts,
+	}
+	nonRunRaw := nonRunLayout.Image()
+	nonRunTable, err := Parse(bytes.NewReader(nonRunRaw), uint64(len(nonRunRaw)))
+	if err != nil {
+		t.Fatalf("Parse nonRunRaw: %v", err)
+	}
+	nonRunGeom := Geometry{DiskBytes: uint64(len(nonRunRaw)), SectorBytes: SectorBytes}
+	nonRunPerm := nonRunTable.Entries[2] // entry 3 holds GUID part 4
+
+	for _, tc := range unusableSectorCases(t, table.DiskGUID, run.Entries[3].FirstLBA) {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newPlaceTestDisk(baseDisk.data)
+			writePermSuperblockSector(d, run.Entries[3], tc.sector)
+			d.resetCounters()
+			j, err := Judge(d, geom)
+			if err != nil {
+				t.Fatalf("Judge: %v", err)
+			}
+			ro := &readOnlyRecordDisk{data: d.data}
+			got, err := JudgePersistent(ro, geom, table, run.PersistentEntry)
+			if err != nil {
+				t.Fatalf("JudgePersistent run: %v", err)
+			}
+			if got.Kind != j.Persistent.Kind {
+				t.Fatalf("Kind = %v, want %v", got.Kind, j.Persistent.Kind)
+			}
+			if ro.writes != 0 {
+				t.Fatalf("JudgePersistent wrote %d times", ro.writes)
+			}
+			wantOff := int64(run.Entries[3].OffsetBytes() + permSuperblockSector*SectorBytes)
+			for _, r := range ro.reads {
+				if r.off != wantOff {
+					t.Fatalf("JudgePersistent read offset %d, want only superblock offset %d", r.off, wantOff)
+				}
+			}
+
+			// Non-run disk carrying the same sector (rebuilt with its own LBA for mark cases).
+			nrSector := tc.sector
+			if tc.name == "reformat-mark-whole" {
+				nrSector, _ = BuildMark(MarkReformat, nonRunTable.DiskGUID, nonRunPerm.FirstLBA)
+			}
+			nrDisk := newPlaceTestDisk(nonRunRaw)
+			writePermSuperblockSector(nrDisk, nonRunPerm, nrSector)
+			nrRO := &readOnlyRecordDisk{data: nrDisk.data}
+			nrGot, err := JudgePersistent(nrRO, nonRunGeom, nonRunTable, nonRunPerm.Number)
+			if err != nil {
+				t.Fatalf("JudgePersistent non-run: %v", err)
+			}
+			if nrGot.Kind != tc.wantKind {
+				if !strings.HasPrefix(tc.name, "first-mark-") && !strings.HasPrefix(tc.name, "reformat-mark-") {
+					t.Fatalf("non-run Kind = %v, want %v", nrGot.Kind, tc.wantKind)
+				}
+			}
+		})
+	}
+
+	// Boundary checks refused before any read.
+	ro := &readOnlyRecordDisk{data: baseDisk.data}
+	for _, entryNum := range []int{0, int(table.EntryCount) + 1, 8} {
+		ro.reads = nil
+		_, err := JudgePersistent(ro, geom, table, entryNum)
+		if !errors.Is(err, ErrInvalidEntry) {
+			t.Fatalf("entry %d: err = %v, want ErrInvalidEntry", entryNum, err)
+		}
+		if len(ro.reads) != 0 {
+			t.Fatalf("entry %d performed %d reads, want 0", entryNum, len(ro.reads))
+		}
+	}
+	ro.reads = nil
+	_, err = JudgePersistent(ro, Geometry{DiskBytes: geom.DiskBytes, SectorBytes: 4096}, table, run.PersistentEntry)
+	if !errors.Is(err, ErrUnsupportedDisk) {
+		t.Fatalf("4096 sector: err = %v, want ErrUnsupportedDisk", err)
+	}
+	if len(ro.reads) != 0 {
+		t.Fatalf("4096 sector performed %d reads, want 0", len(ro.reads))
+	}
+
+	// Last valid boundary: entry EntryCount (128), used, is judged cleanly.
+	lastEntryTable := table
+	lastEntry := Entry{
+		Number:   int(table.EntryCount),
+		Type:     TypeEFISystem,
+		GUID:     gptfixture.GokrazyGUID(9, 4),
+		FirstLBA: run.Entries[3].FirstLBA,
+		LastLBA:  run.Entries[3].LastLBA,
+	}
+	lastEntryTable.Entries = append(append([]Entry(nil), table.Entries...), lastEntry)
+	gotLast, err := JudgePersistent(baseDisk, geom, lastEntryTable, int(table.EntryCount))
+	if err != nil {
+		t.Fatalf("last entry JudgePersistent: %v", err)
+	}
+	if gotLast.Kind != PersistentUsable {
+		t.Fatalf("last entry Kind = %v, want PersistentUsable", gotLast.Kind)
+	}
+}
+
+func TestUpdatePlanOnlyForAUsableRun(t *testing.T) {
+	_, _, table, run := makeInstalledRunDisk(t, 0x8899AABB, 0)
+
+	for _, copyKind := range []TableCopy{TableCopyPrimary, TableCopyIntermediatePrimary} {
+		j := Judgment{
+			Copy:       copyKind,
+			Table:      table,
+			Layout:     LayoutRun,
+			Run:        run,
+			Persistent: PersistentJudgment{Kind: PersistentUsable},
+		}
+		plan, err := UpdatePlan(&j)
+		if err != nil {
+			t.Fatalf("copy=%v UpdatePlan: %v", copyKind, err)
+		}
+		if plan.PersistentAction != PersistentActionKept {
+			t.Fatalf("PersistentAction = %v, want PersistentActionKept", plan.PersistentAction)
+		}
+		if plan.WritePersistent {
+			t.Fatal("UpdatePlan must not write persistent partition")
+		}
+		if plan.PersistentEntry != run.PersistentEntry {
+			t.Fatalf("PersistentEntry = %d, want %d", plan.PersistentEntry, run.PersistentEntry)
+		}
+		if plan.BootGUID != run.BootGUID {
+			t.Fatalf("BootGUID = %x, want %x", plan.BootGUID, run.BootGUID)
+		}
+	}
+
+	refused := []struct {
+		name string
+		j    Judgment
+	}{
+		{name: "copy-none", j: Judgment{Copy: TableCopyNone}},
+		{name: "copy-backup", j: Judgment{Copy: TableCopyBackup, Layout: LayoutRun, Run: run, Persistent: PersistentJudgment{Kind: PersistentUsable}}},
+		{name: "layout-no-ze", j: Judgment{Copy: TableCopyPrimary, Layout: LayoutNoZe}},
+		{name: "layout-lone-boot", j: Judgment{Copy: TableCopyPrimary, Layout: LayoutLoneBoot, Entry: 1}},
+		{name: "layout-outside-run", j: Judgment{Copy: TableCopyPrimary, Layout: LayoutZeOutsideRun, Entry: 2, FailedCondition: "incomplete"}},
+		{name: "perm-first-mark", j: Judgment{Copy: TableCopyPrimary, Layout: LayoutRun, Run: run, Persistent: PersistentJudgment{Kind: PersistentFirstInstallMark}}},
+		{name: "perm-zeros", j: Judgment{Copy: TableCopyPrimary, Layout: LayoutRun, Run: run, Persistent: PersistentJudgment{Kind: PersistentZeros}}},
+		{name: "perm-foreign-mark", j: Judgment{Copy: TableCopyPrimary, Layout: LayoutRun, Run: run, Persistent: PersistentJudgment{Kind: PersistentForeignMark}}},
+		{name: "perm-interrupted-reformat", j: Judgment{Copy: TableCopyPrimary, Layout: LayoutRun, Run: run, Persistent: PersistentJudgment{Kind: PersistentInterruptedReformat}}},
+		{name: "perm-other-content", j: Judgment{Copy: TableCopyPrimary, Layout: LayoutRun, Run: run, Persistent: PersistentJudgment{Kind: PersistentOtherContent}}},
+		{name: "perm-no-csum", j: Judgment{Copy: TableCopyPrimary, Layout: LayoutRun, Run: run, Persistent: PersistentJudgment{Kind: PersistentNoChecksum}}},
+		{name: "perm-unreadable", j: Judgment{Copy: TableCopyPrimary, Layout: LayoutRun, Run: run, Persistent: PersistentJudgment{Kind: PersistentUnreadable}}},
+	}
+	for _, tc := range refused {
+		t.Run(tc.name, func(t *testing.T) {
+			j := tc.j
+			_, err := UpdatePlan(&j)
+			if !errors.Is(err, ErrCannotUpdate) {
+				t.Fatalf("err = %v, want ErrCannotUpdate", err)
+			}
+		})
+	}
+}
+
+func TestCopyReadsTheImageOnceInOrder(t *testing.T) {
+	// 1. Update plan.
+	disk, geom, _, run := makeInstalledRunDisk(t, 0x01020304, 0)
+	updateImg := buildTestImage(t, testImageOpts{host: 0x09080706})
+	j, err := Judge(disk, geom)
+	if err != nil {
+		t.Fatalf("Judge: %v", err)
+	}
+	updatePlan, err := UpdatePlan(&j)
+	if err != nil {
+		t.Fatalf("UpdatePlan: %v", err)
+	}
+	primaryBefore, backupBefore := primaryAndBackupTableBytes(disk, geom)
+	permStart := int(run.Entries[3].OffsetBytes())
+	permEnd := permStart + int(run.Entries[3].SizeBytes())
+	permBefore := bytes.Clone(disk.data[permStart:permEnd])
+	sector0Before := bytes.Clone(disk.data[:SectorBytes])
+
+	seq := &sequentialImageReader{data: updateImg}
+	mbrCode, err := Perform(&updatePlan, disk, seq)
+	if err != nil {
+		t.Fatalf("Perform update: %v", err)
+	}
+	if seq.pos != int64(len(updateImg)) {
+		t.Fatalf("read %d bytes, want %d", seq.pos, len(updateImg))
+	}
+	if !bytes.Equal(mbrCode, updateImg[:bootcode.CodeBytes]) {
+		t.Fatal("returned MBR boot code differs from image's first 440 bytes")
+	}
+	pAfter, bAfter := primaryAndBackupTableBytes(disk, geom)
+	if !bytes.Equal(primaryBefore, pAfter) {
+		t.Fatal("update modified primary GPT")
+	}
+	if !bytes.Equal(backupBefore, bAfter) {
+		t.Fatal("update modified backup GPT")
+	}
+	if !bytes.Equal(permBefore, disk.data[permStart:permEnd]) {
+		t.Fatal("update modified persistent partition")
+	}
+	if !bytes.Equal(sector0Before, disk.data[:SectorBytes]) {
+		t.Fatal("update modified sector 0")
+	}
+	if disk.syncCount < 1 {
+		t.Fatalf("expected at least 1 sync on update, got %d", disk.syncCount)
+	}
+
+	// 2. First install plan.
+	raw := gptfixture.WithForeign(foreignONIEPartitions(), 2048).Image()
+	firstDisk := newPlaceTestDisk(raw)
+	firstGeom := Geometry{DiskBytes: uint64(len(raw)), SectorBytes: SectorBytes}
+	firstImg := buildTestImage(t, testImageOpts{host: 0x0A0B0C0D})
+	firstPlan, err := Place(firstDisk, firstGeom, bytes.NewReader(firstImg), uint64(len(firstImg)), ReformatRefuse, BootTypeEFISystem)
+	if err != nil {
+		t.Fatalf("Place first: %v", err)
+	}
+	seqFirst := &sequentialImageReader{data: firstImg}
+	if _, err := Perform(&firstPlan, firstDisk, seqFirst); err != nil {
+		t.Fatalf("Perform first: %v", err)
+	}
+	if seqFirst.pos != int64(len(firstImg)) {
+		t.Fatalf("first install read %d bytes, want %d", seqFirst.pos, len(firstImg))
+	}
+
+	// 3. Accepted reformat plan.
+	writePermSuperblockSector(firstDisk, firstPlan.TargetEntries[3], make([]byte, SectorBytes))
+	reformatPlan, err := Place(firstDisk, firstGeom, bytes.NewReader(firstImg), uint64(len(firstImg)), ReformatAccept, BootTypeEFISystem)
+	if err != nil {
+		t.Fatalf("Place reformat: %v", err)
+	}
+	seqRef := &sequentialImageReader{data: firstImg}
+	if _, err := Perform(&reformatPlan, firstDisk, seqRef); err != nil {
+		t.Fatalf("Perform reformat: %v", err)
+	}
+	if seqRef.pos != int64(len(firstImg)) {
+		t.Fatalf("reformat read %d bytes, want %d", seqRef.pos, len(firstImg))
+	}
+}
+
+func TestCopyRefusesBeforeItsFirstWrite(t *testing.T) {
+	baseDisk, geom, table, run := makeInstalledRunDisk(t, 0x12345678, 0)
+	j, err := Judge(baseDisk, geom)
+	if err != nil {
+		t.Fatalf("Judge: %v", err)
+	}
+	updatePlan, err := UpdatePlan(&j)
+	if err != nil {
+		t.Fatalf("UpdatePlan: %v", err)
+	}
+
+	t.Run("size-mismatch", func(t *testing.T) {
+		d := newPlaceTestDisk(baseDisk.data)
+		d.resetCounters()
+		img := buildTestImage(t, testImageOpts{host: 0x12345678, bootSectors: 160})
+		if _, err := Perform(&updatePlan, d, bytes.NewReader(img)); !errors.Is(err, ErrInvalidImage) {
+			t.Fatalf("err = %v, want ErrInvalidImage", err)
+		}
+		if len(d.writes) != 0 {
+			t.Fatalf("expected 0 writes, got %d", len(d.writes))
+		}
+	})
+
+	t.Run("wrong-partition-order", func(t *testing.T) {
+		d := newPlaceTestDisk(baseDisk.data)
+		d.resetCounters()
+		badOrder := gptfixture.Layout{
+			EntryCount:  128,
+			FirstUsable: 34,
+			DiskGUID:    table.DiskGUID,
+			DiskSectors: 512,
+			Partitions: []gptfixture.Partition{
+				{Type: gptfixture.TypeEFISystem, GUID: gptfixture.GokrazyGUID(0x12345678, 1), First: 64, Last: 191},
+				// Swap gokrazy part numbers 2 and 3.
+				{Type: gptfixture.TypeLinuxFilesystem, GUID: gptfixture.GokrazyGUID(0x12345678, 3), First: 192, Last: 255},
+				{Type: gptfixture.TypeLinuxRootAMD64, GUID: gptfixture.GokrazyGUID(0x12345678, 2), First: 256, Last: 319},
+				{Type: gptfixture.TypeLinuxFilesystem, GUID: gptfixture.GokrazyGUID(0x12345678, 4), First: 320, Last: 383},
+			},
+		}.Image()
+		if _, err := Perform(&updatePlan, d, bytes.NewReader(badOrder)); !errors.Is(err, ErrInvalidImage) {
+			t.Fatalf("err = %v, want ErrInvalidImage", err)
+		}
+		if len(d.writes) != 0 {
+			t.Fatalf("expected 0 writes, got %d", len(d.writes))
+		}
+	})
+
+	t.Run("head-differs-from-plan", func(t *testing.T) {
+		d := newPlaceTestDisk(baseDisk.data)
+		goodImg := buildTestImage(t, testImageOpts{host: 0x12345678})
+		plan, err := Place(d, geom, bytes.NewReader(goodImg), uint64(len(goodImg)), ReformatRefuse, BootTypeEFISystem)
+		if err != nil {
+			t.Fatalf("Place: %v", err)
+		}
+		otherHeadImg := buildTestImage(t, testImageOpts{host: 0x12345678, bootSectors: 160})
+		d.resetCounters()
+		if _, err := Perform(&plan, d, bytes.NewReader(otherHeadImg)); !errors.Is(err, ErrInvalidImage) {
+			t.Fatalf("err = %v, want ErrInvalidImage", err)
+		}
+		if len(d.writes) != 0 {
+			t.Fatalf("expected 0 writes, got %d", len(d.writes))
+		}
+	})
+
+	t.Run("reformat-missing-root-arg-writes-no-mark", func(t *testing.T) {
+		d := newPlaceTestDisk(baseDisk.data)
+		writePermSuperblockSector(d, run.Entries[3], make([]byte, SectorBytes))
+		goodImg := buildTestImage(t, testImageOpts{host: 0x12345678})
+		plan, err := Place(d, geom, bytes.NewReader(goodImg), uint64(len(goodImg)), ReformatAccept, BootTypeEFISystem)
+		if err != nil {
+			t.Fatalf("Place reformat: %v", err)
+		}
+		badBoot := buildTestBootFAT(t, gptfixture.GokrazyGUID(0x12345678, 1), func(files map[string]string) {
+			files[bootcode.CmdlinePath] = "console=tty1 ro\n"
+		})
+		badImg := buildTestImage(t, testImageOpts{host: 0x12345678, bootRaw: badBoot})
+		d.resetCounters()
+		if _, err := Perform(&plan, d, bytes.NewReader(badImg)); !errors.Is(err, bootcode.ErrInvalidBootRootArg) {
+			t.Fatalf("err = %v, want ErrInvalidBootRootArg", err)
+		}
+		if len(d.writes) != 0 {
+			t.Fatalf("expected 0 writes (not even reformat mark), got %d", len(d.writes))
+		}
+	})
+}
+
+func TestPlaceReformatsOnlyWithTheOperatorsAnswer(t *testing.T) {
+	baseDisk, geom, table, run := makeInstalledRunDisk(t, 0xCAFEBABE, 0)
+	img := buildTestImage(t, testImageOpts{host: 0xCAFEBABE})
+
+	// Unspecified answer refused before any read.
+	ro := &readOnlyRecordDisk{data: baseDisk.data}
+	if _, err := Place(ro, geom, bytes.NewReader(img), uint64(len(img)), ReformatAnswerUnspecified, BootTypeEFISystem); !errors.Is(err, ErrInvalidPlacementInput) {
+		t.Fatalf("unspecified answer err = %v, want ErrInvalidPlacementInput", err)
+	}
+	if len(ro.reads) != 0 {
+		t.Fatalf("unspecified answer read %d times, want 0", len(ro.reads))
+	}
+
+	// Usable partition kept under both answers.
+	for _, ans := range []ReformatAnswer{ReformatRefuse, ReformatAccept} {
+		d := newPlaceTestDisk(baseDisk.data)
+		p, err := Place(d, geom, bytes.NewReader(img), uint64(len(img)), ans, BootTypeEFISystem)
+		if err != nil {
+			t.Fatalf("usable ans=%d Place: %v", ans, err)
+		}
+		if p.PersistentAction != PersistentActionKept {
+			t.Fatalf("usable ans=%d PersistentAction = %v, want kept", ans, p.PersistentAction)
+		}
+		if p.WritePersistent {
+			t.Fatalf("usable ans=%d must not write persistent", ans)
+		}
+	}
+
+	// Every unusable kind: refuse writes nothing; accept plans without writing,
+	// writes reformat mark first + sync, then all four partitions with superblock sector last + sync.
+	for _, tc := range unusableSectorCases(t, table.DiskGUID, run.Entries[3].FirstLBA) {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newPlaceTestDisk(baseDisk.data)
+			writePermSuperblockSector(d, run.Entries[3], tc.sector)
+			d.resetCounters()
+
+			_, refuseErr := Place(d, geom, bytes.NewReader(img), uint64(len(img)), ReformatRefuse, BootTypeEFISystem)
+			refusal, ok := errors.AsType[*PersistentUnusableError](refuseErr)
+			if !ok {
+				t.Fatalf("refuse err = %v, want *PersistentUnusableError", refuseErr)
+			}
+			if refusal.Found != tc.wantKind {
+				t.Fatalf("refuse Found = %v, want %v", refusal.Found, tc.wantKind)
+			}
+			if len(d.writes) != 0 {
+				t.Fatalf("refuse wrote %d times, want 0", len(d.writes))
+			}
+
+			plan, err := Place(d, geom, bytes.NewReader(img), uint64(len(img)), ReformatAccept, BootTypeEFISystem)
+			if err != nil {
+				t.Fatalf("accept Place: %v", err)
+			}
+			if len(d.writes) != 0 {
+				t.Fatalf("accept Place itself wrote %d times, want 0", len(d.writes))
+			}
+			if plan.PersistentAction != PersistentActionReformatted {
+				t.Fatalf("PersistentAction = %v, want PersistentActionReformatted", plan.PersistentAction)
+			}
+			if plan.PersistentFound != tc.wantKind {
+				t.Fatalf("PersistentFound = %v, want %v", plan.PersistentFound, tc.wantKind)
+			}
+			if !plan.WriteReformatMark {
+				t.Fatal("expected WriteReformatMark = true")
+			}
+			if !plan.WritePersistent {
+				t.Fatal("expected WritePersistent = true")
+			}
+
+			if _, err := Perform(&plan, d, bytes.NewReader(img)); err != nil {
+				t.Fatalf("accept Perform: %v", err)
+			}
+			if len(d.writes) < 2 {
+				t.Fatalf("expected >= 2 writes, got %d", len(d.writes))
+			}
+			wantSBOFF := int64(run.Entries[3].OffsetBytes() + permSuperblockSector*SectorBytes)
+			if d.writes[0].offset != wantSBOFF {
+				t.Fatalf("first write offset = %d, want reformat mark at %d", d.writes[0].offset, wantSBOFF)
+			}
+			wantMark, _ := BuildMark(MarkReformat, table.DiskGUID, run.Entries[3].FirstLBA)
+			if !bytes.Equal(d.writes[0].data, wantMark) {
+				t.Fatal("first write is not the reformat mark")
+			}
+			if d.writes[1].syncAt <= d.writes[0].syncAt {
+				t.Fatal("reformat mark was not synced before next write")
+			}
+			last := d.writes[len(d.writes)-1]
+			if last.offset != wantSBOFF {
+				t.Fatalf("last write offset = %d, want superblock sector at %d", last.offset, wantSBOFF)
+			}
+			if last.syncAt <= d.writes[len(d.writes)-2].syncAt {
+				t.Fatal("superblock sector was not held until after a sync")
+			}
+		})
+	}
+
+	// First-install mark resumes under both answers.
+	for _, ans := range []ReformatAnswer{ReformatRefuse, ReformatAccept} {
+		d := newPlaceTestDisk(baseDisk.data)
+		firstMark, _ := BuildMark(MarkFirstInstall, table.DiskGUID, run.Entries[3].FirstLBA)
+		writePermSuperblockSector(d, run.Entries[3], firstMark)
+		plan, err := Place(d, geom, bytes.NewReader(img), uint64(len(img)), ans, BootTypeEFISystem)
+		if err != nil {
+			t.Fatalf("first-install mark ans=%d Place: %v", ans, err)
+		}
+		if plan.PersistentAction != PersistentActionResumedFirstInstall {
+			t.Fatalf("first-install mark ans=%d action = %v, want resumed", ans, plan.PersistentAction)
+		}
+		if plan.WriteReformatMark {
+			t.Fatalf("first-install mark ans=%d must not write reformat mark", ans)
+		}
 	}
 }

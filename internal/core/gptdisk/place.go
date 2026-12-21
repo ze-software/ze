@@ -148,6 +148,32 @@ const (
 	PersistentUnreadable
 )
 
+// String returns a stable name for k.
+func (k PersistentKind) String() string {
+	switch k {
+	case PersistentUnspecified:
+		return "unspecified"
+	case PersistentUsable:
+		return "usable"
+	case PersistentFirstInstallMark:
+		return "first-install-mark"
+	case PersistentZeros:
+		return "zeros"
+	case PersistentForeignMark:
+		return "foreign-mark"
+	case PersistentInterruptedReformat:
+		return "interrupted-reformat"
+	case PersistentOtherContent:
+		return "other-content"
+	case PersistentNoChecksum:
+		return "superblock-without-checksum"
+	case PersistentUnreadable:
+		return "unreadable"
+	default:
+		return "unknown-" + strconv.Itoa(int(k))
+	}
+}
+
 // PersistentJudgment describes the state of a run's persistent partition.
 type PersistentJudgment struct {
 	Kind  PersistentKind
@@ -196,6 +222,7 @@ type Plan struct {
 	ReformatMarkLBA   uint64
 	TargetEntries     [4]Entry
 	BootGUID          [16]byte
+	BootReplacements  [2]BootReplacement
 	ImageEntries      [4]Entry
 	HasImageEntries   bool
 }
@@ -207,6 +234,8 @@ var (
 	ErrForeignZePartition    = errors.New("gptdisk: gokrazy partition outside a valid run")
 	ErrInvalidImage          = errors.New("gptdisk: invalid appliance image")
 	ErrPersistentUnusable    = errors.New("gptdisk: persistent partition cannot be used")
+	ErrCannotUpdate          = errors.New("gptdisk: disk cannot be updated in place")
+	ErrInvalidEntry          = errors.New("gptdisk: invalid partition entry number")
 )
 
 // NoRoomError reports the sector span and size needed when a run does not fit.
@@ -241,7 +270,7 @@ func (e *PersistentUnusableError) Error() string {
 	tb.Str(ErrPersistentUnusable.Error()).
 		Str(": disk ").Hex(e.Disk[:]).
 		Str(" entry ").Int(int64(e.Entry)).
-		Str(" kind ").Uint(uint64(e.Found))
+		Str(" kind ").Str(e.Found.String())
 	if e.Cause != nil {
 		tb.Str(": ").Str(e.Cause.Error())
 	}
@@ -249,10 +278,11 @@ func (e *PersistentUnusableError) Error() string {
 }
 
 func (e *PersistentUnusableError) Unwrap() error {
-	if e.Cause != nil {
-		return e.Cause
-	}
-	return ErrPersistentUnusable
+	return e.Cause
+}
+
+func (e *PersistentUnusableError) Is(target error) bool {
+	return target == ErrPersistentUnusable
 }
 
 // BuildMark returns the 512-byte in-progress mark sector for kind, diskID, and
@@ -280,9 +310,15 @@ func JudgePersistent(disk io.ReaderAt, geometry Geometry, table Table, entryNumb
 		return PersistentJudgment{}, fmt.Errorf("%w: its logical sector size is %d bytes, and the appliance's table is written in %d-byte sectors",
 			ErrUnsupportedDisk, geometry.SectorBytes, SectorBytes)
 	}
+	if entryNumber < 1 {
+		return PersistentJudgment{}, fmt.Errorf("%w: entry %d is below 1", ErrInvalidEntry, entryNumber)
+	}
+	if entryNumber > int(table.EntryCount) {
+		return PersistentJudgment{}, fmt.Errorf("%w: entry %d exceeds table entry count %d", ErrInvalidEntry, entryNumber, table.EntryCount)
+	}
 	entry, ok := table.Partition(entryNumber)
 	if !ok {
-		return PersistentJudgment{}, fmt.Errorf("%w: table has no partition %d", ErrInvalidPlacementInput, entryNumber)
+		return PersistentJudgment{}, fmt.Errorf("%w: entry %d is unused", ErrInvalidEntry, entryNumber)
 	}
 	// LINUX-EXT4-DISK-LAYOUT Section Layout: "The superblock will start at offset 1024 bytes, whichever block that happens to be (usually 0)."
 	sbSection := io.NewSectionReader(disk, int64(entry.OffsetBytes()), int64(entry.SizeBytes())) //nolint:gosec // bounded by disk size
@@ -499,13 +535,68 @@ func checkLoneBootConditions(table Table, lone Entry) string {
 	return ""
 }
 
+// UpdatePlan returns an in-place update Plan for a judged disk holding a
+// usable Ze run read from the primary or intermediate primary GPT. Every other
+// judgment is refused with ErrCannotUpdate naming what was found.
+func UpdatePlan(j *Judgment) (Plan, error) {
+	if j == nil {
+		return Plan{}, fmt.Errorf("%w: nil judgment", ErrCannotUpdate)
+	}
+	switch j.Copy {
+	case TableCopyPrimary, TableCopyIntermediatePrimary:
+	case TableCopyNone:
+		return Plan{}, fmt.Errorf("%w: no valid partition table", ErrCannotUpdate)
+	case TableCopyBackup:
+		return Plan{}, fmt.Errorf("%w: usable run was read from backup beside a torn primary", ErrCannotUpdate)
+	default:
+		return Plan{}, fmt.Errorf("%w: unknown table copy %d", ErrCannotUpdate, j.Copy)
+	}
+	switch j.Layout {
+	case LayoutRun:
+	case LayoutNoZe:
+		return Plan{}, fmt.Errorf("%w: disk holds no Ze run", ErrCannotUpdate)
+	case LayoutLoneBoot:
+		return Plan{}, fmt.Errorf("%w: disk holds only a lone boot partition at entry %d", ErrCannotUpdate, j.Entry)
+	case LayoutZeOutsideRun:
+		return Plan{}, fmt.Errorf("%w: entry %d: %s", ErrCannotUpdate, j.Entry, j.FailedCondition)
+	default:
+		return Plan{}, fmt.Errorf("%w: unknown disk layout %d", ErrCannotUpdate, j.Layout)
+	}
+	switch j.Persistent.Kind {
+	case PersistentUsable:
+	case PersistentUnspecified,
+		PersistentFirstInstallMark,
+		PersistentZeros,
+		PersistentForeignMark,
+		PersistentInterruptedReformat,
+		PersistentOtherContent,
+		PersistentNoChecksum,
+		PersistentUnreadable:
+		return Plan{}, fmt.Errorf("%w: entry %d persistent partition is %s", ErrCannotUpdate, j.Run.PersistentEntry, j.Persistent.Kind.String())
+	default:
+		return Plan{}, fmt.Errorf("%w: unknown persistent kind %d", ErrCannotUpdate, j.Persistent.Kind)
+	}
+	return Plan{
+		PersistentAction: PersistentActionKept,
+		PersistentFound:  PersistentUsable,
+		TableWrite:       TableWriteNone,
+		PersistentEntry:  j.Run.PersistentEntry,
+		WritePersistent:  false,
+		TargetEntries:    j.Run.Entries,
+		BootGUID:         j.Run.BootGUID,
+		HasImageEntries:  false,
+	}, nil
+}
+
 // Place judges disk, validates image, writes a first-install mark and GPT when
 // laying a new run, and returns the Plan that Perform executes.
 //
 // ONIE-NOS-INTERFACE: "An ONIE compliant NOS must *not* remove or modify partitions that meet the above requirements."
 func Place(disk Disk, geometry Geometry, image io.ReaderAt, imageBytes uint64, reformat ReformatAnswer, bootType BootPartitionType) (Plan, error) {
-	if reformat != ReformatRefuse && reformat != ReformatAccept {
-		return Plan{}, fmt.Errorf("%w: reformat answer is required", ErrInvalidPlacementInput)
+	if reformat != ReformatRefuse {
+		if reformat != ReformatAccept {
+			return Plan{}, fmt.Errorf("%w: reformat answer is required", ErrInvalidPlacementInput)
+		}
 	}
 	bootTypeGUID, ok := bootType.GUID()
 	if !ok {
@@ -526,20 +617,31 @@ func Place(disk Disk, geometry Geometry, image io.ReaderAt, imageBytes uint64, r
 	if err != nil {
 		return Plan{}, err
 	}
-	if err := validateImageBootRootArgs(image, imgEntries[0]); err != nil {
+	locs, err := validateImageBootRootArgs(image, imgEntries[0])
+	if err != nil {
 		return Plan{}, err
 	}
 
+	var plan Plan
 	switch j.Layout {
 	case LayoutRun:
-		return placeOnExistingRun(&j, image, &imgEntries, reformat)
+		plan, err = placeOnExistingRun(&j, image, &imgEntries, reformat)
 	case LayoutZeOutsideRun:
 		return Plan{}, fmt.Errorf("%w: entry %d: %s", ErrForeignZePartition, j.Entry, j.FailedCondition)
 	case LayoutNoZe, LayoutLoneBoot:
-		return placeFirstInstall(disk, &j, image, &imgEntries, bootTypeGUID)
+		plan, err = placeFirstInstall(disk, &j, image, &imgEntries, bootTypeGUID)
 	default:
 		return Plan{}, fmt.Errorf("%w: unknown disk layout %d", ErrInvalidPlacementInput, j.Layout)
 	}
+	if err != nil {
+		return Plan{}, err
+	}
+	bootID := bootcode.FormatGPTPartUUID(plan.BootGUID)
+	plan.BootReplacements = [2]BootReplacement{
+		{Offset: locs.Cmdline.Offset, Length: locs.Cmdline.Length, Value: bootID},
+		{Offset: locs.LoaderEntry.Offset, Length: locs.LoaderEntry.Length, Value: bootID},
+	}
+	return plan, nil
 }
 
 func placeOnExistingRun(j *Judgment, image io.ReaderAt, imgEntries *[4]Entry, reformat ReformatAnswer) (Plan, error) {
@@ -779,21 +881,31 @@ func parseImageEntries(image io.ReaderAt, imageBytes uint64) ([4]Entry, error) {
 		if e.Number != i+1 {
 			return out, fmt.Errorf("%w: image partition %d sits at entry %d", ErrInvalidImage, i+1, e.Number)
 		}
-		if i > 0 && e.FirstLBA <= out[i-1].LastLBA {
-			return out, fmt.Errorf("%w: image partitions are not in ascending order", ErrInvalidImage)
+		if !isGokrazyGUID(e.GUID) {
+			return out, fmt.Errorf("%w: image partition %d does not carry a gokrazy GUID", ErrInvalidImage, i+1)
+		}
+		if gokrazyPart(e.GUID) != byte(i+1) {
+			return out, fmt.Errorf("%w: image partition %d carries gokrazy part number %d", ErrInvalidImage, i+1, gokrazyPart(e.GUID))
+		}
+		if i > 0 {
+			if gokrazyHost(e.GUID) != gokrazyHost(out[0].GUID) {
+				return out, fmt.Errorf("%w: image partition %d host ID differs from boot partition", ErrInvalidImage, i+1)
+			}
+			if e.FirstLBA <= out[i-1].LastLBA {
+				return out, fmt.Errorf("%w: image partitions are not in ascending order", ErrInvalidImage)
+			}
 		}
 		out[i] = e
 	}
 	return out, nil
 }
 
-func validateImageBootRootArgs(image io.ReaderAt, boot Entry) error {
+func validateImageBootRootArgs(image io.ReaderAt, boot Entry) (bootcode.RootArgLocations, error) {
 	bootBytes := make([]byte, boot.SizeBytes())
 	if _, err := image.ReadAt(bootBytes, int64(boot.OffsetBytes())); err != nil { //nolint:gosec // bounded by image size
-		return fmt.Errorf("%w: read image boot partition: %w", ErrInvalidImage, err)
+		return bootcode.RootArgLocations{}, fmt.Errorf("%w: read image boot partition: %w", ErrInvalidImage, err)
 	}
-	_, err := bootcode.FindRootArgs(bootBytes, boot.GUID)
-	return err
+	return bootcode.FindRootArgs(bootBytes, boot.GUID)
 }
 
 func validateImagePermSuperblock(image io.ReaderAt, perm Entry) error {

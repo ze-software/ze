@@ -269,6 +269,32 @@ reachable but unprovisioned state, gated on `ze.gokrazy.enabled`.
   unchanged. A superblock is treated as a completed install only when it
   carries `metadata_csum` and passes its checksum.
 
+  On a disk that already holds a Ze run, `Place` updates that run in place
+  without writing the partition table or the persistent partition: it plans
+  boot and both root slots only, keeping the run's partition IDs, and replaces
+  the 36-byte boot ID in `/cmdline.txt` and `/loader/entries/gokrazy.conf`
+  inside the streamed boot partition to match `run.BootGUID`.
+  `JudgePersistent` is the single classifier for any persistent entry's
+  superblock sector (`ErrInvalidEntry` for entry `0`, past `EntryCount`, or
+  unused; `ErrUnsupportedDisk` for sectors other than 512 bytes): a valid
+  superblock with `metadata_csum` is `PersistentUsable`; this disk's
+  first-install mark is `PersistentFirstInstallMark` (resumed under either
+  answer); and the six unusable kinds (`PersistentZeros`,
+  `PersistentForeignMark`, `PersistentInterruptedReformat`,
+  `PersistentOtherContent`, `PersistentNoChecksum`, `PersistentUnreadable` with
+  `Cause`) are refused with `*PersistentUnusableError` (carrying `Disk`,
+  `Entry`, `Found`, and `Cause`, matching `ErrPersistentUnusable` via
+  `errors.Is`, with no operator message or command string) when
+  `ReformatRefuse` is passed. With `ReformatAccept`, `Place` writes nothing
+  itself and returns a plan recording `PersistentActionReformatted` and
+  `PersistentFound` so the caller can tell the operator before `Perform` writes
+  and syncs `MarkReformat` first, followed by all four partitions with the
+  superblock sector last and synced. `UpdatePlan` builds an in-place update
+  plan only for a `LayoutRun` with `PersistentUsable` read from
+  `TableCopyPrimary` or `TableCopyIntermediatePrimary`, refusing every other
+  judgment (including a usable run read from a backup beside a torn primary)
+  with `ErrCannotUpdate`.
+
   | Mark field | Offset | Size | Content |
   |------------|--------|------|---------|
   | Text | 0 | 32 | ASCII padded with zero bytes: `ze-first-install-in-progress-v1` (first install) or `ze-reformat-in-progress-v1` (reformat) |
@@ -276,10 +302,11 @@ reachable but unprovisioned state, gated on `ze.gokrazy.enabled`.
   | First sector | 48 | 8 | Persistent partition's first sector, little-endian 64-bit |
   | Rest | 56 | 456 | Zero bytes (covers ext4 `s_magic` at 56..57, so a mark is never read as a superblock) |
 
-  <!-- source: internal/core/gptdisk/place.go -- Judge, JudgePersistent, BuildMark, Place, Perform, placeFirstInstall, ReformatAnswer, BootPartitionType, NoRoomError, PersistentUnusableError -->
+  <!-- source: internal/core/gptdisk/place.go -- Judge, JudgePersistent, UpdatePlan, BuildMark, Place, Perform, placeFirstInstall, placeOnExistingRun, ReformatAnswer, BootPartitionType, PersistentKind, NoRoomError, PersistentUnusableError, ErrCannotUpdate, ErrInvalidEntry -->
   <!-- source: internal/core/bootcode/rootarg.go -- FindRootArgs, FormatGPTPartUUID, ErrInvalidBootRootArg -->
-  <!-- test: internal/core/gptdisk/place_test.go -- TestPlaceAfterForeignPartitions, TestPlaceRefusesWithoutRoom, TestPlaceRefusesAnImageWithoutARootArgument, TestPlaceTakesABootPartitionAnUninstallLeft, TestPlaceTakesALoneBootPartitionOfAnySizeWhereTheRunFits, TestPlaceWritesTheBootTypeItIsGiven, TestPlaceSyncsBeforeTheLastCopy, TestPlaceMarkIsNeverASuperblock, TestPlaceRefusesAnImageWithoutAPersistentFilesystem, TestPlaceRefusesASectorSizeOtherThan512, TestJudgeReadsOnlyTheDisk, TestPlaceActsOnTheJudgment, TestMarkBuilderIsTheMarkPlacementWrites, TestPlaceRecognisesOnlyAWholeZeRun, TestPlaceRefusesAGokrazyIDOutsideTheLastRun -->
+  <!-- test: internal/core/gptdisk/place_test.go -- TestPlaceAfterForeignPartitions, TestPlaceRefusesWithoutRoom, TestPlaceRefusesAnImageWithoutARootArgument, TestPlaceTakesABootPartitionAnUninstallLeft, TestPlaceTakesALoneBootPartitionOfAnySizeWhereTheRunFits, TestPlaceWritesTheBootTypeItIsGiven, TestPlaceSyncsBeforeTheLastCopy, TestPlaceMarkIsNeverASuperblock, TestPlaceRefusesAnImageWithoutAPersistentFilesystem, TestPlaceRefusesASectorSizeOtherThan512, TestJudgeReadsOnlyTheDisk, TestPlaceActsOnTheJudgment, TestMarkBuilderIsTheMarkPlacementWrites, TestPlaceRecognisesOnlyAWholeZeRun, TestPlaceRefusesAGokrazyIDOutsideTheLastRun, TestPlaceUpdatesARunInPlace, TestPlaceUpdateNamesTheRunsBootID, TestPlaceRefusesAnUpdateOfAnotherSize, TestPlaceRefusesAPersistentPartitionWithNeitherASuperblockNorTheMark, TestPlaceRefusalCarriesWhatItFound, TestPlaceRefusesAnUnreadablePersistentPartition, TestJudgePersistentAtAGivenEntry, TestUpdatePlanOnlyForAUsableRun, TestCopyReadsTheImageOnceInOrder, TestCopyRefusesBeforeItsFirstWrite, TestPlaceReformatsOnlyWithTheOperatorsAnswer -->
   <!-- test: internal/core/bootcode/rootarg_test.go -- TestRootArgumentIsFoundInBothFiles -->
+  <!-- test: internal/core/ext4fs/superblock_integration_linux_test.go -- TestReadSuperblockAfterTheKernelMountedIt -->
 
 ## Constraints the code does not state
 
