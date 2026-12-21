@@ -37,10 +37,14 @@ option=timeout:value=90s
 #            replay must match.
 #   seq=2 -- the REPLAY, the subject. It is reconstructed from the STORED bytes,
 #            so it is the only one of the two that can carry a truncated field.
-# The mandatory RIB is not granted peer events or output here, so it cannot
-# provide a local-table replay. Adj-rib-in receives `state` for the SOURCE only,
-# so its own peer-up replay never fires for the destination. The observer's
-# explicit `request bgp adj-rib-in replay peer` owns the second copy.
+# No other rail sends a copy. The config writes no bus filter, so every plugin
+# runs on its registered defaults, and bgp-rs owns the output of an rs-client
+# session: bgp-rib offers that session no selected routes
+# (selectedDestinationStateForSession), and adj-rib-in, which does receive the
+# destination's `state`, leaves the peer-up replay to bgp-rs
+# (replayDrivenElsewhere). The bgp-rs peer-up replay covers only routes received
+# before the destination came up, and the source announces after that. The
+# observer's explicit `request bgp adj-rib-in replay peer` owns the second copy.
 #
 # WHY THE TWO ARRIVALS MUST BE IDENTICAL. No next-hop mode rewrites the field.
 # The configured common IPv6 link satisfies the joint egress scope predicate.
@@ -89,11 +93,15 @@ EOF_SOURCE
 # ---------------------------------------------------------------------------
 # Destination peer -- eBGP, AS 65002, on 2001:db8::2, ipv6/unicast.
 # ---------------------------------------------------------------------------
-# Both arrivals carry the SAME bytes. RFC 4271 Section 5.1.2 prepends ze's own AS
-# 65000 (0xFDE8) towards an external peer; ORIGIN and the whole MP_REACH next-hop
-# field are relayed unchanged.
-#   AS_PATH:  40020A02020000FDE80000FDE9    AS_SEQUENCE[65000, 65001]
-# attr len = 4+13+47 = 64 = 0x40; total = 19+2+2+64 = 87 = 0x57.
+# Both arrivals carry the SAME bytes. The destination is a route server client
+# (`rs-client true` below), so ze does not prepend its own AS 65000 (0xFDE8):
+# RFC 7947 Section 2.2.2.1 says the route server "SHOULD NOT prepend its own AS
+# number to the AS_PATH segment". Every attribute keeps the value the source sent.
+# Only the order differs: MP_REACH_NLRI goes first (RFC 7606 Section 5.1).
+#   MP_REACH: 800E2C...                     the source's 47 octets, next hop included
+#   ORIGIN:   40010100                      IGP
+#   AS_PATH:  40020602010000FDE9            AS_SEQUENCE[65001]
+# attr len = 47+4+9 = 60 = 0x3C; total = 19+2+2+60 = 83 = 0x53.
 tmpfs=dest.peer:terminator=EOF_DEST
 option=tcp_connections:value=1
 option=asn:value=65002
@@ -115,9 +123,9 @@ EOF_DEST
 # ---------------------------------------------------------------------------
 # ze -- AS 65000, two external IPv6 peers on one real common link.
 # ---------------------------------------------------------------------------
-# The mandatory RIB has no peer grants here, preventing a second delivery path.
-# Adj-rib-in receives `update-received state` on the SOURCE only, so it stores
-# that peer's routes and never sees the destination come up.
+# No bus filter is written here, so the plugins run on their registered defaults:
+# adj-rib-in receives the updates and the `state` of both peers. The NON-VACUITY
+# note above says why that adds no second delivery path.
 tmpfs=ze.conf:terminator=EOF_CONF
 bus {
 	endpoint rs {
@@ -197,11 +205,13 @@ bgp {
 		behavior {
 			group-updates disable
 		}
-		# The replay puts an UPDATE on this peer's wire, so this peer must grant
-		# adj-rib-in the permission to originate one (maySend,
-		# internal/component/bgp/reactor/send_permission.go). Send only, and no
-		# receive list: the NON-VACUITY note rests on adj-rib-in never being fed
-		# `state` for a destination, so its own peer-up self-replay stays silent.
+		# The replay puts an UPDATE from adj-rib-in on this peer's wire, and no
+		# grant is written because none is needed: adj-rib-in may send bgp:update
+		# to every peer by its registered default. The send permission refuses the relay only when
+		# a written bus filter withholds that send (maySend), or when this peer's
+		# filter sets `rib { from disable; }`, which leaves relays to an explicit
+		# dissemination owner such as bgp-rs (mayForwardOrRelay,
+		# internal/component/bgp/reactor/send_permission.go).
 	}
 }
 EOF_CONF
