@@ -1,0 +1,136 @@
+# Test: bond member option and cross-aggregator duplicate refusals through ze config validate
+# Question: does `ze config validate -` refuse a bond member carrying a VLAN
+#           unit or MTU in CLI spelling (AC-4), refuse a member listed in both
+#           a bond and a bridge or two bonds naming both aggregators (AC-10),
+#           and accept a valid bond whose members carry hardware selectors?
+#           Unit tests call verifyIfaceConfig directly; only `ze config validate -`
+#           proves the YANG schema, reference resolver, and InProcessConfigVerifier
+#           wire together from the operator's text config through to the error
+#           text and exit code.
+# VALIDATES: AC-4 and AC-10 through the real `ze config validate` entry point.
+# PREVENTS: bond member conflicts or duplicate aggregator membership passing
+#           offline validation or printing internal Go field names.
+# PLATFORM: list bond is ze:os "linux"; skip on darwin.
+
+option=skip-os:value=darwin
+
+stdin=member-vlan:terminator=EOF_VLAN
+interface {
+    backend kernel;
+    ethernet eth1 {
+        unit 10 {
+            vlan-id 10;
+        }
+    }
+    ethernet eth2 {
+    }
+    bond bond0 {
+        mode 802.3ad;
+        member [ eth1 eth2 ];
+    }
+}
+EOF_VLAN
+
+stdin=member-mtu:terminator=EOF_MTU
+interface {
+    backend kernel;
+    ethernet eth1 {
+        mtu 9000;
+    }
+    ethernet eth2 {
+    }
+    bond bond0 {
+        mode 802.3ad;
+        member [ eth1 eth2 ];
+    }
+}
+EOF_MTU
+
+stdin=dup-bond-bridge:terminator=EOF_BRIDGE
+interface {
+    backend kernel;
+    ethernet eth1 {
+    }
+    ethernet eth2 {
+    }
+    bridge br0 {
+        member [ eth1 ];
+    }
+    bond bond0 {
+        mode 802.3ad;
+        member [ eth1 eth2 ];
+    }
+}
+EOF_BRIDGE
+
+stdin=dup-two-bonds:terminator=EOF_BONDS
+interface {
+    backend kernel;
+    ethernet eth1 {
+    }
+    ethernet eth2 {
+    }
+    ethernet eth3 {
+    }
+    bond bond0 {
+        mode 802.3ad;
+        member [ eth1 eth2 ];
+    }
+    bond bond1 {
+        mode 802.3ad;
+        member [ eth2 eth3 ];
+    }
+}
+EOF_BONDS
+
+stdin=valid-selectors:terminator=EOF_OK
+interface {
+    backend kernel;
+    ethernet eth1 {
+        os-name enp1s0;
+    }
+    ethernet eth2 {
+        mac {
+            match "02:00:00:00:00:02";
+        }
+    }
+    bond bond0 {
+        mode 802.3ad;
+        member [ eth1 eth2 ];
+    }
+}
+EOF_OK
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=member-vlan
+expect=exit:code=1
+expect=stdout:contains=configuration invalid
+expect=stdout:contains=interface ethernet eth1 unit 10 vlan-id
+expect=stdout:contains=bond bond0
+expect=stdout:contains=delete interface ethernet eth1 unit 10 vlan-id
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=member-mtu
+expect=exit:code=1
+expect=stdout:contains=configuration invalid
+expect=stdout:contains=interface ethernet eth1 mtu
+expect=stdout:contains=bond bond0
+expect=stdout:contains=delete interface ethernet eth1 mtu
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=dup-bond-bridge
+expect=exit:code=1
+expect=stdout:contains=configuration invalid
+expect=stdout:contains=eth1
+expect=stdout:contains=bridge br0
+expect=stdout:contains=bond bond0
+expect=stdout:contains=delete interface bond bond0 member eth1
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=dup-two-bonds
+expect=exit:code=1
+expect=stdout:contains=configuration invalid
+expect=stdout:contains=eth2
+expect=stdout:contains=bond bond0
+expect=stdout:contains=bond bond1
+expect=stdout:contains=delete interface bond bond1 member eth2
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=valid-selectors
+expect=exit:code=0
+expect=stdout:contains=configuration valid

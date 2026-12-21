@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // ErrBondNotSupported signals that the active backend does not implement bond
@@ -549,7 +550,12 @@ func parseBondLACP(spec *BondSpec, m map[string]any) error {
 			return fmt.Errorf("bond lacp system-priority %q: %w", raw, err)
 		}
 		if val < 1 {
-			return fmt.Errorf("bond lacp system-priority %d out of range 1..65535", val)
+			bondPath := bondCLIPathPrefix + spec.Name
+			return opererr.New(
+				bondPath+" lacp system-priority 0 is outside range 1..65535",
+				"IEEE 802.3ad requires a nonzero 16-bit actor system priority",
+				"set "+bondPath+" lacp system-priority "+strconv.Itoa(int(defaultBondLACPSystemPriority)),
+			)
 		}
 		spec.LACPSystemPriority = uint16(val)
 		spec.LACPSystemPrioritySet = true

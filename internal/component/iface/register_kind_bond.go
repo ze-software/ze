@@ -5,9 +5,12 @@
 package iface
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
+
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 func init() {
@@ -26,6 +29,9 @@ func init() {
 				m, _ := raw[name].(map[string]any)
 				entry, err := parseBondEntry(name, m)
 				if err != nil {
+					if _, isOp := errors.AsType[*opererr.Error](err); isOp {
+						return err
+					}
 					return fmt.Errorf("bond %q: %w", name, err)
 				}
 				cfg.Bond = append(cfg.Bond, entry)
