@@ -10,6 +10,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
@@ -32,6 +33,7 @@ const (
 	fixShowErrors                = "ze show errors"
 	fixConfigValidate            = "ze config validate"
 	fixShowHealthcheckPrefix     = "ze show bgp healthcheck | limit name "
+	fixClearHealthcheckPrefix    = "ze clear bgp healthcheck "
 	fixSetHealthcheckGroupPrefix = "set bgp healthcheck probe "
 	fixSetHealthcheckGroupSuffix = " group <watchdog-name>"
 	probeMsgPrefix               = "healthcheck probe "
@@ -47,6 +49,7 @@ func healthcheckDoctorDeclarations() []rpc.DoctorCheckDecl {
 		Phase: rpc.DoctorPhaseRuntime,
 		Codes: []string{
 			codeDoctorBGPHealthcheckDown,
+			codeDoctorBGPHealthcheckWatchdogFailed,
 			codeDoctorBGPHealthcheckIPUnapplied,
 		},
 	}}
@@ -66,8 +69,9 @@ func (m *probeManager) doctorCheck(name string) ([]rpc.DoctorCheckDiagnostic, er
 }
 
 // runtimeDoctorCheck reports live bgp-healthcheck runtime health findings
-// across AC-51 (probes in DOWN or timing out) and AC-55 (unapplied or
-// unremoved service IPs). Safe for concurrent use.
+// across AC-51 (probes in DOWN or timing out), a probe whose last watchdog
+// command failed, and AC-55 (unapplied or unremoved service IPs). Safe for
+// concurrent use.
 func (m *probeManager) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 	m.mu.Lock()
 	names := slices.Sorted(maps.Keys(m.probes))
@@ -80,8 +84,11 @@ func (m *probeManager) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 	var findings []rpc.DoctorCheckDiagnostic
 	for _, rp := range probes {
 		state, lastFailure, lastTimedOut, ipt := rp.doctorSnapshot()
-		if diag, ok := probeDownFinding(&rp.config, state, lastFailure, lastTimedOut); ok {
+		if diag, ok := probeDownFinding(&rp.config, state, rp.decidedState(state), lastFailure, lastTimedOut); ok {
 			findings = append(findings, diag)
+		}
+		if failure := rp.standingWatchdogFailure(); failure != "" {
+			findings = append(findings, watchdogFailedFinding(rp.config.Name, failure))
 		}
 		if ipt != nil {
 			findings = append(findings, ipt.unappliedFindings(rp.config.Name)...)
@@ -91,30 +98,41 @@ func (m *probeManager) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 }
 
 // probeDownFinding builds an AC-51 warning when an enabled probe is in DOWN
-// state or timing out. Probes disabled by config are not reported.
-func probeDownFinding(cfg *ProbeConfig, state State, lastFailure string, lastTimedOut bool) (rpc.DoctorCheckDiagnostic, bool) {
+// state or timing out. Probes disabled by config are not reported. shown is the
+// state show bgp healthcheck answers, and decided the one the probe is judged
+// by: they differ for a dormant probe, which shows END (decidedState).
+func probeDownFinding(cfg *ProbeConfig, shown, decided State, lastFailure string, lastTimedOut bool) (rpc.DoctorCheckDiagnostic, bool) {
 	if cfg.Disable {
 		return rpc.DoctorCheckDiagnostic{}, false
 	}
-	if state == StateDisabled {
+	if decided == StateDisabled {
 		return rpc.DoctorCheckDiagnostic{}, false
 	}
-	if state != StateDown && !lastTimedOut {
+	if decided != StateDown && !lastTimedOut {
 		return rpc.DoctorCheckDiagnostic{}, false
 	}
 
 	var tb textbuf.Buffer
-	tb.Str(probeMsgPrefix).Str(cfg.Name).Str(" is in state ").Str(stateName(state))
+	tb.Str(probeMsgPrefix).Str(cfg.Name).Str(" is in state ").Str(stateName(shown))
+	if shown == StateEnd {
+		tb.Str(", reached from ").Str(stateName(decided))
+	}
 	if lastFailure != "" {
 		tb.Str(" (last failure: ").Str(lastFailure).Byte(')')
 	}
-	tb.Str("; ").Str(probeRouteEffect(cfg, state)).Byte('.')
+	tb.Str("; ").Str(probeRouteEffect(cfg, decided)).Byte('.')
+	fix := fixShowHealthcheckPrefix + cfg.Name
+	if shown == StateEnd {
+		fix = fixClearHealthcheckPrefix + cfg.Name
+		tb.Str(" Its checks are over (interval 0): after the service is repaired, run ").
+			Str(fixClearHealthcheckPrefix).Str(cfg.Name).Str(" to check it again.")
+	}
 
 	return rpc.DoctorCheckDiagnostic{
 		Code:     codeDoctorBGPHealthcheckDown,
 		Severity: string(diagnostic.SeverityWarning),
 		Message:  tb.String(),
-		Fix:      fixShowHealthcheckPrefix + cfg.Name,
+		Fix:      fix,
 	}, true
 }
 
@@ -132,20 +150,42 @@ func probeRouteEffect(cfg *ProbeConfig, state State) string {
 	return tb.Str(routeEffectGroupPrefix).Str(cfg.Group).Str(" will be degraded to down-metric ").Uint32(cfg.DownMetric).Str(" once fall threshold is reached").String()
 }
 
-// reportWatchdogDispatchFailed logs and raises a transient error event under
-// codeDoctorBGPHealthcheckWatchdogFailed when healthcheck cannot drive
-// bgp-watchdog (AC-53). Safe for concurrent use.
-func (m *probeManager) reportWatchdogDispatchFailed(probeName, command string, args []string, status string, err error) {
+// watchdogFailedFinding builds the warning for a probe whose last watchdog
+// command failed, from failure, the text reportWatchdogDispatchFailed kept.
+func watchdogFailedFinding(probeName, failure string) rpc.DoctorCheckDiagnostic {
+	return rpc.DoctorCheckDiagnostic{
+		Code:     codeDoctorBGPHealthcheckWatchdogFailed,
+		Severity: string(diagnostic.SeverityWarning),
+		Message:  failure,
+		Fix:      fixShowHealthcheckPrefix + probeName,
+	}
+}
+
+// reportWatchdogDispatchFailed keeps on rp that healthcheck could not drive
+// bgp-watchdog, for the runtime doctor check, and logs and raises a transient
+// error event under codeDoctorBGPHealthcheckWatchdogFailed (AC-53). A probe
+// sends a failed command again until it is carried out, so this log line and
+// the event come once per state change. The engine logs a line of its own for
+// each refusal. Safe for concurrent use.
+func (m *probeManager) reportWatchdogDispatchFailed(rp *runningProbe, command string, args []string, status string, err error) {
+	probeName := rp.config.Name
 	var msgBuf textbuf.Buffer
 	msgBuf.Str(probeMsgPrefix).Str(probeName)
 	if err != nil {
-		msgBuf.Str(" could not drive bgp-watchdog (").Str(command).Str(": ").Err(err).Byte(')')
+		// A refusal of bgp-watchdog holds its problem, reason and fix on lines
+		// of their own. The report has a fix of its own, so it takes the
+		// problem, and the log line below keeps the whole refusal.
+		problem, _, _ := strings.Cut(err.Error(), "\n")
+		msgBuf.Str(" could not drive bgp-watchdog (").Str(command).Str(": ").Str(problem).Byte(')')
 	} else {
 		msgBuf.Str(" received unexpected bgp-watchdog status ").Quoted(status).Str(" for ").Str(command)
 	}
 	msgBuf.Str("; the state change did not reach the route")
 	msg := fitReportText(msgBuf.String(), rpc.ReportMessageMax)
 	subject := fitReportText(probeName, rpc.ReportSubjectMax)
+	if !rp.recordWatchdogFailure(msg) {
+		return
+	}
 
 	reportErr := m.issues.RaiseError(codeDoctorBGPHealthcheckWatchdogFailed, subject, msg, fixShowDoctor, func(cbErr error) {
 		logger().Warn("healthcheck: failed to report watchdog dispatch failure to daemon",

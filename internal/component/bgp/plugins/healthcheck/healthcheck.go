@@ -35,10 +35,17 @@ import (
 
 const configRootBGP = "bgp"
 
-// watchdogMetricMED is the metric name the watchdog announce command takes.
-// It is a CLI argument, so a misspelling reaches the watchdog as an unknown
-// metric rather than as an error here.
-const watchdogMetricMED = "med"
+// The bgp-watchdog commands a probe sends, and the argument keywords of them.
+// bgp-watchdog owns them (ze-watchdog-cmd.yang), so a misspelling here is
+// refused there and reported by reportWatchdogDispatchFailed.
+const (
+	cmdWatchdogAnnounce = "request bgp watchdog announce"
+	cmdWatchdogWithdraw = "request bgp watchdog withdraw"
+
+	watchdogMetricMED   = "med"
+	watchdogArgName     = "name"
+	watchdogArgIfExists = "if-exists"
+)
 
 // errMissingProbeName refuses a reset that names no probe. It resets nothing,
 // because a reset withdraws the probe's route, so the message names the form
@@ -229,11 +236,24 @@ type runningProbe struct {
 	done     chan struct{}
 	fsmState atomic.Int32 // current FSM state, updated by probe goroutine
 
-	// statusMu guards lastFailure, lastTimedOut, and ipTracker for runtime doctor checks.
+	// decided is the state an interval 0 probe left for END, which is the state
+	// its route is in. It means nothing before END: read it with decidedState.
+	// A probe reaches END once, and a reset or a reload starts a new probe.
+	decided atomic.Int32
+
+	// statusMu guards lastFailure, lastTimedOut, ipTracker, watchdogFailure
+	// and watchdogReported for runtime doctor checks.
 	statusMu     sync.Mutex
 	lastFailure  string
 	lastTimedOut bool
 	ipTracker    *ipTracker
+
+	// watchdogFailure says why the last watchdog command did not reach the
+	// route, and is empty once one has. watchdogReported is true when that
+	// failure was logged and raised since the last state change, so a command
+	// repeated at every interval reports once per state change.
+	watchdogFailure  string
+	watchdogReported bool
 
 	// predecessors are the done channels of the canceled probes sharing this
 	// probe's name or group when it started. runProbe waits on every one
@@ -253,6 +273,58 @@ func (rp *runningProbe) recordProbeResult(res probeResult) {
 		rp.lastTimedOut = res.timedOut
 	}
 	rp.statusMu.Unlock()
+}
+
+// enterState publishes the probe's new FSM state. A watchdog failure met in it
+// is reported again, once.
+func (rp *runningProbe) enterState(state State) {
+	rp.fsmState.Store(int32(state))
+	rp.statusMu.Lock()
+	rp.watchdogReported = false
+	rp.statusMu.Unlock()
+}
+
+// enterEnd publishes END, and keeps beside it the state the probe decided.
+func (rp *runningProbe) enterEnd(decided State) {
+	// Stored first, so a reader that sees END finds the decided state.
+	rp.decided.Store(int32(decided))
+	rp.enterState(StateEnd)
+}
+
+// decidedState answers the state the probe's health is judged by, for a probe
+// that shows state: the one it decided before END, and state itself otherwise.
+func (rp *runningProbe) decidedState(state State) State {
+	if state == StateEnd {
+		return State(rp.decided.Load())
+	}
+	return state
+}
+
+// recordWatchdogFailure keeps why the last watchdog command failed, and
+// answers whether that failure is still to be reported in the current state.
+func (rp *runningProbe) recordWatchdogFailure(failure string) (report bool) {
+	rp.statusMu.Lock()
+	defer rp.statusMu.Unlock()
+	report = !rp.watchdogReported
+	rp.watchdogFailure = failure
+	rp.watchdogReported = true
+	return report
+}
+
+// clearWatchdogFailure records that a watchdog command was carried out.
+func (rp *runningProbe) clearWatchdogFailure() {
+	rp.statusMu.Lock()
+	rp.watchdogFailure = ""
+	rp.watchdogReported = false
+	rp.statusMu.Unlock()
+}
+
+// standingWatchdogFailure answers why the last watchdog command failed, empty
+// when it was carried out or none was sent.
+func (rp *runningProbe) standingWatchdogFailure() string {
+	rp.statusMu.Lock()
+	defer rp.statusMu.Unlock()
+	return rp.watchdogFailure
 }
 
 // setIPTracker attaches the probe's IP tracker for runtime doctor inspection.
@@ -446,7 +518,7 @@ func (m *probeManager) runProbe(ctx context.Context, rp *runningProbe) {
 
 	f := newFSM(cfg.Rise, cfg.Fall)
 
-	updateState := func() { rp.fsmState.Store(int32(f.state)) }
+	updateState := func() { rp.enterState(f.state) }
 	updateState()
 
 	// IP management: add all IPs at startup (before first check),
@@ -464,23 +536,29 @@ func (m *probeManager) runProbe(ctx context.Context, rp *runningProbe) {
 	if cfg.Disable {
 		f.state = StateDisabled
 		updateState()
-		m.dispatchStateAction(ctx, cfg, f.state)
+		m.dispatchStateAction(ctx, rp, f.state)
 		logger().Info("probe started disabled", "name", cfg.Name)
 	}
 
 	for {
 		interval := time.Duration(cfg.Interval) * time.Second
+		undecided := f.state == StateInit || f.state == StateRising || f.state == StateFalling
 		if f.state == StateRising || f.state == StateFalling {
 			interval = time.Duration(cfg.FastInterval) * time.Second
 		}
 
-		// Single-check mode: interval=0 means one check then dormant.
-		if cfg.Interval == 0 && f.state != StateInit {
-			f.state = StateEnd
-			updateState()
+		// interval=0 means dormant once the state is decided, as ExaBGP exits
+		// after its first announcement. RISING and FALLING decide nothing and
+		// send nothing, so the checks that rise and fall count still run.
+		if cfg.Interval == 0 && !undecided {
+			if !m.resendRefusedCommand(ctx, rp, f.state) {
+				m.handleExit(rp, ipt)
+				return
+			}
+			rp.enterEnd(f.state)
 			logger().Info("probe dormant (interval=0)", "name", cfg.Name)
 			<-ctx.Done()
-			m.handleExit(ctx, cfg, ipt)
+			m.handleExit(rp, ipt)
 			return
 		}
 
@@ -488,9 +566,13 @@ func (m *probeManager) runProbe(ctx context.Context, rp *runningProbe) {
 		if f.state == StateDisabled {
 			select {
 			case <-ctx.Done():
-				m.handleExit(ctx, cfg, ipt)
+				m.handleExit(rp, ipt)
 				return
 			case <-time.After(interval):
+			}
+			// A reload can add the pool the last command found missing.
+			if rp.standingWatchdogFailure() != "" {
+				m.dispatchStateAction(ctx, rp, f.state)
 			}
 			continue
 		}
@@ -499,7 +581,7 @@ func (m *probeManager) runProbe(ctx context.Context, rp *runningProbe) {
 		if f.state != StateInit {
 			select {
 			case <-ctx.Done():
-				m.handleExit(ctx, cfg, ipt)
+				m.handleExit(rp, ipt)
 				return
 			case <-time.After(interval):
 			}
@@ -508,7 +590,7 @@ func (m *probeManager) runProbe(ctx context.Context, rp *runningProbe) {
 		// Run check.
 		res := runProbeCommandDetail(ctx, cfg.Command, cfg.Timeout)
 		if ctx.Err() != nil {
-			m.handleExit(ctx, cfg, ipt)
+			m.handleExit(rp, ipt)
 			return
 		}
 		rp.recordProbeResult(res)
@@ -522,9 +604,10 @@ func (m *probeManager) runProbe(ctx context.Context, rp *runningProbe) {
 			updateState()
 		}
 
-		// Dispatch watchdog action on state change (or always if debounce=false).
-		if stateChanged || !cfg.Debounce {
-			m.dispatchStateAction(ctx, cfg, f.state)
+		// Dispatch watchdog action on state change (or always if debounce=false),
+		// and again after a failed one: a reload can add the pool it found missing.
+		if stateChanged || !cfg.Debounce || rp.standingWatchdogFailure() != "" {
+			m.dispatchStateAction(ctx, rp, f.state)
 		}
 
 		// IP management on state change.
@@ -543,25 +626,48 @@ func (m *probeManager) runProbe(ctx context.Context, rp *runningProbe) {
 	}
 }
 
-// dispatchStateAction dispatches watchdog commands based on the current state.
-func (m *probeManager) dispatchStateAction(ctx context.Context, cfg ProbeConfig, state State) {
+// resendRefusedCommand sends the watchdog command state owes again, every
+// fast-interval, while the last one failed. It serves an interval 0
+// probe, which runs no later check that would send it. It has no
+// attempt limit, because a reload can add the missing pool at any time: it ends
+// when a command is carried out (true) or when the probe is stopped (false).
+func (m *probeManager) resendRefusedCommand(ctx context.Context, rp *runningProbe, state State) (carriedOut bool) {
+	wait := time.Duration(rp.config.FastInterval) * time.Second
+	for rp.standingWatchdogFailure() != "" {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(wait):
+		}
+		m.dispatchStateAction(ctx, rp, state)
+	}
+	return true
+}
+
+// dispatchStateAction dispatches the watchdog command rp's probe owes state.
+//
+// The exit withdraw alone says if-exists: the reload that stops a probe can
+// remove its pool too, and withdraws the routes itself. In every other state a
+// missing group is a fault the operator must see, so bgp-watchdog refuses it.
+func (m *probeManager) dispatchStateAction(ctx context.Context, rp *runningProbe, state State) {
+	cfg := &rp.config
 	switch state {
 	case StateUp:
-		m.dispatchCommand(ctx, cfg.Name, "request bgp watchdog announce", []string{cfg.Group, watchdogMetricMED, textbuf.StringInt(int64(cfg.UpMetric))})
+		m.dispatchCommand(ctx, rp, cmdWatchdogAnnounce, announceArgs(cfg.Group, cfg.UpMetric))
 	case StateDown:
 		if cfg.WithdrawOnDown {
-			m.dispatchCommand(ctx, cfg.Name, "request bgp watchdog withdraw", []string{cfg.Group})
+			m.dispatchCommand(ctx, rp, cmdWatchdogWithdraw, []string{watchdogArgName, cfg.Group})
 		} else {
-			m.dispatchCommand(ctx, cfg.Name, "request bgp watchdog announce", []string{cfg.Group, watchdogMetricMED, textbuf.StringInt(int64(cfg.DownMetric))})
+			m.dispatchCommand(ctx, rp, cmdWatchdogAnnounce, announceArgs(cfg.Group, cfg.DownMetric))
 		}
 	case StateDisabled:
 		if cfg.WithdrawOnDown {
-			m.dispatchCommand(ctx, cfg.Name, "request bgp watchdog withdraw", []string{cfg.Group})
+			m.dispatchCommand(ctx, rp, cmdWatchdogWithdraw, []string{watchdogArgName, cfg.Group})
 		} else {
-			m.dispatchCommand(ctx, cfg.Name, "request bgp watchdog announce", []string{cfg.Group, watchdogMetricMED, textbuf.StringInt(int64(cfg.DisabledMetric))})
+			m.dispatchCommand(ctx, rp, cmdWatchdogAnnounce, announceArgs(cfg.Group, cfg.DisabledMetric))
 		}
 	case StateExit:
-		m.dispatchCommand(ctx, cfg.Name, "request bgp watchdog withdraw", []string{cfg.Group})
+		m.dispatchCommand(ctx, rp, cmdWatchdogWithdraw, []string{watchdogArgIfExists, watchdogArgName, cfg.Group})
 	case StateInit, StateRising, StateFalling, StateEnd:
 		// No watchdog action for intermediate or terminal states.
 	default:
@@ -569,15 +675,23 @@ func (m *probeManager) dispatchStateAction(ctx context.Context, cfg ProbeConfig,
 	}
 }
 
+// announceArgs is the arguments that announce group with med. The group is
+// last, after its keyword: bgp-watchdog binds words by keyword, and only there
+// is every name read as a name, `name` and `peer` included.
+func announceArgs(group string, med uint32) []string {
+	return []string{watchdogMetricMED, textbuf.StringInt(int64(med)), watchdogArgName, group}
+}
+
 // handleExit handles probe shutdown: withdraw routes, remove all IPs.
-func (m *probeManager) handleExit(_ context.Context, cfg ProbeConfig, ipt *ipTracker) {
+func (m *probeManager) handleExit(rp *runningProbe, ipt *ipTracker) {
 	exitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	m.dispatchStateAction(exitCtx, cfg, StateExit)
+	rp.enterState(StateExit)
+	m.dispatchStateAction(exitCtx, rp, StateExit)
 	if ipt != nil {
 		ipt.removeAll()
 	}
-	logger().Info("probe exited", "name", cfg.Name)
+	logger().Info("probe exited", "name", rp.config.Name)
 }
 
 // handleIPTransition manages IP addresses on state changes.
@@ -675,7 +789,8 @@ func (m *probeManager) handleShowWithPipes(_ []string, pipes []sdk.PipeOperation
 		}
 		rp := m.probes[name]
 		st := State(rp.fsmState.Load())
-		switch st {
+		// A dormant probe shows END and counts as the state it decided.
+		switch rp.decidedState(st) {
 		case StateUp:
 			upCount++
 		case StateDown:
@@ -816,14 +931,18 @@ func (m *probeManager) handleReset(args []string) (string, any, error) {
 	return statusDone, map[string]string{"probe": name, "action": "reset"}, nil
 }
 
-// dispatchCommand sends a command to the watchdog plugin via dispatchFn.
-func (m *probeManager) dispatchCommand(ctx context.Context, probeName, command string, args []string) {
+// dispatchCommand sends rp's command to the watchdog plugin via dispatchFn. A
+// failure stands on rp, where the runtime doctor check reads it, until a later
+// command is carried out.
+func (m *probeManager) dispatchCommand(ctx context.Context, rp *runningProbe, command string, args []string) {
 	status, _, err := m.dispatchFn(ctx, command, args, "")
 	if err != nil {
-		m.reportWatchdogDispatchFailed(probeName, command, args, "", err)
+		m.reportWatchdogDispatchFailed(rp, command, args, "", err)
 		return
 	}
 	if status != statusDone {
-		m.reportWatchdogDispatchFailed(probeName, command, args, status, nil)
+		m.reportWatchdogDispatchFailed(rp, command, args, status, nil)
+		return
 	}
+	rp.clearWatchdogFailure()
 }

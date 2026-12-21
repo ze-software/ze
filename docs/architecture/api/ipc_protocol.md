@@ -1124,8 +1124,8 @@ Selector patterns: `*` (all), `<ip>` (specific), `!<ip>` (all except)
 
 | Command | Description |
 |---------|-------------|
-| `request bgp watchdog announce <name>` | Send all routes in pool |
-| `request bgp watchdog withdraw <name>` | Withdraw all routes in pool |
+| `request bgp watchdog announce <name> [med <N>] [peer <peer>] [if-exists]` | Send all routes in pool |
+| `request bgp watchdog withdraw <name> [peer <peer>] [if-exists]` | Withdraw all routes in pool |
 
 **Commits (Batching):**
 

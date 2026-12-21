@@ -16,8 +16,8 @@ purpose.
 
 **One watchdog group with a MED override per health state.** Multiple route
 definitions per probe were rejected. Route attributes live in BGP config and
-only the MED varies per state. The `watchdog announce <name> med <N>` extension
-is reusable by any plugin that needs per-dispatch MED control.
+only the MED varies per state. The `med` argument of `request bgp watchdog
+announce` is reusable by any plugin that needs per-dispatch MED control.
 
 **Per-state community and AS_PATH variation was dropped.** ExaBGP's per-state
 AS_PATH carries a defect: it reads `options.as_path` instead of the resolved
@@ -50,6 +50,63 @@ probe canceled while it waits does nothing. A rollback restarts the previous
 probes with a fresh FSM, so rise and fall progress is not restored.
 <!-- source: internal/component/bgp/plugins/healthcheck/healthcheck.go -- applyConfig, retire, startProbe, runProbe, handleReset -->
 <!-- source: internal/component/bgp/plugins/healthcheck/config_tx.go -- newHealthcheckConfigTx -->
+
+**The group is the last word of every command a probe sends, after its keyword.**
+bgp-watchdog binds words by keyword, so a group named `peer`, `name` or
+`if-exists` typed bare would be read as that keyword. A probe sends
+`announce med <N> name <group>` and `withdraw name <group>`.
+
+**Only the exit withdraw says `if-exists`.** One reload can remove a probe and
+its pool, and bgp-healthcheck and bgp-watchdog apply it in either order. When the
+pool goes first, the reload withdraws the routes, and the probe's
+`withdraw if-exists name <group>` finds nothing and succeeds. When the probe goes
+first, or the reload keeps the pool, the probe's withdraw moves the routes. In
+every other state a missing pool is a fault, and bgp-watchdog refuses the command.
+<!-- source: internal/component/bgp/plugins/healthcheck/healthcheck.go -- dispatchStateAction, announceArgs, handleExit -->
+<!-- test: internal/component/bgp/plugins/healthcheck/watchdog_dispatch_test.go TestGroupNamedLikeAKeywordReachesTheWatchdog -->
+<!-- test: internal/component/bgp/plugins/watchdog/pool_request_test.go TestHealthcheckExitWithdrawAroundAReload -->
+
+**With `interval 0` the probe goes dormant once its state is decided.** It checks
+every `fast-interval` while it is RISING or FALLING, sends its command when it
+reaches UP or DOWN, then enters END. ExaBGP's zero interval does the same: it
+exits after the first announcement. RISING and FALLING send nothing, so a probe
+that went dormant there would never move its route.
+<!-- source: internal/component/bgp/plugins/healthcheck/healthcheck.go -- runProbe -->
+<!-- test: internal/component/bgp/plugins/healthcheck/watchdog_dispatch_test.go TestRefusedCommandIsSentAgainUntilCarriedOut -->
+
+**A dormant probe shows END and is judged by the state it decided.** END says that
+the checks are over, not how the service is. The probe keeps the state it left
+for END, and `| status`, `| summary` and the runtime doctor check count that one.
+Otherwise a service that failed its only checks would read as healthy. A
+`clear bgp healthcheck` or a reload that changes the probe starts a new one, which
+has decided nothing yet.
+<!-- source: internal/component/bgp/plugins/healthcheck/healthcheck.go -- enterEnd, decidedState, handleShowWithPipes -->
+<!-- source: internal/component/bgp/plugins/healthcheck/doctor.go -- probeDownFinding -->
+<!-- test: internal/component/bgp/plugins/healthcheck/interval_zero_test.go TestDormantProbeKeepsTheStateItDecided -->
+
+**A refused watchdog command is sent again until it succeeds.** A pool that a
+later reload adds therefore gets the probe's state with no state change. A probe
+in UP or DOWN sends the command after its next check, with `debounce` too. A
+disabled probe sends it every `interval`. A probe with `interval 0`, disabled or
+not, sends it every `fast-interval`, without running its check again, and enters
+END once it succeeds. There is no attempt limit, because the pool can arrive at any time.
+Stopping the probe ends the resend.
+<!-- source: internal/component/bgp/plugins/healthcheck/healthcheck.go -- runProbe, resendRefusedCommand -->
+<!-- test: internal/component/bgp/plugins/healthcheck/watchdog_dispatch_test.go TestRefusedCommandIsSentAgainUntilCarriedOut -->
+<!-- test: internal/component/bgp/plugins/healthcheck/watchdog_dispatch_test.go TestStoppedProbeEndsItsResend -->
+
+**The plugin reports a refused command once per state change.** The first refusal
+in a state is logged and raised as `doctor-bgp-healthcheck-watchdog-failed`, and
+the runtime check `bgp-healthcheck-runtime` reports the last one under the same
+code until a command succeeds. The plugin logs nothing for the repeats. The
+engine does: it logs one `dispatch-command-args failed` error for each refusal,
+the repeats included, and raises `doctor-plugin-request-refused` at most once a
+minute. That limit is per plugin, so a lasting refusal can hide another refused
+request of bgp-healthcheck.
+<!-- source: internal/component/bgp/plugins/healthcheck/doctor.go -- reportWatchdogDispatchFailed, runtimeDoctorCheck -->
+<!-- source: internal/component/bgp/plugins/healthcheck/healthcheck.go -- enterState, recordWatchdogFailure, clearWatchdogFailure -->
+<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandArgsResponse -->
+<!-- test: internal/component/bgp/plugins/healthcheck/watchdog_dispatch_test.go TestWatchdogFailureReportedOncePerStateChange -->
 
 **Metric mode is the default**, matching ExaBGP. Withdraw-on-down is opt-in.
 

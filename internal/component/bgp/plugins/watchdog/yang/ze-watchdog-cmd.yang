@@ -5,6 +5,7 @@ module ze-watchdog-cmd {
     // Owned by the bgp-watchdog plugin, so removing the plugin removes these
     // command nodes with the handlers that forward them (cmd_request.go).
     description "request bgp watchdog ... command tree of the bgp-watchdog plugin.";
+    revision 2026-12-21 { description "announce declares med ze:keyword-only, so a bare number is never read as a MED. announce and withdraw gain if-exists, which makes a success of a watchdog the selected peers do not carry, and their descriptions say that such a watchdog is refused without it."; }
     revision 2026-10-23 { description "Initial revision: announce, withdraw, give and forget, declared in YANG so the catalog and completion show their arguments."; }
 
     container request {
@@ -29,19 +30,21 @@ together.";
                     ze:command "ze-bgp:watchdog-announce";
                     description "Ze announces every route of the watchdog to each peer that carries it, and
 the routes stay announced across a reconnect. The peer is every peer, *, or
-the one address typed after the name. A watchdog whose routes a process gave
-refuses med, because Ze cannot change the MED of an update text it did not
-write.";
+one address. A watchdog whose routes a process gave refuses med, because Ze
+cannot change the MED of an update text it did not write. A watchdog none
+of the selected peers carries is refused, and the refusal names the ones Ze
+knows. One whose routes are already announced is a success.";
                     ze:help "Announce the routes of a watchdog.";
                     leaf name {
                         type string;
                         mandatory true;
-                        description "The watchdog's name. med is refused as a name, because it is the
-keyword of the MED override.";
+                        description "The watchdog's name. A name that is also a keyword of this command, such
+as med, is typed after the keyword name.";
                         ze:help "Watchdog name";
                     }
                     leaf med {
                         type uint32;
+                        ze:keyword-only;
                         description "The MED the configured routes are announced with, in place of their own.
 Absent, each route keeps its configured MED.";
                         ze:help "MED override";
@@ -52,18 +55,29 @@ Absent, each route keeps its configured MED.";
 the watchdog. Absent, the peer the command was sent for.";
                         ze:help "Peer address, or * for every peer";
                     }
+                    leaf if-exists {
+                        type empty;
+                        description "Given, a watchdog the selected peer does not carry is a success that moves no
+route, even when another peer carries it. With every peer selected, that is a
+watchdog no peer carries. The ExaBGP bridge sends it, because ExaBGP answers
+done for such a watchdog.";
+                        ze:help "Succeed when no selected peer has the watchdog";
+                    }
                 }
 
                 container withdraw {
                     config false;
                     ze:command "ze-bgp:watchdog-withdraw";
                     description "Ze withdraws every route of the watchdog from each peer that carries it, and
-holds them withdrawn across a reconnect until the next announce.";
+holds them withdrawn across a reconnect until the next announce. A watchdog
+none of the selected peers carries is refused, and the refusal names the ones
+Ze knows. One whose routes are already withdrawn is a success.";
                     ze:help "Withdraw the routes of a watchdog.";
                     leaf name {
                         type string;
                         mandatory true;
-                        description "The watchdog's name. med is refused as a name.";
+                        description "The watchdog's name. A name that is also a keyword of this command, such
+as peer, is typed after the keyword name.";
                         ze:help "Watchdog name";
                     }
                     leaf peer {
@@ -71,6 +85,15 @@ holds them withdrawn across a reconnect until the next announce.";
                         description "The peer the routes are withdrawn from, or * for every peer that carries
 the watchdog. Absent, the peer the command was sent for.";
                         ze:help "Peer address, or * for every peer";
+                    }
+                    leaf if-exists {
+                        type empty;
+                        description "Given, a watchdog the selected peer does not carry is a success that moves no
+route, even when another peer carries it. With every peer selected, that is a
+watchdog no peer carries. The ExaBGP bridge sends it, because ExaBGP answers
+done for such a watchdog, and a healthcheck probe sends it when it
+stops, because the reload that stops it can remove the watchdog too.";
+                        ze:help "Succeed when no selected peer has the watchdog";
                     }
                 }
 

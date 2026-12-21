@@ -62,7 +62,7 @@ option=timeout:value=15s
 # Both assertions are KEPT -- only the ordering between them is dropped, which
 # was never an invariant.
 #
-# "request bgp watchdog announce as112-shared med 100" (peer="*",
+# "request bgp watchdog announce med 100 name as112-shared" (peer="*",
 # broadcast) reaches every peer whose pool carries "as112-shared".
 # C00804FFFFFF01 is the COMMUNITY attribute (type 8, 4-byte value
 # 0xFFFFFF01 = NO_EXPORT, RFC 1997) both peers' update blocks configure;

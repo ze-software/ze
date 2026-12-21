@@ -1,7 +1,7 @@
 # Healthcheck: probe success triggers request bgp watchdog announce with UP metric (MED 100).
 # Config: probe runs "true" (always succeeds), rise=1 for fast UP, withdraw-on-down true.
 # The watchdog route has withdraw=true, so not sent initially. After healthcheck
-# transitions to UP, it dispatches "request bgp watchdog announce hc-dns med 100".
+# transitions to UP, it dispatches "request bgp watchdog announce med 100 name hc-dns".
 
 # ze-peer expectations
 stdin=peer:terminator=EOF_PEER

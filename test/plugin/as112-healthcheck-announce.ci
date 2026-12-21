@@ -15,7 +15,7 @@ stdin=peer:terminator=EOF_PEER
 option=timeout:value=15s
 # One unordered group: the EOR plus the four covering prefixes announced once
 # the probe succeeds (rise=1), when healthcheck dispatches
-# "request bgp watchdog announce as112 med 100". No route is present at startup
+# "request bgp watchdog announce med 100 name as112". No route is present at startup
 # (both AS112 update blocks carry watchdog withdraw=true), so all four routes
 # arriving at all IS the AC-2 assertion. The pool holds 4 entries (2 ipv4
 # covering /24s + 2 ipv6 covering /48s), each sent as its own UPDATE, in a

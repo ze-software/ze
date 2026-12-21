@@ -226,8 +226,8 @@ func TestNoPeersAllowsPeerIndependentCommands(t *testing.T) {
 		{"shutdown", "request shutdown"},
 		{"daemon shutdown", "request shutdown"},
 		{"help", "help"},
-		{"announce watchdog svc", "request bgp watchdog announce svc"},
-		{"withdraw watchdog svc", "request bgp watchdog withdraw svc"},
+		{"announce watchdog svc", "request bgp watchdog announce if-exists name svc"},
+		{"withdraw watchdog svc", "request bgp watchdog withdraw if-exists name svc"},
 		{"create neighbor 192.0.2.9 local-address 192.0.2.1 local-as 65001 peer-as 65002", "create bgp peer 192.0.2.9"},
 		{"delete neighbor 192.0.2.9", "delete bgp peer 192.0.2.9"},
 	}

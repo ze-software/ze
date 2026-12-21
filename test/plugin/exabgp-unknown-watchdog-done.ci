@@ -1,0 +1,76 @@
+# Question: does a script behind `ze exabgp plugin` read `done` for a watchdog no
+# route names, and does its announce reach a watchdog called `name`?
+# ExaBGP answers done for an unknown watchdog (announce_watchdog and
+# withdraw_watchdog, rib/outgoing.py), and bgp-watchdog refuses one, so the
+# bridge asks for the success.
+#
+# A unit test cannot decide this: the answer crosses the script, the bridge, the
+# engine and bgp-watchdog, and the peer judges what was sent.
+#
+# VALIDATES: `announce watchdog ghost` and `withdraw watchdog ghost` answer done
+# alone, and `announce watchdog name` announces the held route.
+# PREVENTS: a script reading an error for a watchdog it has not given a route
+# yet, and the bridge naming the wrong watchdog while the script reads done.
+option=timeout:value=60s
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=asn:value=65533
+option=linger:value=true
+option=established-file:path=peer1.up
+# One group: Ze owes no order between its End-of-RIB and the route of a process
+# (docs/architecture/behavior/peer-lifecycle.md).
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:announced=180A0003
+EOF_PEER
+
+tmpfs=s1.steps:terminator=EOF_STEPS
+wait-file peer1.up
+send announce watchdog ghost
+answer done alone
+send withdraw watchdog ghost
+answer done alone
+send announce watchdog name
+answer done alone
+touch-file s1.done
+drain
+EOF_STEPS
+
+tmpfs=running.conf:terminator=EOF_CONF
+bus {
+	endpoint bgp-watchdog { internal bgp-watchdog; }
+	endpoint s1 {
+		external {
+			run "ze exabgp plugin --family ipv4/unicast le test fixture exabgp/script s1.steps";
+		}
+		encoding json;
+		receive { from none; }
+	}
+}
+bgp {
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65533; remote 65533; }
+			router-id 10.0.0.10
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+		update {
+			attribute { origin igp; next-hop 1.2.3.4; local-preference 100; }
+			nlri { ipv4/unicast add 10.0.3.0/24; }
+			watchdog { name name; withdraw true; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=peer1:exec=le test peer --port $PORT:stdin=peer
+cmd=background:seq=2:name=daemon:exec=ze start running.conf:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=foreground:seq=3:exec=le test fixture plugin/bus-wait-file s1.done:exit=0
+expect=stdout:contains=OK: marker file s1.done appeared
+cmd=stop:seq=4:name=daemon:signal=term
+cmd=stop:seq=5:name=peer1

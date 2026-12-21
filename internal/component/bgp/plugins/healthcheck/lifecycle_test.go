@@ -504,21 +504,21 @@ func TestDispatchStateAction(t *testing.T) {
 		wantCommand    string
 		wantArgs       []string
 	}{
-		{StateUp, false, "request bgp watchdog announce", []string{"hc-dns", "med", "100"}},
-		{StateUp, true, "request bgp watchdog announce", []string{"hc-dns", "med", "100"}},
-		{StateDown, false, "request bgp watchdog announce", []string{"hc-dns", "med", "1000"}},
-		{StateDown, true, "request bgp watchdog withdraw", []string{"hc-dns"}},
-		{StateDisabled, false, "request bgp watchdog announce", []string{"hc-dns", "med", "500"}},
-		{StateDisabled, true, "request bgp watchdog withdraw", []string{"hc-dns"}},
-		{StateExit, false, "request bgp watchdog withdraw", []string{"hc-dns"}},
-		{StateExit, true, "request bgp watchdog withdraw", []string{"hc-dns"}},
+		{StateUp, false, "request bgp watchdog announce", []string{"med", "100", "name", "hc-dns"}},
+		{StateUp, true, "request bgp watchdog announce", []string{"med", "100", "name", "hc-dns"}},
+		{StateDown, false, "request bgp watchdog announce", []string{"med", "1000", "name", "hc-dns"}},
+		{StateDown, true, "request bgp watchdog withdraw", []string{"name", "hc-dns"}},
+		{StateDisabled, false, "request bgp watchdog announce", []string{"med", "500", "name", "hc-dns"}},
+		{StateDisabled, true, "request bgp watchdog withdraw", []string{"name", "hc-dns"}},
+		{StateExit, false, "request bgp watchdog withdraw", []string{"if-exists", "name", "hc-dns"}},
+		{StateExit, true, "request bgp watchdog withdraw", []string{"if-exists", "name", "hc-dns"}},
 	}
 
 	ctx := context.Background()
 	for _, tt := range tests {
 		dispatched = nil
 		cfg.WithdrawOnDown = tt.withdrawOnDown
-		mgr.dispatchStateAction(ctx, cfg, tt.state)
+		mgr.dispatchStateAction(ctx, &runningProbe{config: cfg}, tt.state)
 		if len(dispatched) == 0 {
 			t.Errorf("state=%d withdraw=%v: no dispatch", tt.state, tt.withdrawOnDown)
 			continue
@@ -532,7 +532,7 @@ func TestDispatchStateAction(t *testing.T) {
 	// RISING/FALLING/INIT/END should dispatch nothing.
 	for _, state := range []State{StateInit, StateRising, StateFalling, StateEnd} {
 		dispatched = nil
-		mgr.dispatchStateAction(ctx, cfg, state)
+		mgr.dispatchStateAction(ctx, &runningProbe{config: cfg}, state)
 		if len(dispatched) != 0 {
 			t.Errorf("state=%d: expected no dispatch, got command=%q args=%v", state, dispatched[0].command, dispatched[0].args)
 		}

@@ -1,0 +1,76 @@
+# Healthcheck: a probe with interval 0 announces its route once it is UP.
+# QUESTION: does a probe with `interval 0` and `rise 2` run the second check
+#           that UP needs, so that its route reaches the peer with up-metric?
+# WHY NOT A UNIT TEST: the unit tests replace bgp-watchdog with a stub. Only a
+#           live daemon proves that the probe's command moves the route, with
+#           the MED of the probe, onto the wire.
+# METHOD: the command always passes, so the probe goes INIT, RISING, UP. The
+#           route starts withdrawn, and up-metric is not the default 100, so
+#           this UPDATE can only come from the announce of UP. A probe that went
+#           dormant after its first check stayed in RISING and sent nothing.
+
+# ze-peer expectations
+stdin=peer:terminator=EOF_PEER
+# The End-of-RIB of ze is not asserted: ze promises no order between it and a
+# route of a process (healthcheck-cycle.ci says why), and the checker accepts it.
+# UPDATE: origin igp, as-path [], nhop 1.2.3.4, med 150, local-pref 100, nlri 10.0.0.0/24
+cmd=api:conn=1:seq=1:text=healthcheck probe UP triggers announce med 150
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0037020000001C40010100400200400304010203048004040000009640050400000064180A0000
+EOF_PEER
+
+# ze bgp configuration
+stdin=ze-bgp:terminator=EOF_CONF
+bgp {
+	healthcheck {
+		probe dns {
+			command "true"
+			group hc-dns
+			interval 0
+			rise 2
+			fall 2
+			withdraw-on-down true
+			up-metric 150
+		}
+	}
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65533
+				remote 65533
+			}
+			router-id 10.0.0.10
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+
+		update {
+			attribute {
+				origin igp
+				local-preference 100
+				next-hop 1.2.3.4
+			}
+			nlri {
+				ipv4/unicast add 10.0.0.0/24
+			}
+			watchdog {
+				name hc-dns
+				withdraw true
+			}
+		}
+	}
+}
+EOF_CONF
+
+# Process orchestration
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze --plugin ze.bgp-healthcheck --plugin ze.bgp-watchdog -:stdin=ze-bgp:timeout=15s

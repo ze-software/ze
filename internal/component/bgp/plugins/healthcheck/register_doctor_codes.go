@@ -48,8 +48,10 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  codeDoctorBGPHealthcheckWatchdogFailed,
 		Title: "BGP healthcheck could not drive bgp-watchdog",
 		Description: "Healthcheck failed to dispatch an announce or withdraw transition to `bgp-watchdog` (or received a " +
-			"non-done status), so the probe state change did not reach the advertised BGP routes. Remedy: inspect `ze show errors` " +
-			"and verify `bgp-watchdog` is running and healthy with `ze show doctor`.",
+			"non-done status), so the probe state change did not reach the advertised BGP routes. `ze show doctor` reports it until " +
+			"a later command succeeds, and `ze show errors` holds one event for each state change. Remedy: when the message says no " +
+			"watchdog group has the name, add that group to a peer or change the probe's `group`; otherwise verify that " +
+			"`bgp-watchdog` is running.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPHealthcheckWatchdogFailed},
 	},
 	{

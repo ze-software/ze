@@ -2,17 +2,18 @@
 // Overview: watchdog.go — plugin main and SDK lifecycle
 // Related: pool.go — route pool management
 // Related: config.go — config parsing and route building
+// Detail: pool_request.go — the words of announce and withdraw, and the unknown-group refusal
 
 package watchdog
 
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"sync"
 
 	bgp "github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -128,8 +129,9 @@ const (
 	statusDone  = "done"
 	statusError = "error"
 
-	// medKeyword is the announce argument that overrides the MED, so it is
-	// no watchdog's name.
+	// medKeyword is the announce argument that overrides the MED. give refuses
+	// it as a watchdog's name, and announce and withdraw take it as one only
+	// after the keyword name.
 	medKeyword = "med"
 )
 
@@ -175,74 +177,65 @@ func (s *watchdogServer) handleCommand(command string, args []string, peer strin
 // for a named watchdog pool. Flips state even if the peer is down so
 // reconnect resend picks up the correct state.
 //
-// Announce syntax: request bgp watchdog announce <name> [med <N>] [peer]
+// Announce syntax: request bgp watchdog announce [name] <name> [med <N>] [[peer] <peer>] [if-exists]
+// Withdraw takes the same words without med (readPoolRequest).
 // When peer is "*", the action applies to all peers that have the named pool.
+// A group no selected peer carries and no process gave a route is refused
+// (answerNoGroup). A group with nothing left to move is a success.
 func (s *watchdogServer) handlePoolAction(args []string, peer string, announce bool) (string, any, error) {
-	if len(args) < 1 {
-		return statusError, nil, errors.New("missing watchdog name")
+	req, err := readPoolRequest(args, announce)
+	if err != nil {
+		return statusError, nil, err
 	}
-	name := args[0]
-
-	// Reject "med" as a group name -- ambiguous with the med keyword.
-	if name == medKeyword {
-		return statusError, nil, errors.New("'med' is not allowed as a watchdog group name (ambiguous with med <N> argument)")
-	}
-
-	// Parse optional "med <N>" for announce commands.
-	var medOverride *uint32
-	remaining := args[1:]
-	if announce && len(remaining) >= 1 && remaining[0] == medKeyword {
-		if len(remaining) < 2 {
-			return statusError, nil, errors.New("missing MED value after 'med' keyword")
-		}
-		v, err := strconv.ParseUint(remaining[1], 10, 32)
-		if err != nil {
-			return statusError, nil, fmt.Errorf("invalid MED value %q: %w", remaining[1], err)
-		}
-		med32 := uint32(v)
-		medOverride = &med32
-		remaining = remaining[2:]
-	}
-
-	// Remaining token (if any) overrides the peer selector.
-	if len(remaining) > 0 {
-		peer = remaining[0]
+	name, medOverride := req.name, req.med
+	// A peer the command names overrides the one it was sent for.
+	if req.peer != "" {
+		peer = req.peer
 	}
 
 	// The routes a process gave this watchdog move with the configured ones
 	// (given.go). Their update text is the process's own, so a MED override
 	// cannot be written into it: refused rather than announced without it.
 	if medOverride != nil && s.givenHolds(name) {
-		return statusError, nil, fmt.Errorf("watchdog %s holds routes a process gave it, whose MED the med argument cannot change; "+
-			"write request bgp watchdog announce %s without med", name, name)
+		return statusError, nil, opererr.New("watchdog group "+name+" cannot be announced with a MED",
+			"a process gave it routes, and Ze cannot change the MED of a route it did not write",
+			commandRequestWatchdogAnnounce+" "+name)
 	}
 	// A given route the engine refused to send is the answer, after the
 	// configured pools have moved: the command did not do all it said.
 	given, givenErr := s.givenAction(name, peer, announce)
 
 	// Wildcard: dispatch to all peers with this pool.
-	if peer == "*" {
-		status, data := s.handlePoolActionAll(name, announce, medOverride)
+	if peer == allPeers {
+		result, configured := s.handlePoolActionAll(name, announce, medOverride)
 		if givenErr != nil {
 			return statusError, nil, givenErr
 		}
-		return status, data, nil
+		if !configured && given == 0 {
+			return s.answerNoGroup(&req, peer, announce, result)
+		}
+		return statusDone, result, nil
 	}
 
 	status, data, err := s.handlePoolActionSingle(name, peer, announce, medOverride)
 	if givenErr != nil {
 		return statusError, nil, givenErr
 	}
-	if given > 0 && errors.Is(err, ErrWatchdogNotFound) {
-		return statusDone, watchdogPeerResult{Peer: peer, Watchdog: name, Count: given}, nil
+	if errors.Is(err, ErrWatchdogNotFound) {
+		result := watchdogPeerResult{Peer: peer, Watchdog: name, Count: given}
+		if given == 0 {
+			return s.answerNoGroup(&req, peer, announce, result)
+		}
+		return statusDone, result, nil
 	}
 	return status, data, err
 }
 
 // handlePoolActionAll dispatches a watchdog action to all peers that have the named pool.
 // A peer whose action fails is logged and left out of the count, so the
-// wildcard itself has no error to answer.
-func (s *watchdogServer) handlePoolActionAll(name string, announce bool, medOverride *uint32) (string, any) {
+// wildcard itself has no error to answer. configured is false when no peer
+// has the pool.
+func (s *watchdogServer) handlePoolActionAll(name string, announce bool, medOverride *uint32) (result watchdogAllResult, configured bool) {
 	s.mu.RLock()
 	peers := make([]string, 0, len(s.peerPools))
 	for addr := range s.peerPools {
@@ -255,6 +248,7 @@ func (s *watchdogServer) handlePoolActionAll(name string, announce bool, medOver
 		_, _, err := s.handlePoolActionSingle(name, addr, announce, medOverride)
 		if err != nil {
 			if !errors.Is(err, ErrWatchdogNotFound) {
+				configured = true
 				logger().Warn("watchdog wildcard peer error",
 					"code", codeDoctorBGPWatchdogRefused,
 					"peer", addr,
@@ -263,6 +257,7 @@ func (s *watchdogServer) handlePoolActionAll(name string, announce bool, medOver
 			}
 			continue
 		}
+		configured = true
 		total++
 	}
 
@@ -270,7 +265,7 @@ func (s *watchdogServer) handlePoolActionAll(name string, announce bool, medOver
 	if !announce {
 		action = "withdrawn"
 	}
-	return statusDone, watchdogAllResult{Watchdog: name, Peers: total, Action: action}
+	return watchdogAllResult{Watchdog: name, Peers: total, Action: action}, configured
 }
 
 // handlePoolActionSingle handles announce/withdraw for a single peer.

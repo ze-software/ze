@@ -157,7 +157,7 @@ func TestHealthcheckApplyDoesNotWaitForProbeExit(t *testing.T) {
 	<-h.entered
 	close(h.released)
 	waitFor(t, "the exit withdraw", func() bool { return len(h.snapshot()) == 2 })
-	want := []string{cmdAnnounce + " hc-dns med 100", cmdWithdraw + " hc-dns"}
+	want := []string{cmdAnnounce + " med 100 name hc-dns", cmdWithdraw + " if-exists name hc-dns"}
 	if got := h.snapshot(); !slices.Equal(got, want) {
 		t.Fatalf("dispatches = %q, want %q", got, want)
 	}
@@ -183,18 +183,18 @@ func TestHealthcheckChangedProbeWaitsForOldExit(t *testing.T) {
 		{
 			name: "same name",
 			next: map[string]any{"dns": hcProbe(200)},
-			want: []string{cmdAnnounce + " hc-dns med 100", cmdWithdraw + " hc-dns", cmdAnnounce + " hc-dns med 200"},
+			want: []string{cmdAnnounce + " med 100 name hc-dns", cmdWithdraw + " if-exists name hc-dns", cmdAnnounce + " med 200 name hc-dns"},
 		},
 		{
 			name: "other name same group",
 			next: map[string]any{"web": hcProbe(200)},
-			want: []string{cmdAnnounce + " hc-dns med 100", cmdWithdraw + " hc-dns", cmdAnnounce + " hc-dns med 200"},
+			want: []string{cmdAnnounce + " med 100 name hc-dns", cmdWithdraw + " if-exists name hc-dns", cmdAnnounce + " med 200 name hc-dns"},
 		},
 		{
 			name:     "rollback restarts the previous probe after the canceled waiter",
 			next:     map[string]any{"dns": withIP(hcProbe(200), "192.0.2.2/32")},
 			rollback: true,
-			want:     []string{cmdAnnounce + " hc-dns med 100", cmdWithdraw + " hc-dns", cmdAnnounce + " hc-dns med 100"},
+			want:     []string{cmdAnnounce + " med 100 name hc-dns", cmdWithdraw + " if-exists name hc-dns", cmdAnnounce + " med 100 name hc-dns"},
 		},
 	}
 	for _, tt := range tests {

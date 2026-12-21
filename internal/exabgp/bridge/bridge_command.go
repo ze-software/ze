@@ -525,8 +525,8 @@ func (t Translator) Line(line string) (Translation, error) {
 //	clear adj-rib in            -> clear bgp rib in <sel>         (ze-bgp:rib-clear-in)
 //	clear adj-rib out           -> clear bgp rib advertised <sel> (ze-bgp:rib-clear-advertised)
 //	flush adj-rib out           -> clear bgp rib out <sel>        (ze-bgp:rib-clear-out)
-//	announce watchdog <name>    -> request bgp watchdog announce <name>
-//	withdraw watchdog <name>    -> request bgp watchdog withdraw <name>
+//	announce watchdog <name>    -> request bgp watchdog announce if-exists name <name>
+//	withdraw watchdog <name>    -> request bgp watchdog withdraw if-exists name <name>
 //	shutdown, request shutdown  -> request shutdown           (ze-plugin:system-daemon-shutdown)
 //	enable-ack, disable-ack, silence-ack -> answered by the bridge itself
 //	ping [text]                 -> answered by the bridge itself (bridge_ping.go)
@@ -596,10 +596,8 @@ func (t Translator) convertPeerIndependent(collapsed, rawLine string) (Translati
 	}
 	if len(fields) == 3 && fields[1] == bridgeAttrWatchdog &&
 		(fields[0] == announceVerb || fields[0] == withdrawVerb) {
-		var tb textbuf.Buffer
-		name := strings.Fields(collapsed)[2]
 		return Translation{
-			Commands: textCommands(tb.Str("request bgp watchdog ").Str(fields[0]).Byte(' ').Str(name).String()),
+			Commands: textCommands(watchdogMoveCommand(fields[0], strings.Fields(collapsed)[2])),
 			Selector: bridgeEveryPeer,
 		}, true, nil
 	}
@@ -661,9 +659,8 @@ func convertControl(selector, rest string) (Translation, bool) {
 		}, true
 	case len(fields) == 3 && fields[1] == bridgeAttrWatchdog &&
 		(fields[0] == announceVerb || fields[0] == withdrawVerb):
-		name := strings.Fields(rest)[2]
 		return Translation{
-			Commands: textCommands(tb.Str("request bgp watchdog ").Str(fields[0]).Byte(' ').Str(name).String()),
+			Commands: textCommands(watchdogMoveCommand(fields[0], strings.Fields(rest)[2])),
 			Selector: selector,
 		}, true
 	}

@@ -51,14 +51,14 @@ All leaves go under `bgp { healthcheck { probe <name> { ... } } }`.
 |------|------|---------|-------------|
 | `command` | string | (required) | Shell command. Exit 0 = success, non-zero = failure. |
 | `group` | string | (required) | Watchdog group name. Must be unique across all probes. |
-| `interval` | uint32 | 5 | Seconds between checks. 0 = single check then dormant. |
+| `interval` | uint32 | 5 | Seconds between checks. 0 = check every `fast-interval` until the probe is UP or DOWN, then stay dormant. A probe with `disable true` runs no check at any value. |
 | `fast-interval` | uint32 | 1 | Seconds between checks during RISING/FALLING states. |
 | `timeout` | uint32 | 5 | Command timeout in seconds. Process group killed on timeout. |
 | `rise` | uint32 | 3 | Consecutive successes before UP. |
 | `fall` | uint32 | 3 | Consecutive failures before DOWN. |
 | `withdraw-on-down` | boolean | false | When true, withdraw route on DOWN/DISABLED. When false, re-announce with down-metric/disabled-metric. |
 | `disable` | boolean | false | Admin disable. Probe enters DISABLED immediately. |
-| `debounce` | boolean | false | When true, only dispatch watchdog commands on state changes. |
+| `debounce` | boolean | false | When true, dispatch a watchdog command on a state change, not after every check. A command that failed is sent again after the next check. |
 | `up-metric` | uint32 | 100 | MED value when UP. |
 | `down-metric` | uint32 | 1000 | MED value when DOWN (when withdraw-on-down is false). |
 | `disabled-metric` | uint32 | 500 | MED value when DISABLED (when withdraw-on-down is false). |
@@ -107,7 +107,14 @@ Each hook is a leaf-list (multiple commands per event). Hooks execute asynchrono
 | DOWN | Service unhealthy. Routes withdrawn or re-announced with down-metric. |
 | DISABLED | Admin disabled via config. Check command not executed. |
 | EXIT | Shutdown. Routes withdrawn, IPs removed. |
-| END | Single-check complete (interval=0). Routes and IPs left in place. |
+| END | State decided with `interval 0`, checks over. Routes and IPs left in place. |
+
+A probe in END still counts as the state it decided. When that is DOWN,
+`show bgp healthcheck | status` answers `healthy` false and `ze show doctor` reports
+the probe. It runs no more checks, so after you repair the service, run
+`ze clear bgp healthcheck <name>`.
+<!-- source: internal/component/bgp/plugins/healthcheck/healthcheck.go -- decidedState, handleShowWithPipes -->
+<!-- source: internal/component/bgp/plugins/healthcheck/doctor.go -- probeDownFinding -->
 
 ## Modes
 
@@ -128,6 +135,31 @@ Each hook is a leaf-list (multiple commands per event). Hooks execute asynchrono
 `| last`, `| match`, `| exclude`, `| where`, `| sort`, `| select`, `| hide`,
 and `| fill`) act on its rows. The rows come back in ascending probe name.
 <!-- source: internal/component/bgp/plugins/healthcheck/healthcheck.go -- handleShowWithPipes, commandDecls, pipeDecls -->
+
+To announce or withdraw a watchdog group by hand, use
+`request bgp watchdog announce <name>` or `request bgp watchdog withdraw <name>`.
+See [Watchdog Commands](command-reference.md#watchdog-commands).
+
+If no peer has the group of a probe, Ze cannot announce or withdraw its routes.
+`ze show doctor` reports the probe until a command succeeds. Add the group to a
+peer, or correct `group`.
+
+The probe sends the refused command again until it succeeds, so a group that a
+reload adds gets the state the probe is in, with no state change:
+
+| Probe | When it sends a refused command again |
+|-------|---------------------------------------|
+| UP or DOWN, `interval` above 0, with or without `debounce` | After its next check, every `interval` |
+| `disable true`, `interval` above 0 | Every `interval` |
+| `interval 0`, with or without `disable true` | Every `fast-interval`. The probe goes to END when the command succeeds. |
+
+The plugin logs one warning for each state change. Ze also logs one error,
+`dispatch-command-args failed`, each time the command is refused, and `ze show errors`
+carries `doctor-plugin-request-refused` for the plugin while the refusals last.
+<!-- source: internal/component/bgp/plugins/healthcheck/healthcheck.go -- runProbe, resendRefusedCommand -->
+<!-- source: internal/component/bgp/plugins/healthcheck/doctor.go -- reportWatchdogDispatchFailed, runtimeDoctorCheck -->
+<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandArgsResponse -->
+<!-- source: internal/component/bgp/plugins/watchdog/server.go -- handlePoolAction -->
 
 ## Migration from ExaBGP
 

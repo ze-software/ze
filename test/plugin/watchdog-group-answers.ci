@@ -1,0 +1,77 @@
+# Question: which watchdog groups does the running daemon move, and which does it
+# refuse, when a program sends `request bgp watchdog announce|withdraw`?
+# A group no peer carries is refused by name, unless the command says if-exists.
+# `peer <peer>` selects the peer, and only the accepted commands reach the wire.
+#
+# A unit test cannot decide this: the refusal crosses the plugin protocol
+# before the caller reads it, and the peer judges what was sent.
+#
+# VALIDATES: an unknown group is refused, naming the groups Ze knows; if-exists
+# answers done for it; peer 127.0.0.1 announces and withdraws the route.
+# PREVENTS: a mistyped group answering done, and the keyword peer being taken as
+# the peer's name.
+option=timeout:value=60s
+
+stdin=peer:terminator=EOF_PEER
+option=asn:value=65533
+option=tcp_connections:value=1
+option=timeout:value=50s
+option=established-file:path=established
+# The watchdog holds its route, so the initial update is the End-of-RIB alone.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:announced=180A0003
+expect=bgp:conn=1:seq=3:withdrawn=180A0003
+# The clean shutdown after the last stage: Cease (6) / Administrative Shutdown
+# (2, RFC 4486) with the RFC 8203 default text.
+expect=bgp:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002D0306021741646D696E6973747261746976652053687574646F776E
+EOF_PEER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65533; remote 65533; }
+			router-id 10.0.0.10
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+		update {
+			attribute { origin igp; next-hop 1.2.3.4; local-preference 100; }
+			nlri { ipv4/unicast add 10.0.3.0/24; }
+			watchdog { name dnsr; withdraw true; }
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+await-file established
+has show bgp peer | limit ip 127.0.0.1 => "updates-sent":1,
+refused request bgp watchdog announce ghost => no watchdog group is named ghost
+refused request bgp watchdog withdraw ghost => the groups are dnsr
+has request bgp watchdog announce if-exists name ghost => "peers":0
+has request bgp watchdog announce dnsr peer 127.0.0.1 => "count":1
+has show bgp peer | limit ip 127.0.0.1 => "updates-sent":2,
+has request bgp watchdog withdraw dnsr peer 127.0.0.1 => "count":1
+# This fences the shutdown behind the withdraw.
+has show bgp peer | limit ip 127.0.0.1 => "updates-sent":3,
+say WATCHDOG-GROUP-ANSWERS: ghost was refused and dnsr moved
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze --plugin ze.bgp-watchdog -:stdin=ze-bgp:timeout=60s
+
+expect=stderr:contains=WATCHDOG-GROUP-ANSWERS: ghost was refused and dnsr moved
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=LIVE-STAGES line

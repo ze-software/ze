@@ -181,3 +181,5 @@ reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=peer restart required
 reject=stderr:pattern=LIVE-STAGES line
 reject=stderr:pattern=context deadline exceeded
+# The exit withdraw of the removed probe is no failure when the pool went first.
+reject=stderr:pattern=doctor-bgp-healthcheck-watchdog-failed

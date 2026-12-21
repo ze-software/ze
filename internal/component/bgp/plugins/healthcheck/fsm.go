@@ -13,7 +13,7 @@ const (
 	StateDown                  // Service unhealthy
 	StateDisabled              // Admin disabled
 	StateExit                  // Shutdown requested
-	StateEnd                   // Single-check complete (interval=0)
+	StateEnd                   // State decided and command sent (interval=0)
 )
 
 // fsm implements the 8-state healthcheck finite state machine.

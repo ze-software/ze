@@ -1199,8 +1199,8 @@ pair, configure Extended Next Hop with
 
 | Command | Purpose |
 |---------|---------|
-| `request bgp watchdog announce <name>` | Send all routes in pool to peers |
-| `request bgp watchdog withdraw <name>` | Withdraw all routes in pool from peers |
+| `request bgp watchdog announce <name> [med <N>] [peer <peer>] [if-exists]` | Send all routes in pool to every peer that carries it, or to `<peer>` alone. `med` replaces the MED of each configured route, and is refused for a pool that holds given routes |
+| `request bgp watchdog withdraw <name> [peer <peer>] [if-exists]` | Withdraw all routes in pool from every peer that carries it, or from `<peer>` alone |
 | `request bgp watchdog give <name> owner <owner> selector <peer> [withdraw] announce <n> <update text> withdrawal <update text>` | Give the watchdog one route at runtime: sent now, or held until `announce <name>` with `withdraw`. `<n>` counts the words of the announce |
 | `request bgp watchdog forget <owner>` | Withdraw the given routes `<owner>` holds announced, and forget all it gave |
 
@@ -1210,8 +1210,16 @@ process gives it with `request bgp watchdog give`. The ExaBGP bridge gives an
 API route that names a watchdog this way, as ExaBGP 6.0 holds such a route
 under its watchdog (`docs/architecture/exabgp-bridge.md`). A given route the
 engine refuses to send answers `give`, `announce`, `withdraw` or `forget` with
-the refusal, never `done`. `update text` reads `watchdog <name>` and `watchdog
+the refusal, never `done`.
+
+`announce` and `withdraw` refuse a group that no selected peer carries, and name
+the groups Ze knows. `if-exists` makes that a success that moves no route. A
+name that is also a keyword, such as `med`, is typed after the keyword `name`
+([Watchdog Commands](commands.md#watchdog-commands)).
+
+`update text` reads `watchdog <name>` and `watchdog
 set <name>` and refuses the command, naming both fixes, because it sends at once
 and would ignore the word.
 <!-- source: internal/component/bgp/plugins/cmd/update/update_text.go -- ParseSendableUpdateText, errUpdateTextWatchdog -->
 <!-- source: internal/component/bgp/plugins/watchdog/given.go -- handleGive, givenAction, handleForget -->
+<!-- source: internal/component/bgp/plugins/watchdog/pool_request.go -- readPoolRequest, answerNoGroup, unknownGroupError -->

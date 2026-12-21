@@ -231,16 +231,16 @@ func TestHealthcheckResetDoesNotHoldLockAcrossExit(t *testing.T) {
 
 	time.Sleep(200 * time.Millisecond)
 	// A restarted probe that did not wait would announce at once (rise 1).
-	if got := h.snapshot(); slices.Index(got[1:], cmdAnnounce+" hc-dns med 100") >= 0 {
+	if got := h.snapshot(); slices.Index(got[1:], cmdAnnounce+" med 100 name hc-dns") >= 0 {
 		t.Fatalf("dispatches while the withdraw is held = %q, want no second hc-dns announce", got)
 	}
 	close(h.released)
 	waitFor(t, "the restarted probe's announce", func() bool {
-		return slices.Index(h.snapshot()[1:], cmdAnnounce+" hc-dns med 100") >= 0
+		return slices.Index(h.snapshot()[1:], cmdAnnounce+" med 100 name hc-dns") >= 0
 	})
 	got := h.snapshot()
-	withdraw := slices.Index(got, cmdWithdraw+" hc-dns")
-	again := slices.Index(got[1:], cmdAnnounce+" hc-dns med 100") + 1
+	withdraw := slices.Index(got, cmdWithdraw+" if-exists name hc-dns")
+	again := slices.Index(got[1:], cmdAnnounce+" med 100 name hc-dns") + 1
 	if withdraw < 0 || again <= withdraw {
 		t.Fatalf("dispatches = %q, want the old withdraw before the restarted probe's announce", got)
 	}

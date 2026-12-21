@@ -62,7 +62,7 @@ func TestConfigTxUnchangedSubtreeIsNoop(t *testing.T) {
 	if runningProbeNamed(mgr, "dns") != running {
 		t.Fatal("the rollback of an edit outside the healthcheck probes restarted probe dns")
 	}
-	want := []string{cmdAnnounce + " hc-dns med 100"}
+	want := []string{cmdAnnounce + " med 100 name hc-dns"}
 	if got := h.snapshot(); !slices.Equal(got, want) {
 		t.Fatalf("dispatches = %q, want only the first announce %q", got, want)
 	}

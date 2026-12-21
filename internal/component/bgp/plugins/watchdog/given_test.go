@@ -138,8 +138,8 @@ func TestForgetOwnerWithdrawsAndForgets(t *testing.T) {
 	s, rec := givenServer(t)
 	mustDone(t, s, commandRequestWatchdogGive, givenArgs("helper", false)...)
 	mustDone(t, s, commandRequestWatchdogForget, "helper")
-	mustDone(t, s, commandRequestWatchdogWithdraw, "dnsr")
-	mustDone(t, s, commandRequestWatchdogAnnounce, "dnsr")
+	mustDone(t, s, commandRequestWatchdogWithdraw, "if-exists", "dnsr")
+	mustDone(t, s, commandRequestWatchdogAnnounce, "if-exists", "dnsr")
 	if want := []string{givenAnnounce, givenRestore}; !slices.Equal(rec.sent, want) {
 		t.Errorf("sent %q, want %q", rec.sent, want)
 	}
@@ -147,7 +147,7 @@ func TestForgetOwnerWithdrawsAndForgets(t *testing.T) {
 	held, heldRec := givenServer(t)
 	mustDone(t, held, commandRequestWatchdogGive, givenArgs("helper", true)...)
 	mustDone(t, held, commandRequestWatchdogForget, "helper")
-	mustDone(t, held, commandRequestWatchdogAnnounce, "dnsr")
+	mustDone(t, held, commandRequestWatchdogAnnounce, "if-exists", "dnsr")
 	if len(heldRec.sent) != 0 {
 		t.Errorf("a held route of a forgotten owner was sent: %q", heldRec.sent)
 	}

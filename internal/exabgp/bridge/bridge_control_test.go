@@ -29,8 +29,8 @@ func TestBridgeTranslatesTheControlVocabulary(t *testing.T) {
 		{"clear adj-rib out", "clear bgp rib advertised *"},
 		{"clear adj-rib in", "clear bgp rib in *"},
 		{"flush adj-rib out", "clear bgp rib out *"},
-		{"announce watchdog dnsr", "request bgp watchdog announce dnsr"},
-		{"withdraw watchdog dnsr", "request bgp watchdog withdraw dnsr"},
+		{"announce watchdog dnsr", "request bgp watchdog announce if-exists name dnsr"},
+		{"withdraw watchdog dnsr", "request bgp watchdog withdraw if-exists name dnsr"},
 		{"shutdown", "request shutdown"},
 		{"request shutdown", "request shutdown"},
 	}

@@ -38,6 +38,7 @@ const (
 //	reload <source>              copy <source> over ze-bgp.conf, then SIGHUP the daemon (daemon.pid)
 //	has <command> => <needle>    poll <command> until its JSON answer contains <needle>
 //	lacks <command> => <needle>  poll <command> until its JSON answer does not contain <needle>
+//	refused <command> => <needle>  send <command> once: it must be refused, with <needle> in the refusal
 //	say <text>                   print <text> to stderr, where a .ci await or expect reads it
 //	route <peer> <command>       send one route command (`update text ...`) to <peer>, once
 //
@@ -95,13 +96,37 @@ func runLiveStage(ctx context.Context, plugin *sdk.Plugin, step string) error {
 		return liveStagesRead(ctx, plugin, rest, true)
 	case "lacks":
 		return liveStagesRead(ctx, plugin, rest, false)
+	case outcomeRefused:
+		return liveStagesRefused(ctx, plugin, rest)
 	case "route":
 		return liveStagesRoute(ctx, plugin, rest)
 	case "say":
 		fmt.Fprintln(os.Stderr, rest) //nolint:errcheck // the .ci reads this line; a lost write fails its await
 		return nil
 	}
-	return errors.New("unknown step: want await-file, cover, reload, has, lacks, route or say")
+	return errors.New("unknown step: want await-file, cover, reload, has, lacks, refused, route or say")
+}
+
+// liveStagesRefused sends one command the daemon must refuse, and fails unless
+// the refusal contains the needle. It never polls: a command accepted once has
+// already acted, and a later refusal would hide that.
+func liveStagesRefused(ctx context.Context, plugin *sdk.Plugin, spec string) error {
+	command, needle, found := strings.Cut(spec, " => ")
+	if !found {
+		return errors.New("want `refused <command> => <needle>`")
+	}
+	needle = strings.TrimSpace(needle)
+	status, value, err := dispatchJSON(ctx, plugin, strings.TrimSpace(command))
+	if err == nil {
+		if status == statusDone {
+			return fmt.Errorf("the daemon carried the command out and answered %v", value)
+		}
+		err = fmt.Errorf("status %s: %v", status, value)
+	}
+	if !strings.Contains(err.Error(), needle) {
+		return fmt.Errorf("the refusal does not contain %s: %w", needle, err)
+	}
+	return nil
 }
 
 // liveStagesCover installs real terminal host covers via terminalCovers so BGP

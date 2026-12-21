@@ -2,6 +2,7 @@ package watchdog
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -733,8 +734,9 @@ func TestReconnectResendAfterEstablished(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-6 — Wildcard on nonexistent pool returns success with 0 peers
-// PREVENTS: Error or panic when no peers have the requested pool
+// VALIDATES: a wildcard on a group no peer carries is refused, naming the known
+// group, and answers done with 0 peers when the command says if-exists
+// PREVENTS: a mistyped group answering done
 
 func TestWildcardNonexistentPool(t *testing.T) {
 	mgr := newWatchdogServer(func(_, _ string) error { return nil }, nil)
@@ -747,9 +749,19 @@ func TestWildcardNonexistentPool(t *testing.T) {
 	}
 	mgr.peerUp["10.0.0.1"] = true
 
-	status, data, err := mgr.handleCommand("request bgp watchdog announce", []string{"missing-pool"}, "*")
+	status, _, err := mgr.handleCommand("request bgp watchdog announce", []string{"missing-pool"}, "*")
+	if status != statusError || !errors.Is(err, ErrWatchdogNotFound) {
+		t.Fatalf("answered %s, %v; want error wrapping ErrWatchdogNotFound", status, err)
+	}
+	for _, want := range []string{"missing-pool", "request bgp watchdog announce dns"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal %q does not name %q", err, want)
+		}
+	}
+
+	status, data, err := mgr.handleCommand("request bgp watchdog announce", []string{"if-exists", "missing-pool"}, "*")
 	if err != nil {
-		t.Fatalf("handleCommand: %v", err)
+		t.Fatalf("handleCommand with if-exists: %v", err)
 	}
 	if status != statusDone {
 		t.Errorf("status = %q, want done", status)
@@ -1048,7 +1060,8 @@ func TestMEDOverrideWithExplicitPeer(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-6 — "med" rejected as group name
+// VALIDATES: AC-6: a bare "med" is rejected as a group name (after the name
+// keyword it is accepted)
 // PREVENTS: Ambiguity between group name "med" and med keyword
 
 func TestMEDGroupNameRejected(t *testing.T) {

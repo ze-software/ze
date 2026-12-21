@@ -1399,8 +1399,8 @@ The `ParseUpdateText` function parses the "update text" command format for batch
 
 Standalone watchdog commands (separate from update text):
 ```
-request bgp watchdog announce <name>   # send all routes in pool to peers
-request bgp watchdog withdraw <name>   # withdraw all routes in pool from peers
+request bgp watchdog announce <name> [med <N>] [peer <peer>] [if-exists]   # send all routes in pool to peers
+request bgp watchdog withdraw <name> [peer <peer>] [if-exists]             # withdraw all routes in pool from peers
 ```
 
 ### Result Types

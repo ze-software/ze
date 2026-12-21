@@ -316,19 +316,24 @@ func TestDoctorHealthcheckWatchdogFailed(t *testing.T) {
 	mgr.dispatchFn = func(_ context.Context, _ string, _ []string, _ string) (string, json.RawMessage, error) {
 		return "", nil, errors.New("plugin bgp-watchdog not connected")
 	}
-	mgr.dispatchCommand(context.Background(), testProbeDNS, "request bgp watchdog announce", []string{testGroupDNS})
+	dns := &runningProbe{config: ProbeConfig{Name: testProbeDNS}}
+	web := &runningProbe{config: ProbeConfig{Name: testProbeWeb}}
+	mgr.dispatchCommand(context.Background(), dns, "request bgp watchdog announce", []string{testGroupDNS})
 
 	// Case 2: dispatch returns non-done status.
 	mgr.dispatchFn = func(_ context.Context, _ string, _ []string, _ string) (string, json.RawMessage, error) {
 		return statusError, nil, nil
 	}
-	mgr.dispatchCommand(context.Background(), testProbeWeb, "request bgp watchdog withdraw", []string{"hc-web"})
+	mgr.dispatchCommand(context.Background(), web, "request bgp watchdog withdraw", []string{"hc-web"})
 
 	// Case 3: dispatch succeeds -- no additional event.
 	mgr.dispatchFn = func(_ context.Context, _ string, _ []string, _ string) (string, json.RawMessage, error) {
 		return statusDone, nil, nil
 	}
-	mgr.dispatchCommand(context.Background(), testProbeDNS, "request bgp watchdog announce", []string{testGroupDNS})
+	// A fresh probe: dns has reported its failure, so a wrong report for it
+	// would be held back and this case could not fail.
+	fresh := &runningProbe{config: ProbeConfig{Name: testProbeDNS}}
+	mgr.dispatchCommand(context.Background(), fresh, "request bgp watchdog announce", []string{testGroupDNS})
 
 	q.Flush()
 

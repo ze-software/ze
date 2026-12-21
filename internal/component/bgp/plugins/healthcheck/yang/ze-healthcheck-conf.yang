@@ -51,8 +51,11 @@ module ze-healthcheck-conf {
                 }
                 default 5;
                 description "The interval governs the UP, DOWN and DISABLED states. RISING and FALLING use fast-interval
-                    instead. 0 runs one check, then the probe stays dormant until Ze stops it.";
-                ze:help "Seconds between checks (0 = single check then dormant)";
+                    instead. 0 runs the check every fast-interval until the probe reaches UP or DOWN, then the probe
+                    stays dormant until Ze stops it. If its watchdog command failed, Ze first sends that
+                    command again, every fast-interval, until it succeeds. A probe with disable true runs no
+                    check, whatever the interval, and with 0 it stays dormant once its command succeeds.";
+                ze:help "Seconds between checks (0 = dormant once UP or DOWN)";
             }
 
             leaf fast-interval {
@@ -61,7 +64,8 @@ module ze-healthcheck-conf {
                 }
                 default 1;
                 description "RISING and FALLING are the states that count toward rise and fall, so the shorter interval
-                    makes the probe reach UP or DOWN sooner. Every other state uses interval.";
+                    makes the probe reach UP or DOWN sooner. Every other state uses interval. When interval is 0,
+                    this is also the time before Ze sends a failed watchdog command again.";
                 ze:help "Seconds between checks during RISING/FALLING states";
             }
 
@@ -118,14 +122,15 @@ module ze-healthcheck-conf {
                 type boolean;
                 default false;
                 description "The default false dispatches the watchdog command after every check, which re-announces the
-                    same metric on each pass. true dispatches the command only when the state changes.";
-                ze:help "When true, only dispatch watchdog commands on state changes";
+                    same metric on each pass. true dispatches the command when the state changes, and after a
+                    later check only while the last command failed.";
+                ze:help "When true, dispatch a watchdog command on a state change, not after every check";
             }
 
             leaf up-metric {
                 type uint32;
                 default 100;
-                description "Ze runs request bgp watchdog announce GROUP med VALUE, so the value reaches every route of
+                description "Ze runs request bgp watchdog announce med VALUE name GROUP, so the value reaches every route of
                     the group as its MED attribute. A peer that compares two paths prefers the lower MED.";
                 ze:help "MED value when UP";
             }
