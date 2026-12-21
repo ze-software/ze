@@ -20,4 +20,4 @@
 
 ## Description
 
-Self-describing CLI-as-API with MCP transport for AI assistants. `ze create agent skill` installs the `ze` skill in Claude Code, Codex, OpenCode and Pi, and a session-start hook in Claude Code and Codex, so an agent reads the guide the installed binary serves. <!-- source: internal/plugins/skills/agent_skill.go -- harnesses, stubText --> <!-- source: internal/plugins/skills/agent_hook.go -- hookCommand -->
+Self-describing CLI-as-API with MCP transport for AI assistants, plus the opt-in `ze_ai` SSH-forwarded assistant (`request ai`, `request ai chat`). `ze create agent skill` installs the `ze` skill in Claude Code, Codex, OpenCode and Pi, and a session-start hook in Claude Code and Codex, so an agent reads the guide the installed binary serves. <!-- source: internal/plugins/skills/agent_skill.go -- harnesses, stubText --> <!-- source: internal/plugins/skills/agent_hook.go -- hookCommand --> <!-- source: internal/component/ai/yang/ze-ai-cmd.yang -- container ai, container chat -->

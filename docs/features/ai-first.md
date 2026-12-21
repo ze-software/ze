@@ -328,16 +328,25 @@ Start with `ze start --mcp <port>` or configure via YANG (`environment/mcp`).
 
 Alongside inbound MCP and the shared command reference, Ze offers an opt-in
 outbound assistant (`-tags "... ze_ai"`) for air-gapped routers. Inside an
-interactive `ze cli` SSH session, `request ai <prompt>` runs a router-side
-`charm.land/fantasy` agent over a per-session reverse SSH channel
-(`ze-ai-forward@ze-software.com`) back to the engineer's laptop, keeping API
-keys, outbound internet access, and `ai {}` configuration off the router. The
-agent uses a compact seven-tool bridge (`ze_reference`, `show_skill`, strict
-read-only `ze_execute`, and candidate staging tools) and never commits
-automatically. See [SSH-Forwarded AI Assistant](../guide/ssh-ai-assistant.md)
-and [SSH-Forwarded AI Assistant Architecture](../architecture/ai-assistant.md).
+interactive `ze cli` SSH session, `request ai <prompt>` and the multi-turn
+`request ai chat` overlay run a router-side `charm.land/fantasy` agent
+(`openai-compatible`, native `anthropic`, and native `openai` providers) over a
+per-session reverse SSH channel (`ze-ai-forward@ze-software.com`) back to the
+engineer's laptop, keeping API keys, outbound internet access, and `ai {}`
+configuration off the router. The agent uses a compact seven-tool bridge
+(`ze_reference`, `show_skill`, gated `ze_execute`, and candidate staging tools)
+and never commits automatically. Denying `request ai` under `authz` `edit`
+rules blocks turns before opening a reverse SSH channel and names the denying
+profile via `Store.AuthorizeWithProfilesDetail`; turns and tool calls record
+structured `ActionAITurn` and `ActionAIToolCall` audit entries. See
+[SSH-Forwarded AI Assistant](../guide/ssh-ai-assistant.md) and
+[SSH-Forwarded AI Assistant Architecture](../architecture/ai-assistant.md).
 <!-- source: internal/component/ai/seam.go -- RegisterRunner, RegisteredRunner -->
+<!-- source: internal/component/ai/runner/providers.go -- registerDefaultProviders -->
 <!-- source: internal/component/ai/runner/tools.go -- buildTools -->
+<!-- source: internal/component/cli/model_ai_chat.go -- startAIChatView, aiChatView -->
+<!-- source: internal/component/authz/authz.go -- Store.AuthorizeWithProfilesDetail -->
+<!-- source: internal/core/audit/action_ai.go -- ActionAITurn, ActionAIToolCall -->
 <!-- source: cmd/ze/hub/register_ai.go -- build tag ze_ssh && ze_ai -->
 
 ## What Makes This Different

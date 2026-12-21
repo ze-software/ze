@@ -9,7 +9,7 @@
 | Release reason | Post-release opt-in capability (`ze_ai` compile-out gate) extending Spec 1 with multi-turn chat, native cloud providers, and RBAC/audit polish. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 4/5 |
+| Phase | 5/5 |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
@@ -277,9 +277,9 @@ and cloud LLM backends:
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Laptop relay ↔ Anthropic / OpenAI API | HTTPS with laptop-injected `x-api-key` or `Authorization: Bearer`, laptop DNS and TLS roots | No |
-| Router `authz` ↔ `request ai chat` | Existing profile **`edit`** evaluation via `Store.AuthorizeWithProfilesDetail` under authenticated SSH identity | No |
-| Router `ze_ai` tool bridge ↔ Audit log | `internal/core/audit` (`ActionAITurn`, `ActionAIToolCall`) with `via=ai` redacted `Detail` plus shared `Dispatcher` accounting hook | No |
+| Laptop relay ↔ Anthropic / OpenAI API | HTTPS with laptop-injected `x-api-key` or `Authorization: Bearer`, laptop DNS and TLS roots | Yes |
+| Router `authz` ↔ `request ai chat` | Existing profile **`edit`** evaluation via `Store.AuthorizeWithProfilesDetail` under authenticated SSH identity | Yes |
+| Router `ze_ai` tool bridge ↔ Audit log | `internal/core/audit` (`ActionAITurn`, `ActionAIToolCall`) with `via=ai` redacted `Detail` plus shared `Dispatcher` accounting hook | Yes |
 
 ### Changed-Wire Census
 
@@ -302,21 +302,21 @@ and cloud LLM backends:
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers | No | Pending implementation |
-| No unintended coupling | No | Pending implementation: `authz` does not import `internal/component/ai` |
-| No duplicated functionality | No | Pending implementation: reuses Spec 1 reverse channel and tool bridge |
-| Zero-copy preserved where applicable | No | Pending implementation: streaming HTTP/SSE uses `io.Copy` |
-| Registration over hardcoding, outbound | No | Pending implementation: providers register in a map keyed by `ZE_AI_PROVIDER` |
-| Registration over hardcoding, inbound | No | Pending implementation: no central provider switch in `internal/component/ssh` or `internal/component/cli` |
+| No bypassed layers | Yes | `request ai chat` and `request ai` run `Store.AuthorizeWithProfilesDetail` before dialing any reverse channel; `candidate_set`/`candidate_delete` check `authz`; `ze_execute` routes through shared `Dispatcher` |
+| No unintended coupling | Yes | `internal/component/authz`, `internal/core/audit`, and `internal/component/cli` do not import `internal/component/ai` or `charm.land/fantasy`; verified by `TestBuildTag_AI_` and `./le arch tier check` |
+| No duplicated functionality | Yes | Reuses Spec 1 reverse channel (`ze-ai-forward@ze-software.com`), tool bridge, and `[y/N]` action confirmation |
+| Zero-copy preserved where applicable | Yes | Streaming HTTP/SSE relay forwards via `io.Copy`; no redundant buffering added |
+| Registration over hardcoding, outbound | Yes | `internal/component/ai/runner/providers.go` dispatches `openaicompat`, `openai`, and `anthropic` via `providerRegistry` map (`TestProviderRegistryDispatch`) |
+| Registration over hardcoding, inbound | Yes | `internal/component/ssh/ai_forward.go` validates via `sshclient.IsSupportedAIProvider` and `cmd/ze/hub/view_factory.go` registers `cli.ViewKeyAIChat` through `Model.SetViewFactory` |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Spec 1's reverse channel carries Anthropic and OpenAI streaming SSE APIs without protocol changes | Both APIs use HTTP/1.1 + SSE over TLS (terminated at the laptop relay) | Adjust relay streaming headers (`anthropic-version`, etc.) | `TestRelayAnthropicAndOpenAIHeaderInjection` | unvalidated |
-| A-2 | Existing `authz` `edit` rule matching covers `request ai` and `request ai chat` without schema changes | `internal/component/command/verbs.go` gives `VerbRequest` role `RoleAction` (`IsReadOnlyVerb("request") == false`); `internal/component/authz/authz.go` evaluates `isReadOnly == false` against `edit` | Add explicit `authz` `edit` rule match test | `TestAuthzProfileDeniesRequestAI` | unvalidated |
-| A-3 | Adding `providers/anthropic` and `providers/openai` does not add unacceptable `vendor/` bloat to `ze_ai` builds | Modular Fantasy provider sub-packages | Keep `anthropic` and `openai` behind separate build sub-tags or defer | Check `go mod vendor` size delta before committing | unvalidated |
+| A-1 | Spec 1's reverse channel carries Anthropic and OpenAI streaming SSE APIs without protocol changes | Both APIs use HTTP/1.1 + SSE over TLS (terminated at the laptop relay) | Adjust relay streaming headers (`anthropic-version`, etc.) | `TestRelayAnthropicAndOpenAIHeaderInjection` | confirmed |
+| A-2 | Existing `authz` `edit` rule matching covers `request ai` and `request ai chat` without schema changes | `internal/component/command/verbs.go` gives `VerbRequest` role `RoleAction` (`IsReadOnlyVerb("request") == false`); `internal/component/authz/authz.go` evaluates `isReadOnly == false` against `edit` | Add explicit `authz` `edit` rule match test | `TestAuthzProfileDeniesRequestAI` | confirmed |
+| A-3 | Adding `providers/anthropic` and `providers/openai` does not add unacceptable `vendor/` bloat to `ze_ai` builds | Modular Fantasy provider sub-packages | Keep `anthropic` and `openai` behind separate build sub-tags or defer | Vendored in `11481de3ea` (`+19M` net, `123M -> 142M`); excluded from `!ze_ai` builds; approved by Thomas (`C-2`, Option (a)) | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -368,13 +368,13 @@ and cloud LLM backends:
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestChatHistoryBoundAndEviction` | Enforces max message count and byte cap with oldest-turn eviction | |
-| `TestChatOverlayKeyBindings` | `Ctrl+C` aborts active turn; `Esc` / empty `Ctrl+D` exits overlay; non-empty `Ctrl+D` deletes forward | |
-| `TestProviderRegistryDispatch` | Selects `openaicompat`, `anthropic`, or `openai` by `ZE_AI_PROVIDER` without central switch outside registry | |
-| `TestRelayAnthropicAndOpenAIHeaderInjection` | Injects `x-api-key` or `Authorization: Bearer`, strips router auth headers, preserves `anthropic-version` | |
-| `TestAuthzProfileDeniesRequestAI` | Profile denying `request ai` in `edit` (including built-in `read-only`) blocks execution, names the denying profile via `AuthorizeWithProfilesDetail`, and opens no SSH channel | |
-| `TestReadOnlyProfileBlocksAICandidateEdits` | Built-in `read-only` denies `request ai chat`; custom profile allowing `edit` for `request ai` while denying config mutations can query via AI but cannot run `candidate_set` or mutating commands | |
-| `TestAIAuditAttributionRecordsOperatorAndSource` | `internal/core/audit` records `ActionAITurn`/`ActionAIToolCall` with `Surface: audit.SSH`, username, `via=ai` redacted `Detail`, and `ze_execute` hits shared `Dispatcher` accounting | |
+| `TestChatHistoryBoundAndEviction` | Enforces max message count and byte cap with oldest-turn eviction | PASS |
+| `TestChatOverlayKeyBindings` | `Ctrl+C` aborts active turn; `Esc` / empty `Ctrl+D` exits overlay; non-empty `Ctrl+D` deletes forward | PASS |
+| `TestProviderRegistryDispatch` | Selects `openaicompat`, `anthropic`, or `openai` by `ZE_AI_PROVIDER` without central switch outside registry | PASS |
+| `TestRelayAnthropicAndOpenAIHeaderInjection` | Injects `x-api-key` or `Authorization: Bearer`, strips router auth headers, preserves `anthropic-version` | PASS |
+| `TestAuthzProfileDeniesRequestAI` | Profile denying `request ai` in `edit` (including built-in `read-only`) blocks execution, names the denying profile via `AuthorizeWithProfilesDetail`, and opens no SSH channel | PASS |
+| `TestReadOnlyProfileBlocksAICandidateEdits` | Built-in `read-only` denies `request ai chat`; custom profile allowing `edit` for `request ai` while denying config mutations can query via AI but cannot run `candidate_set` or mutating commands | PASS |
+| `TestAIAuditAttributionRecordsOperatorAndSource` | `internal/core/audit` records `ActionAITurn`/`ActionAIToolCall` with `Surface: audit.SSH`, username, `via=ai` redacted `Detail`, and `ze_execute` hits shared `Dispatcher` accounting | PASS |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -385,8 +385,8 @@ and cloud LLM backends:
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `TestRequestAIChatMultiTurnOverlay` | `internal/component/cli/` | Multi-turn conversation with fake LLM stages candidate edit and returns to diff | |
-| `ssh-ai-rbac-deny` | `test/cli/ssh-ai-rbac-deny.ci` | Verifies RBAC-denied user cannot run `request ai` or `request ai chat` | |
+| `TestRequestAIChatMultiTurnOverlay` | `internal/component/cli/` | Multi-turn conversation with fake LLM stages candidate edit and returns to diff | PASS |
+| `ssh-ai-rbac-deny` | `test/plugin/ssh-ai-rbac-deny.ci` (actual live-daemon path; `test/cli/` does not exist) | Verifies RBAC-denied user cannot run `request ai` or `request ai chat` | PASS (80/80 stress-repro) |
 
 ### Interop Tests (Scope: protocol)
 N-A: Uses the same internal `ze-ai-forward@ze-software.com` SSH channel established in Spec 1; no external routing protocol changes.

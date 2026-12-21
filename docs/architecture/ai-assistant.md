@@ -1,17 +1,19 @@
 # SSH-Forwarded AI Assistant Architecture
 
-> **Status: Spec 1 MVP implemented (opt-in `ze_ai` build tag).**
-> `spec-ssh-ai-1-relay-and-agent` delivers the
-> reverse SSH channel (`ze-ai-forward@ze-software.com`), laptop `ai.conf` and
-> `ze cli` forwarding flags, the always-on `internal/component/ai` seam and
-> command-only `ze-ai-cmd.yang`, the opt-in `internal/component/ai/runner`
-> (`openaicompat`) runner linked by `cmd/ze/hub/register_ai.go`
-> (`//go:build ze_ssh && ze_ai`), the compact 7-tool bridge with read-only
-> `ze_execute` plus interactive `[y/N]` confirmation for operational action
-> commands, `request ai <prompt>`, and the streaming `aiView`.
-> `plan/post-release/features/spec-ssh-ai-2-interactive-tui-and-providers.md`
-> (multi-turn `request ai chat` overlay, native Anthropic/OpenAI providers, and
-> RBAC kill-switch/audit polish) remains planned.
+> **Status: Implemented (opt-in `ze_ai` build tag).**
+> Both `spec-ssh-ai-1-relay-and-agent` and
+> `spec-ssh-ai-2-interactive-tui-and-providers` are implemented behind the
+> opt-in `ze_ai` build tag (`//go:build ze_ssh && ze_ai`). Together they deliver
+> the reverse SSH channel (`ze-ai-forward@ze-software.com`), laptop `ai.conf`
+> (`openai-compatible`, native `anthropic`, and native `openai`) and `ze cli`
+> forwarding flags, the always-on `internal/component/ai` seam and command-only
+> `ze-ai-cmd.yang` (`ze-ai:request` and `ze-ai:chat`), the opt-in
+> `internal/component/ai/runner` agent runner (`providers.go`), the compact
+> 7-tool bridge with read-only `ze_execute` plus interactive `[y/N]` action
+> confirmation, `request ai <prompt>` (`aiView`), multi-turn `request ai chat`
+> (`aiChatView`), pre-channel RBAC kill-switch enforcement naming the denying
+> profile (`Store.AuthorizeWithProfilesDetail`), and structured `ai-turn` /
+> `ai-tool-call` audit records.
 
 Ze supports two distinct AI connectivity directions:
 
@@ -75,7 +77,14 @@ trust stores, and extra listening TCP ports.
 The engineer stores AI profiles once on their laptop under
 `$XDG_CONFIG_HOME/ze/ai.conf` (defaulting to `~/.config/ze/ai.conf`, matching
 Ze's existing XDG convention in `internal/component/config/environment.go`).
-File permissions should be owner-only (`0600`).
+File permissions must be owner-only (`0600`). Supported profile types are
+`openai-compatible`, `anthropic` (default `base-url "https://api.anthropic.com"`,
+injecting `X-Api-Key`), and `openai` (default
+`base-url "https://api.openai.com/v1"`, injecting `Authorization: Bearer`); both
+native types accept an optional corporate gateway `base-url` override, and the
+relay deduplicates overlapping `/v1/v1` segments.
+<!-- source: internal/component/cli/client/ai_config.go -- loadAIConfigFile, parseProfileBlock, aiDefaultAnthropicBaseURL, aiDefaultOpenAIBaseURL -->
+<!-- source: internal/component/cli/sshclient/ai_relay.go -- injectAIAPIKey, rewriteAIRelayURL, IsSupportedAIProvider -->
 
 ```text
 ai {
@@ -127,7 +136,7 @@ ze cli --remote router.mgmt:2222 --no-ai             # disables AI for this sess
    | Variable | Values | Purpose |
    |----------|--------|---------|
    | `ZE_AI_FORWARD` | `"1"` | Declares that the client accepts reverse `ze-ai-forward@ze-software.com` channels |
-   | `ZE_AI_PROVIDER` | `openai-compatible`, `anthropic`, `openai` | Selects the Fantasy provider backend on the router (`openai-compatible` in Spec 1; native `anthropic` and `openai` in Spec 2) |
+   | `ZE_AI_PROVIDER` | `openai-compatible`, `anthropic`, `openai` | Selects the Fantasy provider backend on the router (`internal/component/ai/runner/providers.go`) |
    | `ZE_AI_MODEL` | Model ID string | Identifies the model the router passes to Fantasy |
 
    API keys, tokens, and upstream `base-url` values are **never** sent to the
@@ -176,33 +185,51 @@ without modifying `pluginimports.go`, `yangglue`, or `feature-gates.txt`:
 - `internal/component/ai` (always-on, zero `charm.land/fantasy` imports,
   mirroring `bfd/api` in [plugin/feature-gates.md](plugin/feature-gates.md)
   "What stays ungated on purpose") owns the nil-able `Runner` seam
-  (`RegisterRunner` / `RegisteredRunner()`), the command-only (`config false`)
-  YANG module `internal/component/ai/yang/ze-ai-cmd.yang` (declaring
-  `request ai` with a `ze:rest-of-line` prompt leaf in Spec 1 and child
-  `container chat` in Spec 2, with zero `ai {}` router configuration root), and
-  the always-on RPC stub that reports `ze_ai` absent on default builds.
-<!-- source: internal/component/ai/seam.go -- RegisterRunner, RegisteredRunner, AbsentFeatureError, InteractiveRequiredError -->
+  (`RegisterRunner` / `RegisteredRunner()`), bounded `ChatHistory`
+  (`2..200` messages default `40`, `4096..524288` bytes default `65536`), the
+  command-only (`config false`) YANG module
+  `internal/component/ai/yang/ze-ai-cmd.yang` (declaring `request ai` with a
+  `ze:rest-of-line` prompt leaf and child `container chat`, with zero `ai {}`
+  router configuration root), and the always-on `ze-ai:request` and `ze-ai:chat`
+  RPC stubs that report `ze_ai` absent on default builds.
+<!-- source: internal/component/ai/seam.go -- RegisterRunner, RegisteredRunner, ChatHistory, DefaultChatMaxMessages, DefaultChatMaxBytes, AbsentFeatureError, InteractiveRequiredError -->
 <!-- source: internal/component/ai/register.go -- handleAIRequest -->
-<!-- source: internal/component/ai/yang/ze-ai-cmd.yang -- container ai, leaf prompt -->
+<!-- source: internal/component/ai/yang/ze-ai-cmd.yang -- container ai, leaf prompt, container chat -->
 - `internal/component/ai/runner` (opt-in `ze_ai` package **outside**
   `feature-gates.txt`, matching `ze_fleet_ui` in
   [plugin/feature-gates.md](plugin/feature-gates.md)) holds all
-  `charm.land/fantasy` imports, reverse-channel HTTP transport, and the compact
-  tool bridge. It declares **no** `yang/` schema, RPC, plugin, or command
-  registration, so no generator discovers it into `all.go`; it is linked only
-  by hand-written `cmd/ze/hub/register_ai.go` (`//go:build ze_ssh && ze_ai`).
+  `charm.land/fantasy` imports, the provider registry (`providers.go` wiring
+  `openaicompat`, `openai`, and `anthropic`), reverse-channel HTTP transport,
+  and the compact tool bridge. It declares **no** `yang/` schema, RPC, plugin,
+  or command registration, so no generator discovers it into `all.go`; it is
+  linked only by hand-written `cmd/ze/hub/register_ai.go`
+  (`//go:build ze_ssh && ze_ai`).
 <!-- source: internal/component/ai/runner/register.go -- init -->
+<!-- source: internal/component/ai/runner/providers.go -- registerDefaultProviders, lookupProvider -->
 <!-- source: internal/component/ai/runner/runner.go -- fantasyRunner.Run -->
 <!-- source: cmd/ze/hub/register_ai.go -- build tag ze_ssh && ze_ai -->
-- `internal/component/cli/register_view_ai.go` registers the interactive view
-  via `RegisterView`, and `cmd/ze/hub/session_factory.go` (via
-  `cmd/ze/hub/view_factory.go` and `cmd/ze/hub/view_ai.go`) injects the session
-  factory into `Model.viewFactories` so `internal/component/cli` never imports
-  `internal/component/ai` or `charm.land/fantasy`.
-<!-- source: internal/component/cli/register_view_ai.go -- ViewKeyAI, init -->
+- `internal/component/cli/register_view_ai.go` registers both interactive views
+  (`ViewKeyAI` and `ViewKeyAIChat`) via `RegisterView`, and
+  `cmd/ze/hub/session_factory.go` (via `cmd/ze/hub/view_factory.go` and
+  `cmd/ze/hub/view_ai.go`) injects the session factories into
+  `Model.viewFactories` so `internal/component/cli` never imports
+  `internal/component/ai` or `charm.land/fantasy`. `model_ai_chat.go`
+  implements the multi-turn overlay with bounded history, scrolling, turn
+  cancellation, and uncommitted diff output on close. RBAC denial uses
+  `authz.Store.AuthorizeWithProfilesDetail` via `authz.DetailAuthorizer`
+  before opening any reverse SSH channel, and structured turn/tool entries are
+  recorded through `audit.ActionAITurn` and `audit.ActionAIToolCall`
+  (functional test drafted at `test/plugin/ssh-ai-rbac-deny.ci`).
+<!-- source: internal/component/cli/register_view_ai.go -- ViewKeyAI, ViewKeyAIChat, init -->
 <!-- source: internal/component/cli/model_ai.go -- startAIView, aiView -->
+<!-- source: internal/component/cli/model_ai_chat.go -- startAIChatView, aiChatView, aiChatHistory -->
+<!-- source: internal/component/authz/authz.go -- Store.AuthorizeWithProfilesDetail -->
+<!-- source: internal/component/authz/register.go -- DetailAuthorizer, boundStoreAuthorizer.AuthorizeDetail -->
+<!-- source: internal/core/audit/action_ai.go -- ActionAITurn, ActionAIToolCall, RecordAITurn, RecordAIToolCall -->
+<!-- source: cmd/ze/hub/aaa_lifecycle.go -- liveLocalProfileAuthorizer.AuthorizeDetail -->
+<!-- source: cmd/ze/hub/session_factory.go -- buildSessionModelFactory -->
 <!-- source: cmd/ze/hub/view_factory.go -- injectViewFactories -->
-<!-- source: cmd/ze/hub/view_ai.go -- aiFactoryForSession -->
+<!-- source: cmd/ze/hub/view_ai.go -- aiFactoryForSession, aiChatFactoryForSession, runAISessionTurn, authorizeAIAction, recordAITurn -->
 
 Default shipped `ze` and appliance builds omit `charm.land/fantasy` and
 `internal/component/ai/runner` completely; `ze cli` connects normally and
@@ -255,13 +282,15 @@ to the previous mode (guarded by pending changes).
 | **Credentials** | API keys stay in the laptop's environment/config and are injected only by the laptop's relay handler; router-supplied `Authorization`, `X-Api-Key`, `Proxy-Authorization`, and `Host` headers are stripped; SSRF/path-traversal attempts return HTTP `400` and cross-origin redirects return HTTP `403` |
 | **Network exposure** | Router opens no TCP listener for AI and needs no internet route, external DNS, or external CA roots |
 | **Tool execution (`ze_execute`)** | Finite read-only verbs (`show`, `resolve`) execute directly; eligible `RoleAction` verbs (`clear`, `request`, `create`, `send`, `update`, `cache`, `debug`) require interactive `[y/N]` operator confirmation per command (redacted via `redact.Command`, fail-closed on `n`/`Esc`/`Enter` or nil confirmer); `commit`, `request commit`, `request data config commit`, recursive `request ai`, `set`/`delete`, `monitor`, unknown verbs, `LocalOnly` pipe operators (`| save`), continuous `| log`, empty pipe stages, and more than `16` pipe stages are unconditionally refused |
-| **Authorization** | `request ai` and `request ai chat` carry the `request` (`RoleAction`) verb and are evaluated under `authz` **`edit`** rules (so built-in `read-only` denies them by default, while a custom profile can allow `request ai` in `edit` and still deny config mutations); every tool call runs under the authenticated SSH operator's `authz` profile; denying `request ai` acts as a zero-config router-side kill switch (enforced end-to-end in Spec 2) |
-| **Audit attribution** | Structured AI turn and tool records are written through `internal/core/audit` alongside the shared command dispatcher's AAA accounting hook (`docs/architecture/aaa-tacacs.md`), with secret leaves masked |
+| **Authorization** | `request ai` and `request ai chat` carry `command.VerbRequest` (`RoleAction`) and are evaluated under `authz` **`edit`** rules (built-in `read-only` denies them by default, while a custom profile can allow `request ai` in `edit` and still deny config mutations); every tool call runs under the authenticated SSH operator's `authz` profile; denying `request ai` blocks the turn before opening any reverse SSH channel and names the denying profile via `Store.AuthorizeWithProfilesDetail` (implemented) |
+| **Audit attribution** | Structured `ai-turn` (`ActionAITurn`) and `ai-tool-call` (`ActionAIToolCall`) records are written through `internal/core/audit` with `Surface: audit.SSH`, authenticated `Actor`, `RemoteAddr`, `Outcome`, and single-line `redact.Command`-masked `via=ai ...` `Detail`, alongside the shared command dispatcher's AAA accounting hook (`docs/architecture/aaa-tacacs.md`) (implemented) |
 | **Change safety** | Candidate-config staging only; secret leaves and credential-like tool output values stay masked; human executes `commit` / `commit confirmed` |
 | **Session isolation** | Reverse channel belongs exclusively to one authenticated `gossh.Conn` (max `4` concurrent channels); concurrent engineers never collide or cross-talk |
 | **Prompt/tool output** | Tool output and error strings are capped (`32768` bytes default, range `1024..262144`, UTF-8 rune-safe) and passed as data, never auto-committed or executed outside the operator's permissions |
 <!-- source: internal/component/cli/sshclient/ai_relay.go -- aiStrippedRequestHeaders, rewriteAIRelayURL, buildAIRelayHTTPClient, MaxAIConcurrentChannels -->
-<!-- source: cmd/ze/hub/view_ai.go -- classifyAIExecuteCommand, isPermanentlyRefusedAIBase, checkAIPipeStages, maxAIPipeStages -->
+<!-- source: cmd/ze/hub/view_ai.go -- classifyAIExecuteCommand, isPermanentlyRefusedAIBase, checkAIPipeStages, maxAIPipeStages, runAISessionTurn, authorizeAIAction, recordAITurn, hubAIToolBridge.recordTool -->
+<!-- source: internal/component/authz/authz.go -- Store.AuthorizeWithProfilesDetail -->
+<!-- source: internal/core/audit/action_ai.go -- ActionAITurn, ActionAIToolCall, RecordAITurn, RecordAIToolCall -->
 <!-- source: internal/component/cli/model_ai.go -- sendAIConfirmReq, aiView.key -->
 <!-- source: internal/component/ai/seam.go -- DefaultToolOutputMaxBytes, MinToolOutputMaxBytes, MaxToolOutputMaxBytes -->
 <!-- source: internal/component/ai/runner/tools.go -- maskToolSecrets, truncateToolOutput -->
@@ -277,4 +306,4 @@ to the previous mode (guarded by pending changes).
 | `internal/plugins/skills/main.go` embeds five bundled Markdown workflow guides (`ze`, `ze-diagnostics`, `ze-config`, `ze-commands`, `ze-agent`) via `//go:embed data/*.md` and serves them through `show skills` and `show skill \| limit name <name>` | `internal/plugins/skills/main.go` skillFS | verified: read lines 49–65 directly (`skillFS` and `inventory`) | 2026-12-20 |
 | `go.mod` pins Go 1.27.5, Charmbracelet TUI/SSH modules (`charm.land/bubbletea/v2`, `charm.land/bubbles/v2`, `charm.land/lipgloss/v2`, `charm.land/ssh`, `charm.land/wish/v2`), and `charm.land/fantasy v0.48.6` (vendored in commit `76daa07e36`) | `go.mod` lines 3–18 | verified: read `go.mod` directly after commit `76daa07e36` | 2026-12-20 |
 | `ZE_AI_*` environment keys and the `ze-ai-forward@ze-software.com` SSH channel type do not currently exist anywhere under `internal/`, `cmd/`, `docs/`, or `plan/` | `internal/component/ssh/ssh.go` teaHandler | verified: `grep -rn "ZE_AI_\|ze-ai-forward" internal/ cmd/ docs/ plan/` returned zero matches on 2026-12-20 | 2026-12-20 |
-| `charm.land/fantasy` (`github.com/charmbracelet/fantasy`) is Apache-2.0 licensed, splits LLM backends into `providers/openaicompat`, `providers/openai`, `providers/anthropic`, `providers/google`, `providers/bedrock`, `providers/azure`, and `providers/openrouter`, and supports `WithBaseURL`, `WithAPIKey`, and `WithHTTPClient` (`option.HTTPClient`, accepting `*http.Client`) options on `providers/openaicompat` at `v0.48.6` (~13M net new vendor, `x/net v0.65.0`, `x/text v0.45.0`) | `vendor/charm.land/fantasy/LICENSE` and `vendor/charm.land/fantasy/providers/openaicompat/openaicompat.go` `New` | verified: vendored at `v0.48.6` in commit `76daa07e36`; confirmed `LICENSE`, `openaicompat.New`, `WithBaseURL`, `WithAPIKey`, `WithHTTPClient`, `fantasy.Provider.LanguageModel`, and `fantasy.NewAgent` directly (`providers/anthropic` and `providers/openai` remain unverified until Spec 2 Phase 1) | 2026-12-20 |
+| `charm.land/fantasy` (`github.com/charmbracelet/fantasy`) is Apache-2.0 licensed at `v0.48.6` and splits LLM backends into `providers/openaicompat`, `providers/openai`, `providers/anthropic`, `providers/google`, `providers/bedrock`, `providers/azure`, and `providers/openrouter`. `providers/openaicompat` (~13M net new vendor, `x/net v0.65.0`, `x/text v0.45.0` in commit `76daa07e36`) and `providers/openai` (already vendored at `v0.48.6`, `DefaultURL = "https://api.openai.com/v1"`, appends `chat/completions`) and `providers/anthropic` (vendored at `v0.48.6` in commit `11481de3ea`, `+19M` net vendor `123M -> 142M`, `DefaultURL = "https://api.anthropic.com"`, appends `v1/messages`, pulling `anthropic-sdk-go`, `aws-sdk-go-v2`, and `golang.org/x/oauth2/google`) all expose `WithBaseURL`, `WithAPIKey`, and `WithHTTPClient` (`option.HTTPClient`) | `vendor/charm.land/fantasy/LICENSE`, `vendor/charm.land/fantasy/providers/openaicompat/openaicompat.go` `New`, `vendor/charm.land/fantasy/providers/openai/openai.go` `DefaultURL`, `vendor/github.com/charmbracelet/openai-go/chatcompletion.go`, `vendor/charm.land/fantasy/providers/anthropic/anthropic.go` `DefaultURL`, `vendor/github.com/anthropics/anthropic-sdk-go/message.go` | verified: `openaicompat` vendored in commit `76daa07e36`; `openai` verified at `v0.48.6` (`DefaultURL`, `WithBaseURL`, `WithAPIKey`, `WithHTTPClient`, `chat/completions`); `anthropic` vendored at `v0.48.6` in commit `11481de3ea` (`+19M` net vendor `123M -> 142M`, `DefaultURL`, `WithBaseURL`, `WithAPIKey`, `WithHTTPClient`, `v1/messages`) | 2026-12-21 |

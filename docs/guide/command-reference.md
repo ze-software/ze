@@ -617,13 +617,32 @@ are never interpreted as command keywords.
   `request data config commit`, recursive `request ai`, `set`/`delete`,
   `monitor`, `LocalOnly` pipe operators (`| save`), and continuous `| log` are
   always refused.
+- **Multi-turn chat (`request ai chat`):** Opens a full-screen interactive
+  overlay (`ze-ai:chat`) inside the session editor using the same relay,
+  compact tool set, and staging-only invariant, with bounded ephemeral history
+  (`2..200` messages default `40`, `4096..524288` bytes default `65536`; oldest
+  user+assistant pair evicted with a visible notice, cleared on close). `Ctrl+C`
+  cancels an active turn (or clears input when idle), `Esc` or empty `Ctrl+D`
+  closes back to the editor with any pending `show config diff`, and non-empty
+  `Ctrl+D` forward-deletes.
+- **RBAC kill switch and audit attribution:** `request ai` and
+  `request ai chat` carry `VerbRequest` (`RoleAction`, evaluated under `authz`
+  `edit` rules; built-in `read-only` denies them by default). Denying them
+  blocks the turn before opening any reverse SSH channel and names the denying
+  profile via `Store.AuthorizeWithProfilesDetail` (or reports no applicable
+  profile resolved). Turns and tool calls record structured `ai-turn` and
+  `ai-tool-call` audit entries (`Surface: audit.SSH`, redacted `via=ai ...`
+  `Detail`).
 
 See [SSH-Forwarded AI Assistant](ssh-ai-assistant.md) for laptop
 configuration, tool descriptions, resource caps, and security boundaries.
-<!-- source: internal/component/ai/yang/ze-ai-cmd.yang -- container ai, leaf prompt -->
+<!-- source: internal/component/ai/yang/ze-ai-cmd.yang -- container ai, leaf prompt, container chat -->
 <!-- source: internal/component/ai/register.go -- handleAIRequest -->
 <!-- source: internal/component/ai/seam.go -- AbsentFeatureError, InteractiveRequiredError -->
-<!-- source: cmd/ze/hub/view_ai.go -- classifyAIExecuteCommand, isPermanentlyRefusedAIBase, checkAIPipeStages -->
+<!-- source: internal/component/cli/model_ai_chat.go -- startAIChatView, aiChatHistory, aiChatView.key, closeAIChatView -->
+<!-- source: internal/component/authz/authz.go -- Store.AuthorizeWithProfilesDetail -->
+<!-- source: internal/core/audit/action_ai.go -- ActionAITurn, ActionAIToolCall -->
+<!-- source: cmd/ze/hub/view_ai.go -- classifyAIExecuteCommand, isPermanentlyRefusedAIBase, checkAIPipeStages, runAISessionTurn, recordAITurn, hubAIToolBridge.recordTool -->
 
 ### ze signal
 
