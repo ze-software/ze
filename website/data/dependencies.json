@@ -86,6 +86,13 @@
                     "licence": "MIT",
                     "copyright": "Kenneth Shaw",
                     "source": "https://github.com/chromedp/chromedp"
+                },
+                {
+                    "module": "github.com/chromedp/cdproto",
+                    "why": "Chrome DevTools Protocol types that a browser test uses with chromedp to watch the homepage router lab boot.",
+                    "licence": "MIT",
+                    "copyright": "Kenneth Shaw",
+                    "source": "https://github.com/chromedp/cdproto"
                 }
             ]
         },
@@ -419,6 +426,13 @@
                     "licence": "Apache-2.0",
                     "copyright": "Google LLC",
                     "source": "https://github.com/google/rpmpack"
+                },
+                {
+                    "module": "github.com/cavaliergopher/cpio",
+                    "why": "Reads the payload of the RPM packages Ze builds, in the test that checks what they install.",
+                    "licence": "BSD-3-Clause",
+                    "copyright": "Ryan Armstrong",
+                    "source": "https://github.com/cavaliergopher/cpio"
                 },
                 {
                     "module": "github.com/gofrs/flock",
