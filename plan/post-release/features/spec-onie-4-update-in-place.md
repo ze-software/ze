@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Scope | cli |
 | Priority | P3 |
 | Subsystem | appliance |
 | Release reason | Sharing a disk with other partitions is added platform support; every device installed today owns its whole disk and is unaffected. |
 | RFC gaps | - |
 | Depends | `spec-onie-2-relative-partitions` is implemented on `main` (`ee4fcab19f`): the judgment, the placing operation, the copy, the mark builder and the `ext4fs.ReadSuperblock` checksum check this spec's rows extend. The other way round: `spec-appliance-perm-kept-on-reinstall.md` calls this spec's judgment of a persistent partition at a given entry and its update plan; `spec-onie-5-stopped-install-recovery` resumes the reformat this spec plans; `spec-onie-7-relocated-proof` proves the update and the reformat on QEMU |
-| Phase | DESIGN |
+| Phase | IMPLEMENT |
 | Handoff | - |
 | Design tier | strongest tier |
 | Updated | 2026-12-21 |
