@@ -250,6 +250,35 @@ func TestPipeTableWidthAutoFitAndOrientations(t *testing.T) {
 		}
 	})
 
+	t.Run("a long value wraps under itself in vertical blocks and single records", func(t *testing.T) {
+		const why = "Pre-built widgets, text input and viewport among them, for the interactive screens."
+		const link = "https://example.net/a-path/longer/than/the/room/left/for/it"
+		row := `{"peer":"edge1","description":"` + why + `","address":"` + link + `"}`
+		for name, payload := range map[string]string{
+			"vertical blocks": `{"peers":[` + row + `,` + row + `]}`,
+			"single record":   row,
+		} {
+			_, format, prepErr := ProcessPipesDefaultFormatResultWithOptions("show test peers | text", "", RenderOptions{Width: 50})
+			if prepErr != "" {
+				t.Fatalf("%s: prepare: %s", name, prepErr)
+			}
+			out, pipeErr := format(payload)
+			if pipeErr != "" {
+				t.Fatalf("%s: apply: %s", name, pipeErr)
+			}
+			if !strings.Contains(out, link) {
+				t.Errorf("%s: the long word was cut:\n%s", name, out)
+			}
+			assertMaxVisualWidth(t, strings.ReplaceAll(out, link, ""), 50)
+			if !strings.Contains(out, "\n             ") {
+				t.Errorf("%s: wrapped lines are not aligned under the value:\n%s", name, out)
+			}
+			if !strings.Contains(strings.Join(strings.Fields(out), " "), why) {
+				t.Errorf("%s: wrapping lost words:\n%s", name, out)
+			}
+		}
+	})
+
 	t.Run("very narrow width 10 boundary degrades cleanly without panic or hang", func(t *testing.T) {
 		for _, pipe := range []string{" | text", " | table", " | transpose | text", " | transpose | table", " | vertical | text"} {
 			out := render(pipe, RenderOptions{Width: 10})

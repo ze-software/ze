@@ -422,8 +422,8 @@ var stdoutWidthHook = struct {
 	fn func() int
 }{}
 
-// RegisterStdoutWidthFunc installs a callback that returns the current stdout
-// terminal width in columns (or 0 when stdout is not a TTY). Passing nil clears
+// RegisterStdoutWidthFunc installs a callback that returns the width in columns
+// of the screen stdout reaches (or 0 when there is none). Passing nil clears
 // the callback and restores the default unbounded (0) width. Safe for
 // concurrent use.
 func RegisterStdoutWidthFunc(fn func() int) {

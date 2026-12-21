@@ -18,29 +18,21 @@ import (
 	"slices"
 	"strings"
 
-	"golang.org/x/term"
-
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/core/cliio"
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// pipeStdoutWidth returns the stdout terminal width in columns when stdout is
-// a TTY, or 0 otherwise. Tests replace it to verify width-aware rendering
+// pipeStdoutWidth returns the width in columns of the screen stdout reaches, a
+// pager's included (cliio.ScreenWidth), or 0 when there is none. Tests replace it to verify width-aware rendering
 // without opening a real PTY; tests replacing it MUST NOT call t.Parallel.
-var pipeStdoutWidth = stdoutTTYWidth
+var pipeStdoutWidth = screenWidthOrZero
 
-func stdoutTTYWidth() int {
-	fd := int(os.Stdout.Fd())
-	if !term.IsTerminal(fd) {
-		return 0
-	}
-	width, _, err := term.GetSize(fd)
-	// refuse-by-default: guards runPipe -- unreadable TTY size falls back to unbounded horizontal width (0).
-	if err != nil {
-		return 0
-	}
-	if width <= 0 {
+func screenWidthOrZero() int {
+	width, known := cliio.ScreenWidth()
+	// refuse-by-default: guards runPipe -- output with no screen keeps unbounded horizontal width (0).
+	if !known {
 		return 0
 	}
 	return width

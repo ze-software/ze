@@ -191,7 +191,7 @@ operations before it builds the response:
 
 Scrolling down a terminal is easy. Wrapping wide tables horizontally breaks
 column alignment and makes output unreadable. Human formats (`| text` and
-`| table`) therefore adapt layout to the terminal width. Structured formats
+`| table`) therefore adapt layout to the width of the screen that shows them. Structured formats
 (`| json`, `| yaml`, `| ndjson`, `| raw`) keep their exact shape.
 
 | Orientation | Shape | When Ze uses it |
@@ -199,6 +199,22 @@ column alignment and makes output unreadable. Human formats (`| text` and
 | **Horizontal table** | Fields across the top, one item per row | Default whenever the full column width fits the terminal width |
 | **Transposed table** | Items across the top, fields down the left | Automatically when horizontal columns overflow but items fit side by side. With one item, this produces a vertical key-value block |
 | **Stacked vertical blocks** | One key-value block per item, stacked down the screen | Automatically when both horizontal columns and side-by-side items overflow the terminal width |
+
+That screen is the terminal stdout is connected to. When stdout is a pipe, it is
+the terminal the command was typed at, so `ze thanks | more` fits the screen as
+`ze thanks` does. A pipe is not taken as a sign of a script: a padded table has
+spaces inside its values and nothing marking an empty one, so a script cannot
+split it and reads `| json` or `| ndjson` instead. Filter rows with `| match`
+inside Ze rather than `grep`, which sees one line of a stacked block. With no
+terminal at all (cron, CI) or with stdout sent to a file, the width is unknown
+and the table stays horizontal at full width; `| wide` asks for that layout
+anywhere.
+<!-- source: internal/core/cliio/width.go -- ScreenWidth -->
+
+A value longer than the room beside its field name wraps at its spaces, and its
+later lines align under the first. A word longer than the room, such as a URL,
+is never cut.
+<!-- source: internal/component/command/pipe_table_layout.go -- tableStyle.wrapValue -->
 
 An example of flipped columns and rows for three peers on a narrow screen:
 

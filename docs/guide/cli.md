@@ -52,10 +52,11 @@ ignored in favor of the configured leaf (or 600 seconds) and reported by
 A plain `ssh` login to the daemon opens on the operational prompt (`ze>`).
 To open logins in the configuration editor (`ze#`) instead, set:
 
-```
+```ze
 set environment ssh login-mode configuration
-commit
 ```
+
+Run `commit` in the editor, then open another SSH session to check the prompt.
 
 The web interface offers the same choice as Login Mode on its Services > SSH
 page.
@@ -384,7 +385,11 @@ show bgp peer | select state name | json  # two fields per peer
 
 When a terminal width is available, `text` and `table` switch from horizontal
 columns to a transposed layout (items across the top, fields down the left) or
-to stacked vertical blocks, rather than wrapping borders across lines.
+to stacked vertical blocks, rather than wrapping borders across lines. This
+also holds when you pipe the output to a pager, as in `ze thanks | more`. In a
+script, read `| json` or `| ndjson`: the human layouts are not made to be split
+into fields. To pick rows by a word, use Ze's own `| match` rather than `grep`,
+or add `| wide` to keep one row per line.
 `| transpose`, `| vertical` and `| wide` force one orientation. Structured
 formats (`json`, `yaml`, `ndjson`, `raw`) never change with terminal width or
 depth.

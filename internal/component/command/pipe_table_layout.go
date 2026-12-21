@@ -34,6 +34,10 @@ const (
 	stateBreakdownMaxWidth      = 64
 	stateBreakdownMaxValueWidth = 24
 	emptyObjectSummary          = "-"
+
+	// wrappedValueWidthMin is the narrowest value column wrapValue fills: below
+	// it a sentence becomes one word per line, harder to read than a long line.
+	wrappedValueWidthMin = 20
 )
 
 // tableMatrix is a pre-measured multi-row table shared by horizontal,
@@ -239,21 +243,73 @@ func (s tableStyle) renderVerticalBlocks(m tableMatrix) string {
 			}
 		}
 
+		values := make([]tableCell, len(m.headings))
 		valWidth := 0
 		for fieldIdx := startField; fieldIdx < len(m.headings); fieldIdx++ {
-			if row[fieldIdx].width > valWidth {
-				valWidth = row[fieldIdx].width
+			values[fieldIdx] = s.wrapValue(row[fieldIdx], keyWidth)
+			if values[fieldIdx].width > valWidth {
+				valWidth = values[fieldIdx].width
 			}
 		}
 
 		widths := []int{keyWidth, valWidth}
 		b.WriteString(s.drawBorder(widths, '┌', '┬', '┐'))
 		for fieldIdx := startField; fieldIdx < len(m.headings); fieldIdx++ {
-			s.writeRow(&b, []tableCell{cellFromString(m.headings[fieldIdx]), row[fieldIdx]}, widths)
+			s.writeRow(&b, []tableCell{cellFromString(m.headings[fieldIdx]), values[fieldIdx]}, widths)
 		}
 		b.WriteString(s.drawBorder(widths, '└', '┴', '┘'))
 	}
 	return b.String()
+}
+
+// wrapValue breaks a one-line value at its spaces so that a key-value row whose
+// key column is keyWidth wide fits s.width, its later lines aligned under the
+// first. A value with several lines is a nested table and is left whole, as is
+// every value under `| wide`, with no known width, or where fewer than
+// wrappedValueWidthMin columns are left. A word longer than the room (a URL)
+// keeps its own line and is never cut, so it can still be copied.
+func (s tableStyle) wrapValue(cell tableCell, keyWidth int) tableCell {
+	if s.width <= 0 {
+		return cell
+	}
+	if s.orientation == OrientationWide {
+		return cell
+	}
+	if len(cell.lines) != 1 {
+		return cell
+	}
+	room := s.width - s.renderedTableWidth([]int{keyWidth, 0})
+	if room < wrappedValueWidthMin {
+		return cell
+	}
+	if cell.width <= room {
+		return cell
+	}
+
+	var wrapped tableCell
+	var line textbuf.Buffer
+	lineWidth := 0
+	flush := func() {
+		wrapped.lines = append(wrapped.lines, line.String())
+		wrapped.width = max(wrapped.width, lineWidth)
+		line.Reset()
+		lineWidth = 0
+	}
+	for word := range strings.FieldsSeq(cell.lines[0]) {
+		wordWidth := displayWidth(word)
+		if lineWidth > 0 {
+			if lineWidth+1+wordWidth > room {
+				flush()
+			} else {
+				line.Byte(' ')
+				lineWidth++
+			}
+		}
+		line.Str(word)
+		lineWidth += wordWidth
+	}
+	flush()
+	return wrapped
 }
 
 func matrixTransposedWidths(m tableMatrix) (labelWidth int, itemWidths []int) {

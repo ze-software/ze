@@ -1812,7 +1812,9 @@ never refuses an operation it has not heard of.
 
 **The terminal width key.** `sshclient.ExecCommandStream` and
 `sshclient.ExecCommand` send `ZE_CLI_WIDTH` (`sshclient.EnvCLIWidth`) through
-`session.Setenv` when local stdout is a TTY. `parseSessionRequest` validates
+`session.Setenv` when a screen shows local stdout: the terminal stdout is
+connected to, or, when stdout is a pipe, the terminal the command was typed at
+(`cliio.ScreenWidth`). `parseSessionRequest` validates
 that key through `execCLIWidth` as an ASCII base-10 integer from `1` to `10000`.
 Both exec and interactive routes refuse duplicate or invalid values by name.
 When a PTY is attached, `pty.Window.Width` wins over `ZE_CLI_WIDTH`. The SSH
@@ -4546,6 +4548,17 @@ declares, whose name repeats no keyword of the command's path.
 <!-- source: internal/component/plugin/server/command.go -- implicitSelectorDef -->
 <!-- source: internal/component/config/yang/command.go -- hasKeywordOnlyExtension -->
 
+Command arguments, modifier groups and RPC fields from a YANG `uses` keep their place
+among the surrounding declarations. This includes nested and imported
+groupings. For example, `notify` keeps `code` and `subcode` ahead of `hex`
+and the final `text` argument. An augment from another module adds its
+arguments after the command's own arguments and its modifier groups before
+the command's own groups, each in name order.
+<!-- source: internal/component/config/yang/command.go -- extractArgDefs, declaredContainerOrder -->
+<!-- source: internal/component/config/yang/rpc.go -- parameterLeaves, operationLeaves -->
+<!-- source: internal/component/command/usage.go -- modifierChildren -->
+<!-- test: internal/component/config/yang/command_test.go TestCommandOrderAcrossNestedUses -->
+
 A string leaf that carries `ze:rest-of-line` takes every word left on the line,
 joined by one space, and no word it takes is read as a keyword. Without it the
 keyword phase reads every word that names a leaf as that leaf's keyword, so
@@ -6580,7 +6593,7 @@ Two rules govern what such an entry carries.
   `replay routes` and `replay path` retain the interface zone of a link-local
   IPv6 peer, such as `fe80::2%sp`. This also applies to the source peer in
   `replay path`. The zone distinguishes peers with the same address on different links.
-  <!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- scoped-peer-address -->
+  <!-- source: internal/component/bgp/plugins/rib/yang/ze-rib-api.yang -- scoped-peer-address -->
   <!-- test: internal/component/bgp/plugins/cmd/rib/scoped_replay_test.go TestReplayPreservesScopedPeers, TestRIBCommandsTakeAScopedPeer, TestReplayPeerAddressForms, TestReplayRejectsInvalidScopedPeers -->
   <!-- test: internal/component/bgp/plugins/rib/rib_scoped_peer_test.go TestStaleCommandsActOnOneZone, TestInjectedRouteIsFiledUnderItsZone -->
   `request bgp rib refeed-local` and

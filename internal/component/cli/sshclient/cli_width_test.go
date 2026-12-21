@@ -7,13 +7,13 @@ import (
 )
 
 // TestExecClientsSendCLIWidthOnlyOnTTY proves both ExecCommandStream and
-// ExecCommand send EnvCLIWidth via SSH session env requests when stdout is a
-// TTY, clamp values above CLIWidthMax, and omit EnvCLIWidth when stdout is not
-// a TTY so redirected pipelines keep unbounded horizontal width.
+// ExecCommand send EnvCLIWidth via SSH session env requests when a screen shows
+// stdout, clamp values above CLIWidthMax, and omit EnvCLIWidth when none does,
+// so output with no reader at a terminal keeps unbounded horizontal width.
 //
 // VALIDATES: AC-6 sshclient ZE_CLI_WIDTH forwarding contract.
-// PREVENTS: ExecCommand or ExecCommandStream sending ZE_CLI_WIDTH when stdout
-// is redirected, or omitting it when stdout is a TTY.
+// PREVENTS: ExecCommand or ExecCommandStream sending ZE_CLI_WIDTH when no
+// screen shows stdout, or omitting it when one does.
 func TestExecClientsSendCLIWidthOnlyOnTTY(t *testing.T) {
 	restore := stdoutTTYWidth
 	t.Cleanup(func() { stdoutTTYWidth = restore })

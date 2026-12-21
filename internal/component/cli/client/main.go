@@ -26,7 +26,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"golang.org/x/sys/unix"
-	"golang.org/x/term"
 
 	unicli "github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
@@ -37,6 +36,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	traceroutecmd "github.com/ze-software/ze/internal/component/traceroute/cmd" // init() registers traceroute RPCs; NewTracerouteSession used below
+	"github.com/ze-software/ze/internal/core/cliio"
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -701,19 +701,12 @@ func emitLocalResult(input, answer string, code int, tw *unicli.TranscriptWriter
 	return code
 }
 
-// stdoutTerminalWidth returns the current stdout terminal width in columns
-// when stdout is a TTY, or 0 when stdout is redirected or non-TTY.
+// stdoutTerminalWidth returns the width in columns of the screen stdout
+// reaches, a pager's included (cliio.ScreenWidth), or 0 when there is none.
 func stdoutTerminalWidth() int {
-	fd := int(os.Stdout.Fd())
-	if !term.IsTerminal(fd) {
-		return 0
-	}
-	width, _, err := term.GetSize(fd)
-	// refuse-by-default: guards localRenderOptions -- unreadable TTY size falls back to unbounded horizontal width (0).
-	if err != nil {
-		return 0
-	}
-	if width <= 0 {
+	width, known := cliio.ScreenWidth()
+	// refuse-by-default: guards localRenderOptions -- output with no screen keeps unbounded horizontal width (0).
+	if !known {
 		return 0
 	}
 	return width

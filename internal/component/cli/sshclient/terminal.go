@@ -12,6 +12,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/term"
 
+	"github.com/ze-software/ze/internal/core/cliio"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -24,10 +25,11 @@ import (
 // into the stderr answer frame (top/end/wrn/nay): plain SSH clients leave it
 // unset and receive only rendered output on stdout and plain warnings or
 // errors on stderr. AnswerFrameEnabled is its one value; the server refuses
-// any other. EnvCLIWidth carries the client's stdout terminal width in columns
-// (CLIWidthMin..CLIWidthMax) on one-shot exec channels when stdout is a TTY;
-// non-TTY callers leave it unset so the server keeps unbounded horizontal width
-// unless a PTY is attached.
+// any other. EnvCLIWidth carries the width in columns of the screen the client's
+// stdout reaches, directly or through a pipe (cliio.ScreenWidth), bounded to
+// CLIWidthMin..CLIWidthMax, on one-shot exec channels; a caller with no screen
+// leaves it unset so the server keeps unbounded horizontal width unless a PTY
+// is attached.
 const (
 	EnvConfigName      = "ZE_CONFIG_NAME"
 	EnvCLIMode         = "ZE_CLI_MODE"
@@ -42,29 +44,16 @@ const (
 	CLIWidthMax        = 10000
 )
 
-// stdoutTTYWidth reports the stdout terminal width in columns when stdout is a
-// TTY, and (0, false) otherwise. Tests replace it to verify width forwarding
+// stdoutTTYWidth reports the width in columns of the screen stdout reaches, a
+// pager's included, and (0, false) when there is none. Tests replace it to verify width forwarding
 // without opening a real PTY; tests replacing it MUST NOT call t.Parallel.
-var stdoutTTYWidth = func() (int, bool) {
-	fd := int(os.Stdout.Fd())
-	if !term.IsTerminal(fd) {
-		return 0, false
-	}
-	width, _, err := term.GetSize(fd)
-	if err != nil {
-		return 0, false
-	}
-	if width < CLIWidthMin {
-		return 0, false
-	}
-	return width, true
-}
+var stdoutTTYWidth = cliio.ScreenWidth
 
-// sendCLIWidth sends EnvCLIWidth over an exec session when stdout is a TTY.
-// Non-TTY callers send nothing so redirected output stays unbounded.
+// sendCLIWidth sends EnvCLIWidth over an exec session when a screen shows
+// stdout. A caller with no screen sends nothing, so its output stays unbounded.
 func sendCLIWidth(session *ssh.Session) error {
 	width, ok := stdoutTTYWidth()
-	// refuse-by-default: guards ExecCommandStream -- non-TTY stdout omits ZE_CLI_WIDTH so the server keeps unbounded horizontal width.
+	// refuse-by-default: guards ExecCommandStream -- stdout with no screen omits ZE_CLI_WIDTH so the server keeps unbounded horizontal width.
 	if !ok {
 		return nil
 	}

@@ -435,10 +435,12 @@ func (s tableStyle) renderKeyValues(m map[string]any, keys []string, plan tableC
 
 	for i, k := range keys {
 		keyCells[i] = cellFromString(k)
-		valCells[i] = s.cellAt(plan.row(0), k, m[k])
 		if keyCells[i].width > keyWidth {
 			keyWidth = keyCells[i].width
 		}
+	}
+	for i, k := range keys {
+		valCells[i] = s.wrapValue(s.cellAt(plan.row(0), k, m[k]), keyWidth)
 		if valCells[i].width > valWidth {
 			valWidth = valCells[i].width
 		}
