@@ -132,7 +132,7 @@ func (h *atRejectLog) Enabled(context.Context, slog.Level) bool { return true }
 func (h *atRejectLog) WithAttrs([]slog.Attr) slog.Handler       { return h }
 func (h *atRejectLog) WithGroup(string) slog.Handler            { return h }
 
-func (h *atRejectLog) Handle(_ context.Context, record slog.Record) error {
+func (h *atRejectLog) Handle(_ context.Context, record slog.Record) error { //nolint:gocritic // slog.Handler interface requires value receiver for Record.
 	run := h.run
 	if run == nil {
 		return nil
