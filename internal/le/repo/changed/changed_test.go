@@ -296,6 +296,33 @@ func TestAVendoredFileSelectsNothing(t *testing.T) {
 	}
 }
 
+// A file of a separate module selects nothing and is never unresolved: go list
+// answers no package of this module for its directory, so naming it would refuse
+// every push that changes the gokrazy sources or the example plugin. Ze's own
+// file beside them still resolves.
+func TestASeparateModuleFileSelectsNothing(t *testing.T) {
+	root := t.TempDir()
+	isolateSelection(t)
+	const listQuery = "go list -e -f {{if not .Error}}{{.Dir}}{{end}} ./internal/le/repo/changed"
+	rec := &recorder{answers: anchoredAnswers(map[string]string{
+		unstagedQuery: "third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0/gpt/gpt.go\n" +
+			"examples/plugin/go/main.go\n" +
+			"internal/le/repo/changed/changed.go\n",
+		listQuery: filepath.Join(root, "internal", "le", "repo", "changed") + "\n",
+	})}
+
+	selection, err := Selector{Root: root, Run: rec.run}.Select()
+	if err != nil {
+		t.Fatalf("Select: %v", err)
+	}
+	if len(selection.Unresolved) != 0 {
+		t.Fatalf("unresolved is %v, want none", selection.Unresolved)
+	}
+	if selection.Empty() {
+		t.Fatal("selection is empty, want the package of Ze's own changed file")
+	}
+}
+
 // The contrast case: a directory the toolchain DOES answer leaves nothing
 // unresolved, so a caller reading Unresolved is reading a real drop.
 func TestAResolvedDirectoryLeavesNothingUnresolved(t *testing.T) {

@@ -193,7 +193,8 @@ func ignoredByGoTool(element string) bool {
 // groupFiles maps a changed file list onto the group table.
 //
 // The groups appear in TABLE order instead of file order. Thus, two runs over
-// one file set answer the same bytes. A vendored file selects nothing.
+// one file set answer the same bytes. A vendored file, and a file of a separate
+// module, select nothing.
 func groupFiles(files []string) grouping {
 	hit := make(map[string]bool, len(groups))
 	dirs := make(map[string]bool)
@@ -203,6 +204,11 @@ func groupFiles(files []string) grouping {
 		// (js, windows) answers no build here, so asking for it would refuse
 		// every change that adds a dependency.
 		if strings.HasPrefix(file, vendorPrefix) {
+			continue
+		}
+		// go list answers no package for a directory of another module, so
+		// asking for one would refuse every change to the gokrazy sources.
+		if inSeparateModule(file) {
 			continue
 		}
 		group, mapped := groupOf(file)

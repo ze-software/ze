@@ -133,10 +133,13 @@ Some dependencies contain only files for a different platform. The separate
 `test unit/pkg/vendor-patches` stage races the packages with tracked tests
 that build on this host. It runs in full and fast mode regardless of the
 change set. A vendor-only change still skips the changed race pass.
+A changed file of a separate module, under `third_party/gokrazy/modcache/` or
+`examples/plugin/go`, selects none either: `go list` answers no package of this
+module for its directory.
 <!-- source: internal/le/test/unit/vendorpatches.go -- vendorPatchPackages -->
 <!-- source: internal/le/verify/engine/stages.go -- fullStages, fastStages -->
 
-<!-- source: internal/le/repo/changed/selector.go -- nonGoPathRules, packageDirsFor, uncompiledTreeReaders -->
+<!-- source: internal/le/repo/changed/selector.go -- nonGoPathRules, packageDirsFor, inSeparateModule, uncompiledTreeReaders -->
 <!-- source: internal/le/repo/changed/changed.go -- owningPackageDir, groupFiles -->
 
 | The change set holds | The scoped stages get |

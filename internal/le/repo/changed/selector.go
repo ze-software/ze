@@ -636,6 +636,24 @@ func dependencyMoved(changed string) error {
 	return nil
 }
 
+// inSeparateModule reports whether a changed path belongs to a tracked module
+// that is not this one, so no package `go list ./...` reports holds it. The
+// scoped packages and the race groups both ask it, because a directory of
+// another module answers no package to either.
+func inSeparateModule(changed string) bool {
+	// The example plugin's .go files are read by no Go package here: the only
+	// references in this module are two doc comments, in
+	// internal/test/cli/cmd_plugin_external.go and pkg/plugin/sdk/sdk.go. No
+	// native action or workflow builds the module. Adding an unrelated package
+	// would run tests that cannot fail when the example breaks.
+	if underPackage(changed, externalPluginExample) {
+		return true
+	}
+	// The gokrazy module cache is third-party code, and every repository tree
+	// walker skips it.
+	return underPackage(changed, gokrazyModuleCache)
+}
+
 // packageDirsFor returns the repo-relative package directories a changed path
 // seeds, and whether a rule named its kind at all. It has three answers, and no
 // two of them may be confused:
@@ -649,20 +667,8 @@ func dependencyMoved(changed string) error {
 //   - not classified: no rule names the kind, and the caller answers with
 //     unclassifiedDirs and names the path on stderr.
 func packageDirsFor(changed string) ([]string, bool) {
-	// The example plugin is its own module, so its .go files belong to no
-	// package go list ./... reports, and no Go package here compiles or reads
-	// it: the only references in this module are two doc comments, in
-	// internal/test/cli/cmd_plugin_external.go and pkg/plugin/sdk/sdk.go. No
-	// native action or workflow builds the module, so it seeds nothing. Adding
-	// an unrelated package would run tests that cannot fail when the example
-	// breaks.
-	if underPackage(changed, externalPluginExample) {
-		return nil, true
-	}
-	// The gokrazy module cache is third-party code with its own go.mod, and every
-	// repository tree walker skips it. No Go test here reads it, so it seeds
-	// nothing.
-	if underPackage(changed, gokrazyModuleCache) {
+	// A path in a separate module seeds nothing: no package here compiles it.
+	if inSeparateModule(changed) {
 		return nil, true
 	}
 	if strings.HasSuffix(changed, ".go") {
