@@ -8,7 +8,7 @@
 | Subsystem | config-cli |
 | Release reason | Post-release opt-in capability (`ze_ai` compile-out gate) extending Spec 1 with multi-turn chat, native cloud providers, and RBAC/audit polish. |
 | RFC gaps | - |
-| Depends | plan/post-release/features/spec-ssh-ai-1-relay-and-agent.md |
+| Depends | - |
 | Phase | - |
 | Handoff | - |
 | Design tier | strongest tier |
@@ -20,7 +20,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 ## Task
 
 Extend the SSH-forwarded AI assistant delivered by
-`plan/post-release/features/spec-ssh-ai-1-relay-and-agent.md` with three
+`spec-ssh-ai-1-relay-and-agent` with three
 capabilities that make it ready for daily operator use across local, corporate,
 and cloud LLM backends:
 
@@ -105,7 +105,7 @@ and cloud LLM backends:
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| Spec 1 SSH reverse channel & `openaicompat` runner | `plan/post-release/features/spec-ssh-ai-1-relay-and-agent.md` | One-shot `request ai <prompt>` over `ze-ai-forward@ze-software.com` | Extends: adds native `anthropic`/`openai` providers and multi-turn chat loop on the same channel |
+| Spec 1 SSH reverse channel & `openaicompat` runner | `spec-ssh-ai-1-relay-and-agent` | One-shot `request ai <prompt>` over `ze-ai-forward@ze-software.com` | Extends: adds native `anthropic`/`openai` providers and multi-turn chat loop on the same channel |
 | Bubble Tea session editor | `internal/component/cli` (`docs/guide/config-editor.md`) | Renders interactive editor views, handles `Ctrl+C` and `Ctrl+D`, joins workers on `Model.Close()` | Extends: adds an overlay view for `request ai chat` reusing the same key and lifetime contracts |
 | Interactive CLI view registration | `internal/component/cli/view_registry.go` `viewSpec`, `internal/component/cli/register_view_dashboard.go` `RegisterView`, `cmd/ze/hub/session_factory.go` | Registers interactive TUI views inside `package cli` (`viewSpec` is unexported) and injects concrete factories via `Model.viewFactories` from the hub orchestrator | Extends: registers the `request ai chat` overlay inside `internal/component/cli` and injects its session factory from `cmd/ze/hub/session_factory.go` so `cli` never imports `internal/component/ai` or `charm.land/fantasy` |
 | RBAC `Store` and built-in profiles | `internal/component/authz/authz.go` `Profile.Authorize`, `Store.AuthorizeWithProfiles`, `builtinReadOnlyProfile` | Evaluates `run` rules for read verbs and `edit` rules for action/mutation verbs (`request` is `RoleAction`, evaluated under `edit`; `builtinReadOnlyProfile` sets `Edit: Section{Default: Deny}`); `AuthorizeWithProfiles` returns only `Action` | Extends: adds `Store.AuthorizeWithProfilesDetail` returning `(Action, string)` so refusals name the denying profile (or report no applicable profile); denies `request ai` under `read-only` by default |

@@ -1,7 +1,7 @@
 # SSH-Forwarded AI Assistant Architecture
 
 > **Status: Spec 1 MVP implemented (opt-in `ze_ai` build tag).**
-> `plan/post-release/features/spec-ssh-ai-1-relay-and-agent.md` delivers the
+> `spec-ssh-ai-1-relay-and-agent` delivers the
 > reverse SSH channel (`ze-ai-forward@ze-software.com`), laptop `ai.conf` and
 > `ze cli` forwarding flags, the always-on `internal/component/ai` seam and
 > command-only `ze-ai-cmd.yang`, the opt-in `internal/component/ai/runner`

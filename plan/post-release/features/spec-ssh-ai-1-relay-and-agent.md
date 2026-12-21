@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-20 |
+| Updated | 2026-12-21 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -704,16 +704,196 @@ N-A: Scope is `cli` (no IETF routing protocol modified).
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/features/spec-ssh-ai-1-relay-and-agent.md` only
 
+## Implementation Summary
+
+### What Was Implemented
+- Isolated `charm.land/fantasy v0.48.6` (Apache-2.0) dependency commit (`76daa07e36`: `go.mod`, `go.sum`, `vendor/` only, ~13M net new vendor, preserving all 33 maintained vendor patches).
+- Always-on zero-Fantasy seam in `internal/component/ai` (`seam.go`, `register.go`, `yang/ze-ai-cmd.yang`, `README.md`), declaring `request ai` (`config false`, `ze:rest-of-line` prompt leaf up to 16384 bytes) with zero `ai {}` router configuration root and returning structured `opererr` refusals on `!ze_ai` builds (`AbsentFeatureError`) and non-interactive/non-forwarded surfaces (`InteractiveRequiredError`) (`602b4a0622`).
+- Opt-in `internal/component/ai/runner` (`register.go`, `runner.go`, `tools.go`) outside `feature-gates.txt`, linked solely by hand-written `cmd/ze/hub/register_ai.go` (`//go:build ze_ssh && ze_ai`), with `ze_ai` added to `internal/le/go/lint/matrix.go` (`capability` and `ai` flavors), credits recorded in `website/data/dependencies.json` and `internal/core/credits/data/credits.json`, and absent/present build-tag proofs (`602b4a0622`, `29e7dd0662`).
+- Laptop `$XDG_CONFIG_HOME/ze/ai.conf` parser/validator (`internal/component/cli/client/ai_config.go`: `0600` check, 1 MiB / 8192 token caps, strict bool, POSIX `api-key-env`), GNU client flags (`--ai-profile`, `--no-ai`, `--ai-endpoint`, `--ai-model` in `internal/component/cli/client/main.go`), pre-shell `ZE_AI_*` `Setenv` handshake (`internal/component/cli/sshclient/terminal.go`), and reverse SSH channel HTTP/SSE relay (`internal/component/cli/sshclient/ai_relay.go`: header stripping, local bearer injection, SSRF/path-traversal HTTP 400 guard, cross-origin redirect HTTP 403 guard, max 4 concurrent channels) (`5ba6166dc1`).
+- Router SSH session `parseSessionAIForward` (separate from `parseSessionRequest` so malformed `ZE_AI_*` disables AI with a login warning without blocking SSH login) and `newReverseAIChannelDialer` (`internal/component/ssh/ai_forward.go`, `ssh.go`), compact 7-tool bridge (`ze_reference`, `show_skill`, `ze_execute`, `candidate_set`, `candidate_delete`, `candidate_diff`, `candidate_validate`), secret masking (`maskToolSecrets`), UTF-8 rune-safe truncation (`truncateToolOutput`), and strict staging-only invariant (`29e7dd0662`).
+- Always-on `internal/component/cli/register_view_ai.go` (`ViewKeyAI`) and streaming `aiView` (`internal/component/cli/model_ai.go`) with Bubble Tea candidate-editor marshaling, `Ctrl+C` turn cancel without quitting the editor, `dispatchQueue.addWorker`/`doneWorker` joined on `Model.Close()` (`model_commands.go`), hub factory injection (`cmd/ze/hub/view_factory.go`, `view_ai.go`, `session_factory.go`, `view_web.go`), and live `!ze_ai` `.ci` test (`test/plugin/ssh-ai-absent-build.ci`) (`5c384d2c12`).
+- Strict `ze_execute` classification (`cmd/ze/hub/view_ai.go`: finite read-only `show`/`resolve` automatic; eligible `RoleAction` verbs `clear`, `request`, `create`, `send`, `update`, `cache`, `debug` behind redacted `[y/N]` interactive operator confirmation failing closed on `n`/`Esc`/`Enter` or nil confirmer; `commit`, `request commit`, `request data config commit`, recursive `request ai`, `set`/`delete`, `monitor`, unknown verbs, `LocalOnly` pipe operators, `| log`, empty stages, and `> 16` pipe stages unconditionally refused) plus `keyEnter` constant (`internal/component/cli/model.go`) (`78bf5123a5`).
+- Operator guide `docs/guide/ssh-ai-assistant.md` (with architecture diagram), updates to `docs/architecture/ai-assistant.md`, `docs/features/ai-first.md`, `docs/guide/ai-agent.md`, `docs/guide/command-reference.md`, `docs/guide/README.md`, `docs/architecture/README.md`, and `docs/architecture/core-design.md` (`7d64a0370d`, `63d661abac`, `78bf5123a5`).
+
+### Bugs Found/Fixed
+- `net.Pipe()` synchronous write deadlock in `internal/component/cli/sshclient/ai_relay_test.go` — fixed by reading/writing concurrently across the pipe endpoints.
+- LIFO `t.Cleanup(wg.Wait)` race in `ai_relay_test.go` — fixed by ordering cleanup so cancellation runs before `wg.Wait()`.
+- `sshChannelNetConn.Close()` returning `io.EOF` on closed SSH channel (`internal/component/ssh/ai_forward.go`) — fixed by normalizing `io.EOF` to `nil` inside `sync.Once`.
+- `TestAIViewStreamsAndStagesWithoutCommit` asserting unredacted secret placeholder instead of `redact.Placeholder` — aligned assertion with Ze's `redact.Placeholder`.
+- Security review flagged initial `ze_execute` denylist approach — replaced with strict read-only allowlist (`show`, `resolve`) + interactive `[y/N]` confirmation for eligible `RoleAction` verbs (`78bf5123a5`), covered by `TestHubAIToolBridgeExecuteReadOnlyAllowlist`, `TestHubAIToolBridgeExecuteActionConfirmation`, `TestSSHAIActionCommandRequiresInteractiveConfirm`, and `TestAIViewConfirmActionApproveDenyAndCancel`.
+- `goconst` lint finding on `"enter"` — extracted `keyEnter` constant in `internal/component/cli/model.go` and reused it in `model_dashboard.go`, `register_view_dashboard.go`, and `model_ai.go` (`78bf5123a5`).
+- `root-reachability` check required `docs/guide/ssh-ai-assistant.md` linked from `docs/guide/README.md` — added link (`63d661abac`).
+- `stress-repro` suite selection needed `"plugin --draft"` instead of `"bgp plugin --draft"` for `test/plugin/ssh-ai-absent-build.ci` (80/80 pass).
+
+### Documentation Updates
+- `docs/architecture/ai-assistant.md`: status updated to Spec 1 MVP implemented, source anchors added for all new symbols, `Facts` row updated with `charm.land/fantasy v0.48.6` measurement, and Commit A repoints the status banner citation to bare stem `spec-ssh-ai-1-relay-and-agent`.
+- `docs/guide/ssh-ai-assistant.md`: new operator guide with ASCII architecture diagram, `ze_ai` build instructions, `ai.conf`, `ze cli` flags, `request ai <prompt>`, tool classification, resource caps, and security boundaries (all sections source-anchored).
+- `docs/guide/README.md`: linked `ssh-ai-assistant.md`.
+- `docs/guide/ai-agent.md`: cross-linked inbound MCP vs outbound SSH-forwarded AI assistant (`<!-- source: internal/component/cli/sshclient/ai_relay.go -- ChannelTypeAIForward, RegisterAIRelay -->`, `<!-- source: cmd/ze/hub/register_ai.go -- build tag ze_ssh && ze_ai -->`).
+- `docs/guide/command-reference.md`: documented `request ai <prompt>` and `ze cli` `--ai-*` flags with source anchors.
+- `docs/features/ai-first.md`: documented opt-in `ze_ai` SSH-forwarded assistant alongside inbound MCP with source anchors.
+- `docs/architecture/README.md` and `docs/architecture/core-design.md`: added `ai-assistant.md` and `internal/component/ai` seam entries (`7d64a0370d`, `602b4a0622`).
+- `internal/component/ai/README.md`: new subsystem README.
+- `website/changes/fragments/ssh-ai-1-relay-and-agent.md`: new closure news fragment (topic `CLI`, feature `ai-first-design`, pages `docs/features/ai-first.md, docs/guide/ai-agent.md, docs/guide/command-reference.md`).
+- `plan/post-release/features/spec-ssh-ai-2-interactive-tui-and-providers.md`: Commit A clears Spec 1 path citations to bare stem `spec-ssh-ai-1-relay-and-agent` and `| Depends | - |`.
+- `./le doc check hierarchy`: `documentation hierarchy is complete` (exit 0). (`./le doc check all` fails on pre-existing unrelated compile errors and missing anchors outside Spec 1.)
+
+### Deviations from Plan
+- `ze_execute` was hardened from a denylist to a strict read-only allowlist (`show`, `resolve`) plus interactive `[y/N]` confirmation (redacted via `redact.Command`, fail-closed) for eligible `RoleAction` verbs (`clear`, `request`, `create`, `send`, `update`, `cache`, `debug`) after security review (`78bf5123a5`).
+- Functional `.ci` test landed at `test/plugin/ssh-ai-absent-build.ci` (instead of `test/cli/ssh-ai-absent-build.ci`, matching `test/plugin/` suite conventions).
+- `docs/guide/ssh-ai-assistant.md` is omitted from the news fragment `pages:` list because it is not yet listed in `internal/le/site/docsmanifest.go`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `net.Pipe()` test in `ai_relay_test.go` deadlocked on synchronous write | `net.Pipe()` has zero buffering, so client and server sides must run concurrently | Unit test run during Phase 2 | Moved peer reads/writes to concurrent goroutines |
+| approach | `t.Cleanup(wg.Wait)` ran in LIFO order before cancellation cleanup | `t.Cleanup` executes last-in, first-out, so `wg.Wait` must be registered before cancel | Unit test hang/race during Phase 2 | Registered `wg.Wait` cleanup before cancel cleanup |
+| assumption | Expected `sshChannelNetConn.Close()` to return `nil` on peer-closed channel | `golang.org/x/crypto/ssh` channel `Close()` can return `io.EOF` when already closed by peer | Unit test during Phase 3 | Normalized `io.EOF` to `nil` in `sshChannelNetConn.Close()` |
+| approach | `TestAIViewStreamsAndStagesWithoutCommit` asserted raw placeholder text | Candidate echo/masking uses `redact.Placeholder` | Unit test during Phase 4 | Updated assertion to match `redact.Placeholder` |
+| escalation | Initial `ze_execute` used a denylist for mutating/dangerous commands | A denylist misses future side-effecting verbs; only finite read verbs should auto-run while eligible `RoleAction` verbs require interactive `[y/N]` confirmation | Security review after Phase 4 | Replaced with strict read-only allowlist + interactive `[y/N]` confirmation (`78bf5123a5`) |
+| approach | Repeated `"enter"` string literal tripped `goconst` | `internal/component/cli/model.go` holds shared key constants (`keyCtrlC`, `keyCtrlD`, `keyEsc`) | Scoped lint during confirmation fix | Added `keyEnter` constant and replaced literals in CLI view files |
+| approach | `docs/guide/ssh-ai-assistant.md` lacked an index link from `docs/guide/README.md` | `root-reachability` requires guides to be linked from `docs/guide/README.md` | Doc check during Phase 5 | Added link in `docs/guide/README.md` (`63d661abac`) |
+| approach | `stress-repro` was invoked with `"bgp plugin --draft"` | The suite selector for `test/plugin/` drafts is `"plugin --draft"` | `.ci` stress test during Phase 4 | Re-ran with `"plugin --draft"` (80/80 passed) |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| 1. Isolated `charm.land/fantasy` dependency inside opt-in `internal/component/ai/runner` outside `feature-gates.txt` | Done | `76daa07e36`; `cmd/ze/hub/register_ai.go`; `internal/component/plugin/all/all.go`; `internal/le/go/lint/matrix.go` | `all.go` lists `ai` and `ai/yang`, omits `ai/runner` |
+| 2. Laptop `$XDG_CONFIG_HOME/ze/ai.conf` + `ze cli` GNU `--ai-*` flags | Done | `internal/component/cli/client/ai_config.go`; `internal/component/cli/client/main.go` | `0600`, 1 MiB, 8192 token cap |
+| 3. Non-secret `ZE_AI_*` `Setenv` handshake + reverse `ze-ai-forward@ze-software.com` HTTP/SSE relay | Done | `internal/component/cli/sshclient/terminal.go`; `internal/component/cli/sshclient/ai_relay.go`; `internal/component/ssh/ai_forward.go`; `internal/component/ssh/ssh.go` | `parseSessionAIForward` never aborts SSH login |
+| 4. Router-side Fantasy `openaicompat` agent loop + compact 7-tool bridge (staging-only) | Done | `internal/component/ai/runner/register.go`; `runner.go`; `tools.go`; `cmd/ze/hub/view_ai.go` | Read-only auto + `[y/N]` action confirm + permanent refusals |
+| 5. Always-on `request ai <prompt>` YANG module + thin seam + CLI view registration + `Ctrl+C` teardown | Done | `internal/component/ai/yang/ze-ai-cmd.yang`; `seam.go`; `register.go`; `internal/component/cli/register_view_ai.go`; `model_ai.go`; `model_commands.go`; `cmd/ze/hub/session_factory.go`; `view_factory.go` | `cli` imports zero `ai`/`fantasy` |
+| 6. Operator guide with architecture diagram + deterministic fake-LLM tests | Done | `docs/guide/ssh-ai-assistant.md`; `cmd/ze/hub/ai_e2e_test.go`; `internal/component/cli/sshclient/ai_relay_test.go`; `test/plugin/ssh-ai-absent-build.ci` | Matches `docs/architecture/ai-assistant.md` diagram |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestAIConfigLoadAndValidate`, `TestZeCLIAISessionHandshakeAndRelay` | Sends only `ZE_AI_FORWARD`, `ZE_AI_PROVIDER`, `ZE_AI_MODEL` |
+| AC-2 | Done | `TestAIConfigLoadAndValidate`, `TestSetenvValidationRefusesBadMetadata` | Bad client flags fail pre-dial; bad router hints warn without blocking login |
+| AC-3 | Done | `TestZeCLIAISessionHandshakeAndRelay`, `TestRequestAINonInteractiveSurfaceRefusal`, `TestSSHAIEndToEndStagesCandidateWithoutCommit` | Zero router TCP ports; non-interactive surfaces return `InteractiveRequiredError` |
+| AC-4 | Done | `TestCompactToolBridgeOutputCapAndMasking`, `TestHubAIToolBridgeExecuteReadOnlyAllowlist`, `TestHubAIToolBridgeExecuteActionConfirmation`, `TestSSHAIActionCommandRequiresInteractiveConfirm` | Hardened with interactive `[y/N]` confirm for eligible `RoleAction` verbs |
+| AC-5 | Done | `TestCandidateToolsNeverAutoCommit`, `TestAIViewStreamsAndStagesWithoutCommit`, `TestSSHAIEndToEndStagesCandidateWithoutCommit` | Secret leaves masked; diff printed; never commits |
+| AC-6 | Done | `TestSSHAIInterruptAndDisconnectCleansUp`, `TestAIViewCtrlCCancelsWithoutQuitting`, `TestAIViewCloseJoinsWorker`, `TestAIViewConfirmActionApproveDenyAndCancel` | Cancels context, closes channel, joins worker |
+| AC-7 | Done | `TestBuildTag_AI_AbsentBinaryDropsFantasySymbols`, `TestBuildTag_AI_PresentLinksAgent`, `test/plugin/ssh-ai-absent-build.ci` | Zero Fantasy/`runner` symbols when `!ze_ai` |
+| AC-8 | Done | `TestRelayStripsAuthAndPreventsSSRF` | HTTP 400 on malformed/traversal/absolute URL; HTTP 403 on cross-origin redirect |
+| AC-9 | Done | `docs/guide/ssh-ai-assistant.md`, `docs/guide/README.md`, `./le doc check hierarchy` | Diagram and security sections present and source-anchored |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestAIConfigLoadAndValidate` | Done | `internal/component/cli/client/ai_config_test.go`, `TestAIConfigLoadAndValidate` | Exact name |
+| `TestRelayStripsAuthAndPreventsSSRF` | Done | `internal/component/cli/sshclient/ai_relay_test.go`, `TestRelayStripsAuthAndPreventsSSRF` | Exact name |
+| `TestRelayStreamsSSEChunks` | Done | `internal/component/cli/sshclient/ai_relay_test.go`, `TestRelayStreamsSSEChunks` | Exact name |
+| `TestCompactToolBridgeOutputCapAndMasking` | Done | `internal/component/ai/runner/runner_test.go`, `TestCompactToolBridgeOutputCapAndMasking` | Exact name |
+| `TestCandidateToolsNeverAutoCommit` | Done | `internal/component/ai/runner/runner_test.go`, `TestCandidateToolsNeverAutoCommit` | Exact name |
+| `TestAgentStepAndDeadlineCaps` | Done | `internal/component/ai/runner/runner_test.go`, `TestAgentStepAndDeadlineCaps` | Exact name |
+| `TestSetenvValidationRefusesBadMetadata` | Done | `internal/component/ssh/ai_session_test.go`, `TestSetenvValidationRefusesBadMetadata` | Exact name |
+| `TestRequestAINonInteractiveSurfaceRefusal` | Done | `internal/component/ai/seam_test.go`, `TestRequestAINonInteractiveSurfaceRefusal` | Exact name |
+| `TestBuildTag_AI_PresentLinksAgent` | Done | `cmd/ze/hub/build_tag_ai_present_test.go`, `TestBuildTag_AI_PresentLinksAgent` | Exact name |
+| `TestBuildTag_AI_AbsentBinaryDropsFantasySymbols` | Done | `cmd/ze/hub/build_tag_ai_absent_test.go`, `TestBuildTag_AI_AbsentBinaryDropsFantasySymbols` | Exact name |
+| `TestZeCLIAISessionHandshakeAndRelay` | Done | `internal/component/cli/sshclient/ai_relay_test.go`, `TestZeCLIAISessionHandshakeAndRelay` | Exact name |
+| `TestSSHAIEndToEndStagesCandidateWithoutCommit` | Done | `cmd/ze/hub/ai_e2e_test.go`, `TestSSHAIEndToEndStagesCandidateWithoutCommit` | Exact name |
+| `TestSSHAIInterruptAndDisconnectCleansUp` | Done | `internal/component/ssh/ai_session_test.go`, `TestSSHAIInterruptAndDisconnectCleansUp` | Exact name |
+| `TestHubAIToolBridgeExecuteReadOnlyAllowlist` | Done | `cmd/ze/hub/view_ai_test.go`, `TestHubAIToolBridgeExecuteReadOnlyAllowlist` | Added for `ze_execute` allowlist |
+| `TestHubAIToolBridgeExecuteActionConfirmation` | Done | `cmd/ze/hub/view_ai_test.go`, `TestHubAIToolBridgeExecuteActionConfirmation` | Added for `[y/N]` action gate |
+| `TestSSHAIActionCommandRequiresInteractiveConfirm` | Done | `cmd/ze/hub/ai_e2e_test.go`, `TestSSHAIActionCommandRequiresInteractiveConfirm` | Added for E2E `[y/N]` confirm |
+| `TestAIViewConfirmActionApproveDenyAndCancel` | Done | `internal/component/cli/model_ai_test.go`, `TestAIViewConfirmActionApproveDenyAndCancel` | Added for CLI confirm/cancel |
+| `ssh-ai-absent-build` | Done | `test/plugin/ssh-ai-absent-build.ci` | Promoted to `test/plugin/` (80/80 under `stress-repro`) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/ai/{seam.go,register.go,seam_test.go,README.md,yang/doc.go,yang/ze-ai-cmd.yang}` | Done | Always-on zero-Fantasy seam |
+| `internal/component/ai/runner/{register.go,runner.go,tools.go,runner_test.go}` | Done | Opt-in `ze_ai` Fantasy runner |
+| `internal/component/ssh/{ai_forward.go,ai_session_test.go,ssh.go}` | Done | Non-fatal `ZE_AI_*` parser + reverse channel dialer |
+| `internal/component/cli/{register_view_ai.go,model_ai.go,model_ai_test.go,model_commands.go,model.go,model_dashboard.go,register_view_dashboard.go}` | Done | View registration, streaming, confirmation, worker join |
+| `internal/component/cli/sshclient/{ai_relay.go,ai_relay_test.go,terminal.go}` | Done | Reverse SSH relay + pre-shell `Setenv` |
+| `internal/component/cli/client/{ai_config.go,ai_config_test.go,main.go}` | Done | Laptop `ai.conf` + GNU flags |
+| `cmd/ze/hub/{register_ai.go,view_ai.go,view_ai_test.go,ai_e2e_test.go,view_factory.go,session_factory.go,view_web.go,build_tag_ai_present_test.go,build_tag_ai_absent_test.go}` | Done | Hub gating, factory injection, tool bridge, E2E/build-tag tests |
+| `internal/le/go/lint/{matrix.go,parity_test.go}` | Done | `ze_ai` lint flavor coverage |
+| `test/plugin/ssh-ai-absent-build.ci` | Done | Live `!ze_ai` daemon `.ci` test |
+| `docs/guide/ssh-ai-assistant.md` (+ `docs/architecture/ai-assistant.md`, `docs/features/ai-first.md`, `docs/guide/ai-agent.md`, `docs/guide/command-reference.md`, `docs/guide/README.md`, `docs/architecture/README.md`, `docs/architecture/core-design.md`) | Done | Operator guide + cross-links + source anchors |
+
+### Audit Summary
+- **Total items:** 39
+- **Done:** 39
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (recorded in Deviations: `ze_execute` allowlist + `[y/N]` confirmation, and `.ci` path `test/plugin/ssh-ai-absent-build.ci`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Isolated `charm.land/fantasy` dependency outside `feature-gates.txt` | Build-tag & nm test | `76daa07e36` (`go.mod`, `go.sum`, `vendor/` only); `TestBuildTag_AI_AbsentBinaryDropsFantasySymbols` (`cmd/ze/hub/build_tag_ai_absent_test.go`) and `TestBuildTag_AI_PresentLinksAgent` (`cmd/ze/hub/build_tag_ai_present_test.go`) |
+| Laptop `ai.conf` + GNU flags forward non-secret metadata over reverse SSH channel | Unit + SSH integration test | `TestAIConfigLoadAndValidate` (`internal/component/cli/client/ai_config_test.go`), `TestZeCLIAISessionHandshakeAndRelay` (`internal/component/cli/sshclient/ai_relay_test.go`), `TestRelayStripsAuthAndPreventsSSRF`, `TestRelayStreamsSSEChunks` |
+| Air-gapped router runs Fantasy `openaicompat` agent with compact 7-tool bridge and never auto-commits | E2E fake-LLM test | `TestSSHAIEndToEndStagesCandidateWithoutCommit` (`cmd/ze/hub/ai_e2e_test.go`), `TestCandidateToolsNeverAutoCommit` (`internal/component/ai/runner/runner_test.go`), `TestSSHAIActionCommandRequiresInteractiveConfirm` |
+| Always-on `request ai <prompt>` command with clean refusals and `Ctrl+C`/disconnect teardown | Functional `.ci` + unit test | `test/plugin/ssh-ai-absent-build.ci` (80/80 under `stress-repro`), `TestRequestAINonInteractiveSurfaceRefusal`, `TestSSHAIInterruptAndDisconnectCleansUp`, `TestAIViewCtrlCCancelsWithoutQuitting`, `TestAIViewCloseJoinsWorker` |
+| Operator guide carrying architecture diagram | Documentation check | `docs/guide/ssh-ai-assistant.md` (matches `docs/architecture/ai-assistant.md`), linked from `docs/guide/README.md`, `./le doc check hierarchy` exit 0 |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Multi-turn interactive chat overlay (`request ai chat`) | Explicitly scoped to follow-up Spec 2 | `plan/post-release/features/spec-ssh-ai-2-interactive-tui-and-providers.md` |
+| Native `anthropic` and `openai` providers with provider-specific relay headers | Explicitly scoped to follow-up Spec 2 | `plan/post-release/features/spec-ssh-ai-2-interactive-tui-and-providers.md` |
+| Router-side RBAC kill-switch profile attribution and structured `internal/core/audit` AI turn/tool records | Explicitly scoped to follow-up Spec 2 | `plan/post-release/features/spec-ssh-ai-2-interactive-tui-and-providers.md` |
+
 ## Review Gate
 
-### Round 1
+| Field | Value |
+|-------|-------|
+| Artifact | Recorded via `./le spec review record spec plan/post-release/features/spec-ssh-ai-1-relay-and-agent.md verdict CLEAN rounds 1 ...` (hash-pinned over Commit A files; omitted here to avoid self-invalidating the spec hash) |
+| `./le spec review check` | clean (exit 0) — verified immediately after recording |
+| Rounds | 1 (0 BLOCKER, 0 ISSUE, 3 NOTE) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, feature-risk + Go style pass (all 7 questions, 0 peer-reachable panics) + Design documents lens + `/ze-review-spec` |
 
-| Lens | Scope | Finding | Severity | Status |
-|------|-------|---------|----------|--------|
-| | | | | |
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | Round 1 independent review over all 8 Spec 1 commits found 0 BLOCKER and 0 ISSUE (3 NOTEs recorded below) | - | - |
 
-### Round 2
+### Round 1 Notes
+- `NOTE-1` (`spec-ssh-ai-1-relay-and-agent.md`, `## Design documents`): `./le spec design check` flags the quoted `docs/architecture/ai-assistant.md` Facts cell because Phase 0/5 updated the Fact row with pinned `v0.48.6`, `WithAPIKey`, and `~13M net new vendor` after design approval. Record drift only; not a code defect.
+- `NOTE-2` (`internal/component/ai/seam.go` `MaxModelBytes`, `internal/component/cli/sshclient/ai_relay.go` `MaxAIModelBytes`): `128` is defined independently to preserve component import boundaries (`ai` does not import `sshclient`).
+- `NOTE-3` (`docs/architecture/ai-assistant.md`, `plan/post-release/features/spec-ssh-ai-2-interactive-tui-and-providers.md`): Path citations to `plan/post-release/features/spec-ssh-ai-1-relay-and-agent.md` rewritten to bare stem `spec-ssh-ai-1-relay-and-agent` in Commit A.
 
-| Lens | Scope | Finding | Severity | Status |
-|------|-------|---------|----------|--------|
-| | | | | |
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| All 29 added Spec 1 code/test/doc/`.ci` files | Yes | `ls -l` exited 0 on `cmd/ze/hub/{ai_e2e_test.go,build_tag_ai_absent_test.go,build_tag_ai_present_test.go,register_ai.go,view_ai.go,view_ai_test.go,view_factory.go}`, `internal/component/ai/{README.md,register.go,seam.go,seam_test.go,yang/doc.go,yang/ze-ai-cmd.yang,runner/{register.go,runner.go,runner_test.go,tools.go}}`, `internal/component/cli/{model_ai.go,model_ai_test.go,register_view_ai.go,client/{ai_config.go,ai_config_test.go},sshclient/{ai_relay.go,ai_relay_test.go}}`, `internal/component/ssh/{ai_forward.go,ai_session_test.go}`, `docs/{architecture/ai-assistant.md,guide/ssh-ai-assistant.md}`, `test/plugin/ssh-ai-absent-build.ci` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-2 | Laptop `ai.conf` validation, GNU flags, non-fatal `ZE_AI_*` parser | `git grep -n "^func Test"` confirmed `TestAIConfigLoadAndValidate` (`ai_config_test.go`), `TestSetenvValidationRefusesBadMetadata` (`ai_session_test.go`); previously verified green in Spec 1 commits `5ba6166dc1`, `29e7dd0662` |
+| AC-3..AC-6 | Reverse SSH relay, tool bridge, `[y/N]` confirm, staging-only, cancel/close teardown | `git grep -n "^func Test"` confirmed `TestZeCLIAISessionHandshakeAndRelay` (`ai_relay_test.go`), `TestSSHAIEndToEndStagesCandidateWithoutCommit` (`ai_e2e_test.go`), `TestSSHAIActionCommandRequiresInteractiveConfirm` (`ai_e2e_test.go`), `TestHubAIToolBridgeExecuteReadOnlyAllowlist` (`view_ai_test.go`), `TestHubAIToolBridgeExecuteActionConfirmation` (`view_ai_test.go`), `TestAIViewConfirmActionApproveDenyAndCancel` (`model_ai_test.go`), `TestSSHAIInterruptAndDisconnectCleansUp` (`ai_session_test.go`) |
+| AC-7..AC-9 | Compile-out `!ze_ai`, SSRF/redirect guards, operator guide | `TestBuildTag_AI_AbsentBinaryDropsFantasySymbols` (`build_tag_ai_absent_test.go`), `TestBuildTag_AI_PresentLinksAgent` (`build_tag_ai_present_test.go`), `TestRelayStripsAuthAndPreventsSSRF` (`ai_relay_test.go`), `test/plugin/ssh-ai-absent-build.ci`, `./le doc check hierarchy` exit 0 |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Default `!ze_ai` daemon `show version` + `request ai hello world` | `test/plugin/ssh-ai-absent-build.ci` | Read file directly: asserts `show version` exit 0 + `ze`, `request ai hello world` exit 1 + `request ai is unavailable in this build of ze` + `ze_ai` + `-tags "... ze_ai"` |
+| Interactive SSH `ze cli` -> `ze_ai` Fantasy agent -> candidate staging & `[y/N]` confirm | `cmd/ze/hub/ai_e2e_test.go` (`TestSSHAIEndToEndStagesCandidateWithoutCommit`, `TestSSHAIActionCommandRequiresInteractiveConfirm`) | Read `cmd/ze/hub/view_ai.go`, `cmd/ze/hub/session_factory.go`, `internal/component/cli/model_ai.go`, `internal/component/ssh/ai_forward.go`; wired via `all.go` (`ai`, `ai/yang`), `register_ai.go` (`ai/runner`), and `injectViewFactories` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `charm.land/fantasy v0.48.6` vendored in `76daa07e36`; `openaicompat.New` accepts `WithBaseURL`, `WithAPIKey`, `WithHTTPClient` (`internal/component/ai/runner/runner.go`, `fantasyRunner.Run`) |
+| A-2 | confirmed | `vendor/` delta measured at ~13M net new files (`docs/architecture/ai-assistant.md` Facts) and committed in `76daa07e36` |
+| A-3 | confirmed | `newReverseAIChannelDialer` uses `ssh.ContextKeyConn` + `OpenChannel` with zero edits to `vendor/charm.land/ssh` (`internal/component/ssh/ai_forward.go`, `newReverseAIChannelDialer`) |
+| A-4 | confirmed | 7-tool compact bridge verified in `TestCandidateToolsNeverAutoCommit` and `TestSSHAIEndToEndStagesCandidateWithoutCommit` |
+| A-5 | confirmed | Zero router `ai {}` YANG config exists; `internal/component/ai/yang/ze-ai-cmd.yang` is strictly `config false` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/guide/ssh-ai-assistant.md`, `docs/architecture/ai-assistant.md`, `docs/features/ai-first.md`, `docs/guide/ai-agent.md`, `docs/guide/command-reference.md` | `git grep -n "source: "` matched 61 live `<!-- source: ... -->` anchors covering `internal/component/ai/`, `internal/component/ssh/ai_forward.go`, `internal/component/cli/model_ai.go`, `internal/component/cli/register_view_ai.go`, `internal/component/cli/sshclient/ai_relay.go`, `internal/component/cli/client/ai_config.go`, `cmd/ze/hub/register_ai.go`, and `cmd/ze/hub/view_ai.go`; `./le doc check hierarchy` exited 0 | Yes |
+| Spec 1 citers cleared | `docs/architecture/ai-assistant.md` and `plan/post-release/features/spec-ssh-ai-2-interactive-tui-and-providers.md` rewritten to bare stem `spec-ssh-ai-1-relay-and-agent` (`Depends: -` in Spec 2) | Yes |
+| News fragment | `website/changes/fragments/ssh-ai-1-relay-and-agent.md` written with front matter (`topic: CLI`, `feature: ai-first-design`, `pages: docs/features/ai-first.md, docs/guide/ai-agent.md, docs/guide/command-reference.md`) and all six required headings | Yes |
