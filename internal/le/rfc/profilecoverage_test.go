@@ -540,77 +540,55 @@ func lowerLayerRow(rid string) Requirement {
 	}}
 }
 
-// TestLowerLayerWithRecordIsOSVerified checks AC-3 on the figures. Goal: a
-// {lower-layer} row whose tagged unit carries a record that still verifies and
-// proves counts OS verified. Method: one such row through figuresByStem, with
-// the proof set provenRequirements derives from the verdicts, so the predicate
-// is the one that proves a Ze row (R-4). The row stays out of Ze's proven
-// count: a layer under Ze performs it.
-func TestLowerLayerWithRecordIsOSVerified(t *testing.T) {
+// osCarriers is one unit carrier over internal/component/, so a tag there is
+// held by a carrier and a tag anywhere else is not.
+var osCarriers = []Carrier{{Name: "unit", Kind: kindUnit, Tier: tierVerify,
+	Prefix: "internal/component/", Suffix: "_test.go"}}
+
+// TestLowerLayerWithAPositiveTestIsOSVerified checks the ruling of 2026-12-21.
+// Goal: a {lower-layer} row a positive tagged test covers counts OS verified
+// with no discrimination record and no negative test. Method: one such row and
+// one positive tag through figuresByStem, with no verdict at all. The row stays
+// out of Ze's proven count: a layer under Ze performs it.
+func TestLowerLayerWithAPositiveTestIsOSVerified(t *testing.T) {
 	requirements := []Requirement{lowerLayerRow("RFC1-1-1")}
-	verdicts := []DiscriminationVerdict{
-		{Record: DiscriminationRecord{RID: "RFC1-1-1", Route: RouteRevert, Producer: lowerLayerProducer}, State: ProofVerified},
-	}
 	stems := map[string]bool{"rfc1": true}
-	proofs := osProofsOf(verdicts)
-	figures := figuresByStem(requirements, stems, stems, provenRequirements(verdicts), figureEvidence{osProofs: proofs})["rfc1"]
+	tested := osTestedOf([]Tag{{RID: "RFC1-1-1", Polarity: PolarityPositive,
+		File: "internal/component/a/a_test.go"}}, osCarriers, nil)
+	figures := figuresByStem(requirements, stems, stems, nil, figureEvidence{osTested: tested})["rfc1"]
 	if figures.OSVerified != 1 || figures.OSGap != 0 {
 		t.Errorf("OSVerified=%d OSGap=%d, want 1 and 0", figures.OSVerified, figures.OSGap)
 	}
 	if figures.Mandatory.Proven != 0 || figures.Mandatory.Total != 1 {
 		t.Errorf("mandatory = %+v, want 0 proven of 1: OS verified is not proven by Ze", figures.Mandatory)
 	}
-	if !osVerified(&requirements[0], proofs) {
-		t.Error("osVerified refused a lower-layer row with a proving record")
-	}
 }
 
-// TestLowerLayerWithoutRecordIsOSGap checks AC-4. Goal: a {lower-layer} row
-// with no verifying record counts OS testing gap, whether or not a test is
-// tagged. Method: an untagged row with no verdict, and a row whose record
-// proves an UNANNOTATED row so the proof set is not empty.
-func TestLowerLayerWithoutRecordIsOSGap(t *testing.T) {
-	requirements := []Requirement{
-		lowerLayerRow("RFC1-1-1"),
-		{RFC: "rfc1", RID: "RFC1-1-2", Level: levelMust},
-	}
-	verdicts := []DiscriminationVerdict{
-		{Record: DiscriminationRecord{RID: "RFC1-1-2", Route: RouteRevert, Producer: lowerLayerProducer}, State: ProofVerified},
-	}
-	stems := map[string]bool{"rfc1": true}
-	proofs := osProofsOf(verdicts)
-	figures := figuresByStem(requirements, stems, stems, provenRequirements(verdicts), figureEvidence{osProofs: proofs})["rfc1"]
-	if figures.OSVerified != 0 || figures.OSGap != 1 {
-		t.Errorf("OSVerified=%d OSGap=%d, want 0 and 1", figures.OSVerified, figures.OSGap)
-	}
-	if osVerified(&requirements[1], proofs) {
-		t.Error("osVerified answered true for a row no lower layer performs")
-	}
-}
-
-// TestLowerLayerWithANonVerifyingRecordIsNotOSVerified checks R-4. Goal: a
-// tagged {lower-layer} row is OS verified only through DiscriminationVerdict.Proven,
-// so a stale record, one whose unit is gone, an unfounded escape and the
-// verified no-break escape each leave it an OS testing gap. Method: one row per record shape through figuresByStem.
-func TestLowerLayerWithANonVerifyingRecordIsNotOSVerified(t *testing.T) {
+// TestLowerLayerWithoutAPositiveTestIsOSGap checks what does not verify a
+// {lower-layer} row. Goal: no tag, a negative tag alone, a gap tag, a positive
+// tag in a file nothing runs, and a proving record with no tag each leave it an
+// OS testing gap. Method: one row per case through figuresByStem.
+func TestLowerLayerWithoutAPositiveTestIsOSGap(t *testing.T) {
+	const held = "internal/component/a/a_test.go"
+	proving := []DiscriminationVerdict{{Record: DiscriminationRecord{RID: "RFC1-1-1", Route: RouteRevert,
+		Producer: lowerLayerProducer}, State: ProofVerified}}
 	for _, one := range []struct {
-		name  string
-		route string
-		state string
+		name     string
+		tags     []Tag
+		verdicts []DiscriminationVerdict
 	}{
-		{"stale unit", RouteRevert, ProofUnitChanged},
-		{"unit gone", RouteRevert, ProofUnitGone},
-		{"unfounded escape", RouteNoBreak, ProofEscapeUnfounded},
-		{"no-break escape", RouteNoBreak, ProofVerified},
+		{name: "no tag"},
+		{name: "a negative tag alone", tags: []Tag{{RID: "RFC1-1-1", Polarity: PolarityNegative, File: held}}},
+		{name: "a gap tag", tags: []Tag{{RID: "RFC1-1-1", Polarity: PolarityPositive, Gap: true, File: held}}},
+		{name: "a file no carrier claims", tags: []Tag{{RID: "RFC1-1-1", Polarity: PolarityPositive, File: "notes/a_test.go"}}},
+		{name: "another row's tag", tags: []Tag{{RID: "RFC1-1-2", Polarity: PolarityPositive, File: held}}},
+		{name: "a record with no tag", verdicts: proving},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			requirements := []Requirement{lowerLayerRow("RFC1-1-1")}
-			verdicts := []DiscriminationVerdict{
-				{Record: DiscriminationRecord{RID: "RFC1-1-1", Route: one.route, Producer: lowerLayerProducer}, State: one.state},
-			}
 			stems := map[string]bool{"rfc1": true}
-			figures := figuresByStem(requirements, stems, stems, provenRequirements(verdicts),
-				figureEvidence{osProofs: osProofsOf(verdicts)})["rfc1"]
+			figures := figuresByStem(requirements, stems, stems, provenRequirements(one.verdicts),
+				figureEvidence{osTested: osTestedOf(one.tags, osCarriers, nil)})["rfc1"]
 			if figures.OSVerified != 0 || figures.OSGap != 1 {
 				t.Errorf("OSVerified=%d OSGap=%d, want 0 and 1", figures.OSVerified, figures.OSGap)
 			}
@@ -618,34 +596,51 @@ func TestLowerLayerWithANonVerifyingRecordIsNotOSVerified(t *testing.T) {
 	}
 }
 
-// TestLowerLayerRecordBreakingAnotherProducerIsOSGap checks OS verified is
-// about the state Ze installs. Goal: a {lower-layer} row counts OS verified
-// only when the proving record broke the producer its annotation names, so a
-// record that broke some other function, even one in the same file, proves
-// nothing about that state and leaves an OS testing gap. A paired break of the
-// named producer counts. Method: one row per record through figuresByStem.
-func TestLowerLayerRecordBreakingAnotherProducerIsOSGap(t *testing.T) {
-	for _, one := range []struct {
-		name     string
-		record   DiscriminationRecord
-		verified int
-	}{
-		{"another file", DiscriminationRecord{Producer: "internal/plugins/ospf/neighbor.go::sendHello"}, 0},
-		{"another function of the same file", DiscriminationRecord{Producer: "internal/plugins/ospf/ipsec_install.go::removeIPsecSA"}, 0},
-		{"the named producer, paired", DiscriminationRecord{Producer: "internal/plugins/ospf/neighbor.go::sendHello",
-			Paired: []PairedBreak{{Producer: lowerLayerProducer, Break: "x"}}}, 1},
-	} {
-		t.Run(one.name, func(t *testing.T) {
-			requirements := []Requirement{lowerLayerRow("RFC1-1-1")}
-			record := one.record
-			record.RID, record.Route = "RFC1-1-1", RouteRevert
-			verdicts := []DiscriminationVerdict{{Record: record, State: ProofVerified}}
-			stems := map[string]bool{"rfc1": true}
-			figures := figuresByStem(requirements, stems, stems, provenRequirements(verdicts),
-				figureEvidence{osProofs: osProofsOf(verdicts)})["rfc1"]
-			if figures.OSVerified != one.verified || figures.OSGap != 1-one.verified {
-				t.Errorf("OSVerified=%d OSGap=%d, want %d and %d", figures.OSVerified, figures.OSGap, one.verified, 1-one.verified)
-			}
-		})
+// TestAnUnmetAuditVerdictOutranksAPositiveTest: a {lower-layer} row whose audit
+// says its tests are wrong or weak is not OS verified by its tag, and one whose
+// audit says they enforce the requirement is.
+func TestAnUnmetAuditVerdictOutranksAPositiveTest(t *testing.T) {
+	tags := []Tag{{RID: "RFC1-1-1", Polarity: PolarityPositive, File: "internal/component/a/a_test.go"}}
+	for verdict, want := range map[string]bool{VerdictWrong: false, VerdictWeak: false, VerdictEnforced: true} {
+		audits := map[string]Audit{"rfc1": {Verdicts: map[string]any{"RFC1-1-1": map[string]any{"verdict": verdict}}}}
+		if got := osTestedOf(tags, osCarriers, audits)["RFC1-1-1"]; got != want {
+			t.Errorf("verdict %q: tested = %v, want %v", verdict, got, want)
+		}
+	}
+}
+
+// TestOSVerifiedNeedsALowerLayerRow: a positive test of a row Ze's own code
+// performs never makes it OS verified, so it still owes its recorded break.
+func TestOSVerifiedNeedsALowerLayerRow(t *testing.T) {
+	bare := Requirement{RFC: "rfc1", RID: "RFC1-1-2", Level: levelMust}
+	if osVerified(&bare, map[string]bool{"RFC1-1-2": true}) {
+		t.Error("osVerified answered true for a row no lower layer performs")
+	}
+}
+
+// TestOnlyZeRowsOweADiscriminationRecord: the gate asks a recorded break of a
+// tag on a row Ze performs, and none of a tag on a {lower-layer} row, a SHOULD
+// row or a row of an RFC that is not enrolled. `./le rfc discriminate` lists
+// the same tags as unproven.
+func TestOnlyZeRowsOweADiscriminationRecord(t *testing.T) {
+	requirements := []Requirement{
+		{RFC: "rfc1", RID: "RFC1-1-1", Level: levelMust},
+		lowerLayerRow("RFC1-1-2"),
+		{RFC: "rfc1", RID: "RFC1-1-3", Level: levelShould},
+		{RFC: "rfc2", RID: "RFC2-1-1", Level: levelMust},
+	}
+	gated := proofGated(requirements, map[string]bool{"rfc1": true})
+	if len(gated) != 1 || !gated["RFC1-1-1"] {
+		t.Errorf("proofGated = %v, want RFC1-1-1 alone", gated)
+	}
+	status := withoutOSMet(discriminationStatus{
+		Unproven:   []Tag{{RID: "RFC1-1-1"}, {RID: "RFC1-1-2"}},
+		Candidates: []DiscriminationCandidate{{RID: "RFC1-1-2"}, {RID: "RFC1-1-1"}},
+	}, requirements)
+	if len(status.Unproven) != 1 || status.Unproven[0].RID != "RFC1-1-1" {
+		t.Errorf("unproven = %+v, want RFC1-1-1 alone", status.Unproven)
+	}
+	if len(status.Candidates) != 1 || status.Candidates[0].RID != "RFC1-1-1" {
+		t.Errorf("candidates = %+v, want RFC1-1-1 alone", status.Candidates)
 	}
 }

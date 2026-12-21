@@ -428,15 +428,16 @@ rejected by `./le rfc check`.
 | `{not-applicable: why}` | Not applicable to Ze (protocol not implemented, role not played) | Passes. MUST NOT coexist with any test tag |
 | `{gap: why; ref}` | Known, deliberate divergence | Passes. The annotated row is the disclosure: the derived public row lists it under Unmet, and `./le rfc check` refuses it on an enrolled RFC whose `Support` is `-`, because no row exists to list it. Not a place to hide an accident |
 | `{single-polarity: positive\|negative; why}` | Genuinely testable only one way | Requires tags of that polarity only, instead of the usual pair |
-| `{lower-layer: <layer>; <path>.go::<Symbol> ...}` | A layer under Ze performs the behavior, on state Ze installs into it, and Ze's own boundary carries no value to assert | Passes. MUST NOT coexist with any test tag. The reason MUST name the layer and the producer, and `./le rfc check` refuses a producer this tree cannot show |
+| `{lower-layer: <layer>; <path>.go::<Symbol> ...}` | A layer under Ze performs the behavior, on state Ze installs into it, and Ze's own boundary carries no value to assert | Passes. Counts as proven once a `positive` tagged test observes that layer's behavior; that tag owes no discrimination record and no `negative` partner. The reason MUST name the layer and the producer, and `./le rfc check` refuses a producer this tree cannot show |
 | `{feature-declined: "<RFC sentence>"; <path>.go::<Symbol> ...}` | The obligation is conditional on a feature the RFC makes OPTIONAL, and Ze declined it, so the condition is false | Passes. MUST NOT coexist with any test tag. The reason MUST open with the RFC's own sentence making the feature optional, in double quotes, and MUST name the producer that does the narrower thing. `./le rfc check` refuses a quote that is not in `standards/rfc/full/<stem>.txt` and a producer this tree cannot show |
 | `{linux-limit: LL-<ID>; why no Ze code substitutes}` | The obligation binds, but a verified kernel primitive blocks it on Linux | The register entry MUST be `kernel`, `blocks`, `verified`, checked at the shipped kernel version, name the exact requirement in `Blocks`, and carry `Evidence`. No test tag may coexist. The row stays unmet, counted and unproven; each instance owes owner approval before push |
 
 **These are not escape hatches.** If a requirement has no test because nobody wrote one
 yet, that is not `not-applicable` — write the test, or leave the RFC un-enrolled.
-`{not-applicable}`, `{gap}`, `{lower-layer}`, `{feature-declined}` and `{linux-limit}` each FAIL the gate
+`{not-applicable}`, `{gap}`, `{feature-declined}` and `{linux-limit}` each FAIL the gate
 the moment a test tags the requirement (a stale annotation is a lie the ratchet catches).
-The one tag a `{gap}` row accepts is a gap tag.
+The one tag a `{gap}` row accepts is a gap tag. A `{lower-layer}` row accepts a test tag, and
+a positive one makes it OS verified.
 
 **Demonstrate a `{gap}` rather than describe it.** Tag a Go test
 `RFC requirement: <ID> gap -- <claim>` and wrap its assertions of the RFC-correct behavior in
@@ -453,18 +454,18 @@ Worked example: `TestRFC7606Section51MPAttributeEncodedFirst`. Contract:
 order. Does the obligation BIND Ze? If it binds no role Ze fills, the kind is
 `{not-applicable}`, and that label is presumed wrong before you write it. Does a layer
 under Ze actually PERFORM the behavior? If no layer performs it, nothing is met and the
-honest kind is `{gap}`. Does Ze install a value the behavior READS? If it does, the
-requirement owes a TEST asserting that value at the boundary Ze owns, which is what the
-owner ruling of 2026-08-31 demands, and this annotation is refused beside that test.
-Only when the behavior happens below Ze and Ze's own boundary holds nothing to assert is
-this the kind. A conformance rollup ("implement all of this document") never is: it is met
+honest kind is `{gap}`. Does Ze's own code decide the outcome, or does Ze install a value the
+behavior READS? If either holds, the row is Ze's: it carries no annotation, and it owes both
+polarities and a recorded break over that value at the boundary Ze owns. Only when the layer
+decides the outcome and Ze's own boundary holds nothing to assert is this the kind, and the
+row then owes one positive test that observes the layer's behavior on the state Ze installs. A conformance rollup ("implement all of this document") never is: it is met
 by the other rows, not by a layer.
 
 The reason MUST name the LAYER before the `;` and the PRODUCER as `<path>.go::<Symbol>`
 after it, and READ that producer before you name it (why: `ai/rationale/ze-rfc.md`, "Why
 lower-layer names a producer"). A `{lower-layer}` row stays in the
-gated denominator and out of the proven share, so annotating one may not move the
-published percentage by a point.
+gated denominator and counts as OS verified, never as proven by Ze, once its positive test
+exists, so the annotation alone may not move the published percentage by a point.
 
 **When to reach for `{feature-declined}`, and when not to.** Four questions, in this
 order. Is the MUST CONDITIONAL -- "if you do X, do it this way"? An unconditional MUST Ze
@@ -620,6 +621,8 @@ Rules:
 The prose after the polarity is the CLAIM, and no gate can read a sentence. So a tag you
 ADD owes, in the same change, a record of a break under which its own tagged unit goes
 RED. `./le rfc check` refuses a tagged unit that is new against git HEAD and carries none.
+A tag on a `{lower-layer}` row owes none: the kernel or a library decides that behavior,
+so its positive test is the proof (`docs/contributing/rfc-conformance-gates.md`, "OS verified").
 
 | Step | Command | What it does |
 |------|---------|--------------|

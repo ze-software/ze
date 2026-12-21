@@ -277,11 +277,11 @@ func TestProvenBuiltPercentRefusesWhenNothingIsBuilt(t *testing.T) {
 
 // osVerifiedCorpus is one walked RFC, rfc1, whose six MUST rows land as: one
 // Ze proven (a unit test, a verified record), one OS verified (a lower-layer
-// row whose verified record broke the producer its annotation names), three
-// lower-layer rows that are OS testing gaps (a verified no-break escape, a
-// verified kernel-producer escape, a tag with no record) and one unannotated
-// row on a verified no-break escape, a Ze gap. Two rows are proven by the
-// owner rule of 2026-11-13; none of the escaped or unrecorded rows is.
+// row with a positive test and no record), three lower-layer rows that are OS
+// testing gaps (a verified no-break escape and a verified kernel-producer
+// escape with no tag, and a negative tag alone) and one unannotated row on a
+// verified no-break escape, a Ze gap. Two rows are proven by the owner rule of
+// 2026-11-13; none of the others is.
 func osVerifiedCorpus() StemFigures {
 	requirements := []Requirement{
 		{RFC: "rfc1", RID: "RFC1-1-1", Level: levelMust},
@@ -293,32 +293,31 @@ func osVerifiedCorpus() StemFigures {
 	}
 	verdicts := []DiscriminationVerdict{
 		{Record: DiscriminationRecord{RID: "RFC1-1-1", Route: RouteRevert, Producer: "internal/sample/a.go::A"}, State: ProofVerified},
-		{Record: DiscriminationRecord{RID: "RFC1-1-2", Route: RouteRevert, Producer: lowerLayerProducer}, State: ProofVerified},
 		{Record: DiscriminationRecord{RID: "RFC1-1-3", Route: RouteNoBreak, Producer: lowerLayerProducer}, State: ProofVerified},
 		{Record: DiscriminationRecord{RID: "RFC1-1-4", Route: RouteNoBreak, Reason: escapeKernel, Producer: lowerLayerProducer,
 			KernelFunctions: []string{"net/xfrm/xfrm_input.c::xfrm_input"}, LaterRoute: laterPatchedKernel}, State: ProofVerified},
 		{Record: DiscriminationRecord{RID: "RFC1-1-6", Route: RouteNoBreak, Producer: "internal/sample/a.go::A"}, State: ProofVerified},
 	}
 	tags := []Tag{
-		{RID: "RFC1-1-1", File: "internal/component/a/a_test.go"},
-		{RID: "RFC1-1-2", File: "internal/component/a/a_test.go"},
-		{RID: "RFC1-1-5", File: "internal/component/a/a_test.go"},
+		{RID: "RFC1-1-1", Polarity: PolarityPositive, File: "internal/component/a/a_test.go"},
+		{RID: "RFC1-1-2", Polarity: PolarityPositive, File: "internal/component/a/a_test.go"},
+		{RID: "RFC1-1-5", Polarity: PolarityNegative, File: "internal/component/a/a_test.go"},
 	}
 	carriers := []Carrier{{Name: "unit", Kind: kindUnit, Tier: tierVerify, Prefix: "internal/component/", Suffix: "_test.go"}}
 	stems := map[string]bool{"rfc1": true}
-	evidence := figureEvidence{tags: tagsByRID(tags), carriers: carriers, osProofs: osProofsOf(verdicts),
+	evidence := figureEvidence{tags: tagsByRID(tags), carriers: carriers, osTested: osTestedOf(tags, carriers, nil),
 		exclusions: acceptEveryExclusion{}}
 	return figuresByStem(requirements, stems, stems, provenRequirements(verdicts), evidence)["rfc1"]
 }
 
 // TestProvenPercentCountsOSVerifiedRows checks AC-4 and AC-5 on the published
 // percentage: an OS verified MUST row is in its numerator beside the Ze-proven
-// one, and a lower-layer row on the no-break or kernel-producer escape, or
-// with a tag and no record, is in the denominator only.
+// one, and a lower-layer row with an escape and no positive test, or with a
+// negative tag alone, is in the denominator only.
 //
 // Method: osVerifiedCorpus through ImplementedSectionsOf. The percentage must
 // read 2 of 6 (33.3); Ze proven alone reads 1 of 6 (16.7), and counting any
-// escaped or unrecorded row reads more than 2. Ze proven and OS verified stay
+// untested row reads more than 2. Ze proven and OS verified stay
 // apart in the sections, because the MUST bar draws them as two segments.
 func TestProvenPercentCountsOSVerifiedRows(t *testing.T) {
 	figures := osVerifiedCorpus()
@@ -340,7 +339,7 @@ func TestProvenPercentCountsOSVerifiedRows(t *testing.T) {
 	}
 	if percent := got.ProvenPercent(); percent != "33.3" {
 		t.Errorf("ProvenPercent() = %q, want \"33.3\": 2 proven (Ze proven 1, OS verified 1) of the 6 MUST rows "+
-			"Ze and the OS owe; no escaped or unrecorded row is proven", percent)
+			"Ze and the OS owe; no row without a positive test is proven", percent)
 	}
 }
 
@@ -523,7 +522,7 @@ func TestNoPublishedNotOwedRowLacksItsEvidence(t *testing.T) {
 		if osMet(requirement) {
 			continue
 		}
-		if kind := supersededNotOwedKind(requirement, byRID, proven, corpus.evidence.osProofs, reader); kind != "" {
+		if kind := supersededNotOwedKind(requirement, byRID, proven, corpus.evidence.osTested, reader); kind != "" {
 			evidenced[kind]++
 		}
 	}
@@ -549,7 +548,7 @@ func TestNoPublishedNotOwedRowLacksItsEvidence(t *testing.T) {
 // target that excludes the row with evidence reader accepts. A target that is
 // proven (by Ze or OS verified) ends the chain without excluding the row.
 func supersededNotOwedKind(req *Requirement, byRID map[string]*Requirement,
-	proven map[string]bool, osProofs map[string][]string, reader *evidenceReader,
+	proven map[string]bool, osTested map[string]bool, reader *evidenceReader,
 ) string {
 	current := req
 	for range len(byRID) + 1 {
@@ -566,7 +565,7 @@ func supersededNotOwedKind(req *Requirement, byRID map[string]*Requirement,
 		if _, targetMet := rowCounts(target, proven); targetMet {
 			return ""
 		}
-		if osVerified(target, osProofs) {
+		if osVerified(target, osTested) {
 			return ""
 		}
 		if targetLeavesOwedOnTraits(target) {

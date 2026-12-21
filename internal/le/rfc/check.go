@@ -595,15 +595,8 @@ func check(tree string, today time.Time, approvals map[string]string) (CheckRepo
 
 	headRecords, headRecordsKnown := baselineDiscrimination(tree)
 	headRecordBlobs, headRecordBlobsKnown := baselineRecordBlobs(tree, records)
-	gated := map[string]bool{}
-	for i := range collected.Requirements {
-		req := &collected.Requirements[i]
-		if req.Gated() && collected.Enrolled[req.RFC] {
-			gated[req.RID] = true
-		}
-	}
 	obligations := discriminationInput{Verdicts: discrimination,
-		Requirements: collected.Requirements, Gated: gated, Covers: discriminationCovers,
+		Requirements: collected.Requirements, Gated: proofGated(collected.Requirements, collected.Enrolled), Covers: discriminationCovers,
 		HeadCovers: committed.Head, PriorCovers: committed.Prior, PriorKnown: committed.PriorKnown,
 		BacklogCovers: committed.Backlog, BacklogRef: committed.BacklogRef,
 		HeadRecords: headRecords, HeadKnown: headRecordsKnown, Carriers: carriers,

@@ -35,8 +35,8 @@ const (
 	// proves it.
 	owesZeCode = "ze-code"
 	// owesOSTest: a layer under Ze performs the behavior, and a test that
-	// checks it on the state Ze installs is owed, until a proving record
-	// breaks the producer the {lower-layer} annotation names.
+	// checks it on the state Ze installs is owed, until a positive tagged
+	// test covers the row (osVerified).
 	owesOSTest = "os-test"
 )
 
@@ -362,7 +362,7 @@ func (c *priorityCorpus) rowOwes(requirement *Requirement) (string, bool) {
 		return "", false
 	}
 	if osMet(requirement) {
-		if osVerified(requirement, c.evidence.osProofs) {
+		if osVerified(requirement, c.evidence.osTested) {
 			return "", false
 		}
 		return owesOSTest, true

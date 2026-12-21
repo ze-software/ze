@@ -101,7 +101,7 @@ func evaluate(requirements []Requirement, tags []Tag, enrolled map[string]bool) 
 		// A layer under Ze performs an OSMet row, so a tagged test is the test
 		// of that layer on the state Ze installs, never a stale annotation, and
 		// an untested row is an OS testing gap the figures count rather than a
-		// refusal. Its discrimination record decides OS verified (osVerified).
+		// refusal. A positive tag makes the row OS verified (osVerified).
 		if traits.OSMet {
 			continue
 		}

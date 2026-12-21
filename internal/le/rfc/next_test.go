@@ -144,11 +144,11 @@ func TestNextOptionalSectionSeparate(t *testing.T) {
 }
 
 // nextCorpusOf answers a corpus whose one release profile, core, requires
-// rfc1 alone, holding rows, with the proof set and the OS proofs verdicts
-// give, and exclusions judging every not-owed row: the same derivations
+// rfc1 alone, holding rows, with the proof set verdicts give, a positive test
+// of each osTested row, and exclusions judging every not-owed row: the same derivations
 // StemFiguresOf and priorityCorpusOf make, with one figureEvidence read by the
 // figures and by rowOwes alike.
-func nextCorpusOf(rows []Requirement, verdicts []DiscriminationVerdict, exclusions exclusionJudge) *priorityCorpus {
+func nextCorpusOf(rows []Requirement, verdicts []DiscriminationVerdict, exclusions exclusionJudge, osTested ...string) *priorityCorpus {
 	stems := map[string]bool{"rfc1": true}
 	metas := map[string]Meta{"rfc1": {Title: "Title of rfc1", Aggregate: "base", UseCases: []string{"core"}}}
 	profiles := Profiles{
@@ -156,7 +156,11 @@ func nextCorpusOf(rows []Requirement, verdicts []DiscriminationVerdict, exclusio
 		Aggregates: map[string]Aggregate{"base": {Name: "base"}},
 	}
 	proven := provenRequirements(verdicts)
-	evidence := figureEvidence{osProofs: osProofsOf(verdicts), exclusions: exclusions}
+	tested := map[string]bool{}
+	for _, rid := range osTested {
+		tested[rid] = true
+	}
+	evidence := figureEvidence{osTested: tested, exclusions: exclusions}
 	figures := figuresByStem(rows, stems, stems, proven, evidence)
 	return newPriorityCorpus(graph.Build(map[string]graph.Text{"rfc1": {}}), profiles, metas, rows, figures,
 		proven, evidence)
@@ -186,7 +190,7 @@ func nextOwedRows(t *testing.T, report *NextReport) []string {
 // owing a test of the OS behavior, never Ze code, in text and JSON alike; a
 // row an annotation leaves not owed blocks nothing. Method: rfc1 with its Ze
 // row proven, one {feature-declined} row, and one {lower-layer} row with no
-// proving record.
+// test.
 func TestNextNamesAnOSTestingGapAsOwed(t *testing.T) {
 	declined := Requirement{RFC: "rfc1", RID: "RFC1-1-3", Level: levelMust,
 		Annotation: &Annotation{Kind: AnnotationFeatureDeclined, Reason: "the feature is not offered"}}
@@ -227,13 +231,13 @@ func TestNextNamesAnOSTestingGapAsOwed(t *testing.T) {
 // TestNextCompleteOnlyWhenEveryOwedRowIsProven: Goal: Complete holds once the
 // Ze row is Ze proven and the {lower-layer} row OS verified, and a not-owed
 // row does not hold it back. Method: the rows of the OS-gap case, with a
-// proving record that broke the producer the {lower-layer} row names.
+// positive test of the {lower-layer} row.
 func TestNextCompleteOnlyWhenEveryOwedRowIsProven(t *testing.T) {
 	declined := Requirement{RFC: "rfc1", RID: "RFC1-1-3", Level: levelMust,
 		Annotation: &Annotation{Kind: AnnotationFeatureDeclined, Reason: "the feature is not offered"}}
 	rows := []Requirement{{RFC: "rfc1", RID: "RFC1-1-1", Level: levelMust}, lowerLayerRow("RFC1-1-2"), declined}
-	verdicts := []DiscriminationVerdict{nextVerdict("RFC1-1-1", "x.go::f"), nextVerdict("RFC1-1-2", lowerLayerProducer)}
-	report, err := nextCorpusOf(rows, verdicts, acceptEveryExclusion{}).next("core")
+	verdicts := []DiscriminationVerdict{nextVerdict("RFC1-1-1", "x.go::f")}
+	report, err := nextCorpusOf(rows, verdicts, acceptEveryExclusion{}, "RFC1-1-2").next("core")
 	if err != nil {
 		t.Fatalf("next core: %v", err)
 	}
@@ -274,7 +278,7 @@ func TestNextNeverNamesANotEverRow(t *testing.T) {
 // {lower-layer} row OS verified and its Ze row unproven.
 func TestNextNamesAZeGapAsZeCode(t *testing.T) {
 	rows := []Requirement{{RFC: "rfc1", RID: "RFC1-1-1", Level: levelMust}, lowerLayerRow("RFC1-1-2")}
-	report, err := nextCorpusOf(rows, []DiscriminationVerdict{nextVerdict("RFC1-1-2", lowerLayerProducer)}, acceptEveryExclusion{}).next("core")
+	report, err := nextCorpusOf(rows, nil, acceptEveryExclusion{}, "RFC1-1-2").next("core")
 	if err != nil {
 		t.Fatalf("next core: %v", err)
 	}

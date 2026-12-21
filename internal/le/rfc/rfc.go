@@ -281,9 +281,9 @@ func escapeReasonNames() []string { return sortedKeys(escapeReasons) }
 //
 // A test of the OS behavior on the state Ze installs is still owed (owner
 // rule, ai/META-DECISIONS.md "Goal and scope"), so the kind does not bar a
-// tagged test: its trait is OSMet, not BarsTests. A row whose tagged unit
-// carries a proving discrimination record is OS verified, every other one an
-// OS testing gap (osVerified, profilecoverage.go).
+// tagged test: its trait is OSMet, not BarsTests. A row a positive tagged test
+// covers is OS verified, every other one an OS testing gap, and the tag owes no
+// discrimination record (osVerified, profilecoverage.go; proofGated, check_ratchets.go).
 //
 // It is not a softer {not-applicable}. That one says the obligation never bound
 // Ze; this one says it binds, is met, and is not proven BY ZE -- so it stays
@@ -368,7 +368,7 @@ type AnnotationTraits struct {
 	// that rule: it no longer sets any ceiling.
 	CeilingExcluded bool
 	// OSMet says a layer under Ze performs the row's behavior, so a tagged
-	// test checks that layer on the state Ze installs and its proving record
+	// test checks that layer on the state Ze installs, and a positive one
 	// makes the row OS verified rather than proven by Ze (osVerified).
 	OSMet bool
 }

@@ -742,6 +742,30 @@ func checkDiscriminationRatchet(in discriminationInput) []string {
 	return append(errs, discriminationWithdrawnErrors(in, recorded)...)
 }
 
+// proofGated answers the requirement ids whose tags owe a discrimination
+// record: the MUST-level rows of the enrolled RFCs that Ze's own code performs.
+//
+// A row a layer under Ze performs (osMet) is left out. The kernel or a library
+// decides that behavior, so no break of Ze's code can falsify the test, and a
+// positive tagged test is what proves the row (osVerified).
+func proofGated(requirements []Requirement, enrolled map[string]bool) map[string]bool {
+	gated := map[string]bool{}
+	for index := range requirements {
+		requirement := &requirements[index]
+		if !requirement.Gated() {
+			continue
+		}
+		if !enrolled[requirement.RFC] {
+			continue
+		}
+		if osMet(requirement) {
+			continue
+		}
+		gated[requirement.RID] = true
+	}
+	return gated
+}
+
 // owedAgainst answers the tags the tip commit added against one baseline and
 // has not proven.
 //

@@ -80,7 +80,7 @@ func (e *figureEvidence) resolveSupersededDepth(req *Requirement, proven map[str
 		if targetMet {
 			return supersededProven, ""
 		}
-		if osVerified(target, e.osProofs) {
+		if osVerified(target, e.osTested) {
 			return supersededProven, ""
 		}
 		if !osMet(target) && e.excluded(target) {

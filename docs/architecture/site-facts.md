@@ -345,7 +345,7 @@ by `rfc.must_built` for the features Ze ships. `rfc.proven_percent` divides it
 by `rfc.must_kept`, which also includes `rfc.must_not_built` requirements for
 features Ze has yet to build. Only implemented RFCs whose requirement lists
 have been reviewed contribute to these requirement counts. An OS requirement
-on the `no-break` or `kernel-producer` escape counts as an OS testing gap.
+with no positive test counts as an OS testing gap.
 <!-- source: internal/le/site/facts.go -- factsFromRFCLedger -->
 <!-- source: internal/le/rfc/implemented.go -- ImplementedSectionsOf, ImplementedSections.ProvenPercent, ImplementedSections.ProvenBuiltPercent -->
 

@@ -192,16 +192,13 @@ func TestPartialHealthExplainsScopedEvidence(t *testing.T) {
 // TestProofDensityCountsOSVerifiedRows checks AC-4 and AC-5 on the health
 // proof density: its numerator is the published proven count, Ze proven plus
 // OS verified, the same the home card divides, and a lower-layer row with a
-// tag and no record is in its denominator only.
+// negative tag alone is in its denominator only.
 //
 // Method: one walked fixture RFC through collectRFC, whose three MUST rows
-// are one Ze row with a recorded break, one {lower-layer} row whose record
-// broke the producer its annotation names (OS verified), and one {lower-layer}
-// row with a tagged test and no record (an OS testing gap). The density must
-// read 2 / 3: Ze proven alone reads 1 / 3, and the unrecorded row counted
-// reads 3 / 3. A row on the no-break or kernel-producer escape takes the same
-// route as the unrecorded one, through the same figure pass, which
-// rfc.TestProvenPercentCountsOSVerifiedRows drives with both escapes.
+// are one Ze row with a recorded break, one {lower-layer} row with a positive
+// test and no record (OS verified), and one {lower-layer} row with a negative
+// test alone (an OS testing gap). The density must read 2 / 3: Ze proven alone
+// reads 1 / 3, and the gap row counted reads 3 / 3.
 func TestProofDensityCountsOSVerifiedRows(t *testing.T) {
 	root := t.TempDir()
 	const summaryPath = "standards/rfc/short/rfc9999.md"
@@ -223,7 +220,7 @@ func TestProofDensityCountsOSVerifiedRows(t *testing.T) {
 			"A gadget MUST be one when sent. A gizmo MUST be two when sent.\n",
 		"test/plugin/widget.ci": "# RFC requirement: RFC9999-2-1 positive -- a widget is sent as zero\n" +
 			"# RFC requirement: RFC9999-2-2 positive -- the installed gadget is one\n" +
-			"# RFC requirement: RFC9999-2-3 positive -- the installed gizmo is two\n" +
+			"# RFC requirement: RFC9999-2-3 negative -- a gizmo of three is refused\n" +
 			"expect=stdout:contains=OK\n",
 		"internal/sample/widget.go": "package sample\n\nfunc SendWidget(n int) int { return n }\n",
 	} {
@@ -235,14 +232,11 @@ func TestProofDensityCountsOSVerifiedRows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var records []rfc.DiscriminationRecord
-	for _, rid := range []string{"RFC9999-2-1", "RFC9999-2-2"} {
-		records = append(records, rfc.DiscriminationRecord{RID: rid, Polarity: rfc.PolarityPositive,
-			Unit: "test/plugin/widget.ci", Route: rfc.RouteRevert, Producer: producer,
-			Break: "return n -> return 0", Citation: "expect=stdout:contains=OK"})
-	}
+	record := rfc.DiscriminationRecord{RID: "RFC9999-2-1", Polarity: rfc.PolarityPositive,
+		Unit: "test/plugin/widget.ci", Route: rfc.RouteRevert, Producer: producer,
+		Break: "return n -> return 0", Citation: "expect=stdout:contains=OK"}
 	mapped := map[string]string{"2:1": "RFC9999-2-1", "2:2": "RFC9999-2-2", "2:3": "RFC9999-2-3"}
-	if err := rfc.FixtureProof(root, "rfc9999", mapped, records...); err != nil {
+	if err := rfc.FixtureProof(root, "rfc9999", mapped, record); err != nil {
 		t.Fatal(err)
 	}
 	tree := newTree(root)
@@ -257,11 +251,11 @@ func TestProofDensityCountsOSVerifiedRows(t *testing.T) {
 	}
 	if density.get("numerator") != 2 || density.get("denominator") != 3 || metric.Value != "2 / 3" {
 		t.Fatalf("proof density = %v / %v (value %q), want 2 / 3: Ze proven 1 and OS verified 1 of the 3 MUST "+
-			"rows owed, the unrecorded lower-layer row in the denominator only\n%s",
+			"rows owed, the lower-layer row with no positive test in the denominator only\n%s",
 			density.get("numerator"), density.get("denominator"), metric.Value, metric.Detail)
 	}
-	for _, want := range []string{"1 of them are proven by ze, and 1 are performed by the OS with a verified test",
-		"1 are performed by the OS with no verified test yet"} {
+	for _, want := range []string{"1 of them are proven by ze, and 1 are performed by the OS, or by a library, with a positive test",
+		"1 are performed by the OS with no positive test yet"} {
 		if !strings.Contains(metric.Detail, want) {
 			t.Errorf("the detail lacks %q:\n%s", want, metric.Detail)
 		}

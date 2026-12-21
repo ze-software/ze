@@ -387,7 +387,7 @@ func TestStatusPageOrdersByLevel(t *testing.T) {
 // Proof and Evidence cells as the live row.
 //
 // Method: osVerifiedCorpus (implemented_test.go), one Ze proven and one OS
-// verified of six MUST rows, the rest escaped, unrecorded or unproven, through
+// verified of six MUST rows, the rest escaped, untested or unproven, through
 // treeRow, JSON and back. A published count of Ze proven alone reads 1 of 6 on
 // the site while the status page reads 2 of 6.
 func TestAProofCellReadBackFromJSONCountsOSVerifiedRows(t *testing.T) {

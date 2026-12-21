@@ -471,13 +471,12 @@ func densityMetric(rows, unproven []coverageRow, kinds annotationCounts, density
 	var tb textbuf.Buffer
 	detail := tb.Str(sections.ProvenPercent()).
 		Str("% of the ").Int(int64(must.Kept)).
-		Str(" MUST rows ze and the OS owe in the walked RFCs ze implements are proven with a recorded break: a " +
-			"discrimination record that still verifies against this tree. ").
+		Str(" MUST rows ze and the OS owe in the walked RFCs ze implements are proven: by a recorded break that still " +
+			"verifies against this tree where ze performs the row, and by a positive test where the OS does. ").
 		Int(int64(must.ZeProven)).Str(" of them are proven by ze, and ").
-		Int(int64(must.OSVerified)).Str(" are performed by the OS with a verified test (OS verified), whose record " +
-		"broke the state ze installs for that layer. Of the rest, ").
-		Int(int64(must.OSGap)).Str(" are performed by the OS with no verified test yet (a tag alone, a stale record, " +
-		"or a no-break or kernel-producer escape), and ").
+		Int(int64(must.OSVerified)).Str(" are performed by the OS, or by a library, with a positive test of that " +
+		"behavior (OS verified). Of the rest, ").
+		Int(int64(must.OSGap)).Str(" are performed by the OS with no positive test yet, and ").
 		Int(int64(must.ProofPending + must.ExclusionUnchecked + must.NotAssessed + must.NotBuilt)).
 		Str(" are owed by ze and not proven: proof pending ").Int(int64(must.ProofPending)).
 		Str(" (a tagged test and no recorded break yet), exclusion unchecked ").Int(int64(must.ExclusionUnchecked)).
@@ -487,7 +486,8 @@ func densityMetric(rows, unproven []coverageRow, kinds annotationCounts, density
 		Int(int64(must.NotOwed)).Str(" further MUST rows are not owed (not applicable, declined, OS blocked) " +
 		"and are in neither count. Until 2026-10-31 this figure was taken over every MUST row of those RFCs but rollups, " +
 		"annotated rows included, so a row that does not bind ze counted against it; until 2026-11-13 its numerator " +
-		"held the rows ze proves alone, and an OS verified row was counted only in the denominator. ").
+		"held the rows ze proves alone, and an OS verified row was counted only in the denominator; until 2026-12-21 " +
+		"an OS verified row owed a recorded break of the state ze installs as well as its test. ").
 		Int(int64(sections.NotWalked)).Str(" of the ").Int(int64(sections.RFCs)).
 		Str(" RFCs ze implements are not walked yet: their requirement lists are unbounded, so " +
 			"they are left out of every count rather than measured. The gate holds a wider set -- ").Int(int64(sections.MustInspected)).

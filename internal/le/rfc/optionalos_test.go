@@ -15,12 +15,12 @@ func optionalLowerLayerRow(rid string) Requirement {
 
 // TestOptionalLowerLayerRowIsOSVerifiedOrOSGap checks the owner decision of
 // 2026-10-31 on the figures. Goal: a SHOULD {lower-layer} row is split the way
-// a MUST one is, OS verified when a proving record broke the producer its
-// annotation names and an OS testing gap otherwise, into the optional counts
-// only; it is never "not decided", and the gated counts still hold only the
-// gated row. Method: one gated and three optional lower-layer rows through
-// figuresByStem, with records proving the gated row, one optional row through
-// its named producer, and one optional row through another producer.
+// a MUST one is, OS verified when a positive test covers it and an OS testing
+// gap otherwise, into the optional counts only. It is never "not decided", the
+// gated counts still hold only the gated row, and a record on it never makes it
+// proven by Ze. Method: one gated and three optional lower-layer rows through
+// figuresByStem, with a positive test of the gated row and of one optional row,
+// a negative test alone on another, and verified records on two optional rows.
 func TestOptionalLowerLayerRowIsOSVerifiedOrOSGap(t *testing.T) {
 	requirements := []Requirement{
 		lowerLayerRow("RFC1-1-1"),
@@ -28,15 +28,18 @@ func TestOptionalLowerLayerRowIsOSVerifiedOrOSGap(t *testing.T) {
 		optionalLowerLayerRow("RFC1-1-3"),
 		optionalLowerLayerRow("RFC1-1-4"),
 	}
+	const file = "internal/component/a/a_test.go"
+	tested := osTestedOf([]Tag{
+		{RID: "RFC1-1-1", Polarity: PolarityPositive, File: file},
+		{RID: "RFC1-1-2", Polarity: PolarityPositive, File: file},
+		{RID: "RFC1-1-4", Polarity: PolarityNegative, File: file},
+	}, osCarriers, nil)
 	verdicts := []DiscriminationVerdict{
-		{Record: DiscriminationRecord{RID: "RFC1-1-1", Route: RouteRevert, Producer: lowerLayerProducer}, State: ProofVerified},
 		{Record: DiscriminationRecord{RID: "RFC1-1-2", Route: RouteRevert, Producer: lowerLayerProducer}, State: ProofVerified},
-		{Record: DiscriminationRecord{RID: "RFC1-1-4", Route: RouteRevert,
-			Producer: "internal/plugins/ospf/ipsec_install.go::removeIPsecSA"}, State: ProofVerified},
+		{Record: DiscriminationRecord{RID: "RFC1-1-3", Route: RouteRevert, Producer: lowerLayerProducer}, State: ProofVerified},
 	}
 	stems := map[string]bool{"rfc1": true}
-	figures := figuresByStem(requirements, stems, stems, provenRequirements(verdicts),
-		figureEvidence{osProofs: osProofsOf(verdicts)})["rfc1"]
+	figures := figuresByStem(requirements, stems, stems, provenRequirements(verdicts), figureEvidence{osTested: tested})["rfc1"]
 	if figures.OptionalOSVerified != 1 || figures.OptionalOSGap != 2 {
 		t.Errorf("OptionalOSVerified=%d OptionalOSGap=%d, want 1 and 2", figures.OptionalOSVerified, figures.OptionalOSGap)
 	}

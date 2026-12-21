@@ -99,8 +99,8 @@ type StemFigures struct {
 	OSVerified int
 	OSGap      int
 	// OptionalOSVerified and OptionalOSGap split the optional rows a layer
-	// under Ze performs the same way, with the same osVerified predicate and
-	// producer match: a kernel-met row is OS verified or an OS testing gap at
+	// under Ze performs the same way, with the same osVerified predicate: a
+	// kernel-met row is OS verified or an OS testing gap at
 	// every level, never "not owed" (owner, 2026-10-31). They sum to
 	// Optional.Excluded[lower-layer] and change no other count.
 	OptionalOSVerified int
@@ -150,9 +150,8 @@ func (s *StemFigures) MustProven() int { return mustProven(s.Mandatory.Proven, s
 // plus OS verified. A requirement the operating system meets counts as done
 // in every published figure once its test proves it (owner, 2026-11-13), while
 // the MUST bar keeps the two as separate segments, because who performs a row
-// is what the bar shows. A row on the no-break or kernel-producer escape, or a
-// lower-layer row with no proving record, is in neither operand: the escape is
-// published as escaped, never as proven.
+// is what the bar shows. A Ze row on the no-break or kernel-producer escape, and
+// a lower-layer row no positive test covers, are in neither operand.
 func mustProven(zeProven, osVerified int) int { return zeProven + osVerified }
 
 // StemFiguresOf answers both figures, the evidence kinds and the unmet ids of
@@ -177,7 +176,7 @@ func figureEvidenceOf(in *RenderInput) figureEvidence {
 		reader = newEvidenceReader(in.Tree)
 	}
 	return figureEvidence{tags: tagsByRID(in.Tags), carriers: in.Carriers, audits: in.Audits,
-		osProofs: osProofsOf(in.Discrimination), exclusions: reader,
+		osTested: osTestedOf(in.Tags, in.Carriers, in.Audits), exclusions: reader,
 		byRID: indexRequirements(in.Requirements), successors: in.Successors,
 		implemented: implementedStemsOf(in.Metas)}
 }
@@ -231,10 +230,10 @@ type figureEvidence struct {
 	tags     map[string][]Tag
 	carriers []Carrier
 	audits   map[string]Audit
-	// osProofs is osProofsOf over the tree's verdicts: the producers each
-	// proving record broke, by requirement id, which osVerified holds a
-	// {lower-layer} row's named producer against.
-	osProofs map[string][]string
+	// osTested is osTestedOf over the tree's tags: the requirement ids a
+	// positive tagged test covers, which is what makes a {lower-layer} row OS
+	// verified (osVerified).
+	osTested map[string]bool
 	// exclusions judges the evidence of a row an annotation says is not owed
 	// (excluded). It MUST be set whenever a row carries such an annotation:
 	// without it the figures cannot tell an evidenced row from a bare one.
@@ -345,8 +344,8 @@ func (e figureEvidence) excluded(requirement *Requirement) bool {
 //     `{linux-limit}` are never proven by Ze, whatever records their tags
 //     carry. Each leaves the attainable rows only through excluded, so a
 //     not-owed row whose evidence fails its check stays owed.
-//     A `{lower-layer}` row's proving record makes it OS verified instead, at
-//     either level (countOS), a count apart from Ze's proven rows that the
+//     A `{lower-layer}` row's positive tagged test makes it OS verified
+//     instead, at either level (countOS), a count apart from Ze's proven rows that the
 //     published proven count adds back (MustProven), under kindOS.
 //   - `{gap}` and `{partial}` stay in the denominator and are NEVER proven,
 //     whatever records their tags carry: the summary itself says the
@@ -379,7 +378,7 @@ func figuresByStem(requirements []Requirement, stems, walked, proven map[string]
 		if !owed {
 			continue
 		}
-		figures.countOS(requirement, evidence.osProofs)
+		figures.countOS(requirement, evidence.osTested)
 		excluded := evidence.excluded(requirement)
 		excludedKind := ""
 		if excluded {
@@ -419,7 +418,7 @@ func figuresByStem(requirements []Requirement, stems, walked, proven map[string]
 				figures.countKind(kindSuperseded)
 			case met:
 				figures.countKind(evidence.strongestKind(requirement.RID))
-			case osVerified(requirement, evidence.osProofs):
+			case osVerified(requirement, evidence.osTested):
 				figures.countKind(kindOS)
 			}
 		} else {
@@ -439,7 +438,7 @@ func figuresByStem(requirements []Requirement, stems, walked, proven map[string]
 // OptionalOSGap), and leaves every other row alone. One predicate serves both
 // levels, so a kernel-met row is split the same way at every level (owner,
 // 2026-10-31).
-func (s *StemFigures) countOS(requirement *Requirement, proofs map[string][]string) {
+func (s *StemFigures) countOS(requirement *Requirement, tested map[string]bool) {
 	if !osMet(requirement) {
 		return
 	}
@@ -447,7 +446,7 @@ func (s *StemFigures) countOS(requirement *Requirement, proofs map[string][]stri
 	if requirement.Gated() {
 		verified, gap = &s.OSVerified, &s.OSGap
 	}
-	if osVerified(requirement, proofs) {
+	if osVerified(requirement, tested) {
 		*verified++
 		return
 	}
@@ -622,37 +621,54 @@ func osMet(requirement *Requirement) bool {
 	return known && traits.OSMet
 }
 
-// osVerified answers whether a row a layer under Ze performs is OS VERIFIED:
-// a tagged unit covering it carries a record that still verifies and proves,
-// and that record broke the producer the row's annotation names.
+// osVerified answers whether a row a layer under Ze performs is OS VERIFIED: a
+// positive tagged test shows that layer doing what the requirement says, on
+// the state Ze installs.
 //
-// proofs is osProofsOf over the tree's verdicts, so the predicate is
-// DiscriminationVerdict.Proven, the one that proves a Ze row (spec R-4): a
-// tag alone, a stale record or the no-break escape leaves an OS testing gap.
-// The producer match is what makes the proof about the state Ze installs: the
-// annotation names the function installing it, and a red observed by breaking
-// any other function, in the same file or not, proves a different fact.
-func osVerified(requirement *Requirement, proofs map[string][]string) bool {
+// tested is osTestedOf over the tree's tags. No discrimination record is asked
+// for, because the behavior is the kernel's or a library's: no line of Ze's
+// decides it, so breaking Ze cannot falsify it. The negative polarity is not
+// asked for either (Thomas, 2026-12-21: a positive proof on the kernel or on
+// Go is enough). A gap tag, or a negative tag alone, leaves an OS testing gap.
+func osVerified(requirement *Requirement, tested map[string]bool) bool {
 	if !osMet(requirement) {
 		return false
 	}
-	return slices.Contains(proofs[requirement.RID], requirement.Annotation.Producer)
+	return tested[requirement.RID]
 }
 
-// osProofsOf answers, by requirement id, every producer a proving verdict
-// broke: the record's own and each paired break's, since the red was observed
-// with all of them applied together.
-func osProofsOf(verdicts []DiscriminationVerdict) map[string][]string {
-	out := map[string][]string{}
-	for index := range verdicts {
-		verdict := &verdicts[index]
-		if !verdict.Proven() {
+// osTestedOf answers the requirement ids a positive tagged test covers.
+//
+// A tag in a file no carrier claims is skipped, because nothing runs that
+// file, and a gap tag is skipped, because it shows the obligation unmet. A row
+// whose recorded audit verdict says it is unmet, or that its tests are weak, is
+// left out whatever its tags say: no recorded break stands behind such a test, so a reviewer who judged it
+// wrong is the only other reader of it.
+func osTestedOf(tags []Tag, carriers []Carrier, audits map[string]Audit) map[string]bool {
+	out := map[string]bool{}
+	for index := range tags {
+		tag := &tags[index]
+		if tag.Gap {
 			continue
 		}
-		rid := verdict.Record.RID
-		out[rid] = append(out[rid], verdict.Record.Producer)
-		for _, paired := range verdict.Record.Paired {
-			out[rid] = append(out[rid], paired.Producer)
+		if tag.Polarity != PolarityPositive {
+			continue
+		}
+		if _, held := CarrierFor(tag.File, carriers); !held {
+			continue
+		}
+		out[tag.RID] = true
+	}
+	for _, audit := range audits {
+		for rid := range audit.Verdicts {
+			verdict, held := audit.Verdict(rid)
+			if !held {
+				continue
+			}
+			value := verdictValue(verdict)
+			if auditVerdictUnmet(value) || value == VerdictWeak {
+				delete(out, rid)
+			}
 		}
 	}
 	return out

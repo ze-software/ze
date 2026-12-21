@@ -19,6 +19,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -906,4 +907,35 @@ func discriminationStatusOf(tree, selector, report string,
 		return discriminationStatus{}, err
 	}
 	return status, nil
+}
+
+// owedDiscriminationStatus answers discriminationStatusOf less the tags that
+// owe no record, which needs the requirement rows of the whole corpus.
+func owedDiscriminationStatus(tree, selector, report string,
+	selected func(rid string) bool) (discriminationStatus, error) {
+	status, err := discriminationStatusOf(tree, selector, report, selected)
+	if err != nil {
+		return discriminationStatus{}, err
+	}
+	collected, err := Collect(tree)
+	if err != nil {
+		return discriminationStatus{}, err
+	}
+	return withoutOSMet(status, collected.Requirements), nil
+}
+
+// withoutOSMet drops from the unproven tags, and from the breaks proposed for
+// them, every row a layer under Ze performs: such a tag owes no record
+// (proofGated), so listing it would send the author to take one.
+func withoutOSMet(status discriminationStatus, requirements []Requirement) discriminationStatus {
+	met := map[string]bool{}
+	for index := range requirements {
+		if osMet(&requirements[index]) {
+			met[requirements[index].RID] = true
+		}
+	}
+	status.Unproven = slices.DeleteFunc(status.Unproven, func(tag Tag) bool { return met[tag.RID] })
+	status.Candidates = slices.DeleteFunc(status.Candidates,
+		func(candidate DiscriminationCandidate) bool { return met[candidate.RID] })
+	return status
 }

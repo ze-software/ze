@@ -594,8 +594,8 @@ built, because its traits say unmet (`openSectionOf`). The per-RFC data files, `
 `/quality/health/` all read the sections that follow from it. A
 `{lower-layer}` row is not judged there: it moves to the OS sections, which
 stay in the MUST bar, so the annotation alone cannot raise the published
-percentage: the row counts as proven only once a record proves it OS verified
-(see "OS verified"), and its layer path stays the ratchet's to judge. `TestNoPublishedNotOwedRowLacksItsEvidence`
+percentage: the row counts as proven only once a positive test makes it OS
+verified (see "OS verified"), and its layer path stays the ratchet's to judge. `TestNoPublishedNotOwedRowLacksItsEvidence`
 holds the published not-owed count of each kind to the rows whose evidence
 passes, on this checkout's corpus.
 
@@ -722,8 +722,8 @@ annotation a row can be proven under, and only by a verifying record on its
 one side. A `{not-applicable}`,
 `{lower-layer}`, `{feature-declined}` or `{linux-limit}` row is never proven by Ze,
 whatever records its tags carry, so annotating a row cannot raise its figure; a
-proving record on a `{lower-layer}` row, at any level, counts it OS verified
-instead, a count apart (see "OS verified"). A `{gap}`
+positive tagged test of a `{lower-layer}` row, at any level, counts it OS
+verified instead, a count apart (see "OS verified"). A `{gap}`
 or `{partial}` row stays in and is never proven either, because the summary
 itself says the obligation is unmet: that is what keeps a requirement only
 unreached code meets at 0%.
@@ -850,9 +850,8 @@ built). A row not owed (not
 applicable, declined, OS blocked) is on neither side. A row the OS performs is
 always in the denominator, and in the numerator once it is OS verified: a
 requirement the operating system meets counts as done in every published
-figure once its test proves it (owner, 2026-11-13). An OS testing gap, which
-holds a row on the `no-break` or `kernel-producer` escape and a row with a tag
-and no record, stays out of every numerator. Ze proven and OS verified stay
+figure once its test proves it (owner, 2026-11-13). An OS testing gap, a
+row no positive test covers, stays out of every numerator. Ze proven and OS verified stay
 separate sections, and the MUST bar draws them as separate segments, because
 who performs a row is what the bar shows. Every published proven count reads
 the same sum: the home card (`rfc.proven`, `rfc.proven_percent`, and
@@ -1028,7 +1027,7 @@ the requirements where that boundary carries nothing the behavior reads, so no
 value of Ze's exists to assert. Sixteen RFC 4302 obligations are the case it was added
 for: Linux XFRM builds every AH packet, and no field of the SA Ze installs
 decides that the RESERVED field is zero. The owner rule still asks for a test
-that checks the OS behaviour on the state Ze installs, and until one is proven
+that checks the OS behaviour on the state Ze installs, and until one exists
 the row is an OS testing gap, never proof pending or not built (below, "OS
 verified").
 
@@ -1083,28 +1082,38 @@ second marker beside the one already there.
 
 ### OS verified
 
-A gated `{lower-layer}` row is OS VERIFIED when a tagged unit covering it
-carries a discrimination record that still verifies and is a proof rather than
-the `no-break` escape: the same `DiscriminationVerdict.Proven` predicate that
-proves a row of Ze's own (`osVerified`, `internal/le/rfc/profilecoverage.go`).
-A tag with no record, a stale record and the escape each leave it an OS
-TESTING GAP. The record is made by `./le rfc record` like any other: the break
-is to the state Ze installs, and the test that goes red is the one reading
-what the layer below did with it.
+A gated `{lower-layer}` row is OS VERIFIED when a positive
+`RFC requirement:` tag covers it, in a file a carrier claims (`osVerified`,
+`osTestedOf`, `internal/le/rfc/profilecoverage.go`). A row with no tag, with a
+negative tag alone or with a gap tag is an OS TESTING GAP, and so is a tested
+row whose recorded audit verdict says the obligation is unmet
+(`auditVerdictUnmet`) or its tests are `weak`: the test is the whole proof here, so a reviewer who
+judged it wrong outranks the tag.
 
-The record must also break the producer the annotation names: its own
-producer, or one of its paired breaks, is the annotation's `path::Symbol`
-exactly. A record that broke any other function, in the same file or not,
-proves a different fact, and the row stays an OS testing gap (`osProofsOf`,
-`TestLowerLayerRecordBreakingAnotherProducerIsOSGap`). A break that removes
-the installed state outright reddens any test that reads kernel output, so a
-red alone does not show that Ze's state decides the outcome. Where Ze's state
-truly decides nothing, the honest record is the `kernel-producer` escape,
-which proves nothing, so the row stays an OS gap.
-<!-- source: internal/le/rfc/profilecoverage.go -- osVerified, osProofsOf -->
+No discrimination record is asked for. The kernel or the library decides the
+behavior, so breaking Ze's code cannot falsify the test: it either changes
+nothing or removes the setup. `./le rfc check` therefore bills no record for a
+tag on such a row (`proofGated`), and `./le rfc discriminate` does not list it
+as unproven. A record the row already carries still has to verify.
+
+The test does the proving, so it owes three things a reader checks:
+
+- It reaches the behavior through the Ze code the annotation names, on the
+  kernel or library version Ze ships.
+- It observes the behavior itself: the packet sent, the packet dropped, the
+  certificate refused. Reading back the state Ze installed is not enough
+  unless that state is what the requirement is about.
+- A test that expects silence (a drop, an ignored option) also shows in the
+  same run that the path was alive, for example that a valid packet is
+  answered. Otherwise an interface that is down passes it.
+
+The negative polarity is written where it can be checked, and its absence does
+not hold the row back.
+<!-- source: internal/le/rfc/profilecoverage.go -- osVerified, osTestedOf, figureEvidenceOf -->
+<!-- source: internal/le/rfc/check_ratchets.go -- proofGated -->
 
 A SHOULD or MAY `{lower-layer}` row is split the same way, by the same
-predicate and the same producer match: a kernel-met row is OS verified or an
+predicate: a kernel-met row is OS verified or an
 OS testing gap at every level, never "not owed", which holds only the rows that
 do not bind Ze (not applicable, declined, OS blocked).
 
@@ -1117,7 +1126,7 @@ optional one is in none of the intent counts. A gated OS-verified row is done
 all the same, so every published proven count holds it beside the Ze-proven
 rows, and the Evidence cell lists it under `os` (see "Coverage figures"). One
 shipped kernel (`internal/appliance/kernel.version`) is
-the only OS a record speaks for, so no count has a per-version split.
+the only OS a test speaks for, so no count has a per-version split.
 <!-- source: internal/le/rfc/profilecoverage.go -- countOS -->
 
 An `{intent}` marker on a `{lower-layer}` row is refused: the kernel already
@@ -1977,7 +1986,7 @@ the MUST bar that holds owed work. Each uncovered row names what it owes
 (`owes` in the JSON, `rowOwes`): a row in proof pending, exclusion unchecked,
 not assessed or not built owes Ze code (`ze-code`, printed under `uncovered`), and an OS
 testing gap, a
-`{lower-layer}` row with no proving record that broke its named producer,
+`{lower-layer}` row no positive test covers,
 owes a test of the OS behavior on the state Ze installs (`os-test`, printed
 under `OS testing gap`). A row in the not-owed section (not applicable,
 declined, OS blocked) is never uncovered and blocks nothing, and neither is a
@@ -2888,7 +2897,9 @@ opt-out wearing a closed vocabulary, and both halves are checked.
 `kernel-producer` is the one reason whose break exists, just not in this
 repository: a kernel carrying one patch that breaks a `kernel-functions` entry would turn
 the unit red. That is why every such record also names `later-route:
-patched-kernel`, and why it publishes as escaped, never as proven. The route
+patched-kernel`, and why a row Ze's code owes publishes as escaped, never as
+proven. A `{lower-layer}` row needs no such record: its positive test proves it
+("OS verified"). The route
 that would replace it is designed in
 `plan/post-release/kernel/spec-rfc-kernel-patch-discrimination-route.md`, and
 its population is every record carrying this reason. The checks are
@@ -3109,6 +3120,7 @@ check counts it across its findings.
 
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
+| A requirement the kernel or a library meets for Ze counts as proven once a positive test shows that behavior. The negative test is accepted as missing where it cannot be checked. In his words: "Yes, if we can prove the positive on the kernel or go, we will accept that we can not check the negative and mark it as valid". | Asking such a row for a recorded break of Ze's code, a patched kernel or a changed library before it counts. Counting one that has no positive test. Applying this to a requirement Ze's own code performs. | plan/records/ruling-positive-test-proves-lower-layer-requirement.md | 2026-12-21 |
 | A commit whose shipped Go code starts to follow an RFC that no profile lists waits until Thomas brings that RFC into a profile, or decides that it stays out of scope. In his words: "I will go with B but with an escape hatch where I can decide to not bring it in scope". | Letting such a commit through on a record an author or an agent wrote. Recording the out-of-scope decision anywhere but from his own terminal. Holding a commit for an RFC the shipped code already cited. | plan/records/ruling-new-rfc-waits-for-scope.md | 2026-12-21 |
 
 ## What the ratchets cannot see

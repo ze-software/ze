@@ -441,8 +441,8 @@ or release-profile RFC list.
   REQUIRED) of every declared RFC covered before release, except a requirement
   the operating system blocks because Linux cannot provide its primitive, and
   work moves from root RFCs to leaves, except where a leaf updates a root's
-  requirements. A requirement counts as covered only when a recorded break
-  proved its test goes red. Optional requirements (SHOULD, SHOULD NOT,
+  requirements. A requirement Ze's own code performs counts as covered
+  only when a recorded break proved its test goes red. Optional requirements (SHOULD, SHOULD NOT,
   RECOMMENDED, NOT RECOMMENDED, MAY, OPTIONAL) are reported as a second figure
   and improved after mandatory coverage reaches 100%. RFCs no release profile
   declares wait until after the first release.
@@ -516,24 +516,21 @@ or release-profile RFC list.
   the condition. A section heading that names the declined feature scopes every
   obligation under it the same way (RFC 8907 "CHAP", RFC 9915 "DUID-LLT"),
   with the same evidence that Ze never uses the feature.
-- A requirement the operating system meets on Ze's behalf still owes a test
-  that checks the OS behaviour on the state Ze installs. Until that test
-  exists, the requirement is recorded as a gap in testing, never as a gap in
-  correctness. Once that test proves it, the requirement counts as done in
-  every published figure, the same as one Ze's own code meets, unless a rule
-  here names a reason to keep it out.
+- A requirement the operating system or a library Ze ships meets on Ze's behalf
+  still owes a test that checks that behaviour on the state Ze installs. Until
+  that test exists, the requirement is recorded as a gap in testing, never as a
+  gap in correctness. A positive test of the behaviour proves it: the
+  requirement then counts as done in every published figure, the same as one
+  Ze's own code meets, unless a rule here names a reason to keep it out. No
+  recorded break is asked for, and a negative test that cannot be checked is
+  accepted as missing.
 - A requirement the operating system blocks, because Linux cannot provide the
   primitive it needs and a verified limit entry shows it, is reported in a
   section of its own as a limit of the kernel. It is not missing coverage in
   Ze's code, so it never counts against Ze's mandatory coverage or holds a
   release.
-- A requirement the Linux kernel produces from the packet alone, where no state
-  Ze installs decides the outcome, takes the `kernel-producer` escape and is
-  published as escaped, never as proven. Its record notes that a patched-kernel
-  proof could prove it later, and that route is planned in a kernel spec of its
-  own.
-- The tests of an RFC MUST prove that the code obeys it and that the test would
-  notice if it stopped. The positive test proves Ze does what the clause
+- The tests of an RFC MUST that Ze's own code performs prove that the code
+  obeys it and that the test would notice if it stopped. The positive test proves Ze does what the clause
   requires, in the case the clause describes, observed where the behaviour
   shows: the bytes on the wire, the state installed, the message refused. The
   negative test proves the behaviour is tied to the clause's condition and is

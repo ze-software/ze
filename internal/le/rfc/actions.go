@@ -216,7 +216,7 @@ var actions = leaction.New(area,
 	leaction.Action{Verb: "tree", Does: doesReport, Summary: "print the RFC dependency tree with its section counts",
 		Why: "print the dependency graph of the RFC texts roots to leaves: one row per RFC or draft with its " +
 			"level, aggregate, builds-on and updated-by edges, and its section counts: the MUST bar (Ze proven " +
-			"by a recorded break, OS verified, Proof pending (a tagged test and no recorded break yet), OS testing gap, " +
+			"by a recorded break, OS verified (a positive tagged test of the kernel or library that performs the row), Proof pending (a tagged test and no recorded break yet), OS testing gap, " +
 			"Exclusion unchecked (a not-owed claim whose evidence fails its check), Not assessed (no tagged test " +
 			"covers the row, so nothing yet says whether Ze meets it), Not built (the summary or the " +
 			"audit says unmet), and their sum, the MUST rows kept), the MUST rows not owed by annotation kind, the " +
@@ -415,7 +415,7 @@ func discriminateAnswer(args leaction.Arguments) (any, int) {
 		leaction.ReportError(err)
 		return nil, 2
 	}
-	status, err := discriminationStatusOf(tree, selector, args.One(keyReport), selected)
+	status, err := owedDiscriminationStatus(tree, selector, args.One(keyReport), selected)
 	if err != nil {
 		leaction.ReportError(err)
 		return nil, 2
@@ -600,8 +600,8 @@ func profileCandidates() []leaction.Candidate {
 		return nil
 	}
 	profiles, _, err := LoadProfiles(tree)
+	// refuse-by-default: guards leaction.ValueSource -- a completion has no error channel, and no candidate is its refusal
 	if err != nil {
-		// refuse-by-default: guards leaction.ValueSource -- a completion has no error channel, and no candidate is its refusal
 		return nil
 	}
 	out := make([]leaction.Candidate, 0, len(profiles.UseCases)+len(profiles.Aggregates))

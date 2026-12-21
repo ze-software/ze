@@ -90,10 +90,9 @@ type ImplementedSections struct {
 // A row not owed (not applicable, declined, OS blocked) is in neither side:
 // it does not bind Ze, so it is no part of what Ze could prove. A row the OS
 // performs is owed by the stack, so it is always in the denominator, and it is
-// in the numerator once its record proves it (OS verified): a requirement the
+// in the numerator once a positive test covers it (OS verified): a requirement the
 // OS meets counts as done once its test proves it (owner, 2026-11-13). An OS
-// testing gap, which covers a row on the no-break or kernel-producer escape,
-// stays out of the numerator.
+// testing gap stays out of the numerator.
 //
 // It carries no guard for an empty population because ImplementedSectionsOf
 // refuses to answer with one, so a caller cannot hold one whose Kept is zero.

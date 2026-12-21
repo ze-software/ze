@@ -521,10 +521,10 @@ Ze proven plus OS verified, the numerator the home card divides) over the MUST
 rows Ze and the OS owe (Ze proven, OS verified, proof pending, OS testing gap,
 exclusion unchecked, not assessed and not built). It counts a row as Ze proven only where a discrimination
 record still verifies on a walked summary, and a row a layer under Ze performs
-as OS verified only where such a record broke the producer its annotation
-names; the detail states the two apart. A tag pair no record proves adds
-nothing, and a lower-layer row with a tag and no record, or on the `no-break`
-or `kernel-producer` escape, is an OS testing gap, in the denominator only.
+as OS verified where a positive tagged test covers it, with no record; the
+detail states the two apart. A tag pair no record proves adds nothing to a row
+Ze performs, and a lower-layer row with no positive test is an OS testing gap,
+in the denominator only.
 Until 2026-11-13 the numerator was Ze proven alone (owner ruling of that day:
 a requirement the OS meets counts as done in every published figure once its
 test proves it). A row not owed (not

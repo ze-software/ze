@@ -410,11 +410,11 @@ func TestEveryWideRowPublishesItsOwnProofPartition(t *testing.T) {
 
 // TestProofCellCountsOSVerifiedRows checks AC-4 and AC-5 on the status page
 // Proof cell: N counts the OS verified MUST row beside the Ze-proven one, and
-// no escaped or unrecorded lower-layer row.
+// no lower-layer row without a positive test.
 //
 // Method: osVerifiedCorpus (implemented_test.go), whose six MUST rows hold one
 // Ze proven and one OS verified. The cell must read 2 of 6; Ze proven alone
-// reads 1 of 6, and an escape counted as proven reads more than 2.
+// reads 1 of 6, and an untested row counted as proven reads more than 2.
 func TestProofCellCountsOSVerifiedRows(t *testing.T) {
 	figures := osVerifiedCorpus()
 	if cell := proofCell(figures); cell != "2 of 6 MUST proven" {
@@ -433,8 +433,8 @@ func TestProofCellCountsOSVerifiedRows(t *testing.T) {
 // Method: osVerifiedCorpus, whose Ze-proven row carries a unit tag and whose
 // OS verified row carries one too. The cell must read `unit 1, os 1`: an OS
 // verified row counted under its test's kind would read `unit 2`, and one left
-// out would read `unit 1` beside a Proof numerator of 2. The escaped and
-// unrecorded rows, one of them tagged, appear under no kind.
+// out would read `unit 1` beside a Proof numerator of 2. The rows
+// with no positive test, one of them tagged negative, appear under no kind.
 func TestEvidenceKindsSumToTheProofNumerator(t *testing.T) {
 	figures := osVerifiedCorpus()
 	if cell := evidenceCell(figures); cell != "unit 1, os 1" {
