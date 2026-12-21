@@ -584,7 +584,7 @@ func ifaceTunnelRestartCheck08(ctx context.Context, p *sdk.Plugin) error {
 func ifaceVerbs08(ctx context.Context, p *sdk.Plugin) error {
 	name := "zetest0"
 	defer command08(context.Background(), p, "delete interface name "+name) //nolint:errcheck // best-effort cleanup
-	for _, command := range []string{"create interface dummy name zetest0", "create interface zetest0 address 10.99.0.1/24"} {
+	for _, command := range []string{"create interface dummy name zetest0", "create interface name zetest0 address 10.99.0.1/24"} {
 		if _, err := requireDone08(ctx, p, command); err != nil {
 			return err
 		}

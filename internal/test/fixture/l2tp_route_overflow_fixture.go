@@ -379,7 +379,7 @@ func (state *routeOverflowObservation) unchanged(before []redistevents.RouteChan
 
 func routeOverflowDiagnostics(ctx context.Context, plugin *sdk.Plugin, original routeOverflowAssignment) error {
 	var errorsAnswer any
-	raw, err := requireDone08(ctx, plugin, "show errors source l2tp")
+	raw, err := requireDone08(ctx, plugin, "show errors | limit source l2tp")
 	if err != nil {
 		return err
 	}

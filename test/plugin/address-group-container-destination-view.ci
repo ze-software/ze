@@ -14,7 +14,7 @@
 #           wildcard or proof of a blocked port, or failing to reflect live
 #           generation advances in `show doctor`.
 
-option=needs-linux:caps=net-admin
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
 option=exclusive:group=container
 option=timeout:value=90s
 
