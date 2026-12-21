@@ -7,7 +7,8 @@ examples for every feature, see [guide/configuration.md](guide/configuration.md)
 
 Ze uses a JUNOS-like hierarchical format. YANG-driven parsing: each config
 node's type (leaf, leaf-list, container, list) determines how it is parsed.
-Unknown keys are rejected with a suggestion for the closest valid key. A key ze
+Unknown keys are rejected with a suggestion for the closest valid key, or with
+the keys the block accepts when none is close. A key ze
 once accepted and has since retired is rejected with the spelling that replaces
 it: `plugin`, `attach`, `process`, and `exabgp` point to `bus` endpoints and
 participant `bus` blocks, and `certificate-fingerprint` becomes

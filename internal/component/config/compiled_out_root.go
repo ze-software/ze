@@ -21,7 +21,8 @@ import (
 // compiles). That holds at the top level (`bgp`, `mrt`) and below it, where a
 // gated plugin owns a nested root (`fib vpp`, `environment bmp`). Any other
 // name is a keyword no build of ze knows, and gets UnknownKeywordHint: a
-// retired keyword's replacement or the closest valid keyword.
+// retired keyword's replacement, the closest valid keyword, or the keywords
+// valid there.
 //
 // parent holds the keywords from the top level down, list keys left out, the
 // form the table's roots take; a path that crosses a list matches no root, so

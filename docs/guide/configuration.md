@@ -19,7 +19,7 @@ Ze uses a JUNOS-like hierarchical configuration format.
 <!-- source: internal/component/config/tokenizer.go -- tokenizer.scan -->
 <!-- source: internal/component/cli/editor.go -- Editor.stampedWorkingContent -->
 
-Indentation is not significant. Unknown keys are rejected with a suggestion for the closest valid key.
+Indentation is not significant. Unknown keys are rejected with a suggestion for the closest valid key, or with the keys the block accepts when none is close.
 
 A block written twice, such as two `filter { ... }` blocks, is read as one.
 A list both blocks set, such as `filters [ a b ]` and then `filters [ b c ]`,
@@ -6090,7 +6090,7 @@ Validate a configuration file without starting ze:
 ze config validate myconfig.conf
 ```
 
-Unknown keys are rejected with a suggestion for the closest valid key.
+Unknown keys are rejected with a suggestion for the closest valid key, or with the keys the block accepts when none is close.
 
 A value the schema does not accept is refused the same way wherever it is
 written: a config file, `ze start`, a reload, the editor, the web, REST, gRPC

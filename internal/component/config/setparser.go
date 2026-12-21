@@ -1268,11 +1268,10 @@ func parentLabel(schema *Schema, parent Node) string {
 // name: KeywordHint over the keywords the line holds before it, so a keyword a
 // compiled-out plugin owns there names its build tag, at the top level and
 // below it. When the line does not hold name where rest says
-// (keywordsBefore), the position is unknown and the hint is the closest key or
-// a retired keyword's replacement alone (UnknownKeywordHint): a guessed
-// position could name a tag for a plugin that does not own the keyword. A
-// block that moved or a leaf that retired answers its own hint first
-// (movedFieldHint).
+// (keywordsBefore), the position is unknown and the hint names no build tag
+// (UnknownKeywordHint): a guessed position could name a tag for a plugin that
+// does not own the keyword. A block that moved or a leaf that retired answers
+// its own hint first (movedFieldHint).
 func (p *SetParser) unknownFieldHint(name string, parent Node, rest []string) string {
 	if hint := movedFieldHint(name, parent); hint != "" {
 		return hint
@@ -1323,7 +1322,7 @@ func (p *SetParser) keywordsBefore(name string, rest []string) ([]string, bool) 
 }
 
 // schemaChildNames lists the keys valid under parent (the schema root when
-// parent is nil), for the closest-key hint of an unknown-field refusal. A node
+// parent is nil), for the hint of an unknown-field refusal. A node
 // with no children answers nil, and the refusal then carries no hint.
 func schemaChildNames(schema *Schema, parent Node) []string {
 	if parent == nil {

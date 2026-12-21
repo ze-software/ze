@@ -126,8 +126,7 @@ func (e *parseConfigError) Unwrap() error { return e.cause }
 
 // unknownFieldsError names every field of a set-format config this build
 // does not define, each line once. strict is the strict parse's refusal of
-// the first one, which carries its hint (the closest key, or the build tag
-// of the plugin compiled out of this build that owns it, KeywordHint);
+// the first one, which carries its hint (KeywordHint);
 // others are the unknown fields of every other line. The two parses find
 // the first field each, so a field is left out of others by its line, a
 // typed value, never by comparing the rendered text.

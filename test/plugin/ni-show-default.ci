@@ -1,0 +1,83 @@
+# Test: a router with no `network` block still answers `show network instance`
+#
+# QUESTION: does the daemon answer the default instance when the plugin that
+# owns the command does not run?
+# WHY NOT A UNIT TEST: no `network` block means Ze starts no network-instance
+# plugin. Only a live daemon shows that the command is still registered, that
+# its pipe keys are still accepted, and what the CLI prints.
+#
+# VALIDATES: spec-vrf-1-config-delivery AC-4.
+# PREVENTS:  "plugin not running" on every router with no `network` block, and
+#            a filter value that names no instance answered with an empty table.
+
+option=timeout:value=60s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# The case under test: the plugin is not among the running ones. This config
+# starts no plugin, so the list answers a count of zero.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="count": 0
+reject=stdout:contains="name": "network-instance"
+
+# Bare: the CLI prints a single row as one line per key, in column order.
+cmd=foreground:seq=3:exec=ze cli -c "show network instance":exit=0
+expect=stdout:pattern=\bname\W+default\W+table-id\W+254\W+state\W+active\b
+reject=stdout:contains=interfaces
+
+cmd=foreground:seq=4:exec=ze cli -c "show network instance | json":exit=0
+expect=stdout:contains="name": "default"
+expect=stdout:contains="table-id": 254
+expect=stdout:contains="state": "active"
+reject=stdout:contains="interfaces"
+
+# Each filter, then the shorthand, which must answer the bytes of its long form.
+cmd=foreground:seq=5:exec=ze cli -c "show network instance | limit name default | json compact":exit=0
+expect=stdout:contains="name":"default"
+expect=stdout:contains="table-id":254
+
+cmd=foreground:seq=6:exec=ze cli -c "show network instance | limit table 254 | json compact":exit=0
+expect=stdout:contains="name":"default"
+expect=stdout:contains="table-id":254
+
+cmd=foreground:seq=7:exec=le test fixture daemon/same-answer '"name":"default"' "show network instance | limit name default | json compact" "show network instance default | json compact":exit=0
+expect=stdout:contains=OK:
+
+# A value no instance holds is refused, and the refusal lists the held one. The
+# held value must follow the refused one, so the echoed command cannot match.
+cmd=foreground:seq=8:exec=ze cli -c "show network instance | limit name red":exit=1
+expect=stderr:pattern=(?s)show network instance: [^\n]*"red".*\bdefault\b.*fix: show network instance
+reject=stdout:contains=active
+
+cmd=foreground:seq=9:exec=ze cli -c "show network instance | limit table 1001":exit=1
+expect=stderr:pattern=(?s)show network instance: [^\n]*\b1001\b.*\b254\b.*fix: show network instance
+reject=stdout:contains=active
+
+cmd=foreground:seq=10:exec=ze cli -c "show network instance red":exit=1
+expect=stderr:pattern=(?s)show network instance: [^\n]*"red".*\bdefault\b.*fix: show network instance
+reject=stdout:contains=active
+
+cmd=stop:seq=11:name=daemon:signal=term

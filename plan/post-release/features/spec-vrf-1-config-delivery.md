@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | config |
 | Priority | P3 |
 | Subsystem | config-cli |
 | Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); Phase 1 delivers schema, validation, CLI grammar, and phased refusals so no config is silently accepted. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 1 |
+| Phase | 5/5 |
 | Handoff | - |
 | Updated | 2026-12-21 |
 
@@ -52,7 +52,7 @@ Phase 1 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Delivers t
 - [ ] `ai/patterns/config-option.md` - YANG module layout, `ze:reference`, and plural naming convention
   → Constraint: Naming table prescribes plural `leaf-list` / `list` names (flags `leaf-list interface` vs `interfaces` for owner confirmation at the RESEARCH gate).
 - [ ] `ai/patterns/cli-command.md` - online display command grammar and RPC naming
-  → Constraint: `show network instance` is a display command with no mandatory item selector in YANG, uses `ze-network-instance:` WireMethod prefix, and narrows via `| limit`.
+  → Constraint: `show network instance` is a display command with no mandatory item selector in YANG, uses `ze-networkinstance:` WireMethod prefix, and narrows via `| limit`.
 - [ ] `ai/patterns/plugin.md` - edge plugin layout, `atomic.Pointer[slog.Logger]`, and `testdata/smoke.ci`
   → Constraint: Any new plugin directory requires `register.go`, `testdata/smoke.ci`, `./le repo update`, and a `features/*.md` entry naming it in `Components`.
 - [ ] `ai/patterns/registration.md` - `registry.Register`, `yang.RegisterCompiledModule`, `pluginserver.RegisterRPCs`, and doctor check proximity
@@ -70,7 +70,7 @@ Phase 1 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Delivers t
 - `ze-network-instance-conf.yang` exports `typedef network-instance-name` so consumers `import` it rather than redefining instance-name types, and later phases reuse shared protocol `grouping`s via `import` + `uses` (matching `internal/plugins/static/yang/ze-static-conf.yang`'s `grouping static-routes` pattern).
 - `ze:reference "configured-interface"` (`internal/component/iface/interface_reference.go`) already validates declared interfaces and `<entry>.<vlan-id>` units (excluding `loopback`) and provides editor Tab completion; cross-root collision checking (instance name vs configured interface name) uses whole-tree validation.
 - `config.RegisterTreeValidator` (`internal/component/config/tree_validators.go`) runs once inside `ValidateCustomSections` across `LoadConfig`, `LoadConfigForStart`, `ze config validate`, SSH editor, API commit, and `ze doctor` (`config-tree`), avoiding duplicate diagnostics that adding the same check to `InProcessConfigVerifier` would emit.
-- `ForwardToPlugin` (`internal/component/plugin/server/command.go`) returns `forwardRefusal` ("plugin not running") when no running plugin registered the command. Because `network-instance` auto-loads on `ConfigRoots: ["network"]`, it will not run when no `network { }` block is configured (Phase 1 and single-instance routers). The `ze-network-instance:show-instance` handler checks `d.Registry().Lookup` to forward when running and otherwise returns the implicit `default` row (`table-id: 254`).
+- `ForwardToPlugin` (`internal/component/plugin/server/command.go`) returns `forwardRefusal` ("plugin not running") when no running plugin registered the command. Because `network-instance` auto-loads on `ConfigRoots: ["network"]`, it will not run when no `network { }` block is configured (Phase 1 and single-instance routers). The `ze-networkinstance:show-instance` handler checks `d.Registry().Lookup` to forward when running and otherwise returns the implicit `default` row (`table-id: 254`).
 - Every new plugin needs a `features/network-instance.md` declaration in the same commit (`./le commit create` enforces it), and every YANG node needs both `ze:help` and a differing `description`.
 
 ## Current Behavior
@@ -112,7 +112,7 @@ Phase 1 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Delivers t
 | Whole-tree config validation | `internal/component/config/tree_validators.go` (`RegisterTreeValidator`) and `internal/component/config/validate_sections.go` (`ValidateCustomSections`) | Runs pure whole-tree validators once across `LoadConfig`, `LoadConfigForStart`, `ze config validate`, SSH editor, and API commit | Extends: registers instance validation and Phase 1 named-instance refusal once via `RegisterTreeValidator` (no duplicate `InProcessConfigVerifier` copy) |
 | Config-tree claim audit | `internal/component/config/claims/claims.go` | Requires every writable YANG root to be claimed by plugin `ConfigRoots`, hub handler, or `allowlist.json` | Does not apply: claiming `ConfigRoots: ["network"]` on the `network-instance` plugin satisfies the audit automatically with no `allowlist.json` entry |
 | Candidate verifier hook | `internal/component/config/plugin_verify.go` (`RegisterCandidateVerifier`, `VerifyPluginConfigMapTransition`) | Runs whole-tree `(previous, candidate)` checks in `VerifyPluginConfig` and daemon `reloadConfig` | Does not apply: `RegisterTreeValidator` already runs on `LoadConfig`, `LoadConfigForStart`, `ze config validate`, editor, and API commit; noted in Assumptions `A-2` for direct `VerifyPluginConfig`-only callers |
-| Plugin command forwarding | `internal/component/plugin/server/command.go` (`Dispatcher.ForwardToPlugin`, `Dispatcher.Registry`) | Routes builtin RPCs to running plugins and returns `forwardRefusal` when absent | Extends: forwards `ze-network-instance:show-instance` when `d.Registry().Lookup` finds the plugin running, otherwise returns the implicit `default` row |
+| Plugin command forwarding | `internal/component/plugin/server/command.go` (`Dispatcher.ForwardToPlugin`, `Dispatcher.Registry`) | Routes builtin RPCs to running plugins and returns `forwardRefusal` when absent | Extends: forwards `ze-networkinstance:show-instance` when `d.Registry().Lookup` finds the plugin running, otherwise returns the implicit `default` row |
 | YANG grouping + import + augment | `internal/plugins/static/yang/ze-static-conf.yang` (`grouping static-routes`) | Defines reusable YANG structure once and attaches it in a second location via `import` + `uses` + `augment` | Extends: exports `typedef network-instance-name` for `import`, and requires Phases 4, 6, and 8b to reuse shared `grouping`s via `import` + `uses` rather than duplicating YANG |
 
 ## Design documents
@@ -298,42 +298,42 @@ Phase 1 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Delivers t
 
 ### Entry Point
 - Configuration enters as hierarchical or `set` text through `LoadConfig`, `LoadConfigForStart`, `ReadConfig`, `ze config validate`, the SSH editor, or the API config validation hook (`cmd/ze/hub/api.go`).
-- Operational CLI/API queries enter as `show network instance` (with optional `| limit name <name>` or `| limit table <id>`), routed to builtin RPC `ze-network-instance:show-instance`.
+- Operational CLI/API queries enter as `show network instance` (with optional `| limit name <name>` or `| limit table <id>`), routed to builtin RPC `ze-networkinstance:show-instance`.
 
 ### Transformation Path
 1. **Parse and schema check:** YANG schema (`ze-network-instance-conf.yang`) parses `container network` -> `list instance` (`key name`; `leaf name`, `leaf table`, `leaf-list interface`). Any premature sub-block (`bgp`, `ospf`, `isis`, `static`, `import`, `route-distinguisher`, `route-target`) is refused at parse time as an unknown field.
 2. **Whole-tree and reference validation:** `ValidateCustomSections` invokes the registered `network-instance` tree validator (name bounds, reserved names `default`/`all`/`lo`, interface name collision, `table` range `1000..1999`, duplicate `table`, duplicate interface unit across instances, and Phase 1 refusal of any named instance) alongside `ze:reference "configured-interface"` validation and `validatedSections` checks.
-3. **Operational query:** `ze-network-instance:show-instance` inspects `d.Registry().Lookup("show network instance")`. When the plugin is running, it calls `d.ForwardToPlugin`; when absent (single-instance routers with no `network { }` block), it answers the implicit `default` row (`name: "default"`, `table-id: 254`, `state: "active"` — omitting `interfaces` in Phase 1 until Phase 3 tracks live membership) honoring `| limit name` and `| limit table` with the same unknown-filter refusals.
+3. **Operational query:** `ze-networkinstance:show-instance` inspects `d.Registry().Lookup("show network instance")`. When the plugin is running, it calls `d.ForwardToPlugin`; when absent (single-instance routers with no `network { }` block), it answers the implicit `default` row (`name: "default"`, `table-id: 254`, `state: "active"` — omitting `interfaces` in Phase 1 until Phase 3 tracks live membership) honoring `| limit name` and `| limit table` with the same unknown-filter refusals.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
 | Config parser ↔ Validator | Parsed `*config.Tree` passed to `ValidateCustomSections` and registered `TreeValidator` | No |
 | Config ↔ Interface reference | `ze:reference "configured-interface"` over lowered `ToPluginMap()` | No |
-| Daemon dispatcher ↔ `network-instance` plugin | Builtin RPC `ze-network-instance:show-instance` via `ForwardToPlugin` when plugin runs; implicit `default` fallback when unloaded | No |
+| Daemon dispatcher ↔ `network-instance` plugin | Builtin RPC `ze-networkinstance:show-instance` via `ForwardToPlugin` when plugin runs; implicit `default` fallback when unloaded | No |
 
 ### Changed-Wire Census
 
-No existing wire protocol, IPC message, or config file format is modified. One new internal operational RPC (`ze-network-instance:show-instance`) is introduced for `show network instance`, and one new top-level YANG config root (`container network`) is introduced with no prior readers or writers.
+No existing wire protocol, IPC message, or config file format is modified. One new internal operational RPC (`ze-networkinstance:show-instance`) is introduced for `show network instance`, and one new top-level YANG config root (`container network`) is introduced with no prior readers or writers.
 
 **Search evidence:** Searched `internal/plugins/`, `internal/component/plugin/server/`, and `internal/component/config/` with `grep -rn "show network\|container network"` (positive control: matched `internal/plugins/container/yang/ze-container-cmd.yang` `container network` nested under `show container` and `internal/component/config/backend_gate.go` comments on container networks), `grep -rn '^\s*container network\b' internal/ --include='*.yang'` (returned only the nested `container network` under `show container` in `internal/plugins/container/yang/ze-container-cmd.yang`), and `grep -rn 'leaf-list interface\b' internal/ --include='*.yang'` (positive control: matched `internal/component/policy/yang/ze-policy-conf.yang` and `internal/plugins/policyroute/yang/ze-policyroute-conf.yang`). No existing Go, shell, Python, or external reader consumes `show network instance` or top-level `network`.
 
 | Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
 |------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
-| `ze-network-instance:show-instance` (new RPC) | writer | `internal/plugins/networkinstance/` (`handleCommand` and fallback RPC handler, to be created) | New RPC; grep found no prior `show network` command | Add new RPC with kebab-case JSON rows and `DefaultSelector: "name"` |
-| `ze-network-instance:show-instance` (new RPC) | reader | CLI, SSH, REST, gRPC, MCP via generic command dispatcher (`internal/component/plugin/server/command.go`) | Derived automatically from YANG `ze:command` and `CommandDecl` | No interface-package edits needed |
+| `ze-networkinstance:show-instance` (new RPC) | writer | `internal/plugins/networkinstance/` (`handleCommand` and fallback RPC handler, to be created) | New RPC; grep found no prior `show network` command | Add new RPC with kebab-case JSON rows and `DefaultSelector: "name"` |
+| `ze-networkinstance:show-instance` (new RPC) | reader | CLI, SSH, REST, gRPC, MCP via generic command dispatcher (`internal/component/plugin/server/command.go`) | Derived automatically from YANG `ze:command` and `CommandDecl` | No interface-package edits needed |
 
 ### Integration Points
 - `internal/core/iprule/iprule.go` (`VRFTables.Contains`) - validates manual `table` IDs (`1000..1999`).
 - `internal/component/iface/interface_reference.go` (`ConfiguredInterfaceReference`) - `ze:reference "configured-interface"` on `leaf-list interface`.
 - `internal/component/config/tree_validators.go` (`RegisterTreeValidator`) - single whole-tree validation registration executed by `ValidateCustomSections` across `LoadConfig`, `LoadConfigForStart`, `ReadConfig`/`ze doctor`, `ze config validate`, SSH editor, and API commit.
 - `internal/component/config/validate_sections.go` (`validatedSections`) - includes `"network"` so YANG constraints run across the section.
-- `internal/component/plugin/server/command.go` (`Dispatcher.Registry`, `Dispatcher.ForwardToPlugin`) - forwards `ze-network-instance:show-instance` when running, otherwise answers the implicit `default` row.
+- `internal/component/plugin/server/command.go` (`Dispatcher.Registry`, `Dispatcher.ForwardToPlugin`) - forwards `ze-networkinstance:show-instance` when running, otherwise answers the implicit `default` row.
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | Yes | Config enters through `ValidateCustomSections` (`RegisterTreeValidator` + `validatedSections` + `ze:reference`); CLI enters through the generic daemon dispatcher (`ze-network-instance:show-instance`) |
+| No bypassed layers (data flows through the intended path) | Yes | Config enters through `ValidateCustomSections` (`RegisterTreeValidator` + `validatedSections` + `ze:reference`); CLI enters through the generic daemon dispatcher (`ze-networkinstance:show-instance`) |
 | No unintended coupling (components stay isolated) | Yes | `internal/core/networkinstance` imports only stdlib and core leaves (`iprule`, `configvalue`, `opererr`); `internal/plugins/networkinstance` is an edge plugin with zero reverse importers; no component imports `networkinstance` plugin code |
 | No duplicated functionality (extends existing, does not recreate) | Yes | Reuses `iprule.VRFTables`, `ze:reference "configured-interface"`, `RegisterTreeValidator`, `ForwardToPlugin`, and the `routingtable` two-tier layout; shared `handleShowNetworkInstance` serves both plugin and unloaded fallback |
 | Zero-copy preserved where applicable (refs, not copies) | Yes | Cold config validation and operational `show` paths only; zero packet-forwarding or BGP UPDATE hot-path code or allocations |
@@ -347,7 +347,7 @@ No existing wire protocol, IPC message, or config file format is modified. One n
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | Keeping singular `list instance` and `leaf-list interface` matches `spec-vrf-0-umbrella.md` and existing Ze YANG modules (`internal/component/policy/yang/ze-policy-conf.yang`, `internal/plugins/policyroute/yang/ze-policyroute-conf.yang`) even though `ai/patterns/config-option.md` prescribes plural names for `list` and `leaf-list` | `grep -rn 'leaf-list interface\b' internal/ --include='*.yang'` matched both files; umbrella defines `network { instance <name> { table <id>; interface [ ... ]; } }` | Operator-facing config syntax changes before implementation if owner prefers `leaf-list interfaces` | Thomas confirmed singular `leaf-list interface` at RESEARCH gate (2026-12-21) | confirmed |
 | A-2 | Registering validation and Phase 1 named-instance refusal via `config.RegisterTreeValidator` covers `LoadConfig`, `LoadConfigForStart`, `ReadConfig`/`ze doctor`, `ze config validate`, SSH editor, and API commit without double-reporting | `internal/component/config/validate_sections.go` (`ValidateCustomSections`), `internal/component/config/loader.go` (`loadConfig`), `internal/component/config/cli/cmd_validate.go` (`runValidationUnansweredWithContext`), `cmd/ze/hub/api.go` (`configValidationHookWithStore`), `internal/component/doctor/doctor.go` (`config.ReadConfig`) | A direct `VerifyPluginConfig`-only caller would not run `ValidateCustomSections` | Verified `internal/component/doctor/doctor.go` calls `config.ReadConfig`; Thomas confirmed Option 1 at DESIGN gate (2026-12-21) | confirmed |
-| A-3 | Returning the implicit `default` row directly from the `ze-network-instance:show-instance` builtin RPC handler when `d.Registry().Lookup` is nil answers single-instance routers identically to when the plugin is loaded with no named instances | `internal/component/plugin/server/command.go` (`ForwardToPlugin` returns `forwardRefusal` when absent) and auto-load on `ConfigRoots: ["network"]` | Single-instance routers would fail `show network instance` with "plugin not running" or answer differently between unloaded and loaded states | Shared `handleShowNetworkInstance` tested in `TestShowNetworkInstanceDispatchWiring` and `test/plugin/ni-show-default.ci` | unvalidated |
+| A-3 | Returning the implicit `default` row directly from the `ze-networkinstance:show-instance` builtin RPC handler when `d.Registry().Lookup` is nil answers single-instance routers identically to when the plugin is loaded with no named instances | `internal/component/plugin/server/command.go` (`ForwardToPlugin` returns `forwardRefusal` when absent) and auto-load on `ConfigRoots: ["network"]` | Single-instance routers would fail `show network instance` with "plugin not running" or answer differently between unloaded and loaded states | Shared `handleShowNetworkInstance` tested in `TestShowNetworkInstanceDispatchWiring` and `test/plugin/ni-show-default.ci` | unvalidated |
 | A-4 | `ze:reference "configured-interface"` covers all valid non-loopback interfaces, veth peer ends, and `<entry>.<vlan-id>` units without custom interface lookup logic | `internal/component/iface/interface_reference.go` (`configuredInterfaceNames`) | Any interface kind missing from `configuredInterfaceNames` (e.g., future `cross-connect` ports in Phase 3) would be wrongly rejected | `TestNetworkInstanceReferenceSource` verifies existing kinds; Phase 3 ensures `cross-connect` ports register as configured interfaces | unvalidated |
 
 ### Risks
@@ -452,7 +452,7 @@ N-A - Scope is `config`; no wire protocol changes in Phase 1.
 | 1 | New user-facing feature, or a feature's scope, evidence or level changed? | Yes | `features/network-instance.md` (new plugin directory requires declaration in the same commit; `./le commit create` enforces it) |
 | 2 | Config syntax changed? | Yes | `docs/architecture/config/syntax.md`, `docs/architecture/config/yang-config-design.md` (shared config root table + `## Design decisions` already updated 2026-12-21) |
 | 3 | CLI command added/changed? | Yes | `docs/guide/command-reference.md` (`show network instance`) |
-| 4 | API/RPC added/changed? | Yes | `docs/architecture/api/commands.md` (`ze-network-instance:show-instance`) |
+| 4 | API/RPC added/changed? | Yes | `docs/architecture/api/commands.md` (`ze-networkinstance:show-instance`) |
 | 5 | Plugin added/changed? | Yes | `internal/plugins/networkinstance/README.md` (and `docs/guide/plugins.md` if it lists compiled-in plugins) |
 | 6 | Has a user guide page? | No | Full operator VRF guide lands in Phase 3 (`spec-vrf.md`) when named instances become usable |
 | 7 | Wire format changed? | N-A | No external wire protocol format changes in Phase 1 |
@@ -526,7 +526,7 @@ none
 | Completeness | Every AC-1..AC-4 has enforcing code and a passing test |
 | Feature completeness | Single-instance `show network instance` and all Phase 1 refusals work end-to-end |
 | Correctness | AC-1 errors fire before the AC-2 plain operator-facing Phase 1 refusal; `default`, `all`, and `lo` are reserved; `show network instance` omits `interfaces` in Phase 1 |
-| Naming | Lowercase kebab-case JSON keys and headers; `ze-network-instance:` WireMethod prefix; `typedef network-instance-name` exported |
+| Naming | Lowercase kebab-case JSON keys and headers; `ze-networkinstance:` WireMethod prefix; `typedef network-instance-name` exported |
 | Data flow | Core leaf has zero config/plugin imports; validation runs once via `RegisterTreeValidator` |
 | Operator errors and doctor codes | Every refusal is an `opererr` naming problem, why, and exact fix; zero new runtime doctor codes needed in Phase 1 |
 | Rule: YANG `import` reuse | `typedef network-instance-name` exported from `ze-network-instance-conf.yang`; zero duplicated YANG blocks |
@@ -537,7 +537,7 @@ none
 | `internal/core/networkinstance` tests pass | `go test ./internal/core/networkinstance/...` |
 | `internal/plugins/networkinstance` tests + smoke pass | `go test ./internal/plugins/networkinstance/...` and `./le test smoke run plugin network-instance` |
 | `internal/component/config` `validatedSections` / coverage tests pass | `go test ./internal/component/config/...` |
-| Functional tests pass | `./le test parse ni-config-refusals` and `./le test plugin ni-show-default` |
+| Functional tests pass | `./le test bgp parse --pattern ni-config-refusals` and `./le test bgp plugin --pattern ni-show-default` |
 | YANG help-shape & tier checks pass | `./le doc yang-contract help-shape` and `./le arch tier check` |
 | `features/network-instance.md` present | `./le feature check` |
 
@@ -561,6 +561,8 @@ none
 
 ## Design Insights
 - Separating `internal/core/networkinstance` from `internal/plugins/networkinstance` prevents import cycles when Phase 2 (`locrib`, `sysrib`) and Phase 3 (`vrfnet`, `iface`) adopt network instances.
+- The wire method is `ze-networkinstance:show-instance`. The approved spec wrote the prefix `ze-network-instance:`. `OwnerPrefix` derives the prefix from the package directory (`internal/plugins/networkinstance`), and `./le doc yang-contract command-contract` refuses any other. This corrects a name, not the design: the command, its answer and the YANG module names are as approved.
+- By source reading, the parser does not yet meet AC-3 in full: `KeywordHint` (`internal/component/config`) prints a close match at most, never the list of valid keys that AC-3 promises. `test/parse/ni-config-refusals.ci` asserts the list, so its seven AC-3 cases are expected red until the refusal carries it.
 
 ## Owned journal rows
 | Class file | Date | Surface (short) |

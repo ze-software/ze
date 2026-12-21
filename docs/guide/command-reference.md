@@ -6042,6 +6042,27 @@ ze show routing rule | limit table tproxy   # rules targeting routing table tpro
 <!-- source: internal/plugins/routingtable/yang/ze-routing-table-cmd.yang -- show routing rule command schema -->
 <!-- source: internal/plugins/routingtable/cmd_show.go -- commandDecls, pipeDecls, handleCommand -->
 
+### Network Instances
+
+| Command | Access | Purpose |
+|---------|--------|---------|
+| `show network instance` | read-only | List the network instances (`name`, `table-id`, `state`) |
+| `show network instance \| limit name <name>` | read-only | Show one instance by name (default selector: `show network instance <name>`) |
+| `show network instance \| limit table <id>` | read-only | Show the instance of a kernel routing table |
+
+This version of Ze runs one network instance, `default`, in kernel table 254, so
+the answer is one row. It needs no `network` block in the config. Ze refuses a
+config that declares a named instance, and refuses a filter value that no
+instance holds.
+
+```
+ze show network instance                     # the default instance
+ze show network instance default             # default selector (same as | limit name default)
+ze show network instance '|' limit table 254  # the instance of kernel table 254
+```
+<!-- source: internal/plugins/networkinstance/yang/ze-network-instance-cmd.yang -- show network instance -->
+<!-- source: internal/plugins/networkinstance/cmd_show.go -- commandDecls, pipeDecls, handleShowNetworkInstance -->
+
 ### Connected Routes
 
 | Command | Access | Purpose |

@@ -95,6 +95,12 @@ var ErrCustomValidation = errors.New("config validation failed")
 // `static` carries the same two leaves and is NOT added here, because nothing
 // has walked its configs to measure what they would newly refuse.
 //
+// `network` was added on 2026-12-21 with the root itself, so no older config
+// holds it and the walk newly refuses none. Its module declares no ze:validate:
+// the entry checks YANG length, pattern and range on `instance`. The
+// network-instance plugin's tree validator runs before this walk and refuses
+// every named instance, so the walk reaches no entry while it does.
+//
 // Two further properties of the list are known and recorded rather than fixed
 // here (plan/journal/gate-excludes-part-of-its-population.md):
 //
@@ -112,7 +118,7 @@ var validatedSections = []string{
 	sectionInterface, "sysctl", "fib", sectionBus, sectionWeb, "ssh", "dns",
 	sectionTelemetry, sectionLookingGlass, "mcp", "managed", "vpp",
 	"vpn", "pki", "l2tp", "isis", "ospf", "service", "system", "rib",
-	"rsvp-te", "routing",
+	"rsvp-te", "routing", "network",
 }
 
 // SectionValidationError is one failure the walk found, paired with the

@@ -68,10 +68,26 @@ Every unknown-key refusal, from the hierarchical parser at the root, in a
 block, in a list entry or at an editor context, and from the set parser, names
 the closest key valid at that position: `line 2: unknown field in bgp:
 router-idd (did you mean router-id?)`. The line is named once, by the parser
-that read it (`LineError`). A retired keyword gets its replacement instead,
-and a name close to no valid key gets no hint. The distance is the one the CLI
-uses for a mistyped command, `suggest.Command`.
-<!-- source: internal/component/config/retired.go -- UnknownKeywordHint -->
+that read it (`LineError`). The distance is the one the CLI uses for a mistyped
+command, `suggest.Command`.
+
+A name close to no valid key gets the keys the block accepts, in alphabetical
+order: `line 3: unknown field in instance: mpls (valid keys: interface, table)`.
+The list holds at most 20 keys. A block with more shows the first 20 and the
+total, for example `(first 20 of 43 valid keys: ...)`. The keys come from the schema of the
+running build, so the list always matches what that build accepts. A list
+entry's own key is not in it, because it is written before the `{`.
+
+A name with an answer of its own gets that answer alone, with no list: a retired
+keyword, a block that moved or is not allowed there, and a keyword whose plugin
+is compiled out of the build.
+
+A set-format file with several unknown fields names each one, and only the
+first carries a hint.
+<!-- source: internal/component/config/retired.go -- UnknownKeywordHint, validKeysHint -->
+<!-- source: internal/component/config/compiled_out_root.go -- KeywordHint -->
+<!-- source: internal/component/config/line_error.go -- unknownFieldsError -->
+<!-- test: internal/component/config/unknown_valid_keys_test.go TestUnknownKeyListsValidKeys -->
 <!-- source: internal/core/suggest/suggest.go -- Command -->
 
 A bracket list where the schema expects a container names that path and
@@ -1519,6 +1535,39 @@ use `ze:validate "ospf-area-id"` and are checked again by the in-process config
 verifier so an interface cannot reference an undeclared area.
 <!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- ospf container, area and interface lists -->
 <!-- source: internal/plugins/ospf/register.go -- InProcessConfigVerifier -->
+
+### network (network instances)
+
+`network` holds the network instances (VRFs) of the router. **This version of Ze
+refuses every named instance.** Each router runs one instance, `default`, in the
+kernel main table (254), and no config declares it. An empty `network { }` block
+and a config with no `network` block are both accepted.
+
+The grammar of a named instance is defined, so that a refusal names the mistake:
+
+```
+network {
+    instance <name> {
+        table <1000..1999>;
+        interface [ <interface> ... ];
+    }
+}
+```
+
+| Key | Rule |
+|-----|------|
+| `<name>` | 1 to 15 characters. `default`, `all`, `lo` and the name of a configured interface are refused |
+| `table` | Mandatory, 1000 to 1999, and used by one instance only |
+| `interface` | Interfaces this config declares. An interface belongs to one instance only |
+
+A block that breaks a rule is refused for that rule. A correct one is refused
+with `network instance <name>: named network instances are not supported in this
+version of Ze`. Any other key inside an instance (`bgp`, `ospf`, `isis`,
+`static`, `import`, `route-distinguisher`, `route-target`) is an unknown field,
+and the refusal names the two keys an instance accepts, `interface` and `table`.
+<!-- source: internal/plugins/networkinstance/yang/ze-network-instance-conf.yang -- container network, list instance -->
+<!-- source: internal/plugins/networkinstance/validate.go -- validateNetworkInstanceTree -->
+<!-- source: internal/core/networkinstance/validate.go -- ValidateName, ValidateTableID, ValidateInterfaceCollisions -->
 
 ### filter import (Loc-RIB attachments)
 

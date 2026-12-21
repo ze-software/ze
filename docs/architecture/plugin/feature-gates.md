@@ -632,7 +632,8 @@ from the top level, so a nested root a gated plugin owns names its tag too:
 `fib { vpp { } }` in a build without `ze_vpp` is refused as
 `unknown field in fib: vpp`, then the plugin line and the `fix:` line naming
 `ze_vpp`. A name no gated plugin owns at that path, a typo for instance, keeps
-the closest-key hint (`UnknownKeywordHint`), and no tag is guessed. A path
+the closest-key hint, or the list of valid keys when no key is close
+(`UnknownKeywordHint`), and no tag is guessed. A path
 through a list entry matches no root, because no gated root sits below a list.
 
 <!-- source: internal/component/config/compiled_out_root.go -- KeywordHint -->

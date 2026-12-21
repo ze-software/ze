@@ -479,6 +479,14 @@ func censusTable() []censusRow {
 			refuses:   []string{"", "any", "inet", "unspecified", "ipv4/unicast"},
 		},
 		nameRow("show routing rule", "table", "plugins/routingtable cmd_show.go parseRoutingRuleShowPipe", "tproxy"),
+		nameRow("show network instance", "name", "plugins/networkinstance cmd_show.go handleShowNetworkInstance", "default"),
+		{
+			// The handler refuses an ID no network instance has.
+			command: "show network instance", key: "table", kind: command.ValueKindUnsignedID,
+			handler: "plugins/networkinstance cmd_show.go handleShowNetworkInstance",
+			accepts: []string{"254", "1000", "1999"},
+			refuses: []string{"", "main", "-1", "4294967296"},
+		},
 		{
 			// New on show rib (spec-show-rib-3-sysrib): its shared keys, each
 			// with the kind the system RIB declares, the parser's contract

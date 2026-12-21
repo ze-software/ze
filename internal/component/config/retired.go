@@ -5,6 +5,8 @@
 package config
 
 import (
+	"slices"
+
 	"github.com/ze-software/ze/internal/core/suggest"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -42,20 +44,43 @@ var retiredKeywords = map[string]string{
 	"destination-domain-group": "destination-address @<name> with policy address-group <name> dns [ ... ]",
 }
 
+// validKeysShownMax bounds the keys validKeysHint lists. Most blocks hold fewer,
+// and a longer line hides the refused key it follows.
+const validKeysShownMax = 20
+
 // UnknownKeywordHint returns the sentence a parse error carries for an unknown
 // field: the retired-keyword sentence when name was once a keyword, else the
-// closest name in known, the keys valid at that position, or "" when no key is
-// close enough to be the one the operator meant.
+// closest name in known, the keys valid at that position, else those keys
+// (validKeysHint), because no key is close enough to be the one the operator
+// meant.
 func UnknownKeywordHint(name string, known []string) string {
 	if hint := RetiredKeywordHint(name); hint != "" {
 		return hint
 	}
 	closest := suggest.Command(name, known)
 	if closest == "" {
-		return ""
+		return validKeysHint(known)
 	}
 	var b textbuf.Buffer
 	return b.Str(" (did you mean ").Str(closest).Str("?)").String()
+}
+
+// validKeysHint lists known in alphabetical order, on the refusal's own line.
+// More than validKeysShownMax keys are cut to the first ones, and the hint then
+// gives the total, so a cut list is never read as the whole one. A position
+// with no keys has nothing to list and answers "".
+func validKeysHint(known []string) string {
+	if len(known) == 0 {
+		return ""
+	}
+	// A copy: known is the schema's own order.
+	keys := slices.Sorted(slices.Values(known))
+	var b textbuf.Buffer
+	if len(keys) <= validKeysShownMax {
+		return b.Str(" (valid keys: ").Join(keys, ", ").Str(")").String()
+	}
+	return b.Str(" (first ").Int(validKeysShownMax).Str(" of ").Int(int64(len(keys))).
+		Str(" valid keys: ").Join(keys[:validKeysShownMax], ", ").Str(")").String()
 }
 
 // RetiredKeywordHint returns the sentence a parse error carries when an unknown

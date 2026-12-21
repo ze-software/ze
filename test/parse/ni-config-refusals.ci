@@ -1,0 +1,387 @@
+# Test: `ze config validate` refuses every named network instance, and says why
+#
+# QUESTION: does the command an operator runs refuse each wrong `network` block
+# with the reason that fits it, and a correct one because this version of Ze
+# runs no named instance?
+# WHY NOT A UNIT TEST: three producers refuse these configs (the parser, the
+# YANG range, length and pattern rules, and the network-instance tree
+# validator). Only the command shows which one answers and what it prints.
+#
+# VALIDATES: spec-vrf-1-config-delivery AC-1 (names, tables, interfaces and
+#            name collisions), AC-2 (a correct named instance) and AC-3 (a
+#            block that a later version adds).
+# PREVENTS:  a named instance accepted and ignored, and the refusal of AC-2
+#            hiding the mistake that AC-1 names. Each AC-1 case therefore
+#            rejects the AC-2 text.
+#
+# AC-1 also lists an interface the config does not declare. The refusal of AC-2
+# comes before the reference check, so TestNetworkInstanceReferenceSource
+# (internal/plugins/networkinstance) covers that one.
+
+# --- AC-1: names ---
+
+stdin=name-default:refused=config-validator-unavailable:terminator=EOF_NAME_DEFAULT
+network {
+	instance default {
+		table 1001;
+	}
+}
+EOF_NAME_DEFAULT
+
+stdin=name-all:refused=config-validator-unavailable:terminator=EOF_NAME_ALL
+network {
+	instance all {
+		table 1001;
+	}
+}
+EOF_NAME_ALL
+
+stdin=name-lo:refused=config-validator-unavailable:terminator=EOF_NAME_LO
+network {
+	instance lo {
+		table 1001;
+	}
+}
+EOF_NAME_LO
+
+# 16 characters, one more than a Linux device name holds.
+stdin=name-long:refused=config-yang-length:terminator=EOF_NAME_LONG
+network {
+	instance abcdefghijklmnop {
+		table 1001;
+	}
+}
+EOF_NAME_LONG
+
+stdin=name-character:refused=config-yang-pattern:terminator=EOF_NAME_CHARACTER
+network {
+	instance red@blue {
+		table 1001;
+	}
+}
+EOF_NAME_CHARACTER
+
+# --- AC-1: tables ---
+
+stdin=table-below:refused=config-yang-range:terminator=EOF_TABLE_BELOW
+network {
+	instance red {
+		table 999;
+	}
+}
+EOF_TABLE_BELOW
+
+stdin=table-above:refused=config-yang-range:terminator=EOF_TABLE_ABOVE
+network {
+	instance red {
+		table 2000;
+	}
+}
+EOF_TABLE_ABOVE
+
+stdin=table-twice:refused=config-validator-unavailable:terminator=EOF_TABLE_TWICE
+network {
+	instance blue {
+		table 1001;
+	}
+	instance red {
+		table 1001;
+	}
+}
+EOF_TABLE_TWICE
+
+# --- AC-1: interfaces ---
+
+stdin=interface-twice:refused=config-validator-unavailable:terminator=EOF_INTERFACE_TWICE
+interface {
+	backend kernel;
+	ethernet eth0 {
+	}
+}
+network {
+	instance blue {
+		table 1001;
+		interface [ eth0 ];
+	}
+	instance red {
+		table 1002;
+		interface [ eth0 ];
+	}
+}
+EOF_INTERFACE_TWICE
+
+stdin=collide-ethernet:refused=config-validator-unavailable:terminator=EOF_COLLIDE_ETHERNET
+interface {
+	backend kernel;
+	ethernet eth0 {
+	}
+}
+network {
+	instance eth0 {
+		table 1001;
+	}
+}
+EOF_COLLIDE_ETHERNET
+
+stdin=collide-peer:refused=config-validator-unavailable:terminator=EOF_COLLIDE_PEER
+interface {
+	backend kernel;
+	veth v0 {
+		peer v0p;
+	}
+}
+network {
+	instance v0p {
+		table 1001;
+	}
+}
+EOF_COLLIDE_PEER
+
+stdin=collide-unit:refused=config-validator-unavailable:terminator=EOF_COLLIDE_UNIT
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit v100 {
+			vlan-id 100;
+		}
+	}
+}
+network {
+	instance eth0.100 {
+		table 1001;
+	}
+}
+EOF_COLLIDE_UNIT
+
+# --- AC-2: a correct named instance ---
+
+stdin=named:refused=config-validator-unavailable:terminator=EOF_NAMED
+interface {
+	backend kernel;
+	ethernet eth0 {
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+EOF_NAMED
+
+# --- AC-3: blocks this version does not define ---
+
+stdin=block-bgp:refused=config-parse:terminator=EOF_BLOCK_BGP
+network {
+	instance red {
+		table 1001;
+		bgp {
+		}
+	}
+}
+EOF_BLOCK_BGP
+
+stdin=block-ospf:refused=config-parse:terminator=EOF_BLOCK_OSPF
+network {
+	instance red {
+		table 1001;
+		ospf {
+		}
+	}
+}
+EOF_BLOCK_OSPF
+
+stdin=block-isis:refused=config-parse:terminator=EOF_BLOCK_ISIS
+network {
+	instance red {
+		table 1001;
+		isis {
+		}
+	}
+}
+EOF_BLOCK_ISIS
+
+stdin=block-static:refused=config-parse:terminator=EOF_BLOCK_STATIC
+network {
+	instance red {
+		table 1001;
+		static {
+		}
+	}
+}
+EOF_BLOCK_STATIC
+
+stdin=block-import:refused=config-parse:terminator=EOF_BLOCK_IMPORT
+network {
+	instance red {
+		table 1001;
+		import {
+		}
+	}
+}
+EOF_BLOCK_IMPORT
+
+stdin=leaf-rd:refused=config-parse:terminator=EOF_LEAF_RD
+network {
+	instance red {
+		table 1001;
+		route-distinguisher 65000:1;
+	}
+}
+EOF_LEAF_RD
+
+stdin=leaf-rt:refused=config-parse:terminator=EOF_LEAF_RT
+network {
+	instance red {
+		table 1001;
+		route-target 65000:1;
+	}
+}
+EOF_LEAF_RT
+
+# --- Permitted: no named instance ---
+
+stdin=empty:terminator=EOF_EMPTY
+network {
+}
+EOF_EMPTY
+
+# AC-1: names
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=name-default
+expect=exit:code=1
+expect=stdout:contains=network instance "default": the name is reserved
+expect=stdout:contains=Ze always provides the default network instance
+expect=stdout:contains=fix: delete network instance default
+reject=stdout:contains=named network instances are not supported
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=name-all
+expect=exit:code=1
+expect=stdout:contains=network instance "all": the name is reserved
+expect=stdout:contains=all stands for every network instance in a command
+expect=stdout:contains=fix: delete network instance all
+reject=stdout:contains=named network instances are not supported
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=name-lo
+expect=exit:code=1
+expect=stdout:contains=network instance "lo": the name is reserved
+expect=stdout:contains=Linux already has a device named lo
+expect=stdout:contains=fix: delete network instance lo
+reject=stdout:contains=named network instances are not supported
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=name-long
+expect=exit:code=1
+expect=stdout:contains=line 2: network instance abcdefghijklmnop: "abcdefghijklmnop" is outside the accepted length (16 characters)
+expect=stdout:contains=name accepts 1..15 characters
+expect=stdout:contains=fix: instance <1..15 characters> { ... }
+reject=stdout:contains=named network instances are not supported
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=name-character
+expect=exit:code=1
+expect=stdout:contains="red@blue" is not in the accepted format
+expect=stdout:contains=fix: instance <network-instance-label> { ... }
+reject=stdout:contains=named network instances are not supported
+
+# AC-1: tables
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=table-below
+expect=exit:code=1
+expect=stdout:contains=line 3: network instance red table: "999" is outside the accepted range
+expect=stdout:contains=a network instance table ID is 1000 to 1999
+expect=stdout:contains=fix: table <1000..1999>;
+reject=stdout:contains=named network instances are not supported
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=table-above
+expect=exit:code=1
+expect=stdout:contains=line 3: network instance red table: "2000" is outside the accepted range
+expect=stdout:contains=a network instance table ID is 1000 to 1999
+expect=stdout:contains=fix: table <1000..1999>;
+reject=stdout:contains=named network instances are not supported
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=table-twice
+expect=exit:code=1
+expect=stdout:contains=network instance red: table 1001 already belongs to network instance blue
+expect=stdout:contains=two instances in one table would share their routes
+expect=stdout:contains=fix: set network instance red table <unused ID from 1000 to 1999>
+reject=stdout:contains=named network instances are not supported
+
+# AC-1: interfaces
+
+cmd=foreground:seq=9:exec=ze config validate -:stdin=interface-twice
+expect=exit:code=1
+expect=stdout:contains=network instance red: interface "eth0" already belongs to network instance blue
+expect=stdout:contains=an interface belongs to one network instance only
+expect=stdout:contains=fix: delete network instance red interface eth0
+reject=stdout:contains=named network instances are not supported
+
+cmd=foreground:seq=10:exec=ze config validate -:stdin=collide-ethernet
+expect=exit:code=1
+expect=stdout:contains=network instance eth0: an interface has the same name
+expect=stdout:contains=interface ethernet eth0 creates device eth0, and the network instance needs a device of that name
+expect=stdout:contains=fix: delete network instance eth0
+reject=stdout:contains=named network instances are not supported
+
+cmd=foreground:seq=11:exec=ze config validate -:stdin=collide-peer
+expect=exit:code=1
+expect=stdout:contains=network instance v0p: an interface has the same name
+expect=stdout:contains=interface veth v0 peer creates device v0p, and the network instance needs a device of that name
+expect=stdout:contains=fix: delete network instance v0p
+reject=stdout:contains=named network instances are not supported
+
+cmd=foreground:seq=12:exec=ze config validate -:stdin=collide-unit
+expect=exit:code=1
+expect=stdout:contains=network instance eth0.100: an interface has the same name
+expect=stdout:contains=interface ethernet eth0 unit v100 creates device eth0.100, and the network instance needs a device of that name
+expect=stdout:contains=fix: delete network instance eth0.100
+reject=stdout:contains=named network instances are not supported
+
+# AC-2
+
+cmd=foreground:seq=13:exec=ze config validate -:stdin=named
+expect=exit:code=1
+expect=stdout:contains=network instance red: named network instances are not supported in this version of Ze
+expect=stdout:contains=this version of Ze supports only the default network instance
+expect=stdout:contains=fix: delete network instance red
+
+# AC-3: the refusal names the keyword, and each key an instance does accept.
+
+cmd=foreground:seq=14:exec=ze config validate -:stdin=block-bgp
+expect=exit:code=1
+expect=stdout:pattern=(?s)line 4: unknown field in instance: bgp\b.*\btable\b
+expect=stdout:pattern=(?s)line 4: unknown field in instance: bgp\b.*\binterface\b
+
+cmd=foreground:seq=15:exec=ze config validate -:stdin=block-ospf
+expect=exit:code=1
+expect=stdout:pattern=(?s)line 4: unknown field in instance: ospf\b.*\btable\b
+expect=stdout:pattern=(?s)line 4: unknown field in instance: ospf\b.*\binterface\b
+
+cmd=foreground:seq=16:exec=ze config validate -:stdin=block-isis
+expect=exit:code=1
+expect=stdout:pattern=(?s)line 4: unknown field in instance: isis\b.*\btable\b
+expect=stdout:pattern=(?s)line 4: unknown field in instance: isis\b.*\binterface\b
+
+cmd=foreground:seq=17:exec=ze config validate -:stdin=block-static
+expect=exit:code=1
+expect=stdout:pattern=(?s)line 4: unknown field in instance: static\b.*\btable\b
+expect=stdout:pattern=(?s)line 4: unknown field in instance: static\b.*\binterface\b
+
+cmd=foreground:seq=18:exec=ze config validate -:stdin=block-import
+expect=exit:code=1
+expect=stdout:pattern=(?s)line 4: unknown field in instance: import\b.*\btable\b
+expect=stdout:pattern=(?s)line 4: unknown field in instance: import\b.*\binterface\b
+
+cmd=foreground:seq=19:exec=ze config validate -:stdin=leaf-rd
+expect=exit:code=1
+expect=stdout:pattern=(?s)line 4: unknown field in instance: route-distinguisher\b.*\btable\b
+expect=stdout:pattern=(?s)line 4: unknown field in instance: route-distinguisher\b.*\binterface\b
+
+cmd=foreground:seq=20:exec=ze config validate -:stdin=leaf-rt
+expect=exit:code=1
+expect=stdout:pattern=(?s)line 4: unknown field in instance: route-target\b.*\btable\b
+expect=stdout:pattern=(?s)line 4: unknown field in instance: route-target\b.*\binterface\b
+
+# Permitted
+
+cmd=foreground:seq=21:exec=ze config validate -:stdin=empty
+expect=exit:code=0
+expect=stdout:contains=configuration valid

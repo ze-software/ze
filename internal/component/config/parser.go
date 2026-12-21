@@ -157,8 +157,7 @@ func (p *Parser) parseRoot() (*Tree, error) {
 // parseBody parses statements until EOF, resolving each keyword through
 // lookup: the schema root for a whole file, a context node for ParseAt. known
 // lists the keywords valid there, and hint answers what a refusal of an unknown
-// keyword adds after its name (the closest key, a retired keyword's
-// replacement, or at the top level the build tag of a compiled-out plugin).
+// keyword adds after its name (KeywordHint).
 // With skipUnknown, a statement whose keyword lookup does not answer is
 // consumed whole and left out of the tree (skipStatement) instead of refused.
 func (p *Parser) parseBody(unknown string, hint func(name string, known []string) string, known []string, lookup func(name string) Node, skipUnknown bool) (*Tree, error) {

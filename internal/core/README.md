@@ -92,6 +92,7 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 - `naming` — Validates configuration node names against the shared node-name pattern.
 - `ndp` — IPv6 Neighbor Discovery (RFC 4861) and RDNSS option (RFC 8106) encoders.
 - `network` — Injectable dialer/listener abstractions, TCP-MD5, TTL/GTSM socket options, and exposure checks.
+- `networkinstance` — Names, kernel table IDs and interfaces of the configured network instances (VRFs), and the checks that refuse a bad one.
 - `observation` — In-process multi-subscriber feed for traffic observations.
 - `opererr` — Structured operator-facing errors carrying what failed, why, and the exact fix.
 - `opid` — Monotonic operation correlation IDs attached to `context.Context`.

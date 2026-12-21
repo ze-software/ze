@@ -176,6 +176,11 @@ object-rooted form so the single-instance case pays no verbosity tax. Plugin
 self-containment holds because the `network instance` node wraps or filters
 child trees without children reaching up into it.
 
+The `network-instance` plugin owns the `network` block and `show network
+instance`. Ze refuses every named instance until it can create one.
+<!-- source: internal/plugins/networkinstance/yang/ -- the network block and the show network instance node -->
+<!-- source: internal/core/networkinstance/validate.go -- ValidateName, ValidateTableID, ValidateInterfaceCollisions -->
+
 ## Token naming: hyphen for one name, space for a namespace
 
 Object-rooting decides the *shape* of the tree; it also decides how a single token is

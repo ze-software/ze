@@ -1507,6 +1507,9 @@ inside those, so an annotation under any other section never executes. A section
 is a top-level container or a top-level list. `sectionData` reads either one, and
 `ValidateTreeAllModules` checks each entry of a container or list section, its key included
 (for example `table[<name>]` under `routing`).
+The validators a component registers with `RegisterTreeValidator` run before this
+walk and end it at their first refusal, so an entry under `network` is never
+walked: its validator refuses every named instance.
 
 <!-- source: internal/component/config/validate_sections.go -- validatedSections, sectionData -->
 <!-- source: internal/component/config/yang/validator.go -- ValidateTreeAllModules, walkList -->
@@ -2314,6 +2317,7 @@ Use the shared typedef. Do not re-express the same constraint a second way.
 | ASN, port | `zt:asn`, `zt:asn2`, `zt:port`, `zt:listener-port` | an inline `uint32` or `uint16` with a copied range |
 | Community, route distinguisher, address family | `zt:community`, `zt:route-distinguisher`, `zt:address-family` | a per-module pattern for the same shape |
 | MAC address | `zt:mac-address` | a per-plugin `ze:validate "mac-address"` |
+| The name of a network instance | `network-instance-name` from `ze-network-instance-conf.yang`, whose `ze:reference` accepts `default` and the instances the config declares | a local string type with a copied length and pattern |
 | Duration or other dimensioned value | an unsigned integer leaf with a `units` statement | `type string` for a duration; the unit implied only in the description |
 
 Three leaves that take either family are still strings with a `ze:validate`: the

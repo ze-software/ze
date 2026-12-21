@@ -213,6 +213,7 @@ recorded nothing is listed as `unknown`.
 | `sysctl` | Kernel sysctl tuning |
 | `memlock` | Locks the running ze executable in memory, so its pages survive memory pressure |
 | `routing-table` | Named routing table registry |
+| `network-instance` | Checks the `network` config block and answers `show network instance`; refuses every named instance |
 | `connected` | Connected route redistribution, and connected prefixes as Loc-RIB paths; registers that the OS installs its routes |
 | `kernel` | Kernel route redistribution |
 | `policy-routes` | Policy-based routing with nftables marks and ip rules |

@@ -654,6 +654,11 @@ module ze-types {
         description "Six hexadecimal octets separated by colons.";
     }
 
+    typedef configured-interface {
+        type string;
+        ze:reference "configured-interface";
+    }
+
     // Grouping for common route attributes used in announce/static/etc.
     grouping route-attributes {
         description "Common BGP route attributes";

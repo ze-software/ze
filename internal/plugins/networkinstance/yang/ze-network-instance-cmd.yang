@@ -1,0 +1,35 @@
+module ze-network-instance-cmd {
+    namespace "urn:ze:network-instance:cmd";
+    prefix nicmd;
+
+    import ze-extensions   { prefix ze; }
+    import ze-cli-show-cmd { prefix clishowcmd; }
+
+    description
+        "Operational commands for network instances (show network instance). The
+         network-instance plugin owns them, so removing the plugin removes the
+         command and its handler together.";
+
+    revision 2026-12-21 {
+        description "Initial revision adding show network instance.";
+    }
+
+    augment "/clishowcmd:show" {
+        container network {
+            config false;
+            description "Operational state of the network instances (VRFs) of this router.";
+            ze:help "Show network instances.";
+
+            container instance {
+                config false;
+                ze:command "ze-networkinstance:show-instance";
+                description
+                    "Each row gives the name of an instance, its kernel routing table and
+                     its state. The default instance is always present, in the kernel main
+                     table. Narrow the answer with '| limit name <name>' or
+                     '| limit table <id>'.";
+                ze:help "Show the network instances and their kernel tables.";
+            }
+        }
+    }
+}
