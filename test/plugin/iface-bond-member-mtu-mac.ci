@@ -1,0 +1,31 @@
+# Test: bond member MTU propagation, MAC preservation, link-local flush, hitless adoption, and delete release
+#
+# VALIDATES: AC-5, AC-6, AC-7, AC-8, AC-9, AC-11, AC-13, and AC-21 on a real
+#            Linux kernel. zbm0 is brought up first so the kernel can assign an
+#            fe80::/64 link-local; enslaving it to zbmb0 flushes that link-local
+#            (AC-21), propagates MTU 9000 to members (AC-5), adopts zbm0's MAC
+#            on zbmb0 (AC-6) while keeping explicit MAC 02:5a:45:00:b2:99 on
+#            zbmb1 (AC-7), keeps zbm0 bound past zbmb0's stolen MAC when
+#            appending zbm3 (AC-8), survives a ze restart without changing
+#            ifindex or MasterIndex (AC-13), and deletes zbmb0 while releasing
+#            zbm0/zbm1/zbm3 when removed (AC-9, AC-11).
+# PREVENTS: link-local leakage on enslaved ports, bond MAC flapping on member
+#           append, selector self-matching a bond wearing a member's MAC,
+#           destructive bond recreate on restart, or orphaned members on delete.
+#
+# Question: does ze keep member MTU, bond MAC, link-local suppression, selector
+#           exclusion, hitless restart adoption, and member release on delete
+#           accurate across live SIGHUP reloads and a daemon restart?
+#           Only a real Linux kernel executes bond_enslave MAC stealing, MTU
+#           propagation, and IPv6 link-local teardown.
+
+option=needs-linux:caps=net-admin
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/iface-bond-member-mtu-mac:timeout=90s
+
+expect=exit:code=0
+expect=stdout:contains=BOND-MTU-MAC-INITIAL zbmb0 zbmb1
+expect=stdout:contains=BOND-MTU-MAC-APPENDED zbmb0
+expect=stdout:contains=BOND-MTU-MAC-ADOPTED zbmb0
+expect=stdout:contains=BOND-MTU-MAC-REMOVED zbmb0

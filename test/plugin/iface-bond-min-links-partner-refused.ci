@@ -1,0 +1,24 @@
+# Test: silent carrier-up partner keeps 802.3ad bond carrier-down under min-links 2 until partner joins
+#
+# VALIDATES: AC-14 on a real Linux kernel. Peer bond zbppb0 enslaves only zbp0p
+#            while zbp1p stays carrier-up and unbonded (no LACP). Local bond
+#            zbpb0 configures min-links 2 over zbp0 and zbp1; zbp0 reaches
+#            collecting+distributing yet zbpb0 keeps carrier down until zbp1p
+#            joins zbppb0.
+# PREVENTS: blackholing traffic on a crossed strand or misconfigured switch port
+#           where a member sees carrier up without LACP agreement.
+#
+# Question: does zbpb0 hold carrier down under min-links 2 while zbp1 sees
+#           carrier up from a silent partner, and bring carrier up only after
+#           zbp1p joins zbppb0?
+#           Unit tests cannot execute the kernel bond_3ad_set_carrier state
+#           machine against a real peer bond across namespaces.
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=timeout:value=60s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/iface-bond-min-links-partner-refused:timeout=60s
+
+expect=exit:code=0
+expect=stdout:contains=BOND-MIN-LINKS-HELD-DOWN zbpb0
+expect=stdout:contains=BOND-MIN-LINKS-UP zbpb0

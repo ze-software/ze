@@ -1,0 +1,30 @@
+# Test: 802.3ad fast LACP negotiation, static bond modes, show interface JSON, and min-links carrier drop/recovery
+#
+# VALIDATES: AC-1, AC-2, and AC-3 on a real Linux kernel with CONFIG_BONDING=y.
+#            ze creates zbab0 (802.3ad fast active, min-links 2, unit 0
+#            198.51.100.193/28) and static bonds zbab1..zbab4 (active-backup,
+#            balance-xor layer3+4, broadcast, balance-rr), negotiates LACP
+#            against peer bond zbapb0 in an isolated netns, exposes aggregator
+#            and member collecting+distributing state via `show interface zbab0 | json`
+#            with no fabricated lacpdu-rx/lacpdu-tx keys, and drops/restores
+#            zbab0 carrier when peer end zba1p goes down and back up.
+# PREVENTS: broken rtnetlink bond creation or AD_INFO decoding, fabricated zero
+#           LACPDU counters in show interface JSON, wrong static bond mode
+#           encoding, or carrier staying up below min-links.
+#
+# Question: does the full ze daemon create 802.3ad and static bonds via
+#           rtnetlink, negotiate LACP with a real Linux peer bond, expose
+#           collecting+distributing state through `show interface zbab0 | json`
+#           without lacpdu-rx/lacpdu-tx, and drop/recover carrier under min-links 2?
+#           Unit tests use fakeBackend and canned rtnetlink bytes; only a real
+#           kernel with two netns proves live LACP negotiation and carrier logic.
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=timeout:value=60s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/iface-bond-lacp-apply:timeout=60s
+
+expect=exit:code=0
+expect=stdout:contains=BOND-LACP-UP zbab0
+expect=stdout:contains=BOND-LACP-CARRIER-DOWN zbab0
+expect=stdout:contains=BOND-LACP-CARRIER-RECOVERED zbab0

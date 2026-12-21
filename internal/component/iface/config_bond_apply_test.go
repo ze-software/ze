@@ -164,6 +164,11 @@ func (b *bondRecordingBackend) SetMACAddress(name, mac string) error {
 	return b.fakeBackend.SetMACAddress(name, mac)
 }
 
+func (b *bondRecordingBackend) CreateVLAN(spec VLANSpec) error {
+	b.ops = append(b.ops, fmt.Sprintf("create-vlan:%s.%d", spec.Parent, spec.VLANID))
+	return b.fakeBackend.CreateVLAN(spec)
+}
+
 func (b *bondRecordingBackend) AddAddress(name, cidr string) error {
 	b.ops = append(b.ops, "add-addr:"+name+":"+cidr)
 	return b.fakeBackend.AddAddress(name, cidr)
@@ -585,5 +590,53 @@ func TestBondAdoptionNoFlap(t *testing.T) {
 	}
 	if len(b.bondMemberAdds) != 0 {
 		t.Fatalf("expected zero BondAddMember calls, got %v", b.bondMemberAdds)
+	}
+}
+
+func TestBondVLANUnitBringsParentUpBeforeCreateVLAN(t *testing.T) {
+	// VALIDATES: a newly created bond with an enabled VLAN unit is brought
+	// administratively up before CreateVLAN so Linux vlan_dev_open does not
+	// fail with ENETDOWN, and Phase 2c does not issue a redundant SetAdminUp.
+	b := newBondRecordingBackend()
+	b.ifaces = map[string]fakeIface{
+		"eth0": {name: "eth0", linkType: zeTypeEthernet, index: 1, mtu: 1500, mac: "02:00:00:00:00:10", state: LinkStateDown},
+	}
+
+	cfg := &ifaceConfig{
+		Backend:  "kernel",
+		Ethernet: []ifaceEntry{{Name: "eth0"}},
+		Bond: []bondEntry{{
+			Name:    "bond0",
+			Members: []string{"eth0"},
+			Spec:    BondSpec{Name: "bond0", Mode: BondModeActiveBackup},
+			Units: []unitEntry{
+				{Label: "100", VLANID: 100, Addresses: []string{"198.51.100.209/28"}},
+			},
+		}},
+	}
+
+	if errs := applyConfig(cfg, nil, b); len(errs) > 0 {
+		t.Fatalf("applyConfig: %v", errs)
+	}
+
+	upIdx := slices.Index(b.ops, "admin-up:bond0")
+	vlanIdx := slices.Index(b.ops, "create-vlan:bond0.100")
+	if upIdx < 0 {
+		t.Fatalf("expected admin-up:bond0 in ops, got %v", b.ops)
+	}
+	if vlanIdx < 0 {
+		t.Fatalf("expected create-vlan:bond0.100 in ops, got %v", b.ops)
+	}
+	if upIdx >= vlanIdx {
+		t.Fatalf("expected admin-up:bond0 (idx %d) before create-vlan:bond0.100 (idx %d); ops=%v", upIdx, vlanIdx, b.ops)
+	}
+	upCount := 0
+	for _, op := range b.ops {
+		if op == "admin-up:bond0" {
+			upCount++
+		}
+	}
+	if upCount != 1 {
+		t.Fatalf("expected exactly one admin-up:bond0 call, got %d; ops=%v", upCount, b.ops)
 	}
 }

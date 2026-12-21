@@ -286,6 +286,36 @@ func removedManagedNames(previousManaged, currentManaged map[string]bool) map[st
 // carries no name of its own. A VLAN on a selected parent therefore IS named
 // after the hardware, and naming it anything else names a device that does not
 // exist.
+func hasEnabledVLANUnit(e *ifaceEntry) bool {
+	for i := range e.Units {
+		if !e.Units[i].Disable && e.Units[i].VLANID > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// ensureDeviceAdminUp brings device administratively up when it is not already
+// up, recording SetAdminDown in the rollback journal only when the device was
+// observed down.
+func ensureDeviceAdminUp(journal *sdk.Journal, b Backend, device string) error {
+	wasDown := false
+	if held := linkFacts(b, device); held != nil {
+		if held.AdminState == AdminStateUp {
+			return nil
+		}
+		wasDown = held.AdminState == AdminStateDown
+	}
+	return applyBackendStep(journal, func() error {
+		return b.SetAdminUp(device)
+	}, func() error {
+		if !wasDown {
+			return nil
+		}
+		return b.SetAdminDown(device)
+	})
+}
+
 func unitOSName(osName string, u *unitEntry) string {
 	if u.VLANID <= 0 {
 		return osName
@@ -1525,6 +1555,11 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			}
 		}
 		applyOffloads(device, e.Offload)
+		if hasEnabledVLANUnit(&e) {
+			if err := ensureDeviceAdminUp(journal, b, device); err != nil {
+				return record(device+" admin up", err)
+			}
+		}
 		for i := range e.Units {
 			u := &e.Units[i]
 			if u.Disable {
@@ -1715,21 +1750,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		// undo cannot bring down what this apply did not bring up. An
 		// unread state is written, and only a device read as down is put
 		// back down.
-		wasDown := false
-		if held := linkFacts(b, device); held != nil {
-			if held.AdminState == AdminStateUp {
-				continue
-			}
-			wasDown = held.AdminState == AdminStateDown
-		}
-		if err := applyBackendStep(journal, func() error {
-			return b.SetAdminUp(device)
-		}, func() error {
-			if !wasDown {
-				return nil
-			}
-			return b.SetAdminDown(device)
-		}); err != nil {
+		if err := ensureDeviceAdminUp(journal, b, device); err != nil {
 			return record(device+" admin up", err)
 		}
 	}

@@ -1,0 +1,24 @@
+# Test: single-commit member moves between bonds and bridges release before enslave without EBUSY
+#
+# VALIDATES: AC-15 on a real Linux kernel. Step 1 puts zbv0 in zbvb0 and zbv1 in
+#            bridge zbvbr0. Step 2 moves zbv0 from zbvb0 to zbvb1 AND zbv1 from
+#            zbvbr0 to zbvb0 in one SIGHUP commit. Step 3 moves zbv1 from zbvb0
+#            back to zbvbr0 in one SIGHUP commit.
+# PREVENTS: Phase 2a ordering regressions where enslaving runs before releasing
+#           the old bond or bridge master, causing kernel EBUSY reload errors.
+#
+# Question: do simultaneous bond-to-bond and bridge-to-bond member moves in a
+#           single SIGHUP commit complete cleanly with zero EBUSY errors and
+#           converge to the requested kernel masters?
+#           Only the kernel enforces master exclusivity with EBUSY on
+#           LinkSetMaster.
+
+option=needs-linux:caps=net-admin
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/iface-bond-member-move:timeout=90s
+
+expect=exit:code=0
+expect=stdout:contains=BOND-MOVE-STEP1
+expect=stdout:contains=BOND-MOVE-STEP2
+expect=stdout:contains=BOND-MOVE-STEP3

@@ -1,0 +1,29 @@
+# Test: bond reload flag classes (live, IFDOWN, NOSLAVES) apply through SIGHUP on a real kernel
+#
+# VALIDATES: AC-16 on a real Linux kernel. Starts zbrb0 in 802.3ad (layer2+3,
+#            min-links 0, miimon 100, slow active stable) with zbr0 and zbr1,
+#            then walks three SIGHUP reloads:
+#            1. live: hash-policy layer3+4, min-links 1, system-priority 4096,
+#               miimon 200 (accepting omitted attr 24 in kernel 7.3.0-ze dumps);
+#            2. IFDOWN: lacp rate fast, lacp mode passive, lacp select bandwidth;
+#            3. NOSLAVES: mode active-backup, fail-over-mac active with members
+#               re-enslaved.
+# PREVENTS: reload classification regressions that fail with EBUSY/EINVAL or
+#           silently leave stale kernel bond attributes after SIGHUP.
+#
+# Question: do live, BOND_OPTFLAG_IFDOWN, and BOND_OPTFLAG_NOSLAVES changes
+#           succeed across SIGHUP reloads on Linux with members preserved or
+#           re-enslaved and kernel attributes matching the target config?
+#           Only the kernel enforces bond_options.c flag requirements on
+#           RTM_NEWLINK changelink requests.
+
+option=needs-linux:caps=net-admin
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/iface-bond-reload:timeout=90s
+
+expect=exit:code=0
+expect=stdout:contains=BOND-RELOAD-BOOT zbrb0
+expect=stdout:contains=BOND-RELOAD-LIVE zbrb0
+expect=stdout:contains=BOND-RELOAD-IFDOWN zbrb0
+expect=stdout:contains=BOND-RELOAD-NOSLAVES zbrb0

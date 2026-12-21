@@ -33,7 +33,7 @@ addresses, or report-bus warnings.
 | | VLAN 802.1p QoS maps (ingress/egress PCP-priority) | have | |
 | | Class-of-service named profiles (802.1p, interface-level inheritance) | have | |
 | | Loopback | have | |
-| | Bonding / LACP | partial | high. Kernel backend implemented (unit tests and `iface-bond-member-refused.ci`). QEMU kernel runtime proof and VPP backend (post-release) remain pending <!-- source: internal/plugins/iface/netlink/bond_linux.go -- CreateBond, UpdateBond, BondAddMember, BondDelMember --> |
+| | Bonding / LACP | partial | high. Kernel backend implemented and proven in QEMU on `7.3.0-ze` (`bond_integration_linux_test.go` and seven `test/plugin/iface-bond-*.ci` tests). VPP backend (post-release) remains pending <!-- source: internal/plugins/iface/netlink/bond_linux.go -- CreateBond, UpdateBond, BondAddMember, BondDelMember --> |
 | | VXLAN (a `tunnel` encapsulation, kernel and VPP) | have | <!-- source: internal/plugins/iface/netlink/tunnel_linux.go -- buildVxlan --> |
 | | GRE / GRETAP / IPIP / SIT tunnels | have | |
 | | IP6GRE / IP6GRETAP / IP6TNL / IPIP6 tunnels | have | |
@@ -135,12 +135,12 @@ addresses, or report-bus warnings.
 | | Multicast snooping | missing | lower |
 | | Port isolation | missing | lower |
 | | Ageing/forward delay/hello/max age | missing | lower |
-| **Bonding** | Mode selection | partial | high. `802.3ad`, `active-backup`, `balance-xor`, `broadcast`, `balance-rr` on kernel. QEMU proof and VPP pending <!-- source: internal/component/iface/bond.go -- ParseBondMode --> |
+| **Bonding** | Mode selection | partial | high. `802.3ad`, `active-backup`, `balance-xor`, `broadcast`, `balance-rr` proven on kernel (`7.3.0-ze` QEMU). VPP pending <!-- source: internal/component/iface/bond.go -- ParseBondMode --> |
 | | Hash policy | partial | high. Six policies on kernel. VPP accepts `layer2`, `layer2+3`, `layer3+4` at verify (VPP backend not implemented) <!-- source: internal/component/iface/config_bond_verify.go -- verifyBondVPPHashPolicy --> |
-| | LACP rate | partial | high. `slow` (30 s) and `fast` (1 s), plus `lacp mode` (`active`/`passive`), `system-priority`, `select` on kernel. QEMU proof and VPP pending <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- list bond, container lacp --> |
-| | MII monitoring | partial | high. `miimon`, `up-delay`, `down-delay` on kernel. QEMU proof pending <!-- source: internal/component/iface/config_bond_verify.go -- verifyBondDelayMultiple --> |
-| | Min active links | partial | high. `min-links` on kernel and checked by `doctor-iface-bond-degraded`. QEMU proof pending <!-- source: internal/component/iface/doctor_bond.go -- evaluateBondHealth --> |
-| | Member management | partial | high. Unified Phase 2a release-before-enslave, admin-down before `LinkSetMaster`, enslaved-member skips. QEMU proof and VPP pending <!-- source: internal/component/iface/config_bond_apply.go -- releaseRemovedAggregatorMembers, enslaveBondMembers --> |
+| | LACP rate | partial | high. `slow` (30 s) and `fast` (1 s), plus `lacp mode` (`active`/`passive`), `system-priority`, `select` proven on kernel (`7.3.0-ze` QEMU). VPP pending <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- list bond, container lacp --> |
+| | MII monitoring | have | `miimon`, `up-delay`, `down-delay` on kernel (`7.3.0-ze` QEMU) <!-- source: internal/component/iface/config_bond_verify.go -- verifyBondDelayMultiple --> |
+| | Min active links | have | `min-links` on kernel (`7.3.0-ze` QEMU) and checked by `doctor-iface-bond-degraded` <!-- source: internal/component/iface/doctor_bond.go -- evaluateBondHealth --> |
+| | Member management | partial | high. Unified Phase 2a release-before-enslave, admin-down before `LinkSetMaster`, enslaved-member skips proven on kernel (`7.3.0-ze` QEMU). VPP pending <!-- source: internal/component/iface/config_bond_apply.go -- releaseRemovedAggregatorMembers, enslaveBondMembers --> |
 | **VRF** | YANG leaf exists | partial | high |
 | | Route table isolation | missing | high |
 | | Per-VRF address assignment | missing | high |
@@ -233,11 +233,11 @@ partial device behind, and the undo deletes only the devices the apply created.
 Ze manages Linux bond and IEEE 802.3ad Link Aggregation Control Protocol (LACP)
 interfaces under `interface bond <name>`. The kernel backend, config
 verification, and Phase 2a apply logic are implemented. The `ze doctor` checks
-and Prometheus gauges are also implemented. Unit tests and
-`test/plugin/iface-bond-member-refused.ci` cover these paths. QEMU runtime
-verification on the rebuilt runtime kernel with `CONFIG_BONDING=y` remains
-pending. The VPP backend (`backend vpp`) is planned after the first release and
-is not implemented yet.
+and Prometheus gauges are also implemented. Unit tests,
+`internal/plugins/iface/netlink/bond_integration_linux_test.go`, and seven
+`test/plugin/iface-bond-*.ci` tests cover these paths on `7.3.0-ze`
+(`CONFIG_BONDING=y`) in QEMU. The VPP backend (`backend vpp`) is planned after
+the first release and is not implemented yet.
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- list bond -->
 <!-- source: internal/plugins/iface/netlink/bond_linux.go -- CreateBond, UpdateBond, BondAddMember, BondDelMember -->
 <!-- source: test/plugin/iface-bond-member-refused.ci -->

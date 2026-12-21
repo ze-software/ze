@@ -1,0 +1,29 @@
+# Test: bond composition with VLAN unit, VRRP macvlan, bridge-over-bond, and DHCPv4 client
+#
+# VALIDATES: AC-17, AC-18, AC-19, and AC-20 on a real Linux kernel:
+#            - zbcb0.100 created on zbcb0 with zbcb0's MTU (AC-17);
+#            - VRRP group vip (vrid 44) attaches macvlan zv4-* carrying
+#              198.51.100.214 to zbcb0.100 (AC-19);
+#            - bond zbcb1 enslaved as a member of bridge zbcbr0 (AC-18);
+#            - DHCPv4 client on zbcb2 unit 0 leases 198.51.100.226/28 from an
+#              in-process UDP DORA responder in the peer netns while member zbc2
+#              holds no IPv4 address (AC-20).
+# PREVENTS: bond ordering or resolution regressions that break stacked VLANs,
+#           VRRP macvlans on bond VLAN units, bridges over bonds, or DHCPv4
+#           leasing on bond interfaces.
+#
+# Question: do VLAN, VRRP, bridge-over-bond, and DHCPv4 all compose cleanly on
+#           bond interfaces under one running ze daemon with no external DHCP
+#           server binary?
+#           Unit tests cannot run kernel VLAN/macvlan/bridge stacking or live
+#           AF_PACKET DHCPv4 DORA exchange over a bonded veth pair.
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/iface-bond-composition:timeout=90s
+
+expect=exit:code=0
+expect=stdout:contains=BOND-COMP-VLAN-VRRP zbcb0.100
+expect=stdout:contains=BOND-COMP-BRIDGE zbcb1
+expect=stdout:contains=BOND-COMP-DHCP zbcb2 198.51.100.226/28
