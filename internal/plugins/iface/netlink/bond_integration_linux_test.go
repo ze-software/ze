@@ -850,3 +850,102 @@ func TestBondMACAndLinkLocalIntegration(t *testing.T) {
 		}
 	})
 }
+
+// TestBondLACPPassiveAndSlowRatePeerIntegration negotiates IEEE 802.3ad LACP
+// with Ze configured as passive + slow-rate against an active slow-rate Linux
+// kernel bonding peer in a second network namespace.
+// VALIDATES: AC-1 (slow rate, passive/active), A-4 (IFLA_BOND_AD_LACP_ACTIVE=0)
+// on a real Linux 7.3.0-ze kernel.
+// PREVENTS: passive mode failing to respond to active peer LACPDUs or slow
+// rate readback disagreeing with the kernel.
+func TestBondLACPPassiveAndSlowRatePeerIntegration(t *testing.T) {
+	if !userns.Enter(t) {
+		return
+	}
+	withBondNetNS(t, func(b *netlinkBackend) {
+		peerNS := newPeerNetNS(t)
+		peerHandle, err := netlink.NewHandleAt(peerNS, unix.NETLINK_ROUTE)
+		if err != nil {
+			t.Fatalf("open peer netlink handle: %v", err)
+		}
+		t.Cleanup(func() { peerHandle.Close() })
+
+		addVethPairAcrossNS(t, "zbs0", "zsp0", peerNS)
+		addVethPairAcrossNS(t, "zbs1", "zsp1", peerNS)
+
+		peerBond := netlink.NewLinkBond(netlink.LinkAttrs{Name: "bondps0"})
+		peerBond.Mode = netlink.BOND_MODE_802_3AD
+		peerBond.LacpRate = netlink.BOND_LACP_RATE_SLOW
+		peerBond.Miimon = 100
+		if err := peerHandle.LinkAdd(peerBond); err != nil {
+			t.Fatalf("create peer bond bondps0: %v", err)
+		}
+		peerBondLink, err := peerHandle.LinkByName("bondps0")
+		if err != nil {
+			t.Fatalf("lookup peer bond bondps0: %v", err)
+		}
+		for _, member := range []string{"zsp0", "zsp1"} {
+			link, lErr := peerHandle.LinkByName(member)
+			if lErr != nil {
+				t.Fatalf("lookup %s: %v", member, lErr)
+			}
+			if dErr := peerHandle.LinkSetDown(link); dErr != nil {
+				t.Fatalf("set %s down: %v", member, dErr)
+			}
+			if mErr := peerHandle.LinkSetMaster(link, peerBondLink); mErr != nil {
+				t.Fatalf("enslave %s: %v", member, mErr)
+			}
+		}
+		if err := peerHandle.LinkSetUp(peerBondLink); err != nil {
+			t.Fatalf("set bondps0 up: %v", err)
+		}
+
+		spec := iface.BondSpec{
+			Name:        "bondp",
+			Mode:        iface.BondMode8023AD,
+			HashPolicy:  iface.BondHashPolicyLayer23,
+			LACPRate:    iface.BondLACPRateSlow,
+			LACPRateSet: true,
+			LACPMode:    iface.BondLACPModePassive,
+			LACPModeSet: true,
+			MinLinks:    1,
+			MinLinksSet: true,
+			Miimon:      100,
+			MiimonSet:   true,
+		}
+		if err := b.CreateBond(spec); err != nil {
+			t.Fatalf("CreateBond(bondp): %v", err)
+		}
+		if err := b.BondAddMember("bondp", "zbs0", spec); err != nil {
+			t.Fatalf("BondAddMember(zbs0): %v", err)
+		}
+		if err := b.BondAddMember("bondp", "zbs1", spec); err != nil {
+			t.Fatalf("BondAddMember(zbs1): %v", err)
+		}
+		if err := b.SetAdminUp("bondp"); err != nil {
+			t.Fatalf("SetAdminUp(bondp): %v", err)
+		}
+
+		info := requireBondInterface(t, b, "bondp")
+		if info.Bond.LACPMode != "passive" {
+			t.Fatalf("bondp LACPMode = %q, want passive", info.Bond.LACPMode)
+		}
+		if info.Bond.LACPRate != "slow" {
+			t.Fatalf("bondp LACPRate = %q, want slow", info.Bond.LACPRate)
+		}
+
+		deadline := time.Now().Add(40 * time.Second)
+		for time.Now().Before(deadline) {
+			cur := requireBondInterface(t, b, "bondp")
+			if bondMemberCollectingDistributing(cur.Bond, "zbs0") && bondMemberCollectingDistributing(cur.Bond, "zbs1") {
+				up, _, _ := linkCarrierUp(t, "bondp")
+				if up {
+					return
+				}
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+		cur := requireBondInterface(t, b, "bondp")
+		t.Fatalf("passive slow-rate bondp did not reach collecting+distributing on both members: %+v", cur.Bond)
+	})
+}

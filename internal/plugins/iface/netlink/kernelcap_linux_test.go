@@ -15,14 +15,15 @@ import (
 )
 
 // TestIfaceKernelCapabilitiesAreEnrolled proves the backend declares WireGuard,
-// the xfrm interface, and interface mirroring with their build symbols, and
-// that the package init() enrolled all three. Method: read the declaration and
-// the live enrolment.
+// the xfrm interface, interface mirroring, and bond with their build symbols,
+// and that the package init() enrolled all four. Method: read the declaration
+// and the live enrolment.
 func TestIfaceKernelCapabilitiesAreEnrolled(t *testing.T) {
 	want := map[string]string{
 		"wireguard":      "CONFIG_WIREGUARD",
 		"xfrm-interface": "CONFIG_XFRM_INTERFACE",
 		"iface-mirror":   "CONFIG_NET_ACT_MIRRED",
+		"bond":           "CONFIG_BONDING",
 	}
 	caps := ifaceKernelCapabilities()
 	for i := range caps {

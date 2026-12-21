@@ -5,12 +5,14 @@
 package iface
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -670,9 +672,13 @@ func TestVPPBondOnDrain(t *testing.T) {
 		},
 	}
 
+	origWait := bondDrainWait
+	bondDrainWait = 5 * time.Millisecond
+	t.Cleanup(func() { bondDrainWait = origWait })
+
 	t.Run("managed_vpp_detaches_8023ad_only", func(t *testing.T) {
 		b := &vppDrainFakeBackend{bondRecordingBackend: newBondRecordingBackend(), shouldDrain: true}
-		if err := drainActiveBonds(cfg, b); err != nil {
+		if err := drainActiveBonds(t.Context(), cfg, b); err != nil {
 			t.Fatalf("drainActiveBonds: %v", err)
 		}
 		want := []string{"bond-del:eth0", "bond-del:eth1"}
@@ -681,9 +687,24 @@ func TestVPPBondOnDrain(t *testing.T) {
 		}
 	})
 
+	t.Run("drain_wait_respects_context_cancel", func(t *testing.T) {
+		bondDrainWait = 5 * time.Second
+		t.Cleanup(func() { bondDrainWait = 5 * time.Millisecond })
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		b := &vppDrainFakeBackend{bondRecordingBackend: newBondRecordingBackend(), shouldDrain: true}
+		start := time.Now()
+		if err := drainActiveBonds(ctx, cfg, b); err != nil {
+			t.Fatalf("drainActiveBonds: %v", err)
+		}
+		if elapsed := time.Since(start); elapsed > time.Second {
+			t.Fatalf("canceled drain wait took %v, expected immediate exit", elapsed)
+		}
+	})
+
 	t.Run("external_vpp_stays_hitless", func(t *testing.T) {
 		b := &vppDrainFakeBackend{bondRecordingBackend: newBondRecordingBackend(), shouldDrain: false}
-		if err := drainActiveBonds(cfg, b); err != nil {
+		if err := drainActiveBonds(t.Context(), cfg, b); err != nil {
 			t.Fatalf("drainActiveBonds: %v", err)
 		}
 		if len(b.ops) != 0 {
@@ -694,7 +715,7 @@ func TestVPPBondOnDrain(t *testing.T) {
 	t.Run("kernel_backend_stays_hitless", func(t *testing.T) {
 		kernelCfg := &ifaceConfig{Backend: "kernel", Bond: cfg.Bond}
 		b := &vppDrainFakeBackend{bondRecordingBackend: newBondRecordingBackend(), shouldDrain: true}
-		if err := drainActiveBonds(kernelCfg, b); err != nil {
+		if err := drainActiveBonds(t.Context(), kernelCfg, b); err != nil {
 			t.Fatalf("drainActiveBonds: %v", err)
 		}
 		if len(b.ops) != 0 {

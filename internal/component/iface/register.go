@@ -1282,7 +1282,7 @@ func runEngine(conn net.Conn) int {
 		return checkIfaceDrift(activeCfg.Load()), nil
 	})
 
-	p.OnDrain(func(_ context.Context, _ rpc.DrainInput) error {
+	p.OnDrain(func(ctx context.Context, _ rpc.DrainInput) error {
 		cfg := activeCfg.Load()
 		if cfg == nil {
 			return nil
@@ -1295,7 +1295,7 @@ func runEngine(conn net.Conn) int {
 		if err != nil {
 			return nil //nolint:nilerr // no active VPP backend means nothing to withdraw
 		}
-		return drainActiveBonds(cfg, backend)
+		return drainActiveBonds(ctx, cfg, backend)
 	})
 
 	ctx, cancel := sdk.SignalContext()

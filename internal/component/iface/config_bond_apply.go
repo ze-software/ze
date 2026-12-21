@@ -6,8 +6,10 @@
 package iface
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -652,11 +654,15 @@ func runBondVPPRecreateReload(
 	return nil, false, false
 }
 
+// bondDrainWait pauses after detaching VPP 802.3ad members on clean daemon
+// stop so VPP's LACP TX loop flushes the final LACPDU before exiting.
+var bondDrainWait = 200 * time.Millisecond
+
 // drainActiveBonds gracefully withdraws 802.3ad LACP members on managed VPP
 // stops so remote slow-rate peers do not blackhole traffic for up to 90s.
 // Kernel bonds and externally supervised VPP instances (vpp.external == true)
 // stay untouched for hitless daemon restarts.
-func drainActiveBonds(cfg *ifaceConfig, b Backend) error {
+func drainActiveBonds(ctx context.Context, cfg *ifaceConfig, b Backend) error {
 	if cfg == nil {
 		return nil
 	}
@@ -671,6 +677,7 @@ func drainActiveBonds(cfg *ifaceConfig, b Backend) error {
 	}
 	log := loggerPtr.Load()
 	var errs []error
+	detached := 0
 	for i := range cfg.Bond {
 		e := &cfg.Bond[i]
 		if e.Disable {
@@ -683,7 +690,17 @@ func drainActiveBonds(cfg *ifaceConfig, b Backend) error {
 			if err := b.BondDelMember(member); err != nil {
 				log.Warn("iface: failed to detach 802.3ad bond member during drain", "bond", e.Name, "member", member, "err", err, "code", codeDoctorIfaceBondDegraded)
 				errs = append(errs, fmt.Errorf("drain bond %q member %q: %w", e.Name, member, err))
+				continue
 			}
+			detached++
+		}
+	}
+	if detached > 0 && bondDrainWait > 0 {
+		timer := time.NewTimer(bondDrainWait)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
 		}
 	}
 	return errors.Join(errs...)
