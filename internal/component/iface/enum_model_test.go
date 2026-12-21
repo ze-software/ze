@@ -70,6 +70,65 @@ func TestRPFModesMatchTheModel(t *testing.T) {
 	}
 }
 
+// TestBondNamesMatchTheModel ties the bond names Ze parses and prints to the
+// enumeration of the leaf each is read from. The Go side pairs a name with the
+// value a backend turns into a kernel or VPP number, which the schema cannot
+// state.
+//
+// VALIDATES: each name a leaf declares parses to a value that prints it back,
+// the leaf declares as many names as Ze has values, and an unknown name is
+// refused.
+// PREVENTS: a bond option an operator commits and the config parser refuses, or
+// a value Ze holds that no config can carry.
+func TestBondNamesMatchTheModel(t *testing.T) {
+	for _, c := range []struct {
+		path string
+		// last is the highest value of the type. Zero is "not set", so it is
+		// also how many names the leaf must declare.
+		last  int
+		again func(string) (string, bool)
+	}{
+		{"interface/bond/mode", int(BondModeBalanceRR), func(name string) (string, bool) {
+			value, ok := ParseBondMode(name)
+			return value.String(), ok
+		}},
+		{"interface/bond/hash-policy", int(BondHashPolicyVLANSrcMAC), func(name string) (string, bool) {
+			value, ok := ParseBondHashPolicy(name)
+			return value.String(), ok
+		}},
+		{"interface/bond/lacp/select", int(BondLACPSelectCount), func(name string) (string, bool) {
+			value, ok := ParseBondLACPSelect(name)
+			return value.String(), ok
+		}},
+		{"interface/bond/primary-reselect", int(BondPrimaryReselectFailure), func(name string) (string, bool) {
+			value, ok := ParseBondPrimaryReselect(name)
+			return value.String(), ok
+		}},
+	} {
+		t.Run(c.path, func(t *testing.T) {
+			declared, err := configyang.EnumValues(c.path)
+			if err != nil {
+				t.Fatalf("read the enumeration at %s: %v", c.path, err)
+			}
+			if len(declared) != c.last {
+				t.Errorf("the model declares %d names at %s and Ze has %d values: %v", len(declared), c.path, c.last, declared)
+			}
+			for _, name := range declared {
+				got, ok := c.again(name)
+				if !ok {
+					t.Errorf("the model declares %q and its parser refuses it", name)
+				}
+				if got != name {
+					t.Errorf("%q parses to a value that prints %q", name, got)
+				}
+			}
+			if _, ok := c.again("no-such-name"); ok {
+				t.Error("the parser accepted a name the model does not declare")
+			}
+		})
+	}
+}
+
 // TestCreatableTypesMatchTheModel ties the interface types an operator can ask
 // Ze to create to the type keywords `create interface` offers.
 //

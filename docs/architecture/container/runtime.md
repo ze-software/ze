@@ -475,8 +475,8 @@ container's own explanation. The record lasts as long as the stopped state.
 An end that a stop asked for (a config change, the restart command, the drain
 or the plugin's exit) is not recorded.
 
-<!-- source: internal/plugins/container/output.go -- outputBuffer, outputText, runeCut, outputSet, endedCause -->
-<!-- source: internal/plugins/container/output_linux.go -- attachOutput, containerOutput, copyOutputLines -->
+<!-- source: internal/plugins/container/output.go -- outputBuffer, outputText, runeCut, outputSet, endedCause, copyOutputLinesWithMode -->
+<!-- source: internal/plugins/container/output_linux.go -- attachOutput, containerOutput -->
 <!-- source: internal/plugins/container/supervise.go -- supervisor.watch, supervisor.recordFailedExitLocked -->
 <!-- test: internal/plugins/container/output_test.go TestOutputBufferKeepsTheNewestBytes, TestOutputBufferBoundsEmptyLines, TestOutputTextStripsControlCharacters, TestContainerEndedOnItsOwnIsReportedWithItsOutput -->
 <!-- test: internal/plugins/container/output_linux_test.go TestCopyOutputLinesCutsALongLineAtACharacterBoundary, TestCopyOutputLinesKeepsTheOrderOfAStream, TestOutputPipesNeverBlockTheContainer -->

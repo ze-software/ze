@@ -29,6 +29,7 @@ const (
 
 // String returns the YANG spelling of the bond mode.
 func (m BondMode) String() string {
+	// enumeration: gated by TestBondNamesMatchTheModel
 	switch m {
 	case BondModeUnspecified:
 		return ""
@@ -49,6 +50,7 @@ func (m BondMode) String() string {
 
 // ParseBondMode parses a YANG bond mode string.
 func ParseBondMode(name string) (BondMode, bool) {
+	// enumeration: gated by TestBondNamesMatchTheModel
 	switch name {
 	case "802.3ad":
 		return BondMode8023AD, true
@@ -81,6 +83,7 @@ const (
 
 // String returns the YANG spelling of the bond hash policy.
 func (p BondHashPolicy) String() string {
+	// enumeration: gated by TestBondNamesMatchTheModel
 	switch p {
 	case BondHashPolicyUnspecified:
 		return ""
@@ -103,6 +106,7 @@ func (p BondHashPolicy) String() string {
 
 // ParseBondHashPolicy parses a YANG bond hash-policy string.
 func ParseBondHashPolicy(name string) (BondHashPolicy, bool) {
+	// enumeration: gated by TestBondNamesMatchTheModel
 	switch name {
 	case "layer2":
 		return BondHashPolicyLayer2, true
@@ -206,6 +210,7 @@ const (
 
 // String returns the YANG spelling of the LACP select policy.
 func (s BondLACPSelect) String() string {
+	// enumeration: gated by TestBondNamesMatchTheModel
 	switch s {
 	case BondLACPSelectUnspecified:
 		return ""
@@ -222,6 +227,7 @@ func (s BondLACPSelect) String() string {
 
 // ParseBondLACPSelect parses a YANG lacp/select string.
 func ParseBondLACPSelect(name string) (BondLACPSelect, bool) {
+	// enumeration: gated by TestBondNamesMatchTheModel
 	switch name {
 	case "stable":
 		return BondLACPSelectStable, true
@@ -247,6 +253,7 @@ const (
 
 // String returns the YANG spelling of the primary-reselect policy.
 func (r BondPrimaryReselect) String() string {
+	// enumeration: gated by TestBondNamesMatchTheModel
 	switch r {
 	case BondPrimaryReselectUnspecified:
 		return ""
@@ -263,6 +270,7 @@ func (r BondPrimaryReselect) String() string {
 
 // ParseBondPrimaryReselect parses a YANG primary-reselect string.
 func ParseBondPrimaryReselect(name string) (BondPrimaryReselect, bool) {
+	// enumeration: gated by TestBondNamesMatchTheModel
 	switch name {
 	case "always":
 		return BondPrimaryReselectAlways, true
