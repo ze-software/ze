@@ -32,17 +32,17 @@ func TestJudgeContainerStoreTotals(t *testing.T) {
 // VALIDATES: judgeContainerVolume verifies instance, name, byte size, and
 // state in `show container volume list | json`.
 func TestJudgeContainerVolume(t *testing.T) {
-	okDoc := `{"volumes":[{"instance":"app","name":"data","size":1048576,"used":4096,"state":"in-use"}]}`
+	okDoc := `[{"instance":"app","name":"data","size":1048576,"used":4096,"state":"in-use"}]`
 	if reason := judgeContainerVolume(okDoc); reason != "" {
 		t.Fatalf("unexpected failure: %s", reason)
 	}
-	if reason := judgeContainerVolume(`{"volumes":[{"instance":"app","name":"data","size":2097152,"used":4096,"state":"in-use"}]}`); reason == "" {
+	if reason := judgeContainerVolume(`[{"instance":"app","name":"data","size":2097152,"used":4096,"state":"in-use"}]`); reason == "" {
 		t.Fatal("expected failure on mismatched volume size")
 	}
-	if reason := judgeContainerVolume(`{"volumes":[{"instance":"app","name":"data","size":1048576,"used":4096,"state":"orphan"}]}`); reason == "" {
+	if reason := judgeContainerVolume(`[{"instance":"app","name":"data","size":1048576,"used":4096,"state":"orphan"}]`); reason == "" {
 		t.Fatal("expected failure on mismatched volume state")
 	}
-	if reason := judgeContainerVolume(`{"volumes":[]}`); reason == "" {
+	if reason := judgeContainerVolume(`[]`); reason == "" {
 		t.Fatal("expected failure when volume is missing")
 	}
 }

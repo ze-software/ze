@@ -664,18 +664,10 @@ type volumeListEntry struct {
 	State    string `json:"state"`
 }
 
-type volumeListDoc struct {
-	Volumes []volumeListEntry `json:"volumes"`
-}
-
 type containerListEntry struct {
 	Name   string `json:"name"`
 	State  string `json:"state"`
 	Reason string `json:"reason,omitempty"`
-}
-
-type containerListDoc struct {
-	Containers []containerListEntry `json:"containers"`
 }
 
 type clearLayerDoc struct {
@@ -723,11 +715,11 @@ func judgeContainerStoreTotals(raw string) string {
 }
 
 func judgeContainerVolume(raw string) string {
-	var doc volumeListDoc
-	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+	var volumes []volumeListEntry
+	if err := json.Unmarshal([]byte(raw), &volumes); err != nil {
 		return invalidJSONReason(containerStoreQueryVolumes, err)
 	}
-	for _, vol := range doc.Volumes {
+	for _, vol := range volumes {
 		if vol.Instance != containerStoreInstance {
 			continue
 		}
@@ -749,11 +741,11 @@ func judgeContainerVolume(raw string) string {
 }
 
 func judgeContainerRunning(raw, wantName string) string {
-	var doc containerListDoc
-	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+	var rows []containerListEntry
+	if err := json.Unmarshal([]byte(raw), &rows); err != nil {
 		return "invalid JSON: " + err.Error()
 	}
-	for _, row := range doc.Containers {
+	for _, row := range rows {
 		if row.Name != wantName {
 			continue
 		}
