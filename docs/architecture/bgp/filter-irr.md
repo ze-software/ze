@@ -424,6 +424,14 @@ to admit it because the chain runs them all. An opted-out reference admits
 everything.
 <!-- source: internal/component/bgp/plugins/filter_irr/snapshot.go -- mayAdmit, lists -->
 
+A list can be published while a verdict is still running, after the verdict read
+its snapshot and before it held what it refused. The wake of that publish then finds
+nothing held. So a verdict that held a prefix wakes the worker itself when another
+snapshot replaced the one it read. Without that wake, the prefix would wait for the
+worker's timer.
+<!-- source: internal/component/bgp/plugins/filter_irr/filter_irr.go -- readmitIfRepublished -->
+<!-- test: internal/component/bgp/plugins/filter_irr/members_test.go TestAListPublishedDuringTheVerdictStillWakesTheWorker -->
+
 A whole reject is the one verdict that can make that a loop. The admitted
 prefixes it holds are due on every pass, the peer resends the same UPDATE, and
 the filter rejects it whole again, once a minute (`readmitInterval`) for

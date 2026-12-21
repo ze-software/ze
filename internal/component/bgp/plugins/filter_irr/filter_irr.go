@@ -203,6 +203,18 @@ func (plug *irrPlugin) readmitAfterPublish() {
 	}
 }
 
+// readmitIfRepublished wakes the readmitter when a snapshot replaced judgedBy, the
+// one a verdict that just held a prefix was judged by. The list that admits the
+// prefix can be published between the read of judgedBy and the hold: the wake of
+// that publish then finds nothing held, and no other wake has to come before the
+// worker's timer. The caller MUST have made the hold first, so that a publish this
+// read does not see wakes a worker that finds it.
+func (plug *irrPlugin) readmitIfRepublished(judgedBy *irrSnapshot) {
+	if plug.snapshot.Load() != judgedBy {
+		plug.readmitAfterPublish()
+	}
+}
+
 // readmitAfterCommit wakes the readmitter for a transaction that completed, after
 // the delay the engine needs to end it (readmitRetryMin).
 func (plug *irrPlugin) readmitAfterCommit() {
@@ -278,6 +290,9 @@ func (plug *irrPlugin) handleFilterUpdate(in *sdk.FilterUpdateInput) *sdk.Filter
 	// verdicts are the whole account of what the update held.
 	holds := judged.rejected > 0 && snap.mayHold(from, in.PeerAS, standing)
 	plug.trackVerdict(in, from, holds, &judged)
+	if holds {
+		plug.readmitIfRepublished(snap)
+	}
 	return out
 }
 

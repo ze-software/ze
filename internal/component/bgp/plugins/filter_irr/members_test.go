@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/netip"
 	"strings"
 	"testing"
@@ -121,6 +122,63 @@ func TestDynamicMemberLearnedAndForgotten(t *testing.T) {
 	assert.Empty(t, ix.plug.members)
 	assert.Empty(t, asns())
 	assert.Zero(t, ix.plug.readmit.heldCount(), "nobody can be asked for the routes of an ended session")
+}
+
+// atRejectLog runs once, at the log line of a reject: after the verdict read its
+// snapshot, and before it holds what it refused.
+type atRejectLog struct{ run func() }
+
+func (h *atRejectLog) Enabled(context.Context, slog.Level) bool { return true }
+func (h *atRejectLog) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h *atRejectLog) WithGroup(string) slog.Handler            { return h }
+
+func (h *atRejectLog) Handle(_ context.Context, record slog.Record) error {
+	run := h.run
+	if run == nil {
+		return nil
+	}
+	if record.Message == "irr filter reject" {
+		h.run = nil
+		run()
+	}
+	return nil
+}
+
+// VALIDATES: AC-32 -- a member's refused prefix is asked for again when the list that
+// admits it is published, and the worker passes, while the verdict is still running:
+// the verdict wakes the worker again once it holds the prefix.
+// PREVENTS: a hold made after the last wake, whose ROUTE-REFRESH waits for the
+// worker's timer, up to a minute later.
+// MUTATION: skip readmitIfRepublished in handleFilterUpdate.
+func TestAListPublishedDuringTheVerdictStillWakesTheWorker(t *testing.T) {
+	const address = "198.51.100.10"
+	state := twoSets(t)
+	bindTo(t, state, 65010, "AS-ONE")
+	ix := rangeOn(t, state, ranges(map[string]map[string]any{"ix": listenRange("")}))
+	worker := ix.plug.readmit
+	woken := func() bool {
+		select {
+		case <-worker.wake:
+			return true
+		default:
+			return false
+		}
+	}
+
+	served := false
+	handler := &atRejectLog{run: func() {
+		ix.promote()
+		served = woken()
+		assert.Empty(t, worker.due(), "the verdict has held nothing yet")
+	}}
+	previous := logger
+	logger = func() *slog.Logger { return slog.New(handler) }
+	t.Cleanup(func() { logger = previous })
+
+	require.Equal(t, sdk.FilterReject, ix.announces(memberAt(address, 65010), prefixOne))
+	require.True(t, served, "the worker was woken, and passed, during the verdict")
+	require.Len(t, worker.due(), 1, "the published list admits what the verdict held")
+	assert.True(t, woken(), "nothing else asks the worker to look at it")
 }
 
 // VALIDATES: AC-32 -- what a member held is dropped by the sweep once another
