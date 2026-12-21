@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Scope | cli |
 | Priority | P3 |
 | Subsystem | appliance |
 | Release reason | Thomas's decisions of 2026-11-29 (D-10, D-11, D-12 of `spec-onie-0-umbrella.md`) bind every Ze installer to keep a usable persistent partition of a finished install. The ISO and PXE installers are appliance work that the post-release ONIE set depends on. Split on 2026-11-29 from `spec-appliance-perm-grows-at-install.md`, where it was phase 9 |
 | RFC gaps | ONIE-NOS-INTERFACE-x-2 |
 | Depends | `spec-onie-2-relative-partitions.md` (implemented on `main`, `ee4fcab19f`), `spec-onie-4-update-in-place.md` (implemented on `main`, `b8df879f2f`), `spec-onie-6-relative-runtime.md` (implemented on `main`, `4de373ce9d`), and the closed `spec-appliance-perm-grows-at-install.md` (`9b6e1bc6eb`, which landed `permformat` with `metadata_csum`, growth, `RewritePrimaryFromBackup`, `storage-grown`, and `request system storage grow`) |
-| Phase | DESIGN |
+| Phase | IMPLEMENT |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | strongest tier |
