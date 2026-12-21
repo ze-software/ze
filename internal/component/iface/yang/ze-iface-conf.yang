@@ -1443,9 +1443,9 @@ Ze sends a priority with no entry as PCP 0.";
                                 type uint32;
                                 description "Ze writes the value into the rtnetlink IKey field and the
                                              rtnetlink OKey field, so one key covers the input direction
-                                             and the output direction. The value 0 cannot be set,
-                                             because the netlink library reads 0 as no key and leaves
-                                             the GRE Key flag clear.";
+                                             and the output direction. 0 is a key like any other: the
+                                             packet carries the Key field, and a packet with no key does
+                                             not match the tunnel.";
                                 ze:help "32-bit GRE key (RFC 2890). Symmetric: same
                                          value used for input and output";
                             }
@@ -1485,11 +1485,13 @@ Ze sends a priority with no entry as PCP 0.";
 
                             leaf no-pmtu-discovery {
                                 type empty;
-                                description "Ze sets the netlink field PMtuDisc to 0 when this leaf is
-                                             present, and to 1 when it is absent. Path MTU Discovery
-                                             is therefore on by default. Set the leaf where the
-                                             underlay path drops the ICMP Fragmentation Needed message
-                                             that discovery needs.";
+                                description "Path MTU Discovery is on by default, and the outer header
+                                             then carries the Don't Fragment bit. This leaf clears the
+                                             bit, so an underlay router can fragment the packet. Set it
+                                             where the underlay path drops the ICMP Fragmentation Needed
+                                             message that discovery needs.
+                                             An inner IPv4 packet that has the bit set still sets it on
+                                             the outer header.";
                                 ze:help "Disable Path MTU Discovery on the outer header";
                             }
                         }
@@ -1514,9 +1516,9 @@ Ze sends a priority with no entry as PCP 0.";
                                 type uint32;
                                 description "Ze writes the value into the rtnetlink IKey field and the
                                              rtnetlink OKey field, so one key covers the input direction
-                                             and the output direction. The value 0 cannot be set,
-                                             because the netlink library reads 0 as no key and leaves
-                                             the GRE Key flag clear.";
+                                             and the output direction. 0 is a key like any other: the
+                                             packet carries the Key field, and a packet with no key does
+                                             not match the tunnel.";
                                 ze:help "32-bit GRE key (RFC 2890)";
                             }
 
@@ -1555,11 +1557,13 @@ Ze sends a priority with no entry as PCP 0.";
 
                             leaf no-pmtu-discovery {
                                 type empty;
-                                description "Ze sets the netlink field PMtuDisc to 0 when this leaf is
-                                             present, and to 1 when it is absent. Path MTU Discovery
-                                             is therefore on by default. Set the leaf where the
-                                             underlay path drops the ICMP Fragmentation Needed message
-                                             that discovery needs.";
+                                description "Path MTU Discovery is on by default, and the outer header
+                                             then carries the Don't Fragment bit. This leaf clears the
+                                             bit, so an underlay router can fragment the packet. Set it
+                                             where the underlay path drops the ICMP Fragmentation Needed
+                                             message that discovery needs.
+                                             An inner IPv4 packet that has the bit set still sets it on
+                                             the outer header.";
                                 ze:help "Disable Path MTU Discovery on the outer header";
                             }
 
@@ -1602,9 +1606,9 @@ Ze sends a priority with no entry as PCP 0.";
                                 type uint32;
                                 description "Ze writes the value into the rtnetlink IKey field and the
                                              rtnetlink OKey field, so one key covers the input direction
-                                             and the output direction. The value 0 cannot be set,
-                                             because the netlink library reads 0 as no key and leaves
-                                             the GRE Key flag clear.";
+                                             and the output direction. 0 is a key like any other, and
+                                             the packet carries the Key field. On receive, Linux takes a
+                                             packet with no key as key 0 on this kind.";
                                 ze:help "32-bit GRE key (RFC 2890)";
                             }
 
@@ -1646,9 +1650,9 @@ Ze sends a priority with no entry as PCP 0.";
                                 type uint32;
                                 description "Ze writes the value into the rtnetlink IKey field and the
                                              rtnetlink OKey field, so one key covers the input direction
-                                             and the output direction. The value 0 cannot be set,
-                                             because the netlink library reads 0 as no key and leaves
-                                             the GRE Key flag clear.";
+                                             and the output direction. 0 is a key like any other, and
+                                             the packet carries the Key field. On receive, Linux takes a
+                                             packet with no key as key 0 on this kind.";
                                 ze:help "32-bit GRE key (RFC 2890)";
                             }
 
@@ -1742,11 +1746,16 @@ Ze sends a priority with no entry as PCP 0.";
 
                             leaf no-pmtu-discovery {
                                 type empty;
-                                description "Ze sets the netlink field PMtuDisc to 0 when this leaf is
-                                             present, and to 1 when it is absent. Path MTU Discovery
-                                             is therefore on by default. Set the leaf where the
-                                             underlay path drops the ICMP Fragmentation Needed message
-                                             that discovery needs.";
+                                description "Path MTU Discovery is on by default, and the outer header
+                                             then carries the Don't Fragment bit. This leaf clears the
+                                             bit, so an underlay router can fragment the packet. Set it
+                                             where the underlay path drops the ICMP Fragmentation Needed
+                                             message that discovery needs.
+                                             An inner IPv4 packet that has the bit set still sets it on
+                                             the outer header.
+                                             Linux clears the bit on an ipip tunnel only with ttl 0, so
+                                             a commit with any other ttl, the default 64 included, is
+                                             refused.";
                                 ze:help "Disable Path MTU Discovery on the outer header";
                             }
                         }
@@ -1791,11 +1800,14 @@ Ze sends a priority with no entry as PCP 0.";
 
                             leaf no-pmtu-discovery {
                                 type empty;
-                                description "Ze sets the netlink field PMtuDisc to 0 when this leaf is
-                                             present, and to 1 when it is absent. Path MTU Discovery
-                                             is therefore on by default. Set the leaf where the
-                                             underlay path drops the ICMP Fragmentation Needed message
-                                             that discovery needs.";
+                                description "Path MTU Discovery is on by default, and the outer header
+                                             then carries the Don't Fragment bit. This leaf clears the
+                                             bit, so an underlay router can fragment the packet. Set it
+                                             where the underlay path drops the ICMP Fragmentation Needed
+                                             message that discovery needs.
+                                             Linux clears the bit on a sit tunnel only with ttl 64,
+                                             which is the default, or ttl 0, so a commit with another
+                                             ttl is refused.";
                                 ze:help "Disable Path MTU Discovery on the outer header";
                             }
                         }
@@ -1926,9 +1938,9 @@ Ze sends a priority with no entry as PCP 0.";
                                 type zt:port;
                                 default 4789;
                                 description "4789 is the port IANA assigns to VXLAN. Ze sends the
-                                             value as the rtnetlink destination port, and 0 selects
-                                             4789. Change it only where an underlay device or a
-                                             firewall expects another port.";
+                                             value as the rtnetlink destination port. Change it only
+                                             where an underlay device or a firewall expects another
+                                             port.";
                                 ze:help "UDP destination port (IANA-assigned default 4789)";
                             }
                         }

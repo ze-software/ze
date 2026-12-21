@@ -6,7 +6,10 @@ package iface
 
 import (
 	"fmt"
+	"maps"
 	"net/netip"
+	"slices"
+	"strconv"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -184,7 +187,7 @@ type TunnelSpec struct {
 	TTLSet          bool
 	Tos             uint8 // gre/gretap/ipip/sit only
 	TosSet          bool
-	NoPMTUDiscovery bool  // gre/gretap/ipip/sit only
+	NoPMTUDiscovery bool  // gre/gretap/ipip/sit only; see CheckNoPMTUDiscovery
 	HopLimit        uint8 // v6-underlay kinds only; default 64
 	HopLimitSet     bool
 	TClass          uint8 // v6-underlay kinds only
@@ -255,6 +258,77 @@ func (s *TunnelSpec) CheckRemote() error {
 			"a tunnel with an unspecified remote accepts encapsulated packets from any source, "+
 				"and RFC 4213 Section 3.6 requires the tunnel to accept them only from its configured remote",
 			fix)
+	}
+	return nil
+}
+
+// SITDeviceTTL is the outer TTL the Linux sit driver gives a device whose
+// create message names no TTL (ipip6_netlink_parms, net/ipv6/sit.c).
+const SITDeviceTTL = 64
+
+// CheckNoPMTUDiscovery refuses the no-pmtu-discovery leaf with an outer TTL the
+// Linux kernel cannot combine it with.
+//
+// The ipip and sit drivers set Don't Fragment on the outer header whenever the
+// create message carries a TTL above 0, whatever it says about path MTU
+// discovery (ip_tunnel_netlink_parms, net/ipv4/ip_tunnel_core.c). So on ipip
+// the leaf works with ttl 0 alone. On sit it also works with SITDeviceTTL,
+// which the kernel backend obtains by naming no TTL. The gre and gretap
+// drivers judge the two values apart, and every pair works.
+//
+// The rule is the kernel's, so only the kernel backend is judged by it: config
+// verify calls this for that backend (verifyTunnelPMTUDiscovery), and the
+// backend calls it again before it programs a tunnel.
+func (s *TunnelSpec) CheckNoPMTUDiscovery() error {
+	if !s.NoPMTUDiscovery {
+		return nil
+	}
+	if s.TTL == 0 {
+		return nil
+	}
+	path := "interface tunnel " + s.Name + " encapsulation " + s.Kind.String()
+	ttl := strconv.Itoa(int(s.TTL))
+	switch s.Kind {
+	case TunnelKindGRE, TunnelKindGRETap:
+		return nil
+	case TunnelKindIP6GRE, TunnelKindIP6GRETap, TunnelKindIP6Tnl, TunnelKindIPIP6, TunnelKindVxlan:
+		return nil // The schema gives these kinds no such leaf.
+	case TunnelKindIPIP:
+		return opererr.New(
+			path+" has no-pmtu-discovery and an outer TTL of "+ttl+", and Linux cannot apply both",
+			"Linux sets the Don't Fragment bit on every ipip packet it sends with a fixed TTL, so "+
+				"no-pmtu-discovery would have no effect (a tunnel with no ttl leaf has a fixed TTL of 64). "+
+				"With ttl 0 the bit is clear and each packet leaves with the TTL of the packet inside it, "+
+				"which must be large enough to cross the underlay. "+
+				"To keep the fixed TTL, delete no-pmtu-discovery instead",
+			"set "+path+" ttl 0")
+	case TunnelKindSIT:
+		if s.TTL == SITDeviceTTL {
+			return nil
+		}
+		return opererr.New(
+			path+" has no-pmtu-discovery and an outer TTL of "+ttl+", and Linux cannot apply both",
+			"Linux sets the Don't Fragment bit on every sit packet it sends with a fixed TTL other than 64, "+
+				"so no-pmtu-discovery would have no effect. A tunnel with no ttl leaf has a TTL of 64. "+
+				"To keep the TTL of "+ttl+", delete no-pmtu-discovery instead",
+			"delete "+path+" ttl")
+	case TunnelKindUnknown:
+	}
+	return fmt.Errorf("tunnel %s: no-pmtu-discovery on kind %s, which names no driver", s.Name, s.Kind)
+}
+
+// verifyTunnelPMTUDiscovery refuses a config with a tunnel the kernel backend
+// cannot build exactly. The refusal names the first such tunnel by name, so one
+// config always gets one answer.
+func verifyTunnelPMTUDiscovery(cfg *ifaceConfig) error {
+	specs := make(map[string]*TunnelSpec, len(cfg.Tunnel))
+	for i := range cfg.Tunnel {
+		specs[cfg.Tunnel[i].Name] = &cfg.Tunnel[i].Spec
+	}
+	for _, name := range slices.Sorted(maps.Keys(specs)) {
+		if err := specs[name].CheckNoPMTUDiscovery(); err != nil {
+			return err
+		}
 	}
 	return nil
 }

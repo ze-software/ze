@@ -35,11 +35,7 @@ import (
 //   - ip6tnl                    -> netlink.Ip6tnl with Proto=IPPROTO_IPV6 (41)
 //   - ipip6                     -> netlink.Ip6tnl with Proto=IPPROTO_IPIP (4)
 //
-// GRE key (RFC 2890): the vendored netlink library auto-sets the GRE_KEY flag bit
-// in IFlags/OFlags when IKey/OKey are non-zero, so we set both fields to the
-// same uint32 to obtain symmetric key behavior. Key value 0 cannot be set
-// because the lib treats 0 as "no key" -- documented in the YANG leaf and the
-// spec deferral list.
+// GRE key (RFC 2890): both directions carry the same key, and 0 is a key.
 //
 // On LinkSetUp failure after a successful LinkAdd, the partial netdev is
 // removed via LinkDel; failure of the rollback delete is logged so the user
@@ -82,6 +78,11 @@ func buildTunnelLink(spec iface.TunnelSpec) (netlink.Link, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Config verify already made this check; this is its pair on the backend
+	// path, for a spec that reached CreateTunnel another way.
+	if err := spec.CheckNoPMTUDiscovery(); err != nil {
+		return nil, err
+	}
 	parentIndex, err := resolveLocalInterface(spec.LocalInterface)
 	if err != nil {
 		return nil, err
@@ -91,6 +92,12 @@ func buildTunnelLink(spec iface.TunnelSpec) (netlink.Link, error) {
 		return buildVxlan(spec, local, remote)
 	}
 	if greBuilders[spec.Kind] != nil {
+		// The netlink library names the kind gre or ip6gre after the family of
+		// the local address, so an IPv4 tunnel without one gives 0.0.0.0. The
+		// kernel then chooses the source by route, as it does for no address.
+		if local == nil && !spec.Kind.IsV6Underlay() {
+			local = net.IPv4zero
+		}
 		return greBuilders[spec.Kind](spec, spec.Name, local, remote, parentIndex), nil
 	}
 	if ipBuilders[spec.Kind] != nil {
@@ -130,8 +137,7 @@ var ipBuilders = map[iface.TunnelKind]tunnelBuilder{
 
 // buildGretun constructs a Gretun (gre or ip6gre) link.
 // RFC 2784 Section 2.1: GRE header structure.
-// RFC 2890 Section 2.1: Key field; the vendored netlink library auto-sets the GRE_KEY
-// flag bit in IFlags/OFlags when IKey/OKey are non-zero.
+// RFC 2890 Section 2.1: Key field.
 func buildGretun(spec iface.TunnelSpec, name string, local, remote net.IP, parentIndex uint32) netlink.Link {
 	link := &netlink.Gretun{
 		LinkAttrs: linkAttrsForName(name),
@@ -142,6 +148,10 @@ func buildGretun(spec iface.TunnelSpec, name string, local, remote net.IP, paren
 	if spec.KeySet {
 		link.IKey = spec.Key
 		link.OKey = spec.Key
+		// The netlink library sets the Key flag for a key above 0 alone. With
+		// the flag and no key attribute, the kernel uses key 0.
+		link.IFlags = nl.GRE_KEY
+		link.OFlags = nl.GRE_KEY
 	}
 	if spec.TTLSet {
 		link.Ttl = spec.TTL
@@ -176,6 +186,10 @@ func buildGretap(spec iface.TunnelSpec, name string, local, remote net.IP, paren
 	if spec.KeySet {
 		link.IKey = spec.Key
 		link.OKey = spec.Key
+		// The netlink library sets the Key flag for a key above 0 alone. With
+		// the flag and no key attribute, the kernel uses key 0.
+		link.IFlags = nl.GRE_KEY
+		link.OFlags = nl.GRE_KEY
 	}
 	if spec.TTLSet {
 		link.Ttl = spec.TTL
@@ -231,8 +245,16 @@ func buildSittun(spec iface.TunnelSpec, name string, local, remote net.IP, paren
 		Link:      parentIndex,
 		Proto:     syscall.IPPROTO_IPV6,
 	}
+	// The kernel copies the inner hop limit only for a TTL of 0 it is sent. A
+	// message with no TTL gives the device iface.SITDeviceTTL.
 	if spec.TTLSet {
 		link.Ttl = spec.TTL
+		link.TtlInherit = spec.TTL == 0
+	}
+	// A sit device sent a TTL above 0 sets Don't Fragment whatever PMtuDisc
+	// says. Sent none, it has iface.SITDeviceTTL and leaves the bit to PMtuDisc.
+	if spec.NoPMTUDiscovery && spec.TTL == iface.SITDeviceTTL {
+		link.Ttl = 0
 	}
 	if spec.TosSet {
 		link.Tos = spec.Tos

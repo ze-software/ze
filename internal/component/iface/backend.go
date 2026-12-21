@@ -64,6 +64,10 @@ var ErrCountersNotResettable = errors.New("iface: backend cannot reset counters 
 // without relying on a string literal scattered across the package.
 const vppBackendName = "vpp"
 
+// kernelBackendName identifies the Linux kernel backend, which uses the
+// Netlink API to configure interfaces.
+const kernelBackendName = "kernel"
+
 // VLANSpec carries the parameters for an 802.1Q sub-interface. The QoS maps
 // translate between the 3-bit 802.1p PCP field of the tag header and the
 // internal packet priority (IEEE 802.1Q: PCP and priority are 0-7):

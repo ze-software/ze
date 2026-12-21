@@ -1224,6 +1224,9 @@ type Sittun struct {
 	EncapFlags uint16
 	EncapSport uint16
 	EncapDport uint16
+	// TtlInherit sends a Ttl of 0, which makes the kernel copy the inner hop
+	// limit. Without it a Ttl of 0 is not sent, and the kernel uses 64.
+	TtlInherit bool
 }
 
 func (sittun *Sittun) Attrs() *LinkAttrs {

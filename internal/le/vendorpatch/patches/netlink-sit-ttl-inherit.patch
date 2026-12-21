@@ -1,0 +1,55 @@
+Ze-Reviewed-Against: github.com/vishvananda/netlink v1.3.1
+
+Sittun gains TtlInherit, which sends an IFLA_IPTUN_TTL of 0 and is read back
+from one. Upstream sends the attribute only for a Ttl above 0, so a caller
+cannot ask for a sit device that copies the inner hop limit: with no attribute
+ipip6_netlink_parms (net/ipv6/sit.c) keeps "parms->iph.ttl = 64;".
+
+The upstream default does not change: a Ttl of 0 without TtlInherit is still
+not sent. Ze needs that form too, for a TTL of 64 with the Don't Fragment bit
+clear, because ip_tunnel_netlink_parms (net/ipv4/ip_tunnel_core.c) sets the bit
+for every TTL above 0 it is sent.
+
+The requirement it meets is the ttl leaf of a sit tunnel (ze-iface-conf.yang):
+"Outer-header TTL. 0 = inherit from the inner packet". Ze's test is
+TestSITOuterTTLFollowsTheLeaf
+(internal/plugins/iface/netlink/sit_outer_ttl_integration_linux_test.go).
+
+No upstream pull request is opened yet for this change.
+
+Delete this patch when go.mod requires an upstream release that contains the
+change.
+
+diff --git a/vendor/github.com/vishvananda/netlink/link.go b/vendor/github.com/vishvananda/netlink/link.go
+--- a/vendor/github.com/vishvananda/netlink/link.go
++++ b/vendor/github.com/vishvananda/netlink/link.go
+@@ -1224,6 +1224,9 @@ type Sittun struct {
+ 	EncapFlags uint16
+ 	EncapSport uint16
+ 	EncapDport uint16
++	// TtlInherit sends a Ttl of 0, which makes the kernel copy the inner hop
++	// limit. Without it a Ttl of 0 is not sent, and the kernel uses 64.
++	TtlInherit bool
+ }
+
+ func (sittun *Sittun) Attrs() *LinkAttrs {
+diff --git a/vendor/github.com/vishvananda/netlink/link_linux.go b/vendor/github.com/vishvananda/netlink/link_linux.go
+--- a/vendor/github.com/vishvananda/netlink/link_linux.go
++++ b/vendor/github.com/vishvananda/netlink/link_linux.go
+@@ -3671,7 +3671,7 @@ func addSittunAttrs(sittun *Sittun, linkInfo *nl.RtAttr) {
+ 		data.AddRtAttr(nl.IFLA_IPTUN_REMOTE, []byte(ip))
+ 	}
+
+-	if sittun.Ttl > 0 {
++	if sittun.Ttl > 0 || sittun.TtlInherit {
+ 		// Would otherwise fail on 3.10 kernel
+ 		data.AddRtAttr(nl.IFLA_IPTUN_TTL, nl.Uint8Attr(sittun.Ttl))
+ 	}
+@@ -3696,6 +3696,7 @@ func parseSittunData(link Link, data []syscall.NetlinkRouteAttr) {
+ 			sittun.Remote = net.IP(datum.Value[0:4])
+ 		case nl.IFLA_IPTUN_TTL:
+ 			sittun.Ttl = datum.Value[0]
++			sittun.TtlInherit = sittun.Ttl == 0
+ 		case nl.IFLA_IPTUN_TOS:
+ 			sittun.Tos = datum.Value[0]
+ 		case nl.IFLA_IPTUN_PMTUDISC:

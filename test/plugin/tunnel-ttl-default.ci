@@ -21,14 +21,11 @@
 # them: the schema declared 64 for it long before anything carried that value
 # to the device.
 #
-# ttdsit is the one row that does NOT move under either break, and it is kept
-# because the acceptance criterion is about the TTL an operator's sit tunnel
-# carries, not about which layer supplies it. addSittunAttrs
-# (vendor/github.com/vishvananda/netlink/link_linux.go) sends IFLA_IPTUN_TTL
-# only when the value is above 0, so a spec that asks for 0 sends no attribute
-# at all and the sit driver's own device default of 64 stands. The row now
-# holds by declaration rather than by that accident, and it still fails on any
-# change that puts a WRONG value in the schema.
+# ttdsit moved under neither break when that was measured. Since then
+# buildSittun (internal/plugins/iface/netlink/tunnel_linux.go) sends an explicit
+# 0, so the first break is expected to take ttdsit with the others. The second
+# still leaves it at 64: a spec with no TTL sends no attribute, and the sit
+# driver's own device default stands.
 #
 # The endpoint pairs are unique across the whole .ci corpus, which
 # TestCITunnelEndpointsAreUniqueAcrossTests

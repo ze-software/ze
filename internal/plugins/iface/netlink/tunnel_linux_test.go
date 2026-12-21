@@ -378,11 +378,10 @@ func tunnelDeviceTTL(t *testing.T, b iface.Backend, spec iface.TunnelSpec) uint8
 // kind whose underlay is IPv4.
 //
 // The value is 33 rather than the schema default of 64, because 64 is what a
-// sit device carries anyway: addSittunAttrs (the vendored netlink library)
-// sends IFLA_IPTUN_TTL only above 0, and the sit driver's own device default
-// is 64. A test at 64 would therefore pass against a buildSittun that dropped
-// the field. 33 is outside every default in play, so each kind has to carry
-// the value for its row to pass.
+// sit device carries anyway when the create message names no TTL: that is the
+// sit driver's own device default. A test at 64 would therefore pass against a
+// buildSittun that dropped the field. 33 is outside every default in play, so
+// each kind has to carry the value for its row to pass.
 //
 // VALIDATES: AC-1, AC-2, AC-3, AC-4 at the kernel boundary -- link.Ttl
 //

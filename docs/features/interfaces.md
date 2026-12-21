@@ -889,6 +889,15 @@ The nine supported encapsulation kinds map to Linux netlink link kinds:
 `ipip6` shares the kernel `ip6tnl` netdev with a different inner protocol byte (4 vs 41).
 Both surface as distinct YANG cases so the schema and config are unambiguous.
 
+A GRE-family `key` is any 32-bit value, and 0 is a key like any other: the packet
+carries the Key field with 0 in it (RFC 2890 Section 2.1). On `gre` and `gretap` a
+tunnel with `key 0` refuses a packet with no key. On `ip6gre` and `ip6gretap` Linux
+compares only the value and takes a packet with no key as key 0. A tunnel with `key 0`
+therefore receives both, and the kernel refuses a second tunnel between the same
+endpoints when one has `key 0` and the other has no key.
+<!-- source: internal/plugins/iface/netlink/tunnel_linux.go -- buildGretun, buildGretap -->
+<!-- source: internal/plugins/iface/netlink/gre_key_integration_linux_test.go -- TestGREKeyOnTheWire, TestGREKeyZeroReceive -->
+
 L2 tunnel kinds (`gretap`, `ip6gretap`) support an optional `mac` container (with an
 `address` leaf) inside the case container. L3 kinds do not carry a MAC address (the
 kernel does not assign one).
@@ -928,6 +937,39 @@ other kernel-only kinds are refused at the kind rather than at this leaf.
 <!-- source: test/plugin/tunnel-ttl-default.ci -- the outer TTL read back from each device -->
 <!-- source: internal/component/config/backend_gate.go -- walkBackendFeaturesTree, judges the tree as written before schema defaults materialize -->
 
+`ttl 0` copies the inner TTL, or the inner hop limit, on all four IPv4-underlay kinds.
+On `sit` the kernel reads a create message with no TTL as 64, so Ze sends the 0.
+<!-- source: internal/plugins/iface/netlink/tunnel_linux.go -- buildSittun -->
+<!-- source: internal/plugins/iface/netlink/sit_outer_ttl_integration_linux_test.go -- TestSITOuterTTLFollowsTheLeaf -->
+
+### Path MTU Discovery and the outer TTL
+
+A `gre`, `gretap`, `ipip` or `sit` tunnel does Path MTU Discovery by default: its
+outer IPv4 header carries the Don't Fragment bit. `no-pmtu-discovery` clears the bit.
+On `gre`, `gretap` and `ipip`, an inner IPv4 packet that has the bit set still sets it
+on the outer header.
+
+Linux ties the bit to the outer TTL on two of the four kinds: an `ipip` or `sit`
+device that is given a TTL sets the bit, whatever it is told about discovery. Ze
+refuses the pairs the kernel cannot apply, at `ze config validate` and at commit:
+
+| Kind | `no-pmtu-discovery` works with | Refused with | The command that fixes it |
+|------|--------------------------------|--------------|---------------------------|
+| `gre`, `gretap` | any `ttl` | none | none |
+| `sit` | `ttl` 64 (the default) or 0 | any other `ttl` | `delete interface tunnel <name> encapsulation sit ttl` |
+| `ipip` | `ttl 0` | any other `ttl`, and no `ttl` leaf, because the default is 64 | `set interface tunnel <name> encapsulation ipip ttl 0` |
+
+`sit` keeps 64 because 64 is the TTL the kernel gives a sit device whose create
+message names none, so Ze names none. `ipip` has no such value. Ze does not turn the
+`ipip` default into `ttl 0` by itself: `ttl 0` copies the inner packet's TTL, which
+drops traffic on an underlay of more than one hop when the inner TTL is small, so the
+operator writes it.
+
+The refusal applies to the kernel backend.
+
+<!-- source: internal/component/iface/tunnel.go -- TunnelSpec.CheckNoPMTUDiscovery, verifyTunnelPMTUDiscovery -->
+<!-- source: internal/plugins/iface/netlink/tunnel_linux.go -- buildSittun, buildTunnelLink -->
+<!-- source: test/parse/iface-tunnel-no-pmtu-discovery.ci -- the accepted and the refused pairs -->
 
 ERSPAN, GRE keepalives, VRF underlay/overlay leaves, and `ignore-df` on gretap are
 out of scope for v1.
@@ -1012,15 +1054,15 @@ alongside `ethernet`, `tunnel`, and the other iface kinds. Each entry carries
 interface-level parameters plus a nested `peer` list; unit-level addresses
 ride the same `interface-unit` grouping used everywhere else.
 
-```
+```ze-wireguard
 interface {
     wireguard wg0 {
         listen-port 51820
         fwmark 0
-        private-key "$9$ABCabc..."        # $9$-encoded; see below
+        private-key "$9$..."        # $9$-encoded; see below
         peer site2 {
-            public-key "YYYY..."           # base64, plaintext
-            preshared-key "$9$DEF..."      # optional, also $9$-encoded
+            public-key "<base64-32-byte-pubkey>"           # base64, plaintext
+            preshared-key "$9$..."      # optional, also $9$-encoded
             endpoint {
                 ip 198.51.100.2
                 port 51820

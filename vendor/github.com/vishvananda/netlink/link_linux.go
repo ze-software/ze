@@ -3671,7 +3671,7 @@ func addSittunAttrs(sittun *Sittun, linkInfo *nl.RtAttr) {
 		data.AddRtAttr(nl.IFLA_IPTUN_REMOTE, []byte(ip))
 	}
 
-	if sittun.Ttl > 0 {
+	if sittun.Ttl > 0 || sittun.TtlInherit {
 		// Would otherwise fail on 3.10 kernel
 		data.AddRtAttr(nl.IFLA_IPTUN_TTL, nl.Uint8Attr(sittun.Ttl))
 	}
@@ -3696,6 +3696,7 @@ func parseSittunData(link Link, data []syscall.NetlinkRouteAttr) {
 			sittun.Remote = net.IP(datum.Value[0:4])
 		case nl.IFLA_IPTUN_TTL:
 			sittun.Ttl = datum.Value[0]
+			sittun.TtlInherit = sittun.Ttl == 0
 		case nl.IFLA_IPTUN_TOS:
 			sittun.Tos = datum.Value[0]
 		case nl.IFLA_IPTUN_PMTUDISC:

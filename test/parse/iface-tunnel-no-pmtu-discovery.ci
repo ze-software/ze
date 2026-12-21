@@ -1,0 +1,101 @@
+# Test: ze config validate judges no-pmtu-discovery against the outer TTL
+#
+# QUESTION: does the shipped `ze config validate` path refuse the
+# no-pmtu-discovery and ttl pairs Linux cannot apply, and tell the operator the
+# command that fixes them? A unit test drives verifyIfaceConfig directly and
+# cannot show what the operator reads.
+#
+# VALIDATES: Linux sets the outer Don't Fragment bit on an ipip or sit device
+#   that is given a TTL, so the leaf would have no effect:
+#   seq=1 ipip with no ttl leaf (the default is 64) is refused, naming ttl 0;
+#   seq=2 the same tunnel after that command, ttl 0, loads;
+#   seq=3 sit with ttl 200 is refused, naming the ttl leaf to delete;
+#   seq=4 the same tunnel after that command, no ttl leaf, loads.
+# PREVENTS: a config that commits while its no-pmtu-discovery has no effect.
+#   The bit itself is read off the wire by
+#   TestTunnelOuterDontFragmentFollowsTheLeaf
+#   (internal/plugins/iface/netlink/tunnel_outer_df_integration_linux_test.go).
+#
+# Every cmd asserts its own exit with exit=, because expect=exit:code= reads only
+# the last command (docs/architecture/testing/ci-format.md).
+#
+# RED PROOF: delete the verifyTunnelPMTUDiscovery call of
+#   parseAndVerifyIfaceSections (internal/component/iface/register.go): seq=1
+#   and seq=3 exit 0, red. Make CheckNoPMTUDiscovery refuse every TTL: seq=2 and
+#   seq=4 exit 1, red.
+
+stdin=ipipdefault:terminator=EOF_IPIPDEFAULT
+interface {
+	backend kernel;
+	tunnel tdf0 {
+		encapsulation {
+			ipip {
+				local { ip 192.0.2.1; }
+				remote { ip 198.51.100.1; }
+				no-pmtu-discovery;
+			}
+		}
+	}
+}
+EOF_IPIPDEFAULT
+
+stdin=ipipzero:terminator=EOF_IPIPZERO
+interface {
+	backend kernel;
+	tunnel tdf0 {
+		encapsulation {
+			ipip {
+				local { ip 192.0.2.1; }
+				remote { ip 198.51.100.1; }
+				ttl 0;
+				no-pmtu-discovery;
+			}
+		}
+	}
+}
+EOF_IPIPZERO
+
+stdin=sitfixed:terminator=EOF_SITFIXED
+interface {
+	backend kernel;
+	tunnel tdf0 {
+		encapsulation {
+			sit {
+				local { ip 192.0.2.1; }
+				remote { ip 198.51.100.1; }
+				ttl 200;
+				no-pmtu-discovery;
+			}
+		}
+	}
+}
+EOF_SITFIXED
+
+stdin=sitdefault:terminator=EOF_SITDEFAULT
+interface {
+	backend kernel;
+	tunnel tdf0 {
+		encapsulation {
+			sit {
+				local { ip 192.0.2.1; }
+				remote { ip 198.51.100.1; }
+				no-pmtu-discovery;
+			}
+		}
+	}
+}
+EOF_SITDEFAULT
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=ipipdefault:exit=1
+expect=stdout:contains=interface tunnel tdf0 encapsulation ipip has no-pmtu-discovery and an outer TTL of 64, and Linux cannot apply both
+expect=stdout:contains=set interface tunnel tdf0 encapsulation ipip ttl 0
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=ipipzero:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=sitfixed:exit=1
+expect=stdout:contains=interface tunnel tdf0 encapsulation sit has no-pmtu-discovery and an outer TTL of 200, and Linux cannot apply both
+expect=stdout:contains=delete interface tunnel tdf0 encapsulation sit ttl
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=sitdefault:exit=0
+expect=stdout:contains=configuration valid
