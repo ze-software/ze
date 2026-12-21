@@ -75,6 +75,7 @@ what that role looks like across the interface.
 | Section headers | structure | `Operations (interact with...)` |
 | Command names (unselected) | identity | `doctor` |
 | Command names (selected) | identity+bold | `> doctor` |
+| Typed filter, on the first line | identity+bold | `filter: tr` |
 | Descriptions | muted | `Run health checks` |
 | Footer/help | muted | `↑/↓ navigate...` |
 

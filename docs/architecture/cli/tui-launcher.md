@@ -49,6 +49,11 @@ otherwise (`docs/contributing/running-commands.md`, "At a terminal").
 - Navigation keys: Left and Backspace go back one level, Escape goes back or
   quits at the top, and q quits from any level while no filter is typed. Once a
   filter is typed, q is a letter of it.
+- **What the reader types is drawn on the first line**, after the breadcrumb, as
+  `filter: tr` in the color of the selected command. The list below changes
+  length with every letter, so a filter drawn under it moved and was missed. The
+  hints under the list name the keys that work now: typing filters, and Escape
+  clears a typed filter before it goes back.
 - Colors use the semantic roles in `color-system.md`: structure for the title,
   identity for names, muted for descriptions and hints, context for the
   breadcrumb.

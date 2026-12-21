@@ -416,6 +416,37 @@ func TestMenuModel_Filter(t *testing.T) {
 	}
 }
 
+// TestMenuShowsWhatIsTypedBesideTheTitle proves a reader sees the letters that
+// narrowed the list: they stand on the first line of the screen, in the color of
+// the selected command, and not in the gray hint below a list whose length
+// changes with every letter. The hints name the keys that work while filtering.
+// Method: type two letters on a drilled level, then read the drawn lines.
+func TestMenuShowsWhatIsTypedBesideTheTitle(t *testing.T) {
+	m := New("ze", testLevels()[0], nil)
+	if first, _, _ := strings.Cut(m.View().Content, "\n"); strings.Contains(first, "filter") {
+		t.Errorf("the first line names a filter before anything is typed: %q", first)
+	}
+	if !strings.Contains(m.View().Content, "type to filter") {
+		t.Error("the hints do not say that typing filters the list")
+	}
+
+	m.stack = append(m.stack, Level{Title: "show", Items: []Item{{Name: "traceroute", Terminal: true}}})
+	for _, letter := range []string{"t", "r"} {
+		m = updateMenu(t, m, tea.KeyPressMsg{Code: -1, Text: letter})
+	}
+	content := m.View().Content
+	first, rest, _ := strings.Cut(content, "\n")
+	if want := menuActiveStyle.Render("filter: tr"); !strings.Contains(first, want) {
+		t.Errorf("the first line is %q, want it to hold %q", first, want)
+	}
+	if strings.Contains(rest, "filter: tr") {
+		t.Error("the filter is drawn a second time below the first line")
+	}
+	if strings.Contains(content, "esc quit") || !strings.Contains(content, "esc clear") {
+		t.Errorf("Escape clears a typed filter, and the hints say otherwise:\n%s", content)
+	}
+}
+
 func TestMenuModel_WindowSize(t *testing.T) {
 	m := Model{title: "ze", stack: testLevels(), width: 80, height: 24}
 

@@ -381,6 +381,11 @@ func (m Model) View() tea.View {
 			b.Str(menuBreadcrumb.Render(m.stack[i].Title))
 		}
 	}
+	// What the reader types stays on the first line, because the list below it
+	// changes length with every letter.
+	if m.filter != "" {
+		b.Str("  ").Str(menuActiveStyle.Render("filter: " + m.filter))
+	}
 	b.Str("\n\n")
 	// The entered node's long text heads its options, so a reader learns what
 	// the level is for before choosing in it. ze's levels carry none.
@@ -455,17 +460,14 @@ func (m Model) View() tea.View {
 	}
 
 	b.Byte('\n')
-	if m.filter != "" {
-		tb.Reset()
-		tb.Str("filter: ").Str(m.filter)
-		b.Str(menuHintStyle.Render(tb.String()))
-		b.Str("  ")
+	hint := "type to filter • ↑/↓ navigate • enter select • esc quit"
+	switch {
+	case m.filter != "":
+		hint = "↑/↓ navigate • enter select • backspace delete • esc clear"
+	case len(m.stack) > 1:
+		hint = "type to filter • ↑/↓ navigate • enter select • ←/esc back • q quit"
 	}
-	if len(m.stack) > 1 {
-		b.Str(menuHintStyle.Render("↑/↓ navigate • enter select • ← back • esc quit"))
-	} else {
-		b.Str(menuHintStyle.Render("↑/↓ navigate • enter select • esc quit"))
-	}
+	b.Str(menuHintStyle.Render(hint))
 	v := tea.NewView(b.String())
 	v.AltScreen = true
 	return v
