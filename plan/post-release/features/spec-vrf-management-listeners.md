@@ -1,4 +1,4 @@
-# Spec: vrf-management-listeners
+# Spec: vrf-management-listeners -- Management listeners in `network { instance }`
 
 | Field | Value |
 |-------|-------|
@@ -6,49 +6,26 @@
 | Scope | config |
 | Priority | P3 |
 | Subsystem | mgmt-security |
-| Release reason | VRF is post-release (`spec-vrf-0-umbrella.md`); putting management listeners in a VRF needs VRF first |
+| Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); putting management listeners in a `network-instance` needs them first |
 | RFC gaps | - |
-| Depends | `plan/post-release/features/spec-vrf-0-umbrella.md` |
-| Phase | - |
+| Depends | `plan/post-release/features/spec-vrf-0-umbrella.md`, `plan/post-release/features/spec-vrf.md` |
+| Phase | 4 |
 | Handoff | - |
-| Updated | 2026-12-20 |
+| Updated | 2026-12-21 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-An operator keeps management traffic in its own VRF, so that the web UI,
-SSH, gNMI, gRPC, MCP, the looking glass and the metrics exporter are reachable
-only from the management network and never from a customer-facing table.
+Phase 4 companion child of `plan/post-release/features/spec-vrf-0-umbrella.md`. `spec-vrf-4-services.md` owns `internal/core/vrfnet` (`SO_BINDTODEVICE` helper) and outbound clients (`TACACS+`, `RADIUS`, `DNS`, `RPKI`, `NTP`, `syslog`). This child owns **inbound management listeners** (`ssh`, `web`, `rest`, `grpc`, `gnmi`, `mcp`, `lg`, `prometheus`, and every other `ze:listener` service):
 
-`spec-vrf-0-umbrella.md` designs VRF and names SSH (its AC-13, AC-14) and the
-"HTTPS API" as services that bind with `SO_BINDTODEVICE` through a shared
-`internal/core/vrfnet` helper. It does not cover the other management
-listeners, and it does not cover how config validation judges a listener in a
-VRF. This child spec owns both: every `ze:listener` service accepts a VRF, and the
-listener conflict check and its error text understand VRFs across both the
-Linux kernel dataplane and the VPP dataplane (owner choice, 2026-12-20):
+- **Multi-listener per-instance syntax (owner choice, 2026-12-21):** Ze services already use named `list server` / `list listener` entries under `environment { <service> { ... } }` carrying `uses zt:listener`. Adding `leaf network-instance` (defaulting to `default`) to the shared `zt:listener` grouping lets one service bind **multiple IPs across different network-instances** (including the same IP and port in two different instances).
+- **Reload migration keyed by `(network-instance, addr)`:** `cmd/ze/hub/listener_migrate.go` (`serviceChange` and `Reconfigurable`) currently diffs only `oldAddr` vs `newAddr`. Moving `0.0.0.0:2222` from `default` to `mgmt` leaves the address and port unchanged and would silently do nothing. Extend `serviceChange` and `Reconfigurable` to key and diff listeners by `(network-instance, addr)` so changing `network-instance` on an unchanged IP:port triggers a real rebind before commit returns, with rollback on bind failure.
+- **Under `interface backend kernel`:** `vrfnet.Listen` binds `SO_BINDTODEVICE` to the Linux l3mdev VRF device (`default` or omitted binds no device).
+- **Under `interface backend vpp`:** `vpp.lcp.enabled` is a **router-wide** switch (not per-VRF), and `spec-vrf.md` extends `SetupLCPPair` beyond `dummy`/`bond` to cover `ethernet` (and VLAN subinterfaces) while disabling `linux_nl_plugin.so` so host-side `fib-kernel` never overrides `fib-vpp`. For any non-default `network-instance` hosting listeners when `vpp.lcp.enabled` is true and the instance has LCP-shadowed interfaces, `spec-vrf.md` mirrors the instance onto a matching Linux l3mdev VRF device (same table ID `1000..1999`) for its TAP shadows so `vrfnet.Listen` `SO_BINDTODEVICE` works identically on both backends.
+- **Exact-or-reject on VPP:** if a non-default `network-instance` is configured on any `ze:listener` under `interface backend vpp` while router-wide `vpp.lcp.enabled` is false or the instance has no LCP-shadowed interfaces (or before LCP-VRF mirroring lands), config verify and `ze config validate` MUST refuse it with an error naming the instance, why VPP without LCP provides no host socket VRF device, and the exact fix. It MUST never silently bind in the default host table. `network-instance default` (or omitted) stays accepted on VPP without LCP mirroring.
 
-- **Under `interface backend kernel`:** `vrfnet.Listen` binds `SO_BINDTODEVICE`
-  to the Linux l3mdev VRF device (`default` or absent binds no device).
-- **Under `interface backend vpp`:** management listeners remain Linux
-  userspace sockets in Ze's host network namespace. They reach VPP VRF
-  interfaces through LCP TAP shadow interfaces enslaved to a mirrored Linux
-  l3mdev VRF device (same table ID, with host-side routes programmed by
-  `fib-kernel` beside `fib-vpp`, as permitted by the 2026-11-23 decision in
-  `docs/architecture/core-design.md`).
-- **Exact-or-reject on VPP:** if a non-default `vrf <name>` is configured on
-  any `ze:listener` under `interface backend vpp` while LCP is disabled for
-  that VRF (or before LCP-VRF mirroring is implemented), config verify and
-  `ze config validate` MUST refuse it with an error naming the VRF, why VPP
-  without LCP provides no host socket VRF device, and the exact fix (enable
-  LCP on the VRF's interfaces, remove `vrf`, or set `interface backend kernel`).
-  It MUST never silently bind the listener in the default host table.
-  `vrf default` (or omitted `vrf`) stays accepted on VPP without LCP-VRF
-  mirroring.
-
-VyOS reference: T9559 (`~/Code/github.com/vyos/vyos-1x`, `git log --grep=T9559`),
-two fixes on 2026-11-05 that are the pitfalls here:
+VyOS reference: T9559 (`~/Code/github.com/vyos/vyos-1x`), two fixes on 2026-11-05 that remain our pitfalls:
 
 | VyOS commit | Defect | Ze criterion |
 |-------------|--------|--------------|
@@ -58,196 +35,124 @@ two fixes on 2026-11-05 that are the pitfalls here:
 ## Required Reading
 
 ### Architecture Docs
-- [ ] `plan/post-release/features/spec-vrf-0-umbrella.md`, "Per-VRF Component Spawning" and "VRF-aware socket helper"
-  → Decision: service sockets bind with `SO_BINDTODEVICE` per socket; the default VRF binds nothing (its Q4)
+- [ ] `plan/post-release/features/spec-vrf-0-umbrella.md` - shared `network-instance` architecture and Phase 4 scope
 - [ ] `docs/architecture/config/syntax.md` - listener conflict detection at parse time
-- [ ] `docs/architecture/pki/tls-listeners.md`, "rotation does not rebind the hub listeners"
-
-**Key insights:**
-- Ze judges listener conflicts on protocol, address and port from the schema's `ze:listener` lists. A VRF becomes part of that key.
+- [ ] `docs/architecture/pki/tls-listeners.md` - TLS rotation does not rebind hub listeners
+- [ ] `cmd/ze/hub/listener_migrate.go` - live listener migration and rollback
 
 ## Current Behavior (MANDATORY)
 
 **Source files read:**
-- [ ] `internal/component/config/listener.go` - `ListenerEndpoint{Service, Protocol, IP, Port, Freebind, V6Only}`; `DiscoverListenerServices` walks every `ze:listener` list in the schema, so a new service needs no list edit
-- [ ] `internal/component/config/cli/cmd_validate.go` - `config.CollectListeners` then `config.FindListenerConflict`; a clash becomes diagnostic `config-listener-conflict`
-- [ ] `internal/component/api/rest/server.go` - `RESTServer.Reconfigure` diffs addresses and binds new ones with `net.ListenConfig` before it returns
-- [ ] `internal/component/gnmi/server.go` - `Server.Serve` binds with `net.ListenConfig.Listen`
+- [x] `internal/component/config/listener.go` - `ListenerEndpoint{Service, Protocol, IP, Port, Freebind, V6Only}`; `DiscoverListenerServices` walks every `ze:listener` list in the schema.
+- [x] `internal/component/config/cli/cmd_validate.go` - `config.CollectListeners` then `config.FindListenerConflict`; a clash becomes `config-listener-conflict`.
+- [x] `cmd/ze/hub/listener_migrate.go` - `serviceChange` and `Reconfigurable` compare only `oldAddr` vs `newAddr`, with no `network-instance` dimension.
+- [x] `internal/component/ssh/yang/ze-ssh-conf.yang` and `internal/component/web/yang/ze-web-conf.yang` - already use named `list server` carrying `uses zt:listener`.
+- [x] `internal/component/api/rest/server.go` and `internal/component/gnmi/server.go` - bind through `net.ListenConfig` without `vrfnet`.
 
 **Behavior to preserve:**
-- A listener with no VRF binds as today
-- Conflict detection by protocol, address and port inside one VRF
+- A listener with no `network-instance` (or `default`) binds as today.
+- Conflict detection by protocol, address, and port inside one `network-instance`.
+- Missing `network-instance` is judged from configuration, never by probing a socket.
 
 **Behavior to change:**
-- Every `ze:listener` service takes a VRF; its sockets bind to that VRF's device
+- `zt:listener` carries `leaf network-instance` (defaulting to `default`), enabling multiple listeners per service across different instances.
+- Conflict check keys on `(network-instance, protocol, ip, port)`.
+- `listener_migrate.go` keys and diffs listeners by `(network-instance, addr)`.
+- Every management listener binds through `internal/core/vrfnet`.
 
 ## Existing Mechanisms (MANDATORY)
 
-| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
-|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| Listener discovery | `internal/component/config/listener.go` `DiscoverListenerServices` | Finds every listener from the schema | Extends: the VRF leaf comes from the shared `zt:listener` grouping, so every service gains it at once |
-| Listener conflict check | `internal/component/config/listener.go` `ListenerEndpoint`; `cmd_validate.go` `FindListenerConflict` | Refuses two listeners on one protocol, address and port | Extends: the key gains the VRF; default VRF equals no VRF |
-| VRF socket helper | `spec-vrf-0-umbrella.md`, planned `internal/core/vrfnet` | Listen and Dial bound to a VRF device | Extends: every management listener binds through it; this spec adds no second helper |
-| Listener migration | `cmd/ze/hub/listener_migrate.go` `listenerMigrator.reloadListeners` | Rebinds REST, gRPC, web, LG, MCP and SSH on reload | Extends: a VRF change is an address change and rebinds |
-| Doctor | `internal/core/diagnostic/codes.go` `config-listener-conflict` | Names a listener conflict | Extends: a missing VRF gets its own code |
-| VPP LCP TAP shadows | `internal/plugins/iface/vpp/lcp.go` `SetupLCPPair` | Creates host TAP shadows for VPP interfaces with no Linux VRF enslavement | Extends: `spec-vrf.md` mirrors non-default VRFs onto Linux l3mdev devices and enslaves LCP TAPs so `vrfnet` `SO_BINDTODEVICE` works identically on VPP |
-| Data-plane verdict gate | `internal/component/config/dataplane_verdict.go` `evaluateDataPlaneVerdict` | Refuses incompatible kernel/VPP config combinations at verify and validate | Extends: refuses non-default `vrf` on any `ze:listener` under `interface backend vpp` when LCP is disabled on that VRF (or until LCP-VRF mirroring is implemented) |
+| Mechanism | Where | What it does today | This spec |
+|-----------|-------|--------------------|-----------|
+| Listener discovery | `internal/component/config/listener.go` `DiscoverListenerServices` | Finds every listener from the schema | Extends: `network-instance` leaf comes from shared `zt:listener` |
+| Listener conflict check | `internal/component/config/listener.go`, `cmd_validate.go` `FindListenerConflict` | Refuses two listeners on one protocol, address, and port | Extends: key gains `network-instance`; `default` equals omitted |
+| VRF socket helper | `spec-vrf-4-services.md`, `internal/core/vrfnet` | Listen and Dial bound to a VRF device via `SO_BINDTODEVICE` | Reuses: every management listener binds through it |
+| Listener migration | `cmd/ze/hub/listener_migrate.go` `serviceChange`, `Reconfigurable` | Rebinds REST, gRPC, web, LG, MCP, and SSH by `oldAddr`/`newAddr` | Extends: keys and diffs by `(network-instance, addr)` so changing instance on `0.0.0.0:2222` rebinds and rolls back cleanly |
+| Doctor | `internal/core/diagnostic/codes.go` `config-listener-conflict` | Names a listener conflict | Extends: missing `network-instance` gets its own code |
+| VPP LCP TAP shadows | `internal/plugins/iface/vpp/lcp.go` `SetupLCPPair` | Host TAP shadows without l3mdev enslavement or Ethernet calls | Relies on Phase 2 (`spec-vrf.md`): router-wide `vpp.lcp.enabled`, Ethernet `SetupLCPPair`, `linux_nl_plugin.so` disabled, mirrored l3mdev VRF devices |
+| Data-plane verdict gate | `internal/component/config/dataplane_verdict.go` | Evaluates kernel/VPP refusals at verify | Extends: refuses non-default `network-instance` on any `ze:listener` under `vpp` when `vpp.lcp.enabled` is false or the instance has no LCP-shadowed interfaces |
 
-## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
+## Data Flow (MANDATORY)
 
 ### Entry Point
-- Config: a `vrf` leaf on each `ze:listener` entry (shape at design, from the umbrella's config syntax)
+- Config: `leaf network-instance` inside shared `zt:listener` under `environment { <service> { server <name> { ... } } }`.
 
 ### Transformation Path
-1. Parse: the endpoint carries its VRF; `default` or absent means no VRF
-2. Validate: the VRF must exist in config; conflicts compare within one VRF
-3. Bind: the service listens through the VRF helper
+1. Parse: each listener endpoint carries its `network-instance`; `default` or omitted means no VRF device.
+2. Validate: verify `network-instance` exists in `network { instance }` registry (never probing a socket); check conflicts per `(network-instance, protocol, ip, port)`; on VPP, refuse non-default instance when `vpp.lcp.enabled` is false or the instance has no LCP-shadowed interfaces.
+3. Bind / reload: `listener_migrate.go` diffs `(network-instance, addr)` and binds through `vrfnet.Listen` (`SO_BINDTODEVICE`), rolling back on bind failure.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Config to listener | the endpoint value | No |
-| Listener to kernel | `SO_BINDTODEVICE` | No |
-
-### Changed-Wire Census
-**Search evidence:** no wire changes; the change is socket binding and config.
-
-| Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
-|------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
-| none | | | | |
+| Config to listener | `zt:listener` endpoint value | No |
+| Listener reload | `(network-instance, addr)` diff in `listener_migrate.go` | No |
+| Listener to kernel | `vrfnet.Listen` (`SO_BINDTODEVICE`) | No |
 
 ### Integration Points
-- every service's bind call; the conflict check; doctor
-
-### Architectural Verification
-| Check | Holds? | Evidence |
-|-------|--------|----------|
-| No bypassed layers | No | to fill at design |
-| No unintended coupling | No | services reach the VRF through the core helper |
-| No duplicated functionality | No | one helper, one conflict check |
-| Zero-copy preserved where applicable | No | N-A |
-| Registration over hardcoding, outbound | No | the grouping carries the leaf; no per-service list |
-| Registration over hardcoding, inbound | No | to fill at design |
+- Every `ze:listener` service's bind call and `Reconfigurable` implementation
+- `internal/component/config/listener.go` and `cmd_validate.go`
+- `cmd/ze/hub/listener_migrate.go`
+- `internal/core/diagnostic/codes.go`
 
 ## Risks & Assumptions
 
-### Assumptions
-| ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
-|----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Every management listener's list uses the `zt:listener` grouping | `ListenerService.ServerList` | Some services need the leaf added by hand | `DiscoverListenerServices` over the full schema | unvalidated |
-
-### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | A listener in the management VRF stays reachable from the default table | AC-1 test reaches it | `SO_BINDTODEVICE`, proven in a netns test |
+| R-1 | Moving SSH on `0.0.0.0:2222` to `mgmt` silently does nothing on reload | Reload reports no change | Key `serviceChange` and `Reconfigurable` by `(network-instance, addr)` |
+| R-2 | Listener in `mgmt` stays reachable from `default` | AC-1 test reaches it | `SO_BINDTODEVICE`, proven in netns and QEMU tests |
 
-## Blast Radius
-| Question | Answer |
-|----------|--------|
-| What breaks if this is wrong? | Management becomes reachable from the wrong network, or not at all |
-| How is it reverted? | Single commit revert |
-| Who else touches this path? | The VRF umbrella and its children |
-
-## Wiring Test (MANDATORY -- NOT deferrable)
-| Entry Point | → | Feature Code | Test |
+## Wiring Test (MANDATORY)
+| Entry Point | -> | Feature Code | Test |
 |-------------|---|--------------|------|
-| Web listener with `vrf mgmt` | → | the VRF helper's listen | `vrf-mgmt-listener.ci` (planned, `test/plugin/`, `option=needs-linux`) |
+| `environment { web { server mgmt { ip 0.0.0.0; port 3443; network-instance mgmt; } } }` | -> | `vrfnet.Listen` | `vrf-mgmt-listener.ci` (`test/plugin/`, `option=needs-linux`) |
 
 ## Acceptance Criteria
-| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
-|-------|-------------------|-------------------|-----------------------------|
-| AC-1 | Web, SSH, gNMI, gRPC, MCP, LG and the exporter each with `vrf mgmt` | Each answers on an address in `mgmt` and is unreachable from the default table | None |
-| AC-2 | Two listeners on the same address and port in different VRFs | Accepted; no conflict | None |
-| AC-3 | A listener with `vrf default` on a free port | Accepted exactly as a listener with no VRF; never a lookup of a device named `default`, never a false conflict | None |
-| AC-4 | A listener naming VRF `mgnt` that is not configured | Refused at verify and by `ze config validate`, naming the missing VRF and the command that creates it; never reported as a port conflict and never as a free port | None |
-| AC-5 | The VRF device is absent at bind time (config valid) | Bind fails with an error naming the VRF device, and doctor reports it with the fix | None |
-| AC-6 | Reload moves a listener from the default VRF to `mgmt` | The listener rebinds in `mgmt` before the commit answers; a failed bind rolls back, as listener migration does today | None |
-| AC-7 | Status of each listener from every surface | Shows its VRF | None |
-| AC-8 | Under `interface backend vpp` with LCP enabled on `mgmt` and LCP-VRF mirroring active, web, SSH, gNMI, gRPC, MCP, LG, and exporter configured with `vrf mgmt` | Each binds via `SO_BINDTODEVICE` to the mirrored Linux `mgmt` l3mdev VRF device, answers over the VPP `mgmt` interface, and is unreachable from VPP default table 0 | None |
-| AC-9 | Under `interface backend vpp` when LCP is disabled on `mgmt` (or before LCP-VRF mirroring is implemented), any `ze:listener` configured with `vrf mgmt` | Refused at verify and `ze config validate` naming the VRF, why VPP without LCP provides no host socket VRF device, and the exact fix; never silently bound in the default host table | None |
-| AC-10 | Under `interface backend vpp`, a listener with `vrf default` or no `vrf` | Accepted and bound normally with no LCP-VRF mirroring requirement, no false refusal, and no false port conflict | None |
+| AC ID | Input / Condition | Expected Behavior |
+|-------|-------------------|-------------------|
+| AC-1 | Web, SSH, gNMI, gRPC, MCP, LG, and exporter each with `network-instance mgmt` | Each answers in `mgmt` and is unreachable from `default` |
+| AC-2 | One service binding two listeners on the same address and port in different instances (`default` and `mgmt`) | Accepted; no conflict; both listeners run simultaneously |
+| AC-3 | Listener with `network-instance default` on a free port | Accepted identically to an omitted `network-instance`; never looks up a device named `default` |
+| AC-4 | Listener naming `network-instance mgnt` that is not configured | Refused at verify and `ze config validate` from config (never socket probe), naming the missing instance |
+| AC-5 | Instance device absent at bind time (config valid) | Bind fails with error naming the device; doctor reports it with fix |
+| AC-6 | Reload changes `network-instance` on an unchanged address and port (`0.0.0.0:2222` from `default` to `mgmt`) | `listener_migrate.go` detects the `(network-instance, addr)` diff, rebinds in `mgmt` before commit returns, and rolls back on failure |
+| AC-7 | Listener status from every surface | Shows its `network-instance` |
+| AC-8 | Under `interface backend vpp` with `vpp.lcp.enabled` true and LCP-shadowed Ethernet/bond/dummy interfaces in `mgmt` | Each listener binds via `SO_BINDTODEVICE` to the mirrored Linux `mgmt` l3mdev device (`linux_nl_plugin.so` disabled) and is unreachable from VPP table `0` |
+| AC-9 | Under `interface backend vpp` when `vpp.lcp.enabled` is false or `mgmt` has no LCP-shadowed interfaces | Refused at verify and `ze config validate` naming the instance and exact fix; never silently binds in default host table |
+| AC-10 | Under `interface backend vpp`, listener with `network-instance default` or omitted | Accepted normally with no LCP mirroring requirement |
 
-## 🧪 TDD Test Plan
+## TDD Test Plan
 
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| `TestListenerConflictPerVRF` | `internal/component/config/listener_test.go` | AC-2 | |
-| `TestDefaultVRFIsNoVRF` | same | AC-3 | |
-| `TestMissingVRFNamedNotConflict` | same | AC-4 | |
-| `TestListenerVPPRequiresLCPForNonDefaultVRF` | `internal/component/config/listener_test.go` | AC-9 | |
-| `TestListenerVPPDefaultVRFAllowed` | same | AC-10 | |
-
-### Boundary Tests (numeric inputs)
-| Field | Range | Last Valid | Invalid Below | Invalid Above |
-|-------|-------|------------|---------------|---------------|
-| none | N-A: no numeric input | | | |
+| `TestListenerConflictPerNetworkInstance` | `internal/component/config/listener_test.go` | AC-2 | |
+| `TestDefaultInstanceIsNoVRF` | `internal/component/config/listener_test.go` | AC-3 | |
+| `TestMissingInstanceNamedNotConflict` | `internal/component/config/listener_test.go` | AC-4 | |
+| `TestListenerMigrateNetworkInstanceChange` | `cmd/ze/hub/listener_migrate_test.go` | AC-6 | |
+| `TestListenerVPPRequiresLCPAndShadowedIface` | `internal/component/config/listener_test.go` | AC-9 | |
+| `TestListenerVPPDefaultInstanceAllowed` | `internal/component/config/listener_test.go` | AC-10 | |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `vrf-mgmt-listener` | `test/plugin/` | AC-1, AC-6 in netns | |
-| `vrf-listener-missing` | `test/parse/` | AC-3, AC-4 | |
-| `vpp-vrf-mgmt-listener` | `test/vpp/vpp-vrf-mgmt-listener.ci` | AC-8, AC-9, AC-10 on VPP with and without LCP | |
-
-### Interop Tests (Scope: protocol)
-| Scenario | Directory | Peer Daemon | What It Proves | Status |
-|----------|-----------|-------------|----------------|--------|
-| N-A | | | no protocol peer; reachability is proven in netns | |
+| `vrf-mgmt-listener` | `test/plugin/vrf-mgmt-listener.ci` | AC-1, AC-2, AC-6 in netns | |
+| `vrf-listener-missing` | `test/parse/vrf-listener-missing.ci` | AC-3, AC-4 | |
+| `vpp-vrf-mgmt-listener` | `test/vpp/vpp-vrf-mgmt-listener.ci` | AC-8, AC-9, AC-10 on VPP with Ethernet LCP | |
 
 ## Files to Modify
 - `internal/component/config/listener.go`, `internal/component/config/cli/cmd_validate.go`
-- the bind call of each management listener, through the VRF helper
+- `cmd/ze/hub/listener_migrate.go` - key `serviceChange` and `Reconfigurable` by `(network-instance, addr)`
+- Shared `zt:listener` YANG grouping (`network-instance` leaf) and each management listener's bind call via `internal/core/vrfnet`
 - `docs/architecture/config/syntax.md`
-
-## Files to Create
-- the tests above
-
-### Integration Checklist
-| Integration Point | Applies? | File / reason |
-|-------------------|----------|---------------|
-| YANG schema (new RPCs/config) | Yes | `vrf` leaf in the shared listener grouping |
-| YANG validation constraints | Yes | leafref to the VRF list, from the umbrella |
-| YANG custom validators | Yes | VRF exists |
-| CLI commands/flags | Yes | listener status shows VRF |
-| CLI grammar (keyword before value) | N-A | no new command |
-| Editor autocomplete | Yes | VRF names |
-| Functional test for new RPC/API | Yes | above |
-| Pipe completeness | N-A | existing commands |
-| Env var registration | N-A | none |
-| Doctor check for runtime dependencies | Yes | AC-5 |
-| Prometheus counters/metrics | N-A | none |
-| BGP family surface | N-A | not BGP |
-
-### Documentation Update Checklist (BLOCKING)
-| # | Question | Applies? | File to update |
-|---|----------|----------|---------------|
-| 2 | Config syntax changed | Yes | `docs/guide/configuration.md`, `docs/architecture/config/syntax.md` |
-| 6 | User guide | Yes | the VRF guide page the umbrella creates |
-
-## Implementation Steps
-1. **Phase: Wiring** - VRF leaf in the grouping, conflict key
-2. **Phase: Validation** - AC-2 to AC-5
-3. **Phase: Binding and reload** - AC-1, AC-6, AC-7
-
-## Design Insights
-
-## Owned journal rows
-| Class file | Date | Surface (short) |
-|------------|------|-----------------|
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |
 |----------|------------------------|-----------|
-| Judge a missing VRF from config, not by probing a socket | Probe-bind in the VRF (VyOS) | A probe confuses a missing device with a busy or a free port, which is both T9559 defects |
-
-## Known Limitations
-- NTP and other outbound clients in a VRF are the umbrella's dialer work.
+| Judge a missing `network-instance` from config, not by probing a socket | Probe-bind in the VRF (VyOS) | Probe confuses a missing device with a busy or free port (T9559) |
+| Key listeners and reload diffs by `(network-instance, addr)` | Diff address strings only | Moving `0.0.0.0:2222` to `mgmt` otherwise looks like a no-op |
+| Outbound clients (`TACACS+`, `RADIUS`, `DNS`, `RPKI`, `NTP`, `syslog`) owned by `spec-vrf-4-services.md` | Leave outbound clients unowned | SSH in `mgmt` cannot authenticate via TACACS+ in `mgmt` without dialing in `mgmt` |
 
 ## Checklist
-
-### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Targeted runs: `./le test functional parse`, `./le test functional plugin` (netns tests in `./le test qemu all`), `./le job run label config command go test -race ./internal/component/config/...`
+- [ ] Tests written and passing
+- [ ] `vrf-mgmt-listener` and `vpp-vrf-mgmt-listener` pass

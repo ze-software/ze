@@ -1,4 +1,4 @@
-# Spec: vrf-0 -- VRF as first-class organising principle (Umbrella)
+# Spec: vrf-0 -- Network instances (`network { instance }`) as VRF architecture (Umbrella)
 
 | Field | Value |
 |-------|-------|
@@ -15,70 +15,64 @@
 **Re-read these after context compaction:**
 1. This spec file (you're reading it now)
 2. `.claude/rules/planning.md` -- workflow rules
-3. `internal/component/bgp/reactor/reactor.go` -- Reactor struct and constructor
-4. `internal/component/bgp/plugins/rib/rib.go` -- RIB plugin
-5. `internal/component/plugin/server/` -- plugin server and hub
-6. `internal/component/plugin/inprocess.go` -- plugin runner (per-VRF spawning)
-7. `internal/component/iface/register.go` -- component registration pattern
-8. `internal/plugins/fib/kernel/register.go` -- FIB plugin pattern
-9. Child specs: `spec-vrf-1-*` through `spec-vrf-N-*`
+3. `internal/component/iface/register.go` -- shared interface component registration
+4. `internal/component/sysrib/route_view_output.go` -- current main-table-only publication gate (`routeViewValidateOutputEntry`)
+5. `internal/plugins/fib/kernel/fibkernel.go` and `internal/plugins/fib/vpp/routesource.go` -- single shared FIB writers
+6. `internal/component/vpp/startupconf.go` -- VPP startup plugin list (`linux_nl_plugin.so`)
+7. `internal/core/iprule/iprule.go` -- reserved table ranges (`VRFTables` `1000..1999`)
+8. Child specs listed in the unified Phase 1..9 table below
 
 ## Task
 
-Make VRF the organising principle of ze across both the Linux kernel dataplane and the VPP
-dataplane (both post-release per `ai/META-DECISIONS.md`). Every component (BGP, interfaces,
-firewall, static routes, SSH, NTP, etc.) runs inside a VRF. The default VRF (internal table ID 0;
-Linux `RT_TABLE_MAIN` 254, VPP built-in table 0) is implicit: top-level config elements belong to
-it without a wrapper. Additional VRFs are declared explicitly. Each VRF spawns its own set of
-component instances as separate plugin processes, while VPP deployments share the single VPP
-supervisor (`internal/component/vpp`) and its single `"ze-fib-vpp"` FIB source across all VRFs.
+Make `network { instance <name> { ... } }` Ze's first-class VRF abstraction across both the Linux kernel dataplane and the VPP dataplane (both post-release per `ai/META-DECISIONS.md`). Every shared dataplane and system component runs as **one network-instance-aware instance** with state keyed by table ID / instance name; only routing protocols (`bgp`, and `ospf` / `isis` where configured inside an instance) instantiate separately per network-instance (owner choice, 2026-12-21).
 
-This is the architectural foundation for replacing VyOS on the Exa LNS, where the Surfprotect
-content filter runs in a separate routing domain (table 100) with its own tunnel interface
-and default route, while BGP peering and subscriber routing happen in the default VRF.
+This umbrella supersedes the earlier full-copy-per-VRF ("hub-of-hubs") model, which conflicted with Ze's single-owner runtime across `fib-kernel`, `iface`, `firewall`, and `sysrib`:
 
-### Design Decisions (agreed with user)
+- `fib-kernel` sweeping a second instance would delete the default instance's routes.
+- Loading a second `iface` backend would close the default backend.
+- `firewall` uses one shared owner name and would replace the default instance's rules.
+- `sysrib` has no VRF key in its route table and refuses a second system RIB.
+
+Existing top-level config (`interface`, `bgp`, `ospf`, `static`, services without `network-instance`) belongs to the implicit `default` instance (internal table ID `0`; Linux `RT_TABLE_MAIN` `254` with no l3mdev device; VPP built-in IPv4/IPv6 table `0`). Named instances are declared explicitly under `network { instance <name> { ... } }`, keeping Ze's Exa LNS Surfprotect use case clean with an explicit return path between `surfprotect` and `default`.
+
+### Design Decisions (agreed with owner)
 
 | Decision | Detail |
 |----------|--------|
-| VRF is a full stack | Each VRF gets its own BGP, interfaces, firewall, RIB, fibkernel, services. Not just a RIB namespace |
-| Universal abstraction | The current global stack is the implicit default VRF (table 254). Named VRFs are additional instances. Ze can run VRF-only with no non-VRF path |
-| Process model | One plugin process per component per VRF. Each gets its own RunEngine call with VRF-scoped config via existing SDK. Easier to understand and debug than shared-process multi-VRF state |
-| Implicit default VRF | Top-level config elements (no vrf wrapper) belong to vrf default (table 254). Backwards compatible. Engine wraps top-level config in synthetic vrf default internally |
-| Plugin naming | Colon-separated: `bgp:vrf-red`, `fib-kernel:vrf-blue` |
-| Lifecycle | Config at startup + dynamic create/delete at runtime |
-| CLI surface | `show vrf <name> <command>` -- VRF intercepts, extracts name, forwards to the correct instance |
-| YANG wrapping | VRF plugin takes the YANG schemas of its child modules and wraps them in `vrf <name> { ... }`. Default VRF keeps unwrapped YANG |
-| Hub instantiation | Each VRF gets its own hub instance. VRF plugin is a hub-of-hubs |
-| RIB independence | RIB code works unchanged -- it connects to whichever hub it is given. With VRF plugin: per-VRF hub. Without: global hub directly |
-| Kernel VRF devices | Non-default VRFs get `ip link add <name> type vrf table <N>`. Default VRF has no device (table 254 is always available) |
-| Service socket binding | Services use SO_BINDTODEVICE to bind listeners/dialers to VRF device. Default VRF: no binding needed |
-| Policy routing | Cross-VRF mechanism. Lives outside VRF hierarchy. nftables marks + ip rules steer flows between VRFs |
-| Route redistribution | Cross-VRF EventBus subscriptions. Redistribution plugin bridges source VRF topics to destination VRF sysRIB |
-| EventBus scoping | Topics gain VRF name segment: `rib/best-change/<vrf-name>/bgp`. Prefix matching still works. Cross-VRF subscription natural |
-| VRF context delivery | Via config fields (vrf.name, vrf.table, vrf.device, vrf.zone), not SDK API changes. Components read from config. Components that don't care ignore the fields |
-| Firewall table prefix | Non-default VRFs use `ze_<vrf>_` prefix. Default VRF keeps `ze_` for backwards compatibility |
-| Conntrack zones | Each VRF gets a conntrack zone ID (uint16). The firewall generates `ct zone set <N>` rules in the raw/prerouting chain for interfaces bound to that VRF. Default VRF uses zone 0. This gives per-VRF connection tracking isolation (same 5-tuple in two VRFs tracked independently) without network namespaces or veth overhead. Conntrack helpers and nf_conntrack_max remain global (system-level). Per-VRF timeout overrides use nftables `ct timeout` objects assigned per chain |
-| Dual-dataplane table ID mapping | Default VRF is internal table ID 0 (Linux `RT_TABLE_MAIN` 254 with no l3mdev device; VPP built-in IPv4/IPv6 table 0, never created or deleted). Named VRF `<name>` with Ze table ID `N` (`N != 0`) maps 1:1 to a Linux l3mdev VRF device (`netlink.Vrf` with `Table: N`) on `kernel` and to both a VPP IPv4 table `N` and a VPP IPv6 table `N` (`ip_table_add_del` with `IsIP6: false` and `IsIP6: true`) on `vpp`. Phase 2/3 design reconciles `internal/core/iprule` `VRFTables` (`1000..1999`) with `routing { table }` IDs so one table ID registry serves both backends |
-| Single shared VPP daemon and FIB source | Under `vpp`, per-VRF control-plane stacks share the single VPP supervisor (`internal/component/vpp`). `fib-vpp` MUST keep the single shared `"ze-fib-vpp"` VPP FIB source and MUST NOT call `fib_source_add` per VRF (VPP allocates at most 255 source IDs and never frees them over its lifetime); route ownership and stale sweeping are scoped strictly by `(table, prefix)`. `firewall/vpp` scopes ACL tags per VRF (`ze/ze_<vrf>_<table>/<chain>`) so per-VRF orphan cleanup never removes another VRF's ACLs, and sets `VrfID = vrf.table` on NAT44-ED operations |
-| Table-addressed FIB contract | Every `(system-rib, best-change)` add, update, and withdraw carries the owning VRF's explicit `TableID` (and optional `NextHopTableID` for cross-VRF leaks). Neither `fib-kernel` nor `fib-vpp` infers the route table from egress `Interface`/`SwIfIndex` or guesses an omitted table on withdraw. End-to-end production and consumption of `TableID`, `NextHopTableID`, per-`(table, prefix)` ownership, `FibPath.TableID`, and table-scoped VPP stale sweeping are owned by `plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md` (AC-9) |
-| Cross-VRF route leaking (Phase 7) | Control-plane leaking uses cross-VRF EventBus redistribution with per-family (IPv4 and IPv6) import policy. Kernel installs leaked routes with explicit resolved gateway plus egress device, and Phase 2 installs high-metric `unreachable 0.0.0.0/0` and `unreachable ::/0` in every non-default Linux VRF table so misses never fall through to `main`. VPP installs leaked routes with explicit `FibPath.TableID = sourceVRFTableID` (`NextHopTableID`) and explicit egress `SwIfIndex` (or `~0` for recursive resolution in the source table); VPP tables already carry a built-in default drop entry (`FIB_SOURCE_DEFAULT_ROUTE`) so misses never fall through to table 0 |
-| Static `next-table <vrf>` (owner choice, 2026-12-20) | Supported on both backends with no silent approximation (`ip rule` and `dev <vrf-dev>` workarounds are forbidden). VPP uses a native table-lookup `FibPath` (`SwIfIndex = ~0`, zero next-hop address, `FibPath.TableID = targetVRFTableID`, family derived from destination prefix). Linux uses a dedicated ~300-500 line kernel patch in Ze's own kernel (self-contained `lwtunnel` action carrying target table ID, bounded recursion depth, and route-cache invalidation on table change), a matching `vishvananda/netlink` patch, and a runtime kernel-capability check that refuses `next-table` cleanly on stock distribution kernels lacking the patch. Both backends enforce verify-time self-loop and multi-VRF cycle rejection plus bounded lookup depth |
-| Real-hop inter-VRF stitching (owner choice, 2026-12-21) | Supported on both backends via a new dataplane-neutral `interface cross-connect <name>` (`ze:backend "kernel vpp"`) carrying a `list port` with `min-elements 2` and `max-elements 2`. Each `port <name>` is an operator-chosen interface name carrying standard `interface-l2` and `interface-unit` config (VRF, IPv4/IPv6 addresses, optional `vlan-id` units for multiplexing multiple VRF links on one cable, MTU, ACLs). Putting both ports inside one `cross-connect` block prevents mismatched or half-deleted pairs and deletes both ends atomically when the block leaves config; existing kernel-only `interface veth` stays untouched for container/host uses. Lowers to Linux `veth` pairs on `kernel` and VPP `pipe` pairs (`pipe_create` / `pipe_delete`, vendoring VPP's `pipe` GoVPP binary API in a standalone dependency commit) on `vpp`. Both give a real Layer-3 boundary with TTL decrement, per-interface ACL/firewall enforcement, NAT boundaries, and local inter-VRF BGP/IGP peering. For 3+ VRFs over a shared L2 segment (matching Juniper Junos `lt-` + `bridge-domain` and Nokia SR OS `port-xc` + `vpls`, where each bridge/VPLS keeps a 1:1 native L3 gateway rule), `list bridge` is widened to `ze:backend "kernel vpp"` and `cross-connect` port names register as `configured-interface` targets so an unaddressed `port` of each VRF's `cross-connect` joins `bridge { member [ ... ]; }` |
-| Service socket binding on VPP (owner choice, 2026-12-20) | Under `interface backend vpp`, VRFs hosting Linux control-plane services (SSH, web UI, REST, gRPC, gNMI, MCP, LG, Prometheus, BGP, NTP, syslog) mirror onto a matching Linux l3mdev VRF device (same table ID) for their LCP TAP shadow interfaces, with host-side `fib-kernel` beside `fib-vpp` (permitted by the 2026-11-23 decision in `docs/architecture/core-design.md`) so `vrfnet` `SO_BINDTODEVICE` works identically on both backends. Config verify refuses any VRF-bound host service or listener under `interface backend vpp` whenever LCP is disabled on that VRF (and until LCP-VRF mirroring is implemented), never silently binding in the default host table |
+| Shared components, per-instance protocols (owner choice, 2026-12-21) | One network-instance-aware copy of every shared component (`iface`, `sysrib`, `fib-kernel`, `fib-vpp`, `firewall`, `static`, `sysctl`) with state keyed by `(tableID, ...)` or instance name. Separate instances per network-instance only for routing protocols (`bgp`, and `ospf` / `isis` when configured inside an instance). No full-stack hub-of-hubs spawning copies of `iface`, `fib-kernel`, `firewall`, `sysrib`, `ssh`, or `ntp` |
+| Canonical config syntax (owner choice, 2026-12-21) | `network { instance <name> { table <id>; interface [ eth0.100 ... ]; bgp { ... }; ospf { ... }; isis { ... }; static { ... }; import { ... }; route-distinguisher ...; route-target { ... }; } }`. Interfaces stay VRF-free under top-level `interface { ... }` (Nokia SR Linux / Junos style: interface is L2/unit config, `network { instance }` owns L3 separation); the stub `leaf vrf` in `ze-iface-conf.yang` is deleted once `network { instance }` lands. Commit refuses any interface unit listed in more than one `network { instance }`. Unlisted units and top-level routing config belong to the implicit `default` instance |
+| Manual table IDs in `1000..1999` (owner choice, 2026-12-21) | Every non-default `network { instance }` requires an explicit manual `table <id>` inside Ze's already-reserved `iprule.VRFTables` range (`1000..1999`), which `routing { table }` already refuses. This lets operators using containers know the exact table ID deterministically, prevents collisions with operator policy-routing tables, `PolicyRouteAutoTables` (`2000..2999`), and `IPsecSourceGuardTables` (`3000..3999`), and removes the duplicate `routing { table }` requirement |
+| Services and outbound clients (owner choice, 2026-12-21) | Services stay under `environment { <service> { server <name> { ... } } }` using the shared `zt:listener` grouping with an added `leaf network-instance` (defaulting to `default`), allowing one service to bind multiple IPs across different network-instances (including the same IP and port in two different instances). Outbound clients (`TACACS+`, `RADIUS`, `DNS`, `RPKI`, `NTP`, `syslog`) carry `network-instance <name>;` per server/profile entry, defaulting to `default`, and dial via `internal/core/vrfnet` |
+| Policy routing and CLI naming (owner choice, 2026-12-21) | Policy routing action is `then { network-instance <name>; }`, resolving via the `network { instance }` registry to its table ID (`1000..1999`). Operational CLI uses `show network instance` and `show network instance <name> <command>` |
+| No `netns` for VRFs (owner choice, 2026-12-21) | Linux `l3mdev` VRF devices (single netns) are the sole Linux backend, matching VPP's flat `TableID` space and preserving zero-hop route leaking, `next-table`, `ip rule` policy routing, and MPLS L3VPN. `netns` remains strictly for containers and the test harness (`./le test qemu netns`), not as a routing config primitive |
+| Kernel VRF devices and config flags | Non-default instances get `netlink.Vrf` with `Table: N` (`1000..1999`). Default instance has no l3mdev device. Ze's kernel config enables `CONFIG_NET_L3_MASTER_DEV=y`, `CONFIG_NET_VRF=y`, and `CONFIG_NF_CONNTRACK_ZONES=y` (currently off in the installed `7.3.0-ze` kernel), paired with capability checks |
+| Linux overlapping-IP `ip rule` ordering (owner choice, 2026-12-21, Option A) | Reorder Linux FIB rules to `pref 10` (`lookup [l3mdev-table]`) and `pref 50` (`lookup local`), deleting kernel defaults `pref 0` and `pref 1000`. Non-default instance traffic stays isolated even when overlapping an address owned by the router in `default`, while `policyroute` (`pref 100+`) and `IPsecSourceGuardPriority` (`pref 30000`) continue to evaluate after `lookup local`. System rules reserve priorities `1..99` in `ze-routing-table-conf.yang` |
+| Linux unreachable default guard | Every non-default Linux VRF table holds high-metric `unreachable 0.0.0.0/0` and `unreachable ::/0` routes so lookup misses never fall through to `main` |
+| Service socket binding | Listeners and dialers bind per socket with `SO_BINDTODEVICE` via `internal/core/vrfnet/` (no global `tcp_l3mdev_accept` sysctl). Missing `network-instance` is judged from config, never by probing a socket (avoiding VyOS T9559). Default instance binds no device |
+| Firewall table prefix and conntrack zones | Non-default instances use `ze_<instance>_` prefix on kernel (default keeps `ze_`). Conntrack zones (`ct zone set <N>`) apply **original direction only** (matching VyOS) so cross-instance reply packets match the original conntrack entry instead of breaking NAT or stateful firewall. Helpers and `nf_conntrack_max` remain global under `system conntrack` |
+| Single shared VPP daemon and FIB source | Under `vpp`, all instances share the single VPP supervisor (`internal/component/vpp`). `fib-vpp` MUST keep the single shared `"ze-fib-vpp"` VPP FIB source and MUST NOT call `fib_source_add` per instance (VPP allocates at most 255 source IDs and never frees them); route ownership and stale sweeping are scoped strictly by `(table, prefix)`. When `fib-vpp` owns VPP routes, `internal/component/vpp/startupconf.go` MUST NOT load `linux_nl_plugin.so` (keeping `linux_cp_plugin.so` + `tap_plugin.so` for TAP punt/inject) so host-side `fib-kernel` programming mirrored l3mdev tables cannot override `fib-vpp` |
+| Table-addressed FIB contract | Every `(system-rib, best-change)` add, update, and withdraw carries the owning instance's explicit `TableID`. Cross-instance leaks also carry `NextHopTableID` plus explicit `HasNextHopTable` (or sentinel `NextHopTableUnset = ^uint32(0)`) so `default` (`TableID = 0`) is never confused with "inherit owning table". Relaxing `internal/component/sysrib/route_view_output.go` (`routeViewValidateOutputEntry`, currently rejecting any `TableID` other than `0` or `254`), per-`(table, prefix)` ownership, `FibPath.TableID`, and table-scoped VPP stale sweeping are owned by Track B of `plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md` (AC-9, AC-13) |
+| Cross-instance route leaking (Phase 6) | Control-plane leaking uses cross-instance EventBus redistribution with per-family (IPv4 and IPv6) import policy. Kernel installs leaked routes with explicit resolved gateway plus egress device beside the high-metric unreachable default guard. VPP installs leaked routes with explicit `FibPath.TableID = sourceTable` (`HasNextHopTable = true`) and explicit egress `SwIfIndex` (or `~0` for recursive resolution in the source table); VPP's built-in default drop (`FIB_SOURCE_DEFAULT_ROUTE`) prevents fallthrough to table `0` |
+| Static `next-table <instance>` (owner choice, 2026-12-20; per-prefix cycle rule 2026-12-21) | Supported on both backends with no silent approximation (`ip rule` and `dev <vrf-dev>` workarounds are forbidden). VPP uses a native table-lookup `FibPath` (`SwIfIndex = ~0`, zero next-hop address, `FibPath.TableID = targetTable`, family derived from destination prefix). Linux uses a dedicated ~300-500 line kernel patch in Ze's own kernel (self-contained `lwtunnel` action carrying target table ID, bounded recursion depth, and route-cache invalidation on table change), a matching `vishvananda/netlink` patch, and a runtime capability check refusing `next-table` cleanly on stock distro kernels. **Cycle detection is per-prefix**: disjoint two-way leaking (e.g., `red` to `blue` for `10.2.0.0/24` and `blue` to `red` for `10.1.0.0/24`) is allowed; self-loops and prefix-overlapping cycles are refused at verify, backed by a runtime depth cap |
+| Real-hop inter-instance stitching (`interface cross-connect`, owner choices 2026-12-21) | Dataplane-neutral `interface cross-connect <name>` (`ze:backend "kernel vpp"`) carrying a `list port` with `min-elements 2` and `max-elements 2`, where each `port <name>` is an operator-chosen interface name registered as a `configured-interface` target (so both ports appear directly in `network { instance ... { interface [ ... ] } }`, `bridge { member [ ... ] }`, firewall, and `show interface`). Deleting the block deletes both ends atomically; existing kernel-only `interface veth` stays untouched. On `kernel`: lowers to Linux `veth` pairs supporting `vlan-id` multiplexing, 3+-instance `interface bridge` + `cross-connect`, and BGP peering. On `vpp` (Option A): lowers to VPP `pipe` pairs (`pipe_create` / `pipe_delete`, vendoring GoVPP's `pipe` binapi in a separate dependency commit) for **untagged 2-instance point-to-point L3 links** only; `vlan-id` units on `cross-connect`, 3+-instance bridging over `cross-connect`, and BGP/LCP across `cross-connect` are refused at verify under `vpp` until spiked on pinned VPP `v26.06` in Phase 9 (`spec-vrf-vpp-advanced.md`) |
+| Service socket binding on VPP (owner choice, 2026-12-20; refined 2026-12-21) | Under `interface backend vpp`, `vpp.lcp.enabled` is a router-wide switch, and `SetupLCPPair` is extended beyond `dummy`/`bond` to cover `ethernet` (and VLAN subinterfaces) so management listeners work on Ethernet ports. For any non-default `network { instance }` hosting Linux services/listeners when `vpp.lcp.enabled` is true and the instance has LCP-shadowed interfaces, Ze mirrors the instance onto a matching Linux l3mdev VRF device (same table ID) for its TAP shadows, with host-side `fib-kernel` beside `fib-vpp` (and `linux_nl_plugin.so` disabled so `fib-kernel` never overrides `fib-vpp`). Config verify refuses non-default `network-instance` services/listeners under `vpp` whenever `vpp.lcp.enabled` is false or the instance has no LCP-shadowed interfaces |
+| Bridge STP handling on VPP | `internal/component/iface/config_apply.go` skips `BridgeSetSTP(..., false)` when `BridgeSTPUnreported` under `vpp`, while refusing explicit `stp true` at verify under `vpp` |
 
 ### Exact-or-Reject Matrix on VPP
 
-Every Linux-only VRF mechanism either maps to a native VPP equivalent or is refused at config verify (and `ze config validate`) under `vpp`. No mechanism silently falls back to the default table or approximates behavior.
+Every Linux-only or unproven-on-`v26.06` mechanism either maps to a verified native VPP equivalent or is refused at config verify (and `ze config validate`) under `vpp`. No mechanism silently falls back to table `0` or approximates behavior.
 
 | Mechanism | Linux Kernel Behavior | VPP Equivalent or Verify-Time Refusal | Owning Phase / Spec |
 |-----------|----------------------|----------------------------------------|---------------------|
-| `nftables ct zone set`, per-VRF `ct timeout`, `system conntrack` | Raw/prerouting `ct zone set <N>` and per-chain `ct timeout` objects; global conntrack helpers and `nf_conntrack_max` | Refused at verify under `firewall backend vpp` / `interface backend vpp` (VPP has no netfilter conntrack, helpers, or ALGs). Ordinary VRFs without explicit conntrack-zone or `ct timeout` config remain valid: VPP provides per-VRF stateful isolation natively through per-interface ACL `PERMIT_REFLECT`, VRF-prefixed ACL tags, and `VrfID`-scoped NAT44-ED | Phase 8 (`spec-vrf-8-conntrack-zones.md`) |
-| `SO_BINDTODEVICE` on host services and management listeners | Binds listener/dialer sockets directly to the Linux l3mdev VRF device; default VRF binds nothing | Supported when LCP is enabled on the VRF by mirroring the VRF onto a matching Linux l3mdev VRF device (same table ID) for LCP TAP shadow interfaces and running host-side `fib-kernel` beside `fib-vpp`. Refused at verify under `interface backend vpp` whenever LCP is disabled on that VRF (and until LCP-VRF mirroring is implemented); `vrf default` stays accepted | Phase 5 (`spec-vrf-5-services.md`, `spec-vrf-management-listeners.md`) |
-| `policy route` (including `then { vrf <name> }`) and `routing rule` (fwmark + `ip rule`) | `ze_pr` nftables packet marking plus Linux `ip rule` table selection | Refused at verify under `interface backend vpp` by the existing `DataPlaneFeature` declarations (`Planes: ["kernel"]` in `internal/plugins/policyroute/register.go` and `internal/plugins/routingtable/register.go`) until a VPP ABF (`abf_policy_add_del` / `abf_itf_attach_add_del`) backend exists | Phase 1 / Phase 9 umbrella policy-routing integration |
-| WireGuard `fwmark` table selection | `wgctrl` fwmark on outer encapsulated UDP paired with `ip rule` | Refused at verify under `interface backend vpp` (`ze:backend "kernel"` on `leaf fwmark` in `ze-iface-conf.yang` plus defense-in-depth refusal in `internal/plugins/iface/vpp/wireguard.go`). VPP separates inner and outer tables natively via `sw_interface_set_table` (inner overlay VRF) and `WireguardPeer.TableID` (outer underlay table), matching GRE `OuterTableID`, IPIP `TableID`, and VXLAN `EncapVrfID` | Phase 2 (`spec-vrf.md`) |
-| Static `next-table <vrf>` | Dedicated ~300-500 line Ze kernel patch (self-contained `lwtunnel` action with bounded recursion depth and route-cache invalidation) plus `vishvananda/netlink` patch and runtime kernel-capability check; refused cleanly on stock distribution kernels lacking the patch (no `ip rule` or `dev <vrf-dev>` approximation) | Native VPP table-lookup `FibPath` (`SwIfIndex = ~0`, zero next-hop address, `FibPath.TableID = targetVRFTableID`, family derived from destination prefix) with verify-time cycle detection and bounded lookup depth | Phase 2 / Phase 7 (`spec-vrf.md`, `spec-vrf-7-redistribution.md`, `spec-fib-nexthop-objects-vpp-metric.md`) |
-| Real-hop inter-VRF stitching | Linux `veth` pairs lowered from `interface cross-connect` (`port` x 2), plus Linux `bridge` (`interface bridge`) for 3+ VRFs; existing `interface veth` untouched | VPP `pipe` pairs (`pipe_create` / `pipe_delete`, vendored GoVPP `pipe` API) lowered from `interface cross-connect` (`port` x 2), plus VPP bridge domains (`interface bridge` widened to `kernel vpp`) for 3+ VRFs | Phase 2 (`spec-vrf.md`) |
+| `nftables ct zone set`, per-instance `ct timeout`, `system conntrack` | Raw/prerouting original-direction-only `ct zone set <N>` and per-chain `ct timeout` objects; global helpers and `nf_conntrack_max` | Refused at verify under `firewall backend vpp` / `interface backend vpp`. Ordinary instances without explicit conntrack-zone or `ct timeout` config remain valid via per-interface ACL `PERMIT_REFLECT` and instance-scoped ACL tags (`ze/ze_<name>_<table>/<chain>`) | Phase 7 (`spec-vrf-7-conntrack-zones.md`) |
+| NAT44-ED inside a non-default `network { instance }` | Per-instance nftables NAT with original-direction-only `ct zone` | Refused at verify under `firewall backend vpp` until multi-instance NAT44-ED table/route isolation is designed and verified on pinned VPP `v26.06` (Option A) | Phase 7 refusal; Phase 9 (`spec-vrf-vpp-advanced.md`) |
+| `SO_BINDTODEVICE` on host services, management listeners, and outbound clients | Binds listener/dialer sockets to the Linux l3mdev VRF device; `default` binds nothing | Supported when router-wide `vpp.lcp.enabled` is true and the instance has LCP-shadowed interfaces (including Ethernet), mirroring the instance onto a Linux l3mdev VRF device with `linux_nl_plugin.so` disabled. Refused at verify whenever `vpp.lcp.enabled` is false or the instance has no LCP-shadowed interfaces; `default` stays accepted | Phase 4 (`spec-vrf-4-services.md`, `spec-vrf-management-listeners.md`) |
+| `policy route` (`then { network-instance <name> }`) and `routing rule` (fwmark + `ip rule`) | `ze_pr` nftables packet marking plus Linux `ip rule` table selection | Refused at verify under `interface backend vpp` by the existing `DataPlaneFeature` declarations (`Planes: ["kernel"]` in `internal/plugins/policyroute/register.go` and `internal/plugins/routingtable/register.go`) until a VPP ABF backend exists | Phase 3 |
+| WireGuard `fwmark` table selection | `wgctrl` fwmark on outer UDP paired with `ip rule` | Refused at verify under `interface backend vpp` (`ze:backend "kernel"` on `leaf fwmark` plus defense-in-depth refusal in `internal/plugins/iface/vpp/wireguard.go`). VPP separates inner and outer tables natively via `sw_interface_set_table` and `WireguardPeer.TableID` (matching GRE `OuterTableID`, IPIP `TableID`, VXLAN `EncapVrfID`) | Phase 2 (`spec-vrf.md`) |
+| Static `next-table <instance>` | Ze kernel patch (`lwtunnel` action with bounded depth and cache invalidation) plus `vishvananda/netlink` patch and runtime capability check; refused cleanly on stock distro kernels | Native VPP table-lookup `FibPath` (`SwIfIndex = ~0`, zero next-hop, `FibPath.TableID = targetTable`, family from destination prefix) with per-prefix cycle rejection and bounded lookup depth | Phase 2 / Phase 6 (`spec-vrf.md`, `spec-vrf-6-redistribution.md`, `spec-fib-nexthop-objects-vpp-metric.md`) |
+| `interface cross-connect` (`port` x 2) — untagged 2-instance link | Linux `veth` pair | VPP `pipe` pair (`pipe_create` / `pipe_delete`, vendored GoVPP `pipe` API) | Phase 2 (`spec-vrf.md`) |
+| `interface cross-connect` `vlan-id`, 3+-instance bridging over `cross-connect`, and BGP/LCP across `cross-connect` | Supported natively on Linux (`veth` + 802.1Q VLANs + Linux `bridge` + BGP) | Refused at verify under `vpp` (Option A) until spiked on pinned VPP `v26.06` (checking `pipe` VLAN restriction, bridge flooding vs MAC learning, and `lcp_itf_pair_add_del` on `pipe`) | Phase 2 refusal; Phase 9 (`spec-vrf-vpp-advanced.md`) |
+| `interface bridge` `stp true` | Linux bridge STP via sysfs | Refused at verify under `vpp`; `BridgeSetSTP(..., false)` skipped when `BridgeSTPUnreported` | Phase 2 (`spec-vrf.md`) |
 
 ### Scope
 
@@ -86,604 +80,310 @@ Every Linux-only VRF mechanism either maps to a native VPP equivalent or is refu
 
 | Area | Description |
 |------|-------------|
-| Reactor multi-instance | Instantiate reactor N times in the same process (analysis shows all global state is safe to share) |
-| Hub multi-instance | Hub and ProcessManager support multiple independent instances with derived plugin names |
-| VRF orchestrator | Component that creates/destroys per-VRF stacks (all components spawned per VRF) |
-| VRF config | YANG schema for VRF definition. Implicit default VRF for top-level config |
-| VRF kernel devices | `ip link add type vrf table N`, interface master binding, sysctl |
-| VRF CLI | `show vrf <name> <command>` routing, VRF-aware command dispatch |
-| Dynamic lifecycle | Runtime VRF create/delete with graceful drain and cleanup |
-| Metrics scoping | Per-VRF metric labels (vrf="default", vrf="surfprotect") |
-| Service socket binding | SO_BINDTODEVICE for SSH, HTTPS API, NTP, syslog per VRF |
-| Cross-VRF route leaking | Route redistribution between VRF sysRIB instances via EventBus |
-| Policy routing integration | `then { vrf <name> }` resolves to VRF table, fwmark + ip rule |
-| Conntrack zone isolation | Per-VRF conntrack zones via nftables `ct zone set`. Firewall generates zone rules automatically from VRF context |
+| `network { instance <name> }` schema & registry | YANG config block, manual table IDs (`1000..1999`), interface unit membership list (refusing duplicates across instances), implicit `default` instance |
+| Per-instance routing protocols | Separate instances per `network-instance` for `bgp`, `ospf`, and `isis` only |
+| Single shared VRF-aware components | `iface`, `sysrib` (including `route_view_output.go`), `fib-kernel`, `fib-vpp`, `firewall`, `static`, and `sysctl` handle all instances in one component copy keyed by `(tableID, ...)` |
+| Linux kernel VRF devices & rule order | `netlink.Vrf`, kernel config flags (`CONFIG_NET_L3_MASTER_DEV`, `CONFIG_NET_VRF`, `CONFIG_NF_CONNTRACK_ZONES`), `pref 10 l3mdev` / `pref 50 local`, unreachable defaults |
+| VPP tables, LCP fixes & Option A boundaries | IPv4/IPv6 `ip_table_add_del`, `sw_interface_set_table` bind/rebind, disable `linux_nl_plugin.so`, Ethernet `SetupLCPPair`, `BridgeSetSTP` fix, untagged `pipe` `cross-connect`, exact-or-reject for deferred `v26.06` items |
+| Services & outbound clients | `internal/core/vrfnet/` `SO_BINDTODEVICE`, `zt:listener` `network-instance` leaf (multi-listener across instances), `(network-instance, addr)` reload migration, and outbound clients (`TACACS+`, `RADIUS`, `DNS`, `RPKI`, `NTP`, `syslog`) |
+| Dynamic lifecycle & metrics | Runtime create/delete, hot reload, graceful drain, per-instance metrics labels (`network_instance="..."`) |
+| Cross-instance leaking & `next-table` | Per-family IPv4/IPv6 EventBus redistribution with `HasNextHopTable`; static `next-table` with per-prefix cycle rejection |
+| Policy routing integration | `then { network-instance <name> }` resolves to table ID `1000..1999`, fwmark + `ip rule` |
+| Conntrack zone isolation | Kernel original-direction-only `ct zone set` and `ct timeout`; VPP verify-time refusal for `ct zone`, `ct timeout`, `system conntrack`, and non-default NAT44-ED |
+| MPLS L3VPN (RFC 4364) | Split cleanly into Phase 8a (dataplane label-pop-into-VRF and `[transport, vpn]` label stacking) and Phase 8b (BGP/MPLS IP VPN PE control plane + FRR interop) |
+| CLI surface | `show network instance` and `show network instance <name> <command>` dispatch |
 
 **Out of Scope:**
 
 | Area | Reason |
 |------|--------|
-| Route-target based VRF assignment | Moved to phase 9 (2026-11-08). No owner decision declined it, and RFC 4364 is enrolled with its PE obligations owed (`standards/rfc/short/rfc4364.md`), so it is a gap with an owner, not an exclusion |
-| MPLS/VPNv4 label distribution | Moved to phase 9 (2026-11-08). The original reason, "requires MPLS infrastructure", no longer holds: Ze has LDP, RSVP-TE and `(mpls-fib, entry)` label programming, and already encodes VPN-IPv4/IPv6 with RD, label and RT |
+| Per-VRF `netns` / Juniper logical-systems | Explicitly rejected for VRF: breaks zero-hop leaking, `next-table`, `ip rule`, L3VPN, and VPP parity. Full virtual-router isolation would be a separate feature |
 | Per-subscriber VRFs (BNG) | Future, requires L2TP completion |
 
-### Child Specs
+### Child Specs (Unified Phase 1..9 Roadmap)
+
+This single table is the authoritative phase numbering across the umbrella and all child specs.
 
 | Phase | Spec | Scope | Depends |
 |-------|------|-------|---------|
-| 1 | `spec-vrf-1-hub-multi.md` | Hub and ProcessManager support multiple instances. Colon-separated naming (`bgp:vrf-red`). Plugin startup per hub | - |
-| 2 | `spec-vrf.md` | Existing device and interface-membership child for both backends: Linux VRF master creation, high-metric unreachable default guard, per-unit binding, per-VRF sysctl, and WireGuard fwmark on `kernel`; VPP IPv4/IPv6 table lifecycle (`ip_table_add_del`), interface/subinterface binding and make-before-break rebinding (`sw_interface_set_table`), inner-vs-outer WireGuard/tunnel table separation with verify-time `fwmark` refusal, and LCP TAP VRF mirroring on `vpp`; `interface cross-connect` (`port` x 2, lowered to Linux `veth` on `kernel` and VPP `pipe` on `vpp`) and `interface bridge` widened to `kernel vpp` for 3+-VRF stitching; plus Ze's kernel `next-table` patch requirement | vrf-1 |
-| 3 | `spec-vrf-3-orchestrator.md` | VRF orchestrator: config parsing, implicit default VRF, per-VRF component spawning via existing plugin machinery (inprocess.go), shared VPP supervisor and single `"ze-fib-vpp"` FIB source invariant across VRFs, lifecycle management | `spec-vrf.md` |
-| 4 | `spec-vrf-4-yang-cli.md` | YANG wrapping (`vrf <name> { ... }`), CLI command routing (`show vrf <name> ...`), VRF-aware dispatch | vrf-3 |
-| 5 | `spec-vrf-5-services.md` | VRF-aware service sockets. SO_BINDTODEVICE helper in internal/core/vrfnet/. SSH, HTTPS, NTP, syslog VRF binding. On VPP, uses mirrored Linux l3mdev VRF devices for LCP TAP shadows and refuses non-default VRF service binding when LCP is absent. Management listener config, validation, and VPP/LCP rules are owned by `spec-vrf-management-listeners.md` | vrf-3 |
-| 6 | `spec-vrf-6-dynamic.md` | Runtime VRF create/delete. Graceful drain. Hot reconfiguration (including VPP make-before-break route withdrawal, interface detach/delete, and `ip_table_add_del` deletion ordering) | vrf-4 |
-| 7 | `spec-vrf-7-redistribution.md` | Route redistribution between VRFs. Import/export policy (per-family IPv4 and IPv6). Cross-VRF EventBus subscriptions programming explicit resolved nexthop + egress device on kernel and explicit `FibPath.TableID` (`NextHopTableID`) + `SwIfIndex` on VPP; static `next-table <vrf>` cycle/depth verification across VPP native table-lookup paths and Ze's patched Linux kernel | vrf-3 |
-| 8 | `spec-vrf-8-conntrack-zones.md` | Per-VRF conntrack zone assignment on kernel (`ct zone set` in raw/prerouting, per-VRF `ct timeout` objects; depends on `spec-cpe-4` for helpers and table-size). On VPP, verify-time refusal for explicit conntrack zones, `ct timeout`, and `system conntrack`; ordinary VRFs rely on VPP ACL `PERMIT_REFLECT` and `VrfID`-scoped NAT44-ED | vrf-3, cpe-4 |
-| 9 | `spec-vrf-9-l3vpn.md` | BGP/MPLS IP VPN PE (RFC 4364): per-VRF RD, Route-Target import and export (an `import`, `export` or `both` form, the last written as both lists), VPN label allocation and the pop-into-VRF entry (per-VRF `labelRoute.ipTableID` on VPP, not the single `f.ipTableID`), VRF route export to VPN-IPv4/IPv6 and import back by RT with an import policy, the PE MUSTs `standards/rfc/short/rfc4364.md` lists as owed, and VPN re-origination between two domains (VyOS T9338 `l3vpn-multi-domain-switching`). Interop against FRR as the remote PE on both kernel and VPP | vrf-3, vrf-7 |
+| 1 | `spec-vrf-1-protocol-multi.md` | Per-instance routing protocol lifecycle (`bgp`, `ospf`, `isis`), `network { instance <name> { table <1000..1999>; interface [ ... ]; } }` schema and registry, and `show network instance` CLI dispatch | - |
+| 2 | `spec-vrf.md` | Device and interface-membership child for both backends: delete stub `leaf vrf` / `unimplementedVRFValidator`; kernel config flags (`CONFIG_NET_L3_MASTER_DEV`, `CONFIG_NET_VRF`, `CONFIG_NF_CONNTRACK_ZONES`), Linux `netlink.Vrf`, `pref 10 l3mdev` / `pref 50 local`, unreachable defaults, WireGuard fwmark; VPP IPv4/IPv6 `ip_table_add_del`, `sw_interface_set_table` bind/rebind, disable `linux_nl_plugin.so` when `fib-vpp` owns VPP routes, extend `SetupLCPPair` to `ethernet` + VLAN subinterfaces, LCP mirroring, `BridgeSetSTP` VPP fix, tunnel/WireGuard underlay table separation with `fwmark` refusal; `interface cross-connect` (`port` x 2, untagged `pipe` on VPP / `veth` on kernel) with Option A verify-time refusals for deferred VPP items; Ze kernel `next-table` patch requirement | Phase 1 |
+| 3 | `spec-vrf-3-shared-components.md` | Single-process `network-instance`-aware shared components: `sysrib` (including relaxing `route_view_output.go`, `routeViewValidateOutputEntry` for non-main tables), `firewall` (kernel `ze_<instance>_` prefix and VPP `ze/ze_<name>_<table>/<chain>` ACL tags), `static`, `sysctl` (per-device keys), `policy route` (`then { network-instance <name> }`), and per-instance metrics labels (`network_instance="..."`) | Phase 2 |
+| 4 | `spec-vrf-4-services.md` and `spec-vrf-management-listeners.md` | `internal/core/vrfnet/` `SO_BINDTODEVICE` helper; `zt:listener` `leaf network-instance` (multiple listeners per service across instances, including same IP+port in different instances); `(network-instance, addr)` reload migration in `cmd/ze/hub/listener_migrate.go`; VPP LCP checks; outbound clients (`TACACS+`, `RADIUS`, `DNS`, `RPKI`, `NTP`, `syslog`) | Phase 3 |
+| 5 | `spec-vrf-5-dynamic.md` | Runtime `network { instance }` create/delete, graceful drain, hot reload, and VPP teardown ordering (withdraw routes, detach/delete interfaces, delete tables) | Phase 3 |
+| 6 | `spec-vrf-6-redistribution.md` | Cross-instance EventBus route leaking with per-family (IPv4 and IPv6) import policy and explicit `HasNextHopTable`; static `next-table <instance>` per-prefix cycle rejection and depth cap across VPP native table-lookup paths and Ze's patched Linux kernel | Phase 3 |
+| 7 | `spec-vrf-7-conntrack-zones.md` | Kernel nftables **original-direction-only** `ct zone set <N>` in raw/prerouting and per-chain `ct timeout` objects (depends on `spec-cpe-4` for global helpers/table-size). On VPP, verify-time refusal for explicit `ct zone`, `ct timeout`, `system conntrack`, and non-default NAT44-ED | Phase 3, cpe-4 |
+| 8a | `spec-vrf-8a-l3vpn-dataplane.md` | MPLS L3VPN dataplane on both kernel and VPP: Linux MPLS label-pop-into-VRF, `[transport, vpn]` label stacking on kernel and VPP, and per-instance `labelRoute.ipTableID` on VPP (replacing single `f.ipTableID`) | Phase 3 |
+| 8b | `spec-vrf-8b-l3vpn-pe.md` | RFC 4364 BGP/MPLS IP VPN PE control plane: per-instance RD, Route-Target `import`/`export`/`both`, VPN label allocation, export/import with policy, PE MUSTs in `standards/rfc/short/rfc4364.md`, multi-domain VPN re-origination (VyOS T9338), and FRR remote PE interop on kernel and VPP | Phase 6, Phase 8a |
+| 9 | `spec-vrf-vpp-advanced.md` | Pinned VPP `v26.06` verification spike, design, and implementation for the four Option A deferred VPP items: VLAN multiplexing on `cross-connect`, 3+-instance bridging over `cross-connect`, BGP/LCP across `cross-connect`, and per-instance VPP NAT44-ED (lifting Phase 2 / Phase 7 refusals only when each passes on `v26.06`) | Phase 2, Phase 7 |
 
-`plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md` (AC-9) is the
-single owner of the table-addressed FIB contract (`BestChangeEntry.TableID` and
-`NextHopTableID` on add, update, and withdraw; per-`(table, prefix)` ownership in
-`fib-kernel` and `fib-vpp`; `FibPath.TableID` resolution table in `fib-vpp` and
-`static/vpp`; and single `"ze-fib-vpp"` FIB source with table-scoped stale
-sweeping). No VRF child spec duplicates that work.
+`plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md` splits into **Track A** (VRF-independent, unblocked now: AC-4 Linux nexthop objects, AC-8 VPP metric, AC-10 kernel/VPP parity, AC-11 VPP blackhole, AC-12 VPP LFA/TI-LFA backup) and **Track B** (table-addressed FIB contract for `network { instance }`: AC-9, AC-13, including `route_view_output.go`, `routeViewValidateOutputEntry` and `HasNextHopTable`). Neither spec waits circularly on the other: Track A runs immediately, and Track B implements the table-addressed wire/writer contract consumed by Phase 3 and Phase 6.
 
-Phase 7 owes, beyond the row above (VyOS T9410, T9345): an import policy per
-address family on a leak, IPv6 as well as IPv4 (FRR `route-map vrf import`
-under `ipv6-unicast`), and a refusal at verify of an address family a named VRF
-does not carry.
-
-`plan/post-release/features/spec-vrf.md` is the live owner of phase 2; `spec-vrf-2-device.md` was a
-proposed filename, not a second deliverable. The other child filenames remain
-planned work packages until created. The device child's route-isolation and
-WireGuard criteria require the table and policy-routing integration owned by
-this umbrella. Service binding remains phase 5, and cross-VRF redistribution
-remains phase 7. Those boundaries do not reduce the device child's acceptance
-criteria or authorize a second VRF architecture.
-
-Note: Reactor multi-instance was analyzed and requires no code changes -- all global state is safe to share across VRF instances. The reactor is already instantiable N times.
-
-Phases are strictly ordered within dependencies. Independent specs (5, 7) can proceed in parallel after their dependencies.
+Phase 6 owes, beyond the row above (VyOS T9410, T9345): an import policy per address family on a leak (IPv6 as well as IPv4) and a refusal at verify of an address family a named instance does not carry.
 
 ## Required Reading
 
 ### Architecture Docs
-- [ ] `docs/architecture/api/process-protocol.md` - the plugin communication protocol and process lifecycle
-- [ ] `docs/features/interfaces.md` - interface management through the netlink socket, with no iproute2 shell-outs
-- [ ] `docs/architecture/core-design.md` -- overall architecture, reactor, plugin model
-  --> Constraint: reactor is the central event loop; plugins connect via hub
-- [ ] `ai/rules/plugins.md` -- plugin registration, 5-stage protocol, proximity principle
-  --> Constraint: registration via `init()` in `register.go`, blank import is only coupling
-- [ ] `ai/rules/goroutine-lifecycle.md` -- goroutine patterns
-  --> Constraint: long-lived workers only, no per-event goroutines in hot paths
-- [ ] `internal/component/plugin/inprocess.go` -- plugin runner
-  --> Constraint: creates net.Conn pair, calls RunEngine(conn). VRF orchestrator reuses this
-- [ ] `internal/core/events/bus.go` -- EventBus
-  --> Constraint: topic-based pub/sub with prefix matching
-- [ ] `internal/plugins/fib/kernel/backend_linux.go` -- route programming
-  --> Constraint: `buildRichRoute` in `nexthop_linux.go` already consumes a supplied TableID; sysrib's `fibChange` does not produce it. Per-VRF route identity and TableID production are shared with `plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md`, which took them over from `spec-fib-depth` on 2026-10-08.
-- [ ] `docs/architecture/fib/fib-vpp-route-ownership.md` -- single `"ze-fib-vpp"` VPP FIB source and stale IP route sweep
-  --> Constraint: VPP never frees FIB source IDs (max 255), so all VRFs share the one `"ze-fib-vpp"` source and scope sweeps by owned table(s)
-- [ ] `docs/architecture/firewall/fw-6-firewall-vpp.md` -- VPP ACL, NAT44-ED, classify lowering, and commit-time rejection matrix
-  --> Constraint: ACL tags (`ze/<table>/<chain>`, 64-byte cap) must include VRF identity so per-VRF reconciliation does not sweep another VRF's ACLs; NAT44-ED is IPv4-only and `vrf_id`-scoped; conntrack helpers and `ct zone` are refused
-- [ ] `docs/research/vpp-deployment-reference.md` -- VPP supervisor, GoVPP binary API, and Linux Control Plane (LCP)
-  --> Constraint: LCP TAP shadows live in the host namespace and are the control-plane entry for VRF-bound Linux sockets on VPP
-- [ ] `docs/architecture/static-routes.md` -- static routes, routing-table registry, and VPP static backend
-  --> Constraint: `static/vpp` uses `IPRouteAddDel` with `b.tableID` and leaves `FibPath.TableID` at 0 today; `toFibPath` derives family from route prefix when next-hop is empty
-- [ ] `docs/architecture/policyroute/policy-routing.md` -- `ze_pr` nftables marking and kernel `ip rule` ranges
-  --> Constraint: `policy route` and `routing rule` declare `Planes: ["kernel"]` and refuse under VPP; VRF table IDs must stay disjoint from `PolicyRouteAutoTables` (2000..2999) and `IPsecSourceGuardTables` (3000..3999)
-- [ ] `internal/plugins/iface/vpp/`, `internal/plugins/fib/vpp/`, `internal/plugins/firewall/vpp/` -- existing VPP backends inspected for table/VRF readiness and exact-or-reject gaps
-- [ ] `vendor/github.com/vishvananda/netlink/link.go` -- VRF device creation
-  --> Constraint: netlink.Vrf{Table: N} for VRF device type
-- [ ] `vendor/github.com/vishvananda/netlink/rule.go` -- ip rule management
-  --> Constraint: Rule struct with Priority, Table, Mark, IifName fields
-- [ ] `plan/spec-static-routes.md` -- static routes with table ID (forward-compatible)
-- [ ] `plan/spec-policy-routing.md` -- cross-VRF flow steering (fwmark + ip rule)
+- [ ] `docs/features/interfaces.md` - interface management through netlink, `configured-interface` resolution
+- [ ] `docs/architecture/core-design.md` - overall architecture, plugin model, host-side `fib-kernel` beside `fib-vpp` (2026-11-23)
+- [ ] `docs/architecture/fib/fib-vpp-route-ownership.md` - single `"ze-fib-vpp"` VPP FIB source and stale IP route sweep
+- [ ] `docs/architecture/firewall/fw-6-firewall-vpp.md` - VPP ACL tags (64-byte cap), `PERMIT_REFLECT`, NAT44-ED
+- [ ] `docs/research/vpp-deployment-reference.md` - VPP supervisor, GoVPP binary API, and LCP
+- [ ] `docs/architecture/static-routes.md` - static routes, routing-table registry, and VPP static backend
+- [ ] `docs/architecture/policyroute/policy-routing.md` - `ze_pr` nftables marking and kernel `ip rule` ranges
+- [ ] `docs/architecture/config/syntax.md` - listener conflict detection at parse time
+- [ ] `ai/rules/plugins.md` and `ai/rules/goroutine-lifecycle.md`
+- [ ] `vendor/github.com/vishvananda/netlink/link.go` and `rule.go` - `netlink.Vrf` and `Rule`
 
 ### RFC Summaries (MUST for protocol work)
-- [ ] `standards/rfc/short/rfc4364.md` -- BGP/MPLS IP VPNs (L3VPN)
-  --> Constraint: VRF is per-PE, route distinguisher makes routes unique across VRFs
-- [ ] `standards/rfc/short/rfc4271.md` -- BGP-4: session management, UPDATE processing
-  --> Constraint: each BGP session belongs to exactly one routing context
-
-**Key insights:**
-- VRF is a universal abstraction -- the current ze without VRF is equivalent to a single unnamed VRF (table 254)
-- Each VRF spawns separate plugin instances via the existing SDK/inprocess machinery
-- The VRF orchestrator is a hub-of-hubs, not a data-plane component
-- Cross-VRF route leaking uses EventBus (all VRFs share the same process and Bus)
-- Linux VRF: `ip link add type vrf table N`, `ip link set iface master vrfdev`, `SO_BINDTODEVICE`
-- Default VRF (table 254) needs no VRF device -- sockets and routes use main table naturally
-- Policy routing is inherently cross-VRF: nftables marks packets, ip rules steer to VRF tables
+- [ ] `standards/rfc/short/rfc4364.md` - BGP/MPLS IP VPNs (L3VPN)
+- [ ] `standards/rfc/short/rfc4271.md` - BGP-4: session management, UPDATE processing
 
 ## Current Behavior (MANDATORY)
 
-**Source files read:**
-- [ ] `internal/component/bgp/reactor/reactor.go` -- Reactor struct, `New()` constructor, event loop
-- [ ] `internal/component/bgp/reactor/session.go` -- global `bufMuxStd`, `bufMuxExt` buffer pools
-- [ ] `internal/component/bgp/reactor/forward_pool.go` -- global `fwdWriteDeadlineNs` atomic
-- [ ] `internal/component/bgp/reactor/forward_build.go` -- global `modBufPool` sync.Pool
-- [ ] `internal/component/bgp/reactor/received_update.go` -- global `msgIDCounter` atomic
-- [ ] `internal/component/bgp/plugins/rib/rib.go` -- RIBManager, RunRIBPlugin entry point
-- [ ] `internal/component/bgp/plugins/rib/register.go` -- RIB plugin registration
-- [ ] `internal/component/plugin/server/hub.go` -- Hub, SchemaRegistry, command routing
-- [ ] `internal/component/plugin/process/manager.go` -- ProcessManager, `map[string]*Process`
-- [ ] `internal/component/hub/hub.go` -- Orchestrator, `NewOrchestrator()` <!-- doc-links: ignore (the orchestrator runtime was deleted in 8d92e9fab; the daemon entry point is runYANGConfig in cmd/ze/hub/main.go) -->
+**Source files verified:**
+- [x] `internal/component/sysrib/route_view_output.go` (`routeViewValidateOutputEntry`) - refuses any `TableID` other than `0` or `254` ("This session owns only main-table forwarding").
+- [x] `internal/component/vpp/startupconf.go` (`buildStartupConf`) - loads `linux_nl_plugin.so` unconditionally whenever `vpp.lcp.enabled` is true.
+- [x] `internal/component/iface/config_apply.go` (`applyConfigPass`) - calls `SetupLCPPair` only for `dummy` and `bond` (never `ethernet`), and calls `BridgeSetSTP` whenever `BridgeSTPUnreported`.
+- [x] `internal/plugins/firewall/vpp/backend_linux.go` (`nat44Enable`, `nat44AddDelOutputInterface`) - enables NAT44-ED globally with output-interface binding and no per-instance NAT table isolation.
+- [x] `cmd/ze/hub/listener_migrate.go` (`serviceChange`, `Reconfigurable`) - diffs listeners by `oldAddr` vs `newAddr` only, with no `network-instance` key.
+- [x] `internal/core/iprule/iprule.go` (`VRFTables`, `PolicyRouteAutoTables`, `IPsecSourceGuardTables`) and `internal/core/routingtable/registry.go` (`ValidateTableID`) - reserve `1000..1999`, `2000..2999`, and `3000..3999`; `ValidateTableID` refuses `1000..1999` for `routing { table }`.
+- [x] `internal/plugins/iface/vpp/ifacevpp.go` - `CreateBridge` / `BridgeAddPort` exist; `CreateVeth` returns `errNotSupported`; no `ip_table_add_del` or `sw_interface_set_table`.
+- [x] `internal/component/ssh/yang/ze-ssh-conf.yang` and `internal/component/web/yang/ze-web-conf.yang` - already use named `list server` entries carrying `uses zt:listener`.
 
 **Behavior to preserve:**
-- Single-instance Ze works exactly as today (unnamed default VRF)
-- RIB plugin code unchanged -- connects to whichever hub it receives
-- Plugin 5-stage startup protocol unchanged per hub instance
-- DirectBridge zero-copy event delivery unchanged
-- All existing config, CLI, YANG unchanged for non-VRF deployments
+- Non-instance Ze deployments work unchanged (implicit `default` instance, main table `254` / VPP table `0`).
+- Single `"ze-fib-vpp"` VPP FIB source across all instances.
+- High-metric `unreachable 0.0.0.0/0` and `unreachable ::/0` in every non-default Linux VRF table.
+- Native VPP `next-table` `FibPath` encoding.
+- Judging a missing `network-instance` from config rather than probing a socket.
+- `policyroute` (`pref 100+`) and `IPsecSourceGuardPriority` (`pref 30000`) continue to evaluate after `lookup local`.
 
 **Behavior to change:**
-- Reactor global state (buffer pools, counters, deadlines) moved to per-instance
-- ProcessManager supports derived plugin names (`bgp-rib:vrf-red`)
-- Hub instantiable as independent instances with separate plugin sets
-- New VRF plugin orchestrates per-VRF stack lifecycle
-- CLI gains `vrf <name>` prefix for VRF-scoped commands
-- YANG schemas wrapped in `vrf <name> {}` container for named VRFs
+- Replace full-copy-per-VRF spawning with single `network-instance`-aware shared components and per-instance routing protocols (`bgp`, `ospf`, `isis`).
+- Replace `vrf` leaf on interface units with `network { instance <name> { table <1000..1999>; interface [ ... ]; } }`.
+- Add `leaf network-instance` to `zt:listener` and outbound client configs, and key reload migration by `(network-instance, addr)`.
+- Reorder Linux `ip rule` priorities (`pref 10 l3mdev`, `pref 50 local`).
+- Disable `linux_nl_plugin.so` when `fib-vpp` owns VPP routes, extend `SetupLCPPair` to Ethernet, and skip `BridgeSetSTP(..., false)` on `BridgeSTPUnreported` under `vpp`.
+- Relax `sysrib/route_view_output.go` and key shared component maps by `(tableID, ...)`.
 
 ## Existing Mechanisms
 
-Added 2026-11-08 with the L3VPN and route-leak gap below; the rows name what
-exists today, and each child spec refines its own.
-
 | Mechanism | Where | What it does today | This spec |
 |-----------|-------|--------------------|-----------|
-| VPN-IPv4/IPv6 NLRI codec | `internal/component/bgp/plugins/nlri/vpn` | Encodes and decodes SAFI 128 with RD, label and Route-Target | Extends (phase 9): the PE imports and exports VRF routes through it |
-| VPN route reflection | `internal/component/bgp/plugins/rr` | Reflects VPN routes | Unchanged: a PE is a client of it |
-| MPLS label programming | `internal/core/mplsfib` `(mpls-fib, entry)`, `fib-kernel` | LDP and RSVP-TE install labels | Extends (phase 9): VPN labels and the VRF lookup they pop into |
-| System RIB and FIB import gate | `internal/component/sysrib`, `fibimport.go` | One system RIB, main table | Extends (phases 3 and 7): one per VRF, and the import path between them |
-| Interface `vrf` leaf | `internal/component/iface`, `spec-vrf.md` | Refused as unimplemented | Replaced by phase 2 |
-| Redistribution bus | `internal/core/redistevents` | Moves routes between protocols with import rules | Extends (phase 7): a VRF import is a redistribution with a per-family policy |
-| VPP interface backend | `internal/plugins/iface/vpp` (`ifacevpp.go`, `fib.go`, `lcp.go`, `tunnel.go`, `vxlan.go`, `wireguard.go`) | GoVPP interfaces, LCP TAP shadows, GRE/IPIP/VXLAN/WireGuard; `CreateBridge` / `BridgeAddPort` already implemented while `list bridge` is `ze:backend "kernel"`; `CreateVeth` refused; `fib.go` hardcodes table 0; tunnel/WireGuard underlay table fields left at 0 | Extends (phase 2): IPv4/IPv6 `ip_table_add_del`, `sw_interface_set_table`, tunnel/WireGuard underlay table IDs, `fwmark` refusal, LCP VRF mirroring, `interface cross-connect` (`pipe_create` / `pipe_delete` on VPP), and `list bridge` widened to `kernel vpp` |
-| VPP FIB writer | `internal/plugins/fib/vpp` (`fibvpp.go`, `backend.go`, `routesource.go`, `mpls.go`, `srv6_state.go`) | Single `"ze-fib-vpp"` FIB source; `ip_route_add_del_v2`; sweeps all IP tables; `srv6RouteKey` is `(prefix, table)` while `mplsInstalled` is prefix-only; `FibPath.TableID` left 0; `labelRoute.ipTableID` fixed to `f.ipTableID` | Extends (`spec-fib-nexthop-objects-vpp-metric.md` AC-9 and phase 9): keep single source, scope sweep to owned table(s), key all maps by `(table, prefix)`, set `FibPath.TableID`, and set per-VRF pop `ipTableID` |
-| VPP firewall backend | `internal/plugins/firewall/vpp` (`verify.go`, `backend_linux.go`, `nat_linux.go`) | ACL `ze/<table>/<chain>` (64-byte cap), `PERMIT_REFLECT`, NAT44-ED; refuses conntrack helpers | Extends (phases 3, 8): VRF-scoped ACL tags, `VrfID = vrf.table` on NAT44-ED, verify-time refusal of explicit `ct zone` and `ct timeout` |
-| VPP static backend | `internal/plugins/static/vpp` (`backend.go`) | Direct `IPRouteAddDel` in `b.tableID`; `FibPath.TableID` left 0 | Extends (phase 7, `spec-fib-nexthop-objects-vpp-metric.md` AC-9): `FibPath.TableID` for intra-VRF resolution and native `next-table` table-lookup paths |
-| Data-plane verdict gate | `internal/component/config/dataplane_verdict.go` | Evaluates `DataPlaneFeature` (`policy route`, `routing rule` already declare `Planes: ["kernel"]`) | Reused: refuses kernel-only VRF mechanisms under `interface backend vpp` at verify and validate |
+| VPN-IPv4/IPv6 NLRI codec | `internal/component/bgp/plugins/nlri/vpn` | Encodes and decodes SAFI 128 with RD, label, and RT | Extends (Phase 8b): PE imports/exports instance routes through it |
+| VPN route reflection | `internal/component/bgp/plugins/rr` | Reflects VPN routes | Unchanged: PE is a client of it |
+| MPLS label programming | `internal/core/mplsfib`, `fib-kernel`, `fib-vpp` | LDP and RSVP-TE install labels | Extends (Phase 8a): Linux pop-into-VRF, `[transport, vpn]` label stacking, VPP per-instance `labelRoute.ipTableID` |
+| System RIB and publication gate | `internal/component/sysrib`, `fibimport.go`, `route_view_output.go` | Single system RIB; refuses `TableID` outside `0` and `254` | Extends (Phase 3 & FIB Track B): single VRF-aware `sysrib`, relaxed gate, explicit `TableID` and `HasNextHopTable` |
+| Interface stub `vrf` leaf | `internal/component/iface/yang/ze-iface-conf.yang`, `validators.go` | Refused by `unimplementedVRFValidator` | Replaced (Phase 2): stub leaf and validator deleted; membership lives in `network { instance }` |
+| Redistribution bus | `internal/core/redistevents` | Moves routes between protocols with import rules | Extends (Phase 6): cross-instance leak with per-family import policy |
+| Reserved table ranges | `internal/core/iprule/iprule.go` | Reserves `1000..1999` (`VRFTables`), refusing them in `routing { table }` | Reused (Phase 1): manual `network { instance }` `table` IDs allocate from `1000..1999` |
+| Listener grouping & migration | `zt:listener`, `internal/component/config/listener.go`, `cmd/ze/hub/listener_migrate.go` | Named `server`/`listener` lists; conflict/reload keyed on address+port only | Extends (Phase 4): adds `network-instance` leaf; keys conflict and reload diff by `(network-instance, addr)` |
+| VPP startup plugins | `internal/component/vpp/startupconf.go` | Loads `tap_plugin.so`, `linux_cp_plugin.so`, and `linux_nl_plugin.so` when `vpp.lcp.enabled` | Extends (Phase 2): omit `linux_nl_plugin.so` when `fib-vpp` owns VPP routes |
+| VPP interface backend | `internal/plugins/iface/vpp` (`ifacevpp.go`, `fib.go`, `lcp.go`, `tunnel.go`, `vxlan.go`, `wireguard.go`) | `CreateBridge` / `BridgeAddPort` exist; `CreateVeth` refused; `fib.go` hardcodes table `0`; underlay table fields left at `0` | Extends (Phase 2): IPv4/IPv6 `ip_table_add_del`, `sw_interface_set_table`, tunnel underlay IDs, `fwmark` refusal, LCP mirroring, untagged `pipe` `cross-connect`; deferred items in Phase 9 |
+| VPP FIB writer | `internal/plugins/fib/vpp` (`fibvpp.go`, `backend.go`, `routesource.go`, `mpls.go`, `srv6_state.go`) | Single `"ze-fib-vpp"` FIB source; sweeps all IP tables; `mplsInstalled` prefix-only; `FibPath.TableID` left `0`; `labelRoute.ipTableID` fixed to `f.ipTableID` | Extends (FIB Track B & Phase 8a): keep single source, scope sweep to owned tables, key all maps by `(table, prefix)`, set `FibPath.TableID`, per-instance pop `ipTableID` |
+| VPP firewall backend | `internal/plugins/firewall/vpp` (`verify.go`, `backend_linux.go`, `nat_linux.go`) | ACL `ze/<table>/<chain>` (64-byte cap), `PERMIT_REFLECT`, global NAT44-ED | Extends (Phase 3, Phase 7, Phase 9): instance-scoped ACL tags, verify refusal of `ct zone`/`ct timeout`/non-default NAT44-ED until Phase 9 |
+| VPP static backend | `internal/plugins/static/vpp/backend.go` | Direct `IPRouteAddDel` in `b.tableID`; `FibPath.TableID` left `0` | Extends (FIB Track B & Phase 6): `FibPath.TableID` for intra-instance resolution and native `next-table` paths |
+| Data-plane verdict gate | `internal/component/config/dataplane_verdict.go` | Evaluates `DataPlaneFeature` (`policy route`, `routing rule` already `Planes: ["kernel"]`) | Reused: enforces Option A verify-time refusals under `vpp` |
 
 ## Data Flow (MANDATORY)
 
 ### Entry Points
 
-| Entry | Format | VRF impact |
-|-------|--------|------------|
-| BGP wire (TCP) | Binary BGP messages | Per-VRF reactor has own TCP listeners, own peer set |
-| CLI command | Text (`show vrf red rib status`) | VRF plugin extracts name, routes to correct instance |
-| Config file | YANG-modeled tree | VRF block contains nested peer/RIB/interface config |
-| Plugin events | JSON/structured events over DirectBridge | Per-VRF hub delivers events to per-VRF plugins only |
-| Runtime API | `vrf add red` / `vrf delete red` | VRF plugin creates/destroys stacks dynamically |
+| Entry | Format | Network-instance impact |
+|-------|--------|-------------------------|
+| BGP / OSPF / IS-IS wire | Protocol messages | Each routing protocol instance belongs to one `network { instance }` and publishes tagged with its `TableID` |
+| Config file | YANG tree (`network { instance <name> }`, `environment { ... }`, `interface { ... }`) | Single registry maps instance name to table ID (`1000..1999`), device name, zone ID, and member units |
+| CLI command | Text (`show network instance <name> ...`) | Dispatches to the named instance's protocol state or filters shared component state by instance/table ID |
+| Runtime API | Add/delete `network { instance }` | Shared components create/remove tables, devices, rules, and protocol instances atomically |
 
 ### Transformation Path
 
-1. Config parse: `vrf <name> { bgp { peer { ... } } }` extracted per VRF
-2. VRF plugin receives per-VRF config blocks
-3. VRF plugin creates per-VRF hub + reactor + RIB plugin instances
-4. Each reactor starts its own TCP listeners, manages its own peers
-5. Each reactor's events flow to its own hub, delivered to its own RIB instance
-6. CLI commands with `vrf <name>` prefix routed to the correct VRF's command handlers
+1. Config parse validates `network { instance <name> }` manual `table` IDs (`1000..1999`, unique), verifies each listed `interface` unit exists and appears in at most one instance, and validates all `network-instance` references on services, outbound clients, `policy route`, and `next-table` routes against the registry (never probing sockets).
+2. `iface` (single shared component) creates Linux `netlink.Vrf` devices (plus `pref 10 l3mdev` / `pref 50 local` rules and unreachable defaults) or VPP IPv4/IPv6 tables (`ip_table_add_del`), binds/rebinds units and VLAN subinterfaces, handles `cross-connect` pairs, and mirrors LCP-enabled instances onto Linux l3mdev devices on VPP.
+3. Per-instance routing protocol processes (`bgp`, `ospf`, `isis`) run for each instance that declares them, publishing routes tagged with that instance's `TableID`.
+4. Single shared `sysrib` keys routes by `(tableID, prefix)`, relaxes `route_view_output.go`, and emits `BestChangeEntry` with explicit `TableID` (and `HasNextHopTable` + `NextHopTableID` for leaks) on every add, update, and withdraw.
+5. Single shared `fib-kernel` / `fib-vpp` programs routes into the exact table keyed by `(tableID, prefix)` (with `linux_nl_plugin.so` disabled on VPP).
+6. Single shared `firewall` / `policyroute` / `sysctl` applies per-instance table prefixes, original-direction-only `ct zone`, VPP ACL tags, and `then { network-instance <name> }` rules.
+7. Services (`zt:listener`) and outbound clients (`TACACS+`, `RADIUS`, `DNS`, `RPKI`, `NTP`, `syslog`) bind/dial through `internal/core/vrfnet` using the configured `network-instance`.
 
 ### Boundaries Crossed
 
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Config -> VRF plugin | VRF config block extracted by config parser | [ ] |
-| VRF plugin -> per-VRF reactor | VRF plugin calls reactor constructor with per-VRF config | [ ] |
-| VRF plugin -> per-VRF hub | VRF plugin creates hub, passes to reactor/plugins | [ ] |
-| CLI -> VRF plugin -> per-VRF handler | Command dispatch strips VRF prefix, forwards remainder | [ ] |
-| Cross-VRF (future) | Goroutine-safe channel or function call between RIB instances | [ ] |
+| Config -> shared registry | `network { instance }` names, table IDs (`1000..1999`), member units | [ ] |
+| Protocol instance -> shared `sysrib` | Route publications carry explicit `TableID` | [ ] |
+| `sysrib` -> `fib-kernel` / `fib-vpp` | `BestChangeEntry` carries explicit `TableID`, `HasNextHopTable`, `NextHopTableID` | [ ] |
+| `iface/vpp` -> Linux l3mdev (LCP) | TAP shadow enslaved to mirrored Linux VRF device (`linux_nl_plugin.so` disabled) | [ ] |
+| Service / client -> kernel | `vrfnet` `SO_BINDTODEVICE` on each listener/dialer socket | [ ] |
 
-### Integration Points
-- `Reactor.New()` -- must accept hub reference instead of assuming global
-- `ProcessManager` -- must support derived names and multiple instances
-- CLI dispatch -- must recognize `vrf <name>` prefix and route accordingly
-- Config parser -- must support `vrf { ... }` blocks containing nested config
-- YANG schema registry -- must support per-VRF schema wrapping
+### Shared Components and Per-Instance Routing Protocols
 
-### Architectural Verification
-- [ ] No bypassed layers (VRF routes through hub, not direct cross-VRF calls)
-- [ ] No unintended coupling (VRF instances share only the process, not state)
-- [ ] No duplicated functionality (VRF reuses existing reactor, RIB, hub code)
-- [ ] Zero-copy preserved (per-VRF DirectBridge, per-VRF buffer pools)
+| Component | Multiplicity | State Key / Context | Behaviour |
+|-----------|-------------|---------------------|-----------|
+| `iface` (kernel) | Single shared | `tableID` / `device` | Creates `netlink.Vrf`, reorders `pref 10 l3mdev` / `pref 50 local`, installs high-metric unreachable defaults, enslaves member units, manages `cross-connect` (`veth`) and `bridge` |
+| `iface` (VPP) | Single shared | `tableID` / `instance` | Creates/deletes IPv4+IPv6 tables (`ip_table_add_del`), binds/rebinds units (`sw_interface_set_table`, removing addresses before rebind), extends `SetupLCPPair` to Ethernet, mirrors LCP instances onto Linux l3mdev devices, skips `BridgeSetSTP(..., false)` on `BridgeSTPUnreported`, manages untagged `cross-connect` (`pipe`) |
+| `sysrib` | Single shared | `(tableID, prefix)` | Accepts non-main tables in `route_view_output.go`; publishes `rib/best-change/<instance>/...` with explicit `TableID`, `HasNextHopTable`, and `NextHopTableID` |
+| `fib-kernel` | Single shared | `(tableID, prefix)` | Programs `Route.Table = tableID` (normalizing `0` to `254`); never sweeps another table's routes |
+| `fib-vpp` | Single shared | `(tableID, prefix)` | Single `"ze-fib-vpp"` VPP FIB source across all instances; `IPRouteV2.TableID = tableID`; `FibPath.TableID` from `HasNextHopTable`/`NextHopTableID` else owning `tableID`; table-scoped stale sweep; per-instance `labelRoute.ipTableID` (Phase 8a) |
+| `firewall` (kernel) | Single shared | `instance` / `zone` | Prefix `ze_<instance>_` (`ze_` for `default`); original-direction-only `ct zone set <zone>` in raw/prerouting |
+| `firewall` (VPP) | Single shared | `instance` / `tableID` | ACL tag `ze/ze_<instance>_<table>/<chain>` (64-byte cap); refuses explicit `ct zone`, `ct timeout`, `system conntrack`, and non-default NAT44-ED until Phase 9 |
+| `static` (kernel / VPP) | Single shared | `tableID` | Programs static routes per table; `next-table` uses Ze kernel `lwtunnel` patch or VPP native `FibPath` with per-prefix cycle rejection |
+| `sysctl` | Single shared | `device` | Manages per-VRF device keys (`net.ipv4.conf.<dev>.forwarding`, etc.); global conntrack stays under `system conntrack` |
+| `policyroute` | Single shared | `instance` -> `tableID` | `then { network-instance <name> }` resolves to `1000..1999`, installs `ze_pr` mark + `ip rule` (`pref 100+`); refused on VPP |
+| `bgp`, `ospf`, `isis` | Per-instance | `instance` (`bgp:<name>`, etc.) | Separate process/instance per `network { instance }` that configures it; binds sockets via `vrfnet` |
+| Services (`ssh`, `web`, `rest`, `grpc`, `gnmi`, `mcp`, `lg`, `prometheus`) | Single server process, per-listener VRF | `(network-instance, addr)` | Each `server <name>` / `listener <name>` entry under `environment { ... }` binds independently via `vrfnet`; reload diffs by `(network-instance, addr)` |
+| Outbound clients (`TACACS+`, `RADIUS`, `DNS`, `RPKI`, `NTP`, `syslog`) | Shared client, per-endpoint VRF | `network-instance` per server/profile | Dials through `vrfnet` using configured instance (defaults to `default`) |
 
-## Reactor Global State Analysis
+### EventBus Topic Scoping
 
-The following global state in `internal/component/bgp/reactor/` was analyzed for VRF multi-instance support. This is the scope of `spec-vrf-1-reactor-multi.md`.
+| Today | Network-instance-aware |
+|-------|------------------------|
+| `rib/best-change/bgp` | `rib/best-change/<instance>/bgp` (`default` when omitted) |
+| `rib/replay-request` | `rib/replay-request/<instance>` |
+| `iface/created` | `iface/created/<instance>` |
 
-### All Global State Is Safe to Share
+Prefix matching stays intact: `rib/best-change/default/` matches all protocols in `default`, and `rib/best-change/` matches all instances for Phase 6 redistribution.
 
-| Global | File | Type | Reason |
-|--------|------|------|--------|
-| `bufMuxStd` | `session.go` | Pool + budget | Same process, same memory, global budget is correct |
-| `bufMuxExt` | `session.go` | Pool + budget | Same as above |
-| `modBufPool` | `forward_build.go` | `sync.Pool` | Stateless buffer pool, no contention concern |
-| `fwdWriteDeadlineNs` | `forward_pool.go` | `atomic.Int64` | Global tuning knob, not per-VRF |
-| `msgIDCounter` | `received_update.go` | `atomic.Uint64` | Monotonic process-wide sequence number, non-contiguous IDs per VRF is fine |
-| Loggers | Various | Lazy loggers | Read-only, safe to share |
-| Error sentinels | Various | `var Err*` | Read-only, safe to share |
+### Config Syntax (Summary)
 
-### Already Per-Instance (no change needed)
+No fenced code blocks appear in specs (`ai/rules/spec-no-code.md`); the agreed operator syntax is:
 
-| Component | Status |
-|-----------|--------|
-| `Reactor.peers` map | Per-instance |
-| `Reactor.listeners` map | Per-instance |
-| `Reactor.fwdPool` | Per-instance |
-| `Reactor.recentUpdates` | Per-instance |
-| `Reactor.eventDispatcher` | Per-instance |
-| `Reactor.config` | Per-instance (injected) |
+| Surface | Canonical Path | Key Rules |
+|---------|---------------|-----------|
+| Interfaces | Top-level `interface { ... }` | VRF-free; physical ports, VLAN units, `cross-connect <name>` (`port <name>` x 2), `bridge <name>` (`member [ ... ]`). Stub `leaf vrf` removed in Phase 2 |
+| Network instances | `network { instance <name> { table <1000..1999>; interface [ <unit> ... ]; ... } }` | Mandatory unique manual `table` in `1000..1999`; optional `route-distinguisher`, `route-target { import/export/both }`, `bgp`, `ospf`, `isis`, `static`, and `import { from instance <src> { ipv4 { policy ... }; ipv6 { policy ... }; } }` |
+| Services (inbound) | `environment { <svc> { server <name> { ip ...; port ...; network-instance <name>; } } }` | `leaf network-instance` in shared `zt:listener`; one service may bind multiple IPs across different instances (even same IP+port in different instances) |
+| Outbound clients | Per-server/profile `network-instance <name>;` on `TACACS+`, `RADIUS`, `DNS`, `RPKI`, `NTP`, `syslog` | Defaults to `default` when omitted |
+| Policy routing | `policy { route <name> { term <t> { from { ... } then { network-instance <name>; } } } }` | Resolves directly via `network { instance }` registry (no duplicate `routing { table }` entry) |
+| Operational CLI | `show network instance`, `show network instance <name> <subcmd>` | Filters shared components by instance/table ID and dispatches protocol commands to `<name>`'s protocol instance |
+
+### LNS Surfprotect Return-Path Fix
+
+In the earlier umbrella example, `surfprotect` had only a default route pointing out `tun100`, so reply packets from the content filter looped straight back out `tun100` with no return path to subscribers in `default`. The corrected topology requires **both** directions explicitly:
+
+1. `default` uses `policy { route surfprotect { ... then { network-instance surfprotect; } } }` to steer subscriber outbound HTTP/HTTPS flows into `surfprotect` (`table 1001`, interface `tun100`).
+2. `surfprotect` carries either an explicit control-plane import/leak of the subscriber pool prefixes from `default` (`HasNextHopTable = true`, `NextHopTableID = 0`) or a static `next-table default` route for subscriber prefixes, plus original-direction-only `ct zone` so return packets from `tun100` route back to subscribers in `default` and match the original conntrack entry.
+
+### Forward Compatibility
+
+| Existing spec / feature | Transition under `network { instance }` |
+|-------------------------|-----------------------------------------|
+| `routing { table }` (`internal/core/routingtable`) | Kept for operator policy-routing tables outside `1000..1999`. `network { instance }` does **not** require a matching `routing { table }` entry; its mandatory manual `table` ID lives in `iprule.VRFTables` (`1000..1999`) |
+| `policy route` | `then { network-instance <name> }` resolves via the `network { instance }` registry; existing `then { table <name> }` continues to resolve via `routing { table }` |
+| `system conntrack` (`spec-cpe-4`) | Helpers, `nf_conntrack_max`, and default timeouts stay global under `system conntrack`; per-instance zones and `ct timeout` land in Phase 7 |
+| `spec-fib-nexthop-objects-vpp-metric.md` | Track A (AC-4, AC-8, AC-10, AC-11, AC-12) proceeds independently of VRF; Track B (AC-9, AC-13) delivers the table-addressed FIB contract for Phases 3 and 6 |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
 | Entry Point | -> | Feature Code | Test |
 |-------------|---|--------------|------|
-| Config with `vrf red { bgp { peer { ... } } }` | -> | VRF plugin creates reactor+RIB for VRF red | `test/plugin/vrf-basic.ci` |
-| `show vrf red rib status` CLI command | -> | VRF dispatches to red's RIB handler | `test/plugin/vrf-cli.ci` |
-| BGP UPDATE on VRF red's peer | -> | VRF red's reactor processes, delivers to VRF red's RIB | `test/plugin/vrf-update.ci` |
-| `vrf add blue` runtime command | -> | VRF plugin creates new stack dynamically | `test/plugin/vrf-dynamic.ci` |
+| `network { instance red { table 1001; interface [ eth0.100 ]; bgp { ... } } }` | -> | Shared `iface`/`sysrib`/`fib` + per-instance BGP | `test/plugin/ni-basic.ci` |
+| `show network instance red rib` | -> | Filters shared `sysrib` by table `1001` | `test/plugin/ni-cli.ci` |
+| BGP UPDATE on `red`'s peer | -> | Stored and programmed in table `1001` only | `test/plugin/ni-update.ci` |
+| Runtime add/delete of `network { instance blue { table 1002; } }` | -> | Dynamic lifecycle in shared components | `test/plugin/ni-dynamic.ci` |
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior |
 |-------|-------------------|-------------------|
-| AC-1 | Reactor constructed twice in same process | Both instances operate independently, no shared mutable state |
-| AC-2 | Config with two named VRFs | Two independent component stacks running (each with own plugins) |
-| AC-3 | Config with no VRF block | Ze operates exactly as today (implicit default VRF, table 254) |
-| AC-4 | `show vrf surfprotect route` | Command reaches surfprotect's sysRIB, returns surfprotect's routes only |
-| AC-5 | `show route` (no VRF prefix) | Command reaches default sysRIB (backwards compatible) |
-| AC-6 | BGP UPDATE on default VRF peer | Processed by default reactor, stored in default RIB only |
-| AC-7 | Static route in surfprotect VRF | Route programmed in table 100, not table 254 |
-| AC-8 | `vrf add green` at runtime | VRF device created, components spawned, ready for config |
-| AC-9 | `vrf delete surfprotect` at runtime | Child plugins stopped, routes cleaned, VRF device deleted |
-| AC-10 | VRF orchestrator wraps child YANG | `vrf surfprotect { interface { ... } }` appears in schema |
-| AC-11 | Two VRFs with same peer IP on different ports | No conflict -- each reactor has own VRF-bound listener |
-| AC-12 | Metrics from VRF surfprotect | Labeled with vrf="surfprotect", distinguishable from default |
-| AC-13 | SSH configured in default VRF only | SSH listens without SO_BINDTODEVICE, not reachable from other VRFs |
-| AC-14 | SSH configured inside vrf management | SSH listener bound to management VRF device |
-| AC-15 | Policy routing with `vrf surfprotect` action | Resolves to table 100, fwmark + ip rule created |
-| AC-16 | fibkernel in surfprotect VRF | Programs routes with Table=100 in netlink calls |
-| AC-17 | Config reload adds a VRF | VRF device created, components spawned |
-| AC-18 | Config reload removes a VRF | Components stopped, kernel state cleaned, VRF device deleted |
-| AC-19 | Implicit default + explicit VRF coexist | Top-level config in default VRF, explicit VRF runs in parallel |
-| AC-20 | VRF surfprotect has no BGP config | No BGP instance spawned for surfprotect (only components with config) |
-| AC-21 | Two VRFs with overlapping 5-tuples | Connections tracked independently via conntrack zones (zone 0 vs zone 100) |
-| AC-22 | VRF context includes zone ID | `vrf.zone` field present in config delivered to firewall component |
-| AC-23 | Firewall generates ct zone rules | raw/prerouting chain contains `ct zone set <N>` for each VRF's interfaces |
-| AC-24 | VRF `blue` imports from VRF `red` with an import policy that permits 10.1.0.0/16 only, IPv4 and IPv6 each with their own policy | Only the permitted prefixes appear in `blue`'s table, per family; a policy change re-evaluates without a restart (phase 7) |
-| AC-25 | VRF with RD and RT `both 65000:1` | Exported VPN routes carry RT 65000:1, and VPN routes carrying it are imported (phase 9) |
-| AC-26 | Ze as PE against an FRR PE over an LDP core | CE routes cross the VPN in both directions and traffic is label-switched into the right VRF table; interop proven red with the VRF import reverted (phase 9) |
-| AC-27 | A CE attaches an RT it is not allowed to use | The PE filters or strips it as RFC 4364 Section 4.3.1 requires (phase 9) |
-| AC-28 | Named VRF created, interface/subinterface rebound across VRFs with addresses present, and VRF deleted under `interface backend vpp` | VPP creates both IPv4 and IPv6 tables (`ip_table_add_del`) before `sw_interface_set_table`, removes addresses before rebinding and re-adds them after, and withdraws Ze routes and detaches/deletes interfaces before deleting tables (phase 2, phase 6) |
-| AC-29 | Table-addressed FIB contract across `sysrib`, `fib-kernel`, and `fib-vpp` | Every add, update, and withdraw carries explicit `BestChangeEntry.TableID`; owned state is keyed by `(table, prefix)`; `fib-vpp` keeps the single `"ze-fib-vpp"` FIB source with table-scoped stale sweeping; `FibPath.TableID` holds the resolution table (owned by `spec-fib-nexthop-objects-vpp-metric.md` AC-9) |
-| AC-30 | Cross-VRF control-plane route leak (IPv4 and IPv6) on both backends | Kernel installs leaked routes with explicit resolved gateway plus egress device and keeps high-metric unreachable defaults in non-default VRF tables; VPP installs leaked routes with explicit `FibPath.TableID` (`NextHopTableID`) and `SwIfIndex` (or `~0`) and relies on its built-in default drop (phase 7) |
-| AC-31 | Static `next-table <vrf>` route leak, self-loop/cycle config, and stock-kernel check | Forwarded natively on VPP (`FibPath.TableID = target`, `SwIfIndex = ~0`, zero next-hop) and on Ze's patched Linux kernel (`lwtunnel` action with bounded depth and cache invalidation); self-loops and multi-VRF cycles are refused at verify on both; stock distribution kernels lacking the patch refuse cleanly via kernel capability check with zero `ip rule` / `dev <vrf-dev>` approximation |
-| AC-32 | Real-hop inter-VRF stitching configured via `interface cross-connect` (2-VRF direct, VLAN-multiplexed, or 3+-VRF via `interface bridge`) | Linux creates `veth` pairs (plus Linux `bridge` for 3+ VRFs) on `kernel`; VPP creates paired `pipe` interfaces (`pipe_create` / `pipe_delete`, plus VPP bridge domains for 3+ VRFs) on `vpp`; both decrement TTL and allow per-interface ACL/firewall, NAT boundaries, and local inter-VRF peering, delete both ports atomically when removed, refuse port count != 2 or colliding port names at verify, and leave existing kernel `interface veth` unchanged (phase 2) |
-| AC-33 | VPP exact-or-reject for Linux-only VRF mechanisms and native tunnel table separation | Under `vpp`, verify refuses `policy route` (`then { vrf }`), `routing rule`, explicit Linux conntrack zones / `ct timeout` / `system conntrack`, and WireGuard `fwmark`; VPP WireGuard/GRE/IPIP/VXLAN separate inner VRF (`sw_interface_set_table`) from outer underlay table (`WireguardPeer.TableID`, `OuterTableID`, `TableID`, `EncapVrfID`) |
-| AC-34 | VRF-bound host services and management listeners under `interface backend vpp` | With LCP enabled on the VRF, Ze mirrors the VRF onto a matching Linux l3mdev VRF device for LCP TAP shadows (`SO_BINDTODEVICE` plus host-side `fib-kernel` beside `fib-vpp`); when LCP is disabled on that VRF (or before LCP-VRF mirroring is implemented), config verify refuses the listener/service rather than binding in the default host table (phase 5, `spec-vrf-management-listeners.md`) |
-| AC-35 | VPP L3VPN PE (Phase 9) against an FRR remote PE | VPN label pop routes target the VRF's VPP IPv4/IPv6 table (`labelRoute.ipTableID`, not a single global `f.ipTableID`); CE routes and label-switched traffic cross in both directions and interop is proven red with VRF import reverted |
+| AC-1 | Two `network { instance }` blocks with `bgp` configured | Shared single `iface`, `sysrib`, `fib-kernel`/`fib-vpp`, `firewall`, `static`, `sysctl` serve both; two independent BGP instances run without shared mutable state |
+| AC-2 | Config with no `network { instance }` block | Behaves identically to today (implicit `default` instance, table `254` / VPP table `0`) |
+| AC-3 | `show network instance surfprotect route` and `show route` | First returns only `surfprotect`'s routes (`table 1001`); second returns `default`'s routes |
+| AC-4 | Same prefix `10.0.0.0/8` in `default` and `red` (`table 1001`) | Stored, updated, and withdrawn independently in `sysrib`, `fib-kernel`, and `fib-vpp` with zero cross-table collision or false deletion |
+| AC-5 | Adding `network { instance red { table 1001; } }` to a running router | Does not delete `default`'s routes, close `default`'s `iface` backend, or replace `default`'s firewall rules |
+| AC-6 | Manual `table` ID outside `1000..1999`, duplicated across two instances, or omitted | Refused at config verify and `ze config validate` |
+| AC-7 | Interface unit listed in two `network { instance }` blocks | Refused at config verify and `ze config validate` |
+| AC-8 | LNS Surfprotect topology with subscriber return route | Outbound traffic steers to `tun100` in `surfprotect` (`1001`) and filter replies return cleanly to subscribers in `default` with conntrack and NAT intact (original-direction-only `ct zone`) |
+| AC-9 | Overlapping IP on router in `default` vs customer in `red` (Linux) | `pref 10 l3mdev` routes `red`'s packet inside `red`; `pref 50 lookup local` delivers `default` local traffic; `policyroute` (`pref 100+`) and IPsec (`pref 30000`) continue working |
+| AC-10 | Kernel config verification | Ze's built kernel enables `CONFIG_NET_L3_MASTER_DEV=y`, `CONFIG_NET_VRF=y`, and `CONFIG_NF_CONNTRACK_ZONES=y`; capability checks report missing options cleanly |
+| AC-11 | Two-way static `next-table` leaking (disjoint vs overlapping prefixes) | Disjoint prefixes (`red` -> `blue` `10.2.0.0/24`, `blue` -> `red` `10.1.0.0/24`) accepted; self-loops and prefix-overlapping cycles refused at verify; runtime recursion depth capped; stock distro kernels refuse cleanly via capability check |
+| AC-12 | Services bound to multiple IPs across different instances (including same IP+port in two instances) and reload moving `0.0.0.0:2222` to `mgmt` | Accepted without conflict; reload diffs `(network-instance, addr)`, rebinds cleanly, and rolls back on failure; missing instance refused from config (never socket probe) |
+| AC-13 | Outbound clients (`TACACS+`, `RADIUS`, `DNS`, `RPKI`, `NTP`, `syslog`) with `network-instance mgmt` | Reach servers inside `mgmt` via `vrfnet` `SO_BINDTODEVICE`; SSH in `mgmt` authenticates via TACACS+ in `mgmt` |
+| AC-14 | `interface cross-connect` (`port` x 2) on `kernel` and `vpp` | Kernel supports untagged 2-instance, VLAN-multiplexed, and 3+-instance `bridge` + `cross-connect` + BGP; VPP supports untagged 2-instance `pipe` pairs and refuses `vlan-id`, 3+-instance bridging over `cross-connect`, and BGP/LCP across `cross-connect` at verify until Phase 9 (`spec-vrf-vpp-advanced.md`) |
+| AC-15 | VPP `linux_nl_plugin.so`, LCP Ethernet, and `BridgeSetSTP` | `linux_nl_plugin.so` is omitted when `fib-vpp` owns VPP routes; `SetupLCPPair` covers `ethernet` + VLAN subinterfaces; `BridgeSetSTP(..., false)` is skipped when `BridgeSTPUnreported` under `vpp` and `stp true` is refused |
+| AC-16 | VPP non-default instance services with and without LCP | Accepted when `vpp.lcp.enabled` is true and the instance has LCP-shadowed interfaces (mirrored onto Linux l3mdev device); refused at verify when `vpp.lcp.enabled` is false or the instance has no LCP-shadowed interfaces |
+| AC-17 | VPP IPv4/IPv6 table lifecycle and single FIB source | Creates IPv4+IPv6 tables (`ip_table_add_del`) before binding, removes addresses before rebinding (`sw_interface_set_table`), withdraws routes and detaches interfaces before deleting tables, keeps single `"ze-fib-vpp"` source with table-scoped sweep |
+| AC-18 | Cross-instance control-plane leak (IPv4 and IPv6) from `default` into `red` (`1001`) | `HasNextHopTable = true` with `NextHopTableID = 0` resolves next hop in `default`, never falling back to `1001`; per-family import policy re-evaluates without restart |
+| AC-19 | Exact-or-reject on VPP for Phase 7 items | Refuses explicit `ct zone`, `ct timeout`, `system conntrack`, and non-default NAT44-ED under `vpp` until Phase 9; refuses `policy route` (`then { network-instance }`), `routing rule`, and WireGuard `fwmark` |
+| AC-20 | Metrics scoping | Shared components emit `network_instance="default"` / `network_instance="<name>"` labels |
+| AC-21 | MPLS L3VPN dataplane (Phase 8a) and PE control plane (Phase 8b) | Linux and VPP support label-pop-into-VRF (`labelRoute.ipTableID` per instance on VPP) and `[transport, vpn]` label stacking; FRR remote PE interop passes in both directions on kernel and VPP |
+| AC-22 | Phase 9 VPP `v26.06` advanced items | Tracked in `spec-vrf-vpp-advanced.md`; each Option A refusal is removed only after its pinned `v26.06` functional test passes |
 
 ## Open Questions
 
-| # | Question | Options | Status |
-|---|----------|---------|--------|
-| Q1 | Peer-to-VRF mapping model | Config-based (one peer = one VRF), route-target (one peer feeds multiple VRFs via RT communities), or both | Config-based first. Route-targets: phase 9, not out of scope (corrected 2026-11-08: the earlier answer had no owner decision behind it) |
-| Q2 | ~~Process model~~ | ~~Goroutine-based shared state vs separate plugin instances~~ | **Resolved:** one process per component per VRF. Easier to understand and debug |
-| Q3 | ~~Implicit default~~ | ~~Explicit wrapper required vs top-level = default~~ | **Resolved:** implicit default. Top-level config belongs to vrf default (table 254). Can change later to explicit-only |
-| Q4 | ~~Service socket binding~~ | ~~SO_BINDTODEVICE vs tcp_l3mdev_accept vs multiple listeners~~ | **Resolved:** SO_BINDTODEVICE. Per-socket, per-service, no global sysctl |
-| Q5 | ~~VRF-specific sysctl~~ | ~~Per-VRF `net.ipv4.conf.<vrfdev>.forwarding` etc. managed by sysctl plugin or VRF orchestrator?~~ | **Resolved:** sysctl plugin with VRF context. Per-VRF device keys (e.g. `net.ipv4.conf.<vrfdev>.forwarding`) go through sysctl plugin as profile defaults keyed by VRF device name. Global conntrack sysctl (nf_conntrack_max, timeouts) stays under `system conntrack` (spec-cpe-4), not per-VRF |
-| Q6 | EventBus per-VRF vs shared | Separate Bus per VRF (stronger isolation) vs shared Bus with topic scoping (simpler cross-VRF) | Leaning shared Bus with VRF-scoped topics |
-| Q7 | ~~Conntrack isolation model~~ | ~~Network namespaces (full isolation) vs VRF devices (no conntrack isolation) vs conntrack zones (middle ground)~~ | **Resolved:** conntrack zones. Each VRF gets a zone ID (uint16). Firewall generates `ct zone set <N>` in raw/prerouting for VRF-bound interfaces. Gives per-VRF connection tracking isolation without namespace overhead. Helpers and nf_conntrack_max remain global. Per-VRF timeout overrides via nftables `ct timeout` objects. Full namespace isolation is out of scope but not architecturally blocked |
+| # | Question | Status |
+|---|----------|--------|
+| Q1 | Process model (full copies vs shared aware components) | **Resolved (2026-12-21):** one `network-instance`-aware copy of shared components; separate instances only for routing protocols (`bgp`, `ospf`, `isis`) |
+| Q2 | Config placement (`vrf` leaf vs `network { instance }`) | **Resolved (2026-12-21):** `network { instance <name> { table <1000..1999>; interface [ ... ]; ... } }`; interfaces stay VRF-free; services use `zt:listener` `leaf network-instance` |
+| Q3 | Table ID allocation | **Resolved (2026-12-21):** mandatory manual `table <id>` in `1000..1999` (`iprule.VRFTables`), no duplicate `routing { table }` entry |
+| Q4 | `netns` for VRFs | **Resolved (2026-12-21):** no `netns` for VRFs; `l3mdev` on Linux, FIB tables on VPP |
+| Q5 | Linux overlapping-IP `ip rule` order | **Resolved (2026-12-21, Option A):** `pref 10 l3mdev`, `pref 50 lookup local`; `1..99` reserved; `policyroute` `100+` and IPsec `30000` unchanged |
+| Q6 | VPP `pipe` / NAT44-ED scope | **Resolved (2026-12-21, Option A):** untagged 2-instance `pipe` now; VLANs on `cross-connect`, 3+-instance bridging over `cross-connect`, BGP/LCP over `cross-connect`, and non-default NAT44-ED refused on `vpp` until Phase 9 (`spec-vrf-vpp-advanced.md`) |
+| Q7 | Service socket binding | **Resolved:** `SO_BINDTODEVICE` per socket via `internal/core/vrfnet/` |
+| Q8 | Conntrack zone direction | **Resolved (2026-12-21):** original direction only (matching VyOS) so cross-instance replies match the original entry |
 
-## Per-VRF Component Spawning
+## Implementation Phases
 
-The VRF orchestrator spawns plugin instances using existing inprocess.go machinery.
-Each component gets its own RunEngine call with VRF-scoped config:
+Follows the single unified Phase 1..9 table in `## Child Specs` above:
 
-```
-VRF Orchestrator
-│
-├── vrf "default" (table 254, zone 0, no VRF device)
-│   ├── spawn("bgp",        config=bgp_subtree,     vrf={name:"default", table:254, device:"", zone:0})
-│   ├── spawn("interface",   config=iface_subtree,   vrf={name:"default", table:254, device:"", zone:0})
-│   ├── spawn("firewall",    config=fw_subtree,      vrf={name:"default", table:254, device:"", zone:0})
-│   ├── spawn("fib-kernel",  config=fib_subtree,     vrf={name:"default", table:254, device:"", zone:0})
-│   ├── spawn("rib",         config=rib_subtree,     vrf={name:"default", table:254, device:"", zone:0})
-│   ├── spawn("ssh",         config=ssh_subtree,     vrf={name:"default", table:254, device:"", zone:0})
-│   └── spawn("ntp",         config=ntp_subtree,     vrf={name:"default", table:254, device:"", zone:0})
-│
-├── vrf "surfprotect" (table 100, zone 100, device "surfprotect")
-│   ├── spawn("interface",    config=iface_subtree,  vrf={name:"surfprotect", table:100, device:"surfprotect", zone:100})
-│   ├── spawn("staticroute",  config=static_subtree, vrf={name:"surfprotect", table:100, device:"surfprotect", zone:100})
-│   └── spawn("fib-kernel",   config=fib_subtree,    vrf={name:"surfprotect", table:100, device:"surfprotect", zone:100})
-│
-└── cross-VRF (no VRF context, orchestrator-level)
-    ├── policy routing (nftables + ip rules, steers flows between VRFs)
-    └── route redistribution (EventBus cross-VRF subscriptions)
-```
+1. **Phase 1 (`spec-vrf-1-protocol-multi.md`)** -- per-instance `bgp`/`ospf`/`isis`, `network { instance }` schema & registry, `show network instance` CLI dispatch.
+2. **Phase 2 (`spec-vrf.md`)** -- Linux kernel config flags, `netlink.Vrf`, `pref 10`/`pref 50` rules, unreachable defaults, VPP IPv4/IPv6 tables, disable `linux_nl_plugin.so`, Ethernet `SetupLCPPair`, `BridgeSetSTP` fix, `interface cross-connect` (Option A on VPP), kernel `next-table` patch, delete stub `leaf vrf`.
+3. **Phase 3 (`spec-vrf-3-shared-components.md`)** -- shared `sysrib` (`route_view_output.go`), `firewall`, `static`, `sysctl`, `policy route`, metrics labels (consuming Track B of `spec-fib-nexthop-objects-vpp-metric.md`).
+4. **Phase 4 (`spec-vrf-4-services.md` & `spec-vrf-management-listeners.md`)** -- `vrfnet`, `zt:listener` `network-instance`, `(network-instance, addr)` reload migration, outbound clients.
+5. **Phase 5 (`spec-vrf-5-dynamic.md`)** -- dynamic create/delete, hot reload, teardown order.
+6. **Phase 6 (`spec-vrf-6-redistribution.md`)** -- cross-instance EventBus leaks (`HasNextHopTable`), per-family policy, static `next-table` per-prefix cycle/depth checks.
+7. **Phase 7 (`spec-vrf-7-conntrack-zones.md`)** -- original-direction-only `ct zone`, `ct timeout`, VPP refusals (including non-default NAT44-ED).
+8. **Phase 8a (`spec-vrf-8a-l3vpn-dataplane.md`)** -- Linux pop-into-VRF and `[transport, vpn]` label stacking on kernel and VPP.
+9. **Phase 8b (`spec-vrf-8b-l3vpn-pe.md`)** -- RFC 4364 BGP/MPLS IP VPN PE control plane and FRR interop.
+10. **Phase 9 (`spec-vrf-vpp-advanced.md`)** -- VPP `v26.06` spike and implementation of deferred `cross-connect` and NAT44-ED items.
 
-VRF context is delivered as config fields, not SDK API changes:
-
-```json
-{
-    "vrf": { "name": "surfprotect", "table": 100, "device": "surfprotect", "zone": 100 },
-    "interface": { "tun100": { ... } },
-    "static": { ... }
-}
-```
-
-Components read vrf.table or vrf.device from config. Components that don't need VRF
-awareness ignore these fields. No SDK changes needed.
-
-### Per-VRF component behaviour
-
-| Component | VRF context usage |
-|-----------|-------------------|
-| **fibkernel** | Route.Table = vrf.table in netlink calls; owned state keyed by `(table, prefix)` (AC-9) |
-| **fib-vpp** | Single shared `"ze-fib-vpp"` FIB source across all VRFs; `IPRouteV2.TableID = vrf.table`; `FibPath.TableID = NextHopTableID` (default `vrf.table`); owned IP/MPLS/SRv6 state keyed by `(table, prefix)`; stale sweep scoped to owned table(s); per-VRF `labelRoute.ipTableID` for Phase 9 L3VPN pop |
-| **sysRIB** | Publishes to `rib/best-change/<vrf.name>/...` with explicit `BestChangeEntry.TableID` on every add, update, and withdraw (plus `NextHopTableID` for leaks) |
-| **BGP** | Binds TCP sessions via SO_BINDTODEVICE(vrf.device) if non-default (mirrored Linux l3mdev VRF device for LCP TAP shadows on VPP) |
-| **interfaces (kernel)** | Calls `ip link set <iface> master <vrf.device>` for non-default VRF; installs high-metric `unreachable 0.0.0.0/0` and `unreachable ::/0` in non-default tables; creates `veth` pairs for `interface cross-connect` (`port` x 2) and Linux `bridge` for 3+-VRF stitching (existing `interface veth` unchanged) |
-| **interfaces (VPP)** | Creates/deletes IPv4+IPv6 tables (`ip_table_add_del`), binds/rebinds units and VLAN subinterfaces (`sw_interface_set_table`, removing addresses before rebind), separates tunnel/WireGuard inner VRF from outer underlay table ID, refuses WireGuard `fwmark`, mirrors VRFs onto Linux l3mdev devices for LCP TAP shadows, creates VPP `pipe` pairs for `interface cross-connect` (`port` x 2) and VPP bridge domains for `interface bridge` 3+-VRF stitching |
-| **firewall (kernel)** | Table prefix `ze_<vrf.name>_` for non-default, `ze_` for default. Generates `ct zone set <vrf.zone>` in raw/prerouting for VRF-bound interfaces |
-| **firewall (VPP)** | ACL tag `ze/ze_<vrf.name>_<table>/<chain>` (64-byte cap enforced at verify); `VrfID = vrf.table` on NAT44-ED bindings; refuses explicit `ct zone`, `ct timeout`, and `system conntrack` |
-| **static routes (kernel)** | Route.Table = vrf.table; `next-table <vrf>` via Ze kernel `lwtunnel` patch (refused on stock distro kernels without capability) |
-| **static routes (VPP)** | `IPRouteAddDel` in `vrf.table`; `FibPath.TableID` for intra-VRF resolution and native `next-table <vrf>` lookup paths (`SwIfIndex = ~0`, zero next-hop) |
-| **SSH** | SO_BINDTODEVICE(vrf.device) on listener |
-| **HTTPS API** | SO_BINDTODEVICE(vrf.device) on listener |
-| **NTP** | SO_BINDTODEVICE(vrf.device) on dialer |
-| **Prometheus** | Localhost (VRF-independent) or per-VRF |
-
-### EventBus topic scoping
-
-| Today | VRF-aware |
-|-------|-----------|
-| rib/best-change/bgp | rib/best-change/default/bgp |
-| rib/replay-request | rib/replay-request/default |
-| iface/created | iface/created/default |
-
-VRF name inserted as path segment. Prefix matching still works:
-- `rib/best-change/default/` catches all protocols in default VRF
-- `rib/best-change/` catches all VRFs (useful for redistribution)
-
-### VRF-aware socket helper
-
-Shared utility in internal/core/vrfnet/:
-
-```
-vrfnet.Listen(ctx, vrfDevice, network, address) (net.Listener, error)
-vrfnet.Dial(ctx, vrfDevice, network, address) (net.Conn, error)
-```
-
-Default VRF (empty device string): normal socket, no binding.
-Non-default VRF: applies SO_BINDTODEVICE before connect/listen.
-
-## Config Syntax
-
-### Implicit default VRF (backwards compatible)
-
-Top-level config belongs to vrf default (table 254). No wrapper needed:
-
-```
-bgp {
-    router-id 82.219.0.154
-    local { as 30740 }
-    ...
-}
-interface eth0 { address 82.219.41.88/28; mtu 9000; }
-interface lo { address 82.219.0.154/32; }
-firewall { table wan { ... } }
-ssh { listen-address 82.219.0.154; port 21982; }
-ntp { server 82.219.4.30; server 82.219.4.31; }
-```
-
-### Explicit additional VRF
-
-```
-vrf surfprotect {
-    table 100
-    interface tun100 {
-        encapsulation gre
-        remote 82.219.26.116
-        source-address 82.219.7.254
-        mtu 8000
-    }
-    static {
-        route 0.0.0.0/0 { interface tun100; }
-    }
-}
-```
-
-### Cross-VRF policy routing
-
-Policy routing lives at top level, steering flows between VRFs:
-
-```
-policy {
-    route surfprotect {
-        interface "l2tp*"
-        rule surfprotect-tcp {
-            from { destination-port 80,443; protocol tcp; }
-            then { vrf surfprotect; }  # resolves to table 100
-        }
-    }
-}
-```
-
-### Route redistribution (future)
-
-```
-redistribute {
-    from management to default {
-        match { prefix-list mgmt-prefixes; }
-    }
-}
-```
-
-## Forward Compatibility of Phase 1 Specs
-
-Phase 1 introduces a `routing-table` registry plugin (`spec-gap-2`) that maps names to kernel table IDs.
-When VRF is implemented, the `routing-table` section stays: each VRF name must match a `routing-table` entry,
-so the table ID lives in one place. The VRF orchestrator reads `routing-table` to get the table ID for each VRF.
-
-| Phase 1 spec | VRF transition |
-|---|---|
-| spec-fw-8-lns-gaps | Firewall reactor receives VRF context in config. ze_ prefix unchanged for default VRF |
-| spec-gap-2 routing-table | Kept as-is. VRF name must match a routing-table entry. `vrf surfprotect { ... }` requires `routing-table { surfprotect { id 100 } }`. Single source of name-to-table-ID mapping |
-| spec-gap-2 static routes | Static routes already use named tables via registry. Inside a VRF, the `table` wrapper is implicit (VRF context provides the table name). Backend unchanged |
-| spec-policy-routing | then { table 100 } becomes then { vrf surfprotect }. Resolves via routing-table registry. Same table, same fwmark + ip rule |
-
-| spec-cpe-4 conntrack helpers | Global conntrack config (helpers, table-size, default timeouts) under `system conntrack`. Stays global when VRF is implemented: helpers are kernel modules (global), nf_conntrack_max is per-netns (global in Ze's single-netns model). Per-VRF conntrack isolation added later via conntrack zones (spec-vrf-8), per-VRF timeout overrides via nftables `ct timeout` objects in the firewall spec |
-
-No Phase 1 work needs to be redone when VRF is implemented.
-
-## Implementation Phases (full roadmap)
-
-| Phase | Scope | Depends on | Blocks LNS? |
-|-------|-------|------------|-------------|
-| **Phase 1** (now) | Static routes with table ID, policy routing with fwmark, firewall gaps | Nothing | Yes |
-| **Phase 2** | Hub multi-instance (spec-vrf-1) | Phase 1 | No |
-| **Phase 3** | VRF device support in iface (`spec-vrf.md`) | Phase 2 | No |
-| **Phase 4** | VRF orchestrator (spec-vrf-3) | Phase 3 | No |
-| **Phase 5** | YANG/CLI VRF-aware dispatch (spec-vrf-4) | Phase 4 | No |
-| **Phase 6** | VRF-aware services (spec-vrf-5) | Phase 4 | No |
-| **Phase 7** | Dynamic VRF create/delete (spec-vrf-6) | Phase 5 | No |
-| **Phase 8** | Route redistribution (spec-vrf-7) | Phase 4 | No |
-| **Phase 9** | `vrf <name>` sugar in policy routing | Phase 4 | No |
-| **Phase 10** | Conntrack zone isolation (spec-vrf-8) | Phase 4 + cpe-4 | No |
-
-## 🧪 TDD Test Plan
-
-### Unit Tests
-| Test | File | Validates | Status |
-|------|------|-----------|--------|
-| (none at umbrella level -- tests live in the child specs vrf-1..vrf-8) | per child spec | hub multi-instance, VRF devices, orchestrator lifecycle, YANG/CLI dispatch, socket binding, dynamic create/delete, redistribution, conntrack zones | |
+## TDD Test Plan
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| vrf-basic | `test/plugin/vrf-basic.ci` | Config with `vrf red { bgp { ... } }` spawns a per-VRF stack | |
-| vrf-cli | `test/plugin/vrf-cli.ci` | `show vrf red rib status` reaches VRF red's RIB handler | |
-| vrf-update | `test/plugin/vrf-update.ci` | BGP UPDATE on VRF red's peer lands in red's RIB only | |
-| vrf-dynamic | `test/plugin/vrf-dynamic.ci` | `vrf add blue` creates a new stack at runtime | |
-| vrf-leak-isolation | `test/qemu/vrf-leak-isolation.ci` | Kernel cross-VRF IPv4/IPv6 leak with unreachable default guard (no fallthrough to main) | |
-| vrf-next-table-kernel | `test/qemu/vrf-next-table-kernel.ci` | Ze patched kernel `next-table <vrf>` LPM, cycle/depth drop, and stock-kernel capability refusal | |
-| vpp-vrf-table-isolation | `test/vpp/vpp-vrf-table-isolation.ci` | VPP IPv4/IPv6 table create/bind/rebind-with-addresses/teardown and default drop isolation | |
-| vpp-vrf-leak-and-next-table | `test/vpp/vpp-vrf-leak-and-next-table.ci` | VPP control-plane route leak (`FibPath.TableID` + `SwIfIndex`) and static `next-table <vrf>` loop/depth protection | |
-| vrf-cross-connect | `test/qemu/vrf-cross-connect.ci` | Kernel `interface cross-connect` (2-VRF direct and 3-VRF via `interface bridge`) TTL decrement, ACL boundary, peering, and atomic teardown | |
-| vpp-vrf-pipe-stitching | `test/vpp/vpp-vrf-pipe-stitching.ci` | VPP `interface cross-connect` (`pipe` pair: 2-VRF direct and 3-VRF via `interface bridge`) real-hop inter-VRF TTL decrement, ACL boundary, peering, and atomic teardown | |
-| vpp-vrf-exact-or-reject | `test/vpp/vpp-vrf-exact-or-reject.ci` | Verify-time refusals on VPP for `policy route`, `routing rule`, `ct zone`/`ct timeout`/`system conntrack`, and WireGuard `fwmark` | |
-| vpp-vrf-lcp-services | `test/vpp/vpp-vrf-lcp-services.ci` | VPP LCP TAP mirroring into Linux l3mdev VRF device (`SO_BINDTODEVICE` + `fib-kernel` beside `fib-vpp`) and refusal when LCP absent | |
+| `ni-basic` | `test/plugin/ni-basic.ci` | `network { instance red { table 1001; } }` with shared components and per-instance BGP | |
+| `ni-cli` | `test/plugin/ni-cli.ci` | `show network instance red rib` filters by table `1001` | |
+| `ni-update` | `test/plugin/ni-update.ci` | BGP UPDATE on `red` lands in table `1001` only | |
+| `ni-dynamic` | `test/plugin/ni-dynamic.ci` | Runtime add/delete leaves `default`'s routes, interfaces, and firewall intact | |
+| `ni-lns-return` | `test/qemu/ni-lns-return.ci` | LNS Surfprotect return path + original-direction-only `ct zone` + overlapping IP `pref 10`/`50` | |
+| `ni-leak-isolation` | `test/qemu/ni-leak-isolation.ci` | Kernel cross-instance IPv4/IPv6 leak (including `default` -> `red` via `HasNextHopTable`) + unreachable default | |
+| `ni-next-table-kernel` | `test/qemu/ni-next-table-kernel.ci` | Ze kernel `next-table` LPM, disjoint two-way allowed, overlapping cycle refused, stock-kernel refusal | |
+| `ni-cross-connect` | `test/qemu/ni-cross-connect.ci` | Kernel `interface cross-connect` (2-instance, VLAN-multiplexed, 3-instance `bridge`) | |
+| `vpp-ni-table-isolation` | `test/vpp/vpp-ni-table-isolation.ci` | VPP IPv4/IPv6 table create/bind/rebind/teardown, single `"ze-fib-vpp"` source, `linux_nl_plugin.so` absent | |
+| `vpp-ni-leak-next-table` | `test/vpp/vpp-ni-leak-next-table.ci` | VPP cross-instance leak (`HasNextHopTable` + `default` -> `red`) and static `next-table` | |
+| `vpp-ni-pipe-stitching` | `test/vpp/vpp-ni-pipe-stitching.ci` | VPP untagged 2-instance `cross-connect` (`pipe`) + Option A verify-time refusals for deferred items | |
+| `vpp-ni-lcp-services` | `test/vpp/vpp-ni-lcp-services.ci` | VPP Ethernet LCP TAP mirroring into Linux l3mdev device (`SO_BINDTODEVICE`) and refusal when LCP off | |
+| `vpp-ni-exact-or-reject` | `test/vpp/vpp-ni-exact-or-reject.ci` | Verify-time refusals for `policy route`, `routing rule`, `ct zone`, `ct timeout`, `system conntrack`, non-default NAT44-ED, WireGuard `fwmark`, `bridge stp true` | |
 
-### Interop Tests (MANDATORY for protocol features)
-Per-VRF BGP is the existing BGP wire behavior scoped to an instance; the umbrella
-changes no wire format. The child spec that touches session binding (vrf-5) re-runs
-the existing BGP interop scenarios against a VRF-bound listener to prove no change.
-Phase 7 (cross-VRF leaking) and Phase 9 (L3VPN PE, `spec-vrf-9-l3vpn.md`) run FRR
-interop scenarios on both the Linux kernel backend and the VPP backend (verifying
-per-VRF `labelRoute.ipTableID` egress pop on VPP and proving each test red with
-VRF import reverted).
+### Interop Tests
+Phase 6 (cross-instance leaking) and Phase 8b (L3VPN PE, `spec-vrf-8b-l3vpn-pe.md`) run FRR remote PE interop on both kernel and VPP (proven red with import reverted). Note that OSPFv2 L3VPN DN-bit interop (`spec-ospf-ext-13-l3vpn-dn-bit.md`) runs against **BIRD**, not FRR.
 
 ## Files to Modify
 
-Umbrella scope; the detailed per-file lists live in the child specs.
+Umbrella scope; detailed per-file lists live in each child spec:
 
-- `internal/component/plugin/server/hub.go` - hub instantiable as independent instances (vrf-1)
-- `internal/component/plugin/process/manager.go` - derived plugin names (`bgp:vrf-red`) and multiple instances (vrf-1)
-- `internal/component/hub/hub.go` - orchestrator support for per-VRF hubs (vrf-1, vrf-3) <!-- doc-links: ignore (the orchestrator runtime was deleted in 8d92e9fab; the daemon entry point is runYANGConfig in cmd/ze/hub/main.go) -->
-- `internal/component/iface/register.go` - VRF device creation and interface master binding entry (`spec-vrf.md`)
-- `internal/component/sysrib/fibimport.go` and `internal/plugins/fib/kernel/nexthop_linux.go` - per-VRF TableID production and existing backend consumption (`spec-vrf.md`, coordinated with `plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md`)
-- `internal/component/bgp/reactor/reactor.go` - constructor accepts a hub reference (vrf-3; the global-state analysis above shows no other reactor change is needed)
+- `internal/component/iface/register.go` and `config_apply.go` - Phase 2
+- `internal/component/vpp/startupconf.go` - omit `linux_nl_plugin.so` when `fib-vpp` owns VPP routes (Phase 2)
+- `internal/component/sysrib/route_view_output.go`, `sysrib.go`, `fibimport.go` - Phase 3 / FIB Track B
+- `internal/plugins/fib/kernel/` and `internal/plugins/fib/vpp/` - Phase 3 / FIB Track B / Phase 8a
+- `internal/plugins/firewall/nftables/` and `internal/plugins/firewall/vpp/` - Phase 3 / Phase 7
+- `cmd/ze/hub/listener_migrate.go` and `internal/component/config/listener.go` - Phase 4
+- `internal/core/vrfnet/` (new) - Phase 4
 
-## Implementation Steps
+## Failure Routing
 
-The umbrella is implemented by executing the child specs in the dependency order of
-the "Implementation Phases (full roadmap)" table below; each child follows the
-standard TDD cycle (write test, fail, implement, pass) inside its own spec.
-
-### /implement Stage Mapping
-| /implement Stage | Spec Section |
-|------------------|--------------|
-| 1. Read spec | This file + the child spec being implemented |
-| 2. Audit | Child Files / TDD sections |
-| 3. Wiring phase | Wiring Test table (this file) + child wiring tables |
-| 4. Implement (TDD) | Child implementation phases |
-| 5-13 | Per child spec |
-| 14. Present summary + close | Roll up child summaries into the umbrella learned summary at final closure |
-
-### Implementation Phases
-1. **vrf-1 hub multi-instance** - hub/ProcessManager multiple instances, colon naming; failing instantiation test first, then implement
-2. **VRF devices (`spec-vrf.md`)** - `ip link add type vrf table N`, master binding, per-VRF sysctl
-3. **vrf-3 orchestrator** - implicit default VRF, per-VRF component spawning, lifecycle
-4. **vrf-4 YANG/CLI** - schema wrapping, `show vrf <name>` dispatch
-5. **vrf-5 services / vrf-7 redistribution** - in parallel after vrf-3
-6. **vrf-6 dynamic lifecycle / vrf-8 conntrack zones** - final hardening
-
-### Failure Routing
 | Failure | Route To |
 |---------|----------|
 | Child gate red | Fix in the owning child spec |
-| Behavior mismatch with this umbrella's decisions | Re-read the Design Decisions table; update the child, not the invariant |
-| 3 fix attempts fail | STOP. Report all 3 approaches. Ask user. |
-
-## Design Insights
-
-- All reactor globals are safe to share: pools, budgets, deadlines, message ID counter. Same process, same memory, no isolation needed.
-- The reactor is already multi-instance ready. No refactoring needed -- just instantiate it N times.
-- One process per component per VRF is simpler to understand and debug than shared-process multi-VRF state. Each plugin instance runs through the standard SDK 5-stage protocol.
-- VRF deletion must carefully stop all child plugin instances, clean up kernel state (routes, rules, VRF device), and drain EventBus subscriptions.
-- YANG wrapping is the key CLI enabler -- it makes VRF-scoped commands appear naturally in the schema tree without modifying any child module's YANG.
-- The implicit default VRF is the key to backwards compatibility. Existing configs are valid VRF configs. Migration cost is zero.
-- Policy routing and route redistribution are inherently cross-VRF. They sit outside the VRF hierarchy, operating on the seams between routing domains.
-- SO_BINDTODEVICE is the right mechanism for service VRF binding: per-socket, per-service, no global sysctl changes.
-- For the LNS, the surfprotect VRF needs no services (no SSH, no BGP). Only interfaces, static routes, and fibkernel. The VRF orchestrator only spawns the components that have config in that VRF block.
-- Conntrack zones (uint16) give per-VRF connection tracking isolation without network namespaces. The firewall assigns `ct zone set <N>` in raw/prerouting for each VRF's interfaces. This means the same 5-tuple in two VRFs is tracked as two independent connections. Zone 0 is the default VRF. Zone ID can default to the routing table ID (both uint, both per-VRF, natural 1:1 mapping) or be explicitly configured.
-- Conntrack helpers (modprobe) and nf_conntrack_max are global (per-netns, and Ze uses one netns). They belong under `system conntrack`, not per-VRF. Per-VRF timeout overrides are possible via nftables `ct timeout` objects assigned per firewall chain, which is a firewall feature, not a system config feature.
-- Network namespaces remain an option for hard isolation if the market demands it (regulatory, multi-tenant). The architecture does not block this: a future `vrf <name> { isolation namespace; }` could switch the backend from VRF device to netns. But the process model implications are significant (separate sockets, separate conntrack, separate sysctl) and would be a separate design effort.
-
-## Review Gate
-
-<!-- BLOCKING (ai/rules/planning.md Review Gate). Filled by /ze-implement's /ze-review gate: -->
-<!-- the final review before closure, run AFTER the inline critical/security/doc reviews, over the complete diff. -->
-<!-- Every BLOCKER and ISSUE (severity > NOTE) must be fixed, then re-run /ze-review. -->
-<!-- Loop until the review returns 0 BLOCKER/0 ISSUE (only NOTEs, or nothing). Paste the final clean run. -->
-<!-- NOTE-only findings do not block — record them and proceed. -->
-
-### Run 1 (initial)
-| # | Severity | Finding | Location | Action |
-|---|----------|---------|----------|--------|
-|   | BLOCKER / ISSUE / NOTE | [what /ze-review reported] | file:line | fixed in <commit/line> / deferred (id) / acknowledged |
-
-### Fixes applied
-- [short bullet per BLOCKER/ISSUE, naming the file and change]
-
-### Run 2+ (re-runs until clean)
-<!-- Add a new block per re-run. Final run MUST show zero BLOCKER/ISSUE. -->
-| # | Severity | Finding | Location | Action |
-|---|----------|---------|----------|--------|
-
-### Final status
-- [ ] `/ze-review` re-run shows 0 BLOCKER, 0 ISSUE
-- [ ] All NOTEs recorded above (or explicitly "none")
+| Behavior mismatch with umbrella decisions | Update the child, not the invariant |
+| VPP `v26.06` behavior contradicts Option A assumption | Record in `spec-vrf-vpp-advanced.md` and keep verify-time refusal until resolved |
 
 ## Checklist
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-35 all demonstrated (across the child specs vrf-1..vrf-9 and `spec-fib-nexthop-objects-vpp-metric.md` AC-9)
-- [ ] Wiring Test table complete -- every row has a concrete `.ci` test, none deferred
-- [ ] `./le verify worktree` passes (lint + all ze tests) after each child lands
-- [ ] Feature code integrated (`internal/*`) and reachable from the config/CLI entry points
-- [ ] Backwards compatibility proven: config with no VRF block behaves exactly as today (AC-3)
-
-### TDD
-<!-- Umbrella owns no executable code; these items are satisfied per child spec
-     (vrf-1..vrf-8), each pasting its own failing/passing output. -->
-- [ ] Tests written (per child spec)
-- [ ] Tests FAIL (paste output in each child)
-- [ ] Tests PASS (paste output in each child)
-- [ ] Functional tests for end-to-end behavior (`test/plugin/vrf-*.ci`)
-
-### Completion (BLOCKING -- before final umbrella closure)
-- [ ] All child specs closed
-- [ ] Write learned summary to `plan/learned/NNN-vrf-0-umbrella.md`
-- [ ] Two-commit closure per `ai/rules/planning.md`
+- [ ] AC-1..AC-22 all demonstrated across child specs (Phases 1..9) and `spec-fib-nexthop-objects-vpp-metric.md` Track B
+- [ ] Wiring Test table complete
+- [ ] Backwards compatibility proven (AC-2)
+- [ ] All child specs closed; learned summary written to `plan/learned/NNN-vrf-0-umbrella.md`

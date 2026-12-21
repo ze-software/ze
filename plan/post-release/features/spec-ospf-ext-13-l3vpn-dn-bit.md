@@ -8,7 +8,7 @@
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
 | Depends | spec-vrf-0-umbrella.md |
 | Phase | - |
-| Updated | 2026-09-19 |
+| Updated | 2026-12-21 |
 
 ## Post-Compaction Recovery
 
@@ -52,11 +52,15 @@ surface that marks an OSPF instance as a PE-CE instance bound to a VRF.
 
 ### CRITICAL gating assumption (blocking)
 
-Full PE-CE completion requires per-VRF OSPF binding, VPN route import/export
-and MPLS L3VPN forwarding. `plan/post-release/features/spec-vrf-0-umbrella.md` owns the VRF stacks
-and per-VRF routing, but excludes route-target assignment and MPLS/VPNv4
-label distribution. Those excluded dependencies have no live owner identified
-in this reconciliation and remain unscheduled pending an owner decision.
+Full PE-CE completion requires per-instance OSPF binding (`network { instance }`),
+VPN route import/export, and MPLS L3VPN forwarding.
+`plan/post-release/features/spec-vrf-0-umbrella.md` now owns all of these
+prerequisites (updated 2026-12-21): Phase 8a (`spec-vrf-8a-l3vpn-dataplane.md`)
+owns Linux/VPP MPLS label-pop-into-VRF and `[transport, vpn]` label stacking,
+and Phase 8b (`spec-vrf-8b-l3vpn-pe.md`) owns RFC 4364 Route-Target assignment,
+VPNv4/VPNv6 import/export, and FRR remote PE interop. The earlier claim that
+Route-Target assignment and MPLS/VPNv4 label distribution were excluded with no
+live owner is superseded.
 
 VPN NLRI support itself already exists: `init` in
 `internal/component/bgp/plugins/nlri/vpn/register.go` registers its decoder and
@@ -94,9 +98,9 @@ cannot close this spec.
 
 | Item | Where |
 |------|-------|
-| VRF abstraction (per-VRF component stacks and RIB/FIB, cross-VRF route leaking) | `plan/post-release/features/spec-vrf-0-umbrella.md`; `plan/post-release/features/spec-vrf.md` owns its device/membership child |
-| VPN route eligibility, Route Target import/export and the backbone attach point | No live owner identified; owner must assign a prerequisite spec or leave full PE-CE delivery unscheduled. Reuse the existing VPN NLRI codec |
-| MPLS L3VPN data path / label distribution / sham-link MPLS encapsulation | No live owner identified; explicitly excluded by the VRF umbrella. Full completion stays blocked until ownership and implementation exist |
+| VRF / network-instance abstraction (`network { instance }`, cross-instance leaking) | `plan/post-release/features/spec-vrf-0-umbrella.md` (Phases 1-3, 6); `plan/post-release/features/spec-vrf.md` owns Phase 2 devices/tables |
+| VPN route eligibility, Route Target import/export and the backbone attach point | Owned by `spec-vrf-0-umbrella.md` Phase 8b (`spec-vrf-8b-l3vpn-pe.md`). Reuse the existing VPN NLRI codec |
+| MPLS L3VPN data path / label distribution / sham-link MPLS encapsulation | Owned by `spec-vrf-0-umbrella.md` Phase 8a (`spec-vrf-8a-l3vpn-dataplane.md`). Full completion waits on Phases 8a/8b implementation |
 | BGP Extended Communities attribute encode/decode machinery | reuse BGP's existing Ext-Community attribute support; this spec defines the THREE OSPF-specific Ext-Community type codes and their value layout, not the attribute container |
 | Sham link forwarding (forward per the BGP route, TTL for multi-hop) | Part of the unresolved MPLS L3VPN prerequisite above; this spec owns the OSPF control-plane behavior |
 | OSPFv3 PE-CE (RFC 6565) | not applicable to RFC 4576/4577 (OSPFv2-only DN bit); a separate RFC, separate spec |
@@ -234,15 +238,15 @@ cannot close this spec.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Full PE-CE behavior requires VRF binding, VPN route import/export, a BGP Ext-Community attach point and MPLS/sham-link forwarding | `plan/post-release/features/spec-vrf-0-umbrella.md` owns VRF stacks but excludes Route Target assignment and MPLS/VPNv4 labels; `vpn/register.go` already registers VPN NLRI encoding/decoding | The local slice cannot establish the backbone-dependent ACs; keep full completion blocked | Establish a live owner for the excluded prerequisites, then prove the per-VRF route and forwarding path; codec presence alone is insufficient | blocking; infrastructure ownership incomplete |
+| A-1 | Full PE-CE behavior requires `network { instance }` binding, VPN route import/export, a BGP Ext-Community attach point and MPLS/sham-link forwarding | Owned by `spec-vrf-0-umbrella.md` Phases 1-3, 6, 8a (`spec-vrf-8a-l3vpn-dataplane.md`), and 8b (`spec-vrf-8b-l3vpn-pe.md`); `vpn/register.go` already registers VPN NLRI encoding/decoding | The local slice cannot establish the backbone-dependent ACs; keep full completion blocked until Phases 8a/8b land | Prove the per-instance route and forwarding path once Phases 8a/8b are implemented; codec presence alone is insufficient | blocking; waiting on Phases 8a/8b |
 | A-2 | `OptionDN = 0x80` is the correct bit and is already wired through the OSPFv2 Options codec and `String()` | `types/options.go` (`OptionDN Options = 0x80`, `optionNames` "DN", `WriteTo`/`OptionsFromBytes`) | the bit or its codec is wrong; DN corrupts another option | `TestDNBitValueAndCodec` round-trips Options with DN through `WriteTo`/`OptionsFromBytes` | unvalidated |
-| A-3 | Setting DN on a Type 3/5 self-LSA is purely passing `opts | OptionDN`; the header round-trips Options with no other change | `lsdb/origination.go` `OriginateSummary`/`OriginateExternal` write `Options: opts` verbatim | a new origination path is needed | `TestOriginateSummaryWithDN` / `TestOriginateExternalWithDN` show the bit in the originated header | unvalidated |
+| A-3 | Setting DN on a Type 3/5 self-LSA is purely passing `opts | OptionDN`; the header round-trips Options with no other change | `internal/plugins/ospf/lsdb/origination.go` `OriginateSummary`/`OriginateExternal` write `Options: opts` verbatim | a new origination path is needed | `TestOriginateSummaryWithDN` / `TestOriginateExternalWithDN` show the bit in the originated header | unvalidated |
 | A-4 | The DN honour gate fits in the existing SPF readers, which already inspect `lsa.Header.Options` | `spf/external.go` `v4ExternalReader` already calls `lsa.Header.Options.Has(types.OptionNP)`; the Type 3 reader has the header | the gate needs new SPF plumbing | `TestExternalReaderSkipsDN` / `TestInterAreaReaderSkipsDN` | unvalidated |
 | A-5 | A DN-marked LSA must still be stored, aged, and flooded (RFC 4576 §4 "no other effect"); the gate is at route-calc ONLY | `rfc/short/rfc4576.md` §4; `lsdb/flooding.go` floods by LS type, unaware of Options | dropping/refusing to flood DN LSAs breaks transit and interop | `TestDNLSAStillFloodedAndStored` (the LSA is in the LSDB and re-flooded; only excluded from SPF) | unvalidated |
 | A-6 | The "route came from BGP" signal exists in the redistribute glue (`source == "bgp"`), but distinguishing a *VPNv4* route from a plain BGP route requires the VRF/VPNv4 infrastructure | `redist_wiring.go`/`redistribute` use a `source` string; no VRF/VPNv4 marker exists | the set-on-originate trigger cannot distinguish VPN routes; would wrongly DN-mark plain BGP redistribution | `grep` confirms no VPNv4 source marker; the trigger is gated behind the PE-CE/VRF binding (A-1) | unvalidated |
-| A-7 | The VPN Route Tag rides the existing `tag uint32` argument of `OriginateExternal` and the External-LSA `ExternalRouteTag` body field | `lsdb/origination.go` `OriginateExternal(... tag uint32 ...)`, `packet.ExternalLSA.ExternalRouteTag` | a new tag-carrying path is needed | `TestOriginateExternalCarriesVPNRouteTag` | unvalidated |
+| A-7 | The VPN Route Tag rides the existing `tag uint32` argument of `OriginateExternal` and the External-LSA `ExternalRouteTag` body field | `internal/plugins/ospf/lsdb/origination.go` `OriginateExternal(... tag uint32 ...)`, `packet.ExternalLSA.ExternalRouteTag` | a new tag-carrying path is needed | `TestOriginateExternalCarriesVPNRouteTag` | unvalidated |
 | A-8 | OSPF cryptographic authentication (RFC 4576 §5 / RFC 4577 §6) is satisfied by the EXISTING OSPFv2 auth keystore; no new auth surface | `auth_keystore.go` (MD5/keyed OSPFv2 auth already present) | a new auth mechanism is needed; larger blast radius | the PE-CE doctor check references the existing auth config; `TestPECEDoctorWarnsNoAuth` | unvalidated |
-| A-9 | The OSPFv2 Options field is the right place for DN even though the guide prose says "0x8000" -- it is the high-order bit of the one-octet field, mask `0x80` | `rfc/short/rfc4576.md` §4 ("high-order bit ... bit 7, mask 0x80"); guide lines 1574-1576 wording | the wrong bit width corrupts an option or fails interop | RFC summary §4 + `TestDNBitValueAndCodec`; FRR/BIRD interop shows the bit at `0x80` | unvalidated |
+| A-9 | The OSPFv2 Options field is the right place for DN even though the guide prose says "0x8000" -- it is the high-order bit of the one-octet field, mask `0x80` | `rfc/short/rfc4576.md` §4 ("high-order bit ... bit 7, mask 0x80"); guide lines 1574-1576 wording | the wrong bit width corrupts an option or fails interop | RFC summary §4 + `TestDNBitValueAndCodec`; BIRD interop shows the bit at `0x80` | unvalidated |
 | A-10 | RFC 4576/4577 are IPv4-family-only; the IPv6 (`*_v6`) code path needs NO DN bit from this spec (OSPFv3 PE-CE is RFC 6565, out of scope) | RFC 4576 §4 (OSPFv2 Options octet); the v6 code lives inside `ospf` (the `*_v6` seams + the `internal/plugins/ospf/v3/` leaves), there is no separate ospfv3 plugin | the spec wrongly touches the IPv6 readers/origination | the v6 readers/origination are untouched; the spec's ACs reference only the v4 (`v4...`) readers | unvalidated |
 
 ### Risks
@@ -250,7 +254,7 @@ cannot close this spec.
 |----|------|--------------|----------------------|
 | R-1 | A DN-marked LSA is dropped or not flooded instead of merely excluded from route-calc (violates RFC 4576 §4) | a downstream router never receives the DN LSA; interop transit broken | the gate is implemented ONLY in the SPF readers; a dedicated `TestDNLSAStillFloodedAndStored` asserts storage + re-flood; flooding code never inspects DN |
 | R-2 | The honour gate fires for a NON-PE-CE instance, silently dropping a legitimate route whose DN bit happened to be set (e.g. a misbehaving peer) | routes disappear from a plain OSPF deployment after upgrade | the gate is conditional on the PE-CE config flag; `TestDNIgnoredWhenNotPECE` proves a non-PE-CE instance ignores DN |
-| R-3 | Wrong bit (16-bit `0x8000` from the guide prose vs the correct one-octet `0x80`) corrupts an unrelated option (DC/EA/N-P/MC/E) | adjacency/option mismatches against FRR/BIRD | use `OptionDN` (0x80) only; `TestDNBitValueAndCodec`; interop against FRR ospfd confirms the bit position |
+| R-3 | Wrong bit (16-bit `0x8000` from the guide prose vs the correct one-octet `0x80`) corrupts an unrelated option (DC/EA/N-P/MC/E) | adjacency/option mismatches against BIRD | use `OptionDN` (0x80) only; `TestDNBitValueAndCodec`; interop against BIRD confirms the bit position |
 | R-4 | The VPN Route Tag default for a 2-byte AS is mis-encoded (Automatic/Complete/PathLength bits) so other PEs do not recognise it | a PE re-imports its own tagged Type 5 (loop) | encode per RFC 4577 §4.2.5.2 bit layout; `TestVPNRouteTagDefault2ByteAS`; require an explicit tag for 4-byte AS |
 | R-5 | Domain Identifier equality implemented naively (byte-equal only) misclassifies same-domain routes as external, advertising Type 5 instead of Type 3 | inter-area VPN routes appear as externals; metrics/preference wrong | implement the full §4.2.8.1 equality (8-byte, 0005/8005 low-6, both-NULL); `TestDomainIDEquality` covers all three cases |
 | R-6 | A Type 4-sourced route is exported back to BGP (violates RFC 4577 §4.2.6) | a loop or unexpected VPNv4 route for an ASBR summary | the producer filters Type-4-derived routes; `TestType4NotRedistributed` |
@@ -296,9 +300,9 @@ cannot close this spec.
 | # | User does | Path through system | Test proving it works |
 |---|-----------|--------------------|-----------------------|
 | 1 | Configures an OSPF instance as a PE-CE (L3VPN) instance with a VPN Route Tag | YANG `pe-ce` -> `config.go` -> engine flags; `show ospf` shows PE-CE on | `test/ospf/ospf-l3vpn-config.ci` |
-| 2 | Receives, from a CE, a Type 5 LSA with the DN bit set | wire -> `ReceiveUpdate` (stored + flooded) -> SPF `v4ExternalReader` excludes it -> no route, no BGP export | `test/ospf/ospf-l3vpn-dn-honour.ci` + `ospf-l3vpn-frr` interop |
-| 3 | Has the PE re-originate a backbone route to a CE as a Type 5 | redistribute glue -> `OriginateExternal(opts|OptionDN, tag=vpnRouteTag)` -> flooded; the CE/FRR sees DN + tag | `test/ospf/ospf-l3vpn-dn-set.ci` + `ospf-l3vpn-frr` interop |
-| 4 | Receives a Type 5 whose route tag equals the VPN Route Tag (legacy non-DN PE) | wire -> SPF reader excludes by tag -> no route | `TestExternalReaderSkipsVPNRouteTag` + `ospf-l3vpn-frr` interop |
+| 2 | Receives, from a CE, a Type 5 LSA with the DN bit set | wire -> `ReceiveUpdate` (stored + flooded) -> SPF `v4ExternalReader` excludes it -> no route, no BGP export | `test/ospf/ospf-l3vpn-dn-honour.ci` + `ospf-l3vpn-bird` interop |
+| 3 | Has the PE re-originate a backbone route to a CE as a Type 5 | redistribute glue -> `OriginateExternal(opts|OptionDN, tag=vpnRouteTag)` -> flooded; the CE/BIRD sees DN + tag | `test/ospf/ospf-l3vpn-dn-set.ci` + `ospf-l3vpn-bird` interop |
+| 4 | Receives a Type 5 whose route tag equals the VPN Route Tag (legacy non-DN PE) | wire -> SPF reader excludes by tag -> no route | `TestExternalReaderSkipsVPNRouteTag` + `ospf-l3vpn-bird` interop |
 | 5 | Runs `ze` to decode an LSA with DN set | CLI -> `packet.DecodeLSA` -> `Options.String()` renders "DN" | `test/ospf/ospf-l3vpn-dn-decode.ci` |
 | 6 | Configures a sham link between two VRFs (gated on A-1) | YANG `sham-link` -> Router-LSA Type 1 link when up -> intra-area SPF | `test/ospf/ospf-l3vpn-sham-link.ci` (gated on A-1) |
 | 7 | Runs `ze doctor` on a PE-CE instance with no auth | doctor -> PE-CE check -> warning | `test/ospf/ospf-l3vpn-doctor.ci` |
@@ -355,7 +359,7 @@ cannot close this spec.
 <!-- REQUIRED when the spec adds/changes wire protocol behavior. -->
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| `ospf-l3vpn-frr` | `test/interop/scenarios/ospf-l3vpn-frr/` | FRR `ospfd` (PE-CE: originates a Type 3/5 with the DN bit and a VPN route tag) | Ze, as a PE, honours FRR's DN bit (excludes the route from SPF while keeping the LSA in the LSDB), excludes a Type 5 whose tag == VPN Route Tag, and FRR honours Ze's DN-marked / tagged LSAs; the bit is at `0x80`; non-PE-CE adjacency unaffected | |
+| `ospf-l3vpn-bird` | `test/interop/scenarios/ospf-l3vpn-bird/` | BIRD `ospf` (PE-CE: originates a Type 3/5 with the DN bit and a VPN route tag; FRR defines the DN bit constant without implementing RFC 4576 DN-bit behavior, whereas BIRD implements it) | Ze, as a PE, honours BIRD's DN bit (excludes the route from SPF while keeping the LSA in the LSDB), excludes a Type 5 whose tag == VPN Route Tag, and BIRD honours Ze's DN-marked / tagged LSAs; the bit is at `0x80`; non-PE-CE adjacency unaffected | |
 
 > Interop is required: this changes wire-visible behaviour (the DN bit set in
 > PE-originated Type 3/5/7 LSAs and the VPN route tag in Type 5). The raw-IP /
@@ -430,7 +434,7 @@ cannot close this spec.
 | 13 | Route metadata keys added/changed? | [ ] check | if a VPNv4 route metadata key is introduced when A-1 lands |
 | 14 | Prometheus counters added/changed? | [ ] yes | the OSPF telemetry doc -- the five `ze_ospf_l3vpn_*` series |
 | 15 | Registered plugin/event/command/capability inventory changed? | [ ] yes | `docs/plugin-overview.md` + the umbrella metrics table + `docs/guide/status.md` |
-| 16 | Changed source referenced by doc source anchors? | [ ] check | grep `docs/` for anchors into `spf/external.go`, `spf/interarea.go`, `lsdb/origination.go`, `config.go` |
+| 16 | Changed source referenced by doc source anchors? | [ ] check | grep `docs/` for anchors into `spf/external.go`, `spf/interarea.go`, `internal/plugins/ospf/lsdb/origination.go`, `config.go` |
 | 17 | Existing docs show examples for this area? | [ ] check | verify any OSPF config/CLI examples against the new PE-CE leaves |
 
 ## Files to Create
@@ -444,7 +448,7 @@ cannot close this spec.
 - `internal/plugins/ospf/redistribute/dn_export_test.go`
 - `internal/plugins/ospf/config_l3vpn_test.go`, `internal/plugins/ospf/doctor_l3vpn_test.go`
 - `test/ospf/ospf-l3vpn-config.ci`, `ospf-l3vpn-dn-honour.ci`, `ospf-l3vpn-dn-set.ci`, `ospf-l3vpn-dn-decode.ci`, `ospf-l3vpn-doctor.ci`, `ospf-l3vpn-sham-link.ci`
-- `test/interop/scenarios/ospf-l3vpn-frr/` -- `ze.conf`, `frr.conf`, `check.py`
+- `test/interop/scenarios/ospf-l3vpn-bird/` -- `ze.conf`, `bird.conf`, `check.py`
 
 ## Implementation Steps
 
@@ -498,7 +502,7 @@ Each phase ends with a **Self-Critical Review**. Fix issues before proceeding.
    - Verify: doctor warns on missing PE-CE auth; `show ospf` shows PE-CE state; the five metric series register
 7. **Functional tests** -> the six `.ci` cover the user-visible behaviour
 8. **RFC refs** -> add `// RFC 4576 Section 4` / `// RFC 4577 Section 4.2.x` comments on the honour gate, the set-on-originate, the tag, the Domain ID, the Route Type community, and the sham-link code
-9. **Interop** -> `ospf-l3vpn-frr` QEMU scenario (OSPF-only DN/tag mechanics)
+9. **Interop** -> `ospf-l3vpn-bird` QEMU scenario (OSPF-only DN/tag mechanics)
 10. **Full verification** -> `./le verify current mode full`
 11. **Complete spec** -> audit tables + learned summary; two commits (A: code+spec+learned, B: `git rm` spec). BLOCKING: if the A-1-gated phases (4, 5, and the gated ACs) are unimplemented because the infrastructure is absent, the spec MUST stay OPEN and the audit MUST show those items blocked, not done (R-7)
 
@@ -506,7 +510,7 @@ Each phase ends with a **Self-Critical Review**. Fix issues before proceeding.
 | Check | What to verify for this spec |
 |-------|------------------------------|
 | Completeness | every DELIVERABLE AC-N (non-A-1-gated) has file:line; every A-1-gated AC is explicitly marked blocked, not silently dropped |
-| Feature completeness | each non-gated user story has a working path; DN honour + set + VPN Route Tag parity with FRR's RFC 4576 behaviour |
+| Feature completeness | each non-gated user story has a working path; DN honour + set + VPN Route Tag parity with BIRD's RFC 4576 behaviour (FRR defines the DN bit without implementing it) |
 | Correctness | DN at `0x80` only; gate at route-calc not the LSDB; DN ignored when not PE-CE and on non-3/5/7 types; VPN Route Tag default bit layout; Domain ID §4.2.8.1 equality |
 | Naming | `ze_ospf_l3vpn_*` metrics; YANG `pe-ce`/`domain-id`/`vpn-route-tag`/`sham-link` kebab-case; `doctor-ospf-l3vpn-auth` |
 | Data flow | DN LSAs flood + store unchanged; exclusion only at the SPF reader; no DN route reaches the BGP producer; no "l3vpn" spelling in generic config/redistribute |
@@ -526,7 +530,7 @@ Each phase ends with a **Self-Critical Review**. Fix issues before proceeding.
 | PE-CE config resolves | `go test ./internal/plugins/ospf -run TestPECEConfigResolves` |
 | Five metric series registered | `grep -rn 'ze_ospf_l3vpn_' internal/plugins/ospf` |
 | PE-CE doctor check registered | `grep -rn 'doctor-ospf-l3vpn-auth' internal/plugins/ospf internal/core/diagnostic` |
-| Interop scenario present | `ls test/interop/scenarios/ospf-l3vpn-frr/` |
+| Interop scenario present | `ls test/interop/scenarios/ospf-l3vpn-bird/` |
 | Functional tests present | `ls test/ospf/ospf-l3vpn-*.ci` |
 | A-1-gated items marked blocked, not done | the Implementation Audit shows AC-7..AC-12 blocked with the reason "VRF/VPNv4 infrastructure absent (A-1)" |
 
@@ -591,9 +595,10 @@ those parts are specified but gated.
 | Reuse the existing OSPF auth keystore for the §5/§6 crypto-auth recommendation | a new PE-CE auth surface | RFC 4576 §5 / RFC 4577 §6 point at standard OSPF crypto auth, already present (A-8) |
 
 ## Known Limitations
-- The backbone-dependent criteria, including AC-4's VPNv4 eligibility and AC-7 through AC-12, require the VRF umbrella plus the still-unassigned VPN/MPLS integration prerequisite (A-1). The OSPF-local slice cannot close this spec.
+- The backbone-dependent criteria, including AC-4's VPNv4 eligibility and AC-7 through AC-12, depend on `spec-vrf-0-umbrella.md` Phases 8a (`spec-vrf-8a-l3vpn-dataplane.md`) and 8b (`spec-vrf-8b-l3vpn-pe.md`) (A-1). The OSPF-local slice cannot close this spec.
 - OSPFv3 PE-CE (RFC 6565) is out of scope; RFC 4576/4577 are OSPFv2-only.
-- Sham-link forwarding (per the BGP route, multi-hop TTL) remains an unassigned infrastructure prerequisite; this spec covers the sham link's OSPF control-plane behavior.
+- Sham-link forwarding (per the BGP route, multi-hop TTL) belongs to Phases 8a/8b above; this spec covers the sham link's OSPF control-plane behavior.
+- Interop tests RFC 4576 DN-bit behavior against **BIRD** (`ospf-l3vpn-bird`), not FRR (FRR defines the DN bit constant but never implements RFC 4576 DN-bit handling).
 - There is no DN capability negotiation (RFC 4576 §5); correct loop prevention relies on every PE honouring DN, which Ze does only for PE-CE instances.
 
 ## RFC Documentation
@@ -652,10 +657,10 @@ MUST document on:
 ## Goal Validation (BLOCKING)
 | Goal (from Task section) | Evidence Type | Concrete Evidence |
 |--------------------------|---------------|-------------------|
-| DN bit honoured on receive (Type 3/5/7 excluded from route-calc) | unit + functional + interop | `TestExternalReaderSkipsDN`, `ospf-l3vpn-dn-honour.ci`, `ospf-l3vpn-frr` |
-| DN bit set on PE-originated Type 3/5/7 | unit + functional + interop | `TestOriginateExternalWithDN`, `ospf-l3vpn-dn-set.ci`, `ospf-l3vpn-frr` |
+| DN bit honoured on receive (Type 3/5/7 excluded from route-calc) | unit + functional + interop | `TestExternalReaderSkipsDN`, `ospf-l3vpn-dn-honour.ci`, `ospf-l3vpn-bird` |
+| DN bit set on PE-originated Type 3/5/7 | unit + functional + interop | `TestOriginateExternalWithDN`, `ospf-l3vpn-dn-set.ci`, `ospf-l3vpn-bird` |
 | DN LSA still flooded + stored (route-calc-only exclusion) | unit | `TestDNLSAStillFloodedAndStored` |
-| VPN Route Tag set + honoured | unit + interop | `TestOriginateExternalCarriesVPNRouteTag`, `TestExternalReaderSkipsVPNRouteTag`, `ospf-l3vpn-frr` |
+| VPN Route Tag set + honoured | unit + interop | `TestOriginateExternalCarriesVPNRouteTag`, `TestExternalReaderSkipsVPNRouteTag`, `ospf-l3vpn-bird` |
 | Domain ID / Route Type community / sham link | unit | `TestDomainIDEquality`, `TestRouteTypeExtCommunityCodec`, `TestShamLinkUpAddsType1Link` -- **blocked on A-1** |
 | PE-CE auth posture | functional | `ospf-l3vpn-doctor.ci` |
 
@@ -737,7 +742,7 @@ MUST document on:
 - [ ] Tests PASS (paste output)
 - [ ] Boundary tests for all numeric inputs
 - [ ] Functional tests for end-to-end behavior
-- [ ] Interop tests for protocol features (`ospf-l3vpn-frr`)
+- [ ] Interop tests for protocol features (`ospf-l3vpn-bird`)
 - [ ] Goal Validation table filled with concrete evidence
 
 ### Completion (BLOCKING — before ANY commit)
