@@ -229,6 +229,17 @@ func TestShowFleetAuditPipeValidationRefusals(t *testing.T) {
 	}
 }
 
+// The client can receive the auth reply before the hub records device.connect.
+// The registry lock covers the audit append. Wait for it before advancing
+// the test clock or flushing the queue.
+func waitForAuditDevice(t *testing.T, name string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		device, err := pluginserver.ManagedDeviceByName(name)
+		return err == nil && device.Connected
+	}, 5*time.Second, 10*time.Millisecond, "device %s did not connect", name)
+}
+
 // TestShowFleetAuditQueryFiltersAndGenericPipes verifies newest-first ordering,
 // empty JSON slice encoding, device/type/inclusive since+until filters (including
 // non-UTC RFC 3339 offsets), and generic pipe composition against a live
@@ -258,6 +269,7 @@ func TestShowFleetAuditQueryFiltersAndGenericPipes(t *testing.T) {
 
 	// Connect edge-01 at t0, fetch + ack at t0+10s, connect core-01 at t0+20s.
 	mcEdge := connectReportCommandClient(t, addr, testAuditDeviceEdge)
+	waitForAuditDevice(t, testAuditDeviceEdge)
 	tFetch := base.Add(10 * time.Second)
 	clk.Advance(10 * time.Second)
 	fetched, err := FetchConfig(t.Context(), mcEdge, "")
@@ -268,6 +280,7 @@ func TestShowFleetAuditQueryFiltersAndGenericPipes(t *testing.T) {
 	tCore := base.Add(20 * time.Second)
 	clk.Advance(10 * time.Second)
 	_ = connectReportCommandClient(t, addr, testAuditDeviceCore)
+	waitForAuditDevice(t, testAuditDeviceCore)
 
 	require.NoError(t, srv.Audit().Flush(t.Context()))
 
@@ -363,6 +376,8 @@ func TestShowFleetAuditPerDeviceAuthorization(t *testing.T) {
 
 	_ = connectReportCommandClient(t, addr, testAuditDeviceEdge)
 	_ = connectReportCommandClient(t, addr, testAuditDeviceCore)
+	waitForAuditDevice(t, testAuditDeviceEdge)
+	waitForAuditDevice(t, testAuditDeviceCore)
 	// Also append a hub-wide entry (empty device) to ensure scoped users cannot read it.
 	require.True(t, srv.RecordAudit(pluginserver.FleetAuditEntry{
 		EventTime: base.Add(time.Second),
