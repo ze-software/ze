@@ -2,6 +2,7 @@
 package sshclient
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/signal"
@@ -82,15 +83,42 @@ type InteractiveDialError struct{ cause error }
 func (e *InteractiveDialError) Error() string { return e.cause.Error() }
 func (e *InteractiveDialError) Unwrap() error { return e.cause }
 
-// RunInteractive runs the daemon's model over a persistent SSH PTY. The daemon
-// owns drafts and command history; this client only transports terminal bytes.
-// It restores the terminal and joins its resize worker before returning.
+// RunInteractive runs the daemon's model over a persistent SSH PTY without AI
+// forwarding. It delegates to RunInteractiveWithAI with a nil AI config.
 func RunInteractive(creds Credentials, configName string, commandMode bool) error {
+	return RunInteractiveWithAI(creds, configName, commandMode, nil)
+}
+
+// RunInteractiveWithAI runs the daemon's model over a persistent SSH PTY.
+// When aiCfg is non-nil, it registers the reverse SSH AI relay handler before
+// sending the non-secret AI session hints (ZE_AI_FORWARD, ZE_AI_PROVIDER,
+// ZE_AI_MODEL) and starting the shell. API keys and base URLs are never sent
+// to the router.
+//
+// The daemon owns drafts and command history; this client transports terminal
+// bytes and, when enabled, relays HTTP/SSE traffic for the session. It restores
+// the terminal and joins all workers before returning.
+func RunInteractiveWithAI(creds Credentials, configName string, commandMode bool, aiCfg *AIForwardConfig) error {
 	connection, err := dialDaemon(creds)
 	if err != nil {
 		return &InteractiveDialError{cause: err}
 	}
 	defer connection.Close() //nolint:errcheck // Session error takes precedence.
+
+	sessionCtx, cancelSession := context.WithCancel(context.Background())
+	defer cancelSession()
+
+	if aiCfg != nil {
+		cleanupAI, err := RegisterAIRelay(sessionCtx, connection, aiCfg)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			cancelSession()
+			cleanupAI()
+		}()
+	}
+
 	session, err := connection.NewSession()
 	if err != nil {
 		return err
@@ -142,6 +170,11 @@ func RunInteractive(creds Credentials, configName string, commandMode bool) erro
 	if err := session.Setenv(EnvCLIMode, mode); err != nil {
 		return err
 	}
+	if aiCfg != nil {
+		if err := sendAISessionEnv(session, aiCfg); err != nil {
+			return err
+		}
+	}
 	session.Stderr = tty
 	if err := session.Shell(); err != nil {
 		return err
@@ -170,4 +203,17 @@ func RunInteractive(creds Credentials, configName string, commandMode bool) erro
 	close(stop)
 	<-joined
 	return err
+}
+
+// sendAISessionEnv sends only the non-secret AI forwarding session hints over
+// RFC 4254 section 6.4 env requests. Base URLs and API keys never cross to the
+// router.
+func sendAISessionEnv(session *ssh.Session, aiCfg *AIForwardConfig) error {
+	if err := session.Setenv(EnvAIForward, AIForwardEnabled); err != nil {
+		return err
+	}
+	if err := session.Setenv(EnvAIProvider, aiCfg.Provider); err != nil {
+		return err
+	}
+	return session.Setenv(EnvAIModel, aiCfg.Model)
 }

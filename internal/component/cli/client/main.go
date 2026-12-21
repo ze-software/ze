@@ -78,6 +78,10 @@ func usage() {
 		helpfmt.HelpSection{Title: "Options", Entries: []helpfmt.HelpEntry{
 			{Name: "-c <command>", Desc: "Execute single command and exit (like ssh -c)"},
 			{Name: "--format <format>", Desc: formatDescription},
+			{Name: "--ai-profile <name>", Desc: "Select a named AI profile from ai.conf for this session"},
+			{Name: "--no-ai", Desc: "Disable AI forwarding for this session"},
+			{Name: "--ai-endpoint <url>", Desc: "Override the active AI profile's base-url for this session"},
+			{Name: "--ai-model <model>", Desc: "Override the active AI profile's model for this session"},
 		}},
 	)
 	sections = append(sections, pipeSections...)
@@ -293,8 +297,8 @@ func silenceDaemonOutput() func() {
 	}
 }
 
-func runInteractiveSession(creds sshclient.Credentials, remote string) int {
-	if err := sshclient.RunInteractive(creds, "", true); err != nil {
+func runInteractiveSession(creds sshclient.Credentials, remote string, aiCfg *sshclient.AIForwardConfig) int {
+	if err := sshclient.RunInteractiveWithAI(creds, "", true, aiCfg); err != nil {
 		if dialErr, ok := errors.AsType[*sshclient.InteractiveDialError](err); ok && remote != "" {
 			if code, ended := endFailedAsk("", remote, creds, dialErr.Unwrap()); ended {
 				return code
@@ -356,10 +360,36 @@ func runBGP(args []string) int {
 	user := fs.String("user", "", "SSH login username (overrides zefs super-admin)")
 	fs.StringVar(user, "u", "", "Short alias for --user")
 	remote := fs.String("remote", "", "Connect to remote daemon (host:port)")
+	aiProfile := fs.String("ai-profile", "", "Select a named AI profile from ai.conf for this session")
+	noAI := fs.Bool("no-ai", false, "Disable AI forwarding for this session")
+	aiEndpoint := fs.String("ai-endpoint", "", "Override the active AI profile's base-url for this session")
+	aiModel := fs.String("ai-model", "", "Override the active AI profile's model for this session")
 
 	if err := fs.Parse(args); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
+	}
+
+	// Resolve and validate laptop AI forwarding settings only for interactive
+	// sessions, before loading credentials or dialing the router.
+	var aiCfg *sshclient.AIForwardConfig
+	if *runCmd == "" {
+		var aiEnabled bool
+		var aiErr error
+		aiCfg, aiEnabled, aiErr = loadAndResolveAI(aiCLIOptions{
+			Profile:  *aiProfile,
+			NoAI:     *noAI,
+			Endpoint: *aiEndpoint,
+			Model:    *aiModel,
+		})
+		if aiErr != nil {
+			var tb textbuf.Buffer
+			tb.Str("error: ").Err(aiErr).Byte('\n').StdErr() //nolint:errcheck // CLI error
+			return 1
+		}
+		if !aiEnabled {
+			aiCfg = nil
+		}
 	}
 
 	// A command served in THIS process needs no daemon and no credentials, so
@@ -405,7 +435,7 @@ func runBGP(args []string) int {
 	// channel on a second connection would make the router verify the same
 	// password twice before the operator can use the terminal.
 	if *remote != "" && *runCmd == "" {
-		return runInteractiveSession(creds, *remote)
+		return runInteractiveSession(creds, *remote, aiCfg)
 	}
 
 	client := newCLIClient(creds)
@@ -426,7 +456,7 @@ func runBGP(args []string) int {
 		return client.runOne(*runCmd, *format)
 	}
 
-	return runInteractiveSession(creds, "")
+	return runInteractiveSession(creds, "", aiCfg)
 }
 
 // endFailedAsk answers what runBGP does when its first request to the daemon
