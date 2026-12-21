@@ -640,6 +640,10 @@ none
 | A-2 (original): only VPP bridge membership is a member role | Follow-up VPP waves added SPAN mirror destinations, LCP pairing, and VPP tunnel targets (`gre`/`gretap`/`ipip`/`vxlan`) and VLAN sub-interfaces | Code audit (2026-07-10, 2026-08-18) | Widened roles and target discovery to mirror, LCP, tunnels, and VLAN units (AC-6..AC-10) |
 | Original draft: `flow-export` and `interface bridge` were active on VPP and `mirror` lacked deletion guards | HEAD (2026-11-26) already landed `ze:reference "configured-interface"` for `mirror`/`bridge`/`tunnel`/`pppoe` and `spec-dataplane-compatibility-guard` gating `/interface/bridge` and `flow-export sampling`/`conntrack` as kernel-only; `flowexport` is under `ze_flowexport`, not `ze_vpp` | Source audit against HEAD (2026-11-26) | Retired landed guards into `## Existing Mechanisms`; kept `flowexport` decoupled from `ze_vpp`; scoped new work to the registration-based role registry, conflict checks, and transition deletion checks |
 
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
 ## Design Insights
 <!-- LIVE -->
 
@@ -691,3 +695,169 @@ none
 - [ ] Tests PASS (paste output)
 - [ ] Boundary tests for all numeric inputs (N/A)
 - [ ] Functional tests for end-to-end behavior
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Landed in local commit `c86478f88a` (21 non-spec files):
+  - Whole-tree candidate/transition verifier registry (`CandidateVerifier`, `RegisterCandidateVerifier`, `RunCandidateVerifiers`, `snapshotCandidateVerifiers`) in `internal/component/config/plugin_verify.go`, wired into `VerifyPluginConfigMapTransition` and `internal/component/plugin/server/reload.go` (`Server.reloadConfig`), leaving `LoadConfigForStart` unblocked per the 2026-11-26 "Ze always starts" ruling.
+  - Registration-based VPP interface role registry and validator in `internal/component/vpp/verify_refs.go` (`InterfaceRoleKind`, `InterfaceUsage`, `InterfaceRoleProvider`, `RegisterInterfaceRoleProvider`, `incompatibleRoles`, `detectRoleConflicts`, `collectDeclaredTargets`, `detectReferencedDeletions`, `verifyVPPInterfaceRefs`, `vppInterfaceInUseConflicts`, `vppInterfaceInUseDoctorCheck`), wired in `internal/component/vpp/register.go` and `internal/component/vpp/register_doctor_codes.go` (`doctor-vpp-interface-in-use`, `DoctorPhaseParsedConfig`).
+  - Four `ze_vpp`-gated role providers registered from `init()`/`registerStartup()`:
+    - `internal/plugins/iface/vpp/interface_roles.go` (`iface-vpp`: bridge and bond `RoleMember`, schema-discovered SPAN `RoleMirrorDestination`, LCP-paired dummy and bond `RoleLCPPaired`)
+    - `internal/plugins/traffic/vpp/interface_roles.go` (`traffic-vpp`: `traffic/control/interface` `RoleFeature` when `traffic/control/backend` is `vpp`)
+    - `internal/plugins/firewall/vpp/interface_roles.go` (`firewall-vpp`: zero usages for global filter ACL and NAT44 chains)
+    - `internal/component/l2tp/plugins/pppoe-vpp/startup.go` (`pppoe-vpp`: `pppoe/interface` `RoleFeature` when PPPoE is enabled and session backend is `vpp`)
+  - Unit tests across all seven packages and promoted functional test `test/plugin/vpp-interface-in-use.ci` (repointed in closure prep so `# Spec:` uses bare stem `spec-vpp-interface-in-use` and `# Design:` points to `docs/research/vpp-deployment-reference.md`).
+  - Architecture reference updated in `docs/research/vpp-deployment-reference.md` (`## VPP Interface Role Registry and Validation`) with verified source anchors.
+
+### Bugs Found/Fixed
+- No product defects found during Review Gate Run 1 (`c86478f88a`). All 5 findings were NOTEs (`code-1`..`code-4`, `spec-1`).
+
+### Documentation Updates
+- Updated `docs/research/vpp-deployment-reference.md` (`## VPP Interface Role Registry and Validation`) in `c86478f88a` with source anchors to `internal/component/vpp/verify_refs.go`, `internal/plugins/iface/vpp/interface_roles.go`, `internal/plugins/traffic/vpp/interface_roles.go`, `internal/plugins/firewall/vpp/interface_roles.go`, `internal/component/l2tp/plugins/pppoe-vpp/startup.go`, `internal/component/config/plugin_verify.go`, `internal/component/plugin/server/reload.go`, and `internal/component/vpp/register_doctor_codes.go`.
+- Repointed `test/plugin/vpp-interface-in-use.ci` header from `plan/post-release/features/spec-vpp-interface-in-use.md` to bare stem `spec-vpp-interface-in-use` and `# Design: docs/research/vpp-deployment-reference.md -- VPP Interface Role Registry and Validation`.
+- Added news fragment `website/changes/fragments/vpp-interface-in-use.md` naming published page `docs/research/vpp-deployment-reference.md` (`internal/le/site/docsmanifest.go`, `research/vpp-deployment-reference.md` manifest entry).
+- `./le doc check all`: drift, YANG/handler contract, source anchors, links, and citations all passed; only 4 pre-existing unrelated digest anchor failures (`ai/PACKAGE-MAP.md` missing in `ai/digests/mpls-signaling.md`, `ai/digests/subscriber.md` x2, `ai/digests/wire-and-pools.md`).
+
+### Deviations from Plan
+- None in product code. Existing `test/traffic` failures (`[2, 3, 4, 7, 8, 9, 10]`) were diagnosed as pre-existing runner assertion scoping / missing `eth0` / deadline issues with zero hits for `role|conflict|vpp-interface-refs|doctor-vpp-interface-in-use`.
+- `docs/features/interfaces.md` (`VerifyPluginConfig uses InProcessConfigVerifier only` anchor) and `docs/guide/bfd.md` (`VerifyPluginConfigMapTransition runs only a registration's InProcessConfigVerifier` anchor) carry pre-existing narrow anchor notes (`code-3`, NOTE; `docs/guide/bfd.md` is dirty in a concurrent session, left untouched).
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Registration-based VPP interface-role registry in `internal/component/vpp` | Done | `internal/component/vpp/verify_refs.go` (`RegisterInterfaceRoleProvider`, `registeredInterfaceRoleProviders`) | Zero feature imports in `vpp` |
+| Symmetric role-conflict detection on validate, commit, reload, and `ze doctor` without blocking `ze start` | Done | `internal/component/config/plugin_verify.go` (`VerifyPluginConfigMapTransition`), `internal/component/plugin/server/reload.go` (`Server.reloadConfig`), `internal/component/vpp/verify_refs.go` (`incompatibleRoles`, `detectRoleConflicts`, `vppInterfaceInUseDoctorCheck`) | `LoadConfigForStart` does not call `RunCandidateVerifiers` |
+| Transition deletion guard for physical, dummy, tunnel, bond, VLAN unit, and parent interfaces | Done | `internal/component/vpp/verify_refs.go` (`collectDeclaredTargets`, `detectReferencedDeletions`, `referencedDeletionError`) | Schema-driven via `config.YANGSchema()` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestVPPInterfaceConflictFeatureAndMember`, `test/plugin/vpp-interface-in-use.ci` seq 1-2 | Symmetric conflict detection + `doctor-vpp-interface-in-use` |
+| AC-2 | Done | `TestVPPInterfaceDeleteWhileReferenced`, `test/plugin/vpp-interface-in-use.ci` seq 15, 17 | Transition rejects; static undeclared config passes |
+| AC-3 | Done | `TestVPPInterfaceSingleRoleOK`, `test/plugin/vpp-interface-in-use.ci` seq 12-13 | Single role and LCP+feature coexist |
+| AC-4 | Done | `TestVPPInterfaceSingleRoleOK`, `test/plugin/vpp-interface-in-use.ci` seq 14, 17 | Mirror-only and unreferenced dummy delete pass |
+| AC-5 | Done | `assertContainsAll` in `verify_refs_test.go`, `test/plugin/vpp-interface-in-use.ci` seq 1, 3, 5, 7, 9, 17 | Every refusal is an `opererr` naming interface, sides, why, and `fix:` |
+| AC-6 | Done | `TestVPPMirrorDestinationDelete`, `test/plugin/vpp-interface-in-use.ci` seq 17 (`span0`) | Names mirroring source `eth0 unit u0` |
+| AC-7 | Done | `TestVPPLCPRoleConflictAndDelete`, `test/plugin/vpp-interface-in-use.ci` seq 3-4, 17 (`dummy0`, `d-free`) | LCP conflicts rejected; deletion includes prior LCP pairing |
+| AC-8 | Done | `TestVPPTunnelTargetDelete`, `test/plugin/vpp-interface-in-use.ci` seq 17 (`tun-gre`, `tun-gretap`, `tun-ipip`, `tun-vxlan`) | All four tunnel kinds covered |
+| AC-9 | Done | `TestVPPVLANUnitDelete`, `test/plugin/vpp-interface-in-use.ci` seq 17 (`dummy0.100`) | Explicitly names `VLAN sub-interface "dummy0.100"` |
+| AC-10 | Done | `TestVPPParentDeleteWithReferencedUnit`, `test/plugin/vpp-interface-in-use.ci` seq 17 (`dummy0`) | Explicitly names both `dummy0` and `dummy0.100` |
+| AC-11 | Done | `TestVPPBondMemberConflictAndDelete`, `test/plugin/vpp-interface-in-use.ci` seq 5-10, 17 (`eth1`) | Bond members and LCP-paired bonds covered; `bond.go` `refuseIfBondMember` preserved |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestVPPInterfaceConflictFeatureAndMember` | Done | `internal/component/vpp/verify_refs_test.go` | PASS (prior main-thread run) |
+| `TestVPPInterfaceDeleteWhileReferenced` | Done | `internal/component/vpp/verify_refs_test.go` | PASS |
+| `TestVPPInterfaceSingleRoleOK` | Done | `internal/component/vpp/verify_refs_test.go` | PASS |
+| `TestVPPMirrorDestinationDelete` | Done | `internal/component/vpp/verify_refs_test.go` | PASS |
+| `TestVPPLCPRoleConflictAndDelete` | Done | `internal/component/vpp/verify_refs_test.go` | PASS |
+| `TestVPPTunnelTargetDelete` | Done | `internal/component/vpp/verify_refs_test.go` | PASS |
+| `TestVPPVLANUnitDelete` | Done | `internal/component/vpp/verify_refs_test.go` | PASS |
+| `TestVPPParentDeleteWithReferencedUnit` | Done | `internal/component/vpp/verify_refs_test.go` | PASS |
+| `TestVPPBondMemberConflictAndDelete` | Done | `internal/component/vpp/verify_refs_test.go` | PASS |
+| `TestRegisterInterfaceRoleProviderValidation` | Done | `internal/component/vpp/verify_refs_test.go` | PASS |
+| `TestVPPInterfaceInUseDoctorCheck` | Done | `internal/component/vpp/verify_refs_test.go` | PASS |
+| `TestCandidateVerifierHooks` | Done | `internal/component/config/plugin_verify_test.go` | PASS |
+| `TestReloadCandidateVerifier` | Done | `internal/component/plugin/server/reload_candidate_verifier_test.go` | PASS (added beyond TDD plan) |
+| `TestInterfaceRoleProviderRegistered` / `TestInterfaceRoleUsages*` | Done | `internal/plugins/{iface,traffic,firewall}/vpp/interface_roles_test.go`, `internal/component/l2tp/plugins/pppoe-vpp/interface_roles_test.go` | PASS (added for all 4 providers) |
+| `vpp-interface-in-use` | Done | `test/plugin/vpp-interface-in-use.ci` | PASS (65/65, 47.2s, 100.0%) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/config/plugin_verify.go` | Done | +77L in `c86478f88a` |
+| `internal/component/config/plugin_verify_test.go` | Done | +77L in `c86478f88a` |
+| `internal/component/plugin/server/reload.go` | Done | +4L in `c86478f88a` |
+| `internal/component/plugin/server/reload_candidate_verifier_test.go` | Done | Added in `c86478f88a` (80L) |
+| `internal/component/vpp/register.go` | Done | +8L in `c86478f88a` |
+| `internal/component/vpp/register_doctor_codes.go` | Done | +8L in `c86478f88a` |
+| `internal/component/vpp/verify_refs.go` | Done | Added in `c86478f88a` (667L) |
+| `internal/component/vpp/verify_refs_test.go` | Done | Added in `c86478f88a` (862L) |
+| `internal/plugins/iface/vpp/interface_roles.go` | Done | Added in `c86478f88a` (311L) |
+| `internal/plugins/iface/vpp/interface_roles_test.go` | Done | Added in `c86478f88a` (251L) |
+| `internal/plugins/iface/vpp/register.go` | Done | +4L in `c86478f88a` |
+| `internal/plugins/traffic/vpp/interface_roles.go` | Done | Added in `c86478f88a` (115L) |
+| `internal/plugins/traffic/vpp/interface_roles_test.go` | Done | Added in `c86478f88a` (124L) |
+| `internal/plugins/traffic/vpp/register.go` | Done | +8/-1L in `c86478f88a` |
+| `internal/plugins/firewall/vpp/interface_roles.go` | Done | Added in `c86478f88a` (85L) |
+| `internal/plugins/firewall/vpp/interface_roles_test.go` | Done | Added in `c86478f88a` (111L) |
+| `internal/plugins/firewall/vpp/register.go` | Done | +8/-1L in `c86478f88a` |
+| `internal/component/l2tp/plugins/pppoe-vpp/startup.go` | Done | +63L in `c86478f88a` |
+| `internal/component/l2tp/plugins/pppoe-vpp/interface_roles_test.go` | Done | Added in `c86478f88a` (87L) |
+| `docs/research/vpp-deployment-reference.md` | Done | +61L in `c86478f88a` |
+| `test/plugin/vpp-interface-in-use.ci` | Done | Added in `c86478f88a` (575L); header repointed at closure |
+| `website/changes/fragments/vpp-interface-in-use.md` | Done | Added at closure |
+
+### Audit Summary
+- **Total items:** 22 files, 11 ACs, 3 Task requirements, 15 test entries
+- **Done:** All
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Registration-based VPP interface-role registry with zero feature paths hardcoded in `vpp` | Architectural check + unit tests | `git grep RegisterInterfaceRoleProvider` shows all 4 providers register from `init()`/`registerStartup()`; prior `./le arch tier check` and `./le plugin boundary check` PASS; `TestRegisterInterfaceRoleProviderValidation` + provider `TestInterfaceRoleProviderRegistered` tests PASS |
+| Detect incompatible VPP interface roles at validate, commit, reload, and `ze doctor` while never refusing `ze start` | Functional `.ci` + unit tests | `test/plugin/vpp-interface-in-use.ci` seq 1-11 PASS (65/65, 47.2s, 100.0%) proving `ze config validate`, `ze doctor config ... | json` (`doctor-vpp-interface-in-use`), and `ze show diagnostic doctor-vpp-interface-in-use`; `TestCandidateVerifierHooks` and `TestReloadCandidateVerifier` PASS; `LoadConfigForStart` has zero callers of `RunCandidateVerifiers` |
+| Block deletion of referenced physical, dummy, tunnel, bond, VLAN unit, and parent interfaces on commit/reload while preserving valid and static unmanaged configs | Functional `.ci` + unit tests | `test/plugin/vpp-interface-in-use.ci` seq 12-17 PASS (65/65) proving valid controls, static unmanaged `eth0` config, refused deletions (`eth2`, `span0`, `tun-gre`, `tun-gretap`, `tun-ipip`, `tun-vxlan`, `dummy0.100`, parent `dummy0` naming `dummy0.100` + LCP, `eth1`), and permitted delete of unreferenced LCP-paired `d-free` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All in-scope items (AC-1..AC-11) implemented and verified in `c86478f88a` | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/vpp-interface-in-use-b1b28ac0-9f55-498f-ae2d-25814673e757.md` |
+| `./le spec review check` | `review_gate: OK (20 code files, clean, hashes match tmp/review/vpp-interface-in-use-b1b28ac0-9f55-498f-ae2d-25814673e757.md)` |
+| Rounds | 1 (CLEAN: 0 BLOCKER, 0 ISSUE, 5 NOTEs) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, design-documents, ze-go-style (7-question pass executed), /ze-review-spec AC-1..AC-11 |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | Run 1 found 0 BLOCKER and 0 ISSUE (NOTEs only: `code-1` helper duplication in `iface/vpp/interface_roles.go`, `code-2` `disable` wording in `detectReferencedDeletions`, `code-3` pre-existing `plugin_verify.go` anchor notes in `docs/features/interfaces.md` and `docs/guide/bfd.md`, `code-4` `container.Get(child).Kind()` assumption on compiled schema, `spec-1` `docs/research` omitted from `Subsystems changed`) | - | No code fixes required |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| All 21 non-spec files from `c86478f88a` + `website/changes/fragments/vpp-interface-in-use.md` | Yes | `ls -1` returned all 22 paths cleanly (`docs/research/vpp-deployment-reference.md`, `plugin_verify{,_test}.go`, `pppoe-vpp/{startup.go,interface_roles_test.go}`, `server/{reload.go,reload_candidate_verifier_test.go}`, `vpp/{register.go,register_doctor_codes.go,verify_refs.go,verify_refs_test.go}`, `{firewall,iface,traffic}/vpp/{register.go,interface_roles.go,interface_roles_test.go}`, `test/plugin/vpp-interface-in-use.ci`, `website/changes/fragments/vpp-interface-in-use.md`) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-11 | All 4 providers registered; verifier registered with `config.RegisterCandidateVerifier`; `doctor-vpp-interface-in-use` registered | `git grep -n 'RegisterCandidateVerifier\|RegisterInterfaceRoleProvider\|doctor-vpp-interface-in-use'` hit `vpp/register.go` (`init`), `vpp/register_doctor_codes.go` (`doctorVPPInterfaceInUseCode`), `{iface,traffic,firewall}/vpp/register.go` (`init`), `pppoe-vpp/startup.go` (`registerStartup`); prior `test/plugin/vpp-interface-in-use.ci` 65/65 PASS (47.2s) and unit tests PASS |
+| Security & style | No peer-reachable `panic()`; no unbounded allocations/loops; `./le test weakened check` clean | `git show c86478f88a -- '*.go' \| grep 'panic('` shows only `init()`/`registerStartup()`/`sync.Once` registrations; `./le test weakened check`: `clean (no unexplained test weakening)` across 7 changed test files |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze config validate`, `ze doctor config ... \| json`, `ze show diagnostic doctor-vpp-interface-in-use`, and live SSH editor commit transitions (`VerifyPluginConfigMapTransition` / `reloadConfig` -> `RunCandidateVerifiers` -> `verifyVPPInterfaceRefs`) | `test/plugin/vpp-interface-in-use.ci` | Yes — read file end-to-end (seq 1-17 covering AC-1..AC-11, header repointed to `spec-vpp-interface-in-use` + `docs/research/vpp-deployment-reference.md`); prior run PASS 65/65 (47.2s, 100.0%) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `git grep RegisterInterfaceRoleProvider` shows all 4 `ze_vpp`-gated providers register into `vpp` with zero feature imports in `vpp`; prior `./le arch tier check` PASS |
+| A-2 | confirmed | `iface/vpp/interface_roles.go`, `traffic/vpp/interface_roles.go`, `firewall/vpp/interface_roles.go`, and `pppoe-vpp/startup.go` cover `RoleMember` (bridge+bond), `RoleMirrorDestination`, `RoleLCPPaired` (dummy+bond), and `RoleFeature` across schema-discovered kinds and `<parent>.<vlan-id>` units |
+| A-3 | confirmed | `git grep RunCandidateVerifiers` confirms invocation in `VerifyPluginConfigMapTransition` (`plugin_verify.go`) and `Server.reloadConfig` (`reload.go`), and zero callers in `LoadConfigForStart` (`loader.go`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/research/vpp-deployment-reference.md` (`## VPP Interface Role Registry and Validation`) | Read section; anchors match `verify_refs.go`, `interface_roles.go` x3, `pppoe-vpp/startup.go`, `plugin_verify.go`, `reload.go`, `register_doctor_codes.go` | Yes (`./le doc check all` reported 0 errors on this page) |
+| Spec path citations before Commit B removal | `git grep -n 'spec-vpp-interface-in-use'`: repointed `test/plugin/vpp-interface-in-use.ci` header; `plan/handover/64-vpp-ships-as-files-with-ze.md` and `plan/post-release/features/spec-ipsec-vpp-policy-interface.md` already use bare stem; `internal/le/doc/check/retired_selector.go` is historical allowlist | Yes |
+| `website/changes/fragments/vpp-interface-in-use.md` | Checked `website/data/topics.json` (`VPP`), `internal/le/site/docsmanifest.go` (`research/vpp-deployment-reference.md`), and `website/compare/nos.md` | Yes |
+| Pre-existing `docs/` anchors to changed files | `git grep -n 'source: ...' docs/` checked; only `docs/features/interfaces.md` and `docs/guide/bfd.md` carry narrow pre-existing `"only"` phrasing on `plugin_verify.go` (logged as NOTE `code-3`; `bfd.md` dirty in concurrent session) | Yes |

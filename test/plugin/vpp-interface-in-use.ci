@@ -1,6 +1,7 @@
 # Test: VPP interface role conflicts and referenced-interface deletions are
 #       refused before apply and conflicts appear in ze doctor.
-# Spec: plan/post-release/features/spec-vpp-interface-in-use.md AC-1..AC-11
+# Spec: spec-vpp-interface-in-use
+# Design: docs/research/vpp-deployment-reference.md -- VPP Interface Role Registry and Validation
 # VALIDATES:
 #   - AC-1, AC-5, AC-7, AC-11 (role conflicts via ze config validate + ze doctor):
 #       mirror destination + traffic control; LCP-paired dummy + mirror
