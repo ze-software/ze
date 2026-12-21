@@ -849,7 +849,7 @@ func captureStderr(t *testing.T, fn func()) string {
 	return string(data)
 }
 
-// VALIDATES: AC-1 of spec-appliance-perm-format.md — injectZeFS passes every
+// VALIDATES: AC-1 of spec-appliance-perm-format — injectZeFS passes every
 // property from permformat.FormatArgs (including metadata_csum and never
 // ^metadata_csum or uninit_bg) and runs tune2fs with QuotaStepArgs after the
 // debugfs writes.
@@ -957,7 +957,7 @@ func TestInjectFormatsPersistentPartition(t *testing.T) {
 	}
 }
 
-// VALIDATES: A-7 of spec-appliance-perm-format.md — with real host e2fsprogs
+// VALIDATES: A-7 of spec-appliance-perm-format — with real host e2fsprogs
 // tools, injectZeFS formats a 256 MiB persistent partition, writes the seed and
 // manifest, runs tune2fs quota step, passes verifySuperblockProperties, and
 // passes strict e2fsck -fn.

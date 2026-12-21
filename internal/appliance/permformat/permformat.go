@@ -14,7 +14,7 @@
 // guest tests attach (internal/test/ext4fixture), the appliance build
 // (internal/appliance injectZeFS), and the docker-host lab image
 // (internal/le/setup/docker/host formatPerm), as specified in
-// plan/post-release/features/spec-appliance-perm-format.md.
+// docs/architecture/appliance/on-device-installer.md.
 //
 // The package holds declarations and pure superblock verification only and
 // runs no external tool. Safe for concurrent use.

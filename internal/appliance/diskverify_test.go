@@ -144,7 +144,7 @@ func TestVerifyE2fsckReportsErrors(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-1 and C-6 of spec-appliance-perm-format.md — verifyE2fsck and
+// VALIDATES: AC-1 and C-6 of spec-appliance-perm-format — verifyE2fsck and
 // verifyInject fail naming e2fsck both when no e2fsck is resolved and when the
 // resolved path no longer exists.
 func TestVerifyRefusesABuildWithoutE2fsck(t *testing.T) {
@@ -259,7 +259,7 @@ func TestWritePartitionWritesAtOffset(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-1 of spec-appliance-perm-format.md — verifySuperblockProperties
+// VALIDATES: AC-1 of spec-appliance-perm-format — verifySuperblockProperties
 // refuses a superblock missing any required format property and names it.
 func TestVerifyRefusesMissingProperty(t *testing.T) {
 	t.Run("valid superblock passes", func(t *testing.T) {

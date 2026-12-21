@@ -421,7 +421,7 @@ func TestEnforceHardwareKMSFirmware(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-3 of spec-appliance-perm-format.md. Both kernel floors,
+// VALIDATES: AC-3 of spec-appliance-perm-format. Both kernel floors,
 // fragments, and require manifests hold CONFIG_QUOTA and CONFIG_QFMT_V2.
 // PREVENTS: a runtime or installer kernel dropping quota support and failing
 // to mount the persistent partition read-write.

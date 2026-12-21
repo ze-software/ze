@@ -2,18 +2,18 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | verification |
 | Scope | cli |
 | Priority | P3 |
 | Subsystem | appliance |
 | Release reason | It exists for the container work, which is a post-release feature: the image store needs the kernel to refuse a write past a size cap on a folder of the persistent partition. Split on 2026-11-29 from `spec-appliance-perm-grows-at-install.md`, whose phases 1 to 3 wrote the leaves this spec uses. No shipped behavior is wrong without it |
 | RFC gaps | LINUX-EXT4-DISK-LAYOUT-Super-16, LINUX-EXT4-DISK-LAYOUT-Checksums-1 |
 | Depends | - (phases 1 to 3 of `spec-appliance-perm-grows-at-install.md`, which wrote `internal/appliance/permformat`, `internal/core/ext4fs` and `internal/core/projquota`, have landed). `spec-onie-2-relative-partitions.md`, `spec-appliance-perm-grows-at-install.md` (its AC-7) and `spec-appliance-perm-kept-on-reinstall.md` wait on phase 3 of this spec, the format with metadata checksums |
-| Phase | - |
-| Handoff | - |
+| Phase | 5/5 |
+| Handoff | All phases implemented, verified across all 6 QEMU proofs, and Run 2 review CLEAN (9f9045b08d). |
 | Design tier | development tier |
 | Implementation tier | strongest tier |
-| Updated | 2026-12-20 |
+| Updated | 2026-12-21 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -131,7 +131,7 @@ This section describes the tree with phases 1 to 3 of `spec-appliance-perm-grows
 | `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision row of 2026-11-28 | "The ext4 format of the persistent partition carries metadata checksums (`metadata_csum`), so a superblock the installer finds whole is proved whole by its checksum, and a torn one is refused, by the installer and by the kernel at mount. Thomas was asked how to close one case: a power cut inside the last sector write of a first install leaves a superblock sector that keeps its magic number, so the next install reads it as a finished install. Asked whether to turn on ext4 metadata checksums in the persistent format, which was the recommended option, or to keep the format and add a witness sector, he answered "yes" (voice-transcribed), read as the recommended option." | agrees | The format table names metadata checksums, both image formatters and the fixtures take them from the definition, and the property check refuses a result without them (AC-1, AC-4). `injectZeFS` loses its `-O ^metadata_csum` |
 | `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-12-18 | "The partition table of an appliance disk is grown in an order that leaves the kernel a table to read after every write" | agrees | This spec formats partition 4 inside an image file and writes no partition table, on an image or on a disk |
 | `docs/architecture/appliance/on-device-installer.md` | Constraints the code does not state | `// Design:` page of `permformat.go`, `superblock.go`, `diskverify.go`; a page this spec modifies | "It mounts or skips, and leaves `/perm`" | agrees | Nothing at boot formats or repairs the partition: the build fixes the format |
-| `docs/architecture/appliance/on-device-installer.md` | Constraints the code does not state | `// Design:` page of `diskverify.go`; a page this spec modifies | "The first is best-effort, the second is root-only." | departs | After phase 3 the `e2fsck` structural check is required for the persistent partition: a host without `e2fsck` fails the build naming the tool. The loop mount stays root-only. See "Documents departed from" |
+| `docs/architecture/appliance/on-device-installer.md` | Constraints the code does not state | `// Design:` page of `diskverify.go`; a page this spec modifies | "The `e2fsck` structural check is required for the persistent partition: a build host without `e2fsck` fails the build and names the tool. The loopback mount verify stays root-only." | agrees | Updated on disk (authorized by Thomas on 2026-12-21): the `e2fsck` structural check is required for the persistent partition and the loopback mount verify stays root-only |
 | `docs/architecture/appliance/on-device-installer.md` | Facts | a fact the format table rests on (the inode size) | "The ext4 inode keeps the project ID, `i_projid`, as a 32-bit field at offset 0x9C, past the 128 bytes of the original ext2 inode. A field past those 128 bytes exists only when the inode record the format chose (`s_inode_size` in the superblock) is larger than 128 bytes, and each inode's `i_extra_isize` records how many bytes past the 128 it uses. The record size is chosen at format time for every inode of the filesystem, and by default ext4 inode records are 256 bytes." | agrees | Why the format names 256-byte inodes |
 | `docs/architecture/appliance/on-device-installer.md` | Facts | a fact the format table rests on (the bytes per inode) | "The kernel's online resize gives every group it adds the inodes per group the filesystem already has: `ext4_setup_new_descs` sets each new group's free inode count to `EXT4_INODES_PER_GROUP(sb)`, which reads `s_inodes_per_group`, and `ext4_update_super` adds that count times the number of new groups to the superblock's inode count. No line of `fs/ext4/resize.c` assigns `s_inodes_per_group`." | agrees | Why the format names the bytes per inode: the density chosen at build carries to every group a growth adds |
 | `docs/architecture/appliance/on-device-installer.md` | Facts | a fact the design rests on (C-10) | "Neither the gokrazy module cache of the repository nor its vendored gokrazy tree holds the module `github.com/gokrazy/mkfs`: the folders under `gokrazy/modcache/github.com/gokrazy` are those of `bakery`, `gokapi`, `gokrazy`, `internal`, `rpi-eeprom`, `serial-busybox`, `timestamps`, `tools` and `updater`, and those under `vendor/github.com/gokrazy` are `gokapi`, `internal`, `tools` and `updater`." | agrees | Why C-10's option (b) has no formatter on the device to start from |
@@ -168,13 +168,13 @@ This section describes the tree with phases 1 to 3 of `spec-appliance-perm-grows
 | `standards/linux/short/linux-ext4-disk-layout.md` | Compliance Checklist | a contract requirement the format table rests on (64-bit block numbers) | "[LINUX-EXT4-DISK-LAYOUT-Super-1] [MUST] 0x4 - __le32 - s_blocks_count_lo - Total block count. (§Super Block)" | agrees | Without the 64-bit feature the block count is this field alone, 16 TiB at 4096-byte blocks; the format names `64bit` |
 | `standards/linux/short/linux-ext4-disk-layout.md` | Compliance Checklist | a contract requirement the format table rests on (64-bit block numbers) | "[LINUX-EXT4-DISK-LAYOUT-Super-14] [MUST] 0x80 - Enable a filesystem size of 2^64 blocks (INCOMPAT_64BIT). (§Super Block)" | agrees | The list names `64bit`, so the reserved area, about 8 TiB, is the bound that matters |
 | `docs/architecture/appliance/builder.md` | Decisions | `// Design:` page of `cmd_build.go`; a page this spec modifies | "JSON is kebab-case, matching the CLI rule." | agrees | The build gains a format and a Go check and no JSON; the page's injection steps gain the format and the quota step |
-| `docs/architecture/appliance/installer-initrd.md` | Traps | anchored to `cache.go` `initrdCacheVariant`, `initrdSourceFiles`; a page this spec modifies | "version, architecture, and a hash of a fixed source-file list" | departs | After phase 2 the hash covers the files of every package of the installer's import graph; the trap on build tags stays. See "Documents departed from" |
+| `docs/architecture/appliance/installer-initrd.md` | Traps | anchored to `cache.go` `initrdCacheVariant`, `initrdSourceFiles`; a page this spec modifies | "`initrdCacheVariant` keys on version, architecture, and a hash of the Go and embedded files of every package of this module that the installer's import graph names under the initrd's tag and target (falling back to version and architecture when the import graph cannot be read)." | agrees | Updated on disk (authorized by Thomas on 2026-12-21): `initrdSourceFiles` derives the hashed file set from `go list -deps` for `./cmd/ze-installer` under the initrd's tag and target; the trap on build tags stays |
 | `docs/architecture/appliance/kernel-profiles.md` | Go owns the guarantee | `// Design:` page of `kernelreq.go`; a page this spec modifies | "request both, and their two `kernel.require` manifests require them." | agrees | The two quota options are requested, required and in both floors. An option metadata checksums turn out to need (A-18) takes the same three places |
 | `docs/architecture/appliance/kernel-profiles.md` | Facts | a fact this design rests on | "The kernel's `config QUOTA` is a bool that selects `QUOTACTL`; `config QFMT_V2` is a tristate that depends on `QUOTA` and selects `QUOTA_TREE`; `config QUOTACTL` is a bool with no prompt and `default n`, so it is set only when an option selects it." | agrees | Why the two quota options are required and `QUOTACTL` is not |
 | `docs/architecture/appliance/kernel-profiles.md` | Facts | a fact this design rests on | "The emitted configuration of the arm64 runtime kernel cached on the owner's Mac holds `CONFIG_QUOTA=y`, `CONFIG_QFMT_V2=y`, `CONFIG_QUOTACTL=y` and `CONFIG_BLK_DEV_LOOP=y`." | agrees | The arm64 runtime kernel carries quota support and the loop device the fixtures attach |
 | `docs/architecture/appliance/kernel-profiles.md` | Facts | a fact this design rests on | "The emitted configuration of the amd64 runtime kernel cached on the Linux server holds `CONFIG_BLK_DEV_LOOP=y`, `CONFIG_BLK_DEV_NVME=y`, `CONFIG_BLK_DEV_SD=y`, `CONFIG_SATA_AHCI=y`, `CONFIG_IGC=m`, `CONFIG_EXT4_FS=y`, `CONFIG_QUOTA=y`, `CONFIG_QFMT_V2=y`, `CONFIG_QUOTACTL=y` and `CONFIG_CRC32=y`, and records `# CONFIG_IXGBE is not set`." | agrees | Both cached 7.3 runtime kernels resolve the options; the installer kernels are not read (A-9, A-18) |
 | `docs/architecture/appliance/build-artifacts.md` | The docker-host image cache | `// Design:` page of `cache.go`, `doctor_checks.go` | "The key covers the pins, the runtime kernel key and the source" | agrees | `internal/appliance/permformat` joins `digestRoots`, so a change of format builds a new entry (R-10) |
-| `docs/architecture/appliance/docker-host.md` | Building the image: `./le setup docker host build` | `// Design:` page of `perm.go`, `build.go`, `actions.go`; a page this spec modifies | "no superblock: gok formats it only where `mkfs.ext4` is on its PATH, which" | departs | No packer formats partition 4, and after phase 4 `formatPerm` formats every image with the shared definition (D-4, S1). See "Documents departed from" |
+| `docs/architecture/appliance/docker-host.md` | Building the image: `./le setup docker host build` | `// Design:` page of `perm.go`, `build.go`, `actions.go`; a page this spec modifies | "`/perm`, partition 4 of the image's GPT, is formatted by `formatPerm` on every image build. Because `tune2fs` has no offset option, `formatPerm` creates a sparse temporary file sized to whole 4096-byte blocks (rounding down past the 33-sector backup GPT), formats it with `permformat.FormatArgs()` (`mkfs.ext4`), applies `permformat.QuotaStepArgs()` (`tune2fs`), verifies the superblock with `ext4fs.ReadSuperblock` and `permformat.VerifySuperblock`, runs required `e2fsck -f -n`, and copies only non-zero 1 MiB chunks back at the partition offset from the GPT so the image stays sparse." | agrees | Updated on disk (authorized by Thomas on 2026-12-21): no packer formats partition 4, and `formatPerm` formats every image from `permformat` with required `e2fsck -f -n` (D-4, S1) |
 | `docs/architecture/appliance/ota-push.md` | Trap | anchored to `cmd_build.go` `buildOne`, `runGokBuild` | | silent | The paragraph is about the update token and TLS material a named build hands gokrazy; the format touches neither |
 | `docs/architecture/appliance/iso-installer.md` | Traps | anchored to `doctor_checks.go` `checkGrubBinary` | | silent | The paragraph is about the GRUB binary doctor reports; `checkE2fsprogs` gains two tools beside it and the GRUB check is unchanged |
 | `docs/architecture/appliance/gokrazy-build-pins.md` | Decisions | anchored to `cmd_build.go`, `actions.go` | | silent | No pin changes: the format touches neither a module pin nor the vendored packer |
@@ -662,3 +662,222 @@ The design rests on these facts, which nobody has verified; each is a row of `on
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+Landed across 9 commits on `main`:
+- `b2b4b471ec` — `docs,spec: record C-10 decision to format /perm at image build`
+- `3746b07801` — `appliance: derive initrd cache key from installer import graph`
+- `4e164b7928` — `appliance,ext4fs,setup: enforce perm format, metadata_csum and e2fsck`
+- `fa9f205970` — `docker-host,projquota: format lab /perm from permformat and test AC-4`
+- `f986767bb7` — `qemu,fixture: require enforced project-quota and test missing e2fsck`
+- `f49510c8a3` — `docker-host: round /perm size down to whole 4096-byte blocks`
+- `685d933f96` — `permformat,test,docs: fix inodes/group check, promote e2fsck CI`
+- `9d91fffb5d` — `docs: record AC-7 and A-18 QEMU proof results`
+- `9f9045b08d` — `permformat,ext4fixture,docker-host: fix review findings on perm format`
+
+Summary of behavior:
+- **Initrd cache key (`internal/appliance/cache.go`):** replaced fixed `initrdSourceDirs` list with `initrdSourceFiles` querying `go list -deps -json` for `./cmd/ze-installer` under the initrd target `GOOS`/`GOARCH`/build tags (including `ze_installer_fault` when `ze.initrd.fault` is set), falling back to version-arch when the graph cannot be read.
+- **Single format definition & superblock read (`internal/appliance/permformat/permformat.go`, `internal/core/ext4fs/superblock.go`):** added `metadata_csum` (never `uninit_bg`), `CheckTool` (`e2fsck`), and `VerifySuperblock` checking all format properties including rejecting `RO_COMPAT_GDT_CSUM` beside `RO_COMPAT_METADATA_CSUM` (`LINUX-EXT4-DISK-LAYOUT-Super-17`) and matching `mke2fs` inode-per-group distribution across partial last block groups with overflow-free ceiling division. Extended `ext4fs.ReadSuperblock` with `metadata_csum`, `gdt_csum`, reserved GDT blocks, journal inode, descriptor size, stored mount options, and project quota inode while continuing to read superblocks without `metadata_csum`.
+- **Appliance build formatter & required checks (`internal/appliance/cmd_build.go`, `diskverify.go`, `doctor_checks.go`, `internal/le/setup/tools.go`, `probes.go`):** moved `injectZeFS` onto `permformat.FormatArgs` and `permformat.QuotaStepArgs`, removed `-O ^metadata_csum`, required all four e2fsprogs tools (`mkfs.ext4`, `debugfs`, `tune2fs`, `e2fsck`), added `verifySuperblockProperties`, made `verifyE2fsck` fail naming `e2fsck` when absent, and added `tune2fs`/`e2fsck` to `checkE2fsprogs` and `./le setup` probes.
+- **Docker-host lab image formatter (`internal/le/setup/docker/host/perm.go`, `build.go`):** replaced plain `mkfs.ext4` and removed `hasExt4` skip; `formatPerm` now formats a sparse temporary file sized to whole 4096-byte blocks (rounding down past the 33-sector backup GPT) using `permformat.FormatArgs`/`QuotaStepArgs`, verifies via `ext4fs.ReadSuperblock` + `permformat.VerifySuperblock` + required `e2fsck -f -n`, and copies only non-zero 1 MiB chunks back sparsely. Added `internal/appliance/permformat` to `digestRoots`.
+- **Guest verification & fixtures (`internal/test/ext4fixture`, `internal/core/projquota/quota_integration_linux_test.go`, `internal/test/fixture/register_appliance_e2fsck.go`, `test/appliance/appliance-build-requires-e2fsck.ci`, `internal/le/test/qemu/install_storage_grow.go`):** added `ext4fixture.VerifyPermSuperblock`, delegated `verifyGuestPermSuperblock` to it, required strict `project-quota: "enforced"` in `storage-grow-qemu`, and promoted `test/appliance/appliance-build-requires-e2fsck.ci`.
+
+### Bugs Found/Fixed
+- Backup GPT 33-sector offset leaves 3072 trailing bytes on 64 GiB docker-host `/perm` partition; rounded down to whole `permformat.BlockSize` blocks (`f49510c8a3`), covered by `TestFormatPermRoundsDownTrailingSectors`.
+- Partial last block group in `mke2fs` produces 7552 instead of 8192 inodes/group on 944 MiB `/perm`; matched `mke2fs` distribution in `VerifySuperblock` (`685d933f96`), covered by `TestVerifySuperblockInodesPerGroupDistribution`.
+- `go env GOVERSION` absent in docker-host guest during `checkGokHost` in `appliance-build-requires-e2fsck.ci`; stubbed in `internal/test/fixture/register_appliance_e2fsck.go` (`685d933f96`).
+- Run 1 review findings (`rev-1` uint64 ceil overflow in `VerifySuperblock`, `rev-2` duplicate checks in `verifyGuestPermSuperblock`, `rev-3` missing zeroed-dest doc on `copySparseAt`, `rev-4` partial file leak in `createSparseFile`); all fixed in `9f9045b08d` and covered by `MaxUint64` regression test and `ext4fixture.VerifyPermSuperblock`.
+
+### Documentation Updates
+- `docs/architecture/appliance/on-device-installer.md` — recorded C-10 decision (`b2b4b471ec`), updated `Constraints the code does not state` for required `e2fsck` (`4e164b7928`), updated Facts rows for `permformat`, all three formatters, A-7, A-12, Proof 3 (`685d933f96`), and AC-7/A-18 (`9d91fffb5d`).
+- `docs/architecture/appliance/installer-initrd.md` — updated `Traps` for import-graph-derived initrd cache key (`3746b07801`).
+- `docs/architecture/appliance/docker-host.md` — updated step 5 for sparse `formatPerm` using `permformat` and required `e2fsck` (`685d933f96`).
+- `docs/architecture/appliance/builder.md` — updated image injection steps and source anchors (`685d933f96`).
+- `docs/architecture/testing/qemu-integration.md` — updated ext4 fixture documentation for `metadata_csum` (`685d933f96`).
+- `docs/guide/appliance.md` — documented e2fsprogs 1.43+ and all four required tools (`685d933f96`).
+- `standards/linux/short/linux-ext4-disk-layout.md` — updated `-Super-16` / `-Checksums-1` gap descriptions (`685d933f96`).
+- `website/changes/fragments/appliance-perm-format.md` — operator-facing news fragment written for closure commit A.
+- `./le doc check all` — 0 errors on files touched by this spec (see `Pre-Commit Verification` / closing agent report).
+
+### Deviations from Plan
+- **macOS host (A-8/A-12), arm64 installer kernel (A-9/A-18), and container-image `e2fsprogs` version checks:** this closure ran on Linux amd64; Linux amd64 proofs passed end-to-end. Non-Linux macOS build host, arm64 installer kernel, and container-image `mkfs.ext4 -V` checks were not run in this Linux session.
+- **No `ze_installer_fault` tag string in `initrdCacheVariant`:** retained existing design note in `docs/architecture/appliance/installer-initrd.md` (`Traps`); `initrdSourceFiles` includes `ze_installer_fault` when `ze.initrd.fault` is set.
+- **3 `departs` rows in `## Design documents`:** flipped to `agrees` quoting the exact updated text now on disk (authorized by Thomas on 2026-12-21 via "Update what you need"), bringing `departs` count to 0.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | `formatPerm` passed partition 4's byte size directly to `mkfs.ext4` assuming 4096-byte alignment | `gok` places partition 4 before the 33-sector backup GPT, leaving 3072 trailing bytes on a 64 GiB docker-host image | Proof 1 (`./le setup docker host build`) | Rounded `/perm` size down to whole `permformat.BlockSize` blocks (`f49510c8a3`), added `TestFormatPermRoundsDownTrailingSectors` |
+| assumption | `VerifySuperblock` assumed every block group holds `8192` inodes/group | Partial last block group in `mke2fs` distributes inodes across groups, yielding `7552` instead of `8192` on a 944 MiB appliance `/perm` | Proof 5 (`storage-grow-qemu`) | Matched `mke2fs` inode-per-group calculation in `VerifySuperblock` (`685d933f96`), added `TestVerifySuperblockInodesPerGroupDistribution` |
+| approach | Used `(x+y-1)/y` integer ceiling division in `VerifySuperblock` | `(x+y-1)` can overflow `uint64` near `math.MaxUint64` | Review Run 1 (`rev-1`, BLOCKER) | Switched to overflow-free ceiling division with `MaxUint64` regression test (`9f9045b08d`) |
+| assumption | `appliance-build-requires-e2fsck.ci` assumed `go env GOVERSION` is available inside Ze's docker-host guest | The guest lacks a Go toolchain so `checkGokHost` failed before reaching `missingE2FSToolsError` | Proof 4 (`test/appliance/appliance-build-requires-e2fsck.ci`) | Added a `go env GOVERSION` stub in `internal/test/fixture/register_appliance_e2fsck.go` (`685d933f96`) |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| One named ext4 format with `metadata_csum`, `project`/`quota`, stored `prjquota`, 256B inodes, 16384 B/inode, 64 MiB journal, reserved GDT | Done | `internal/appliance/permformat/permformat.go` | Shared by `injectZeFS`, `formatPerm`, and `ext4fixture.Make` |
+| Appliance build refuses missing property or missing `e2fsck` | Done | `internal/appliance/cmd_build.go`, `internal/appliance/diskverify.go` | `verifySuperblockProperties` + required `verifyE2fsck` |
+| Lab image `/perm` uses same format on every build (D-4, S1) | Done | `internal/le/setup/docker/host/perm.go`, `build.go` | `hasExt4` removed; `internal/appliance/permformat` in `digestRoots` |
+| Go code reads superblock properties, assigns project IDs, sets limits, reads usage | Done | `internal/core/ext4fs/superblock.go`, `internal/core/projquota/quota_linux.go` | Verified in guest Proof 3 (`task-1209`, `task-1470`) |
+| Both runtime and installer kernels require quota support | Done | `internal/appliance/kernelreq.go`, `deploy/kernel/{runtime,installer}/kernel.{config,require}` | Held by `TestKernelFloorsRequireQuota` |
+| Initrd cache key covers every package compiled into installer | Done | `internal/appliance/cache.go` `initrdSourceFiles` | `go list -deps -json` for `./cmd/ze-installer`; `initrdSourceDirs` deleted |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestInjectFormatsPersistentPartition`, `TestInjectedImagePassesStructuralCheck`, `TestVerifyRefusesMissingProperty`, `TestVerifyRefusesGroupDescriptorChecksum`, `TestVerifyRefusesABuildWithoutE2fsck`, `test/appliance/appliance-build-requires-e2fsck.ci` | Unit tests PASS (`internal/appliance` `293.924s`), CI test PASS (`6.4s`, `20261221T010034Z-685d933f96`) |
+| AC-2 | Done | `TestProjectQuotaRefusesWritePastLimit` in Proof 3 guest run (`task-1209`) | PASS on `metadata_csum` fixture in Ze 7.3 runtime kernel |
+| AC-3 | Done | `TestKernelFloorsRequireQuota` (`internal/appliance/kernelreq_test.go`, `TestKernelFloorsRequireQuota`) | Both floors, fragments, and require manifests verified |
+| AC-4 | Done | `TestGuestPersistentPartitionEnforcesProjectQuota` (`task-1209` and post-`rev-2` `task-1470`, `0.05s`) | PASS on docker-host image `d5dec0353792d504` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestReadSuperblockProperties` | Done | `internal/core/ext4fs/superblock_test.go`, `TestReadSuperblockProperties` | PASS (`internal/core/ext4fs` `1.030s`, guest Proof 3) |
+| `TestPermFormatDefinitionNamesEveryProperty` | Done | `internal/appliance/permformat/permformat_test.go`, `TestPermFormatDefinitionNamesEveryProperty` | PASS (`1.021s` after `rev-1`) |
+| `TestVerifySuperblockInodesPerGroupDistribution` | Done | `internal/appliance/permformat/permformat_test.go`, `TestVerifySuperblockInodesPerGroupDistribution` | Added in `685d933f96`, `MaxUint64` case in `9f9045b08d` |
+| `TestInjectFormatsPersistentPartition` | Done | `internal/appliance/cmd_build_test.go`, `TestInjectFormatsPersistentPartition` | PASS |
+| `TestInjectZeFSMkfsArgsPinned` | Done | `internal/appliance/cmd_build_test.go`, `TestInjectZeFSMkfsArgsPinned` | Updated to pin `permformat.FormatArgs` (`Weakening-approved` in `4e164b7928`) |
+| `TestVerifyRefusesMissingProperty` | Done | `internal/appliance/diskverify_test.go`, `TestVerifyRefusesMissingProperty` | PASS |
+| `TestVerifyRefusesGroupDescriptorChecksum` | Done | `internal/appliance/diskverify_test.go`, `TestVerifyRefusesGroupDescriptorChecksum` | PASS |
+| `TestVerifyRefusesABuildWithoutE2fsck` | Done | `internal/appliance/diskverify_test.go`, `TestVerifyRefusesABuildWithoutE2fsck` | Replaced skipped-check test (`Weakening-approved` in `4e164b7928`) |
+| `TestInjectedImagePassesStructuralCheck` | Done | `internal/appliance/cmd_build_test.go`, `TestInjectedImagePassesStructuralCheck` | PASS in `internal/appliance` (`293.924s`), proves A-7 |
+| `TestKernelFloorsRequireQuota` | Done | `internal/appliance/kernelreq_test.go`, `TestKernelFloorsRequireQuota` | PASS |
+| `TestInitrdCacheKeyCoversEveryImportedPackage` | Done | `internal/appliance/cmd_initrd_test.go`, `TestInitrdCacheKeyCoversEveryImportedPackage` | PASS |
+| `TestProjectQuotaRefusesWritePastLimit` | Done | `internal/core/projquota/quota_integration_linux_test.go`, `TestProjectQuotaRefusesWritePastLimit` | PASS in guest (`task-1209`, `task-1470`) |
+| `TestProjectQuotaEnableOnMountedFilesystem` | Done | `internal/core/projquota/quota_integration_linux_test.go`, `TestProjectQuotaEnableOnMountedFilesystem` | PASS in guest (`task-1209`, `task-1470`) |
+| `TestProjectQuotaStateWithoutFeature` | Done | `internal/core/projquota/quota_integration_linux_test.go`, `TestProjectQuotaStateWithoutFeature` | PASS in guest (`task-1209`, `task-1470`) |
+| `TestProjectQuotaStoredOptionEnforcesAtMount` | Done | `internal/core/projquota/quota_integration_linux_test.go`, `TestProjectQuotaStoredOptionEnforcesAtMount` | PASS in guest (`task-1209`, `task-1470`) |
+| `TestProjectQuotaRefusesBoundaries` | Done | `internal/core/projquota/quota_integration_linux_test.go`, `TestProjectQuotaRefusesBoundaries` | PASS in guest (`task-1209`, `task-1470`) |
+| `TestGuestPersistentPartitionEnforcesProjectQuota` | Done | `internal/core/projquota/quota_integration_linux_test.go`, `TestGuestPersistentPartitionEnforcesProjectQuota` | PASS in guest (`task-1209`, post-`rev-2` `task-1470` `0.05s`) |
+| `TestFormatPermGivesTheApplianceFormat` | Done | `internal/le/setup/docker/host/perm_test.go`, `TestFormatPermGivesTheApplianceFormat` | PASS (`15.967s` after `rev-4`) |
+| `TestFormatPermFormatsAnAlreadyFormattedPartition` | Done | `internal/le/setup/docker/host/perm_test.go`, `TestFormatPermFormatsAnAlreadyFormattedPartition` | PASS |
+| `TestFormatPermRefusesAResultWithoutAProperty` | Done | `internal/le/setup/docker/host/perm_test.go`, `TestFormatPermRefusesAResultWithoutAProperty` | PASS |
+| `TestFormatPermRefusesAHostWithoutE2fsck` | Done | `internal/le/setup/docker/host/perm_test.go`, `TestFormatPermRefusesAHostWithoutE2fsck` | PASS |
+| `TestFormatPermRoundsDownTrailingSectors` | Done | `internal/le/setup/docker/host/perm_test.go`, `TestFormatPermRoundsDownTrailingSectors` | Added in `f49510c8a3`, PASS |
+| `TestImageKeyCoversThePermFormat` | Done | `internal/le/setup/docker/host/build_digest_test.go`, `TestImageKeyCoversThePermFormat` | PASS (`1.164s`) |
+| `appliance-build-requires-e2fsck` | Done | `test/appliance/appliance-build-requires-e2fsck.ci` | PASS (`6.4s`, `20261221T010034Z-685d933f96`) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/appliance/permformat/permformat.go`, `permformat_test.go` | Done | Single format declaration + `VerifySuperblock` + tests |
+| `internal/core/ext4fs/superblock.go`, `superblock_test.go` | Done | Extended superblock fields + `TestReadSuperblockProperties` |
+| `internal/appliance/cmd_build.go`, `cmd_build_test.go` | Done | `injectZeFS` on `permformat`, 4 required e2fsprogs tools |
+| `internal/appliance/diskverify.go`, `diskverify_test.go` | Done | `verifySuperblockProperties` + required `verifyE2fsck` |
+| `internal/appliance/kernelreq.go`, `kernelreq_test.go` | Done | Quota floors verified by `TestKernelFloorsRequireQuota` |
+| `internal/appliance/cache.go`, `cmd_initrd_test.go` | Done | Import-graph `initrdSourceFiles` |
+| `internal/appliance/doctor_checks.go`, `internal/le/setup/tools.go`, `probes.go` | Done | `tune2fs` and `e2fsck` reported |
+| `internal/le/setup/docker/host/perm.go`, `perm_test.go`, `build.go`, `build_digest_test.go` | Done | Sparse `formatPerm` + `digestRoots` |
+| `internal/core/projquota/quota_integration_linux_test.go`, `internal/test/ext4fixture/fixture.go` | Done | `VerifyPermSuperblock` shared across guest checks |
+| `internal/test/fixture/register_appliance_e2fsck.go`, `test/appliance/appliance-build-requires-e2fsck.ci` | Done | Promoted CI refusal test |
+| `internal/le/test/qemu/install_storage_grow.go` | Done | Strict `project-quota: "enforced"` |
+| `standards/linux/short/linux-ext4-disk-layout.md` | Done | `-Super-16` / `-Checksums-1` gaps updated |
+| Appliance docs (7 pages) | Done | Updated across `b2b4b471ec`, `3746b07801`, `4e164b7928`, `685d933f96`, `9d91fffb5d` |
+
+### Audit Summary
+- **Total items:** 24 tests + 6 task requirements + 4 ACs
+- **Done:** All
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 3 `departs` rows updated to `agrees` matching landed docs; macOS/arm64/container-image e2fsprogs checks noted as not run on Linux amd64 host
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| One named persistent-partition format with `metadata_csum` shared by appliance build, lab image build, and guest fixtures | Unit + Functional + QEMU | `TestPermFormatDefinitionNamesEveryProperty`, `TestInjectFormatsPersistentPartition`, `TestInjectedImagePassesStructuralCheck` (`internal/appliance` `293.924s`), `TestFormatPermGivesTheApplianceFormat` (`15.967s`), `TestImageKeyCoversThePermFormat` (`1.164s`), `storage-grow-qemu` PASS (`192.2s`), `INSTALL-QEMU: PASS` (`3m56s`) |
+| Build refuses a result missing a property or a host missing `e2fsck` | Unit + Functional `.ci` | `TestVerifyRefusesMissingProperty`, `TestVerifyRefusesGroupDescriptorChecksum`, `TestVerifyRefusesABuildWithoutE2fsck`, `TestFormatPermRefusesAResultWithoutAProperty`, `TestFormatPermRefusesAHostWithoutE2fsck`, `test/appliance/appliance-build-requires-e2fsck.ci` PASS (`6.4s`) |
+| Kernel enforces ext4 project quota via stored `prjquota` mount option and Go leaf API | QEMU guest integration | Proof 3 (`task-1209`, `1m59s`, all 9 tests PASS incl. A-10 `354.624308ms`) and post-`rev-2` (`task-1470`, `2m7s`, all 6 `projquota.test` PASS incl. `TestGuestPersistentPartitionEnforcesProjectQuota (0.05s)`); `storage-grow-qemu` PASS (`192.2s`, strict `project-quota: "enforced"`) |
+| Both runtime and installer kernels carry quota support and amd64 installer mounts `metadata_csum` `/perm` | Unit + QEMU installer | `TestKernelFloorsRequireQuota`, `ZE_INSTALL_KERNEL=cache/installer-kernel/7.3-installer-amd64-qemu-qemu-6caf0d66-2a0808c1/Image ./le test qemu installer` (`INSTALL-QEMU: PASS`, `3m56s`) |
+| Lab docker-host image builds sparsely with the shared format (D-4, A-12 on Linux) | QEMU/Host build | `./le setup docker host build` PASS (`2m28s`, `d5dec0353792d504/docker-host.img`, `218M` allocated of `64G` virtual) |
+| Initrd cache key covers every package compiled by the installer | Unit | `TestInitrdCacheKeyCoversEveryImportedPackage` PASS |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All in-scope Linux amd64 requirements are implemented, verified, and reviewed CLEAN. Non-Linux macOS build host (A-8/A-12), arm64 installer kernel (A-9/A-18), and container-image `mkfs.ext4 -V` checks were not run in this Linux session; see Notes/Assumptions. | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | to be recorded by main thread via `./le spec review record spec appliance-perm-format` |
+| `./le spec review check` | pending main-thread record |
+| Rounds | 2 (Run 1 `26f619e1`: 1 BLOCKER + 3 ISSUEs; Run 2 `7d70615b`: CLEAN, 0 BLOCKER, 0 ISSUE) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, design-documents, style pass (`ze-go-style.md`), test weakening judge (`35c78595`) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| rev-1 | BLOCKER | `(x+y-1)/y` uint64 ceiling division overflow risk in `VerifySuperblock` | `internal/appliance/permformat/permformat.go` | `9f9045b08d` (overflow-free ceil division + `MaxUint64` regression test) |
+| rev-2 | ISSUE | Duplicate superblock checks in `verifyGuestPermSuperblock` | `internal/core/projquota/quota_integration_linux_test.go` | `9f9045b08d` (delegated to `ext4fixture.VerifyPermSuperblock`; approved by judge `35c78595`) |
+| rev-3 | ISSUE | Missing zeroed-destination precondition doc on `copySparseAt` | `internal/le/setup/docker/host/perm.go` | `9f9045b08d` |
+| rev-4 | ISSUE | Partial temp file leak on `Truncate`/`Close` failure in `createSparseFile` | `internal/le/setup/docker/host/perm.go` | `9f9045b08d` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/core/ext4fs/superblock_test.go` | Yes | `-rw-r--r-- 1 thomas thomas 9975 Dec 20 23:27 internal/core/ext4fs/superblock_test.go` |
+| `internal/appliance/permformat/permformat_test.go` | Yes | `-rw-r--r-- 1 thomas thomas 11832 Dec 21 01:14 internal/appliance/permformat/permformat_test.go` |
+| `internal/appliance/cmd_build.go` | Yes | `-rw-rw-r-- 1 thomas nogroup 31832 Dec 20 23:34 internal/appliance/cmd_build.go` |
+| `internal/appliance/diskverify.go` | Yes | `-rw-rw-r-- 1 thomas nogroup 7640 Dec 20 23:30 internal/appliance/diskverify.go` |
+| `internal/appliance/cache.go` | Yes | `-rw-rw-r-- 1 thomas nogroup 27953 Dec 20 23:22 internal/appliance/cache.go` |
+| `internal/le/setup/docker/host/perm.go` | Yes | `-rw-rw-r-- 1 thomas nogroup 9361 Dec 21 01:13 internal/le/setup/docker/host/perm.go` |
+| `internal/le/setup/docker/host/build.go` | Yes | `-rw-rw-r-- 1 thomas thomas 17607 Dec 21 00:50 internal/le/setup/docker/host/build.go` |
+| `internal/core/projquota/quota_integration_linux_test.go` | Yes | `-rw-rw-r-- 1 thomas nogroup 13339 Dec 21 01:16 internal/core/projquota/quota_integration_linux_test.go` |
+| `test/appliance/appliance-build-requires-e2fsck.ci` | Yes | `-rw-r--r-- 1 thomas thomas 1026 Dec 21 00:51 test/appliance/appliance-build-requires-e2fsck.ci` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Single `metadata_csum` definition, no `^metadata_csum` in formatters, required `e2fsck` refusal | `git grep` shows `metadata_csum` only in `permformat.go` (`features`, `requiredROCompatFeatures`) and tests; `internal/appliance` PASS (`293.924s`); `test/appliance/appliance-build-requires-e2fsck.ci` PASS (`6.4s`) |
+| AC-2 | Write past 1 MiB limit refused with `EDQUOT`, control folder writes 2 MiB | Proof 3 guest run (`task-1209`, `1m59s`, all 9 tests PASS incl. `TestProjectQuotaRefusesWritePastLimit`) |
+| AC-3 | Both kernel floors, fragments, and manifests hold `CONFIG_QUOTA` and `CONFIG_QFMT_V2` | `git grep` finds `CONFIG_QUOTA` and `CONFIG_QFMT_V2` in `deploy/kernel/installer/kernel.{config,require}`, `deploy/kernel/runtime/kernel.{config,require}`, and `internal/appliance/kernelreq.go` (`universalKernelRequirements`, `runtimeKernelRequirements`); `TestKernelFloorsRequireQuota` PASS |
+| AC-4 | Own-system guest `/perm` holds every property, `enforced`, refuses write past 1 MiB | Proof 3 (`task-1209`) and post-`rev-2` (`task-1470`, `2m7s`, `TestGuestPersistentPartitionEnforcesProjectQuota (0.05s)`) on `d5dec0353792d504/docker-host.img` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze appliance build` missing `e2fsck` refusal | `test/appliance/appliance-build-requires-e2fsck.ci` | Read file: runs `le test fixture appliance/build-requires-e2fsck`, asserts exit 0 and `OK: ze appliance build refused missing e2fsck`; PASS `6.4s` on `20261221T010034Z-685d933f96` |
+| `ze appliance build` + online resize + strict `project-quota: "enforced"` | `test/appliance/storage-grow-qemu.ci` | PASS `1/1` in `192.2s` on `20261221T010034Z-685d933f96` (`9d91fffb5d`) |
+| `./le test qemu installer` (`metadata_csum` `/perm` mount/write) | (QEMU action) | `ZE_INSTALL_KERNEL=cache/installer-kernel/7.3-installer-amd64-qemu-qemu-6caf0d66-2a0808c1/Image ./le test qemu installer` printed `INSTALL-QEMU: PASS` in `3m56s` |
+| `./le setup docker host build` -> guest `projquota.test` | (QEMU action) | Built `d5dec0353792d504/docker-host.img` (`2m28s`, `218M` / `64G`); guest tests PASS (`task-1209`, `task-1470`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-2 | confirmed (by kernel floors) | Both kernel floors require `CONFIG_QUOTA`/`CONFIG_QFMT_V2` (`TestKernelFloorsRequireQuota`); runtime kernel read-only-refusal behavior not separately forced |
+| A-3 | confirmed | Proof 3 (`task-1209`, `task-1470`) and `storage-grow-qemu` (`192.2s`, `project-quota: "enforced"`) on `metadata_csum` |
+| A-4 | confirmed | `TestProjectQuotaEnableOnMountedFilesystem` PASS on `metadata_csum` fixture (`task-1209`, `task-1470`) |
+| A-5 | confirmed (within reserved area) | `TestOnlineResizeGrowsMountedFilesystem` PASS in `354.624308ms` (`task-1209`) on `metadata_csum` (beyond 8 TiB remains outside test hardware) |
+| A-7 | confirmed | `TestInjectedImagePassesStructuralCheck` PASS in `internal/appliance` (`293.924s`) with host e2fsprogs 1.47.0 |
+| A-8 | confirmed (Linux build server) | Build server e2fsprogs 1.47.0 passed all 6 proofs; macOS build host (1.47.4) and container-image `mkfs.ext4 -V` not run in this Linux session |
+| A-9 | confirmed (amd64; arm64 not run) | amd64 installer kernel config holds both options; arm64 installer kernel build was not run in this Linux session |
+| A-12 | confirmed (Linux) | `./le setup docker host build` took `2m28s`, `218M` allocated of `64G` virtual; macOS host build was not run in this Linux session |
+| A-13 | broken (corrected) | On 7.3 `Q_XGETQSTATV` returns `ENOSYS` without quota feature; `Probe` reads superblock bits; `TestProjectQuotaStateWithoutFeature` PASS in `task-1209`/`task-1470` |
+| A-14 | confirmed | Source-verified + `TestReadSuperblockProperties` and `TestProjectQuotaStateWithoutFeature` PASS in `task-1209`/`task-1470` |
+| A-18 | confirmed (amd64; arm64 not run) | Runtime `task-1209`/`task-1470` + installer `INSTALL-QEMU: PASS` (`3m56s`) on amd64; arm64 installer kernel not run in this Linux session |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/architecture/appliance/on-device-installer.md` (C-10, required `e2fsck`, Facts rows) | `Constraints the code does not state`, `Design decisions`, and `Facts` rows match `permformat.go`, `cmd_build.go`, `diskverify.go`, `perm.go` | Yes |
+| `docs/architecture/appliance/installer-initrd.md` (`Traps`) | Matches `internal/appliance/cache.go` `initrdSourceFiles` | Yes |
+| `docs/architecture/appliance/docker-host.md` (step 5) | Matches `internal/le/setup/docker/host/perm.go` `formatPerm` | Yes |
+| `docs/architecture/appliance/builder.md` (image injection) | Matches `cmd_build.go` and `diskverify.go` anchors | Yes |
+| `docs/guide/appliance.md` (e2fsprogs 1.43+, 4 tools) | Matches `ResolveE2FSTool`, `missingE2FSToolsError`, `verifyE2fsck` | Yes |
+| `docs/architecture/testing/qemu-integration.md` (ext4 fixtures) | Matches `permformat` with `metadata_csum` | Yes |
+| `standards/linux/short/linux-ext4-disk-layout.md` (`-Super-16`, `-Checksums-1`) | Remaining gap scoped to `spec-onie-2-relative-partitions.md` | Yes |
+| `internal/appliance/doctor_checks.go`, `internal/le/setup/tools.go`, `probes.go` | Grep verified `checkE2fsprogs`, `tune2fs`, `e2fsck` | Yes |
+| Unchanged categories (config syntax, CLI, API/RPC, plugins, metrics) | No YANG, CLI flags, RPCs, plugins, or metrics changed; `git show --stat` across the 9 commits confirms | Yes |
