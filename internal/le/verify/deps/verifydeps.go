@@ -356,8 +356,8 @@ func skipUnitRaceChanged(plan Plan, report Report) (Report, int) {
 		return report, report.Code
 	}
 	report.Skipped = true
-	report.Reason = "no changed .go file since the green baseline, so no group carries a test to race"
-	gaterun.Note("No changed .go files since the green baseline -- skipping changed-group pass")
+	report.Reason = "no .go file of Ze's own changed since the green baseline, so no group carries a test to race"
+	gaterun.Note("No .go file of Ze's own changed since the green baseline -- skipping changed-group pass")
 	return report, 0
 }
 

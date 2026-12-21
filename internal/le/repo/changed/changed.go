@@ -193,11 +193,18 @@ func ignoredByGoTool(element string) bool {
 // groupFiles maps a changed file list onto the group table.
 //
 // The groups appear in TABLE order instead of file order. Thus, two runs over
-// one file set answer the same bytes.
+// one file set answer the same bytes. A vendored file selects nothing.
 func groupFiles(files []string) grouping {
 	hit := make(map[string]bool, len(groups))
 	dirs := make(map[string]bool)
 	for _, file := range files {
+		// A vendored file is not Ze's to test, as dependencyMoved also says:
+		// vendoring drops its tests, and a package written for another system
+		// (js, windows) answers no build here, so asking for it would refuse
+		// every change that adds a dependency.
+		if strings.HasPrefix(file, vendorPrefix) {
+			continue
+		}
 		group, mapped := groupOf(file)
 		if mapped {
 			hit[group.Name] = true

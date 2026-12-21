@@ -274,6 +274,28 @@ func TestADroppedDirectoryIsNamedRatherThanForgotten(t *testing.T) {
 	}
 }
 
+// A vendored file selects nothing and is never unresolved: vendoring drops its
+// tests, and a vendored package written for another system answers no build on
+// this host, so naming it would refuse every push that adds a dependency.
+func TestAVendoredFileSelectsNothing(t *testing.T) {
+	root := t.TempDir()
+	isolateSelection(t)
+	rec := &recorder{answers: anchoredAnswers(map[string]string{
+		unstagedQuery: "vendor/example.com/ws/internal/wsjs/wsjs_js.go\n",
+	})}
+
+	selection, err := Selector{Root: root, Run: rec.run}.Select()
+	if err != nil {
+		t.Fatalf("Select: %v", err)
+	}
+	if !selection.Empty() {
+		t.Fatalf("selection is %v, want empty", selection)
+	}
+	if len(selection.Unresolved) != 0 {
+		t.Fatalf("unresolved is %v, want none", selection.Unresolved)
+	}
+}
+
 // The contrast case: a directory the toolchain DOES answer leaves nothing
 // unresolved, so a caller reading Unresolved is reading a real drop.
 func TestAResolvedDirectoryLeavesNothingUnresolved(t *testing.T) {
