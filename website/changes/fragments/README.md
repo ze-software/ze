@@ -1,7 +1,7 @@
 # News fragments
 
 One file per change that operators see, written by the agent that made the
-change, at the moment it knows the facts. The weekly update and the release
+change, at the moment it knows the facts. The update report and the release
 notes start from these files. The site does not publish them: the changes
 pages are built from `website/changes/posts/` only
 (`changesSourceDirectory`, `internal/le/site/changes.go`), and the build
@@ -23,7 +23,7 @@ included, fails both sections, naming its path.
 
 A fragment records what its author believed when the change landed. It is
 never evidence. The weekly writer verifies every claim it uses at the
-producing function before it enters a post (`ai/skills/ze-weekly-update.md`,
+producing function before it enters a post (`ai/skills/ze-update-report.md`,
 Phase 1), and a claim that fails is dropped. Write what you checked, not what
 you hope.
 

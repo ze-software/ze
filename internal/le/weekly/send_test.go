@@ -237,7 +237,7 @@ func TestArchiveRecordsWhatLandedRatherThanTheSource(t *testing.T) {
 	var slept []time.Duration
 	p := poster(t, &recorder{}, &slept)
 
-	path, err := p.archive("2026-08-10", "2026-08-10 .. 2026-08-16", "**📅 Ze Weekly Update -- Week of 2026-08-10**", true)
+	path, err := p.archive("2026-08-10", "2026-08-10 .. 2026-08-16", "**📅 Ze Update -- Week of 2026-08-10**", true)
 	if err != nil {
 		t.Fatalf("archive: %v", err)
 	}
@@ -247,7 +247,7 @@ func TestArchiveRecordsWhatLandedRatherThanTheSource(t *testing.T) {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	want := "---\nposted: 2026-08-20\nchannel: ze-test\ncovers: 2026-08-10 .. 2026-08-16\n" +
-		"backfilled: true\n---\n\n**📅 Ze Weekly Update -- Week of 2026-08-10**\n"
+		"backfilled: true\n---\n\n**📅 Ze Update -- Week of 2026-08-10**\n"
 	if string(got) != want {
 		t.Errorf("archive =\n%q\nwant\n%q", got, want)
 	}

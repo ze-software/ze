@@ -71,7 +71,7 @@ var frontMatterRE = regexp.MustCompile(`(?s)\A---\n(.*?)\n---\n(.*)\z`)
 // headerLineRE matches the one line a date stamp is written into. It is
 // anchored to a whole line, so a mention of the header inside a paragraph is
 // left alone.
-var headerLineRE = regexp.MustCompile(`(?m)^\*\*📅 Ze Weekly Update\*\*$`)
+var headerLineRE = regexp.MustCompile(`(?m)^\*\*📅 Ze Update\*\*$`)
 
 // Post is one parsed weekly source file.
 type Post struct {
@@ -165,7 +165,7 @@ func ApplyDateStamp(body, covers string) (stamped string, headerFound bool) {
 
 	_, end, _ := strings.Cut(covers, "..")
 	var tb textbuf.Buffer
-	replacement := tb.Str("**📅 Ze Weekly Update -- ").Str(StartDate(covers)).Str(" to ").
+	replacement := tb.Str("**📅 Ze Update -- ").Str(StartDate(covers)).Str(" to ").
 		Str(firstField(trimSpace(end))).Str("**").String()
 
 	// Only the FIRST header is stamped: a body that carries the header line

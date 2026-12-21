@@ -41,13 +41,13 @@ qualify the path (for example, `/ze-explore internal/plugins/help`).
 | `/ze-fix-alloc <file:line>` | Convert a specific allocation to buffer-writing |
 | `/ze-extract <src> <dst> <symbols>` | Move Go symbols between files |
 | `/ze-hunt [path]` | Sweep the tree for recorded bug classes (silent fall-through, seqnum ordering, unenforced lock contracts, count-asserts) and triage each hit |
-| `/ze-weekly-update` | Draft the Zeledon weekly update, update gh-pages, and post the approved `ze-news` message |
+| `/ze-update-report` | Draft a customer-facing Zeledon update report, update gh-pages, and post the approved `ze-news` messages |
 
 <!-- source: ai/skills/ze-status.md -- Choose one view -->
 <!-- source: ai/skills/ze-review-deep.md -- Select agents -->
 <!-- source: ai/skills/ze-commit.md -- scoped commit workflow -->
 <!-- source: internal/le/commit/actions.go -- Answer -->
-<!-- source: ai/skills/ze-weekly-update.md -- weekly update drafting, site update, and Discord post workflow -->
+<!-- source: ai/skills/ze-update-report.md -- update report drafting, site update, and Discord post workflow -->
 
 ## Typical Workflows
 
@@ -72,14 +72,14 @@ qualify the path (for example, `/ze-explore internal/plugins/help`).
 /ze-commit                 -- prepare the commit
 ```
 
-### Publishing the weekly update
+### Publishing an update report
 
 ```
-/ze-weekly-update          -- draft from shipped work, update the website, then post after approval
+/ze-update-report          -- draft from shipped work, update the website, then post after approval
 ```
 
-The command owns the Discord approval gate, the Zeledon voice rules, the gh-pages regeneration path, and the homepage/feed checks.
-<!-- source: ai/skills/ze-weekly-update.md -- hard gates, publish phase, and site update phase -->
+The command owns the Discord approval gate, the Product Manager Zeledon voice rules, the gh-pages regeneration path, and the homepage/feed checks.
+<!-- source: ai/skills/ze-update-report.md -- hard gates, publish phase, and site update phase -->
 
 ### Reviewing changes
 

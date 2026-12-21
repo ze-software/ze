@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 func init() {
@@ -59,7 +61,9 @@ func leWeeklyAnswers(ctx context.Context) error {
 		{"1999-01-11", "1999-01-17"},
 	}
 	for _, week := range weeks {
-		body := fmt.Sprintf("---\ncovers: %s .. %s\n---\n\n**📅 Ze Weekly Update**\n\nWeek of %s.\n", week[0], week[1], week[0])
+		var tb textbuf.Buffer
+		body := tb.Str("---\ncovers: ").Str(week[0]).Str(" .. ").Str(week[1]).
+			Str("\n---\n\n**📅 Ze Update**\n\nWeek of ").Str(week[0]).Str(".\n").String()
 		name := filepath.Join(posts, week[0]+".md")
 		if err := os.WriteFile(name, []byte(body), 0o600); err != nil {
 			return fmt.Errorf("FAIL: writing %s: %w", name, err)

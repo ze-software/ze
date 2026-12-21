@@ -67,7 +67,7 @@ func writePost(t *testing.T, dir, start, end, body string) string {
 	return path
 }
 
-const shortBody = "**📅 Ze Weekly Update**\n\nOne short section."
+const shortBody = "**📅 Ze Update**\n\nOne short section."
 
 func TestPlanSendsNothing(t *testing.T) {
 	rec := &recorder{}

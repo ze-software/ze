@@ -74,7 +74,7 @@ func TestParseTextRemovesATerminalNoBreakSpace(t *testing.T) {
 }
 
 func TestParseTextRefusesAFileWithNoFrontMatter(t *testing.T) {
-	if _, err := ParseText("**📅 Ze Weekly Update**\n\nNo fence at all.\n"); !errors.Is(err, ErrNoFrontMatter) {
+	if _, err := ParseText("**📅 Ze Update**\n\nNo fence at all.\n"); !errors.Is(err, ErrNoFrontMatter) {
 		t.Fatalf("ParseText err = %v, want %v", err, ErrNoFrontMatter)
 	}
 }
@@ -191,7 +191,7 @@ func TestAWholeBoldLineIsASectionHeader(t *testing.T) {
 		line   string
 		header bool
 	}{
-		{"emoji heading", "**📅 Ze Weekly Update**", true},
+		{"emoji heading", "**📅 Ze Update**", true},
 		{"shortest possible heading", "**a**", true},
 		{"four stars is not a heading", "****", false},
 		{"bold word inside a sentence", "and **bold** here", false},
@@ -212,14 +212,14 @@ func TestAWholeBoldLineIsASectionHeader(t *testing.T) {
 // PREVENTS: a two-week update stamped "Week of <start>", which misstates the
 // second week.
 func TestApplyDateStampWritesTheCoveredRangeIntoTheHeader(t *testing.T) {
-	body := "**📅 Ze Weekly Update**\n\nSomething shipped."
+	body := "**📅 Ze Update**\n\nSomething shipped."
 
 	for _, tc := range []struct {
 		covers string
 		want   string
 	}{
-		{"2026-08-10 .. 2026-08-16", "**📅 Ze Weekly Update -- 2026-08-10 to 2026-08-16**\n\nSomething shipped."},
-		{"2026-10-26 .. 2026-11-09", "**📅 Ze Weekly Update -- 2026-10-26 to 2026-11-09**\n\nSomething shipped."},
+		{"2026-08-10 .. 2026-08-16", "**📅 Ze Update -- 2026-08-10 to 2026-08-16**\n\nSomething shipped."},
+		{"2026-10-26 .. 2026-11-09", "**📅 Ze Update -- 2026-10-26 to 2026-11-09**\n\nSomething shipped."},
 	} {
 		got, found := ApplyDateStamp(body, tc.covers)
 
@@ -233,7 +233,7 @@ func TestApplyDateStampWritesTheCoveredRangeIntoTheHeader(t *testing.T) {
 }
 
 func TestApplyDateStampStampsOnlyTheFirstHeader(t *testing.T) {
-	body := "**📅 Ze Weekly Update**\n\nquoted below\n\n**📅 Ze Weekly Update**"
+	body := "**📅 Ze Update**\n\nquoted below\n\n**📅 Ze Update**"
 
 	got, _ := ApplyDateStamp(body, "2026-08-10 .. 2026-08-16")
 

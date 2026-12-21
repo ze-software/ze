@@ -22,10 +22,10 @@ it in is acceptable and posting needs no setup. A 2026-06-28 session had removed
 (breaking posting); recovered from the `-Users-thomas-Unix` transcripts and restored.
 Do NOT strip the token out again without being asked.
 
-**Weekly updates:** written as "Zeledon" (third-person, no em dashes, no internal
-process/spec language). The style guide and archive live under
-`website/changes/discord/`; approved source posts live under
-`website/changes/posts/`. Follow the `ze-weekly-update` skill: draft, get
+**Update reports:** written as "Zeledon" (product-manager voice for the project,
+third-person, no em dashes, no internal process/spec language). The style guide
+and archive live under `website/changes/discord/`; approved source posts live
+under `website/changes/posts/`. Follow the `ze-update-report` skill: draft, get
 Thomas's approval, preview with `./le weekly publish source <post>`, then add `confirm`
 to post to `ze-news` and archive the exact text. The native producer is
 `internal/le/weekly`; it calls `~/Unix/bin/discord.sh` for the external transport

@@ -235,7 +235,7 @@ func (p *publisher) publish(file string, opts Options, force bool, resumeFrom in
 		stamped, headerFound := ApplyDateStamp(body, covers)
 		if !headerFound {
 			p.say(func(tb *textbuf.Buffer) {
-				tb.Str("warning: no '**📅 Ze Weekly Update**' header line found, " +
+				tb.Str("warning: no '**📅 Ze Update**' header line found, " +
 					"posting body unchanged (no date inserted)")
 			})
 		}

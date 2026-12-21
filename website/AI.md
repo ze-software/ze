@@ -184,7 +184,16 @@ producer of a published route is named in its claim in the build record,
 The run needs a full artifact this checkout built, and refuses with the
 command that makes one otherwise. It skips seeding, staging and the native
 surfaces: it publishes the command catalog, configuration tree and site facts
-the last full build wrote. The homepage review renders the current stylesheet
+the last full build wrote. The command equivalents review stages
+`data/command-equivalents.json` and updates the command counts from that map
+and the existing catalog. Each entry pairs one task with at most one live Ze
+command. Give each filtered view its own entry with the pipe stages in
+`ze`. Use `option` for a trailing optional keyword the task requires.
+Pair commands only when they perform the same action on the same object.
+For example, a process restart does not restart a named Ze plugin. Leave
+the vendor cell empty when there is no direct equivalent.
+Keep configuration statements and editor commands under `configuration`.
+The homepage review renders the current stylesheet
 and browser lab launcher into `assets/site.css` and `assets/router-lab.js`.
 It also stages the CLI editor and BGP monitor screenshots.
 It stages no lab image or SDK: the page loads the lab from the nightly site
@@ -512,6 +521,41 @@ With a `destination`, `./le site build` publishes the source as part of the
 artifact. The renderer strips front matter, converts the supported Markdown,
 applies the shared evidence and link passes, and writes the HTML destination
 beside its `index.md` mirror.
+
+The BGP, IGP and Network OS tables live in `data/comparisons/{bgp,igp,nos}.json`.
+Edit the matching JSON file to change a finding. Keep the surrounding
+explanation in `compare/<name>.md`. The docs producer expands
+`<!-- comparison:review -->` and one `<!-- comparison:<table-id> -->` per
+table before it renders HTML and Markdown. It writes a CSV next to the
+downloadable JSON. `internal/le/site/comparison.go` defines the input records.
+
+- `products` gives each implementation a name, default version and project
+  reference. `sources` maps stable keys to HTTPS URLs. Use the same keys for
+  Markdown reference links in the prose. An `example` on a feature describes
+  one implementation. It cannot substantiate a claim for another column.
+- A table lists its product keys in display order. Give each row a `feature`
+  and exactly one cell per key. Set `status` to Yes, No, Partial, Unclear,
+  Not checked or N/A. Use Detail for a description that needs more than a
+  verdict and Evidence for an appendix entry. Put the scope, limitation or
+  description in `qualification`. Write a pipe literally in JSON.
+- Cite a finding with `source` and date the review in `reviewed` (YYYY-MM-DD).
+  Override `version` in the cell if you checked a different revision. Update
+  the top-level review date when revising the page. The build rejects missing
+  cells, unknown sources and dated findings without evidence. It warns when
+  a finding is more than a year old.
+- `carried: true` identifies an older claim with no recorded review date.
+  Remove the flag when checking the claim. The build reports how many remain
+  and how many lack an individual citation. Filter the CSV on `review_state`
+  and `source_url` to find them. Leave unknown dates blank. Use Unclear when
+  the evidence is inconclusive and Not checked for work outside the review.
+
+In comparison matrices headed by Feature, AFI/SAFI or Step followed by Ze,
+only product columns use verdict symbols. Keep the verdict as the accessible
+name and preserve the qualification and links after it. Labels, notes,
+legends and evidence cells retain their full text. Show the actual review
+date separately from the software versions and the dates of measurements.
+The command index and detail pages use the vendor map's `updated` field.
+Change the date on a review, never on a rebuild.
 
 Column controls are progressive enhancement. A table remains complete when
 JavaScript is unavailable. With JavaScript, every table with at least two
@@ -859,7 +903,7 @@ website edit.
 | The RFC card carries a graph of each of its two percentages per day, under the percentage, drawn like the countdown's and the scenario boxes' graphs. The daily values are the RFC history file's (`data/rfc/history.json`, the `home.all` and `home.built` subjects of its view, each an `area` and a `line` path): a build that publishes none draws no graph and no empty frame, never a made-up line. Thomas's words, 2026-11-30 (voice-transcribed): "Mandatory RFC requirements proven, Go tests, End-to-end tests and Fuzz target should also have progress graphs"; then, told the daily RFC values did not exist yet, "I mean it is hard to build: do not do it"; then "you know what, do the percentage progress - it is hard but I want it" | Homepage RFC card | The `{rfc_graph_all}` and `{rfc_graph_built}` slots of `homeTemplate`, filled by `homeRFCShareGraphs` in `internal/le/site/home_rfc.go`; `.site-home .rfc-share-trend` in `website/assets/css/30-components.css` | `TestTheRFCCardGraphsEachPercentageOncePublished` |
 | Go tests, End-to-end tests and Fuzz targets each show their count over a progress graph of that count on each day since the quarter began, like the scenario boxes, with the change since the quarter began under it. The build derives the days from the committed history and counts each day's tree by the rule of the published counts (`InventoryFileOf` and `GoTestDeclarations`, `internal/le/test/health/inventory.go`, which the test-health inventory uses too), never a second rule. The graphs and the changes are values of the `view` section of `data/test-history.json`, placed through the existing `data-ze-history` markers. A test count has no target, so a card takes no completion color; a graph runs from its lowest day to its highest, and the sentence under the cards says so. Thomas's words, 2026-11-30 (voice-transcribed): "Mandatory RFC requirements proven, Go tests, End-to-end tests and Fuzz target should also have progress graphs" | Homepage test layer cards | The `{test_layers}` slot of `homeTemplate`, filled by `homeTestLayers`, `collectTestHistory`, `testViewOf` and `testLayersMarkup` in `internal/le/site/home_testlayers.go`; `countSparkline` in `internal/le/site/home_interop.go`; `#proof.index4-evidence .index4-test-trend` in `website/assets/css/30-components.css` | `TestEachTestLayerCardGraphsItsCount`, `TestTheTestHistoryCountsEachDayOfTheQuarter`, `TestATestGraphRunsFromItsLowestDayToItsHighest`, `TestTheInventoryCollectorCountsByTheExportedRule` |
 | The evidence cards sit as one set with the countdown and the scenario card: the RFC card, the scenario card and the three test layer cards share one surface (the countdown card's background, one border, one radius), no card holds a boxed card or panel, and the large figures step down in scale with their cards (the countdown's number, the scenario total, the two RFC percentages). Thomas's words, 2026-11-30 (voice-transcribed): "the size space need a review" | Homepage evidence section | The shared surface rule of `#proof.index4-evidence .index4-rfc-panel`, `.index4-scenario-panel` and `.index4-test-grid article`, and the three `.release-big` sizes, in `website/assets/css/30-components.css` | `TestTheEvidenceCardsAreOneSet` |
-| Pages that compare Ze with other implementations say near the top that AI generated the comparison, apologise for inaccuracies, and link to the Ze issue tracker for corrections. The project welcomes reports and corrects confirmed errors. Thomas requested this on 2026-12-03. | Compare landing page and detail pages | `website/compare/` and the canonical BGP comparison in `docs/comparison.md` | `TestComparisonPagesExplainAIGeneratedClaims` |
+| Pages that compare Ze with other implementations say near the top that AI generated the comparison, apologise for inaccuracies, and link to the Ze issue tracker for corrections. The project welcomes reports and corrects confirmed errors. Thomas requested this on 2026-12-03. | Compare landing page and detail pages | `website/compare/` and the technical notes in `docs/comparison.md` | `TestComparisonPagesExplainAIGeneratedClaims` |
 | Switching tabs in the homepage router lab guide ("BGP session" and sibling tabs) or management walkthrough must never change panel height or make the page jump | Homepage tabbed panels | Grid-stacked `#hero-lab-explanation [role="tabpanel"]` and visibility-hidden `.product-screen[aria-hidden="true"]` subgrid rules in `website/assets/css/30-components.css` | `TestHomepageRouterLabStartsOnClick` |
 | AI-assisted contributions are welcome, and recent, capable models are recommended. The preference is optional, and every contribution follows the same specification, testing, documentation and independent review requirements. Thomas approved the wording on 2026-11-15. `CONTRIBUTING.md` owns the exact wording and current model examples; website contribution pages link that policy and keep the examples there | Contribution policy and both website contribution pages | `CONTRIBUTING.md`, `website/contribute/contribute.md`, `website/contribute/guide.md` | `TestContributionAIPolicyPreservesOwnerApproval`, `TestContributionPagesPointToCanonicalAIPolicy` |
 | An idle countdown panel explains how to read the figures. Hovering, focusing or selecting a cell shows its details in that reserved space. Include implemented capabilities, known limits, indexed feature/test/interop coverage from `features/*.md`, remaining release spec bucket counts (never spec titles), and links to `/reference/feature-status/` and `#terminology`. On desktop, `.release-stats` is capped so the eyebrow "Specs to the first release · counting down" stays on one line without wrapping at "down". Thomas, 2026-12-17: asked for an overlay showing concrete implemented features so readers can decide if Ze does what they need, and to fix "down" wrapping. | Homepage countdown to the first release | `collectReleaseFeatures` in `internal/le/site/home_release.go`, `releaseViewCells` in `internal/le/site/home_release_view.go`, `initReleaseCellOverlays` in `website/assets/js/site.js`, `.release-cell-popover` and `.release-stats` in `website/assets/css/30-components.css` | `TestReleaseCellsCarryOverlayDataThroughHistoryMarkers`, `TestReleaseEyebrowDoesNotWrapAtDesktopWidth`, `TestReleaseCellOverlayOpensOnInteraction` |
@@ -1416,7 +1460,7 @@ The starting material is `changes/fragments/`: one file per change, written by
 the agent that closed a spec or fixed a defect operators see
 (`changes/fragments/README.md`). A fragment is a claim, never evidence, so
 every claim used in the post is verified at its producer first
-(`ai/skills/ze-weekly-update.md`, Phase 1). The site does not publish
+(`ai/skills/ze-update-report.md`, Phase 1). The site does not publish
 fragments: the changes pages are built from `changes/posts/` alone, and the
 build trims `changes/fragments/` from the artifact it deploys.
 <!-- source: internal/le/site/changes.go -- changesSourceDirectory -->
@@ -1448,7 +1492,7 @@ build trims `changes/fragments/` from the artifact it deploys.
    An owner-authorized in-progress update states its cutoff explicitly.
    Run `./le spec roadmap compare from <full-sha> to <full-sha>` and save both
    full commit IDs as `release-from:` and `release-to:` scalar front matter.
-   Read both required subgroups and the nice-to-have group.
+   Read both endpoints' declared categories, states, and diagnostics.
 
    **Keep progress claims bounded.** The report compares endpoints, so it
    cannot show items added and removed wholly between them. Explain additions,
@@ -1456,14 +1500,13 @@ build trims `changes/fragments/` from the artifact it deploys.
    at its source before calling any removed item delivered. Use a short
    release-progress paragraph and the [public roadmap](https://ze-software.net/project/roadmap/)
    link, with the phrase `release work items`. Keep planned capabilities and
-   workflow jargon out of the Discord body. Until owner
-   classification is resolved, describe the report as an inventory preview.
+   workflow jargon out of the Discord body.
 
    **Approve fixed prose.** Save the facts in this post's body before the
-   existing weekly dry run and show its exact messages for approval. Website
-   news and Discord consume that same body. Do not add live count tokens,
-   recollect on send, change transport, or send without the existing approval.
-   Preserve the RFC section, message budget, archive, and resume behavior.
+   dry run and show its exact messages for approval. Website news and Discord
+   consume that same body. Do not add live count tokens, recollect on send,
+   change transport, or send without approval. Preserve the RFC section,
+   message budget, archive, and resume behavior.
 
 1. **Check Features for drift.** Did the week ship something with no card
    yet? Add or edit its entry in `data/features.json`, naming the
@@ -1504,13 +1547,11 @@ build trims `changes/fragments/` from the artifact it deploys.
    report links. Also inspect the HTML's compact header, responsive grid and
    related navigation below the timeline. A build or site check without this
    review leaves website work pending.
-3. **Check Compare for drift.** Did the week close one of the
-   "Where Ze is behind today" gaps, or change a Yes/No/Partial cell? Edit
-   `../docs/comparison.md` first (the source of truth), then copy the
-   change into `compare/bgp.md` here (`compare/comparison.md` is a dispatch
-   page between the BGP and NOS comparisons, not a mirror). Bump the
-   `Last updated:` date in main's file when real content changes -- never
-   let the mirror carry content main doesn't also have.
+3. **Check Compare for drift.** Did the week close a gap or change a
+   finding? Update the affected record in `data/comparisons/` and the
+   explanation in `compare/`. Check the technical notes in
+   `../docs/comparison.md` and update their `Last updated:` date if they
+   change. The landing page in `compare/comparison.md` links the downloads.
 4. **Check Labs for drift.** Did the week add new interop/QEMU evidence
    substantial enough for its own lab page (see `labs/bgp-interop/` as the
    template)? A new lab also needs an entry in `data/nav.json`'s Labs
@@ -1518,11 +1559,18 @@ build trims `changes/fragments/` from the artifact it deploys.
 5. **Check Performance for drift.** Did `../docs/performance.md` get a
    fresh benchmark run this week? If so, update the headline stat-row on
    `performance/index.html` (Convergence/Throughput/Withdrawal) to match.
-6. **Run `./le site build`.** One command regenerates the website artifact,
-   including native page surfaces, assets, presentation activity, and
-   standalone talk bundles. It stages the result in `../gh-pages` and removes
-   source-only inputs before returning.
-7. **Check the artifact before calling it done.** Run `./le site check` to
-   verify the deployment boundary and Markdown mirrors in `../gh-pages`.
+6. **Refresh recorded statistics, then run `./le site build`.** Before a
+   publication build, run `./le site facts update`, `./le site history update`,
+   and `./le site rfc-data` (regardless of each recording's age), then run
+   `./le site build`. It regenerates the website artifact, including native
+   page surfaces, assets, presentation activity, and standalone talk bundles,
+   staging the result in `../gh-pages` and removing source-only inputs before
+   returning.
+7. **Check and verify the artifact before calling it done.** Run
+   `./le site check` to verify the deployment boundary and Markdown mirrors in
+   `../gh-pages`. Confirm `project/changes/<covers-start>/index.html`,
+   `project/changes/index.html`, `project/changes/feed.xml`, homepage
+   `Latest updates` cards (`home-summary:` and `homeTeasers` in
+   `internal/le/site/home.go`), and the Milestones page and mirror.
 8. **Never edit `talks/<slug>/` content** as part of this checklist. Those decks
    are historic snapshots frozen at the time they were given.

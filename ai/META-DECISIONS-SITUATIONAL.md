@@ -211,22 +211,29 @@ or a word the `./le` launcher consumes.
 ## Website design
 
 Read before: editing or publishing the website, its generator or CI, a blog
-post, weekly update/ze-news, README, published docs, or Ze demos, screenshots,
+post, update report/ze-news, README, published docs, or Ze demos, screenshots,
 or videos.
 
-- The weekly update is published about every two weeks, not on a calendar
+- The update report is published about every two weeks, not on a calendar
   week. Each one covers the commits from the previous update's `release-to`
-  to the branch tip when it is drafted, so its span varies. The website calls
-  each one an "update report"; the Discord post title, the command, the skill
-  and the archive files keep the "weekly" names. It has no fixed number of
-  messages: its length follows what operators need to know, each item written
-  in plain words, with a configuration example in a block of its own. Discord
-  limits how fast messages can be posted, which the posting tool handles and
-  a partial send resumes from; that limit is never a reason to leave out what
-  needs saying.
-- The update report is written in Thomas's tone, under the project's name: it
-  reads as he would write it, never as a model's prose
-  (`website/changes/discord/STYLE.md`, "Identity & voice").
+  to the branch tip when it is drafted, so its span varies. The skill is
+  `/ze-update-report` (`ai/skills/ze-update-report.md`), the website calls
+  each one an "update report", and the Discord post title is
+  `**📅 Ze Update**`. The internal `./le weekly` command and existing
+  `*-weekly.md` archive files keep their names. It has no fixed number of
+  messages: its length follows what operators need to know, with focused
+  configuration or CLI examples in blocks of their own. Discord limits how
+  fast messages can be posted, which the posting tool handles and a partial
+  send resumes from; that limit is never a reason to leave out what needs
+  saying.
+- The update report is written in Thomas's tone, under the project's name,
+  with Zeledon speaking like a product manager presenting features and changes
+  to customers and operators: direct, confident UK English with no hype, no
+  AI tells, and no internal process jargon
+  (`website/changes/discord/STYLE.md`, "Identity & voice"). Reports lead with
+  headline features and customer value, followed by security and fixes, a
+  concise "Changes to check" section for people testing `main`, and RFC
+  compliance and roadmap progress.
 - The update report's RFC section gives its figures as percentages, in plain
   words, and gives two of them, each saying what it counts: the share of all
   the MUSTs of the RFCs Ze implements whose test was seen to fail with the
@@ -321,7 +328,7 @@ or videos.
   the RFC check to render a page. It regenerates the file only when the file
   is more than a week old; a command regenerates it on demand, so Thomas
   can update it when he needs to. Preparing the site for publication,
-  including producing the weekly update, always regenerates the file,
+  including producing an update report, always regenerates the file,
   whatever its age, and regenerates the site from it:
   by timing the file can be slightly under a week old then, and the update
   must not publish RFC data that old. The week is measured from the time the
