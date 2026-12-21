@@ -1,5 +1,8 @@
-//go:build linux
+//go:build integration && linux
 
+// The integration tag: the test opens /dev/ppp, which needs a host grant
+// (`ppp-access`) that a user namespace does not give.
+//
 // Design: docs/architecture/l2tp/bng-5-pppoe.md -- the kernel socket a PPPoE session runs on
 // Related: kernel_linux.go -- pppoeCreate
 package pppoe
