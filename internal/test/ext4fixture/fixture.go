@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 
 	"github.com/ze-software/ze/internal/appliance/permformat"
+	"github.com/ze-software/ze/internal/core/ext4fs"
 )
 
 // DirEnv names the variable that holds the absolute directory of the
@@ -69,6 +70,13 @@ func recipes() map[Fixture][]string {
 		PermFormatNoMountOption: permformat.QuotaFeatureArgs(),
 		FormatStepOnly:          nil,
 	}
+}
+
+// VerifyPermSuperblock checks that sb holds every property required by the
+// shared persistent-partition format definition (permformat.VerifySuperblock),
+// keeping core leaf test packages free of a direct permformat import.
+func VerifyPermSuperblock(sb ext4fs.Superblock) error {
+	return permformat.VerifySuperblock(sb)
 }
 
 // Make writes every fixture into dir, with formatTool (mkfs.ext4) and

@@ -137,16 +137,22 @@ func permPartition(image string) (partitionSpan, error) {
 }
 
 // createSparseFile creates path with mode 0600 and truncates it to size bytes.
+// On failure after creating the file, it removes path so no temporary file leaks.
 func createSparseFile(path string, size int64) error {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0o600) //nolint:gosec // build-controlled temporary file
 	if err != nil {
 		return err
 	}
 	if err := file.Truncate(size); err != nil {
-		file.Close() //nolint:errcheck,gosec // the truncate error is the one reported
+		file.Close()        //nolint:errcheck,gosec // the truncate error is the one reported
+		_ = os.Remove(path) //nolint:errcheck // best-effort cleanup of failed temp file
 		return err
 	}
-	return file.Close()
+	if err := file.Close(); err != nil {
+		_ = os.Remove(path) //nolint:errcheck // best-effort cleanup of failed temp file
+		return err
+	}
+	return nil
 }
 
 // verifyPermSuperblock reads the ext4 superblock at the start of path and
@@ -166,6 +172,8 @@ func verifyPermSuperblock(path string) error {
 
 // copySparseAt writes only non-zero chunks of srcPath into dstPath starting at
 // dstOffset, keeping all-zero runs as sparse holes in dstPath.
+// Caller MUST pass a zeroed (freshly allocated sparse) destination span: zero
+// chunks in srcPath are skipped rather than overwriting non-zero destination bytes.
 func copySparseAt(srcPath, dstPath string, dstOffset, expectedSize int64) error {
 	src, err := os.Open(srcPath) //nolint:gosec // temporary file created by formatPerm
 	if err != nil {

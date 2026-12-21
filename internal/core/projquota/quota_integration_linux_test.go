@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
@@ -191,7 +190,9 @@ func TestGuestPersistentPartitionEnforcesProjectQuota(t *testing.T) {
 	const permDir = "/perm"
 	device := permMountDevice(t, permDir)
 	sb := readSuperblock(t, device)
-	verifyGuestPermSuperblock(t, sb)
+	if err := ext4fixture.VerifyPermSuperblock(sb); err != nil {
+		t.Fatalf("AC-4 broken: /perm superblock failed VerifyPermSuperblock: %v", err)
+	}
 
 	if got := projquota.Probe(permDir); got.State != projquota.StateEnforced {
 		t.Fatalf("AC-4 broken: /perm project quota reads %s (%s), want enforced with no caller step", got.State, got.Reason)
@@ -236,64 +237,6 @@ func permMountDevice(t *testing.T, mountPoint string) string {
 	}
 	t.Fatalf("mount point %s not found in /proc/mounts", mountPoint)
 	return ""
-}
-
-func verifyGuestPermSuperblock(t *testing.T, sb ext4fs.Superblock) {
-	t.Helper()
-	const (
-		wantBlockSize     = 4096
-		wantInodeSize     = 256
-		wantBytesPerInode = 16384
-		wantMountOpt      = "prjquota"
-		wantCompat        = ext4fs.CompatHasJournal | ext4fs.CompatExtAttr | ext4fs.CompatResizeInode | ext4fs.CompatDirIndex
-		wantIncompat      = ext4fs.IncompatFiletype | ext4fs.IncompatExtents | ext4fs.Incompat64Bit | ext4fs.IncompatFlexBG
-		wantROCompat      = ext4fs.ROCompatSparseSuper | ext4fs.ROCompatLargeFile | ext4fs.ROCompatHugeFile |
-			ext4fs.ROCompatDirNlink | ext4fs.ROCompatExtraIsize | ext4fs.ROCompatQuota |
-			ext4fs.ROCompatMetadataCsum | ext4fs.ROCompatProject
-	)
-	if sb.BlockSize != wantBlockSize {
-		t.Errorf("BlockSize = %d, want %d", sb.BlockSize, wantBlockSize)
-	}
-	if sb.InodeSize != wantInodeSize {
-		t.Errorf("InodeSize = %d, want %d", sb.InodeSize, wantInodeSize)
-	}
-	if sb.FeatureCompat&wantCompat != wantCompat {
-		t.Errorf("FeatureCompat = %#x, missing bits from %#x", sb.FeatureCompat, wantCompat)
-	}
-	if sb.FeatureIncompat&wantIncompat != wantIncompat {
-		t.Errorf("FeatureIncompat = %#x, missing bits from %#x", sb.FeatureIncompat, wantIncompat)
-	}
-	if sb.FeatureROCompat&wantROCompat != wantROCompat {
-		t.Errorf("FeatureROCompat = %#x, missing bits from %#x", sb.FeatureROCompat, wantROCompat)
-	}
-	if sb.GDTCsumFeature {
-		t.Errorf("GDTCsumFeature is set beside MetadataCsumFeature")
-	}
-	if sb.ReservedGDTBlocks == 0 {
-		t.Error("ReservedGDTBlocks = 0, want > 0")
-	}
-	if sb.JournalInum == 0 {
-		t.Error("JournalInum = 0, want != 0")
-	}
-	if sb.ProjectQuotaInum == 0 {
-		t.Error("ProjectQuotaInum = 0, want != 0")
-	}
-	if sb.BlockCount == 0 || sb.BlocksPerGroup == 0 || sb.InodesPerGroup == 0 {
-		t.Errorf("BlockCount=%d BlocksPerGroup=%d InodesPerGroup=%d, want all > 0", sb.BlockCount, sb.BlocksPerGroup, sb.InodesPerGroup)
-	} else {
-		groups := (sb.BlockCount + uint64(sb.BlocksPerGroup) - 1) / uint64(sb.BlocksPerGroup)
-		blocksPerInode := uint64(wantBytesPerInode) / uint64(sb.BlockSize)
-		inodesPerBlock := uint64(sb.BlockSize) / uint64(sb.InodeSize)
-		wantTotal := (sb.BlockCount + blocksPerInode - 1) / blocksPerInode
-		perGroup := (wantTotal + groups - 1) / groups
-		want := ((perGroup + inodesPerBlock - 1) / inodesPerBlock) * inodesPerBlock
-		if uint64(sb.InodesPerGroup) != want {
-			t.Errorf("InodesPerGroup = %d, want %d for %d bytes/inode", sb.InodesPerGroup, want, wantBytesPerInode)
-		}
-	}
-	if !slices.Contains(strings.Split(sb.MountOpts, ","), wantMountOpt) {
-		t.Errorf("MountOpts = %q, want %q", sb.MountOpts, wantMountOpt)
-	}
 }
 
 func readSuperblock(t *testing.T, device string) ext4fs.Superblock {

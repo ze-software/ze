@@ -4,6 +4,7 @@
 package permformat
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -330,6 +331,14 @@ func TestVerifySuperblockInodesPerGroupDistribution(t *testing.T) {
 		sb.BlockCount = 0
 		if err := VerifySuperblock(sb); err == nil || !strings.Contains(err.Error(), "block count") {
 			t.Fatalf("VerifySuperblock(BlockCount=0) = %v, want block count error", err)
+		}
+	})
+	t.Run("max uint64 block count does not panic", func(t *testing.T) {
+		sb := validSuperblock()
+		sb.BlockCount = math.MaxUint64
+		sb.InodesPerGroup = 4096
+		if err := VerifySuperblock(sb); err == nil || !strings.Contains(err.Error(), "inodes per group") {
+			t.Fatalf("VerifySuperblock(BlockCount=MaxUint64, InodesPerGroup=4096) = %v, want inodes per group error", err)
 		}
 	})
 }
