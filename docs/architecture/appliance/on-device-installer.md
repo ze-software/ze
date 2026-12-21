@@ -13,18 +13,33 @@ reimplementing the logic in shell.
 <!-- source: internal/install/disk/cmdline.go -- kernel cmdline parsing -->
 <!-- source: internal/install/disk/network.go -- network fallback -->
 
-**Today both modes write the whole image over the target disk.** PXE mode
-streams the image from the server and ISO mode copies it from the medium, each
-into the disk device from its first byte. The image holds all four partitions,
-the persistent one included, so an install over a finished Ze install replaces
-its persistent partition with the image's, and no step before the write reads
-the partition it replaces or asks the operator. The
-rows of "Design decisions" forbid that: every Ze installer keeps a persistent
-partition it can use, tells the operator before any reformat, and installs the
-A/B layout. The code does not follow them yet.
+**Both modes judge the target disk before any write.** On a finished Ze install
+whose persistent partition proves itself whole (`metadata_csum` with a matching
+CRC32C checksum), they update the disk in place: they stream the image once
+through `gptdisk.UpdatePlan` and `gptdisk.Perform`, write only the boot
+partition (with the run's boot ID), both root slots, and the re-targeted first
+440 bytes of MBR boot code (after SHA-256 verification), and never mount, grow,
+or write partition 4. A usable run read from the backup GPT beside a torn
+primary header is repaired first through `gptdisk.RewritePrimaryFromBackup` and
+re-judged before updating. On a disk whose persistent partition cannot be used,
+they say why and reformat only according to `ze.reformat` (`accept`, `refuse`,
+or `ask`, declared once in `internal/core/installarg`; ISO defaults to `ask`
+and prompts `[y/N]` only on an interactive TTY while non-interactive `ask`
+refuses immediately without hanging; PXE and omitted kernel lines default to
+`refuse`). On a blank disk, a lone boot partition left by an uninstall, or an
+accepted reformat, the whole-image writer holds the persistent superblock
+sector back behind an in-progress mark (`gptdisk.BuildMark`) until EOF, SHA-256
+verification, and a sync. Before every whole-image action, under every answer,
+the ONIE guard checks GPT entry arrays (`gptdisk.ScanGPTEntries`) and MSDOS
+partition volume labels (`ext4fs.Superblock.VolumeName`) and refuses to write
+over `ONIE-BOOT`, `-DIAG`, unreadable non-ext MSDOS partitions, unreadable
+GPTs, or failed sector reads, naming the ONIE installer.
 <!-- source: internal/install/disk/run.go -- runHTTP, runISO -->
-<!-- source: internal/core/fetch/fetch.go -- ToDisk, doToDisk -->
-<!-- source: internal/install/disk/iso.go -- localImageToDisk, copyFileToDisk, decompressGzToDisk -->
+<!-- source: internal/install/disk/judge.go -- judgeDisk, checkONIEBeforeWholeImage, checkMSDOSRecordsForONIE, writeWholeImageFromStream, updateFromStream -->
+<!-- source: internal/install/disk/prompt_linux.go -- sysPromptReformat, parsePromptAnswer -->
+<!-- source: internal/core/installarg/installarg.go -- Param, Mode, Parse, ParseFlag, ToReformatAnswer, FormatCmdline -->
+<!-- source: internal/core/fetch/fetch.go -- Stream, ToDisk, ErrNoRetry -->
+<!-- source: internal/install/disk/iso.go -- streamLocalImage, localImageToDisk -->
 
 **The image URL never reaches the console as the operator typed it.** A private
 mirror is reached with `https://user:password@host/`, and the installer prints
@@ -132,7 +147,11 @@ reachable but unprovisioned state, gated on `ze.gokrazy.enabled`.
   store path stops installation rather than being overwritten.
 
 <!-- source: internal/install/disk/system.go -- mountInjectDB, bakedSeedPresent -->
-- After the image is written, both modes run two growth steps. The partition
+- After a whole-image write (first install, resumed first install, or accepted
+  reformat), both modes run two growth steps. An in-place update over a
+  finished Ze install never calls either growth step and never mounts the kept
+  persistent partition (leaving a smaller kept partition for `ze doctor` and
+  `request system storage grow`). The partition
   table is extended before the kernel rereads it. The filesystem of the
   persistent partition is then resized while it is mounted: inside the seed
   mount in PXE mode, and in a mount of its own in ISO mode, which has no seed
