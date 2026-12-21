@@ -5,6 +5,7 @@
 package sampling
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/mdlayher/genetlink"
@@ -17,6 +18,8 @@ const psampleFamilyName = "psample"
 type PsampleReader struct {
 	conn   *genetlink.Conn
 	family genetlink.Family
+	// pending holds the messages of the last receive that Read has not returned.
+	pending []genetlink.Message
 }
 
 // NewPsampleReader connects to the psample generic netlink family and
@@ -64,21 +67,31 @@ func NewPsampleReader() (*PsampleReader, error) {
 
 // Read blocks until a psample message arrives and returns the parsed
 // SampledPacket. The returned Header slice is a copy owned by the caller.
+// A message Ze cannot parse is an error that names the cause; it costs only
+// itself, and the next Read returns the message after it. One goroutine reads.
 func (r *PsampleReader) Read() (SampledPacket, error) {
-	msgs, _, err := r.conn.Receive()
-	if err != nil {
-		return SampledPacket{}, fmt.Errorf("psample: receive: %w", err)
-	}
-
-	for _, msg := range msgs {
-		pkt, parseErr := parsePsampleMessage(msg.Data)
-		if parseErr != nil {
-			continue
+	for len(r.pending) == 0 {
+		msgs, _, err := r.conn.Receive()
+		if err != nil {
+			return SampledPacket{}, fmt.Errorf("psample: receive: %w", err)
 		}
-		return pkt, nil
+		r.pending = msgs
 	}
 
-	return SampledPacket{}, fmt.Errorf("psample: no valid sample in batch of %d messages", len(msgs))
+	msg := r.pending[0]
+	r.pending = r.pending[1:]
+	pkt, err := parsePsampleMessage(msg.Data)
+	if err != nil {
+		return SampledPacket{}, fmt.Errorf("psample: parse sample: %w", err)
+	}
+	// Linux writes both in every sample, and neither is ever zero.
+	if pkt.Rate == 0 {
+		return SampledPacket{}, errors.New("psample: the sample has no sampling rate")
+	}
+	if pkt.OrigSize == 0 {
+		return SampledPacket{}, errors.New("psample: the sample has no original packet size")
+	}
+	return pkt, nil
 }
 
 // Close shuts down the genetlink connection.

@@ -71,6 +71,50 @@ of statistical convergence or independence of the kernel's random draws.
 <!-- source: internal/plugins/flowexport/sampling/tc_linux.go -- buildSampleFilter -->
 <!-- source: internal/plugins/flowexport/sampling/tc_sflow_v5_linux_test.go -- TestSampleFilterKernelLifecycle -->
 
+Ze reads four attributes of a psample message. Linux numbers them from zero in
+`include/uapi/linux/psample.h`, and `psample_sample_packet` sets their widths:
+
+| Attribute | Number | Width |
+|-----------|--------|-------|
+| `PSAMPLE_ATTR_IIFINDEX` | 0 | 2 octets, absent when Linux knows no ingress interface |
+| `PSAMPLE_ATTR_ORIGSIZE` | 2 | 4 octets |
+| `PSAMPLE_ATTR_SAMPLE_RATE` | 5 | 4 octets |
+| `PSAMPLE_ATTR_DATA` | 6 | the sampled octets, at most `trunc-size` |
+
+The parser tests build their messages from these numbers and not from Ze's
+constants, so a wrong constant fails them. `decodeIfIndex` also accepts an ifindex
+of four octets, for a kernel that widens it. A sample taken on an interface whose
+index is above 65535 carries only the low 16 bits of that index.
+
+`PsampleReader.Read` refuses a sample with no sampling rate or no original packet
+size. Linux writes both in every sample and neither is ever zero, so a zero means
+Ze did not find the attribute, and a collector would compute wrong traffic from
+it. A refused sample, like a message that does not parse, costs only itself:
+`Read` returns the cause, and the next call returns the message after it.
+<!-- source: internal/plugins/flowexport/sampling/psample_linux.go -- PsampleReader.Read -->
+
+`samplingWorker` warns of the first failed read under
+`doctor-flowexport-sample-read-failed`, and raises the same code as an error event
+on the report bus (`ze show errors`). It counts the failures after that and tells
+them, with the last cause, in one warning a minute later at the earliest. It looks
+for a warning that is due after each read that returns, failed or not, and it
+tells what is left when it stops. A burst followed by no sample at all is
+therefore told whole only at the next read or at the stop. After ten failures in a
+row the worker waits 100 ms before each further read.
+<!-- source: internal/plugins/flowexport/sampling_worker.go -- samplingWorker.run, readFailures -->
+<!-- test: internal/plugins/flowexport/sampling_worker_read_test.go TestSamplingWorkerTellsABurstAfterASuccessfulRead -->
+<!-- test: internal/plugins/flowexport/sampling_worker_read_test.go TestSamplingWorkerTellsTheRestWhenItStops -->
+
+`TestSampledHeaderHoldsTheFrameAndNothingAfterIt`
+runs from the filter to the datagram in a namespace: it samples a frame on a veth
+link, reads it with `PsampleReader`, encodes it, and compares the exported header
+with the frame that was sent. It does not run `samplingWorker`. No test shows a
+NIC removing the frame check sequence: a veth pair carries none, so the four
+octets Ze adds for it rest on the NIC driver removing them before Linux samples
+the frame.
+<!-- source: internal/plugins/flowexport/sampling/psample.go -- parsePsampleMessage, decodeIfIndex -->
+<!-- source: internal/plugins/flowexport/sampling/sflow_v5_stripped_integration_linux_test.go -- TestSampledHeaderHoldsTheFrameAndNothingAfterIt -->
+
 ## BGP enrichment reads the typed best-change event
 
 <!-- source: internal/plugins/flowexport/enrichbgp.go -- bgpEnrichBuilder, applyBatch -->

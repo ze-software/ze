@@ -10,6 +10,7 @@ const (
 	codeDoctorFlowexportConntrackKernelUnknown      = "doctor-flowexport-conntrack-kernel-unknown"
 	codeDoctorFlowexportConntrackDestroyUnavailable = "doctor-flowexport-conntrack-destroy-unavailable"
 	codeDoctorFlowexportSamplingTeardownFailed      = "doctor-flowexport-sampling-teardown-failed"
+	codeDoctorFlowexportSampleReadFailed            = "doctor-flowexport-sample-read-failed"
 	codeDoctorFlowexportBootClockUnread             = "doctor-flowexport-boot-clock-unread"
 
 	exampleDoctorJSON     = "ze doctor '|' json"
@@ -53,6 +54,12 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Examples:    []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorFlowexportSamplingTeardownFailed},
 	},
 	{
+		Code:        codeDoctorFlowexportSampleReadFailed,
+		Title:       "flow-export could not read packet samples from Linux",
+		Description: "flow-export reads the packets Linux samples from the psample netlink group, and one or more reads failed, so sFlow collectors did not receive the samples those reads held. The message carries the last cause. If it is \"no buffer space available\", Linux took samples faster than Ze read them: raise the sampling rate value (flow-export sampling interface <name> rate) so that Linux takes fewer. For any other cause, report it to the Ze project with the kernel version.",
+		Examples:    []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorFlowexportSampleReadFailed},
+	},
+	{
 		Code:        codeDoctorFlowexportBootClockUnread,
 		Title:       "flow-export cannot read the host boot clock",
 		Description: "flow-export counts NetFlow v9 sysUpTime, its FIRST_SWITCHED and LAST_SWITCHED, and the sFlow v5 datagram uptime from the host's boot, read from Linux CLOCK_BOOTTIME (RFC 3954 Section 5.1, sFlow v5 Section 5). The clock could not be read, which happens on every platform but Linux, so the exporter counts from its own start instead and the uptime a collector sees restarts at every config reload and daemon restart. Run Ze on Linux, where CLOCK_BOOTTIME has been available since Linux 2.6.39.",
@@ -64,6 +71,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 var doctorEventCodes = []diagnostic.EventCode{
 	{Code: codeDoctorFlowexportConntrackDestroyUnavailable},
 	{Code: codeDoctorFlowexportSamplingTeardownFailed},
+	{Code: codeDoctorFlowexportSampleReadFailed},
 }
 
 func init() {

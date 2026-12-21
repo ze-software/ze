@@ -11,9 +11,9 @@ import "testing"
 
 func TestParsePsampleMessageUnknownAttr(t *testing.T) {
 	var buf []byte
-	// An attribute type outside the handled set (1,3,6,7) must be ignored.
+	// An attribute type outside the handled set (0,2,5,6) must be ignored.
 	buf = appendNLA(buf, 99, uint32ToBytes(0xDEADBEEF))
-	buf = appendNLA(buf, psampleAttrIIfIndex, uint32ToBytes(7))
+	buf = appendNLA(buf, 0, uint32ToBytes(7)) // PSAMPLE_ATTR_IIFINDEX
 
 	pkt, err := parsePsampleMessage(buf)
 	if err != nil {
@@ -29,7 +29,7 @@ func TestParsePsampleMessageUnknownAttr(t *testing.T) {
 
 func TestParsePsampleMessagePartial(t *testing.T) {
 	// Only the sample rate is present; every other field stays zero/nil.
-	buf := appendNLA(nil, psampleAttrSampleRate, uint32ToBytes(1024))
+	buf := appendNLA(nil, 5, uint32ToBytes(1024)) // PSAMPLE_ATTR_SAMPLE_RATE
 
 	pkt, err := parsePsampleMessage(buf)
 	if err != nil {

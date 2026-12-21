@@ -39,7 +39,58 @@ const (
 	maxConsecutiveReadErrors = 10
 	// psampleErrorBackoff is the pause inserted after the error threshold.
 	psampleErrorBackoff = 100 * time.Millisecond
+	// psampleWarnInterval is the least time between two warnings about failed
+	// psample reads.
+	psampleWarnInterval = time.Minute
 )
+
+// readFailures warns about psample reads that failed. It warns of the first
+// one, then at most once per psampleWarnInterval with the number since the last
+// warning and the last cause: a failure that lasts stays visible and does not
+// flood the log. NOT safe for concurrent use: samplingWorker.run owns it.
+type readFailures struct {
+	issues   *issuequeue.Queue
+	lastWarn time.Time
+	lastErr  error
+	count    int // failed reads no warning has told yet
+}
+
+func (f *readFailures) add(now time.Time, err error) {
+	f.count++
+	f.lastErr = err
+	f.warnIfDue(now)
+}
+
+// warnIfDue tells the failures counted since the last warning, once that warning
+// is psampleWarnInterval old. The worker calls it after a successful read too, so
+// a burst that ends is told whole.
+func (f *readFailures) warnIfDue(now time.Time) {
+	if now.Sub(f.lastWarn) < psampleWarnInterval {
+		return
+	}
+	f.warn(now)
+}
+
+// warn tells the failures no warning has told yet, if there are any.
+func (f *readFailures) warn(now time.Time) {
+	if f.count == 0 {
+		return
+	}
+	failed := func(err error) {
+		loggerPtr.Load().Warn("flow-export could not deliver the failed-sample report to the daemon; check daemon health",
+			"code", codeDoctorFlowexportSampleReadFailed, "error", err, "fix", fixShowDoctor)
+	}
+	message := report.FitMessage("flow-export could not read packet samples from Linux; sFlow collectors do not receive them. Last cause: " +
+		f.lastErr.Error())
+	queued := f.issues.RaiseError(codeDoctorFlowexportSampleReadFailed, subjectSamplingIfaceDefault, message, fixPsampleRead, failed)
+	loggerPtr.Load().Warn("flow-export could not read a packet sample from Linux; sFlow collectors do not receive the samples it held",
+		"code", codeDoctorFlowexportSampleReadFailed, "failed-reads", f.count, "error", f.lastErr, "fix", fixPsampleRead, issuequeue.Outcome(queued))
+	f.lastWarn = now
+	f.count = 0
+}
+
+const fixPsampleRead = "if this repeats with \"no buffer space available\", raise the sampling rate value so Linux takes fewer samples; " +
+	"for any other error, report it to the Ze project with the kernel version"
 
 // samplingWorker installs tc sample actions on the configured interfaces and
 // runs a single long-lived goroutine that reads sampled packets from the
@@ -110,26 +161,28 @@ func (w *samplingWorker) Start() {
 func (w *samplingWorker) run() {
 	defer close(w.doneCh)
 	consecutiveErrs := 0
+	failures := readFailures{issues: w.issues}
 	for {
 		pkt, err := w.reader.Read()
 		if err != nil {
 			// A closed socket (Stop) and transient parse errors both surface
-			// here. Exit on stop; otherwise keep reading, but back off if the
+			// here. On stop, tell the failures no warning has told, without
+			// this read, and exit. Otherwise keep reading, but back off if the
 			// errors are sustained so a stream of unparseable kernel messages
 			// cannot spin the CPU.
 			if w.stopped.Load() {
+				failures.warn(time.Now())
 				return
 			}
+			failures.add(time.Now(), err)
 			consecutiveErrs++
-			if consecutiveErrs == maxConsecutiveReadErrors {
-				loggerPtr.Load().Warn("flow-export: repeated psample read errors, backing off", "error", err)
-			}
 			if consecutiveErrs >= maxConsecutiveReadErrors {
 				time.Sleep(psampleErrorBackoff)
 			}
 			continue
 		}
 		consecutiveErrs = 0
+		failures.warnIfDue(time.Now())
 
 		// Samples do NOT arrive only for the interfaces ze set up. The reader
 		// joins the psample multicast group, which carries every producer on

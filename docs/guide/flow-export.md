@@ -162,6 +162,14 @@ flow-export {
 }
 ```
 
+When Ze cannot read a sample from Linux, collectors do not receive it. Ze logs
+`flow-export could not read a packet sample from Linux` with the last cause, the
+fix and the number of failed reads: at the first failure, then at most once a
+minute, and when sampling stops if some failures are not told yet. Run
+`ze show errors` to see the same failures, under
+`doctor-flowexport-sample-read-failed`.
+<!-- source: internal/plugins/flowexport/sampling_worker.go -- readFailures -->
+
 ### Conntrack
 
 Conntrack-based per-flow records are exported via NetFlow v9 and IPFIX. The
