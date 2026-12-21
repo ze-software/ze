@@ -217,10 +217,16 @@ without modifying `pluginimports.go`, `yangglue`, or `feature-gates.txt`:
   implements the multi-turn overlay with bounded history, scrolling, turn
   cancellation, and uncommitted diff output on close. RBAC denial uses
   `authz.Store.AuthorizeWithProfilesDetail` via `authz.DetailAuthorizer`
-  before opening any reverse SSH channel, and structured turn/tool entries are
-  recorded through `audit.ActionAITurn` and `audit.ActionAIToolCall`
-  (functional test drafted at `test/plugin/ssh-ai-rbac-deny.ci`).
+  before opening any reverse SSH channel — both on interactive live-view
+  admission (`sshLiveViewAdmission` / `admitSSHAILiveView` in
+  `cmd/ze/hub/ssh_monitor_session.go`, using `cli.ResolveViewKey` so
+  non-streaming AI views are evaluated under `edit` rules rather than rejected
+  as unknown streaming commands) and on turn dispatch (`runAISessionTurn`).
+  Structured turn/tool entries are recorded through `audit.ActionAITurn` and
+  `audit.ActionAIToolCall` (functional test promoted at
+  `test/plugin/ssh-ai-rbac-deny.ci`).
 <!-- source: internal/component/cli/register_view_ai.go -- ViewKeyAI, ViewKeyAIChat, init -->
+<!-- source: internal/component/cli/view_registry.go -- ResolveViewKey -->
 <!-- source: internal/component/cli/model_ai.go -- startAIView, aiView -->
 <!-- source: internal/component/cli/model_ai_chat.go -- startAIChatView, aiChatView, aiChatHistory -->
 <!-- source: internal/component/authz/authz.go -- Store.AuthorizeWithProfilesDetail -->
@@ -228,6 +234,7 @@ without modifying `pluginimports.go`, `yangglue`, or `feature-gates.txt`:
 <!-- source: internal/core/audit/action_ai.go -- ActionAITurn, ActionAIToolCall, RecordAITurn, RecordAIToolCall -->
 <!-- source: cmd/ze/hub/aaa_lifecycle.go -- liveLocalProfileAuthorizer.AuthorizeDetail -->
 <!-- source: cmd/ze/hub/session_factory.go -- buildSessionModelFactory -->
+<!-- source: cmd/ze/hub/ssh_monitor_session.go -- sshLiveViewAdmission, isAILiveViewKey, admitSSHAILiveView -->
 <!-- source: cmd/ze/hub/view_factory.go -- injectViewFactories -->
 <!-- source: cmd/ze/hub/view_ai.go -- aiFactoryForSession, aiChatFactoryForSession, runAISessionTurn, authorizeAIAction, recordAITurn -->
 

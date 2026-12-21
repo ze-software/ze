@@ -64,6 +64,51 @@ design internals, see
   +-------------------------------------+
 ```
 
+## How Reverse SSH Forwarding Works
+
+Unlike classic SSH remote TCP port forwarding (`ssh -R 127.0.0.1:<port>:...`,
+RFC 4254 `tcpip-forward`), Ze never binds a TCP listener on the router — not on
+`127.0.0.1` and not on any external interface. Instead, `ze cli` and the Ze
+SSH server multiplex a custom SSH channel (`ze-ai-forward@ze-software.com`)
+inside the authenticated operator's single SSH connection and wire it directly
+into `charm.land/fantasy` via a custom Go `http.Transport.DialContext`. Other
+local users, processes, or containers on the router cannot connect to it.
+<!-- source: internal/component/cli/sshclient/ai_relay.go -- ChannelTypeAIForward, RegisterAIRelay -->
+<!-- source: internal/component/ssh/ai_forward.go -- newReverseAIChannelDialer -->
+<!-- source: internal/component/ai/runner/runner.go -- fantasyRunner.Run -->
+
+Every turn follows five steps:
+
+1. **Client setup and minimal handshake:** `ze cli` loads
+   `~/.config/ze/ai.conf`, registers the `ze-ai-forward@ze-software.com`
+   channel handler on the SSH connection, and sends only `ZE_AI_FORWARD=1`,
+   `ZE_AI_PROVIDER`, and `ZE_AI_MODEL` via RFC 4254 `Setenv` before the shell
+   starts. Base URLs and API keys stay strictly on the laptop.
+2. **Pre-channel RBAC and accounting:** When the operator types `request ai` or
+   `request ai chat`, `sshLiveViewAdmission` routes the view to
+   `admitSSHAILiveView`, which opens an RFC 8907 accounting interval and
+   evaluates the operator's `authz` profile under `edit` rules
+   (`isReadOnly false`) before any reverse channel is opened.
+3. **In-process HTTP over SSH channel:** For each model request, the router's
+   `ze_ai` runner opens a `ze-ai-forward@ze-software.com` channel on that
+   session's `gossh.Conn` and writes an HTTP/1.1 request targeting the
+   unroutable placeholder host `ze-ai-relay.invalid` (with a dummy API key).
+4. **Laptop relay rewrite and credential injection:** `handleAIChannel`
+   validates the raw request path, unconditionally rewrites scheme, host, and
+   port to the laptop profile's configured `base-url`, strips router-supplied
+   auth and hop-by-hop headers, injects the laptop's local environment variable
+   (`Authorization: Bearer` or `X-Api-Key`), and dials the LLM using the
+   laptop's own DNS, routing table, and TLS trust store.
+5. **Streaming and teardown:** Server-Sent Events (SSE) stream back across the
+   SSH channel into the session view. When the turn finishes or is canceled
+   (`Ctrl+C`), the channel closes; ending the SSH session closes the entire
+   relay immediately.
+<!-- source: internal/component/cli/sshclient/terminal.go -- sendAISessionEnv -->
+<!-- source: internal/component/cli/view_registry.go -- ResolveViewKey -->
+<!-- source: cmd/ze/hub/ssh_monitor_session.go -- sshLiveViewAdmission, isAILiveViewKey, admitSSHAILiveView -->
+<!-- source: internal/component/cli/sshclient/ai_relay.go -- RegisterAIRelay, handleAIChannel, rewriteAIRelayURL, injectAIAPIKey -->
+<!-- source: internal/component/ssh/ai_forward.go -- newReverseAIChannelDialer -->
+
 ## Building with `ze_ai`
 
 `ze_ai` stays outside `feature-gates.txt` so default builds never link
@@ -388,7 +433,42 @@ control characters, pipe operators, and disallowed verbs (`commit`, `rollback`,
 <!-- source: internal/component/ai/runner/tools.go -- truncateToolOutput -->
 <!-- source: cmd/ze/hub/view_ai.go -- maxAIPipeStages -->
 
-## Security Boundaries
+## Security Implications and Threat Model
+
+Because the laptop relay bridges an air-gapped router session to an LLM
+endpoint reachable from the engineer's laptop, operators and security teams
+should understand exactly what crosses each boundary.
+
+### Data Egress and Confidentiality
+
+Every prompt you type and every piece of router output the assistant reads
+through its tools (`show` output, candidate diffs, YANG references, command
+errors) travels over the reverse SSH channel to your laptop and is sent to
+whichever LLM backend your laptop profile selects. **The router never sees or
+constrains the laptop's `base-url`.**
+
+| Backend type | Where router data goes | Typical use |
+|--------------|------------------------|-------------|
+| Local laptop LLM (`type openai-compatible` on `127.0.0.1`) | Stays inside the laptop's loopback interface | Air-gapped troubleshooting with Ollama / llama.cpp |
+| Internal OOB corporate LLM (`type openai-compatible`, or `openai`/`anthropic` with gateway `base-url`) | Stays on the internal management network | Shared on-prem vLLM / LiteLLM / enterprise proxy |
+| Cloud LLM (`type anthropic` or `type openai`, default `base-url`) | Leaves the air-gapped enclave via the laptop to a third-party cloud API | Only where policy permits sending router state to that vendor |
+
+Organizations enforcing strict data-egress rules should control allowed
+endpoints via laptop/proxy egress policy or disable `request ai` on routers
+through `authz` RBAC profiles.
+
+### Threat Model
+
+| Threat | Mitigation in Ze | Residual risk and operator control |
+|--------|------------------|------------------------------------|
+| Compromised router during an active AI-forwarded SSH session | Unconditional URL rewrite to the single configured `base-url` blocks arbitrary SSRF; path traversal returns `400` and cross-origin redirects return `403`; API keys never leave the laptop; at most `4` concurrent channels per session | A compromised router could send requests (consuming quota) to the single configured `base-url` while the SSH session is open; pass `--no-ai` when connecting to untrusted devices |
+| Prompt-injected or malicious LLM response | Zero auto-commit (`commit`/`set`/`delete`/`monitor`/local pipes permanently refused); operational `RoleAction` commands pause for `[y/N]` interactive confirmation (fail-closed on `n`/`Esc`/`Enter`); every tool call runs under the operator's `authz` profile (fail-closed on nil authorizer) | The model can read any `show` output the operator is authorized to view and stage plausible-looking edits; always read `[confirm]` prompts and `show config diff` before running `commit` or `commit confirmed` |
+| Other local users, processes, or containers on the router | No TCP listener is bound on the router (unlike `ssh -R`); the `ze-ai-forward@ze-software.com` channel exists strictly inside one authenticated `gossh.Conn` | None for unauthenticated or sibling router sessions |
+| Laptop credential theft or accidental exposure | `ai.conf` refuses group/world-readable modes (`perm & 0o077 != 0`), non-regular files, and files over `1 MiB`, and stores environment variable names only — never literal API keys | Standard host-security protections apply to the operator's laptop environment variables and process memory |
+| Secret leakage to LLM or audit logs | `maskToolSecrets` scrubs bearer tokens and credential-like assignments in tool output/errors; `redact.Command` redacts audit entries and `[confirm]` prompts; candidate diffs keep secret leaves masked | Arbitrary free-text secrets pasted into a prompt outside recognized credential patterns may still reach the configured LLM; do not paste raw keys or passwords into prompts |
+| Unauthorized or unwanted organization-wide use | Default shipped and appliance builds compile out `ze_ai` completely; on `ze_ai` builds, `authz` `edit` denial (`read-only` or custom profile) blocks `request ai` and `request ai chat` before any reverse channel opens | No router `ai {}` toggle exists by design; manage policy centrally via `authz` profiles |
+
+### Technical Enforcement Details
 
 - **Minimal SSH handshake:** Only `ZE_AI_FORWARD` (`1`), `ZE_AI_PROVIDER`
   (`openai-compatible`, `anthropic`, or `openai`), and `ZE_AI_MODEL` cross
