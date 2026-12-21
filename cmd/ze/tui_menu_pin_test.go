@@ -1,5 +1,5 @@
 // Design: docs/architecture/cli/tui-launcher.md -- the screen ze's launcher draws
-// VALIDATES: ze's launcher screens are byte-identical across the move of the menu model
+// VALIDATES: ze's launcher screens are the ones docs/architecture/cli/tui-launcher.md describes, byte for byte
 // PREVENTS: a shared menu package changing what a ze user sees
 
 //go:build ze_core
@@ -20,11 +20,11 @@ import (
 
 var updateMenuGolden = flag.Bool("update-menu-golden", false, "rewrite testdata/menu-view.golden")
 
-// TestZeMenuViewUnchanged pins the screens ze's launcher draws, so moving the
-// menu model into a shared package cannot change what a ze user sees. Method:
-// render the top level, a filtered top level, and a drilled level with a
-// breadcrumb from one fixed item set, and compare the bytes with a golden
-// captured from the model before it moved.
+// TestZeMenuViewUnchanged pins the screens ze's launcher draws, so a change to
+// the menu package le shares cannot change what a ze user sees unnoticed.
+// Method: render the top level, a filtered top level, and a drilled level with a
+// breadcrumb from one fixed item set, and compare the bytes with the committed
+// golden.
 func TestZeMenuViewUnchanged(t *testing.T) {
 	m := newZeMenu(testMenuTop(), testMenuTree())
 	var screens []byte
