@@ -286,6 +286,19 @@ var selectorDecisionCopies = struct {
 // A second selector on the same line, before or after them, is still judged.
 var retiredSelectorLiterals = [...]retiredSelectorException{
 	{
+		file: "plan/post-release/features/spec-iface-bond-lacp.md",
+		old:  selectorValNetlink,
+		lines: []string{
+			"vendored netlink for supported fields",
+			"never `netlink`",
+			"→ netlink or VPP plugin",
+			"→ netlink `Bond`",
+			"→ netlink Bond →",
+			"pure-netlink rule",
+		},
+		why: "the kernel interface and Go library the bond backend writes through, and the refusal of the old value",
+	},
+	{
 		file:  "internal/component/cmd/show/drift_bad_packets_test.go",
 		old:   selectorValNetlink,
 		lines: []string{`Error:     "netlink query failed",`},
