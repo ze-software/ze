@@ -16,6 +16,17 @@ example starts the lab before showing imported data. Use the recorded card
 title or prefix a unique stretch of terminal text with `@` to locate the
 step in order. Avoid elapsed times, which change between recordings.
 
+When a tape presses a key the terminal does not echo (Escape, an arrow, a
+letter a menu or a monitor acts on), list it in the lesson's `keys`. The player
+shows each one in a box for 1.4 seconds, at the output the key produced. An
+entry holds a stretch of the raw terminal output, the key, and what it does,
+in the order of the tape. A word typed into a menu is one entry. Commands typed
+at a prompt need none, because the viewer reads them there. The player test
+compares the list with the tape for `traceroute`, `launcher` and
+`cli-dashboard`: add a new recording with such keys to it.
+<!-- source: website/assets/js/lab-player.js -- keyPresses, keyDisplay -->
+<!-- source: website/tools/lab-player.test.mjs -- pressedKeys -->
+
 The contents stay visible until the viewer chooses a chapter or presses
 Play. The standalone IRR tape uses `Set Presentation Chaptered` to carry
 its own introductions. Shared fragments use the compact form in the

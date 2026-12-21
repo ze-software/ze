@@ -227,6 +227,14 @@ export const lessons = {
     "cli-dashboard": {
         title: "The live BGP dashboard",
         goal: "A BGP peer is a router we exchange routes with. Find one connection and check its health.",
+        // Match each key in cli-dashboard/demo.tape that the terminal does not echo.
+        keys: [
+            ["ASN ^", "s", "Sort by ASN"],
+            ["> 127.0.0.3", "↓", "Next peer"],
+            ["Peer Detail", "Enter", "Open the peer"],
+            ["State         Reason", "Esc", "Back to the table"],
+            ["bgp {", "q", "Leave the monitor"],
+        ],
         steps: [
             ["Inspect live BGP sessions from the CLI", "Open the session table",
                 "We’ll connect to Ze over SSH and run monitor bgp to view three peers.",
@@ -245,14 +253,27 @@ export const lessons = {
     "launcher": {
         title: "Find a command",
         goal: "Find a command from the keyboard when you only remember part of its name.",
+        // Match each key in launcher/demo.tape to its visible effect. A typed
+        // word is one entry, shown as its first letter reaches the menu.
+        keys: [
+            ["Operations (interact", "Enter", "Open the menu"],
+            ["filter: s", "show", "Type to filter"],
+            ["q quit", "Enter", "Open show"],
+            ["filter: t", "traceroute", "Type to filter"],
+            ["q quit", "Esc", "Clear the filter"],
+            ["Operations (interact", "←", "Go back"],
+            ["filter: d", "doctor", "Type to filter"],
+            ["Operations (interact", "Esc", "Clear the filter"],
+            ["\x1b[?1049l", "Esc", "Leave the menu"],
+        ],
         steps: [
             ["Find a Ze command without memorizing the tree", "Open the launcher",
                 "We’ll type ze at the shell prompt to open the command menu. Then we’ll type show.",
                 "Typing filters the list. Enter opens the highlighted group."],
-            ["@\rtcp-check", "Find traceroute",
+            ["@filter: t", "Find traceroute",
                 "We’ll look for traceroute, the command that lists the hops along a path.",
-                "Watch the filter line and the list of matches as we type."],
-            ["@> debugOSPF", "Find the readiness checks",
+                "Watch the filter beside the title and the list of matches as we type."],
+            ["@←/esc back", "Find the readiness checks",
                 "We’ll press Escape and Left to go back, then search for doctor.",
                 "The doctor command checks whether Ze is ready to run."],
             ["GENERATED FROM THE LIVE COMMAND REGISTRY", "Finding your way back",

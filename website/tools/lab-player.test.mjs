@@ -154,3 +154,32 @@ test("traceroute shows each interactive key at its recorded result", () => {
         assert.ok(press.time < (presses[i + 1]?.time ?? slides.at(-1).time));
     }
 });
+
+// The tape is the record of what was pressed. One Type line is one word.
+function pressedKeys(id, from) {
+    const tape = read("demos/terminal/" + id + "/demo.tape");
+    const shown = tape.slice(tape.indexOf(from), tape.indexOf("\nHide", tape.indexOf(from)));
+    const names = { Escape: "Esc", Left: "←", Down: "↓", Enter: "Enter" };
+    return shown.split("\n").map(line => names[line] ?? line.match(/^Type "(.*)"$/)?.[1]).filter(Boolean);
+}
+
+for (const { id, from, count } of [
+    // The last Escape of the tape reaches the shell, which shows nothing.
+    { id: "launcher", from: "Enter\nWait+Screen /Operations/", count: keys => keys.length - 1 },
+    // The commands typed around the monitor are echoed, so only its keys count.
+    { id: "cli-dashboard", from: 'Type "s"\n', count: keys => keys.indexOf("exit") },
+]) {
+    test(id + " shows every key the terminal does not echo", () => {
+        const { data, presses, slides } = prepareLab(id, readFileSync(join(media, id + ".cast"), "utf8"));
+        const keys = pressedKeys(id, from);
+        assert.deepEqual(presses.map(p => p.key), keys.slice(0, count(keys)));
+        const events = data.trimEnd().split("\n").slice(1).map(line => JSON.parse(line));
+        for (const [i, press] of presses.entries()) {
+            assert.ok(press.label, press.key);
+            assert.ok(events.some(([at, kind]) => kind === "o" && at === press.time), press.label);
+            assert.ok(press.time < (presses[i + 1]?.time ?? slides.at(-1).time), press.label);
+            // A chapter card covers the terminal, and the box with it.
+            assert.ok(!slides.some(slide => slide.time <= press.time && press.time < slide.end), press.label);
+        }
+    });
+}
