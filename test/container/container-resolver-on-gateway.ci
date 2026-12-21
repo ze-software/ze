@@ -83,7 +83,7 @@ EOF_CONF
 
 
 cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
-cmd=background:seq=2:exec=le mock dns --port $PORT2 --log-queries:name=mockdns
+cmd=background:seq=2:exec=le mock dns --port $PORT2 --log-queries:name=mockdns:ready=le mock dns: listening on port
 expect=stderr:pattern=mock dns. query v4only\.example\.test\. A
 
 cmd=background:seq=3:exec=ze start running.conf:name=daemon:ready=Ze running.

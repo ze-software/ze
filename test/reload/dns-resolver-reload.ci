@@ -73,7 +73,7 @@ service {
 }
 EOF_CONF2
 
-cmd=background:seq=1:exec=le mock dns --port $PORT2
+cmd=background:seq=1:exec=le mock dns --port $PORT2:ready=le mock dns: listening on port
 cmd=background:seq=2:exec=le test fixture reload/tx-protocol-sighup-trigger
 cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp
 await=stderr:contains=sighup reload complete

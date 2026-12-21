@@ -79,7 +79,7 @@ bgp {
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=le mock dns --port 53
+cmd=background:seq=1:exec=le mock dns --port 53:ready=le mock dns: listening on port
 cmd=foreground:seq=2:exec=ze -:stdin=ze-dns:timeout=25s
 expect=exit:code=0
 

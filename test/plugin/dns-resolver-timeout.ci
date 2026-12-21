@@ -48,7 +48,7 @@ service {
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=le mock dns --port $PORT2 --log-queries --drop web.example.test
+cmd=background:seq=1:exec=le mock dns --port $PORT2 --log-queries --drop web.example.test:ready=le mock dns: listening on port
 # A background span runs to the end of the test, so this reads the lines both
 # web queries caused: two questions, one per client query. The '.' after "dns"
 # stands for the colon, which a needle cannot hold.

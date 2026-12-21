@@ -50,7 +50,7 @@ bgp {
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=le mock irr --port $PORT2 --query-log irr-queries.log
+cmd=background:seq=1:exec=le mock irr --port $PORT2 --query-log irr-queries.log:ready=le mock irr: listening on port
 # The steps carry no timeout=: a foreground timeout= replaces the whole test
 # budget, and both starts and the barrier share the 60s above.
 cmd=foreground:seq=2:exec=ze --plugin ze.bgp-filter-irr -:stdin=ze-irr

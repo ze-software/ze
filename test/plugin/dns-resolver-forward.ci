@@ -44,7 +44,7 @@ service {
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=le mock dns --port $PORT2 --log-queries
+cmd=background:seq=1:exec=le mock dns --port $PORT2 --log-queries:ready=le mock dns: listening on port
 # The mock logs `le mock dns: query <name> <type>` once per question it
 # receives; a background span runs to the end of the test, so this reads the
 # line seq=4 caused. The '.' after "dns" stands for the colon, which a needle

@@ -156,7 +156,7 @@ interface {
 }
 EOF_CONF2
 
-cmd=background:seq=1:exec=le mock dns --port 53 --address 192.0.2.53
+cmd=background:seq=1:exec=le mock dns --port 53 --address 192.0.2.53:ready=le mock dns: listening on port
 cmd=foreground:seq=2:exec=ze -:stdin=ze-conf:timeout=120s
 expect=exit:code=0
 

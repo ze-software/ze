@@ -101,7 +101,7 @@ bgp {
 EOF_CONF
 
 # Process orchestration -- both in background, HTTP checks are the assertions
-cmd=background:seq=1:exec=le mock cymru --port 53
+cmd=background:seq=1:exec=le mock cymru --port 53:ready=le mock cymru: listening on port
 cmd=background:seq=2:exec=le test peer --port $PORT:stdin=peer
 cmd=background:seq=3:exec=ze -:stdin=ze-bgp
 

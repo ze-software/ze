@@ -61,7 +61,7 @@ bgp {
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=le mock irr --port $PORT2 --query-log irr-queries.log
+cmd=background:seq=1:exec=le mock irr --port $PORT2 --query-log irr-queries.log:ready=le mock irr: listening on port
 cmd=foreground:seq=2:exec=ze -:stdin=ze-irr
 expect=exit:code=0
 expect=stderr:pattern=OK: update irr as-set and clear irr as-set complete the stored AS-TEST

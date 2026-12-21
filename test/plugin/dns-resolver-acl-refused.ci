@@ -39,7 +39,7 @@ service {
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=le mock dns --port $PORT2 --log-queries
+cmd=background:seq=1:exec=le mock dns --port $PORT2 --log-queries:ready=le mock dns: listening on port
 # A background span runs to the end of the test: the allowed query of seq=5
 # reached the mock, so the log is live. The '.' after "dns" stands for the
 # colon, which a needle cannot hold.

@@ -17,7 +17,7 @@ service {
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=le mock dns --port $PORT2 --log-queries
+cmd=background:seq=1:exec=le mock dns --port $PORT2 --log-queries:ready=le mock dns: listening on port
 expect=stderr:pattern=mock dns. query v4only\.example\.test\. A
 reject=stderr:pattern=mock dns. query web\.example\.test\.
 cmd=background:seq=2:exec=ze -:stdin=resolver

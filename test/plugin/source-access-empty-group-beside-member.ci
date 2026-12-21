@@ -56,7 +56,7 @@ kill
 EOF_SCRIPT
 
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
-cmd=background:seq=2:exec=le mock dns --port $PORT2
+cmd=background:seq=2:exec=le mock dns --port $PORT2:ready=le mock dns: listening on port
 cmd=background:seq=3:exec=ze start resolver.conf:name=daemon:ready=Ze running.
 
 cmd=foreground:seq=4:exec=le dns query --server 127.0.0.1:$PORT --source 127.0.0.1 --name web.example.test --type A --rd --wait 20s

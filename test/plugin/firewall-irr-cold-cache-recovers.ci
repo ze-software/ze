@@ -107,7 +107,7 @@ bgp {
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=le mock irr --port $PORT2 --fail-first 1
+cmd=background:seq=1:exec=le mock irr --port $PORT2 --fail-first 1:ready=le mock irr: listening on port
 cmd=foreground:seq=2:exec=ze --plugin ze.firewall-irr -:stdin=ze-fw:timeout=30s
 expect=exit:code=0
 expect=stderr:pattern=irr: the IRR server did not answer
