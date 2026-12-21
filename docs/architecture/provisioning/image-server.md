@@ -24,6 +24,16 @@ ZeFS database.
   built for the address it binds, so `/install/boot/boot.ipxe` sends the client
   back to the interface it reached. One mux shared by every listener would send
   a client on the second network to the first network's address.
+- **Reformat policy travels on every generated iPXE script.** The `reformat`
+  leaf in `ze-image-server-conf.yang` accepts `accept`, `refuse`, or `ask`
+  (default `refuse`), validated through `internal/core/installarg`, and
+  `serveBootIPXE` emits `ze.reformat=<mode>` on the installer kernel command
+  line. A static `boot.ipxe` overrides the generated script, and an omitted
+  `ze.reformat` on the kernel line reads as `refuse`.
+  <!-- source: internal/plugins/imageserver/yang/ze-image-server-conf.yang -- leaf reformat -->
+  <!-- source: internal/plugins/imageserver/config.go -- parseConfigMap, verifyConfig -->
+  <!-- source: internal/plugins/imageserver/handler.go -- serveBootIPXE -->
+  <!-- source: internal/core/installarg/installarg.go -- DefaultPXE, ParseFlag, FormatCmdline -->
 - **`http.ServeFile` does the serving.** Range requests, content type, and
   conditional requests come from the standard library. No manual file I/O.
 - **Path traversal is prevented by rejecting the filename, not by cleaning it.**

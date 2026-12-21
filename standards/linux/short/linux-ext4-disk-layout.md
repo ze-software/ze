@@ -82,6 +82,7 @@ All on-disk fields are little-endian; the journal (jbd2) is big-endian
 | 0x5C | __le32 | s_feature_compat | compatible features | `ReadSuperblock` + `FormatArgs` (`resize_inode`) |
 | 0x60 | __le32 | s_feature_incompat | incompatible features | `ReadSuperblock` (64bit) |
 | 0x64 | __le32 | s_feature_ro_compat | read-only compatible features | `ReadSuperblock` (quota, project, metadata_csum, gdt_csum) |
+| 0x78 | char | s_volume_name[16] | volume label | `ReadSuperblock` |
 | 0xCE | __le16 | s_reserved_gdt_blocks | reserved GDT blocks for growth | `ReadSuperblock` + `FormatArgs` (`resize=`) |
 | 0xE0 | __le32 | s_journal_inum | inode number of journal file | `ReadSuperblock` |
 | 0xFE | __le16 | s_desc_size | group descriptor size with 64bit | `ReadSuperblock` |
@@ -168,5 +169,6 @@ boundary is read in `fs/ext4/resize.c`, not here.
 - [ ] [LINUX-EXT4-DISK-LAYOUT-Super-17] [MUST NOT] This filesystem supports metadata checksumming. (RO_COMPAT_METADATA_CSUM; implies RO_COMPAT_GDT_CSUM, though GDT_CSUM must not be set) (§Super Block)
 - [ ] [LINUX-EXT4-DISK-LAYOUT-Super-18] [MUST] 0x2000 - Filesystem tracks project quotas. (RO_COMPAT_PROJECT) (§Super Block)
 - [ ] [LINUX-EXT4-DISK-LAYOUT-Super-19] [MUST] Total size of the superblock is 1024 bytes. (§Super Block)
+- [ ] [LINUX-EXT4-DISK-LAYOUT-Super-22] [MUST] 0x78 - char - s_volume_name[16] - Volume label. (§Super Block)
 - [ ] [LINUX-EXT4-DISK-LAYOUT-Super-20] [SHOULD] Note: the difference between the compatible feature set and the incompatible feature set is that if there is a bit set in the incompatible feature set that the kernel doesn't know about, it should refuse to mount the filesystem. (§Super Block)
 - [ ] [LINUX-EXT4-DISK-LAYOUT-Super-21] [MAY] If the kernel doesn't understand one of these bits, it can still mount read-only. (§Super Block)

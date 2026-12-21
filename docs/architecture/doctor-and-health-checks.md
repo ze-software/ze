@@ -640,9 +640,11 @@ diagnostic remains unchanged.
 ## Persistent storage smaller than its disk
 
 On an appliance the installer grows the persistent partition and its
-filesystem to the disk. A system written to its disk another way, or whose
-growth failed at install, keeps the size of the image. The `storage-grown`
-check reports that as a warning under `doctor-storage-not-grown`, with the
+filesystem to the disk after it writes the whole image. A system written to its
+disk another way, whose growth failed at install, or whose persistent partition
+an install over a finished install kept (an in-place update neither mounts nor
+grows partition 4), keeps a partition smaller than its disk. The `storage-grown`
+check reports all three as a warning under `doctor-storage-not-grown`, with the
 device, the size in use and the size of the disk, and `request system storage
 grow` as its fix. The installer logs a failed growth under the same code. It
 links no component, so it spells the code and the fix itself, and

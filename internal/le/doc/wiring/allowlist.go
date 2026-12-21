@@ -43,17 +43,16 @@ var wiringAllowlist = map[allowKey]bool{
 	// ended. Production prints that commit inside the record package (Line).
 	{Path: "internal/le/push/record/record.go", Name: "EndCommit"}: true,
 
-	// The repair of a torn primary partition table. Its caller is the reinstall
-	// path of plan/post-release/features/spec-appliance-perm-kept-on-reinstall.md
-	// ("the writer's steps 2 to 4"), which removes this entry when it lands.
-	// Until then no installer calls it, and Grow refuses a torn primary.
-	{Path: "internal/core/gptdisk/grow.go", Name: "RewritePrimaryFromBackup"}: true,
-
 	// The writer of a placed image. Its caller is the installer of
 	// plan/post-release/features/spec-onie-3-installer.md ("Placement and the
 	// run"), which removes this entry when it lands. Until then only the
 	// package's own tests write an image with it.
 	{Path: gptPlacement, Name: "Perform"}: true,
+
+	// The reformat answer placement takes. Its caller is that same installer
+	// ("The reformat answer"), which removes this entry when it lands. The ISO
+	// and PXE installer reads the mode itself, because it can still ask.
+	{Path: "internal/core/installarg/installarg.go", Name: "ToReformatAnswer"}: true,
 
 	// The plan of an update in place, and the two repairs of a partition table
 	// that a plan's record names. Their caller is the updater of

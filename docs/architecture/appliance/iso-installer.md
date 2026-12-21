@@ -3,10 +3,17 @@
 `ze appliance iso <name>` wraps an already-built appliance image in a bootable
 ISO. The ISO is a transport envelope, not a new image format: on a first
 install or an accepted reformat, the installer writes the raw image bytes
-unchanged, then extends the partition table to the disk and grows the
+unchanged (holding the persistent superblock sector behind an in-progress mark
+until verified), then extends the partition table to the disk and grows the
 persistent ext4 filesystem while it is mounted, so gokrazy's A/B partition
 layout, its boot references, and the ZeFS credentials already injected into
-`/perm` all reach the disk.
+`/perm` all reach the disk. On a disk that already holds a finished Ze install
+whose persistent partition proves itself whole, the ISO installer updates boot,
+both root slots, and the re-targeted MBR boot code in place without mounting,
+growing, or writing partition 4, and ends through `finishISOWrite` (sync and
+partition-table reread).
+<!-- source: internal/install/disk/judge.go -- judgeDisk, updateFromStream, writeWholeImageFromStream -->
+<!-- source: internal/install/disk/run.go -- runISO, finishISOWrite -->
 
 <!-- source: internal/appliance/cmd_iso.go -- staging tree, GRUB config, EFI image, builder invocation -->
 <!-- source: internal/install/disk/iso.go -- findISOMedia, tryVentoyISO, checkISOContent -->
@@ -45,6 +52,13 @@ layout, its boot references, and the ZeFS credentials already injected into
 - `--target` embeds an explicit `ze.target=/dev/vda` in the GRUB kernel command
   line, which locks the install target at ISO creation time for unattended
   deployment.
+- `--reformat` accepts `accept`, `refuse`, or `ask` (default `ask`, declared in
+  `internal/core/installarg`) and embeds `ze.reformat=<mode>` in the ISO's
+  single GRUB menu entry. `ask` prompts `[y/N]` only when `/perm` is unusable
+  and an interactive TTY is attached; otherwise it refuses immediately without
+  hanging.
+  <!-- source: internal/appliance/cmd_iso.go -- runIso, resolveISOInput, writeGrubConfig -->
+  <!-- source: internal/core/installarg/installarg.go -- DefaultISO, ParseFlag, FormatCmdline -->
 
 ## Traps
 

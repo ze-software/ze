@@ -879,9 +879,12 @@ refused HTTP image-server connections close at `Accept`; counted in
 
 The image server generates `boot.ipxe` dynamically at `/install/boot/boot.ipxe`
 with the correct `ze.server`, `ze.image` (lexicographically last `.img` file),
-and `ze.port` (when not 80). A static `boot.ipxe` file in the boot directory
-takes precedence over dynamic generation for operator customization.
+`ze.reformat` (`accept`, `refuse`, or `ask`; default `refuse` via
+`service image-server reformat`), and `ze.port` (when not 80). A static
+`boot.ipxe` file in the boot directory takes precedence over dynamic generation
+for operator customization; omitting `ze.reformat` reads as `refuse`.
 <!-- source: internal/plugins/imageserver/handler.go -- serveBootIPXE -->
+<!-- source: internal/plugins/imageserver/yang/ze-image-server-conf.yang -- leaf reformat -->
 
 Bootfiles are served from `build/pxe/tftp/` via TFTP.
 The installer kernel and initrd are served from `build/pxe/boot/`
@@ -1024,20 +1027,40 @@ and the initrd's init script installs ze.
 
 ### What It Does
 
-1. Parses `ze.source`, `ze.server`, `ze.port`, `ze.image`, `ze.target`, and
-   `ze.media-id` from the kernel command line
-2. In HTTP mode, downloads the gokrazy disk image from
+1. Parses `ze.source`, `ze.server`, `ze.port`, `ze.image`, `ze.target`,
+   `ze.media-id`, and `ze.reformat` from the kernel command line (refusing any
+   value other than `accept`, `refuse`, or `ask` before choosing a disk)
+2. Judges the chosen target disk before any write:
+   - **Finished Ze install with usable `/perm`:** keeps partition 4 untouched
+     (never mounts, grows, or writes it) and updates only boot, both root slots,
+     and the re-targeted first 440 bytes of MBR boot code. If a power cut tore
+     the primary GPT header beside a valid backup, it repairs the primary table
+     from the backup first and then updates in place.
+   - **Unusable `/perm`:** prints why and follows `ze.reformat`: `refuse`
+     (default on PXE/kernel lines) writes nothing and prints the fix command;
+     `ask` (default on ISO) prompts `[y/N]` only when an interactive TTY is
+     attached and refuses immediately without hanging when non-interactive;
+     `accept` announces the reformat and writes the whole image.
+   - **ONIE or unreadable disk:** refuses under every answer (`accept`
+     included) before writing a single byte over `ONIE-BOOT`, `-DIAG`,
+     unreadable non-ext MSDOS partitions, unreadable GPTs, or failed reads,
+     naming the ONIE installer.
+3. In HTTP mode, downloads the gokrazy disk image from
    `http://<server>:<port>/install/image/<name>`
-3. In ISO mode, mounts local ISO media read-only and selects the embedded
+4. In ISO mode, mounts local ISO media read-only and selects the embedded
    compressed image
-4. Writes the image to the selected non-removable block device (decompressing
-   in ISO mode)
-5. In HTTP mode only, re-reads the partition table and mounts partition 4
-   (ext4, `/perm`). It preserves an existing `database/` tree or non-empty
-   `database.zefs`; otherwise it downloads the bootstrap seed to
-   `/perm/ze/database.zefs`.
-6. In HTTP mode, reboots. In ISO mode, powers off so the operator can remove
-   the installer media before the next boot.
+5. On a whole-image write (blank disk, lone boot partition, or accepted
+   reformat), holds the persistent superblock sector behind an in-progress mark
+   until EOF and SHA-256 verification, then extends partition 4 to fill the disk.
+6. After a whole-image write in HTTP mode only, re-reads the partition table
+   and mounts partition 4 (ext4, `/perm`). It preserves an existing `database/`
+   tree or non-empty `database.zefs`; otherwise it downloads the bootstrap seed
+   to `/perm/ze/database.zefs`. In-place updates skip this step entirely.
+7. In HTTP mode, reboots. In ISO mode, powers off so the operator can remove
+   the installer media before the next boot (ISO updates also finish through
+   sync and partition-table reread).
+<!-- source: internal/install/disk/judge.go -- judgeDisk, writeWholeImageFromStream, updateFromStream -->
+<!-- source: internal/install/disk/run.go -- runHTTP, runISO -->
 
 ### Building the Initrd
 
@@ -1067,7 +1090,17 @@ The bootloader sets these parameters:
 | `ze.target` | No | | Explicit whole-disk target such as `/dev/vda` |
 | `ze.wait` | No | `30` | Max server probe attempts before giving up (0 = skip probe) |
 | `ze.media-id` | ISO only | | Builder-generated 32-hex token that identifies the booted installer ISO |
+| `ze.reformat` | No | `refuse` (PXE/kernel), `ask` (ISO) | Reformat policy when `/perm` cannot be used: `accept`, `refuse`, or `ask` (`ask` prompts `[y/N]` only on an interactive TTY and refuses without hanging otherwise) |
 | `ip=dhcp` | HTTP only | | Kernel-level network configuration (with userspace fallback) |
+
+Examples (one option with the same spelling on every disk):
+
+```text
+ze.reformat=refuse   # unattended safe default: keep usable /perm, refuse unusable
+ze.reformat=accept   # keep usable /perm, reformat unusable after announcing it
+ze.reformat=ask      # ISO default: prompt [y/N] on TTY when unusable, refuse if non-TTY
+```
+<!-- source: internal/core/installarg/installarg.go -- Param, Mode, DefaultKernel, DefaultPXE, DefaultISO, Parse -->
 
 `ze.port` exists for install servers that cannot bind the privileged port 80
 (for example an unprivileged HTTP server, or a QEMU test harness that serves on

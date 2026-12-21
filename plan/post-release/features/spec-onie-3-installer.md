@@ -7,7 +7,7 @@
 | Priority | P3 |
 | Subsystem | appliance |
 | Release reason | Installing from ONIE is added platform support for switches; the ISO and PXE installers already cover the first release. |
-| RFC gaps | - |
+| RFC gaps | ONIE-NOS-INTERFACE-x-2 |
 | Depends | spec-onie-1-hardware-model (the model names the switches an installer accepts), spec-onie-2-relative-partitions (Ze beside other partitions, and the placement function, which takes the operator's reformat answer on every call, refuses a call that carries none before any read, keeps a usable persistent partition whatever the answer, and plans the reformat of an unusable one only when the answer accepts it, the 2026-11-29 decision row on reformatting in `on-device-installer.md`, "Design decisions"; its Data Flow steps 5 and 8), spec-appliance-perm-grows-at-install (growth; its phase 9, which declares the reformat answer once, the name `ze.reformat`, the flag `--reformat` and the two values `accept` and `refuse`, in the core leaf `internal/core/installarg` that this installer imports too (that spec's R-13; the spelling is its open choice C-7); and its phase 4, "Build format", which gives the persistent partition `metadata_csum`: placement refuses an image whose persistent superblock does not carry it (`spec-onie-2` Data Flow step 5; the decision row of 2026-11-28 in `on-device-installer.md`, "Design decisions"), so nothing can be installed through ONIE before that phase lands) |
 | Phase | DESIGN |
 | Handoff | - |

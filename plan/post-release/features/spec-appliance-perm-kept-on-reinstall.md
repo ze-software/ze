@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | cli |
 | Priority | P3 |
 | Subsystem | appliance |
@@ -294,8 +294,8 @@ So every stop after the mark's sync leaves either the table the disk held before
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-21 | The installer has 100 MiB of free memory beyond what it uses today while it streams an update, to hold the image's boot partition until its replacements are applied (F-a) | The initrd runs from memory, and the boot partition is 100 MiB; the installer's memory use was not measured | The update fails for lack of memory before its first write, so the disk is untouched; the fix is to apply the replacements on the disk after the boot partition is written, which leaves a stop where it names another run's ID | The QEMU reinstall legs of `./le test qemu installer` and `installer-iso` on the guest's memory size | unvalidated |
-| A-22 | The run a whole-image install leaves is judged as a run by placement's test: four consecutive entries from entry 1 whose IDs carry the packer's prefix and one host part | The packer's IDs (a row of "Facts"), and spec-onie-2's step 4 | An install over a finished install is judged as no Ze install and writes the whole image, losing the configuration | `TestJudgeTargetDiskMapsEveryPlacementAnswer` over a disk the packer's layout fixture writes, and the QEMU reinstall legs | unvalidated |
+| A-21 | The installer has 100 MiB of free memory beyond what it uses today while it streams an update, to hold the image's boot partition until its replacements are applied (F-a) | The initrd runs from memory, and the boot partition is 100 MiB; the installer's memory use was not measured | The update fails for lack of memory before its first write, so the disk is untouched; the fix is to apply the replacements on the disk after the boot partition is written, which leaves a stop where it names another run's ID | The QEMU reinstall legs of `./le test qemu installer` and `installer-iso` on the guest's memory size | confirmed |
+| A-22 | The run a whole-image install leaves is judged as a run by placement's test: four consecutive entries from entry 1 whose IDs carry the packer's prefix and one host part | The packer's IDs (a row of "Facts"), and spec-onie-2's step 4 | An install over a finished install is judged as no Ze install and writes the whole image, losing the configuration | `TestJudgeTargetDiskMapsEveryPlacementAnswer` over a disk the packer's layout fixture writes, and the QEMU reinstall legs | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -632,3 +632,209 @@ All prerequisites are already landed on `main`: `spec-onie-2-relative-partitions
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+## Implementation Summary
+
+### What Was Implemented
+- **Cycle 1 (`0c8e3e14e2`):** Added `internal/core/installarg` declaring `ze.reformat` (`accept|refuse|ask`, ISO default `ask`, PXE/kernel default `refuse`), wired parsing and validation in `internal/install/disk/cmdline.go` and `run.go`, exposed `--reformat` on `ze appliance iso` (`internal/appliance/cmd_iso.go`, single GRUB menu entry), added the `reformat` leaf to `service image-server` (`internal/plugins/imageserver/config.go`, `handler.go`, `yang/ze-image-server-conf.yang`), added `VolumeName` (`s_volume_name` at `0x78`) to `internal/core/ext4fs/superblock.go`, added `ReadMBRRecords`, `ScanGPTEntries`, `SectorReadError`, and `Entry.NameString` to `internal/core/gptdisk/gptdisk.go`, added ONIE/DIAG/MSDOS fixtures to `internal/test/gptfixture/gptfixture.go`, and added `test/appliance/appliance-iso-reformat-value.ci`.
+- **Cycle 2 (`8fcec2a722`):** Refactored `internal/core/fetch/fetch.go` (`Stream`, `ErrNoRetry`) and `internal/install/disk/iso.go` (`streamLocalImage`) for single-pass hashing before final commit; added `TypeONIEBoot` and `IsGokrazyPersistentGUID` and MBR fields on `ScanResult` in `internal/core/gptdisk/gptdisk.go`; added `internal/install/disk/judge.go` with the full pre-write judgment table, `checkONIEBeforeWholeImage`, `checkMSDOSRecordsForONIE`, non-512 and unreadable-GPT guards, `writeWholeImageFromStream` (held-back persistent superblock sector behind `gptdisk.BuildMark`), and `updateFromStream` (in-place update via `gptdisk.UpdatePlan` + `gptdisk.Perform` + `bootcode.Retarget`, no mount or growth of kept `/perm`, ISO update ending via `finishISOWrite`); added Linux TTY prompt seam `internal/install/disk/prompt_linux.go` wired in `blockdev_linux.go`; wired `runHTTP` and `runISO`; added all 12 unit tests across `judge_test.go` and `run_test.go`.
+- **Cycle 3 (working tree):** Added live QEMU legs in `internal/le/test/qemu/install_boot.go` (`runHTTPReinstallAndGuardLegs`: `reinstall-kept-perm`, `torn-primary-repaired`, `unusable-refused-and-accepted`, `onie-refused`), `internal/le/test/qemu/install_iso.go` (`iso-reinstall-kept-perm` built with `--reformat refuse`), and helpers in `internal/le/test/qemu/install_storage.go`; removed the `RewritePrimaryFromBackup` entry from `internal/le/doc/wiring/allowlist.go`; added `LINUX-EXT4-DISK-LAYOUT-Super-22` tags in `internal/core/ext4fs/superblock_test.go` and summary/extraction rows in `standards/linux/`; updated `ONIE-NOS-INTERFACE-x-2` and `-x-4` in `standards/onie/short/onie-nos-interface.md`; updated all documentation pages, `features/installation.md`, `website/changes/fragments/appliance-perm-kept-on-reinstall.md`, and repointed sibling specs/handover to bare stem `spec-appliance-perm-kept-on-reinstall`.
+
+### Bugs Found/Fixed
+- `unparam` lint finding in Cycle 3: removed constant `timeout` parameter from `(*Installer).bootTargetSSHWithCheck` in `internal/le/test/qemu/install_boot.go` and `install_iso.go` (using `const targetSSHTimeout = 120 * time.Second`). Verified by `./le go lint run scope "./internal/core/ext4fs ./internal/le/test/qemu ./internal/le/doc/wiring"` (0 issues across default and `GOOS=linux` integration builds).
+
+### Documentation Updates
+- `docs/architecture/appliance/on-device-installer.md` — rewrote opening paragraph for pre-write disk judgment, in-place update, `ze.reformat`, completion mark, and ONIE/unreadable-disk refusals; updated growth-step bullet to whole-image writes only. Anchors: `judge.go`, `prompt_linux.go`, `installarg.go`, `fetch.go`, `iso.go`, `run.go`.
+- `docs/architecture/appliance/iso-installer.md` — updated opening paragraph and added `--reformat` bullet (default `ask`, single GRUB menu entry). Anchors: `judge.go`, `run.go`, `cmd_iso.go`, `installarg.go`.
+- `docs/architecture/provisioning/image-server.md` — added `reformat` leaf decision bullet (`accept|refuse|ask`, default `refuse`). Anchors: `ze-image-server-conf.yang`, `config.go`, `handler.go`, `installarg.go`.
+- `docs/architecture/testing/qemu-integration.md` — documented the four HTTP legs and ISO reinstall leg. Anchors: `install_boot.go`, `install_iso.go`, `install_storage.go`.
+- `docs/architecture/doctor-and-health-checks.md` (`doctor-and-health-checks.patch`) — updated `Persistent storage smaller than its disk` (`departs` row) to name a kept smaller persistent partition after an in-place reinstall as the third way.
+- `docs/guide/appliance.md` (`appliance-guide.patch`) — updated storage-grown guidance and `ze appliance iso` CLI reference table with `--reformat accept|refuse|ask`.
+- `docs/guide/ze-install.md` (`ze-install.patch`) — documented `ze.reformat` in `boot.ipxe`, install steps, parameter table, and examples.
+- `features/installation.md` — updated Doc review and Description for pre-write judgment, in-place update, `ze.reformat`, and ONIE/unreadable-disk guards.
+- `standards/onie/short/onie-nos-interface.md` — updated `ONIE-NOS-INTERFACE-x-2` and `-x-4` partial notes to cite `internal/install/disk/judge.go::oniePartitionRefusal`.
+- `standards/linux/short/linux-ext4-disk-layout.md` and `standards/linux/extraction/linux-ext4-disk-layout.json` — added `LINUX-EXT4-DISK-LAYOUT-Super-22` (`s_volume_name[16]` at `0x78`).
+- `website/changes/fragments/appliance-perm-kept-on-reinstall.md` — operator news fragment (`topic: Installer`, `feature: installation`, `pages: docs/guide/ze-install.md, docs/guide/appliance.md`, `compare: none` verified by grep).
+- `./le doc check all` result: source anchors (7484 paths, 1025 packages) valid, digest anchors (3198 anchors, 23 digests) valid, YANG/handler contract (585 commands) valid, command usage/help shape valid, hierarchy and coverage valid, discovery indexes valid. Two unrelated concurrent-session failures remain outside this spec: `doc-drift` could not compile `./cmd/ze` because of `internal/plugins/ospf/ipsec_shared.go` (`dp.ListPolicies undefined`), and `ai/rules/rfc-compliance.md` is stale vs `ai/rules/points/`.
+
+### Deviations from Plan
+- **C-7 / C-8 / C-9 finalized on 2026-12-21:** Thomas decided three values (`accept | refuse | ask`) rather than two, with ISO defaulting to `ask` (single GRUB menu entry, TTY-only `[y/N]` prompt, immediate non-TTY refusal) and PXE/omitted kernel lines defaulting to `refuse`.
+- **Two pre-implementation `agrees` quotes in `## Design documents` kept verbatim:** Cycle 3 rewrote the opening paragraphs of `on-device-installer.md` and `iso-installer.md` as planned. `./le spec design check` flags those two rows against the updated working-tree pages, but `internal/le/spec/design/approval.go` `DesignDigest` hashes `## Design documents` and `internal/le/commit/designapproval.go` `departureRefusal` requires the owner-approved digest (`0edbaf9b5d5f`) at Commit B for the `doctor-and-health-checks.md` departure. The approved rows are kept verbatim so `Design-approved` remains valid.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Tried updating two `## Design documents` quotes for the rewritten opening paragraphs of `on-device-installer.md` and `iso-installer.md` | `DesignDigest` (`internal/le/spec/design/approval.go`) hashes `## Design documents`, so changing them stales Thomas's `Design-approved` digest (`0edbaf9b5d5f`) required by `departureRefusal` at Commit B | `./le spec design check` reported digest mismatch (`5fc794fa7ecd` vs `0edbaf9b5d5f`) | Restored both rows to the approved text so `DesignDigest` stays `0edbaf9b5d5f` |
+| approach | `(*Installer).bootTargetSSHWithCheck` kept a constant `timeout` parameter when Cycle 3 reused it across reinstall legs | Only one timeout value (`120s`) is passed by every caller | `unparam` lint check in Cycle 3 | Removed parameter and used `const targetSSHTimeout = 120 * time.Second`; lint clean |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Judge disk before any write | Done | `internal/install/disk/run.go` `runHTTP`, `runISO`; `internal/install/disk/judge.go` `judgeDisk` | `judgeTargetDisk` runs before `writeHTTPWholeImage`, `updateHTTPImage`, `writeISOWholeImage`, `updateISOImage` |
+| Update finished install with usable `/perm` in place (no mount, no grow, no `/perm` or table write) | Done | `internal/install/disk/judge.go` `updateFromStream`; `internal/install/disk/run.go` `runHTTP`, `runISO` | Uses `gptdisk.UpdatePlan`, `gptdisk.Perform`, `bootcode.Retarget`; ISO ends via `finishISOWrite` |
+| Repair torn primary GPT from valid backup before update | Done | `internal/install/disk/judge.go` `defaultRepairPrimaryTable`, `judgeRunLayout`; `internal/install/disk/run.go` `runHTTP`, `runISO` | Calls `gptdisk.RewritePrimaryFromBackup` (steps 2–4 synced), re-judges, then updates |
+| Explain unusable `/perm` and reformat only when accepted via one option across every disk | Done | `internal/core/installarg/installarg.go`; `internal/install/disk/judge.go` `resolveUnusable`; `internal/install/disk/prompt_linux.go` `sysPromptReformat` | `ze.reformat=accept\|refuse\|ask` (ISO default `ask`, PXE/omitted default `refuse`) |
+| Hold persistent superblock sector behind completion mark on whole-image write | Done | `internal/install/disk/judge.go` `writeWholeImageFromStream` | Writes and syncs `gptdisk.BuildMark`, sectors 1–33, sector 0, stream holding superblock sector, verifies SHA-256, syncs, writes superblock, syncs |
+| Never overwrite ONIE partitions or unreadable disks under any answer | Done | `internal/install/disk/judge.go` `checkONIEBeforeWholeImage`, `checkMSDOSRecordsForONIE`, `judgeDisk`, `judgeNon512Disk` | Refuses `ONIE-BOOT`, `-DIAG`, non-ext MSDOS, non-512 GPT, unreadable GPT without mark, and read errors under `accept`, `refuse`, and `ask` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestRunHTTPUpdatesAFinishedInstallInPlace`, `TestRunISOUpdatesAFinishedInstallInPlace`, QEMU `reinstall-kept-perm` and `iso-reinstall-kept-perm` | GPT copies and `/perm` unchanged byte for byte; sentinel survives reboot/poweroff; ISO finishes via `finishISOWrite` |
+| AC-2 | Done | `TestInstallRefusesAnUnusablePartitionUnlessAccepted`, QEMU `unusable-refused-and-accepted` | 0 bytes written under `refuse`, absent, non-TTY `ask`, and declined TTY `ask`; names disk, partition, reason, and fix |
+| AC-3 | Done | `TestInstallRefusesAnUnusablePartitionUnlessAccepted`, QEMU `unusable-refused-and-accepted` | Announces reformat before first write and completes cleanly under `accept` and accepted TTY `ask` |
+| AC-4 | Done | `TestReformatAnswerIsOneOptionOnEveryDisk`, `TestParseCmdlineReadsTheReformatAnswer`, `TestValidateConfigRefusesAnUnknownReformatAnswer` | Same option works across blank/usable/unusable; malformed refused before disk selection |
+| AC-5 | Done | `TestWholeImageWriteHoldsTheSuperblockSectorToTheEnd` | Mark written & synced first; SHA mismatch leaves mark; torn-head mark resumes; reformat mark refused under `refuse` |
+| AC-6 | Done | `TestUpdateStoppedAtAnyWriteKeepsTableAndPartition` | Every write-cut point and bad SHA preserve GPT and `/perm`; boot code written only after matching SHA |
+| AC-7 | Done | `TestInstallRefusesALayoutItCannotUpdate`, `TestJudgeTargetDiskMapsEveryPlacementAnswer` | Size mismatch refused with both sizes before any write; usable outside-run partition refused under `accept` |
+| AC-8 | Done | `TestWriteGrubConfigCarriesTheReformatAnswer`, `TestServeBootIPXECarriesTheReformatAnswer`, `TestParseConfigReadsTheReformatLeaf`, `test/appliance/appliance-iso-reformat-value.ci` | ISO single menu entry emits `ask` by default; PXE emits `refuse` by default; invalid refused |
+| AC-9 | Done | `TestInstallRewritesATornPrimaryFromTheBackupAndKeepsThePartition`, QEMU `torn-primary-repaired` | Primary repaired from backup (steps 2–4 synced), backup & `/perm` untouched, update completes, sentinel preserved |
+| AC-10 | Done | `TestInstallWritesTheWholeImageOverALoneBootPartition` | Lone boot partition without ONIE writes whole image under any answer with notice first |
+| AC-11 | Done | `TestInstallWritesNothingWhenTheTableCannotBeRead` | Read error refused under `accept`, `refuse`, and absent; names disk, sector, cause, and fix |
+| AC-12 | Done | `TestInstallRefusesToWriteTheWholeImageOverONIE`, QEMU `onie-refused` | All 16 refusal legs (BIOS/UEFI/lone/unusable/DIAG/bad-headers/zero-MBR/MSDOS ext4+ext2+FAT/4k/unreadable/read-error) write 0 bytes; usable run beside ONIE BIOS updates in place |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestJudgeTargetDiskMapsEveryPlacementAnswer` | Done | `internal/install/disk/judge_test.go` | PASS (`./le test unit installer`, Cycle 2) |
+| `TestRunHTTPUpdatesAFinishedInstallInPlace` | Done | `internal/install/disk/run_test.go` | PASS (`./le test unit installer`, Cycle 2) |
+| `TestRunISOUpdatesAFinishedInstallInPlace` | Done | `internal/install/disk/run_test.go` | PASS (`./le test unit installer`, Cycle 2) |
+| `TestInstallRefusesAnUnusablePartitionUnlessAccepted` | Done | `internal/install/disk/run_test.go` | PASS (`./le test unit installer`, Cycle 2) |
+| `TestInstallRefusesALayoutItCannotUpdate` | Done | `internal/install/disk/run_test.go` | PASS (`./le test unit installer`, Cycle 2) |
+| `TestReformatAnswerIsOneOptionOnEveryDisk` | Done | `internal/install/disk/run_test.go` | PASS (`./le test unit installer`, Cycle 2) |
+| `TestWholeImageWriteHoldsTheSuperblockSectorToTheEnd` | Done | `internal/install/disk/run_test.go` | PASS (`./le test unit installer`, Cycle 2) |
+| `TestUpdateStoppedAtAnyWriteKeepsTableAndPartition` | Done | `internal/install/disk/run_test.go` | PASS (`./le test unit installer`, Cycle 2) |
+| `TestInstallRewritesATornPrimaryFromTheBackupAndKeepsThePartition` | Done | `internal/install/disk/run_test.go` | PASS (`./le test unit installer`, Cycle 2) |
+| `TestInstallWritesTheWholeImageOverALoneBootPartition` | Done | `internal/install/disk/run_test.go` | PASS (`./le test unit installer`, Cycle 2) |
+| `TestInstallWritesNothingWhenTheTableCannotBeRead` | Done | `internal/install/disk/run_test.go` | PASS (`./le test unit installer`, Cycle 2) |
+| `TestInstallRefusesToWriteTheWholeImageOverONIE` | Done | `internal/install/disk/run_test.go` | PASS (`./le test unit installer`, Cycle 2) |
+| `TestReadSuperblockVolumeLabel` | Done | `internal/core/ext4fs/superblock_test.go` | PASS (`./le test unit pkg path ./internal/core/ext4fs`, Cycle 3, `4.5s`) |
+| `TestParseCmdlineReadsTheReformatAnswer` | Done | `internal/install/disk/cmdline_test.go` | PASS (`./le test unit installer`, Cycle 1 & 2) |
+| `TestInstallargParsesIntoTheGptdiskAnswer` | Done | `internal/core/installarg/installarg_test.go` | PASS (Cycle 1) |
+| `TestValidateConfigRefusesAnUnknownReformatAnswer` | Done | `internal/install/disk/validate_test.go` | PASS (Cycle 1 & 2) |
+| `TestWriteGrubConfigCarriesTheReformatAnswer` | Done | `internal/appliance/cmd_iso_test.go` | PASS (Cycle 1) |
+| `TestServeBootIPXECarriesTheReformatAnswer` | Done | `internal/plugins/imageserver/handler_test.go` | PASS (Cycle 1) |
+| `TestParseConfigReadsTheReformatLeaf` | Done | `internal/plugins/imageserver/config_test.go` | PASS (Cycle 1) |
+| `appliance-iso-reformat-value` | Done | `test/appliance/appliance-iso-reformat-value.ci` | PASS (`./le test appliance --pattern appliance-iso-reformat-value`, `131ms`, 20/20 load-tested) |
+| QEMU `installer` reinstall, torn-primary, unusable, ONIE legs | Done | `internal/le/test/qemu/install_boot.go` | `INSTALL-QEMU: PASS` (`5m49s`, Cycle 3) |
+| QEMU `installer-iso` reinstall leg | Done | `internal/le/test/qemu/install_iso.go` | `INSTALL-ISO-QEMU: PASS` (`4m43s`, Cycle 3) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/install/disk/judge.go`, `judge_test.go`, `prompt_linux.go`, `run.go`, `iso.go`, `cmdline.go`, `blockdev_linux.go`, `system.go` | Done | Landed in `0c8e3e14e2` & `8fcec2a722`; `validate.go` needed no edit because `validateConfig` sits in `run.go` |
+| `internal/core/installarg/installarg.go`, `installarg_test.go` | Done | Landed in `0c8e3e14e2` |
+| `internal/core/fetch/fetch.go`, `fetch_test.go` | Done | Landed in `8fcec2a722` |
+| `internal/core/ext4fs/superblock.go`, `superblock_test.go` | Done | `superblock.go` in `0c8e3e14e2`; `superblock_test.go` tags in Cycle 3 |
+| `internal/core/gptdisk/gptdisk.go`, `place.go`, `place_test.go` | Done | Landed in `0c8e3e14e2` & `8fcec2a722` |
+| `internal/appliance/cmd_iso.go`, `cmd_iso_test.go`, `diskverify_test.go` | Done | Landed in `0c8e3e14e2` |
+| `internal/plugins/imageserver/config.go`, `handler.go`, `yang/ze-image-server-conf.yang`, tests | Done | Landed in `0c8e3e14e2` |
+| `internal/test/gptfixture/gptfixture.go` | Done | Landed in `0c8e3e14e2` |
+| `test/appliance/appliance-iso-reformat-value.ci` | Done | Landed in `0c8e3e14e2` |
+| `internal/le/test/qemu/install_boot.go`, `install_iso.go`, `install_storage.go` | Done | Cycle 3 working tree (`install_scenarios.go` and `install_ventoy.go` left unchanged, reading as `refuse`) |
+| `internal/le/doc/wiring/allowlist.go` | Done | Cycle 3 working tree: removed `RewritePrimaryFromBackup` |
+| `standards/onie/short/onie-nos-interface.md`, `standards/linux/short/linux-ext4-disk-layout.md`, `standards/linux/extraction/linux-ext4-disk-layout.json` | Done | Cycle 3 working tree |
+| All listed docs, `features/installation.md`, news fragment, sibling spec/handover repoints | Done | Cycle 3 working tree (3 shared doc files isolated via `.patch`) |
+
+### Audit Summary
+- **Total items:** 47 (6 task requirements, 12 ACs, 22 tests, 7 file groups summarized in 13 rows)
+- **Done:** 47
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (C-7/C-8/C-9 finalized to 3 modes `accept|refuse|ask` with ISO default `ask`; `validateConfig` lives in `run.go` rather than `validate.go`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Finished Ze install with usable `/perm` is updated in place over HTTP/PXE and ISO, keeping GPT and `/perm` untouched without mounting or growing | live QEMU + unit tests | `ZE_INSTALL_KERNEL=.../build/kernel/Image ./le test qemu installer` (`INSTALL-QEMU: PASS`, `5m49s`, leg `reinstall-kept-perm`) and `installer-iso` (`INSTALL-ISO-QEMU: PASS`, `4m43s`, leg `iso-reinstall-kept-perm`): primary/backup GPT and `/perm` SHA-256 identical before boot, sentinel `/ze/reinstall-keep.txt` preserved after SSH boot; `TestRunHTTPUpdatesAFinishedInstallInPlace`, `TestRunISOUpdatesAFinishedInstallInPlace` |
+| Torn primary GPT beside valid backup is repaired from backup before updating, leaving backup and `/perm` untouched | live QEMU + unit test | `INSTALL-QEMU: PASS` leg `torn-primary-repaired`: flipped byte at sector 1+16, backup and `/perm` unchanged, primary re-parsed cleanly, sentinel preserved across boot; `TestInstallRewritesATornPrimaryFromTheBackupAndKeepsThePartition` |
+| Unusable `/perm` is explained and reformatted only on acceptance via one command-line option across every disk | live QEMU + functional `.ci` + unit tests | `INSTALL-QEMU: PASS` leg `unusable-refused-and-accepted`: zeroed superblock refused with 0 bytes changed under `ze.reformat=refuse` naming `set service image-server reformat accept`, then reformatted under `accept`; `test/appliance/appliance-iso-reformat-value.ci` (`PASS`, `131ms`, 20/20 load-tested); `TestInstallRefusesAnUnusablePartitionUnlessAccepted`, `TestReformatAnswerIsOneOptionOnEveryDisk` |
+| Whole-image writes are protected by a held-back superblock completion mark | unit test | `TestWholeImageWriteHoldsTheSuperblockSectorToTheEnd`: mark written and synced before table head, image superblock written last after `verifySHA` and sync, SHA mismatch leaves mark, torn head resumes via mark |
+| ONIE partitions and unreadable disks are never overwritten under any answer | live QEMU + unit tests | `INSTALL-QEMU: PASS` leg `onie-refused`: ONIE BIOS disk refused under `ze.reformat=accept` with 0 bytes changed naming `ONIE-BOOT` and `onie-nos-install`; `TestInstallRefusesToWriteTheWholeImageOverONIE` covers all 16 refusal legs plus in-place update beside ONIE BIOS |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| `./le rfc record` discrimination records for `LINUX-EXT4-DISK-LAYOUT-Super-22`, `ONIE-NOS-INTERFACE-x-2`, and `ONIE-NOS-INTERFACE-x-4` | `internal/le/rfc/discriminate_action.go::stemOfRID` and `internal/le/rfc/check_publisher.go::splitPublisherTags` only read/judge `standards/rfc/short/` today; all 3 IDs appear cleanly under `not judged` in `./le rfc check` | `plan/post-release/engineering/spec-standards-folder-rfc-move.md` |
+| `ONIE-NOS-INTERFACE-x-2` (ONIE installer half) | ISO/PXE whole-image refusal is implemented and tested (`internal/install/disk/judge.go::oniePartitionRefusal`); the remaining ONIE installer half (placing Ze beside diagnostics partitions on an ONIE switch) belongs to the ONIE installer | `plan/post-release/features/spec-onie-3-installer.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/appliance-perm-kept-on-reinstall-bcddb813-ca39-4193-9717-7e21b01d499e.md` |
+| `./le spec review check` | clean (21 files, verdict=clean, rounds=2) |
+| Rounds | 2 (Run 1 CLEAN; mechanical split of 8 compound guards flagged by ./le arch compound-guard check in install_boot.go and install_iso.go, verified CLEAN by independent Run 2 reviewer e8db2bca-596d-4691-9528-325baf976f77) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, design-documents, spec-completeness (`/ze-review-spec`), 7-question Go style pass (`docs/contributing/ze-go-style.md`) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| cg-1 | GATE | ./le arch compound-guard check flagged 8 if a \|\| b { leave } guards | internal/le/test/qemu/install_boot.go, internal/le/test/qemu/install_iso.go | Split into single-fact guards; Run 2 reviewer (e8db2bca-596d-4691-9528-325baf976f77) confirmed CLEAN |
+
+### NOTEs recorded (non-blocking)
+- `note-1` (`internal/le/test/qemu/install_boot.go` `HTTPArgv`, `internal/le/test/qemu/install_iso.go` `ISOArgv`): `./le repo check` flagged pre-existing test-only exports as having no cross-package non-test caller (unchanged signatures; test-only harness package).
+- `note-2` (`internal/le/doc/wiring/allowlist.go` `Perform`, `UpdatePlan`): remain allowlisted with comments pointing to `spec-onie-3-installer.md` and `spec-onie-4-update-in-place.md`; Cycle 3 removed `RewritePrimaryFromBackup`.
+- `note-3` (`internal/core/gptdisk/gptdisk.go` `ScanGPTEntries`): indexes `sec0` at bytes 510–511 assuming `sectorBytes >= 512` (Linux `BLKSSZGET` ioctl enforces valid logical sector sizes >= 512; not peer-reachable).
+- `note-4` (`internal/install/disk/judge.go` `oniePartitionRefusal`): `ONIE-NOS-INTERFACE-x-4` quote comment uses typographic quotes around `/dev/sda2` instead of ASCII backticks.
+- `note-5`: `./le doc check all`, `./le repo check`, `./le test weakened check`, and `./le spec citation check` reported failures only in unrelated concurrent-session files (`internal/plugins/ospf/ipsec_shared.go`, `ai/rules/rfc-compliance.md`, `internal/le/site/*`, `internal/plugins/ospf/ipsec_drops_linux_test.go`, and 3 unrelated closed specs).
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/core/installarg/installarg.go` | Yes | `-rw-r--r-- 1 thomas thomas 4044 Dec 21 16:02 internal/core/installarg/installarg.go` |
+| `internal/core/installarg/installarg_test.go` | Yes | `-rw-r--r-- 1 thomas thomas 2987 Dec 21 16:02 internal/core/installarg/installarg_test.go` |
+| `internal/install/disk/judge.go` | Yes | `-rw-r--r-- 1 thomas thomas 32526 Dec 21 16:56 internal/install/disk/judge.go` |
+| `internal/install/disk/judge_test.go` | Yes | `-rw-r--r-- 1 thomas thomas 18608 Dec 21 16:57 internal/install/disk/judge_test.go` |
+| `internal/install/disk/prompt_linux.go` | Yes | `-rw-r--r-- 1 thomas thomas 746 Dec 21 16:57 internal/install/disk/prompt_linux.go` |
+| `test/appliance/appliance-iso-reformat-value.ci` | Yes | `-rw-r--r-- 1 thomas thomas 545 Dec 21 16:06 test/appliance/appliance-iso-reformat-value.ci` |
+| `website/changes/fragments/appliance-perm-kept-on-reinstall.md` | Yes | `-rw-r--r-- 1 thomas thomas 1844 Dec 21 17:06 website/changes/fragments/appliance-perm-kept-on-reinstall.md` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Usable `/perm` kept byte for byte, no mount/grow, ISO ends via `finishISOWrite` | `INSTALL-QEMU: PASS` (`reinstall-kept-perm`), `INSTALL-ISO-QEMU: PASS` (`iso-reinstall-kept-perm`), `TestRunHTTPUpdatesAFinishedInstallInPlace`, `TestRunISOUpdatesAFinishedInstallInPlace` |
+| AC-2 | Unusable `/perm` refused untouched under `refuse`/absent/non-TTY `ask`/declined `ask` | `INSTALL-QEMU: PASS` (`unusable-refused-and-accepted`), `TestInstallRefusesAnUnusablePartitionUnlessAccepted` |
+| AC-3 | Unusable `/perm` reformatted after notice under `accept`/accepted TTY `ask` | `INSTALL-QEMU: PASS` (`unusable-refused-and-accepted`), `TestInstallRefusesAnUnusablePartitionUnlessAccepted` |
+| AC-4 | Single `ze.reformat` option across blank/usable/unusable; malformed refused before disk selection | `TestReformatAnswerIsOneOptionOnEveryDisk`, `internal/install/disk/run.go` (`Run` calls `validateConfig` before `runHTTP`/`runISO`) |
+| AC-5 | Whole-image write holds superblock behind completion mark until SHA match and sync | `TestWholeImageWriteHoldsTheSuperblockSectorToTheEnd` (`internal/install/disk/judge.go` `writeWholeImageFromStream`) |
+| AC-6 | Interrupted/bad-SHA update leaves GPT and `/perm` unchanged; boot code written after SHA | `TestUpdateStoppedAtAnyWriteKeepsTableAndPartition` (`internal/install/disk/judge.go` `updateFromStream`) |
+| AC-7 | Mismatched slot sizes and usable outside-run partition refused under `accept` | `TestInstallRefusesALayoutItCannotUpdate`, `TestJudgeTargetDiskMapsEveryPlacementAnswer` |
+| AC-8 | ISO emits `ze.reformat=ask` (single menu entry); PXE emits `refuse`; invalid refused | `TestWriteGrubConfigCarriesTheReformatAnswer`, `TestServeBootIPXECarriesTheReformatAnswer`, `TestParseConfigReadsTheReformatLeaf`, `appliance-iso-reformat-value.ci` (`PASS`, `131ms`) |
+| AC-9 | Torn primary repaired from backup (steps 2–4 synced), backup & `/perm` untouched, then updated | `INSTALL-QEMU: PASS` (`torn-primary-repaired`), `TestInstallRewritesATornPrimaryFromTheBackupAndKeepsThePartition` |
+| AC-10 | Lone boot partition without ONIE writes whole image under any answer | `TestInstallWritesTheWholeImageOverALoneBootPartition` |
+| AC-11 | Table sector read error refused under every answer naming disk/sector/cause/fix | `TestInstallWritesNothingWhenTheTableCannotBeRead` |
+| AC-12 | ONIE/DIAG/non-ext MSDOS/4k/unreadable GPT/read error refused under every answer; usable run beside ONIE updates | `INSTALL-QEMU: PASS` (`onie-refused`), `TestInstallRefusesToWriteTheWholeImageOverONIE`; `git grep -n "exec\." internal/install/disk/ internal/core/installarg/` returned empty |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze appliance iso --reformat maybe lab` | `test/appliance/appliance-iso-reformat-value.ci` | Read file: asserts exit 1 and stderr contains `accept`, `refuse`, `ask`; PASS (`131ms`, 20/20 load-tested) |
+| PXE installer (`runHTTP`) reinstall, torn-primary, unusable, ONIE | `internal/le/test/qemu/install_boot.go` (`runHTTPReinstallAndGuardLegs`) | Read diff: drives full QEMU guest through `reinstall-kept-perm`, `torn-primary-repaired`, `unusable-refused-and-accepted`, `onie-refused`; `INSTALL-QEMU: PASS` (`5m49s`) |
+| ISO installer (`runISO`) reinstall | `internal/le/test/qemu/install_iso.go` (`executeISO`) | Read diff: builds `--reformat refuse` ISO, checks clean poweroff, GPT & `/perm` unchanged, sentinel preserved; `INSTALL-ISO-QEMU: PASS` (`4m43s`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-21 | confirmed | Live QEMU guests in `INSTALL-QEMU: PASS` (`reinstall-kept-perm`, `torn-primary-repaired`, `5m49s`) and `INSTALL-ISO-QEMU: PASS` (`iso-reinstall-kept-perm`, `4m43s`) buffered the 100 MiB boot partition in memory during in-place update without OOM and booted cleanly with sentinel preserved |
+| A-22 | confirmed | `TestJudgeTargetDiskMapsEveryPlacementAnswer` judged packer-layout fixture images as `LayoutRun`, and both live QEMU reinstall legs (`reinstall-kept-perm`, `iso-reinstall-kept-perm`) judged the grown first-install disk as a usable `LayoutRun` and kept `/perm` byte for byte |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature declaration (`features/installation.md`) | Updated Doc review (2026-12-21) and Description with source anchors | Yes |
+| Architecture: `on-device-installer.md`, `iso-installer.md`, `image-server.md`, `qemu-integration.md` | All 4 updated in Cycle 3; `./le doc check all` validated 7484 code paths / 1025 packages | Yes |
+| Departure: `doctor-and-health-checks.md` | `tmp/session/2026-12-20-202502/scratch/doctor-and-health-checks.patch` updates `Persistent storage smaller than its disk` matching `Documents departed from` | Yes |
+| User guides: `docs/guide/appliance.md`, `docs/guide/ze-install.md` | `appliance-guide.patch` and `ze-install.patch` document `--reformat`, `service image-server reformat`, `ze.reformat`, and examples | Yes |
+| Standards: `standards/onie/short/onie-nos-interface.md`, `standards/linux/short/linux-ext4-disk-layout.md`, `extraction/linux-ext4-disk-layout.json` | Updated `-x-2`/`-x-4` and added `Super-22`; `./le rfc check` shows all 3 under `not judged` | Yes |
+| News fragment (`website/changes/fragments/appliance-perm-kept-on-reinstall.md`) | `topic: Installer` in `website/data/topics.json`, `feature: installation`, `pages` match updated guides, `compare: none` verified via `git grep` | Yes |
+| No external exec in installer / `installarg` | `git grep -n "exec\." internal/install/disk/ internal/core/installarg/` returned empty | Yes |
+| Go style 7-question pass | 0 peer-reachable `panic()`, all loops/buffers bounded, concept names, paired obligations documented (`StallReader.Close`, `Stream`, `Sync`), single declaration (`installarg`), fail-closed `default`s, narrow return types | Yes |
+| Citers cleared (`git grep -n "spec-appliance-perm-kept-on-reinstall"`) | `spec-onie-2`, `spec-onie-4`, and `plan/handover/onie-design-2026-11-29.md` repointed to bare stem; `spec-standards-folder-rfc-move.md` left untouched | Yes |

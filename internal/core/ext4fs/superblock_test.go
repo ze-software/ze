@@ -366,6 +366,8 @@ func TestReadSuperblockVerifiesTheChecksum(t *testing.T) {
 	})
 }
 
+// RFC requirement: LINUX-EXT4-DISK-LAYOUT-Super-22 positive -- reads s_volume_name (16 bytes at 0x78), including NUL-terminated and full 16-byte labels.
+// RFC requirement: LINUX-EXT4-DISK-LAYOUT-Super-22 negative -- an all-zero volume label reads as empty, and bytes past 0x87 are never included.
 func TestReadSuperblockVolumeLabel(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -380,6 +382,7 @@ func TestReadSuperblockVolumeLabel(t *testing.T) {
 			img := makeSuperblockImage(func(raw []byte) {
 				clear(raw[volumeNameOffset : volumeNameOffset+volumeNameLen])
 				copy(raw[volumeNameOffset:volumeNameOffset+volumeNameLen], tc.label)
+				raw[volumeNameOffset+volumeNameLen] = 'Z'
 			})
 			sb, err := ReadSuperblock(img)
 			if err != nil {

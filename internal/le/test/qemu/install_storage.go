@@ -4,6 +4,7 @@ package testqemu
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/pem"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -305,4 +307,149 @@ func (installer *Installer) assertImportedSeed(ctx context.Context, work, disk, 
 		}
 	}
 	return nil
+}
+
+func (installer *Installer) writePermTestFile(ctx context.Context, work, disk, relPath, content string) (resultErr error) {
+	perm := filepath.Join(work, "perm-edit.img")
+	offset, size, err := installPerm(disk, perm)
+	if err != nil {
+		return err
+	}
+	if err := installer.replayPermJournal(ctx, perm); err != nil {
+		return err
+	}
+	src := filepath.Join(work, "perm-test-src")
+	if err := os.WriteFile(src, []byte(content), 0o600); err != nil {
+		return err
+	}
+	var tb textbuf.Buffer
+	_ = installer.storageDebugFS(ctx, perm, tb.Str("rm ").Str(relPath).String(), true)
+	tb.Reset()
+	if err := installer.storageDebugFS(ctx, perm, tb.Str("write ").Str(strconv.Quote(src)).Byte(' ').Str(relPath).String(), true); err != nil {
+		return err
+	}
+	probe := filepath.Join(work, "perm-test-readback")
+	tb.Reset()
+	if err := installer.storageDebugFS(ctx, perm, tb.Str("dump ").Str(relPath).Byte(' ').Str(strconv.Quote(probe)).String(), false); err != nil {
+		return err
+	}
+	// #nosec G304 -- probe is written beneath the installer-owned work directory.
+	got, err := os.ReadFile(probe)
+	if err != nil {
+		return err
+	}
+	if string(got) != content {
+		return errors.New("debugfs did not persist sentinel file")
+	}
+	// #nosec G304 -- perm is written beneath the installer-owned work directory.
+	input, err := os.Open(perm)
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, input.Close()) }()
+	// #nosec G304 -- disk is the installer-owned target image.
+	output, err := os.OpenFile(disk, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, output.Close()) }()
+	if _, err := output.Seek(offset, io.SeekStart); err != nil {
+		return err
+	}
+	if _, err := io.CopyN(output, input, size); err != nil {
+		return err
+	}
+	return output.Sync()
+}
+
+func (installer *Installer) assertPermTestFile(ctx context.Context, work, disk, relPath, want string) error {
+	perm := filepath.Join(work, "perm-check.img")
+	if _, _, err := installPerm(disk, perm); err != nil {
+		return err
+	}
+	if err := installer.replayPermJournal(ctx, perm); err != nil {
+		return err
+	}
+	probe := filepath.Join(work, "perm-check-readback")
+	var tb textbuf.Buffer
+	if err := installer.storageDebugFS(ctx, perm, tb.Str("dump ").Str(relPath).Byte(' ').Str(strconv.Quote(probe)).String(), false); err != nil {
+		return err
+	}
+	// #nosec G304 -- probe is written beneath the installer-owned work directory.
+	got, err := os.ReadFile(probe)
+	if err != nil {
+		return err
+	}
+	if string(got) != want {
+		return fmt.Errorf("sentinel %s = %q, want %q", relPath, string(got), want)
+	}
+	return nil
+}
+
+func snapshotGPTAndPerm(disk string) (primary, backup []byte, permSHA string, resultErr error) {
+	entries, err := installGPTEntries(disk)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	if len(entries) < 4 {
+		return nil, nil, "", errors.New("disk has fewer than 4 GPT entries")
+	}
+	// #nosec G304 -- disk is the installer-owned target image.
+	f, err := os.Open(disk)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	defer func() { resultErr = errors.Join(resultErr, f.Close()) }()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, nil, "", err
+	}
+	primary = make([]byte, 33*512)
+	if _, err := f.ReadAt(primary, 512); err != nil {
+		return nil, nil, "", err
+	}
+	backupLen := int64(33 * 512)
+	backup = make([]byte, backupLen)
+	if _, err := f.ReadAt(backup, info.Size()-backupLen); err != nil {
+		return nil, nil, "", err
+	}
+	entry := entries[3]
+	permOff := int64(entry.First) * 512 //nolint:gosec // disk image offset
+	permSize := int64(entry.Last-entry.First+1) * 512
+	h := sha256.New()
+	if _, err := io.CopyN(h, io.NewSectionReader(f, permOff, permSize), permSize); err != nil {
+		return nil, nil, "", err
+	}
+	return primary, backup, textbuf.StringHex(h.Sum(nil)), nil
+}
+
+func flipByteAt(path string, off int64) (resultErr error) {
+	// #nosec G304 -- path is the installer-owned target image.
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, f.Close()) }()
+	var b [1]byte
+	if _, err := f.ReadAt(b[:], off); err != nil {
+		return err
+	}
+	b[0] ^= 0xff
+	if _, err := f.WriteAt(b[:], off); err != nil {
+		return err
+	}
+	return f.Sync()
+}
+
+func zeroRangeAt(path string, off, length int64) (resultErr error) {
+	// #nosec G304 -- path is the installer-owned target image.
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, f.Close()) }()
+	if _, err := f.WriteAt(make([]byte, length), off); err != nil {
+		return err
+	}
+	return f.Sync()
 }

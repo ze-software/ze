@@ -21,7 +21,9 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/ze-software/ze/internal/core/gptdisk"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/test/gptfixture"
 )
 
 type installHTTPServer struct {
@@ -207,7 +209,11 @@ func (installer *Installer) qemuBase(needsBIOS bool) []string {
 	return append(argv, "-machine", tb.Str("accel=").Str(installer.accelerator()).String())
 }
 
-func (installer *Installer) runCapture(ctx context.Context, argv []string, timeout time.Duration) (output string, resultErr error) {
+func (installer *Installer) runCapture(ctx context.Context, argv []string, timeout time.Duration) (string, error) {
+	return installer.runCaptureUntil(ctx, argv, timeout, []string{InstallMarkDone, InstallMarkISODone})
+}
+
+func (installer *Installer) runCaptureUntil(ctx context.Context, argv []string, timeout time.Duration, stopNeedles []string) (output string, resultErr error) {
 	// #nosec G204 -- argv is assembled exclusively by the installer's closed QEMU argument builders.
 	command := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	// stopVMWaiting owns the interrupt-then-kill bound; CommandContext must not kill QEMU first.
@@ -237,8 +243,10 @@ func (installer *Installer) runCapture(ctx context.Context, argv []string, timeo
 	defer timer.Stop()
 	for {
 		text := serial.snapshot()
-		if strings.Contains(text, InstallMarkDone) || strings.Contains(text, InstallMarkISODone) {
-			return text, nil
+		for _, needle := range stopNeedles {
+			if strings.Contains(text, needle) {
+				return text, nil
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -282,15 +290,24 @@ func (installer *Installer) runCaptureUntilExit(ctx context.Context, argv []stri
 
 // HTTPArgv returns the complete direct-kernel HTTP installer invocation.
 func (installer *Installer) HTTPArgv(kernel, initrd, disk string, port int) ([]string, error) {
+	return installer.httpArgvWithReformat(kernel, initrd, disk, port, "")
+}
+
+// httpArgvWithReformat returns the direct-kernel HTTP installer invocation with
+// an optional ze.reformat parameter on the kernel command line.
+func (installer *Installer) httpArgvWithReformat(kernel, initrd, disk string, port int, reformat string) ([]string, error) {
 	base := installer.qemuBase(false)
 	console := installConsoleAMD64
 	if installer.Options.Arch == ArchARM64 {
 		console = installConsoleARM64
 	}
 	var b textbuf.Buffer
-	appendLine := b.Str("console=").Str(console).Str(" ze.server=").Str(InstallGuestServerIP).
-		Str(" ze.port=").Int(int64(port)).Str(" ze.image=").Str(InstallImageName).
-		Str(" ip=dhcp panic=-1").String()
+	b.Str("console=").Str(console).Str(" ze.server=").Str(InstallGuestServerIP).
+		Str(" ze.port=").Int(int64(port)).Str(" ze.image=").Str(InstallImageName)
+	if reformat != "" {
+		b.Str(" ze.reformat=").Str(reformat)
+	}
+	appendLine := b.Str(" ip=dhcp panic=-1").String()
 	b.Reset()
 	drive := b.Str("file=").Str(disk).Str(",format=raw,if=virtio").String()
 	b.Reset()
@@ -300,11 +317,19 @@ func (installer *Installer) HTTPArgv(kernel, initrd, disk string, port int) ([]s
 }
 
 func (installer *Installer) bootInstaller(ctx context.Context, kernel, initrd, disk string, port int) (string, error) {
-	argv, err := installer.HTTPArgv(kernel, initrd, disk, port)
+	return installer.bootInstallerWithReformat(ctx, kernel, initrd, disk, port, "", false)
+}
+
+func (installer *Installer) bootInstallerWithReformat(ctx context.Context, kernel, initrd, disk string, port int, reformat string, stopOnRefusal bool) (string, error) {
+	argv, err := installer.httpArgvWithReformat(kernel, initrd, disk, port, reformat)
 	if err != nil {
 		return "", err
 	}
-	return installer.runCapture(ctx, argv, installer.Options.BootTimeout)
+	needles := []string{InstallMarkDone, InstallMarkISODone}
+	if stopOnRefusal {
+		needles = []string{InstallMarkDone, InstallMarkISODone, "FATAL"}
+	}
+	return installer.runCaptureUntil(ctx, argv, installer.Options.BootTimeout, needles)
 }
 
 func (installer *Installer) sshLoginOK(ctx context.Context, port int) (bool, error) {
@@ -404,7 +429,6 @@ func (installer *Installer) targetForwards(withWeb bool) (string, targetPorts, e
 func (installer *Installer) bootTargetSSHWithCheck(
 	ctx context.Context,
 	work, disk string,
-	timeout time.Duration,
 	certificate []byte,
 	postLogin func(context.Context, int) error,
 ) (ok bool, serialPath string, resultErr error) {
@@ -451,7 +475,8 @@ func (installer *Installer) bootTargetSSHWithCheck(
 	}()
 	done := waitVM(command)
 	defer stopVMWaiting(command, done)
-	deadline := time.Now().Add(timeout)
+	const targetSSHTimeout = 120 * time.Second
+	deadline := time.Now().Add(targetSSHTimeout)
 	var loginErr error
 	for time.Now().Before(deadline) {
 		ok, attemptErr := installer.sshLoginOK(ctx, ports.ssh)
@@ -565,7 +590,7 @@ func (installer *Installer) executeHTTP(ctx context.Context, work string, report
 	if err != nil {
 		return report, err
 	}
-	ok, serialPath, err := installer.bootTargetSSHWithCheck(ctx, work, disk, 120*time.Second, certificate, installer.checkPersistentStorageGrown)
+	ok, serialPath, err := installer.bootTargetSSHWithCheck(ctx, work, disk, certificate, installer.checkPersistentStorageGrown)
 	if err != nil {
 		return report, err
 	}
@@ -584,9 +609,216 @@ func (installer *Installer) executeHTTP(ctx context.Context, work string, report
 	report.passed("seed-import", "first boot logged import, retired seed and preserved every seed key")
 	report.passed("seed-config", "seeded SSH credentials work and web listener serves the seeded TLS certificate")
 	report.passed("interrupted-import", "first boot ignored incomplete staging and imported the intact seed")
+
+	if err := installer.runHTTPReinstallAndGuardLegs(ctx, work, initrd, disk, image.Path, imageInfo.Size(), port, certificate, &report); err != nil {
+		return report, err
+	}
+
 	report.line(installer.prefix(), "PASS")
 	report.Verdict = InstallVerdictPass
 	return report, nil
+}
+
+func (installer *Installer) runHTTPReinstallAndGuardLegs(
+	ctx context.Context,
+	work, initrd, disk, imagePath string,
+	imageSize int64,
+	port int,
+	certificate []byte,
+	report *InstallReport,
+) error {
+	const keepRel = "/ze/reinstall-keep.txt"
+	const keepContent = "kept-across-reinstall"
+	if err := installer.writePermTestFile(ctx, work, disk, keepRel, keepContent); err != nil {
+		return fmt.Errorf("write reinstall sentinel: %w", err)
+	}
+
+	// Leg 1: Reinstall over finished Ze install with ze.reformat=refuse keeps /perm and tables byte-for-byte.
+	primaryBefore, backupBefore, permSHABefore, err := snapshotGPTAndPerm(disk)
+	if err != nil {
+		return fmt.Errorf("snapshot before reinstall: %w", err)
+	}
+	serial, err := installer.bootInstallerWithReformat(ctx, installer.Options.Kernel, initrd, disk, port, "refuse", false)
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(serial, "keeping the persistent partition") {
+		report.lines = append(report.lines, serial)
+		return errors.New("reinstall leg did not announce keeping /perm")
+	}
+	if !strings.Contains(serial, InstallMarkDone) {
+		report.lines = append(report.lines, serial)
+		return errors.New("reinstall leg did not complete")
+	}
+	primaryAfter, backupAfter, permSHAAfter, err := snapshotGPTAndPerm(disk)
+	if err != nil {
+		return fmt.Errorf("snapshot after reinstall: %w", err)
+	}
+	if !slices.Equal(primaryAfter, primaryBefore) {
+		return errors.New("reinstall leg modified primary GPT bytes before boot")
+	}
+	if !slices.Equal(backupAfter, backupBefore) {
+		return errors.New("reinstall leg modified backup GPT bytes before boot")
+	}
+	if permSHAAfter != permSHABefore {
+		return errors.New("reinstall leg modified persistent partition bytes before boot")
+	}
+	ok, serialPath, err := installer.bootTargetSSHWithCheck(ctx, work, disk, certificate, installer.checkPersistentStorageGrown)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		installer.appendSerialTail(report, serialPath)
+		return errors.New("reinstall leg SSH login failed")
+	}
+	if err := installer.assertPermTestFile(ctx, work, disk, keepRel, keepContent); err != nil {
+		return fmt.Errorf("reinstall leg lost sentinel file: %w", err)
+	}
+	report.passed("reinstall-kept-perm", "reinstall kept GPT and /perm byte-for-byte and preserved sentinel file across boot")
+
+	// Leg 2: Torn primary header beside valid backup is repaired and updated in place without touching /perm or backup.
+	_, tornBackupBefore, tornPermBefore, err := snapshotGPTAndPerm(disk)
+	if err != nil {
+		return fmt.Errorf("snapshot before torn-primary: %w", err)
+	}
+	if err := flipByteAt(disk, gptdisk.SectorBytes+16); err != nil {
+		return fmt.Errorf("corrupt primary GPT header: %w", err)
+	}
+	serial, err = installer.bootInstallerWithReformat(ctx, installer.Options.Kernel, initrd, disk, port, "refuse", false)
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(serial, "writing the primary table again from the backup") {
+		report.lines = append(report.lines, serial)
+		return errors.New("torn-primary leg did not repair primary table from backup")
+	}
+	if !strings.Contains(serial, "keeping the persistent partition") {
+		report.lines = append(report.lines, serial)
+		return errors.New("torn-primary leg did not announce keeping /perm")
+	}
+	if !strings.Contains(serial, InstallMarkDone) {
+		report.lines = append(report.lines, serial)
+		return errors.New("torn-primary leg did not complete")
+	}
+	_, tornBackupAfter, tornPermAfter, err := snapshotGPTAndPerm(disk)
+	if err != nil {
+		return fmt.Errorf("snapshot after torn-primary: %w", err)
+	}
+	if !slices.Equal(tornBackupAfter, tornBackupBefore) {
+		return errors.New("torn-primary leg modified backup GPT")
+	}
+	if tornPermAfter != tornPermBefore {
+		return errors.New("torn-primary leg modified /perm")
+	}
+	if _, err := installGPTEntries(disk); err != nil {
+		return fmt.Errorf("torn-primary leg left invalid primary GPT: %w", err)
+	}
+	ok, serialPath, err = installer.bootTargetSSHWithCheck(ctx, work, disk, certificate, installer.checkPersistentStorageGrown)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		installer.appendSerialTail(report, serialPath)
+		return errors.New("torn-primary leg SSH login failed")
+	}
+	if err := installer.assertPermTestFile(ctx, work, disk, keepRel, keepContent); err != nil {
+		return fmt.Errorf("torn-primary leg lost sentinel file: %w", err)
+	}
+	report.passed("torn-primary-repaired", "torn primary repaired from backup, /perm and backup untouched, sentinel preserved")
+
+	// Leg 3: Unusable /perm refused under ze.reformat=refuse (0 bytes changed), then reformatted under accept.
+	entries, err := installGPTEntries(disk)
+	if err != nil {
+		return err
+	}
+	if len(entries) < 4 {
+		return errors.New("disk missing partition 4 before unusable leg")
+	}
+	if err := zeroRangeAt(disk, int64(entries[3].First)*gptdisk.SectorBytes+1024, gptdisk.SectorBytes); err != nil {
+		return fmt.Errorf("zero persistent superblock: %w", err)
+	}
+	beforeRefuseSHA, err := installSHA256(disk)
+	if err != nil {
+		return err
+	}
+	serial, err = installer.bootInstallerWithReformat(ctx, installer.Options.Kernel, initrd, disk, port, "refuse", true)
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(serial, "cannot be used") {
+		report.lines = append(report.lines, serial)
+		return errors.New("unusable-refuse leg did not report unusable /perm")
+	}
+	if !strings.Contains(serial, "set service image-server reformat accept") {
+		report.lines = append(report.lines, serial)
+		return errors.New("unusable-refuse leg did not print expected fix line")
+	}
+	afterRefuseSHA, err := installSHA256(disk)
+	if err != nil {
+		return err
+	}
+	if afterRefuseSHA != beforeRefuseSHA {
+		return errors.New("unusable-refuse leg modified target disk")
+	}
+	serial, err = installer.bootInstallerWithReformat(ctx, installer.Options.Kernel, initrd, disk, port, "accept", false)
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(serial, "reformatting") {
+		report.lines = append(report.lines, serial)
+		return errors.New("unusable-accept leg did not announce reformatting")
+	}
+	if !strings.Contains(serial, InstallMarkDone) {
+		report.lines = append(report.lines, serial)
+		return errors.New("unusable-accept leg did not complete")
+	}
+	if err := assertInstalledGrownDisk(imagePath, disk); err != nil {
+		return fmt.Errorf("unusable-accept leg disk check failed: %w", err)
+	}
+	report.passed("unusable-refused-and-accepted", "unusable /perm refused untouched under refuse and reformatted cleanly under accept")
+
+	// Leg 4: ONIE BIOS disk refused under ze.reformat=accept with 0 bytes changed.
+	onieDisk := filepath.Join(work, "onie-target.img")
+	onieLayout := gptfixture.ONIEBIOS(uint64(imageSize/gptdisk.SectorBytes) + 2048) //nolint:gosec // positive imageSize
+	if err := truncateInstallFile(onieDisk, int64(onieLayout.DiskSectors)*gptdisk.SectorBytes); err != nil {
+		return err
+	}
+	// #nosec G304 -- onieDisk is created beneath the installer-owned work directory.
+	onieFile, err := os.OpenFile(onieDisk, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	writeErr := onieLayout.Write(onieFile)
+	syncErr := onieFile.Sync()
+	closeErr := onieFile.Close()
+	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
+		return fmt.Errorf("write ONIE BIOS fixture: %w", err)
+	}
+	onieBeforeSHA, err := installSHA256(onieDisk)
+	if err != nil {
+		return err
+	}
+	serial, err = installer.bootInstallerWithReformat(ctx, installer.Options.Kernel, initrd, onieDisk, port, "accept", true)
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(serial, "ONIE-BOOT") {
+		report.lines = append(report.lines, serial)
+		return errors.New("ONIE leg did not name ONIE-BOOT")
+	}
+	if !strings.Contains(serial, "onie-nos-install") {
+		report.lines = append(report.lines, serial)
+		return errors.New("ONIE leg did not name onie-nos-install")
+	}
+	onieAfterSHA, err := installSHA256(onieDisk)
+	if err != nil {
+		return err
+	}
+	if onieAfterSHA != onieBeforeSHA {
+		return errors.New("ONIE leg modified target disk")
+	}
+	report.passed("onie-refused", "ONIE BIOS disk refused under ze.reformat=accept with all bytes unchanged")
+	return nil
 }
 
 func truncateInstallFile(name string, size int64) error {

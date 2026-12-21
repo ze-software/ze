@@ -1557,9 +1557,19 @@ than the appliance image (`installDiskExtraBytes`), check the stopped disk's
 grown GPT and ext4 superblock (`assertInstalledGrownDisk`), and after SSH login
 verify `show host | storage | json` reports `grown` with the filesystem matching
 its partition (`bootTargetSSHWithCheck`, `checkPersistentStorageGrown`).
-<!-- source: internal/le/test/qemu/install_boot.go -- executeHTTP, bootTargetSSHWithCheck -->
-<!-- source: internal/le/test/qemu/install_iso.go -- executeISO, assertInstalledGrownDisk -->
-<!-- source: internal/le/test/qemu/install_storage.go -- seedInterruptedImport, assertImportedSeed, installSeedTLS -->
+After first boot, `executeHTTP` also runs four reinstall and safety legs:
+reinstall with `ze.reformat=refuse` keeping GPT copies and `/perm` byte for byte
+plus a sentinel file across boot; torn-primary repair from the backup GPT
+without modifying backup or `/perm`; unusable `/perm` (zeroed superblock)
+refused untouched under `ze.reformat=refuse` and reformatted cleanly under
+`ze.reformat=accept`; and an ONIE BIOS disk refused untouched under
+`ze.reformat=accept` naming `ONIE-BOOT` and `onie-nos-install`. `executeISO`
+adds the ISO reinstall leg built with `--reformat refuse`, proving clean VM
+poweroff exit, unchanged GPT copies and `/perm`, and sentinel preservation
+across boot.
+<!-- source: internal/le/test/qemu/install_boot.go -- executeHTTP, runHTTPReinstallAndGuardLegs, bootTargetSSHWithCheck -->
+<!-- source: internal/le/test/qemu/install_iso.go -- executeISO, createISOWithReformat, assertInstalledGrownDisk -->
+<!-- source: internal/le/test/qemu/install_storage.go -- seedInterruptedImport, assertImportedSeed, installSeedTLS, writePermTestFile, assertPermTestFile, snapshotGPTAndPerm -->
 <!-- source: internal/le/test/qemu/install_build.go -- buildHostZeEnv, buildImage -->
 
 ## Appliance image update and recovery

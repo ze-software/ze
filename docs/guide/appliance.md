@@ -644,9 +644,10 @@ and the booted device reports the warning in `ze doctor`.
 <!-- source: internal/install/disk/run.go -- runHTTP, runISO, growInstalledTable, growInstalledFS, reportStorageNotGrown -->
 <!-- source: internal/install/disk/grow_linux.go -- sysGrowPermTable, sysGrowPermFS -->
 
-An ungrown system (for example, a raw image written directly to a larger disk or
-a virtual disk enlarged later) reports `doctor-storage-not-grown` in `ze doctor`
-and `growth: "not-grown"` in `ze show host | storage`. Run
+An ungrown system (for example, a raw image written directly to a larger disk,
+a virtual disk enlarged later, or a smaller persistent partition kept across an
+in-place reinstall over a finished Ze install) reports `doctor-storage-not-grown`
+in `ze doctor` and `growth: "not-grown"` in `ze show host | storage`. Run
 `ze request system storage grow` to extend the GPT entry, update the kernel
 partition size (`BLKPG_RESIZE_PARTITION`), and grow the mounted ext4 filesystem
 online without a reboot. The `project-quota` field in `ze show host | storage`
@@ -1000,7 +1001,7 @@ The base config is read first, then per-appliance `ze.conf` is appended. Later `
 | `build --all` | Build all appliances |
 | `kernel [--target] [--arch] [--profile] [--builder] [--version] [<name>]` | Download or build an installer or runtime kernel; with `<name>`, reads arch from appliance config and its profile for the installer target |
 | `initrd` | Download or build the installer initrd |
-| `iso [--image] [--output] [--kernel] [--initrd] [--target] [--builder] [<name>]` | Bootable installer ISO from an existing image |
+| `iso [--image] [--output] [--kernel] [--initrd] [--target] [--reformat accept\|refuse\|ask] [--builder] [<name>]` | Bootable installer ISO from an existing image (default `--reformat ask`; keeps usable `/perm` on reinstall) |
 | `iso --check` | Check ISO prerequisites without building |
 | `passwd <name>` | Change SSH password |
 | `replace-cert <name>` | Replace TLS cert (reissue from the appliance CA, or `--cert`/`--key` for material from another CA); refuses material that is not a valid pair |

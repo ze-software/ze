@@ -2,13 +2,13 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | cli |
 | Priority | P3 |
 | Subsystem | appliance |
 | Release reason | Sharing a disk with other partitions is added platform support; every device installed today owns its whole disk and is unaffected. |
 | RFC gaps | LINUX-EXT4-DISK-LAYOUT-Checksums-1, LINUX-EXT4-DISK-LAYOUT-Checksums-2, LINUX-EXT4-DISK-LAYOUT-Super-10, LINUX-EXT4-DISK-LAYOUT-Super-12, LINUX-EXT4-DISK-LAYOUT-Super-16 |
-| Depends | `spec-appliance-perm-grows-at-install` phases 4 and 5 (landed and closed on `main`: `permformat` carries `metadata_csum`, `injectZeFS` uses `permformat`, `ext4fs.Superblock` exposes `MetadataCsumFeature`, `gptdisk` `Grow` writes in five synced steps via `tableCopies`, and `Parse` accepts `Table.RewriteInProgress`). This spec adds to `ext4fs.ReadSuperblock` only the check of the checksum type and the checksum, and its known answer is a superblock of that format (Files to Create). Placement writes its table through `tableCopies` (Data Flow step 7). `spec-onie-6-relative-runtime` (landed in `dd32ddcc44`): `internal/core/bootcode` exists with `PackerBootStartLBA = 8192`, from which the judgment measures a run's shift (step 6). The other way round: `spec-onie-4-update-in-place` and `spec-onie-5-stopped-install-recovery` extend this spec's placement, `spec-onie-7-relocated-proof` proves it on QEMU, and `spec-appliance-perm-kept-on-reinstall.md` calls this spec's judgment, copy and mark builder with `spec-onie-4`'s operations. Order: this spec, `spec-onie-4`, then `spec-appliance-perm-kept-on-reinstall`; `spec-onie-5` and `spec-onie-7` follow `spec-onie-4` |
+| Depends | `spec-appliance-perm-grows-at-install` phases 4 and 5 (landed and closed on `main`: `permformat` carries `metadata_csum`, `injectZeFS` uses `permformat`, `ext4fs.Superblock` exposes `MetadataCsumFeature`, `gptdisk` `Grow` writes in five synced steps via `tableCopies`, and `Parse` accepts `Table.RewriteInProgress`). This spec adds to `ext4fs.ReadSuperblock` only the check of the checksum type and the checksum, and its known answer is a superblock of that format (Files to Create). Placement writes its table through `tableCopies` (Data Flow step 7). `spec-onie-6-relative-runtime` (landed in `dd32ddcc44`): `internal/core/bootcode` exists with `PackerBootStartLBA = 8192`, from which the judgment measures a run's shift (step 6). The other way round: `spec-onie-4-update-in-place` and `spec-onie-5-stopped-install-recovery` extend this spec's placement, `spec-onie-7-relocated-proof` proves it on QEMU, and `spec-appliance-perm-kept-on-reinstall` calls this spec's judgment, copy and mark builder with `spec-onie-4`'s operations. Order: this spec, `spec-onie-4`, then `spec-appliance-perm-kept-on-reinstall`; `spec-onie-5` and `spec-onie-7` follow `spec-onie-4` |
 | Phase | IMPLEMENT |
 | Handoff | - |
 | Design tier | strongest tier |
@@ -24,7 +24,7 @@ This spec is one of five cut from the former onie-2 on 2026-11-29, one subject e
 
 A Ze appliance must be able to live on a disk that already holds other partitions in front of it. On an ONIE switch the first GPT entries and the first sectors belong to ONIE and to the vendor's diagnostics, and Thomas ruled that both survive a Ze install (D-4). Their partitions are never rewritten; the 440 bytes of boot code in the first sector are the one shared thing, and who owns them is `spec-onie-3-installer.md`'s subject.
 
-This spec provides the one function that lays an image's four partitions (boot, root A, root B, persistent) as a run of four consecutive GPT entries after the existing entries of a disk. It contains no ONIE code and knows no installer: every Ze installer, ISO, PXE and ONIE, installs this layout and updates a finished install in place (two rows of `on-device-installer.md`, "Design decisions", of 2026-11-29). The ONIE installer calls the placing operation and the copy. The ISO and PXE installers call, in `spec-appliance-perm-kept-on-reinstall.md`, the judgment of the disk, made before any byte of the image is read, the copy of an update plan, fed by the image as a stream read once, in order, and the builder of the in-progress mark, for the whole image they write on a disk with no finished install; wiring them is that spec's work.
+This spec provides the one function that lays an image's four partitions (boot, root A, root B, persistent) as a run of four consecutive GPT entries after the existing entries of a disk. It contains no ONIE code and knows no installer: every Ze installer, ISO, PXE and ONIE, installs this layout and updates a finished install in place (two rows of `on-device-installer.md`, "Design decisions", of 2026-11-29). The ONIE installer calls the placing operation and the copy. The ISO and PXE installers call, in `spec-appliance-perm-kept-on-reinstall`, the judgment of the disk, made before any byte of the image is read, the copy of an update plan, fed by the image as a stream read once, in order, and the builder of the in-progress mark, for the whole image they write on a disk with no finished install; wiring them is that spec's work.
 
 Placement is six operations of `gptdisk` ("Placement's operations"). This spec writes the contract of all six, the judgment of what a disk's table holds, and the first install: on a disk with no Ze it appends the four partitions after the highest used entry and sector; on a disk where ONIE's uninstall left Ze's boot partition alone, it drops that entry, whatever its size, and lays the run from its first sector at its entry number. A first install writes an in-progress mark into the one sector that will hold the persistent partition's ext4 superblock before it writes the table, and the copy writes the image's superblock sector last, so a superblock there that carries `metadata_csum` and passes its checksum (Thomas's decision on `on-device-installer.md`) means every other part of the copy reached the disk. This spec adds that checksum check to `ext4fs.ReadSuperblock`, and refuses an image whose persistent superblock does not prove itself whole and an image whose boot partition lacks the packer's root argument.
 
@@ -161,7 +161,7 @@ Steps 1 to 4 are the runtime's, in `spec-onie-6-relative-runtime.md`.
 
 ### Placement's operations
 
-Placement is six operations of `gptdisk` and one type, so each installer calls the parts it needs and one function judges every disk. `spec-appliance-perm-kept-on-reinstall.md` calls the judgment, the judgment of a persistent partition at a given entry (its C-13), the update plan, the copy and the mark builder; the ONIE installer of `spec-onie-3-installer.md` calls the placing operation and the copy. The second and fourth operations are designed in `spec-onie-4-update-in-place.md`.
+Placement is six operations of `gptdisk` and one type, so each installer calls the parts it needs and one function judges every disk. `spec-appliance-perm-kept-on-reinstall` calls the judgment, the judgment of a persistent partition at a given entry (its C-13), the update plan, the copy and the mark builder; the ONIE installer of `spec-onie-3-installer.md` calls the placing operation and the copy. The second and fourth operations are designed in `spec-onie-4-update-in-place.md`.
 
 | Operation | Inputs | What it reads | What it writes | What it answers |
 |-----------|--------|---------------|----------------|-----------------|
@@ -172,7 +172,7 @@ Placement is six operations of `gptdisk` and one type, so each installer calls t
 | Perform a plan | the plan, the disk as a writer, the image as a reader read once, in order | the whole image, to its end | the plan's list, in the order below | success after the last sync, or the first error; and the image's first 440 bytes, its boot code, held from the head, for the caller to re-target by the run's shift and write once its own checksum of the stream matched. It never writes the disk's first sector |
 | Build the in-progress mark | which mark, a first install's or a reformat's; a disk ID; a persistent partition's first sector | nothing | nothing | the 512-byte sector of step 7's field table and the sector it belongs at, the partition's third. Every mark placement writes and recognizes is this answer, so a whole-image write that writes it from the image's own header and fourth entry leaves a mark the judgment recognizes |
 
-The reformat answer is a type of `gptdisk` with two values, refuse and accept. Its zero value is neither: the placing operation refuses it before any read (step 5). Placement never parses a spelling. The option that carries it, its spelling and the reading of an absent value are declared once, in `internal/core/installarg`, by `spec-appliance-perm-kept-on-reinstall.md` (its C-7 and C-8 are decided: `installarg` parses `accept | refuse | ask` and resolves `ask` before passing `gptdisk`'s two-value reformat answer `refuse | accept`); `installarg` imports `gptdisk`, not the reverse. Only the placing operation takes the answer.
+The reformat answer is a type of `gptdisk` with two values, refuse and accept. Its zero value is neither: the placing operation refuses it before any read (step 5). Placement never parses a spelling. The option that carries it, its spelling and the reading of an absent value are declared once, in `internal/core/installarg`, by `spec-appliance-perm-kept-on-reinstall` (its C-7 and C-8 are decided: `installarg` parses `accept | refuse | ask` and resolves `ask` before passing `gptdisk`'s two-value reformat answer `refuse | accept`); `installarg` imports `gptdisk`, not the reverse. Only the placing operation takes the answer.
 
 The judgment is one value:
 
@@ -199,7 +199,7 @@ The copy reads the image once, in order, and writes in this order:
 6. The rest of the image, read to its end and dropped, so a caller that hashes the stream hashes the whole image.
 7. A sync. When the plan lists the persistent partition, the held superblock sector, then a second sync. Then the held 440 bytes are answered.
 
-Gaps between partitions are read and dropped. On an update this is the order `spec-appliance-perm-kept-on-reinstall.md` gives (its F-a).
+Gaps between partitions are read and dropped. On an update this is the order `spec-appliance-perm-kept-on-reinstall` gives (its F-a).
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -234,7 +234,7 @@ Gaps between partitions are read and dropped. On an update this is the order `sp
 ### Integration Points
 - `internal/core/bootcode` `rootarg.go` is called by placement and the copy for the root argument; spec-onie-4 builds an update's replacements from its answer.
 - `ext4fs.ReadSuperblock` is called by placement on the image's fourth partition and by the persistent judgment of spec-onie-4.
-- The ONIE installer of `spec-onie-3-installer.md` calls the placing operation and the copy, and passes the reformat answer and the boot type on every call; the ISO and PXE installers of `spec-appliance-perm-kept-on-reinstall.md` call the judgment, the copy and the mark builder. Placement holds none of their rules.
+- The ONIE installer of `spec-onie-3-installer.md` calls the placing operation and the copy, and passes the reformat answer and the boot type on every call; the ISO and PXE installers of `spec-appliance-perm-kept-on-reinstall` call the judgment, the copy and the mark builder. Placement holds none of their rules.
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
@@ -265,7 +265,7 @@ Gaps between partitions are read and dropped. On an update this is the order `sp
 
 | Question | Answer |
 |----------|--------|
-| What breaks if this is wrong? | A first install on a shared disk writes over a foreign partition, or leaves a run the runtime cannot boot. A whole-disk device is unaffected: no installer calls placement there until `spec-appliance-perm-kept-on-reinstall.md` |
+| What breaks if this is wrong? | A first install on a shared disk writes over a foreign partition, or leaves a run the runtime cannot boot. A whole-disk device is unaffected: no installer calls placement there until `spec-appliance-perm-kept-on-reinstall` |
 | How is it reverted? | A commit revert; no device in the field holds a placed run |
 | Who else touches this path? | `spec-appliance-perm-kept-on-reinstall`, `spec-onie-3-installer`, and the other four children of this set |
 
@@ -275,7 +275,7 @@ Gaps between partitions are read and dropped. On an update this is the order `sp
 |-------------|---|--------------|------|
 | The placement function on a disk with two foreign partitions | → | `gptdisk` placement | `TestPlaceAfterForeignPartitions` |
 | A placement on a disk where only the boot partition of an earlier run is left, as ONIE's uninstall leaves it | → | `gptdisk` placement, the lone boot partition | `TestPlaceTakesABootPartitionAnUninstallLeft`; the uninstalled leg of `./le test qemu installer-relocated` (spec-onie-7) |
-| A judgment of a disk with no image, and the mark a whole-image write writes, as `spec-appliance-perm-kept-on-reinstall.md` calls them | → | `gptdisk` judgment, mark builder | `TestJudgeReadsOnlyTheDisk`; `TestMarkBuilderIsTheMarkPlacementWrites` |
+| A judgment of a disk with no image, and the mark a whole-image write writes, as `spec-appliance-perm-kept-on-reinstall` calls them | → | `gptdisk` judgment, mark builder | `TestJudgeReadsOnlyTheDisk`; `TestMarkBuilderIsTheMarkPlacementWrites` |
 | An image's persistent superblock read by placement | → | `ext4fs.ReadSuperblock` with the checksum check | `TestReadSuperblockVerifiesTheChecksum`; `TestPlaceRefusesAnImageWithoutAPersistentFilesystem` |
 
 ## Acceptance Criteria

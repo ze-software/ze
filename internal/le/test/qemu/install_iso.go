@@ -17,7 +17,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/ze-software/ze/internal/core/ext4fs"
 	"github.com/ze-software/ze/internal/core/gptdisk"
@@ -131,10 +130,17 @@ func writeInstallSidecar(path string) error {
 }
 
 func (installer *Installer) createISO(ctx context.Context, image installISOImage, kernel, initrd, target string) (string, error) {
-	iso := filepath.Join(image.AppDir, "ze-install.iso")
+	return installer.createISOWithReformat(ctx, image, kernel, initrd, target, "", "ze-install.iso")
+}
+
+func (installer *Installer) createISOWithReformat(ctx context.Context, image installISOImage, kernel, initrd, target, reformat, filename string) (string, error) {
+	iso := filepath.Join(image.AppDir, filename)
 	argv := []string{zeApplianceArea, "iso", "--kernel", kernel, "--initrd", initrd, "--image", filepath.Base(image.Image), "--output", iso}
 	if target != "" {
 		argv = append(argv, "--target", target)
+	}
+	if reformat != "" {
+		argv = append(argv, "--reformat", reformat)
 	}
 	argv = append(argv, InstallApplianceName)
 	result, err := installer.run(ctx, commandSpec{Name: image.Ze, Args: argv, Dir: installer.Tree, Env: image.Env})
@@ -798,7 +804,7 @@ func (installer *Installer) executeISO(ctx context.Context, work string, report 
 	report.passed("gpt-grown", "partition table extended to target disk")
 	report.passed("perm-fs-grown", "persistent ext4 filesystem fills partition 4")
 	report.line(installer.prefix(), "installed disk GPT and persistent filesystem grown to target disk")
-	ok, serialPath, err := installer.bootTargetSSHWithCheck(ctx, work, disk, 120*time.Second, nil, installer.checkPersistentStorageGrown)
+	ok, serialPath, err := installer.bootTargetSSHWithCheck(ctx, work, disk, nil, installer.checkPersistentStorageGrown)
 	if err != nil {
 		return report, err
 	}
@@ -812,6 +818,64 @@ func (installer *Installer) executeISO(ctx context.Context, work string, report 
 	report.passed("storage-grown-live", "show host | storage | json reports grown persistent storage")
 	report.passed("daemon-version", "authenticated show version returned Ze runtime identity")
 	report.line(installer.prefix(), "SSH login as embedded-ZeFS power user succeeded")
+
+	// Reinstall leg (AC-1): ISO built with --reformat refuse keeps GPT and /perm byte-for-byte.
+	reinstallISO, err := installer.createISOWithReformat(ctx, image, installer.Options.Kernel, initrd, installTarget, "refuse", "ze-reinstall.iso")
+	if err != nil {
+		return report, err
+	}
+	const keepRel = "/ze/reinstall-keep.txt"
+	const keepContent = "kept-across-iso-reinstall"
+	if err := installer.writePermTestFile(ctx, work, disk, keepRel, keepContent); err != nil {
+		return report, fmt.Errorf("write ISO reinstall sentinel: %w", err)
+	}
+	primaryBefore, backupBefore, permSHABefore, err := snapshotGPTAndPerm(disk)
+	if err != nil {
+		return report, fmt.Errorf("snapshot before ISO reinstall: %w", err)
+	}
+	reinstallSerial, err := installer.bootISO(ctx, reinstallISO, disk, extra, firmware)
+	if err != nil {
+		report.lines = append(report.lines, reinstallSerial)
+		return report, err
+	}
+	for _, check := range []struct {
+		ok     bool
+		reason string
+	}{
+		{strings.Contains(reinstallSerial, "keeping the persistent partition"), "ISO reinstall did not report keeping persistent partition"},
+		{strings.Contains(reinstallSerial, InstallMarkWritten) && strings.Contains(reinstallSerial, InstallMarkISODone), "ISO reinstall did not finish through finishISOWrite and power off"},
+		{!strings.Contains(reinstallSerial, InstallMarkDone), "ISO reinstall reported reboot instead of poweroff"},
+	} {
+		if !check.ok {
+			report.lines = append(report.lines, reinstallSerial)
+			return installer.fail(report, check.reason)
+		}
+	}
+	primaryAfter, backupAfter, permSHAAfter, err := snapshotGPTAndPerm(disk)
+	if err != nil {
+		return report, fmt.Errorf("snapshot after ISO reinstall: %w", err)
+	}
+	if !slices.Equal(primaryAfter, primaryBefore) {
+		return installer.fail(report, "ISO reinstall modified primary GPT bytes before boot")
+	}
+	if !slices.Equal(backupAfter, backupBefore) {
+		return installer.fail(report, "ISO reinstall modified backup GPT bytes before boot")
+	}
+	if permSHAAfter != permSHABefore {
+		return installer.fail(report, "ISO reinstall modified persistent partition bytes before boot")
+	}
+	ok, serialPath, err = installer.bootTargetSSHWithCheck(ctx, work, disk, nil, installer.checkPersistentStorageGrown)
+	if err != nil {
+		return report, err
+	}
+	if !ok {
+		installer.appendSerialTail(&report, serialPath)
+		return installer.fail(report, "ISO reinstall SSH login failed")
+	}
+	if err := installer.assertPermTestFile(ctx, work, disk, keepRel, keepContent); err != nil {
+		return report, fmt.Errorf("ISO reinstall lost sentinel file: %w", err)
+	}
+	report.passed("iso-reinstall-kept-perm", "ISO reinstall kept GPT and /perm byte-for-byte, powered off cleanly, and preserved sentinel file")
 	report.line(installer.prefix(), "PASS")
 	report.Verdict = InstallVerdictPass
 	return report, nil
