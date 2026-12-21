@@ -10,7 +10,7 @@
 | Depends | spec-vrf-0-umbrella.md |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-20 |
+| Updated | 2026-12-21 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -52,8 +52,9 @@ required, and the owner moved them here:
      and route-cache invalidation, refused via capability check on stock distro
      kernels) on Linux.
    - VRF table/device creation, interface binding/rebinding order, Linux
-     unreachable defaults, LCP VRF mirroring, and `veth`/`pipe` pairs stay owned
-     by `spec-vrf.md`.
+     unreachable defaults, LCP VRF mirroring, and `cross-connect` pairs (`veth`
+     on kernel / `pipe` on VPP) plus VPP bridge widening stay owned by
+     `spec-vrf.md`.
 
 The source facts for items 1 and 2 above are the parent spec's 2026-09-19
 reading, carried as claims; the design phase re-reads each producer before
