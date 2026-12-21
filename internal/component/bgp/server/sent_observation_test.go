@@ -4,6 +4,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net"
 	"reflect"
@@ -264,7 +265,10 @@ func sentObservationServer(t *testing.T, ctx context.Context, native bool, consu
 			})
 			p.OnStructuredEvent(func(values []any) error {
 				for _, value := range values {
-					event := value.(*rpc.StructuredEvent)
+					event, ok := value.(*rpc.StructuredEvent)
+					if !ok {
+						return fmt.Errorf("structured delivery carried a %T, want *rpc.StructuredEvent", value)
+					}
 					consume(event.PeerOwner, event.EventType, event.State)
 				}
 				return nil

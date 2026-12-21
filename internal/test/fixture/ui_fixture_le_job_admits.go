@@ -237,7 +237,7 @@ func leJobAdmits(ctx context.Context) error {
 	defer func() {
 		if !followerFinished {
 			_ = follower.command.Process.Kill()
-			<-follower.done
+			<-follower.done //nolint:errcheck // The kill above ended it; the early return carries the error.
 		}
 	}()
 
@@ -285,7 +285,7 @@ func leJobAdmits(ctx context.Context) error {
 			followerFinished = true
 		case <-timer.C:
 			_ = follower.command.Process.Kill()
-			<-follower.done
+			<-follower.done //nolint:errcheck // The kill above ended it; the timeout is the error returned.
 			followerFinished = true
 			return fmt.Errorf("the follower did not finish within 60s of the release: %s", follower.stderrText())
 		case <-ctx.Done():
