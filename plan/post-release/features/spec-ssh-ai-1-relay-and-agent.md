@@ -9,7 +9,7 @@
 | Release reason | Post-release opt-in capability (`ze_ai` compile-out gate) adding an SSH-forwarded AI assistant without changing any first-release default path. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 3/5 |
+| Phase | 4/5 |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
@@ -393,7 +393,7 @@ providers, and full RBAC kill-switch/audit polish live in the follow-up spec
 | A-2 | `vendor/` and binary size delta of `charm.land/fantasy` importing only `providers/openaicompat` is acceptable for `ze_ai` builds | Modular `providers/` package layout in Fantasy | Fall back to minimal stdlib OpenAI-compatible client (~400 LOC) | Phase 0 `go mod vendor` size measurement before Phase 1 | confirmed |
 | A-3 | `ze cli` and the router both control their SSH library (`golang.org/x/crypto/ssh` client and `charm.land/ssh` server), allowing custom `ze-ai-forward@ze-software.com` channel registration without modifying `vendor/charm.land/ssh` | `vendor/charm.land/ssh/agent.go` reads `ContextKeyConn` directly as `gossh.Conn` | Would require a minimal seam on `charm.land/ssh` | `TestReverseAIChannelRoundTrip` (`TestZeCLIAISessionHandshakeAndRelay`) | confirmed |
 | A-4 | Small local models (8B–32B) succeed reliably with the 7-tool compact set and YANG validation feedback returned directly from `candidate_set` | Design analysis in conversation | May need tighter system prompt or fewer tools | Manual smoke test + deterministic fake-LLM multi-step test (`TestCandidateToolsNeverAutoCommit`) | confirmed |
-| A-5 | `ai.conf` is stored strictly on the laptop with no `ai {}` YANG module needed on the router | Thomas's design request in conversation | N/A (owner direction) | Verified by absence of router `ai` YANG changes | unvalidated |
+| A-5 | `ai.conf` is stored strictly on the laptop with no `ai {}` YANG module needed on the router | Thomas's design request in conversation | N/A (owner direction) | Verified by absence of router `ai` YANG changes (`test/plugin/ssh-ai-absent-build.ci` + `TestSSHAIEndToEndStagesCandidateWithoutCommit`) | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -473,9 +473,10 @@ providers, and full RBAC kill-switch/audit polish live in the follow-up spec
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
 | `TestZeCLIAISessionHandshakeAndRelay` | `internal/component/cli/sshclient/` | Full SSH client-to-server handshake, reverse channel HTTP/SSE round-trip to in-process fake LLM | PASS |
-| `TestSSHAIEndToEndStagesCandidateWithoutCommit` | `internal/component/cli/` | Full `request ai <prompt>` tool loop stages BGP peer edit, prints `show config diff`, leaves running config unchanged | |
-| `TestSSHAIInterruptAndDisconnectCleansUp` | `internal/component/ssh/` | `Ctrl+C` and abrupt SSH drop cancel upstream HTTP request and leave zero leaked goroutines | |
-| `ssh-ai-absent-build` | `test/cli/ssh-ai-absent-build.ci` | Verifies normal CLI behavior and clear absent-feature refusal when built without `ze_ai` | |
+| `TestSSHAIEndToEndStagesCandidateWithoutCommit` | `cmd/ze/hub/` (`ze_ssh && ze_ai`) | Full `request ai <prompt>` tool loop stages BGP peer edit, prints `show config diff`, leaves running config unchanged | PASS |
+| `TestSSHAIInterruptAndDisconnectCleansUp` | `internal/component/ssh/` | `Ctrl+C` and abrupt SSH drop cancel upstream HTTP request and leave zero leaked goroutines | PASS |
+| `TestHubAIToolBridgeExecuteReadOnlyAllowlist` | `cmd/ze/hub/` (`ze_ssh \|\| ze_web`) | Verifies `ze_execute` permits only finite read-only verbs (`show`, `resolve`) derived from `command.Verbs` and refuses all mutating/action verbs, `monitor`, `\| save` (`LocalOnly`), and `\| log` before calling executor | PASS |
+| `ssh-ai-absent-build` | `test/plugin/ssh-ai-absent-build.ci` | Verifies normal CLI behavior and clear absent-feature refusal when built without `ze_ai` (80/80 under `stress-repro`) | PASS |
 
 ### Interop Tests (Scope: protocol)
 N-A: This spec defines a Ze-internal SSH channel (`ze-ai-forward@ze-software.com`) between Ze's own `ze cli` and Ze's SSH server, not an IETF routing protocol exchanged with FRR or BIRD. Plain OpenSSH `ssh -R` interop is tracked under `C-2` in Choices for Thomas.

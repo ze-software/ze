@@ -7,9 +7,6 @@
 package hub
 
 import (
-	"context"
-
-	"github.com/ze-software/ze/internal/component/ai"
 	"github.com/ze-software/ze/internal/component/cli"
 	pingcmd "github.com/ze-software/ze/internal/component/ping/cmd"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -51,7 +48,7 @@ func flattenRecordRows(rendered *plugin.RenderedResponse) error {
 
 // injectViewFactories binds every registered view at this composition root.
 // Web and SSH share this inventory; feature packages stay outside both adapters.
-func injectViewFactories(m *cli.Model, executor func(string) (*plugin.RenderedResponse, error)) {
+func injectViewFactories(m *cli.Model, executor func(string) (*plugin.RenderedResponse, error), aiSess *aiSessionContext) {
 	for _, v := range cli.RegisteredViews() {
 		switch v.Key {
 		case cli.ViewKeyDashboard:
@@ -61,7 +58,7 @@ func injectViewFactories(m *cli.Model, executor func(string) (*plugin.RenderedRe
 		case cli.ViewKeyPing:
 			m.SetViewFactory(v.Key, cli.PingFactory(pingcmd.NewPingSession))
 		case cli.ViewKeyAI:
-			m.SetViewFactory(v.Key, aiFactoryFromRunner())
+			m.SetViewFactory(v.Key, aiFactoryForSession(executor, aiSess))
 		}
 	}
 }
@@ -76,14 +73,5 @@ func dashboardFactoryFromExecutor(execute func(string) (*plugin.RenderedResponse
 			}
 			return "", err
 		}, nil
-	}
-}
-
-func aiFactoryFromRunner() cli.AIFactory {
-	return func(_ context.Context, _ string) (string, error) {
-		if ai.RegisteredRunner() == nil {
-			return "", ai.AbsentFeatureError()
-		}
-		return "", ai.InteractiveRequiredError()
 	}
 }

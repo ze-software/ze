@@ -31,7 +31,7 @@ func webViewBinding(dispatch plugin.CommandDispatcher, resolve command.CommandRe
 		// The model reads a line with the resolver of the dispatcher it sends
 		// the line to, as the SSH session models do.
 		model.SetLineResolver(resolve)
-		injectViewFactories(model, execute)
+		injectViewFactories(model, execute, nil)
 		return nil
 	}
 }

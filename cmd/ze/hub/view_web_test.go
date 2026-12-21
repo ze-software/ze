@@ -197,7 +197,7 @@ func TestWebViewAdmissionCancellation(t *testing.T) {
 func TestWebViewFactoriesCoverRegistry(t *testing.T) {
 	model := cli.NewCommandModel(cli.FilesystemAuthorityUnknown)
 	t.Cleanup(func() { require.NoError(t, model.Close()) })
-	injectViewFactories(&model, nil)
+	injectViewFactories(&model, nil, nil)
 	for _, view := range cli.RegisteredViews() {
 		if !view.Browser {
 			continue

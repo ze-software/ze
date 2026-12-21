@@ -1,4 +1,5 @@
 // Design: docs/architecture/ai-assistant.md -- request ai interactive view registration
+// Related: model_ai.go -- streaming aiView and candidate-editor marshaling
 // Related: view_registry.go -- client-side live-view registry
 // Related: register_view_dashboard.go -- sibling view registration example
 
@@ -6,7 +7,6 @@ package cli
 
 import (
 	"context"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -21,9 +21,46 @@ const ViewKeyAI = "ai"
 // commandRequestAI is the command prefix the AI assistant view answers to.
 const commandRequestAI = "request ai"
 
-// AIFactory runs one SSH-forwarded AI prompt turn and returns its rendered
-// result or an operator error.
-type AIFactory func(ctx context.Context, prompt string) (string, error)
+// AIEventKind classifies an event streamed from an injected AIFactory.
+// It mirrors internal/component/ai.EventKind without importing that package.
+type AIEventKind uint8
+
+const (
+	// AIEventUnspecified is the zero value and must not be emitted.
+	AIEventUnspecified AIEventKind = iota
+	// AIEventTextDelta carries an incremental chunk of assistant text.
+	AIEventTextDelta
+	// AIEventToolStart signals that the agent began invoking ToolName.
+	AIEventToolStart
+	// AIEventToolResult carries the capped result or summary for ToolName.
+	AIEventToolResult
+	// AIEventError reports a non-fatal or turn-ending error in Err.
+	AIEventError
+	// AIEventDone marks completion of the turn.
+	AIEventDone
+)
+
+// AIEvent is a single streaming update emitted by an AIFactory.
+type AIEvent struct {
+	Kind     AIEventKind
+	Text     string
+	ToolName string
+	Err      error
+}
+
+// AICandidateOps exposes session candidate-editor staging operations to an
+// injected AIFactory. Every callback marshals onto the Bubble Tea Update loop
+// so the worker goroutine never touches Model or Editor directly.
+type AICandidateOps struct {
+	Set      func(ctx context.Context, stmt string) (string, error)
+	Delete   func(ctx context.Context, stmt string) (string, error)
+	Diff     func(ctx context.Context) (string, error)
+	Validate func(ctx context.Context) (string, error)
+}
+
+// AIFactory runs one SSH-forwarded AI prompt turn, invoking candidate staging
+// operations through candidate and streaming updates through emit.
+type AIFactory func(ctx context.Context, prompt string, candidate AICandidateOps, emit func(AIEvent)) error
 
 // aiFactory returns the injected AIFactory or an explicit operator error when
 // none is registered or the stored value has the wrong type (fail-closed).
@@ -53,20 +90,7 @@ func init() {
 		prefix:  commandRequestAI,
 		browser: func(_ *Model) []browserViewControl { return []browserViewControl{browserViewStopControl()} },
 		start: func(m *Model, input string) tea.Cmd {
-			factory, err := m.aiFactory()
-			// refuse-by-default: guards openTypedView -- the refusal is shown by setError; a nil tea.Cmd asks Bubble Tea for no follow-up, it is not an answer.
-			if err != nil {
-				m.setError(err)
-				return nil
-			}
-			prompt := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(input), commandRequestAI))
-			_, err = factory(m.dispatch.ctx, prompt)
-			// refuse-by-default: guards openTypedView -- the refusal is shown by setError; a nil tea.Cmd asks Bubble Tea for no follow-up, it is not an answer.
-			if err != nil {
-				m.setError(err)
-				return nil
-			}
-			return nil
+			return m.startAIView(input)
 		},
 	})
 }

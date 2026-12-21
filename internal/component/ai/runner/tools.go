@@ -17,7 +17,8 @@ import (
 const systemPrompt = `You are the Ze Network OS configuration assistant.
 You MUST never commit configuration automatically. You may only stage changes with candidate_set or candidate_delete, check them with candidate_validate, and inspect them with candidate_diff.
 The human operator reviews 'show config diff' and explicitly runs 'commit' or 'commit confirmed'.
-Use ze_reference, show_skill, and ze_execute to gather accurate facts before staging changes.`
+Use ze_reference, show_skill, and read-only ze_execute (show, resolve only; no '| save' or '| log') to gather accurate facts before staging changes.
+For operational action commands (request, clear, create, delete, send, update, debug, etc.), propose the exact command for the human operator to run instead of trying to execute it.`
 
 const (
 	toolZeReference       = "ze_reference"
@@ -73,7 +74,7 @@ func buildTools(bridge ai.ToolBridge, maxBytes int, emit func(ai.Event)) []fanta
 		),
 		fantasy.NewAgentTool(
 			toolZeExecute,
-			"Run a Ze operational CLI command under the authenticated operator's RBAC profile.",
+			"Run a finite read-only Ze query (show or resolve; no '| save' or '| log') under the authenticated operator's RBAC profile. Propose action commands for the human operator instead.",
 			func(ctx context.Context, input executeInput, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {
 				return runCompactTool(ctx, toolZeExecute, maxBytes, emit, func(callCtx context.Context) (string, error) {
 					return bridge.Execute(callCtx, input.Command)

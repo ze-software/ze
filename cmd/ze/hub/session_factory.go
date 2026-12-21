@@ -92,6 +92,19 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 		if warningsFn != nil {
 			warnings = warningsFn()
 		}
+		if request.AIWarning != "" {
+			warnings = append(warnings, contract.LoginWarning{Message: request.AIWarning})
+		}
+
+		var aiSess *aiSessionContext
+		if request.AIForward.Enabled && request.DialAI != nil {
+			aiSess = &aiSessionContext{
+				Enabled:  true,
+				Provider: request.AIForward.Provider,
+				Model:    request.AIForward.Model,
+				DialAI:   request.DialAI,
+			}
+		}
 
 		// A client that asked for no mode (a plain ssh login) opens in the
 		// configured login mode; one that asked keeps its own choice.
@@ -177,7 +190,7 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 					m.SetHistory(cli.NewHistory(params.Store, username))
 					if executor != nil {
 						m.SetCommandExecutor(cliExecutor(executor))
-						injectViewFactories(&m, executor)
+						injectViewFactories(&m, executor, aiSess)
 					}
 					m.SetTranscript(sessionTranscript(username, remoteAddr))
 					if monitorFn, ok := srv.MonitorFactoryForUser(username, remoteAddr, authorizer); ok {
@@ -224,7 +237,7 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 		}
 		if executor != nil {
 			m.SetCommandExecutor(cliExecutor(executor))
-			injectViewFactories(&m, executor)
+			injectViewFactories(&m, executor, aiSess)
 		}
 		m.SetTranscript(sessionTranscript(username, remoteAddr))
 		if monitorFn, ok := srv.MonitorFactoryForUser(username, remoteAddr, authorizer); ok {

@@ -1,0 +1,59 @@
+# Test: Default !ze_ai build operates normally and refuses `request ai` naming `ze_ai`.
+#
+# QUESTION: On a live default `ze` daemon built without the opt-in `ze_ai` tag,
+# does ordinary CLI operation (`show version`) succeed while `request ai <prompt>`
+# reaches the always-on `ze-ai:request` stub handler and returns the exact
+# refusal naming `ze_ai` and the `-tags "... ze_ai"` rebuild command?
+# WHY NOT A UNIT TEST: Unit tests call `handleAIRequest` directly in-process;
+# only a live daemon proves the always-on `ze-ai-cmd.yang` schema, `ze:rest-of-line`
+# parsing, RPC dispatch, SSH exec surface, and `ze cli -c` exit status work
+# end-to-end when `ze_ai` is compiled out.
+#
+# VALIDATES: spec-ssh-ai-1-relay-and-agent AC-7 -- absent-build behavior on live daemon.
+# PREVENTS: `request ai` returning unknown command, silent success, or missing
+#   rebuild guidance on default builds without `ze_ai`.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=ssh-ai-absent.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start ssh-ai-absent.conf:name=daemon:ready=Ze running.
+
+# Normal CLI works identically on the default !ze_ai build.
+cmd=foreground:seq=3:exec=ze cli -c "show version":exit=0
+expect=stdout:contains=ze
+
+# request ai reaches the always-on stub handler and explains how to enable ze_ai.
+cmd=foreground:seq=4:exec=ze cli -c "request ai hello world":exit=1
+expect=stderr:contains=request ai is unavailable in this build of ze
+expect=stderr:contains=ze_ai
+expect=stderr:contains=-tags "... ze_ai"

@@ -77,6 +77,7 @@ type dispatchQueue struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	clock   clock.Clock
+	workers sync.WaitGroup
 }
 
 // newDispatchQueue returns an empty queue whose first reserved turn starts
@@ -88,10 +89,26 @@ func newDispatchQueue() *dispatchQueue {
 	return &dispatchQueue{prev: first, ctx: ctx, cancel: cancel, clock: clock.RealClock{}}
 }
 
-// end releases every turn still waiting, because the session that would end
-// them is over. Safe for concurrent use, and safe to call more than once.
+// addWorker records one session-owned background worker on the queue.
+// Callers MUST invoke addWorker on the Update goroutine before launching the
+// goroutine, and that goroutine MUST call doneWorker via defer so end never
+// races with Add or blocks forever.
+func (q *dispatchQueue) addWorker() {
+	q.workers.Add(1)
+}
+
+// doneWorker marks one session-owned background worker finished.
+// Callers MUST pair every addWorker with exactly one deferred doneWorker.
+func (q *dispatchQueue) doneWorker() {
+	q.workers.Done()
+}
+
+// end cancels the session context, releases every turn still waiting, and
+// waits for all session-owned background workers to exit because the session
+// is over. Safe to call more than once.
 func (q *dispatchQueue) end() {
 	q.cancel()
+	q.workers.Wait()
 }
 
 // await blocks until the turn before this one ends or the session ends. It

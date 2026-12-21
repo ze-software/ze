@@ -22,7 +22,7 @@ import (
 // the session would store another function and fail.
 func TestMonitorViewsUseTheOneProducer(t *testing.T) {
 	m := cli.NewCommandModel(cli.FilesystemAuthorityUnknown)
-	injectViewFactories(&m, nil)
+	injectViewFactories(&m, nil, nil)
 	assertViewProducer(t, &m, cli.ViewKeyPing, pingcmd.NewPingSession)
 	assertViewProducer(t, &m, cli.ViewKeyTraceroute, traceroutecmd.NewTracerouteSession)
 }

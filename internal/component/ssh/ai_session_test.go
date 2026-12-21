@@ -433,3 +433,154 @@ func readUntilError(r io.Reader, out chan<- error) {
 	_, err := r.Read(buf[:])
 	out <- err
 }
+
+// TestSSHAIInterruptAndDisconnectCleansUp verifies over an in-process loopback
+// charm.land/ssh server and gossh client that an abrupt SSH disconnect cancels
+// the session context passed to the reverse channel dialer, unblocks an
+// in-flight streaming read on the client side, and lets all client channel
+// handler goroutines exit cleanly.
+//
+// VALIDATES: AC-5 -- abrupt SSH disconnect teardown on both server and client.
+// PREVENTS: leaked goroutines or hung reverse-channel reads after disconnect.
+func TestSSHAIInterruptAndDisconnectCleansUp(t *testing.T) {
+	hostSigner, err := gossh.ParsePrivateKey(generateTestHostKeyPEM(t))
+	if err != nil {
+		t.Fatalf("ParsePrivateKey: %v", err)
+	}
+
+	type sessionInfo struct {
+		ctx    context.Context
+		dialAI func(context.Context, string, string) (net.Conn, error)
+	}
+	sessCh := make(chan sessionInfo, 1)
+	srv := &ssh.Server{
+		Handler: func(sess ssh.Session) {
+			sessCh <- sessionInfo{
+				ctx:    sess.Context(),
+				dialAI: newReverseAIChannelDialer(sess),
+			}
+			<-sess.Context().Done()
+		},
+	}
+	srv.AddHostKey(hostSigner)
+
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen loopback: %v", err)
+	}
+	srvDone := make(chan error, 1)
+	go serveTestReverseSSH(srv, ln, srvDone)
+	t.Cleanup(func() {
+		_ = srv.Close() //nolint:errcheck // test cleanup
+		if serveErr := <-srvDone; serveErr != nil && !errors.Is(serveErr, ssh.ErrServerClosed) {
+			t.Errorf("test SSH server exited with error: %v", serveErr)
+		}
+	})
+
+	client, err := gossh.Dial("tcp", ln.Addr().String(), &gossh.ClientConfig{
+		User:            "operator",
+		HostKeyCallback: gossh.InsecureIgnoreHostKey(), //nolint:gosec // loopback test fixture
+		Timeout:         5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("gossh.Dial: %v", err)
+	}
+
+	channels := client.HandleChannelOpen(sshclient.ChannelTypeAIForward)
+	if channels == nil {
+		_ = client.Close() //nolint:errcheck // test cleanup
+		t.Fatal("HandleChannelOpen returned nil")
+	}
+
+	clientReadErr := make(chan error, 1)
+	clientReadStarted := make(chan struct{})
+	var clientWG sync.WaitGroup
+	clientWG.Go(func() {
+		for newChan := range channels {
+			ch, reqs, acceptErr := newChan.Accept()
+			if acceptErr != nil {
+				continue
+			}
+			clientWG.Add(1)
+			go drainTestChannelReqs(&clientWG, reqs)
+			clientWG.Go(func() {
+				defer ch.Close() //nolint:errcheck // test fixture cleanup
+				close(clientReadStarted)
+				var buf [64]byte
+				_, readErr := ch.Read(buf[:])
+				clientReadErr <- readErr
+			})
+		}
+	})
+
+	sess, err := client.NewSession()
+	if err != nil {
+		_ = client.Close() //nolint:errcheck // test cleanup
+		clientWG.Wait()
+		t.Fatalf("NewSession: %v", err)
+	}
+	if err := sess.Shell(); err != nil {
+		_ = sess.Close()   //nolint:errcheck // test cleanup
+		_ = client.Close() //nolint:errcheck // test cleanup
+		clientWG.Wait()
+		t.Fatalf("Shell: %v", err)
+	}
+
+	var info sessionInfo
+	select {
+	case info = <-sessCh:
+	case <-time.After(5 * time.Second):
+		_ = client.Close() //nolint:errcheck // test cleanup
+		clientWG.Wait()
+		t.Fatal("timed out waiting for server SSH session handler")
+	}
+
+	conn, err := info.dialAI(info.ctx, "tcp", "ze-ai-relay.invalid:80")
+	if err != nil {
+		_ = client.Close() //nolint:errcheck // test cleanup
+		clientWG.Wait()
+		t.Fatalf("dialAI: %v", err)
+	}
+	select {
+	case <-clientReadStarted:
+	case <-time.After(5 * time.Second):
+		_ = conn.Close()   //nolint:errcheck // test cleanup
+		_ = client.Close() //nolint:errcheck // test cleanup
+		clientWG.Wait()
+		t.Fatal("client reverse channel read did not start")
+	}
+
+	// Abruptly disconnect the SSH client while the reverse channel read is blocked.
+	if err := client.Close(); err != nil {
+		t.Fatalf("client.Close: %v", err)
+	}
+
+	select {
+	case <-info.ctx.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("server session context was not canceled after abrupt SSH disconnect")
+	}
+
+	select {
+	case readErr := <-clientReadErr:
+		if readErr == nil {
+			t.Fatal("client streaming read returned nil after disconnect, want error/EOF")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("client streaming read did not unblock after abrupt SSH disconnect")
+	}
+
+	handlersDone := make(chan struct{})
+	go func() {
+		clientWG.Wait()
+		close(handlersDone)
+	}()
+	select {
+	case <-handlersDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("client reverse channel handler goroutines did not exit after disconnect")
+	}
+
+	_ = conn.Close() //nolint:errcheck // idempotent cleanup
+}
