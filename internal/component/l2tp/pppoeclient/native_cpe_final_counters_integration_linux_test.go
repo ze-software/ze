@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,25 +27,30 @@ import (
 	"github.com/ze-software/ze/internal/test/userns"
 )
 
+// finalCounterNativeDialer admits one real dial. Its outcome goes to sessions
+// or, when it failed, to failed, which MUST have room for one error. A redial
+// is refused and reported to neither, so the first dial's own error stands.
 type finalCounterNativeDialer struct {
 	owner    *clientNativeOwner
 	sessions chan iface.PPPoESession
-	called   bool
+	failed   chan error
+	called   atomic.Bool
 }
 
 func (d *finalCounterNativeDialer) Dial(cfg iface.PPPoEClientConfig, stop <-chan struct{}, log *slog.Logger) (iface.PPPoESession, error) { //nolint:gocritic // hugeParam: actual dial boundary owns the snapshot.
-	if d.called {
+	if d.called.Swap(true) {
 		return iface.PPPoESession{}, errors.New("native final-counter control unexpectedly redialed")
 	}
-	d.called = true
 	session, err := (&Dialer{}).dialPrepared(cfg, stop, log, func() (*clientDialPreparation, error) {
 		return &clientDialPreparation{setup: d.owner.setup, close: d.owner.close,
 			nativeWriter: func() iface.NativePPPWriter { return d.owner.writer }}, nil
 	})
-	if err == nil {
-		d.sessions <- session
+	if err != nil {
+		d.failed <- err
+		return session, err
 	}
-	return session, err
+	d.sessions <- session
+	return session, nil
 }
 
 func finalCounterNativeOwner(t *testing.T, backend iface.Backend) *clientNativeOwner {
@@ -105,7 +111,7 @@ func TestNativeCPEFinalCounterOutcomeUsesOriginal(t *testing.T) {
 					}
 				}
 			})
-			dialer := &finalCounterNativeDialer{owner: owner, sessions: make(chan iface.PPPoESession, 1)}
+			dialer := &finalCounterNativeDialer{owner: owner, sessions: make(chan iface.PPPoESession, 1), failed: make(chan error, 1)}
 			client := iface.NewPPPoEClient(iface.PPPoEClientConfig{
 				Name: "finalwan", SourceInterface: "zec0", MTU: 1400, RoutePriority: 73,
 				Timing: testDialTiming, Username: "subscriber", AuthSecret: "secret",
@@ -126,8 +132,13 @@ func TestNativeCPEFinalCounterOutcomeUsesOriginal(t *testing.T) {
 			var session iface.PPPoESession
 			select {
 			case session = <-dialer.sessions:
+			case err := <-dialer.failed:
+				t.Fatalf("actual CPE did not negotiate: its dial failed: %v", err)
 			case <-ctx.Done():
-				t.Fatal("actual CPE did not negotiate")
+				if !dialer.called.Load() {
+					t.Fatal("actual CPE did not negotiate: the client never dialed")
+				}
+				t.Fatal("actual CPE did not negotiate: its dial has not returned")
 			}
 			index := int(owner.unit.Identity().NativeIndex)
 			waitNativeCPEAddress(t, ctx, index, netip.PrefixFrom(session.LocalIP, 32))
@@ -241,7 +252,7 @@ func waitFinalCPEInitialRoute(t *testing.T, ctx context.Context, index int, peer
 		}
 		for i := range routes {
 			route := &routes[i]
-			if route.Dst == nil {
+			if nativeCPEDefaultRoute(route) {
 				if route.Gw.String() == peer {
 					if route.Priority == 73 {
 						return

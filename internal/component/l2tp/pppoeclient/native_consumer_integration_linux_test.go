@@ -159,6 +159,16 @@ func loadSourceInterfaceBackend(t *testing.T) {
 	})
 }
 
+// nativeCPEDefaultRoute reports whether route is an IPv4 default route. The
+// kernel sends no destination attribute for one, and the netlink decoder
+// (deserializeRoute) then fills Dst with 0.0.0.0/0, so Dst is never nil here.
+func nativeCPEDefaultRoute(route *netlink.Route) bool {
+	if route.Dst == nil {
+		return false
+	}
+	return route.Dst.String() == "0.0.0.0/0"
+}
+
 func waitNativeCPERoute(t *testing.T, ctx context.Context, original netlink.Link) {
 	t.Helper()
 	ticker := time.NewTicker(10 * time.Millisecond)
@@ -170,7 +180,7 @@ func waitNativeCPERoute(t *testing.T, ctx context.Context, original netlink.Link
 		}
 		for i := range routes {
 			route := &routes[i]
-			if route.Dst == nil && route.Gw.String() == "198.51.100.1" && route.Priority == 73 && int(route.Protocol) == int(rtproto.Iface) {
+			if nativeCPEDefaultRoute(route) && route.Gw.String() == "198.51.100.1" && route.Priority == 73 && int(route.Protocol) == int(rtproto.Iface) {
 				return
 			}
 		}
