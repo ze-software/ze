@@ -221,7 +221,9 @@ func forkedPluginOf(proc string, pid, daemon int) (int, bool, error) {
 		return 0, false, err
 	}
 	argv[0] = filepath.Base(argv[0])
-	if !slices.Equal(argv, forkedPluginChild) {
+	// BusyBox's dd splits each operand at its "=" in place, so /proc then lists
+	// "of" and "/dev/null" where GNU's dd leaves "of=/dev/null".
+	if strings.Join(argv, "=") != strings.Join(forkedPluginChild, "=") {
 		return 0, false, nil
 	}
 	parent, err := processParent(proc, pid)

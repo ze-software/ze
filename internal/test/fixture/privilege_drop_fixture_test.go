@@ -86,6 +86,7 @@ func fakeProcess(t *testing.T, proc string, pid int, status string, argv ...stri
 // standing in for this one, and a plugin left root passing.
 func TestCheckForkedPlugin(t *testing.T) {
 	root := strings.Replace(droppedStatus(101), "Uid:\t22\t22\t22\t22", "Uid:\t0\t0\t0\t0", 1)
+	gnuChild := []string{"/bin/dd", "of=/dev/null"}
 	for _, test := range []struct {
 		name         string
 		plugin       string
@@ -93,12 +94,15 @@ func TestCheckForkedPlugin(t *testing.T) {
 		childStatus  string
 		daemon       int
 		want         string
+		childArgv    []string
 	}{
-		{"dropped", "exabgp", droppedStatus(101), droppedStatus(102), 100, ""},
-		{"plugin is root", "exabgp", root, droppedStatus(102), 100, "external plugin: "},
-		{"child lost a set", "exabgp", droppedStatus(101), strings.Replace(droppedStatus(102), "CapAmb:\t0000008000003400", "CapAmb:\t0000000000000000", 1), 100, "external plugin's child: "},
-		{"another daemon", "exabgp", droppedStatus(101), droppedStatus(102), 200, "under an exabgp plugin of daemon 200"},
-		{"no plugin", "start", droppedStatus(101), droppedStatus(102), 100, "under an exabgp plugin of daemon 100"},
+		{"dropped", "exabgp", droppedStatus(101), droppedStatus(102), 100, "", gnuChild},
+		{"dropped, child is BusyBox dd", "exabgp", droppedStatus(101), droppedStatus(102), 100, "", []string{"dd", "of", "/dev/null"}},
+		{"child writes elsewhere", "exabgp", droppedStatus(101), droppedStatus(102), 100, "under an exabgp plugin of daemon 100", []string{"dd", "of", "/dev/zero"}},
+		{"plugin is root", "exabgp", root, droppedStatus(102), 100, "external plugin: ", gnuChild},
+		{"child lost a set", "exabgp", droppedStatus(101), strings.Replace(droppedStatus(102), "CapAmb:\t0000008000003400", "CapAmb:\t0000000000000000", 1), 100, "external plugin's child: ", gnuChild},
+		{"another daemon", "exabgp", droppedStatus(101), droppedStatus(102), 200, "under an exabgp plugin of daemon 200", gnuChild},
+		{"no plugin", "start", droppedStatus(101), droppedStatus(102), 100, "under an exabgp plugin of daemon 100", gnuChild},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			proc := t.TempDir()
@@ -106,7 +110,7 @@ func TestCheckForkedPlugin(t *testing.T) {
 			fakeProcess(t, proc, 100, droppedStatus(1), "ze", "start", "cfg/running.conf")
 			fakeProcess(t, proc, 101, droppedStatus(100), "/bin/sh", "-c", "ze exabgp plugin dd of=/dev/null")
 			fakeProcess(t, proc, 102, test.pluginStatus, "ze", test.plugin, "plugin", "dd", "of=/dev/null")
-			fakeProcess(t, proc, 103, test.childStatus, "/bin/dd", "of=/dev/null")
+			fakeProcess(t, proc, 103, test.childStatus, test.childArgv...)
 			fakeProcess(t, proc, 200, droppedStatus(1), "ze", "start")
 			fakeProcess(t, proc, 1, droppedStatus(0), "init")
 			// A process that ended between the listing and the read.

@@ -143,5 +143,5 @@ reject=stdout:contains=doctor-daemon-capability-missing
 
 cmd=stop:seq=12:name=daemon2:signal=term
 
-cmd=foreground:seq=13:exec=le test fixture plugin/privilege-drop-check-root-store:exit=0:timeout=15s
+cmd=foreground:seq=13:exec=le test fixture plugin/privilege-drop-check-root-store:exit=0
 expect=stdout:contains=OK: root-store-refused
