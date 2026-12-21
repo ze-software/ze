@@ -405,15 +405,20 @@ func v6Status(m *dhcpv6.Message) iana.StatusCode {
 // RFC 9915 Section 18.2.1: "Any valid Advertise that does not include a
 // Preference option is considered to have a preference value of 0." The
 // option is one octet; any other length reads as absent.
+//
+// It reads the option's octets, never its Go type: the library decides which
+// type its decoder gives an option code, and that choice moved from
+// OptionGeneric to a type of its own in a release Ze took.
 func v6Preference(m *dhcpv6.Message) int {
-	g, ok := m.Options.GetOne(dhcpv6.OptionPreference).(*dhcpv6.OptionGeneric)
-	if !ok {
+	option := m.Options.GetOne(dhcpv6.OptionPreference)
+	if option == nil {
 		return 0
 	}
-	if len(g.OptionData) != 1 {
+	value := option.ToBytes()
+	if len(value) != 1 {
 		return 0
 	}
-	return int(g.OptionData[0])
+	return int(value[0])
 }
 
 // v6SolMaxRTOption is the SOL_MAX_RT option of m, and false when m has none
