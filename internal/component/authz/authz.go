@@ -752,13 +752,23 @@ func (s *Store) hasUserAssignments() bool {
 // logged so an operator can distinguish "denied by profile" from "denied
 // because no profile applied".
 func (s *Store) Authorize(username, command string, isReadOnly bool) Action {
-	return s.authorize(username, nil, false, command, isReadOnly)
+	action, _ := s.authorizeDetail(username, nil, false, command, isReadOnly)
+	return action
 }
 
 // AuthorizeWithProfiles evaluates one authenticated session's resolved profile
 // names. It does not consult the mutable username profile view.
 func (s *Store) AuthorizeWithProfiles(username string, profiles []string, command string, isReadOnly bool) Action {
-	return s.authorize(username, profiles, true, command, isReadOnly)
+	action, _ := s.authorizeDetail(username, profiles, true, command, isReadOnly)
+	return action
+}
+
+// AuthorizeWithProfilesDetail evaluates one authenticated session's resolved
+// profile names and returns the name of the profile that denied the command.
+// It returns "" when allowed or when no profile applied (empty identity, no
+// applicable profile, or all assigned profiles undefined).
+func (s *Store) AuthorizeWithProfilesDetail(username string, profiles []string, command string, isReadOnly bool) (Action, string) {
+	return s.authorizeDetail(username, profiles, true, command, isReadOnly)
 }
 
 // AuthorizeExplicit evaluates whether username holds an explicit RBAC grant for
@@ -881,14 +891,14 @@ func (s *Store) authorizeExplicit(
 	return Deny
 }
 
-func (s *Store) authorize(username string, loginNames []string, hasLoginNames bool, command string, isReadOnly bool) Action {
+func (s *Store) authorizeDetail(username string, loginNames []string, hasLoginNames bool, command string, isReadOnly bool) (Action, string) {
 	// Trusted in-process RPC caller carrying no bus participant identity.
 	// Match the complete identity rather than a prefix so no plugin or other
 	// reserved name bypasses authorization profiles.
 	if username == aaa.ReservedInternalRPCIdentity {
 		authzLogger.Debug("authorized: trusted internal RPC caller",
 			"identity", username, "command", command)
-		return Allow
+		return Allow, ""
 	}
 
 	// Plugin identity injected at the plugin RPC boundary. Evaluated against
@@ -896,7 +906,7 @@ func (s *Store) authorize(username string, loginNames []string, hasLoginNames bo
 	// so plugin authorization never depends on operator profiles and never
 	// holds s.mu across the profile lookup callback.
 	if endpoint, isPlugin := aaa.PluginEndpointFromIdentity(username); isPlugin {
-		return authorizePluginIdentity(username, endpoint, command, isReadOnly)
+		return authorizePluginIdentity(username, endpoint, command, isReadOnly), ""
 	}
 
 	// Shared API identity injected only after REST or gRPC has classified a
@@ -905,7 +915,7 @@ func (s *Store) authorize(username string, loginNames []string, hasLoginNames bo
 	// No-auth mutations are rejected by the API read-only gate before this call.
 	if username == aaa.ReservedSharedAPIUsername {
 		authzLogger.Debug("authorized: shared API caller", "command", command)
-		return Allow
+		return Allow, ""
 	}
 
 	// Fail closed: an empty identity is a bug (an RPC path that forgot to inject
@@ -913,7 +923,7 @@ func (s *Store) authorize(username string, loginNames []string, hasLoginNames bo
 	// no local user was assigned a profile.
 	if username == "" {
 		authzLogger.Warn("denied: empty identity", "command", command)
-		return Deny
+		return Deny, ""
 	}
 
 	s.mu.RLock()
@@ -929,7 +939,7 @@ func (s *Store) authorize(username string, loginNames []string, hasLoginNames bo
 		if slices.Contains(loginNames, aaa.ReservedRecoveryProfile) {
 			authzLogger.Info("authorized: break-glass recovery admin",
 				"username", username, "command", command)
-			return Allow
+			return Allow, ""
 		}
 
 		// Only names this store holds count: the operator's profiles and the
@@ -947,17 +957,18 @@ func (s *Store) authorize(username string, loginNames []string, hasLoginNames bo
 		// now closes. The store existing IS the "authorization is in use" signal.
 		authzLogger.Warn("denied: no applicable profile",
 			"username", username, "command", command)
-		return Deny
+		return Deny, ""
 	}
 	if len(profileNames) == 0 {
 		authzLogger.Info("denied: no applicable profile",
 			"username", username, "command", command)
-		return Deny
+		return Deny, ""
 	}
 
 	// Multi-profile: first profile with a matching entry wins.
 	// If no entry matches in any profile, first profile's default applies.
 	var firstDefault *Action
+	var firstDefaultProfile string
 	for _, name := range profileNames {
 		p := s.profiles[name]
 		if p == nil {
@@ -974,7 +985,11 @@ func (s *Store) authorize(username string, loginNames []string, hasLoginNames bo
 		// Check entries for a match
 		for i := range section.Entries {
 			if section.Entries[i].matches(command) {
-				return section.Entries[i].Action
+				action := section.Entries[i].Action
+				if action == Deny {
+					return action, name
+				}
+				return action, ""
 			}
 		}
 
@@ -982,12 +997,16 @@ func (s *Store) authorize(username string, loginNames []string, hasLoginNames bo
 		if firstDefault == nil {
 			d := section.Default
 			firstDefault = &d
+			firstDefaultProfile = name
 		}
 	}
 
 	// No entry matched in any profile -> first profile's section default
 	if firstDefault != nil {
-		return *firstDefault
+		if *firstDefault == Deny {
+			return *firstDefault, firstDefaultProfile
+		}
+		return *firstDefault, ""
 	}
 
 	// Fail closed: every profile the assignment named was undefined. Was: admin
@@ -997,7 +1016,7 @@ func (s *Store) authorize(username string, loginNames []string, hasLoginNames bo
 	// API (assignment to a missing profile).
 	authzLogger.Warn("denied: assigned profiles all undefined",
 		"username", username, "command", command)
-	return Deny
+	return Deny, ""
 }
 
 // compilePluginProfile builds an authorization Profile whose Run and Edit

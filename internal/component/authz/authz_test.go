@@ -1465,3 +1465,203 @@ func TestPluginAuthorizeCommandArgsIgnoresSyntheticPeerPrefix(t *testing.T) {
 		t.Fatal("boundStoreAuthorizer.AuthorizeCommandArgs denied peer-scoped plugin command that matches its bus profile")
 	}
 }
+
+// VALIDATES: Store.AuthorizeWithProfilesDetail and boundStoreAuthorizer.AuthorizeDetail
+// name the denying profile (explicit deny entry or section default) and return "" when
+// allowed or when no profile applied.
+// PREVENTS: RBAC refusals for request ai / request ai chat omitting or misreporting the
+// profile responsible for the denial.
+func TestAuthzWithProfilesDetailNamesDenyingProfile(t *testing.T) {
+	store := NewStore()
+	store.InstallBuiltinProfiles()
+	store.AddProfile(Profile{
+		Name: "no-ai",
+		Run:  Section{Default: Allow},
+		Edit: Section{
+			Default: Allow,
+			Entries: []Entry{{Number: 10, Action: Deny, Match: "request ai"}},
+		},
+	})
+	store.AddProfile(Profile{
+		Name: "ai-readonly",
+		Run: Section{
+			Default: Deny,
+			Entries: []Entry{{Number: 10, Action: Allow, Match: "show"}},
+		},
+		Edit: Section{
+			Default: Deny,
+			Entries: []Entry{
+				{Number: 10, Action: Deny, Match: "config set"},
+				{Number: 20, Action: Deny, Match: "config delete"},
+				{Number: 30, Action: Allow, Match: "request ai"},
+			},
+		},
+	})
+	store.AddProfile(Profile{
+		Name: "first-default-deny",
+		Run:  Section{Default: Deny},
+		Edit: Section{Default: Deny},
+	})
+	store.AddProfile(Profile{
+		Name: "second-entry-deny",
+		Run:  Section{Default: Allow},
+		Edit: Section{
+			Default: Allow,
+			Entries: []Entry{{Number: 10, Action: Deny, Match: "request ai"}},
+		},
+	})
+
+	tests := []struct {
+		name        string
+		profiles    []string
+		username    string
+		command     string
+		isReadOnly  bool
+		wantAction  Action
+		wantProfile string
+	}{
+		{
+			name:        "read-only denies request ai show bgp",
+			profiles:    []string{"read-only"},
+			username:    "ro-user",
+			command:     "request ai show bgp",
+			isReadOnly:  false,
+			wantAction:  Deny,
+			wantProfile: "read-only",
+		},
+		{
+			name:        "read-only denies request ai chat",
+			profiles:    []string{"read-only"},
+			username:    "ro-user",
+			command:     "request ai chat",
+			isReadOnly:  false,
+			wantAction:  Deny,
+			wantProfile: "read-only",
+		},
+		{
+			name:        "custom profile explicit deny request ai",
+			profiles:    []string{"no-ai"},
+			username:    "ops",
+			command:     "request ai chat",
+			isReadOnly:  false,
+			wantAction:  Deny,
+			wantProfile: "no-ai",
+		},
+		{
+			name:        "ai-readonly allows request ai chat",
+			profiles:    []string{"ai-readonly"},
+			username:    "ai-ro",
+			command:     "request ai chat",
+			isReadOnly:  false,
+			wantAction:  Allow,
+			wantProfile: "",
+		},
+		{
+			name:        "ai-readonly allows show bgp",
+			profiles:    []string{"ai-readonly"},
+			username:    "ai-ro",
+			command:     "show bgp",
+			isReadOnly:  true,
+			wantAction:  Allow,
+			wantProfile: "",
+		},
+		{
+			name:        "ai-readonly denies config set",
+			profiles:    []string{"ai-readonly"},
+			username:    "ai-ro",
+			command:     "config set bgp router-id 1.2.3.4",
+			isReadOnly:  false,
+			wantAction:  Deny,
+			wantProfile: "ai-readonly",
+		},
+		{
+			name:        "unknown profile fails closed with empty name",
+			profiles:    []string{"does-not-exist"},
+			username:    "mystery",
+			command:     "request ai chat",
+			isReadOnly:  false,
+			wantAction:  Deny,
+			wantProfile: "",
+		},
+		{
+			name:        "empty identity fails closed with empty name",
+			profiles:    []string{"read-only"},
+			username:    "",
+			command:     "request ai chat",
+			isReadOnly:  false,
+			wantAction:  Deny,
+			wantProfile: "",
+		},
+		{
+			name:        "multi-profile second explicit deny wins",
+			profiles:    []string{"first-default-deny", "second-entry-deny"},
+			username:    "multi",
+			command:     "request ai chat",
+			isReadOnly:  false,
+			wantAction:  Deny,
+			wantProfile: "second-entry-deny",
+		},
+		{
+			name:        "multi-profile falls back to first section default",
+			profiles:    []string{"first-default-deny", "second-entry-deny"},
+			username:    "multi",
+			command:     "reload bgp",
+			isReadOnly:  false,
+			wantAction:  Deny,
+			wantProfile: "first-default-deny",
+		},
+		{
+			name:        "recovery profile allows with empty name",
+			profiles:    []string{aaa.ReservedRecoveryProfile, "read-only"},
+			username:    "recovery",
+			command:     "request ai chat",
+			isReadOnly:  false,
+			wantAction:  Allow,
+			wantProfile: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			action, profile := store.AuthorizeWithProfilesDetail(tt.username, tt.profiles, tt.command, tt.isReadOnly)
+			if action != tt.wantAction || profile != tt.wantProfile {
+				t.Errorf("AuthorizeWithProfilesDetail(%q, %v, %q, %v) = (%v, %q), want (%v, %q)",
+					tt.username, tt.profiles, tt.command, tt.isReadOnly, action, profile, tt.wantAction, tt.wantProfile)
+			}
+		})
+	}
+
+	// Verify StoreAuthorizer.BindProfiles returns a DetailAuthorizer that reports
+	// the denying profile name.
+	bound, ok := (StoreAuthorizer{Store: store}).BindProfiles([]string{"read-only"}).(DetailAuthorizer)
+	if !ok {
+		t.Fatal("StoreAuthorizer.BindProfiles did not return a DetailAuthorizer")
+	}
+	allowed, denying := bound.AuthorizeDetail("ro-user", "192.0.2.1", "request ai chat", false)
+	if allowed || denying != "read-only" {
+		t.Errorf("bound.AuthorizeDetail(read-only, request ai chat) = (%v, %q), want (false, %q)",
+			allowed, denying, "read-only")
+	}
+
+	// Verify nil-store bound authorizer with empty profiles allows with empty name.
+	nilBound, ok := (StoreAuthorizer{Store: nil}).BindProfiles(nil).(DetailAuthorizer)
+	if !ok {
+		t.Fatal("StoreAuthorizer{Store: nil}.BindProfiles did not return a DetailAuthorizer")
+	}
+	allowed, denying = nilBound.AuthorizeDetail("admin", "192.0.2.1", "request ai chat", false)
+	if !allowed || denying != "" {
+		t.Errorf("nilBound.AuthorizeDetail(request ai chat) = (%v, %q), want (true, %q)",
+			allowed, denying, "")
+	}
+
+	// Verify nil-store bound authorizer with built-in read-only denies and names read-only.
+	nilROBound, ok := (StoreAuthorizer{Store: nil}).BindProfiles([]string{"read-only"}).(DetailAuthorizer)
+	if !ok {
+		t.Fatal("StoreAuthorizer{Store: nil}.BindProfiles(read-only) did not return a DetailAuthorizer")
+	}
+	allowed, denying = nilROBound.AuthorizeDetail("ro-user", "192.0.2.1", "request ai show bgp", false)
+	if allowed || denying != "read-only" {
+		t.Errorf("nilROBound.AuthorizeDetail(read-only, request ai show bgp) = (%v, %q), want (false, %q)",
+			allowed, denying, "read-only")
+	}
+}

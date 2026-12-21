@@ -59,6 +59,8 @@ func injectViewFactories(m *cli.Model, executor func(string) (*plugin.RenderedRe
 			m.SetViewFactory(v.Key, cli.PingFactory(pingcmd.NewPingSession))
 		case cli.ViewKeyAI:
 			m.SetViewFactory(v.Key, aiFactoryForSession(executor, aiSess))
+		case cli.ViewKeyAIChat:
+			m.SetViewFactory(v.Key, aiChatFactoryForSession(executor, aiSess))
 		}
 	}
 }

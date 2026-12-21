@@ -12,6 +12,12 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
+// DetailAuthorizer extends aaa.Authorizer with the name of the profile
+// that denied a command, or "" when allowed or when no profile applied.
+type DetailAuthorizer interface {
+	AuthorizeDetail(username, remoteAddr, command string, isReadOnly bool) (allowed bool, denyingProfile string)
+}
+
 // StoreAuthorizer adapts *Store to aaa.Authorizer (bool return). It maps the
 // profile-based Action verdict to a boolean: any decision other than Deny is
 // treated as allowed. A nil Store allows operator and internal-RPC identities
@@ -65,6 +71,17 @@ func (a boundStoreAuthorizer) Authorize(username, _, command string, isReadOnly 
 		return authorizeWithNilStore(username, command, isReadOnly)
 	}
 	return a.store.AuthorizeWithProfiles(username, a.profiles, command, isReadOnly) != Deny
+}
+
+// AuthorizeDetail implements DetailAuthorizer, returning whether the command
+// is allowed and the name of the profile that denied it (or "" when allowed or
+// when no profile applied).
+func (a boundStoreAuthorizer) AuthorizeDetail(username, _, command string, isReadOnly bool) (allowed bool, denyingProfile string) {
+	if a.store == nil {
+		return authorizeWithNilStore(username, command, isReadOnly), ""
+	}
+	action, profile := a.store.AuthorizeWithProfilesDetail(username, a.profiles, command, isReadOnly)
+	return action != Deny, profile
 }
 
 // canonicalCommandForIdentity builds the authorization command string for

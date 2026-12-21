@@ -64,6 +64,10 @@ const e2eInitialBGPConfig = `bgp {
 }
 `
 
+type e2eAllowAllAuthorizer struct{}
+
+func (e2eAllowAllAuthorizer) Authorize(string, string, string, bool) bool { return true }
+
 // TestSSHAIEndToEndStagesCandidateWithoutCommit exercises the full path from
 // cli.Model through aiFactoryForSession, ai.RegisteredRunner(), a loopback
 // charm.land/ssh reverse channel, sshclient.RegisterAIRelay, and a fake
@@ -177,10 +181,12 @@ func TestSSHAIEndToEndStagesCandidateWithoutCommit(t *testing.T) {
 	}
 
 	m.SetViewFactory(cli.ViewKeyAI, aiFactoryForSession(fakeExec, &aiSessionContext{
-		Enabled:  true,
-		Provider: sshclient.AIProviderOpenAICompat,
-		Model:    "test-model",
-		DialAI:   dialAI,
+		Enabled:    true,
+		Provider:   sshclient.AIProviderOpenAICompat,
+		Model:      "test-model",
+		DialAI:     dialAI,
+		Username:   "operator",
+		Authorizer: e2eAllowAllAuthorizer{},
 	}))
 
 	// Submit via the real config-editor prompt (`run request ai ...`), which
@@ -316,10 +322,12 @@ func TestSSHAIActionCommandRequiresInteractiveConfirm(t *testing.T) {
 	}
 
 	m.SetViewFactory(cli.ViewKeyAI, aiFactoryForSession(fakeExec, &aiSessionContext{
-		Enabled:  true,
-		Provider: sshclient.AIProviderOpenAICompat,
-		Model:    "test-model",
-		DialAI:   dialAI,
+		Enabled:    true,
+		Provider:   sshclient.AIProviderOpenAICompat,
+		Model:      "test-model",
+		DialAI:     dialAI,
+		Username:   "operator",
+		Authorizer: e2eAllowAllAuthorizer{},
 	}))
 
 	cmd := typeAndEnterLine(t, &m, "run request ai clear and flush edge1")

@@ -99,10 +99,14 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 		var aiSess *aiSessionContext
 		if request.AIForward.Enabled && request.DialAI != nil {
 			aiSess = &aiSessionContext{
-				Enabled:  true,
-				Provider: request.AIForward.Provider,
-				Model:    request.AIForward.Model,
-				DialAI:   request.DialAI,
+				Enabled:    true,
+				Provider:   request.AIForward.Provider,
+				Model:      request.AIForward.Model,
+				DialAI:     request.DialAI,
+				Username:   username,
+				RemoteAddr: remoteAddr,
+				Authorizer: sshSessionPolicy(authorizer),
+				Recorder:   recorder,
 			}
 		}
 

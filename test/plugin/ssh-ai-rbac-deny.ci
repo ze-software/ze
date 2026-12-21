@@ -1,0 +1,74 @@
+# Test: RBAC denies `request ai` and `request ai chat` for a read-only operator.
+#
+# QUESTION: On a live daemon with `system.authorization` configured, does a
+# user assigned the built-in `read-only` profile succeed on `show version` while
+# `request ai <prompt>` and `request ai chat` are denied because `request` is
+# evaluated under `edit` rules?
+# WHY NOT A UNIT TEST: Unit tests call `AuthorizeWithProfilesDetail` and
+# `runAISessionTurn` directly; only a live daemon proves the SSH auth -> RBAC
+# profile binding -> command dispatcher refusal end-to-end.
+#
+# VALIDATES: spec-ssh-ai-2-interactive-tui-and-providers AC-4, AC-5 -- RBAC
+#   denial of `request ai` and `request ai chat` for a read-only operator.
+# PREVENTS: `request ai` or `request ai chat` bypassing `authz` `edit` rules
+#   or leaking to the AI stub under a `read-only` profile.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.username:value=viewer
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=ssh-ai-rbac-deny.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+		user viewer {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ read-only ];
+		}
+	}
+	authorization {
+		profile read-only {
+			run {
+				default-action allow;
+			}
+			edit {
+				default-action deny;
+			}
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start ssh-ai-rbac-deny.conf:name=daemon:ready=Ze running.
+
+# Viewer retains read-only operational access.
+cmd=foreground:seq=3:exec=ze cli -c "show version":exit=0
+expect=stdout:contains=ze
+
+# request ai and request ai chat are denied by authorization edit rules.
+cmd=foreground:seq=4:exec=ze cli -c "request ai hello world":exit=1
+expect=stderr:contains=restricted
+cmd=foreground:seq=5:exec=ze cli -c "request ai chat":exit=1
+expect=stderr:contains=restricted

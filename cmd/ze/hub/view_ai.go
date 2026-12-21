@@ -14,10 +14,13 @@ import (
 
 	"github.com/ze-software/ze/internal/component/ai"
 	"github.com/ze-software/ze/internal/component/aihelp"
+	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -28,32 +31,41 @@ const (
 )
 
 type aiSessionContext struct {
-	Enabled  bool
-	Provider string
-	Model    string
-	DialAI   func(ctx context.Context, network, addr string) (net.Conn, error)
+	Enabled    bool
+	Provider   string
+	Model      string
+	DialAI     func(ctx context.Context, network, addr string) (net.Conn, error)
+	Username   string
+	RemoteAddr string
+	Authorizer plugin.Authorizer
+	Recorder   audit.Recorder
 }
 
 type hubAIToolBridge struct {
 	executor  func(string) (*plugin.RenderedResponse, error)
 	candidate cli.AICandidateOps
+	aiSess    *aiSessionContext
 }
 
 func (b *hubAIToolBridge) Reference(_ context.Context, query string) (string, error) {
 	ref, err := aihelp.Build()
 	if err != nil {
+		b.recordTool("ze_reference", query, audit.OutcomeError)
 		return "", err
 	}
 	raw, err := json.Marshal(ref)
 	if err != nil {
+		b.recordTool("ze_reference", query, audit.OutcomeError)
 		return "", err
 	}
 	needle := strings.ToLower(strings.TrimSpace(query))
 	if needle == "" {
+		b.recordTool("ze_reference", query, audit.OutcomeSuccess)
 		return string(raw), nil
 	}
 	var sections map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &sections); err != nil {
+		b.recordTool("ze_reference", query, audit.OutcomeError)
 		return "", err
 	}
 	matched := make(map[string]json.RawMessage, len(sections))
@@ -64,14 +76,17 @@ func (b *hubAIToolBridge) Reference(_ context.Context, query string) (string, er
 	}
 	filtered, err := json.Marshal(matched)
 	if err != nil {
+		b.recordTool("ze_reference", query, audit.OutcomeError)
 		return "", err
 	}
+	b.recordTool("ze_reference", query, audit.OutcomeSuccess)
 	return string(filtered), nil
 }
 
 func (b *hubAIToolBridge) ShowSkill(_ context.Context, name string) (string, error) {
 	trimmed := strings.TrimSpace(name)
 	if strings.ContainsAny(trimmed, "\r\n\x00|") {
+		b.recordTool("show_skill", trimmed, audit.OutcomeDenied)
 		return "", opererr.New(
 			"show_skill rejected skill name",
 			"skill name must not contain control characters or pipe operators",
@@ -83,7 +98,9 @@ func (b *hubAIToolBridge) ShowSkill(_ context.Context, name string) (string, err
 		var tb textbuf.Buffer
 		cmd = tb.Str("show skill | limit name ").Str(trimmed).String()
 	}
-	return runAIExecutorCommand(b.executor, cmd)
+	out, err := runAIExecutorCommand(b.executor, cmd)
+	b.recordTool("show_skill", cmd, aiAuditOutcome(err))
+	return out, err
 }
 
 func (b *hubAIToolBridge) Execute(ctx context.Context, cmdline string) (string, error) {
@@ -96,6 +113,7 @@ func (b *hubAIToolBridge) Execute(ctx context.Context, cmdline string) (string, 
 		)
 	}
 	if strings.ContainsAny(trimmed, "\r\n\x00") {
+		b.recordTool("ze_execute", trimmed, audit.OutcomeDenied)
 		return "", opererr.New(
 			"ze_execute rejected command",
 			"command contains a control character",
@@ -104,10 +122,12 @@ func (b *hubAIToolBridge) Execute(ctx context.Context, cmdline string) (string, 
 	}
 	class, err := classifyAIExecuteCommand(trimmed)
 	if err != nil {
+		b.recordTool("ze_execute", trimmed, audit.OutcomeDenied)
 		return "", err
 	}
 	if class == aiExecuteConfirmAction {
 		if b.candidate.ConfirmAction == nil {
+			b.recordTool("ze_execute", trimmed, audit.OutcomeDenied)
 			var problem textbuf.Buffer
 			return "", opererr.New(
 				problem.Str("ze_execute refused action command ").Quoted(trimmed).String(),
@@ -117,9 +137,11 @@ func (b *hubAIToolBridge) Execute(ctx context.Context, cmdline string) (string, 
 		}
 		approved, confirmErr := b.candidate.ConfirmAction(ctx, trimmed)
 		if confirmErr != nil {
+			b.recordTool("ze_execute", trimmed, audit.OutcomeError)
 			return "", confirmErr
 		}
 		if !approved {
+			b.recordTool("ze_execute", trimmed, audit.OutcomeDenied)
 			var problem textbuf.Buffer
 			return "", opererr.New(
 				problem.Str("operator denied execution of ").Quoted(trimmed).String(),
@@ -128,35 +150,93 @@ func (b *hubAIToolBridge) Execute(ctx context.Context, cmdline string) (string, 
 			)
 		}
 	}
-	return runAIExecutorCommand(b.executor, trimmed)
+	out, err := runAIExecutorCommand(b.executor, trimmed)
+	b.recordTool("ze_execute", trimmed, aiAuditOutcome(err))
+	return out, err
 }
 
 func (b *hubAIToolBridge) CandidateSet(ctx context.Context, stmt string) (string, error) {
 	if b.candidate.Set == nil {
+		b.recordTool("candidate_set", stmt, audit.OutcomeError)
 		return "", unavailableCandidateOpError("candidate_set")
 	}
-	return b.candidate.Set(ctx, stmt)
+	if err := b.authorizeCandidateMutation("config set", stmt); err != nil {
+		b.recordTool("candidate_set", "config set "+stmt, audit.OutcomeDenied)
+		return "", err
+	}
+	out, err := b.candidate.Set(ctx, stmt)
+	b.recordTool("candidate_set", "config set "+stmt, aiAuditOutcome(err))
+	return out, err
 }
 
 func (b *hubAIToolBridge) CandidateDelete(ctx context.Context, stmt string) (string, error) {
 	if b.candidate.Delete == nil {
+		b.recordTool("candidate_delete", stmt, audit.OutcomeError)
 		return "", unavailableCandidateOpError("candidate_delete")
 	}
-	return b.candidate.Delete(ctx, stmt)
+	if err := b.authorizeCandidateMutation("config delete", stmt); err != nil {
+		b.recordTool("candidate_delete", "config delete "+stmt, audit.OutcomeDenied)
+		return "", err
+	}
+	out, err := b.candidate.Delete(ctx, stmt)
+	b.recordTool("candidate_delete", "config delete "+stmt, aiAuditOutcome(err))
+	return out, err
 }
 
 func (b *hubAIToolBridge) CandidateDiff(ctx context.Context) (string, error) {
 	if b.candidate.Diff == nil {
+		b.recordTool("candidate_diff", "", audit.OutcomeError)
 		return "", unavailableCandidateOpError("candidate_diff")
 	}
-	return b.candidate.Diff(ctx)
+	out, err := b.candidate.Diff(ctx)
+	b.recordTool("candidate_diff", "", aiAuditOutcome(err))
+	return out, err
 }
 
 func (b *hubAIToolBridge) CandidateValidate(ctx context.Context) (string, error) {
 	if b.candidate.Validate == nil {
+		b.recordTool("candidate_validate", "", audit.OutcomeError)
 		return "", unavailableCandidateOpError("candidate_validate")
 	}
-	return b.candidate.Validate(ctx)
+	out, err := b.candidate.Validate(ctx)
+	b.recordTool("candidate_validate", "", aiAuditOutcome(err))
+	return out, err
+}
+
+func (b *hubAIToolBridge) authorizeCandidateMutation(prefix, stmt string) error {
+	if b.aiSess == nil {
+		return nil
+	}
+	if b.aiSess.Authorizer == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(stmt)
+	cmd := prefix
+	if trimmed != "" {
+		cmd = prefix + " " + trimmed
+	}
+	if allowed, denyingProfile := authorizeAIAction(b.aiSess, cmd, false); !allowed {
+		return aiAuthorizationDeniedError(prefix, denyingProfile)
+	}
+	return nil
+}
+
+func (b *hubAIToolBridge) recordTool(tool, rawDetail, outcome string) {
+	if b.aiSess == nil {
+		return
+	}
+	if b.aiSess.Recorder == nil {
+		return
+	}
+	detail := redact.Command(strings.TrimSpace(rawDetail))
+	_ = audit.RecordAIToolCall( //nolint:errcheck // best-effort audit recording never blocks tool response
+		b.aiSess.Recorder,
+		b.aiSess.Username,
+		b.aiSess.RemoteAddr,
+		audit.SSH,
+		outcome,
+		audit.FormatAIToolDetail(tool, detail),
+	)
 }
 
 type aiExecuteClass uint8
@@ -327,42 +407,138 @@ func unavailableCandidateOpError(name string) *opererr.Error {
 
 func aiFactoryForSession(executor func(string) (*plugin.RenderedResponse, error), aiSess *aiSessionContext) cli.AIFactory {
 	return func(ctx context.Context, prompt string, candidate cli.AICandidateOps, emit func(cli.AIEvent)) error {
-		runner := ai.RegisteredRunner()
-		if runner == nil {
-			return ai.AbsentFeatureError()
-		}
-		if aiSess == nil {
-			return ai.InteractiveRequiredError()
-		}
-		if !aiSess.Enabled {
-			return ai.InteractiveRequiredError()
-		}
-		if aiSess.DialAI == nil {
-			return ai.InteractiveRequiredError()
-		}
-		bridge := &hubAIToolBridge{
-			executor:  executor,
-			candidate: candidate,
-		}
-		adaptEmit := func(ev ai.Event) {
-			if emit == nil {
-				return
-			}
-			emit(cli.AIEvent{
-				Kind:     adaptAIEventKind(ev.Kind),
-				Text:     ev.Text,
-				ToolName: ev.ToolName,
-				Err:      ev.Err,
-			})
-		}
-		return runner.Run(ctx, ai.Request{
-			Prompt:      prompt,
-			Provider:    aiSess.Provider,
-			Model:       aiSess.Model,
-			DialContext: aiSess.DialAI,
-			Tools:       bridge,
-		}, adaptEmit)
+		return runAISessionTurn(ctx, executor, aiSess, "prompt", nil, prompt, candidate, emit)
 	}
+}
+
+func aiChatFactoryForSession(executor func(string) (*plugin.RenderedResponse, error), aiSess *aiSessionContext) cli.AIChatFactory {
+	return func(ctx context.Context, history []cli.AIMessage, prompt string, candidate cli.AICandidateOps, emit func(cli.AIEvent)) error {
+		return runAISessionTurn(ctx, executor, aiSess, "chat", adaptAIMessages(history), prompt, candidate, emit)
+	}
+}
+
+func runAISessionTurn(
+	ctx context.Context,
+	executor func(string) (*plugin.RenderedResponse, error),
+	aiSess *aiSessionContext,
+	mode string,
+	history []ai.Message,
+	prompt string,
+	candidate cli.AICandidateOps,
+	emit func(cli.AIEvent),
+) error {
+	runner := ai.RegisteredRunner()
+	if runner == nil {
+		return ai.AbsentFeatureError()
+	}
+	if aiSess == nil {
+		return ai.InteractiveRequiredError()
+	}
+	if !aiSess.Enabled {
+		return ai.InteractiveRequiredError()
+	}
+	if aiSess.DialAI == nil {
+		return ai.InteractiveRequiredError()
+	}
+
+	authzCmd := "request ai"
+	if mode == "chat" {
+		authzCmd = "request ai chat"
+	}
+	// Enforce RBAC edit permission BEFORE opening any reverse SSH channel.
+	if allowed, denyingProfile := authorizeAIAction(aiSess, authzCmd, false); !allowed {
+		recordAITurn(aiSess, mode, audit.OutcomeDenied, "denied "+authzCmd)
+		return aiAuthorizationDeniedError(authzCmd, denyingProfile)
+	}
+
+	bridge := &hubAIToolBridge{
+		executor:  executor,
+		candidate: candidate,
+		aiSess:    aiSess,
+	}
+	adaptEmit := func(ev ai.Event) {
+		if emit == nil {
+			return
+		}
+		emit(cli.AIEvent{
+			Kind:     adaptAIEventKind(ev.Kind),
+			Text:     ev.Text,
+			ToolName: ev.ToolName,
+			Err:      ev.Err,
+		})
+	}
+	runErr := runner.Run(ctx, ai.Request{
+		Prompt:      prompt,
+		History:     history,
+		Provider:    aiSess.Provider,
+		Model:       aiSess.Model,
+		DialContext: aiSess.DialAI,
+		Tools:       bridge,
+	}, adaptEmit)
+	recordAITurn(aiSess, mode, aiAuditOutcome(runErr), redact.Command(prompt))
+	return runErr
+}
+
+func authorizeAIAction(aiSess *aiSessionContext, command string, isReadOnly bool) (bool, string) {
+	if aiSess == nil {
+		return false, ""
+	}
+	policy := sshSessionPolicy(aiSess.Authorizer)
+	if detailed, ok := policy.(authz.DetailAuthorizer); ok {
+		return detailed.AuthorizeDetail(aiSess.Username, aiSess.RemoteAddr, command, isReadOnly)
+	}
+	return policy.Authorize(aiSess.Username, aiSess.RemoteAddr, command, isReadOnly), ""
+}
+
+func aiAuthorizationDeniedError(command, denyingProfile string) *opererr.Error {
+	var problem, why, fix textbuf.Buffer
+	problem.Str("command restricted by access control: ").Str(command)
+	if denyingProfile == "" {
+		why.Str("no applicable authorization profile resolved for this session")
+		fix.Str("ask an administrator to assign an authorization profile whose edit section allows ").Quoted(command)
+	} else {
+		why.Str("denied by authorization profile ").Quoted(denyingProfile)
+		fix.Str("ask an administrator to allow ").Quoted(command).Str(" in the edit section of profile ").Quoted(denyingProfile)
+	}
+	return opererr.New(problem.String(), why.String(), fix.String())
+}
+
+func recordAITurn(aiSess *aiSessionContext, mode, outcome, detail string) {
+	if aiSess == nil {
+		return
+	}
+	if aiSess.Recorder == nil {
+		return
+	}
+	_ = audit.RecordAITurn( //nolint:errcheck // best-effort audit recording never blocks turn result
+		aiSess.Recorder,
+		aiSess.Username,
+		aiSess.RemoteAddr,
+		audit.SSH,
+		outcome,
+		audit.FormatAITurnDetail(mode, aiSess.Provider, aiSess.Model, detail),
+	)
+}
+
+func aiAuditOutcome(err error) string {
+	if err != nil {
+		return audit.OutcomeError
+	}
+	return audit.OutcomeSuccess
+}
+
+func adaptAIMessages(in []cli.AIMessage) []ai.Message {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]ai.Message, len(in))
+	for i, msg := range in {
+		out[i] = ai.Message{
+			Role:    ai.Role(msg.Role),
+			Content: msg.Content,
+		}
+	}
+	return out
 }
 
 func adaptAIEventKind(kind ai.EventKind) cli.AIEventKind {

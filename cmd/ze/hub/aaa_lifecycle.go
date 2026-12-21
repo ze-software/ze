@@ -718,6 +718,17 @@ func (a liveLocalProfileAuthorizer) Authorize(username, _, command string, isRea
 	return store.AuthorizeWithProfiles(username, a.profiles, command, isReadOnly) != authz.Deny
 }
 
+// AuthorizeDetail implements authz.DetailAuthorizer so callers can name the
+// profile that denied a command (such as request ai).
+func (a liveLocalProfileAuthorizer) AuthorizeDetail(username, _, command string, isReadOnly bool) (bool, string) {
+	store := a.sessionStore()
+	if store == nil {
+		return true, ""
+	}
+	action, denyingProfile := store.AuthorizeWithProfilesDetail(username, a.profiles, command, isReadOnly)
+	return action != authz.Deny, denyingProfile
+}
+
 func (a liveLocalProfileAuthorizer) AuthorizeCommandArgs(
 	username, _ string,
 	command string,
@@ -955,6 +966,17 @@ func (a acceptedLocalGenerationProfileFallback) Authorize(username, _, command s
 		return true
 	}
 	return store.AuthorizeWithProfiles(username, a.profiles, command, isReadOnly) != authz.Deny
+}
+
+// AuthorizeDetail implements authz.DetailAuthorizer so callers can name the
+// profile that denied a command (such as request ai).
+func (a acceptedLocalGenerationProfileFallback) AuthorizeDetail(username, _, command string, isReadOnly bool) (bool, string) {
+	store := authz.SessionStore(a.store, a.profiles)
+	if store == nil {
+		return true, ""
+	}
+	action, denyingProfile := store.AuthorizeWithProfilesDetail(username, a.profiles, command, isReadOnly)
+	return action != authz.Deny, denyingProfile
 }
 
 func (a acceptedLocalGenerationProfileFallback) AuthorizeCommandArgs(
