@@ -53,6 +53,7 @@ func TestRFC4301IPv6AnyScopeFragmentsKeepSAIdentity(t *testing.T) {
 		}
 	}
 	mhBoundaryAddress(t, "lo", transportFragmentLocal+"/128")
+	awaitIPv6LocalRoute(t, "lo", transportFragmentLocal)
 	espPolSPD(t)
 	pairs := []tsPair{{
 		I: tsSelector{Net: mustCIDRNet(t, transportFragmentLocal+"/128"), Proto: 0, Port: ipsec.AnyPort()},
@@ -166,6 +167,7 @@ func TestRFC4301IPv6FragmentGatherKeepsFirstHopOptions(t *testing.T) {
 		}
 	}
 	mhBoundaryAddress(t, "lo", transportFragmentLocal+"/128")
+	awaitIPv6LocalRoute(t, "lo", transportFragmentLocal)
 	espPolSPD(t)
 	pairs := []tsPair{{
 		I: tsSelector{Net: mustCIDRNet(t, transportFragmentLocal+"/128"), Proto: 0, Port: ipsec.AnyPort()},

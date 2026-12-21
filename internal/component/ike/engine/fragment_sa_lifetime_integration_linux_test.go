@@ -208,6 +208,7 @@ func fragmentSALifetimeReceiver(t *testing.T, family int) ([]tsPair, *net.UDPCon
 			}
 		}
 		mhBoundaryAddress(t, "lo", transportFragmentLocal+"/128")
+		awaitIPv6LocalRoute(t, "lo", transportFragmentLocal)
 		return []tsPair{{
 			I: tsSelector{Net: mustCIDRNet(t, transportFragmentLocal+"/128"), Port: ipsec.AnyPort()},
 			R: tsSelector{Net: mustCIDRNet(t, transportFragmentRemote+"/128"), Port: ipsec.AnyPort()},

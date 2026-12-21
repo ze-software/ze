@@ -151,6 +151,7 @@ func ipv6FragmentPolicyAddresses(t *testing.T, lab *espPolLab) {
 			}
 		}
 		mhBoundaryAddress(t, side.link, side.address+"/64")
+		awaitIPv6LocalRoute(t, side.link, side.address)
 	}
 	peerMAC := espPolLink(t, espPolPeerLink).Attrs().HardwareAddr
 	lab.enter(t, lab.ze)

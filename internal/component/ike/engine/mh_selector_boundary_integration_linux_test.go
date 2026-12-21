@@ -51,6 +51,50 @@ func mhBoundaryAddress(t *testing.T, name, prefix string) {
 	}
 }
 
+// ipv6LocalRouteWait bounds the wait for the kernel to deliver to an address just added.
+const ipv6LocalRouteWait = 10 * time.Second
+
+// awaitIPv6LocalRoute returns once the current namespace delivers packets for address:
+// its local table holds the /128 local route on link name, which MUST be up. The
+// add-address call returns before that, even under IFA_F_NODAD: inet6_addr_add adds the
+// prefix route itself and leaves the local route to a work item (addrconf_dad_start,
+// addrconf_dad_work, addrconf_dad_completed, __ipv6_ifa_notify, net/ipv6/addrconf.c).
+// Until the item runs, a packet for address finds only the prefix route, which does not
+// deliver it here, and its sender sees no error.
+func awaitIPv6LocalRoute(t *testing.T, name, address string) {
+	t.Helper()
+	want := net.ParseIP(address)
+	filter := &netlink.Route{Table: unix.RT_TABLE_LOCAL, LinkIndex: espPolLink(t, name).Attrs().Index}
+	deadline := time.Now().Add(ipv6LocalRouteWait)
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+	for {
+		routes, err := netlink.RouteListFiltered(netlink.FAMILY_V6, filter, netlink.RT_FILTER_TABLE|netlink.RT_FILTER_OIF)
+		// A dump the insertion interrupted may miss the route; the next one reads it again.
+		if err != nil && !errors.Is(err, netlink.ErrDumpInterrupted) {
+			t.Fatalf("list the local routes on %s: %v", name, err)
+		}
+		for index := range routes {
+			route := &routes[index]
+			if route.Type != unix.RTN_LOCAL {
+				continue
+			}
+			if route.Dst == nil {
+				continue
+			}
+			ones, bits := route.Dst.Mask.Size()
+			if ones == 128 && bits == 128 && route.Dst.IP.Equal(want) {
+				return
+			}
+		}
+		if !time.Now().Before(deadline) {
+			t.Fatalf("no local route for %s on %s within %v, so the kernel delivers nothing sent to it; local routes: %v",
+				address, name, ipv6LocalRouteWait, routes)
+		}
+		<-ticker.C
+	}
+}
+
 func mhBoundaryListener(t *testing.T, address string) *net.IPConn {
 	t.Helper()
 	conn, err := net.ListenIP("ip6:135", &net.IPAddr{IP: net.ParseIP(address)})
@@ -83,6 +127,7 @@ func mhBoundaryReceivers(t *testing.T, lab *espPolLab) (*net.IPConn, *net.IPConn
 		}
 	}
 	mhBoundaryAddress(t, "lo", mhBoundaryLocal+"/128")
+	awaitIPv6LocalRoute(t, "lo", mhBoundaryLocal)
 	local := mhBoundaryListener(t, mhBoundaryLocal)
 	host, err := netns.New()
 	if err != nil {
@@ -108,9 +153,12 @@ func mhBoundaryReceivers(t *testing.T, lab *espPolLab) (*net.IPConn, *net.IPConn
 	espPolUp(t, "lo")
 	mhBoundaryAddress(t, mhBoundaryHostLink, mhBoundaryHost+"/64")
 	espPolUp(t, mhBoundaryHostLink)
+	awaitIPv6LocalRoute(t, mhBoundaryHostLink, mhBoundaryHost)
 	hostLink := espPolLink(t, mhBoundaryHostLink)
 	forwarded := mhBoundaryListener(t, mhBoundaryHost)
 	lab.enter(t, lab.ze)
+	// The router's end came up before the host's, so its queue is activated later too.
+	espPolAwaitOperUp(t, mhBoundaryRouterLink)
 	if err := netlink.NeighAdd(&netlink.Neigh{
 		LinkIndex: routerLink.Attrs().Index, Family: unix.AF_INET6,
 		State: netlink.NUD_PERMANENT, IP: net.ParseIP(mhBoundaryHost),

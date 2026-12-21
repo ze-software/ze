@@ -115,6 +115,11 @@ const (
 	// espPolLargeBodyOctets is the inner UDP body of the fragment rows: its ESP datagram
 	// is over twice espPolLinkMTU, so the peer's kernel sends it in fragments.
 	espPolLargeBodyOctets = 3000
+
+	// espPolOperUpWait bounds the wait for one end of the veth to become operational. The
+	// kernel can hold a link event for up to a second (linkwatch_schedule_work,
+	// net/core/link_watch.c), and a loaded guest adds its own delay.
+	espPolOperUpWait = 10 * time.Second
 )
 
 // espPolLab is the probe's two network namespaces: Ze's, where the calling thread stays
@@ -127,7 +132,8 @@ type espPolLab struct {
 // newEspPolLab skips unless the test runs as root, then locks the thread and builds the
 // two namespaces joined by a veth, leaving the thread in Ze's. Ze's side holds the outer
 // address, the inner local address on lo and a default route through the peer; the peer
-// side holds its outer address and a static neighbor entry for Ze.
+// side holds its outer address and a static neighbor entry for Ze. Both ends of the veth
+// are operationally up when it returns, so the first packet of a test meets an active queue.
 func newEspPolLab(t *testing.T) *espPolLab {
 	t.Helper()
 	if os.Geteuid() != 0 {
@@ -216,7 +222,11 @@ func newEspPolLab(t *testing.T) *espPolLab {
 	}); err != nil {
 		t.Fatalf("add the peer's neighbor entry for Ze: %v", err)
 	}
+	// Ze's end came up while the peer's was down, so it gained its carrier only when
+	// the peer's end came up just above, and the kernel activates its queue later.
+	espPolAwaitOperUp(t, espPolPeerLink)
 	lab.enter(t, ze)
+	espPolAwaitOperUp(t, espPolZeLink)
 	return lab
 }
 
@@ -241,6 +251,29 @@ func espPolUp(t *testing.T, name string) {
 	t.Helper()
 	if err := netlink.LinkSetUp(espPolLink(t, name)); err != nil {
 		t.Fatalf("bring %s up: %v", name, err)
+	}
+}
+
+// espPolAwaitOperUp returns once name, a link of the current namespace, is operationally
+// up, and fails after espPolOperUpWait naming the state it stayed in. The kernel's
+// linkwatch work sets that state and then activates the link's queue in one pass under
+// RTNL (linkwatch_do_dev, net/core/link_watch.c). Until that pass, a link brought up
+// without a carrier keeps noop_qdisc, which drops what is sent (dev_activate and
+// noop_enqueue, net/sched/sch_generic.c). The state is read over netlink because
+// rtnl_getlink (net/core/rtnetlink.c) takes RTNL, so a read of up follows the whole pass.
+func espPolAwaitOperUp(t *testing.T, name string) {
+	t.Helper()
+	deadline := time.Now().Add(espPolOperUpWait)
+	for {
+		state := espPolLink(t, name).Attrs().OperState
+		if state == netlink.OperUp {
+			return
+		}
+		if !time.Now().Before(deadline) {
+			t.Fatalf("%s is still operationally %s %v after both ends of the veth were brought up, want up", name, state, espPolOperUpWait)
+		}
+		// sleep(poll-interval): the loop returns when the link's operational state reads up.
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

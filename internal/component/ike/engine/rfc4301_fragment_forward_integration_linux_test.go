@@ -642,6 +642,7 @@ func fragmentForwardIPv6Peers(t *testing.T, lab *espPolLab) (sender, capture int
 	lab.enter(t, lab.peer)
 	fragmentIPv6Enable(t, espPolPeerLink)
 	mhBoundaryAddress(t, espPolPeerLink, fragmentIPv6PeerAddress+"/64")
+	awaitIPv6LocalRoute(t, espPolPeerLink, fragmentIPv6PeerAddress)
 	peerLink := espPolLink(t, espPolPeerLink)
 	capture = fragmentCaptureSocketFor(t, peerLink.Attrs().Index, unix.ETH_P_IPV6)
 	bypassed, err = net.ListenUDP("udp6", &net.UDPAddr{IP: net.ParseIP(fragmentIPv6PeerAddress), Port: fragmentBypassPort})

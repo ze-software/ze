@@ -158,6 +158,7 @@ func transportFragmentSetup(t *testing.T, lab *espPolLab) (*net.IPConn, *espPolS
 		}
 	}
 	mhBoundaryAddress(t, espPolZeLink, transportFragmentLocal+"/64")
+	awaitIPv6LocalRoute(t, espPolZeLink, transportFragmentLocal)
 	localMAC := espPolLink(t, espPolZeLink).Attrs().HardwareAddr
 	lab.enter(t, lab.peer)
 	for _, path := range []string{"/proc/sys/net/ipv6/conf/all/disable_ipv6", "/proc/sys/net/ipv6/conf/default/disable_ipv6"} {
