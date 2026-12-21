@@ -2,7 +2,10 @@
 
 package trafficvpp
 
-import "github.com/ze-software/ze/internal/component/traffic"
+import (
+	"github.com/ze-software/ze/internal/component/traffic"
+	vppcomp "github.com/ze-software/ze/internal/component/vpp"
+)
 
 func init() {
 	if err := traffic.RegisterBackend("vpp", newBackend); err != nil {
@@ -10,5 +13,8 @@ func init() {
 	}
 	if err := traffic.RegisterVerifier("vpp", Verify); err != nil {
 		panic("BUG: trafficvpp: verifier registration failed: " + err.Error())
+	}
+	if err := vppcomp.RegisterInterfaceRoleProvider(interfaceRoleProviderName, interfaceRoleUsages); err != nil {
+		panic("BUG: trafficvpp: interface role provider registration failed: " + err.Error())
 	}
 }

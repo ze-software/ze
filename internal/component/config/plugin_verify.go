@@ -7,15 +7,91 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/configorder"
+	"github.com/ze-software/ze/internal/core/naming"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+// CandidateVerifier validates a whole configuration tree transition. previous
+// is nil during static single-tree validation. Implementations MUST be pure,
+// safe for concurrent calls, and MUST NOT mutate either map.
+type CandidateVerifier func(previous, candidate map[string]any) error
+
+type candidateVerifierRegistry struct {
+	mu        sync.RWMutex
+	verifiers map[string]CandidateVerifier
+}
+
+var candidateVerifiers candidateVerifierRegistry
+
+// RegisterCandidateVerifier registers a named whole-tree candidate verifier
+// invoked by VerifyPluginConfigMapTransition and daemon reloadConfig. Rejects
+// empty or invalid names, nil functions, and duplicate registrations. Safe for
+// concurrent use.
+func RegisterCandidateVerifier(name string, fn CandidateVerifier) error {
+	if err := naming.ValidateNodeName("candidate verifier", name, 63); err != nil {
+		return err
+	}
+	if fn == nil {
+		return fmt.Errorf("candidate verifier %q: verifier function is nil", name)
+	}
+	candidateVerifiers.mu.Lock()
+	defer candidateVerifiers.mu.Unlock()
+	if _, exists := candidateVerifiers.verifiers[name]; exists {
+		return fmt.Errorf("candidate verifier %q is already registered", name)
+	}
+	if candidateVerifiers.verifiers == nil {
+		candidateVerifiers.verifiers = make(map[string]CandidateVerifier)
+	}
+	candidateVerifiers.verifiers[name] = fn
+	return nil
+}
+
+// RunCandidateVerifiers snapshots registered candidate verifiers in sorted
+// name order, invokes each over (previous, candidate), and returns all non-nil
+// errors. Safe for concurrent use.
+func RunCandidateVerifiers(previous, candidate map[string]any) []error {
+	candidateVerifiers.mu.RLock()
+	names := make([]string, 0, len(candidateVerifiers.verifiers))
+	for name := range candidateVerifiers.verifiers {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	fns := make([]CandidateVerifier, len(names))
+	for i, name := range names {
+		fns[i] = candidateVerifiers.verifiers[name]
+	}
+	candidateVerifiers.mu.RUnlock()
+
+	var errs []error
+	for _, fn := range fns {
+		if err := fn(previous, candidate); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errs
+}
+
+func snapshotCandidateVerifiers() func() {
+	candidateVerifiers.mu.Lock()
+	saved := make(map[string]CandidateVerifier, len(candidateVerifiers.verifiers))
+	maps.Copy(saved, candidateVerifiers.verifiers)
+	candidateVerifiers.mu.Unlock()
+	return func() {
+		candidateVerifiers.mu.Lock()
+		candidateVerifiers.verifiers = saved
+		candidateVerifiers.mu.Unlock()
+	}
+}
 
 // ParseTreeForValidation parses config text without applying environment/log
 // side effects. It is for every caller that only reads a config tree: static
@@ -211,6 +287,7 @@ func VerifyPluginConfigMapTransition(previousTree, configTree map[string]any) []
 			errs = append(errs, fmt.Errorf("%s: %w", reg.Name, err))
 		}
 	}
+	errs = append(errs, RunCandidateVerifiers(previousTree, configTree)...)
 	return errs
 }
 

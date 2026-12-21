@@ -1,0 +1,575 @@
+# Test: VPP interface role conflicts and referenced-interface deletions are
+#       refused before apply and conflicts appear in ze doctor.
+# Spec: plan/post-release/features/spec-vpp-interface-in-use.md AC-1..AC-11
+# VALIDATES:
+#   - AC-1, AC-5, AC-7, AC-11 (role conflicts via ze config validate + ze doctor):
+#       mirror destination + traffic control; LCP-paired dummy + mirror
+#       destination; bond member + traffic control; bond member + mirror
+#       destination; bond member in two bonds.
+#   - AC-3, AC-4 (valid controls via ze config validate):
+#       single-role traffic control feature; LCP-paired dummy + traffic control;
+#       mirror-destination-only; static traffic control with no ethernet stanza.
+#   - AC-2, AC-4, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11 (transition deletions via
+#       live SSH editor commit against ze start with vpp enabled false):
+#       physical interface eth2, LCP-paired dummy0 (and parent deletion naming
+#       dummy0.100), mirror destination span0, gre/gretap/ipip/vxlan tunnels,
+#       VLAN unit dummy0.100 while dummy0 stays, bond member eth1, and
+#       unreferenced LCP-paired dummy d-free succeeding.
+# PREVENTS: silent acceptance of incompatible VPP interface roles or dangling
+#           VPP references after deleting an interface, tunnel, or VLAN unit.
+
+option=needs-build-tag:value=ze_vpp:state=present
+option=skip-os:value=aix,android,darwin,dragonfly,freebsd,illumos,ios,js,netbsd,openbsd,plan9,solaris,wasip1,windows
+option=storage:value=disk
+option=timeout:value=120s
+
+# --- Role conflicts (AC-1, AC-5, AC-7, AC-11) ---
+
+tmpfs=conflict-mirror-traffic.conf:refused=config-plugin-verify:terminator=EOF_MIRROR_TRAFFIC
+interface {
+	backend vpp;
+	dummy dummy0 {
+	}
+	ethernet eth0 {
+		unit u0 {
+			mirror {
+				ingress dummy0;
+			}
+		}
+	}
+}
+
+traffic {
+	control {
+		backend vpp;
+		interface dummy0 {
+			qdisc {
+				type htb;
+				class web {
+					rate 10mbit;
+					ceil 100mbit;
+					match protocol {
+						value 6;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_MIRROR_TRAFFIC
+
+tmpfs=conflict-lcp-mirror.conf:refused=config-plugin-verify:terminator=EOF_LCP_MIRROR
+vpp {
+	lcp {
+		enabled true;
+	}
+}
+
+interface {
+	backend vpp;
+	dummy dummy0 {
+	}
+	ethernet eth0 {
+		unit u0 {
+			mirror {
+				ingress dummy0;
+			}
+		}
+	}
+}
+EOF_LCP_MIRROR
+
+tmpfs=conflict-bond-traffic.conf:refused=config-plugin-verify:terminator=EOF_BOND_TRAFFIC
+vpp {
+	plugins {
+		lacp true;
+	}
+}
+
+interface {
+	backend vpp;
+	ethernet eth0 {
+	}
+	bond bond0 {
+		member [ eth0 ];
+	}
+}
+
+traffic {
+	control {
+		backend vpp;
+		interface eth0 {
+			qdisc {
+				type htb;
+				class web {
+					rate 10mbit;
+					ceil 100mbit;
+					match protocol {
+						value 6;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_BOND_TRAFFIC
+
+tmpfs=conflict-bond-mirror.conf:refused=config-plugin-verify:terminator=EOF_BOND_MIRROR
+vpp {
+	plugins {
+		lacp true;
+	}
+}
+
+interface {
+	backend vpp;
+	ethernet eth0 {
+	}
+	ethernet eth1 {
+		unit u0 {
+			mirror {
+				ingress eth0;
+			}
+		}
+	}
+	bond bond0 {
+		member [ eth0 ];
+	}
+}
+EOF_BOND_MIRROR
+
+tmpfs=conflict-bond-two-bonds.conf:refused=config-plugin-verify:terminator=EOF_BOND_TWO
+vpp {
+	plugins {
+		lacp true;
+	}
+}
+
+interface {
+	backend vpp;
+	ethernet eth0 {
+	}
+	bond bond0 {
+		member [ eth0 ];
+	}
+	bond bond1 {
+		member [ eth0 ];
+	}
+}
+EOF_BOND_TWO
+
+# --- Valid controls (AC-3, AC-4) ---
+
+tmpfs=valid-single-feature.conf:terminator=EOF_VALID_SINGLE
+interface {
+	backend vpp;
+	ethernet eth0 {
+	}
+}
+
+traffic {
+	control {
+		backend vpp;
+		interface eth0 {
+			qdisc {
+				type htb;
+				class web {
+					rate 10mbit;
+					ceil 100mbit;
+					match protocol {
+						value 6;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_VALID_SINGLE
+
+tmpfs=valid-lcp-traffic.conf:terminator=EOF_VALID_LCP_TC
+vpp {
+	lcp {
+		enabled true;
+	}
+}
+
+interface {
+	backend vpp;
+	dummy dummy0 {
+	}
+}
+
+traffic {
+	control {
+		backend vpp;
+		interface dummy0 {
+			qdisc {
+				type htb;
+				class web {
+					rate 10mbit;
+					ceil 100mbit;
+					match protocol {
+						value 6;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_VALID_LCP_TC
+
+tmpfs=valid-mirror-only.conf:terminator=EOF_VALID_MIRROR
+interface {
+	backend vpp;
+	ethernet span0 {
+	}
+	ethernet eth0 {
+		unit u0 {
+			mirror {
+				ingress span0;
+			}
+		}
+	}
+}
+EOF_VALID_MIRROR
+
+tmpfs=valid-static-unmanaged.conf:terminator=EOF_VALID_STATIC
+interface {
+	backend vpp;
+}
+
+traffic {
+	control {
+		backend vpp;
+		interface eth0 {
+			qdisc {
+				type htb;
+				class web {
+					rate 10mbit;
+					ceil 100mbit;
+					match protocol {
+						value 6;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_VALID_STATIC
+
+# --- Live transition base config and SSH editor script (AC-2, AC-4, AC-6..AC-11) ---
+
+tmpfs=base.conf:terminator=EOF_BASE
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+
+vpp {
+	enabled false;
+	lcp {
+		enabled true;
+	}
+	plugins {
+		lacp true;
+	}
+}
+
+interface {
+	backend vpp;
+	dummy dummy0 {
+		unit u100 {
+			vlan-id 100;
+		}
+	}
+	dummy d-free {
+	}
+	ethernet span0 {
+	}
+	ethernet eth0 {
+		unit u0 {
+			mirror {
+				ingress span0;
+			}
+		}
+	}
+	ethernet eth1 {
+	}
+	ethernet eth2 {
+	}
+	bond bond0 {
+		member [ eth1 ];
+	}
+	tunnel tun-gre {
+		encapsulation {
+			gre {
+				local { ip 192.0.2.1; }
+				remote { ip 192.0.2.2; }
+			}
+		}
+	}
+	tunnel tun-gretap {
+		encapsulation {
+			gretap {
+				local { ip 192.0.2.1; }
+				remote { ip 192.0.2.3; }
+			}
+		}
+	}
+	tunnel tun-ipip {
+		encapsulation {
+			ipip {
+				local { ip 192.0.2.1; }
+				remote { ip 192.0.2.4; }
+			}
+		}
+	}
+	tunnel tun-vxlan {
+		encapsulation {
+			vxlan {
+				local { ip 192.0.2.1; }
+				remote { ip 192.0.2.5; }
+				vni 100;
+			}
+		}
+	}
+}
+
+EOF_BASE
+
+tmpfs=transitions.script:terminator=EOF_SCRIPT
+# AC-2: delete physical interface referenced by traffic control
+send set traffic control backend vpp
+send set traffic control interface eth2 qdisc type htb
+send set traffic control interface eth2 qdisc class c0 rate 10mbit
+send set traffic control interface eth2 qdisc class c0 ceil 100mbit
+send delete interface ethernet eth2
+send commit now
+wait commit blocked:
+send show | errors
+wait cannot delete VPP interface "eth2"
+wait traffic control interface eth2
+send discard all
+wait Session changes discarded
+
+# AC-6: delete SPAN mirror destination
+send delete interface ethernet span0
+send commit now
+wait commit blocked:
+send show | errors
+wait cannot delete VPP interface "span0"
+wait mirror ingress from eth0 unit u0
+send discard all
+wait Session changes discarded
+
+# AC-8: delete gre, gretap, ipip, and vxlan tunnels referenced by traffic control
+send set traffic control backend vpp
+send set traffic control interface tun-gre qdisc type htb
+send set traffic control interface tun-gre qdisc class c0 rate 10mbit
+send set traffic control interface tun-gre qdisc class c0 ceil 100mbit
+send delete interface tunnel tun-gre
+send commit now
+wait commit blocked:
+send show | errors
+wait cannot delete VPP interface "tun-gre"
+wait traffic control interface tun-gre
+send discard all
+wait Session changes discarded
+
+send set traffic control backend vpp
+send set traffic control interface tun-gretap qdisc type htb
+send set traffic control interface tun-gretap qdisc class c0 rate 10mbit
+send set traffic control interface tun-gretap qdisc class c0 ceil 100mbit
+send delete interface tunnel tun-gretap
+send commit now
+wait commit blocked:
+send show | errors
+wait cannot delete VPP interface "tun-gretap"
+wait traffic control interface tun-gretap
+send discard all
+wait Session changes discarded
+
+send set traffic control backend vpp
+send set traffic control interface tun-ipip qdisc type htb
+send set traffic control interface tun-ipip qdisc class c0 rate 10mbit
+send set traffic control interface tun-ipip qdisc class c0 ceil 100mbit
+send delete interface tunnel tun-ipip
+send commit now
+wait commit blocked:
+send show | errors
+wait cannot delete VPP interface "tun-ipip"
+wait traffic control interface tun-ipip
+send discard all
+wait Session changes discarded
+
+send set traffic control backend vpp
+send set traffic control interface tun-vxlan qdisc type htb
+send set traffic control interface tun-vxlan qdisc class c0 rate 10mbit
+send set traffic control interface tun-vxlan qdisc class c0 ceil 100mbit
+send delete interface tunnel tun-vxlan
+send commit now
+wait commit blocked:
+send show | errors
+wait cannot delete VPP interface "tun-vxlan"
+wait traffic control interface tun-vxlan
+send discard all
+wait Session changes discarded
+
+# AC-9: remove referenced VLAN unit while parent dummy0 stays
+send set traffic control backend vpp
+send set traffic control interface dummy0.100 qdisc type htb
+send set traffic control interface dummy0.100 qdisc class c0 rate 10mbit
+send set traffic control interface dummy0.100 qdisc class c0 ceil 100mbit
+send delete interface dummy dummy0 unit u100
+send commit now
+wait commit blocked:
+send show | errors
+wait cannot remove VPP VLAN sub-interface "dummy0.100"
+wait traffic control interface dummy0.100
+send discard all
+wait Session changes discarded
+
+# AC-7 + AC-10: delete parent dummy0 naming LCP status and dummy0.100
+send set traffic control backend vpp
+send set traffic control interface dummy0 qdisc type htb
+send set traffic control interface dummy0 qdisc class c0 rate 10mbit
+send set traffic control interface dummy0 qdisc class c0 ceil 100mbit
+send set traffic control interface dummy0.100 qdisc type htb
+send set traffic control interface dummy0.100 qdisc class c0 rate 10mbit
+send set traffic control interface dummy0.100 qdisc class c0 ceil 100mbit
+send delete interface dummy dummy0
+send commit now
+wait commit blocked:
+send show | errors
+wait cannot delete VPP interface "dummy0"
+wait LCP pair on dummy dummy0
+wait VLAN sub-interface "dummy0.100"
+wait traffic control interface dummy0.100
+send discard all
+wait Session changes discarded
+
+# AC-11: delete referenced bond member eth1
+send delete interface ethernet eth1
+send commit now
+wait commit blocked:
+send show | errors
+wait cannot delete VPP interface "eth1"
+wait bond bond0 member eth1
+send discard all
+wait Session changes discarded
+
+# AC-4 + AC-7: deleting unreferenced LCP-paired dummy passes verify and
+# reaches iface apply/decompose (which stops only because no live VPP runs).
+send delete interface dummy d-free
+send commit now
+wait ifacevpp: VPP connector not ready
+kill
+EOF_SCRIPT
+
+# --- Execute static role conflict checks ---
+
+cmd=foreground:seq=1:exec=ze config validate conflict-mirror-traffic.conf:exit=1:timeout=20s
+expect=stdout:contains=dummy0
+expect=stdout:contains=mirror ingress from eth0 unit u0
+expect=stdout:contains=traffic control interface dummy0
+expect=stdout:contains=fix:
+
+cmd=foreground:seq=2:exec=ze doctor config conflict-mirror-traffic.conf | json:exit=1:timeout=20s
+expect=stdout:contains=doctor-vpp-interface-in-use
+expect=stdout:contains=dummy0
+expect=stdout:contains=mirror ingress from eth0 unit u0
+expect=stdout:contains=traffic control interface dummy0
+
+cmd=foreground:seq=3:exec=ze config validate conflict-lcp-mirror.conf:exit=1:timeout=20s
+expect=stdout:contains=dummy0
+expect=stdout:contains=mirror ingress from eth0 unit u0
+expect=stdout:contains=LCP pair on dummy dummy0
+expect=stdout:contains=fix:
+
+cmd=foreground:seq=4:exec=ze doctor config conflict-lcp-mirror.conf | json:exit=1:timeout=20s
+expect=stdout:contains=doctor-vpp-interface-in-use
+expect=stdout:contains=dummy0
+expect=stdout:contains=LCP pair on dummy dummy0
+
+cmd=foreground:seq=5:exec=ze config validate conflict-bond-traffic.conf:exit=1:timeout=20s
+expect=stdout:contains=eth0
+expect=stdout:contains=bond bond0 member eth0
+expect=stdout:contains=traffic control interface eth0
+expect=stdout:contains=fix:
+
+cmd=foreground:seq=6:exec=ze doctor config conflict-bond-traffic.conf | json:exit=1:timeout=20s
+expect=stdout:contains=doctor-vpp-interface-in-use
+expect=stdout:contains=eth0
+expect=stdout:contains=bond bond0 member eth0
+
+cmd=foreground:seq=7:exec=ze config validate conflict-bond-mirror.conf:exit=1:timeout=20s
+expect=stdout:contains=eth0
+expect=stdout:contains=bond bond0 member eth0
+expect=stdout:contains=mirror ingress from eth1 unit u0
+expect=stdout:contains=fix:
+
+cmd=foreground:seq=8:exec=ze doctor config conflict-bond-mirror.conf | json:exit=1:timeout=20s
+expect=stdout:contains=doctor-vpp-interface-in-use
+expect=stdout:contains=eth0
+expect=stdout:contains=mirror ingress from eth1 unit u0
+
+cmd=foreground:seq=9:exec=ze config validate conflict-bond-two-bonds.conf:exit=1:timeout=20s
+expect=stdout:contains=eth0
+expect=stdout:contains=bond bond0 member eth0
+expect=stdout:contains=bond bond1 member eth0
+expect=stdout:contains=fix:
+
+cmd=foreground:seq=10:exec=ze doctor config conflict-bond-two-bonds.conf | json:exit=1:timeout=20s
+expect=stdout:contains=doctor-vpp-interface-in-use
+expect=stdout:contains=eth0
+expect=stdout:contains=bond bond0 member eth0
+expect=stdout:contains=bond bond1 member eth0
+
+cmd=foreground:seq=11:exec=ze show diagnostic doctor-vpp-interface-in-use:exit=0:timeout=20s
+expect=stdout:contains=doctor-vpp-interface-in-use
+
+# --- Execute valid controls ---
+
+cmd=foreground:seq=12:exec=ze config validate valid-single-feature.conf:exit=0:timeout=20s
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=13:exec=ze config validate valid-lcp-traffic.conf:exit=0:timeout=20s
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=14:exec=ze config validate valid-mirror-only.conf:exit=0:timeout=20s
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=15:exec=ze config validate valid-static-unmanaged.conf:exit=0:timeout=20s
+expect=stdout:contains=configuration valid
+
+# --- Execute transition deletions over SSH editor against live daemon ---
+
+cmd=foreground:seq=16:exec=ze start base.conf:timeout=60s
+cmd=foreground:seq=17:exec=le test fixture plugin/session-editor $PORT2 base.conf transitions.script:timeout=90s
+expect=exit:code=0
+expect=stderr:contains=OK: session editor script completed
+reject=stderr:contains=commit failed: reload:
+reject=stderr:contains=reload error:
+reject=stderr:contains=cannot delete VPP interface "d-free"
+expect=file:path=base.conf:contains=dummy dummy0
+expect=file:path=base.conf:contains=unit u100
+expect=file:path=base.conf:contains=ethernet eth2
+expect=file:path=base.conf:contains=ethernet span0
+expect=file:path=base.conf:contains=tunnel tun-gre
+expect=file:path=base.conf:contains=tunnel tun-gretap
+expect=file:path=base.conf:contains=tunnel tun-ipip
+expect=file:path=base.conf:contains=tunnel tun-vxlan
+expect=file:path=base.conf:contains=ethernet eth1

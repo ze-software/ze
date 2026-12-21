@@ -7,9 +7,11 @@ import (
 	"context"
 	"net"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	vppyang "github.com/ze-software/ze/internal/component/vpp/yang"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/report"
@@ -72,6 +74,12 @@ func init() {
 	// name, a missing handler) is a Ze defect no config can reach.
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: vpp: registration failed: " + err.Error())
+	}
+	if err := config.RegisterCandidateVerifier("vpp-interface-refs", verifyVPPInterfaceRefs); err != nil {
+		panic("BUG: vpp: candidate verifier registration failed: " + err.Error())
+	}
+	if err := diagnostic.RegisterDoctorCheck(vppInterfaceInUseDoctorCheck()); err != nil {
+		panic("BUG: vpp: doctor check registration failed: " + err.Error())
 	}
 }
 

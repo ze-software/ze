@@ -39,6 +39,69 @@ func registerStartup() {
 	}); err != nil {
 		panic("BUG: cannot register VPP PPPoE startup requirements: " + err.Error())
 	}
+	if err := vppcomp.RegisterInterfaceRoleProvider("pppoe-vpp", interfaceRoleUsages); err != nil {
+		panic("BUG: cannot register VPP PPPoE interface role provider: " + err.Error())
+	}
+}
+
+// interfaceRoleUsages inspects candidate for active pppoe/interface entries
+// when PPPoE is enabled and its configured session backend is vpp.
+//
+// Safe for concurrent use; does not modify candidate.
+func interfaceRoleUsages(candidate *config.Tree) ([]vppcomp.InterfaceUsage, error) {
+	if candidate == nil {
+		return nil, nil
+	}
+	access := candidate.GetContainer("pppoe")
+	if access == nil {
+		return nil, nil
+	}
+	if access.IsInactive() {
+		return nil, nil
+	}
+	if !access.IsLeafInactive("enabled") {
+		if raw, present := access.Get("enabled"); present {
+			enabled, err := parsePrerequisiteBool("pppoe/enabled", raw)
+			if err != nil {
+				return nil, err
+			}
+			if !enabled {
+				return nil, nil
+			}
+		}
+	}
+	interfaces := access.GetList("interface")
+	if len(interfaces) == 0 {
+		return nil, nil
+	}
+	backend, err := pppoe.ConfiguredSessionBackendName(candidate)
+	if err != nil {
+		return nil, err
+	}
+	if backend != vppdataplane.Name {
+		return nil, nil
+	}
+	names := make([]string, 0, len(interfaces))
+	for name := range interfaces {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	usages := make([]vppcomp.InterfaceUsage, 0, len(names))
+	for _, name := range names {
+		entry := interfaces[name]
+		if entry == nil {
+			continue
+		}
+		if entry.IsInactive() {
+			continue
+		}
+		usages = append(usages, vppcomp.InterfaceUsage{
+			Interface: name,
+			Role:      vppcomp.RoleFeature,
+			Source:    "pppoe interface " + name,
+		})
+	}
+	return usages, nil
 }
 
 func validateControlPlane(tree *config.Tree) error {

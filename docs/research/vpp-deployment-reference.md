@@ -392,6 +392,67 @@ explicit final reply, with matching identity and the configured global namespace
 <!-- source: internal/plugins/iface/vpp/naming.go -- learnNativeName, lookupNativeIndex -->
 <!-- source: internal/plugins/iface/vpp/lcp_query.go -- GetLCPPair, readLCPPair -->
 
+## VPP Interface Role Registry and Validation
+
+Ze validates cross-feature VPP interface roles and referenced-interface
+deletions before apply without `internal/component/vpp` enumerating its
+consumers. Mirroring `RegisterStartupFeature`, each `ze_vpp`-gated feature
+package registers a pure, concurrent-safe candidate-tree reader through
+`vpp.RegisterInterfaceRoleProvider`.
+<!-- source: internal/component/vpp/verify_refs.go -- RegisterInterfaceRoleProvider, verifyVPPInterfaceRefs, vppInterfaceInUseConflicts, vppInterfaceInUseDoctorCheck, incompatibleRoles, collectDeclaredTargets, detectReferencedDeletions -->
+<!-- source: internal/plugins/iface/vpp/interface_roles.go -- interfaceRoleUsages -->
+<!-- source: internal/plugins/traffic/vpp/interface_roles.go -- interfaceRoleUsages -->
+<!-- source: internal/plugins/firewall/vpp/interface_roles.go -- interfaceRoleUsages -->
+<!-- source: internal/component/l2tp/plugins/pppoe-vpp/startup.go -- registerStartup, interfaceRoleUsages -->
+
+The VPP verifier registers with `config.RegisterCandidateVerifier` (always-on
+`internal/component/config`, zero import of `vpp`). `VerifyPluginConfigMapTransition`
+and `Server.reloadConfig` invoke `config.RunCandidateVerifiers` over
+`(previous, candidate)`, covering `ze config validate`, editor/web/API commits,
+and daemon reloads uniformly. `LoadConfigForStart` does not run candidate
+verifiers, so `ze start` stays unblocked by pre-existing conflicts; instead,
+the parsed-config `ze doctor` check `vpp-interface-in-use` reports them under
+`doctor-vpp-interface-in-use`.
+<!-- source: internal/component/config/plugin_verify.go -- RegisterCandidateVerifier, RunCandidateVerifiers, VerifyPluginConfigMapTransition -->
+<!-- source: internal/component/plugin/server/reload.go -- Server.reloadConfig -->
+<!-- source: internal/component/vpp/register_doctor_codes.go -- doctorVPPInterfaceInUseCode, doctorDiagnosticCodes -->
+
+### Incompatible Role Matrix
+
+Each provider emits `(Interface, Role, Source)` entries using
+`InterfaceRoleKind`. `incompatibleRoles` evaluates pairs symmetrically:
+
+| Role pair | Verdict | Notes |
+|-----------|---------|-------|
+| `RoleMember` vs `RoleFeature`, `RoleMirrorDestination`, `RoleLCPPaired` | Conflict | Bridge or bond members are exclusive L2 ports |
+| `RoleMember` vs `RoleMember` | Conflict when `Source` differs | Rejects membership in two bonds or in both a bond and a bridge |
+| `RoleMirrorDestination` vs `RoleFeature`, `RoleMember`, `RoleLCPPaired` | Conflict | SPAN mirror destinations are exclusive capture sinks |
+| `RoleLCPPaired` vs `RoleFeature` | Compatible | PPPoE requires LCP and LCP-paired interfaces may carry QoS |
+
+`firewall/vpp`'s provider intentionally emits no usages for global filter ACL
+and NAT44 chains (per-interface matches are rejected in `firewallvpp.Verify`).
+`iface/vpp` keeps `refuseIfBondMember` in `bond.go` as runtime defense-in-depth.
+
+### Transition Deletion Rules
+
+When `previous != nil`, `collectDeclaredTargets` walks the compiled `interface`
+schema lists dynamically (never a hardcoded kind list) to collect active
+physical, dummy, `veth` (and its `peer`), bond, wireguard, bridge, and tunnel
+(`gre`, `gretap`, `ipip`, `vxlan`) interfaces plus every active
+`<parent>.<vlan-id>` VLAN sub-interface with its parent attribution.
+`detectReferencedDeletions` refuses removing any target still referenced in the
+candidate tree:
+
+- Self-owned `RoleLCPPaired` entries are excluded so deleting an unreferenced
+  LCP-paired `dummy` or `bond` remains allowed.
+- Removing a referenced `<parent>.<vlan-id>` unit while its parent stays names
+  the exact sub-interface and referencing feature.
+- Deleting a parent interface whose `<parent>.<vlan-id>` unit is still
+  referenced names both the deleted parent and the referenced sub-interface.
+- Static single-file configs (`previous == nil`) naming an unmanaged device
+  outside `interface {}` (such as `traffic control` on an undeclared `eth0`)
+  remain accepted.
+
 ## GoVPP Connection
 
 Resource owners capture `Connector.ConnectionGeneration` when they acquire

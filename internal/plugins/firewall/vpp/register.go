@@ -2,7 +2,10 @@
 
 package firewallvpp
 
-import "github.com/ze-software/ze/internal/component/firewall"
+import (
+	"github.com/ze-software/ze/internal/component/firewall"
+	vppcomp "github.com/ze-software/ze/internal/component/vpp"
+)
 
 func init() {
 	if err := firewall.RegisterBackend("vpp", newBackend); err != nil {
@@ -10,5 +13,8 @@ func init() {
 	}
 	if err := firewall.RegisterVerifier("vpp", Verify); err != nil {
 		panic("BUG: firewallvpp: verifier registration failed: " + err.Error())
+	}
+	if err := vppcomp.RegisterInterfaceRoleProvider(interfaceRoleProviderName, interfaceRoleUsages); err != nil {
+		panic("BUG: firewallvpp: interface role provider registration failed: " + err.Error())
 	}
 }

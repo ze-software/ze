@@ -357,3 +357,80 @@ func TestVerifyTreeRefusesCommandLinePluginWithMissingDependency(t *testing.T) {
 		t.Errorf("with bgp registered: errors = %v, want none", errs)
 	}
 }
+
+// TestCandidateVerifierHooks validates RegisterCandidateVerifier input guards,
+// deterministic sorted execution order, and invocation from
+// VerifyPluginConfigMapTransition for both nil and non-nil previous trees.
+//
+// VALIDATES: RegisterCandidateVerifier rejects empty/invalid names, nil
+// functions, and duplicate names; RunCandidateVerifiers runs in sorted name
+// order and reports returned errors through VerifyPluginConfigMapTransition.
+// PREVENTS: silent loss of cross-root candidate validation or nondeterministic
+// verifier ordering across config validate and commit transitions.
+func TestCandidateVerifierHooks(t *testing.T) {
+	t.Cleanup(snapshotCandidateVerifiers())
+	candidateVerifiers.mu.Lock()
+	candidateVerifiers.verifiers = nil
+	candidateVerifiers.mu.Unlock()
+
+	if err := RegisterCandidateVerifier("", func(map[string]any, map[string]any) error { return nil }); err == nil {
+		t.Fatal("empty verifier name was accepted")
+	}
+	if err := RegisterCandidateVerifier("bad name", func(map[string]any, map[string]any) error { return nil }); err == nil {
+		t.Fatal("invalid verifier name was accepted")
+	}
+	if err := RegisterCandidateVerifier("nil-fn", nil); err == nil {
+		t.Fatal("nil verifier function was accepted")
+	}
+
+	var order []string
+	var sawPrevious []bool
+	errBeta := errors.New("beta refused")
+
+	if err := RegisterCandidateVerifier("beta", func(prev, cand map[string]any) error {
+		order = append(order, "beta")
+		sawPrevious = append(sawPrevious, prev != nil)
+		if cand == nil {
+			t.Error("beta received nil candidate")
+		}
+		return errBeta
+	}); err != nil {
+		t.Fatalf("register beta: %v", err)
+	}
+	if err := RegisterCandidateVerifier("alpha", func(prev, _ map[string]any) error {
+		order = append(order, "alpha")
+		sawPrevious = append(sawPrevious, prev != nil)
+		return nil
+	}); err != nil {
+		t.Fatalf("register alpha: %v", err)
+	}
+	if err := RegisterCandidateVerifier("alpha", func(map[string]any, map[string]any) error { return nil }); err == nil {
+		t.Fatal("duplicate verifier name was accepted")
+	}
+
+	candidate := map[string]any{"bgp": map[string]any{"router-id": "1.2.3.4"}}
+	errs := VerifyPluginConfigMapTransition(nil, candidate)
+	if strings.Join(order, ",") != "alpha,beta" {
+		t.Fatalf("nil previous order = %v, want [alpha beta]", order)
+	}
+	if len(sawPrevious) != 2 || sawPrevious[0] || sawPrevious[1] {
+		t.Fatalf("nil previous sawPrevious = %v, want [false false]", sawPrevious)
+	}
+	if len(errs) != 1 || !errors.Is(errs[0], errBeta) {
+		t.Fatalf("nil previous errs = %v, want [%v]", errs, errBeta)
+	}
+
+	order = nil
+	sawPrevious = nil
+	previous := map[string]any{"bgp": map[string]any{"router-id": "1.2.3.3"}}
+	errs = VerifyPluginConfigMapTransition(previous, candidate)
+	if strings.Join(order, ",") != "alpha,beta" {
+		t.Fatalf("transition order = %v, want [alpha beta]", order)
+	}
+	if len(sawPrevious) != 2 || !sawPrevious[0] || !sawPrevious[1] {
+		t.Fatalf("transition sawPrevious = %v, want [true true]", sawPrevious)
+	}
+	if len(errs) != 1 || !errors.Is(errs[0], errBeta) {
+		t.Fatalf("transition errs = %v, want [%v]", errs, errBeta)
+	}
+}

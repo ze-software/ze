@@ -570,6 +570,10 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 		trace.recordRoots(changedRootsFromDiff(diff))
 	}
 
+	if errs := config.RunCandidateVerifiers(running, newTree); len(errs) > 0 {
+		return config.JoinPluginConfigVerifyErrors(errs)
+	}
+
 	logger().DebugContext(ctx, "config reload diff",
 		"added", len(diff.Added), "removed", len(diff.Removed), "changed", len(diff.Changed))
 

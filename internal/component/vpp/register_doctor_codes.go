@@ -17,6 +17,8 @@ const (
 	doctorVPPCPUIsolationCode = "doctor-vpp-cpu-isolation"
 
 	doctorVPPHugepagesCode = "doctor-vpp-hugepages"
+
+	doctorVPPInterfaceInUseCode = "doctor-vpp-interface-in-use"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
@@ -50,6 +52,12 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "VPP worker CPUs are not isolated",
 		Description: "VPP pins worker threads to CPUs the Linux scheduler still owns, or the host does not report which CPUs are isolated, or every online CPU is isolated and the Linux control plane has none. A VPP worker busy-polls, so a CPU it shares with Linux costs both. Isolate the worker cores with isolcpus on the boot cmdline, or with image.isolated-cpus on an appliance.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-vpp-cpu-isolation"},
+	},
+	{
+		Code:        doctorVPPInterfaceInUseCode,
+		Title:       "VPP interface role conflict",
+		Description: "An interface or VLAN sub-interface is configured in incompatible VPP dataplane roles at the same time (for example, a bridge or bond member or SPAN mirror destination paired with a VPP forwarding feature or LCP host pair). Remove one of the conflicting references and re-validate with ze config validate.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPInterfaceInUseCode},
 	},
 }
 

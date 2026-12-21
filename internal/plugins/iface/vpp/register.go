@@ -5,6 +5,7 @@ package ifacevpp
 
 import (
 	"github.com/ze-software/ze/internal/component/iface"
+	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 )
 
 // backendVPP is the name this plugin answers to: the value of the `interface
@@ -21,5 +22,8 @@ func init() {
 	RegisterHealthCheck()
 	if err := registerDoctorChecks(); err != nil {
 		panic("BUG: iface-vpp: doctor check registration failed: " + err.Error())
+	}
+	if err := vppcomp.RegisterInterfaceRoleProvider(interfaceRoleProviderName, interfaceRoleUsages); err != nil {
+		panic("BUG: iface-vpp: interface role provider registration failed: " + err.Error())
 	}
 }
