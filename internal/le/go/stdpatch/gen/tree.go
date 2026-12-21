@@ -1,5 +1,6 @@
 // Design: docs/contributing/patching-the-standard-library.md -- the layout of a patched GOROOT
 // Overview: stdpatch.go -- the generator and the activation
+// Related: carried.go -- the check that answers a patched GOROOT with no tree
 // RFC: standards/rfc/short/rfc5216.md
 
 package gen
@@ -51,7 +52,9 @@ const treeDirMode = 0o755 //nolint:gosec // a GOROOT is world-readable, and anot
 // build left behind.
 const StagingPrefix = "tmp-"
 
-// build answers the tree, building it when its key directory is absent.
+// build answers the tree, building it when its key directory is absent. A
+// toolchain whose own GOROOT already carries every patch is its own answer,
+// and nothing is staged for it (carriesPatches).
 //
 // RFC 5216 Section 2.1.1: "If the peer's sessionId is null or unrecognized by
 // the server, the server MUST choose the sessionId to establish a new
@@ -65,6 +68,13 @@ func (b builder) build() (string, error) {
 	targets, err := b.targetFiles()
 	if err != nil {
 		return "", err
+	}
+	carried, err := b.carriesPatches(targets)
+	if err != nil {
+		return "", err
+	}
+	if carried {
+		return b.toolchain.GOROOT, nil
 	}
 	final := filepath.Join(b.cache, b.key(targets))
 	tree := filepath.Join(final, "goroot")
@@ -326,13 +336,19 @@ func copyFile(target, source string) error {
 // apply runs `git apply` for one patch inside the staged tree. The ceiling
 // stops git at the staging directory, so it never finds the ze repository
 // and applies the paths relative to the tree. git has no fuzz: a changed
-// context line refuses.
+// context line refuses. A git that never ran says nothing about the patch, so
+// that error asks for git and never for a review.
 func apply(staging, staged string, patch Patch, toolchain Toolchain) error {
 	cmd := exec.CommandContext(context.Background(), "git", "apply", "-")
 	cmd.Dir = staged
 	cmd.Stdin = bytes.NewReader(patch.Body)
 	cmd.Env = append(without(os.Environ(), "GIT_CEILING_DIRECTORIES", "GIT_DIR", "GIT_WORK_TREE"), "GIT_CEILING_DIRECTORIES="+staging)
 	out, err := cmd.CombinedOutput()
+	var refused *exec.ExitError
+	if err != nil && !errors.As(err, &refused) {
+		return fmt.Errorf("stdpatch: git could not be run, so %s was not applied to the %s standard library at %s: %w\n"+
+			"install git, or put its directory on PATH, then run: %s", patch.Path, toolchain.Version, toolchain.GOROOT, err, repairCommand)
+	}
 	if err != nil {
 		return fmt.Errorf("stdpatch: %s does not apply to the %s standard library at %s.\ngit apply said: %s\n%s",
 			patch.Path, toolchain.Version, toolchain.GOROOT, strings.TrimSpace(string(out)), reviewStep(patch, toolchain.Version))

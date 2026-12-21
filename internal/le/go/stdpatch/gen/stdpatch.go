@@ -1,6 +1,7 @@
 // Design: docs/contributing/patching-the-standard-library.md -- the generator and the activation
 // Related: stamp.go -- the review stamp every patch carries
 // Related: tree.go -- the link tree a patched GOROOT is built as
+// Related: carried.go -- the check that answers a patched GOROOT with no tree
 // RFC: standards/rfc/short/rfc5216.md
 
 // Package gen builds the patched GOROOT Ze compiles with, and selects it
@@ -61,7 +62,9 @@ type Toolchain struct {
 }
 
 // Tree answers the patched GOROOT for the toolchain this checkout pins,
-// building it on first use. Every tree lives under CacheDir(root).
+// building it on first use. Every tree it builds lives under CacheDir(root). A
+// toolchain that already carries every patch, such as the copy of a tree a
+// QEMU guest is given as its only Go, is answered itself.
 //
 // RFC 5216 Section 2.1.1: the tree is what carries the session_id patch.
 func Tree(root string) (string, error) {
@@ -115,8 +118,10 @@ func CacheDir(root string) (string, error) {
 // pins: `go env GOROOT GOVERSION` run in root, with GOTOOLCHAIN at go.mod's
 // pin. An inherited GOROOT that is a tree is dropped: one under cache, or one
 // that already holds a file the patches add (a tree of another cache, such as
-// a test's, or a developer's export). So the generator never depends on its
-// own output and a le started by le resolves the same toolchain. Go's own
+// a test's, or a developer's export). So a le started by le resolves the same
+// toolchain, and the generator never depends on the trees it built. A tree
+// copied with its links followed is a toolchain of its own: the go in it
+// answers the copy, and so does Resolve when that go is the one on PATH. Go's own
 // `go test` puts $GOROOT/bin first on PATH, so an inherited PATH may start
 // with a tree's bin, a link to the real toolchain's bin. A go run through that
 // link finds its root from its own path, and on darwin os.Executable answers
@@ -279,7 +284,7 @@ func activate(root string) (string, error) {
 }
 
 // isTree answers whether goroot is a patched tree: inside cache, or holding
-// a file one of the patches adds, which no real GOROOT holds.
+// a file one of the patches adds, which no GOROOT as Go ships it holds.
 func isTree(goroot, cache string, patches []Patch) bool {
 	if isUnder(goroot, cache) {
 		return true

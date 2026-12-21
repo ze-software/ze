@@ -126,7 +126,8 @@ The generator does this, each time:
    build, with the toolchain pin from `go.mod`. When the pin names another
    version than the go on PATH, the go command runs the pinned toolchain, whose
    GOROOT is under `GOMODCACHE`. An inherited `GOROOT` that points into
-   `cache/stdpatch/` is ignored, so the generator never depends on its own output.
+   `cache/stdpatch/` is ignored, so the generator never depends on the trees it
+   built.
    The go it runs is the first one on `PATH` with its links resolved. A tree's
    `bin` is a link to the real toolchain's, and a go started through that link
    on macOS finds the tree as its root, because the path it reads for itself
@@ -139,7 +140,24 @@ The generator does this, each time:
    and even when the diff would still apply. A patch with no stamp stops the
    same way. The error ends with the command to run after the repair,
    `./le go stdpatch goroot`.
-3. When `cache/stdpatch/<key>/goroot` exists and its `VERSION` or `src/go.mod`
+3. When the real GOROOT of step 1 already carries every patch, answer that
+   GOROOT itself and build nothing. This is the QEMU nightly's guest, whose only
+   Go is a copy of a tree: there is nothing left to apply, and a build would
+   walk the whole Go source over the share at every `le` start and then refuse.
+   The answer comes from what the patches produce, never from the marker file
+   alone: every file a patch adds holds exactly the patch's text, and every
+   hunk's resulting lines, context included, are in the file it changes while
+   the lines it replaces are not. Line numbers are not compared, because
+   `git apply` does not hold a hunk to them either: the `crypto/tls` hunk lands
+   seven lines below the ones it names on go1.27.5. A GOROOT with some of the
+   patches, or with one changed line among those the hunks name, goes on to the
+   next step, and so does a patch whose hunks do not show all it does (a file
+   mode, a rename, a deletion). A change elsewhere in a patched file is not
+   seen, here or by `git apply`; the review stamp vouches for the upstream text.
+   An added file that is there but cannot be read is an error. The check reads
+   the patches and the files they name, and starts no process: that guest has
+   no git.
+4. When `cache/stdpatch/<key>/goroot` exists and its `VERSION` or `src/go.mod`
    link names nothing on this machine, remove that one key directory, so the next step
    builds it again; otherwise, when it exists, answer it. A tree goes dead when
    its GOROOT goes, such as a package manager replacing the toolchain in place,
@@ -152,7 +170,7 @@ The generator does this, each time:
    (`ai/DOCS-TO-CODE.md`'s generator). A directory still being built (`tmp-*`)
    is never a key, so it is never judged.
 
-4. Otherwise build the tree in a new directory under `cache/stdpatch/`, run
+5. Otherwise build the tree in a new directory under `cache/stdpatch/`, run
    `git apply` in it with `GIT_CEILING_DIRECTORIES` set so that git does not find
    the Ze repository, and check that `go list std cmd` under the new tree answers
    the same packages as under the real GOROOT. Either listing returning no
@@ -168,10 +186,12 @@ The generator does this, each time:
    directory only its builder could enter read as absent to that child, which
    then rebuilt the whole tree on every launch and dialled back after the
    daemon's 30 second connect-back wait had expired.
-5. When `git apply` refuses, stop with an error that names the Go version, the
+6. When `git apply` refuses, stop with an error that names the Go version, the
    patch file, git's output, and the section "When the Go version changes", and
-   that ends with the command to run after the repair. No
-   caller builds without the tree after that error.
+   that ends with the command to run after the repair. A git that could not be
+   started is a different error, which asks for git and not for a review. No
+   caller builds without the tree after either error.
+<!-- source: internal/le/go/stdpatch/gen/carried.go -- carriesPatches, appliedTo, patchHunks -->
 <!-- source: internal/le/go/stdpatch/gen/tree.go -- dropDeadTree -->
 <!-- source: internal/le/go/stdpatch/gen/tree.go -- listStdlib, sameStdlib -->
 <!-- source: internal/le/doc/index/docstocode.go -- skipPaths -->
@@ -270,7 +290,10 @@ Outside le, each route runs the same generator itself:
   the guest or the build stage and exports the three values. A QEMU guest
   shares the checkout over 9p, so it first mounts a guest-only tmpfs over
   `cache/stdpatch/`: a tree linked into the guest's GOROOT never reaches the
-  host's cache (`guestPatchedTree` in `internal/le/test/qemu/run.go`). The CI workflows
+  host's cache (`guestPatchedTree` in `internal/le/test/qemu/run.go`). The
+  nightly's `test qemu all` guest runs Ze's own image, which has no Go and no
+  git: its command names a copy of the tree, links followed, as `GOROOT` and
+  first on `PATH`, and every `le` there answers that copy (step 3 above). The CI workflows
   that run go directly export the three values in a step of their own. In a
   job that also runs `./le`, the generator runs only after `./le` has run once:
   the generator creates `cache/` as a real directory when nothing linked it
