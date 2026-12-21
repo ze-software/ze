@@ -10,6 +10,7 @@ package specpath
 import (
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -75,6 +76,51 @@ func TestAStemRenameIsNoClosureAndAnEditedOneIs(t *testing.T) {
 			}
 			if !reflect.DeepEqual(stems, tc.want) {
 				t.Fatalf("ClosedStems = %v, want %v", stems, tc.want)
+			}
+		})
+	}
+}
+
+// TestPriorPathsNamesTheSpecEachCarriedOneContinues: a caller that compares a
+// carried spec with its parent text finds the old path of a moved spec, edited
+// or not, of a renamed one and of every piece of a split. A spec edited in
+// place, a new one and a closure continue nothing under another path. Method:
+// one population per kind, over in-memory sides.
+//
+// VALIDATES: PriorPaths, by the rule ClosedStems judges a closure with.
+// PREVENTS: a spec that moves escaping a gate that judges what an edit lost,
+// and a closure's follow-up spec read as the closed spec under a new name.
+func TestPriorPathsNamesTheSpecEachCarriedOneContinues(t *testing.T) {
+	const gone = "plan/post-release/features/spec-whole.md"
+	const moved = "plan/release/features/spec-whole.md"
+	const renamed = "plan/release/features/spec-entire.md"
+	const one = "plan/release/features/spec-whole-1-part.md"
+	const two = "plan/release/features/spec-whole-2-part.md"
+	const text = "# Spec: whole\n"
+	for name, tc := range map[string]struct {
+		removed []string
+		after   map[string]string
+		want    map[string]string
+	}{
+		"moved and edited": {removed: []string{gone}, after: map[string]string{moved: text + "More.\n"}, want: map[string]string{moved: gone}},
+		"renamed":          {removed: []string{gone}, after: map[string]string{renamed: "# Spec: entire\n"}, want: map[string]string{renamed: gone}},
+		"split": {removed: []string{gone}, after: map[string]string{
+			one: splitPiece("whole-1-part", "`spec-whole`"), two: splitPiece("whole-2-part", "spec-whole"),
+		}, want: map[string]string{one: gone, two: gone}},
+		"edited in place": {after: map[string]string{gone: text + "More.\n"}, want: map[string]string{}},
+		"new":             {after: map[string]string{one: "# Spec: whole-1-part\n"}, want: map[string]string{}},
+		"closed, one follow-up": {removed: []string{gone}, after: map[string]string{
+			one: splitPiece("whole-1-part", "spec-whole"),
+		}, want: map[string]string{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			paths := append(slices.Sorted(maps.Keys(tc.after)), tc.removed...)
+			prior, err := PriorPaths(paths, tc.removed, memorySides(map[string]string{gone: text}, tc.after))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !maps.Equal(prior, tc.want) {
+				t.Fatalf("PriorPaths = %v, want %v", prior, tc.want)
 			}
 		})
 	}

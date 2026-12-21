@@ -42,28 +42,22 @@ type Sides struct {
 // commit is the gate's, not the rule's: history holds commits that closed
 // several.
 func ClosedStems(paths, removed []string, sides Sides) ([]string, error) {
-	moved := relocatedSpecs(paths, removed)
-	added, err := addedSpecTexts(paths, removed, moved, sides)
+	kept, err := explainRemovals(paths, removed, sides)
 	if err != nil {
 		return nil, err
 	}
-	renamed, err := renamedSpecs(removed, moved, added, sides)
-	if err != nil {
-		return nil, err
-	}
-	split := splitSpecs(removed, moved, renamed, added)
 	var stems []string
 	for _, path := range removed {
 		if _, isSpec := HistoricalBucket(path); !isSpec {
 			continue
 		}
-		if moved[filepath.Base(path)] {
+		if kept.moved[filepath.Base(path)] {
 			continue
 		}
-		if _, isRenamed := renamed[path]; isRenamed {
+		if _, isRenamed := kept.renamed[path]; isRenamed {
 			continue
 		}
-		if split[path] {
+		if kept.split[path] {
 			continue
 		}
 		if stem := Stem(path); !slices.Contains(stems, stem) {
@@ -72,6 +66,79 @@ func ClosedStems(paths, removed []string, sides Sides) ([]string, error) {
 	}
 	slices.Sort(stems)
 	return stems, nil
+}
+
+// PriorPaths answers, for each spec path the commit carries that continues a
+// spec the commit removes, the removed path it continues: a relocation, a
+// rename or one piece of a split, by the rule ClosedStems reads a closure
+// with. paths, removed and sides are what ClosedStems takes.
+//
+// A carried spec the map lacks continues nothing under another path: it is
+// new, or it is edited in place, and its own path tells the two apart on the
+// parent's side.
+func PriorPaths(paths, removed []string, sides Sides) (map[string]string, error) {
+	kept, err := explainRemovals(paths, removed, sides)
+	if err != nil {
+		return nil, err
+	}
+	prior := make(map[string]string)
+	for _, gone := range removed {
+		if _, isSpec := HistoricalBucket(gone); !isSpec {
+			continue
+		}
+		if kept.moved[filepath.Base(gone)] {
+			for _, path := range paths {
+				if filepath.Base(path) != filepath.Base(gone) {
+					continue
+				}
+				if slices.Contains(removed, path) {
+					continue
+				}
+				if _, isSpec := HistoricalBucket(path); isSpec {
+					prior[path] = gone
+				}
+			}
+			continue
+		}
+		if target, isRenamed := kept.renamed[gone]; isRenamed {
+			prior[target] = gone
+			continue
+		}
+		if !kept.split[gone] {
+			continue
+		}
+		for _, piece := range kept.pieces[Stem(gone)] {
+			prior[piece] = gone
+		}
+	}
+	return prior, nil
+}
+
+// removals is what explains the spec removals of one commit that close
+// nothing. Built only by explainRemovals.
+type removals struct {
+	moved   map[string]bool     // relocatedSpecs: the file names moved
+	renamed map[string]string   // renamedSpecs: each removed path and its new one
+	split   map[string]bool     // splitSpecs: the removed paths split
+	pieces  map[string][]string // piecesByOrigin: the declaring specs by origin stem
+}
+
+// explainRemovals judges the relocations, the renames and the splits of one
+// commit, in that order, because each later one leaves out what an earlier one
+// explains.
+func explainRemovals(paths, removed []string, sides Sides) (removals, error) {
+	moved := relocatedSpecs(paths, removed)
+	added, err := addedSpecTexts(paths, removed, moved, sides)
+	if err != nil {
+		return removals{}, err
+	}
+	renamed, err := renamedSpecs(removed, moved, added, sides)
+	if err != nil {
+		return removals{}, err
+	}
+	return removals{moved: moved, renamed: renamed,
+		split:  splitSpecs(removed, moved, renamed, added),
+		pieces: piecesByOrigin(renamed, added)}, nil
 }
 
 // relocatedSpecs answers the spec file names this commit MOVES between release
@@ -214,20 +281,7 @@ const splitPiecesMin = 2
 // A relocation (moved) and a rename (renamed) are judged before this, so a
 // removal either of them explains is not judged here.
 func splitSpecs(removed []string, moved map[string]bool, renamed, added map[string]string) map[string]bool {
-	renameTargets := make(map[string]bool, len(renamed))
-	for _, target := range renamed {
-		renameTargets[target] = true
-	}
-	pieces := make(map[string]int)
-	for path, text := range added {
-		if renameTargets[path] {
-			continue
-		}
-		if origin, declared := splitDeclaration(text); declared {
-			pieces[origin]++
-		}
-	}
-
+	pieces := piecesByOrigin(renamed, added)
 	split := make(map[string]bool)
 	for _, path := range removed {
 		if _, isSpec := HistoricalBucket(path); !isSpec {
@@ -239,11 +293,31 @@ func splitSpecs(removed []string, moved map[string]bool, renamed, added map[stri
 		if _, isRenamed := renamed[path]; isRenamed {
 			continue
 		}
-		if pieces[Stem(path)] >= splitPiecesMin {
+		if len(pieces[Stem(path)]) >= splitPiecesMin {
 			split[path] = true
 		}
 	}
 	return split
+}
+
+// piecesByOrigin answers, by the stem each one declares it was split from, the
+// paths of the added specs that declare one. A rename's target is left out: it
+// carries a spec of its own forward.
+func piecesByOrigin(renamed, added map[string]string) map[string][]string {
+	renameTargets := make(map[string]bool, len(renamed))
+	for _, target := range renamed {
+		renameTargets[target] = true
+	}
+	pieces := make(map[string][]string)
+	for path, text := range added {
+		if renameTargets[path] {
+			continue
+		}
+		if origin, declared := splitDeclaration(text); declared {
+			pieces[origin] = append(pieces[origin], path)
+		}
+	}
+	return pieces
 }
 
 // splitDeclaration answers the stem of the spec text declares it was split
