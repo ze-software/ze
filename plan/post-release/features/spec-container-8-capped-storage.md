@@ -523,3 +523,185 @@ none
 - [ ] `/ze-review` gate clean
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- `internal/core/projquota/` (`724d674fba`): added `ReadProject(dir string) (uint32, error)` using `FS_IOC_FSGETXATTR` on Linux (`quota_linux.go`) and returning `0, ErrUnsupported` off Linux (`quota_other.go`), with guest test `TestReadProjectMatchesAssignedID` (`quota_integration_linux_test.go`) and non-Linux test `TestReadProjectUnsupportedOffLinux` (`quota_other_test.go`).
+- `internal/plugins/container/yang/ze-container-conf.yang`, `config.go`, `supervise.go` (`724d674fba`): added `instance storage` (`uint32 1..1048576` mebibytes, default `256`), parsed into `instanceConfig.storageMiB`, compared in `instanceConfigEqual`, and passed into `ResolveRequest.StorageMebibytes` in `supervisor.startLocked`.
+- `internal/plugins/container/imagestore/` (`03abee10ca`): added `quota.go` (`quotaOps`, `realQuotaOps`, mutex-serialized `allocateProjectID` over `meta/container/project-id` starting at `1000` with `projectIDProbeLimit = 10000`, `applyFolderCap`, `folderUsage`, `CheckStorageUsage`), wired `applyFolderCap` outside `withRoot` in `resolve.go` (`readyAnswer`) and `generations.go` (`ClearLayer`), replaced hardcoded `CapsEnforced: false` with live `projquota.Probe` and `folderUsage` in `delete.go` (`ListVolumes`, `StoreTotals`) and `store.go` (`InstanceStoreDetail`), and added `StoreUsageChecker` / `StorageUsageFinding` in `storeseam_operations.go`.
+- `internal/plugins/container/kernelcap_linux.go`, `doctor_store.go` (`724d674fba`, `52e902c009`): enrolled `container-quota` (order `791`, `CONFIG_QUOTA`) probing `paths.DefaultDataDir()` via `probeQuotaDir`, added `container-storage-usage` (order `812`, `DoctorPhaseRuntime`, `doctor-container-storage-full`), and registered `doctor-container-kernel-quota-unavailable`, `doctor-container-kernel-quota-unknown`, and `doctor-container-storage-full`.
+- `internal/le/test/qemu/container_store.go`, `actions.go`, `internal/test/containerprobe/fill.go`, `test/appliance/container-store-qemu.ci` (`1730b3f2d0`, `1722bacd9b`): added `./le test qemu container-store` proving Boot 1 (fetch, `caps-enforced: true`, layer/volume byte caps, clean doctor, `EDQUOT` on fills past layer and volume caps, `doctor-container-storage-full`, `clear container layer`) and Boot 2 (reboot persistence on same disk image).
+- `plan/post-release/features/spec-container-8-capped-storage.md` (`1730b3f2d0`, `2135187fa5`): confirmed `A-2` and `A-3`.
+- Closure edits: updated `features/containers.md` to bare stem `spec-container-8-capped-storage` with Phase 4 QEMU proof and source anchors; updated stale comment in `test/parse/container-schema-accepts.ci`; added `website/changes/fragments/container-8-capped-storage.md`.
+
+### Bugs Found/Fixed
+- `1722bacd9b` (`internal/le/test/qemu/container_store.go`): `judgeContainerVolume` and `judgeContainerRunning` originally unmarshaled `show container volume list | json` and `show container list | json` as wrapped objects instead of bare JSON arrays; fixed both decoders and `container_store_test.go`.
+
+### Documentation Updates
+- `docs/architecture/container/image-store.md` (`52e902c009`): updated status, doctor codes table, `quota.go` and `projquota.ReadProject` source anchors.
+- `docs/architecture/container/operator-surface.md` (`52e902c009`): marked `instance storage` implemented in S-1.
+- `docs/architecture/doctor-and-health-checks.md` (`52e902c009`): added `container-storage-usage` (order `812`) and `container-quota` (order `791`) with source anchors.
+- `docs/architecture/testing/qemu-integration.md` (`1730b3f2d0`): documented `./le test qemu container-store` and `test/appliance/container-store-qemu.ci` with source anchors.
+- `docs/guide/containers.md` (`52e902c009`): added `storage 256`, live `caps-enforced`, `container-quota` (`791`), and `container-storage-usage` (`812`).
+- `features/containers.md` (`52e902c009` + closure edit): updated Doc review, description, and anchors to bare stem `spec-container-8-capped-storage` including Phase 4 QEMU proof.
+- `test/parse/container-schema-accepts.ci` (closure edit): updated stale comment in the header notes (no test command or assertion changed).
+- `website/changes/fragments/container-8-capped-storage.md` (closure edit): operator news fragment (`topic: Storage`, `feature: containers`, `pages: docs/guide/containers.md`, `compare: none: ...`).
+- `./le doc check all`: documentation drift, YANG/handler contract (585 commands), command usage, command help shape (4372 config nodes), source anchors (7424 paths), discovery indexes, hierarchy, coverage baseline, and digest anchors (3198 anchors) all passed. One unrelated pre-existing failure remains in `internal/le/feature/register.go` (`feature check` has no `// ze point:` binding in its package).
+- `./le spec citation check`: zero dangling citations to `spec-container-8-capped-storage` (8 unrelated dangling references elsewhere in `plan/`).
+
+### Deviations from Plan
+- `container-storage-usage` runs at `Order: 812` in `internal/plugins/container/doctor_store.go` (`storeDoctorChecks`) instead of the drafted `797`, because `container-stopped` already owns `797` in `DoctorPhaseRuntime` (`internal/plugins/container/doctor.go`, `runtimeDoctorChecks`), and `812` follows `orderUnhealthy = 811`. All updated docs reflect `812`.
+- `folderCapFix` in `internal/plugins/container/imagestore/quota.go` returns `delete container instance <inst> volume <vol>` for an uncapped non-empty volume (`ErrFolderNotEmpty`), whereas `answerStorageUsage` in `doctor_store.go` returns `set container instance <inst> volume <vol> size <SIZE>` for a full capped volume — matching the two distinct operator remediations.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Spec drafted `container-storage-usage` at order `797` | `container-stopped` already owns order `797` in `DoctorPhaseRuntime` (`doctor.go`, `runtimeDoctorChecks`) | Phase 3 implementation | Assigned order `812` (after `orderUnhealthy = 811`) and updated all docs |
+| approach | `features/containers.md` and `test/parse/container-schema-accepts.ci` retained stale `spec-container-8-capped-storage.md` citations after Phase 4 landed | Bare stem `spec-container-8-capped-storage` is required before Commit B removes the spec | Closure citation grep (`git grep -n container-8-capped-storage`) | Updated both files in Commit A |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| `ReadProject(dir string) (uint32, error)` in `internal/core/projquota` | Done | `internal/core/projquota/quota_linux.go` `ReadProject`, `quota_other.go` `ReadProject` | Verified in QEMU guest (`TestReadProjectMatchesAssignedID`) and darwin build |
+| `instance storage` leaf (`1..1048576`, default `256`) and `instanceConfig.storageMiB` | Done | `internal/plugins/container/yang/ze-container-conf.yang` `leaf storage`, `config.go` `parseInstance`, `supervise.go` `supervisor.startLocked` | Passed through `ResolveRequest.StorageMebibytes` |
+| Monotonic project ID allocation from `meta/container/project-id`, assign/limit, `ClearLayer` reapply | Done | `internal/plugins/container/imagestore/quota.go` `allocateProjectID`, `resolve.go` `readyAnswer`, `generations.go` `ClearLayer` | Starts at `1000`, skips used/limited IDs, persists before assigning |
+| `container-quota` capability enrolment with `-unavailable` and `-unknown` codes | Done | `internal/plugins/container/kernelcap_linux.go` `containerKernelCapabilities`, `doctor_store.go` `storeDiagnosticCodes` | Order `791`, probes `paths.DefaultDataDir()` ancestor |
+| `container-storage-usage` runtime doctor check and `doctor-container-storage-full` | Done | `internal/plugins/container/doctor_store.go` `storeDoctorChecks`, `imagestore/quota.go` `CheckStorageUsage` | Order `812` (see Deviations) |
+| Live `caps-enforced` and `projquota.ReadUsage` reporting | Done | `internal/plugins/container/imagestore/delete.go` `ListVolumes` / `StoreTotals`, `store.go` `InstanceStoreDetail` | `dirSize()` fallback only when unenforced or `projectID == 0` |
+| Fulfill deferred AC-15, AC-16, AC-22 and add QEMU proof | Done | `internal/le/test/qemu/container_store.go`, `test/appliance/container-store-qemu.ci` | `APPLIANCE-CONTAINER-STORE-QEMU: PASS` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 (former AC-15) | Done | `TestAllocateProjectIDSkipsUsedIDs`, `TestApplyFolderCapAssignsAndResizes`, `TestClearLayerReappliesCap`, `TestStoreTotalsAndVolumesReportQuota`, `container-store-qemu.ci` | Boot 1 verified `EDQUOT` on layer and volume fills and `clear container layer` |
+| AC-2 (former AC-16) | Done | `TestContainerQuotaCapabilityStates` (`kernelcap_linux_test.go`) | Covers `StateEnforced`, `StateNotEnforced`, `StateNoFeature`, `StateUnknown`, `StateUnspecified`, empty `dataDir`, missing child, disabled-only skip |
+| AC-3 (former AC-22) | Done | `./le test qemu container-store` (`test/appliance/container-store-qemu.ci`) | `APPLIANCE-CONTAINER-STORE-QEMU: PASS` across Boot 1 and Boot 2 |
+| AC-4 | Done | `TestCheckStorageUsageReportsFullFolders`, `TestContainerStorageUsageDoctorCheck`, `container-store-qemu.ci` | Order `812`; warning names instance/volume, used/limit bytes, and fix command |
+| AC-5 | Done | `TestNoCapSysResourceInContainerCapabilities` (`config_test.go`) | Neither `defaultCapabilities` nor `capabilityAddNames` includes `CAP_SYS_RESOURCE` |
+| AC-6 | Done | `TestApplyFolderCapAssignsAndResizes` (`quota_test.go`) | Refuses `ErrFolderNotEmpty` on `projectID == 0` with actionable operator error |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestReadProjectMatchesAssignedID` | Done | `internal/core/projquota/quota_integration_linux_test.go` | PASS (`15.77s`) in QEMU guest (`7.3.0-ze`) |
+| `TestReadProjectUnsupportedOffLinux` | Done | `internal/core/projquota/quota_other_test.go` | PASS (`GOOS=darwin`) |
+| `TestInstanceStorageConfigAndResolve` | Done | `internal/plugins/container/config_test.go` | PASS |
+| `TestNoCapSysResourceInContainerCapabilities` | Done | `internal/plugins/container/config_test.go` | PASS |
+| `TestContainerQuotaCapabilityStates` | Done | `internal/plugins/container/kernelcap_linux_test.go` | PASS |
+| `TestAllocateProjectIDSkipsUsedIDs` | Done | `internal/plugins/container/imagestore/quota_test.go` | PASS |
+| `TestApplyFolderCapAssignsAndResizes` | Done | `internal/plugins/container/imagestore/quota_test.go` | PASS |
+| `TestClearLayerReappliesCap` | Done | `internal/plugins/container/imagestore/quota_test.go` | PASS |
+| `TestStoreTotalsAndVolumesReportQuota` | Done | `internal/plugins/container/imagestore/quota_test.go` | PASS |
+| `TestContainerStorageUsageDoctorCheck` | Done | `internal/plugins/container/doctor_store_check_test.go` | PASS |
+| `container-store-qemu` | Done | `test/appliance/container-store-qemu.ci` | PASS (`APPLIANCE-CONTAINER-STORE-QEMU: PASS`) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All 33 non-spec files from `724d674fba..2135187fa5` | Done | Verified present and covered by `tmp/review/container-8-capped-storage-bcddb813-ca39-4193-9717-7e21b01d499e.md` |
+| `test/parse/container-schema-accepts.ci` | Changed | Closure comment update removing stale `.md` spec citation |
+| `website/changes/fragments/container-8-capped-storage.md` | Done | Closure operator news fragment |
+
+### Audit Summary
+- **Total items:** 24 (7 Task requirements, 6 ACs, 11 TDD tests)
+- **Done:** 24
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (order `812` vs `797`, distinct `folderCapFix` vs `answerStorageUsage` remediation strings)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Enforce per-instance writable layer and per-volume storage caps with Linux ext4 project quotas | QEMU end-to-end test | `./le test qemu container-store` exited 0: `APPLIANCE-CONTAINER-STORE-QEMU: PASS appliance enforces container layer and volume project quotas across writes, doctor, layer clear, and reboot` (Boot 1 steps 1–9, Boot 2 steps 10–12 on same disk) |
+| Refuse un-cappable container configurations clearly through `container-quota` | Unit test | `TestContainerQuotaCapabilityStates` PASS in `internal/plugins/container/kernelcap_linux_test.go` covering `StateNotEnforced`, `StateNoFeature`, `StateUnknown`, `StateUnspecified`, empty `dataDir`, missing child, and disabled-only skip |
+| Report cap usage and full-storage findings accurately | Unit + QEMU end-to-end test | `TestStoreTotalsAndVolumesReportQuota`, `TestCheckStorageUsageReportsFullFolders`, `TestContainerStorageUsageDoctorCheck` PASS; `container-store-qemu` verified `caps-enforced: true`, byte caps, and `doctor-container-storage-full` warning |
+| Prove enforcement and persistence in a QEMU guest | Guest integration + QEMU proof | `TestReadProjectMatchesAssignedID` PASS (`15.77s`) on `7.3.0-ze`; `test/appliance/container-store-qemu.ci` (`./le test qemu container-store`) PASS across reboot |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All in-scope items of `spec-container-8-capped-storage` are implemented and verified | — |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/container-8-capped-storage-bcddb813-ca39-4193-9717-7e21b01d499e.md` |
+| `./le spec review check` | `review_gate: OK (28 code files, clean, hashes match tmp/review/container-8-capped-storage-bcddb813-ca39-4193-9717-7e21b01d499e.md)` |
+| Rounds | 1 (0 BLOCKER, 0 ISSUE, 2 NOTE) |
+| Reviewer lenses used | wiring + top-down walkthrough, removed-behavior audit, guard audit, allocation safety, security review (symlink/root, overflow, `CAP_SYS_RESOURCE`, fail-closed), Ze Go style pass (7 questions), design-documents lens (34 pages / 74 rows), spec completeness (`/ze-review-spec`) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| note-1 | NOTE | `container-storage-usage` uses order `812` rather than drafted `797` because `container-stopped` owns `797` | `internal/plugins/container/doctor_store.go` `storeDoctorChecks` | Documented in Deviations; all docs already match `812` |
+| note-2 | NOTE | Stale `spec-container-8-capped-storage.md` citations in `features/containers.md` and `test/parse/container-schema-accepts.ci` | `features/containers.md`, `test/parse/container-schema-accepts.ci` | Updated both to bare stem `spec-container-8-capped-storage` in Commit A |
+
+### Style and Pre-Check Summary
+- `./le test weakened check base 724d674fba~1`: clean (71 changed test files examined).
+- `./le repo check`: 0 issues in touched files (2 unrelated pre-existing issues in `internal/component/bgp/plugins/watchdog/`).
+- Ze Go style pass (7 questions): 0 `panic()` calls in changed non-test Go files; all loops bounded (`projectIDProbeLimit = 10000`, root walk in `probeQuotaDir`, `target` in `fillFile`); names carry concepts/units; lifecycle/concurrency obligations stated; `leafStorage` mirrors existing package-boundary pattern; `projquota.State` switch covers all named variants plus fail-closed `default`; return types minimal.
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/plugins/container/imagestore/quota.go` | Yes | `-rw-r--r-- 1 thomas thomas 11653 Dec 21 02:50` |
+| `internal/plugins/container/imagestore/quota_test.go` | Yes | `-rw-r--r-- 1 thomas thomas 20402 Dec 21 02:56` |
+| `internal/core/projquota/quota_other_test.go` | Yes | `-rw-r--r-- 1 thomas thomas 845 Dec 21 02:31` |
+| `internal/plugins/container/doctor_store_check_test.go` | Yes | `-rw-rw-r-- 1 thomas thomas 13079 Dec 21 03:01` |
+| `internal/plugins/container/kernelcap_linux_test.go` | Yes | `-rw-rw-r-- 1 thomas nogroup 10386 Dec 21 03:02` |
+| `internal/le/test/qemu/container_store.go` | Yes | `-rw-r--r-- 1 thomas thomas 29884 Dec 21 04:30` |
+| `internal/le/test/qemu/container_store_test.go` | Yes | `-rw-r--r-- 1 thomas thomas 5300 Dec 21 04:30` |
+| `internal/test/containerprobe/fill.go` | Yes | `-rw-r--r-- 1 thomas thomas 3242 Dec 21 03:35` |
+| `internal/test/containerprobe/fill_test.go` | Yes | `-rw-r--r-- 1 thomas thomas 1599 Dec 21 03:13` |
+| `test/appliance/container-store-qemu.ci` | Yes | `-rw-r--r-- 1 thomas thomas 1353 Dec 21 03:15` |
+| `test/parse/container-schema-accepts.ci` | Yes | `-rw-r--r-- 1 thomas thomas 3913 Dec 21 09:32` |
+| `website/changes/fragments/container-8-capped-storage.md` | Yes | `-rw-r--r-- 1 thomas thomas 2374 Dec 21 09:32` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Allocates project IDs from `meta/container/project-id`, enforces hard caps on layers/volumes, reapplies on `ClearLayer`, resizes on resolve | `internal/plugins/container/imagestore/quota.go` (`allocateProjectID`, `applyFolderCap`), `resolve.go` `readyAnswer`, `generations.go` `ClearLayer`; unit tests + `container-store-qemu.ci` PASS |
+| AC-2 | Refuses enabled containers on hosts without `prjquota` via `container-quota` | `internal/plugins/container/kernelcap_linux.go` `probeQuotaDir`; `TestContainerQuotaCapabilityStates` PASS; `kernelcap.go` `unknownDiagnostic` confirms `StateUnknown` renders as warning |
+| AC-3 | Appliance QEMU proof passes `caps-enforced: true`, `EDQUOT`, doctor warning, `clear container layer`, and reboot | `./le test qemu container-store` exit 0: `APPLIANCE-CONTAINER-STORE-QEMU: PASS` |
+| AC-4 | `container-storage-usage` reports `doctor-container-storage-full` warning at cap with fix command | `internal/plugins/container/doctor_store.go` `storeDoctorChecks` (order `812`), `imagestore/quota.go` `CheckStorageUsage`; `TestContainerStorageUsageDoctorCheck` + `container-store-qemu.ci` PASS |
+| AC-5 | `CAP_SYS_RESOURCE` absent from container default and grantable capabilities | `git grep -n CAP_SYS_RESOURCE internal/plugins/container/` hits only `config_test.go` (`TestNoCapSysResourceInContainerCapabilities` PASS) |
+| AC-6 | Refuses pre-existing non-empty folder with `projectID == 0` when quota enforced | `internal/plugins/container/imagestore/quota.go` `applyFolderCap` checks `errors.Is(assignErr, projquota.ErrFolderNotEmpty)`; `TestApplyFolderCapAssignsAndResizes` PASS |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `set container instance <name> storage <MiB>` → `yang` → `config.go` → `supervise.go` → `imagestore.Resolve` → `applyFolderCap` | `test/appliance/container-store-qemu.ci` | Yes (Boot 1 sets `storage 2`, verifies `size == 2097152` and `EDQUOT`) |
+| `ze doctor` / `ze config validate` with enabled container → `container-quota` → `projquota.Probe` | `test/appliance/container-store-qemu.ci` (plus `TestContainerQuotaCapabilityStates`) | Yes (Boot 1 verifies no `doctor-container-kernel-quota-*` finding; negative states unit-tested) |
+| `show doctor` when layer/volume hits cap → `container-storage-usage` → `CheckStorageUsage` | `test/appliance/container-store-qemu.ci` | Yes (Boot 1 asserts `doctor-container-storage-full` warning after fills) |
+| `show container store` / `show container volume list` → `StoreTotals` / `ListVolumes` → `folderUsage` | `test/appliance/container-store-qemu.ci` | Yes (Boot 1 and Boot 2 verify `caps-enforced: true`, layer/volume sizes, `in-use`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `storage-grow-qemu.ci` (`project-quota: "enforced"`) and `test/appliance/container-store-qemu.ci` (`APPLIANCE-CONTAINER-STORE-QEMU: PASS`) |
+| A-2 | confirmed | `TestReadProjectMatchesAssignedID` PASS (`15.77s`) in QEMU guest on `7.3.0-ze` |
+| A-3 | confirmed | `TestNoCapSysResourceInContainerCapabilities` PASS and `test/appliance/container-store-qemu.ci` PASS (`EDQUOT` enforced inside container) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `features/containers.md` | Updated to bare stem `spec-container-8-capped-storage`, Phase 4 QEMU proof, and anchors for `container_store.go`, `container-store-qemu.ci`, `fill.go` | Yes |
+| `docs/guide/containers.md` | `52e902c009`: `storage 256`, live `caps-enforced`, `container-quota` (`791`), `container-storage-usage` (`812`) | Yes |
+| `docs/architecture/container/image-store.md` | `52e902c009`: updated status, doctor table, `quota.go`/`projquota.ReadProject` anchors | Yes |
+| `docs/architecture/container/operator-surface.md` | `52e902c009`: S-1 `storage` row marked implemented | Yes |
+| `docs/architecture/doctor-and-health-checks.md` | `52e902c009`: `container-storage-usage` (`812`) and `container-quota` (`791`) | Yes |
+| `docs/architecture/testing/qemu-integration.md` | `1730b3f2d0`: `./le test qemu container-store` section and anchors | Yes |
+| `website/changes/fragments/container-8-capped-storage.md` | Written with `topic: Storage`, `feature: containers`, `pages: docs/guide/containers.md`, `compare: none: ...`, all 6 headings | Yes |
+| `docs/comparison.md` / `website/compare/` | `git grep -in "container"` shows no claim lacking ext4 project-quota storage caps | Yes (no update needed) |
+| `docs/guide/health-checks.md` | `git grep -n "container-" docs/guide/health-checks.md` returns only `doctor-platform-container-ro` (container checks live in `docs/guide/containers.md`) | Yes (no update needed) |
