@@ -54,11 +54,10 @@ var wiringAllowlist = map[allowKey]bool{
 	// and PXE installer reads the mode itself, because it can still ask.
 	{Path: "internal/core/installarg/installarg.go", Name: "ToReformatAnswer"}: true,
 
-	// The plan of an update in place, and the two repairs of a partition table
-	// that a plan's record names. Their caller is the updater of
-	// plan/post-release/features/spec-onie-4-update-in-place.md, which removes
-	// these entries when it lands.
-	{Path: gptPlacement, Name: "UpdatePlan"}:                   true,
+	// The two repairs of a partition table that a plan's record names. Their
+	// caller is the recovery path of
+	// plan/post-release/features/spec-onie-5-stopped-install-recovery.md, which
+	// removes these entries when it lands.
 	{Path: gptPlacement, Name: "TableWritePrimaryFromBackup"}:  true,
 	{Path: gptPlacement, Name: "TableWriteFinishIntermediate"}: true,
 

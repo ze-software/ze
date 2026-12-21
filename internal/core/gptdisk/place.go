@@ -202,14 +202,6 @@ type Judgment struct {
 	Persistent      PersistentJudgment
 }
 
-// BootReplacement replaces a 36-byte boot partition ID inside the boot
-// partition image while streaming it to disk.
-type BootReplacement struct {
-	Offset int64
-	Length int64
-	Value  string
-}
-
 // Plan describes the writes Perform executes for an image stream.
 type Plan struct {
 	PersistentAction  PersistentAction
@@ -222,7 +214,6 @@ type Plan struct {
 	ReformatMarkLBA   uint64
 	TargetEntries     [4]Entry
 	BootGUID          [16]byte
-	BootReplacements  [2]BootReplacement
 	ImageEntries      [4]Entry
 	HasImageEntries   bool
 }
@@ -623,8 +614,7 @@ func Place(disk Disk, geometry Geometry, image io.ReaderAt, imageBytes uint64, r
 	if err != nil {
 		return Plan{}, err
 	}
-	locs, err := validateImageBootRootArgs(image, imgEntries[0])
-	if err != nil {
+	if err := validateImageBootRootArgs(image, imgEntries[0]); err != nil {
 		return Plan{}, err
 	}
 
@@ -641,11 +631,6 @@ func Place(disk Disk, geometry Geometry, image io.ReaderAt, imageBytes uint64, r
 	}
 	if err != nil {
 		return Plan{}, err
-	}
-	bootID := bootcode.FormatGPTPartUUID(plan.BootGUID)
-	plan.BootReplacements = [2]BootReplacement{
-		{Offset: locs.Cmdline.Offset, Length: locs.Cmdline.Length, Value: bootID},
-		{Offset: locs.LoaderEntry.Offset, Length: locs.LoaderEntry.Length, Value: bootID},
 	}
 	return plan, nil
 }
@@ -906,12 +891,13 @@ func parseImageEntries(image io.ReaderAt, imageBytes uint64) ([4]Entry, error) {
 	return out, nil
 }
 
-func validateImageBootRootArgs(image io.ReaderAt, boot Entry) (bootcode.RootArgLocations, error) {
+func validateImageBootRootArgs(image io.ReaderAt, boot Entry) error {
 	bootBytes := make([]byte, boot.SizeBytes())
 	if _, err := image.ReadAt(bootBytes, int64(boot.OffsetBytes())); err != nil { //nolint:gosec // bounded by image size
-		return bootcode.RootArgLocations{}, fmt.Errorf("%w: read image boot partition: %w", ErrInvalidImage, err)
+		return fmt.Errorf("%w: read image boot partition: %w", ErrInvalidImage, err)
 	}
-	return bootcode.FindRootArgs(bootBytes, boot.GUID)
+	_, err := bootcode.FindRootArgs(bootBytes, boot.GUID)
+	return err
 }
 
 func validateImagePermSuperblock(image io.ReaderAt, perm Entry) error {

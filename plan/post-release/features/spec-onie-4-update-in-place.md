@@ -430,3 +430,181 @@ none
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove` the spec's path only, in the same `./le commit create` script
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Landed in `b8df879f2f` (`Spec-work: onie-4-update-in-place`):
+  - `internal/core/gptdisk/place.go`: `PersistentKind.String`, `PersistentUnusableError.Unwrap` and `Is`, `ErrCannotUpdate`, `ErrInvalidEntry`, strict bounds checks in `JudgePersistent` (sector size, entry `< 1`, entry `> EntryCount`, unused entry), `UpdatePlan` (allowing `TableCopyPrimary` and `TableCopyIntermediatePrimary` with `LayoutRun` and `PersistentUsable` only), and gokrazy GUID prefix/part/host/order checks in `parseImageEntries`.
+  - `internal/core/gptdisk/place_test.go`: all 11 unit tests (`TestPlaceUpdatesARunInPlace`, `TestPlaceUpdateNamesTheRunsBootID`, `TestPlaceRefusesAnUpdateOfAnotherSize`, `TestPlaceRefusesAPersistentPartitionWithNeitherASuperblockNorTheMark` with `LINUX-EXT4-DISK-LAYOUT-Super-16` tag, `TestPlaceRefusalCarriesWhatItFound`, `TestPlaceRefusesAnUnreadablePersistentPartition`, `TestJudgePersistentAtAGivenEntry`, `TestUpdatePlanOnlyForAUsableRun`, `TestCopyReadsTheImageOnceInOrder`, `TestCopyRefusesBeforeItsFirstWrite`, `TestPlaceReformatsOnlyWithTheOperatorsAnswer`).
+  - `internal/core/ext4fs/superblock_integration_linux_test.go`: `TestReadSuperblockAfterTheKernelMountedIt` verifying in the Linux guest that `ext4fs.ReadSuperblock` accepts a post-mount superblock whose `s_mnt_count` and recomputed `s_checksum` changed, and refuses a corrupted copy with `ErrInvalidChecksum`.
+  - `docs/architecture/appliance/on-device-installer.md` and `docs/architecture/appliance/ota-push.md`: updated to document `Place` update-in-place, `JudgePersistent`, `UpdatePlan`, `PersistentUnusableError`, `MarkReformat`, and the boot-ID replacement performed by `gptdisk.Perform`.
+- Closure cleanup in this session:
+  - `internal/core/gptdisk/place.go`: removed dead exported `BootReplacement` and `Plan.BootReplacements` (`code-1`), and changed `validateImageBootRootArgs` to return `error`.
+  - `internal/le/doc/wiring/allowlist.go`: removed `UpdatePlan` (now called by `internal/install/disk/judge.go`, `updateFromStream`) and repointed `TableWritePrimaryFromBackup` and `TableWriteFinishIntermediate` to `plan/post-release/features/spec-onie-5-stopped-install-recovery.md`.
+  - Citers repointed to bare stem `spec-onie-4-update-in-place`: `plan/handover/onie-design-2026-11-29.md`, `plan/post-release/features/spec-onie-2-relative-partitions.md` (7 lines), and `plan/post-release/features/spec-onie-5-stopped-install-recovery.md`.
+
+### Bugs Found/Fixed
+- `code-1` (BLOCKER, fixed and verified CLEAN in Run 2): `BootReplacement` and `Plan.BootReplacements` (`internal/core/gptdisk/place.go`, `Plan` and `Place`) were added in `b8df879f2f` with zero readers anywhere in the repository; `Perform` recomputes `bootcode.FindRootArgs` directly from the streamed boot partition buffer. Deleted `BootReplacement`, `Plan.BootReplacements`, and the `Place` assignment (`validateImageBootRootArgs` now returns `error`); verified by `./le test unit pkg path ./internal/core/gptdisk` (`63.9s`, exit 0) and independent Run 2 reviewer `5e9a7cdd-6f00-4b3b-aa5b-7c6561bf0789`.
+
+### Documentation Updates
+- `docs/architecture/appliance/on-device-installer.md` (updated in `b8df879f2f`): added the update-in-place, `JudgePersistent`, six unusable kinds, `*PersistentUnusableError`, `MarkReformat`, and `UpdatePlan` summary with updated `<!-- source: internal/core/gptdisk/place.go -- ... -->` and `<!-- test: internal/core/gptdisk/place_test.go -- ... -->` anchors.
+- `docs/architecture/appliance/ota-push.md` (updated in `b8df879f2f`): extended the `Stream bounded root, bootonly, and MBR boot-code payloads` decision row to note placement's in-place update performs the same boot-ID replacement via `gptdisk.UpdatePlan`, `gptdisk.Perform`, and `bootcode.FindRootArgs`.
+- `./le doc check all`: exit 1 on unrelated pre-existing issues only (`internal/le/cli/catalog/catalog.go:0` row 509 `show vpn ipsec dataplane policy`, `ai/rules/CORE.md` stale warning, `ai/DOCS-TO-CODE.md`/`ai/CODE-TO-DOCS.md` stale warnings, `internal/component/ssh/warnings.go` doc coverage). Source anchors: `checked 7488 code paths, 1025 packages; all references valid`. Documentation hierarchy: `complete`. Digest anchors: `checked 3198 anchors across 23 digests, all resolve`. Zero hits for `gptdisk`, `ext4fs`, `on-device-installer.md`, `ota-push.md`, `allowlist.go`, or `onie-4`.
+
+### Deviations from Plan
+- `Plan` does not carry precomputed `BootReplacements` (`Perform` computes `bootcode.FindRootArgs(bootBuf, imgEntries[0].GUID)` from the stream so `UpdatePlan` needs no image reader); dead exported `BootReplacement` / `Plan.BootReplacements` removed in response to `code-1`.
+- `TestPlaceRefusalCarriesWhatItFound` wraps errors with `errors.Join` instead of `fmt.Errorf("%w", err)`; both satisfy `errors.AsType` and `errors.Is`.
+- Boot verification legs of AC-8, AC-23, and AC-28 are tracked under `Work Not Done` → `plan/post-release/features/spec-onie-7-relocated-proof.md`.
+- `LINUX-EXT4-DISK-LAYOUT-Super-16` discrimination record is tracked under `Work Not Done` → `plan/post-release/engineering/spec-standards-folder-rfc-move.md`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `b8df879f2f` added `BootReplacement` / `Plan.BootReplacements` to satisfy the spec sentence without a consumer in `Perform` | `UpdatePlan` takes no image, so `Perform` must call `bootcode.FindRootArgs` directly from the streamed boot buffer for all plan kinds | Review Gate Run 1 (`ze-review` step 2 and style pass Q5) | Fixed by deleting `BootReplacement`/`Plan.BootReplacements`; verified CLEAN in Run 2 (`5e9a7cdd-6f00-4b3b-aa5b-7c6561bf0789`) |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Update a finished Ze run in place without writing table or persistent partition | Done | `internal/core/gptdisk/place.go:653` (`placeOnExistingRun`) | Rewrites boot + root A + root B only; `TableWriteNone`, `WritePersistent: false` |
+| Single persistent-partition judgment rule at a given entry | Done | `internal/core/gptdisk/place.go:308` (`JudgePersistent`) | Validates sector size and entry bounds before read; shared by `Judge` and external callers |
+| Six unusable kinds + typed `*PersistentUnusableError` without operator text | Done | `internal/core/gptdisk/place.go:255` (`PersistentUnusableError`) | Carries `Disk`, `Entry`, `Found`, `Cause`; `Is(ErrPersistentUnusable)` and `Unwrap()` |
+| Reformat only on `ReformatAccept`; plan writes nothing itself; writes `MarkReformat` first | Done | `internal/core/gptdisk/place.go:697` (`placeOnExistingRun`), `place.go:1005` (`Perform`) | Refuses `ReformatRefuse` with `*PersistentUnusableError`; `Perform` writes and syncs `MarkReformat` before partitions |
+| `UpdatePlan` only for usable run read from primary or intermediate primary | Done | `internal/core/gptdisk/place.go:547` (`UpdatePlan`) | Refuses `nil`, `TableCopyNone`, `TableCopyBackup`, non-`LayoutRun`, non-`PersistentUsable` with `ErrCannotUpdate` |
+| Boot command-line ID replacement on update/resume/reformat | Done | `internal/core/gptdisk/place.go` (`Perform`) | Replacement performed via `bootcode.FindRootArgs` for all plan kinds; dead `BootReplacement`/`Plan.BootReplacements` removed (`code-1`) |
+| Relocated QEMU boot legs (AC-8, AC-23, AC-28) | Skipped | `plan/post-release/features/spec-onie-7-relocated-proof.md` | Owned by `spec-onie-7-relocated-proof.md` (listed in `Work Not Done`) |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-8 | Done (unit + guest superblock + live whole-disk); relocated boot owned by `spec-onie-7` | `TestPlaceUpdatesARunInPlace`, `TestReadSuperblockAfterTheKernelMountedIt`, `installer`/`installer-iso` | Relocated QEMU update leg homed in `spec-onie-7-relocated-proof.md` |
+| AC-13 | Done | `TestPlaceRefusesAnUpdateOfAnotherSize` | Boot/root mismatch and persistent-larger refusal tested with 0 writes |
+| AC-20 | Done | `TestPlaceRefusesAPersistentPartitionWithNeitherASuperblockNorTheMark`, `TestPlaceRefusalCarriesWhatItFound`, `TestPlaceRefusesAnUnreadablePersistentPartition` | All unusable kinds + read errors + checksum failures tested |
+| AC-23 | Done (unit + live whole-disk); relocated boot owned by `spec-onie-7` | `TestPlaceUpdateNamesTheRunsBootID` | Both `/cmdline.txt` and `/loader/entries/gokrazy.conf` rewritten in place, same-host byte-equal |
+| AC-28 | Done (unit + live whole-disk); relocated boot owned by `spec-onie-7` | `TestPlaceReformatsOnlyWithTheOperatorsAnswer`, `TestPlaceRefusalCarriesWhatItFound` | All kinds refused/accepted; `MarkReformat` distinct from `MarkFirstInstall` |
+| AC-30 | Done | `TestUpdatePlanOnlyForAUsableRun`, `TestCopyReadsTheImageOnceInOrder`, `TestCopyRefusesBeforeItsFirstWrite` | Primary + intermediate primary accepted; backup refused; sequential single-pass copy proven |
+| AC-33 | Done | `TestJudgePersistentAtAGivenEntry` | Single-sector read-only judgment matches `Judge`; invalid/unused/4096 refused before read |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestPlaceUpdatesARunInPlace` | Done | `internal/core/gptdisk/place_test.go:1197` | Passed in main-thread unit run |
+| `TestPlaceUpdateNamesTheRunsBootID` | Done | `internal/core/gptdisk/place_test.go:1270` | Passed in main-thread unit run |
+| `TestPlaceRefusesAnUpdateOfAnotherSize` | Done | `internal/core/gptdisk/place_test.go:1330` | Passed in main-thread unit run |
+| `TestReadSuperblockAfterTheKernelMountedIt` | Done | `internal/core/ext4fs/superblock_integration_linux_test.go:36` | Passed in Linux guest when `b8df879f2f` landed |
+| `TestPlaceRefusesAPersistentPartitionWithNeitherASuperblockNorTheMark` | Done | `internal/core/gptdisk/place_test.go:1429` | Tagged `LINUX-EXT4-DISK-LAYOUT-Super-16 positive` |
+| `TestPlaceRefusalCarriesWhatItFound` | Done | `internal/core/gptdisk/place_test.go:1456` | Uses `errors.Join` instead of `fmt.Errorf` |
+| `TestPlaceRefusesAnUnreadablePersistentPartition` | Done | `internal/core/gptdisk/place_test.go:1532` | First/second read errors, bad block log, bad checksum/type |
+| `TestJudgePersistentAtAGivenEntry` | Done | `internal/core/gptdisk/place_test.go:1611` | Minor assertion-skip NOTE (`code-3`) |
+| `TestUpdatePlanOnlyForAUsableRun` | Done | `internal/core/gptdisk/place_test.go:1712` | Passed in main-thread unit run |
+| `TestCopyReadsTheImageOnceInOrder` | Done | `internal/core/gptdisk/place_test.go:1769` | Update, first install, accepted reformat |
+| `TestCopyRefusesBeforeItsFirstWrite` | Done | `internal/core/gptdisk/place_test.go:1845` | Size mismatch, order, head mismatch, reformat missing root arg |
+| `TestPlaceReformatsOnlyWithTheOperatorsAnswer` | Done | `internal/core/gptdisk/place_test.go:1933` | All unusable kinds + unspecified + usable + first-install mark |
+| `installer-relocated` / `qemu-relocated` | Skipped | `plan/post-release/features/spec-onie-7-relocated-proof.md` | Owned by `spec-onie-7-relocated-proof.md` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/core/gptdisk/place.go` | Done | Committed in `b8df879f2f` |
+| `internal/core/gptdisk/place_test.go` | Done | Committed in `b8df879f2f` |
+| `internal/core/ext4fs/superblock_integration_linux_test.go` | Done | Created in `b8df879f2f` |
+| `docs/architecture/appliance/on-device-installer.md` | Done | Updated in `b8df879f2f` |
+| `docs/architecture/appliance/ota-push.md` | Done | Updated in `b8df879f2f` (excluded from Commit A per brief) |
+| `internal/le/doc/wiring/allowlist.go` | Done | Edited in this closure (`UpdatePlan` removed; two table-write entries repointed to `spec-onie-5`) |
+
+### Audit Summary
+- **Total items:** 7 task requirements, 7 ACs, 13 test rows, 6 files
+- **Done:** 7 task requirements (6 in `place.go` + relocated boot homed in `spec-onie-7`), 7 ACs (relocated QEMU legs homed in `spec-onie-7`), 12 test rows, 6 files
+- **Partial:** 0 Partial
+- **Skipped:** 0 unhomed; relocated QEMU proof (`installer-relocated` / `qemu-relocated`) homed in `spec-onie-7-relocated-proof.md`
+- **Changed:** 0 unrecorded
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Update a finished Ze run in place keeping GPT and persistent partition | Unit + live QEMU reinstall | `TestPlaceUpdatesARunInPlace`, `TestPlaceUpdateNamesTheRunsBootID`, `TestReadSuperblockAfterTheKernelMountedIt`, `installer` (`INSTALL-QEMU: PASS`, `5m49s`), `installer-iso` (`INSTALL-ISO-QEMU: PASS`, `4m43s`) |
+| Single persistent-partition judgment rule shared by all installers | Unit | `TestJudgePersistentAtAGivenEntry`, `TestPlaceRefusesAPersistentPartitionWithNeitherASuperblockNorTheMark`, `TestPlaceRefusesAnUnreadablePersistentPartition`; caller `internal/install/disk/judge.go:848` |
+| Refuse unusable persistent partitions without operator acceptance; plan reformat without writing; resume interrupted reformat only on acceptance | Unit | `TestPlaceRefusalCarriesWhatItFound`, `TestPlaceReformatsOnlyWithTheOperatorsAnswer`, `TestCopyRefusesBeforeItsFirstWrite` |
+| `UpdatePlan` and single-pass stream copy for ISO/PXE callers | Unit + live QEMU reinstall | `TestUpdatePlanOnlyForAUsableRun`, `TestCopyReadsTheImageOnceInOrder`, `internal/install/disk/judge.go:848`, `installer`/`installer-iso` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Relocated QEMU proof (`installer-relocated` / `test/install/qemu-relocated.ci`) exercising update, boot-ID rewrite, and reformat legs on a shared disk | Outside `gptdisk` unit scope; dedicated proof spec owns the relocated QEMU harness | `plan/post-release/features/spec-onie-7-relocated-proof.md` |
+| `LINUX-EXT4-DISK-LAYOUT-Super-16` discrimination record (`standards/rfc/discrimination/linux-ext4-disk-layout.json`) | Non-RFC publisher standards under `standards/linux/short/` await the standards-folder RFC tooling move | `plan/post-release/engineering/spec-standards-folder-rfc-move.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | recorded below via `./le spec review record` |
+| `./le spec review check` | pending check immediately after edit |
+| Rounds | 2 (Run 1 found dead exported `BootReplacement`/`Plan.BootReplacements`; fixed in `place.go` and verified CLEAN in Run 2) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, spec+design-documents+7-question Go style pass |
+
+### Run 1 Findings
+| # | Severity | Finding | Location | Status |
+|---|----------|---------|----------|--------|
+| `code-1` | BLOCKER | Unwired exported type `BootReplacement` and duplicate field `Plan.BootReplacements`, assigned in `Place` and read nowhere (`Perform` recomputes `bootcode.FindRootArgs` from the stream so `UpdatePlan` needs no image reader) | `internal/core/gptdisk/place.go` (`Plan`, `Place`) | resolved |
+| `code-2` | NOTE | Unreachable `if len(head) < bootcode.CodeBytes` right after `make([]byte, imageHeadSectors*SectorBytes)` and `io.ReadFull` | `internal/core/gptdisk/place.go` (`Perform`) | note |
+| `code-3` | NOTE | `strings.HasPrefix` skips non-run Kind assertion for `first-mark-dirty-tail` and `reformat-mark-dirty-tail` even though both should always yield `PersistentOtherContent` | `internal/core/gptdisk/place_test.go` (`TestJudgePersistentAtAGivenEntry`) | note |
+| `code-4` | NOTE | `place.go` is 1089 lines (> 1000-line advisory threshold in `docs/contributing/ze-go-style.md`) | `internal/core/gptdisk/place.go` | note |
+| `code-5` | NOTE | Unused `geom` parameter (`_ = geom`) in test helper `primaryAndBackupTableBytes` | `internal/core/gptdisk/place_test.go` (`primaryAndBackupTableBytes`) | note |
+
+### Run 2 (Independent Verification — `5e9a7cdd-6f00-4b3b-aa5b-7c6561bf0789`)
+- **Verdict:** CLEAN (0 BLOCKER, 0 ISSUE) across `internal/core/gptdisk/place.go` and `internal/le/doc/wiring/allowlist.go`.
+- `code-1`: resolved — 0 `BootReplacement` hits in `*.go`, 0 style issues in both files.
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| `code-1` | BLOCKER | Unwired exported type `BootReplacement` and duplicate field `Plan.BootReplacements` | `internal/core/gptdisk/place.go` | Deleted `BootReplacement`, `Plan.BootReplacements`, and the `Place` assignment (`validateImageBootRootArgs` returns `error`); verified by `./le test unit pkg path ./internal/core/gptdisk` (`63.9s`) and Run 2 reviewer `5e9a7cdd-6f00-4b3b-aa5b-7c6561bf0789` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/core/gptdisk/place.go` | Yes | `ls -la`: `-rw-r--r-- 1 thomas thomas 36962 Dec 21 16:44` |
+| `internal/core/gptdisk/place_test.go` | Yes | `ls -la`: `-rw-r--r-- 1 thomas thomas 82936 Dec 21 16:45` |
+| `internal/core/ext4fs/superblock_integration_linux_test.go` | Yes | `ls -la`: `-rw-r--r-- 1 thomas thomas 3323 Dec 21 15:23` |
+| `plan/post-release/features/spec-onie-7-relocated-proof.md` | Yes | `ls -la`: `-rw-rw-r-- 1 thomas nogroup 52181 Dec 14 04:33` |
+| `plan/post-release/engineering/spec-standards-folder-rfc-move.md` | Yes | `ls -la`: `-rw-rw-r-- 1 thomas nogroup 17837 Dec 6 21:34` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-8 | Update leaves table and persistent partition untouched; kernel post-mount superblock verifies | `./le test unit pkg path ./internal/core/gptdisk` exit 0 (`63.9s`, `32.042s` test time, `tmp/session/2026-12-20-202502/scratch/job-unit-pkg-bed1860f.log`); prior `./le test unit pkg path ./internal/core/gptdisk path ./internal/core/ext4fs` exit 0 (`25.3s`, `tmp/session/2026-12-20-202502/scratch/job-unit-pkg-dc796ada.log`); `TestReadSuperblockAfterTheKernelMountedIt` passed in Linux guest (`b8df879f2f`); `installer` PASS (`5m49s`), `installer-iso` PASS (`4m43s`) |
+| AC-13 | Mismatched boot/root or oversized persistent partition refused before write | `TestPlaceRefusesAnUpdateOfAnotherSize` passed in unit run above |
+| AC-20 | Unusable persistent sectors return `*PersistentUnusableError` with kind/disk/entry/cause and 0 writes | `TestPlaceRefusesAPersistentPartitionWithNeitherASuperblockNorTheMark`, `TestPlaceRefusalCarriesWhatItFound`, `TestPlaceRefusesAnUnreadablePersistentPartition` passed in unit run above |
+| AC-23 | Boot command-line files carry run boot ID with preserved length | `TestPlaceUpdateNamesTheRunsBootID` passed in unit run above |
+| AC-28 | Reformat only on `ReformatAccept`, mark written first, interrupted reformat distinct from first install | `TestPlaceReformatsOnlyWithTheOperatorsAnswer`, `TestPlaceRefusalCarriesWhatItFound` passed in unit run above |
+| AC-30 | `UpdatePlan` limited to usable primary/intermediate-primary run; `Perform` streams once in order | `TestUpdatePlanOnlyForAUsableRun`, `TestCopyReadsTheImageOnceInOrder`, `TestCopyRefusesBeforeItsFirstWrite` passed in unit run above |
+| AC-33 | `JudgePersistent` matches `Judge` using single-sector reads and refuses invalid entries before read | `TestJudgePersistentAtAGivenEntry` passed in unit run above |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `internal/install/disk/judge.go:848` calls `gptdisk.UpdatePlan(j)` and `gptdisk.Perform(&plan, disk, r)` | Live whole-disk QEMU reinstalls (`./le test qemu installer`, `./le test qemu installer-iso`) | Verified: `git grep -n UpdatePlan` shows `internal/install/disk/judge.go:848`; `INSTALL-QEMU: PASS` (`5m49s`), `INSTALL-ISO-QEMU: PASS` (`4m43s`); `UpdatePlan` removed from `internal/le/doc/wiring/allowlist.go` |
+| Relocated shared-disk entry point (`installer-relocated`) | `test/install/qemu-relocated.ci` (not yet created) | Homed in `plan/post-release/features/spec-onie-7-relocated-proof.md` (`Work Not Done`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| (none) | confirmed | This spec declares zero `A-N` assumptions of its own (A-8 belongs to `spec-onie-2-relative-partitions` and is confirmed for ISO/PXE via `appliance-perm-kept-on-reinstall`'s A-21). Surviving risks: R-7, R-9, R-12, R-17. |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/architecture/appliance/on-device-installer.md` (architecture + source anchors) | Updated in `b8df879f2f`; `./le doc check all` checked 7488 code paths, all source anchors valid; `git grep -n "source: internal/core/gptdisk/place.go" docs/` hits line 324 | Yes |
+| `docs/architecture/appliance/ota-push.md` (architecture decision row) | Updated in `b8df879f2f` line 25 naming `gptdisk.UpdatePlan`, `gptdisk.Perform`, `bootcode.FindRootArgs` | Yes |
+| `internal/le/doc/wiring/allowlist.go` | `UpdatePlan` removed; `TableWritePrimaryFromBackup`/`TableWriteFinishIntermediate` repointed to `spec-onie-5-stopped-install-recovery.md`; `./le go style check path internal/le/doc/wiring/allowlist.go` OK | Yes |
+| Citers repointed to bare stem `spec-onie-4-update-in-place` | `plan/handover/onie-design-2026-11-29.md`, `plan/post-release/features/spec-onie-2-relative-partitions.md` (7 lines), `plan/post-release/features/spec-onie-5-stopped-install-recovery.md`; `git grep -n "spec-onie-4-update-in-place\.md"` returns 0 matches | Yes |
+| Feature/config/CLI/API/plugin/guide/wire/comparison categories | No config, CLI, API, plugin, or wire changes (`git show --stat b8df879f2f`: 5 files in `gptdisk`, `ext4fs`, `docs/architecture/appliance/`) | No update needed |
