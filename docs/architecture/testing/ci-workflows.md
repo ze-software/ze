@@ -362,6 +362,15 @@ the stage is red whatever the code says. The host pass of run 50361754971 did
 that: it took 37m11s from an empty cache, and the bound was 30 minutes.
 <!-- test: internal/le/workflowcheck/verify_shard_test.go TestLintPassEndsInsideTheStageLoop -->
 
+Each test binary may run for 40 minutes: the stage loop sets `GO_TEST_TIMEOUT`,
+which le reads in place of its 20-minute default (`gotoolchain.TimeoutKey`). A
+push that moves `go.mod` races the whole tree, and under the race detector the
+`internal/le/site` tests build the whole website: job 156325236527 was stopped
+at 20 minutes while that build wrote its last pages. A test that hangs is still
+stopped, inside the 150 minutes of the loop. A development machine leaves the
+variable unset.
+<!-- source: internal/le/go/toolchain/gotoolchain.go -- timeoutFromEnv, DefaultTestTimeout -->
+
 `./le rfc check` type-checks every package that holds an RFC tag with one
 `go vet`, which first compiles what those packages import. It had the same
 quarter share, and shard 2 reaches it before its Staticcheck piece, so from a

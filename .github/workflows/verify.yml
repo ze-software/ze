@@ -431,6 +431,13 @@ jobs:
           MEM_LOWEST: ${{ runner.temp }}/verify-memory-lowest
           MEM_FLOOR_MIB: "2048"
           MEM_SAMPLE_SECONDS: "10"
+          # The per-test-binary bound of every `go test` le drives, over le's
+          # default of 20 minutes (gotoolchain.DefaultTestTimeout). A push that
+          # moves go.mod races the whole tree, internal/le/site included, and
+          # TestBuildRendersEveryPublishedRoute builds the whole website: in job
+          # 156325236527 it was still writing its last pages when the 20 minutes
+          # ended. A test that hangs is still stopped, inside the stage's bound.
+          GO_TEST_TIMEOUT: "40m"
         # golangci-lint sets its GOMAXPROCS to its -j, which le derives as one
         # job's share of a machine several sessions use: a quarter of the cores,
         # one core on this 4-core runner. The host pass of verify run
