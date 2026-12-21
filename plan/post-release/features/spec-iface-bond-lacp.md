@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | config |
 | Priority | P3 |
 | Subsystem | forwarding |
 | Release reason | Adds a capability absent from the supported release (link aggregation). No shipped behavior depends on it. VPP support is phased post-release under Phase 6 in this spec |
 | RFC gaps | - |
 | Depends | `plan/release/fixes/spec-iface-restore-permanent-mac.md` (skeleton: released member gets its permanent MAC back); `plan/post-release/features/spec-vpp-interface-in-use.md` (design: Phase 6 registers the VPP bond-member role) |
-| Phase | - |
+| Phase | 1/6 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |

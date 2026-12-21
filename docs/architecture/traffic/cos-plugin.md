@@ -38,7 +38,7 @@ profile takes effect without a restart.
 
 ### YANG augments for the interface binding
 
-`ze-iface-conf` owns the Ethernet, dummy, veth, and bridge lists and their VLAN
+`ze-iface-conf` owns the Ethernet, dummy, veth, bond, and bridge lists and their VLAN
 units. `ze-cos-conf` imports that module and adds a `class-of-service` leaf to
 each list and its unit list through YANG augments. The interface module
 supplies the list keys, constraints, help, and inline QoS maps.

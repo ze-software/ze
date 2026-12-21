@@ -154,4 +154,12 @@ that one.";
     augment "/iface:interface/iface:bridge/iface:unit" {
         uses cos-unit-leaves;
     }
+
+    augment "/iface:interface/iface:bond" {
+        uses cos-interface-leaves;
+    }
+
+    augment "/iface:interface/iface:bond/iface:unit" {
+        uses cos-unit-leaves;
+    }
 }

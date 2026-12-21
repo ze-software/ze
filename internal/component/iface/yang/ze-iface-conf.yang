@@ -343,7 +343,7 @@ Ze sends a priority with no entry as PCP 0.";
         }
     }
 
-    // Keep the original inline-map surface on these four interface kinds.
+    // Keep the original inline-map surface on these five interface kinds.
     // Other users of interface-unit do not acquire VLAN QoS configuration.
     augment "/iface:interface/iface:ethernet/iface:unit" {
         uses qos-maps;
@@ -355,6 +355,9 @@ Ze sends a priority with no entry as PCP 0.";
         uses qos-maps;
     }
     augment "/iface:interface/iface:bridge/iface:unit" {
+        uses qos-maps;
+    }
+    augment "/iface:interface/iface:bond/iface:unit" {
         uses qos-maps;
     }
 
@@ -1149,6 +1152,244 @@ Ze sends a priority with no entry as PCP 0.";
                              once its VLAN exists. A declared name whose selector finds no device
                              defers that member.";
                 ze:help "Member port interface names";
+            }
+
+            uses interface-l2;
+            uses interface-unit;
+        }
+
+        list bond {
+            key "name";
+            unique "mac/address";
+            ze:os "linux";
+            ze:backend "kernel vpp";
+            description "Ze creates the bond when it does not exist and enslaves the member Ethernet
+                         interfaces in Phase 2a after releasing removed bond and bridge members.
+                         Addresses, VLAN units, MTU, MAC override, CoS, VRRP, and DHCP live on the
+                         bond rather than on its enslaved members.";
+            ze:help "Link aggregation (bond / IEEE 802.3ad LACP) interface.";
+
+            leaf name {
+                type string;
+                description "Ze creates the bond netdev under this name. The length is 1 to 15
+                             characters, and a slash, a space and the sequence '..' are refused.";
+                ze:help "Bond interface name (e.g., bond0). Ze creates the bond at apply time.";
+            }
+
+            leaf-list member {
+                type string;
+                ze:syntax "bracket";
+                ze:reference "configured-interface";
+                description "Ze enslaves each named Ethernet port to this bond. Each name must be
+                             an interface this config declares, and may belong to at most one bond
+                             or bridge. A member removed from the list is released with
+                             LinkSetNoMaster before new enslaves run.";
+                ze:help "Member Ethernet interface names.";
+            }
+
+            leaf mode {
+                type enumeration {
+                    enum "802.3ad" {
+                        ze:help "IEEE 802.3ad (802.1AX) dynamic LACP link aggregation.";
+                    }
+                    enum "active-backup" {
+                        ze:help "One active member with automatic failover to standby members.";
+                    }
+                    enum "balance-xor" {
+                        ze:help "Static XOR transmit load balancing selected by hash-policy.";
+                    }
+                    enum "broadcast" {
+                        ze:help "Transmit every frame on every member interface.";
+                    }
+                    enum "balance-rr" {
+                        ze:help "Round-robin transmit scheduling across member interfaces.";
+                    }
+                }
+                default "802.3ad";
+                description "Selects the aggregation mode. 802.3ad negotiates LACP dynamically with the
+                             partner; the other modes are static. Changing mode or fail-over-mac on
+                             Linux requires releasing members first (BOND_OPTFLAG_NOSLAVES), which Ze
+                             performs as a journaled recreate.";
+                ze:help "Bond aggregation mode (default: 802.3ad).";
+            }
+
+            leaf hash-policy {
+                type enumeration {
+                    enum "layer2" {
+                        ze:help "Hash on source and destination MAC addresses.";
+                    }
+                    enum "layer2+3" {
+                        ze:help "Hash on MAC and IP addresses (default).";
+                    }
+                    enum "layer3+4" {
+                        ze:help "Hash on IP addresses and L4 ports.";
+                    }
+                    enum "encap2+3" {
+                        ze:help "Hash on encapsulated L2+L3 headers (kernel backend only).";
+                    }
+                    enum "encap3+4" {
+                        ze:help "Hash on encapsulated L3+L4 headers (kernel backend only).";
+                    }
+                    enum "vlan+srcmac" {
+                        ze:help "Hash on VLAN ID and source MAC address (kernel backend only).";
+                    }
+                }
+                default "layer2+3";
+                description "Transmit hash policy for 802.3ad and balance-xor modes. The kernel
+                             backend supports all six values; the VPP backend supports layer2,
+                             layer2+3, and layer3+4 and refuses the other three at verify.";
+                ze:help "Transmit hash policy for 802.3ad and balance-xor.";
+            }
+
+            leaf min-links {
+                ze:backend "kernel";
+                type uint16;
+                default 0;
+                description "Minimum number of active (collecting and distributing in 802.3ad)
+                             members required before the bond reports carrier up. 0 disables the
+                             minimum.";
+                ze:help "Minimum active members required for carrier up.";
+            }
+
+            leaf primary {
+                ze:backend "kernel";
+                type string;
+                ze:reference "configured-interface";
+                description "Preferred active member in active-backup mode. Must also be listed in
+                             this bond's member leaf-list.";
+                ze:help "Preferred active member for active-backup mode.";
+            }
+
+            leaf primary-reselect {
+                ze:backend "kernel";
+                type enumeration {
+                    enum "always" {
+                        ze:help "Reselect the primary whenever it comes back up.";
+                    }
+                    enum "better" {
+                        ze:help "Reselect the primary only when it has higher speed/duplex.";
+                    }
+                    enum "failure" {
+                        ze:help "Reselect the primary only when the current active member fails.";
+                    }
+                }
+                default "always";
+                description "Controls when active-backup mode switches back to the primary member.";
+                ze:help "Reselection policy for the primary member in active-backup mode.";
+            }
+
+            leaf fail-over-mac {
+                ze:backend "kernel";
+                type enumeration {
+                    enum "none" {
+                        ze:help "All members share the bond's MAC address (default).";
+                    }
+                    enum "active" {
+                        ze:help "The bond adopts the MAC address of the currently active member.";
+                    }
+                    enum "follow" {
+                        ze:help "Members swap MAC addresses so the active member holds the bond MAC.";
+                    }
+                }
+                default "none";
+                description "Controls how the bond MAC address follows failover in active-backup
+                             mode. Changing this leaf on Linux requires releasing members first
+                             (BOND_OPTFLAG_NOSLAVES).";
+                ze:help "MAC address policy during active-backup failover.";
+            }
+
+            leaf miimon {
+                ze:backend "kernel";
+                type uint32;
+                default 100;
+                description "MII link monitoring polling interval in milliseconds. 0 disables MII
+                             monitoring.";
+                ze:help "MII link monitoring interval in milliseconds (default: 100).";
+            }
+
+            leaf up-delay {
+                ze:backend "kernel";
+                type uint32;
+                default 0;
+                description "Delay in milliseconds before enabling a member after link-up. Must be a
+                             multiple of miimon when miimon is greater than 0.";
+                ze:help "Link-up debounce delay in milliseconds.";
+            }
+
+            leaf down-delay {
+                ze:backend "kernel";
+                type uint32;
+                default 0;
+                description "Delay in milliseconds before disabling a member after link-down. Must be
+                             a multiple of miimon when miimon is greater than 0.";
+                ze:help "Link-down debounce delay in milliseconds.";
+            }
+
+            container lacp {
+                description "IEEE 802.3ad LACP negotiation settings. Valid only when mode is 802.3ad.";
+                ze:help "LACP settings for 802.3ad bonds.";
+
+                leaf rate {
+                    type enumeration {
+                        enum "slow" {
+                            ze:help "Send LACPDUs every 30 s (90 s timeout, default).";
+                        }
+                        enum "fast" {
+                            ze:help "Send LACPDUs every 1 s (3 s timeout).";
+                        }
+                    }
+                    default "slow";
+                    description "Controls how often the partner is asked to transmit LACPDUs.
+                                 Changing rate on Linux bounces the bond admin state
+                                 (BOND_OPTFLAG_IFDOWN) while keeping members enslaved.";
+                    ze:help "LACPDU transmit rate request: slow (30 s) or fast (1 s).";
+                }
+
+                leaf mode {
+                    type enumeration {
+                        enum "active" {
+                            ze:help "Initiate LACP negotiation by sending LACPDUs (default).";
+                        }
+                        enum "passive" {
+                            ze:help "Wait for the partner to send LACPDUs before responding.";
+                        }
+                    }
+                    default "active";
+                    description "Selects active or passive LACP negotiation via
+                                 IFLA_BOND_AD_LACP_ACTIVE on Linux or is_passive on VPP.";
+                    ze:help "LACP negotiation mode: active or passive.";
+                }
+
+                leaf system-priority {
+                    ze:backend "kernel";
+                    type uint16 {
+                        range "1..65535";
+                    }
+                    default 65535;
+                    description "LACP actor system priority (IFLA_BOND_AD_ACTOR_SYS_PRIO). Lower
+                                 values have higher priority.";
+                    ze:help "LACP actor system priority (1..65535, default: 65535).";
+                }
+
+                leaf select {
+                    ze:backend "kernel";
+                    type enumeration {
+                        enum "stable" {
+                            ze:help "Keep the active aggregator until all its links fail (default).";
+                        }
+                        enum "bandwidth" {
+                            ze:help "Prefer the aggregator with the highest aggregate bandwidth.";
+                        }
+                        enum "count" {
+                            ze:help "Prefer the aggregator with the largest number of ports.";
+                        }
+                    }
+                    default "stable";
+                    description "Aggregator selection logic for 802.3ad (IFLA_BOND_AD_SELECT).
+                                 Changing this leaf on Linux bounces the bond admin state
+                                 (BOND_OPTFLAG_IFDOWN) while keeping members enslaved.";
+                    ze:help "LACP aggregator selection policy.";
+                }
             }
 
             uses interface-l2;

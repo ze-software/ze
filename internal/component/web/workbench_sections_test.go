@@ -110,7 +110,7 @@ func TestWorkbenchSections_InterfaceSubNav(t *testing.T) {
 	assert.True(t, ifaces.Selected, "Interfaces must be selected for /show/iface/")
 	assert.True(t, ifaces.Expanded, "Interfaces must be expanded")
 
-	wantKeys := []string{"all", "ethernet", "bridge", "vlan", "tunnel", "traffic"}
+	wantKeys := []string{"all", "ethernet", "bridge", "bond", "vlan", "tunnel", "traffic"}
 	gotKeys := make([]string, len(ifaces.Children))
 	for i, c := range ifaces.Children {
 		gotKeys[i] = c.Key

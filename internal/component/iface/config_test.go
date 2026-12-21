@@ -2207,6 +2207,10 @@ type fakeBackend struct {
 	lcpPairs         map[string]string      // vppIface -> hostName recorded by SetupLCPPair
 	macSet           map[string]string      // ifaceName -> mac recorded by SetMACAddress
 	macvlans         map[string]MacvlanSpec // name -> spec recorded by CreateMacvlanDevice
+	bondsCreated     []BondSpec             // bond specs passed to CreateBond
+	bondsUpdated     []BondSpec             // bond specs passed to UpdateBond
+	bondMemberAdds   []bondMemberCall       // bond member adds recorded by BondAddMember
+	bondMemberDels   []string               // ports passed to BondDelMember
 	callOrder        []string               // ordered log of macvlan-create + add-address calls
 	createMacvlanErr map[string]error       // per-name CreateMacvlanDevice error injection
 	mirrorCalls      []mirrorCall           // ordered log of SetupMirror + RemoveMirror calls
@@ -2806,6 +2810,43 @@ func (b *fakeBackend) BridgeSetSTP(name string, enabled bool) error {
 	b.stpSet[name] = enabled
 	f.stp = BridgeSTPFor(enabled)
 	b.ifaces[name] = f
+	return nil
+}
+
+type bondMemberCall struct {
+	bond string
+	port string
+	spec BondSpec
+}
+
+func (b *fakeBackend) CreateBond(spec BondSpec) error {
+	b.ensureMaps()
+	b.bondsCreated = append(b.bondsCreated, spec)
+	if _, exists := b.ifaces[spec.Name]; exists {
+		return errFakeLinkExists
+	}
+	b.ifaces[spec.Name] = fakeIface{
+		name:     spec.Name,
+		linkType: TypeBond,
+		index:    len(b.ifaces) + 10,
+		state:    LinkStateDown,
+	}
+	b.created[spec.Name] = true
+	return nil
+}
+
+func (b *fakeBackend) UpdateBond(spec BondSpec) error {
+	b.bondsUpdated = append(b.bondsUpdated, spec)
+	return nil
+}
+
+func (b *fakeBackend) BondAddMember(bondName, portName string, spec BondSpec) error {
+	b.bondMemberAdds = append(b.bondMemberAdds, bondMemberCall{bond: bondName, port: portName, spec: spec})
+	return nil
+}
+
+func (b *fakeBackend) BondDelMember(portName string) error {
+	b.bondMemberDels = append(b.bondMemberDels, portName)
 	return nil
 }
 

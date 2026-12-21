@@ -219,6 +219,8 @@ type InterfaceInfo struct {
 	// writes STP only when it differs. BridgeSTPUnreported on every other
 	// link kind and from a backend that does not read it.
 	BridgeSTP BridgeSTP `json:"-"`
+	// Bond carries live bond and 802.3ad LACP state for bond links.
+	Bond *BondInfo `json:"bond,omitempty"`
 }
 
 // AdminState is a device's administrative state as a backend read it. The

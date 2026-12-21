@@ -258,3 +258,21 @@ func TestBuildGraph_EmptyConfig(t *testing.T) {
 		assert.True(t, nodeIDs[e.To], "edge to %s has no node", e.To)
 	}
 }
+
+// VALIDATES: addAddressNodes discovers bond interface lists dynamically via Tree.ListNames.
+// PREVENTS: hardcoded interface list kinds omitting addresses configured on bond interfaces.
+func TestBuildGraph_BondAddressNodes(t *testing.T) {
+	schema := graphTestSchema(t)
+	tree := NewTree()
+	ifaceTree := tree.GetOrCreateContainer("interface")
+	bond := NewTree()
+	unit := NewTree()
+	unit.GetOrCreateContainer("ipv4").SetSlice("address", []string{"192.0.2.1/30"})
+	bond.AddListEntry("unit", "0", unit)
+	ifaceTree.AddListEntry("bond", "bond0", bond)
+
+	g := BuildGraph(tree, schema)
+
+	assert.NotNil(t, findNode(g, "address/bond0/192.0.2.1/30"))
+	assert.True(t, hasEdge(g, "section/interface", "address/bond0/192.0.2.1/30", EdgeContains))
+}

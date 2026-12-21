@@ -286,6 +286,12 @@ type Backend interface {
 	BridgeDelPort(portName string) error
 	BridgeSetSTP(bridgeName string, enabled bool) error
 
+	// Bond operations.
+	CreateBond(spec BondSpec) error
+	UpdateBond(spec BondSpec) error
+	BondAddMember(bondName, portName string, spec BondSpec) error
+	BondDelMember(portName string) error
+
 	// Traffic mirroring.
 	SetupMirror(srcIface, dstIface string, ingress, egress bool) error
 	RemoveMirror(srcIface string) error

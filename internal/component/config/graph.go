@@ -367,13 +367,6 @@ func addPluginRegistryEdges(g *Graph) {
 	}
 }
 
-// ifaceListKinds enumerates the interface list names that carry addresses.
-// Each corresponds to a keyed list under the "interface" container whose
-// entries have unit > ipv4/ipv6 > address leaf-lists.
-var ifaceListKinds = []string{
-	"dummy", "ethernet", "veth", "bridge", "tunnel", "wireguard", "xfrm",
-}
-
 // addAddressNodes walks the interface config section and creates an address
 // node for every configured CIDR. Each address node gets an EdgeContains
 // edge from the section/interface node.
@@ -384,7 +377,7 @@ func addAddressNodes(g *Graph, tree *Tree) {
 	}
 
 	var tb textbuf.Buffer
-	for _, kind := range ifaceListKinds {
+	for _, kind := range iface.ListNames() {
 		for _, entry := range iface.GetListOrdered(kind) {
 			ifName := entry.Key
 			unitList := entry.Value.GetListOrdered("unit")

@@ -24,10 +24,6 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// interfaceKinds are the interface list names that carry units, and so can
-// carry a router-advertisement container.
-var interfaceKinds = []string{"ethernet", "veth", "bridge", "dummy", "tunnel", "wireguard", "xfrm"}
-
 // ipv6ForwardingReader reports whether IPv6 forwarding is on for a device, and
 // whether the state could be read at all. A test replaces it; the platform
 // implementations are doctor_linux.go and doctor_other.go.
@@ -76,7 +72,7 @@ func checkRAForwarding(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 
 	var diags []diagnostic.Diagnostic
 	var tb textbuf.Buffer
-	for _, kind := range interfaceKinds {
+	for _, kind := range ifaceBlock.ListNames() {
 		entries := ifaceBlock.GetList(kind)
 		names := ifaceBlock.ListKeys(kind)
 		// A map gives no order, so the reported interfaces are sorted and two

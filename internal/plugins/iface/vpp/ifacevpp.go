@@ -826,6 +826,22 @@ func (b *vppBackendImpl) BridgeAddPort(bridgeName, portName string) error {
 	return nil
 }
 
+func (b *vppBackendImpl) CreateBond(spec iface.BondSpec) error {
+	return fmt.Errorf("ifacevpp: bond %q: %w", spec.Name, iface.ErrBondNotSupported)
+}
+
+func (b *vppBackendImpl) UpdateBond(spec iface.BondSpec) error {
+	return fmt.Errorf("ifacevpp: bond %q: %w", spec.Name, iface.ErrBondNotSupported)
+}
+
+func (b *vppBackendImpl) BondAddMember(bondName, portName string, _ iface.BondSpec) error {
+	return fmt.Errorf("ifacevpp: bond %q member %q: %w", bondName, portName, iface.ErrBondNotSupported)
+}
+
+func (b *vppBackendImpl) BondDelMember(portName string) error {
+	return fmt.Errorf("ifacevpp: bond member %q: %w", portName, iface.ErrBondNotSupported)
+}
+
 func (b *vppBackendImpl) BridgeDelPort(portName string) error {
 	portIdx, err := b.resolveIndex(portName)
 	if err != nil {

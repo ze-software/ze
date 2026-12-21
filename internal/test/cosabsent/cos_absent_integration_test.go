@@ -132,7 +132,7 @@ func TestInlineQoSSchemaKeepsItsFourInterfaceKindsWithoutCoS(t *testing.T) {
 	if !ok {
 		t.Fatal("interface root is not a container")
 	}
-	want := map[string]bool{"ethernet": true, "dummy": true, "veth": true, "bridge": true}
+	want := map[string]bool{"ethernet": true, "dummy": true, "veth": true, "bond": true, "bridge": true}
 	seen := 0
 	for _, kind := range interfaces.Children() {
 		unit, err := schema.LookupDeclared("interface/" + kind + "/unit")

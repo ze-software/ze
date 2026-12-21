@@ -22,6 +22,7 @@ import (
 // the command declares.
 const (
 	zeTypeEthernet  = "ethernet"
+	TypeBond        = "bond"
 	TypeBridge      = "bridge"
 	TypeVeth        = "veth"
 	TypeDummy       = "dummy"
@@ -52,16 +53,7 @@ const (
 // without hardcoding the list. TestSupportedTypesAreTheSchemaKinds compares it
 // with the schema.
 func SupportedTypes() []string {
-	return []string{
-		zeTypeEthernet,
-		TypeBridge,
-		TypeVeth,
-		TypeDummy,
-		zeTypeTunnel,
-		zeTypeWireguard,
-		zeTypeXFRM,
-		zeTypeLoopback,
-	}
+	return registeredSupportedTypes()
 }
 
 // kernelTunnelKinds is the set of Linux netlink link types reported by the
@@ -230,24 +222,8 @@ func infoToZeType(info *InterfaceInfo) string {
 	if info.Type == "device" && info.Name == "lo" {
 		return zeTypeLoopback
 	}
-	if kernelTunnelKinds[info.Type] {
-		return zeTypeTunnel
-	}
-	if info.Type == zeTypeWireguard {
-		return zeTypeWireguard
-	}
-	if info.Type == zeTypeXFRM {
-		return zeTypeXFRM
-	}
-	switch info.Type {
-	case "device":
-		return zeTypeEthernet
-	case TypeBridge:
-		return TypeBridge
-	case TypeVeth:
-		return TypeVeth
-	case TypeDummy:
-		return TypeDummy
+	if name, ok := kindNameForKernelLink(info.Type); ok {
+		return name
 	}
 	// Non-Linux fallback: interface with a real MAC is likely ethernet.
 	if info.MAC != "" && info.MAC != "00:00:00:00:00:00" {

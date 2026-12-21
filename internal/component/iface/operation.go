@@ -503,46 +503,24 @@ func sortedManagedNames(managed map[string]bool) []string {
 }
 
 func (cfg *ifaceConfig) ifaceType(name string) string {
-	for i := range cfg.Dummy {
-		if cfg.Dummy[i].Name == name {
-			return TypeDummy
+	for i := range registeredKinds {
+		kind := &registeredKinds[i]
+		if kind.HasName == nil {
+			continue
 		}
-	}
-	for i := range cfg.Bridge {
-		if cfg.Bridge[i].Name == name {
-			return TypeBridge
-		}
-	}
-	for i := range cfg.Tunnel {
-		if cfg.Tunnel[i].Name == name {
-			return zeTypeTunnel
-		}
-	}
-	for i := range cfg.Wireguard {
-		if cfg.Wireguard[i].Name == name {
-			return zeTypeWireguard
-		}
-	}
-	for i := range cfg.XFRM {
-		if cfg.XFRM[i].Name == name {
-			return zeTypeXFRM
-		}
-	}
-	for i := range cfg.Veth {
-		if cfg.Veth[i].Name == name {
-			return TypeVeth
+		if kind.HasName(cfg, name) {
+			return kind.Name
 		}
 	}
 	return ""
 }
 
 func ifaceTypeSupportsOperations(ifType string) bool {
-	switch ifType {
-	case TypeDummy, TypeBridge, TypeVeth:
-		return true
-	default:
+	kind, ok := lookupKindByName(ifType)
+	if !ok {
 		return false
 	}
+	return kind.SupportsOperations
 }
 
 func sortedAddressIfaces(addrs map[string][]string) []string {

@@ -426,6 +426,14 @@ module ze-vrrp-conf {
         uses vrrp-group-ipv6;
     }
 
+    augment "/iface:interface/iface:bond/iface:unit/iface:ipv4" {
+        uses vrrp-group-ipv4;
+    }
+
+    augment "/iface:interface/iface:bond/iface:unit/iface:ipv6" {
+        uses vrrp-group-ipv6;
+    }
+
     augment "/iface:interface/iface:dummy/iface:unit/iface:ipv4" {
         uses vrrp-group-ipv4;
     }

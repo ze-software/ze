@@ -207,3 +207,12 @@ func TestDoctorRACheckRegistration(t *testing.T) {
 	assert.Contains(t, raForwardingDoctorCheck.Codes, "doctor-iface-ra-forwarding")
 	assert.NotNil(t, raForwardingDoctorCheck.Check)
 }
+
+// VALIDATES: checkRAForwarding derives interface kinds from ifaceBlock.ListNames.
+// PREVENTS: hardcoded interfaceKinds skipping RA forwarding checks on bond interfaces.
+func TestDoctorRAForwardingOnBond(t *testing.T) {
+	got := runForwardingCheck(t, raTree(t, "bond", "bond0", true, ""), map[string]bool{"bond0": false})
+	require.Len(t, got, 1)
+	assert.Equal(t, "doctor-iface-ra-forwarding", got[0].Code)
+	assert.Contains(t, got[0].Message, "bond0")
+}

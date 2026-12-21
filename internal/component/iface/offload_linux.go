@@ -135,29 +135,12 @@ func rfsState(cfg *ifaceConfig) (anyEnabled, anyConfigured bool) {
 			anyEnabled = true
 		}
 	}
-	for _, e := range cfg.Ethernet {
-		if e.Disable {
+	for i := range registeredKinds {
+		kind := &registeredKinds[i]
+		if kind.CheckOffload == nil {
 			continue
 		}
-		check(e.Offload)
-	}
-	for _, e := range cfg.Dummy {
-		if e.Disable {
-			continue
-		}
-		check(e.Offload)
-	}
-	for _, e := range cfg.Veth {
-		if e.Disable {
-			continue
-		}
-		check(e.Offload)
-	}
-	for _, e := range cfg.Bridge {
-		if e.Disable {
-			continue
-		}
-		check(e.Offload)
+		kind.CheckOffload(cfg, check)
 	}
 	return anyEnabled, anyConfigured
 }

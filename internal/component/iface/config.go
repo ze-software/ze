@@ -54,6 +54,7 @@ type ifaceConfig struct {
 	Ethernet        []ifaceEntry
 	Dummy           []ifaceEntry
 	Veth            []vethEntry
+	Bond            []bondEntry
 	Bridge          []bridgeEntry
 	Tunnel          []tunnelEntry
 	Wireguard       []wireguardEntry
@@ -529,151 +530,21 @@ func parseIfaceConfigWithOptions(data string, groups policygroup.Lookup, resolve
 		cfg.DHCPAuto = v == yangTrue
 	}
 
-	if ethMap, ok := ifaceMap["ethernet"].(map[string]any); ok {
-		for name, v := range ethMap {
-			if err := ValidateIfaceName(name); err != nil {
-				return nil, fmt.Errorf("ethernet: %w", err)
-			}
-			m, _ := v.(map[string]any)
-			entry, err := parseIfaceEntry("ethernet", name, m)
-			if err != nil {
-				return nil, fmt.Errorf("ethernet %q: %w", name, err)
-			}
-			cfg.Ethernet = append(cfg.Ethernet, entry)
-		}
+	opts := parseIfaceOptions{
+		groups:           groups,
+		resolveWireguard: resolveWireguard,
 	}
-
-	if dummyMap, ok := ifaceMap["dummy"].(map[string]any); ok {
-		for name, v := range dummyMap {
-			if err := ValidateIfaceName(name); err != nil {
-				return nil, fmt.Errorf("dummy: %w", err)
-			}
-			m, _ := v.(map[string]any)
-			entry, err := parseIfaceEntry("dummy", name, m)
-			if err != nil {
-				return nil, fmt.Errorf("dummy %q: %w", name, err)
-			}
-			cfg.Dummy = append(cfg.Dummy, entry)
+	for i := range registeredKinds {
+		kind := &registeredKinds[i]
+		if kind.Parse == nil {
+			continue
 		}
-	}
-
-	if vethMap, ok := ifaceMap["veth"].(map[string]any); ok {
-		for name, v := range vethMap {
-			if err := ValidateIfaceName(name); err != nil {
-				return nil, fmt.Errorf("veth: %w", err)
-			}
-			m, _ := v.(map[string]any)
-			iface, err := parseIfaceEntry("veth", name, m)
-			if err != nil {
-				return nil, fmt.Errorf("veth %q: %w", name, err)
-			}
-			entry := vethEntry{ifaceEntry: iface}
-			if peer, ok := m["peer"].(string); ok {
-				if err := ValidateIfaceName(peer); err != nil {
-					return nil, fmt.Errorf("veth %q peer: %w", name, err)
-				}
-				entry.Peer = peer
-			}
-			cfg.Veth = append(cfg.Veth, entry)
+		raw, ok := ifaceMap[kind.Name].(map[string]any)
+		if !ok {
+			continue
 		}
-	}
-
-	if brMap, ok := ifaceMap["bridge"].(map[string]any); ok {
-		for name, v := range brMap {
-			if err := ValidateIfaceName(name); err != nil {
-				return nil, fmt.Errorf("bridge: %w", err)
-			}
-			m, _ := v.(map[string]any)
-			iface, err := parseIfaceEntry("bridge", name, m)
-			if err != nil {
-				return nil, fmt.Errorf("bridge %q: %w", name, err)
-			}
-			entry := bridgeEntry{ifaceEntry: iface}
-			if stp, ok := m["stp"].(string); ok {
-				entry.STP = stp == yangTrue
-			}
-			// configvalue.LeafList, not a []any assertion: a leaf-list carrying ONE
-			// value arrives as a bare string, and the assertion dropped it. A
-			// bridge with a single member enslaved nothing, with no error.
-			entry.Members = configvalue.LeafList(m["member"])
-			cfg.Bridge = append(cfg.Bridge, entry)
-		}
-	}
-
-	if tunMap, ok := ifaceMap["tunnel"].(map[string]any); ok && len(tunMap) > 0 {
-		// The schema is resolved once for the whole section rather than once
-		// per tunnel, because loading it parses every YANG module ze carries.
-		// An empty `tunnel` block declares no interface, so the len check keeps
-		// that parse off a config with no tunnel in it.
-		tunnels, err := loadTunnelSchema()
-		if err != nil {
+		if err := kind.Parse(cfg, raw, opts); err != nil {
 			return nil, err
-		}
-		for name, v := range tunMap {
-			if err := ValidateIfaceName(name); err != nil {
-				return nil, fmt.Errorf("tunnel: %w", err)
-			}
-			m, _ := v.(map[string]any)
-			entry, err := parseTunnelEntry(name, m, tunnels)
-			if err != nil {
-				return nil, fmt.Errorf("tunnel %q: %w", name, err)
-			}
-			cfg.Tunnel = append(cfg.Tunnel, entry)
-		}
-	}
-
-	if wgMap, ok := ifaceMap["wireguard"].(map[string]any); ok {
-		for _, name := range slices.Sorted(maps.Keys(wgMap)) {
-			if err := ValidateIfaceName(name); err != nil {
-				return nil, fmt.Errorf("wireguard: %w", err)
-			}
-			m, _ := wgMap[name].(map[string]any)
-			var entry wireguardEntry
-			var err error
-			if resolveWireguard {
-				entry, err = parseWireguardEntry(name, m, groups)
-			} else {
-				entry, err = parseWireguardEntryUnresolved(name, m)
-			}
-			if err != nil {
-				if _, isOp := errors.AsType[*opererr.Error](err); isOp {
-					return nil, err
-				}
-				return nil, fmt.Errorf("wireguard %q: %w", name, err)
-			}
-			cfg.Wireguard = append(cfg.Wireguard, entry)
-		}
-	}
-
-	if xfrmMap, ok := ifaceMap["xfrm"].(map[string]any); ok {
-		for name, v := range xfrmMap {
-			if err := ValidateIfaceName(name); err != nil {
-				return nil, fmt.Errorf("xfrm: %w", err)
-			}
-			m, _ := v.(map[string]any)
-			entry, err := parseXFRMEntry(name, m)
-			if err != nil {
-				return nil, fmt.Errorf("xfrm %q: %w", name, err)
-			}
-			cfg.XFRM = append(cfg.XFRM, entry)
-		}
-	}
-
-	if pppoeMap, ok := ifaceMap["pppoe-client"].(map[string]any); ok {
-		pppoeSchema, err := loadPPPoEClientSchema()
-		if err != nil {
-			return nil, err
-		}
-		for name, v := range pppoeMap {
-			if err := ValidateIfaceName(name); err != nil {
-				return nil, fmt.Errorf("pppoe-client: %w", err)
-			}
-			m, _ := v.(map[string]any)
-			entry, err := parsePPPoEClientEntry(name, m, pppoeSchema)
-			if err != nil {
-				return nil, fmt.Errorf("pppoe-client %q: %w", name, err)
-			}
-			cfg.PPPoEClient = append(cfg.PPPoEClient, entry)
 		}
 	}
 
@@ -720,46 +591,12 @@ func (c *ifaceConfig) refuseDuplicateInterfaceNames() error {
 		seen[name] = kind
 		return nil
 	}
-	for i := range c.Ethernet {
-		if err := record(c.Ethernet[i].Name, "ethernet"); err != nil {
-			return err
+	for i := range registeredKinds {
+		kind := &registeredKinds[i]
+		if kind.DuplicateNames == nil {
+			continue
 		}
-	}
-	for i := range c.Dummy {
-		if err := record(c.Dummy[i].Name, "dummy"); err != nil {
-			return err
-		}
-	}
-	for i := range c.Veth {
-		if err := record(c.Veth[i].Name, "veth"); err != nil {
-			return err
-		}
-		if err := refuseGrantedDeviceName("veth peer", c.Veth[i].Peer); err != nil {
-			return err
-		}
-	}
-	for i := range c.Bridge {
-		if err := record(c.Bridge[i].Name, "bridge"); err != nil {
-			return err
-		}
-	}
-	for i := range c.Tunnel {
-		if err := record(c.Tunnel[i].Name, "tunnel"); err != nil {
-			return err
-		}
-	}
-	for i := range c.Wireguard {
-		if err := record(c.Wireguard[i].Name, "wireguard"); err != nil {
-			return err
-		}
-	}
-	for i := range c.XFRM {
-		if err := record(c.XFRM[i].Name, "xfrm"); err != nil {
-			return err
-		}
-	}
-	for i := range c.PPPoEClient {
-		if err := record(c.PPPoEClient[i].Name, "pppoe-client"); err != nil {
+		if err := kind.DuplicateNames(c, record, refuseGrantedDeviceName); err != nil {
 			return err
 		}
 	}
@@ -1503,23 +1340,12 @@ func validateVPPQoSMaps(cfg *ifaceConfig) error {
 		}
 		return nil
 	}
-	for _, e := range cfg.Ethernet {
-		if err := check(e.Name, e.Units); err != nil {
-			return err
+	for i := range registeredKinds {
+		kind := &registeredKinds[i]
+		if kind.ValidateVPPQoS == nil {
+			continue
 		}
-	}
-	for _, e := range cfg.Dummy {
-		if err := check(e.Name, e.Units); err != nil {
-			return err
-		}
-	}
-	for _, e := range cfg.Veth {
-		if err := check(e.Name, e.Units); err != nil {
-			return err
-		}
-	}
-	for _, e := range cfg.Bridge {
-		if err := check(e.Name, e.Units); err != nil {
+		if err := kind.ValidateVPPQoS(cfg, check); err != nil {
 			return err
 		}
 	}
@@ -1793,6 +1619,7 @@ func parseDHCPv4Config(um map[string]any) *dhcpUnitConfig {
 
 func parseDHCPv6Config(um map[string]any) *dhcpv6UnitConfig {
 	dm, ok := um["dhcpv6"].(map[string]any)
+	// refuse-by-default: guards parseIPv6Settings -- an absent dhcpv6 container means DHCPv6 is not configured on this unit
 	if !ok {
 		return nil
 	}

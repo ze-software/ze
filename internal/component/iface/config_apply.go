@@ -84,56 +84,12 @@ func (cfg *ifaceConfig) desiredState(devices map[string]string) (addrs map[strin
 		}
 	}
 
-	for _, e := range cfg.Dummy {
-		if e.Disable {
+	for i := range registeredKinds {
+		kind := &registeredKinds[i]
+		if kind.DesiredManaged == nil {
 			continue
 		}
-		managed[e.Name] = true
-		addIfaceAddrs(e.Name, e.Units)
-	}
-	for _, e := range cfg.Veth {
-		if e.Disable {
-			continue
-		}
-		managed[e.Name] = true
-		addIfaceAddrs(e.Name, e.Units)
-	}
-	for _, e := range cfg.Bridge {
-		if e.Disable {
-			continue
-		}
-		managed[e.Name] = true
-		addIfaceAddrs(e.Name, e.Units)
-	}
-	for i := range cfg.Tunnel {
-		e := &cfg.Tunnel[i]
-		if e.Disable {
-			continue
-		}
-		managed[e.Name] = true
-		addIfaceAddrs(e.Name, e.Units)
-	}
-	for i := range cfg.Wireguard {
-		e := &cfg.Wireguard[i]
-		if e.Disable {
-			continue
-		}
-		managed[e.Name] = true
-		addIfaceAddrs(e.Name, e.Units)
-	}
-	for i := range cfg.XFRM {
-		e := &cfg.XFRM[i]
-		if e.Disable {
-			continue
-		}
-		managed[e.Name] = true
-		addIfaceAddrs(e.Name, e.Units)
-	}
-	for _, e := range cfg.Ethernet {
-		if e.Disable {
-			continue
-		}
-		addIfaceAddrs(e.Name, e.Units)
+		kind.DesiredManaged(cfg, addIfaceAddrs, managed)
 	}
 	if cfg.Loopback != nil {
 		for i := range cfg.Loopback.Units {
@@ -280,11 +236,10 @@ func currentIfaceSet(infos []InterfaceInfo) map[string]string {
 // zeManageable returns true if the interface type is one Ze creates/deletes
 // (not physical ethernet or loopback).
 func zeManageable(linkType string) bool {
-	switch linkType {
-	case TypeDummy, TypeVeth, TypeBridge, zeTypeWireguard, "vlan":
+	if linkType == linkTypeVLAN {
 		return true
 	}
-	return kernelTunnelKinds[linkType]
+	return registeredKindManageable(linkType)
 }
 
 // rememberPreviousManaged records the names Ze owned in the last successfully
@@ -563,29 +518,19 @@ func indexUnitQoS(cfg *ifaceConfig) map[string]unitQoS {
 }
 
 // allIfaceEntries returns every interface entry in the config, across the
-// families that carry per-unit settings. Order follows the apply phases:
-// ethernet and dummy first, then the created kinds.
+// families that carry per-unit settings. Order follows the registered kind
+// order: ethernet and dummy first, then the created kinds.
 func allIfaceEntries(cfg *ifaceConfig) []ifaceEntry {
 	if cfg == nil {
 		return nil
 	}
-	entries := make([]ifaceEntry, 0, len(cfg.Ethernet)+len(cfg.Dummy)+len(cfg.Veth)+len(cfg.Bridge)+len(cfg.Tunnel)+len(cfg.Wireguard)+len(cfg.XFRM))
-	entries = append(entries, cfg.Ethernet...)
-	entries = append(entries, cfg.Dummy...)
-	for _, e := range cfg.Veth {
-		entries = append(entries, e.ifaceEntry)
-	}
-	for _, e := range cfg.Bridge {
-		entries = append(entries, e.ifaceEntry)
-	}
-	for i := range cfg.Tunnel {
-		entries = append(entries, cfg.Tunnel[i].ifaceEntry)
-	}
-	for i := range cfg.Wireguard {
-		entries = append(entries, cfg.Wireguard[i].ifaceEntry)
-	}
-	for i := range cfg.XFRM {
-		entries = append(entries, cfg.XFRM[i].ifaceEntry)
+	var entries []ifaceEntry
+	for i := range registeredKinds {
+		kind := &registeredKinds[i]
+		if kind.Entries == nil {
+			continue
+		}
+		entries = append(entries, kind.Entries(cfg)...)
 	}
 	return entries
 }
@@ -1285,6 +1230,36 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			return b.DeleteInterface(e.Name)
 		}); err != nil {
 			return record("xfrm "+e.Name+" create", err)
+		}
+	}
+	// Bonds are created BEFORE bridges so a bridge can list a bond in its
+	// `member` block on a fresh start.
+	for i := range cfg.Bond {
+		e := &cfg.Bond[i]
+		if e.Disable {
+			continue
+		}
+		existed, existsErr := interfaceExists(b, e.Name)
+		if existsErr != nil {
+			return record(e.Name+" read", existsErr)
+		}
+		created := false
+		if err := applyBackendStep(journal, func() error {
+			if err := b.CreateBond(e.Spec); err != nil {
+				if existed && errors.Is(err, ErrInterfaceExists) {
+					return nil
+				}
+				return err
+			}
+			created = !existed
+			return nil
+		}, func() error {
+			if !created {
+				return nil
+			}
+			return b.DeleteInterface(e.Name)
+		}); err != nil {
+			return record("bond "+e.Name+" create", err)
 		}
 	}
 	for _, e := range cfg.Bridge {
@@ -2134,12 +2109,14 @@ func reconcileOwnedDevices(b Backend, journal *sdk.Journal, currentInfos []Inter
 		// Drift (wrong MAC/parent/MTU, or a missing/foreign ownership alias --
 		// the adopt + re-mark case): delete + recreate to spec in the same pass.
 		log.Warn("iface owned-device: re-asserting drifted macvlan", "name", name, "owner", owners[name])
+		// refuse-by-default: guards applyConfigPass -- record captures the delete failure and false stops further owned-device mutation
 		if err := applyBackendStep(journal, func() error {
 			return b.DeleteInterface(name)
 		}, nil); err != nil {
 			record("delete drifted owned macvlan", fmt.Errorf("%s: %w", name, err))
 			return false
 		}
+		// refuse-by-default: guards applyConfigPass -- record captures the recreate failure and false stops further owned-device mutation
 		if err := applyBackendStep(journal, func() error {
 			return b.CreateMacvlanDevice(desired)
 		}, func() error {
@@ -2177,6 +2154,7 @@ func reconcileOwnedDevices(b Backend, journal *sdk.Journal, currentInfos []Inter
 			continue
 		}
 		name := info.Name
+		// refuse-by-default: guards applyConfigPass -- record captures the delete failure and false stops further owned-device cleanup
 		if err := applyBackendStep(journal, func() error {
 			return b.DeleteInterface(name)
 		}, nil); err != nil {
@@ -2273,59 +2251,17 @@ func recreateManagedInterface(cfg *ifaceConfig, devices map[string]string, name 
 	if cfg == nil {
 		return nil
 	}
-	for _, e := range cfg.Dummy {
-		if !e.Disable && e.Name == name {
-			// The prune step deleted this device, so the create is expected
-			// to make it. A backend that answers ErrInterfaceExists still
-			// holds it, which is the state this undo wanted: keep going and
-			// re-establish the LCP shadow rather than failing the undo.
-			if err := b.CreateDummy(e.Name); err != nil && !errors.Is(err, ErrInterfaceExists) {
-				return err
-			}
-			// Re-establish the LCP shadow on the vpp backend, matching
-			// applyConfig's Phase 1 so a loopback recreated on the deferred
-			// vpp-ready / post-crash path is not left without its Linux TAP.
-			if cfg.Backend == vppBackendName {
-				return b.SetupLCPPair(e.Name, e.Name)
-			}
-			return nil
-		}
-	}
-	for _, e := range cfg.Veth {
-		if e.Disable || e.Name != name {
+	for i := range registeredKinds {
+		kind := &registeredKinds[i]
+		if kind.Recreate == nil {
 			continue
 		}
-		peer := e.Peer
-		if peer == "" {
-			peer = e.Name + "-peer"
-		}
-		return b.CreateVeth(e.Name, peer)
-	}
-	for _, e := range cfg.Bridge {
-		if !e.Disable && e.Name == name {
-			return b.CreateBridge(e.Name)
+		matched, err := kind.Recreate(cfg, devices, name, b)
+		if matched {
+			return err
 		}
 	}
-	for i := range cfg.Tunnel {
-		e := &cfg.Tunnel[i]
-		if !e.Disable && e.Name == name {
-			spec, err := tunnelSpecOnDevices(e.Spec, newInterfaceTargets(cfg, devices), e.Name)
-			if err != nil {
-				return err
-			}
-			return b.CreateTunnel(spec)
-		}
-	}
-	for i := range cfg.Wireguard {
-		e := &cfg.Wireguard[i]
-		if !e.Disable && e.Name == name {
-			if err := b.CreateWireguardDevice(e.Name); err != nil {
-				return err
-			}
-			return b.ConfigureWireguardDevice(e.Spec)
-		}
-	}
-	for _, e := range cfg.Ethernet {
+	for _, e := range allIfaceEntries(cfg) {
 		if e.Disable {
 			continue
 		}
@@ -2334,48 +2270,6 @@ func recreateManagedInterface(cfg *ifaceConfig, devices map[string]string, name 
 			continue
 		}
 		if err := recreateManagedVLAN(device, e.Units, name, b); err != nil {
-			return err
-		}
-	}
-	for _, e := range cfg.Dummy {
-		if e.Disable {
-			continue
-		}
-		if err := recreateManagedVLAN(e.Name, e.Units, name, b); err != nil {
-			return err
-		}
-	}
-	for _, e := range cfg.Veth {
-		if e.Disable {
-			continue
-		}
-		if err := recreateManagedVLAN(e.Name, e.Units, name, b); err != nil {
-			return err
-		}
-	}
-	for _, e := range cfg.Bridge {
-		if e.Disable {
-			continue
-		}
-		if err := recreateManagedVLAN(e.Name, e.Units, name, b); err != nil {
-			return err
-		}
-	}
-	for i := range cfg.Tunnel {
-		e := &cfg.Tunnel[i]
-		if e.Disable {
-			continue
-		}
-		if err := recreateManagedVLAN(e.Name, e.Units, name, b); err != nil {
-			return err
-		}
-	}
-	for i := range cfg.Wireguard {
-		e := &cfg.Wireguard[i]
-		if e.Disable {
-			continue
-		}
-		if err := recreateManagedVLAN(e.Name, e.Units, name, b); err != nil {
 			return err
 		}
 	}

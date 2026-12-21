@@ -148,6 +148,7 @@ func sections() []sectionDef {
 			{Key: "all", Label: "All Interfaces", URL: ifacePathPrefix},
 			{Key: "ethernet", Label: "Ethernet", URL: "/show/iface/?type=ethernet"},
 			{Key: "bridge", Label: "Bridge", URL: "/show/iface/?type=bridge"},
+			{Key: "bond", Label: "Bond", URL: "/show/iface/?type=bond"},
 			{Key: "vlan", Label: "VLAN", URL: "/show/iface/?type=vlan"},
 			{Key: segTunnel, Label: "Tunnel", URL: "/show/iface/?type=tunnel"},
 			{Key: "traffic", Label: "Traffic", URL: "/show/iface/traffic/"},
