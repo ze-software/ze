@@ -113,6 +113,10 @@ func GenerateStartupConf(w io.Writer, s *VPPSettings, inv CPUInventory) error {
 		// second toggle the operator would have to know about.
 		b.plugin("urpf_plugin.so")
 		if s.LCP.Enabled {
+			// VPP v26.06 with `plugin default { disable }` requires tap_plugin.so
+			// for linux_cp_plugin.so TAP LCP pair creation (otherwise
+			// lcp_itf_pair_add_del fails with Feature disabled by configuration -30).
+			b.plugin("tap_plugin.so")
 			b.plugin("linux_cp_plugin.so")
 			b.plugin("linux_nl_plugin.so")
 		}

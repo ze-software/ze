@@ -289,7 +289,7 @@ module ze-vpp-conf {
             leaf enabled {
                 type boolean;
                 default true;
-                description "When this leaf is true, Ze enables linux_cp_plugin.so and linux_nl_plugin.so in startup.conf, and writes
+                description "When this leaf is true, Ze enables tap_plugin.so, linux_cp_plugin.so, and linux_nl_plugin.so in startup.conf, and writes
                     the linux-cp and linux-nl sections. When it is false, no other lcp leaf reaches startup.conf and
                     the netns leaf is not validated. The default is true. LCP gives each VPP interface a TAP mirror in
                     Linux, so a routing daemon binds an ordinary Linux socket.";

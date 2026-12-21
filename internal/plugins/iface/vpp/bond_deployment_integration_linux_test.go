@@ -6,6 +6,7 @@
 package ifacevpp
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -26,34 +27,36 @@ func TestVPPBondLACPDeployment(t *testing.T) {
 	}
 	sockDir := t.TempDir()
 	startupPath := filepath.Join(sockDir, "startup.conf")
-	startupConf := `unix {
-  nodaemon
-  cli-listen /run/vpp/cli.sock
-  log /run/vpp/vpp.log
-}
-api-segment {
-  prefix vpp
-}
-socksvr {
-  socket-name /run/vpp/api.sock
-}
-plugins {
-  plugin default { disable }
-  plugin af_packet_plugin.so { enable }
-  plugin lacp_plugin.so { enable }
-  plugin tap_plugin.so { enable }
-  plugin linux_cp_plugin.so { enable }
-  plugin linux_nl_plugin.so { enable }
-}
-linux-cp {
-  lcp-sync
-  lcp-auto-subint
-}
-linux-nl {
-  nl-rx-buffer-size 67108864
-}
-`
-	if err := os.WriteFile(startupPath, []byte(startupConf), 0o600); err != nil {
+	settings := &vppcomp.VPPSettings{
+		Enabled:   true,
+		APISocket: "/run/vpp/api.sock",
+		Memory: vppcomp.MemorySettings{
+			MainHeap:     "256M",
+			HugepageSize: "default",
+			Buffers:      16384,
+		},
+		Stats: vppcomp.StatsSettings{
+			SegmentSize:  "64M",
+			SocketPath:   "/run/vpp/stats.sock",
+			PollInterval: 30,
+		},
+		LCP: vppcomp.LCPSettings{
+			Enabled:    true,
+			Sync:       true,
+			AutoSubint: true,
+			Netns:      "",
+		},
+		Plugins: vppcomp.PluginSettings{
+			DPDK:     new(false),
+			AFPacket: new(true),
+			LACP:     true,
+		},
+	}
+	var startupBuf bytes.Buffer
+	if err := vppcomp.GenerateStartupConf(&startupBuf, settings, vppcomp.CPUInventory{}); err != nil {
+		t.Fatalf("GenerateStartupConf: %v", err)
+	}
+	if err := os.WriteFile(startupPath, startupBuf.Bytes(), 0o600); err != nil {
 		t.Fatalf("write startup.conf: %v", err)
 	}
 
@@ -61,6 +64,7 @@ linux-nl {
 	// #nosec G204 -- fixed test image and freshly created temp socket dir
 	out, err := exec.CommandContext(ctx, "docker", "run", "--rm", "-d", "--privileged",
 		"-v", sockDir+":/run/vpp",
+		"-v", sockDir+":/var/log/vpp",
 		vppBondDeploymentImage,
 		"/usr/bin/vpp", "-c", "/run/vpp/startup.conf",
 	).CombinedOutput()
@@ -113,8 +117,10 @@ linux-nl {
 	execShell("chmod 0666 /run/vpp/api.sock")
 
 	pluginsOut := vppctl("show", "plugins")
-	if !strings.Contains(pluginsOut, "lacp_plugin.so") {
-		t.Fatalf("lacp_plugin.so missing from VPP show plugins:\n%s", pluginsOut)
+	for _, want := range []string{"lacp_plugin.so", "tap_plugin.so", "linux_cp_plugin.so"} {
+		if !strings.Contains(pluginsOut, want) {
+			t.Fatalf("%s missing from VPP show plugins:\n%s", want, pluginsOut)
+		}
 	}
 	versionOut := strings.TrimSpace(vppctl("show", "version"))
 	t.Logf("VPP version: %s", versionOut)
