@@ -426,8 +426,200 @@ none
 | `removed-setting-keeps-its-kernel-value.md` | 2026-11-08 | `applyConfig` Phase 2 never restores the permanent MAC |
 
 ## Checklist
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Scoped verification run by main thread: unit tests, lint, `.ci`, and QEMU `TestIntegrationMACRestoredToPermanent`
-- [ ] Closure: append `plan/templates/TEMPLATE-CLOSURE.md`, complete `/ze-review` gate, land Commit A + Commit B (`remove <spec-path>`)
+- [x] Tests written
+- [x] Tests FAIL (Phase 1 RED before Phase 2 implementation)
+- [x] Tests PASS (`TestIfaceOriginalMACKeyRegistered`, `TestApplyMACRestore*` incl. `TestApplyMACRestoreSDKStateUnavailable`, `TestBond|TestApplyBond` `4.749s`, `TestIntegrationMACRestoredOnKernelVeth` `0.58s`, `iface-mac-address-removed-restores.ci` `4.4s`, `iface-mac-match-address-apply.ci` `8.9s`)
+- [x] Scoped verification run by main thread on `627efbc392` and after `code-1` fix (`0 issues.` normal lint; unrelated concurrent edit `internal/core/gptdisk/place.go` broke `integration` lint pass)
+- [x] Independent Run 2 `/ze-review` gate CLEAN and machine artifact recorded (`tmp/review/iface-restore-permanent-mac-b1b28ac0-9f55-498f-ae2d-25814673e757.md`)
+- [ ] Land Commit A + Commit B (`remove <spec-path>`) and run `./le spec release`
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Registered `zefs.KeyIfaceOriginalMAC` (`meta/iface/original-mac`) in `pkg/zefs/keys.go` and granted it to `interface` via `statestore.RegisterPluginKeys(componentNameInterface, zefs.KeyIfaceOriginalMAC)` in `internal/component/iface/register.go` (`init()`).
+- Added boot-ID readers `internal/component/iface/mac_restore_linux.go` (`currentBootID` reading trimmed `/proc/sys/kernel/random/boot_id`) and `internal/component/iface/mac_restore_other.go` (non-Linux stub returning `"", nil`).
+- Added `internal/component/iface/mac_restore.go` implementing `macSnapshotStore` (`version: 1`, `boot-id`, `devices`), `ifaceStatePlugin` (`atomic.Pointer[sdk.Plugin]`), `isMACStateUnavailable`, `stateReadKey` / `stateWriteKey` / `stateRemoveKey` (SDK `StateGet`/`StatePut`/`StateRemove` with `macSnapshotIOTimeout = 5s`, falling back to `statestore` during `OnConfigure` before `OnStarted`), `macSnapshotTracker` (`load`, `persist`, `record`, `markCleared`, `rollback`, `commit`), `permMACFromInfos`, `recordOriginalMACBeforeOverride`, and `restoreRemovedMACAddresses`.
+- Wired `macTracker.load()`, `releasedBondMembers`, `restoreRemovedMACAddresses(...)`, `recordOriginalMACBeforeOverride(...)`, `macTracker.rollback()`, and `macTracker.commit()` into `applyConfigPass` in `internal/component/iface/config_apply.go`.
+- Extended `releaseRemovedAggregatorMembers` / `releaseRemovedBondMembers` to return released bond member device names and extended `enslaveBondMembers` to snapshot free virtual bond ports (`MasterIndex == 0 && PermanentMAC == ""`) before `BondAddMember` in `internal/component/iface/config_bond_apply.go`.
+- Installed `setIfaceStatePlugin(p)` in `p.OnStarted` (with `defer setIfaceStatePlugin(nil)` in `runEngine`) in `internal/component/iface/register.go`.
+- Added unit tests `internal/component/iface/config_apply_mac_test.go`, `pkg/zefs/keys_test.go` (`TestIfaceOriginalMACKeyRegistered`), Linux integration tests `internal/component/iface/config_apply_mac_integration_linux_test.go`, and functional test `test/plugin/iface-mac-address-removed-restores.ci`.
+- Updated `docs/guide/configuration.md`, `docs/features/interfaces.md`, and `docs/architecture/zefs-format.md` in commit `627efbc392`, updated `plan/journal/removed-setting-keeps-its-kernel-value.md` row `2026-11-08`, wrote `website/changes/fragments/iface-restore-permanent-mac.md`, and cleared the link citation in `plan/records/release-user-defects-by-impact.md` (`Tier 4` row `75`).
+
+### Bugs Found/Fixed
+- **Stage 2 `OnConfigure` SDK state RPC refusal (fixed in `627efbc392`):** Stage 2 `OnConfigure` runs before the plugin handshake finishes, where the engine refuses `ze-plugin-engine:state-*` RPCs. Because `interface` declares `RunsInProcessOnly: true`, `setIfaceStatePlugin(p)` was moved from `runEngine` startup into `p.OnStarted` (`internal/component/iface/register.go`), so `OnConfigure` falls back directly to `statestore` and subsequent live reloads cross the SDK state RPC boundary. Covered end-to-end across restart by `test/plugin/iface-mac-address-removed-restores.ci` (PASS in QEMU `7.3.0-ze`, `4.4s`).
+- **`code-1` SDK `rpc.StateUnavailable` reload asymmetry (fixed during `/ze-close` Run 1; resolved in Run 2):** Once `OnStarted` installs `ifaceStatePlugin`, `p.StateGet` / `p.StatePut` / `p.StateRemove` return `*rpc.StateError{Status: rpc.StateUnavailable}` (`pkg/plugin/sdk/sdk_state.go`, `Plugin.stateCall`) on a storeless daemon rather than `statestore.ErrUnavailable`. `macSnapshotTracker.load()` only checked `errors.Is(err, statestore.ErrUnavailable)`, logging a false `codeDoctorIfaceStateUnread` WARN, and `stateWriteKey` failed live reloads setting `mac address` on virtual devices while `OnConfigure` (`statestore.Put`) succeeded. Fixed by adding `isMACStateUnavailable` in `internal/component/iface/mac_restore.go` (matching `internal/plugins/fib/vpp/srv6_state.go` `isSRv6StoreUnavailable` and `internal/plugins/ntp/persist.go` `saveTime`) and mapping `rpc.StateUnavailable` to `statestore.ErrUnavailable` / no-op while leaving `rpc.StatePersistFailed` and other errors loud. Covered by `TestApplyMACRestoreSDKStateUnavailable` in `internal/component/iface/config_apply_mac_test.go` (updated by main thread with `bridge.SetReady()`, explicit `stateReadKey` → `statestore.ErrUnavailable`, and `errors.AsType[*rpc.StateError]` `rpc.StatePersistFailed` assertions; `./le test unit pkg path ./internal/component/iface/ run 'TestApplyMACRestore|TestBond|TestApplyBond'` PASS `4.749s`).
+
+### Documentation Updates
+- `docs/guide/configuration.md` (commit `627efbc392`, under `### MAC Address Binding`): documents permanent and boot-scoped snapshot MAC restoration, reboot discard, direct A→B writes, and rollback retention. Source anchors: `internal/component/iface/mac_restore.go -- restoreRemovedMACAddresses, macSnapshotTracker`.
+- `docs/features/interfaces.md` (commit `627efbc392`, `### Restoring the permanent or original MAC`): documents declarative removal/release restoration, `meta/iface/original-mac`, `boot_id` scoping, and corrupt-snapshot resilience. Source anchors: `internal/component/iface/mac_restore.go -- macSnapshotTracker, recordOriginalMACBeforeOverride, restoreRemovedMACAddresses`, `internal/component/iface/config_bond_apply.go -- releaseRemovedBondMembers, enslaveBondMembers`, `pkg/zefs/keys.go -- KeyIfaceOriginalMAC`.
+- `docs/architecture/zefs-format.md` (commit `627efbc392`): adds `meta/iface/original-mac` row and `KeyIfaceOriginalMAC` to the `pkg/zefs/keys.go` source anchor.
+- `website/changes/fragments/iface-restore-permanent-mac.md`: created during `/ze-close` with `topic: Interfaces`, `feature: interfaces`, `pages: docs/guide/configuration.md, docs/features/interfaces.md`, `compare: none: website/compare/ makes no claim about MAC address restoration on removal`, `found-by: upstream`.
+- `plan/journal/removed-setting-keeps-its-kernel-value.md` row `2026-11-08`: updated `Spec` to `spec-iface-restore-permanent-mac` and `Fix` to commit `627efbc392`.
+- `plan/records/release-user-defects-by-impact.md` (`Tier 4` row `75`): restated spec link as bare stem `spec-iface-restore-permanent-mac` so removing the spec leaves no dangling citation.
+- `./le doc check all`: `Documentation tests PASSED` (exit 0; 3198 digest anchors checked, no documentation drift detected).
+
+### Deviations from Plan
+- **A-1 (VPP `PermanentMAC`):** VPP `SwInterfaceDetails` exposes only `L2Address` and carries no separate permanent MAC field (`internal/plugins/iface/vpp/query.go`), so `PermanentMAC` is always empty on VPP. VPP uses the approved `C-1` boot-scoped `meta/iface/original-mac` snapshot path (same path as Linux veths). Note VPP itself is post-release.
+- **A-2 (QEMU guest `IFLA_PERM_ADDRESS`):** Alpine guest `eth0` (`e1000`, `admin=1`) reports `IFLA_PERM_ADDRESS=52:54:00:12:34:56` read-only, but carries QEMU SLIRP SSH so it is never mutated; no free admin-down `IFLA_PERM_ADDRESS` NIC or `netdevsim` bus is exposed in the Alpine guest. `TestIntegrationMACRestoredToPermanent` skips honestly while `TestIntegrationMACRestoredOnKernelVeth` passes on real Linux netlink (`0.58s`).
+- **Missing standalone checklist headings:** This spec predates standalone `## Deliverables Checklist` and `## Security Review Checklist` headings. Closure used `Integration Checklist`, `Documentation Update Checklist (BLOCKING)`, `Acceptance Criteria`, and `Subsystems changed` alongside the generic security checklist from `ai/skills/ze-close.md` step 2.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-1 assumed VPP backend reports `PermanentMAC` (`IFLA_PERM_ADDRESS`) | VPP `SwInterfaceDetails` carries only `L2Address`; `PermanentMAC` is always empty on VPP | Source read of `internal/plugins/iface/vpp/query.go` | Handled by design choice `C-1` (persisted boot-scoped snapshot in `meta/iface/original-mac`); VPP is post-release |
+| assumption | A-2 assumed a mutable virtio NIC with `IFLA_PERM_ADDRESS` would be free in the QEMU Alpine guest | Only `eth0` (`e1000`, `admin=1`, carrying SSH) reports `IFLA_PERM_ADDRESS=52:54:00:12:34:56`; no free admin-down `perm_addr` NIC or `netdevsim` bus is exposed | QEMU run of `TestIntegrationMACRestoredToPermanent` | Logged read-only observation and kept honest `t.Skip` in `TestIntegrationMACRestoredToPermanent`; real Linux netlink path proven by `TestIntegrationMACRestoredOnKernelVeth` and `.ci` tests |
+| approach | Initial `mac_restore.go` checked only `statestore.ErrUnavailable`, assuming SDK state RPCs returned the same sentinel | `sdk.Plugin.stateCall` returns `*rpc.StateError{Status: rpc.StateUnavailable}` (`pkg/plugin/sdk/sdk_state.go`), causing false warnings and failing live reloads on storeless daemons | `/ze-close` Run 1 review | Added `isMACStateUnavailable` in `internal/component/iface/mac_restore.go` and `TestApplyMACRestoreSDKStateUnavailable` (verified in Run 2 CLEAN, `4.749s`) |
+| approach | First draft of `TestApplyMACRestoreSDKStateUnavailable` (`installBridgeStatus`) omitted `bridge.SetReady()`, causing `context deadline exceeded` | `DirectBridge` refuses calls until `SetReady()` marks the bridge live | Main-thread run of `TestApplyMACRestoreSDKStateUnavailable` | Main thread added `bridge.SetReady()`, explicit `stateReadKey` → `statestore.ErrUnavailable`, and `errors.AsType[*rpc.StateError]` (`rpc.StatePersistFailed`) assertions; rerun PASS (`4.749s`) |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Restore `IFLA_PERM_ADDRESS` when `mac address` leaf is deleted | Done | `internal/component/iface/mac_restore.go` (`restoreRemovedMACAddresses`), `internal/component/iface/config_apply.go` (`applyConfigPass`) | Journaled `applyBackendStep` using `previous.bindDevices` |
+| Restore `IFLA_PERM_ADDRESS` when whole `ethernet` entry is deleted | Done | `internal/component/iface/mac_restore.go` (`restoreRemovedMACAddresses`) | Same previous-config binding path |
+| Persist boot-scoped pre-override MAC for devices without `IFLA_PERM_ADDRESS` (Linux veth / VPP) | Done | `pkg/zefs/keys.go` (`KeyIfaceOriginalMAC`), `internal/component/iface/mac_restore.go` (`macSnapshotTracker`), `internal/component/iface/register.go` (`init`, `OnStarted`) | Survives restart within same `boot-id`; discards stale prior-boot entries |
+| Restore released bond member MAC (closing AC-9 of `spec-iface-bond-lacp`) | Done | `internal/component/iface/config_bond_apply.go` (`releaseRemovedBondMembers`, `enslaveBondMembers`), `internal/component/iface/mac_restore.go` | Runs after `BondDelMember`; skips explicit `mac address` and bond-to-bond moves |
+| Discard stale snapshots from prior kernel boot; restore offline removal on startup in same boot | Done | `internal/component/iface/mac_restore.go` (`macSnapshotTracker.load`, `restoreRemovedMACAddresses`) | `boot_id` read from `/proc/sys/kernel/random/boot_id` on Linux |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestApplyMACRestoreToPermanent/leaf-removed` (PASS); `TestIntegrationMACRestoredToPermanent` (read-only observation on `eth0`, honest skip — no free admin-down `perm_addr` NIC in Alpine guest) | Code path executes identically on real NICs reporting `IFLA_PERM_ADDRESS` |
+| AC-2 | Done | `TestApplyMACRestoreToPermanent/entry-deleted` (PASS); `TestIntegrationMACRestoredToPermanent` (read-only observation on `eth0`, honest skip) | Selector re-point also covered by `TestApplyMACRestoreToPermanent/selector-repoint-restores-previous-device` |
+| AC-3 | Done | `TestApplyMACRestoreFromSnapshotAndSurvivesRestart` (PASS), `TestIntegrationMACRestoredOnKernelVeth/AC-3-AC-7-snapshot-and-restart-restore` (PASS `0.25s`), `test/plugin/iface-mac-address-removed-restores.ci` (PASS `4.4s`) | Verified end-to-end across daemon restart on real Linux veth + disk ZeFS |
+| AC-4 | Done | `TestApplyMACRestoreRolledBack` (PASS) | Configured MAC restored and snapshot retained on injected `AddAddress` failure |
+| AC-5 | Done | `TestApplyMACRestoreToPermanent/direct-change-A-to-B-skips-permanent` (PASS), `TestIntegrationMACRestoredOnKernelVeth/AC-3-AC-7-snapshot-and-restart-restore` (PASS), `test/plugin/iface-mac-match-address-apply.ci` (PASS `8.9s`) | Single direct `SetMACAddress` write to B |
+| AC-6 | Done | `TestApplyMACRestoreBondMemberRelease` (PASS), `TestIntegrationMACRestoredOnKernelVeth/AC-6-bond-member-release-restores-original` (PASS `0.22s`) | Order `bond-del:eth1` before `set-mac:eth1:<perm>` verified |
+| AC-7 | Done | `TestApplyMACRestoreBootIDGuard` (PASS), `TestIntegrationMACRestoredOnKernelVeth/AC-3-AC-7-snapshot-and-restart-restore` (PASS `0.25s`) | Real Linux `/proc/sys/kernel/random/boot_id` checked |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestApplyMACRestoreToPermanent` | Done | `internal/component/iface/config_apply_mac_test.go` | PASS (`4.749s` batch) |
+| `TestApplyMACRestoreFromSnapshotAndSurvivesRestart` | Done | `internal/component/iface/config_apply_mac_test.go` | PASS (`4.749s` batch) |
+| `TestApplyMACRestoreBootIDGuard` | Done | `internal/component/iface/config_apply_mac_test.go` | PASS (`4.749s` batch) |
+| `TestApplyMACRestoreRolledBack` | Done | `internal/component/iface/config_apply_mac_test.go` | PASS (`4.749s` batch) |
+| `TestApplyMACRestoreBondMemberRelease` | Done | `internal/component/iface/config_apply_mac_test.go` | PASS (`4.749s` batch) |
+| `TestApplyMACRestoreSDKStateUnavailable` | Done (added in `code-1` fix) | `internal/component/iface/config_apply_mac_test.go` | PASS (`4.749s` batch; `bridge.SetReady()` + explicit `StateUnavailable`/`StatePersistFailed` assertions) |
+| `iface-mac-address-removed-restores` | Done | `test/plugin/iface-mac-address-removed-restores.ci` | PASS in QEMU (`7.3.0-ze`, `4.4s`) |
+| `iface-mac-match-address-apply` | Done | `test/plugin/iface-mac-match-address-apply.ci` | PASS in QEMU (`7.3.0-ze`, `8.9s`) |
+| `TestIntegrationMACRestoredToPermanent` | Done | `internal/component/iface/config_apply_mac_integration_linux_test.go` | Honest skip in Alpine guest (no free admin-down `perm_addr` NIC); read-only verified `eth0` `IFLA_PERM_ADDRESS=52:54:00:12:34:56` |
+| `TestIntegrationMACRestoredOnKernelVeth` | Done | `internal/component/iface/config_apply_mac_integration_linux_test.go` | PASS in QEMU (`0.58s`) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `pkg/zefs/keys.go`, `pkg/zefs/keys_test.go` | Done | `KeyIfaceOriginalMAC` (`meta/iface/original-mac`) + registration test |
+| `internal/component/iface/mac_restore.go`, `mac_restore_linux.go`, `mac_restore_other.go` | Done | Boot-scoped snapshot tracker + restore (`code-1` fixed during `/ze-close`) |
+| `internal/component/iface/config_apply.go`, `config_bond_apply.go`, `register.go` | Done | Wired into `applyConfigPass`, `releaseRemovedBondMembers`, `enslaveBondMembers`, `init`, `OnStarted` |
+| `internal/component/iface/config_apply_mac_test.go`, `config_apply_mac_integration_linux_test.go` | Done | Unit + Linux integration tests |
+| `test/plugin/iface-mac-address-removed-restores.ci` | Done | Promoted from draft; PASS in QEMU |
+| `docs/guide/configuration.md`, `docs/features/interfaces.md`, `docs/architecture/zefs-format.md` | Done | Updated in `627efbc392` |
+| `website/changes/fragments/iface-restore-permanent-mac.md` | Done | Added during `/ze-close` |
+| `plan/journal/removed-setting-keeps-its-kernel-value.md`, `plan/records/release-user-defects-by-impact.md` | Done | Journal row `2026-11-08` updated; defect table link restated as bare stem |
+
+### Audit Summary
+- **Total items:** 5 task requirements, 7 ACs, 10 tests, 14 changed code/test/doc/record paths
+- **Done:** All implemented, verified (including `code-1` rerun `4.749s` and normal lint `0 issues.`), and independently cleared (`CLEAN`) in Run 2
+- **Partial:** None (note: standalone `## Deliverables Checklist` and `## Security Review Checklist` headings are absent from the spec template version used; flagged honestly above)
+- **Skipped:** None (note: `TestIntegrationMACRestoredToPermanent` skips honestly in the Alpine QEMU guest because only SSH-carrying `eth0` reports `IFLA_PERM_ADDRESS`)
+- **Changed:** `A-1` (VPP `PermanentMAC` empty, handled via `C-1`), `A-2` (no free admin-down `perm_addr` NIC in Alpine guest), `code-1` (SDK `rpc.StateUnavailable` handling)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Restore `IFLA_PERM_ADDRESS` when `mac address` is removed or ethernet entry is deleted | Unit test + read-only QEMU probe | `TestApplyMACRestoreToPermanent` (`leaf-removed`, `entry-deleted`, `selector-repoint-restores-previous-device`) PASS; QEMU `eth0` read-only reports `IFLA_PERM_ADDRESS=52:54:00:12:34:56` (`TestIntegrationMACRestoredToPermanent` skips honestly because `eth0` carries SLIRP SSH and no free admin-down `perm_addr` NIC exists) |
+| Restore pre-override MAC on virtual/VPP interfaces without `IFLA_PERM_ADDRESS`, including across daemon restart in the same boot | Functional `.ci` + Linux integration test | `test/plugin/iface-mac-address-removed-restores.ci` PASS in QEMU (`7.3.0-ze`, `4.4s`, `ALL PHASES PASSED`); `TestIntegrationMACRestoredOnKernelVeth/AC-3-AC-7-snapshot-and-restart-restore` PASS (`0.25s`) |
+| Discard stale snapshots after a kernel reboot without altering device MACs | Unit test + Linux integration test | `TestApplyMACRestoreBootIDGuard` (`same-boot-id-restores-on-startup`, `different-boot-id-discards-stale-snapshot`) PASS; `TestIntegrationMACRestoredOnKernelVeth` validates real Linux `/proc/sys/kernel/random/boot_id` persisted in `meta/iface/original-mac` |
+| Restore released bond member's original/permanent MAC (completing `spec-iface-bond-lacp` AC-9) | Unit test + Linux integration test | `TestApplyMACRestoreBondMemberRelease` PASS; `TestIntegrationMACRestoredOnKernelVeth/AC-6-bond-member-release-restores-original` PASS (`0.22s`) |
+| Preserve direct A→B override and rollback integrity on failed commits | Functional `.ci` + unit test | `test/plugin/iface-mac-match-address-apply.ci` PASS in QEMU (`8.9s`); `TestApplyMACRestoreToPermanent/direct-change-A-to-B-skips-permanent` PASS; `TestApplyMACRestoreRolledBack` PASS |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Mutating integration test of `IFLA_PERM_ADDRESS` restore on a hardware/emulated NIC in the Alpine QEMU guest | Only `eth0` (`e1000`, `admin=1`, carrying SSH) exposes `IFLA_PERM_ADDRESS`; no free admin-down `perm_addr` NIC or `netdevsim` bus exists in the current Alpine guest image | None needed inside this fix (test `TestIntegrationMACRestoredToPermanent` already exists and runs automatically when a free admin-down `IFLA_PERM_ADDRESS` NIC or `netdevsim` bus is present; real netlink restore is proven by `TestIntegrationMACRestoredOnKernelVeth`) |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/iface-restore-permanent-mac-b1b28ac0-9f55-498f-ae2d-25814673e757.md` (`5 files, verdict=clean`) |
+| `./le spec review check` | `review_gate: OK (2 code files, clean, hashes match tmp/review/iface-restore-permanent-mac-b1b28ac0-9f55-498f-ae2d-25814673e757.md)` (checked over all 6 Commit A files) |
+| Rounds | 2 (`ze-work` Run 1 found `code-1` ISSUE and fixed it; independent `research 2340bf98-b614-4e75-821b-59debb1d5763` Run 2 returned `CLEAN`: `0 BLOCKER, 0 ISSUE`) |
+| Reviewer lenses used | Run 1: automated pre-checks (`./le repo check`, `./le test weakened check base origin/main`, `./le go style check path`), wiring, functional-test coverage, documentation + design-documents lens, logic/guard/edge-case, security (generic checklist), Ze Go style pass, and `/ze-review-spec` completeness. Run 2: independent re-check of `code-1` fix, `TestApplyMACRestoreSDKStateUnavailable`, and full change set |
+
+### Run 1 Findings
+- **`code-1` (ISSUE — resolved in Run 2):**
+  - *Symptom:* After `p.OnStarted` installs `ifaceStatePlugin`, a live reload on a storeless daemon (no persistent store) receives `*rpc.StateError{Status: rpc.StateUnavailable}` (`pkg/plugin/sdk/sdk_state.go`, `Plugin.stateCall`). `macSnapshotTracker.load()` only checked `errors.Is(err, statestore.ErrUnavailable)` (`mac_restore.go`), logging a false `codeDoctorIfaceStateUnread` WARN; `stateWriteKey` failed any reload setting `mac address` on a virtual device or enslaving a free virtual bond port; `stateRemoveKey` warned on commit/rollback — asymmetric with `OnConfigure`'s `statestore.Put`/`Remove` fallback.
+  - *Root cause:* `stateReadKey`, `stateWriteKey`, `stateRemoveKey` in `internal/component/iface/mac_restore.go` did not recognize `*rpc.StateError{Status: rpc.StateUnavailable}`.
+  - *Owning layer:* `internal/component/iface/mac_restore.go`.
+  - *Options:* `[workaround]` ignore `rpc.StateUnavailable` only in `load()` (leaves `stateWriteKey` failing live reloads); `[source]` add `isMACStateUnavailable` matching `internal/plugins/fib/vpp/srv6_state.go` `isSRv6StoreUnavailable` and `internal/plugins/ntp/persist.go` `saveTime`, returning `statestore.ErrUnavailable` from `stateReadKey` and `nil` from `stateWriteKey`/`stateRemoveKey` while keeping all other errors loud.
+  - *Why not workaround:* Workaround still breaks live reloads on storeless daemons.
+- **NOTEs (non-blocking):**
+  - `note-1`: `macSnapshotTracker.load()` does not pre-validate MAC strings inside `snap.Devices` (root/0600 internal store); an invalid value fails loudly at `b.SetMACAddress`.
+  - `note-2`: `macSnapshotTracker` uses `loaded bool` instead of a separate loaded type; package-private and only constructed/loaded in `applyConfigPass`.
+  - `note-3`: Standalone `## Deliverables Checklist` and `## Security Review Checklist` headings are absent from this spec; generic security checklist passed (constant `/proc/sys/kernel/random/boot_id` read, `rpc.StateDataMaxFor` 1 MiB RPC cap, JSON unmarshal into typed struct, `applyMu` + `atomic.Pointer[sdk.Plugin]` race safety, no shell/SQL injection, no internal secret leakage, journaled rollback integrity, existing plugin key grant).
+  - `note-4`: `./le repo check` reported 1 unrelated concurrent-session issue (`internal/le/site/producer.go` `RenderProducer`); 0 issues on files touched by this spec.
+
+### Run 2 (Independent Review — `research` subagent `2340bf98-b614-4e75-821b-59debb1d5763`)
+- **Verdict:** `CLEAN` (`0 BLOCKER, 0 ISSUE`)
+- **`code-1`:** `resolved` — verified `isMACStateUnavailable`, `stateReadKey`, `stateWriteKey`, `stateRemoveKey`, and `TestApplyMACRestoreSDKStateUnavailable` (after main thread added `bridge.SetReady()`, `stateReadKey` → `statestore.ErrUnavailable`, and `errors.AsType[*rpc.StateError]` `rpc.StatePersistFailed` assertions; unit rerun PASS `4.749s`).
+- **NOTEs (non-blocking):** `run2-1` and `run2-2` (non-blocking observations only; no code change owed).
+- **Lint status after `code-1` fix:** `./le go lint run scope "./internal/component/iface"` normal pass reported `0 issues.`; `GOOS=linux, integration` pass failed only on an unrelated concurrent edit in `internal/core/gptdisk/place.go`.
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-1 | ISSUE | SDK `rpc.StateUnavailable` not mapped in `stateReadKey`/`stateWriteKey`/`stateRemoveKey`, causing false WARN and failing live reloads on storeless daemons | `internal/component/iface/mac_restore.go` | Added `isMACStateUnavailable` + regression test `TestApplyMACRestoreSDKStateUnavailable` in `internal/component/iface/config_apply_mac_test.go` (updated with `bridge.SetReady()` and explicit `StateUnavailable`/`StatePersistFailed` assertions; rerun PASS `4.749s`; independently resolved in Run 2) |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `pkg/zefs/keys.go`, `pkg/zefs/keys_test.go` | Yes | `ls -la`: 25283B, 6360B |
+| `internal/component/iface/mac_restore.go`, `mac_restore_linux.go`, `mac_restore_other.go` | Yes | `ls -la`: 11882B, 672B, 539B |
+| `internal/component/iface/config_apply.go`, `config_bond_apply.go`, `register.go` | Yes | `ls -la`: 97483B, 26820B, 87203B |
+| `internal/component/iface/config_apply_mac_test.go`, `config_apply_mac_integration_linux_test.go` | Yes | `ls -la`: 23569B, 13005B |
+| `test/plugin/iface-mac-address-removed-restores.ci`, `test/plugin/iface-mac-match-address-apply.ci` | Yes | `ls -la`: 3476B, 3608B |
+| `website/changes/fragments/iface-restore-permanent-mac.md` | Yes | `ls -la`: 1404B |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Leaf removal restores `IFLA_PERM_ADDRESS` | `TestApplyMACRestoreToPermanent/leaf-removed` PASS (`4.749s` batch); QEMU read-only `eth0` `IFLA_PERM_ADDRESS=52:54:00:12:34:56` |
+| AC-2 | Entry deletion restores `IFLA_PERM_ADDRESS` | `TestApplyMACRestoreToPermanent/entry-deleted` and `selector-repoint-restores-previous-device` PASS (`4.749s` batch) |
+| AC-3 | Virtual/VPP snapshot persists and restores across restart | `TestApplyMACRestoreFromSnapshotAndSurvivesRestart` PASS (`4.749s` batch), `TestIntegrationMACRestoredOnKernelVeth` PASS (`0.58s`), `test/plugin/iface-mac-address-removed-restores.ci` PASS (`4.4s`) |
+| AC-4 | Failed commit rolls back restored MAC and keeps snapshot | `TestApplyMACRestoreRolledBack` PASS (`4.749s` batch) |
+| AC-5 | Direct A→B writes B without flashing original MAC | `TestApplyMACRestoreToPermanent/direct-change-A-to-B-skips-permanent` PASS (`4.749s` batch); `test/plugin/iface-mac-match-address-apply.ci` PASS (`8.9s`) |
+| AC-6 | Bond member release restores permanent/original MAC | `TestApplyMACRestoreBondMemberRelease` PASS (`4.749s` batch); `TestIntegrationMACRestoredOnKernelVeth/AC-6-bond-member-release-restores-original` PASS (`0.22s`) |
+| AC-7 | `boot_id` guard discards stale prior-boot snapshot and restores same-boot offline removal | `TestApplyMACRestoreBootIDGuard` PASS (`4.749s` batch); `TestIntegrationMACRestoredOnKernelVeth` checks real Linux `/proc/sys/kernel/random/boot_id` |
+| code-1 | SDK `rpc.StateUnavailable` handled identically to `statestore.ErrUnavailable` on reload; `rpc.StatePersistFailed` still fails | `TestApplyMACRestoreSDKStateUnavailable` PASS (`4.749s` batch); normal lint `0 issues.` (`integration` lint failed only on unrelated `internal/core/gptdisk/place.go`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Config commit deleting `mac address` on a Linux veth across daemon restart (`ze start` → `meta/iface/original-mac` → `ze start` with leaf removed) | `test/plugin/iface-mac-address-removed-restores.ci` | Yes: creates `zemacrest0` (`02:5a:45:00:ca:01`), overrides to `02:5a:45:00:ca:aa` with `option=storage:value=disk`, restarts, removes leaf, asserts kernel MAC returns to `02:5a:45:00:ca:01` (`PASS`, `4.4s`) |
+| Config commit with `mac { match }` and direct override regression | `test/plugin/iface-mac-match-address-apply.ci` | Yes: `PASS`, `8.9s` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | broken (handled via `C-1`) | Source read of `internal/plugins/iface/vpp/query.go`: VPP `SwInterfaceDetails` exposes only `L2Address` (`PermanentMAC` always empty); uses `C-1` boot-scoped snapshot path |
+| A-2 | confirmed (read-only on `eth0`; no free admin-down `perm_addr` NIC in Alpine guest) | QEMU run (2026-12-21): `eth0` (`admin=1`, `master=0`) reports `PermanentMAC=52:54:00:12:34:56` read-only; `TestIntegrationMACRestoredToPermanent` skips honestly while `TestIntegrationMACRestoredOnKernelVeth` passes (`0.58s`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/guide/configuration.md` (`### MAC Address Binding`) | Matches `restoreRemovedMACAddresses` and `macSnapshotTracker` in `internal/component/iface/mac_restore.go`; `./le doc check all` PASS | Yes |
+| `docs/features/interfaces.md` (`### Restoring the permanent or original MAC`) | Matches `mac_restore.go`, `config_bond_apply.go`, `pkg/zefs/keys.go`; `./le doc check all` PASS | Yes |
+| `docs/architecture/zefs-format.md` (`meta/iface/original-mac`) | Matches `KeyIfaceOriginalMAC` in `pkg/zefs/keys.go`; `./le doc check all` PASS | Yes |
+| `website/compare/` (comparison category = No) | `git grep -n 'mac address\|original-mac\|permanent MAC\|PermanentMAC\|IFLA_PERM_ADDRESS' website/compare/` returned 0 matches | Yes |
+| `website/changes/fragments/iface-restore-permanent-mac.md` | Follows `website/changes/fragments/README.md` front matter and exact 6 headings | Yes |
+| Citations cleared (`./le spec citation check`) | 6 dangling refs reported, ALL unrelated to `spec-iface-restore-permanent-mac`; `plan/records/release-user-defects-by-impact.md` (`Tier 4` row `75`) restated as bare stem; `test/plugin/iface-mac-address-removed-restores.ci` already bare stem; `plan/release/roadmap.md` is generated | Yes |

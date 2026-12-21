@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/statestore"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -43,11 +44,29 @@ func setIfaceStatePlugin(p *sdk.Plugin) {
 	ifaceStatePlugin.Store(p)
 }
 
+// isMACStateUnavailable reports whether err means the daemon has no persistent
+// runtime store configured, whether returned directly by statestore or over
+// the plugin SDK state RPC boundary. Other failures (corrupt, read/persist
+// errors) return false so they remain visible.
+func isMACStateUnavailable(err error) bool {
+	if errors.Is(err, statestore.ErrUnavailable) {
+		return true
+	}
+	if stateErr, ok := errors.AsType[*rpc.StateError](err); ok {
+		return stateErr.Status == rpc.StateUnavailable
+	}
+	return false
+}
+
 func stateReadKey(key string) ([]byte, bool, error) {
 	if p := ifaceStatePlugin.Load(); p != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), macSnapshotIOTimeout)
 		defer cancel()
-		return p.StateGet(ctx, key)
+		data, found, err := p.StateGet(ctx, key)
+		if isMACStateUnavailable(err) {
+			return nil, false, statestore.ErrUnavailable
+		}
+		return data, found, err
 	}
 	return statestore.Read(key)
 }
@@ -56,7 +75,11 @@ func stateWriteKey(key string, data []byte) error {
 	if p := ifaceStatePlugin.Load(); p != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), macSnapshotIOTimeout)
 		defer cancel()
-		return p.StatePut(ctx, key, data)
+		err := p.StatePut(ctx, key, data)
+		if isMACStateUnavailable(err) {
+			return nil
+		}
+		return err
 	}
 	_, err := statestore.Put(key, data)
 	return err
@@ -66,7 +89,11 @@ func stateRemoveKey(key string) error {
 	if p := ifaceStatePlugin.Load(); p != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), macSnapshotIOTimeout)
 		defer cancel()
-		return p.StateRemove(ctx, key)
+		err := p.StateRemove(ctx, key)
+		if isMACStateUnavailable(err) {
+			return nil
+		}
+		return err
 	}
 	return statestore.Remove(key)
 }

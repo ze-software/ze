@@ -6,12 +6,17 @@
 package iface
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/statestore"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -541,6 +546,83 @@ func TestApplyMACRestoreBondMemberRelease(t *testing.T) {
 		}
 		if len(b.macCalls) > 0 {
 			t.Fatalf("unexpected SetMACAddress calls during bond-to-bond move: %+v", b.macCalls)
+		}
+	})
+}
+
+func TestApplyMACRestoreSDKStateUnavailable(t *testing.T) {
+	// VALIDATES: When ifaceStatePlugin is installed after OnStarted, an RPC
+	// StateUnavailable result from the daemon matches the in-process statestore
+	// fallback (does not fail a live reload setting mac address on a virtual
+	// device), while StatePersistFailed still fails the apply.
+	// PREVENTS: Live reloads failing on storeless daemons after OnStarted
+	// installs the SDK plugin handle (code-1).
+	installBridgeStatus := func(t *testing.T, status rpc.StateStatus) {
+		t.Helper()
+		bridge := rpc.NewDirectBridge()
+		bridge.SetDispatchRPC(func(_ context.Context, _ string, _ json.RawMessage) (json.RawMessage, error) {
+			return json.Marshal(rpc.StateOutput{
+				Status:  status,
+				Message: string(status),
+			})
+		})
+		bridge.SetReady()
+		pluginEnd, engineEnd := net.Pipe()
+		t.Cleanup(func() {
+			_ = pluginEnd.Close()
+			_ = engineEnd.Close()
+		})
+		p := sdk.NewWithConn(componentNameInterface, rpc.NewBridgedConn(pluginEnd, bridge))
+		setIfaceStatePlugin(p)
+		t.Cleanup(func() {
+			setIfaceStatePlugin(nil)
+		})
+	}
+
+	t.Run("unavailable-allows-reload-override", func(t *testing.T) {
+		setupMACTestStore(t, "boot-sdk")
+		installBridgeStatus(t, rpc.StateUnavailable)
+		const orig = "02:5a:45:00:cf:01"
+		const override = "02:5a:45:00:cf:aa"
+		b := newMACRecordingBackend()
+		b.ensureMaps()
+		b.ifaces["veth0"] = fakeIface{name: "veth0", linkType: "veth", index: 1, mac: orig, permMAC: "", state: LinkStateUp}
+
+		cfg := &ifaceConfig{Backend: "kernel", Ethernet: []ifaceEntry{{Name: "veth0", MACAddress: override}}}
+		errs, deferred := applyConfigPass(cfg, nil, b)
+		if deferred || len(errs) > 0 {
+			t.Fatalf("expected StateUnavailable reload to succeed, got deferred=%v errs=%v", deferred, errs)
+		}
+		if got := b.ifaces["veth0"].mac; got != override {
+			t.Fatalf("veth0 mac = %q, want %q", got, override)
+		}
+		if _, _, readErr := stateReadKey(zefs.KeyIfaceOriginalMAC.Pattern); !errors.Is(readErr, statestore.ErrUnavailable) {
+			t.Fatalf("stateReadKey with StateUnavailable err = %v, want statestore.ErrUnavailable", readErr)
+		}
+		if err := stateRemoveKey(zefs.KeyIfaceOriginalMAC.Pattern); err != nil {
+			t.Fatalf("stateRemoveKey with StateUnavailable returned error: %v", err)
+		}
+	})
+
+	t.Run("persist-failed-still-refuses-override", func(t *testing.T) {
+		setupMACTestStore(t, "boot-sdk")
+		installBridgeStatus(t, rpc.StatePersistFailed)
+		const orig = "02:5a:45:00:cf:02"
+		const override = "02:5a:45:00:cf:bb"
+		b := newMACRecordingBackend()
+		b.ensureMaps()
+		b.ifaces["veth0"] = fakeIface{name: "veth0", linkType: "veth", index: 1, mac: orig, permMAC: "", state: LinkStateUp}
+
+		cfg := &ifaceConfig{Backend: "kernel", Ethernet: []ifaceEntry{{Name: "veth0", MACAddress: override}}}
+		errs, _ := applyConfigPass(cfg, nil, b)
+		if len(errs) == 0 {
+			t.Fatalf("expected StatePersistFailed to fail record original mac step")
+		}
+		if stateErr, ok := errors.AsType[*rpc.StateError](errs[0]); !ok || stateErr.Status != rpc.StatePersistFailed {
+			t.Fatalf("expected *rpc.StateError with status %q, got %v", rpc.StatePersistFailed, errs[0])
+		}
+		if got := b.ifaces["veth0"].mac; got != orig {
+			t.Fatalf("veth0 mac changed to %q despite StatePersistFailed, want %q", got, orig)
 		}
 	})
 }

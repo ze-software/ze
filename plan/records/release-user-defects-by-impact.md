@@ -111,7 +111,7 @@ Excludes non-runtime release work: 3 parent umbrellas (`spec-bgp-one-off-defects
 | 72 | [spec-config-bound-authority](../release/fixes/spec-config-bound-authority.md) | P1 | design | Hardware-invalid NIC ring sizes and out-of-range MTUs pass `ze config validate` and fail at apply with poor diagnostics. |
 | 73 | [spec-iface-tunnel-identity-collision](../release/fixes/spec-iface-tunnel-identity-collision.md) | P1 | skeleton | Colliding tunnel definitions pass verify and fail at apply with `EEXIST`. |
 | 74 | [spec-iface-offload-failure-surfaced](../release/fixes/spec-iface-offload-failure-surfaced.md) | P1 | skeleton | NIC offload settings that fail to apply still commit with only a log line, misleading the operator. |
-| 75 | [spec-iface-restore-permanent-mac](../release/fixes/spec-iface-restore-permanent-mac.md) | P1 | skeleton | Removing `mac address` leaves the overridden MAC on the NIC until reboot. |
+| 75 | `spec-iface-restore-permanent-mac` | P1 | closed | Removing `mac address` leaves the overridden MAC on the NIC until reboot. |
 | 76 | [spec-iface-address-reorder-moves-primary](../release/fixes/spec-iface-address-reorder-moves-primary.md) | P2 | skeleton | Reordering configured IP addresses on a live interface fails to update the primary address. |
 | 77 | [spec-interface-monitor-container-names-no-behavior](../release/fixes/spec-interface-monitor-container-names-no-behavior.md) | P1 | skeleton | Config accepts `interface monitor` blocks that implement no behavior. |
 | 78 | [spec-appliance-console-log-level](../release/delivery/spec-appliance-console-log-level.md) | P1 | skeleton | Appliance images flood the 115200-baud serial console with debug kernel messages and Ze logs. |
