@@ -128,6 +128,11 @@ widens like any other graph failure.
 
 ### What each changed path selects
 
+A changed file under `vendor/` selects no package for the race pass. Vendoring
+drops a module's tests, so there is nothing of Ze's to race, and a vendored
+package can hold files for another platform only, which `go list` refuses. A
+change set of vendored files alone skips the pass and says so.
+
 <!-- source: internal/le/repo/changed/selector.go -- nonGoPathRules, packageDirsFor, uncompiledTreeReaders -->
 <!-- source: internal/le/repo/changed/changed.go -- owningPackageDir, groupFiles -->
 

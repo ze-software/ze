@@ -804,6 +804,7 @@ population is printed at the START of the run as well.
 | `GOOS == linux`, a `caps=` capability the process does not hold | The same: SKIP, with the missing capability in the reason |
 | `GOOS == linux`, inside the VM | The option is inert, so the same `.ci` test runs for real against the Linux kernel |
 | `GOOS == linux`, a `lacks-caps=` capability ze would hold (root, or the netns-mode grant) | SKIP, naming the capability ze holds. Inside the VM too: the guest is never this test's home |
+| `GOOS == linux`, a `lacks-tool=` program present in a system tool directory | SKIP, naming the program and the guest command. The guest image does not carry the program, so the test runs there |
 
 Each skip reason ends with the host command that runs that test in the guest,
 `./le test qemu ci test <path>`, never `test qemu all`, which is a guest action
@@ -2298,6 +2299,8 @@ A package holding `integration` tests that cannot run in the guest is named in
 `excludedIntegrationPackages` instead, against a reason a reader can check.
 `internal/le/interoplab` is one: `TestDockerKernelCheckOnThisHost` judges the
 kernel of the host's own Docker daemon, which the guest cannot stand in for.
+`internal/plugins/iface/vpp` is another: `TestVPPBondLACPDeployment` drives a VPP
+container through that daemon ([interop.md](interop.md) has its command).
 
 ### Non-root fixture process-control proof
 

@@ -995,6 +995,8 @@ than the default QEMU package pass:
   named `le` for their actual command child, not a package run that skips the
   required `-web-command-binary` input:
   `./le job run label browser-command command sh -c 'CGO_ENABLED=0 go test -tags integration ./internal/test/cli -web-command-binary="$LE_BIN"'`.
+- `internal/plugins/iface/vpp` drives a VPP container through the host's Docker
+  daemon; its command is in [interop.md](interop.md).
 
 The QEMU coverage declarations name these host routes explicitly. A missing
 browser dependency or omitted native-binary argument is not execution evidence.
