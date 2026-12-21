@@ -359,7 +359,7 @@ cannot close this spec.
 <!-- REQUIRED when the spec adds/changes wire protocol behavior. -->
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| `ospf-l3vpn-bird` | `test/interop/scenarios/ospf-l3vpn-bird/` | BIRD `ospf` (PE-CE: originates a Type 3/5 with the DN bit and a VPN route tag; FRR defines the DN bit constant without implementing RFC 4576 DN-bit behavior, whereas BIRD implements it) | Ze, as a PE, honours BIRD's DN bit (excludes the route from SPF while keeping the LSA in the LSDB), excludes a Type 5 whose tag == VPN Route Tag, and BIRD honours Ze's DN-marked / tagged LSAs; the bit is at `0x80`; non-PE-CE adjacency unaffected | |
+| `ospf-l3vpn-bird` | `test/interop/scenarios/ospf-l3vpn-bird/` | BIRD `ospf` (external Type 5 DN bit only: BIRD sets and honours DN on external LSAs and does NOT check the VPN Route Tag; FRR defines the DN bit constant without implementing RFC 4576 DN-bit behavior) | Ze, as a PE, honours BIRD's DN bit on Type 5 LSAs (excluding the route from SPF while keeping the LSA in the LSDB), and BIRD honours Ze's DN-marked Type 5 LSAs at `0x80`; non-PE-CE adjacency unaffected. Type 3/7 DN-bit and VPN Route Tag are proven by unit tests and Ze-to-Ze functional tests (`ospf-l3vpn-dn-honour.ci`, `ospf-l3vpn-dn-set.ci`) | |
 
 > Interop is required: this changes wire-visible behaviour (the DN bit set in
 > PE-originated Type 3/5/7 LSAs and the VPN route tag in Type 5). The raw-IP /
@@ -598,7 +598,7 @@ those parts are specified but gated.
 - The backbone-dependent criteria, including AC-4's VPNv4 eligibility and AC-7 through AC-12, depend on `spec-vrf-0-umbrella.md` Phases 8a (`spec-vrf-8a-l3vpn-dataplane.md`) and 8b (`spec-vrf-8b-l3vpn-pe.md`) (A-1). The OSPF-local slice cannot close this spec.
 - OSPFv3 PE-CE (RFC 6565) is out of scope; RFC 4576/4577 are OSPFv2-only.
 - Sham-link forwarding (per the BGP route, multi-hop TTL) belongs to Phases 8a/8b above; this spec covers the sham link's OSPF control-plane behavior.
-- Interop tests RFC 4576 DN-bit behavior against **BIRD** (`ospf-l3vpn-bird`), not FRR (FRR defines the DN bit constant but never implements RFC 4576 DN-bit handling).
+- Interop tests RFC 4576 DN-bit behavior against **BIRD** (`ospf-l3vpn-bird`), not FRR (FRR defines the DN bit constant but never implements RFC 4576 DN-bit handling). BIRD sets and honours DN on external (Type 5) LSAs only and does **not** check the VPN Route Tag, so Type 3/7 DN-bit and VPN Route Tag are covered by unit tests and Ze-to-Ze functional tests.
 - There is no DN capability negotiation (RFC 4576 §5); correct loop prevention relies on every PE honouring DN, which Ze does only for PE-CE instances.
 
 ## RFC Documentation
@@ -657,10 +657,10 @@ MUST document on:
 ## Goal Validation (BLOCKING)
 | Goal (from Task section) | Evidence Type | Concrete Evidence |
 |--------------------------|---------------|-------------------|
-| DN bit honoured on receive (Type 3/5/7 excluded from route-calc) | unit + functional + interop | `TestExternalReaderSkipsDN`, `ospf-l3vpn-dn-honour.ci`, `ospf-l3vpn-bird` |
-| DN bit set on PE-originated Type 3/5/7 | unit + functional + interop | `TestOriginateExternalWithDN`, `ospf-l3vpn-dn-set.ci`, `ospf-l3vpn-bird` |
+| DN bit honoured on receive (Type 3/5/7 excluded from route-calc) | unit + functional + interop (Type 5) | `TestExternalReaderSkipsDN`, `ospf-l3vpn-dn-honour.ci`, `ospf-l3vpn-bird` (Type 5 only; Type 3/7 in Ze-to-Ze) |
+| DN bit set on PE-originated Type 3/5/7 | unit + functional + interop (Type 5) | `TestOriginateExternalWithDN`, `ospf-l3vpn-dn-set.ci`, `ospf-l3vpn-bird` (Type 5 only; Type 3/7 in Ze-to-Ze) |
 | DN LSA still flooded + stored (route-calc-only exclusion) | unit | `TestDNLSAStillFloodedAndStored` |
-| VPN Route Tag set + honoured | unit + interop | `TestOriginateExternalCarriesVPNRouteTag`, `TestExternalReaderSkipsVPNRouteTag`, `ospf-l3vpn-bird` |
+| VPN Route Tag set + honoured | unit + functional (Ze-to-Ze) | `TestOriginateExternalCarriesVPNRouteTag`, `TestExternalReaderSkipsVPNRouteTag`, `ospf-l3vpn-dn-set.ci` (BIRD does not check VPN Route Tag) |
 | Domain ID / Route Type community / sham link | unit | `TestDomainIDEquality`, `TestRouteTypeExtCommunityCodec`, `TestShamLinkUpAddsType1Link` -- **blocked on A-1** |
 | PE-CE auth posture | functional | `ospf-l3vpn-doctor.ci` |
 

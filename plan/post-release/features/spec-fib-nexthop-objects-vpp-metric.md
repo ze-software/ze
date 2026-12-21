@@ -25,8 +25,8 @@ required, and the owner moved them here. To break any circular dependency with
 `plan/post-release/features/spec-vrf-0-umbrella.md`, this spec is split into
 **two independent tracks**:
 
-- **Track A (VRF-independent, ready to start immediately without waiting for `network { instance }`):** AC-4 (Linux nexthop objects), AC-8 (VPP metric), AC-10 (kernel/VPP parity), AC-11 (VPP blackhole drop), and AC-12 (VPP LFA/TI-LFA backup).
-- **Track B (table-addressed FIB contract for `network { instance }`):** AC-9 and AC-13 below.
+- **Track A (VRF-independent, ready to start immediately except AC-12 which awaits owner choice C-2):** AC-4 (Linux nexthop objects), AC-8 (VPP metric; note kernel `RTA_PRIORITY` deliberately uses `routePriority(r.Distance, r.Metric)` in `nexthop_linux.go`, not raw `metric`), AC-10 (kernel/VPP parity), AC-11 (VPP blackhole drop), and AC-12 (VPP LFA/TI-LFA backup — awaits Thomas's C-2 decision (a) vs (b) at design time).
+- **Track B (table-addressed FIB contract for `network { instance }`, Phase 2 of umbrella):** AC-9 and AC-13 below, covering **both** `internal/core/rib/locrib/` AND `internal/component/sysrib/`.
 
 1. **Linux nexthop objects (AC-4, Track A).** The kernel backend's `buildRichRoute`
    (`internal/plugins/fib/kernel/`) emits per-route `MultiPath` for an ECMP
@@ -36,38 +36,52 @@ required, and the owner moved them here. To break any circular dependency with
    (`internal/plugins/fib/vpp/backend.go`) uses explicit next-hop weights and
    does not read `r.Metric`. Explicit path weight and route metric are separate
    inputs today.
-3. **Table-addressed FIB contract (`sysrib` -> `fib-kernel` and `fib-vpp`, Track B).**
+3. **Table-addressed FIB contract (`locrib` -> `sysrib` -> `fib-kernel` and `fib-vpp`, Track B).**
    This spec is the single owner of the table-addressed FIB contract referenced
    by `plan/post-release/features/spec-vrf-0-umbrella.md` and
    `plan/post-release/features/spec-vrf.md` (with no duplication between them):
+   - **Shared `locrib` table isolation (missing in earlier draft):** BGP, OSPF,
+     IS-IS, and static routes all enter the single process-wide
+     `internal/core/rib/locrib/` store BEFORE `sysrib`. Track B adds
+     `TableID` / instance identity to `locrib`'s entry keys (`pathKey` in
+     `candidate.go`, `RemoveKey` in `manager.go`, and `locrib.Manager` lookups)
+     so `10.0.0.0/8` from `red` and `default` never compete before reaching
+     `sysrib`.
    - **Relax `sysrib` publication gate:** `internal/component/sysrib/route_view_output.go`
-     currently refuses any `TableID` other than `0` or `254` ("This session owns
-     only main-table forwarding"). Track B lifts that restriction for registered
-     `network { instance }` table IDs (`1000..1999`).
-   - Every `BestChangeEntry` emitted by `sysrib` (add, update, AND withdraw)
-     carries the owning instance's explicit `TableID` (`0` = `default`, `N` =
-     named `network { instance }` in `1000..1999`). Neither `fib-kernel` nor
-     `fib-vpp` may infer the route table from egress `Interface`/`SwIfIndex`,
-     nor guess an omitted table on withdraw, so make-before-break interface
-     rebinding in `spec-vrf.md` can never leave routes in the wrong table or
-     orphan them.
-   - **Eliminate Table `0` double-meaning:** cross-instance leaked routes carry
-     both `NextHopTableID` AND an explicit `HasNextHopTable bool` (or sentinel
-     `NextHopTableUnset = ^uint32(0)`) on `BestChangeEntry` and `ECMPPath`, so a
-     route leaked from `default` (`TableID = 0`, `HasNextHopTable = true`) into
-     a non-default instance (`1001`) explicitly resolves its next hop in
-     `default` (VPP table `0` / Linux main `254`) instead of falling back to
-     `1001`.
-   - Static `next-table <instance>` routes (owner choice, 2026-12-20; per-prefix
-     cycle rule 2026-12-21) use a native VPP table-lookup `FibPath`
-     (`SwIfIndex = ~0`, zero next-hop address, `FibPath.TableID = targetTable`,
-     family derived from destination prefix) on VPP and a Ze kernel patch
-     (`lwtunnel` action with bounded depth and route-cache invalidation, refused
-     via capability check on stock distro kernels) on Linux.
-   - VPP `linux_nl_plugin.so` MUST stay disabled when `fib-vpp` owns VPP routes
-     (owned by `spec-vrf.md`). VRF table/device creation, interface
-     binding/rebinding order, Linux unreachable defaults, `pref 10` / `pref 50`
-     rules, LCP mirroring, and `cross-connect` pairs stay owned by `spec-vrf.md`.
+     (`routeViewValidateOutputEntry`) currently refuses any `TableID` other than
+     `0` or `254` ("This session owns only main-table forwarding"). Track B lifts
+     that restriction for registered `network { instance }` table IDs
+     (`1000..1999`).
+   - **Unambiguous wire `TableID` (fixes omitted-zero ambiguity on withdraw):**
+     Because JSON/protobuf omit zero values, wire `TableID = 0` cannot
+     distinguish `default` from "missing / omitted". Every `BestChangeEntry`
+     emitted by `sysrib` (add, update, AND withdraw) MUST carry an explicit
+     unambiguous table (either `HasTableID bool` beside `TableID`, or encoding
+     `default` explicitly as `254` on the wire so `0` always means missing and
+     is refused on withdraw). Neither `fib-kernel` nor `fib-vpp` may infer the
+     route table from egress `Interface`/`SwIfIndex`, nor guess an omitted table
+     on withdraw.
+   - **Eliminate Table `0` double-meaning for leaks:** cross-instance leaked
+     routes carry both `NextHopTableID` AND an explicit `HasNextHopTable bool`
+     (or sentinel `NextHopTableUnset = ^uint32(0)`) on `BestChangeEntry` and
+     `ECMPPath`, so a route leaked from `default` (`TableID = 0`,
+     `HasNextHopTable = true`) into a non-default instance (`1001`) explicitly
+     resolves its next hop in `default` (VPP table `0` / Linux main `254`)
+     instead of falling back to `1001`.
+   - **Static `next-table <instance>` routes (owner choices 2026-12-20, 2026-12-21):**
+     use a native VPP table-lookup `FibPath` (`SwIfIndex = ~0`, zero next-hop
+     address, `FibPath.TableID = targetTable`, family derived from destination
+     prefix) on VPP and a Ze kernel patch (`lwtunnel` action in
+     `deploy/kernel/runtime/patches/` with bounded depth and route-cache
+     invalidation, refused via capability check on stock distro kernels) on
+     Linux. Overlapping two-way `next-table` routes (e.g., `red`: `0.0.0.0/0 ->
+     default`, `default`: `10.1.0.0/24 -> red`) are allowed and protected by the
+     runtime recursion depth cap plus mandatory non-deferrable bounce-drop tests
+     below.
+   - VPP `linux_nl_plugin.so` multicast-safe resolution, table/device creation,
+     interface binding/rebinding order, Linux unreachable defaults, `l3mdev`
+     sysctls, `ip rule` layout, LCP mirroring, and `cross-connect` pairs stay
+     owned by `spec-vrf.md` (Phase 3).
 
 The source facts for items 1 and 2 above are the parent spec's 2026-09-19
 reading, carried as claims; the design phase re-reads each producer before
@@ -81,9 +95,9 @@ Moved verbatim from `spec-fib-depth`:
 | AC ID | Input / Condition | Expected Behavior |
 |-------|-------------------|-------------------|
 | AC-4 | ECMP change emitted to kernel backend | Linux nexthop group created, route points to nhg ID |
-| AC-8 | BestChangeEntry with Metric set | Kernel: route.Priority = metric, VPP: route weight |
-| AC-9 | BestChangeEntry with TableID (0 or N in `1000..1999`) on add, update, or withdraw | `sysrib/route_view_output.go` accepts registered `network { instance }` tables (not only `0`/`254`); same prefix installed, updated, and withdrawn independently in two tables across IP unicast, MPLS push, and SRv6 on both `fib-kernel` and `fib-vpp`, with zero collision and zero false cross-table deletion; withdraw requires explicit `TableID` and never guesses an omitted table or infers table from egress `Interface`/`SwIfIndex`; `FibPath.TableID` uses `NextHopTableID` when `HasNextHopTable` is true (so `default` table `0` is preserved unambiguously) and otherwise defaults to the route's own `TableID`; `fib-vpp` keeps the single shared `"ze-fib-vpp"` FIB source across all instances and scopes `markStale`/stale sweep strictly to owned tables |
-| AC-13 | Cross-instance leaked route (including `default` -> `red`) or static `next-table <instance>` programmed on VPP | Leaked route encodes `IPRouteV2.TableID = dstTable`, `HasNextHopTable = true`, `FibPath.TableID = srcTable` (including `0` for `default`), and explicit `SwIfIndex` (or `~0` for recursive resolution in `srcTable`); static `next-table <instance>` encodes `SwIfIndex = ~0`, zero next-hop address, `FibPath.TableID = targetTable`, and protocol family derived from destination prefix |
+| AC-8 | BestChangeEntry with Metric set | Kernel: preserves `routePriority(r.Distance, r.Metric)` (`internal/plugins/fib/kernel/nexthop_linux.go`, administrative distance takes precedence over metric — never overwrite with raw metric); VPP: route weight |
+| AC-9 | BestChangeEntry with unambiguous TableID (`HasTableID` or explicit `254` for `default`, or `N` in `1000..1999`) on add, update, or withdraw | `internal/core/rib/locrib/` keys paths by table/instance so `10.0.0.0/8` in `default` and `red` never collide before `sysrib`; `sysrib/route_view_output.go` accepts registered `network { instance }` tables; same prefix installed, updated, and withdrawn independently across IP unicast, MPLS push, and SRv6 on both `fib-kernel` and `fib-vpp`; withdraw refuses missing/omitted table (never conflating `default` with omitted `0`) and never infers table from egress `Interface`/`SwIfIndex`; `FibPath.TableID` uses `NextHopTableID` when `HasNextHopTable` is true (preserving `default` `0`) and otherwise defaults to the route's own `TableID`; `fib-vpp` keeps the single shared `"ze-fib-vpp"` FIB source across all instances and scopes `markStale`/stale sweep strictly to owned tables |
+| AC-13 | Cross-instance leaked route (including `default` -> `red`) or overlapping two-way static `next-table <instance>` programmed on VPP and Ze's patched kernel | Leaked route encodes `IPRouteV2.TableID = dstTable`, `HasNextHopTable = true`, `FibPath.TableID = srcTable` (including `0` for `default`), and explicit `SwIfIndex` (or `~0` for recursive resolution in `srcTable`); static `next-table <instance>` encodes `SwIfIndex = ~0`, zero next-hop address, `FibPath.TableID = targetTable`, and family from destination prefix; unmatched packets bouncing across overlapping two-way `next-table` routes drop cleanly at the runtime depth cap with zero panic, lockup, or VPP hang |
 
 | AC-10 | The same RIB selection under `interface backend kernel` and under `interface backend vpp` | Both backends program the same route set; `test/plugin/fib-kernel-vpp-parity.ci` proves it |
 | AC-11 | A route honored as RFC 7999 BLACKHOLE under `interface backend vpp` | VPP holds a drop route for the prefix; `test/vpp/vpp-blackhole-drop.ci` proves it |
@@ -126,6 +140,7 @@ Moved verbatim from `spec-fib-depth` (2026-10-09):
 **Source files read (table-addressed items verified 2026-12-20; AC-4/AC-8 pending design phase):**
 - [ ] `internal/plugins/fib/kernel/backend_linux.go` - [`buildRichRoute` per-route MultiPath; read at design time]
 - [x] `internal/plugins/fib/kernel/fibkernel.go` - `installed`, `forwarding`, `forwardingEpoch`, `retained`, `pending`, `pendingChanges`, `backups`, and `mplsInstalled` are all keyed by `string` (`prefix` only), causing cross-VRF collisions and false `movedTable` deletions when the same prefix exists in two tables.
+- [x] `internal/core/rib/locrib/candidate.go` and `internal/core/rib/locrib/manager.go` - `pathKey` and `RemoveKey` have no `tableID` / instance field; `10.0.0.0/8` from `default` and `red` collide in the shared `locrib` store before reaching `sysrib`.
 - [x] `internal/component/sysrib/sysrib.go` and `internal/component/sysrib/fibimport.go` - `prefixKey` lacks `tableID`; `fibChange`, `recordWithheldWinner`, and `applyFIBImport` leave `BestChangeEntry.TableID` unset on adds, updates, and withdraws.
 - [x] `internal/component/sysrib/route_view_output.go` - refuses any `TableID` other than `0` or `254` ("This session owns only main-table forwarding"), blocking publication to any named `network { instance }` table.
 - [x] `internal/plugins/fib/vpp/fibvpp.go` - `mplsInstalled` is keyed by `prefix` only; `delVPPRoute` calls `srv6ChangeKey(..., recoverTable=true)` to guess an omitted `TableID == 0` and fails when a prefix is installed in multiple tables.
@@ -196,7 +211,8 @@ Security review rows moved verbatim from `spec-fib-depth` (2026-10-09):
 | `TestVPPPerTableRouteIdentity` | `internal/plugins/fib/vpp/fibvpp_test.go` | AC-9: same prefix in two tables across IP, MPLS push, and SRv6; withdraw refuses omitted table | |
 | `TestVPPFibPathTableIDIntraAndCrossVRF` | `internal/plugins/fib/vpp/fibvpp_test.go` | AC-9, AC-13: `FibPath.TableID` set to owning table for intra-VRF, source table for leaks, and target table for `next-table` | |
 | `TestVPPStaleSweepScopedToOwnedTables` | `internal/plugins/fib/vpp/routesource_test.go` | AC-9: single `"ze-fib-vpp"` source retained and stale sweep touches only owned table(s) | |
-| `TestSysRIBExplicitTableIDOnWithdraw` | `internal/component/sysrib/fibimport_test.go` | AC-9: add, update, and withdraw carry explicit `TableID` and `route_view_output.go` accepts registered `network { instance }` tables | |
+| `TestSysRIBExplicitTableIDOnWithdraw` | `internal/component/sysrib/fibimport_test.go` | AC-9: add, update, and withdraw carry unambiguous `TableID` (`HasTableID` or `254` for `default`), missing table is refused on withdraw, and `route_view_output.go` accepts registered `network { instance }` tables | |
+| `TestLocRIBPerTableKey` | `internal/core/rib/locrib/locrib_test.go` | AC-9: `10.0.0.0/8` from `default` and `red` coexist independently in shared `locrib` (`pathKey`, `RemoveKey`) | |
 | `TestLeakFromDefaultPreservesNextHopTableZero` | `internal/plugins/fib/vpp/fibvpp_test.go` | AC-13: `HasNextHopTable = true` with `NextHopTableID = 0` resolves in table `0`, never falling back to owning table `1001` | |
 | [rest written at design time] | | | |
 
@@ -216,13 +232,16 @@ Moved verbatim from `spec-fib-depth` with AC-9 (2026-10-09):
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
 | `test-fib-vrf-table` | `test/bgp/fib-vrf-table.ci` | Route installed in non-default table (kernel) | |
-| `vpp-fib-vrf-table` | `test/vpp/vpp-fib-vrf-table.ci` | AC-9, AC-13: same prefix in two VPP tables, single `"ze-fib-vpp"` source, table-scoped sweep, `FibPath.TableID` intra- and cross-VRF | |
+| `vpp-fib-vrf-table` | `test/vpp/vpp-fib-vrf-table.ci` | AC-9, AC-13: same prefix in two VPP tables, single `"ze-fib-vpp"` source, table-scoped sweep, `FibPath.TableID` intra- and cross-instance | |
+| `ni-next-table-bounce-drop` | `test/integration/ni-next-table-bounce-drop.ci` | AC-13 (mandatory, non-deferrable): overlapping two-way `next-table` (`red` `0.0.0.0/0 -> default`, `default` `10.1.0.0/24 -> red`) drops unmatched bouncing packet at runtime depth cap on Ze's patched kernel with zero panic or lockup | |
+| `vpp-next-table-bounce-drop` | `test/vpp/vpp-next-table-bounce-drop.ci` | AC-13 (mandatory, non-deferrable): same overlapping two-way `next-table` drops unmatched bouncing packet at VPP recursion limit with zero hang | |
 | `fib-kernel-vpp-parity` | `test/plugin/fib-kernel-vpp-parity.ci` | AC-10: kernel and VPP program the same route set for the same RIB, including multi-table parity | |
 | `vpp-blackhole-drop` | `test/vpp/vpp-blackhole-drop.ci` | AC-11: a honored BLACKHOLE route becomes a VPP drop | |
 
 ## Files to Modify
+- `internal/core/rib/locrib/candidate.go` and `internal/core/rib/locrib/manager.go` -- add `tableID` / instance to `pathKey`, `RemoveKey`, and `locrib.Manager` lookups
 - `internal/component/sysrib/route_view_output.go` -- relax main-table-only check to accept registered `network { instance }` table IDs (`1000..1999`)
-- `internal/component/sysrib/events/events.go` -- add `NextHopTableID` and `HasNextHopTable` (or `NextHopTableUnset = ^uint32(0)`)
+- `internal/component/sysrib/events/events.go` -- unambiguous wire `TableID` (`HasTableID` or `254` for `default`) plus `NextHopTableID` and `HasNextHopTable`
 - `test/bgp/fib-vrf-table.ci` -- functional test (moved from `spec-fib-depth` with AC-9)
 - `internal/plugins/fib/kernel/nexthop_linux.go` -- Linux nexthop object management (moved verbatim from `spec-fib-depth` Files to Create, 2026-10-09)
 - `internal/plugins/fib/kernel/backend_linux.go` -- kernel nexthop objects via netlink, table, metric (split from `spec-fib-depth`, which keeps route types and MPLS)

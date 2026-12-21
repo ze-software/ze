@@ -11,7 +11,7 @@
 | Depends | plan/post-release/features/spec-vrf-0-umbrella.md |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-26 |
+| Updated | 2026-12-21 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -67,3 +67,16 @@ These verified facts from the earlier `spec-bgp-netns` research remain useful in
 2. Exact YANG wrapping and nesting rules between `netns <name> { ... }` and `vrf <name> { ... }`.
 3. Lifecycle of the Linux network namespace itself (whether Ze creates/deletes `/var/run/netns/<name>` or binds only to pre-existing namespaces).
 4. QEMU integration rail for multi-namespace routing and VPP LCP end-to-end verification (`ai/rules/platform-linux.md`).
+
+## Disposition
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-21 |
+| Checked at | `0a434c35b9` |
+| Verdict | OBSOLETE |
+| Evidence | Thomas Mangin owner decision on 2026-12-21: `"netns - drop"` |
+| Evidence | `plan/post-release/features/spec-vrf-0-umbrella.md` adopts single-netns Linux `l3mdev` VRFs (`network { instance <name> { ... } }`) and VPP FIB tables, explicitly excluding per-VRF `netns` wrappers |
+| Evidence | `plan/post-release/features/spec-bgp-netns.md` remains active for changing `vpp.lcp.netns` default from `"dataplane"` to `""` (host namespace) |
+
+This spec's goal — exposing a nestable `netns <name> { ... }` wrapper alongside VRF — no longer applies after Thomas's 2026-12-21 decision (`"netns - drop"`), which supersedes the 2026-11-24 ruling for the `netns` wrapper. Ze uses single-netns Linux `l3mdev` VRF devices and VPP FIB tables under `network { instance <name> { ... } }` so zero-hop route leaking, `next-table`, `ip rule` policy routing, MPLS L3VPN, and VPP parity all hold. `plan/post-release/features/spec-bgp-netns.md` remains active to default `vpp.lcp.netns` to `""` so VPP LCP TAP interfaces live in Ze's host namespace. This file stays in place marked `OBSOLETE` pending deletion through a commit that carries the required review record or owner `review-override`.
