@@ -18,6 +18,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/projquota"
 	"github.com/ze-software/ze/internal/plugins/container"
 	"github.com/ze-software/ze/internal/plugins/container/registry"
 )
@@ -346,6 +347,7 @@ func (s *Store) ListVolumes(context.Context) ([]container.VolumeRow, error) {
 	}
 	rows := []container.VolumeRow{}
 	err := s.withRoot(func(root *storeRoot) error {
+		enforced := s.quota.probe(s.path).State == projquota.StateEnforced
 		instNames, readErr := readSubdirNames(root, volumesFolder)
 		if readErr != nil {
 			return readErr
@@ -356,7 +358,7 @@ func (s *Store) ListVolumes(context.Context) ([]container.VolumeRow, error) {
 				return volErr
 			}
 			for _, vol := range volNames {
-				used, sizeErr := dirSize(root, filepath.Join(volumesFolder, inst, vol))
+				used, sizeErr := s.folderUsage(root, filepath.Join(volumesFolder, inst, vol), enforced)
 				if sizeErr != nil {
 					return sizeErr
 				}
@@ -475,8 +477,8 @@ func (s *Store) DeleteVolume(_ context.Context, instance, volume string) (contai
 }
 
 // StoreTotals answers the store path, filesystem total/free/reserve bytes,
-// CapsEnforced (false while capped storage is deferred post-release), and the
-// per-instance writable layers found on disk.
+// CapsEnforced from the live project-quota probe, and the per-instance
+// writable layers found on disk.
 func (s *Store) StoreTotals(context.Context) (container.StoreTotals, error) {
 	if s.pathErr != nil {
 		return container.StoreTotals{}, s.pathErr
@@ -485,9 +487,13 @@ func (s *Store) StoreTotals(context.Context) (container.StoreTotals, error) {
 	for _, inst := range s.config.configuredInstances() {
 		storageByInstance[inst.name] = inst.storageMebibytes
 	}
-	var space storeSpace
+	var (
+		space    storeSpace
+		enforced bool
+	)
 	layers := []container.LayerRow{}
 	err := s.withRoot(func(root *storeRoot) error {
+		enforced = s.quota.probe(s.path).State == projquota.StateEnforced
 		var spaceErr error
 		space, spaceErr = s.readSpace(s.path)
 		if spaceErr != nil {
@@ -515,7 +521,7 @@ func (s *Store) StoreTotals(context.Context) (container.StoreTotals, error) {
 				if parseErr != nil {
 					continue
 				}
-				used, sizeErr := dirSize(root, filepath.Join(layersFolder, inst, name))
+				used, sizeErr := s.folderUsage(root, filepath.Join(layersFolder, inst, name), enforced)
 				if sizeErr != nil {
 					return sizeErr
 				}
@@ -543,7 +549,7 @@ func (s *Store) StoreTotals(context.Context) (container.StoreTotals, error) {
 		Total:        space.total,
 		Free:         space.free,
 		Reserve:      space.reserve,
-		CapsEnforced: false,
+		CapsEnforced: enforced,
 		Layers:       layers,
 	}, nil
 }

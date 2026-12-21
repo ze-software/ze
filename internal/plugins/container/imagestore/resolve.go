@@ -36,9 +36,10 @@ const pathForbidden = ",:\\"
 // A digest whose folder the store no longer holds, or holds without its
 // completion mark, is Absent too, never an error: a fetch brings it back.
 //
-// The request's storage size is not read while capped storage is deferred
-// post-release; declared volumes are created under volumes/<instance>/<volume>/
-// with mode 0700 and returned uncapped.
+// Writable layers and declared volumes are created with mode 0700 and capped
+// with Linux ext4 project quotas when the store filesystem enforces them.
+// StorageMebibytes and VolumeRequest.SizeMebibytes default to 256 MiB and
+// 64 MiB respectively when zero.
 func (s *Store) Resolve(ctx context.Context, request container.ResolveRequest) (container.Resolution, error) {
 	if err := checkInstance(request.Instance); err != nil {
 		return nil, err
@@ -56,6 +57,10 @@ func (s *Store) Resolve(ctx context.Context, request container.ResolveRequest) (
 	if err != nil {
 		return nil, err
 	}
+	storageMiB := request.StorageMebibytes
+	if storageMiB == 0 {
+		storageMiB = storageSizeMiBDefault
+	}
 	generation, recorded, err := readGeneration(ctx, engine, request.Instance)
 	if err != nil {
 		return nil, err
@@ -65,17 +70,17 @@ func (s *Store) Resolve(ctx context.Context, request container.ResolveRequest) (
 		// image: the new reference's binding decides, transitioning the old
 		// current digest to previous.
 		if generation.reference == reference.String() {
-			return s.resolveRecorded(request.Instance, reference, generation.current, request.Volumes)
+			return s.resolveRecorded(ctx, engine, request.Instance, reference, generation.current, storageMiB, request.Volumes)
 		}
 	}
-	return s.resolveBound(ctx, engine, request.Instance, reference, request.Volumes, generation, recorded)
+	return s.resolveBound(ctx, engine, request.Instance, reference, storageMiB, request.Volumes, generation, recorded)
 }
 
 // resolveRecorded answers the generation the container's record decides. A
 // recorded digest the store lost is fetched back by digest: the tag may name
 // another digest by now, and the record, not the tag, decides.
-func (s *Store) resolveRecorded(instance string, reference registry.Reference, digest registry.Digest, volumes []container.VolumeRequest) (container.Resolution, error) {
-	ready, present, err := s.readyAnswer(instance, digest, volumes)
+func (s *Store) resolveRecorded(ctx context.Context, engine container.EngineClient, instance string, reference registry.Reference, digest registry.Digest, storageMiB uint32, volumes []container.VolumeRequest) (container.Resolution, error) {
+	ready, present, err := s.readyAnswer(ctx, engine, instance, digest, storageMiB, volumes)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +100,7 @@ func (s *Store) resolveRecorded(instance string, reference registry.Reference, d
 // it as the container's current generation before the container starts. When
 // priorRecorded is true, the config switched to a different image reference,
 // so the prior current digest becomes previous and a switch event is recorded.
-func (s *Store) resolveBound(ctx context.Context, engine container.EngineClient, instance string, reference registry.Reference, volumes []container.VolumeRequest, prior recordedGeneration, priorRecorded bool) (container.Resolution, error) {
+func (s *Store) resolveBound(ctx context.Context, engine container.EngineClient, instance string, reference registry.Reference, storageMiB uint32, volumes []container.VolumeRequest, prior recordedGeneration, priorRecorded bool) (container.Resolution, error) {
 	digest, bound, err := readBinding(ctx, engine, reference)
 	if err != nil {
 		return nil, err
@@ -103,7 +108,7 @@ func (s *Store) resolveBound(ctx context.Context, engine container.EngineClient,
 	if !bound {
 		return s.unbound(reference), nil
 	}
-	ready, present, err := s.readyAnswer(instance, digest, volumes)
+	ready, present, err := s.readyAnswer(ctx, engine, instance, digest, storageMiB, volumes)
 	if err != nil {
 		return nil, err
 	}
@@ -149,9 +154,10 @@ func (s *Store) unbound(reference registry.Reference) container.Absent {
 }
 
 // readyAnswer answers the ready answer of instance on digest, after it
-// created the writable folder and any declared volume folders, and false when
-// the image folder of digest is absent or holds no completion mark.
-func (s *Store) readyAnswer(instance string, digest registry.Digest, volumes []container.VolumeRequest) (container.Ready, bool, error) {
+// created the writable folder and any declared volume folders and applied
+// their project-quota caps when enforced, and false when the image folder of
+// digest is absent or holds no completion mark.
+func (s *Store) readyAnswer(ctx context.Context, engine container.EngineClient, instance string, digest registry.Digest, storageMiB uint32, volumes []container.VolumeRequest) (container.Ready, bool, error) {
 	architecture, err := registry.RunningArchitecture()
 	if err != nil {
 		return container.Ready{}, false, err
@@ -200,7 +206,24 @@ func (s *Store) readyAnswer(instance string, digest registry.Digest, volumes []c
 	if err != nil {
 		return container.Ready{}, false, err
 	}
-	return ready, present, nil
+	if !present {
+		return container.Ready{}, false, nil
+	}
+	// Apply caps after withRoot closes the store directory descriptor so no FD
+	// is held across engine state-store RPCs.
+	if err := s.applyFolderCap(ctx, engine, ready.WritableFolder, instance, "", storageMiB); err != nil {
+		return container.Ready{}, false, err
+	}
+	for i, vol := range volumes {
+		volSizeMiB := vol.SizeMebibytes
+		if volSizeMiB == 0 {
+			volSizeMiB = volumeSizeMiBDefault
+		}
+		if err := s.applyFolderCap(ctx, engine, ready.Volumes[i].Folder, instance, vol.Name, volSizeMiB); err != nil {
+			return container.Ready{}, false, err
+		}
+	}
+	return ready, true, nil
 }
 
 // makeVolumeFolder creates volumes/<instance>/<volume>/ where absent and

@@ -260,15 +260,17 @@ func (s *Store) RollbackImage(ctx context.Context, instance string) (container.R
 // ClearLayer empties the writable layer of instance. For a configured
 // container, it stops the container (waiting for Hold release), moves
 // layers/<instance>/<current> into staging and removes it, recreates an empty
-// folder with mode 0700 while leaving volumes untouched, and restarts the
-// container if it was running. For an unconfigured (orphan) container, it
-// removes layers/<instance> if unheld and creates no folder.
+// folder with mode 0700, reapplies its configured storage cap when project
+// quotas are enforced, leaves volumes untouched, and restarts the container if
+// it was running. For an unconfigured (orphan) container, it removes
+// layers/<instance> if unheld and creates no folder.
 func (s *Store) ClearLayer(ctx context.Context, instance string) (container.ClearAnswer, error) {
 	if err := checkInstance(instance); err != nil {
 		return container.ClearAnswer{}, err
 	}
+	cfg, configured := s.config.configuredInstanceByName(instance)
 	// refuse-by-default: guards container.ImageOperations -- orphan containers absent from config intentionally clear layers/<instance> without recreating a folder or restarting.
-	if _, configured := s.config.configuredInstanceByName(instance); !configured {
+	if !configured {
 		if s.isInstanceHeld(instance) {
 			return container.ClearAnswer{}, opererr.New(
 				"the writable layer of container "+instance+" cannot be cleared: the container is still running",
@@ -287,6 +289,10 @@ func (s *Store) ClearLayer(ctx context.Context, instance string) (container.Clea
 		}
 		return container.ClearAnswer{Name: instance, Cleared: existed, Restarted: false}, nil
 	}
+	storageMiB := cfg.storageMebibytes
+	if storageMiB == 0 {
+		storageMiB = storageSizeMiBDefault
+	}
 	engine, err := s.engine.engine()
 	if err != nil {
 		return container.ClearAnswer{}, err
@@ -304,16 +310,23 @@ func (s *Store) ClearLayer(ctx context.Context, instance string) (container.Clea
 			return nil
 		}
 		rel := filepath.Join(layersFolder, instance, digestFolder(gen.current))
-		return s.withRoot(func(root *storeRoot) error {
+		var layerPath string
+		if rootErr := s.withRoot(func(root *storeRoot) error {
 			if _, removeErr := moveToStagingAndRemove(root, rel, stagedLayerClearPrefix); removeErr != nil {
 				return removeErr
 			}
-			if _, mkdirErr := root.makeWritableFolder(instance, gen.current); mkdirErr != nil {
-				return mkdirErr
-			}
-			cleared = true
-			return nil
-		})
+			var mkdirErr error
+			layerPath, mkdirErr = root.makeWritableFolder(instance, gen.current)
+			return mkdirErr
+		}); rootErr != nil {
+			return rootErr
+		}
+		// Apply the cap outside withRoot so no store FD is held across state RPCs.
+		if capErr := s.applyFolderCap(ctx, engine, layerPath, instance, "", storageMiB); capErr != nil {
+			return capErr
+		}
+		cleared = true
+		return nil
 	})
 	if err != nil {
 		return container.ClearAnswer{}, err

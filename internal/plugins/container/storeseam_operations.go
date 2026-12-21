@@ -96,6 +96,28 @@ type StoreDetail interface {
 	InstanceStoreDetail(ctx context.Context, instance string) (StoreInstanceDetail, error)
 }
 
+// StorageUsageFinding reports one capped writable layer or persistent volume
+// whose kernel quota usage has reached its hard limit. Volume is empty for a
+// container's writable layer.
+type StorageUsageFinding struct {
+	Instance   string
+	Volume     string
+	UsedBytes  uint64
+	LimitBytes uint64
+}
+
+// StoreUsageChecker is what the doctor check container-storage-usage asks of
+// the store. A Store the factory built MAY also implement it: stores with no
+// folder or quota tracking of their own omit it cleanly.
+type StoreUsageChecker interface {
+	// CheckStorageUsage returns capped writable layers and volumes whose
+	// kernel quota usage has reached their hard limit. When project quota
+	// enforcement is inactive on the store's filesystem it returns nil, nil.
+	// It MUST change nothing, because doctor only reads. Safe for concurrent
+	// use.
+	CheckStorageUsage() ([]StorageUsageFinding, error)
+}
+
 // ImageState is the state of one row of the image listing. Zero is
 // ImageStateUnspecified, which no row carries.
 type ImageState uint8

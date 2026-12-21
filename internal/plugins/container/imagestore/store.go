@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diskspace"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/paths"
+	"github.com/ze-software/ze/internal/core/projquota"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/plugins/container"
@@ -27,10 +28,11 @@ import (
 // The store and the image commands must agree on the seam. Compile-time
 // checks, so a drift fails the build rather than refusing every command.
 var (
-	_ container.Store           = (*Store)(nil)
-	_ container.ImageOperations = (*Store)(nil)
-	_ container.StoreChecker    = (*Store)(nil)
-	_ container.StoreDetail     = (*Store)(nil)
+	_ container.Store             = (*Store)(nil)
+	_ container.ImageOperations   = (*Store)(nil)
+	_ container.StoreChecker      = (*Store)(nil)
+	_ container.StoreDetail       = (*Store)(nil)
+	_ container.StoreUsageChecker = (*Store)(nil)
 )
 
 // storeLog is the store's logger. It reports what no caller is waiting for:
@@ -43,9 +45,10 @@ var storeLog = slogutil.LazyLogger("container.store")
 // staging emptied at start, the fetch on one worker with its queue, its kept
 // blobs and its free-space rule, layer application, publication by one rename
 // and the binding of the reference, the image listing with fetches in flight,
-// failed fetches and previous generations, resolve with uncapped volumes,
-// image update and rollback, layer retention and clear, image and volume
-// deletion, volume listing, and store totals (with caps not yet enforced).
+// failed fetches and previous generations, resolve with capped writable
+// layers and volumes when project quotas are enforced, image update and
+// rollback, layer retention and clear, image and volume deletion, volume
+// listing, and store totals (with live quota enforcement reporting).
 //
 // No handle is kept between operations: each opens the store root, checks
 // it, and closes it, so a store root that changed mode or owner while Ze ran
@@ -88,6 +91,10 @@ type Store struct {
 	// the run: emptying it later would remove the work of a fetch in flight.
 	mu       sync.Mutex
 	prepared bool
+	// quota holds the ext4 project-quota callbacks; quotaMu serializes
+	// allocation against meta/container/project-id within one process.
+	quota   quotaOps
+	quotaMu sync.Mutex
 	// heldMu guards held, the digest each container holds from its Hold to
 	// its release, by container name.
 	heldMu sync.Mutex
@@ -113,6 +120,7 @@ func openStore(dataDir string, notices container.StoreNotices) *Store {
 		clientConfig:  engineClientConfig,
 		space:         diskspace.Stat,
 		checkWritable: checkStoreWritable,
+		quota:         realQuotaOps(),
 		answerWait:    fetchAnswerWaitDefault,
 		largestImage:  0,
 	}
@@ -402,12 +410,13 @@ func (s *Store) InstanceStoreDetail(ctx context.Context, instance string) (conta
 		maps.Copy(configured, inst.volumes)
 	}
 	err = s.withRoot(func(root *storeRoot) error {
+		enforced := s.quota.probe(s.path).State == projquota.StateEnforced
 		digestNames, dErr := readSubdirNames(root, filepath.Join(layersFolder, instance))
 		if dErr != nil {
 			return dErr
 		}
 		for _, name := range digestNames {
-			used, sizeErr := dirSize(root, filepath.Join(layersFolder, instance, name))
+			used, sizeErr := s.folderUsage(root, filepath.Join(layersFolder, instance, name), enforced)
 			if sizeErr != nil {
 				return sizeErr
 			}
@@ -418,7 +427,7 @@ func (s *Store) InstanceStoreDetail(ctx context.Context, instance string) (conta
 			return vErr
 		}
 		for _, vol := range volNames {
-			used, sizeErr := dirSize(root, filepath.Join(volumesFolder, instance, vol))
+			used, sizeErr := s.folderUsage(root, filepath.Join(volumesFolder, instance, vol), enforced)
 			if sizeErr != nil {
 				return sizeErr
 			}
