@@ -18,7 +18,7 @@ import (
 // positional slots depend on the modules that augment it. The owner module
 // supplies its own children first, followed by the augments
 // (docs/architecture/config/syntax.md, "Child order"). The reviewed table
-// depends on ze_cos for the ethernet, dummy, veth, and bridge augments, on
+// depends on ze_cos for the ethernet, dummy, veth, bridge, and bond augments, on
 // ze_bgp for the filter plugins that augment policy match, and on ze_lg for
 // environment/looking-glass/server.
 
@@ -70,6 +70,21 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 			"slot. Refused: an old line such as server main true 127.0.0.1; " +
 			"now gives the TLS flag to ip and the IP address to port. " +
 			"No repository config uses this positional line",
+	},
+	"interface/bond": {
+		slots: "member mode hash-policy min-links primary primary-reselect fail-over-mac " +
+			"miimon up-delay down-delay -> member mode hash-policy min-links primary " +
+			"primary-reselect fail-over-mac miimon up-delay down-delay last:class-of-service",
+		reason: "The CoS augment appends class-of-service after bond's own children, so it " +
+			"is now the last child, where name order ended on unit (a list that holds no " +
+			"inline value). The ten plain slots are the same in both orders. Refused under " +
+			"name order and accepted by the parser now: a bracket at any position, which " +
+			"goes to class-of-service as one string and never to member (bond bond0 " +
+			"[ eth1 eth2 ]; sets class-of-service to \"[ eth1 eth2 ]\"). An eleventh plain " +
+			"value lands on lacp, a container, and is refused in both orders. The list " +
+			"arrived on 2026-12-21, after definition order became the rule, and a census of " +
+			"2026-12-21 over test/, examples/, docs/, etc/, website/ and internal/ found no " +
+			"config writing a positional one-line bond entry",
 	},
 	"interface/bridge": {
 		slots: "stp member class-of-service description disable -> " +
