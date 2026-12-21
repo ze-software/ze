@@ -5,8 +5,8 @@
     "internal/plugins/isis/protocol_rfc1195_test.go::TestRFC1195ISHRejectsCorruptionAndWrongCircuit": "fc999353e8eb0648",
     "internal/plugins/isis/protocol_rfc1195_test.go::TestRFC1195ISHTransmitReceive": "fc999353e8eb0648",
     "internal/plugins/isis/rfc1195_ish_absence_test.go::TestRFC1195NeighborWithoutISHStillFormsAdjacency": "8ea8b9887f136473",
-    "internal/plugins/isis/rfc1195_ish_auth_test.go::TestRFC1195ISHConfiguredPassword": "53ff993953928049",
-    "internal/plugins/isis/rfc1195_ish_auth_test.go::TestRFC1195ISHWrongPassword": "53ff993953928049",
+    "internal/plugins/isis/rfc1195_ish_auth_test.go::TestRFC1195ISHConfiguredPassword": "2f5e6c5bdb42332d",
+    "internal/plugins/isis/rfc1195_ish_auth_test.go::TestRFC1195ISHWrongPassword": "2f5e6c5bdb42332d",
     "internal/plugins/isis/transport/rfc1195_ish_integration_linux_test.go::TestRFC1195ISHVethTransport": "0da9810d21b54425"
   },
   "units": {

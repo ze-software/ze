@@ -3,7 +3,7 @@
   "requirement_sha": "20f1181f038af66e",
   "tests": {
     "internal/plugins/flowexport/sflow/sflow_v5_flow_sampling_test.go::TestSFlowV5SamplingRateIsTheSourceRate": "c09c030ae4130286",
-    "internal/plugins/flowexport/sflow/sflow_v5_flow_test.go::TestSFlowFlowSample": "04a6429d51d8509d"
+    "internal/plugins/flowexport/sflow/sflow_v5_flow_test.go::TestSFlowFlowSample": "6589b140807fbfef"
   },
   "units": {
     "internal/plugins/flowexport/sflow/sflow_v5_flow_sampling_test.go::TestSFlowV5SamplingRateIsTheSourceRate": "d5f654b00eeeb44f",

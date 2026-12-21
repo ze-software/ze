@@ -4,8 +4,8 @@
   "tests": {
     "internal/plugins/isis/rfc1195_auth_test.go::TestRFC1195PDUClassRefusedUnderOtherScopes": "a9a6dbe2e81ed00b",
     "internal/plugins/isis/rfc1195_auth_test.go::TestRFC1195PDUClassSignedWithItsScope": "a9a6dbe2e81ed00b",
-    "internal/plugins/isis/rfc1195_ish_scope_test.go::TestRFC1195ISHCarriesPerLinkPassword": "da65f8d64c204d56",
-    "internal/plugins/isis/rfc1195_ish_scope_test.go::TestRFC1195ISHRefusesAreaAndDomainPasswords": "da65f8d64c204d56"
+    "internal/plugins/isis/rfc1195_ish_scope_test.go::TestRFC1195ISHCarriesPerLinkPassword": "aadaf9063dd6fd4a",
+    "internal/plugins/isis/rfc1195_ish_scope_test.go::TestRFC1195ISHRefusesAreaAndDomainPasswords": "aadaf9063dd6fd4a"
   },
   "units": {
     "internal/plugins/isis/rfc1195_auth_test.go::TestRFC1195PDUClassRefusedUnderOtherScopes": "d9d53879b7018d37",

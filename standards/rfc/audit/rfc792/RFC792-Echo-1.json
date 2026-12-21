@@ -2,8 +2,8 @@
   "note": "Re-judged 2026-10-30 (independent auditor) after the user-namespace conversion (d8427e4380): the TestGatewayICMPEchoReply unit gained only `if !userns.Enter(t) { return }` as its first statement and its build tag moved from integration&&linux to linux. userns.Enter (internal/test/userns/userns_linux.go) re-runs the one named test in a fresh user+net+mount namespace and returns false to the parent only when the child reported PASS or SKIP; a failing child, a non-zero exit, or a child that ran nothing calls t.Fatalf, so every assertion below the guard still fails the test when the behaviour breaks. Body otherwise byte-identical. RFC 792 Echo: \"0 for echo reply message.\" Fresh judgement: the stack reply to Ze's installed gateway address must carry Type 0 (answer[0] != 0 fails); TestRFC792EchoRequestType (unchanged) pins Type 8/0 for Ze's own probes and its negative refuses a Type 8 as reply. Enforced.",
   "requirement_sha": "6fa3c0bc857d4be0",
   "tests": {
-    "internal/core/probe/icmp_test.go::TestRFC792EchoRequestType": "e4aad773ce5cac19",
-    "internal/core/probe/icmp_test.go::TestRFC792EchoRequestType#2": "e4aad773ce5cac19",
+    "internal/core/probe/icmp_test.go::TestRFC792EchoRequestType": "1ffa9e977b9e7931",
+    "internal/core/probe/icmp_test.go::TestRFC792EchoRequestType#2": "1ffa9e977b9e7931",
     "internal/plugins/vrrp/rfc792_gateway_icmp_integration_linux_test.go::TestGatewayICMPEchoReply": "15d38c7c333b951a"
   },
   "units": {
