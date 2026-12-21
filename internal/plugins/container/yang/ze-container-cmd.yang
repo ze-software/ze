@@ -11,6 +11,12 @@ module ze-container-cmd {
          plugin's package as proxies to the plugin's process. Every package of
          the plugin adds the commands it realizes to this module.";
 
+    revision 2026-12-21 {
+        description "The id leaf of delete container session id is a string holding a decimal
+number, as every identifier in a command is; it accepts the ids it accepted as a
+uint32.";
+    }
+
     revision 2026-12-20 {
         description "Add show container log (with optional lines and after leaves),
 monitor container log, request container shell name, show container session list,
@@ -478,11 +484,19 @@ with ze show container session list.";
                     ze:help "Close the shell session with the given id.";
 
                     leaf id {
-                        type uint32 {
-                            range "1..4294967295";
+                        // Identifiers are string-typed (grammar rule R8 in
+                        // ai/rules/cli.md, checked by internal/component/command/grammar
+                        // checker.go). The pattern refuses a word and 0, and accepts
+                        // leading zeros as the number did. A ten-digit value above
+                        // 4294967295 matches it, and answerDeleteSession
+                        // (shell_sessions.go) refuses that value.
+                        type string {
+                            pattern '0*[1-9][0-9]{0,9}' {
+                                error-message "id is a decimal number from 1 to 4294967295: Ze numbers shell sessions from 1. Give the id of a row ze show container session list prints.";
+                            }
                         }
                         mandatory true;
-                        description "Numeric identifier of an open shell session, as shown by
+                        description "Identifier of an open shell session, a decimal number as shown by
 show container session list.";
                         ze:help "Identifier of the shell session to close.";
                     }
