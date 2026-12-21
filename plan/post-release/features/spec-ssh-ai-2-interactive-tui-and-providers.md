@@ -9,7 +9,7 @@
 | Release reason | Post-release opt-in capability (`ze_ai` compile-out gate) extending Spec 1 with multi-turn chat, native cloud providers, and RBAC/audit polish. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 2/5 |
+| Phase | 3/5 |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
