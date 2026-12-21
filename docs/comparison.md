@@ -714,7 +714,10 @@ container.
 
 Each daemon declares what it supports in a `features:` block. Ze declares 6 keys
 (initial, bgp, ospf, isis, bfd, routing), BIRD declares 10, and FRR declares 19. FRR
-covers EVPN, MPLS, SR, SRv6, VRF, VXLAN, VLAN, LAG and STP. Ze declares none of them.
+covers EVPN, MPLS, SR, SRv6, VRF, VXLAN, VLAN, LAG and STP. Ze declares none of them
+in `deploy/netlab/ze.yml` (Ze has a Linux kernel bond/LACP backend implemented with
+unit tests and config-validation coverage, while QEMU kernel runtime validation and
+VPP bond support remain pending).
 IS-IS is the one place where the ze daemon declares a protocol the BIRD daemon does
 not.
 
@@ -723,6 +726,7 @@ validated against netlab's own integration tests, because a live lab was never s
 here. Ze's artifacts are in this repository at `deploy/netlab/` and are not upstream
 yet.
 <!-- source: deploy/netlab/ze.yml -- features, daemon_config -->
+<!-- source: internal/plugins/iface/netlink/bond_linux.go -- CreateBond, UpdateBond, BondAddMember, BondDelMember -->
 <!-- source: netlab 26.08 (Python package netsim, __init__.py __version__) -- netsim/daemons/bird.yml features and clab.sw_version 2.19.1; netsim/devices/frr.yml features and clab.image; netsim/devices/openbsd.yml clab.image -->
 
 **Update groups:** Ze automatically groups peers by encoding context (ContextID) and builds each UPDATE once per group, fanning out the wire bytes to all members. No configuration needed. FRR requires explicit peer-group assignment for update group optimization. BIRD batches updates in its write loop but does not have a cross-peer build-sharing mechanism.
@@ -829,7 +833,7 @@ E-Inter-Area-Prefix, the three OSPFv3 Segment Routing rides on.
 **Ze** is an open-source network operating system and the successor to ExaBGP. It runs as a
 daemon on any Linux (systemd or any process manager) or as a dedicated appliance image built
 with gokrazy for purpose-built hardware -- same binary, same config. It speaks BGP, manages
-network interfaces (ethernet, bridge, VLAN, tunnels, WireGuard, DHCP), installs routes into
+network interfaces (ethernet, bridge, VLAN, tunnels, WireGuard, DHCP, and Linux kernel bond/LACP pending QEMU runtime validation and VPP support), installs routes into
 the kernel FIB or VPP data plane (recursive next-hop resolution, ECMP nexthop groups, route type/metric/table, MPLS label push/swap/pop from BGP labeled unicast, SRv6), and serves a config editor over SSH and a web UI. A plugin
 architecture with YANG-modeled schemas allows extending the engine without modifying it.
 Lazy-parsed wire format and pool-based attribute deduplication reduce memory overhead; when
@@ -842,6 +846,7 @@ JSON logging. The web UI automatically enriches displayed values using YANG-decl
 (e.g., AS numbers annotated with organization names via Team Cymru DNS). External process
 plugins extend policy further via the JSON event and text command protocol.
 <!-- source: internal/component/bgp/wireu/wire_update.go -- lazy-parsed WireUpdate -->
+<!-- source: internal/plugins/iface/netlink/bond_linux.go -- CreateBond, UpdateBond, BondAddMember, BondDelMember -->
 <!-- source: internal/component/bgp/attrpool/pool.go -- pool-based attribute dedup -->
 <!-- source: internal/core/bgp/context/registry.go -- ContextID encoding context matching -->
 <!-- source: internal/component/bgp/plugins/rpki/register.go -- RPKI validation plugin -->

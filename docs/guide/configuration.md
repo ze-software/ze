@@ -3314,6 +3314,7 @@ config entry and the physical (or virtual) hardware.
 | `ethernet` | Physical ethernet interface | Yes |
 | `veth` | Virtual ethernet pair | Yes |
 | `bridge` | Bridge interface | Yes |
+| `bond` | Link aggregation / LACP bond interface (kernel backend implemented, QEMU proof and VPP pending) | No |
 | `dummy` | Virtual dummy interface | No |
 | `loopback` | Loopback (container, no key) | No |
 
@@ -3538,7 +3539,7 @@ discovered OS interfaces when editing config interactively.
 
 ### Interface Offload and Steering
 
-L2 interfaces (ethernet, dummy, veth, bridge) support an `offload` container with
+L2 interfaces (ethernet, dummy, veth, bridge, bond) support an `offload` container with
 boolean leaves for hardware offload and software packet steering features. Each leaf
 uses three-state semantics: `true` enables, `false` disables, absent preserves the OS
 default (no kernel call is made).
@@ -3577,6 +3578,96 @@ interface {
 
 Tunnel, wireguard, and PPPoE interfaces do not support offloads (the `offload` container
 is part of the `interface-l2` YANG grouping, not `interface-common`).
+
+### Bond Interfaces (Link Aggregation and LACP)
+
+Define link aggregation interfaces under `interface bond <name>`. The Linux
+kernel backend, verification rules, reload logic, doctor checks, and Prometheus
+gauges are implemented with unit tests and
+`test/plugin/iface-bond-member-refused.ci`. QEMU runtime verification on the
+rebuilt runtime kernel with `CONFIG_BONDING=y` remains pending, and VPP bond
+support (`backend vpp`) is planned after the first release and is not
+implemented yet.
+<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- list bond -->
+<!-- source: internal/plugins/iface/netlink/bond_linux.go -- CreateBond, UpdateBond, BondAddMember, BondDelMember -->
+
+```ze
+interface {
+    ethernet eth0 {
+        mac {
+            match 02:00:5e:10:00:01;
+        }
+    }
+    ethernet eth1 {
+        mac {
+            match 02:00:5e:10:00:02;
+        }
+    }
+    bond bond0 {
+        member [ eth0 eth1 ];
+        mode 802.3ad;
+        hash-policy layer2+3;
+        min-links 1;
+        miimon 100;
+        up-delay 0;
+        down-delay 0;
+        lacp {
+            rate fast;
+            mode active;
+            system-priority 32768;
+            select stable;
+        }
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.1/24 ];
+            }
+        }
+    }
+}
+```
+<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- list bond, container lacp -->
+
+Available modes are `802.3ad` (default), `active-backup`, `balance-xor`,
+`broadcast`, and `balance-rr`. Use `hash-policy` only with `802.3ad` or
+`balance-xor`. Use the `lacp` container only with `802.3ad`. Use `primary` and
+`primary-reselect` only with `active-backup`, and list the `primary` interface
+in `member`. The kernel-only `fail-over-mac` leaf accepts `none` (default),
+`active`, or `follow`. The `miimon` interval defaults to `100` milliseconds,
+and `up-delay` and `down-delay` must be multiples of `miimon` when `miimon` is
+greater than `0`.
+<!-- source: internal/component/iface/config_bond_verify.go -- verifyBondModeLeaves, verifyBondNumericBounds -->
+
+Configure VLAN units, bridge membership, VRRP groups, class-of-service
+profiles, QoS maps, and DHCP on the bond rather than on its enslaved members.
+Ze creates bonds before bridges during apply so a bridge can list a bond in
+`member`. On an enslaved Ethernet entry, Ze refuses `mtu`, `mac address`, and
+any `unit` configuration, while allowing `mac match` and `os-name` hardware
+selectors. Each member must be an Ethernet interface and can belong to only one
+bond or bridge at a time.
+<!-- source: internal/component/iface/config_bond_verify.go -- verifyBondMembers, verifyBondMemberOptions -->
+<!-- source: internal/plugins/cos/yang/ze-cos-conf.yang -- bond and bond/unit augments -->
+<!-- source: internal/plugins/vrrp/yang/ze-vrrp-conf.yang -- bond/unit/ipv4 and bond/unit/ipv6 augments -->
+<!-- source: internal/component/iface/config_apply.go -- applyConfigPass bond creation before bridges -->
+
+On the Linux kernel backend, changing `hash-policy`, `min-links`,
+`lacp system-priority`, `primary`, `primary-reselect`, `miimon`, `up-delay`, or
+`down-delay` updates the bond live. Changing `lacp rate`, `lacp mode`, or
+`lacp select` sets the bond admin-down and back up while keeping members
+enslaved. Changing `mode` or `fail-over-mac` releases members, sets the bond
+admin-down, updates the bond, and re-enslaves members. Moving a member between
+two bonds or between a bridge and a bond in one commit releases the old
+membership before enslaving the member to the new aggregator.
+<!-- source: internal/component/iface/config_bond_apply.go -- classifyBondSpecReload, releaseRemovedAggregatorMembers, runBondIfDownReload, runBondNoSlavesReload -->
+
+Inspect live bond state and health with:
+
+```
+ze show interface bond0
+ze show interface | limit type bond
+ze doctor
+```
+<!-- source: internal/component/iface/show_interface.go -- ShowInterfaceCommand, NewShowInterfaceQuery -->
+<!-- source: internal/component/iface/doctor_bond.go -- bondDoctorCheck -->
 
 ### Backend Capability Errors
 

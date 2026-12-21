@@ -1174,7 +1174,7 @@ address; neither zero nor an address lookup substitutes a different peer.
 | `ze-update:system-firmware-apply` | `handleFirmwareApply` in `firmware.go` | `{"applied-version": "...", "status": "restarting"}` |
 | `ze-update:system-firmware-restart` | `handleFirmwareRestart` in `firmware.go` | `{"status": "restarting"}` |
 | `ze-update:system-firmware-rollback` | `handleFirmwareRollback` in `firmware.go` | `{"status": "rolling back"}` |
-| `ze-iface:show-interface` (no args) | `handleShowInterface` in `internal/component/iface/cmd/show_interface.go` | JSON array of `InterfaceInfo`. A stray token is refused with the usage text: every subcommand below has its own wire method |
+| `ze-iface:show-interface` (no args) | `handleShowInterface` in `internal/component/iface/cmd/show_interface.go` | JSON array of `InterfaceInfo` (including optional `bond` object and `members` array for bond links, described below). A stray token is refused with the usage text: every subcommand below has its own wire method |
 | `ze-iface:show-interface-brief` | `handleShowInterfaceBrief` in `internal/component/iface/cmd/show_interface.go` | `{"interfaces": [{name, state, mtu, address?}], "count": N}` |
 | `ze-iface:show-interface-type` (args: `<type>`) | `handleShowInterfaceType` in `internal/component/iface/cmd/show_interface.go` | `{"interfaces": [InterfaceInfo]}` for that type. A type Ze knows that no interface has answers an empty list; a word that is neither a known type nor the link type of a listed interface is refused, and the refusal lists both sets |
 | `ze-iface:show-interface-errors` | `handleShowInterfaceErrors` in `internal/component/iface/cmd/show_interface.go` | `{"interfaces": [{name, rx-errors, rx-dropped, tx-errors, tx-dropped}]}`, only the links with a non-zero counter |
@@ -1207,6 +1207,38 @@ filter. Return a non-nil empty slice when empty.
 <!-- source: internal/component/bgp/plugins/bmp/cmd_show.go -- ForwardToPlugin proxy -->
 <!-- source: internal/component/bgp/plugins/rr/cmd_show.go -- ForwardToPlugin proxy -->
 <!-- source: internal/component/cmd/show/yang/ze-cli-show-cmd.yang -- top-level warnings / errors containers -->
+
+### Bond JSON shape (`show interface`)
+
+When `InterfaceInfo` describes a bond link, it includes an optional `bond`
+object (`omitempty`). All keys use lowercase kebab-case matching `BondInfo` and
+`BondMemberInfo`.
+
+| Field | JSON type | Notes |
+|-------|-----------|-------|
+| `bond.mode` | string | Aggregation mode (`802.3ad`, `active-backup`, `balance-xor`, `broadcast`, `balance-rr`) |
+| `bond.hash-policy` | string | Transmit hash policy (`omitempty`) |
+| `bond.min-links` | uint16 | Minimum active members (`omitempty`) |
+| `bond.lacp-rate` | string | `slow` or `fast` (`omitempty`) |
+| `bond.lacp-mode` | string | `active` or `passive` (`omitempty`) |
+| `bond.system-priority` | uint16 | LACP actor system priority (`omitempty`) |
+| `bond.lacp-select` | string | `stable`, `bandwidth`, or `count` (`omitempty`) |
+| `bond.primary` | string | Resolved primary member name (`omitempty`) |
+| `bond.aggregator-id` | uint16 | Active 802.3ad aggregator ID (`omitempty`) |
+| `bond.actor-key` | uint16 | Actor operational key (`omitempty`) |
+| `bond.partner-key` | uint16 | Partner operational key (`omitempty`) |
+| `bond.partner-mac` | string | Partner system MAC address (`omitempty`) |
+| `bond.members` | array | Per-member objects (`omitempty`) |
+
+Each object in `bond.members` carries: `name`, `state`, `mii-status`,
+`link-failures`, `permanent-mac-address`, `aggregator-id`, `actor-system-id`,
+`partner-system-id`, `actor-key`, `partner-key`, `actor-state`,
+`partner-state`, `lacpdu-rx`, and `lacpdu-tx`. The optional `lacpdu-rx` and
+`lacpdu-tx` counters are omitted when the backend does not expose per-member
+packet counters (for example, Linux rtnetlink).
+<!-- source: internal/component/iface/iface.go -- InterfaceInfo.Bond -->
+<!-- source: internal/component/iface/bond.go -- BondInfo, BondMemberInfo -->
+<!-- source: internal/component/iface/show_interface.go -- showInterfaceEnvelope -->
 
 ### Issue JSON shape
 

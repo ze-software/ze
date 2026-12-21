@@ -916,6 +916,42 @@ interface {
 
 Route-based IPsec. The `if-id` must match the IPsec SA's interface ID.
 
+### Bond Interfaces
+
+Configure link aggregation and IEEE 802.3ad LACP interfaces under
+`interface bond <name>` (`ze:os "linux"`, `ze:backend "kernel vpp"`). The Linux
+kernel backend is implemented with unit tests and
+`test/plugin/iface-bond-member-refused.ci`. QEMU runtime verification on the
+rebuilt runtime kernel with `CONFIG_BONDING=y` remains pending, and VPP bond
+support is planned post-release and is not implemented yet.
+<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- list bond -->
+
+| Leaf / container | Type / values | Default | Backend |
+|---|---|---|---|
+| `name` | `string` (1..15 chars, no `/`, space, or `..`) | required key | `kernel vpp` |
+| `member` | `leaf-list string` (`configured-interface`, Ethernet only) | empty | `kernel vpp` |
+| `mode` | `802.3ad`, `active-backup`, `balance-xor`, `broadcast`, `balance-rr` | `802.3ad` | `kernel vpp` |
+| `hash-policy` | `layer2`, `layer2+3`, `layer3+4`, `encap2+3`, `encap3+4`, `vlan+srcmac` | `layer2+3` | `kernel vpp` (VPP refuses `encap2+3`, `encap3+4`, `vlan+srcmac` at verify) |
+| `min-links` | `uint16` (`<= len(member)` when members exist) | `0` | `kernel` |
+| `primary` | `string` (`configured-interface`, must be in `member`, `active-backup` only) | unset | `kernel` |
+| `primary-reselect` | `always`, `better`, `failure` (`active-backup` only) | `always` | `kernel` |
+| `fail-over-mac` | `none`, `active`, `follow` | `none` | `kernel` |
+| `miimon` | `uint32` (ms, `0` disables MII polling) | `100` | `kernel` |
+| `up-delay` | `uint32` (ms, multiple of `miimon` when `miimon > 0`) | `0` | `kernel` |
+| `down-delay` | `uint32` (ms, multiple of `miimon` when `miimon > 0`) | `0` | `kernel` |
+| `lacp/rate` | `slow` (30 s), `fast` (1 s) (`802.3ad` only) | `slow` | `kernel vpp` |
+| `lacp/mode` | `active`, `passive` (`802.3ad` only) | `active` | `kernel vpp` |
+| `lacp/system-priority` | `uint16` (`1..65535`, `802.3ad` only) | `65535` | `kernel` |
+| `lacp/select` | `stable`, `bandwidth`, `count` (`802.3ad` only) | `stable` | `kernel` |
+
+`list bond` also includes `interface-l2` (with `offload`), `interface-unit`,
+`qos-maps` on `bond/unit`, CoS augments on `bond` and `bond/unit`, and VRRP
+augments on `bond/unit/ipv4` and `bond/unit/ipv6`.
+<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- list bond, qos-maps augment on bond/unit -->
+<!-- source: internal/component/iface/config_bond_verify.go -- verifyBonds, verifyBondVPPHashPolicy, verifyBondNumericBounds -->
+<!-- source: internal/plugins/cos/yang/ze-cos-conf.yang -- bond and bond/unit augments -->
+<!-- source: internal/plugins/vrrp/yang/ze-vrrp-conf.yang -- bond/unit/ipv4 and bond/unit/ipv6 augments -->
+
 ### IPv6 Router Advertisements
 
 Ze sends Router Advertisements (RFC 4861) on an interface unit, which is the

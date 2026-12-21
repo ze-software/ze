@@ -306,6 +306,8 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_iface_ra_sent_total` | CounterVec | interface | iface-ra |
 | `ze_iface_ra_solicited_total` | CounterVec | interface | iface-ra |
 | `ze_iface_delegated_prefixes_held` | GaugeVec | name | iface (delegated-prefix table) |
+| `ze_interface_bond_members_active` | GaugeVec | name, mode | iface (rate tracker): active members in a bond interface <!-- source: internal/component/iface/rate.go -- bindMetricsRegistry, updateBondMetrics --> |
+| `ze_interface_bond_members_configured` | GaugeVec | name, mode | iface (rate tracker): configured members in a bond interface <!-- source: internal/component/iface/rate.go -- bindMetricsRegistry, updateBondMetrics --> |
 | `ze_pppoe_client_renegotiations_total` | CounterVec | name | l2tp-pppoe-client |
 | `ze_pppoe_client_ipv6cp_opened` | GaugeVec | name | l2tp-pppoe-client |
 | `ze_radius_unsigned_eap_discards_total` | Counter | | radius (client) |
@@ -382,6 +384,19 @@ renegotiations the client started.
 <!-- source: internal/component/l2tp/pppoeclient/metrics.go -- bindClientMetrics, recordIPv6CPOpened, countRenegotiation -->
 <!-- source: internal/component/l2tp/pppoeclient/ipv6cp_client.go -- applyIPv6CP -->
 <!-- source: internal/component/l2tp/pppoeclient/network_phase.go -- keepaliveLoop -->
+
+`ze_interface_bond_members_active{name,mode}` and
+`ze_interface_bond_members_configured{name,mode}` report active and configured
+member counts for each bond interface that returns `BondInfo`. They publish
+even when interface byte and packet `Stats` are nil. Active-member counting
+uses `bondMemberIsActive`, shared with `doctor-iface-bond-degraded`. For
+`802.3ad`, a member counts as active only when `mii-status` is `up` (when
+reported) and `actor-state` contains both `collecting` and `distributing`. Configured counts
+come from the last applied interface configuration (or from live `members` when
+no config entry is recorded). When a bond changes `mode` or is removed,
+`cleanStaleBondMetrics` deletes the stale `(name, mode)` series.
+<!-- source: internal/component/iface/rate.go -- recordBondConfiguredCounts, rateTracker.collect, updateBondMetrics, cleanStaleBondMetrics -->
+<!-- source: internal/component/iface/doctor_bond.go -- bondMemberIsActive -->
 
 The LAN resolver's `ze_dns_resolver_queries_total` counts answered queries
 only: a query dropped by the rate or the outstanding bound gets no reply and
