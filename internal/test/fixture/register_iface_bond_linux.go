@@ -1,7 +1,7 @@
 //go:build linux
 
 // Design: docs/architecture/iface/management.md -- bond and LACP functional fixture registration
-// Related: iface_bond_helpers_linux.go -- shared pure-netlink helpers and daemon lifecycle
+// Related: iface_bond_helpers_linux.go -- shared kernel-link helpers and daemon lifecycle
 // Related: iface_bond_fixture_linux.go -- LACP apply, MTU/MAC, min-links, member move, and reload drivers
 // Related: iface_bond_dhcp_linux.go -- bond composition driver with in-process DHCPv4 DORA responder
 

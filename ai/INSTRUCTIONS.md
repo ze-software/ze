@@ -129,13 +129,13 @@ Ze is a **Network OS** in Go with its own BGP implementation and interface confi
 **Components** (`internal/component/`) are independent unless they explicitly depend on each other; `config`, `command`, and `plugin` are infrastructure components nearly everything uses.
 
 <!-- BEGIN GENERATED: arch-components (internal/le/repo/archmap.Update; ./le repo arch-map update) -->
-47 directories under `internal/component/`:
+48 directories under `internal/component/`:
 
-aaa, aihelp, api, authz, bfd, bgp, cli, cmd, command, config, debug, doctor,
-engine, firewall, gnmi, gokrazy, gtsm, host, hub, iface, ike, kernelcap, l2tp,
-lg, managed, mcp, mpls, mtu, ping, pki, plugin, policy, radius, resolve, ssh,
-storage, support, sysctl, sysrib, tacacs, telemetry, traceroute, traffic,
-trafficfeature, trafficstat, vpp, web
+aaa, ai, aihelp, api, authz, bfd, bgp, cli, cmd, command, config, debug,
+doctor, engine, firewall, gnmi, gokrazy, gtsm, host, hub, iface, ike,
+kernelcap, l2tp, lg, managed, mcp, mpls, mtu, ping, pki, plugin, policy,
+radius, resolve, ssh, storage, support, sysctl, sysrib, tacacs, telemetry,
+traceroute, traffic, trafficfeature, trafficstat, vpp, web
 <!-- END GENERATED: arch-components -->
 
 **System plugins** (`internal/plugins/`) handle domain policy outside the BGP engine: DHCP, NTP, sysctl, static routes, firewall lowering, TFTP/image servers, and CLI verb providers (`*-cmd`). Communication: JSON events down, text commands up.

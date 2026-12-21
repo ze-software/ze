@@ -19,10 +19,13 @@ import (
 // sectorBytes is the logical sector gok writes the GPT with.
 const sectorBytes = gptfixture.SectorBytes
 
+// permFirstLBA is the first sector of the fourth partition writeGPTImage writes.
+const permFirstLBA = 2048
+
 // writeGPTImage writes a sparse image with a valid GPT of four partitions,
-// the fourth of type permType from firstLBA to lastLBA, and the backup copy
+// the fourth of type permType from permFirstLBA to lastLBA, and the backup copy
 // after it, as gok lays the image out.
-func writeGPTImage(t *testing.T, firstLBA, lastLBA uint64, permType []byte) string {
+func writeGPTImage(t *testing.T, lastLBA uint64, permType []byte) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "image.img")
 	file, err := os.Create(path)
@@ -34,7 +37,7 @@ func writeGPTImage(t *testing.T, firstLBA, lastLBA uint64, permType []byte) stri
 		{Type: gptfixture.TypeEFISystem, First: 40, Last: 47},
 		{Type: gptfixture.TypeLinuxRootAMD64, First: 48, Last: 55},
 		{Type: gptfixture.TypeLinuxFilesystem, First: 56, Last: 63},
-		{First: firstLBA, Last: lastLBA},
+		{First: permFirstLBA, Last: lastLBA},
 	}}
 	copy(layout.Partitions[3].Type[:], permType)
 	// The last usable sector is lastLBA, then 32 sectors of backup entries
@@ -54,7 +57,7 @@ func writeGPTImage(t *testing.T, firstLBA, lastLBA uint64, permType []byte) stri
 // PREVENTS: formatting at a constant offset that a changed layout moves,
 // which would overwrite the root file system.
 func TestPermPartitionIsReadFromTheGPT(t *testing.T) {
-	image := writeGPTImage(t, 2048, 4095, linuxDataTypeGUID)
+	image := writeGPTImage(t, 4095, linuxDataTypeGUID)
 	span, err := permPartition(image)
 	if err != nil {
 		t.Fatalf("permPartition: %v", err)
@@ -65,11 +68,11 @@ func TestPermPartitionIsReadFromTheGPT(t *testing.T) {
 
 	// A used fourth entry of another type reaches permPartition's own type
 	// rule; an all-zero type is an unused entry, so partition 4 is absent.
-	other := writeGPTImage(t, 2048, 4095, gptfixture.TypeLinuxRootAMD64[:])
+	other := writeGPTImage(t, 4095, gptfixture.TypeLinuxRootAMD64[:])
 	if _, err := permPartition(other); err == nil || !strings.Contains(err.Error(), "is not a Linux file system partition") {
 		t.Errorf("permPartition on a fourth partition that is not a Linux file system = %v, want the type refusal", err)
 	}
-	unused := writeGPTImage(t, 2048, 4095, make([]byte, 16))
+	unused := writeGPTImage(t, 4095, make([]byte, 16))
 	if _, err := permPartition(unused); err == nil || !strings.Contains(err.Error(), "has no partition 4") {
 		t.Errorf("permPartition on an unused fourth entry = %v, want the missing-partition refusal", err)
 	}
@@ -120,7 +123,7 @@ func readPartitionSuperblock(t *testing.T, image string, span partitionSpan) ext
 // sparse copy expanding to fill the partition size on disk.
 func TestFormatPermGivesTheApplianceFormat(t *testing.T) {
 	requireHostE2fsTools(t)
-	image := writeGPTImage(t, 2048, 2048+permPartitionSectors-1, linuxDataTypeGUID)
+	image := writeGPTImage(t, 2048+permPartitionSectors-1, linuxDataTypeGUID)
 	span, err := permPartition(image)
 	if err != nil {
 		t.Fatalf("permPartition: %v", err)
@@ -158,7 +161,7 @@ func TestFormatPermGivesTheApplianceFormat(t *testing.T) {
 // PREVENTS: an older or plain ext4 filesystem surviving in the lab image.
 func TestFormatPermFormatsAnAlreadyFormattedPartition(t *testing.T) {
 	mkfs, _, _ := requireHostE2fsTools(t)
-	image := writeGPTImage(t, 2048, 2048+permPartitionSectors-1, linuxDataTypeGUID)
+	image := writeGPTImage(t, 2048+permPartitionSectors-1, linuxDataTypeGUID)
 	span, err := permPartition(image)
 	if err != nil {
 		t.Fatalf("permPartition: %v", err)
@@ -223,7 +226,7 @@ func TestFormatPermRefusesAResultWithoutAProperty(t *testing.T) {
 		}
 	}
 
-	image := writeGPTImage(t, 2048, 2048+permPartitionSectors-1, linuxDataTypeGUID)
+	image := writeGPTImage(t, 2048+permPartitionSectors-1, linuxDataTypeGUID)
 	err := formatPerm(image)
 	if err == nil {
 		t.Fatal("formatPerm succeeded with a stub mkfs.ext4 that omits metadata_csum")
@@ -250,7 +253,7 @@ func TestFormatPermRefusesAHostWithoutE2fsck(t *testing.T) {
 		return "/nonexistent/" + name
 	}
 
-	image := writeGPTImage(t, 2048, 2048+permPartitionSectors-1, linuxDataTypeGUID)
+	image := writeGPTImage(t, 2048+permPartitionSectors-1, linuxDataTypeGUID)
 	err := formatPerm(image)
 	if err == nil {
 		t.Fatal("formatPerm succeeded without e2fsck")
@@ -270,7 +273,7 @@ func TestFormatPermRefusesAHostWithoutE2fsck(t *testing.T) {
 func TestFormatPermRoundsDownTrailingSectors(t *testing.T) {
 	requireHostE2fsTools(t)
 	// Add 6 trailing 512-byte sectors (3072 bytes), matching gok's backup GPT offset.
-	image := writeGPTImage(t, 2048, 2048+permPartitionSectors-1+6, linuxDataTypeGUID)
+	image := writeGPTImage(t, 2048+permPartitionSectors-1+6, linuxDataTypeGUID)
 	if err := formatPerm(image); err != nil {
 		t.Fatalf("formatPerm failed on trailing sectors: %v", err)
 	}

@@ -169,7 +169,10 @@ func checkVPPWireguardPlugin(ctx diagnostic.DoctorCheckContext) []diagnostic.Dia
 func checkVPPLACPPlugin(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	tree, ok := ctx.Tree.(*config.Tree)
 	// refuse-by-default: guards vppDoctorChecks -- a context holding a non-*Tree is rejected by the doctor runner
-	if !ok || tree == nil {
+	if !ok {
+		return nil
+	}
+	if tree == nil {
 		return nil
 	}
 	bonds, err := checkLACPPluginTree(tree)

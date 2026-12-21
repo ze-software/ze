@@ -37,6 +37,8 @@ var registrantParents = []string{
 // judgeChange refuses a commit whose declarations stop parsing or start
 // listing an RFC nothing accounts for, and one that registers a new plugin or
 // component no declaration names. An error is a run that could not judge.
+//
+// ze point: writing/documentation/which-document-to-update-for-each-change
 func judgeChange(change changecheck.Change) (string, error) {
 	refusals, err := judgeDeclarations(change)
 	if err != nil {

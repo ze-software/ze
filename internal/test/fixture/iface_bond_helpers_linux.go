@@ -1,6 +1,6 @@
 //go:build linux
 
-// Design: docs/architecture/iface/management.md -- shared pure-netlink helpers for bond functional fixtures
+// Design: docs/architecture/iface/management.md -- shared kernel-link helpers for bond functional fixtures
 // Related: register_iface_bond_linux.go -- fixture name registrations
 // Related: iface_bond_fixture_linux.go -- LACP apply, MTU/MAC, min-links, member move, and reload drivers
 // Related: iface_bond_dhcp_linux.go -- composition driver with in-process DHCPv4 responder

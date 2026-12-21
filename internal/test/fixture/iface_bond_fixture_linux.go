@@ -2,7 +2,7 @@
 
 // Design: docs/architecture/iface/management.md -- real-kernel bond and LACP functional test drivers
 // Related: register_iface_bond_linux.go -- fixture name registrations
-// Related: iface_bond_helpers_linux.go -- shared pure-netlink helpers and daemon lifecycle
+// Related: iface_bond_helpers_linux.go -- shared kernel-link helpers and daemon lifecycle
 
 package fixture
 

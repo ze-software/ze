@@ -64,7 +64,7 @@
 1 internal/component/bgp/plugins/rs/server_text.go
 # LOCAL_PREF and MED of a watchdog route, not AS numbers; its as-path members are read with asn.Parse.
 2 internal/component/bgp/plugins/watchdog/config.go
-1 internal/component/bgp/plugins/watchdog/server.go
+1 internal/component/bgp/plugins/watchdog/pool_request.go
 1 internal/component/bgp/policychain/external_attributes.go
 1 internal/component/bgp/policychain/sets_attribute_numbers.go
 # parseBoundedUint32 reads statement local-preference, med, aigp, and as-path-prepend count, not AS numbers.
