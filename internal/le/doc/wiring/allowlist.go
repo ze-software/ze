@@ -48,6 +48,20 @@ var wiringAllowlist = map[allowKey]bool{
 	// Until then no installer calls it, and Grow refuses a torn primary.
 	{Path: "internal/core/gptdisk/grow.go", Name: "RewritePrimaryFromBackup"}: true,
 
+	// The writer of a placed image. Its caller is the installer of
+	// plan/post-release/features/spec-onie-3-installer.md ("Placement and the
+	// run"), which removes this entry when it lands. Until then only the
+	// package's own tests write an image with it.
+	{Path: "internal/core/gptdisk/place.go", Name: "Perform"}: true,
+
+	// The plan of an update in place, and the two repairs of a partition table
+	// that a plan's record names. Their caller is the updater of
+	// plan/post-release/features/spec-onie-4-update-in-place.md, which removes
+	// these entries when it lands.
+	{Path: "internal/core/gptdisk/place.go", Name: "UpdatePlan"}:                   true,
+	{Path: "internal/core/gptdisk/place.go", Name: "TableWritePrimaryFromBackup"}:  true,
+	{Path: "internal/core/gptdisk/place.go", Name: "TableWriteFinishIntermediate"}: true,
+
 	// The first sector the gokrazy packer gives a boot partition. Its caller is
 	// the shift of plan/post-release/features/spec-onie-2-relative-partitions.md
 	// ("Run"), which removes this entry when it lands. Until then only the test

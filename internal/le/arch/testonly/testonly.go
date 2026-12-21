@@ -16,6 +16,7 @@ var Packages = [...]string{
 	"internal/component/command/commandtest",
 	"internal/le/interoplab/labtest",
 	"internal/test/ext4fixture",
+	"internal/test/gptfixture",
 	"internal/test/pluginengine",
 	"internal/test/testcond",
 }
