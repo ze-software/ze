@@ -21,15 +21,16 @@
 # transport (a rejected route installed, or an accepted one dropped).
 #
 # Flow:
-# 1. peer1 (127.0.0.1, AS 65001) sends 10.0.0.0/24 then 10.99.0.0/24, then an
+# 1. peer1 (127.0.0.1, AS 65001) sends 10.99.0.0/24 then 10.0.0.0/24, then an
 #    End-of-RIB; its import chain is [ fakefilter:judge ] (internal).
-# 2. peer2 (127.0.0.2, AS 65002) sends 10.1.0.0/24 then 10.99.0.0/24, then an
+# 2. peer2 (127.0.0.2, AS 65002) sends 10.99.0.0/24 then 10.1.0.0/24, then an
 #    End-of-RIB; its import chain is [ fakefilter-forked:judge ] (the
 #    ze-fakefilter binary, forked).
 # 3. The observer (internal/test/fixture/plugin_fixture_filter_thirdparty.go)
 #    waits for both End-of-RIBs, each counted only after the import verdicts
-#    of the UPDATEs before it, and checks bgp-rib holds exactly the two
-#    accepted routes.
+#    of the UPDATEs before it, then for each peer's last route to reach the
+#    RIB, which puts a rejected route sent before it there too if it was
+#    installed, and checks bgp-rib holds exactly the two accepted routes.
 
 # The forked binary is started through `sh -c`, which drops a variable whose
 # name is not a shell identifier, so the keys take their underscore spelling:
@@ -46,13 +47,13 @@ stdin=peer1:terminator=EOF_PEER1
 option=tcp_connections:value=1
 option=timeout:value=20s
 option=linger:value=true
-# UPDATE: ORIGIN=IGP, AS_PATH=AS_SEQ[65001], NEXT_HOP=1.1.1.1, NLRI=10.0.0.0/24
-action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
 # UPDATE: ORIGIN=IGP, AS_PATH=AS_SEQ[65001], NEXT_HOP=1.1.1.2, NLRI=10.99.0.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010102180A6300
+# UPDATE: ORIGIN=IGP, AS_PATH=AS_SEQ[65001], NEXT_HOP=1.1.1.1, NLRI=10.0.0.0/24
 # Its NEXT_HOP differs from the first UPDATE's, so the session does not
 # coalesce the two (ze.bgp.reactor.coalesce, session_coalesce.go) and each
 # route reaches fakefilter as its own UPDATE.
-action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010102180A6300
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
 # End-of-RIB (IPv4 unicast): counted only after the UPDATEs' import verdicts.
 action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 EOF_PEER1
@@ -61,11 +62,11 @@ stdin=peer2:terminator=EOF_PEER2
 option=tcp_connections:value=1
 option=timeout:value=20s
 option=linger:value=true
-# UPDATE: ORIGIN=IGP, AS_PATH=AS_SEQ[65002], NEXT_HOP=1.1.1.1, NLRI=10.1.0.0/24
-action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA40030401010101180A0100
 # UPDATE: ORIGIN=IGP, AS_PATH=AS_SEQ[65002], NEXT_HOP=1.1.1.2, NLRI=10.99.0.0/24
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA40030401010102180A6300
+# UPDATE: ORIGIN=IGP, AS_PATH=AS_SEQ[65002], NEXT_HOP=1.1.1.1, NLRI=10.1.0.0/24
 # A distinct NEXT_HOP, so it is not coalesced with the first (as for peer1).
-action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA40030401010102180A6300
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA40030401010101180A0100
 # End-of-RIB (IPv4 unicast): counted only after the UPDATEs' import verdicts.
 action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 EOF_PEER2

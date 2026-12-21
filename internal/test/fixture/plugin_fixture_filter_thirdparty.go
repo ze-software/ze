@@ -35,8 +35,11 @@ var filterThirdpartyAccepted = []string{prefixTenZero, prefixTenOne}
 
 // filterWireThirdpartyCompiledIn waits for every peer's End-of-RIB, which a
 // session counts only after the import verdict of every UPDATE before it, so
-// each route has been judged when the RIB is read. It then checks the RIB
-// holds exactly the routes fakefilter accepted, one per transport.
+// each route has been judged when the RIB is read. The accepted routes reach
+// the RIB after that count, so it waits for them (waitRIBHoldsAll): each is the
+// last route of its peer, so a rejected one installed before it is there too.
+// It then checks the RIB holds exactly the routes fakefilter accepted, one
+// per transport.
 func filterWireThirdpartyCompiledIn(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return errors.New("filter-wire-thirdparty-compiled-in takes no arguments")
@@ -45,6 +48,9 @@ func filterWireThirdpartyCompiledIn(ctx context.Context, args []string) error {
 		if !Poll(ctx, 60, 250*time.Millisecond, func() bool { return everyPeerSentEndOfRIB(ctx, p, filterThirdpartyPeersWant) }) {
 			return fmt.Errorf("not every one of the %d peers' End-of-RIB was received: their routes were never all judged",
 				filterThirdpartyPeersWant)
+		}
+		if err := waitRIBHoldsAll(ctx, p, filterThirdpartyAccepted); err != nil {
+			return err
 		}
 		var count int
 		var readable bool
@@ -73,6 +79,33 @@ func filterWireThirdpartyCompiledIn(ctx context.Context, args []string) error {
 		os.Stderr.WriteString("OK: the RIB holds the 2 routes fakefilter accepted, none it rejected\n") //nolint:errcheck // stderr write; the runner reads it
 		return nil
 	})
+}
+
+// waitRIBHoldsAll waits until the received RIB holds every prefix. The RIB
+// plugin installs a route some time after the session judged it, so an
+// End-of-RIB counted by the session does not say the RIB has the route. Routes
+// of one peer reach the RIB in the order it sent them: a caller that names the
+// last route of each peer knows the RIB has every earlier one it will hold.
+func waitRIBHoldsAll(ctx context.Context, p *sdk.Plugin, prefixes []string) error {
+	last := "never read"
+	if Poll(ctx, 40, 250*time.Millisecond, func() bool {
+		rib, err := ribReceivedText(ctx, p)
+		if err != nil {
+			last = err.Error()
+			return false
+		}
+		last = rib
+		for _, prefix := range prefixes {
+			if !strings.Contains(rib, `"`+prefix+`"`) {
+				return false
+			}
+		}
+		return true
+	}) {
+		return nil
+	}
+	return fmt.Errorf("the RIB never held all of %s, each the last route its peer sent and each accepted: %.600s",
+		strings.Join(prefixes, " "), last)
 }
 
 // ribReceivedText answers the received RIB as JSON text, for a search by

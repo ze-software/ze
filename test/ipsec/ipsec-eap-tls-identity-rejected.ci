@@ -200,6 +200,9 @@ vpn {
 EOF_INIT_BAD_SERVER
 
 cmd=background:seq=1:exec=ze -:stdin=responder:name=responder
+# Authenticator refusal names the extracted client SAN (ze-eap-client). The
+# responder writes it, and can write it before the second initiator starts.
+expect=stderr:pattern=client certificate identity .*ze-eap-client.* is not authorized by allowed-identities
 cmd=background:seq=2:exec=env ze_config_dir=bad-client-store ze -:stdin=init-bad-client:name=init-bad-client
 cmd=foreground:seq=3:exec=ze -:stdin=init-bad-server:timeout=50s
 
@@ -207,8 +210,6 @@ cmd=foreground:seq=3:exec=ze -:stdin=init-bad-server:timeout=50s
 await=stderr:contains=is not authorized by allowed-identities:timeout=40s
 await=stderr:contains=does not match expected server-identity
 
-# Authenticator refusal names the extracted client SAN (ze-eap-client).
-expect=stderr:pattern=client certificate identity .*ze-eap-client.* is not authorized by allowed-identities
 # Peer refusal names both the extracted server SAN (ze-eap-server) and expected server-identity.
 expect=stderr:pattern=server certificate identity .*ze-eap-server.* does not match expected server-identity .*other-server\.example\.com
 

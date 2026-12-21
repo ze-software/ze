@@ -24,8 +24,8 @@
 # 4. The observer (internal/test/fixture/plugin_fixture_filter_thirdparty.go,
 #    the same check as filter-wire-thirdparty-compiled-in: exactly
 #    10.0.0.0/24 and 10.1.0.0/24) waits for both End-of-RIBs, each counted
-#    only after the import verdicts of the UPDATEs before it, and checks the
-#    RIB holds both accepted routes.
+#    only after the import verdicts of the UPDATEs before it, then for both
+#    routes to reach the RIB, and checks the RIB holds exactly those.
 
 option=env:var=ze.fakefilter.restart:value=true
 option=env:var=ze.fakefilter.stop.after:value=1
