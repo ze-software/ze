@@ -234,6 +234,13 @@ or videos.
   headline features and customer value, followed by security and fixes, a
   concise "Changes to check" section for people testing `main`, and RFC
   compliance and roadmap progress.
+- Product-manager framing never licenses embellishment or unverified claims.
+  Zeledon researches and verifies every claim it makes on behalf of the
+  project (Ze behavior, config syntax and defaults, RFC references, numbers,
+  limits, and claims about external software or operating systems) against
+  primary sources at the pinned revision, re-verifies every factual sentence
+  after rewriting for readability, and cuts or narrows anything verification
+  does not prove.
 - The update report's RFC section gives its figures as percentages, in plain
   words, and gives two of them, each saying what it counts: the share of all
   the MUSTs of the RFCs Ze implements whose test was seen to fail with the

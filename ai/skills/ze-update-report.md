@@ -21,8 +21,14 @@ preparing a commit after publishing.
 
 - Do not post to Discord until Thomas explicitly approves the exact dry-run
   messages that will be posted.
-- Do not publish unverified claims. Verify every claim you include at its
-  producing function in the pinned `release-to` tree.
+- Truthfulness comes before polish. Zeledon speaks on behalf of the project,
+  so every claim it makes (Ze behavior, config syntax, defaults, CLI commands,
+  limits, security exposure, RFC citations, numbers, prior-post corrections,
+  and statements about external software or operating systems) must be
+  researched and verified at its primary source at `release-to`. Product
+  Manager framing never licenses embellishment, extrapolated benefits, dropped
+  qualifiers, or guesses. If a claim cannot be verified, cut it or narrow it
+  to what the primary source proves.
 - Do not announce opt-in or unreleased features whose `features/*.md` `Scope`
   is `future`, or whose work sits under `plan/post-release/`, unless Thomas
   explicitly authorizes it. Put borderline cases to him as a decision with the
@@ -128,8 +134,28 @@ Website sources live in `website/`; the publishable artifact is generated into
      matters, and a clean minimal config or CLI example if it is a candidate
      headline feature.
 
-   Double-check every headline claim and changed default yourself at its
-   producer before putting it in the draft.
+   Verify **every claim** that can enter the report against its primary source
+   at `release-to` (never trust a commit message, news fragment, spec, doc
+   page, or subagent report on its own):
+   1. **Ze behavior, syntax, defaults, limits, and examples:** verify at the
+      producing Go function and YANG schema at `release-to`; validate every
+      config snippet against YANG or `ze config validate`.
+   2. **RFCs and standards:** verify the exact RFC number, section number, and
+      requirement wording under `standards/rfc/full/` or `standards/rfc/short/`
+      before citing it; never cite from memory.
+   3. **External software, peers, and OS behavior:** research and verify every
+      claim about FRR, BIRD, VyOS, keepalived, Linux, libraries, or upstream
+      PRs against primary sources (interop scenarios, peer source, upstream
+      PRs or issues, or official documentation).
+   4. **Maturity and interop status:** check `features/*.md` at `release-to`;
+      never present a partial, experimental, or untested capability as complete
+      or interoperable, and state real limits plainly beside the claim.
+   5. **Numbers and benchmarks:** verify every count and figure live from its
+      canonical producer (`data/site-facts.json`, `./le spec roadmap compare`,
+      or recorded `./le perf` output from Thomas's Mac).
+   6. **Prior `ze-news` claims:** grep `website/changes/discord/` and
+      `website/changes/posts/` to confirm whether a change corrects or updates
+      an earlier post, and correct the record transparently.
 
 5. **Run the independent Milestones review.**
    Follow the Milestones step in `website/AI.md` (`Update Report Checklist`)
@@ -196,23 +222,32 @@ Website sources live in `website/`; the publishable artifact is generated into
    `https://ze-software.net/project/roadmap/`. If a genuinely new topic tag is
    needed, add it to `website/data/topics.json` with the right category.
 
-4. **Self-review and dry run.**
+4. **Self-review, fact-check gate, and dry run.**
    - Run the read-aloud pass and anti-pattern checks from
      `ai/skills/ze-author.md` ("Final check") plus the hard rules in
      `website/changes/discord/STYLE.md`: no em dashes, no first person, no
      internal process jargon, no repo vocabulary, no raw wire bytes, no hype,
      no repeated boilerplate caveats, and no clipped fragments.
+   - **Post-draft claim-by-claim fact-check gate.** Rewriting for readability
+     is where dropped limits, broadened scopes, and subtly wrong defaults creep
+     in. After polishing the prose, re-verify every factual claim, command,
+     config example, default, RFC section, external-project reference, security
+     scope, and number in the finished draft against its primary source at
+     `release-to`. Drop or narrow any statement that goes beyond what the
+     primary source proves.
    - Confirm the post reads like a product manager explaining why this update
-     matters, not a commit summary.
+     matters, without exaggerating what shipped.
    - Dry-run the splitter and report the exact Discord message count:
 
    ```sh
    ./le weekly publish source website/changes/posts/<covers-start>.md
    ```
 
-   - Show Thomas the exact dry-run messages, message count, and proposed
-     Milestone entries (or reason none qualifies). Wait for explicit approval
-     before posting.
+   - Show Thomas the exact dry-run messages, message count, proposed Milestone
+     entries (or reason none qualifies), and a concise **Claim verification
+     summary** (outside the public post) naming the primary sources checked for
+     non-trivial claims plus any claims narrowed or dropped during
+     verification. Wait for explicit approval before posting.
 
    If Thomas asked only for a draft, stop here. Do not post, archive, edit site
    data, or rebuild the site; report pending publication steps clearly.

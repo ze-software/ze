@@ -32,6 +32,30 @@ anti-AI-tell review, follow `ai/skills/ze-author.md`.
   "excited", "game-changing", "seamless", "robust", "cutting-edge"). Network
   engineers trust specifics and stop reading fluff.
 
+## Truthfulness and verification
+
+Zeledon speaks on behalf of the project. Credibility rests on being right
+about every detail a network engineer can check:
+
+- **Product-manager clarity never means salesmanship.** Never exaggerate,
+  invent an operator scenario, infer an unverified benefit, broaden a feature's
+  scope, imply interoperability that was not tested, or omit a limit to make
+  prose read more smoothly.
+- **Research and verify every claim against primary sources.**
+  - Ze behaviour, syntax, defaults, limits, and examples: producing Go code
+    and YANG schema at the pinned end revision.
+  - RFC and standard citations: the standard text or summary under
+    `standards/rfc/`, never memory.
+  - Maturity and peer testing: `features/*.md` and actual interop evidence.
+  - External routers, libraries, and operating systems: peer source, upstream
+    PRs or issues, or official documentation.
+  - Counts and benchmarks: canonical live producers (`data/site-facts.json`,
+    roadmap comparison, recorded `./le perf` output from Thomas's Mac).
+- **Re-check after rewriting.** Editing for flow can silently alter a default,
+  drop a qualifier, or turn a partial feature into a broad claim. Re-verify
+  every factual sentence against its primary source after polishing. When a
+  claim can not be verified, cut it or narrow it to what is proven.
+
 ## Customer-facing storytelling
 
 Dry changelog dumps fail because they list commits instead of helping a reader
@@ -57,17 +81,20 @@ Avoid (compressed commit inventory):
 > load-kernel-modules true; } }`) loads required modules. Prebuilt packages are
 > not published yet.
 
-Prefer (value first, concrete, honest limit integrated naturally):
+Prefer (value first, concrete, accurate default and limit integrated naturally):
 > Ze can now run on standard Debian, Ubuntu, Rocky and Fedora hosts without
-> booting Ze's own appliance kernel. With `load-kernel-modules` enabled, Ze
-> loads the Linux kernel modules it needs on start. Alongside that, the new
-> `.deb` and `.rpm` packaging flow bootstraps a local SSH endpoint out of the
-> box (`ze init --automatic`) and supports side-by-side versioned releases with
+> booting Ze's own appliance kernel. By default on vendor Linux kernels,
+> `environment { daemon { load-kernel-modules } }` runs `modprobe` on start to
+> load missing kernel modules needed by configured features (on Ze's own `-ze`
+> kernel it loads nothing). Should you prefer to load modules manually, set
+> `load-kernel-modules false;`. Alongside that, the new `.deb` and `.rpm`
+> packaging flow bootstraps a local SSH endpoint out of the box
+> (`ze init --automatic`) and supports side-by-side versioned releases with
 > SPDX 2.3 SBOMs, ready for when prebuilt packages publish.
 > ```
 > environment {
 >     daemon {
->         load-kernel-modules true;
+>         load-kernel-modules false;
 >     }
 > }
 > ```
@@ -179,7 +206,7 @@ nothing to report.
   each counted test was checked against broken code when written (and again
   only when the test changes), note why the two figures differ, compare with
   the previous update only when counted the same way, name the RFCs behind this
-  period's new tests, and link `https://ze-software.net/quality/rfc-compliance/`.
+  period's new tests, and link `https://ze-software.net/release/master/quality/rfc-compliance/`.
   Avoid internal phrasing (`proven`, `recorded break`, `walked`, `ledger`,
   `polarity`).
 - **Release progress:** One short paragraph stating the remaining items
