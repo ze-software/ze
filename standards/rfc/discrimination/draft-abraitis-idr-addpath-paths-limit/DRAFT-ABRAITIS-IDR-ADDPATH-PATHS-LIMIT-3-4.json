@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "DRAFT-ABRAITIS-IDR-ADDPATH-PATHS-LIMIT-3-4",
+    "polarity": "positive",
+    "unit": "internal/core/bgp/capability/capability_test.go::TestParsePathsLimitDuplicateFirstWins",
+    "unit-sha": "42faacc7d11ff3af",
+    "claim-sha": "2a1dc880f2a4c2fe",
+    "route": "mutant",
+    "producer": "internal/core/bgp/capability/capability.go::parsePathsLimit",
+    "producer-sha": "d4672a7ae55c074a",
+    "break": "line 848: \"continue\" -\u003e \"entries[len(entries)-1].Limit = limit; continue\""
+  },
+  {
+    "rid": "DRAFT-ABRAITIS-IDR-ADDPATH-PATHS-LIMIT-3-4",
+    "polarity": "negative",
+    "unit": "internal/core/bgp/capability/capability_test.go::TestParsePathsLimitDuplicateFirstWins",
+    "unit-sha": "42faacc7d11ff3af",
+    "claim-sha": "1f67fd2f18f73d41",
+    "route": "mutant",
+    "producer": "internal/core/bgp/capability/capability.go::parsePathsLimit",
+    "producer-sha": "d4672a7ae55c074a",
+    "break": "line 847: \"seen[f]\" -\u003e \"false\""
+  }
+]

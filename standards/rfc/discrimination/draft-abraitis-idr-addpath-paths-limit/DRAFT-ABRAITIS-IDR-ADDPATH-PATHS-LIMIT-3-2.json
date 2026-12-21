@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "DRAFT-ABRAITIS-IDR-ADDPATH-PATHS-LIMIT-3-2",
+    "polarity": "positive",
+    "unit": "internal/core/bgp/capability/negotiated_test.go::TestNegotiatePathsLimit",
+    "unit-sha": "19758928e43bcf55",
+    "claim-sha": "fc5ce556de64f366",
+    "route": "mutant",
+    "producer": "internal/core/bgp/capability/negotiated.go::negotiatePathsLimitDirection",
+    "producer-sha": "dbe3c3aa2abb919f",
+    "break": "line 488: \"n.addPath[f]\u0026direction == 0\" -\u003e \"n.addPath[f] != direction\""
+  },
+  {
+    "rid": "DRAFT-ABRAITIS-IDR-ADDPATH-PATHS-LIMIT-3-2",
+    "polarity": "negative",
+    "unit": "internal/core/bgp/capability/negotiated_test.go::TestNegotiatePathsLimitNoAddPath",
+    "unit-sha": "a9b7ad44b95d5820",
+    "claim-sha": "7dde844a5779584e",
+    "route": "mutant",
+    "producer": "internal/core/bgp/capability/negotiated.go::negotiatePathsLimitDirection",
+    "producer-sha": "dbe3c3aa2abb919f",
+    "break": "line 488: \"direction == 0\" -\u003e \"direction == 0 \u0026\u0026 false\""
+  }
+]

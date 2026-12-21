@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC6549-2-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc6549_instance_test.go::TestDispatchDropsMismatchedInstance",
+    "unit-sha": "6a93fced75d5db82",
+    "claim-sha": "47f2a03f76d524ec",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/dispatcher.go::dispatch",
+    "producer-sha": "760997a08dc0f8b3",
+    "break": "line 86: \"h.InstanceID != instanceID\" -\u003e \"false \u0026\u0026 h.InstanceID != instanceID\""
+  },
+  {
+    "rid": "RFC6549-2-1",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/rfc6549_instance_test.go::TestDispatchDropsMismatchedInstance",
+    "unit-sha": "6a93fced75d5db82",
+    "claim-sha": "131906bc9cd10390",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/dispatcher.go::dispatch",
+    "producer-sha": "760997a08dc0f8b3",
+    "break": "line 86: \"if h.InstanceID != instanceID\" -\u003e \"if instanceID != 0 || h.InstanceID != instanceID\""
+  }
+]

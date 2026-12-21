@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC792-Echo-4",
+    "polarity": "positive",
+    "unit": "internal/core/probe/icmp_test.go::TestRFC792ChecksumOddLength",
+    "unit-sha": "b39aedb89ca5f98f",
+    "claim-sha": "73c7640120208cbd",
+    "route": "mutant",
+    "producer": "internal/core/probe/icmp.go::icmpChecksum",
+    "producer-sha": "6012fbb6e5eb2290",
+    "break": "line 76: \"uint32(b[len(b)-1]) \u003c\u003c 8\" -\u003e \"uint32(b[len(b)-1])\""
+  }
+]
