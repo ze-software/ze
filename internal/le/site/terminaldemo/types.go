@@ -37,6 +37,9 @@ const (
 	rendererImageBuildMode = "image-build"
 	dockerProgram          = "docker"
 	platformLabel          = "platform"
+	// platformPortable is the platform of a demo that uses no kernel feature Ze
+	// enrolls, so its recording does not depend on the kernel of the host.
+	platformPortable       = "portable"
 	sourceLabel            = "source"
 	transcriptLabel        = "transcript"
 	terminalLabel          = "terminal"

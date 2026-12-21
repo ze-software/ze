@@ -163,7 +163,7 @@ func (e *Engine) validationCheckAll() (Report, error) {
 		return Report{}, err
 	}
 	selected := manifestIDs(manifest)
-	if err := e.preflightContainers(manifest); err != nil {
+	if err := e.preflightContainers(manifest, selectedDemos(indexed, selected)...); err != nil {
 		return Report{Mode: rendererValidateMode, Demos: selected}, err
 	}
 	for _, demoID := range selected {
@@ -220,7 +220,7 @@ func (e *Engine) RenderOne(demoID, release string) (Report, error) {
 // recording of the selection under the lock.
 func (e *Engine) validateAndRender(manifest Manifest, indexed map[string]Demo, selected []string, release string) (Report, error) {
 	report := Report{Mode: rendererRenderMode, Demos: selected}
-	if err := e.preflightContainers(manifest); err != nil {
+	if err := e.preflightContainers(manifest, selectedDemos(indexed, selected)...); err != nil {
 		return report, err
 	}
 	for _, demoID := range selected {
@@ -238,8 +238,11 @@ func (e *Engine) validateAndRender(manifest Manifest, indexed map[string]Demo, s
 // kernel carries every feature Ze enrolls, and the renderer image is present.
 // The demos run Ze in containers on that kernel, so the check comes before any
 // validator or recorder starts (owner D-4: a wrong kernel "should not be
-// possible - fail").
-func (e *Engine) preflightContainers(manifest Manifest) error {
+// possible - fail"). A selection of portable demos alone asks nothing of the
+// kernel, so it is not judged on it (docs/architecture/testing/interop.md, "The
+// Docker host kernel check", which applies
+// plan/records/ruling-interop-scoped-kernel-capabilities.md to the demos).
+func (e *Engine) preflightContainers(manifest Manifest, selected ...Demo) error {
 	if !regularFile(e.binaryPath) {
 		relative, relErr := filepath.Rel(e.root, e.binaryPath)
 		if relErr != nil {
@@ -247,10 +250,31 @@ func (e *Engine) preflightContainers(manifest Manifest) error {
 		}
 		return fmt.Errorf("missing demo binary: %s", filepath.ToSlash(relative))
 	}
-	if err := e.checkKernel(); err != nil {
-		return err
+	if needsKernelCheck(selected) {
+		if err := e.checkKernel(); err != nil {
+			return err
+		}
 	}
 	return e.requireRendererImage(manifest)
+}
+
+// needsKernelCheck reports whether any selected demo may use a kernel feature
+// Ze enrolls. Only the platform "portable" says a demo uses none, so any other
+// word, and an empty selection, keeps the check.
+func needsKernelCheck(selected []Demo) bool {
+	if len(selected) == 0 {
+		return true
+	}
+	return slices.ContainsFunc(selected, func(demo Demo) bool { return demo.Platform != platformPortable })
+}
+
+// selectedDemos answers the declarations of the ids a run selected.
+func selectedDemos(indexed map[string]Demo, selected []string) []Demo {
+	demos := make([]Demo, 0, len(selected))
+	for _, id := range selected {
+		demos = append(demos, indexed[id])
+	}
+	return demos
 }
 
 // checkKernel runs the Docker host kernel check with the demo binary, bounded

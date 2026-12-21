@@ -2,6 +2,7 @@ package siteterminaldemo
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,6 +45,7 @@ func TestRenderRefusesMissingKernelFeature(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "unix:///nonexistent/ze-test-docker-stub.sock")
 
 	fixture := newDemoFixture(t)
+	fixture.setPlatform(t, "term", "linux")
 	var output bytes.Buffer
 	engine := New(Options{
 		Root:         fixture.root,
@@ -86,6 +88,11 @@ func TestRenderRefusesMissingKernelFeature(t *testing.T) {
 	if !strings.Contains(string(recorded), filepath.Join(fixture.root, "tmp", "terminal-demos", "bin", "ze")) {
 		t.Errorf("the probe did not mount the demo binary:\n%s", recorded)
 	}
+	// Every demo container runs the renderer image, and this engine reaches
+	// docker through the stub, so the record is where a started one shows.
+	if strings.Contains(string(recorded), "fixture-renderer:3") {
+		t.Errorf("the renderer image was used after the refusal:\n%s", recorded)
+	}
 }
 
 // VALIDATES: a render whose kernel check passes probes with the demo binary
@@ -93,6 +100,7 @@ func TestRenderRefusesMissingKernelFeature(t *testing.T) {
 // PREVENTS: a check wired after the first container, or against another binary.
 func TestRenderChecksKernelWithTheDemoBinary(t *testing.T) {
 	fixture := newDemoFixture(t)
+	fixture.setPlatform(t, "term", "linux")
 	var output bytes.Buffer
 	if _, err := fixture.engine(&output).RenderOne("term", "26.41.61"); err != nil {
 		t.Fatalf("render: %v\n%s", err, output.String())
@@ -100,5 +108,68 @@ func TestRenderChecksKernelWithTheDemoBinary(t *testing.T) {
 	want := filepath.Join(fixture.root, "tmp", "terminal-demos", "bin", "ze")
 	if len(fixture.kernelChecked) != 1 || fixture.kernelChecked[0] != want {
 		t.Fatalf("kernel checks = %v, want one with %s", fixture.kernelChecked, want)
+	}
+}
+
+// setPlatform rewrites the platform one demo of the fixture's manifest declares.
+func (f *demoFixture) setPlatform(t *testing.T, id, platform string) {
+	t.Helper()
+	path := filepath.Join(f.root, "demos", "terminal", "manifest.json")
+	data, err := os.ReadFile(path) //nolint:gosec // the test's own temp file
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest Manifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	for index := range manifest.Demos {
+		if manifest.Demos[index].ID == id {
+			manifest.Demos[index].Platform = platform
+			writeJSON(t, path, manifest)
+			return
+		}
+	}
+	t.Fatalf("the fixture manifest declares no demo %q", id)
+}
+
+// VALIDATES: a render whose selected demos are all portable makes no kernel
+// check, while one demo of any other platform in the selection brings the check
+// back for the whole run, in render all and in validate mode alike.
+// PREVENTS: a portable demo refused for a kernel feature it never uses, and a
+// Linux demo recorded unchecked because a portable one is recorded beside it or
+// because its platform word is one the recorder does not know.
+func TestOnlyPortableDemosSkipTheKernelCheck(t *testing.T) {
+	one := func(engine *Engine) error { _, err := engine.RenderOne("term", "26.41.61"); return err }
+	all := func(engine *Engine) error { _, err := engine.RenderAll("26.41.61"); return err }
+	validate := func(engine *Engine) error { _, err := engine.validationCheckAll(); return err }
+	for _, test := range []struct {
+		name     string
+		platform string
+		run      func(*Engine) error
+		checks   int
+	}{
+		{"one portable demo", platformPortable, one, 0},
+		{"every demo, all portable", platformPortable, all, 0},
+		{"validate, all portable", platformPortable, validate, 0},
+		{"one Linux demo", "linux", one, 1},
+		{"every demo, one of them Linux", "linux", all, 1},
+		{"validate, one of them Linux", "linux", validate, 1},
+		{"a platform word nobody declared", "Portable", one, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newDemoFixture(t)
+			fixture.setPlatform(t, "term", test.platform)
+			var output bytes.Buffer
+			if err := test.run(fixture.engine(&output)); err != nil {
+				t.Fatalf("run: %v\n%s", err, output.String())
+			}
+			if len(fixture.kernelChecked) != test.checks {
+				t.Errorf("kernel checks = %v, want %d", fixture.kernelChecked, test.checks)
+			}
+		})
+	}
+	if !needsKernelCheck(nil) {
+		t.Error("a selection that names no demo skips the kernel check")
 	}
 }

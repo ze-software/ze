@@ -82,10 +82,12 @@ freshness. Browser and vendored font pins remain independent of these peers.
 Before that, a render, like the renderer's `validate` mode, checks the Docker
 daemon's kernel with the demo `ze`, and
 refuses a kernel that lacks any feature Ze enrolls, naming each one: a demo
-recorded there would show a host fact as product behavior. The check is the
+recorded there would show a host fact as product behavior. A render whose
+selected demos all declare the platform `portable` in the manifest uses no
+such feature and skips this check, so it records on any kernel. The check is the
 one every Docker run that runs Ze makes, described in
 `docs/architecture/testing/interop.md`, "The Docker host kernel check".
-<!-- source: internal/le/site/terminaldemo/render.go -- Engine.preflightContainers, Engine.checkKernel -->
+<!-- source: internal/le/site/terminaldemo/render.go -- Engine.preflightContainers, needsKernelCheck, Engine.checkKernel -->
 
 `./le site terminal-demo build binaries` cross-builds the programs the
 container runs into `tmp/terminal-demos/bin`: `ze`, `ze-demo`, and a linux

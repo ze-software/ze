@@ -805,7 +805,7 @@ unnegotiated VPNv6 `MP_REACH_NLRI` escaped onto the IPv4-only wire.
 | Requirement | Used By | Notes |
 |-------------|---------|-------|
 | Docker | Interop tests | Containers for FRR, BIRD, GoBGP, Ze |
-| A Docker daemon kernel with every feature Ze enrolls | Interop tests, `docker-*` deployment proofs, the `l2tp`, `vpp` and `vpp-iface` proofs, `TestVPPSRv6ServiceRoute`, the terminal-demo render and validate mode, the `./le perf` ze DUT, `./le verify evidence release-candidate` | Checked before any image build or container start; see "The Docker host kernel check" |
+| A Docker daemon kernel with every feature Ze enrolls | Interop tests, `docker-*` deployment proofs, the `l2tp`, `vpp` and `vpp-iface` proofs, `TestVPPSRv6ServiceRoute`, the terminal-demo render and validate mode unless every selected demo is `portable`, the `./le perf` ze DUT, `./le verify evidence release-candidate` | Checked before any image build or container start; see "The Docker host kernel check" |
 | ~1.5 GB disk | Interop tests | Docker images (Go builder, FRR, Alpine) |
 | Docker | `./le test integration clean`, `./le test integration docker-peers` | No Ze kernel: neither runs Ze in a container |
 

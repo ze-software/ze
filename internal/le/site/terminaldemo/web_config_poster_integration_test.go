@@ -182,7 +182,7 @@ func runWebConfigPosterInRenderer(t *testing.T) {
 	if !ok {
 		t.Fatal("renderer manifest has no web-config demo")
 	}
-	if err := engine.preflightContainers(manifest); err != nil {
+	if err := engine.preflightContainers(manifest, demo); err != nil {
 		t.Fatal(err)
 	}
 	grants, err := engine.demoGrants(&demo)
