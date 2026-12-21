@@ -39,6 +39,7 @@ type equivalentMapping struct {
 	Updated       string                      `json:"updated"`
 	Summary       string                      `json:"summary"`
 	Vendors       map[string]equivalentVendor `json:"vendors"`
+	Configuration []equivalentTask            `json:"configuration"`
 	Entries       []equivalentEntry           `json:"entries"`
 	// order holds the vendor ids as the curation WROTE them, which decides the
 	// column order of every table and the card order of every detail page. A Go
@@ -65,12 +66,13 @@ type equivalentSourceDoc struct {
 }
 
 // equivalentEntry is one curated migration intent: what an operator wants to
-// do, the Ze commands that do it, and each vendor's spelling of the same thing.
+// do, the Ze command that does it, and each vendor's spelling of the same thing.
 type equivalentEntry struct {
 	ID       string                         `json:"id"`
 	Category string                         `json:"category"`
 	Intent   string                         `json:"intent"`
 	Notes    string                         `json:"notes"`
+	Option   string                         `json:"option,omitempty"`
 	Ze       []string                       `json:"ze"`
 	Vendors  map[string][]equivalentCommand `json:"vendors"`
 }
@@ -125,6 +127,11 @@ func renderCommandEquivalents(paths Paths) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	if paths.producerReview {
+		if err := stageSources(paths.Source, paths.Output, []string{equivalentsFile}); err != nil {
+			return nil, err
+		}
+	}
 	mapping, err := loadEquivalentMapping(paths.Output)
 	if err != nil {
 		return nil, err
@@ -135,6 +142,11 @@ func renderCommandEquivalents(paths Paths) ([]string, error) {
 	}
 	if err := mapping.validate(commands); err != nil {
 		return nil, err
+	}
+	if paths.producerReview {
+		if err := refreshEquivalentFacts(paths.Output); err != nil {
+			return nil, err
+		}
 	}
 	snapshot, err := loadSiteFactSnapshot(paths.Output)
 	if err != nil {
@@ -246,6 +258,11 @@ func (mapping *equivalentMapping) validate(commands []catalogCommand) error {
 	if mapping.SchemaVersion != 1 {
 		return fmt.Errorf("the vendor command map states schema-version %d, want 1", mapping.SchemaVersion)
 	}
+	if mapping.Updated != "" {
+		if _, err := displayDate(mapping.Updated); err != nil {
+			return fmt.Errorf("vendor map review date: %w", err)
+		}
+	}
 	if len(mapping.Vendors) == 0 {
 		return fmt.Errorf("the vendor command map names no vendor")
 	}
@@ -258,6 +275,9 @@ func (mapping *equivalentMapping) validate(commands []catalogCommand) error {
 		if entry.ID == "" {
 			return fmt.Errorf("the vendor command map holds an entry with no id")
 		}
+		if len(entry.Ze) > 1 {
+			return fmt.Errorf("vendor map entry %s names %d Ze commands (%s). Give each command its own entry with the vendor commands for that task", entry.ID, len(entry.Ze), strings.Join(entry.Ze, ", "))
+		}
 		for _, spelling := range entry.Ze {
 			path, stages := equivalentCommandPath(spelling)
 			command := live[path]
@@ -265,11 +285,25 @@ func (mapping *equivalentMapping) validate(commands []catalogCommand) error {
 				return fmt.Errorf("vendor map entry %s names %q, which the live command catalog does not have",
 					entry.ID, spelling)
 			}
+			if entry.Option != "" && !strings.Contains(command.Usage, "["+entry.Option+"]") {
+				return fmt.Errorf("vendor map entry %s adds an unknown option %q. Use an option from %q", entry.ID, entry.Option, command.Usage)
+			}
 			for _, stage := range stages {
-				operation, _, _ := strings.Cut(stage, " ")
+				operation, args, _ := strings.Cut(stage, " ")
 				if !command.answersPipe(operation) {
 					return fmt.Errorf("vendor map entry %s names %q, but the live command %s answers no | %s",
 						entry.ID, spelling, path, operation)
+				}
+				if operation == "limit" {
+					key, value, _ := strings.Cut(args, " ")
+					if value == "" {
+						return fmt.Errorf("vendor map entry %s uses %q. Supply a value for the limit key", entry.ID, stage)
+					}
+					if !slices.ContainsFunc(command.PipeOperations, func(op catalogPipeOperation) bool {
+						return op.Name == operation && slices.Contains(op.Keys, key)
+					}) {
+						return fmt.Errorf("vendor map entry %s uses %q. Choose a limit key from the %s catalog entry and supply its value", entry.ID, stage, path)
+					}
 				}
 			}
 		}
@@ -278,11 +312,34 @@ func (mapping *equivalentMapping) validate(commands []catalogCommand) error {
 				return fmt.Errorf("vendor map entry %s names the unknown vendor %s", entry.ID, vendor)
 			}
 			for _, row := range rows {
+				switch row.Mode {
+				case "operational", "configuration-mode":
+				default:
+					return fmt.Errorf("vendor map entry %s lists %s command %q in mode %q. Use operational or configuration-mode for commands that act immediately. Move configuration statements to the configuration table", entry.ID, vendor, row.Command, row.Mode)
+				}
 				if _, known := confidenceOrder[row.Confidence]; !known {
 					return fmt.Errorf("vendor map entry %s: %s command %q states the unknown confidence %q",
 						entry.ID, vendor, row.Command, row.Confidence)
 				}
 				if err := mapping.checkSourceRefs(entry.ID, vendor, &row); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	for _, task := range mapping.Configuration {
+		if strings.TrimSpace(task.Task) == "" {
+			return fmt.Errorf("configuration row %q needs a task description", task.Ze)
+		}
+		if strings.TrimSpace(task.Ze) == "" {
+			return fmt.Errorf("incomplete configuration row %q. Supply a task and its Ze configuration line", task.Task)
+		}
+		for vendor, lines := range task.Vendors {
+			if _, known := mapping.Vendors[vendor]; !known {
+				return fmt.Errorf("configuration task %q names unknown vendor %q. Use a vendor from %s", task.Task, vendor, equivalentsFile)
+			}
+			for _, line := range lines {
+				if err := mapping.checkSourceRefs(task.Task, vendor, &line); err != nil {
 					return err
 				}
 			}
@@ -310,6 +367,16 @@ func (mapping *equivalentMapping) checkSourceRefs(entryID, vendor string, row *e
 		}
 	}
 	return nil
+}
+
+// reviewDate uses the date of the mapping review, independent of the site
+// build and the live command catalog. Older maps carry no review date.
+func (mapping *equivalentMapping) reviewDate() string {
+	date, err := displayDate(mapping.Updated)
+	if err != nil {
+		return "Vendor map review date unavailable."
+	}
+	return "Vendor map last reviewed " + date + "."
 }
 
 // vendorIDs answers the vendor columns in the order the curation wrote them.
@@ -349,14 +416,8 @@ func (mapping *equivalentMapping) rows(commands []catalogCommand) ([]equivalentR
 			vendorOnly = append(vendorOnly, entry)
 			continue
 		}
-		for _, spelling := range entry.Ze {
-			path, _ := equivalentCommandPath(spelling)
-			if slices.Contains(byPath[path], entry) {
-				// Two views of one command name the same entry once.
-				continue
-			}
-			byPath[path] = append(byPath[path], entry)
-		}
+		path, _ := equivalentCommandPath(entry.Ze[0])
+		byPath[path] = append(byPath[path], entry)
 	}
 	rows := make([]equivalentRow, 0, len(commands))
 	for index := range commands {
@@ -487,7 +548,8 @@ func countVendorCoverage(rows []equivalentRow, vendor string) (commands, lines i
 // published values.
 func countEquivalentGroup(group equivalentGroup, vendors []string) (equivalent, reviewed int) {
 	for _, row := range group.Rows {
-		if row.hasVendorCommands(vendors) {
+		direct := row.directMatches()
+		if direct.hasVendorCommands(vendors) {
 			equivalent++
 		}
 		if len(row.Entries) != 0 {
@@ -526,7 +588,7 @@ func renderEquivalentIndex(
 ) (string, error) {
 	shell := pageShell{
 		Title: "Command Equivalents - Ze",
-		Description: "One-line Ze command map with side-by-side " +
+		Description: "Ze commands by task with side-by-side " +
 			strings.Join(mapping.vendorLabels(vendors), ", ") + " equivalents.",
 		Root:    equivalentsIndexRoot,
 		Path:    equivalentsIndexDest,
@@ -566,23 +628,24 @@ func equivalentIndexBody(
 	body.Byte('\n').Str(`<section aria-labelledby="command-equivalents-title" `).
 		Str(`class="md-content command-equivalents reveal cat-operate">`).Byte('\n')
 	body.Str(pageHero("Command Equivalents",
-		"One line per Ze command, showing the equivalent vendor command first when one has been "+
-			"listed. The full catalog also includes commands with no known equivalent; a dash means none has "+
-			"been listed yet.",
+		"Find the task you want to perform. Each row shows the Ze command with its required values and filters. A dash means we have no documented match for that vendor.",
 		"Reference", ` id="command-equivalents-title"`, heroClasses))
+	body.Str("<p>").Str(html.EscapeString(mapping.reviewDate())).Str(" Check the family and session scope before a reset.</p>")
 	body.Byte('\n').Str(`<div class="cmd-eq-stats">`).Byte('\n')
 	writeStat(&body, lookup.marked("cli_commands"), "live Ze commands")
 	writeStat(&body, lookup.marked("equivalents.vendor_cli"), "commands with vendor CLI")
 	writeStat(&body, lookup.marked("equivalents.reviewed"), "reviewed command rows")
-	writeStat(&body, lookup.marked("equivalents.mapping_entries"), "curated mapping intents")
-	writeStat(&body, lookup.marked("equivalents.vendor_only"), "vendor-only gap notes")
+	writeStat(&body, lookup.marked("equivalents.mapping_entries"), "reviewed tasks")
+	writeStat(&body, lookup.marked("equivalents.vendor_only"), "vendor-only tasks")
 	body.Str("</div>\n")
 	body.Str(equivalentCoverage(mapping, vendors, lookup))
 	body.Str(equivalentVendorSelector(mapping, vendors))
 	body.Str(equivalentSearchShelf(mapping, vendors))
-	body.Str(equivalentSpotlight(mapping, rows, vendors, lookup))
+	body.Str(equivalentSpotlight(mapping, rows, vendors))
+	body.Str(equivalentConfiguration(mapping, vendors))
 	body.Str(`<section class="cmd-eq-full-catalog" aria-labelledby="cmd-eq-full-catalog-title">`).Byte('\n')
 	body.Str(`<h2 id="cmd-eq-full-catalog-title">Full live command catalog</h2>`).Byte('\n')
+	body.Str("<p>Only direct matches appear here. For filtered views, see the tasks above.</p>")
 	body.Str("<noscript><p>JavaScript is disabled. Browser find works across the ").
 		Str("side-by-side command table.</p></noscript>\n")
 	for _, group := range groupEquivalentRows(rows) {
@@ -637,8 +700,9 @@ func equivalentCoverage(mapping *equivalentMapping, vendors []string, lookup *fa
 	panel.Str("<p>").Str(lookup.marked("equivalents.vendor_cli")).Str(" Ze commands have at least one vendor CLI ").
 		Str("equivalent today. ").Str(lookup.marked("equivalents.reviewed")).Str(" commands have been reviewed for migration ").
 		Str("intent, including gaps where a direct vendor command is not listed.</p>\n")
-	panel.Str("<p>The rows with actual vendor CLI are pulled forward below so the useful ").
-		Str("equivalents are visible before the complete generated catalog.</p>\n")
+	if len(mapping.Configuration) > 0 {
+		panel.Str(`<p>Jump to <a href="#configuration-statements">configuration statements</a> or the <a href="#cmd-eq-full-catalog-title">full command catalog</a>.</p>`)
+	}
 	panel.Str("</div>\n")
 	panel.Str(`<div class="cmd-eq-coverage-grid" aria-label="Vendor equivalent coverage">`).Byte('\n')
 	for _, vendor := range vendors {
@@ -690,34 +754,6 @@ func equivalentSearchShelf(mapping *equivalentMapping, vendors []string) string 
 	return shelf.String()
 }
 
-// equivalentSpotlight renders the table of rows that have a vendor command.
-//
-// Its rows carry no id, because the full catalog below states the canonical one
-// for each command and two elements cannot share an id.
-func equivalentSpotlight(
-	mapping *equivalentMapping, rows []equivalentRow, vendors []string, lookup *factLookup,
-) string {
-	mapped := make([]*equivalentRow, 0, len(rows))
-	for index := range rows {
-		if rows[index].hasVendorCommands(vendors) {
-			mapped = append(mapped, &rows[index])
-		}
-	}
-	if len(mapped) == 0 {
-		return ""
-	}
-	var panel textbuf.Buffer
-	panel.Str(`<details class="cmd-eq-panel cmd-eq-mapped-first" open>`).Byte('\n')
-	panel.Str(`<summary>Commands with vendor CLI <span class="cmd-eq-count">`).
-		Str(lookup.marked("equivalents.vendor_cli")).Str("</span></summary>\n")
-	panel.Str(`<p class="cmd-eq-panel-note">This table contains only rows where at least one `).
-		Str("vendor column has a curated command. Use the full catalog below to inspect reviewed gaps ").
-		Str("and every live Ze command.</p>\n")
-	panel.Str(equivalentTable(mapping, mapped, vendors, false))
-	panel.Str("</details>\n")
-	return panel.String()
-}
-
 // equivalentIndexGroup renders one verb's table inside the full catalog. Its
 // summary counts are the facts snapshot's, inside their markers
 // (countEquivalentGroup counts them); which of them the summary names follows
@@ -740,60 +776,9 @@ func equivalentIndexGroup(
 	out.Str(`<details class="cmd-eq-group" id="cmd-eq-group-`).Str(commandSlug(group.Label)).Str(`" open>`).Byte('\n')
 	out.Str("<summary>").Str(html.EscapeString(group.Label)).Str(` <span class="cmd-eq-count">`).
 		Str(strings.Join(counts, ", ")).Str("</span></summary>\n")
-	out.Str(equivalentTable(mapping, group.Rows, vendors, true))
+	out.Str(equivalentTable(mapping, catalogTasks(group.Rows, vendors), vendors, true))
 	out.Str("</details>\n")
 	return out.String()
-}
-
-// equivalentTable renders one side-by-side table. Only the full catalog gives
-// its rows an id, so each command has exactly one anchor on the page.
-func equivalentTable(
-	mapping *equivalentMapping, rows []*equivalentRow, vendors []string, anchored bool,
-) string {
-	var out textbuf.Buffer
-	out.Str(`<div class="cmd-eq-table-wrap">`).Byte('\n')
-	out.Str(`<table class="cmd-eq-table cmd-eq-compact"><thead><tr><th>Ze</th>`)
-	for _, vendor := range vendors {
-		out.Str(`<th><span class="concept-software">`).Str(html.EscapeString(mapping.vendorLabel(vendor))).Str("</span></th>")
-	}
-	out.Str("<th>Details</th></tr></thead><tbody>\n")
-	for _, row := range rows {
-		writeEquivalentIndexRow(&out, row, vendors, anchored)
-	}
-	out.Str("</tbody></table></div>\n")
-	return out.String()
-}
-
-// writeEquivalentIndexRow writes one command as one row of a side-by-side table.
-//
-// The Ze cell carries exactly one <code>, holding the registry path, so the row
-// a reader sees and the anchor it answers to are one value.
-func writeEquivalentIndexRow(out *textbuf.Buffer, row *equivalentRow, vendors []string, anchored bool) {
-	out.Str("<tr")
-	if anchored {
-		out.Str(` id="cmd-eq-`).Str(row.Slug).Byte('"')
-	}
-	class := "cmd-eq-no-vendor"
-	if row.hasVendorCommands(vendors) {
-		class = "cmd-eq-has-vendor"
-	}
-	out.Str(` class="`).Str(class).Str(`" data-search="`).Str(html.EscapeString(row.searchText(vendors))).Str(`">`)
-	out.Str(`<td class="cmd-eq-ze"><a href="`).Str(row.Slug).Str(`/"><code>`).Str(html.EscapeString(row.Command.Path)).
-		Str(`</code></a><span class="cmd-mode">`).Str(html.EscapeString(commandModeLabel(row.Command.Mode))).
-		Str("</span></td>")
-	for _, vendor := range vendors {
-		out.Str("<td>")
-		commands := row.vendorCommands(vendor)
-		if len(commands) == 0 {
-			out.Str(`<span class="cmd-no-equivalent">-</span>`)
-		}
-		for _, item := range commands {
-			out.Str(`<div class="cmd-compact-command"><code>`).Str(html.EscapeString(item.Command.Command)).
-				Str("</code></div>")
-		}
-		out.Str("</td>")
-	}
-	out.Str(`<td class="cmd-eq-detail-link"><a href="`).Str(row.Slug).Str(`/">details</a></td></tr>`).Byte('\n')
 }
 
 // searchText answers the lowercase haystack the page's own filter searches.
@@ -806,7 +791,7 @@ func (row *equivalentRow) searchText(vendors []string) string {
 		row.Command.Description, row.Command.Mode, row.Command.WireMethod, row.Group,
 	}
 	for _, entry := range row.Entries {
-		terms = append(terms, entry.Intent, entry.Category, entry.Notes)
+		terms = append(terms, entry.Intent, entry.Category, entry.Notes, row.typedTask(entry))
 	}
 	for _, vendor := range vendors {
 		for _, item := range row.vendorCommands(vendor) {
@@ -841,7 +826,11 @@ func equivalentVendorOnly(mapping *equivalentMapping, entries []*equivalentEntry
 			}
 			for _, item := range rows {
 				out.Str(`<div class="cmd-compact-command"><code>`).Str(html.EscapeString(item.Command)).
-					Str("</code></div>")
+					Str("</code>")
+				if item.Confidence == confidenceUnknown {
+					out.Str(" ?")
+				}
+				out.Str("</div>")
 			}
 			out.Str("</td>")
 		}
@@ -856,7 +845,7 @@ func equivalentSources(mapping *equivalentMapping) string {
 	var out textbuf.Buffer
 	out.Str(`<details class="cmd-eq-sources"><summary>Data sources and confidence</summary>`).Byte('\n')
 	out.Str("<p>Source links and confidence labels are shown on each command detail page. ").
-		Str("The index only shows side-by-side command text.</p>\n")
+		Str("Configuration statements link directly to the vendor documentation.</p>\n")
 	out.Str("<h2>Vendor documents</h2>\n")
 	for _, id := range mapping.vendorIDs() {
 		vendor := mapping.Vendors[id]
@@ -878,24 +867,22 @@ func equivalentIndexMirror(
 	mapping *equivalentMapping, rows []equivalentRow,
 	vendorOnly []*equivalentEntry, vendors []string, lookup *factLookup,
 ) string {
-	mapped := make([]*equivalentRow, 0, len(rows))
-	for index := range rows {
-		if rows[index].hasVendorCommands(vendors) {
-			mapped = append(mapped, &rows[index])
-		}
-	}
 	var out textbuf.Buffer
-	out.Str("# Command Equivalents\n\n")
+	out.Str("# Command Equivalents\n\n").Str(mapping.reviewDate()).Str(" Check the family and session scope before a reset.\n\n")
 	out.Str(lookup.plain("cli_commands")).Str(" live Ze commands. ").Str(lookup.plain("equivalents.vendor_cli")).
 		Str(" have vendor CLI today. ").Str(lookup.plain("equivalents.reviewed")).Str(" have been reviewed for migration ").
 		Str("intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.\n\n")
-	out.Str("## Commands with vendor CLI\n\nThese rows have at least one listed vendor command.\n\n")
-	writeEquivalentMirrorTable(&out, mapping, mapped, vendors)
+	out.Str("## Commands with vendor CLI\n\nA question mark means the vendor lists the command but we could not confirm its behavior.\n\n")
+	writeTaskMirror(&out, mapping, equivalentTasks(rows, vendors), vendors, false)
+	if len(mapping.Configuration) > 0 {
+		out.Str("\n## Configuration statements\n\n").Str(configurationNote).Str("\n\n")
+		writeTaskMirror(&out, mapping, mapping.Configuration, vendors, false)
+	}
 	out.Str("\n## Full live command catalog\n\n")
-	out.Str("Rows without vendor CLI remain visible so missing coverage is explicit.\n\n")
+	out.Str("Only direct matches appear here. For filtered views, see the tasks above.\n\n")
 	for _, group := range groupEquivalentRows(rows) {
 		out.Str("\n### ").Str(group.Label).Str("\n\n")
-		writeEquivalentMirrorTable(&out, mapping, group.Rows, vendors)
+		writeTaskMirror(&out, mapping, catalogTasks(group.Rows, vendors), vendors, true)
 	}
 	if len(vendorOnly) != 0 {
 		out.Str("\n## Vendor-only gaps\n\n")
@@ -912,43 +899,21 @@ func equivalentIndexMirror(
 	return strings.TrimRight(out.String(), "\n") + "\n"
 }
 
-// writeEquivalentMirrorTable writes one side-by-side table into a mirror.
-func writeEquivalentMirrorTable(
-	out *textbuf.Buffer, mapping *equivalentMapping, rows []*equivalentRow, vendors []string,
-) {
-	out.Str("| Ze | Mode | ").Str(strings.Join(mapping.vendorLabels(vendors), " | ")).Str(" | Details |\n")
-	out.Str("| --- | --- | ").Str(strings.Repeat("--- | ", len(vendors))).Str("--- |\n")
-	for _, row := range rows {
-		out.Str("| `").Str(markdownCell(row.Command.Path)).Str("` | ").
-			Str(markdownCell(commandModeLabel(row.Command.Mode)))
-		for _, vendor := range vendors {
-			out.Str(" | ").Str(vendorMirrorCell(row.vendorCommands(vendor)))
-		}
-		out.Str(" | [details](").Str(row.Slug).Str("/) |\n")
-	}
-}
-
-// vendorMirrorCell writes one vendor's commands as one Markdown table cell.
-func vendorMirrorCell(commands []vendorEquivalent) string {
-	if len(commands) == 0 {
-		return "-"
-	}
-	spans := make([]string, 0, len(commands))
-	for _, item := range commands {
-		spans = append(spans, "`"+markdownCell(item.Command.Command)+"`")
-	}
-	return strings.Join(spans, "<br>")
-}
-
-// vendorOnlyMirrorCell writes one vendor's commands for an intent no Ze command
-// answers, where there is no row to carry the intent alongside them.
+// vendorOnlyMirrorCell keeps multi-line instructions in the order they are typed.
 func vendorOnlyMirrorCell(commands []equivalentCommand) string {
 	if len(commands) == 0 {
 		return "-"
 	}
 	spans := make([]string, 0, len(commands))
 	for _, item := range commands {
-		spans = append(spans, "`"+markdownCell(item.Command)+"`")
+		span := markdownCellCode(item.Command)
+		if item.Confidence == confidenceUnknown {
+			span += " ?"
+		}
+		if item.Notes != "" {
+			span += " " + markdownCell(item.Notes)
+		}
+		spans = append(spans, span)
 	}
 	return strings.Join(spans, "<br>")
 }

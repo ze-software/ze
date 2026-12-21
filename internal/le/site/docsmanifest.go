@@ -67,6 +67,11 @@ func docsLinkManifest() (map[string]string, error) {
 		}
 		manifest[row.Source] = destination
 	}
+	// Guides also cite pages outside docs/, including the FAQ and the
+	// security policy. Resolve their repository paths from docs/ too.
+	for _, page := range oneShotPages {
+		manifest["../"+page.Source] = page.destinationDirectory()
+	}
 	return manifest, nil
 }
 
@@ -216,11 +221,16 @@ var docsManifest = []docsManifestRow{
 	{Source: "why-ze.md", Category: ""},
 }
 
+const (
+	architectureDirectory = "architecture"
+	performanceDirectory  = "performance"
+)
+
 // docsDestinationExact names the pages whose public role differs from their
 // source family, so neither the source path nor a prefix answers their URL.
 var docsDestinationExact = map[string]string{
 	"ai-development.md":                         "project/ai-development",
-	"architecture.md":                           "architecture",
+	"architecture.md":                           architectureDirectory,
 	"architecture/config/deprecated-options.md": "reference/deprecations",
 	"contributing/testing.md":                   "contribute/testing",
 	"features.md":                               "reference/feature-status",
@@ -291,9 +301,9 @@ var labDetailPages = []sitePage{
 // citation cells relayoutEvidenceCells lifts onto their own lines.
 var comparePages = []sitePage{
 	{Source: "website/compare/comparison.md", Dest: "compare/index.html", Desc: "Comparisons between Ze, BGP daemons, and router network operating systems.", Category: categoryRouting},
-	{Source: "website/compare/bgp.md", Dest: "compare/bgp/index.html", Desc: "How Ze compares to mature BGP daemons, including current gaps.", Category: categoryRouting},
-	{Source: "website/compare/igp.md", Dest: "compare/igp/index.html", Desc: "How OSPF and IS-IS in Ze compare with FRR and BIRD.", Category: categoryRouting},
-	{Source: "website/compare/nos.md", Dest: "compare/nos/index.html", Desc: "How Ze compares to VyOS and freeRtr as full router operating systems.", Category: categoryPlatform},
+	{Source: "website/compare/bgp.md", Comparison: "bgp", Dest: "compare/bgp/index.html", Desc: "How Ze compares to mature BGP daemons, including current gaps.", Category: categoryRouting},
+	{Source: "website/compare/igp.md", Comparison: comparisonIGP, Dest: "compare/igp/index.html", Desc: "How OSPF and IS-IS in Ze compare with FRR and BIRD.", Category: categoryRouting},
+	{Source: "website/compare/nos.md", Comparison: "nos", Dest: "compare/nos/index.html", Desc: "How Ze compares to VyOS and freeRtr as full router operating systems.", Category: categoryPlatform},
 }
 
 // qualityPages describe how Ze checks itself.

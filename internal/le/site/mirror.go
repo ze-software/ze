@@ -51,7 +51,7 @@ func writeMarkdownMirror(htmlPath, markdown string) error {
 // history list (historyview.go): the rows a reader sees follow it.
 var mirrorSkipTags = map[string]bool{
 	htmlTagScript: true, htmlTagStyle: true, "svg": true, "button": true, "input": true,
-	"select": true, "defs": true, "path": true, "textarea": true, "form": true,
+	"select": true, "defs": true, "path": true, htmlTagTextarea: true, "form": true,
 	"noscript": true, "template": true,
 }
 
@@ -78,11 +78,12 @@ var mirrorVoidTags = map[string]bool{
 // HTML element names shared across mirror conversion, search indexing,
 // fact substitution and plain-figure checks.
 const (
-	htmlTagCode   = "code"
-	htmlTagImg    = "img"
-	htmlTagScript = "script"
-	htmlTagStyle  = "style"
-	htmlTagTable  = "table"
+	htmlTagCode     = "code"
+	htmlTagImg      = "img"
+	htmlTagScript   = "script"
+	htmlTagStyle    = "style"
+	htmlTagTable    = "table"
+	htmlTagTextarea = "textarea"
 )
 
 // tagPreformatted is the one element whose text a mirror keeps byte for byte,

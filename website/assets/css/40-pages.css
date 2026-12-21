@@ -186,6 +186,11 @@ main#top .md-content:has(> .journey-hero [id^="rfc-"]) > section {
 }
 main#top .md-content > section > h2:first-child { margin-top: 0; }
 main#top .cmd-detail-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
+main#top .cmd-detail-grid > details { padding: 0.7rem 1rem; }
+main#top .cmd-vendor-detail { padding: 1.15rem; }
+main#top .cmd-vendor-detail > h2 { margin: 0 0 0.7rem; font-size: 1.35rem; }
+main#top .cmd-vendor-intent > h3 { margin: 0.5rem 0; font-size: 1rem; }
+main#top .cmd-vendor-intent > p { margin: 0.35rem 0; }
 main#top .cmd-meta { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
 main#top .cmd-meta dt { color: var(--mint); font-size: 0.81rem; font-weight: 650; }
 main#top .cmd-meta dd { font-size: 0.96rem; }

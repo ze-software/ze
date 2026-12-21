@@ -450,6 +450,9 @@ type pageLinkPattern struct {
 type pageLinkGroup struct {
 	Title string     `json:"title"`
 	Links []pageLink `json:"links"`
+
+	// A reference guide can have a separate set of links for each topic.
+	disclosure bool
 }
 
 // pageLink is one sidebar entry. External names a key of pageLinks.External;
@@ -549,6 +552,14 @@ func pageSidebar(root, pageKey string, links pageLinks) string {
 			entries.Str(sidebarLink(root, link, links.External))
 		}
 		if entries.Len() == 0 {
+			continue
+		}
+		if group.disclosure {
+			label := compactLabelClass("page-sidebar-link-label", group.Title)
+			groups = append(groups, "                <details>\n"+
+				"                    <summary><span class=\""+label+"\">"+html.EscapeString(group.Title)+"</span></summary>\n"+
+				"                    <div class=\"page-sidebar-group\">\n"+entries.String()+"                    </div>\n"+
+				"                </details>\n")
 			continue
 		}
 		groups = append(groups, "                <section class=\"page-sidebar-group\">\n"+

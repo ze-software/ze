@@ -9,6 +9,8 @@ import (
 	"html"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -172,17 +174,18 @@ const (
 	featureSectionComplete     = "complete"
 	featureSectionPartial      = "partial"
 	featureSectionExperimental = "experimental"
+	featureKindProject         = "project"
+	featureKindEvidence        = "evidence"
+	evidenceHeading            = "Evidence"
 )
 
-// featureData is data/features.json: the two titled sections of the page, and
-// one ordered list of cards. A card states which feature declarations it
-// represents and never its own maturity: loadFeatureData derives from the
-// declarations whether it is shipped, and so which section it sits in (D-9 of
-// plan/pre-release/spec-feature-maturity-declared.md). The card order is the
-// file's own within each section, so nothing here is sorted.
+// featureData preserves the order of cards within each derived maturity
+// section. Uncataloged explains why a declaration has no reader-facing card.
 type featureData struct {
-	Sections []featureSection `json:"sections"`
-	Cards    []featureCard    `json:"cards"`
+	Sections    []featureSection    `json:"sections"`
+	Tasks       map[string]pageLink `json:"tasks"`
+	Cards       []featureCard       `json:"cards"`
+	Uncataloged map[string]string   `json:"uncataloged"`
 }
 
 // featureSection is one titled block of the features page. Cards is derived by
@@ -195,19 +198,27 @@ type featureSection struct {
 	Cards   []featureCard `json:"-"`
 }
 
-// featureCard is one feature. Features names the declarations under features/
-// the card represents. External says whether Href leaves this site, which
-// decides both the link target and whether the href is rewritten relative to
-// the page. shipped is derived from the declarations, never read from the file.
+// featureCard describes one reader task. ID is a stable catalog anchor,
+// independent of the declaration IDs used for maturity and evidence.
+// Kind is empty for guides. Project and evidence cards have no guide sidebar.
 type featureCard struct {
+	ID       string        `json:"id"`
+	Kind     string        `json:"kind"`
 	Category string        `json:"category"`
 	Features []string      `json:"features"`
 	Title    string        `json:"title"`
+	Summary  string        `json:"summary"`
+	Aliases  []string      `json:"aliases"`
 	Href     string        `json:"href"`
+	TaskIDs  []string      `json:"related,omitempty"`
 	External bool          `json:"external"`
 	Chips    []featureChip `json:"chips"`
 	Bullets  []string      `json:"bullets"`
-	state    feature.CardState
+
+	Related          []pageLink `json:"-"`
+	state            feature.CardState
+	declarationNames []string
+	sharedMaturity   map[string]bool
 }
 
 // featureChip is one badge on a card. Mode marks a chip that states where the
@@ -217,22 +228,120 @@ type featureChip struct {
 	Mode bool   `json:"mode"`
 }
 
-// validate refuses a card the page cannot render honestly.
-//
-// The retired renderer validated the same three fields and its build exited
-// non-zero on a failure, so a card that fails one never reached a reader. Each
-// is refused by name here for the same reason: an unknown category renders a
-// cat- class no stylesheet defines, so the card loses its color and its filter
-// button silently.
+var featureCardID = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+
+// resolveTasks keeps the published dictionary intact. Each guide selects
+// its own sidebar order by listing task IDs on its card.
+func (data *featureData) resolveTasks() error {
+	used := make(map[string]bool, len(data.Tasks))
+	for index := range data.Cards {
+		card := &data.Cards[index]
+		for _, id := range card.TaskIDs {
+			task, ok := data.Tasks[id]
+			if !ok {
+				return fmt.Errorf("feature card %q names unknown task %q", card.ID, id)
+			}
+			card.Related = append(card.Related, task)
+			used[id] = true
+		}
+	}
+	var problems []string
+	for id, task := range data.Tasks {
+		var problem textbuf.Buffer
+		switch {
+		case !featureCardID.MatchString(id):
+			problems = append(problems, problem.Str("task ").Quoted(id).Str(" needs a lowercase, hyphen-separated id").String())
+		case task.External != "" || strings.TrimSpace(task.Href) == "" || strings.TrimSpace(task.Label) == "" || strings.TrimSpace(task.Desc) == "":
+			problems = append(problems, problem.Str("task ").Quoted(id).Str(" needs a local href, label and description").String())
+		case !used[id]:
+			problems = append(problems, problem.Str("unused task ").Quoted(id).String())
+		}
+	}
+	if len(problems) != 0 {
+		slices.Sort(problems)
+		return fmt.Errorf("related tasks: %s", strings.Join(problems, "; "))
+	}
+	return nil
+}
+
+// validate requires the same searchable overview for every kind of card.
 func (card *featureCard) validate(where string) error {
-	if card.Title == "" {
+	if strings.TrimSpace(card.Title) == "" {
 		return fmt.Errorf("%s: a feature card states no title", where)
 	}
 	if err := validateSubjectCategory(card.Category); err != nil {
 		return fmt.Errorf("%s: feature card %q: %w", where, card.Title, err)
 	}
-	if card.Href == "" {
+	if strings.TrimSpace(card.Href) == "" {
 		return fmt.Errorf("%s: feature card %q links nowhere", where, card.Title)
+	}
+	if !featureCardID.MatchString(card.ID) {
+		return fmt.Errorf("%s: feature card %q needs a lowercase, hyphen-separated id", where, card.Title)
+	}
+	completeOverview := strings.TrimSpace(card.Summary) != "" && len(card.Bullets) == 3
+	if !completeOverview {
+		return fmt.Errorf("%s: feature card %q needs a summary and three highlights", where, card.ID)
+	}
+	if len(card.Aliases) == 0 {
+		return fmt.Errorf("%s: feature card %q needs search aliases", where, card.ID)
+	}
+	fields := []struct {
+		name   string
+		values []string
+	}{{"declaration", card.Features}, {"alias", card.Aliases}, {"highlight", card.Bullets}}
+	for _, field := range fields {
+		seen := make(map[string]bool, len(field.values))
+		for _, value := range field.values {
+			key := strings.ToLower(strings.TrimSpace(value))
+			uniqueValue := key != "" && !seen[key]
+			if !uniqueValue {
+				return fmt.Errorf("%s: feature card %q has an empty or repeated %s %q", where, card.ID, field.name, value)
+			}
+			seen[key] = true
+		}
+	}
+	return card.validateDestination(where)
+}
+
+func (card *featureCard) validateDestination(where string) error {
+	if card.External {
+		return fmt.Errorf("%s: feature card %q needs a local destination", where, card.ID)
+	}
+	nonGuideLinks := card.Kind != "" && len(card.Related) != 0
+	if nonGuideLinks {
+		return fmt.Errorf("%s: only guide cards can supply related links, remove them from %q", where, card.ID)
+	}
+	switch card.Kind {
+	case featureKindProject:
+		if card.Href != activityDirectory+"/" {
+			return fmt.Errorf("%s: project card %q must link to %s/", where, card.ID, activityDirectory)
+		}
+		return nil
+	case featureKindEvidence:
+		featurePage := strings.HasPrefix(card.Href, featuresDirectory+"/") && strings.HasSuffix(card.Href, "/")
+		if !featurePage {
+			return fmt.Errorf("%s: evidence card %q needs a published feature page, got %q", where, card.ID, card.Href)
+		}
+		return nil
+	case "":
+		directory, fragment, anchored := strings.Cut(card.Href, "#")
+		guidePage := strings.HasPrefix(directory, guideDirectory) && strings.HasSuffix(directory, "/")
+		validTarget := guidePage && (!anchored || fragment != "")
+		if !validTarget {
+			return fmt.Errorf("%s: feature card %q needs a guide or guide heading, got %q", where, card.ID, card.Href)
+		}
+	default:
+		return fmt.Errorf("%s: feature card %q has unknown kind %q", where, card.ID, card.Kind)
+	}
+	if len(card.Related) == 0 {
+		return fmt.Errorf("%s: guide card %q needs related links", where, card.ID)
+	}
+	links := map[string]bool{card.Href: true}
+	for _, link := range card.Related {
+		if links[link.Href] {
+			return fmt.Errorf("%s: feature card %q repeats link %q", where, card.ID, link.Href)
+		}
+		links[link.Href] = true
 	}
 	return nil
 }
@@ -248,22 +357,16 @@ func (card *featureCard) maturityLabel() string {
 	return card.state.Label()
 }
 
-// href answers what the card's title links to: an external address as the file
-// states it, and an internal one relative to the features page.
-func (card *featureCard) href() string {
-	if card.External {
-		return card.Href
+// action is shared by the visible link, its accessible name and the mirror.
+func (card *featureCard) action() string {
+	switch card.Kind {
+	case featureKindProject:
+		return "View project activity"
+	case featureKindEvidence:
+		return "Explore testing evidence"
+	default:
+		return "Configure and use"
 	}
-	return featuresRoot + card.Href
-}
-
-// mirrorHref answers what the card's title links to from the Markdown mirror,
-// which a reader reaches from anywhere and so takes absolute site addresses.
-func (card *featureCard) mirrorHref() string {
-	if card.External {
-		return card.Href
-	}
-	return siteBase + card.Href
 }
 
 // loadFeatureData reads data/features.json and derives each card's state from
@@ -275,6 +378,14 @@ func (card *featureCard) mirrorHref() string {
 // "status", or a section that still holds its own cards, is a hand-typed
 // maturity this build no longer reads, and is refused rather than ignored.
 func loadFeatureData(paths Paths) (featureData, error) {
+	if paths.featureCatalog != nil {
+		return paths.featureCatalog()
+	}
+	return liveFeatureData(paths)
+}
+
+// liveFeatureData also serves individual producers outside a build.
+func liveFeatureData(paths Paths) (featureData, error) {
 	var data featureData
 	where := "data/" + featuresDataFile
 	content, err := os.ReadFile(filepath.Join(paths.Source, "data", featuresDataFile)) //nolint:gosec // a site build reads the checkout it was pointed at
@@ -289,26 +400,83 @@ func loadFeatureData(paths Paths) (featureData, error) {
 	if err := data.checkSections(); err != nil {
 		return data, err
 	}
+	if err := data.resolveTasks(); err != nil {
+		return data, fmt.Errorf("%s: %w", where, err)
+	}
 	declarations, err := feature.Declared(paths.Repository)
 	if err != nil {
 		return data, fmt.Errorf("%s: read the feature declarations: %w", where, err)
 	}
 	byID := feature.ByID(declarations)
+	ids := make(map[string]bool)
+	uses := make(map[string]int)
 	for index := range data.Cards {
 		card := &data.Cards[index]
 		if err := card.validate(where); err != nil {
 			return data, err
 		}
+		if ids[card.ID] {
+			return data, fmt.Errorf("%s: duplicate feature card id %q", where, card.ID)
+		}
+		ids[card.ID] = true
 		state, err := feature.CardMaturity(byID, card.Features)
 		if err != nil {
 			return data, fmt.Errorf("%s: feature card %q %w", where, card.Title, err)
 		}
 		card.state = state
+		for _, id := range card.Features {
+			card.declarationNames = append(card.declarationNames, byID[id].Name)
+			uses[id]++
+		}
+	}
+	if err := data.checkCoverage(byID, uses); err != nil {
+		return data, fmt.Errorf("%s: %w", where, err)
+	}
+	for index := range data.Cards {
+		card := &data.Cards[index]
+		card.sharedMaturity = make(map[string]bool, len(card.Features))
+		for _, id := range card.Features {
+			card.sharedMaturity[id] = uses[id] > 1
+		}
+	}
+	if err := validateGuideTargets(paths, data.Cards); err != nil {
+		return data, fmt.Errorf("%s: %w", where, err)
 	}
 	if err := data.place(); err != nil {
 		return data, err
 	}
 	return data, nil
+}
+
+// The declaration kind alone cannot distinguish an operator task from an
+// implementation detail. Require an explicit reason for every omission.
+func (data *featureData) checkCoverage(byID map[string]*feature.Declaration, uses map[string]int) error {
+	var problems []string
+	for id, reason := range data.Uncataloged {
+		var problem textbuf.Buffer
+		switch {
+		case byID[id] == nil:
+			problems = append(problems, problem.Str("unknown uncataloged declaration ").Quoted(id).String())
+		case uses[id] != 0:
+			problems = append(problems, problem.Quoted(id).Str(" appears both on a card and in uncataloged").String())
+		case strings.TrimSpace(reason) == "":
+			problems = append(problems, problem.Str("uncataloged declaration ").Quoted(id).Str(" needs an explanation").String())
+		}
+	}
+	for id := range byID {
+		if uses[id] != 0 {
+			continue
+		}
+		if _, explained := data.Uncataloged[id]; !explained {
+			var problem textbuf.Buffer
+			problems = append(problems, problem.Str("add ").Quoted(id).Str(" to a card or explain its omission in uncataloged").String())
+		}
+	}
+	if len(problems) != 0 {
+		slices.Sort(problems)
+		return fmt.Errorf("feature coverage: %s", strings.Join(problems, "; "))
+	}
+	return nil
 }
 
 // checkSections refuses a section with no id or a repeated one.
@@ -382,11 +550,25 @@ func (data *featureData) section(id string) (*featureSection, error) {
 	return nil, fmt.Errorf("data/%s declares no %q section", featuresDataFile, id)
 }
 
+const featuresHeading = "What Ze can do today."
+
+const featureCardGuide = "A card earns the Complete or Supported badge only when every capability it covers meets that standard. " +
+	"Select Configure and use for setup and platform requirements. Evidence links show tests and known limits for each capability."
+
+func featuresLead(count int) string {
+	return strconv.Itoa(count) + " cards covering features, tools and project activity for the development version (" + documentationBranch + "), grouped by scope and maturity."
+}
+
 // renderFeatures publishes the features page and its mirror.
 func renderFeatures(paths Paths) ([]string, error) {
 	data, err := loadFeatureData(paths)
 	if err != nil {
 		return nil, err
+	}
+	if paths.producerReview {
+		if err := refreshFeaturePreviewAssets(paths); err != nil {
+			return nil, err
+		}
 	}
 	shipped := data.Cards
 	links, err := loadPageLinks(paths.Source)
@@ -396,7 +578,7 @@ func renderFeatures(paths Paths) ([]string, error) {
 
 	shell := pageShell{
 		Title:       "Features - Ze",
-		Description: "Shipped and experimental features, grouped by maturity and category.",
+		Description: featuresLead(len(shipped)),
 		Root:        featuresRoot,
 		Path:        featuresDest,
 		Sidebar:     pageSidebar(featuresRoot, featuresDest, links),
@@ -406,6 +588,39 @@ func renderFeatures(paths Paths) ([]string, error) {
 		return nil, err
 	}
 	return []string{featuresRoute}, nil
+}
+
+// The header, homepage and llms.txt can render before the catalog. Refresh
+// their shared inputs before the first producer runs, using the same cached
+// catalog the page will read.
+func refreshFeaturePreviewData(paths Paths) error {
+	features, err := loadFeatureData(paths)
+	if err != nil {
+		return err
+	}
+	files := []string{featuresFile}
+	for _, name := range []string{navFile, "data/page-links.json"} {
+		if _, err := os.Stat(filepath.Join(paths.Source, filepath.FromSlash(name))); os.IsNotExist(err) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		files = append(files, name)
+	}
+	if err := stageSources(paths.Source, paths.Output, files); err != nil {
+		return err
+	}
+	if err := publishDataLinks(paths.Output, files); err != nil {
+		return err
+	}
+	return refreshFeatureFacts(paths.Output, features)
+}
+
+func refreshFeaturePreviewAssets(paths Paths) error {
+	if err := renderCSS(paths.Source, paths.Output); err != nil {
+		return err
+	}
+	return renderScript(filepath.Join(paths.Source, "assets", "js", "site.js"), filepath.Join(paths.Output, "assets", "site.js"))
 }
 
 // featuresBody renders the page under <main>: the hero and its filter legend
@@ -418,14 +633,13 @@ func featuresBody(data featureData, shipped []featureCard) string {
 
 	var body textbuf.Buffer
 	body.Str("            <section aria-labelledby=\"features-title\">\n")
-	body.Str(pageHero("Every feature Ze ships.",
-		strconv.Itoa(len(shipped))+" implemented feature cards, grouped by scope and maturity.",
+	body.Str(pageHero(featuresHeading, featuresLead(len(shipped)),
 		"Project", ` id="features-title"`, heroClasses)).Byte('\n')
 	body.Str("                <div class=\"section-note reveal\">\n")
 	body.Str("                    <p>Each card&#39;s color is its category: how the feature fits ").
 		Str("into the system. Solid borders mark feature-complete capabilities and dashed borders mark partial ones with named scope gaps. ").
-		Str("Everything shipped runs in both daemon and appliance modes unless a card says otherwise. ").
-		Str("Click any status badge for its <a href=\"../reference/feature-status/#terminology\">terminology definition</a>, or click a category to filter.</p>\n")
+		Str(featureCardGuide).
+		Str(" Select a category to filter or a badge for its <a href=\"../reference/feature-status/#terminology\">definition</a>.</p>\n")
 	body.Str("                </div>\n")
 	body.Str("                <details class=\"feature-maturity-guide reveal\">\n")
 	body.Str("                    <summary>What Supported, Stub-backed, Complete and Partial mean</summary>\n")
@@ -508,8 +722,8 @@ func featureSectionHTML(section featureSection) string {
 	return out.String()
 }
 
-// featureCardHTML renders one card: its category badge, its maturity badge, its
-// linked title, its chips and its bullets.
+// featureCardHTML keeps the guide action ahead of the badges in keyboard
+// order, matching the visual order of links on a card.
 func featureCardHTML(card *featureCard) string {
 	classes := "card feature-card"
 	if status := card.status(); status != "" {
@@ -520,29 +734,13 @@ func featureCardHTML(card *featureCard) string {
 	var out textbuf.Buffer
 	out.Str("                    <article class=\"").Str(html.EscapeString(classes)).Str("\" data-cat=\"").
 		Str(html.EscapeString(card.Category)).Str(`" data-maturity="`).
-		Str(html.EscapeString(card.state.String())).Str("\">\n")
+		Str(html.EscapeString(card.state.String())).Str(`" id="`).Str(html.EscapeString(card.anchor())).
+		Str(`" tabindex="-1" aria-label="`).Str(html.EscapeString(card.Title)).Str(`" data-aliases="`).
+		Str(html.EscapeString(strings.Join(card.Aliases, " "))).Str("\">\n")
 	out.Str("                    <span class=\"cat\">").Str(html.EscapeString(categoryLabel(card.Category))).
 		Str("</span>\n")
-	out.Str(`                    <span class="status">`)
-	switch card.state {
-	case feature.CardSupported:
-		out.Str(`<a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-supported" href="../reference/feature-status/#term-supported" title="What Supported means">Supported</a>`)
-	case feature.CardStubBacked:
-		out.Str(`<a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-stub" href="../reference/feature-status/#term-stub-backed" title="What Stub-backed means">Stub-backed</a>`)
-	case feature.CardComplete:
-		out.Str(`<a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a>`)
-	case feature.CardPartial:
-		out.Str(`<a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a>`)
-	case feature.CardStateUnspecified:
-		out.Str(html.EscapeString(card.maturityLabel()))
-	}
-	out.Str("</span>\n")
-	target := ""
-	if card.External {
-		target = ` target="_blank" rel="noopener"`
-	}
-	out.Str("                    <h3><a href=\"").Str(html.EscapeString(card.href())).Byte('"').Str(target).Byte('>').
-		Str(html.EscapeString(card.Title)).Str("</a></h3>\n")
+	out.Str("                    <h3>").Str(html.EscapeString(card.Title)).Str("</h3>\n")
+	out.Str(`                    <p class="feature-summary">`).Str(html.EscapeString(card.Summary)).Str("</p>\n")
 	out.Str("                    <div class=\"chips\">\n")
 	for _, chip := range card.Chips {
 		class := compactLabelClass("chip", chip.Text)
@@ -558,20 +756,66 @@ func featureCardHTML(card *featureCard) string {
 		out.Str("                    <li>").Str(inlineMarkup(bullet)).Str("</li>\n")
 	}
 	out.Str("                    </ul>\n")
+	action := card.action()
+	out.Str(`                    <a class="feature-guide" href="`).Str(featuresRoot).Str(html.EscapeString(card.Href)).
+		Str(`" aria-label="`).Str(action).Str(" — ").Str(html.EscapeString(card.Title)).
+		Str(`">`).Str(action).Str(` <span aria-hidden="true">→</span></a>`).Byte('\n')
+	featureCardBadges(&out, card)
 	out.Str("                    </article>\n")
 	return out.String()
+}
+
+func (card *featureCard) evidenceLabel(index int) string {
+	if card.sharedMaturity[card.Features[index]] {
+		return "Shared maturity and evidence for " + card.declarationNames[index]
+	}
+	if len(card.Features) > 1 {
+		return card.declarationNames[index] + " evidence"
+	}
+	return evidenceHeading
+}
+
+func featureCardBadges(out *textbuf.Buffer, card *featureCard) {
+	out.Str(`                    <div class="status">`)
+	switch card.state {
+	case feature.CardSupported:
+		out.Str(`<a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-supported" href="../reference/feature-status/#term-supported" title="What Supported means">Supported</a>`)
+	case feature.CardStubBacked:
+		out.Str(`<a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-stub" href="../reference/feature-status/#term-stub-backed" title="What Stub-backed means">Stub-backed</a>`)
+	case feature.CardComplete:
+		out.Str(`<a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a>`)
+	case feature.CardPartial:
+		out.Str(`<a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a>`)
+	case feature.CardStateUnspecified:
+		out.Str(html.EscapeString(card.maturityLabel()))
+	}
+	if len(card.Features) > 2 {
+		out.Str(` <details class="feature-evidence-list"><summary>Evidence (`).
+			Int(int64(len(card.Features))).Str(")</summary>")
+	}
+	for index, id := range card.Features {
+		out.Str(` <a class="feature-evidence" href="`).Str(featuresRoot).
+			Str(html.EscapeString(featureEvidenceHref(id))).Byte('"')
+		if len(card.Features) == 1 && !card.sharedMaturity[id] {
+			out.Str(` aria-label="Evidence for `).Str(html.EscapeString(card.Title)).Byte('"')
+		}
+		out.Byte('>').Str(html.EscapeString(card.evidenceLabel(index))).Str("</a>")
+	}
+	if len(card.Features) > 2 {
+		out.Str("</details>")
+	}
+	out.Str("</div>\n")
 }
 
 // featuresMirror renders the Markdown sibling from the same data the page uses,
 // so the two cannot disagree about what the site ships.
 func featuresMirror(data featureData, shipped int) string {
 	var mirror textbuf.Buffer
-	mirror.Str("# Every feature Ze ships.\n\n")
-	mirror.Int(int64(shipped)).Str(" implemented feature cards, grouped by scope and maturity. ").
+	mirror.Str("# " + featuresHeading + "\n\n")
+	mirror.Str(featuresLead(shipped)).Byte(' ').
 		Str("Each card's category shows where the feature fits: operate, routing, services, automate, ").
 		Str("observe, secure, or ").Str(strings.ToLower(categoryLabel(categoryPlatform))).
-		Str(". Everything shipped runs in both daemon and appliance modes ").
-		Str("unless a card says otherwise.\n\n")
+		Str(". ").Str(featureCardGuide).Str("\n\n")
 	for _, section := range data.Sections {
 		if len(section.Cards) == 0 {
 			continue
@@ -584,6 +828,7 @@ func featuresMirror(data featureData, shipped int) string {
 		for index := range section.Cards {
 			card := &section.Cards[index]
 			mirror.Str("### ").Str(card.Title).Str("\n\n")
+			mirror.Str(mirrorLiteralText.Replace(card.Summary)).Str("\n\n")
 			meta := strings.ToLower(categoryLabel(card.Category))
 			meta += " / " + card.maturityLabel()
 			line := "*" + meta + "*"
@@ -598,7 +843,22 @@ func featuresMirror(data featureData, shipped int) string {
 			for _, bullet := range card.Bullets {
 				mirror.Str("- ").Str(bullet).Byte('\n')
 			}
-			mirror.Str("\n[Learn more](").Str(card.mirrorHref()).Str(")\n\n")
+			mirror.Str("\n[").Str(card.action()).Str("](").Str(siteBase).Str(card.Href).Byte(')')
+			for i, id := range card.Features {
+				if len(card.Features) > 2 {
+					mirror.Str("\n- ")
+				} else {
+					mirror.Str(" · ")
+				}
+				mirror.Byte('[').Str(mirrorLiteralText.Replace(card.evidenceLabel(i))).Str("](").
+					Str(siteBase).Str(featureEvidenceHref(id)).Byte(')')
+			}
+			mirror.Str("\n\n")
+			for _, link := range card.Related {
+				mirror.Str("- [").Str(mirrorLiteralText.Replace(link.Label)).Str("](").Str(siteBase).
+					Str(link.Href).Str(") — ").Str(mirrorLiteralText.Replace(link.Desc)).Byte('\n')
+			}
+			mirror.Byte('\n')
 		}
 	}
 	mirror.Str("## Release roadmap\n\nThe [release roadmap](").Str(siteBase).

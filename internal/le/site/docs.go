@@ -26,7 +26,7 @@ func init() {
 type sitePage struct {
 	// Source is the path of the Markdown source, relative to the checkout.
 	Source string
-	// Dest is the published page, relative to the artifact, ending index.html.
+	// Dest is the logical page path before versioning, ending index.html.
 	Dest string
 	// Desc is the meta description, which overrides the source's own.
 	Desc string
@@ -41,6 +41,8 @@ type sitePage struct {
 	// resolves a link to another manifest page as a site link and every other
 	// link to the code host, and it selects the eyebrow label.
 	DocRel string
+	// Comparison names a JSON data file under data/comparisons.
+	Comparison string
 }
 
 // destinationDirectory answers the page's own directory, relative to the
@@ -174,6 +176,7 @@ func renderDocsPages(paths Paths) ([]string, error) {
 type docsRenderer struct {
 	paths    Paths
 	links    pageLinks
+	guides   func() (guideNavigation, error)
 	manifest map[string]string
 	tokens   siteFactSnapshot
 
@@ -206,7 +209,15 @@ func newDocsRenderer(paths Paths) (*docsRenderer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &docsRenderer{paths: paths, links: links, manifest: manifest, tokens: tokens, demos: newDemoCatalog(paths)}, nil
+	return &docsRenderer{
+		paths: paths, links: links, manifest: manifest,
+		tokens: tokens, demos: newDemoCatalog(paths),
+		// Project and roadmap renders also use this renderer. Only a
+		// guide needs to read the feature declarations and its links.
+		guides: sync.OnceValues(func() (guideNavigation, error) {
+			return loadGuideNavigation(paths, links)
+		}),
+	}, nil
 }
 
 // render reads a page's source before publishing through the shared renderer.
@@ -214,6 +225,12 @@ func (renderer *docsRenderer) render(page sitePage) error {
 	source, err := docsSourceText(renderer.paths.Repository, page.Source)
 	if err != nil {
 		return err
+	}
+	if page.Comparison != "" {
+		source, err = renderer.comparisonSource(page.Comparison, string(source))
+		if err != nil {
+			return err
+		}
 	}
 	return renderer.renderSource(page, source)
 }
@@ -230,6 +247,24 @@ func (renderer *docsRenderer) expandDemos(body, mirror string, page sitePage) (s
 // link passes, table controls, and mirror. A generated caller supplies the bytes
 // from its own snapshot rather than materializing a second source on disk.
 func (renderer *docsRenderer) renderSource(page sitePage, source []byte) error {
+	links := renderer.links
+	var guideLinks string
+	if strings.HasPrefix(page.Dest, guideDirectory) {
+		guides, err := renderer.guides()
+		if err != nil {
+			return err
+		}
+		if page.Dest == guideDirectory+pageIndexFile {
+			source, err = guides.expandIndex(source)
+			if err != nil {
+				return err
+			}
+		}
+		if spec, found := guides.pages[normalizePageKey(page.Dest)]; found {
+			links.Pages = guides.pages
+			guideLinks = guideMirrorLinks(spec)
+		}
+	}
 	sourcePath := filepath.Join(renderer.paths.Repository, filepath.FromSlash(page.Source))
 	metadata, body, err := parseFrontMatter(source)
 	if err != nil {
@@ -293,7 +328,7 @@ func (renderer *docsRenderer) renderSource(page sitePage, source []byte) error {
 		Root:        page.root(),
 		Path:        page.Dest,
 		ExtraHead:   demoHead,
-		Sidebar:     pageSidebar(page.root(), page.Dest, renderer.links),
+		Sidebar:     pageSidebar(page.root(), page.Dest, links),
 	}
 	destination := filepath.Join(renderer.paths.Output, filepath.FromSlash(page.Dest))
 	if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
@@ -303,7 +338,7 @@ func (renderer *docsRenderer) renderSource(page sitePage, source []byte) error {
 	if err := os.WriteFile(destination, []byte(content), 0o644); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
 		return fmt.Errorf("write %s: %w", destination, err)
 	}
-	if err := writeMarkdownMirror(destination, mirror); err != nil {
+	if err := writeMarkdownMirror(destination, mirror+guideLinks); err != nil {
 		return err
 	}
 	return copyReferencedImages(sourcePath, destination, string(body))

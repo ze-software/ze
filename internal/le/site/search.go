@@ -1,5 +1,5 @@
 // Design: website/AI.md -- the site searches itself in the reader's browser
-// Detail: the index is one record per published Markdown mirror, plus one per config section.
+// Detail: the index has a record per page and per guide or configuration section.
 // Related: config.go publishes the configuration tree this file indexes section by section.
 package site
 
@@ -45,11 +45,9 @@ const (
 // searchBodyCap bounds one page's indexed body, and searchConfigBodyCap bounds
 // one configuration section's.
 //
-// A cap is needed because the index is downloaded whole by every reader who
-// opens the search page. The page cap is large enough that a multi-section
-// guide stays searchable past its first screen. The section cap is larger
-// because a configuration section's body is written names first, so the cap
-// only ever trims trailing prose and never a setting name.
+// The browser downloads the whole index. Keep ordinary page previews short.
+// Guide sections get their own records. Configuration sections list names
+// first so their larger cap trims only prose.
 const (
 	searchBodyCap       = 8000
 	searchBulkBodyCap   = 1600
@@ -57,21 +55,18 @@ const (
 )
 
 // searchBodyLimit answers the body rune cap for one published directory.
-// Generated per-RFC and per-command detail pages make up over 70% of all
-// records, so capping their body excerpts keeps data/search-index.json fast to
-// download without trimming guides, features, or articles.
+// The many generated RFC and command detail pages get shorter excerpts.
 func searchBodyLimit(directory string) int {
 	if strings.HasPrefix(directory, "quality/rfc-compliance/") && directory != "quality/rfc-compliance/profiles" {
 		return searchBulkBodyCap
 	}
-	if strings.HasPrefix(directory, "reference/command-equivalents/") {
+	if strings.HasPrefix(directory, equivalentsDirectory+"/") {
 		return searchBulkBodyCap
 	}
 	return searchBodyCap
 }
 
-// configurationReferenceDirectory is the one page indexed section by section
-// rather than as one record.
+// configurationReferenceDirectory is indexed directly from the published schema.
 //
 // Its Markdown mirror is a single dump of the whole YANG tree, well past the
 // page cap, so one capped record buried every configuration term in it: a
@@ -156,14 +151,7 @@ func writeSearchPage(output string, links pageLinks) error {
 		Path:        searchDest,
 		Sidebar:     pageSidebar(searchRoot, searchDirectory+"/", links),
 	}
-	page := filepath.Join(output, filepath.FromSlash(searchDest))
-	if err := os.MkdirAll(filepath.Dir(page), 0o755); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
-		return err
-	}
-	if err := os.WriteFile(page, []byte(shell.render(body.String())), 0o644); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
-		return fmt.Errorf("write %s: %w", page, err)
-	}
-	return writeMarkdownMirror(page, searchMirror())
+	return writePublishedPage(output, searchDest, shell.render(body.String()), searchMirror())
 }
 
 // searchMirror is the search page as a reader without JavaScript reads it: what
@@ -205,7 +193,7 @@ func sortSearchRecords(records []searchRecord) {
 	sort.SliceStable(records, func(left, right int) bool { return records[left].URL < records[right].URL })
 }
 
-// pageSearchRecords answers one record for each published Markdown mirror.
+// pageSearchRecords indexes each published Markdown mirror and guide section.
 func pageSearchRecords(output string) ([]searchRecord, error) {
 	var mirrors []string
 	err := filepath.WalkDir(output, func(path string, entry fs.DirEntry, walkErr error) error {
@@ -217,7 +205,11 @@ func pageSearchRecords(output string) ([]searchRecord, error) {
 			if relErr != nil {
 				return relErr
 			}
-			if unpublishedDirectories[filepath.ToSlash(relative)] {
+			name := filepath.ToSlash(relative)
+			if unpublishedDirectories[name] {
+				return filepath.SkipDir
+			}
+			if isReleaseDirectory(name) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -245,44 +237,150 @@ func pageSearchRecords(output string) ([]searchRecord, error) {
 	// Every mirror is rendered whole to read its text, and each one is
 	// independent of the others. Each record keeps the place of its mirror, so
 	// the order is the sorted one.
-	records := make([]searchRecord, len(mirrors))
+	records := make([][]searchRecord, len(mirrors))
 	if err := inParallel(len(mirrors), func(index int) error {
-		record, err := pageSearchRecord(output, mirrors[index])
-		records[index] = record
+		page, err := mirrorSearchRecords(output, mirrors[index])
+		records[index] = page
 		return err
 	}); err != nil {
 		return nil, err
 	}
-	return records, nil
+	return slices.Concat(records...), nil
 }
 
-// searchDirectoryOf answers the page directory one mirror sits in.
+// Search labels, excerpt limits and the configuration exception use the
+// logical directory. Only the result URL carries the documentation version.
 func searchDirectoryOf(mirror string) string {
-	return strings.TrimSuffix(strings.TrimSuffix(mirror, pageMirrorFile), "/")
+	directory := strings.TrimSuffix(mirror, pageMirrorFile)
+	return strings.Trim(logicalRoute("/"+directory), "/")
 }
 
-// pageSearchRecord answers the record of one published Markdown mirror.
-func pageSearchRecord(output, mirror string) (searchRecord, error) {
+// mirrorSearchRecords keeps the page itself searchable even when a query
+// spans sections. Individual guide results land directly on the matching task.
+func mirrorSearchRecords(output, mirror string) ([]searchRecord, error) {
 	directory := searchDirectoryOf(mirror)
-	content, err := os.ReadFile(filepath.Join(output, filepath.FromSlash(mirror))) //nolint:gosec // the artifact this build just wrote
+	path := filepath.Join(output, filepath.FromSlash(mirror))
+	content, err := os.ReadFile(path) //nolint:gosec // the artifact this build just wrote
 	if err != nil {
-		return searchRecord{}, err
+		return nil, err
 	}
 	title, err := searchMirrorText(searchTitleOf(string(content), directory))
 	if err != nil {
-		return searchRecord{}, fmt.Errorf("search mirror %s title: %w", mirror, err)
+		return nil, fmt.Errorf("search mirror %s title: %w", mirror, err)
 	}
-	body, err := searchMirrorText(string(content))
+	markup, headings, err := renderMarkdown(content)
 	if err != nil {
-		return searchRecord{}, fmt.Errorf("search mirror %s body: %w", mirror, err)
+		return nil, fmt.Errorf("render search mirror %s: %w", mirror, err)
+	}
+	body, err := searchHTMLText(markup)
+	if err != nil {
+		return nil, fmt.Errorf("search mirror %s body: %w", mirror, err)
 	}
 	section := stripMarkdown(searchSectionOf(directory))
-	return searchRecord{
+	page := searchRecord{
 		Title: title, DisplayTitle: title,
 		URL:     searchURLOf(directory),
 		Section: section, DisplaySection: section,
 		Text: capRunes(body, searchBodyLimit(directory)),
-	}, nil
+	}
+	// Command schemas can fill the whole excerpt before the first vendor
+	// command. Keep the actual mappings even for those long schemas.
+	if strings.HasPrefix(directory, equivalentsDirectory+"/") {
+		if before, mappings, found := strings.Cut(body, "Vendor equivalents "); found {
+			page.Text = strings.TrimSpace(capRunes(before, searchBulkBodyCap)) + " Vendor equivalents " + mappings
+		}
+	}
+	if !strings.HasPrefix(directory+"/", guideDirectory) {
+		return []searchRecord{page}, nil
+	}
+	if !slices.ContainsFunc(headings, func(h docHeading) bool { return h.Level >= 2 }) {
+		return []searchRecord{page}, nil
+	}
+	return guideSearchRecords(filepath.Join(filepath.Dir(path), pageIndexFile), page)
+}
+
+// guideSearchRecords takes its targets from the published reading body.
+// The mirror can contain extra headings for sidebar links that have no
+// matching anchor. The outline and sidebar must not pollute the results.
+func guideSearchRecords(path string, page searchRecord) ([]searchRecord, error) {
+	content, err := os.ReadFile(path) //nolint:gosec // the guide beside the published mirror
+	if err != nil {
+		return nil, err
+	}
+	doc, err := xhtml.Parse(bytes.NewReader(content))
+	if err != nil {
+		return nil, fmt.Errorf("parse guide %s: %w", path, err)
+	}
+	for node := range doc.Descendants() {
+		if node.Type != xhtml.ElementNode {
+			continue
+		}
+		for _, attr := range node.Attr {
+			if attr.Key != "class" {
+				continue
+			}
+			if slices.Contains(strings.Fields(attr.Val), "doc-body") {
+				return guideSectionRecords(node, page)
+			}
+		}
+	}
+	return nil, fmt.Errorf("index guide %s: missing reading body", path)
+}
+
+// guideSectionRecords reads each heading through the next one. The page
+// excerpt is bounded, but each section keeps all its searchable commands.
+func guideSectionRecords(body *xhtml.Node, page searchRecord) ([]searchRecord, error) {
+	records := []searchRecord{page}
+	var fragment bytes.Buffer
+	for node := body.FirstChild; node != nil; {
+		id := guideHeadingID(node)
+		if id == "" {
+			node = node.NextSibling
+			continue
+		}
+		fragment.Reset()
+		if err := xhtml.Render(&fragment, node); err != nil {
+			return nil, fmt.Errorf("render heading %s: %w", id, err)
+		}
+		label, err := searchHTMLText(fragment.String())
+		if err != nil {
+			return nil, fmt.Errorf("read heading %s: %w", id, err)
+		}
+		fragment.Reset()
+		node = node.NextSibling
+		for node != nil && guideHeadingID(node) == "" {
+			if err := xhtml.Render(&fragment, node); err != nil {
+				return nil, fmt.Errorf("render section %s: %w", id, err)
+			}
+			node = node.NextSibling
+		}
+		text, err := searchHTMLText(fragment.String())
+		if err != nil {
+			return nil, fmt.Errorf("read section %s: %w", id, err)
+		}
+		records = append(records, searchRecord{
+			Title: label, DisplayTitle: label,
+			URL:     page.URL + "#" + id,
+			Section: page.Title, DisplaySection: page.Title,
+			Text: text,
+		})
+	}
+	return records, nil
+}
+
+func guideHeadingID(node *xhtml.Node) string {
+	if node.Type != xhtml.ElementNode {
+		return ""
+	}
+	switch node.Data {
+	case "h2", "h3", "h4", "h5", "h6":
+		for _, attr := range node.Attr {
+			if attr.Key == "id" {
+				return attr.Val
+			}
+		}
+	}
+	return ""
 }
 
 // searchMirrorText reads Markdown as a reader does before the browser prints
@@ -293,6 +391,10 @@ func searchMirrorText(markdown string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return searchHTMLText(body)
+}
+
+func searchHTMLText(body string) (string, error) {
 	var text textbuf.Buffer
 	text.Reset()
 	tokenizer := xhtml.NewTokenizer(strings.NewReader(body))
@@ -380,10 +482,11 @@ func configSearchRecords(output string) ([]searchRecord, error) {
 	slices.Sort(names)
 
 	records := make([]searchRecord, 0, len(names)+1)
+	url := searchURLOf(configurationReferenceDirectory)
 	landing := "The complete Ze configuration as one searchable tree of sections, generated " +
 		"from the YANG schema. Sections: " + strings.Join(names, ", ") + "."
 	records = append(records, newSearchRecord("Configuration Reference",
-		configurationReferenceDirectory+"/", configurationReferenceDirectory,
+		url, configurationReferenceDirectory,
 		capRunes(landing, searchBodyCap)))
 	for _, name := range names {
 		node := tree[name]
@@ -391,7 +494,7 @@ func configSearchRecords(output string) ([]searchRecord, error) {
 		flattenConfigSection(&node, &heads, &descriptions)
 		body := strings.Join(slices.Concat(heads, descriptions), " ")
 		records = append(records, newSearchRecord(name,
-			configurationReferenceDirectory+"/#"+name, configurationReferenceDirectory,
+			url+"#"+name, configurationReferenceDirectory,
 			capRunes(body, searchConfigBodyCap)))
 	}
 	return records, nil

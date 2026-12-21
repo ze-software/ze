@@ -76,7 +76,7 @@ func Render(entries []Entry, hidden ...HiddenFailureEntry) ([]byte, error) {
 		for index := range group {
 			entry := &group[index]
 			out.WriteString("| ")
-			writeCodeSpan(&out, tableCodeValue(entry.Path))
+			writeCodeSpan(&out, tableCodeValue(Typed(entry.Path, entry.Usage)))
 			out.WriteString(" | ")
 			out.WriteString(entry.Mode)
 			out.WriteString(" | ")
@@ -104,6 +104,33 @@ func Render(entries []Entry, hidden ...HiddenFailureEntry) ([]byte, error) {
 	line(&out, " commands total.*")
 	renderHiddenFailures(&out, hidden)
 	return out.Bytes(), nil
+}
+
+// Typed returns the shortest invocation a reader can use. The registry path
+// omits values even between keywords, as in "clear interface name <name>
+// counters". A command without a usage line takes its spelling from the path.
+// The command model's writeUsageToken encloses optional groups in square
+// brackets, and a group can contain another group.
+func Typed(path, usage string) string {
+	var required strings.Builder
+	depth := 0
+	for _, letter := range usage {
+		switch letter {
+		case '[':
+			depth++
+		case ']':
+			depth--
+		default:
+			if depth == 0 {
+				required.WriteRune(letter)
+			}
+		}
+	}
+	typed := strings.Join(strings.Fields(required.String()), " ")
+	if typed == "" {
+		return path
+	}
+	return typed
 }
 
 func normalizeLineBreaks(value string) string {

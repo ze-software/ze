@@ -16,7 +16,7 @@ func renderEquivalentDetail(
 ) (string, error) {
 	dest := equivalentsDirectory + "/" + row.Slug + "/" + pageIndexFile
 	shell := pageShell{
-		Title:       row.Command.Path + " - Command Equivalents - Ze",
+		Title:       row.Command.Typed() + " - Command Equivalents - Ze",
 		Description: commandLede(row.Command),
 		Root:        equivalentsDetailRoot,
 		Path:        dest,
@@ -40,11 +40,12 @@ func equivalentDetailBody(mapping *equivalentMapping, row *equivalentRow, vendor
 	// renderer escaped the lead twice, so a command holding <args> published a
 	// literal "&lt;args&gt;" for a reader to puzzle over.
 	body.Str(pageHero(
-		html.EscapeString(row.Command.Path),
+		html.EscapeString(row.Command.Typed()),
 		html.EscapeString(commandLede(row.Command)),
 		"Command map", ` id="command-equivalent-detail-title"`, heroClasses))
+	body.Str("<p>").Str(html.EscapeString(mapping.reviewDate())).Str("</p>")
 	body.Byte('\n').Str(`<div class="cmd-detail-grid">`).Byte('\n')
-	body.Str(equivalentZeCard(row.Command))
+	body.Str(equivalentZeCard(row.Command, len(row.Entries) == 0))
 	body.Str(equivalentIntentCard(row))
 	for _, vendor := range vendors {
 		body.Str(equivalentVendorCard(mapping, row, vendor))
@@ -54,14 +55,18 @@ func equivalentDetailBody(mapping *equivalentMapping, row *equivalentRow, vendor
 }
 
 // equivalentZeCard renders what Ze itself says about the command.
-func equivalentZeCard(command *catalogCommand) string {
+func equivalentZeCard(command *catalogCommand, expanded bool) string {
 	var card textbuf.Buffer
-	card.Str(`<article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>`).Byte('\n')
+	card.Str(`<details class="cmd-detail-card cmd-detail-ze"`)
+	if expanded {
+		card.Str(" open")
+	}
+	card.Str("><summary>Ze command usage, arguments and output</summary>\n")
 	card.Str(`<dl class="cmd-meta">`).Byte('\n')
-	writeDetailRow(&card, "Registry path", "<code>"+html.EscapeString(command.Path)+"</code>")
 	if command.Usage != "" {
 		writeDetailRow(&card, "Usage", "<code>"+html.EscapeString(command.Usage)+"</code>")
 	}
+	writeDetailRow(&card, "Registry path", "<code>"+html.EscapeString(command.Path)+"</code>")
 	writeDetailRow(&card, "Mode", html.EscapeString(orNotListed(commandModeLabel(command.Mode))))
 	writeDetailRow(&card, "Wire method", "<code>"+html.EscapeString(orNotListed(command.WireMethod))+"</code>")
 	// The three rows below are written even when the catalog states nothing,
@@ -116,7 +121,7 @@ func equivalentZeCard(command *catalogCommand) string {
 	if len(command.Examples) != 0 {
 		card.Str("\n<h3>Examples</h3>\n").Str(equivalentExampleTable(command))
 	}
-	card.Str("\n</article>\n")
+	card.Str("\n</details>\n")
 	return card.String()
 }
 
@@ -313,16 +318,19 @@ func equivalentIntentCard(row *equivalentRow) string {
 			"been curated yet for this Ze command.</p></article>\n"
 	}
 	var card textbuf.Buffer
-	card.Str(`<article class="cmd-detail-card"><h2>Mapping intents</h2>`).Byte('\n')
+	card.Str(`<details class="cmd-detail-card cmd-detail-intents"><summary>Mapping intents and notes</summary>`).Byte('\n')
 	for _, entry := range row.Entries {
 		card.Str(`<section class="cmd-intent"><h3>`).Str(html.EscapeString(entry.Intent)).Str("</h3>\n")
+		if entry.Ze[0] != row.Command.Path || entry.Option != "" {
+			card.Str("<p><code>").Str(html.EscapeString(row.typedTask(entry))).Str("</code></p>\n")
+		}
 		card.Str("<p><strong>Category:</strong> ").Str(html.EscapeString(entry.Category)).Str("</p>\n")
 		if entry.Notes != "" {
 			card.Str("<p>").Str(html.EscapeString(entry.Notes)).Str("</p>\n")
 		}
 		card.Str("</section>\n")
 	}
-	card.Str("</article>\n")
+	card.Str("</details>\n")
 	return card.String()
 }
 
@@ -341,6 +349,7 @@ func equivalentVendorCard(mapping *equivalentMapping, row *equivalentRow, vendor
 		}
 		listed = true
 		card.Str(`<section class="cmd-vendor-intent"><h3>`).Str(html.EscapeString(entry.Intent)).Str("</h3>\n")
+		card.Str("<p>Ze <code>").Str(html.EscapeString(row.typedTask(entry))).Str("</code></p>\n")
 		ordered := make([]vendorEquivalent, 0, len(rows))
 		for _, item := range rows {
 			ordered = append(ordered, vendorEquivalent{Intent: entry.Intent, Command: item})
@@ -391,12 +400,13 @@ func equivalentDetailMirror(mapping *equivalentMapping, row *equivalentRow, vend
 	command := row.Command
 	grouped := operatorsByAvailability(command)
 	var out textbuf.Buffer
-	out.Str("# ").Str(markdownCode(command.Path)).Str("\n\n")
-	out.Str(markdownProse(commandLede(command))).Str("\n\n## Ze command\n\n")
-	out.Str("- Registry path: ").Str(markdownCode(command.Path)).Byte('\n')
+	out.Str("# ").Str(markdownCode(command.Typed())).Str("\n\n")
+	out.Str(markdownProse(commandLede(command))).Str("\n\n")
+	out.Str(mapping.reviewDate()).Str("\n\n## Ze command\n\n")
 	if command.Usage != "" {
 		out.Str("- Usage: ").Str(markdownCode(command.Usage)).Byte('\n')
 	}
+	out.Str("- Registry path: ").Str(markdownCode(command.Path)).Byte('\n')
 	out.Str("- Mode: ").Str(markdownProse(commandModeLabel(command.Mode))).Byte('\n')
 	out.Str("- Wire method: ").Str(markdownCode(orNotListed(command.WireMethod))).Byte('\n')
 	out.Str("- Backends: ").Str(backendsMirror(command)).Byte('\n')
@@ -433,6 +443,9 @@ func equivalentDetailMirror(mapping *equivalentMapping, row *equivalentRow, vend
 	}
 	for _, entry := range row.Entries {
 		out.Str("### ").Str(markdownProse(entry.Intent)).Str("\n\nCategory: ").Str(markdownProse(entry.Category)).Str("\n\n")
+		if entry.Ze[0] != row.Command.Path || entry.Option != "" {
+			out.Str(markdownCode(row.typedTask(entry))).Str("\n\n")
+		}
 		if entry.Notes != "" {
 			out.Str(markdownProse(entry.Notes)).Str("\n\n")
 		}

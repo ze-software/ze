@@ -13,6 +13,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	clicatalog "github.com/ze-software/ze/internal/le/cli/catalog"
 )
 
 // catalogFile is the published command catalog, relative to the artifact.
@@ -507,6 +509,11 @@ var commandSlugSeparator = regexp.MustCompile(`[^a-z0-9]+`)
 // documentation drift check reads are one value rather than three.
 func commandSlug(path string) string {
 	return strings.Trim(commandSlugSeparator.ReplaceAllString(strings.ToLower(path), "-"), "-")
+}
+
+// Typed uses the same required values as the Markdown command catalog.
+func (command *catalogCommand) Typed() string {
+	return clicatalog.Typed(command.Path, command.Usage)
 }
 
 // commandModeLabel answers the reader's word for one mode, or the raw value

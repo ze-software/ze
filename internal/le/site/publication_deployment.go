@@ -17,7 +17,10 @@ import (
 	githubreader "github.com/ze-software/ze/internal/le/github"
 )
 
-const publicationSiteURL = "https://ze-software.net/"
+const (
+	httpsScheme        = "https"
+	publicationSiteURL = "https://ze-software.net/"
+)
 
 // The transport seam changes no origin or credential policy. Tests answer the
 // fixed GitHub and public-site hosts without contacting either service.
@@ -163,7 +166,7 @@ func publicationAddress(name, expected string) (address string, served bool, err
 	} else if prefix, index := strings.CutSuffix(name, "/index.html"); index {
 		path = "/" + prefix + "/"
 	}
-	parsed := url.URL{Scheme: "https", Host: "ze-software.net", Path: path}
+	parsed := url.URL{Scheme: httpsScheme, Host: "ze-software.net", Path: path}
 	query := url.Values{}
 	query.Set("ze-publication", expected)
 	parsed.RawQuery = query.Encode()

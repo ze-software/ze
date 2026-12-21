@@ -666,8 +666,7 @@ func factsFromSiteData(paths Paths, facts *siteFacts) error {
 	if err != nil {
 		return err
 	}
-	facts.Features.CoreExperimental = len(features.Cards)
-	facts.Features.Categories = featureCategoryCounts(features)
+	facts.Features = catalogCounts(features)
 	facts.Sources["features"] = "website/" + featuresFile
 
 	articles, err := countMarkdownSources(paths.Source, blogSourceDirectory)
@@ -805,6 +804,36 @@ func factKeySegment(name, what string) (string, error) {
 		return "", fmt.Errorf("%s holds a dot, so no snapshot key can name it: rename it without one", what)
 	}
 	return name, nil
+}
+
+func catalogCounts(features featureData) factsFeatures {
+	return factsFeatures{
+		Categories:       featureCategoryCounts(features),
+		CoreExperimental: len(features.Cards),
+	}
+}
+
+// A catalog preview owns only the feature counts. Keep all other facts,
+// including publication times and fields from a different build, verbatim
+// as JSON values. No live repository, daemon or remote data is needed.
+func refreshFeatureFacts(output string, features featureData) error {
+	var snapshot map[string]json.RawMessage
+	if err := readArtifactJSON(output, factsFile, &snapshot); err != nil {
+		return err
+	}
+	if _, ok := snapshot["features"]; !ok {
+		return fmt.Errorf("published %s has no feature counts", factsFile)
+	}
+	counts, err := json.Marshal(catalogCounts(features))
+	if err != nil {
+		return fmt.Errorf("render feature counts: %w", err)
+	}
+	snapshot["features"] = counts
+	content, err := json.MarshalIndent(snapshot, "", "  ")
+	if err != nil {
+		return fmt.Errorf("render %s: %w", factsFile, err)
+	}
+	return writeNamedArtifact(output, factsFile, string(content)+"\n")
 }
 
 // featureCategoryCounts counts the cards of each category the features page

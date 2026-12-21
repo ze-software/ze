@@ -133,6 +133,64 @@ rather than a table inside a cell.
 <!-- source: internal/component/command/pipe_table_layout.go -- summarizeMap, summarizeSlice -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- buildBgpOverviewResponse -->
 
+### Choose an output format
+
+To change one answer, append a format to the command. To change the
+rest of an interactive session, use `set cli format` at the operational
+prompt. Run it without a value to read the current choice.
+
+```text
+set cli format table
+show version
+show version | json
+set cli format
+```
+<!-- source: internal/component/cli/session_format.go -- ExecuteSessionFormat, effectiveSessionFormat -->
+<!-- source: internal/component/cli/model_keys.go -- handleSetCLIFormat -->
+
+The first answer to `show version` uses a table. The next uses JSON.
+The last command still reports `cli format: table`. Choose `text` for
+plain columns, `table` for borders, or `json`, `yaml` or `ndjson` for
+structured output. An invalid choice leaves the current format in place.
+<!-- source: internal/component/cli/session_format.go -- ExecuteSessionFormat -->
+<!-- source: internal/component/command/pipe.go -- configuredDefault, ProcessPipesDefaultFormatChecked -->
+
+For a script, quote the complete command so the shell passes the pipe
+to Ze. The first command below returns JSON. The explicit pipe in the
+second command selects YAML even with `--format json`.
+
+```bash
+ze cli --format json -c "show version"
+ze cli --format json -c "show version | yaml"
+```
+<!-- source: internal/component/cli/client/main.go -- runOne, commandWithFormat -->
+<!-- source: test/ui/cli-format-default.ci -- daemon default and explicit output formats -->
+
+To set the default for future sessions, add this block to the daemon's
+configuration and [commit the change](config-editor.md#editor-commands). Open a new
+session and run `set cli format`. Expect `cli format: table`. Without
+a configured preference, the default is `text`.
+
+```ze
+environment {
+    cli {
+        format {
+            default table
+        }
+    }
+}
+```
+<!-- source: internal/component/cli/model_keys.go -- cliFormatLeafPath -->
+<!-- source: internal/component/cli/session_format.go -- effectiveSessionFormat -->
+<!-- source: internal/component/command/pipe.go -- configuredDefault -->
+
+If an answer still uses another format, check for an explicit pipe,
+a session preference or a script's `--format` option. Commands that
+return file bytes preserve them by default. For scripts that need
+the original response, see [Output Formatting](../features/formatting.md).
+<!-- source: internal/component/command/pipe.go -- defaultFormatFor, HasFormatPipe -->
+<!-- source: internal/component/cli/client/main.go -- commandWithFormat -->
+
 ### Pipe syntax
 
 Append `| <operator>` after the command. Operators chain, each behind its own

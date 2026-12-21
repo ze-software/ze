@@ -19,51 +19,169 @@
       "note": "Each entry on the [feature status page](../reference/feature-status/) lists the exact scope gaps that remain. Configuration may change before a feature reaches [Supported](../reference/feature-status/#term-supported)."
     }
   ],
+  "tasks": {
+    "about-ai-first": { "label": "AI integration", "href": "features/ai-first/", "desc": "Explore discovery and the available tools." },
+    "about-bgp-protocol": { "label": "How BGP works in Ze", "href": "features/bgp-protocol/", "desc": "Follow an update through the BGP engine." },
+    "about-cli-commands": { "label": "CLI commands", "href": "features/cli-commands/", "desc": "See the available command modes and editing features." },
+    "about-dns-resolver": { "label": "DNS resolution in Ze", "href": "features/dns-resolver/", "desc": "See how Ze caches replies and selects name servers." },
+    "about-exabgp-compatibility": { "label": "Compatibility limits", "href": "features/exabgp-compatibility/", "desc": "Review the ExaBGP features Ze can translate." },
+    "about-formatting": { "label": "Formatting options", "href": "features/formatting/", "desc": "Compare table, JSON and streaming output." },
+    "about-interfaces": { "label": "Interface types", "href": "features/interfaces/", "desc": "Review the available links and tunnel types." },
+    "about-looking-glass": { "label": "Looking glass capabilities", "href": "features/looking-glass/", "desc": "Explore the route viewer, topology and API." },
+    "about-mcp-integration": { "label": "How MCP works in Ze", "href": "features/mcp-integration/", "desc": "Explore tool discovery, client compatibility and embedded panels." },
+    "about-srv6": { "label": "SRv6 capabilities", "href": "features/srv6/", "desc": "Check which attributes Ze accepts and forwards." },
+    "about-web-interface": { "label": "Inside the web workbench", "href": "features/web-interface/", "desc": "See how the web editor uses the shared configuration model." },
+    "ai-agent": { "label": "Set up a coding agent", "href": "guides/ai-agent/", "desc": "Install the Ze skill for a local coding agent." },
+    "appliance": { "label": "Boot an appliance", "href": "guides/appliance/", "desc": "Prepare a disk image or installer." },
+    "appliance-persistent-storage": { "label": "Persistent storage", "href": "guides/appliance/#persistent-storage", "desc": "Find the files that survive a reboot." },
+    "audit": { "label": "Review audit records", "href": "guides/audit/", "desc": "Find login failures and configuration changes." },
+    "authentication": { "label": "Configure login", "href": "guides/authentication/", "desc": "Set up a local account or SSH key." },
+    "authentication-login-service-authorization": { "label": "Limit login services", "href": "guides/authentication/#login-service-authorization", "desc": "Select which services a user can access." },
+    "authentication-remote-management-listener-guard": { "label": "Check listener exposure", "href": "guides/authentication/#remote-management-listener-guard", "desc": "Find out why Ze refused to start a listener." },
+    "authentication-ssh-public-key-authentication": { "label": "Set up SSH keys", "href": "guides/authentication/#ssh-public-key-authentication", "desc": "Add a key and connect with it." },
+    "authorization-defining-profiles": { "label": "Define access profiles", "href": "guides/authorization/#defining-profiles", "desc": "Choose which commands a user may run." },
+    "bfd": { "label": "Track reachability", "href": "guides/bfd/", "desc": "Choose BFD timers and check the session." },
+    "bfd-enabling-bfd-on-a-bgp-peer": { "label": "BGP peer configuration", "href": "guides/bfd/#enabling-bfd-on-a-bgp-peer", "desc": "Attach a BFD profile to a neighbor." },
+    "bfd-observing-state": { "label": "Inspect sessions", "href": "guides/bfd/#observing-state", "desc": "Use show bfd to check peers, timers and state transitions." },
+    "bfd-picking-timers": { "label": "Choose timers", "href": "guides/bfd/#picking-timers", "desc": "Compare example intervals for LAN, metro and WAN links." },
+    "bfd-refused-sends": { "label": "Diagnose send failures", "href": "guides/bfd/#refused-sends", "desc": "Trace warnings to a peer, packet type and cause." },
+    "bgp-peering": { "label": "Establish a session", "href": "guides/bgp-peering/", "desc": "Set the peer addresses, AS numbers and families." },
+    "bgp-peering-prefix-limits-are-per-family": { "label": "Limit received prefixes", "href": "guides/bgp-peering/#prefix-limits-are-per-family", "desc": "Set the counting mode for each address family." },
+    "bgp-peering-aigp": { "label": "Exchange AIGP metrics", "href": "guides/bgp-peering/#exchange-accumulated-igp-metrics", "desc": "Enable accumulated costs on an internal link between ASes." },
+    "bgp-peering-verify-the-session": { "label": "Check the session", "href": "guides/bgp-peering/#verify-the-session", "desc": "Inspect the peer state after configuration." },
+    "bgp-policy": { "label": "BGP policy", "href": "guides/bgp-policy/", "desc": "Control which routes a peer sends and accepts." },
+    "bgp-policy-verify-policy": { "label": "Check policy results", "href": "guides/bgp-policy/#verify-policy", "desc": "Inspect accepted and advertised routes." },
+    "bgp-resilience": { "label": "Keep routes during a restart", "href": "guides/bgp-resilience/", "desc": "Review restart and refresh behaviour." },
+    "cli": { "label": "Open the CLI", "href": "guides/cli/", "desc": "Connect to Ze and explore commands." },
+    "cli-pipe-aliases-and-command-views": { "label": "Command views", "href": "guides/cli/#pipe-aliases-and-command-views", "desc": "Find the views and aliases a command offers." },
+    "cli-pipe-syntax": { "label": "Filter command output", "href": "guides/cli/#pipe-syntax", "desc": "Select fields and narrow a result." },
+    "cli-system-rib-commands": { "label": "Inspect the system RIB", "href": "guides/cli/#system-rib-commands", "desc": "Check which path Ze selected." },
+    "command-reference": { "label": "Command reference", "href": "guides/command-reference/", "desc": "Find syntax, options and examples." },
+    "command-reference-monitor-traffic-stat": { "label": "Watch traffic", "href": "guides/command-reference/#monitor-traffic-stat", "desc": "Monitor traffic statistics interactively." },
+    "command-reference-show-crashes": { "label": "List crashes", "href": "guides/command-reference/#show-crashes", "desc": "Inspect saved crash reports." },
+    "command-reference-show-dns-cache-list-record": { "label": "Inspect the DNS cache", "href": "guides/command-reference/#show-dns-cache-list-record", "desc": "Look up a cached name and its expiry." },
+    "command-reference-show-host-trend": { "label": "Resource trends", "href": "guides/command-reference/#show-host-trend", "desc": "Check how host resource use changed over time." },
+    "command-reference-show-pki": { "label": "Inspect certificates", "href": "guides/command-reference/#show-pki", "desc": "Check the contents of the PKI store." },
+    "command-reference-show-storage-smart": { "label": "Inspect a disk", "href": "guides/command-reference/#show-storage-smart", "desc": "Read SMART data and review self-tests." },
+    "command-reference-show-traffic-feature": { "label": "Inspect signals", "href": "guides/command-reference/#show-traffic-feature", "desc": "Read observations used by anomaly detection." },
+    "command-reference-show-traffic-stat": { "label": "Inspect traffic", "href": "guides/command-reference/#show-traffic-stat", "desc": "Read current traffic counters." },
+    "command-reference-show-vpn-ipsec-dataplane": { "label": "Check IPsec forwarding", "href": "guides/command-reference/#show-vpn-ipsec-dataplane", "desc": "Inspect the installed data plane state." },
+    "command-reference-ze": { "label": "Interactive launcher", "href": "guides/command-reference/#ze", "desc": "Explore commands from a terminal." },
+    "command-reference-ze-config": { "label": "Configuration commands", "href": "guides/command-reference/#ze-config", "desc": "Explore the available configuration tools." },
+    "config-archive": { "label": "Archive changes", "href": "guides/config-archive/", "desc": "Keep a copy of each committed configuration." },
+    "config-editor": { "label": "Edit configuration", "href": "guides/config-editor/", "desc": "Inspect a diff and commit the candidate." },
+    "config-editor-commit-confirmed": { "label": "Confirm a commit", "href": "guides/config-editor/#commit-confirmed", "desc": "Set a deadline for confirming remote changes." },
+    "config-editor-rollback": { "label": "Roll back a change", "href": "guides/config-editor/#rollback", "desc": "Return to a previous configuration." },
+    "config-reload": { "label": "Reload configuration", "href": "guides/config-reload/", "desc": "Check which changes require a restart." },
+    "configuration-model": { "label": "Configuration model", "href": "guides/configuration-model/", "desc": "Find the settings for a subsystem." },
+    "configuration-model-address-groups": { "label": "Group addresses", "href": "guides/configuration-model/#address-groups", "desc": "Reuse named sets of addresses in policy." },
+    "configuration-model-blackhole-honoring-rfc-7999": { "label": "Blackhole policy", "href": "guides/configuration-model/#blackhole-honoring-rfc-7999", "desc": "Configure which community a peer may use." },
+    "configuration-model-bond-interfaces-link-aggregation-and-lacp": { "label": "Aggregate links", "href": "guides/configuration-model/#bond-interfaces-link-aggregation-and-lacp", "desc": "Combine member interfaces in a bond." },
+    "configuration-model-connection-tracking-conntrack": { "label": "Connection tracking", "href": "guides/configuration-model/#connection-tracking-conntrack", "desc": "Choose helpers and tune the connection table." },
+    "configuration-model-dhcp-server": { "label": "Assign leases", "href": "guides/configuration-model/#dhcp-server", "desc": "Define address ranges for clients on a LAN." },
+    "configuration-model-dns-name-servers": { "label": "Choose DNS servers", "href": "guides/configuration-model/#dns-name-servers", "desc": "Control which resolvers Ze queries." },
+    "configuration-model-environment-block": { "label": "Record a CLI session", "href": "guides/configuration-model/#environment-block", "desc": "Choose where to enable transcript recording." },
+    "configuration-model-fib-programming": { "label": "Control the FIB", "href": "guides/configuration-model/#fib-programming", "desc": "Select protocols to withhold from forwarding." },
+    "configuration-model-interface-configuration": { "label": "Configure a link", "href": "guides/configuration-model/#interface-configuration", "desc": "Set interface properties and addresses." },
+    "configuration-model-ipv6-router-advertisements": { "label": "Advertise IPv6 prefixes", "href": "guides/configuration-model/#ipv6-router-advertisements", "desc": "Set router advertisements on a LAN." },
+    "configuration-model-named-listeners": { "label": "Bind a listener", "href": "guides/configuration-model/#named-listeners", "desc": "Choose the addresses and ports Ze listens on." },
+    "configuration-model-outbound-source-address": { "label": "Select a source address", "href": "guides/configuration-model/#outbound-source-address", "desc": "Bind an outgoing connection to a local IP." },
+    "configuration-model-protocol-event-capture": { "label": "Record BGP events", "href": "guides/configuration-model/#protocol-event-capture", "desc": "Enable a capture for a single peer." },
+    "configuration-model-rir-delegation-sources": { "label": "Registry data", "href": "guides/configuration-model/#rir-delegation-sources", "desc": "Choose the delegation sources used for lookups." },
+    "configuration-model-stop-drain-bgp-drain-on-shutdown": { "label": "BGP shutdown", "href": "guides/configuration-model/#stop-drain-bgp-drain-on-shutdown", "desc": "Choose how BGP sessions drain." },
+    "configuration-model-tls-certificates-from-the-pki-store": { "label": "Choose a TLS certificate", "href": "guides/configuration-model/#tls-certificates-from-the-pki-store", "desc": "Refer to a certificate in the PKI store." },
+    "ddos-mitigation": { "label": "Mitigate an attack", "href": "guides/ddos-mitigation/", "desc": "Choose a response to a traffic spike." },
+    "debugging-tools-5-granular-debug-runtime": { "label": "Narrow a trace", "href": "guides/debugging-tools/#5-granular-debug-runtime", "desc": "Select a module and the events to record." },
+    "dns-resolver": { "label": "Provide LAN DNS", "href": "guides/dns-resolver/", "desc": "Allow clients to query a local resolver." },
+    "docker": { "label": "Run in Docker", "href": "guides/docker/", "desc": "Build an image and persist the live store." },
+    "environment-variables": { "label": "Environment settings", "href": "guides/environment-variables/", "desc": "Find the variable and its default." },
+    "firewall": { "label": "Apply firewall rules", "href": "guides/firewall/", "desc": "Match traffic and choose the action." },
+    "firewall-control-plane-protection-copp": { "label": "Protect the control plane", "href": "guides/firewall/#control-plane-protection-copp", "desc": "Rate-limit new connections to BGP ports." },
+    "flow-export": { "label": "Export flows", "href": "guides/flow-export/", "desc": "Choose a collector and an export format." },
+    "flowspec-protected-router": { "label": "Apply FlowSpec", "href": "guides/flowspec-protected-router/", "desc": "Translate a received rule into a firewall action." },
+    "gnmi": { "label": "Subscribe with gNMI", "href": "guides/gnmi/", "desc": "Request a stream of changes to a modelled path." },
+    "ipsec": { "label": "Build an IPsec tunnel", "href": "guides/ipsec/", "desc": "Choose proposals and configure peers." },
+    "ipsec-mobike-endpoint-movement": { "label": "MOBIKE", "href": "guides/ipsec/#mobike-endpoint-movement", "desc": "Handle a change of address on a tunnel endpoint." },
+    "ipsec-path-mtu-of-a-tunnel": { "label": "Check the tunnel MTU", "href": "guides/ipsec/#path-mtu-of-a-tunnel", "desc": "Find the largest packet the path carries." },
+    "l2tp": { "label": "L2TP access", "href": "guides/l2tp/", "desc": "Configure a tunnel and its PPP sessions." },
+    "lifecycle": { "label": "Plan a recovery", "href": "guides/lifecycle/", "desc": "Follow the recovery order for the running system." },
+    "logging": { "label": "Review logs", "href": "guides/logging/", "desc": "Choose a logging destination and level." },
+    "mcp-elicitation": { "label": "Request missing input", "href": "guides/mcp/elicitation/", "desc": "Handle a form request and retry the tool call." },
+    "mcp-overview": { "label": "Connect an MCP client", "href": "guides/mcp/overview/", "desc": "Make the first read-only request." },
+    "mcp-overview-tools": { "label": "Discover commands", "href": "guides/mcp/overview/#tools", "desc": "List tools generated from the live command registry." },
+    "mcp-remote-access": { "label": "Remote access", "href": "guides/mcp/remote-access/", "desc": "Set up TLS or an SSH tunnel for a remote client." },
+    "mcp-tasks": { "label": "Background tasks", "href": "guides/mcp/tasks/", "desc": "Track a long-running tool call and retrieve its result." },
+    "monitoring-os-metrics-netdata-compatible": { "label": "OS metrics", "href": "guides/monitoring/#os-metrics-netdata-compatible", "desc": "Find the Netdata-compatible names and labels." },
+    "monitoring-prometheus-metrics": { "label": "Collect metrics", "href": "guides/monitoring/#prometheus-metrics", "desc": "Configure a Prometheus scrape." },
+    "operational-reports": { "label": "Inspect reports", "href": "guides/operational-reports/", "desc": "Trace a warning or error back to its source." },
+    "operations-offline-data-access": { "label": "Back up the store", "href": "guides/operations/#offline-data-access", "desc": "Choose a configuration restore or a full recovery." },
+    "operator-access-rbac": { "label": "Operator access", "href": "guides/operator-access-rbac/", "desc": "Limit the commands available over SSH." },
+    "plugins": { "label": "Configure plugins", "href": "guides/plugins/", "desc": "Choose when a plugin starts and how it handles events." },
+    "plugins-reporting-a-setup-outcome": { "label": "Plugin startup", "href": "guides/plugins/#reporting-a-setup-outcome", "desc": "Distinguish success from soft and hard failures." },
+    "policy-routing": { "label": "Steer traffic", "href": "guides/policy-routing/", "desc": "Select a routing table from packet fields." },
+    "pppoe": { "label": "PPPoE access", "href": "guides/pppoe/", "desc": "Set up an access concentrator." },
+    "production-diagnostics-get-help": { "label": "Report a problem", "href": "guides/production-diagnostics/#get-help", "desc": "Choose where to ask and what to remove before sharing." },
+    "production-diagnostics-bgp-session": { "label": "BGP session down", "href": "guides/production-diagnostics/#1-bgp-session-wont-establish", "desc": "Check reachability and the peer settings." },
+    "production-diagnostics-bgp-received": { "label": "No routes received", "href": "guides/production-diagnostics/#3-bgp-routes-not-received", "desc": "Check the sender and the import policy." },
+    "production-diagnostics-bgp-advertised": { "label": "No routes advertised", "href": "guides/production-diagnostics/#4-bgp-routes-not-advertised", "desc": "Check route selection and export policy." },
+    "production-diagnostics-quick-reference": { "label": "Diagnose a symptom", "href": "guides/production-diagnostics/#quick-reference", "desc": "Find the first check for a specific failure." },
+    "production-diagnostics-support-archive": { "label": "Collect a support archive", "href": "guides/production-diagnostics/#support-archive", "desc": "Gather diagnostics for a problem report." },
+    "public-looking-glass": { "label": "Public looking glass", "href": "guides/public-looking-glass/", "desc": "Choose what visitors can query." },
+    "quickstart": { "label": "Try a local session", "href": "guides/quickstart/", "desc": "Run two BGP peers and verify a route." },
+    "redistribution": { "label": "Redistribute routes", "href": "guides/redistribution/", "desc": "Choose which sources feed another protocol." },
+    "route-policy": { "label": "Apply route policy", "href": "guides/route-policy/", "desc": "Filter routes before they enter the system RIB." },
+    "route-reflection-a-route-server-without-per-peer-entries": { "label": "Route server", "href": "guides/route-reflection/#a-route-server-without-per-peer-entries", "desc": "Accept exchange members without one entry per peer." },
+    "rpki": { "label": "Validate origins", "href": "guides/rpki/", "desc": "Choose how to handle an invalid route." },
+    "rsvp-te": { "label": "Signal an explicit path", "href": "guides/rsvp-te/", "desc": "Set up an RSVP-TE tunnel." },
+    "source-access-lists": { "label": "Restrict clients", "href": "guides/source-access-lists/", "desc": "Allow or deny connections by source address." },
+    "ssh-ai-assistant-compact-tool-set": { "label": "Assistant tools", "href": "guides/ssh-ai-assistant/#compact-tool-set", "desc": "See which commands the assistant can run and which edits it can stage." },
+    "ssh-ai-assistant-data-egress-and-confidentiality": { "label": "Data sent to the model", "href": "guides/ssh-ai-assistant/#data-egress-and-confidentiality", "desc": "Review what leaves the router through your laptop." },
+    "ssh-ai-assistant-laptop-configuration": { "label": "Laptop configuration", "href": "guides/ssh-ai-assistant/#laptop-configuration", "desc": "Select a provider and model in ai.conf." },
+    "static-routes": { "label": "Add a static route", "href": "guides/static-routes/", "desc": "Set a destination and next hop." },
+    "system-readiness-offline-ze-doctor": { "label": "Check before startup", "href": "guides/system-readiness/#offline-ze-doctor", "desc": "Run the offline checks with ze doctor." },
+    "system-readiness-runtime-show-health": { "label": "Check runtime health", "href": "guides/system-readiness/#runtime-show-health", "desc": "Find a component reporting a failure." },
+    "traffic-control": { "label": "Shape traffic", "href": "guides/traffic-control/", "desc": "Configure queues and rate limits." },
+    "traffic-usage": { "label": "Account for traffic", "href": "guides/traffic-usage/", "desc": "Track bytes on selected interfaces." },
+    "traffic-usage-operational-command": { "label": "Read usage totals", "href": "guides/traffic-usage/#operational-command", "desc": "Inspect the counters on a monitored link." },
+    "ubuntu-build-install-2-build-ze": { "label": "Build Ze", "href": "guides/ubuntu-build-install/#2-build-ze", "desc": "Choose which subsystems the binary includes." },
+    "ubuntu-build-install-8-add-features": { "label": "Change the build", "href": "guides/ubuntu-build-install/#8-add-features", "desc": "Review how to add features to a build." },
+    "ze-install": { "label": "Install Ze", "href": "guides/ze-install/", "desc": "Select a deployment method for the target host." },
+    "ze-install-remote-provisioning-pxe": { "label": "Network installation", "href": "guides/ze-install/#remote-provisioning-pxe", "desc": "Provision a machine with PXE." }
+  },
   "cards": [
     {
+      "id": "output-formatting",
       "category": "operate",
-      "features": [
-        "cli-default-output-format",
-        "pipe-output-limiting",
-        "resolution-cli-and-pipes"
-      ],
+      "features": ["cli-default-output-format", "pipe-output-limiting", "resolution-cli-and-pipes", "plugin-declared-pipe-aliases"],
       "title": "Output Formatting",
-      "href": "features/formatting/",
+      "summary": "Select fields, filter rows and choose a format for command results.",
+      "aliases": ["pipes", "JSON", "YAML", "NDJSON"],
+      "href": "guides/cli/#choose-an-output-format",
+      "related": ["cli-pipe-syntax", "cli-pipe-aliases-and-command-views", "about-formatting"],
       "external": false,
       "chips": [
-        {
-          "text": "Shell-like pipes",
-          "mode": false
-        },
-        {
-          "text": "Offline",
-          "mode": false
-        }
+        { "text": "Shell-like pipes", "mode": false },
+        { "text": "Offline", "mode": false }
       ],
       "bullets": [
-        "**table**, **json**, **yaml**, **ndjson**",
-        "**match**, **count**, **first**/**last**",
-        "Offline via **ze pipe**",
-        "**Every command**, no rendering flags"
+        "Switch between tables and structured output",
+        "Match, count or limit rows",
+        "Process saved results offline with `ze pipe`"
       ]
     },
     {
+      "id": "web-workbench",
       "category": "operate",
-      "features": [
-        "web-interface"
-      ],
+      "features": ["web-interface"],
       "title": "Web Workbench",
-      "href": "features/web-interface/",
+      "summary": "Manage Ze in a browser using the same configuration model as the CLI.",
+      "aliases": ["web UI", "browser", "HTMX"],
+      "href": "guides/web-interface/",
+      "related": ["authorization-defining-profiles", "source-access-lists", "config-editor", "about-web-interface"],
       "external": false,
       "chips": [
-        {
-          "text": "HTMX",
-          "mode": false
-        },
-        {
-          "text": "SSE",
-          "mode": false
-        }
+        { "text": "HTMX", "mode": false },
+        { "text": "SSE", "mode": false }
       ],
       "bullets": [
         "**Configuration tree** defined by YANG schemas",
@@ -72,26 +190,19 @@
       ]
     },
     {
+      "id": "looking-glass",
       "category": "operate",
-      "features": [
-        "looking-glass"
-      ],
+      "features": ["looking-glass"],
       "title": "Looking Glass",
-      "href": "features/looking-glass/",
+      "summary": "Let operators or visitors inspect the routes seen by a router.",
+      "aliases": ["LG", "topology", "Birdwatcher"],
+      "href": "guides/looking-glass/",
+      "related": ["public-looking-glass", "source-access-lists", "configuration-model-named-listeners", "about-looking-glass"],
       "external": false,
       "chips": [
-        {
-          "text": "Routes",
-          "mode": false
-        },
-        {
-          "text": "Topology",
-          "mode": false
-        },
-        {
-          "text": "Birdwatcher",
-          "mode": false
-        }
+        { "text": "Routes", "mode": false },
+        { "text": "Topology", "mode": false },
+        { "text": "Birdwatcher", "mode": false }
       ],
       "bullets": [
         "Peer and **route viewer**",
@@ -100,1275 +211,1653 @@
       ]
     },
     {
+      "id": "development-activity",
+      "kind": "project",
       "category": "observe",
-      "features": [
-        "development-activity"
-      ],
+      "features": ["development-activity"],
       "title": "Development Activity",
+      "summary": "Explore the project’s commit history and how the codebase has changed.",
+      "aliases": ["git", "history", "activity"],
       "href": "project/activity/",
       "external": false,
       "chips": [
-        {
-          "text": "Heatmap",
-          "mode": false
-        },
-        {
-          "text": "Rebuilt each publish",
-          "mode": false
-        }
+        { "text": "Heatmap", "mode": false },
+        { "text": "Rebuilt each publish", "mode": false }
       ],
       "bullets": [
-        "A year of **commits** and added lines, at a glance",
-        "Built from git history each time",
-        "Current Go code composition"
+        "Browse activity by day",
+        "Compare additions across the past year",
+        "See the composition of the Go code"
       ]
     },
     {
+      "id": "support-archive",
       "category": "observe",
-      "features": [
-        "tech-support-bundle"
-      ],
+      "features": ["tech-support-bundle"],
       "title": "Tech-Support Bundle",
-      "href": "guides/production-diagnostics/",
+      "summary": "Collect a diagnostic snapshot for a support request.",
+      "aliases": ["support bundle", "request support archive"],
+      "href": "guides/production-diagnostics/#support-archive",
+      "related": ["production-diagnostics-get-help", "production-diagnostics-quick-reference", "operational-reports", "command-reference-show-host-trend"],
       "external": false,
       "chips": [
-        {
-          "text": "Offline",
-          "mode": false
-        },
-        {
-          "text": "JSON",
-          "mode": false
-        }
+        { "text": "Offline", "mode": false },
+        { "text": "JSON", "mode": false }
       ],
       "bullets": [
-        "**20 modules** written in Go, without external commands",
-        "Structured **JSON** per module",
-        "Privacy-by-default, **gokrazy**-safe"
+        "Collect reports without invoking external tools",
+        "Review each module’s JSON output",
+        "Inspect the archive before sharing it"
       ]
     },
     {
+      "id": "audit-trail",
       "category": "secure",
-      "features": [
-        "local-audit-trail"
-      ],
+      "features": ["local-audit-trail"],
       "title": "Audit Trail",
+      "summary": "Trace a configuration change or failed login to a time and an actor.",
+      "aliases": ["accounting", "audit log", "login failure"],
       "href": "guides/audit/",
+      "related": ["authentication", "authorization-defining-profiles", "logging"],
       "external": false,
       "chips": [
-        {
-          "text": "Commits",
-          "mode": false
-        },
-        {
-          "text": "Auth",
-          "mode": false
-        }
+        { "text": "Commits", "mode": false },
+        { "text": "Auth", "mode": false }
       ],
       "bullets": [
-        "Config **commit**, discard, and reload",
-        "Failed **auth** on every interface",
-        "Filter by action, actor, and **time**"
+        "Review commits, discards and reloads",
+        "Investigate failed authentication",
+        "Filter by action, actor or time"
       ]
     },
     {
+      "id": "pki-store",
       "category": "secure",
-      "features": [
-        "pki-certificate-store"
-      ],
+      "features": ["pki-certificate-store"],
       "title": "PKI Store",
-      "href": "reference/feature-status/",
+      "summary": "Keep certificates and trust chains in one place for Ze services.",
+      "aliases": ["certificates", "CA", "mutual TLS"],
+      "href": "guides/configuration-model/#pki-certificate-store",
+      "related": ["command-reference-show-pki", "configuration-model-tls-certificates-from-the-pki-store", "ipsec"],
       "external": false,
       "chips": [
-        {
-          "text": "X.509",
-          "mode": false
-        },
-        {
-          "text": "TLS",
-          "mode": false
-        }
+        { "text": "X.509", "mode": false },
+        { "text": "TLS", "mode": false }
       ],
       "bullets": [
-        "YANG-modelled **certificate** management",
-        "Chain validation, **expiry** checks",
-        "Shared by IPsec, **TLS**, mutual auth",
-        "**Local CA** issues 24-hour certs to Ze's components"
+        "Check chains and expiry dates",
+        "Reuse certificates for IPsec and TLS",
+        "Issue short-lived certificates for Ze components"
       ]
     },
     {
+      "id": "ipsec",
       "category": "services",
-      "features": [
-        "ikev2-engine",
-        "ipsec-nat-traversal",
-        "xfrm-interfaces",
-        "ipsec-eap-authentication"
-      ],
+      "features": ["ikev2-engine", "ipsec-nat-traversal", "xfrm-interfaces", "ipsec-eap-authentication", "ipsec-cli-and-diagnostics", "ipsec-data-model", "ipsec-mobike"],
       "title": "IPsec VPN",
+      "summary": "Connect sites or remote clients with encrypted tunnels.",
+      "aliases": ["VPN", "IKEv2", "MOBIKE", "XFRM"],
       "href": "guides/ipsec/",
+      "related": ["ipsec-path-mtu-of-a-tunnel", "command-reference-show-vpn-ipsec-dataplane", "command-reference-show-pki", "ipsec-mobike-endpoint-movement"],
       "external": false,
       "chips": [
-        {
-          "text": "IKEv2",
-          "mode": false
-        },
-        {
-          "text": "X.509",
-          "mode": false
-        },
-        {
-          "text": "EAP",
-          "mode": false
-        }
+        { "text": "IKEv2", "mode": false },
+        { "text": "X.509", "mode": false },
+        { "text": "EAP", "mode": false }
       ],
       "bullets": [
-        "Full **IKEv2** engine, rekeying, DPD",
-        "**NAT-T**, keepalive, XFRM interfaces",
-        "EAP-MSCHAPv2, **EAP-TLS**, road warrior",
-        "**CRL** and OCSP revocation checks on EAP-TLS"
+        "Configure IKEv2 proposals and rekeying",
+        "Traverse NAT and use XFRM interfaces",
+        "Authenticate remote clients with EAP"
       ]
     },
     {
+      "id": "l2tp",
       "category": "services",
-      "features": [
-        "l2tpv2-bng"
-      ],
+      "features": ["l2tpv2-bng", "subscriber-session-model"],
       "title": "L2TPv2 BNG",
+      "summary": "Terminate or concentrate PPP subscriber sessions over L2TPv2.",
+      "aliases": ["LAC", "LNS", "subscriber", "PPP"],
       "href": "guides/l2tp/",
+      "related": ["pppoe", "traffic-control", "command-reference-show-traffic-stat"],
       "external": false,
       "chips": [
-        {
-          "text": "PPP",
-          "mode": false
-        },
-        {
-          "text": "RADIUS",
-          "mode": false
-        },
-        {
-          "text": "CQM",
-          "mode": false
-        }
+        { "text": "PPP", "mode": false },
+        { "text": "RADIUS", "mode": false },
+        { "text": "CQM", "mode": false }
       ],
       "bullets": [
-        "RFC 2661 **LNS and LAC** with PPP",
-        "**RADIUS** auth, accounting, CoA",
-        "CQM monitoring, **shaping**, web UI"
+        "Configure the LNS or LAC role",
+        "Authenticate subscribers and account for sessions with RADIUS",
+        "Monitor connection quality and apply shaping"
       ]
     },
     {
+      "id": "pppoe",
       "category": "services",
-      "features": [
-        "pppoe-access"
-      ],
+      "features": ["pppoe-access", "subscriber-session-model"],
       "title": "PPPoE Access",
+      "summary": "Provide broadband access to subscribers on an Ethernet segment.",
+      "aliases": ["access concentrator", "BNG", "PPP"],
       "href": "guides/pppoe/",
+      "related": ["l2tp", "traffic-control", "configuration-model-interface-configuration"],
       "external": false,
       "chips": [
-        {
-          "text": "RFC 2516",
-          "mode": false
-        },
-        {
-          "text": "PPP",
-          "mode": false
-        }
+        { "text": "RFC 2516", "mode": false },
+        { "text": "PPP", "mode": false }
       ],
       "bullets": [
-        "**Access concentrator** with PPPoE discovery",
-        "Kernel session data plane; **VPP** works but is not supported in the first release",
-        "Shared **PPP driver** with L2TP",
-        "**PAP**, **CHAP-MD5**, and **MS-CHAPv2** authentication"
+        "Handle PPPoE discovery and PPP authentication",
+        "Use the shared PPP driver with L2TP",
+        "Use the Linux kernel for first-release support. VPP remains experimental"
       ]
     },
     {
+      "id": "interfaces",
       "category": "services",
-      "features": [
-        "interfaces",
-        "ipv6-router-advertisements"
-      ],
+      "features": ["interfaces", "ipv6-router-advertisements"],
       "title": "Interface Management",
-      "href": "features/interfaces/",
+      "summary": "Configure physical links, virtual interfaces and tunnels.",
+      "aliases": ["VLAN", "bridge", "bond", "LACP", "WireGuard"],
+      "href": "guides/configuration-model/#interface-configuration",
+      "related": ["configuration-model-bond-interfaces-link-aggregation-and-lacp", "configuration-model-ipv6-router-advertisements", "configuration-model-dhcp-server", "about-interfaces"],
       "external": false,
       "chips": [
-        {
-          "text": "Kernel",
-          "mode": false
-        },
-        {
-          "text": "DHCP",
-          "mode": false
-        }
+        { "text": "Kernel", "mode": false },
+        { "text": "DHCP", "mode": false }
       ],
       "bullets": [
-        "Ethernet, VLAN, bridge, **bond/LACP**, **WireGuard**",
-        "8 tunnel kinds, **DHCP** client",
-        "NTP sync, **offload** tuning, mirroring",
-        "Built-in **IPv6 Router Advertisements**, an alternative to radvd"
+        "Combine Ethernet links with bonding or LACP",
+        "Configure VLANs, bridges and tunnels",
+        "Send IPv6 router advertisements"
       ]
     },
     {
+      "id": "firewall",
       "category": "services",
-      "features": [
-        "firewall",
-        "flowspec-to-firewall-bridge"
-      ],
+      "features": ["firewall", "flowspec-to-firewall-bridge", "connection-tracking-management", "policy-address-group"],
       "title": "Firewall",
+      "summary": "Filter packets and translate addresses on the router.",
+      "aliases": ["NAT", "SNAT", "DNAT", "nftables"],
       "href": "guides/firewall/",
+      "related": ["flowspec-protected-router", "configuration-model-address-groups", "configuration-model-connection-tracking-conntrack", "firewall-control-plane-protection-copp"],
       "external": false,
       "chips": [
-        {
-          "text": "nftables",
-          "mode": false
-        },
-        {
-          "text": "NAT",
-          "mode": false
-        }
+        { "text": "nftables", "mode": false },
+        { "text": "NAT", "mode": false }
       ],
       "bullets": [
-        "**15 match** types, 19 actions",
-        "SNAT, DNAT, **masquerade**",
-        "FlowSpec-to-firewall **bridge**",
-        "**DNS-sourced** address groups, TTL-tracked"
+        "Match traffic and choose an action",
+        "Translate sources or destinations and masquerade",
+        "Use DNS-backed address groups and FlowSpec rules"
       ]
     },
     {
+      "id": "policy-routing",
       "category": "services",
-      "features": [
-        "policy-routing"
-      ],
+      "features": ["policy-routing"],
       "title": "Policy Routing",
+      "summary": "Choose a next hop or routing table based on packet fields.",
+      "aliases": ["PBR", "route marks", "MSS"],
       "href": "guides/policy-routing/",
+      "related": ["static-routes", "firewall", "route-policy"],
       "external": false,
       "chips": [
-        {
-          "text": "nftables",
-          "mode": false
-        },
-        {
-          "text": "PBR",
-          "mode": false
-        }
+        { "text": "nftables", "mode": false },
+        { "text": "PBR", "mode": false }
       ],
       "bullets": [
-        "**L3/L4 match** criteria",
-        "Select routing tables and **next hops**",
-        "TCP-MSS clamping, **interface** wildcards"
+        "Match network and transport fields",
+        "Set a routing table or next hop",
+        "Clamp the TCP maximum segment size"
       ]
     },
     {
+      "id": "vpp",
       "category": "services",
-      "features": [
-        "route-installation",
-        "vpp-firewall-backend",
-        "vpp-traffic-control-backend"
-      ],
+      "features": ["route-installation", "vpp-firewall-backend", "vpp-traffic-control-backend"],
       "title": "VPP Data Plane",
+      "summary": "Try VPP forwarding on a lab router with a separate data plane.",
+      "aliases": ["DPDK", "GoVPP", "userspace"],
       "href": "guides/vpp/",
+      "related": ["configuration-model-fib-programming", "traffic-control", "firewall"],
       "external": false,
       "chips": [
-        {
-          "text": "DPDK",
-          "mode": false
-        },
-        {
-          "text": "GoVPP",
-          "mode": false
-        }
+        { "text": "DPDK", "mode": false },
+        { "text": "GoVPP", "mode": false }
       ],
       "bullets": [
-        "**Works, but not supported in the first release**, which forwards through the Linux kernel",
-        "**FIB** programming via GoVPP",
-        "MPLS **label** operations",
-        "Per-interface **Prometheus** metrics"
+        "Program routes through GoVPP",
+        "Observe per-interface Prometheus metrics",
+        "VPP works but first-release support covers Linux kernel forwarding only"
       ]
     },
     {
+      "id": "mpls",
       "category": "routing",
-      "features": [
-        "mpls-ldp-rsvp-te"
-      ],
+      "features": ["mpls-ldp-rsvp-te"],
       "title": "MPLS / LDP / RSVP-TE",
+      "summary": "Forward labelled traffic and signal paths through an MPLS network.",
+      "aliases": ["LDP", "RSVP-TE", "traffic engineering"],
       "href": "guides/mpls/",
+      "related": ["rsvp-te", "configuration-model-interface-configuration", "cli-system-rib-commands"],
       "external": false,
       "chips": [
-        {
-          "text": "Labels",
-          "mode": false
-        },
-        {
-          "text": "Signaling",
-          "mode": false
-        }
+        { "text": "Labels", "mode": false },
+        { "text": "Signaling", "mode": false }
       ],
       "bullets": [
-        "Kernel MPLS FIB, **push/swap/pop**",
-        "LDP **discovery** and sessions",
-        "RSVP-TE **ERO**, bandwidth admission"
+        "Push, swap and pop labels in the kernel",
+        "Establish LDP sessions",
+        "Reserve bandwidth along an explicit path with RSVP-TE"
       ]
     },
     {
+      "id": "ospf",
       "category": "routing",
-      "features": [
-        "ospf"
-      ],
+      "features": ["ospf"],
       "title": "OSPFv2 / OSPFv3",
+      "summary": "Exchange link-state routes with IPv4 and IPv6 neighbours.",
+      "aliases": ["OSPFv2", "OSPFv3", "SPF", "ABR"],
       "href": "guides/ospf/",
+      "related": ["redistribution", "bfd", "route-policy"],
       "external": false,
       "chips": [
-        {
-          "text": "RFC 2328",
-          "mode": false
-        },
-        {
-          "text": "RFC 5340",
-          "mode": false
-        },
-        {
-          "text": "ECMP",
-          "mode": false
-        }
+        { "text": "RFC 2328", "mode": false },
+        { "text": "RFC 5340", "mode": false },
+        { "text": "ECMP", "mode": false }
       ],
       "bullets": [
-        "One **ospf** engine, IPv4 and IPv6 address families",
-        "SPF/ABR, **NSSA**, virtual links, NBMA/P2MP",
-        "Redistribution, **SR**, BFD, graceful restart",
-        "Interface cost priced from **link speed**"
+        "Select address families and areas",
+        "Set interface costs from link speed",
+        "Use BFD and graceful restart"
       ]
     },
     {
+      "id": "isis",
       "category": "routing",
-      "features": [
-        "is-is"
-      ],
+      "features": ["is-is"],
       "title": "IS-IS",
+      "summary": "Build a dual-stack routing domain with IS-IS adjacencies.",
+      "aliases": ["ISIS", "link state", "Level 1", "Level 2"],
       "href": "guides/isis/",
+      "related": ["redistribution", "configuration-model-interface-configuration", "route-policy"],
       "external": false,
       "chips": [
-        {
-          "text": "ISO 10589",
-          "mode": false
-        },
-        {
-          "text": "Dual-stack",
-          "mode": false
-        }
+        { "text": "ISO 10589", "mode": false },
+        { "text": "Dual-stack", "mode": false }
       ],
       "bullets": [
-        "**L1/L2** link-state IGP over Layer 2",
-        "RFC 5304/5310 **authentication**, key chains",
-        "Dual-stack **IPv6**, redistributes with BGP"
+        "Run Level 1 and Level 2 adjacencies",
+        "Authenticate with key chains",
+        "Redistribute routes between IS-IS and BGP"
       ]
     },
     {
+      "id": "vrrp",
       "category": "routing",
-      "features": [
-        "vrrp"
-      ],
+      "features": ["vrrp"],
       "title": "VRRP",
+      "summary": "Keep a default gateway available when a router or link fails.",
+      "aliases": ["first hop", "virtual IP", "failover"],
       "href": "guides/vrrp/",
+      "related": ["configuration-model-interface-configuration", "configuration-model-ipv6-router-advertisements", "bfd"],
       "external": false,
       "chips": [
-        {
-          "text": "RFC 9568",
-          "mode": false
-        },
-        {
-          "text": "RFC 3768",
-          "mode": false
-        },
-        {
-          "text": "Virtual MAC",
-          "mode": false
-        }
+        { "text": "RFC 9568", "mode": false },
+        { "text": "RFC 3768", "mode": false },
+        { "text": "Virtual MAC", "mode": false }
       ],
       "bullets": [
-        "First-hop **gateway redundancy**, IPv4 and IPv6",
-        "Per-group **virtual-MAC** macvlan for L2 failover",
-        "Tested with **keepalived**; can be excluded at build time",
-        "**Interface tracking**, accept-mode"
+        "Share IPv4 and IPv6 gateway addresses",
+        "Use a virtual MAC for each group",
+        "Track interfaces that affect failover"
       ]
     },
     {
+      "id": "flow-export",
       "category": "observe",
-      "features": [
-        "flow-export"
-      ],
+      "features": ["flow-export"],
       "title": "Flow Export",
+      "summary": "Send sampled packets or connection records to a collector.",
+      "aliases": ["sFlow", "NetFlow", "IPFIX"],
       "href": "guides/flow-export/",
+      "related": ["configuration-model-outbound-source-address", "configuration-model-connection-tracking-conntrack", "traffic-usage"],
       "external": false,
       "chips": [
-        {
-          "text": "sFlow",
-          "mode": false
-        },
-        {
-          "text": "NetFlow",
-          "mode": false
-        },
-        {
-          "text": "IPFIX",
-          "mode": false
-        }
+        { "text": "sFlow", "mode": false },
+        { "text": "NetFlow", "mode": false },
+        { "text": "IPFIX", "mode": false }
       ],
       "bullets": [
-        "**sFlow v5**, NetFlow v9, IPFIX",
-        "Packet sampling, **conntrack** flows",
-        "BGP **next-hop** enrichment"
+        "Export sFlow v5, NetFlow v9 or IPFIX",
+        "Choose packet sampling or connection tracking",
+        "Include BGP next-hop information"
       ]
     },
     {
+      "id": "anomaly-detection",
       "category": "secure",
-      "features": [
-        "volumetric-ddos-detection-and-mitigation",
-        "behavioral-anomaly-detection",
-        "autonomous-anomaly-response"
-      ],
+      "features": ["volumetric-ddos-detection-and-mitigation", "behavioral-anomaly-detection", "autonomous-anomaly-response", "traffic-feature-signals"],
       "title": "DDoS and Anomaly Detection",
+      "summary": "Identify unusual traffic and decide how to respond to an incident.",
+      "aliases": ["DDoS", "attack", "FlowSpec", "behavioural detection"],
       "href": "guides/anomaly/",
+      "related": ["ddos-mitigation", "command-reference-show-traffic-feature", "flowspec-protected-router"],
       "external": false,
       "chips": [
-        {
-          "text": "DDoS",
-          "mode": false
-        },
-        {
-          "text": "Anomaly",
-          "mode": false
-        },
-        {
-          "text": "FlowSpec",
-          "mode": false
-        }
+        { "text": "DDoS", "mode": false },
+        { "text": "Anomaly", "mode": false },
+        { "text": "FlowSpec", "mode": false }
       ],
       "bullets": [
-        "**Volumetric** and behavioral detection",
-        "Bounded incident **history** with durations",
-        "Local and upstream **auto-mitigation**"
+        "Detect volumetric attacks and changes in behaviour",
+        "Review incident history and duration",
+        "Configure local or upstream mitigation"
       ]
     },
     {
+      "id": "iso-pxe-install",
       "category": "platform",
-      "features": [
-        "installation"
-      ],
+      "features": ["installation"],
       "title": "ISO and PXE Install",
-      "href": "guides/ze-install/",
+      "summary": "Provision a bare-metal router from installation media or the network.",
+      "aliases": ["installer", "bare metal", "netboot"],
+      "href": "guides/ze-install/#appliance-iso-install",
+      "related": ["ze-install-remote-provisioning-pxe", "ze-install", "appliance"],
       "external": false,
       "chips": [
-        {
-          "text": "PXE",
-          "mode": false
-        },
-        {
-          "text": "ISO",
-          "mode": false
-        }
+        { "text": "PXE", "mode": false },
+        { "text": "ISO", "mode": false }
       ],
       "bullets": [
-        "**PXE** bare-metal provisioning",
-        "Current amd64 installation **ISO under 150 MB**",
-        "Local **systemd** install and uninstall"
+        "Prepare installation media",
+        "Serve a PXE installation over the network",
+        "Choose a local Linux service for an existing host"
       ]
     },
     {
+      "id": "kernel-tunables",
       "category": "platform",
-      "features": [
-        "kernel-tunable-management"
-      ],
+      "features": ["kernel-tunable-management"],
       "title": "Kernel Tunables",
-      "href": "reference/plugins/sysctl/",
+      "summary": "Apply Linux kernel settings from the router configuration.",
+      "aliases": ["sysctl", "hardened", "DSR"],
+      "href": "guides/configuration-model/#sysctl-configuration",
+      "related": ["configuration-model-interface-configuration", "configuration-model-connection-tracking-conntrack", "system-readiness-offline-ze-doctor"],
       "external": false,
       "chips": [
-        {
-          "text": "Sysctl",
-          "mode": false
-        },
-        {
-          "text": "Profiles",
-          "mode": false
-        }
+        { "text": "Sysctl", "mode": false },
+        { "text": "Profiles", "mode": false }
       ],
       "bullets": [
-        "Three-layer **precedence**",
-        "Named **profiles** (DSR, router, hardened)",
-        "Originals **restored** on stop"
+        "Select a named profile",
+        "Override individual kernel settings",
+        "Restore original values on stop"
       ]
     },
     {
+      "id": "as112",
       "category": "services",
-      "features": [
-        "as112-anycast-dns"
-      ],
+      "features": ["as112-anycast-dns", "authoritative-dns-answer-policy"],
       "title": "AS112 Anycast DNS",
+      "summary": "Answer queries for special-use reverse DNS zones at an anycast node.",
+      "aliases": ["DNS sink", "anycast", "RFC 7534"],
       "href": "guides/as112/",
+      "related": ["bgp-peering", "bgp-peering-verify-the-session", "source-access-lists"],
       "external": false,
       "chips": [
-        {
-          "text": "AS112",
-          "mode": false
-        },
-        {
-          "text": "Anycast",
-          "mode": false
-        }
+        { "text": "AS112", "mode": false },
+        { "text": "Anycast", "mode": false }
       ],
       "bullets": [
-        "Authoritative **sink zones** on four fixed anycast addresses (RFC 7534/7535)",
-        "**BGP announcements** controlled by DNS health checks",
-        "Anycast addresses added to **lo** automatically"
+        "Serve the AS112 zones",
+        "Add anycast addresses to the loopback interface",
+        "Tie BGP announcements to DNS health checks"
       ]
     },
     {
+      "id": "segment-routing",
       "category": "routing",
-      "features": [
-        "bgp-protocol"
-      ],
-      "title": "Segment Routing",
-      "href": "features/srv6/",
+      "features": ["bgp-protocol"],
+      "title": "Segment Routing over IPv6",
+      "summary": "Exchange SRv6 service information across a BGP session.",
+      "aliases": ["SRv6", "Prefix-SID", "segment identifier"],
+      "href": "guides/bgp-peering/#exchange-srv6-routes",
+      "related": ["bgp-peering-verify-the-session", "bgp-policy", "configuration-model-fib-programming", "about-srv6"],
       "external": false,
       "chips": [
-        {
-          "text": "SAFI 73",
-          "mode": false
-        },
-        {
-          "text": "SRv6",
-          "mode": false
-        }
+        { "text": "SAFI 73", "mode": false },
+        { "text": "SRv6", "mode": false }
       ],
       "bullets": [
-        "**SR-Policy** NLRI (RFC 9830), SAFI 73",
-        "MPLS and **SRv6** binding SID, tunnel encap",
-        "**ExaBGP bridge** for SR-Policy migration"
+        "Choose which external peers can send Prefix-SIDs",
+        "Set outbound propagation separately",
+        "Advertise an SR Policy with an SRv6 binding SID"
       ]
     },
     {
+      "id": "fleet-management",
       "category": "automate",
-      "features": [
-        "fleet-management"
-      ],
+      "features": ["fleet-management"],
       "title": "Fleet Management",
+      "summary": "Distribute each router’s configuration from a central hub.",
+      "aliases": ["hub", "managed nodes", "managed config"],
       "href": "guides/fleet-config/",
+      "related": ["configuration-model-tls-certificates-from-the-pki-store", "config-reload", "system-readiness-runtime-show-health"],
       "external": false,
       "chips": [
-        {
-          "text": "Managed config",
-          "mode": false
-        },
-        {
-          "text": "TLS hub",
-          "mode": false
-        }
+        { "text": "Managed config", "mode": false },
+        { "text": "TLS hub", "mode": false }
       ],
       "bullets": [
-        "Per-client **configuration** and **pinned** hub certificate",
-        "Cached config with **reconnect** and heartbeat",
-        "Version hashing and **two-phase** fetch"
+        "Pin the hub certificate",
+        "Cache the configuration during disconnections",
+        "Fetch a new version when the hash changes"
       ]
     },
     {
+      "id": "irr-filtering",
       "category": "secure",
-      "features": [
-        "irr-bgp-import-filtering"
-      ],
+      "features": ["irr-bgp-import-filtering"],
       "title": "IRR Route Filtering",
+      "summary": "Build BGP import filters from the networks a peer registers.",
+      "aliases": ["Internet Routing Registry", "AS-SET", "PeeringDB"],
       "href": "guides/irr-filtering/",
+      "related": ["bgp-policy", "bgp-policy-verify-policy", "rpki"],
       "external": false,
       "chips": [
-        {
-          "text": "IRR",
-          "mode": false
-        },
-        {
-          "text": "as-set",
-          "mode": false
-        }
+        { "text": "IRR", "mode": false },
+        { "text": "as-set", "mode": false }
       ],
       "bullets": [
-        "**Prefix-lists** from IRR data, live in the engine",
-        "Sourced from **PeeringDB** and **RADB**",
-        "Opt-in per peer, group or **global filter chain**"
+        "Look up AS-SETs and their prefixes",
+        "Apply filtering to peers or groups",
+        "Make exceptions for individual sessions"
       ]
     },
     {
+      "id": "ssh-ai-assistant",
       "category": "automate",
-      "features": [
-        "mcp-integration",
-        "ai-first-design"
-      ],
-      "title": "AI Tool Interfaces",
-      "href": "features/ai-first/",
+      "features": ["ai-first-design"],
+      "title": "SSH AI Assistant",
+      "summary": "Use an AI assistant over SSH when the router has no internet access.",
+      "aliases": ["AI Tool Interfaces", "SSH-forwarded AI assistant", "reverse SSH", "air gap", "LLM", "ze cli"],
+      "href": "guides/ssh-ai-assistant/",
+      "related": ["ssh-ai-assistant-laptop-configuration", "ssh-ai-assistant-compact-tool-set", "ssh-ai-assistant-data-egress-and-confidentiality", "ai-agent"],
       "external": false,
       "chips": [
-        {
-          "text": "MCP",
-          "mode": false
-        },
-        {
-          "text": "Generated",
-          "mode": false
-        },
-        {
-          "text": "AI tools",
-          "mode": false
-        }
+        { "text": "SSH", "mode": false },
+        { "text": "ze cli", "mode": false }
       ],
       "bullets": [
-        "**MCP** exposes CLI/API commands",
-        "AI tools read **structured output**",
-        "Plugins expose **discoverable tools**"
+        "Keep model credentials on **your laptop**",
+        "Run `request ai prompt` or `request ai chat`",
+        "Review **staged edits** before you commit"
       ]
     },
     {
+      "id": "ssh-cli",
       "category": "operate",
-      "features": [
-        "cli-commands"
-      ],
+      "features": ["cli-commands", "backend-aware-cli-completion", "cli-session-transcript", "interactive-launcher"],
       "title": "SSH CLI",
-      "href": "features/cli-commands/",
+      "summary": "Connect to the router and manage it through Ze’s interactive shell.",
+      "aliases": ["terminal", "ze cli", "SSH", "transcript"],
+      "href": "guides/cli/",
+      "related": ["authentication-ssh-public-key-authentication", "operator-access-rbac", "config-editor", "about-cli-commands", "configuration-model-environment-block", "command-reference-ze"],
       "external": false,
       "chips": [
-        {
-          "text": "Built-in SSH",
-          "mode": false
-        },
-        {
-          "text": "RBAC",
-          "mode": false
-        }
+        { "text": "Built-in SSH", "mode": false },
+        { "text": "RBAC", "mode": false }
       ],
       "bullets": [
-        "Manage Ze without **OS shell** accounts",
-        "**Profiles**, audit, and accounting",
-        "**commit**, rollback, diff, completion"
+        "Use Ze accounts without a host shell",
+        "Complete commands for the active backend",
+        "Record a session transcript when needed"
       ]
     },
     {
+      "id": "yang-configuration",
       "category": "operate",
-      "features": [
-        "configuration"
-      ],
+      "features": ["configuration", "commit-time-backend-capability-check", "config-dependency-graph"],
       "title": "YANG Configuration",
-      "href": "features/bgp-configuration/",
+      "summary": "Use one configuration model across the CLI, files and management APIs.",
+      "aliases": ["schema", "validation", "dependencies"],
+      "href": "guides/configuration-model/",
+      "related": ["config-editor", "config-reload", "config-editor-commit-confirmed", "command-reference-ze-config"],
       "external": false,
       "chips": [
-        {
-          "text": "YANG",
-          "mode": false
-        },
-        {
-          "text": "ExaBGP",
-          "mode": false
-        }
+        { "text": "YANG", "mode": false },
+        { "text": "ExaBGP", "mode": false }
       ],
       "bullets": [
-        "Schema-driven **validation**",
-        "**One model** feeds every surface",
-        "**Plugin** defined config and commands"
+        "Check configuration against the schema",
+        "Detect settings unavailable on the selected backend",
+        "Inspect dependencies with `ze config graph`"
       ]
     },
     {
+      "id": "system-readiness",
       "category": "operate",
-      "features": [
-        "system-readiness"
-      ],
+      "features": ["system-readiness", "memory-lock"],
       "title": "System Readiness",
+      "summary": "Find missing prerequisites before starting the router.",
+      "aliases": ["ze doctor", "preflight", "diagnostic"],
       "href": "guides/system-readiness/",
+      "related": ["system-readiness-runtime-show-health", "operational-reports", "plugins-reporting-a-setup-outcome"],
       "external": false,
       "chips": [
-        {
-          "text": "ze doctor",
-          "mode": false
-        },
-        {
-          "text": "ze show diagnostic",
-          "mode": false
-        }
+        { "text": "ze doctor", "mode": false },
+        { "text": "ze show diagnostic", "mode": false }
       ],
       "bullets": [
-        "Offline **pre-start checks**",
-        "Health, warnings, and **errors**",
-        "Structured **remediation** with `ze show diagnostic`"
+        "Run offline checks with `ze doctor`",
+        "Inspect resource limits and kernel requirements",
+        "Read remediation steps with `ze show diagnostic`"
       ]
     },
     {
+      "id": "bgp",
       "category": "routing",
-      "features": [
-        "bgp-protocol"
-      ],
+      "features": ["bgp-protocol", "aigp", "prefix-limit-counting-mode"],
       "title": "Native BGP Engine",
-      "href": "features/bgp-protocol/",
+      "summary": "Exchange routes with neighbours and inspect what each session learned.",
+      "aliases": ["peering", "EBGP", "IBGP", "AIGP"],
+      "href": "guides/bgp-peering/",
+      "related": ["bgp-peering-verify-the-session", "production-diagnostics-bgp-session", "bgp-policy", "bgp-peering-prefix-limits-are-per-family", "bgp-peering-aigp", "about-bgp-protocol"],
       "external": false,
       "chips": [
-        {
-          "text": "BGP",
-          "mode": false
-        },
-        {
-          "text": "IPv4/IPv6",
-          "mode": false
-        },
-        {
-          "text": "FlowSpec",
-          "mode": false
-        }
+        { "text": "BGP", "mode": false },
+        { "text": "IPv4/IPv6", "mode": false },
+        { "text": "FlowSpec", "mode": false }
       ],
       "bullets": [
-        "Full implementation in **Go**",
-        "**Lazy parsing**, buffer-first encoding",
-        "Negotiated **capabilities**"
+        "Choose neighbours and address families",
+        "Negotiate capabilities with each peer",
+        "Limit prefixes by announcements or installed routes"
       ]
     },
     {
+      "id": "static-routes",
       "category": "routing",
-      "features": [
-        "static-routes"
-      ],
+      "features": ["static-routes"],
       "title": "Static Routes",
+      "summary": "Set explicit next hops for destinations on the router.",
+      "aliases": ["ECMP", "failover", "BFD"],
       "href": "guides/static-routes/",
+      "related": ["bfd", "policy-routing", "cli-system-rib-commands"],
       "external": false,
       "chips": [
-        {
-          "text": "ECMP",
-          "mode": false
-        },
-        {
-          "text": "BFD",
-          "mode": false
-        },
-        {
-          "text": "PBR",
-          "mode": false
-        }
+        { "text": "ECMP", "mode": false },
+        { "text": "BFD", "mode": false },
+        { "text": "PBR", "mode": false }
       ],
       "bullets": [
-        "Named tables, **policy routing**",
-        "**BFD**-tracked failover",
-        "Multi-path **ECMP** groups"
+        "Place routes in named tables",
+        "Track a next hop with BFD",
+        "Share traffic across equal-cost paths"
       ]
     },
     {
+      "id": "bfd",
       "category": "routing",
-      "features": [
-        "bfd-liveness-detection"
-      ],
+      "features": ["bfd-liveness-detection"],
       "title": "BFD",
-      "href": "features/bgp-protocol/",
+      "summary": "Detect a broken forwarding path before routing timers expire.",
+      "aliases": ["Bidirectional Forwarding Detection", "liveness", "failover", "fast failure detection", "OSPF", "static routes", "show bfd"],
+      "href": "guides/bfd/",
+      "related": ["bfd-enabling-bfd-on-a-bgp-peer", "bfd-picking-timers", "bfd-observing-state", "bfd-refused-sends"],
       "external": false,
       "chips": [
-        {
-          "text": "RFC 5880",
-          "mode": false
-        },
-        {
-          "text": "Auth",
-          "mode": false
-        }
+        { "text": "RFC 5880", "mode": false },
+        { "text": "SHA1/MD5 auth", "mode": false }
       ],
       "bullets": [
-        "**Single-hop** and **multi-hop**",
-        "GTSM, jitter, **BGP** integration",
-        "SHA1/MD5 **auth**, echo mode",
-        "**Strict mode** holds a BGP peer down until BFD is up"
+        "Monitor **single-hop** and **multi-hop** paths with jittered timers",
+        "Use GTSM and echo on single-hop links",
+        "When peers negotiate **strict mode**, wait for BFD before establishing BGP"
       ]
     },
     {
+      "id": "mrt-recording",
       "category": "routing",
-      "features": [
-        "mrt-dump"
-      ],
+      "features": ["mrt-dump"],
       "title": "MRT Recording",
-      "href": "guides/mrt-analysis/",
+      "summary": "Save routing updates and snapshots for offline investigation.",
+      "aliases": ["RIB dumps", "MRT replay", "RFC 6396"],
+      "href": "guides/mrt-analysis/#daemon-mrt-recording",
+      "related": ["configuration-model-protocol-event-capture", "debugging-tools-5-granular-debug-runtime", "bgp-peering-verify-the-session"],
       "external": false,
       "chips": [
-        {
-          "text": "RFC 6396",
-          "mode": false
-        },
-        {
-          "text": "Analysis",
-          "mode": false
-        }
+        { "text": "RFC 6396", "mode": false },
+        { "text": "Analysis", "mode": false }
       ],
       "bullets": [
-        "Updates, messages, **RIB snapshots**",
-        "**Strftime** file rotation",
-        "Show, inject, replay, **filter**"
+        "Record messages, updates or RIB snapshots",
+        "Rotate files with time-based names",
+        "Filter and replay recordings"
       ]
     },
     {
+      "id": "dns-resolver",
       "category": "services",
-      "features": [
-        "dns-resolver",
-        "resolution-cli-and-pipes"
-      ],
-      "title": "DNS Resolver",
-      "href": "features/dns-resolver/",
+      "features": ["dns-resolver", "resolution-cli-and-pipes"],
+      "title": "Router DNS Resolver",
+      "summary": "Choose how the router itself resolves names for Ze services.",
+      "aliases": ["resolver", "upstream", "name-server", "RDNSS"],
+      "href": "guides/configuration-model/#dns-name-servers",
+      "related": ["command-reference-show-dns-cache-list-record", "dns-resolver", "configuration-model-outbound-source-address", "about-dns-resolver"],
       "external": false,
       "chips": [
-        {
-          "text": "Cache",
-          "mode": false
-        },
-        {
-          "text": "Pipes",
-          "mode": false
-        }
+        { "text": "Cache", "mode": false },
+        { "text": "Pipes", "mode": false }
       ],
       "bullets": [
-        "Built-in **cached** resolver",
-        "**| resolve** and **| origin** pipe operators",
-        "No external **daemon** needed"
+        "Choose configured or learned name servers",
+        "Reuse cached replies across components",
+        "Resolve names in command output"
       ]
     },
     {
+      "id": "plugins",
       "category": "automate",
-      "features": [
-        "plugins"
-      ],
+      "features": ["plugins", "plugin-setup-results"],
       "title": "Plugin System",
-      "href": "reference/plugins/",
+      "summary": "Extend the router with plugins that provide commands, configuration and events.",
+      "aliases": ["plugin API", "extension", "RPC"],
+      "href": "guides/plugins/",
+      "related": ["plugins-reporting-a-setup-outcome", "cli-pipe-aliases-and-command-views", "debugging-tools-5-granular-debug-runtime"],
       "external": false,
       "chips": [
-        {
-          "text": "ExaBGP",
-          "mode": false
-        },
-        {
-          "text": "RPKI",
-          "mode": false
-        },
-        {
-          "text": "Policy",
-          "mode": false
-        }
+        { "text": "ExaBGP", "mode": false },
+        { "text": "RPKI", "mode": false },
+        { "text": "Policy", "mode": false }
       ],
       "bullets": [
-        "Plugins add **commands**, RPCs, events",
-        "Plugin configuration appears in the **CLI** and web editor",
-        "Independent plugins can be **combined**",
-        "Each plugin declares what its **failure** means"
+        "Combine independent plugins",
+        "Expose plugin settings in the CLI and browser",
+        "Inspect startup outcomes and failure reasons"
       ]
     },
     {
+      "id": "programmable",
       "category": "automate",
-      "features": [
-        "rest-grpc-api",
-        "gnmi",
-        "api-commands"
-      ],
-      "title": "Programmable",
-      "href": "features/api-commands/",
+      "features": ["rest-grpc-api", "gnmi", "api-commands"],
+      "title": "Management APIs",
+      "summary": "Automate configuration and operational queries from an external client.",
+      "aliases": ["REST", "gRPC", "gNMI", "API", "Programmable"],
+      "href": "guides/api/",
+      "related": ["gnmi", "configuration-model-named-listeners", "source-access-lists"],
       "external": false,
       "chips": [
-        {
-          "text": "REST",
-          "mode": false
-        },
-        {
-          "text": "gRPC",
-          "mode": false
-        },
-        {
-          "text": "gNMI",
-          "mode": false
-        }
+        { "text": "REST", "mode": false },
+        { "text": "gRPC", "mode": false },
+        { "text": "gNMI", "mode": false }
       ],
       "bullets": [
-        "**REST API**, **gRPC**, **gNMI**",
-        "Shared engine for **identical output**",
-        "Automate from **any language**"
+        "Send requests through REST or gRPC",
+        "Subscribe to modelled data with gNMI",
+        "Read structured command results"
       ]
     },
     {
+      "id": "ai-first",
       "category": "automate",
-      "features": [
-        "ai-first-design"
-      ],
-      "title": "AI-First Design",
-      "href": "features/ai-first/",
+      "features": ["ai-first-design", "self-documenting-system"],
+      "title": "AI Agent Skills",
+      "summary": "Give a coding assistant the command reference for the installed Ze binary.",
+      "aliases": ["agent skill", "Claude Code", "Codex", "OpenCode", "Pi", "AI-First Design"],
+      "href": "guides/ai-agent/",
+      "related": ["mcp-overview", "command-reference", "cli", "about-ai-first"],
       "external": false,
       "chips": [
-        {
-          "text": "Self-describing",
-          "mode": false
-        },
-        {
-          "text": "Skills",
-          "mode": false
-        }
+        { "text": "Self-describing", "mode": false },
+        { "text": "Skills", "mode": false }
       ],
       "bullets": [
-        "**Self-describing** command catalog from the live binary",
-        "Every command is available to **automation**",
-        "Structured **diagnostics** and repair plans",
-        "`ze create agent skill` sets up **Claude Code** and **Codex**"
+        "[Discover commands](../features/introspection/) in the installed binary with `ze help ai`",
+        "Read structured **diagnostics** and repair plans",
+        "Install the **Ze skill** for Claude Code, Codex, OpenCode or Pi with `ze create agent skill`"
       ]
     },
     {
+      "id": "mcp",
       "category": "automate",
-      "features": [
-        "mcp-integration"
-      ],
+      "features": ["mcp-integration"],
       "title": "MCP Integration",
-      "href": "features/mcp-integration/",
+      "summary": "Connect an AI client to Ze to inspect routes and run commands.",
+      "aliases": ["Model Context Protocol", "AI Tool Interfaces", "tools/list", "tools/call", "ze_execute", "elicitation", "MCP Apps"],
+      "href": "guides/mcp/overview/",
+      "related": ["mcp-remote-access", "mcp-overview-tools", "mcp-tasks", "mcp-elicitation", "about-mcp-integration"],
       "external": false,
       "chips": [
-        {
-          "text": "MCP",
-          "mode": false
-        },
-        {
-          "text": "OAuth 2.1",
-          "mode": false
-        }
+        { "text": "Streamable HTTP", "mode": false },
+        { "text": "OAuth 2.1", "mode": false }
       ],
       "bullets": [
-        "**Streamable HTTP** transport, OAuth 2.1 resource server",
-        "Server requests for **user input**, tool calls tracked as tasks",
-        "**MCP Apps UI** with embedded panels"
+        "Discover **tools** from live CLI and plugin commands",
+        "Request missing input and track **background tasks**",
+        "Show embedded panels in **MCP Apps** clients"
       ]
     },
     {
+      "id": "exabgp",
       "category": "automate",
-      "features": [
-        "exabgp-compatibility"
-      ],
+      "features": ["exabgp-compatibility"],
       "title": "ExaBGP Compatibility",
-      "href": "features/exabgp-compatibility/",
+      "summary": "Migrate an ExaBGP configuration and check which integrations still need work.",
+      "aliases": ["migration", "process API", "bridge"],
+      "href": "guides/configuration-model/#exabgp-migration",
+      "related": ["bgp-peering", "plugins", "environment-variables", "about-exabgp-compatibility"],
       "external": false,
       "chips": [
-        {
-          "text": "Migration",
-          "mode": false
-        },
-        {
-          "text": "Bridge",
-          "mode": false
-        }
+        { "text": "Migration", "mode": false },
+        { "text": "Bridge", "mode": false }
       ],
       "bullets": [
-        "Automatic config **migration**",
-        "**Plugin bridge** for existing workflows",
-        "Migration path for existing scripts"
+        "Convert a configuration with the migration tool",
+        "Inspect the generated Ze settings",
+        "Check existing scripts against the compatibility bridge"
       ]
     },
     {
+      "id": "testing-evidence",
+      "kind": "evidence",
       "category": "observe",
-      "features": [
-        "interoperability-testing",
-        "performance-benchmarking"
-      ],
+      "features": ["interoperability-testing", "performance-benchmarking"],
       "title": "Evidence Over Claims",
+      "summary": "Explore how Ze is tested against peers and under load.",
+      "aliases": ["interop", "benchmarks", "fuzzing"],
       "href": "features/interoperability-testing/",
       "external": false,
       "chips": [
-        {
-          "text": "Fuzz",
-          "mode": false
-        },
-        {
-          "text": "Interop",
-          "mode": false
-        },
-        {
-          "text": "Docker",
-          "mode": false
-        }
+        { "text": "Fuzz", "mode": false },
+        { "text": "Interop", "mode": false },
+        { "text": "Docker", "mode": false }
       ],
       "bullets": [
-        "Unit, functional, **fuzz**, chaos",
-        "Performance **benchmarks**",
-        "**Interop** vs FRR, BIRD, GoBGP"
+        "Review unit, functional and fuzz testing",
+        "Read the benchmark methodology",
+        "Inspect interoperability work with FRR, BIRD and GoBGP"
       ]
     },
     {
+      "id": "prometheus",
       "category": "observe",
-      "features": [
-        "netdata-compatible-os-telemetry"
-      ],
+      "features": ["netdata-compatible-os-telemetry"],
       "title": "Prometheus Telemetry",
-      "href": "guides/monitoring/",
+      "summary": "Scrape router and operating system metrics into a monitoring service.",
+      "aliases": ["metrics", "Netdata", "Grafana"],
+      "href": "guides/monitoring/#prometheus-metrics",
+      "related": ["monitoring-os-metrics-netdata-compatible", "system-readiness-runtime-show-health", "traffic-usage"],
       "external": false,
       "chips": [
-        {
-          "text": "Netdata",
-          "mode": false
-        },
-        {
-          "text": "Prometheus",
-          "mode": false
-        }
+        { "text": "Netdata", "mode": false },
+        { "text": "Prometheus", "mode": false }
       ],
       "bullets": [
-        "**Prometheus metrics** from /proc and /sys",
-        "**Netdata** metric names and labels",
-        "Built for existing **Grafana** dashboards"
+        "Collect Linux counters from /proc and /sys",
+        "Use Netdata-compatible metric names and labels",
+        "Track peer state and changes in the routing table"
       ]
     },
     {
+      "id": "health-registry",
       "category": "observe",
-      "features": [
-        "health-registry"
-      ],
+      "features": ["health-registry"],
       "title": "Health Registry",
-      "href": "guides/system-readiness/",
+      "summary": "Check which components are healthy on a running router.",
+      "aliases": ["show health", "HTTP", "component health"],
+      "href": "guides/system-readiness/#runtime-show-health",
+      "related": ["system-readiness-offline-ze-doctor", "operational-reports", "monitoring-prometheus-metrics"],
       "external": false,
       "chips": [
-        {
-          "text": "HTTP",
-          "mode": false
-        },
-        {
-          "text": "503",
-          "mode": false
-        }
+        { "text": "HTTP", "mode": false },
+        { "text": "503", "mode": false }
       ],
       "bullets": [
-        "**/health** HTTP endpoint",
-        "Per-component **status** checks",
-        "BGP, FIB, IPsec, L2TP"
+        "Query the HTTP health endpoint",
+        "Inspect each registered check",
+        "Investigate failures in routing and access services"
       ]
     },
     {
+      "id": "host-inventory",
       "category": "observe",
-      "features": [
-        "host-inventory",
-        "storage-smart-management"
-      ],
+      "features": ["host-inventory", "storage-smart-management", "host-resource-trends"],
       "title": "Host Inventory",
-      "href": "reference/feature-status/",
+      "summary": "Inspect hardware, storage and recent resource use from the CLI.",
+      "aliases": ["show host", "SMART", "temperature"],
+      "href": "guides/command-reference/#show-host",
+      "related": ["command-reference-show-host-trend", "command-reference-show-storage-smart", "monitoring-os-metrics-netdata-compatible"],
       "external": false,
       "chips": [
-        {
-          "text": "CPU",
-          "mode": false
-        },
-        {
-          "text": "NIC",
-          "mode": false
-        },
-        {
-          "text": "SMART",
-          "mode": false
-        }
+        { "text": "CPU", "mode": false },
+        { "text": "NIC", "mode": false },
+        { "text": "SMART", "mode": false }
       ],
       "bullets": [
-        "**CPU**, NIC, DMI, memory, thermal",
-        "**SMART** disk health and self-tests",
-        "**JSON** output for pipelines"
+        "Identify processors, network cards and memory",
+        "Inspect disk health and self-tests",
+        "Follow resource trends over time"
       ]
     },
     {
+      "id": "crash-capture",
       "category": "observe",
-      "features": [
-        "crash-capture"
-      ],
+      "features": ["crash-capture"],
       "title": "Crash Capture",
-      "href": "reference/plugins/crashes/",
+      "summary": "Review the state saved when Ze panics.",
+      "aliases": ["show crashes", "stack trace", "panic"],
+      "href": "guides/operations/#crash-capture",
+      "related": ["command-reference-show-crashes", "production-diagnostics-support-archive", "logging"],
       "external": false,
       "chips": [
-        {
-          "text": "Panic",
-          "mode": false
-        },
-        {
-          "text": "Syslog",
-          "mode": false
-        }
+        { "text": "Panic", "mode": false },
+        { "text": "Syslog", "mode": false }
       ],
       "bullets": [
-        "Automatic **panic** stack traces",
-        "Last 64 **diagnostic entries** saved with each crash",
-        "**show crashes** CLI command"
+        "Record the panic stack trace",
+        "Keep recent diagnostics with the crash",
+        "Read saved reports with `show crashes`"
       ]
     },
     {
+      "id": "production-diagnostics",
       "category": "observe",
-      "features": [
-        "core-diagnostics",
-        "packet-capture-and-decode",
-        "runtime-diagnostics"
-      ],
+      "features": ["core-diagnostics", "packet-capture-and-decode", "runtime-diagnostics", "dont-fragment-probes", "path-mtu-diagnostic-for-ipsec-tunnels"],
       "title": "Production Diagnostics",
+      "summary": "Start with a symptom and isolate the cause on a running router.",
+      "aliases": ["ping", "traceroute", "packet capture", "troubleshooting"],
       "href": "guides/production-diagnostics/",
+      "related": ["production-diagnostics-quick-reference", "ipsec-path-mtu-of-a-tunnel", "production-diagnostics-get-help", "production-diagnostics-support-archive"],
       "external": false,
       "chips": [
-        {
-          "text": "CLI",
-          "mode": false
-        },
-        {
-          "text": "MCP",
-          "mode": false
-        }
+        { "text": "CLI", "mode": false },
+        { "text": "MCP", "mode": false }
       ],
       "bullets": [
-        "Built-in tools replacing **ss, dmesg, lsof**",
-        "**tcpdump**, traceroute, ping, mtr",
-        "All exposed via **MCP** for AI debugging"
+        "Inspect sockets and capture packets",
+        "Probe a path with ping or traceroute",
+        "Check tunnel MTU and fragmentation"
       ]
     },
     {
+      "id": "operator-access",
       "category": "secure",
-      "features": [
-        "cli-commands",
-        "rpki-per-peer-action"
-      ],
-      "title": "Secure by Default",
-      "href": "reference/plugins/",
+      "features": ["cli-commands", "login-service-authorization"],
+      "title": "Operator Access",
+      "summary": "Limit access to router commands by operator role.",
+      "aliases": ["RBAC", "SSH", "profiles", "permissions", "Secure by Default"],
+      "href": "guides/operator-access-rbac/",
+      "related": ["authentication", "authorization-defining-profiles", "audit"],
       "external": false,
       "chips": [
-        {
-          "text": "SSH",
-          "mode": false
-        },
-        {
-          "text": "RBAC",
-          "mode": false
-        },
-        {
-          "text": "RPKI",
-          "mode": false
-        },
-        {
-          "text": "ASPA",
-          "mode": false
-        }
+        { "text": "SSH", "mode": false },
+        { "text": "RBAC", "mode": false }
       ],
       "bullets": [
-        "**SSH** access to the CLI",
-        "**RPKI** route origin validation",
-        "No **other daemons** needed"
+        "Authenticate operators through Ze",
+        "Assign profiles to users",
+        "Restrict commands and review access records"
       ]
     },
     {
+      "id": "tacacs",
       "category": "secure",
-      "features": [
-        "tacacs-aaa"
-      ],
+      "features": ["tacacs-aaa"],
       "title": "TACACS+ AAA",
+      "summary": "Authenticate operators and record commands through TACACS+.",
+      "aliases": ["AAA", "accounting", "login"],
       "href": "guides/tacacs/",
+      "related": ["authorization-defining-profiles", "audit", "authentication"],
       "external": false,
       "chips": [
-        {
-          "text": "RFC 8907",
-          "mode": false
-        },
-        {
-          "text": "Accounting",
-          "mode": false
-        }
+        { "text": "RFC 8907", "mode": false },
+        { "text": "Accounting", "mode": false }
       ],
       "bullets": [
-        "SSH login via **TACACS+**",
-        "Command **accounting** START/STOP",
-        "Server failover, **local** fallback"
+        "Use TACACS+ for SSH logins",
+        "Record command start and stop events",
+        "Configure failover and local fallback"
       ]
     },
     {
+      "id": "appliance",
       "category": "platform",
-      "features": [
-        "installation"
-      ],
-      "title": "Minimal Appliance Mode",
+      "features": ["installation", "appliance-hostname", "persistent-storage"],
+      "title": "Ze Appliance",
+      "summary": "Run Ze as the management interface on a dedicated appliance.",
+      "aliases": ["gokrazy", "boot image", "hostname", "Minimal Appliance Mode"],
       "href": "guides/appliance/",
+      "related": ["appliance-persistent-storage", "ze-install-remote-provisioning-pxe", "operations-offline-data-access"],
       "external": false,
       "chips": [
-        {
-          "text": "Appliance",
-          "mode": false
-        },
-        {
-          "text": "Server",
-          "mode": false
-        }
+        { "text": "Appliance", "mode": false },
+        { "text": "Server", "mode": false }
       ],
       "bullets": [
-        "**Kernel, init, Ze** runtime",
-        "No **package manager** or general shell",
-        "**ISO/PXE** bare-metal install",
-        "Linux server with **systemd**"
+        "Build a bootable appliance with the kernel and Ze",
+        "Set the appliance hostname",
+        "Keep state across restarts without a general-purpose shell"
       ]
     },
     {
+      "id": "self-update",
       "category": "platform",
-      "features": [
-        "self-update",
-        "system-readiness"
-      ],
-      "title": "Runs Itself",
-      "href": "features/introspection/",
+      "features": ["self-update"],
+      "title": "Self-Update",
+      "summary": "Update a deployed Ze binary and check the router after the change.",
+      "aliases": ["upgrade", "systemd", "rollback", "Runs Itself"],
+      "href": "guides/self-update/",
+      "related": ["system-readiness-offline-ze-doctor", "system-readiness-runtime-show-health", "lifecycle"],
       "external": false,
       "chips": [
-        {
-          "text": "Update",
-          "mode": false
-        },
-        {
-          "text": "Systemd",
-          "mode": false
-        }
+        { "text": "Update", "mode": false },
+        { "text": "Systemd", "mode": false }
       ],
       "bullets": [
-        "Binary **self-update**",
-        "Built-in **readiness** checks",
-        "No **orchestrator** needed"
+        "Use the built-in update command",
+        "Check prerequisites before restarting",
+        "Confirm component health after the update"
       ]
     },
     {
+      "id": "docker",
       "category": "platform",
-      "features": [
-        "docker-support"
-      ],
+      "features": ["docker-support"],
       "title": "Docker Support",
+      "summary": "Run Ze in a container while keeping state outside the image.",
+      "aliases": ["Docker Compose", "scratch", "container"],
       "href": "guides/docker/",
+      "related": ["ubuntu-build-install-2-build-ze", "operations-offline-data-access", "quickstart"],
       "external": false,
       "chips": [
-        {
-          "text": "Daemon only",
-          "mode": true
-        },
-        {
-          "text": "Scratch",
-          "mode": false
-        },
-        {
-          "text": "Compose",
-          "mode": false
-        }
+        { "text": "Daemon only", "mode": true },
+        { "text": "Scratch", "mode": false },
+        { "text": "Compose", "mode": false }
       ],
       "bullets": [
-        "**Static binary** on scratch base",
-        "**Compose** support included",
-        "Optional **build tags**"
+        "Build an image around a static binary",
+        "Persist the store across container recreation",
+        "Use the supplied Compose configuration"
       ]
     },
     {
+      "id": "build-features",
       "category": "platform",
-      "features": [
-        "bgp-protocol"
-      ],
+      "features": ["installation"],
       "title": "Choose Features at Build Time",
-      "href": "guides/quickstart/",
+      "summary": "Choose which router subsystems to include when building Ze.",
+      "aliases": ["build tags", "compile out", "feature gates", "BGP"],
+      "href": "guides/ubuntu-build-install/#2-build-ze",
+      "related": ["ze-install", "docker", "system-readiness-offline-ze-doctor", "ubuntu-build-install-8-add-features"],
       "external": false,
       "chips": [
-        {
-          "text": "36 subsystems",
-          "mode": true
-        },
-        {
-          "text": "Default on",
-          "mode": false
-        }
+        { "text": "Default on", "mode": false }
       ],
       "bullets": [
-        "Exclude **whole subsystems** from the binary, including BGP",
-        "Smaller binary with **less exposed code**",
-        "Reject configuration for **features absent** from the build"
+        "Exclude whole subsystems, including BGP",
+        "Reduce the code in the binary",
+        "Reject configuration for unavailable features"
+      ]
+    },
+    {
+      "id": "lan-dns",
+      "category": "services",
+      "features": ["lan-dns-resolver"],
+      "title": "LAN DNS Resolver",
+      "summary": "Provide a caching DNS service for devices behind the router.",
+      "aliases": ["DNS", "forwarding"],
+      "href": "guides/dns-resolver/",
+      "related": ["configuration-model-dns-name-servers", "source-access-lists", "command-reference-show-dns-cache-list-record"],
+      "external": false,
+      "chips": [
+        { "text": "DNS", "mode": false },
+        { "text": "forwarding", "mode": false }
+      ],
+      "bullets": [
+        "Bind the resolver to specific addresses",
+        "Restrict queries by client address",
+        "Forward requests to upstream servers"
+      ]
+    },
+    {
+      "id": "geodns",
+      "category": "services",
+      "features": ["geodns", "authoritative-dns-answer-policy"],
+      "title": "GeoDNS",
+      "summary": "Select a DNS answer based on the client network.",
+      "aliases": ["DNS", "EDNS"],
+      "href": "guides/configuration-model/#serve-different-dns-answers-by-client-address",
+      "related": ["source-access-lists", "configuration-model-address-groups"],
+      "external": false,
+      "chips": [
+        { "text": "DNS", "mode": false },
+        { "text": "EDNS", "mode": false }
+      ],
+      "bullets": [
+        "Serve authoritative answers",
+        "Match a source address or EDNS Client Subnet",
+        "Set a fallback for unmatched clients"
+      ]
+    },
+    {
+      "id": "dhcp",
+      "category": "services",
+      "features": ["dhcp-server-named-ranges", "dhcp-server-shared-segment"],
+      "title": "DHCP Server",
+      "summary": "Allocate IPv4 addresses from named pools on a LAN.",
+      "aliases": ["DHCPv4", "leases"],
+      "href": "guides/configuration-model/#dhcp-server",
+      "related": ["configuration-model-interface-configuration", "dns-resolver"],
+      "external": false,
+      "chips": [
+        { "text": "DHCPv4", "mode": false },
+        { "text": "leases", "mode": false }
+      ],
+      "bullets": [
+        "Define several ranges in one subnet",
+        "Serve multiple subnets on one segment",
+        "Group subnets in a shared network"
+      ]
+    },
+    {
+      "id": "source-access",
+      "category": "secure",
+      "features": ["service-source-access-lists"],
+      "title": "Service Access Lists",
+      "summary": "Restrict which clients can connect to router services.",
+      "aliases": ["allow-from", "deny-from"],
+      "href": "guides/source-access-lists/",
+      "related": ["configuration-model-address-groups", "configuration-model-named-listeners", "authentication-remote-management-listener-guard"],
+      "external": false,
+      "chips": [
+        { "text": "allow-from", "mode": false },
+        { "text": "deny-from", "mode": false }
+      ],
+      "bullets": [
+        "Match source addresses and prefixes",
+        "Reuse named address groups",
+        "Apply rules to individual services"
+      ]
+    },
+    {
+      "id": "listeners",
+      "category": "secure",
+      "features": ["named-service-listeners", "management-listener-exposure-guard", "outbound-source-address"],
+      "title": "Service Listeners",
+      "summary": "Choose where management services accept connections.",
+      "aliases": ["bind", "address"],
+      "href": "guides/configuration-model/#named-listeners",
+      "related": ["authentication-remote-management-listener-guard", "configuration-model-outbound-source-address", "source-access-lists"],
+      "external": false,
+      "chips": [
+        { "text": "bind", "mode": false },
+        { "text": "address", "mode": false }
+      ],
+      "bullets": [
+        "Name listening endpoints",
+        "Guard remote management services against unauthenticated exposure",
+        "Set source addresses for outgoing connections separately"
+      ]
+    },
+    {
+      "id": "authentication",
+      "category": "secure",
+      "features": ["login-service-authorization", "live-credential-revocation", "password-weakness-warning"],
+      "title": "Operator Authentication",
+      "summary": "Manage local accounts and control which services each user can access.",
+      "aliases": ["SSH keys", "credentials"],
+      "href": "guides/authentication/",
+      "related": ["authentication-ssh-public-key-authentication", "authorization-defining-profiles", "audit"],
+      "external": false,
+      "chips": [
+        { "text": "SSH keys", "mode": false },
+        { "text": "credentials", "mode": false }
+      ],
+      "bullets": [
+        "Set passwords or public keys",
+        "Review warnings about weak passwords",
+        "Apply credential changes on reload"
+      ]
+    },
+    {
+      "id": "radius",
+      "category": "secure",
+      "features": ["radius-admin-aaa"],
+      "title": "RADIUS Login",
+      "summary": "Authenticate administrators against a RADIUS server.",
+      "aliases": ["AAA", "RADIUS"],
+      "href": "guides/radius/",
+      "related": ["authentication-login-service-authorization", "authorization-defining-profiles", "audit"],
+      "external": false,
+      "chips": [
+        { "text": "AAA", "mode": false },
+        { "text": "RADIUS", "mode": false }
+      ],
+      "bullets": [
+        "Configure a server for operator login",
+        "Use RADIUS with SSH, web or MCP",
+        "Manage subscriber authentication separately"
+      ]
+    },
+    {
+      "id": "copp",
+      "category": "secure",
+      "features": ["control-plane-policing"],
+      "title": "Control Plane Policing",
+      "summary": "Limit new connections to the router’s BGP ports.",
+      "aliases": ["CoPP", "nftables"],
+      "href": "guides/firewall/#control-plane-protection-copp",
+      "related": ["configuration-model-address-groups", "bgp-peering-verify-the-session", "firewall"],
+      "external": false,
+      "chips": [
+        { "text": "CoPP", "mode": false },
+        { "text": "nftables", "mode": false }
+      ],
+      "bullets": [
+        "Match the configured BGP ports",
+        "Identify trusted sources",
+        "Preserve established connections"
+      ]
+    },
+    {
+      "id": "rpki",
+      "category": "secure",
+      "features": ["rpki-per-peer-action", "rpki-aspa-policy-enforcement"],
+      "title": "RPKI and ASPA",
+      "summary": "Check route origins and provider paths against validation data.",
+      "aliases": ["RTR", "ROV", "ASPA", "route origin validation"],
+      "href": "guides/rpki/",
+      "related": ["configuration-model-outbound-source-address", "bgp-policy", "bgp-policy-verify-policy"],
+      "external": false,
+      "chips": [
+        { "text": "RTR", "mode": false },
+        { "text": "ROV", "mode": false },
+        { "text": "ASPA", "mode": false }
+      ],
+      "bullets": [
+        "Connect to a validation cache",
+        "Set origin validation actions per peer",
+        "Choose how to handle invalid ASPA paths"
+      ]
+    },
+    {
+      "id": "bgp-policy",
+      "category": "routing",
+      "features": ["bgp-protocol", "rfc-1997-well-known-community-suppression", "rfc-7999-blackhole"],
+      "title": "BGP Policy and Communities",
+      "summary": "Control what neighbours receive using BGP community policy.",
+      "aliases": ["NO_EXPORT", "BLACKHOLE", "BGP filters"],
+      "href": "guides/bgp-policy/",
+      "related": ["bgp-policy-verify-policy", "production-diagnostics-bgp-received", "production-diagnostics-bgp-advertised", "rpki", "configuration-model-blackhole-honoring-rfc-7999"],
+      "external": false,
+      "chips": [
+        { "text": "NO_EXPORT", "mode": false },
+        { "text": "BLACKHOLE", "mode": false }
+      ],
+      "bullets": [
+        "Apply import and export rules that respect well-known community restrictions",
+        "Select blackhole communities per peer",
+        "Enable blackhole handling only where required"
+      ]
+    },
+    {
+      "id": "dynamic-peers",
+      "category": "routing",
+      "features": ["dynamic-peer-groups", "ixp-route-server-dynamic-peers"],
+      "title": "Dynamic BGP Peers",
+      "summary": "Accept neighbours from configured ranges without listing each address.",
+      "aliases": ["IXP", "route server"],
+      "href": "guides/bgp-peering/#dynamic-peer-groups",
+      "related": ["route-reflection-a-route-server-without-per-peer-entries", "bgp-peering-prefix-limits-are-per-family", "bgp-policy"],
+      "external": false,
+      "chips": [
+        { "text": "IXP", "mode": false },
+        { "text": "route server", "mode": false }
+      ],
+      "bullets": [
+        "Set permitted address ranges",
+        "Share settings across a group",
+        "Accept dynamic route server clients"
+      ]
+    },
+    {
+      "id": "add-path",
+      "category": "routing",
+      "features": ["path-identifier-regeneration", "paths-limit"],
+      "title": "BGP ADD-PATH",
+      "summary": "Exchange multiple paths for a prefix with a capable peer.",
+      "aliases": ["ADD-PATH", "paths-limit"],
+      "href": "guides/add-path/",
+      "related": ["bgp-peering-verify-the-session", "bgp-peering-prefix-limits-are-per-family", "bgp-resilience"],
+      "external": false,
+      "chips": [
+        { "text": "ADD-PATH", "mode": false },
+        { "text": "paths-limit", "mode": false }
+      ],
+      "bullets": [
+        "Negotiate ADD-PATH by address family",
+        "Use locally assigned identifiers on export",
+        "Respect the receiver’s negotiated path limit"
+      ]
+    },
+    {
+      "id": "bmp",
+      "category": "observe",
+      "features": ["bmp-delivery"],
+      "title": "BGP Monitoring Protocol",
+      "summary": "Stream BGP monitoring data to external collectors.",
+      "aliases": ["BMP", "collector"],
+      "href": "guides/bmp/",
+      "related": ["configuration-model-outbound-source-address", "bgp-peering-verify-the-session", "monitoring-prometheus-metrics"],
+      "external": false,
+      "chips": [
+        { "text": "BMP", "mode": false },
+        { "text": "collector", "mode": false }
+      ],
+      "bullets": [
+        "Configure collector sessions",
+        "Keep an independent queue for each collector",
+        "Account for bounded queues during congestion"
+      ]
+    },
+    {
+      "id": "route-policy",
+      "category": "routing",
+      "features": ["route-policy"],
+      "title": "Route Policy",
+      "summary": "Choose which learned routes enter the system routing table.",
+      "aliases": ["RIB", "import"],
+      "href": "guides/route-policy/",
+      "related": ["redistribution", "cli-system-rib-commands", "configuration-model-fib-programming"],
+      "external": false,
+      "chips": [
+        { "text": "RIB", "mode": false },
+        { "text": "import", "mode": false }
+      ],
+      "bullets": [
+        "Apply rules at the source",
+        "Use central import policy across protocols",
+        "Inspect accepted routes"
+      ]
+    },
+    {
+      "id": "redistribution",
+      "category": "routing",
+      "features": ["connected-routes", "kernel-routes"],
+      "title": "Route Redistribution",
+      "summary": "Share selected connected and kernel routes with routing protocols.",
+      "aliases": ["connected", "kernel"],
+      "href": "guides/redistribution/",
+      "related": ["route-policy", "configuration-model-interface-configuration", "bgp-policy-verify-policy"],
+      "external": false,
+      "chips": [
+        { "text": "connected", "mode": false },
+        { "text": "kernel", "mode": false }
+      ],
+      "bullets": [
+        "Import directly connected prefixes",
+        "Select kernel routes for redistribution",
+        "Control what peers receive"
+      ]
+    },
+    {
+      "id": "fib",
+      "category": "routing",
+      "features": ["route-installation", "per-protocol-fib-withholding", "fib-dummy"],
+      "title": "Route Installation",
+      "summary": "Control which selected routes reach the forwarding table.",
+      "aliases": ["FIB", "RIB"],
+      "href": "guides/configuration-model/#fib-programming",
+      "related": ["cli-system-rib-commands", "route-policy", "static-routes"],
+      "external": false,
+      "chips": [
+        { "text": "FIB", "mode": false },
+        { "text": "RIB", "mode": false }
+      ],
+      "bullets": [
+        "Install selected routes in the kernel",
+        "Withhold routes by protocol",
+        "Use a dummy backend for a control-plane-only router"
+      ]
+    },
+    {
+      "id": "traffic-control",
+      "category": "services",
+      "features": ["traffic-control-lifecycle"],
+      "title": "Traffic Control",
+      "summary": "Apply shaping and queue settings to network traffic.",
+      "aliases": ["QoS", "shaping"],
+      "href": "guides/traffic-control/",
+      "related": ["configuration-model-interface-configuration", "traffic-usage", "command-reference-show-traffic-stat"],
+      "external": false,
+      "chips": [
+        { "text": "QoS", "mode": false },
+        { "text": "shaping", "mode": false }
+      ],
+      "bullets": [
+        "Define traffic controls in configuration",
+        "Apply settings at startup",
+        "Reconcile changes on reload"
+      ]
+    },
+    {
+      "id": "traffic-usage",
+      "category": "observe",
+      "features": ["traffic-usage"],
+      "title": "Traffic Usage",
+      "summary": "Measure how much traffic crosses selected interfaces.",
+      "aliases": ["eBPF", "TCX"],
+      "href": "guides/traffic-usage/",
+      "related": ["traffic-usage-operational-command", "monitoring-prometheus-metrics", "configuration-model-interface-configuration"],
+      "external": false,
+      "chips": [
+        { "text": "eBPF", "mode": false },
+        { "text": "TCX", "mode": false }
+      ],
+      "bullets": [
+        "Count bytes by port and protocol",
+        "Opt in to per-address accounting",
+        "Expose totals through Prometheus"
+      ]
+    },
+    {
+      "id": "traffic-monitor",
+      "category": "observe",
+      "features": ["traffic-monitor"],
+      "title": "Traffic Monitor",
+      "summary": "Inspect current traffic patterns from the command line.",
+      "aliases": ["traffic stat", "monitor"],
+      "href": "guides/command-reference/#show-traffic-stat",
+      "related": ["command-reference-monitor-traffic-stat", "command-reference-show-traffic-feature", "flow-export"],
+      "external": false,
+      "chips": [
+        { "text": "traffic stat", "mode": false },
+        { "text": "monitor", "mode": false }
+      ],
+      "bullets": [
+        "Read aggregate statistics",
+        "Watch changing counters",
+        "See interface rates even when no collector supplies flow detail"
+      ]
+    },
+    {
+      "id": "netlab",
+      "category": "platform",
+      "features": ["netlab-device"],
+      "title": "Network Labs",
+      "summary": "Build a repeatable Ze topology with netlab and containerlab.",
+      "aliases": ["netlab", "containerlab"],
+      "href": "guides/netlab/",
+      "related": ["docker", "quickstart", "bgp-peering-verify-the-session"],
+      "external": false,
+      "chips": [
+        { "text": "netlab", "mode": false },
+        { "text": "containerlab", "mode": false }
+      ],
+      "bullets": [
+        "Prepare the Ze image",
+        "Run the reference topology",
+        "Check connectivity and remove the lab"
+      ]
+    },
+    {
+      "id": "reload",
+      "category": "operate",
+      "features": ["configuration-reload", "graceful-listener-migration"],
+      "title": "Configuration Reload",
+      "summary": "Apply configuration changes while the daemon is running.",
+      "aliases": ["SIGHUP", "reload"],
+      "href": "guides/config-reload/",
+      "related": ["config-editor-commit-confirmed", "config-editor-rollback", "configuration-model-named-listeners"],
+      "external": false,
+      "chips": [
+        { "text": "SIGHUP", "mode": false },
+        { "text": "reload", "mode": false }
+      ],
+      "bullets": [
+        "Review changes that require a restart",
+        "Move a management listener",
+        "Investigate a failed reload"
+      ]
+    },
+    {
+      "id": "archive",
+      "category": "operate",
+      "features": ["archive-pruning"],
+      "title": "Configuration Archives",
+      "summary": "Keep a history of committed configurations outside the live store.",
+      "aliases": ["history", "retention"],
+      "href": "guides/config-archive/",
+      "related": ["config-editor-rollback", "operations-offline-data-access", "lifecycle"],
+      "external": false,
+      "chips": [
+        { "text": "history", "mode": false },
+        { "text": "retention", "mode": false }
+      ],
+      "bullets": [
+        "Save a copy after a commit",
+        "Choose local or remote storage",
+        "Set a retention limit for local archives"
+      ]
+    },
+    {
+      "id": "restore",
+      "category": "operate",
+      "features": ["backup-and-restore"],
+      "title": "Backup and Restore",
+      "summary": "Recover a configuration or an entire store from a backup.",
+      "aliases": ["ze data", "restore"],
+      "href": "guides/operations/#offline-data-access",
+      "related": ["config-archive", "lifecycle", "appliance-persistent-storage"],
+      "external": false,
+      "chips": [
+        { "text": "ze data", "mode": false },
+        { "text": "restore", "mode": false }
+      ],
+      "bullets": [
+        "Copy keys under the store lock",
+        "Restore a configuration by name",
+        "Replace the full store offline"
+      ]
+    },
+    {
+      "id": "inactive",
+      "category": "operate",
+      "features": ["deactivate-activate"],
+      "title": "Inactive Configuration",
+      "summary": "Keep settings in the file while excluding them from the active configuration.",
+      "aliases": ["deactivate", "activate"],
+      "href": "guides/config-deactivate/",
+      "related": ["config-editor", "config-reload", "config-editor-rollback"],
+      "external": false,
+      "chips": [
+        { "text": "deactivate", "mode": false },
+        { "text": "activate", "mode": false }
+      ],
+      "bullets": [
+        "Deactivate a setting or subtree",
+        "Inspect the resulting configuration",
+        "Reactivate saved settings"
+      ]
+    },
+    {
+      "id": "drain",
+      "category": "operate",
+      "features": ["daemon-drain-before-stop"],
+      "title": "Shutdown Drain",
+      "summary": "Prepare routing sessions for a planned daemon shutdown.",
+      "aliases": ["drain", "shutdown"],
+      "href": "guides/operations/#draining-before-stop",
+      "related": ["configuration-model-stop-drain-bgp-drain-on-shutdown", "lifecycle", "system-readiness-runtime-show-health"],
+      "external": false,
+      "chips": [
+        { "text": "drain", "mode": false },
+        { "text": "shutdown", "mode": false }
+      ],
+      "bullets": [
+        "Set a drain window",
+        "Use protocol-specific shutdown behaviour",
+        "Check routing state before maintenance"
+      ]
+    },
+    {
+      "id": "environment",
+      "category": "platform",
+      "features": ["environment-variables"],
+      "title": "Environment Variables",
+      "summary": "Change selected runtime defaults for a Ze process.",
+      "aliases": ["environment", "overrides"],
+      "href": "guides/environment-variables/",
+      "related": ["configuration-model", "cli", "system-readiness-offline-ze-doctor"],
+      "external": false,
+      "chips": [
+        { "text": "environment", "mode": false },
+        { "text": "overrides", "mode": false }
+      ],
+      "bullets": [
+        "Identify the setting and default",
+        "Adjust startup or CLI behaviour",
+        "Review compatibility settings"
+      ]
+    },
+    {
+      "id": "modular",
+      "category": "automate",
+      "features": ["modular-deployment"],
+      "title": "Modular Deployment",
+      "summary": "Start only the router subsystems required by the active configuration.",
+      "aliases": ["autoload", "plugins"],
+      "href": "guides/plugins/#config-driven-loading",
+      "related": ["config-reload", "plugins-reporting-a-setup-outcome", "ubuntu-build-install-2-build-ze"],
+      "external": false,
+      "chips": [
+        { "text": "autoload", "mode": false },
+        { "text": "plugins", "mode": false }
+      ],
+      "bullets": [
+        "Select subsystems through configuration",
+        "Load newly required plugins on reload",
+        "Review startup failures"
+      ]
+    },
+    {
+      "id": "reports",
+      "category": "observe",
+      "features": ["operational-report-bus"],
+      "title": "Operational Reports",
+      "summary": "Find warnings and errors across router components in one place.",
+      "aliases": ["show warnings", "show errors"],
+      "href": "guides/operational-reports/",
+      "related": ["system-readiness-runtime-show-health", "logging", "production-diagnostics-quick-reference"],
+      "external": false,
+      "chips": [
+        { "text": "show warnings", "mode": false },
+        { "text": "show errors", "mode": false }
+      ],
+      "bullets": [
+        "Read current warnings",
+        "Inspect errors separately",
+        "Filter reports by source"
+      ]
+    },
+    {
+      "id": "debug",
+      "category": "observe",
+      "features": ["granular-debug"],
+      "title": "Debug Tracing",
+      "summary": "Trace a specific module while investigating a live problem.",
+      "aliases": ["debug", "trace"],
+      "href": "guides/debugging-tools/",
+      "related": ["production-diagnostics-quick-reference", "logging", "production-diagnostics-support-archive"],
+      "external": false,
+      "chips": [
+        { "text": "debug", "mode": false },
+        { "text": "trace", "mode": false }
+      ],
+      "bullets": [
+        "Select flags and direction",
+        "Limit the trace to a scope",
+        "Review and clear active settings"
+      ]
+    },
+    {
+      "id": "events",
+      "category": "observe",
+      "features": ["protocol-event-capture-and-replay"],
+      "title": "BGP Event Capture",
+      "summary": "Save inbound events from a BGP session for later replay.",
+      "aliases": ["JSONL", "replay"],
+      "href": "guides/configuration-model/#protocol-event-capture",
+      "related": ["debugging-tools-5-granular-debug-runtime", "bgp-peering-verify-the-session"],
+      "external": false,
+      "chips": [
+        { "text": "JSONL", "mode": false },
+        { "text": "replay", "mode": false }
+      ],
+      "bullets": [
+        "Enable capture for one peer",
+        "Record events as JSON lines",
+        "Replay the capture in the test harness"
+      ]
+    },
+    {
+      "id": "rir",
+      "category": "operate",
+      "features": ["asn-to-regional-internet-registry"],
+      "title": "AS Number Lookup",
+      "summary": "Find which regional registry holds an autonomous system number.",
+      "aliases": ["ASN", "RIR", "whois"],
+      "href": "guides/command-reference/#show-resolve-rir",
+      "related": ["configuration-model-rir-delegation-sources", "cli-pipe-syntax"],
+      "external": false,
+      "chips": [
+        { "text": "ASN", "mode": false },
+        { "text": "RIR", "mode": false },
+        { "text": "whois", "mode": false }
+      ],
+      "bullets": [
+        "Look up an ASN from the CLI",
+        "Read the registry’s whois host",
+        "Run the same lookup with ze resolve rir"
+      ]
+    },
+    {
+      "id": "rpf",
+      "category": "routing",
+      "features": ["rpf-lookup"],
+      "title": "Reverse Path Lookup",
+      "summary": "Find the path the router would use to reach a source address.",
+      "aliases": ["RPF", "Loc-RIB"],
+      "href": "guides/cli/#system-rib-commands",
+      "related": ["route-policy", "bgp-peering-verify-the-session"],
+      "external": false,
+      "chips": [
+        { "text": "RPF", "mode": false },
+        { "text": "Loc-RIB", "mode": false }
+      ],
+      "bullets": [
+        "Select the address family",
+        "Look up a source by longest prefix match",
+        "Inspect the selected path with show rib rpf"
       ]
     }
-  ]
+  ],
+  "uncataloged": {
+    "chaos-mcp": "Developer tooling for the chaos harness. The MCP guide links to the chaos workflow.",
+    "chaos-mrt-recording": "Records test traffic inside the chaos harness. Router MRT recording has its own guide.",
+    "config-schema-stamp": "Internal detection of schema changes. Operators use the configuration editor and reload workflow.",
+    "containers": "Future scope. Container management is separate from running Ze inside Docker.",
+    "custom-value-validators-at-startup-and-reload": "Validation implementation shared by startup and reload. It has no separate user controls.",
+    "egress-attribute-conformance": "BGP wire conformance for exported attributes. The protocol evidence covers this behaviour.",
+    "ikev2-cryptographic-primitives": "Internal IKEv2 library. Operators select proposals in the IPsec guide.",
+    "ikev2-wire-format": "Internal IKEv2 message encoding and decoding. The IPsec guide covers tunnel configuration.",
+    "ipsec-interop-testing": "The IPsec interoperability test harness supplies engineering evidence.",
+    "published-rfc-conformance-ledger": "The RFC reference presents the generated protocol conformance records.",
+    "rfc-9774-as-set-deprecation": "BGP protocol behaviour covered by standards evidence and the peering guide.",
+    "third-party-credits": "Project attribution and licence information belong in the credits.",
+    "typed-family-nlri-discard": "Wire decoder error handling. The feature status entry records the affected address families."
+  }
 }

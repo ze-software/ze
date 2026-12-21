@@ -101,7 +101,9 @@ func rewriteDocLinksMarkdown(source, docRel string, manifest map[string]string, 
 		isMarkdown := strings.HasSuffix(target, ".md")
 		if directory, published := manifest[resolved]; published {
 			relative := relativeRoute(directory, destination) + "/"
-			if isMarkdown {
+			// A website page can use HTML ids inside Markdown (FAQ
+			// disclosures, for example). Its text mirror drops those ids.
+			if isMarkdown && (!hasFragment || !strings.HasPrefix(resolved, "../website/")) {
 				relative += pageMirrorFile
 			}
 			if hasFragment {
@@ -410,9 +412,13 @@ func splitAroundCodeSpans(cell string) []string {
 	return append(parts, cell[last:])
 }
 
-// markupTag matches one element of a cell, so the cell's own text can be read
-// without it.
-var markupTag = regexp.MustCompile(`<[^>]+>`)
+// Only product columns in feature matrices carry verdicts. The Markdown
+// renderer emits a header and one cell per column, including empty cells.
+var (
+	comparisonTable = regexp.MustCompile(`(?s)<table>.*?</table>`)
+	comparisonRow   = regexp.MustCompile(`(?s)<tr>.*?</tr>`)
+	matrixHead      = regexp.MustCompile(`<th>(Feature|AFI/SAFI|Step)</th>\s*<th>Ze</th>`)
+)
 
 // cellVerdicts are the four verdicts a comparison table's cell can state, and
 // the class that colors each one.
@@ -427,33 +433,55 @@ var cellVerdicts = []struct {
 	{regexp.MustCompile(`(?i)^n/a$`), "cell-na", ""},
 }
 
-// colorCodeCells tags a Yes, No, Partial or N/A cell with the class that
-// colors it, and replaces the first three words with their symbol.
-//
-// The color and the symbol already carry the verdict, so the word only adds
-// width to a table a reader scans. N/A keeps its text because it has no
-// symbol. A cell that already carries a class was written by a renderer that
-// decided its own colors and is left alone.
+// colorCodeCells leaves legends, notes, evidence and unrelated tables alone.
 func colorCodeCells(body string) string {
-	return tableCell.ReplaceAllStringFunc(body, func(cell string) string {
-		match := tableCell.FindStringSubmatch(cell)
-		attributes, inner := match[1], match[2]
-		if strings.Contains(attributes, "class=") {
-			return cell
+	return comparisonTable.ReplaceAllStringFunc(body, func(table string) string {
+		head, _, ok := strings.Cut(table, "</thead>")
+		if !ok {
+			return table
 		}
-		text := strings.TrimSpace(markupTag.ReplaceAllString(inner, ""))
-		for _, verdict := range cellVerdicts {
-			if !verdict.pattern.MatchString(text) {
-				continue
-			}
-			content := verdict.symbol
-			if content == "" {
-				content = inner
-			}
-			return "<td" + attributes + ` class="` + verdict.class + `">` + content + "</td>"
+		if !matrixHead.MatchString(head) {
+			return table
 		}
-		return cell
+		last := strings.Count(head, "</th>")
+		if strings.Contains(head, "<th>Notes</th>") {
+			last--
+		}
+		return comparisonRow.ReplaceAllStringFunc(table, func(row string) string {
+			column := 0
+			return tableCell.ReplaceAllStringFunc(row, func(cell string) string {
+				column++
+				if column == 1 {
+					return cell
+				}
+				if column > last {
+					return cell
+				}
+				return verdictCell(cell)
+			})
+		})
 	})
+}
+
+// verdictCell replaces only a leading plain word. The rest, including
+// qualifications and links, is already escaped HTML from the renderer.
+func verdictCell(cell string) string {
+	match := tableCell.FindStringSubmatch(cell)
+	attributes, inner := match[1], match[2]
+	if strings.Contains(attributes, "class=") {
+		return cell
+	}
+	for _, verdict := range cellVerdicts {
+		word := verdict.pattern.FindString(inner)
+		if word == "" {
+			continue
+		}
+		if verdict.symbol != "" {
+			inner = `<span role="img" aria-label="` + word + `">` + verdict.symbol + "</span>" + inner[len(word):]
+		}
+		return "<td" + attributes + ` class="` + verdict.class + `">` + inner + "</td>"
+	}
+	return cell
 }
 
 // The anchor and its attributes, as the external-link pass reads them.
@@ -583,11 +611,11 @@ const sectionFeatures = "features/"
 
 // journeyAreaLabels name the eyebrow each family of docs/ sources carries.
 var journeyAreaLabels = map[string]string{
-	"architecture": "Architecture",
-	"features":     "Feature",
-	"guide":        "Guide",
-	"performance":  "Performance",
-	"research":     "Research",
+	architectureDirectory: "Architecture",
+	featuresDirectory:     "Feature",
+	"guide":               "Guide",
+	performanceDirectory:  "Performance",
+	"research":            "Research",
 }
 
 // journeyKeyLabels name the eyebrow of a standalone page whose key says

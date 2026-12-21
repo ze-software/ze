@@ -37,6 +37,10 @@ type Paths struct {
 	// numbers, and each derivation re-verifies every stored proof. A Paths
 	// built without it reads liveRFCCorpus directly.
 	rfcCorpus func() (*rfcCorpus, error)
+
+	// featureCatalog shares one read-only catalog per build. Resolving the
+	// cards includes checking heading IDs in the larger reference guides.
+	featureCatalog func() (featureData, error)
 }
 
 // readRFCCorpus answers the RFC corpus this build reads.
@@ -133,7 +137,7 @@ var sourceOnlyDirectories = []string{
 var sourceOnlyFiles = map[string]bool{
 	".gitignore": true, "AI.md": true, "assets/vendor/README.md": true,
 	"assets/vendor/fonts/README.md": true, "CACHEDIR.TAG": true,
-	"compare/bgp.md": true, "compare/comparison.md": true, "compare/nos.md": true,
+	"compare/bgp.md": true, "compare/comparison.md": true, "compare/igp.md": true, "compare/nos.md": true,
 	"contribute/contribute.md": true, "contribute/guide.md": true,
 	"data/plain-figure-ratchet.json": true,
 	"docs/docs.md":                   true, "faq/faq.md": true, "install.sh": true, "legal/legal.md": true, "license/license.md": true,

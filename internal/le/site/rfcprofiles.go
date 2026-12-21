@@ -578,8 +578,9 @@ func rfcProfileMirror(report *rfc.TreeReport, display map[string]string, useCase
 	return out.String()
 }
 
-// The tree table's bar columns.
+// The RFC heading and the tree table's bar columns.
 const (
+	rfcColumn                = "RFC"
 	rfcProfileMustColumn     = "MUST bar"
 	rfcProfileOverviewColumn = "Overview bar"
 )
@@ -587,7 +588,7 @@ const (
 // rfcProfileColumns answers the tree table's columns. An aggregate has no
 // path column: its members are the RFCs naming it in their aggregate cell.
 func rfcProfileColumns(report *rfc.TreeReport) []string {
-	columns := []string{"RFC", "Title", rfcProfileMustColumn, rfcProfileOverviewColumn}
+	columns := []string{rfcColumn, "Title", rfcProfileMustColumn, rfcProfileOverviewColumn}
 	if !report.IsAggregate() {
 		columns = append(columns, "Why it is here")
 	}

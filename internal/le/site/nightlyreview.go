@@ -70,7 +70,7 @@ func reviewNightlyBase(text string) (string, error) {
 	if err != nil {
 		return "", nightlyBaseRefusal(text, "it is not a URL ("+err.Error()+")")
 	}
-	if address.Scheme != "https" {
+	if address.Scheme != httpsScheme {
 		return "", nightlyBaseRefusal(text, "it is not an https address")
 	}
 	if address.Host == "" {

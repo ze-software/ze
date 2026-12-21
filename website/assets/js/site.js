@@ -3,6 +3,12 @@ document.documentElement.classList.add("js");
 document.addEventListener("DOMContentLoaded", function () {
     var ENT = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
     var siteRootCache = null;
+    // Read this before the shared header replaces the mount.
+    var headerMount = document.getElementById("site-header-mount");
+    var docVersion = headerMount && headerMount.getAttribute("data-doc-version");
+    var docPrefix = docVersion && docVersion.split("/").every(function (segment) {
+        return /^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(segment);
+    }) ? docVersion + "/" : "";
     var frontendVocab = null;
     var frontendVocabPromise = null;
 
@@ -191,8 +197,8 @@ document.addEventListener("DOMContentLoaded", function () {
             });
             if (report) {
                 var href = lookupFact(facts, "rfc.report_url");
-                if (typeof href === "string" && href.startsWith("quality/rfc-compliance/?rfc=")) {
-                    report.setAttribute("href", href);
+                if (typeof href === "string" && href.startsWith(docPrefix + "quality/rfc-compliance/?rfc=")) {
+                    report.setAttribute("href", siteRootFromScript() + href);
                 }
             }
             bars.forEach(function (bar) {
@@ -366,20 +372,18 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     function loadSharedHeader() {
-        var mount = document.getElementById("site-header-mount");
+        var mount = headerMount;
         if (!mount) return Promise.resolve();
 
-        // The generator only ever writes a run of "../" for the root and the
-        // header fragment below it. Only the length of that run is read from
-        // the page: the strings spliced into links and into the fetched
-        // header's markup are rebuilt here, so no attribute text reaches them.
-        // A root other than such a run counts as depth zero, and an invalid
-        // header source follows the root.
+        // The 404 page needs "/" at any request depth. Rebuild every other
+        // root from the number of "../" steps so arbitrary attribute text
+        // cannot reach the fetched markup. An invalid header source uses
+        // the same root.
         function parentSteps(depth) {
             return new Array(depth + 1).join("../");
         }
         var rootAttr = mount.getAttribute("data-site-root") || "";
-        var root = parentSteps(/^(\.\.\/)*$/.test(rootAttr) ? rootAttr.length / 3 : 0);
+        var root = rootAttr === "/" ? "/" : parentSteps(/^(\.\.\/)*$/.test(rootAttr) ? rootAttr.length / 3 : 0);
         var sourceAttr = mount.getAttribute("data-header-src") || "";
         var sourceRun = /^((?:\.\.\/)*)assets\/header\.html$/.exec(sourceAttr);
         var source = (sourceRun ? parentSteps(sourceRun[1].length / 3) : root) + "assets/header.html";
@@ -411,11 +415,11 @@ document.addEventListener("DOMContentLoaded", function () {
             nav.appendChild(brand);
 
             var fallbackLinks = [
-                ["docs/", "Docs"],
-                ["features/", "Features"],
-                ["compare/", "Compare"],
-                ["guides/", "Guides"],
-                ["reference/", "Reference"],
+                [docPrefix + "docs/", "Docs"],
+                [docPrefix + "features/", "Features"],
+                [docPrefix + "compare/", "Compare"],
+                [docPrefix + "guides/", "Guides"],
+                [docPrefix + "reference/", "Reference"],
                 ["search/", "Search"],
             ];
             var linkWrap = document.createElement("div");
@@ -596,6 +600,23 @@ document.addEventListener("DOMContentLoaded", function () {
         return String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
     }
 
+    // Match a reader's task to a guide or a section. Keep the original
+    // query for literal matches, particularly commands and error messages.
+    function searchTask(phrase) {
+        var task = phrase.replace(/[?!.]+$/, "").replace(/^how (?:do i |can i |to )/, "")
+            .replace(/\bneighbou?rs?\b/g, "peer").replace(/^set ?up /, "configure ");
+        if (/^(?:getting started|get started|quick start|try)(?: with)?(?: ze)?$/.test(task)) return "quickstart";
+        if (/^(?:write |build |create )?(?:a )?(?:python |go )?plugin$/.test(task)) return "write a plugin";
+        if (/^install(?: ze)?$/.test(task)) return "ze install";
+        if (/^(?:configure|add|create) (?:a |an )?(?:[ei]?bgp(?: peer| session)?|peer)$/.test(task)) return "bgp peering";
+        if (/^(?:bgp )?(?:peer|session) (?:is )?(?:down|stuck in active|not established|not connecting)$/.test(task)) return "bgp session won't establish";
+        if (/^(?:bgp )?(?:(?:peer |session )?(?:up|established) (?:but )?)?(?:no routes|not receiving routes|routes not received|missing routes)$/.test(task)) return "bgp routes not received";
+        if (/^(?:bgp )?(?:peer (?:receives|has) no routes|not (?:sending|advertising) routes|routes not (?:sent|advertised))$/.test(task)) return "bgp routes not advertised";
+        if (/^(?:ssh (?:connection refused|login fail(?:s|ed)|timeout|not working)|can(?:not|'t) (?:log in|ssh))$/.test(task)) return "cli / ssh unresponsive";
+        if (/^(?:report (?:a )?(?:bug|problem|issue)|bug report|ask for help|get support)$/.test(task)) return "get help";
+        return task;
+    }
+
     var searchIndexPromise = null;
     var searchIndexRoot = null;
 
@@ -630,6 +651,9 @@ document.addEventListener("DOMContentLoaded", function () {
         var section = record.displaySection || record.section || "";
         var text = record.text || "";
         var url = record.url || "";
+        var logicalURL = url.startsWith(docPrefix) ? url.slice(docPrefix.length) : url;
+        var guideSection = logicalURL.indexOf("guides/") === 0 && logicalURL.indexOf("#") !== -1;
+        var topic = /^guides\/([^/#]+)\/$/.exec(logicalURL);
         return {
             title: record.title || title,
             displayTitle: title,
@@ -637,11 +661,16 @@ document.addEventListener("DOMContentLoaded", function () {
             displaySection: section,
             url: url,
             text: text,
-            titleLower: textLower((record.title || "") + " " + title),
-            urlLower: textLower(url),
-            sectionLower: textLower((record.section || "") + " " + section),
+            titleLower: textLower(title),
+            // Match the fragment, not every section of a guide with that name.
+            urlLower: textLower(guideSection ? logicalURL.split("#")[1] : logicalURL),
+            sectionLower: textLower(section),
+            guideSection: guideSection,
+            guideTopic: topic ? textLower(topic[1]).replace(/-/g, " ") :
+                (logicalURL === "developers/plugins/" ? textLower(title) : ""),
+            command: logicalURL.indexOf("reference/command-equivalents/") === 0,
             textLower: textLower(text),
-            priority: searchSectionPriority(url),
+            priority: searchSectionPriority(logicalURL),
         };
     }
 
@@ -652,10 +681,12 @@ document.addEventListener("DOMContentLoaded", function () {
     function searchSnippet(text, tokens) {
         var source = String(text || "");
         var low = source.toLowerCase();
-        var at = -1;
-        for (var i = 0; i < tokens.length; i++) {
-            var p = low.indexOf(tokens[i]);
-            if (p !== -1 && (at === -1 || p < at)) at = p;
+        var at = low.indexOf(tokens.join(" "));
+        if (at === -1) {
+            for (var i = 0; i < tokens.length; i++) {
+                var p = low.indexOf(tokens[i]);
+                if (p !== -1 && (at === -1 || p < at)) at = p;
+            }
         }
         if (at === -1) at = 0;
         var start = Math.max(0, at - 60);
@@ -671,18 +702,47 @@ document.addEventListener("DOMContentLoaded", function () {
         return frag;
     }
 
-    function scoreSearchRecord(record, tokens) {
+    function scoreSearchRecord(record, tokens, phrase, task) {
+        if ((record.guideTopic && record.guideTopic === task) ||
+                (record.guideSection && record.titleLower.replace(/^\d+[a-z]?\.\s+/, "") === task)) {
+            return 150 * tokens.length + record.priority;
+        }
         var total = 0;
+        var localMatch = false;
         for (var i = 0; i < tokens.length; i++) {
             var token = tokens[i];
             var hit = 0;
             if (record.titleLower.indexOf(token) !== -1) hit += 12;
             if (record.urlLower.indexOf(token) !== -1) hit += 10;
+            // Counting only the first five avoids splitting entire guides on
+            // every keystroke, especially for a one-letter query.
+            var offset = 0;
+            for (var n = 0; n < 5; n++) {
+                var at = record.textLower.indexOf(token, offset);
+                if (at === -1) break;
+                hit++;
+                offset = at + token.length;
+            }
+            if (hit) localMatch = true;
             if (record.sectionLower.indexOf(token) !== -1) hit += 4;
-            var bodyHits = record.textLower.split(token).length - 1;
-            if (bodyHits > 0) hit += Math.min(bodyHits, 5);
             if (hit === 0) return 0;
             total += hit;
+        }
+        if (record.guideSection && !localMatch) return 0;
+        // A whole guide on a topic comes before identically named subsections
+        // and configuration keys. A specific symptom still lands at its heading.
+        if (record.guideTopic && (record.guideTopic === phrase ||
+                "configure " + record.guideTopic === phrase || record.titleLower === phrase)) {
+            total += 130 * tokens.length;
+        } else if (record.titleLower.replace(/^\d+[a-z]?\.\s+/, "") === phrase) {
+            total += 100 * tokens.length;
+        } else if (tokens.length > 1) {
+            var position = record.textLower.indexOf(phrase);
+            if (position !== -1) {
+                // Prefer a command mapping or a page's introduction to a passing mention.
+                var introduction = !record.guideSection && position < 160;
+                total += (record.command ? 45 : introduction ? 35 : 25) * tokens.length;
+            }
         }
         return total + record.priority;
     }
@@ -703,8 +763,10 @@ document.addEventListener("DOMContentLoaded", function () {
             return [];
         }
         var scored = [];
+        var phrase = tokens.join(" ");
+        var task = searchTask(phrase);
         for (var i = 0; i < records.length; i++) {
-            var score = scoreSearchRecord(records[i], tokens);
+            var score = scoreSearchRecord(records[i], tokens, phrase, task);
             if (score > 0) scored.push([score, records[i]]);
         }
         scored.sort(function (a, b) { return b[0] - a[0]; });
@@ -1055,7 +1117,8 @@ document.addEventListener("DOMContentLoaded", function () {
         var empty = document.getElementById("feature-empty");
         var category = "";
         var records = cards.map(function (card) {
-            return { card: card, text: textLower(card.textContent).replace(/\s+/g, " ") };
+            var aliases = card.getAttribute("data-aliases") || "";
+            return { card: card, text: textLower(card.textContent + " " + aliases).replace(/\s+/g, " ") };
         });
         function apply() {
             var terms = textLower(input.value).trim().split(/\s+/).filter(Boolean);
@@ -1081,6 +1144,16 @@ document.addEventListener("DOMContentLoaded", function () {
         function categoryFromHash() {
             var value;
             try { value = decodeURIComponent(location.hash.slice(1)); } catch (err) { return; }
+            var target = document.getElementById(value);
+            if (cards.indexOf(target) !== -1) {
+                input.value = "";
+                if (maturity) maturity.value = "all";
+                category = "";
+                apply();
+                target.focus({ preventScroll: true });
+                target.scrollIntoView({ block: "start" });
+                return;
+            }
             category = buttons.some(function (button) { return button.getAttribute("data-cat") === value; }) ? value : "";
             apply();
         }
@@ -1107,11 +1180,11 @@ document.addEventListener("DOMContentLoaded", function () {
                 input.focus();
             });
         });
-        window.addEventListener("hashchange", categoryFromHash);
-        categoryFromHash();
         slice(document.querySelectorAll(".feature-filter-controls")).forEach(function (control) { control.hidden = false; });
         var catalog = document.querySelector(".feature-catalog");
         if (catalog) catalog.setAttribute("data-enhanced", "true");
+        window.addEventListener("hashchange", categoryFromHash);
+        categoryFromHash();
     }
 
     function initTimelineFilters() {
@@ -1412,6 +1485,94 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
+    function initComparisonEvidence() {
+        // Leave the native disclosure in place without the top layer. A fixed
+        // descendant of a transformed, scrolling table would still be clipped.
+        if (!document.querySelector(".comparison-evidence") || !HTMLElement.prototype.showPopover) return;
+        var current, note, pinned, timer;
+
+        function close() {
+            clearTimeout(timer);
+            if (!current) return;
+            note.hidePopover();
+            current.open = false;
+            current = note = null;
+            pinned = false;
+        }
+
+        function position() {
+            if (!current) return;
+            var anchor = current.querySelector("summary").getBoundingClientRect();
+            var margin = 12;
+            if (!anchor.width || anchor.bottom < 0 || anchor.top > window.innerHeight ||
+                anchor.right < 0 || anchor.left > window.innerWidth) {
+                close();
+                return;
+            }
+            var box = note.getBoundingClientRect();
+            var left = Math.min(anchor.left, window.innerWidth - box.width - margin);
+            var top = anchor.bottom + 4;
+            if (top + box.height > window.innerHeight - margin) top = anchor.top - box.height - 4;
+            note.style.left = Math.max(margin, left) + "px";
+            note.style.top = Math.max(margin, top) + "px";
+        }
+
+        function show(detail) {
+            clearTimeout(timer);
+            if (detail === current) return;
+            close();
+            current = detail;
+            note = detail.querySelector(".comparison-note");
+            note.setAttribute("popover", "manual");
+            detail.open = true;
+            note.showPopover();
+            position();
+        }
+
+        document.addEventListener("pointerover", function (event) {
+            if (event.pointerType === "touch" || pinned) return;
+            if (current && current.contains(document.activeElement)) return;
+            var cell = event.target.closest("td");
+            var detail = cell && cell.querySelector(".comparison-evidence");
+            if (detail) show(detail);
+        });
+        document.addEventListener("pointerout", function (event) {
+            if (!current || pinned || current.contains(document.activeElement)) return;
+            var cell = current.closest("td");
+            if (cell.contains(event.target) && !cell.contains(event.relatedTarget)) {
+                // Leave time to cross the gap from the cell to a source link.
+                timer = setTimeout(close, 180);
+            }
+        });
+        document.addEventListener("focusin", function (event) {
+            if (current && !current.contains(event.target)) close();
+            if (event.target.matches(".comparison-evidence > summary:focus-visible")) {
+                show(event.target.parentElement);
+            }
+        });
+        document.addEventListener("click", function (event) {
+            var summary = event.target.closest(".comparison-evidence > summary");
+            if (!summary) {
+                if (current && !current.contains(event.target)) close();
+                return;
+            }
+            event.preventDefault();
+            if (pinned && current === summary.parentElement) {
+                close();
+                return;
+            }
+            show(summary.parentElement);
+            pinned = true;
+        });
+        document.addEventListener("keydown", function (event) {
+            if (event.key !== "Escape" || !current) return;
+            if (note.contains(document.activeElement)) current.querySelector("summary").focus();
+            close();
+        });
+        window.addEventListener("scroll", position, true);
+        window.addEventListener("resize", position);
+    }
+
     function initFeatureTooltips() {
         var tables = slice(document.querySelectorAll(".md-content table"));
         if (!tables.length) return;
@@ -1453,7 +1614,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 var key = cleanLabel(label).toLowerCase();
                 if (featureGlossary[key]) return featureGlossary[key];
                 var description = "Compares product support for " + expandedLabel(label) + ".";
-                description += " Read across the product columns. Yes or Present means supporting evidence was found, Partial means incomplete or delegated support, Unclear means the evidence was not strong enough, and No or Not found means the inspected sources did not show support.";
+                description += " Yes means the operation is documented. Partial means support is limited. No means the evidence rules out support in the reviewed version. Unclear means the evidence is inconclusive.";
                 if (section) description += " Section: " + section + ".";
                 return description;
             }
@@ -1468,16 +1629,17 @@ document.addEventListener("DOMContentLoaded", function () {
                     if (!cell || cell.querySelector(".feature-help")) return;
                     var label = cleanLabel(cell.textContent);
                     if (!label || label === "---") return;
-                    var help = document.createElement("span");
+                    var link = cell.querySelector("a");
+                    var help = link || document.createElement("span");
                     var description = descriptionFor(label, section);
-                    help.className = "feature-help";
-                    help.tabIndex = 0;
-                    help.textContent = label;
-                    help.title = description;
+                    if (!link) {
+                        help.tabIndex = 0;
+                        while (cell.firstChild) help.appendChild(cell.firstChild);
+                        cell.appendChild(help);
+                    }
+                    help.classList.add("feature-help");
                     help.setAttribute("aria-label", label + ": " + description);
                     help.setAttribute("data-feature-help", description);
-                    cell.textContent = "";
-                    cell.appendChild(help);
                     targets.push(help);
                 });
             });
@@ -1549,6 +1711,8 @@ document.addEventListener("DOMContentLoaded", function () {
         }).filter(Boolean);
     }
 
+    var comparisonPage = /\/compare\/[^/]+\/(?:index\.html)?$/.test(location.pathname);
+
     function initColumnSelector(config) {
         var host = config.host;
         if (!host || host.getAttribute("data-column-selector-ready") === "true") return null;
@@ -1592,6 +1756,9 @@ document.addEventListener("DOMContentLoaded", function () {
         if (order.length < (config.minColumns || 1)) return null;
 
         var defaultLabels = columnSelectorList(config.defaultVisible || "");
+        if (config.initialCount && !defaultLabels.length) {
+            defaultLabels = order.slice(0, config.initialCount);
+        }
         var defaultKeys = {};
         defaultLabels.forEach(function (label) {
             defaultKeys[label.toLowerCase()] = true;
@@ -1643,6 +1810,14 @@ document.addEventListener("DOMContentLoaded", function () {
                 });
             });
             tables.forEach(function (table) {
+                var headers = table.rows[0].cells;
+                var products = comparisonPage && headers.length >= 3 && headers[1].textContent.trim() === "Ze";
+                if (products) {
+                    var notes = /notes$/i.test(headers[headers.length - 1].textContent.trim());
+                    var shown = slice(headers).filter(function (cell) { return !cell.hidden; });
+                    table.classList.toggle("comparison-pair", !headers[0].hidden && shown.length === (notes ? 4 : 3));
+                    table.classList.toggle("comparison-notes", notes);
+                }
                 for (var rowIndex = 0; rowIndex < table.rows.length; rowIndex += 1) {
                     var row = table.rows[rowIndex];
                     var firstVisible = null;
@@ -1651,6 +1826,9 @@ document.addEventListener("DOMContentLoaded", function () {
                         var cell = row.cells[cellIndex];
                         cell.classList.remove("column-selector-first-visible", "column-selector-last-visible");
                         if (cell.hidden) continue;
+                        if (products && rowIndex && cellIndex && headers[cellIndex]) {
+                            cell.setAttribute("data-product", headers[cellIndex].textContent.trim());
+                        }
                         if (!firstVisible) firstVisible = cell;
                         lastVisible = cell;
                     }
@@ -1827,6 +2005,8 @@ document.addEventListener("DOMContentLoaded", function () {
                 host: host,
                 tables: [table],
                 legend: "Show columns",
+                initialCount: comparisonPage && header.cells[1].textContent.trim() === "Ze" &&
+                    window.matchMedia("(max-width: 760px)").matches ? 3 : 0,
                 mode: "checks",
                 kind: "columns",
                 actions: true,
@@ -1881,12 +2061,15 @@ document.addEventListener("DOMContentLoaded", function () {
             }
 
             function initColumnControls(tool, content, status) {
+                var narrow = window.matchMedia("(max-width: 760px)").matches;
                 return initColumnSelector({
                     host: tool,
                     content: content,
                     tableSelector: "table",
                     labelResolver: productLabel,
                     legend: "Show products",
+                    initialCount: narrow ? 2 : 0,
+                    actions: narrow,
                     mode: "checks",
                     fieldsetClass: "compare-columns column-selector-fieldset column-selector-checks",
                     toggleClass: "compare-column-toggle column-selector-toggle",
@@ -2033,6 +2216,37 @@ document.addEventListener("DOMContentLoaded", function () {
                 document.body.removeChild(textarea);
                 reject(err);
             }
+        });
+    }
+
+    // Keep links outside the block so copying an example still copies only
+    // its configuration. Prefer the check in this guide when it has one.
+    function initConfigurationHelp() {
+        if (!/\/guides\/[^/]+\/(?:index\.html)?$/.test(location.pathname)) return;
+        var root = siteRootFromScript() + docPrefix + "guides/";
+        var check = document.querySelector(".doc-body :is(#check-a-lab-route, #check-a-lab-rule, " +
+            "#check-a-lab-adjacency, #check-a-link-between-two-routers, #verify-the-session, " +
+            "#verify-policy, #verify, #verification, #operational-commands, #observing-state)");
+        var failure = document.querySelector(".doc-body :is(#if-a-check-fails, #troubleshoot-a-session, #troubleshooting)");
+        slice(document.querySelectorAll('.doc-body pre > code[class^="language-ze"]')).forEach(function (code) {
+            if (!/^language-ze(?:-|$)/.test(code.className) || code.classList.contains("language-ze-ai-client")) return;
+            var help = document.createElement("details");
+            help.className = "config-help";
+            var summary = document.createElement("summary");
+            summary.textContent = "Check or undo this change";
+            help.appendChild(summary);
+            function link(label, href) {
+                var a = document.createElement("a");
+                a.textContent = label;
+                a.href = href;
+                help.appendChild(a);
+            }
+            link("Before you apply it", root + "#try-a-configuration-change");
+            link(check ? check.textContent : "Check runtime health", check ? "#" + check.id : root + "system-readiness/#runtime-show-health");
+            link("Commit failed", root + "production-diagnostics/#13-config-commit-failure");
+            link("No effect", failure ? "#" + failure.id : root + "production-diagnostics/#13a-config-accepted-but-the-feature-does-nothing");
+            link("Roll back", root + "config-editor/#rollback");
+            code.parentNode.after(help);
         });
     }
 
@@ -2449,10 +2663,10 @@ document.addEventListener("DOMContentLoaded", function () {
         links.className = "release-cell-popover-links";
         var root = siteRootFromScript();
         var featuresLink = document.createElement("a");
-        featuresLink.href = root + "reference/feature-status/";
+        featuresLink.href = root + docPrefix + "reference/feature-status/";
         featuresLink.textContent = "Feature status \u2192";
         var termsLink = document.createElement("a");
-        termsLink.href = root + "reference/feature-status/#terminology";
+        termsLink.href = featuresLink.href + "#terminology";
         termsLink.textContent = "Status definitions \u2192";
         var roadmapLink = document.createElement("a");
         roadmapLink.href = root + "project/roadmap/";
@@ -2821,6 +3035,7 @@ document.addEventListener("DOMContentLoaded", function () {
     initDependencyFilter();
     initCliCatalogFilter();
     initCommandEquivalentFilter();
+    initComparisonEvidence();
     initFeatureTooltips();
     initReleaseCellDetails();
     initGenericColumnSelectors();
@@ -2830,6 +3045,7 @@ document.addEventListener("DOMContentLoaded", function () {
     initTerminalDemoPlayers();
     initSourceLinks();
     initCodeCopyButtons();
+    initConfigurationHelp();
     initFAQDeepLinks();
     fillRepoStats(document);
     fillHistoryViews(document);

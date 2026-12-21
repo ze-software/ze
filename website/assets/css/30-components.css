@@ -164,7 +164,7 @@
     .doc-diagram {
         width: 100%;
         margin: var(--space-5) 0 var(--space-6);
-        border: 2px solid rgba(255, 255, 255, 0.92);
+        border: 1px solid var(--line);
         border-radius: var(--radius-xl);
         background: var(--panel);
         box-shadow: var(--shadow-clay);
@@ -180,7 +180,7 @@
     .doc-diagram img {
         display: block;
         width: 100%;
-        min-width: 64rem;
+        max-width: 100%;
         height: auto;
     }
 
@@ -620,6 +620,9 @@ pre.code-copy-wrap, .md-content pre.code-copy-wrap { position: relative; padding
 .code-copy-button { position: absolute; top: 0.65rem; right: 0.75rem; padding: 0.35rem 0.7rem; border: 1px solid #59748b; border-radius: var(--radius-md); background: #173653; color: #e5f3fc; font: 700 0.75rem/1.4 Lato, sans-serif; cursor: pointer; }
 .code-copy-button:hover { background: #254767; border-color: var(--blue); }
 .code-copy-button:focus-visible { outline-color: var(--blue); }
+.doc-body .config-help { margin: 0 0 1.25rem; font-size: 0.9rem; }
+.config-help > summary { cursor: pointer; }
+.config-help > a { display: inline-block; margin: 0.25rem 1rem 0 0; }
 .terminal-body pre > code { display: block; }
 .terminal-body code .term-prompt { user-select: none; -webkit-user-select: none; }
 
@@ -905,6 +908,17 @@ pre.code-copy-wrap, .md-content pre.code-copy-wrap { position: relative; padding
 .feature-results .card.feature-card.experimental,
 .feature-results .card.feature-card.partial { border-style: dashed; border-top-style: solid; }
 .feature-results .card.feature-card h3 { font-size: 1.18rem; line-height: 1.35; color: var(--text); }
+.feature-results .feature-card[id] { scroll-margin-top: 6rem; overflow-wrap: anywhere; }
+.feature-results .feature-card:target { outline: 2px solid var(--blue); outline-offset: 3px; }
+.feature-results .feature-card .feature-summary { margin: 0 0 0.75rem; color: var(--text); font-size: 0.9rem; line-height: 1.5; }
+.feature-results .feature-guide { align-self: flex-start; padding-block: 0.45rem; color: var(--blue); font-size: 0.9rem; font-weight: 700; }
+/* A linked card title covers the tile. Keep secondary links above that target. */
+.feature-results .feature-card :is(.status, li) a { position: relative; z-index: 2; }
+.feature-results .feature-evidence { color: var(--blue); font-size: 0.78rem; font-weight: 650; line-height: 1.5; padding-block: 0.3rem; }
+.feature-results .feature-evidence-list { min-width: 0; }
+.feature-results .feature-evidence-list summary { padding-block: 0.35rem; color: var(--blue); font-size: 0.78rem; font-weight: 650; cursor: pointer; }
+.feature-results .feature-evidence-list[open] { flex-basis: 100%; }
+.feature-results .feature-evidence-list .feature-evidence { display: block; }
 .feature-results .card.feature-card ul { font-size: 0.84rem; line-height: 1.75; }
 .feature-results .card.feature-card .status { position: static; inset: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; order: 1; margin: 0.4rem 0 0; padding: 0.75rem 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; letter-spacing: 0; text-transform: none; }
 
@@ -1273,8 +1287,8 @@ body:has(.home-opening) { isolation: isolate; }
     letter-spacing: -0.025em;
 }
 .site-home .home-opening .hero-start-points span { color: var(--title-ink); }
-.site-home .hero-start-points a { color: var(--blue); text-decoration: none; }
-.site-home .hero-start-points a:hover { color: var(--title-ink); }
+.site-home :is(.home-lead, .hero-start-points) a { color: var(--blue); text-decoration: none; }
+.site-home :is(.home-lead, .hero-start-points) a:hover { color: var(--title-ink); }
 .site-home .hero-start-points b { font-weight: 400; }
 .site-home .home-opening .hero-start-points span::before {
     display: grid;
@@ -1621,6 +1635,7 @@ body:has(.home-opening) { isolation: isolate; }
 #programmability h3 a { color: var(--ink); }
 #programmability h3 span { font-size: 0.7em; vertical-align: 0.12em; }
 #programmability article p { max-width: 34ch; margin: 0.65rem auto 0; text-wrap: pretty; font-size: clamp(1rem, 1.2vw, 1.1rem); }
+#programmability article p a { color: var(--blue); font-weight: 570; }
 .program-core {
     width: fit-content;
     max-width: 100%;
@@ -2170,6 +2185,7 @@ body:has(.site-home) .footer-bottom { border-top: 0; }
 .site-home .terminal-title { color: #a8bad0; }
 .site-home .terminal-body { background: var(--term-bg); }
 .site-home .terminal-body pre { color: var(--term-text); font-size: 0.78rem; line-height: 1.75; }
+.site-home .terminal-body pre + pre { margin-top: 1rem; border-top: 1px solid var(--line-strong); }
 .site-home .terminal-note { padding: 1.8rem; border: 0; background: transparent; box-shadow: none; color: var(--text); }
 .site-home .terminal-note p { color: var(--muted); font-size: 0.95rem; font-weight: 400; line-height: 1.75; }
 .site-home .terminal-note .tag { color: var(--blue); background: none; border: 0; box-shadow: none; }

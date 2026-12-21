@@ -114,6 +114,11 @@
               "desc": "Protocol capability checks and implementation gaps."
             },
             {
+              "href": "compare/igp/",
+              "label": "IGP comparison",
+              "desc": "OSPF and IS-IS in Ze, FRR and BIRD."
+            },
+            {
               "href": "compare/nos/",
               "label": "Network OS comparison",
               "desc": "Router OS breadth across routing, services, APIs, and operations."
@@ -152,6 +157,11 @@
               "href": "compare/",
               "label": "Comparison choices",
               "desc": "Pick another comparison lens."
+            },
+            {
+              "href": "compare/igp/",
+              "label": "IGP comparison",
+              "desc": "OSPF and IS-IS in Ze, FRR and BIRD."
             },
             {
               "href": "compare/nos/",
@@ -214,6 +224,57 @@
             },
             {
               "external": "freertr"
+            }
+          ]
+        }
+      ]
+    },
+    "compare/igp/": {
+      "eyebrow": "IGP comparison",
+      "groups": [
+        {
+          "title": "More comparisons",
+          "links": [
+            {
+              "href": "compare/",
+              "label": "Comparison choices",
+              "desc": "Pick another comparison lens."
+            },
+            {
+              "href": "compare/bgp/",
+              "label": "BGP daemon comparison",
+              "desc": "Protocol-only comparison across BGP implementations."
+            },
+            {
+              "href": "compare/nos/",
+              "label": "Network OS comparison",
+              "desc": "Ze, VyOS, and freeRtr as router operating systems."
+            }
+          ]
+        },
+        {
+          "title": "Reader paths",
+          "links": [
+            {
+              "href": "guides/ospf/",
+              "label": "OSPF guide",
+              "desc": "Use when configuring OSPF in Ze."
+            },
+            {
+              "href": "guides/isis/",
+              "label": "IS-IS guide",
+              "desc": "Use when configuring IS-IS in Ze."
+            }
+          ]
+        },
+        {
+          "title": "Referenced projects",
+          "links": [
+            {
+              "external": "frr"
+            },
+            {
+              "external": "bird"
             }
           ]
         }
@@ -534,6 +595,16 @@
           "title": "Use the catalog",
           "links": [
             {
+              "href": "guides/",
+              "label": "Guides",
+              "desc": "Configure a feature and check that it works."
+            },
+            {
+              "href": "reference/feature-status/",
+              "label": "Feature status",
+              "desc": "Check scope, known gaps and test evidence."
+            },
+            {
               "href": "docs/",
               "label": "Documentation",
               "desc": "Learn how to use the features."
@@ -602,6 +673,51 @@
               "href": "quality/verify-debugging/",
               "label": "Verify debugging",
               "desc": "How to investigate a failed check."
+            }
+          ]
+        }
+      ]
+    },
+    "guides/production-diagnostics/": {
+      "eyebrow": "Troubleshooting",
+      "groups": [
+        {
+          "title": "Check the configuration",
+          "links": [
+            {
+              "href": "guides/bgp-peering/",
+              "label": "BGP peering",
+              "desc": "Check the peer settings on both ends."
+            },
+            {
+              "href": "guides/bgp-policy/",
+              "label": "BGP policy",
+              "desc": "Find which policy accepted or rejected a route."
+            },
+            {
+              "href": "guides/web-interface/",
+              "label": "Web interface",
+              "desc": "Check the listener address, port and login."
+            },
+            {
+              "href": "guides/operator-access-rbac/",
+              "label": "SSH and access control",
+              "desc": "Check who can log in and run a command."
+            }
+          ]
+        },
+        {
+          "title": "Get help",
+          "links": [
+            {
+              "href": "faq/#help",
+              "label": "FAQ and support",
+              "desc": "Ask the community or report a bug."
+            },
+            {
+              "href": "security/",
+              "label": "Security policy",
+              "desc": "Report vulnerabilities privately."
             }
           ]
         }
@@ -864,8 +980,8 @@
               "href": "use-cases/bgp-performance/",
               "label": "BGP performance testing with Ze",
               "desc": "Use Ze as the tester for route-server performance runs inspired by bgperf."
-            }
-            ,{
+            },
+            {
               "href": "use-cases/route-server/",
               "label": "IXP route server",
               "desc": "Member policy, validation, and operational checks."
