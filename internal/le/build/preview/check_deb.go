@@ -214,7 +214,7 @@ func checkDebTar(r io.Reader, files map[string]debFile, control string) error {
 			return err
 		}
 		if sum != want.sum {
-			return fmt.Errorf("Debian package %s differs", h.Name)
+			return fmt.Errorf("unexpected content for Debian package entry %s", h.Name)
 		}
 	}
 	if _, err := archive.Next(); !errors.Is(err, io.EOF) {
@@ -224,7 +224,7 @@ func checkDebTar(r io.Reader, files map[string]debFile, control string) error {
 		return errors.New("extra Debian package entry")
 	}
 	if limited.N <= 0 {
-		return errors.New("Debian package exceeds the decompressed size limit")
+		return errors.New("decompressed size limit exceeded for Debian package")
 	}
 	if err := debEnd(zip); err != nil {
 		return err
