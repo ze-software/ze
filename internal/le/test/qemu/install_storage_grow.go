@@ -40,7 +40,7 @@ const (
 	storageAlreadyGrownMessage = "already uses the whole disk"
 	storageGrowthGrown         = "grown"
 	storageGrowthNotGrown      = "not-grown"
-	storageQuotaUnknown        = "unknown"
+	storageQuotaEnforced       = "enforced"
 	storageSeverityWarning     = "warning"
 )
 
@@ -227,17 +227,10 @@ func (installer *Installer) executeApplianceStorage(ctx context.Context) (report
 	}
 	report.passed("doctor-cleared", "show doctor no longer reported doctor-storage-not-grown")
 
-	// AC-7's "enforced" assertion waits on
-	// plan/post-release/features/spec-appliance-perm-format.md phase 3, which
-	// formats /perm with prjquota. Until then, verify the kernel reported a
-	// definite project-quota state rather than empty or unknown.
-	if after.ProjectQuota == "" {
-		return report, errors.New("show host | storage omitted project-quota state")
+	if after.ProjectQuota != storageQuotaEnforced {
+		return report, fmt.Errorf("show host | storage reported project-quota %q, want %q", after.ProjectQuota, storageQuotaEnforced)
 	}
-	if after.ProjectQuota == storageQuotaUnknown {
-		return report, errors.New("show host | storage reported project-quota as unknown")
-	}
-	report.passed("project-quota-reported", after.ProjectQuota)
+	report.passed("project-quota-enforced", "show host | storage reported project-quota as enforced")
 
 	bootTimeBefore, uptimeBefore, err := guest.readBootMarker(ctx)
 	if err != nil {
