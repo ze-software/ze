@@ -223,7 +223,7 @@ var requiredSiteExamples = map[string]int{
 	"guides/authorization/index.html":              3,
 	"guides/bfd/index.html":                        6,
 	"guides/bgp-peering/index.html":                4,
-	"guides/bgp-policy/index.html":                 8,
+	"guides/bgp-policy/index.html":                 9,
 	"guides/bgp-resilience/index.html":             1,
 	"guides/bgp-role/index.html":                   2,
 	"guides/bmp/index.html":                        3,

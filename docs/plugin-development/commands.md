@@ -1,10 +1,12 @@
 # Adding Commands
 
-A plugin's commands are defined in YANG, the way the commands compiled into
-`ze` are. Ze builds the command and the check of its arguments from the
-module, and asks your plugin only with values that check accepts. An external plugin and a compiled-in plugin define a command the same
-way; they differ only in how they reach Ze (`docs/architecture/plugin/plugin-system.md`,
-"One plugin, two ways to reach the bus").
+Run the monitor in [Python](../plugin-development.md#run-the-python-example)
+or [Go](../plugin-development.md#use-the-go-sdk) to try the commands on this
+page. Both examples define the command path and its arguments in YANG.
+Ze checks the arguments before it calls the handler.
+<!-- source: examples/plugin/go/main.go -- cmdYANG, declaration, monitor.command -->
+<!-- source: examples/plugin/python/acme_monitor.py -- status, target -->
+<!-- source: test/plugin/external-yang-command-python.ci -- target argument check before dispatch -->
 
 A command takes three things:
 
@@ -235,8 +237,29 @@ error whose last line is `fix: ` and the command that clears it.
 
 ## What the Operator Gets
 
-Typed in a `ze cli` session, sent over SSH or with `ze cli -c`, the command
-runs in the running Ze, which asks your plugin:
+For the [monitor lab](../plugin-development.md#run-the-python-example), open
+a session from terminal two and try the commands in the table.
+
+```bash
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2223 --user lab
+```
+<!-- source: internal/component/cli/client/main.go -- runBGP, runInteractiveSession -->
+
+| Command in the session | What to look for |
+|---|---|
+| `show acme-monitor target web.example.net` | The handler returns the configured target and interval `3`. |
+| `show acme-monitor target nosuch` | The name fits the YANG limit. The plugin reports an unknown target. |
+| `show acme-monitor target this-name-is-far-too-long` | Ze refuses the name before the handler runs. The leaf accepts 1 to 16 characters. |
+<!-- source: examples/plugin/go/main.go -- cmdYANG, monitor.command -->
+<!-- source: examples/plugin/python/acme_monitor.py -- target -->
+<!-- source: test/plugin/external-yang-command-python.ci -- configured, unknown and overlong targets -->
+
+In the Python lab, look for `acme-monitor: asked for target` in terminal
+one. Only the first two commands reach the handler.
+<!-- source: examples/plugin/python/acme_monitor.py -- target -->
+
+If your CLI already connects to the correct daemon, you can also run a
+single command from the shell.
 
 ```
 $ ze cli -c "show acme-monitor target web.example.net"

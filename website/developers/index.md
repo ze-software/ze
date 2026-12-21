@@ -4,7 +4,9 @@ The public plugin SDK lets you extend Ze. These pages explain how plugins commun
 
 ## Build extensions
 
-- [Plugin development](plugins/): start with the SDK and plugin startup sequence.
+- [Write your first plugin](plugins/). Run a Python plugin, change the output of a CLI command and verify it from a second terminal. You can also [run the same commands in Go](plugins/#use-the-go-sdk).
+- [Watch a BGP session](plugins/#watch-a-bgp-session). Log a peer coming up and the route it announces in Go or Python.
+- [Write a route filter](plugins/handlers/#route-filters). Change local preference from 100 to 200 and check the received route.
 - [Protocol](plugins/protocol/): connect a plugin to the daemon and manage its startup and shutdown.
 - [Configuration schemas](plugins/schema/): define plugin configuration with YANG.
 - [Handlers](plugins/handlers/): receive events and implement plugin behavior.

@@ -9,6 +9,19 @@ same prefix, and the winner is programmed by the FIB plugin. A route in a NAMED
 table is programmed directly, through netlink or through VPP, because a named
 table has only one writer and nothing to rank.
 
+## Check a lab route
+
+Use an isolated router with a reachable next hop. The [first example](#configuration)
+changes the default route, so it can also change the path back to your terminal.
+Record the existing default before trying it.
+
+At the Ze prompt, run [`show rib static`](#cli). Look for the default prefix,
+the intended next hop and a selected row. If it is missing, run
+`show rib static | skipped` and read `skip-reason`. If the selected route is
+[missing from the kernel](production-diagnostics.md#11-kernel-route-missing),
+check [which plugin writes it](#route-programming). Remove the lab route or
+[restore the previous configuration](config-editor.md#rollback) and check the default again.
+
 ## Configuration
 
 All routes live under a named table. Use `default` for the main

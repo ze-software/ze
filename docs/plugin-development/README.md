@@ -20,13 +20,22 @@ import (
 )
 
 func main() {
-	// Connect to the engine via TLS using environment variables.
-	// Reads ZE_PLUGIN_HUB_HOST (default 127.0.0.1), ZE_PLUGIN_HUB_PORT
-	// (default 12700), and ZE_PLUGIN_HUB_TOKEN (required).
+	reg := &sdk.Registration{
+		Receives: []sdk.MessageReceiveDecl{{Message: "bgp:update"}},
+	}
+	os.Exit(sdk.RunOrDeclare(reg, func() int {
+		if err := start(reg); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	}))
+}
+
+func start(reg *sdk.Registration) error {
 	p, err := sdk.NewFromEnv("my-plugin")
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
+		return err
 	}
 	defer p.Close()
 
@@ -44,20 +53,10 @@ func main() {
 		return nil
 	})
 
-	// Run the 5-stage startup protocol and enter the event loop.
-	// Stage 1 Receives declares the bus messages this plugin accepts; with no
-	// operator override, registered messages flow automatically.
-	// Returns nil on clean shutdown: a bye, or the engine closing the
-	// connection, which is how a daemon stop ends every plugin.
-	if err := p.Run(context.Background(), &sdk.Registration{
-		Families: []sdk.FamilyDecl{{Name: "ipv4/unicast", Mode: "both"}},
-		Receives: []sdk.MessageReceiveDecl{{Message: "bgp:update"}},
-	}); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
-	}
+	return p.Run(context.Background(), reg)
 }
 ```
+<!-- source: pkg/plugin/sdk/sdk_query.go -- RunOrDeclare -->
 <!-- source: pkg/plugin/sdk/sdk.go -- NewFromEnv, Run, Plugin -->
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnEvent, OnConfigure, SetEventFormat, SetEncoding, SetEnvelope -->
 <!-- source: pkg/plugin/sdk/sdk_types.go -- Registration, FamilyDecl, ConfigSection, MessageReceiveDecl -->
@@ -290,7 +289,7 @@ The Go SDK (`pkg/plugin/sdk`) provides:
 | `EmitEvent(ctx, namespace, eventType, direction, peerAddress, event)` | Push events to subscribers |
 | `SubscribeEvents(ctx, events, peers, format)` | Subscribe to event delivery |
 | `UnsubscribeEvents(ctx)` | Stop event delivery |
-| `DecodeNLRI(ctx, family, hex)` | Decode NLRI via engine registry |
+| `DecodeNLRI(ctx, family, hex, addPath, withdraw)` | Decode NLRI via engine registry |
 | `EncodeNLRI(ctx, family, args)` | Encode NLRI via engine registry |
 | `DecodeMPReach(ctx, hex, addPath)` | Decode MP_REACH_NLRI attribute |
 | `DecodeMPUnreach(ctx, hex, addPath)` | Decode MP_UNREACH_NLRI attribute |

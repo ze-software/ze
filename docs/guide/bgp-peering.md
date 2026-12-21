@@ -1,10 +1,16 @@
 # BGP Peering
 
-Use this guide after the quick start when a peer needs groups, multiple address families, capabilities, prefix limits, or an explicit relationship role.
+To try BGP on one Linux host, [start r1 and r2](quickstart.md#local-two-peer-lab).
+If both are running, [check the routes](quickstart.md#verify-a-session-and-received-routes)
+or [stop and restore the session](#stop-and-restore-the-lab-session).
+For an external peer, start with the [minimal peer](#minimal-peer).
 
 ## Minimal peer
 
-A peer needs local and remote addresses, AS numbers, a router ID, and at least one address family:
+This example connects Ze at `192.0.2.10` in AS 64500 to `transit-a` at
+`192.0.2.1` in AS 64496. Replace the addresses and AS numbers on both
+routers to match your lab.
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- peer-fields, session -->
 
 An EBGP session can establish without policy, but it cannot exchange routes.
 RFC 8212 requires an explicit import policy for received routes and an explicit
@@ -46,14 +52,25 @@ bgp {
 ```
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- bgp, peer-fields, filter-policy -->
 
-Validate before starting or reloading:
+Add this BGP block to your lab configuration. Keep the
+[SSH listener](operations.md#setup) so you can use `ze cli`.
+If your file is `ze.conf`, check it before you start Ze or
+[reload the configuration](config-reload.md#reload-workflow).
 
-```console
+```bash
 ze config validate ze.conf
-ze doctor
+ze doctor config ze.conf
 ```
+<!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- enabled -->
+<!-- source: internal/component/doctor/answer.go -- readDoctorRequest -->
+<!-- source: internal/component/config/cli/cmd_validate.go -- cmdValidate -->
 
-Use the generated [configuration reference](https://ze-software.net/reference/configuration/) for the current leaf names and constraints.
+[Verify the session](#verify-the-session) after you apply the configuration.
+This example defines no local announcement. For a test with two advertised
+prefixes, use the [external peer example](quickstart.md#minimal-config).
+<!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- sendInitialRoutes -->
+
+Use the generated [configuration reference](https://ze-software.net/release/master/reference/configuration/) for the current leaf names and constraints.
 
 ## Groups and inheritance
 
@@ -184,7 +201,7 @@ your transit providers' ASNs. The check is not required: to run a session withou
 it, name the member with the `inactive:` prefix. The member remains in the chain
 but never executes:
 
-```
+```ze-filter
 filter {
     import {
         filters [ inactive:bgp-role:upstream-asn ];
@@ -283,11 +300,194 @@ The engine provides IPv4 and IPv6 unicast and multicast. Plugins register VPN, E
 
 Each enabled family requires an explicit prefix limit. Set it from expected operational volume rather than accepting a migration default. A full-table peer and a customer announcing one aggregate should not share the same limit.
 
+## Exchange SRv6 routes
+
+For an SRv6 service, agree on the service address family and the
+Segment Routing domain with the peer operator. The egress router must
+already handle the Service SID (segment identifier). On the ingress
+router, make sure the local routing table has an IPv6 route that covers
+the SID. An Established BGP session alone cannot establish that the
+router can reach the SID.
+<!-- source: internal/component/bgp/plugins/rib/rib_next_hop.go -- candidateSRv6SIDResolved -->
+<!-- source: internal/component/sysrib/sysrib.go -- srv6SIDResolvable, resolvedFibEntry -->
+<!-- source: internal/plugins/fib/kernel/nexthop_linux.go -- Linux SEG6 encapsulation -->
+
+### Permit the Prefix-SID attribute
+
+Start with a [configured peer](#minimal-peer) and enable the family
+that carries your service. This example uses IPv6 unicast over an EBGP
+session inside the same SR domain. On an existing peer, add only the
+two Prefix-SID settings to its `session` block. Keep its AS numbers,
+families, prefix limits and import and export policies in place.
+
+```ze
+bgp {
+    router-id 192.0.2.1
+    peer pe1 {
+        connection {
+            local { ip 2001:db8::1 }
+            remote { ip 2001:db8::2 }
+        }
+        session {
+            asn { local 65000; remote 65001; }
+            family { ipv6/unicast { prefix { maximum 1000 } } }
+            accept-srv6-prefix-sid true
+            propagate-srv6-prefix-sid true
+        }
+        filter {
+            import { final accept }
+            export { final accept }
+        }
+    }
+}
+```
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- accept-srv6-prefix-sid, propagate-srv6-prefix-sid -->
+
+The first setting lets Ze accept the attribute from that peer. The
+second lets Ze send it to the peer. Leave both unset on EBGP sessions
+outside the domain. IBGP needs neither setting. If a forwarded route
+loses its Service SID, also check whether the next hop changed.
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- accept-srv6-prefix-sid, propagate-srv6-prefix-sid -->
+<!-- source: internal/component/bgp/reactor/forward_prefix_sid.go -- prefixSIDAllowedTo, applyEgressPrefixSIDNextHop -->
+
+Validate and [reload](config-reload.md) the configuration. Have the
+peer advertise a test service prefix. Replace `pe1` with the peer name.
+
+```bash
+ze cli -c "show bgp peer | limit name pe1 | capabilities"
+ze cli -c "show rib bgp | limit peer pe1 | received"
+ze cli -c "show rib bgp | hidden"
+ze cli -c "show rib"
+```
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
+<!-- source: internal/plugins/help/help_ai.go -- printRIBPipeline -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_bestfact.go -- hiddenReason -->
+
+Check the negotiated family and look for the prefix in the received
+routes. If `hidden-reason` is `srv6-sid-unresolvable`, find the missing
+IPv6 locator route in the underlay. Restore it and check the hidden
+routes again. Bypassing the BGP check with `ignore true` still leaves
+the forwarding check in place. See [SRv6](../features/srv6.md) for
+per-family exceptions and explicit Service SID advertisements.
+<!-- source: internal/component/bgp/plugins/rib/doctor_codes.go -- codeDoctorBGPSRv6SIDUnresolvable -->
+<!-- source: internal/component/bgp/plugins/rib/rib_srv6_resolvability_config.go -- srv6SIDResolvabilityIgnoredLocked -->
+<!-- source: internal/component/sysrib/sysrib.go -- srv6SIDResolvable, resolvedFibEntry -->
+
+### Advertise an SR Policy with an SRv6 binding SID
+
+An SR Policy has its own address family. Choose `ipv4/sr-policy` or
+`ipv6/sr-policy` to match the policy endpoint. An SRv6 binding SID
+always takes an IPv6 address, even for an IPv4 endpoint. This lab
+example advertises a policy for color 100 to an IBGP peer. Replace
+the addresses and set a prefix limit appropriate to your lab.
+<!-- source: internal/component/bgp/plugins/nlri/srpolicy/register.go -- IPv4SRPolicy, IPv6SRPolicy -->
+<!-- source: internal/component/bgp/plugins/nlri/srpolicy/encode.go -- validateSRPolicyEndpoint -->
+<!-- source: internal/component/bgp/plugins/nlri/srpolicy/config.go -- parseConfigRoute -->
+
+```ze
+bgp {
+    peer pe1 {
+        connection {
+            local {
+                ip 192.0.2.1
+            }
+            remote {
+                ip 192.0.2.2
+            }
+        }
+        session {
+            asn {
+                local 65000
+                remote 65000
+            }
+            router-id 192.0.2.1
+            family {
+                ipv4/sr-policy {
+                    prefix {
+                        maximum 100
+                    }
+                }
+            }
+        }
+        update {
+            attribute {
+                next-hop 192.0.2.1
+            }
+            nlri {
+                ipv4/sr-policy add distinguisher 0 color 100 endpoint 192.0.2.9 preference 100 binding-sid srv6 2001:db8::b5
+            }
+        }
+    }
+}
+```
+<!-- source: test/parse/srpolicy-binding-sid-srv6.ci -- IPv4 policy endpoint with an IPv6 binding SID -->
+
+After applying the example, check that both peers negotiated
+`ipv4/sr-policy`. On the receiving peer, look for color 100 and
+endpoint `192.0.2.9`. Check forwarding separately. Receiving a policy
+establishes that BGP delivered it.
+<!-- source: internal/component/bgp/plugins/nlri/srpolicy/config.go -- parseConfigRoute -->
+<!-- source: internal/component/bgp/plugins/nlri/srpolicy/encode.go -- EncodeRoute -->
+
+## Exchange accumulated IGP metrics
+
+Use the Accumulated IGP Metric (AIGP) when neighboring ASes share an
+administrative domain and agree on the meaning of a path cost. Ze enables
+AIGP on IBGP sessions and disables it on EBGP sessions by default. Leave it
+disabled at the boundary with an unrelated network.
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- container aigp, leaf enabled -->
+<!-- source: internal/component/bgp/reactor/config_aigp.go -- AIGPEnabled -->
+
+This example enables AIGP on an EBGP peer called `internal-edge` inside
+that domain. For an existing peer, merge only `aigp { enabled true; }`
+into the session. Keep its addresses, AS numbers, families and import
+and export policy.
+
+```ze
+bgp {
+    router-id 192.0.2.1
+    peer internal-edge {
+        connection {
+            local { ip 192.0.2.1 }
+            remote { ip 192.0.2.2 }
+        }
+        session {
+            asn { local 65000; remote 65001; }
+            family { ipv4/unicast { prefix { maximum 1000 } } }
+            aigp { enabled true; }
+        }
+        filter {
+            import { final accept }
+            export { final accept }
+        }
+    }
+}
+```
+<!-- source: internal/component/bgp/config/aigp_binding_test.go -- aigpDeliveryConfig -->
+<!-- source: internal/component/bgp/reactor/config_aigp.go -- applyAIGPSettings -->
+
+If the commit reports a missing feed for AIGP selection, check
+[message bus delivery](#message-bus-delivery). When you explicitly enable
+AIGP, Ze checks that the selected RIB receives updates and session state
+from every peer.
+<!-- source: internal/component/bgp/config/bus_requirements.go -- checkExplicitAIGPRequirements -->
+
+Ask the other router to send a test prefix with a known metric. Use
+`ze cli -c "show rib bgp | limit peer internal-edge | received"` to
+check that the route arrived. Inspect the selected path with
+`ze cli -c "show rib"`. At the AIGP step, Ze compares the received
+metric plus the interior cost to the next hop. The session setting
+alone does not originate a metric. To restore the EBGP default, remove
+the override.
+<!-- source: internal/plugins/help/help_ai.go -- printRIBPipeline -->
+<!-- source: internal/component/bgp/plugins/rib/bestpath.go -- compareAIGP -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- leaf originate -->
+
 ## Prefix limits are per family
 
 Every leaf in the `prefix` container belongs to the family that holds it. The family that exceeded its maximum decides what happens next. Another family's value never applies.
 
-```text
+```ze-routing-session
 session {
     family {
         ipv4/unicast {
@@ -439,15 +639,31 @@ The AS-wide uniqueness claim of Section 2.1 reads the same value. A 4-byte-AS sp
 
 ## Verify the session
 
-Select the peer by its configured name. The first two commands are equivalent.
+For the [minimal peer](#minimal-peer), look for an established session with
+`transit-a` in AS 64496. Ask the other router to advertise a test prefix.
+If Ze runs `bgp-rib`, check for that prefix in the received routes.
+
+```bash
+ze cli -c "show bgp peer | limit name transit-a"
+ze cli -c "show rib bgp | limit peer transit-a | received"
+```
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/show_rib_provider.go -- ribProviderKeys, ribProviderViews -->
+
+If the peer stays down, check [the BGP connection](production-diagnostics.md#1-bgp-session-wont-establish).
+If the session is established but the prefix is missing, check
+[received routes and import policy](production-diagnostics.md#3-bgp-routes-not-received).
+
+### More ways to inspect peers
+
+The short form `show bgp peer transit-a` also selects the peer by name.
 
 ```console
-ze cli -c "show bgp peer | limit name transit-a"
 ze cli -c "show bgp peer transit-a"
 ze cli -c "show bgp peer"
 ze cli -c "show bgp | summary"
 ze cli -c "show bgp peer | limit ip 192.0.2.1"
-ze cli -c "show bgp peer | limit asn 65001"
+ze cli -c "show bgp peer | limit asn 64496"
 ze cli -c "show bgp peer | limit name transit-a | capabilities"
 ze cli -c "show rib bgp | status"
 ze cli -c "show rib bgp | limit peer transit-a | pre-policy"
@@ -459,7 +675,7 @@ If two sessions share that address, both appear. Add `| limit name transit-a`
 to keep only the session named `transit-a`.
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectSessionFactPeers, filterSessionFactPeers -->
 
-To see all peers in remote AS 65001, use `| limit asn 65001`.
+To see all peers in remote AS 64496, use `| limit asn 64496`.
 To see the peer named `as65001`, use `| limit name as65001`.
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors -->
 
@@ -492,6 +708,51 @@ cleared.
 <!-- source: internal/component/bgp/reactor/register_doctor_runtime.go -- peersNotStartedFinding -->
 <!-- source: internal/component/bgp/reactor/doctor_snapshot.go -- Reactor.doctorSnapshot -->
 <!-- source: test/plugin/doctor-bgp-cold-family.ci -- SSH peer correction and cleared doctor finding -->
+
+## Stop and restore the lab session
+
+Use only the [local two-peer lab](quickstart.md#local-two-peer-lab).
+If you tried the import filter, [restore the original policy](bgp-policy.md#restore-the-import-policy).
+Start with [both prefixes present](quickstart.md#verify-a-session-and-received-routes).
+
+In the same shell as the checks, disable the BGP session to r2 on r1.
+Both Ze daemons keep running.
+
+```bash
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "request peer r2 disable lab test"
+```
+<!-- source: internal/component/bgp/plugins/cmd/peer/admin.go -- handlePeerDisable -->
+<!-- source: internal/component/bgp/reactor/peer_admin.go -- Peer.Disable, holdAdminDown -->
+
+Inspect r1 after the session closes.
+
+```bash
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp peer | limit name r2 | json"
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show rib bgp | received"
+```
+<!-- source: internal/component/bgp/plugins/cmd/peer/fields.go -- addPeerStateFields -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/show_rib_provider.go -- ribProviderViews -->
+
+Look for `state` of `idle`, `state-reason` of `operator-shutdown` and
+`reason-detail` of `lab test`. The route `198.51.100.0/24` from r2
+disappears. The [policy exercise](bgp-policy.md#reject-one-prefix-on-r1)
+removes the same route while the session stays established.
+<!-- source: internal/component/bgp/reactor/peer_reason.go -- stateReasonLocked -->
+<!-- source: internal/component/bgp/plugins/rib/rib.go -- applyPeerTransitionLocked -->
+<!-- source: test/plugin/peer-admin-shutdown.ci -- operator shutdown and reason detail -->
+<!-- source: examples/quickstart/r2.conf -- advertised prefix -->
+
+Release the hold on r1.
+
+```bash
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "request peer r2 enable"
+```
+<!-- source: internal/component/bgp/reactor/peer_admin.go -- Peer.Enable -->
+
+Repeat the [session and route checks](quickstart.md#verify-a-session-and-received-routes).
+Wait for the session to establish and both prefixes to return.
+If either check fails, [inspect the lab logs](quickstart.md#if-a-check-fails).
+Then [stop both daemons](quickstart.md#stop-and-keep-or-remove-the-lab).
 
 ## Related guides
 

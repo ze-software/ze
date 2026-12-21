@@ -14,6 +14,20 @@ keyword. Removing the conditions would create a catch-all within the same scope.
 <!-- source: internal/component/firewall/engine.go -- runEngine, OnConfigure, OnConfigApply -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- nftables expression lowering -->
 
+## Check a lab rule
+
+Use an isolated table and keep console access. Pick one packet the rule
+should match and one it should leave alone. Record both verdicts before
+changing the rule. For a remote edit, use a
+[confirmed commit](config-editor.md#commit-confirmed).
+
+At the Ze prompt, use [`show firewall trace`](#cli) to evaluate both packets
+against the applied rules without sending traffic. Check the verdict and
+the term that matched. If another term wins, check the
+[packet path and rule order](#chains-hooks-and-the-packet-path).
+Remove the lab term or [restore the previous configuration](config-editor.md#rollback)
+and repeat both traces.
+
 ## Backend
 
 | Backend | Platform | Default | Mechanism |

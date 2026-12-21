@@ -20,7 +20,8 @@ p.OnEvent(func(event string) error { ... })
 p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipe []sdk.PipeOperation) (string, any, error) { ... })
 p.OnConfigVerify(func(sections []sdk.ConfigSection) error { ... })
 p.OnConfigApply(func(diffs []sdk.ConfigDiffSection) error { ... })
-p.DeclareAppliesNothing("why a reload has nothing for this plugin to apply")
+// A plugin that applies nothing uses this call in place of OnConfigApply.
+// p.DeclareAppliesNothing("why a reload has nothing for this plugin to apply")
 p.OnValidateOpen(func(input *sdk.ValidateOpenInput) *sdk.ValidateOpenOutput { ... })
 p.OnBye(func(reason string) error { ... })
 
@@ -30,7 +31,7 @@ p.OnRoutingActivate(func(ctx context.Context) error { ... })
 
 // NLRI handlers
 p.OnEncodeNLRI(func(family string, args []string) (string, error) { ... })
-p.OnDecodeNLRI(func(family string, hex string) (any, error) { ... })
+p.OnDecodeNLRI(func(family string, hex string, addPath, withdraw bool) (any, error) { ... })
 
 p.Run(ctx, &sdk.Registration{...})
 ```
@@ -114,31 +115,40 @@ This handler does not return a value. The registry is informational.
 
 ### OnEvent
 
-Called at runtime when the engine delivers a BGP event.
-<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnEvent -->
+Register the handler before `Run` and [declare the messages](#declaring-event-subscriptions)
+that the plugin receives. With JSON encoding and no extra event envelope,
+the outer `type` identifies BGP. Read `bgp.message.type` for the event.
+Try [Watch a BGP session](../plugin-development.md#watch-a-bgp-session)
+to trigger a state change and an UPDATE in Go or Python.
+<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnEvent, SetEnvelope -->
+<!-- source: internal/component/bgp/format/text_json.go -- appendStateChangeJSON, appendFilterResultJSON -->
 
 ```go
 p.OnEvent(func(event string) error {
-    // event is a JSON string containing the BGP event
-    var evt map[string]any
+    var evt struct {
+        BGP struct {
+            Message struct {
+                Type string `json:"type"`
+            } `json:"message"`
+            State string `json:"state"`
+        } `json:"bgp"`
+    }
     if err := json.Unmarshal([]byte(event), &evt); err != nil {
         return fmt.Errorf("parse event: %w", err)
     }
 
-    eventType, _ := evt["type"].(string)
-    switch eventType {
+    switch evt.BGP.Message.Type {
     case "state":
-        // Peer state change (up/down)
-    case "update":
-        // BGP UPDATE received
-    case "sent":
-        // Route sent to peer
+        log.Print("peer state: ", evt.BGP.State)
+    case "update", "sent":
+        log.Print(event)
     }
     return nil
 })
 ```
 
 Return `nil` to acknowledge, or an error to signal failure.
+<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnEvent -->
 
 ### OnEventSettlement
 
@@ -395,6 +405,66 @@ If no handler is registered, OPEN validation returns `{accept: true}` (no-op).
 
 ### Route filters
 
+**Change local preference from 100 to 200.** Start the
+[Go or Python session watcher](../plugin-development.md#watch-a-bgp-session).
+Both programs declare the `prefer` import filter. Each reads
+`local-preference` and returns a `modify` verdict only for a value of 100.
+The filter takes effect when you add `watch:prefer` to a peer's import
+policy. An event subscription alone only reports the route.
+<!-- source: pkg/plugin/rpc/types.go -- FilterDecl, FilterUpdateOutput, MessageReceiveDecl -->
+<!-- source: internal/component/bgp/config/external_filters.go -- judgeExternalChainRef -->
+
+In terminal three, check the route that r1 received from r2.
+
+```bash
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show rib bgp | limit prefix 198.51.100.0/24 | received | json"
+```
+<!-- source: test/plugin/policy-statement-per-range-localpref.ci -- prefix selection and received local preference -->
+
+Find `local-preference` and check its `value`. Leave r2 running.
+Press Ctrl+C in terminal one to stop r1. In that terminal, add the filter
+under `peer r2` and start r1 with the new file.
+
+```bash
+awk '
+    { print }
+    /peer r2 \{/ {
+        print "        filter {"
+        print "            import {"
+        print "                filters [ watch:prefer ];"
+        print "                final accept;"
+        print "            }"
+        print "        }"
+    }
+' "$lab/r1.conf" > "$lab/filtered.conf" &&
+./ze start "$lab/filtered.conf"
+```
+<!-- source: examples/quickstart/r1.conf -- peer r2 -->
+<!-- source: test/plugin/filter-wire-python-plugin.ci -- peer import filter reference -->
+
+When the session comes up again, repeat the command in terminal three.
+Compare the same prefix in both replies.
+
+| r1 import policy | Prefix from r2 | Local preference |
+|---|---|---|
+| Before adding the filter | `198.51.100.0/24` | 100 |
+| With `watch:prefer` | `198.51.100.0/24` | 200 |
+<!-- source: examples/quickstart/r2.conf -- advertised prefix -->
+<!-- source: internal/component/bgp/policychain/external_attributes.go -- applyNumericSet -->
+
+If the value stays at 100, check that r1 started from `filtered.conf` and
+that the import list names `watch:prefer`. If the route is missing, check
+the session and the plugin log. Declare `local-preference` in both `reads`
+and `sets`. Send the value as a JSON number. Python must return one verdict for
+each route in request order. Press Ctrl+C in terminals two and one to
+stop the lab.
+<!-- source: internal/component/bgp/policychain/external.go -- judgeExternal, externalMaySet, applyExternalSet -->
+<!-- source: internal/component/bgp/policychain/external_attributes.go -- applyNumericSet -->
+<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- answerFilterBatch -->
+<!-- source: test/plugin/filter-wire-python-plugin.ci -- ordered filter verdicts -->
+
+#### Register an evaluator
+
 A filter has one evaluator for both transports. Register it with
 `p.OnFilter(eval)`, where `eval` takes one `*sdk.FilterRoute` and answers the
 verdict and the sets (`*sdk.FilterUpdateOutput`), or an error that fails that
@@ -636,11 +706,12 @@ restart and leaves the plugin stopped.
 
 Plugins that handle address families register encode/decode handlers.
 
-The decode handler takes a third argument, `addPath`. It states whether each
+The decode handler takes two flags. `addPath` states whether each
 NLRI in `hex` carries a 4-octet Path Identifier ahead of it. RFC 7911 Section 3
 adds that field once the two speakers negotiate ADD-PATH for the family, and the
 octets do not announce it. A handler that ignores the flag reads the Path
-Identifier as the first bytes of the NLRI.
+Identifier as the first bytes of the NLRI. `withdraw` selects withdrawal
+semantics for MP_UNREACH. Pass both flags to the decoder.
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnEncodeNLRI, OnDecodeNLRI, DecodeNLRIHandler -->
 
 ```go
@@ -652,8 +723,8 @@ p.OnEncodeNLRI(func(family string, args []string) (string, error) {
 })
 
 // Decode NLRI from hex to data structure (SDK marshals once)
-p.OnDecodeNLRI(func(family string, hex string, addPath bool) (any, error) {
-    result, err := decodeFlowSpec(family, hex, addPath)
+p.OnDecodeNLRI(func(family string, hex string, addPath, withdraw bool) (any, error) {
+    result, err := decodeFlowSpec(family, hex, addPath, withdraw)
     return result, err
 })
 ```
@@ -884,8 +955,12 @@ Request NLRI encoding/decoding from the engine via the plugin registry.
 
 ```go
 hex, err := p.EncodeNLRI(ctx, "ipv4/flow", []string{"destination-ipv4", "10.0.0.0/24"})
-json, err := p.DecodeNLRI(ctx, "ipv4/flow", "0701180A0000")
+if err != nil {
+    return err
+}
+decoded, err := p.DecodeNLRI(ctx, "ipv4/flow", hex, false, false)
 ```
+<!-- source: pkg/plugin/sdk/sdk_engine.go -- EncodeNLRI, DecodeNLRI -->
 
 ### DecodeMPReach / DecodeMPUnreach
 

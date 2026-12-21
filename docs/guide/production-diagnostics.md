@@ -1,46 +1,107 @@
 <!-- Design: plan/spec-diag-core.md -- symptom-based diagnostic guide -->
 
-# Production Diagnostics Guide
+# Troubleshooting
 
-Symptom-based troubleshooting using Ze's built-in diagnostic commands. `ze doctor`, health checks, warning/error reports, support bundles, crash capture, and runtime probes are part of the product, so operators can start from evidence before reaching for external Linux tools. The commands below also work on gokrazy appliances without a host shell toolbox.
+Record the time, affected peer or interface, and last change. Choose the
+first check according to what you can reach.
+
+- **Ze answers.** Run `show system triage` at the Ze prompt for a
+  [snapshot](#live-runtime-triage) before you make changes.
+- **You cannot log in.** [Check SSH and the listener](#15-cli-ssh-unresponsive)
+  from another session or the host console.
+- **Ze won't start.** Read the [startup log](operations.md#daemon-wont-start).
+- **Ze stopped.** [Check the exit status and kernel log](#9-process-killed-oom-signal).
+<!-- source: internal/component/cmd/show/triage.go -- handleShowSystemTriage -->
+<!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- SSH listeners -->
+
+Run commands that start with `ze` in a host shell. Replace values in
+angle brackets with your own. If you need help, [prepare a report](#get-help).
 
 ## Quick Reference
 
 | Symptom | First Command |
 |---------|--------------|
-| Full incident snapshot | `show system triage` |
-| BGP session will not establish | `show tcp-check <peer-ip> 179` |
-| Path or routing issue | `show traceroute <dest>` or `monitor traceroute <dest>` |
-| BGP session flapping | `show system kernel-log \| limit level warning \| first 50` |
-| High CPU | `show system profile cpu duration 10s \| summary` |
-| Lock or channel contention | `show system profile mutex \| summary` or `show system profile block \| summary` |
-| Memory leak | `show system profile heap \| summary` |
-| FD exhaustion | `show system file-descriptors \| summary` |
-| Goroutine leak | `show system goroutines \| limit mode summary` |
-| Daemon stall or hung command | `show system watchdog` |
-| Execution trace window | `show system trace` |
-| Reload history and correlation | `show system reload \| history` |
-| Dataplane drift | `show system drift` |
-| Firewall packet decision | `show firewall trace table <name> ...` |
-| Malformed wire frames | `show system bad-packets` |
-| DNS failure | `show dns lookup <name> type A` |
-| Latency or reachability | `monitor ping <target>` |
-| Process killed | `show system kernel-log \| limit level err` |
-| Route, link, or address changes | `monitor system netlink all` |
-| Packet-level debugging | `show capture interface eth0 tcp port 179 format text \| first 10` |
-| Config commits but does nothing | `ze doctor '\|' json` (look for `doctor-config-root-unclaimed`) |
+| [Full incident snapshot](#live-runtime-triage) | `show system triage` |
+| [BGP peer down](#1-bgp-session-wont-establish) | `show bgp peer` |
+| [BGP established but no routes](#3-bgp-routes-not-received) | `show policy chain import \| limit peer <name> \| json` |
+| [Peer missing our routes](#4-bgp-routes-not-advertised) | `show policy chain export \| limit peer <name> \| json` |
+| [SSH login fails](#15-cli-ssh-unresponsive) | `show errors` in another session or `ss -ltnp` on the Linux host |
+| [Ze won't start](operations.md#daemon-wont-start) | Check terminal output or run `systemctl status ze.service` on a systemd host |
+| [Web UI unreachable](#16-web-ui-unreachable) | `show system sockets tcp state listen` |
+| [Path or routing issue](#18-latency-and-reachability) | `show traceroute <dest>` or `monitor traceroute <dest>` |
+| [BGP session flapping](#2-bgp-session-flapping) | `show system kernel-log \| limit level warning \| first 50` |
+| [High CPU](#5-high-cpu-usage) | `show system profile cpu duration 10s \| summary` |
+| [Lock or channel contention](#heap-allocation-mutex-and-block-profiles) | `show system profile mutex \| summary` or `show system profile block \| summary` |
+| [Memory leak](#6-memory-leak-high-memory) | `show system profile heap \| summary` |
+| [FD exhaustion](#7-file-descriptor-exhaustion) | `show system file-descriptors \| summary` |
+| [Goroutine leak](#8-goroutine-leak) | `show system goroutines \| limit mode summary` |
+| [Daemon stall or hung command](#daemon-watchdog-and-hung-command-handlers) | `show system watchdog` |
+| [Execution trace window](#flight-recorder) | `show system trace` |
+| [Reload history and correlation](#reload-history-and-operation-correlation) | `show system reload \| history` |
+| [Dataplane drift](#dataplane-drift) | `show system drift` |
+| [Firewall packet decision](#firewall-decision-trace) | `show firewall trace table <name> ...` |
+| [Malformed wire frames](#bad-packet-reproducers) | `show system bad-packets` |
+| [DNS failure](#12-dns-resolution-failure) | `show dns lookup <name> type A` |
+| [Latency or reachability](#18-latency-and-reachability) | `monitor ping <target>` |
+| [Process killed](#9-process-killed-oom-signal) | Check the service log and `journalctl -k -b` on a systemd host |
+| [Route, link, or address changes](#2-bgp-session-flapping) | `monitor system netlink all` |
+| [Packet-level debugging](#live-packet-capture) | `show capture interface eth0 tcp port 179 format text \| first 10` |
+| [Config commits but does nothing](#13a-config-accepted-but-the-feature-does-nothing) | `ze doctor '\|' json` (look for `doctor-config-root-unclaimed`) |
+
+<!-- source: internal/component/bgp/plugins/cmd/policy/handler.go -- handleShowPolicyChain -->
+<!-- source: internal/component/cmd/show/sockets_linux.go -- handleShowSystemSockets -->
+<!-- source: internal/plugins/diag/yang/ze-diag-cmd.yang -- diagnostic commands -->
+<!-- source: internal/core/privilege/membership.go -- ServiceUnit -->
 
 ## Failure Categories
 
 ### 1. BGP Session Won't Establish
 
-**Verify TCP connectivity:**
+Check the peer state and last error first. If the session is established,
+go to [missing routes](#3-bgp-routes-not-received).
+
+**Two-peer lab.** From a shell in the repository root, open the CLI on
+r1. If the login fails, check the [lab logs](quickstart.md#if-a-check-fails).
+
+```bash
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab
+```
+<!-- source: internal/component/cli/client/main.go -- runBGP -->
+<!-- source: examples/quickstart/r1.conf -- lab account and SSH endpoint -->
+
+**At the Ze prompt on r1**, check the state of r2.
 
 ```
-show tcp-check <peer-ip> 179
+show bgp peer | limit name r2 | vertical
 ```
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 
-If "refused": peer is not listening. If "timeout": firewall or routing issue.
+If the session is down, test the BGP listener on r2 from the same prompt.
+
+```
+show tcp-check 127.0.0.2 2179
+```
+<!-- source: examples/quickstart/r1.conf -- r2 connection -->
+<!-- source: examples/quickstart/r2.conf -- BGP listener -->
+<!-- source: internal/plugins/diag/cmd/tcp_check.go -- HandleTCPCheck -->
+
+**For another peer**, run these checks at the Ze prompt. Replace
+`<name>`, `<peer-ip>` and `<port>` with the peer name, remote address
+and configured BGP port.
+
+```
+show bgp peer
+show bgp peer | limit name <name> | vertical
+show tcp-check <peer-ip> <port>
+```
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
+<!-- source: internal/plugins/diag/cmd/tcp_check.go -- parseTCPCheckArgs -->
+
+Read the `error` field on failure. For `refused`, check the address and
+listener first. For `timeout`, check the route in both directions and
+the firewall rules. A `connected` result confirms TCP reachability only.
+Compare both peers' local and remote AS numbers and inspect the last BGP error.
+<!-- source: internal/plugins/diag/cmd/tcp_check.go -- HandleTCPCheck -->
 
 **Trace the path to the peer:**
 
@@ -48,13 +109,15 @@ If "refused": peer is not listening. If "timeout": firewall or routing issue.
 show traceroute <peer-ip>
 ```
 
-If hops stop before the peer, there is a routing or firewall issue at that hop.
+If hops stop before the peer, check the next link and return path.
+An intermediate router can forward traffic without replying to a probe.
 
 **Check sockets for existing connections:**
 
 ```
-show system sockets tcp state ESTABLISHED port 179
+show system sockets tcp state ESTABLISHED port <port>
 ```
+<!-- source: internal/component/cmd/show/sockets_linux.go -- handleShowSystemSockets -->
 
 **Check DNS resolution of peer hostname:**
 
@@ -66,14 +129,25 @@ show dns lookup <peer-hostname>
 
 ```
 show capture raw action start protocol bgp
-# Wait for connection attempt, then:
-show capture raw action dump protocol bgp
+```
+
+Wait for one connection attempt, then dump the capture and stop it. If the
+attempt never comes, stop the capture anyway.
+
+```
+show capture raw action dump protocol bgp format pcap
 show capture raw action stop protocol bgp
 ```
 <!-- source: internal/plugins/diag/yang/ze-diag-cmd.yang -- show/capture/raw -->
 <!-- source: internal/plugins/diag/cmd/capture_raw.go -- handleCaptureRaw, captureRawStart, captureRawDump -->
 
 ### 2. BGP Session Flapping
+
+Compare the times of BGP resets with link changes and BFD transitions.
+If the link drops first, restore the link before you change BGP timers.
+If the link stays up, inspect the peer's last error and [BFD session](bfd.md#troubleshoot-a-session).
+<!-- source: internal/plugins/host-cmd/cmd/show_kernel_log_linux.go -- handleShowSystemKernelLog -->
+<!-- source: internal/component/bfd/cmd/bfd.go -- handleShowBFD -->
 
 **Check kernel log for link events:**
 
@@ -97,6 +171,11 @@ show system sockets tcp port 179
 
 ```
 show capture raw action start protocol bgp
+```
+
+After one flap, or at the end of your observation window, run both commands.
+
+```
 show capture raw action dump protocol bgp format pcap
 show capture raw action stop protocol bgp
 ```
@@ -106,6 +185,11 @@ Start the capture before the next flap, then dump it while the ring is active.
 
 ```
 show capture raw action start protocol bfd
+```
+
+After the flap, dump the capture and stop it even if you saw no packets.
+
+```
 show capture raw action dump protocol bfd format pcap
 show capture raw action stop protocol bfd
 ```
@@ -115,7 +199,10 @@ unavailable, the start command reports why it could not start the capture.
 <!-- source: internal/plugins/diag/yang/ze-diag-cmd.yang -- show/capture/raw -->
 <!-- source: internal/plugins/diag/cmd/capture_raw.go -- captureRawStartRefusal, captureRawDump -->
 
-**Live packet capture on the interface (replaces tcpdump):**
+#### Live packet capture
+
+Replace `eth0` and `179` with the interface and TCP port used by the peer.
+Choose the text summary for a quick look or a timed capture for later analysis.
 
 ```
 show capture interface eth0 tcp port 179 format text | first 20
@@ -124,33 +211,141 @@ show capture interface eth0 tcp port 179 duration 10s format pcap
 
 ### 3. BGP Routes Not Received
 
+BGP session established but no routes? Check the address family and
+import policy, then look for the exact prefix you expect.
+
+**Two-peer lab.** If you are still in the host shell, open r1's CLI
+from the repository root.
+
+```bash
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab
 ```
-show bgp peer | limit name <name>
-show capture raw action start protocol bgp
-show capture raw action dump protocol bgp format json
+<!-- source: internal/component/cli/client/main.go -- runBGP -->
+<!-- source: examples/quickstart/r1.conf -- lab account and SSH endpoint -->
+
+**At the Ze prompt on r1**, check the session with r2 and the prefix
+that r2 advertises.
+
+```
+show bgp peer | limit name r2 | vertical
+show policy chain import | limit peer r2 | json
+show rib bgp | limit peer r2 | limit exact 198.51.100.0/24 | received
 ```
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
+<!-- source: internal/component/bgp/plugins/cmd/policy/handler.go -- handleShowPolicyChain -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/show_rib_provider.go -- ribProviderKeys, ribProviderViews -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- exactRead.read -->
 
-Check UPDATE messages in the capture for the expected NLRI.
+In the [original lab](quickstart.md#verify-a-session-and-received-routes),
+expect an established session, `ipv4/unicast`, an import policy that
+accepts the route and a row for `198.51.100.0/24`. If the session is up
+but the row is missing, check for a filter on r1 and
+[check what r2 advertises](#4-bgp-routes-not-advertised).
+<!-- source: examples/quickstart/r1.conf -- r2 family and import policy -->
+<!-- source: examples/quickstart/r2.conf -- advertised prefix -->
+
+**For another peer**, replace `transit-a` with its name at the Ze prompt.
+
+```
+show bgp peer | limit name transit-a | vertical
+show policy chain import | limit peer transit-a | json
+show rib bgp | limit peer transit-a | received | first 20
+```
+
+1. If the peer is down, [check the session](#1-bgp-session-wont-establish).
+   If the expected family is missing, configure that family on both ends.
+2. If you see `final-source: rfc8212`, the external peer has no explicit
+   import policy. [Configure and verify an import policy](bgp-policy.md#verify-policy)
+   for the prefixes you intend to accept. Check any existing filters before
+   changing the final action.
+3. The last command shows a sample. To check one prefix, use
+   `show rib bgp | limit peer transit-a | limit exact 198.51.100.0/24 | received`.
+   If Ze accepted the route but traffic fails, [check the kernel table](#11-kernel-route-missing).
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
+<!-- source: internal/component/bgp/plugins/cmd/policy/handler.go -- handleShowPolicyChain, toPolicyChain -->
+<!-- source: internal/component/bgp/reactor/rfc8212_warning.go -- RFC8212Absences -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- convertExactPrefix, receivedWalk -->
+
+If you retain routes before import, compare
+`show rib bgp | limit peer transit-a | pre-policy` with the received
+routes. A prefix present only before import points to local filtering.
+Otherwise check the remote router's exports. If no pre-policy data is
+available, an empty result cannot tell you what the peer sent.
+<!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- show -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/show_rib_provider.go -- ribProviderViews -->
+
+If you still need to see the UPDATE, start a capture before the next
+expected announcement.
+
+```
+show capture raw action start protocol bgp
+```
+
+After the announcement or a short observation window, dump and stop the
+capture. Stop it even if the dump fails.
+
+```
+show capture raw action dump protocol bgp format pcap
+show capture raw action stop protocol bgp
+```
+
+Decode the base64 value of `bgp-pcap` and inspect the UPDATE messages in
+a packet analyzer. Look for the expected prefix in the announcements or
+withdrawals. The JSON summary shows only time, direction and byte count.
+An unchanged route can predate the capture.
+<!-- source: internal/plugins/diag/cmd/capture_raw.go -- captureRawStart, captureRawDump, captureRawStop -->
 
 ### 4. BGP Routes Not Advertised
 
-```
-show bgp peer | limit name <name>
-```
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
+**Two-peer lab.** If r1 lacks `198.51.100.0/24`, check the sender, r2.
+Run these commands in a host shell from the repository root. Look for
+the prefix in the last result and compare it with
+[the received routes on r1](#3-bgp-routes-not-received).
 
-Check advertised route counts, filter configuration, and export policy.
+```bash
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2222 --user lab -c "show policy chain export | limit peer r1 | json"
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2222 --user lab -c "show rib bgp | limit peer r1 | advertised"
+```
+<!-- source: examples/quickstart/r2.conf -- SSH endpoint, export policy and prefix -->
+<!-- source: internal/component/cli/client/main.go -- runBGP -->
+<!-- source: internal/component/bgp/plugins/cmd/policy/handler.go -- handleShowPolicyChain -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- newOutboundSource -->
+<!-- source: internal/component/bgp/plugins/rib/rib_peer_name.go -- selectsDestination, selectsPeer -->
+
+**For another peer**, check the session, export policy and advertised
+routes at the sender's Ze prompt. Replace `transit-a` with the peer name.
+
+```
+show bgp peer | limit name transit-a | vertical
+show policy chain export | limit peer transit-a | json
+show rib bgp | limit peer transit-a | advertised | first 20
+```
+
+Check that the expected prefix is eligible for export and its family is
+negotiated. If `final-source` is `rfc8212` or `learned-export-policy`,
+[set an explicit export policy](bgp-policy.md#verify-policy) for the routes
+you intend to share. Verify the advertisement again. If Ze lists the
+prefix, check import policy on the receiving router. The sample above stops
+at 20 routes, so check the full result before ruling out a prefix.
+<!-- source: internal/component/bgp/plugins/cmd/policy/handler.go -- handleShowPolicyChain -->
+<!-- source: internal/component/bgp/reactor/policy_absence.go -- PolicyAbsences, learnedExportAbsences -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/show_rib_provider.go -- ribProviderViews -->
 
 ### 5. High CPU Usage
+
+Capture a short profile while CPU usage is high. Compare the top functions
+with a quiet period. If an optional workload dominates, reduce that load
+and repeat the measurement. If CPU stays high at idle, [report](#get-help)
+the repeated hot functions and the workload.
+<!-- source: internal/component/cmd/show/profile.go -- profileCPU -->
 
 **Capture CPU profile:**
 
 ```
-show system profile cpu duration 10s
+show system profile cpu duration 10s | summary
 ```
 
-Decode the base64 output with `go tool pprof`.
+See [CPU Profile](#cpu-profile) for the full profile.
 
 **Check goroutine distribution:**
 
@@ -158,7 +353,7 @@ Decode the base64 output with `go tool pprof`.
 show system goroutines | limit mode summary
 ```
 
-A large count in one state (e.g., "running") suggests a hot loop.
+Use the profile to identify busy functions. The number of running goroutines alone does not identify a hot loop.
 
 **Check system metrics:**
 
@@ -168,10 +363,16 @@ show system cpu
 
 ### 6. Memory Leak / High Memory
 
+Compare two samples under similar route and session loads. If the heap
+continues to grow after load drops, compare the largest allocations in
+both samples. Reduce the workload responsible and [report](#get-help)
+persistent growth with the sample times.
+<!-- source: internal/component/cmd/show/profile.go -- profileSnapshot -->
+
 **Capture heap profile:**
 
 ```
-show system profile heap
+show system profile heap | summary
 ```
 
 **Check process memory from the kernel's perspective:**
@@ -180,13 +381,17 @@ show system profile heap
 show system memory
 ```
 
-Compare VmRSS with Go's heap-in-use from `show runtime memory`:
+Compare the Linux resident size (`vm-rss-kb`, in KiB) with the Go heap
+(`heap-in-use`, in bytes).
 
 ```
 show runtime memory
 ```
 
-If VmRSS is much larger than heap-in-use, memory is held outside Go's heap (cgo, mmap).
+The two measurements cover different memory. Check stacks and other
+mappings before attributing the difference to a leak.
+<!-- source: internal/component/cmd/show/memory_map_linux.go -- parseProcSelfStatus -->
+<!-- source: internal/component/cmd/show/system.go -- handleShowSystemMemory -->
 
 **Check goroutines for leaks:**
 
@@ -203,7 +408,11 @@ show system goroutines | limit mode blocked
 show system file-descriptors | summary
 ```
 
-If total is close to soft-limit, the process is near exhaustion.
+If `total` approaches `soft-limit`, compare `by-type` across several
+samples. For example, if socket counts grow with new management sessions,
+close unused sessions and check whether the count falls. Report a
+descriptor type that keeps growing after its workload stops.
+<!-- source: internal/component/cmd/show/fd_linux.go -- handleShowSystemFD -->
 
 **Inspect individual FDs:**
 
@@ -227,7 +436,8 @@ show system sockets
 show system goroutines | limit mode summary
 ```
 
-Normal count depends on configuration. A steadily increasing count indicates a leak.
+Compare counts at the same load. A temporary increase during route churn
+can be normal. Repeat the check after the work finishes.
 
 **Find blocked goroutines:**
 
@@ -235,7 +445,11 @@ Normal count depends on configuration. A steadily increasing count indicates a l
 show system goroutines | limit mode blocked
 ```
 
-Large numbers stuck in "chan receive" or "select" with the same stack suggest leaked goroutines.
+Idle workers can wait in `chan receive` or `select`. Look for a group
+that grows each time you repeat one operation and never returns to its
+baseline. Stop repeating that operation and [report](#get-help) its
+steps and the common stack frames.
+<!-- source: internal/component/cmd/show/goroutines.go -- handleShowSystemGoroutines, goroutinesFiltered -->
 
 **Full stack dump for analysis:**
 
@@ -245,26 +459,42 @@ show system goroutines | limit mode full
 
 ### 9. Process Killed (OOM / Signal)
 
-**Check kernel log for OOM killer or signal events:**
+**Start on the host**, even if the service has restarted. On a systemd
+host, check the service exit status and compare the service and kernel
+logs for the same time. These commands show the current boot. For an
+incident in the previous boot, use `-b -1` in both journal commands.
+
+```bash
+systemctl status ze.service --no-pager
+journalctl -u ze.service -b -n 100 --no-pager
+journalctl -k -b --no-pager
+```
+<!-- source: internal/core/privilege/membership.go -- ServiceUnit -->
+
+For a foreground process, check its terminal or log file and the host
+kernel log. Look for "Out of memory" or "Killed process" messages that
+name Ze. A signal alone does not identify the cause. If Ze ran out of
+memory, free memory before you restart it.
+
+**If Ze is still down**, run `ze show crashes` on the affected host to
+look for [stored crash records](operations.md#crash-capture). If there
+is no record, keep the host logs. If Ze fails to start again, check the
+[first startup error](operations.md#daemon-wont-start).
+<!-- source: internal/plugins/crashes/register.go -- offlineShowCrashes -->
+
+**Once Ze answers**, check current memory use and recent errors at the
+Ze prompt. For an out-of-memory incident, [check memory growth](#6-memory-leak-high-memory).
 
 ```
 show system kernel-log | limit level err
-```
-
-Look for "Out of memory" or "Killed process" messages.
-
-**Check current memory state:**
-
-```
 show system memory
-```
-
-**Review warnings and errors:**
-
-```
 show warnings
 show errors
+show crashes
 ```
+<!-- source: internal/plugins/host-cmd/cmd/show_kernel_log_linux.go -- handleShowSystemKernelLog -->
+<!-- source: internal/component/cmd/show/memory_map_linux.go -- handleShowSystemMemoryMap -->
+<!-- source: internal/plugins/crashes/cmd/show.go -- handleShowCrashes -->
 
 ### 10. Interface Down / Link Flap
 
@@ -274,17 +504,33 @@ show system kernel-log | limit level warning
 monitor system netlink link
 ```
 
-`monitor system netlink link` streams live link state changes (up/down/create/delete). Press Esc to stop.
+Press Esc to stop the monitor. If the interface is disabled, check the
+intended configuration before enabling it. For repeated carrier changes
+on an enabled port, check the cable, optics and remote port. Verify the
+link stays up on both ends.
+<!-- source: internal/component/iface/cmd/monitor_netlink_linux.go -- streamNetlinkMonitor -->
+<!-- source: internal/component/iface/show_interface.go -- ShowInterfaceCommand -->
 
 ### 11. Kernel Route Missing
 
 ```
+show route lookup <destination-ip>
 show route
-show system sockets
+show system drift
 monitor system netlink route
 ```
 
-`monitor system netlink route` streams live kernel route changes to observe additions and deletions in real time.
+Check the matching prefix, next hop and outgoing interface. If another
+route wins, compare prefix lengths and route preference. If the intended
+route never appears, check next-hop reachability and [dataplane drift](#dataplane-drift).
+Correct the cause and repeat the lookup. The quickstart peers exchange
+routes only in the control plane, so their example prefixes do not need
+to appear in the kernel.
+<!-- source: internal/component/iface/cmd/show_route.go -- handleShowRoute -->
+<!-- source: internal/component/iface/cmd/show_route_lookup.go -- handleRouteLookup -->
+<!-- source: internal/component/iface/cmd/monitor_netlink_linux.go -- streamNetlinkMonitor -->
+<!-- source: internal/component/cmd/show/drift.go -- handleShowSystemDrift -->
+<!-- source: examples/quickstart/r1.conf -- control-plane lab -->
 
 ### 12. DNS Resolution Failure
 
@@ -301,9 +547,9 @@ show dns cache list | statistics
 show dns cache list
 ```
 
-High miss rate with low hit rate suggests upstream resolver issues. `list`
-shows all cached entries with remaining TTL, useful for spotting stale or
-unexpectedly short-lived records.
+Check the answer and remaining TTL against the expected record. Cache
+misses alone cannot distinguish a new name from an upstream failure.
+<!-- source: internal/component/resolve/cmd/show_dns.go -- handleDNSCacheList, getDNSCacheEntries -->
 
 **Inspect a specific cached name:**
 
@@ -311,11 +557,15 @@ unexpectedly short-lived records.
 show dns cache record | limit name <hostname>
 ```
 
-**Flush and start fresh:**
+If one cached answer is stale, clear that record and repeat the lookup.
+Reserve `clear dns cache all` for cases where you intend to flush all names.
 
 ```
-clear dns cache all
+clear dns cache record <hostname> type A
+show dns lookup <hostname> type A
 ```
+<!-- source: internal/component/resolve/cmd/clear_caches.go -- answerClear -->
+<!-- source: internal/component/resolve/cmd/show_dns.go -- handleDNSLookup -->
 
 **Verify socket connectivity to resolver:**
 
@@ -323,12 +573,36 @@ clear dns cache all
 show tcp-check <dns-server> 53
 ```
 
+If the connection fails, check the path and DNS access rules. A TCP
+connection by itself does not verify DNS over UDP. Confirm recovery by
+repeating the failed lookup.
+<!-- source: internal/plugins/diag/cmd/tcp_check.go -- HandleTCPCheck -->
+
 ### 13. Config Commit Failure
+
+In the same configuration session, inspect the candidate and validate
+it before trying again.
+
+```
+show | compare
+commit verify
+```
+
+Correct the path named in the refusal. If validation succeeds but the
+change fails to apply, use a separate operational session to identify
+the failing plugin and read its error.
 
 ```
 show errors
-show config diff
+show system reload | history | first 5
 ```
+
+Fix the reported dependency or configuration and run `commit verify`
+again. Review the [pending changes](config-editor.md#editor-commands)
+before you commit.
+<!-- source: internal/component/cli/model_commands_show.go -- Model.compareView -->
+<!-- source: internal/component/cli/model_commands_commit.go -- cmdCommitVerify -->
+<!-- source: internal/component/cmd/show/reload_history.go -- reloadHistoryData -->
 
 ### 13a. Config Accepted But The Feature Does Nothing
 
@@ -343,7 +617,10 @@ ze show diagnostic doctor-config-root-unclaimed
 ```
 
 `doctor-config-root-unclaimed` names the subtree. The usual cause is a plugin
-that is not in this binary or did not start; check with `ze plugin list`.
+that is not in this binary or did not start; check with `ze show plugin list`.
+If the owner is missing, use a build that includes it. If it failed to
+start, resolve its startup error and rerun the doctor check.
+<!-- source: internal/component/plugin/register.go -- dataPlugins, pluginRows -->
 
 <!-- source: internal/component/doctor/checks_config_claims.go -- checkConfigClaims -->
 
@@ -379,15 +656,45 @@ selector, or a VPP interface, when comparing it with the runtime result.
 ### 14. Plugin Crash / Restart Loop
 
 ```
+show system triage
 show errors | first 20
 show warnings
 show system goroutines | limit mode summary
 show system kernel-log | limit level err | first 20
 ```
 
+In the `plugins` section, identify the unhealthy plugin. Compare the first
+error with the last configuration change or upgrade. If a required file,
+dependency or permission is missing, restore it and check the plugin state
+again. For repeated crashes, preserve the first error and [get help](#get-help).
+<!-- source: internal/component/cmd/show/triage.go -- handleShowSystemTriage -->
+
 ### 15. CLI / SSH Unresponsive
 
-**If the daemon is reachable via another path (web, MCP):**
+Keep any working management session open. Note whether SSH refused the
+connection, timed out, or refused the login after it connected.
+
+**No other management session.** Use the host or appliance console.
+Check the [service status and startup log](operations.md#daemon-wont-start).
+If Ze is running, use `ss -ltnp` in a Linux host shell to look for the
+configured SSH address and port. If the listener is present, check the
+network path, firewall and [SSH source access lists](operations.md#ssh-source-access-lists).
+<!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- SSH listeners -->
+
+**Another management session works.** Run these commands in that session.
+
+```
+show system sockets tcp state listen
+show errors
+```
+
+For a missing listener, check that SSH is enabled on the address and port
+you used. For an authentication refusal, check the user, credentials and
+[SSH permissions](operator-access-rbac.md). For a stalled interactive
+session, check whether the daemon is running out of file descriptors.
+<!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- SSH listeners -->
+<!-- source: internal/component/cmd/show/sockets_linux.go -- handleShowSystemSockets -->
+<!-- source: internal/component/cmd/show/fd_linux.go -- handleShowSystemFD -->
 
 ```
 show system goroutines | limit mode blocked
@@ -395,26 +702,62 @@ show system sockets
 show system file-descriptors | summary
 ```
 
-Look for goroutines stuck in "semacquire" or "IO wait".
+If capacity is available, compare blocked stacks across samples. Check
+[daemon watchdog](#daemon-watchdog-and-hung-command-handlers) reports
+for hung commands.
+<!-- source: internal/component/cmd/show/watchdog.go -- handleShowSystemWatchdog -->
 
 ### 16. Web UI Unreachable
 
+Check the address and port you configured. The [web setup example](web-interface.md#starting-the-web-server)
+uses `ze start --web 8443`. A standalone `--web-only` server defaults to
+3443 and has no daemon for operational commands. In that case, check its
+startup output and the browser URL directly.
+<!-- source: cmd/ze/ze_core_start.go -- cmdStart, flagStartWebOnly -->
+
+For a running daemon, use a working CLI session. Replace 8443 with your
+port in both checks. Use the configured listener address in the TCP check.
+
 ```
-show tcp-check <router-ip> 3443
-show system sockets tcp port 3443
-show system goroutines | limit mode summary
+show system sockets tcp state listen port 8443
+show tcp-check <router-ip> 8443
 show errors
 ```
+
+- **No listener**. Check [web startup errors](web-interface.md#when-the-web-server-cannot-start).
+  Correct the listen address, port conflict or certificate error and
+  check the listener again.
+- **TCP connects locally but the browser times out**. The probe runs on
+  the router. Verify the client can reach that address. Check the route,
+  firewall and [service access rules](source-access-lists.md). A listener
+  on `127.0.0.1` accepts local connections only.
+- **The browser reaches TLS or the login page**. Check the certificate
+  name or [web authentication](web-interface.md#authentication) before
+  changing network settings. Retry the same URL from the affected client.
+<!-- source: internal/component/cmd/show/sockets_linux.go -- handleShowSystemSockets -->
+<!-- source: internal/plugins/diag/cmd/tcp_check.go -- HandleTCPCheck -->
+<!-- source: cmd/ze/hub/service_web.go -- startWebServer -->
+<!-- source: internal/component/web/auth.go -- authMiddleware -->
 
 ### 17. Telemetry / Metrics Gaps
 
 ```
+show metrics list
 show metrics | limit name ze_peer_state
 show system sockets
-show system profile cpu duration 5s
 ```
 
+Use the missing metric's name in place of the BGP example. If it is
+absent locally, check that the component is running and has an object
+to measure, such as a configured peer. If the value is present locally,
+check the collector's target address, port, credentials and most recent
+scrape error. Confirm that a fresh sample arrives after the fix.
+<!-- source: internal/component/bgp/reactor/reactor_metrics.go -- ze_peer_state -->
+<!-- source: internal/component/bgp/reactor/peer_stats.go -- updatePeerStateMetric -->
+
 ### 18. Latency and Reachability
+
+Choose one command at a time. Stop it before you try another.
 
 **Continuous ping to measure latency and loss:**
 
@@ -436,6 +779,14 @@ mtr-style display with per-hop loss and latency statistics. `| log | origin`
 appends one line per round and annotates hops with ASN names, useful for
 identifying which network a path change occurs in. `| log | resolve` adds
 reverse DNS hostnames instead.
+
+Check whether the loss persists to the destination. A single intermediate
+hop that seldom replies while later hops respond does not prove a forwarding
+fault. If the destination is affected too, inspect the first link where
+loss persists and compare the return path. Repeat the same probes after
+the repair.
+<!-- source: internal/component/cli/model_traceroute.go -- traceroute monitor model -->
+<!-- source: internal/component/cli/model_ping.go -- ping monitor model -->
 
 <!-- terminal-demo: traceroute -->
 
@@ -589,20 +940,56 @@ Network-input task boundaries use `taskguard` so a Ze defect ends only the affec
 
 ## Support Archive
 
-`request support archive` collects diagnostic data into one `tar.gz` bundle without external shell tools. It runs 20 static modules plus 10 live runtime modules (`log-ring`, `report`, `health`, `watchdog`, `bad-packets`, `drift`, `goroutines`, `event-ring`, `plugins`, and `reload-history`).
+Collect an archive only if the [report](#get-help) needs more evidence.
+`request support archive` collects diagnostic data into one `tar.gz` file.
+From a host shell, list the modules available in your build first.
 
+```bash
+ze request support archive --list-modules
 ```
-ze request support archive
-ze request support archive --module config,routes,log-ring,watchdog
-ze request support archive --exclude crashes
-ze request support archive --since 1h
-```
+
+Keep the archive private. A bundle can contain configuration, addresses,
+logs and packet data even with default secret redaction.
+<!-- source: internal/component/support/support.go -- Answer, parseArchiveRequest -->
+<!-- source: internal/plugins/support/register.go -- init -->
+
+Choose one command for the evidence you need.
+
+| Scope | Host shell command |
+|-------|--------------------|
+| Specific modules | `ze request support archive --module config,routes,log-ring,watchdog` |
+| Last hour of logs, plus other diagnostics | `ze request support archive --since 1h` |
+| Everything except crashes | `ze request support archive --exclude crashes` |
+| All available modules | `ze request support archive` |
+<!-- source: internal/component/support/support.go -- Answer, parseArchiveRequest -->
 
 When run locally, the command writes the archive to disk and reports `archive-path`. When run over a remote surface (SSH, MCP, REST, or gRPC), the daemon stores the archive in its database and returns `archive-key`. Retrieve the stored archive with `show data cat | limit key <key>`.
 <!-- source: internal/component/support/register.go -- init -->
 <!-- source: internal/component/support/runtime_collectors.go -- collectLogRing, collectReport, collectHealth, collectWatchdog, collectBadPackets, collectDrift, collectGoroutines -->
 <!-- source: internal/component/plugin/server/support_modules.go -- registerSupportModules -->
 <!-- source: internal/plugins/support/register.go -- init -->
+
+## Get help
+
+For help interpreting a result, [ask on Discord](https://discord.gg/T8s7CjPDne).
+For a reproducible bug, [open a GitHub issue](https://github.com/ze-software/ze/issues).
+If you suspect a vulnerability, use the [private reporting instructions](../../SECURITY.md)
+before sharing details. See [Help and reporting](../../website/faq/faq.md#help)
+for the available channels.
+<!-- source: website/faq/faq.md -- help -->
+<!-- source: SECURITY.md -- vulnerability reporting -->
+
+Start with a short report that another engineer can reproduce.
+
+- Give the output of `ze version`, the platform, and how you installed Ze.
+- Describe the intended result, the actual symptom and when it first appeared.
+  Include the time zone and any recent configuration change.
+- Give the smallest steps that reproduce the problem, the exact error,
+  and the checks you tried. Include only the relevant sanitized lines.
+- Replace identifying addresses, names and prefixes consistently. Remove
+  credentials, tokens, private keys and customer information. Do not post
+  a raw archive, packet capture or configuration. If more evidence is
+  needed, agree on a private transfer with the maintainer first.
 
 ## Profiling Workflow
 

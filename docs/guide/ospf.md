@@ -7,6 +7,21 @@ Ze includes an experimental native OSPF engine under the `ospf` config root. The
 <!-- source: internal/plugins/ospf/afstrategy_v6.go -- v6Strategy -->
 <!-- source: internal/plugins/ospf/v3/transport/transport.go -- Transport -->
 
+## Check a lab adjacency
+
+Use two routers on a dedicated link. Give them distinct router IDs, put both
+ends in the same area and choose the same [point-to-point network type](#interface-network-types).
+For IPv4, check `show ospf interface` on both ends, then run
+[`show ospf neighbor`](#operational-commands) at the Ze prompt. Expect the
+other router's ID in Full state on that link.
+
+If there is no neighbor, check the [link state](production-diagnostics.md#10-interface-down-link-flap),
+area and hello timers on both ends. To finish, remove the lab interface from
+OSPF on both routers or [restore their previous configurations](config-editor.md#rollback).
+Check that the lab neighbor disappears.
+
+## How OSPF selects routes
+
 SPF builds one graph per area from Router-LSAs and Network-LSAs, enforces the RFC 2328 two-way check, derives next-hops from Router-LSA link data, merges equal-cost next-hops, and inserts one `locrib.Path` per next-hop, which the Loc-RIB ranks at the OSPF distance `rib { distance { ospf } }` declares (default 110). The kernel FIB path is Loc-RIB -> sysrib -> fibkernel, not redistribution events.
 <!-- source: internal/plugins/ospf/spf/graph.go -- BuildGraph -->
 <!-- source: internal/plugins/ospf/spf/spf.go -- Compute -->

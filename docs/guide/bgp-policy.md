@@ -2,6 +2,107 @@
 
 Ze applies ordered import and export filter chains to BGP updates. Define named policy objects once, attach them globally, to a group, or to one peer, then verify both accepted routes and the routes sent onward.
 
+## Reject one prefix on r1
+
+Start the [local two-peer lab](quickstart.md#local-two-peer-lab) if needed.
+[Check both routes](quickstart.md#verify-a-session-and-received-routes) before
+you change anything. Keep that shell open for the checks. Use terminal 3
+if you started the peers by hand from the homepage.
+<!-- source: internal/le/site/homebody.go -- homeTemplate -->
+
+In the **original shell**, record three counters for r2 on r1.
+Look for `updates-received`, `connections-established` and `connections-dropped`.
+
+```bash
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp peer | limit name r2 | json"
+```
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- buildPeerRow, addSummarySessionFields -->
+
+Open a **new terminal** in the repository root for the r1 editor.
+
+```bash
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab
+```
+<!-- source: internal/component/cli/client/main.go -- runInteractiveSession -->
+
+At the Ze prompt, enter `configure`. Add a rule that denies exactly
+`198.51.100.0/24`, the prefix that r2 advertises.
+
+```ze
+set policy statement lab-in rule block-r2 when prefix 198.51.100.0/24 le 24
+set policy statement lab-in rule block-r2 action deny
+```
+<!-- source: examples/quickstart/r2.conf -- advertised prefix -->
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- statement rule when prefix, action -->
+<!-- source: internal/component/bgp/policychain/statement.go -- runStatementDirect -->
+
+In the **r1 editor**, enter `set bgp filter import filters lab-in`.
+This attaches the rule to the lab's existing import policy. Leave
+`final accept` in place for other prefixes. Run `show | compare`.
+If the only changes are the statement and its attachment, enter
+`commit now`. Wait for the commit to succeed. Keep the editor open.
+<!-- source: examples/quickstart/r1.conf -- global import policy -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- filter-policy -->
+<!-- source: internal/component/cli/model_commands_edit.go -- cmdSet -->
+<!-- source: internal/component/cli/model_commands_commit.go -- cmdCommitRequest -->
+<!-- source: internal/component/cli/model_commands_show.go -- compareView -->
+
+### Send the route again
+
+The import rule applies to the next update. In the **original shell**,
+ask r2 (port 2222) to send its IPv4 routes to r1 again.
+The address in the command is r1's BGP address.
+
+```bash
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2222 --user lab -c "clear bgp rib out 127.0.0.1 family ipv4/unicast"
+```
+<!-- source: examples/quickstart/r2.conf -- management port and remote address -->
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- outboundResend, clearOutFamilyArg -->
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh.go -- requestLocalRefresh -->
+
+Compare the session and the two routing tables in the original shell.
+Repeat the checks if the update has not yet arrived.
+
+```bash
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp peer | limit name r2 | json"
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show rib bgp | received"
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2222 --user lab -c "show rib bgp | received"
+```
+<!-- source: internal/component/bgp/plugins/cmd/rib/show_rib_provider.go -- ribProviderViews -->
+
+Look for a higher `updates-received` count on r1. The session stays
+established and both connection counters stay unchanged.
+With the rule in place, `198.51.100.0/24` disappears from r1's received
+routes. On r2, `192.0.2.0/24` remains. If the result differs, check
+[the import policy on r1](production-diagnostics.md#3-bgp-routes-not-received).
+<!-- source: internal/component/bgp/reactor/peer_settings_apply.go -- hotSwappableSettings, peerSettingsSwapPlan -->
+<!-- source: internal/component/bgp/reactor/reactor_notify.go -- notifyOneMessage, enqueueFilteredIngress -->
+<!-- source: examples/quickstart/r1.conf -- advertised prefix -->
+
+### Restore the import policy
+
+In the **r1 editor**, remove the lab's only import filter and its statement.
+Use these commands only on the original lab configuration.
+
+```console
+delete bgp filter import filters
+delete policy statement lab-in
+show | compare
+```
+<!-- source: internal/component/cli/model_commands_edit.go -- cmdDelete -->
+
+Check that the changes reverse the first edit. Enter `commit now`.
+After the commit succeeds, [send the route again](#send-the-route-again).
+Repeat the three checks. The route `198.51.100.0/24` must return on r1.
+The route on r2 and the connection counters must stay unchanged.
+<!-- source: internal/component/bgp/reactor/filter_ordered.go -- runIngressPolicyChainMeta -->
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- outboundResend -->
+
+Enter `exit` to leave the editor and `exit` again to close the CLI.
+Next, [stop and restore the BGP session](bgp-peering.md#stop-and-restore-the-lab-session)
+or [stop both daemons](quickstart.md#stop-and-keep-or-remove-the-lab).
+<!-- source: internal/component/cli/model_keys.go -- handleEnter, exitSession -->
+
 ## Policy model
 
 Policy has two parts:
@@ -585,7 +686,7 @@ Ze ships filters for:
 - RPKI and IRR validation;
 - RFC 4271 AS loop and RFC 4456 cluster-list loop detection.
 
-The [plugin guide](plugins.md) documents the registered filter types and their current configuration. The generated [plugin catalogue](https://ze-software.net/reference/plugins/) shows which plugin owns each filter.
+The [plugin guide](plugins.md) documents the registered filter types and their current configuration. The generated [plugin catalogue](https://ze-software.net/release/master/reference/plugins/) shows which plugin owns each filter.
 
 ### Removing an address family
 
@@ -1012,6 +1113,9 @@ Use named destinations and specify the source protocols deliberately. Avoid broa
 See [Route filters and redistribution](redistribution.md) for the current chain rules and configuration syntax.
 
 ## Verify policy
+
+For r1 and r2, use the [lab checks before and after a policy change](#reject-one-prefix-on-r1).
+The examples here use transit peers.
 
 `show policy chain [import|export] | limit peer <selector>` reports each effective direction as an object containing
 `filters` and `final`, including a configured direction with no filters.

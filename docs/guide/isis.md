@@ -19,6 +19,19 @@ user-facing behaviour; the wire format is documented in
 <!-- source: internal/plugins/isis/circuits.go -- interfaceIPv4/interfaceIPv6LinkLocal via iface.Addresses -->
 <!-- source: internal/plugins/isis/transport/backend_linux.go -- resolveInterface via iface.Resolve -->
 
+## Check a lab adjacency
+
+Connect two routers on the same Layer 2 link. Use distinct system IDs, a
+common level and, for Level 1, the same area. Check that the lab interface
+is active on each router with `show isis interface`. At the Ze prompt, run
+[`show isis neighbor`](#observing-and-clearing-is-is) and look for the other
+system ID in Up state on the expected interface and level.
+
+If the peer is missing, check the interface name, passive setting and
+[authentication](#authentication) on both ends. Remove the lab interface from
+IS-IS on both routers or [restore their previous configurations](config-editor.md#rollback).
+Run the neighbor check again to confirm the lab adjacency is gone.
+
 ## Routing capabilities
 
 The instance `level` limits every interface, including passive interfaces. With

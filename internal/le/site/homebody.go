@@ -175,7 +175,7 @@ const homeTemplate = `        <div class="site-home">
                 <div class="opening-message">
                     <a class="anniversary-link" href="#one-year"><span aria-hidden="true">✦</span> Celebrating one year of Ze <span aria-hidden="true">↓</span></a>
                     <h1 id="hero-title" class="hero-start-title">A single binary.<br /> Turn any Linux server<br /> <em>into a powerful router.</em></h1>
-                    <p class="home-lead">Ze brings BGP, OSPF, IS-IS, firewalling and network services into one binary. Manage them all through the same configuration and CLI.</p>
+                    <p class="home-lead">Ze is a pre-release network OS. Use one CLI to configure BGP, OSPF, IS-IS, firewall rules and network services. <a href="reference/feature-status/">Check feature limits and test coverage</a></p>
                     <p class="hero-start-points" aria-label="Key capabilities">
                         <span>Self-contained</span>
                         <span>YANG-defined configuration</span>
@@ -206,7 +206,7 @@ const homeTemplate = `        <div class="site-home">
                                 <h2>Run BGP at the edge and OSPF or IS-IS in the core.</h2>
                                 <div class="protocol-answer">
                                     <p>Exchange routes with neighbors over eBGP and share them inside your network over iBGP.</p>
-                                    <p>Use IS-IS for IPv4 and IPv6, or try Ze’s experimental OSPFv2 for IPv4 and OSPFv3 for IPv6.</p>
+                                    <p>Try IS-IS for IPv4 and IPv6, or OSPFv2 for IPv4 and OSPFv3 for IPv6. Both IS-IS and OSPF are experimental. <a href="compare/igp/">Compare coverage</a>.</p>
                                     <p>Send route updates and peer events to a BMP collector, or use Ze to collect them from other routers.</p>
                                 </div>
                                 <div class="protocol-links"><a href="guides/bgp-peering/">BGP peering <span aria-hidden="true">↗</span></a><a href="guides/bmp/">BMP <span aria-hidden="true">↗</span></a><a href="guides/ospf/">OSPF <span aria-hidden="true">↗</span></a><a href="guides/isis/">IS-IS <span aria-hidden="true">↗</span></a></div>
@@ -250,7 +250,7 @@ const homeTemplate = `        <div class="site-home">
                                 <div class="protocol-answer">
                                     <p>Give Ze a customer’s ASN. Ze can look up the AS-SET in PeeringDB and refresh its prefixes from the Internet Routing Registry.</p>
                                     <p>Use the same list to <a href="guides/irr-filtering/">reject unlisted routes</a> and <a href="guides/firewall/#per-interface-source-validation">drop packets with unlisted source addresses</a> on the customer’s interface.</p>
-                                    <p>Write a filter in any language to accept, reject or modify routes.</p>
+                                    <p><a href="developers/plugins/handlers/#route-filters">Write a filter</a> in any language to accept, reject or modify routes.</p>
                                 </div>
                                 <div class="protocol-links"><a href="guides/bgp-policy/">BGP policy <span aria-hidden="true">↗</span></a><a href="developers/plugins/protocol/">Plugin protocol <span aria-hidden="true">↗</span></a></div>
                             </div>
@@ -509,8 +509,8 @@ const homeTemplate = `        <div class="site-home">
                             <path class="status" d="m172 72 4 4 7-8"/>
                             <path d="M181 9q0 14 14 14-14 0-14 14 0-14-14-14 14 0 14-14Z"/>
                         </svg>
-                        <h3><a href="features/mcp-integration/">Automate <span aria-hidden="true">↗</span></a></h3>
-                        <p>An AI assistant can use <abbr title="Model Context Protocol">MCP</abbr> to troubleshoot network problems and, with write access, configure Ze.</p>
+                        <h3><a href="guides/mcp/overview/">Automate <span aria-hidden="true">↗</span></a></h3>
+                        <p>Connect your AI client to Ze over <abbr title="Model Context Protocol">MCP</abbr>. On an air-gapped router, use the <a href="guides/ssh-ai-assistant/">SSH AI assistant</a> through your laptop.</p>
                     </article>
                     <article>
                         <svg viewBox="0 0 240 118" aria-hidden="true">
@@ -664,7 +664,7 @@ const homeTemplate = `        <div class="site-home">
                                     <p>Ze is a self-contained, scriptable OpenNOS and a platform for immutable services.</p>
                                 </div>
                                 <div>
-                                    <p class="hero-intro">Ze is built on a <a href="architecture/">configuration and plugin engine</a>, with <a href="reference/plugins/">pre-installed plugins</a> for <a href="guides/bgp-peering/">BGP</a>, <a href="guides/ospf/">OSPF</a>, <a href="guides/isis/">IS-IS</a>, <a href="guides/ipsec/">VPNs</a>, <a href="features/interfaces/">interfaces</a>, <a href="features/dns-resolver/">DNS</a>, <a href="reference/plugins/dhcpserver/">DHCP</a> and <a href="features/">other network functions</a>. Its single <a href="reference/configuration/">YANG-defined configuration</a> can be managed through Ze’s own <a href="features/cli-commands/">SSH server, CLI</a>, <a href="features/web-interface/">web interface</a>, <a href="features/mcp-integration/">MCP</a> and <a href="features/api-commands/">APIs</a>. You can <a href="developers/plugins/">develop your own plugins in any programming language</a> and run Ze as a <a href="guides/ubuntu-build-install/">Linux daemon</a> or an <a href="guides/appliance/">immutable OS</a>.</p>
+                                    <p class="hero-intro">Ze is built on a <a href="architecture/">configuration and plugin engine</a>, with <a href="reference/plugins/">pre-installed plugins</a> for <a href="guides/bgp-peering/">BGP</a>, <a href="guides/ospf/">OSPF</a>, <a href="guides/isis/">IS-IS</a>, <a href="guides/ipsec/">VPNs</a>, <a href="features/interfaces/">interfaces</a>, <a href="features/dns-resolver/">DNS</a>, <a href="reference/plugins/dhcpserver/">DHCP</a> and <a href="features/">other network functions</a>. Its single <a href="reference/configuration/">YANG-defined configuration</a> can be managed through Ze’s own <a href="features/cli-commands/">SSH server, CLI</a>, <a href="features/web-interface/">web interface</a>, <a href="guides/mcp/overview/">MCP</a> and <a href="features/api-commands/">APIs</a>. You can <a href="developers/plugins/">develop your own plugins in any programming language</a> and run Ze as a <a href="guides/ubuntu-build-install/">Linux daemon</a> or an <a href="guides/appliance/">immutable OS</a>.</p>
                                     <p class="hero-project-intro"><a href="project/why-ze/">Why Ze exists →</a> · Ask questions and follow development on <a href="https://discord.gg/T8s7CjPDne" target="_blank" rel="noopener">Discord</a>.</p>
                                 </div>
                             </section>
@@ -763,8 +763,9 @@ const homeTemplate = `        <div class="site-home">
                     <span class="cat">ExaBGP</span>
                     <h3><a href="features/exabgp-compatibility/">ExaBGP on steroids</a></h3>
                     <p>
-                        Used as a controller, Ze behaves like ExaBGP: your scripts run
-                        unchanged and the host's routing table is left alone. Its native
+                        Used as a controller, Ze leaves the host's routing table alone.
+                        The <a href="use-cases/exabgp-migration/#plugin-compatibility-bridge">ExaBGP compatibility bridge</a>
+                        lets you keep your existing scripts. Its native
                         API offers much more: a program written in any language can
                         filter each route (accept, reject or rewrite it), add its own
                         commands and YANG configuration, and report problems through
@@ -816,21 +817,22 @@ const homeTemplate = `        <div class="site-home">
                             <h3 class="terminal-title">By hand</h3>
                         </div>
                         <div class="terminal-body">
-                            <pre><code><span class="term-comment"># build from source</span>
-<span class="term-prompt">$</span> <span class="term-cmd">git clone</span> https://github.com/ze-software/ze.git
-<span class="term-prompt">$</span> <span class="term-cmd">cd</span> ze &amp;&amp; ./ze version
-
-<span class="term-comment"># copy the supplied local lab configuration</span>
-<span class="term-prompt">$</span> mkdir -p lab/r1 lab/r2
-<span class="term-prompt">$</span> cp examples/quickstart/r1.conf lab/r1/ze.conf
-<span class="term-prompt">$</span> cp examples/quickstart/r2.conf lab/r2/ze.conf
-
-<span class="term-comment"># one peer in each terminal</span>
-<span class="term-prompt">$</span> ./ze <span class="term-cmd">start</span> lab/r1/ze.conf
-<span class="term-prompt">$</span> ./ze <span class="term-cmd">start</span> lab/r2/ze.conf
-
-<span class="term-comment"># inspect received routes from a third terminal</span>
-<span class="term-prompt">$</span> ZE_SSH_PASSWORD=lab ./ze <span class="term-cmd">cli</span> --remote 127.0.0.1:2221 --user lab -c "show rib bgp | received"</code></pre>
+                            <pre><code><span class="term-comment"># Terminal 1 · Build Ze and start the first peer</span>
+<span class="term-prompt">$</span> <span class="term-cmd">git clone</span> https://github.com/ze-software/ze.git &amp;&amp;
+  cd ze &amp;&amp; ./ze version &amp;&amp;
+  mkdir -p lab/r1 lab/r2 &amp;&amp;
+  cp examples/quickstart/r1.conf lab/r1/ze.conf &amp;&amp;
+  cp examples/quickstart/r2.conf lab/r2/ze.conf &amp;&amp;
+  ./ze <span class="term-cmd">start</span> lab/r1/ze.conf</code></pre>
+                            <pre><code><span class="term-comment"># Terminal 2 · Open the directory where you ran git clone</span>
+<span class="term-prompt">$</span> cd ze &amp;&amp; ./ze <span class="term-cmd">start</span> lab/r2/ze.conf</code></pre>
+                            <pre><code><span class="term-comment"># Terminal 3 · Start in the same parent directory</span>
+<span class="term-prompt">$</span> cd ze
+<span class="term-prompt">$</span> ZE_SSH_PASSWORD=lab ./ze <span class="term-cmd">cli</span> --remote 127.0.0.1:2221 --user lab -c "show rib bgp | received"
+<span class="term-comment"># Look for 198.51.100.0/24 from the second peer.</span>
+<span class="term-prompt">$</span> ZE_SSH_PASSWORD=lab ./ze <span class="term-cmd">cli</span> --remote 127.0.0.1:2222 --user lab -c "show rib bgp | received"
+<span class="term-comment"># Look for 192.0.2.0/24 from the first peer.
+# Press Ctrl+C in terminals 1 and 2 to stop both peers.</span></code></pre>
                         </div>
                     </div>
                     <div class="terminal" aria-label="AI setup and lab prompt">

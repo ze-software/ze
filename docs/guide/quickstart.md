@@ -6,14 +6,164 @@ router or development test peer. Ze is pre-release software; use an isolated lab
 <!-- source: examples/quickstart/r1.conf -- local lab endpoints and originated prefix -->
 <!-- source: examples/quickstart/r2.conf -- local lab endpoints and originated prefix -->
 
+**Already running the homepage lab by hand?** Keep terminals 1 and 2 open.
+Use terminal 3 for the [session and route checks](#verify-a-session-and-received-routes).
+Both procedures use the same ports. Start only one copy of the lab.
+<!-- source: internal/le/site/homebody.go -- homeTemplate -->
+
 To run Ze as a service, in a container or as an appliance instead, see
 [Choose a deployment path](ze-install.md#choose-a-deployment-path).
+
+## Build (from source)
+
+Use a Linux lab host with Git and Go installed. See the [Ubuntu build
+prerequisites](ubuntu-build-install.md#1-install-build-tools) if you need them.
+Keep this shell open for the whole lab. If you already have the source, start
+in the repository root and run only `./ze version`.
+<!-- source: ze -- first-build bootstrap -->
+
+```bash
+git clone https://github.com/ze-software/ze.git
+cd ze
+./ze version
+```
+
+The Go version in `go.mod` is the supported toolchain;
+the launcher selects that version and builds `bin/ze` with Ze's patched standard
+library when the binary is absent. A first build takes longer than starting an
+existing binary. Windows is not a supported runtime platform.
+<!-- source: ze -- first-build bootstrap -->
+<!-- source: launcher-lib -- launcher_build: toolchain pin and patched GOROOT -->
+<!-- source: go.mod -- Go version -->
+
+## Local two-peer lab
+
+The files `examples/quickstart/r1.conf` and `r2.conf` declare both ends of the
+session, explicit import/export policy, and a BGP RIB. Each announces one prefix:
+`192.0.2.0/24` from r1 and `198.51.100.0/24` from r2. SSH listens on
+`127.0.0.1:2221` and `127.0.0.1:2222`. Both peers use AS 65001 for iBGP.
+The BGP transport uses `127.0.0.1:1179` and `127.0.0.2:2179`; advertised
+next hops are the documentation addresses `192.0.2.1` and `192.0.2.2`.
+These next hops support route inspection in this control-plane lab; they do
+not establish forwarding connectivity.
+<!-- source: examples/quickstart/r1.conf -- r1 endpoints, policy and update -->
+<!-- source: examples/quickstart/r2.conf -- r2 endpoints, policy and update -->
+
+These files contain the known lab username and password `lab` / `lab`. They bind
+management to loopback and disable resolver file output. Do not use these
+credentials on a production system.
+Explicit-file startup creates the private store beside each file, so each peer
+must have its own directory. No `ze init` step is needed for this configured-user
+lab; the later initialization section covers a real installation.
+<!-- source: examples/quickstart/r1.conf -- lab authentication, management binding and disabled resolver output -->
+<!-- source: cmd/ze/ze_core_start.go -- explicit configuration path -->
+
+On Linux, both loopback addresses are available. On macOS, add the second
+address once before starting the peers: `sudo ifconfig lo0 alias 127.0.0.2`.
+<!-- source: internal/le/setup/system.go -- loopbackAddArgv -->
+
+From the repository root, check both configurations and start the peers in
+the background. Keep the same shell so you can stop both peers by process ID.
+
+```bash
+mkdir -p tmp
+ZE_LAB_DIR="$(mktemp -d "$PWD/tmp/quickstart.XXXXXX")"
+mkdir "$ZE_LAB_DIR/r1" "$ZE_LAB_DIR/r2"
+cp examples/quickstart/r1.conf "$ZE_LAB_DIR/r1/ze.conf"
+cp examples/quickstart/r2.conf "$ZE_LAB_DIR/r2/ze.conf"
+./ze config validate "$ZE_LAB_DIR/r1/ze.conf"
+./ze config validate "$ZE_LAB_DIR/r2/ze.conf"
+
+./ze start "$ZE_LAB_DIR/r1/ze.conf" >"$ZE_LAB_DIR/r1.log" 2>&1 &
+R1_PID=$!
+./ze start "$ZE_LAB_DIR/r2/ze.conf" >"$ZE_LAB_DIR/r2.log" 2>&1 &
+R2_PID=$!
+```
+<!-- source: examples/quickstart/r1.conf -- first peer configuration -->
+<!-- source: examples/quickstart/r2.conf -- second peer configuration -->
+<!-- source: internal/component/config/cli/cmd_validate.go -- cmdValidate -->
+
+### Verify a session and received routes
+
+Run these commands from the repository root. Use terminal 3 for the
+homepage procedure or the shell that started the [background jobs](#local-two-peer-lab).
+Port 2221 connects to r1 and port 2222 connects to r2.
+<!-- source: internal/le/site/homebody.go -- homeTemplate -->
+<!-- source: examples/quickstart/r1.conf -- management port -->
+<!-- source: examples/quickstart/r2.conf -- management port -->
+
+```bash
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp peer"
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show rib bgp | received"
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2222 --user lab -c "show rib bgp | received"
+```
+<!-- source: internal/component/cli/client/main.go -- remote SSH command execution -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/show_rib_provider.go -- ribProvider -->
+
+Look for an established session with r2. In the received routes, look for
+`198.51.100.0/24` on r1 and `192.0.2.0/24` on r2. This confirms BGP route
+exchange. Packet forwarding needs a separate test.
+<!-- source: examples/quickstart/r1.conf -- r1 advertised documentation prefix -->
+<!-- source: examples/quickstart/r2.conf -- r2 advertised documentation prefix -->
+
+### If a check fails
+
+If SSH cannot connect, check the startup messages for the corresponding
+port. For the homepage procedure, read terminal 1 for r1 and terminal 2 for r2.
+Only the background procedure writes these log files. Retry the checks
+once both listeners are ready.
+<!-- source: internal/le/site/homebody.go -- homeTemplate -->
+
+```bash
+tail -n 20 "$ZE_LAB_DIR/r1.log" "$ZE_LAB_DIR/r2.log"
+```
+<!-- source: examples/quickstart/r1.conf -- r1 peer and import policy -->
+<!-- source: examples/quickstart/r2.conf -- r2 peer and import policy -->
+
+If SSH answers but the session stays down, check
+[the BGP connection to r2](production-diagnostics.md#1-bgp-session-wont-establish).
+If the session is established but a prefix is missing, check
+[import on the receiver](production-diagnostics.md#3-bgp-routes-not-received)
+and [export on the sender](production-diagnostics.md#4-bgp-routes-not-advertised).
+
+### Try a policy change and a session failure
+
+Keep both daemons running for these optional exercises.
+
+1. [Reject one prefix on r1](bgp-policy.md#reject-one-prefix-on-r1).
+   Check that the session stays up, then restore the route.
+2. [Stop and restore the lab session](bgp-peering.md#stop-and-restore-the-lab-session).
+   Check the reason for the outage and verify both routes after recovery.
+
+### Stop and keep or remove the lab
+
+**Homepage procedure.** Press Ctrl+C in terminals 1 and 2.
+The lab copies and stores remain in `lab/r1` and `lab/r2`.
+<!-- source: internal/le/site/homebody.go -- homeTemplate -->
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+
+**Background procedure only.** Run this block in the shell that started the peers.
+
+```bash
+kill -TERM "$R1_PID" "$R2_PID"
+wait "$R1_PID" "$R2_PID"
+printf 'Lab files and stores: %s\n' "$ZE_LAB_DIR"
+```
+
+SIGTERM uses Ze's normal shutdown path. Keep the directory if you want to inspect
+the stores and logs or restart the lab. To discard this lab after both processes
+stop, remove the directory printed above. It contains only this run's copies.
+<!-- source: cmd/ze/hub/main.go -- daemon shutdown signal handling -->
+
+Next, [configure your own peer](#use-an-existing-router-as-the-peer),
+[test withdrawal and replay at an IXP route server](../../website/use-cases/route-server/index.md#verification),
+or review the [installation options](#install).
 
 ## Install
 
 > **Pre-release note:** Ze has not published any prebuilt packages or GitHub
 > Releases yet; official packages will be published starting with the first
-> release. Until then, [build from source](#build-from-source) below, or build
+> release. Until then, [build from source](#build-from-source) above, or build
 > your own local `.deb`, `.rpm`, tarball, and Homebrew formula from this
 > repository using `./le build release` (see
 > [docs/contributing/releasing.md](../contributing/releasing.md)).
@@ -31,16 +181,18 @@ Download `ze_<release>_<arch>.deb` (`amd64` or `arm64`) from the release page:
 ```bash
 sudo apt install ./ze_<release>_amd64.deb
 ze version
-sudo ze init
-sudo systemctl enable --now ze
+systemctl status ze.service
 ```
 
 The package creates a locked `ze` user and group, creates `/etc/ze` (mode
 `0700`, owned by `ze`), installs `/usr/bin/ze`, `/usr/lib/ze/<release>/ze`,
 `/usr/lib/systemd/system/ze.service`, and `/usr/share/ze/install-method`
-(`deb`), and leaves the service stopped until you run `ze init`. Future
+(`deb`), and runs `ze init --automatic` on a fresh install. It enables
+and starts `ze.service` when systemd and local policy permit. Future
 upgrades use `sudo apt install ./ze_<new>_<arch>.deb`; removing the package
 (`sudo apt remove ze`) keeps `/etc/ze` and the `ze` user intact.
+<!-- source: internal/le/build/release/scripts/postinstall.sh -- run_ze_init_automatic, policy_allows_start -->
+<!-- source: internal/le/build/release/packages.go -- WriteDebPackage -->
 
 ### Fedora and RPM-based Linux (`.rpm`)
 
@@ -51,14 +203,18 @@ Import the Ze release GPG signing key once, then install the signed `.rpm`
 sudo rpm --import https://ze-software.net/release/ze-release.asc
 sudo dnf install ./ze-<release>-1.x86_64.rpm
 ze version
-sudo ze init
-sudo systemctl enable --now ze
+systemctl status ze.service
 ```
 
 Fedora 45 and RPM 6.0 enforce package signature checks by default and refuse
 unsigned `.rpm` files. Package installation creates the locked `ze` account and
-`/etc/ze`, leaves `ze.service` stopped until `ze init`, and keeps `/etc/ze` on
-removal (`sudo dnf remove ze`).
+`/etc/ze`, runs `ze init --automatic` on a fresh install and applies the
+systemd preset. If the preset enables the service and policy permits startup,
+the installer starts it. Removal (`sudo dnf remove ze`) keeps `/etc/ze`.
+See [Linux packages](ze-install.md#linux-packages-deb-and-rpm) for service
+policy, readiness and upgrades.
+<!-- source: internal/le/build/release/scripts/postinstall.sh -- run_ze_init_automatic, policy_allows_start -->
+<!-- source: internal/le/build/release/packages.go -- WriteRPMPackage -->
 
 ### Linux and macOS tarball (direct versioned install)
 
@@ -118,22 +274,6 @@ it. Upgrade with `brew upgrade ze`.
 <!-- source: internal/core/paths/paths.go -- ConfigDirFromBinary, homebrewPrefix -->
 <!-- source: internal/le/site/build.go -- publishReleaseKey -->
 
-## Build (from source)
-
-```bash
-git clone https://github.com/ze-software/ze.git
-cd ze
-./ze version
-```
-
-Install Go and Git first. The Go version in `go.mod` is the supported toolchain;
-the launcher selects that version and builds `bin/ze` with Ze's patched standard
-library when the binary is absent. A first build takes longer than starting an
-existing binary. Windows is not a supported runtime platform.
-<!-- source: ze -- first-build bootstrap -->
-<!-- source: launcher-lib -- launcher_build: toolchain pin and patched GOROOT -->
-<!-- source: go.mod -- Go version -->
-
 ### Optional: install the built command on PATH
 
 From the same checkout, select the patched toolchain before using `go install`.
@@ -154,88 +294,13 @@ The remaining commands use `./ze` from the checkout. For a Linux service, follow
 [VM Appliance](appliance.md).
 <!-- source: ze -- checkout launcher and executable path -->
 
-## Local two-peer lab
-
-The files `examples/quickstart/r1.conf` and `r2.conf` declare both ends of the
-session, explicit import/export policy, and a BGP RIB. Each announces one prefix:
-`192.0.2.0/24` from r1 and `198.51.100.0/24` from r2. SSH listens on
-`127.0.0.1:2221` and `127.0.0.1:2222`. Both peers use AS 65001 for iBGP.
-The BGP transport uses `127.0.0.1:1179` and `127.0.0.2:2179`; advertised
-next hops are the documentation addresses `192.0.2.1` and `192.0.2.2`.
-These next hops support route inspection in this control-plane lab; they do
-not establish forwarding connectivity.
-<!-- source: examples/quickstart/r1.conf -- r1 endpoints, policy and update -->
-<!-- source: examples/quickstart/r2.conf -- r2 endpoints, policy and update -->
-
-These files contain the known lab username and password `lab` / `lab`. They bind
-management to loopback and disable resolver file output. Do not use these
-credentials on a production system.
-Explicit-file startup creates the private store beside each file, so each peer
-must have its own directory. No `ze init` step is needed for this configured-user
-lab; the later initialization section covers a real installation.
-<!-- source: examples/quickstart/r1.conf -- lab authentication, management binding and disabled resolver output -->
-<!-- source: cmd/ze/ze_core_start.go -- explicit configuration path -->
-
-Run the following from the repository root in one shell:
-
-```bash
-mkdir -p tmp
-ZE_LAB_DIR="$(mktemp -d "$PWD/tmp/quickstart.XXXXXX")"
-mkdir "$ZE_LAB_DIR/r1" "$ZE_LAB_DIR/r2"
-cp examples/quickstart/r1.conf "$ZE_LAB_DIR/r1/ze.conf"
-cp examples/quickstart/r2.conf "$ZE_LAB_DIR/r2/ze.conf"
-./ze config validate "$ZE_LAB_DIR/r1/ze.conf"
-./ze config validate "$ZE_LAB_DIR/r2/ze.conf"
-
-./ze start "$ZE_LAB_DIR/r1/ze.conf" >"$ZE_LAB_DIR/r1.log" 2>&1 &
-R1_PID=$!
-./ze start "$ZE_LAB_DIR/r2/ze.conf" >"$ZE_LAB_DIR/r2.log" 2>&1 &
-R2_PID=$!
-```
-<!-- source: examples/quickstart/r1.conf -- first peer configuration -->
-<!-- source: examples/quickstart/r2.conf -- second peer configuration -->
-<!-- source: internal/component/config/cli/cmd_validate.go -- cmdValidate -->
-
-On Linux, both loopback addresses are available. On macOS, add the second
-address once before starting the peers: `sudo ifconfig lo0 alias 127.0.0.2`.
-<!-- source: internal/le/setup/system.go -- loopbackAddArgv -->
-
-### Verify a session and received routes
-
-Run these commands in the same shell. If a listener is still starting, inspect
-the log files and retry the command after it is ready.
-
-```bash
-ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp peer"
-ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show rib bgp | received"
-ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2222 --user lab -c "show rib bgp | received"
-```
-<!-- source: internal/component/cli/client/main.go -- remote SSH command execution -->
-<!-- source: internal/component/bgp/plugins/cmd/rib/show_rib_provider.go -- ribProvider -->
-
-The peer list must show an established session. The r1 received RIB must contain
-`198.51.100.0/24`; r2 must contain `192.0.2.0/24`. A configured peer or an open
-management port alone is not this success check. This lab verifies control-plane
-route exchange; it does not install forwarding routes on the host.
-<!-- source: examples/quickstart/r1.conf -- r1 advertised documentation prefix -->
-<!-- source: examples/quickstart/r2.conf -- r2 advertised documentation prefix -->
-
-### Stop and keep or remove the lab
-
-```bash
-kill -TERM "$R1_PID" "$R2_PID"
-wait "$R1_PID" "$R2_PID"
-printf 'Lab files and stores: %s\n' "$ZE_LAB_DIR"
-```
-
-SIGTERM uses Ze's normal shutdown path. Keep the directory if you want to inspect
-the stores and logs or restart the lab. To discard this lab after both processes
-stop, remove the directory printed above. It contains only this run's copies.
-<!-- source: cmd/ze/hub/main.go -- daemon shutdown signal handling -->
-
 ## Use an existing router as the peer
 
-The remainder shows initialization and a configuration for an external peer.
+First [stop the local lab](#stop-and-keep-or-remove-the-lab) if it is running.
+The external peer example uses the same SSH port as r2.
+<!-- source: examples/quickstart/r2.conf -- management port -->
+
+This example shows initialization and a configuration for an external peer.
 Replace the addresses and ASNs with your network's values and configure the
 other router's BGP session as well. The local lab above supplies both ends when
 you do not have another router.
@@ -393,14 +458,17 @@ a prefix into BGP:
   `behavior { manual-eor true }` suppresses that automatic marker, not the routes.
   <!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- sendInitialRoutes, the marker follows the routes the peer owns -->
 
-The `filter { export { final accept } }` block is required: `test-peer` is an EBGP peer
-(AS 65001), and with no export policy Ze sends an EBGP peer no routes at all (RFC 8212
-Section 3), originated ones included. See [BGP policy](bgp-policy.md).
-<!-- source: internal/component/bgp/reactor/peer_session_factory.go -- newSession -->
+This example tests export from Ze (AS 65000) to `test-peer` (AS 65001).
+The export policy permits both prefixes. Configure the other router to
+accept them from Ze. The example omits an import policy, so Ze rejects
+routes from this external peer. For two-way exchange, see
+[a peer with both policies](bgp-peering.md#minimal-peer).
+<!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsAtEnd, UnconfiguredAccepts -->
 
-> Advanced: a `process` binding attaches a plugin or your own external program to a peer (the
-> ExaBGP-style event API), including making a peer RIB-backed so it stores and re-advertises
-> received routes. It is not needed for the config above; see [Plugins](plugins.md).
+Ze loads `bgp-rib` with the BGP configuration. To attach an external
+program to the message bus, see [Loading plugins](plugins.md#loading-plugins).
+<!-- source: internal/component/bgp/plugins/rib/register.go -- init -->
+<!-- source: internal/component/plugin/server/startup_autoload.go -- getConfigPathAutoLoaded -->
 
 ## Validate
 
@@ -409,11 +477,14 @@ Section 3), originated ones included. See [BGP policy](bgp-policy.md).
 ```
 <!-- source: internal/component/config/cli/cmd_validate.go -- cmdValidate -->
 
-Expected output:
+Look for the success line and an RFC 8212 warning about the missing import
+policy. The warning is expected for this export-only example.
 
 ```
 configuration valid: example.conf
 ```
+<!-- source: internal/component/config/cli/cmd_validate.go -- addRFC8212Warning, outputValidateText -->
+<!-- source: internal/component/bgp/reactor/rfc8212_warning.go -- RFC8212Absences -->
 
 ## Start
 
@@ -449,22 +520,44 @@ Silence means the default log level (`warn`) has nothing to report -- that's nor
 
 ## Verify
 
-In another terminal:
+In a second terminal, open the directory that holds `example.conf`.
+Check that `test-peer` is established. The import policy for this
+[external peer](#minimal-config) has `final` set to `deny` and
+`final-source` set to `rfc8212`.
+<!-- source: internal/component/bgp/reactor/reactor_api.go -- policyInfo, absentPolicyInfo -->
 
 ```bash
-# Check daemon is running
+export ZE_CONFIG_DIR="$PWD"
 ./ze status
-
-# List peers
 ./ze cli -c "show bgp peer"
-
-# Show one peer's details
-./ze cli -c "show bgp peer test-peer"
-
-# Watch live events (streams until Ctrl-C)
-./ze cli -c "monitor event"
+./ze cli -c "show bgp peer | limit name test-peer | json"
+./ze cli -c "show rib bgp | limit peer test-peer | advertised"
 ```
-<!-- source: internal/component/cli/client/main.go -- Execute, StreamMonitor -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, addPeerDetailFields -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- newOutboundSource, outboundSource.Next -->
+
+Compare Ze's advertised routes with the routes on **the receiving router**.
+On that router, inspect IPv4 unicast routes accepted from
+`10.0.0.1` in AS 65000. Use your configured Ze address if you changed it.
+On a second Ze router with `bgp-rib`, run this command at the operational prompt.
+
+```console
+show rib bgp | limit peer 10.0.0.1 | received
+```
+<!-- source: internal/component/bgp/plugins/cmd/rib/show_rib_provider.go -- ribProviderKeys, ribProviderViews -->
+<!-- source: internal/component/bgp/plugins/rib/rib_peer_name.go -- selectsPeer -->
+
+Look for both `192.168.1.0/24` (direct announcement) and `172.16.0.0/24`
+(static route). If only the static prefix is missing, check
+[redistribution](static-routes.md#redistribute). If both are missing,
+check [Ze's export policy](production-diagnostics.md#4-bgp-routes-not-advertised)
+and the receiving router's import policy.
+<!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- sendInitialRoutes -->
+<!-- source: internal/plugins/redistribute/redistribute.go -- handleBatch -->
+
+To watch live events on the sender, run `./ze cli -c "monitor event"`.
+Press Ctrl+C in that terminal to stop the monitor.
+<!-- source: internal/component/cli/client/main.go -- StreamMonitor -->
 
 ## Test Without a Real Peer
 
@@ -477,10 +570,15 @@ a protocol sink can start the repository's test peer through the `le` launcher:
 ```
 <!-- source: internal/test/cli/cmd_peer.go -- le test peer command -->
 
-For this optional sink, copy the external-peer configuration to its own directory
-and change its peer's `connection` block to dial `127.0.0.1:1179`:
+For this optional sink, copy the external-peer configuration to its own
+directory. The following example shows the session settings and the new
+connection. Replace only the peer's `connection` block in your copy so
+the original routing policy and announcements stay in place.
 
-```
+```ze
+bgp {
+    router-id 192.0.2.2
+    peer test-peer {
         connection {
             remote {
                 ip 127.0.0.1
@@ -490,6 +588,12 @@ and change its peer's `connection` block to dial `127.0.0.1:1179`:
                 ip 127.0.0.2
             }
         }
+        session {
+            asn { local 65000; remote 65001; }
+            family { ipv4/unicast { prefix { maximum 100; } } }
+        }
+    }
+}
 ```
 
 The sink's `--asn 65001` matches the peer's `session { asn { remote 65001 } }`.
@@ -512,11 +616,17 @@ announce a route; the address split is what keeps it working when you do.
 
 ## Stop
 
+To stop the external peer example, run this command in the second terminal.
+
 ```bash
-./ze signal stop             # graceful shutdown
-./ze signal restart          # graceful restart (preserves routes via GR)
+./ze signal stop
 ```
 <!-- source: internal/plugins/signal/main.go -- Run -->
+
+For a planned restart, see [Graceful Restart](graceful-restart.md)
+before you use `./ze signal restart`. For r1 and r2, use the
+[local lab stop instructions](#stop-and-keep-or-remove-the-lab).
+<!-- source: internal/plugins/signal/main.go -- commands -->
 
 ## Next Steps
 

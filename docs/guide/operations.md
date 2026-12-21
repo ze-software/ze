@@ -6,14 +6,15 @@ Running Ze in production: SSH access, signals, health checks, environment variab
 
 Ze exposes its CLI over SSH. `ze cli`, `ze cli -c`, and `ze signal` commands connect to this server. Most `ze show` subcommands do too, except local ones (version, bgp decode/encode, env, schema, yang, completion) which run in-process.
 
-If a session reaches an internal Ze defect, only that session ends: its user
-reads on the session that an internal defect ended it and which
-`ze show crashes | limit name <record>` command prints the crash record, and the session
-exits with status 1. A defect met while a login is checked refuses that login.
+If a session reaches an internal Ze defect, the session ends with status 1.
+If the error names a crash record, read it from a host shell with
+`ze show crashes '|' limit name <record>`. Replace `<record>` with the
+filename in the error. A defect during authentication refuses that login.
 The listener and every other session keep running, and each such panic is
 logged, crash recorded, and counted in
 `ze_task_panics_total{component="ssh"}` ([monitoring](monitoring.md)).
 <!-- source: internal/component/ssh/panic_guard.go -- panicMiddleware, endSessionAfterPanic, containAuth -->
+<!-- source: internal/plugins/crashes/selection.go -- CrashSelection -->
 
 ### Setup
 
@@ -271,8 +272,17 @@ See [Service source access lists](source-access-lists.md).
 | `ze signal stop` | Graceful shutdown: stop drain, then Cease to every peer (no GR marker) |
 | `ze signal restart` | Graceful restart: writes the GR marker (RFC 4724), drops BGP sessions without a Cease, drain kind `restart` |
 | `ze signal status` | Dump process status |
-| `ze signal quit` | Goroutine dump to stderr, then the same stop as `ze signal stop` |
+| `ze signal quit` | [Log goroutine stacks and stop Ze](#diagnostic-shutdown) |
 <!-- source: internal/plugins/signal/main.go -- Commands registry -->
+
+### Diagnostic shutdown
+
+**This stops Ze and disconnects peers.** Use `ze signal quit`
+from a host shell only during a planned outage. Ze logs the goroutine
+stacks and requests a graceful shutdown. To collect evidence while Ze
+keeps running, see [Collecting Debug Information](#collecting-debug-information).
+<!-- source: internal/plugins/signal/main.go -- commands -->
+<!-- source: internal/component/plugin/server/system.go -- handleDaemonQuit -->
 
 ### Via Unix Signals
 
@@ -407,12 +417,14 @@ reached with no flag.
 ### Liveness
 
 ```bash
-ze status                      # exit 0 = running, exit 1 = not running
+ze status
 ```
 
-This dials the SSH port without completing a handshake. Suitable for systemd watchdog or load balancer TCP check.
-Exit 2 means the address stored with the login could not be read; `--host`
-with `--port` dials without reading it.
+Exit 0 means the SSH port accepted a TCP connection. The check stops
+before the SSH handshake. Exit 1 means the connection failed or Ze
+refused the command line. Check the [service on the host](#daemon-wont-start)
+before you conclude that Ze stopped. Exit 2 means Ze could not read the
+stored address. Supply both `--host` and `--port` to skip the store.
 <!-- source: internal/plugins/signal/main.go -- RunStatus, daemonTarget -->
 <!-- source: internal/component/cli/sshclient/client.go -- ProbeDaemon -->
 
@@ -420,9 +432,9 @@ with `--port` dials without reading it.
 
 ```bash
 if ze status --host 127.0.0.1 --port 2222; then
-    echo "ze is running"
+    echo "SSH port reachable"
 else
-    echo "ze is down"
+    echo "SSH port check failed"
 fi
 ```
 
@@ -793,6 +805,10 @@ refuses to load without it.
 
 ### Peer Won't Connect
 
+For the two-peer lab, use the [checks on r1 for r2](production-diagnostics.md#1-bgp-session-wont-establish).
+The example below assumes a peer at `10.0.0.2` on TCP port 179.
+<!-- source: examples/quickstart/r1.conf -- r2 connection -->
+
 ```
 Symptom: peer stays in Connect/Active state
 ```
@@ -867,11 +883,30 @@ Symptom: session establishes briefly then NOTIFICATION received
 
 ### Daemon Won't Start
 
-1. **Config parse error:** Run `ze config validate config.conf` first
-2. **Port in use:** Check if another ze instance or BGP daemon holds port 179
-3. **SSH port conflict:** Default SSH is 2222. Check with `netstat -tlnp | grep 2222`
-4. **Missing credentials:** Run `ze init` before starting
-<!-- source: internal/component/config/cli/cmd_validate.go -- cmdValidate; internal/component/ssh/ -- SSH server -->
+Find the first startup error. If you started Ze in a terminal, read its
+output or the log you redirected it to. For the [systemd service](#systemd),
+run these commands in a shell on the host.
+
+```bash
+systemctl status ze.service --no-pager
+journalctl -u ze.service -b -n 100 --no-pager
+```
+<!-- source: internal/core/privilege/membership.go -- ServiceUnit -->
+
+- **Active but unreachable.** [Check SSH access](production-diagnostics.md#15-cli-ssh-unresponsive).
+- **Configuration error.** If you started Ze with a file, run
+  `ze config validate config.conf` with that file's path. For a stored
+  configuration, run [`ze doctor`](health-checks.md) as the service
+  account with the same configuration directory.
+- **Address in use.** Run `ss -ltnp` on Linux. Compare the listening
+  addresses and ports with the BGP or SSH endpoint in the error.
+- **Missing credentials.** Check the account and configuration directory
+  first. Follow [Setup](#setup) only for a new installation.
+<!-- source: internal/component/config/cli/cmd_validate.go -- cmdValidate -->
+<!-- source: internal/component/doctor/local_route.go -- answerLocalWith -->
+<!-- source: internal/plugins/init/main.go -- runInit -->
+
+If Ze started and then exited, [check the exit status and kernel log](production-diagnostics.md#9-process-killed-oom-signal).
 
 ### Plugin Not Working
 
@@ -936,23 +971,42 @@ show crashes           # list crash files with timestamps
 show crashes | latest    # display most recent crash report
 ```
 
-**CLI (works with or without a daemon; falls back to in-process read when the daemon is down):**
+**From a shell on the Ze host**, use the service account and the same
+crash directory as the daemon. If the daemon is down, Ze can read local
+records. Quote the pipe so the shell passes it to Ze.
 
+```bash
+ze show crashes
+ze show crashes '|' json
+ze show crashes '|' latest
 ```
-ze show crashes            # list crash files, in your default format (text unless ze.cli.format says otherwise)
-ze show crashes | json     # the same listing as JSON
-ze show crashes | latest   # display most recent crash report
-```
+<!-- source: internal/plugins/crashes/register.go -- offlineShowCrashes -->
+<!-- source: internal/plugins/crashes/selection.go -- CrashSelection -->
+<!-- source: internal/core/crashlog/crashlog.go -- Init -->
 
 ### Collecting Debug Information
 
-For bug reports, collect:
+Record the time, the symptom and the last change. Keep the output private
+and use the [short report checklist](production-diagnostics.md#get-help)
+to select and sanitize the lines you share.
+
+**If Ze answers**, run these commands from a host shell with CLI access.
+They leave Ze running.
 
 ```bash
-ze --version                   # ze version
-ze config validate config.conf        # config validity
-ze status                      # daemon state
-ze cli -c "show bgp peer"      # peer states and session summary
-ze env list -v                 # effective configuration
-ze signal quit                 # goroutine dump (kills daemon!)
+ze version
+ze cli -c "show system triage"
 ```
+<!-- source: cmd/ze/ze_core_dispatch.go -- dispatchVersionRoot -->
+<!-- source: internal/component/cli/client/main.go -- runBGP -->
+<!-- source: internal/component/cmd/show/triage.go -- handleShowSystemTriage -->
+
+For BGP problems, add `ze cli -c "show bgp peer"`. If you need goroutine
+stacks from a running daemon, use
+`ze cli -c "show system goroutines | limit mode full"`. Keep the dump private.
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
+<!-- source: internal/component/cmd/show/goroutines.go -- handleShowSystemGoroutines, goroutinesFull -->
+
+**If Ze does not answer**, check [SSH access](production-diagnostics.md#15-cli-ssh-unresponsive)
+and the [startup log](#daemon-wont-start). If the process exited, collect
+[host logs and crash records](production-diagnostics.md#9-process-killed-oom-signal).
