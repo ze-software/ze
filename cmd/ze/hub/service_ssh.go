@@ -45,19 +45,6 @@ const (
 	cliInteractiveJoinGrace   = 200 * time.Millisecond
 )
 
-// sshMissingSessionPolicy denies every command. Its zero value is valid and
-// prevents an absent authenticated policy from selecting daemon fallback rights.
-type sshMissingSessionPolicy struct{}
-
-func (sshMissingSessionPolicy) Authorize(string, string, string, bool) bool { return false }
-
-func sshSessionPolicy(authorizer plugin.Authorizer) plugin.Authorizer {
-	if authorizer == nil {
-		return sshMissingSessionPolicy{}
-	}
-	return authorizer
-}
-
 // sshStreamingExecutorFactory is the exec-channel stream executor of the
 // daemon's SSH server: execMiddleware hands it the line as typed, its pipe
 // chain included, and the rendering the session stated. It reads the line as
