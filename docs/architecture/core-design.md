@@ -4953,10 +4953,13 @@ The fleet hub is the builder for a managed router. The hub keeps the configurati
 
 ## Facts
 
-What is known about how a `git` read that le runs under a deadline touches the
-shared index, the behaviour `internal/le/gitenv` and its callers rest on
+The `git` rows are what is known about how a `git` read that le runs under a
+deadline touches the shared index, the behaviour `internal/le/gitenv` and its
+callers rest on
 (`plan/post-release/engineering/spec-snapshot-builds-and-built-commits.md`,
-AC-11).
+AC-11). The Linux row is how the kernel checks the gateway of a route that
+`fib-kernel` writes outside the main table
+(`plan/post-release/features/spec-vrf-2-route-tables.md`, A-6).
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
@@ -4966,6 +4969,7 @@ AC-11).
 | With `diff.autoRefreshIndex=false`, `git diff` takes no index lock, and a file whose content is unchanged carries no hunk in the patch text; `git diff --name-only` and `--name-status` then list a stat-only change as changed | internal/le/gitenv/gitenv.go ReadOnlyPatch | verified: measured on git 2.43.0 under strace over a file whose mtime alone changed: with the setting, `git diff HEAD`, `--name-only` and `--name-status -M` left `.git/index` unchanged and opened no `.git/index.lock`, with or without `GIT_OPTIONAL_LOCKS=0`; the patch carried no hunk, while `--name-only` listed `f` and `--name-status` listed `M f`; without the setting `--name-only` listed nothing and rewrote the index | 2026-11-30 |
 | `git diff --numstat` under `diff.autoRefreshIndex=false` does not list a stat-only change: it compares content, prints nothing for a file whose mtime alone changed, and takes no index lock, so the setting alone keeps a `--numstat` read off the shared index | internal/le/gitenv/gitenv.go ReadOnlyPatch | verified: measured on git 2.43.0: with the setting it printed nothing, left `.git/index` unchanged and opened no `.git/index.lock`, with or without `GIT_OPTIONAL_LOCKS=0`; without it, it printed nothing and rewrote the index. The earlier inference that it lists the path with zero counts was wrong | 2026-11-30 |
 | `GIT_INDEX_FILE` names the index git reads and writes in place of `.git/index`, so a `git diff` run with it naming a private copy refreshes and locks that copy and never `.git/index` | internal/le/commit/snapshot.go snapshotIndexEntries, internal/le/commit/snapshot.go prospectiveTree | verified: measured on git 2.43.0 under strace over a stat-dirty file: `git diff --name-only`, `--numstat` and `git diff HEAD` with `GIT_INDEX_FILE` naming a private copy left `.git/index` unchanged and opened no `.git/index.lock`, and rewrote and locked the private copy instead; `--name-only` and `--numstat` printed nothing, as the refreshed default does | 2026-11-30 |
+| Linux looks the gateway of a new route up in the route's own table when that table is not main, and falls back to a full lookup when that fails. A route in table 1001 whose gateway only a device route of table 1001 covers is therefore accepted. | https://github.com/torvalds/linux v7.0 net/ipv4/fib_semantics.c fib_check_nh_v4_gw, https://github.com/torvalds/linux v7.0 net/ipv6/route.c ip6_route_check_nh | verified: read in the Linux v7.0 source for IPv4 and IPv6 (through `ip6_nh_lookup_table`), not run | 2026-12-21 |
 
 ---
 

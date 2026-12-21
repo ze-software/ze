@@ -74,3 +74,10 @@ VPP being unreachable is the vpp component's own report.
 <!-- source: internal/plugins/fib/vpp/register.go -- openFibVPPWriter, answerDoctorCheck -->
 <!-- source: internal/plugins/fib/vpp/doctor_route.go -- staleRoutesCheckDecl, staleRouteDoctorFindings -->
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- run -->
+
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| GoVPP's binding of VPP's FIB path carries a table id (`FibPath.TableID`, wire name `table_id`). | vendor/go.fd.io/govpp/binapi/fib_types/fib_types.ba.go FibPath | verified: the field was read in the vendored binding | 2026-12-21 |
+| VPP looks a path's next hop up in the IP table the path's `table_id` names only when the path names no interface (`sw_if_index` is all ones), and it refuses a table it does not hold. A path that names an interface leaves by that interface, and VPP does not consult its `table_id`. | https://github.com/FDio/vpp v26.06 src/vnet/fib/fib_api.c fib_api_path_decode | verified: read in the VPP v26.06 source, not run | 2026-12-21 |
