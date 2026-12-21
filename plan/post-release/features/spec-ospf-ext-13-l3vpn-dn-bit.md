@@ -6,7 +6,7 @@
 | Priority | P3 |
 | Subsystem | ospf |
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
-| Depends | spec-vrf-0-umbrella.md |
+| Depends | spec-vrf-8a-l3vpn-dataplane.md, spec-vrf-8b-l3vpn-pe.md |
 | Phase | - |
 | Updated | 2026-12-21 |
 
@@ -98,7 +98,7 @@ cannot close this spec.
 
 | Item | Where |
 |------|-------|
-| VRF / network-instance abstraction (`network { instance }`, cross-instance leaking) | `plan/post-release/features/spec-vrf-0-umbrella.md` (Phases 1-3, 6); `plan/post-release/features/spec-vrf.md` owns Phase 2 devices/tables |
+| VRF / network-instance abstraction (`network { instance }`, cross-instance leaking) | `plan/post-release/features/spec-vrf-0-umbrella.md` (Phases 1-3, 6); `plan/post-release/features/spec-vrf.md` owns Phase 3 devices/tables |
 | VPN route eligibility, Route Target import/export and the backbone attach point | Owned by `spec-vrf-0-umbrella.md` Phase 8b (`spec-vrf-8b-l3vpn-pe.md`). Reuse the existing VPN NLRI codec |
 | MPLS L3VPN data path / label distribution / sham-link MPLS encapsulation | Owned by `spec-vrf-0-umbrella.md` Phase 8a (`spec-vrf-8a-l3vpn-dataplane.md`). Full completion waits on Phases 8a/8b implementation |
 | BGP Extended Communities attribute encode/decode machinery | reuse BGP's existing Ext-Community attribute support; this spec defines the THREE OSPF-specific Ext-Community type codes and their value layout, not the attribute container |
@@ -223,7 +223,7 @@ cannot close this spec.
 - `internal/plugins/ospf/redist_wiring.go` + `redistribute/` -- where a backbone (VPNv4) route is re-originated; the Domain decision; the Type-4-not-exported and DN-route-not-exported filters.
 - `internal/plugins/ospf/config.go` + `yang/ze-ospf-conf.yang` -- the PE-CE config surface.
 - `internal/plugins/ospf/auth_keystore.go` -- reused for the RFC 4576 §5 / RFC 4577 §6 crypto-auth recommendation.
-- `plan/post-release/features/spec-vrf-0-umbrella.md` supplies the VRF stack. VPN import/export, the BGP attach point and MPLS/sham-link forwarding need a separate infrastructure owner (A-1); the existing VPN NLRI codec must be reused.
+- `plan/post-release/features/spec-vrf-0-umbrella.md` owns the VRF stack and the L3VPN prerequisites (A-1): Phase 8a (`spec-vrf-8a-l3vpn-dataplane.md`) owns MPLS label-pop-into-VRF and `[transport, vpn]` label stacking, and Phase 8b (`spec-vrf-8b-l3vpn-pe.md`) owns RFC 4364 Route-Target assignment and VPNv4/VPNv6 import/export, reusing the existing VPN NLRI codec.
 
 ### Architectural Verification
 - [ ] No bypassed layers (DN LSAs flow wire -> codec -> LSDB store/flood -> SPF reader gate, the same spine as every other LSA; the gate is at route-calc, not at the LSDB)

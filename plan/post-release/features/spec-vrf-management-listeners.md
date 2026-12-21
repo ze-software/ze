@@ -8,7 +8,7 @@
 | Subsystem | mgmt-security |
 | Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); putting management listeners in a `network-instance` needs them first |
 | RFC gaps | - |
-| Depends | `plan/post-release/features/spec-vrf-0-umbrella.md`, `plan/post-release/features/spec-vrf.md`, `plan/post-release/features/spec-bgp-netns.md` |
+| Depends | `plan/post-release/features/spec-vrf.md`, `plan/post-release/features/spec-bgp-netns.md` |
 | Phase | 4 |
 | Handoff | - |
 | Updated | 2026-12-21 |
@@ -17,7 +17,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Phase 4 companion child of `plan/post-release/features/spec-vrf-0-umbrella.md`. `spec-vrf-4-services.md` owns `internal/core/vrfnet` (`SO_BINDTODEVICE` helper) and outbound clients (`TACACS+`, `RADIUS`, `DNS`, `RPKI`, `NTP`, `syslog`). This child owns **inbound management listeners** (`ssh`, `web`, `rest`, `grpc`, `gnmi`, `mcp`, `lg`, `prometheus`, and every other `ze:listener` service):
+Phase 4 companion child of `plan/post-release/features/spec-vrf-0-umbrella.md`. `internal/core/vrfnet` (`SO_BINDTODEVICE` helper) lands in Phase 3 (`spec-vrf.md`). `spec-vrf-4-protocols-and-services.md` owns outbound clients (`TACACS+`, `RADIUS`, `DNS`, `RPKI`, `NTP`, `syslog`). This child owns **inbound management listeners** (`ssh`, `web`, `rest`, `grpc`, `gnmi`, `mcp`, `lg`, `prometheus`, and every other `ze:listener` service):
 
 - **Multi-listener per-instance syntax (owner choice, 2026-12-21):** Ze services already use named `list server` / `list listener` entries under `environment { <service> { ... } }` carrying `uses zt:listener`. Adding `leaf network-instance` (defaulting to `default`) to the shared `zt:listener` grouping lets one service bind **multiple IPs across different network-instances** (including the same IP and port in two different instances).
 - **Reload migration keyed by `(network-instance, addr)`:** `cmd/ze/hub/listener_migrate.go` (`serviceChange` and `Reconfigurable`) currently diffs only `oldAddr` vs `newAddr`. Moving `0.0.0.0:2222` from `default` to `mgmt` leaves the address and port unchanged and would silently do nothing. Extend `serviceChange` and `Reconfigurable` to key and diff listeners by `(network-instance, addr)` so changing `network-instance` on an unchanged IP:port triggers a real rebind before commit returns, with rollback on bind failure.
@@ -66,7 +66,7 @@ VyOS reference: T9559 (`~/Code/github.com/vyos/vyos-1x`), two fixes on 2026-11-0
 |-----------|-------|--------------------|-----------|
 | Listener discovery | `internal/component/config/listener.go` `DiscoverListenerServices` | Finds every listener from the schema | Extends: `network-instance` leaf comes from shared `zt:listener` |
 | Listener conflict check | `internal/component/config/listener.go`, `cmd_validate.go` `FindListenerConflict` | Refuses two listeners on one protocol, address, and port | Extends: key gains `network-instance`; `default` equals omitted |
-| VRF socket helper | `spec-vrf-4-services.md`, `internal/core/vrfnet` | Listen and Dial bound to a VRF device via `SO_BINDTODEVICE` | Reuses: every management listener binds through it |
+| VRF socket helper | Phase 3 (`spec-vrf.md`), `internal/core/vrfnet` | Listen and Dial bound to a VRF device via `SO_BINDTODEVICE` | Reuses: every management listener binds through it |
 | Listener migration | `cmd/ze/hub/listener_migrate.go` `serviceChange`, `Reconfigurable` | Rebinds REST, gRPC, web, LG, MCP, and SSH by `oldAddr`/`newAddr` | Extends: keys and diffs by `(network-instance, addr)` so changing instance on `0.0.0.0:2222` rebinds and rolls back cleanly |
 | Doctor | `internal/core/diagnostic/codes.go` `config-listener-conflict` | Names a listener conflict | Extends: missing `network-instance` gets its own code |
 | VPP LCP TAP shadows | `internal/plugins/iface/vpp/lcp.go` `SetupLCPPair` | Host TAP shadows without l3mdev enslavement or Ethernet calls | Relies on Phase 3 (`spec-vrf.md`) and `spec-bgp-netns.md`: `vpp.lcp.netns == ""`, router-wide `vpp.lcp.enabled`, Ethernet `SetupLCPPair`, multicast-safe `linux-nl` / `fib-vpp` resolution on `v26.06`, `fib kernel` enabled, mirrored l3mdev VRF devices |
@@ -79,7 +79,7 @@ VyOS reference: T9559 (`~/Code/github.com/vyos/vyos-1x`), two fixes on 2026-11-0
 
 ### Transformation Path
 1. Parse: each listener endpoint carries its `network-instance`; `default` or omitted means no VRF device.
-2. Validate: verify `network-instance` exists in `network { instance }` registry (never probing a socket); check conflicts per `(network-instance, protocol, ip, port)`; on VPP, refuse non-default instance when `vpp.lcp.enabled` is false or the instance has no LCP-shadowed interfaces.
+2. Validate: verify `network-instance` exists in `network { instance }` registry (never probing a socket); check conflicts per `(network-instance, protocol, ip, port)`; on VPP, refuse non-default instance when `vpp.lcp.enabled` is false, `vpp.lcp.netns != ""`, `fib kernel` is missing, or the instance has no LCP-shadowed interfaces.
 3. Bind / reload: `listener_migrate.go` diffs `(network-instance, addr)` and binds through `vrfnet.Listen` (`SO_BINDTODEVICE`), rolling back on bind failure.
 
 ### Boundaries Crossed
@@ -151,7 +151,7 @@ VyOS reference: T9559 (`~/Code/github.com/vyos/vyos-1x`), two fixes on 2026-11-0
 |----------|------------------------|-----------|
 | Judge a missing `network-instance` from config, not by probing a socket | Probe-bind in the VRF (VyOS) | Probe confuses a missing device with a busy or free port (T9559) |
 | Key listeners and reload diffs by `(network-instance, addr)` | Diff address strings only | Moving `0.0.0.0:2222` to `mgmt` otherwise looks like a no-op |
-| Outbound clients (`TACACS+`, `RADIUS`, `DNS`, `RPKI`, `NTP`, `syslog`) owned by `spec-vrf-4-services.md` | Leave outbound clients unowned | SSH in `mgmt` cannot authenticate via TACACS+ in `mgmt` without dialing in `mgmt` |
+| Outbound clients (`TACACS+`, `RADIUS`, `DNS`, `RPKI`, `NTP`, `syslog`) owned by `spec-vrf-4-protocols-and-services.md` (`vrfnet` owned by Phase 3 `spec-vrf.md`) | Leave outbound clients unowned | SSH in `mgmt` cannot authenticate via TACACS+ in `mgmt` without dialing in `mgmt` |
 
 ## Checklist
 - [ ] Tests written and passing
