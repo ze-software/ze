@@ -323,7 +323,7 @@ func handleAIChannel(relayCtx context.Context, ch gossh.Channel, cfg *AIForwardC
 	}
 	defer inReq.Body.Close() //nolint:errcheck // inbound body cleanup
 
-	targetURL, rejected, err := rewriteAIRelayURL(cfg.BaseURL, inReq)
+	targetURL, rejected, err := rewriteAIRelayURL(cfg.BaseURL, cfg.Provider, inReq)
 	if err != nil {
 		writeAIRefusal(ch, http.StatusBadRequest, aiRefusalReasonPrefix+"rejected path or URL "+rejected+": "+err.Error())
 		return
@@ -365,7 +365,7 @@ func handleAIChannel(relayCtx context.Context, ch gossh.Channel, cfg *AIForwardC
 	streamAIResponse(ch, inReq.Method, resp)
 }
 
-func rewriteAIRelayURL(baseURL *url.URL, req *http.Request) (*url.URL, string, error) {
+func rewriteAIRelayURL(baseURL *url.URL, provider string, req *http.Request) (*url.URL, string, error) {
 	rejected := req.RequestURI
 	if rejected == "" {
 		rejected = req.URL.String()
@@ -403,13 +403,8 @@ func rewriteAIRelayURL(baseURL *url.URL, req *http.Request) (*url.URL, string, e
 
 	cleanedRel := path.Clean(reqPath)
 	basePath := strings.TrimRight(baseURL.Path, "/")
-	// Deduplicate a single overlapping /v1 segment when both the configured
-	// base URL (such as https://api.openai.com/v1) and the request path (such
-	// as /v1/chat/completions) carry it.
-	if strings.HasSuffix(basePath, "/v1") {
-		if strings.HasPrefix(cleanedRel, "/v1/") {
-			cleanedRel = strings.TrimPrefix(cleanedRel, "/v1")
-		}
+	if shouldStripLeadingV1(basePath, provider, cleanedRel) {
+		cleanedRel = strings.TrimPrefix(cleanedRel, "/v1")
 	}
 	joinedPath := basePath + cleanedRel
 	if cleanedRel == "/" {
@@ -436,6 +431,25 @@ func rewriteAIRelayURL(baseURL *url.URL, req *http.Request) (*url.URL, string, e
 		return nil, rejected, errors.New("resolved target does not match configured base URL origin")
 	}
 	return &target, "", nil
+}
+
+func shouldStripLeadingV1(basePath, provider, cleanedRel string) bool {
+	if !strings.HasPrefix(cleanedRel, "/v1/") {
+		return false
+	}
+	switch provider {
+	case AIProviderOpenAI, AIProviderOpenAICompat:
+		// The router's OpenAI and openai-compatible providers always prepend a
+		// synthetic /v1 (via relayOpenAIBaseURL). When the laptop profile
+		// specifies a base-url path such as /v1, /openai/v1, or Google
+		// Gemini's /v1beta/openai, strip that single synthetic /v1 so the
+		// request path appends directly to the configured base path.
+		return basePath != ""
+	default:
+		// Native anthropic-sdk-go requests carry /v1/messages themselves; only
+		// deduplicate when the configured proxy base URL already ends in /v1.
+		return strings.HasSuffix(basePath, "/v1")
+	}
 }
 
 func validateAIRawPath(rawPath string) error {

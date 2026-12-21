@@ -448,54 +448,90 @@ func TestZeCLIAISessionHandshakeAndRelay(t *testing.T) {
 // stripping anthropic-version/anthropic-beta, producing /v1/v1/ paths, losing
 // X-Api-Key on same-origin redirects, or leaking X-Api-Key cross-origin.
 func TestRelayAnthropicAndOpenAIHeaderInjection(t *testing.T) {
-	t.Run("rewriteAIRelayURL deduplicates single overlapping /v1 segment", func(t *testing.T) {
+	t.Run("rewriteAIRelayURL handles /v1 prefix across providers and non-/v1 bases", func(t *testing.T) {
 		cases := []struct {
 			name     string
+			provider string
 			baseURL  string
 			reqPath  string
 			wantPath string
 		}{
 			{
 				name:     "openai /v1 plus /v1/chat/completions",
+				provider: AIProviderOpenAI,
 				baseURL:  "https://api.openai.com/v1",
 				reqPath:  "/v1/chat/completions",
 				wantPath: "/v1/chat/completions",
 			},
 			{
 				name:     "corporate proxy /openai/v1 plus /v1/chat/completions",
+				provider: AIProviderOpenAICompat,
 				baseURL:  "https://proxy.corp.example/openai/v1",
 				reqPath:  "/v1/chat/completions",
 				wantPath: "/openai/v1/chat/completions",
 			},
 			{
+				name:     "google gemini /v1beta/openai plus /v1/chat/completions",
+				provider: AIProviderOpenAICompat,
+				baseURL:  "https://generativelanguage.googleapis.com/v1beta/openai",
+				reqPath:  "/v1/chat/completions",
+				wantPath: "/v1beta/openai/chat/completions",
+			},
+			{
+				name:     "google gemini /v1beta/openai/ trailing slash plus /v1/chat/completions",
+				provider: AIProviderOpenAICompat,
+				baseURL:  "https://generativelanguage.googleapis.com/v1beta/openai/",
+				reqPath:  "/v1/chat/completions",
+				wantPath: "/v1beta/openai/chat/completions",
+			},
+			{
+				name:     "openai-compatible empty base plus /v1/chat/completions keeps /v1",
+				provider: AIProviderOpenAICompat,
+				baseURL:  "http://127.0.0.1:11434",
+				reqPath:  "/v1/chat/completions",
+				wantPath: "/v1/chat/completions",
+			},
+			{
 				name:     "preserves /v1 plus /echo",
+				provider: AIProviderOpenAI,
 				baseURL:  "https://api.openai.com/v1",
 				reqPath:  "/echo",
 				wantPath: "/v1/echo",
 			},
 			{
 				name:     "preserves empty base plus /v1/messages",
+				provider: AIProviderAnthropic,
 				baseURL:  "https://api.anthropic.com",
 				reqPath:  "/v1/messages",
 				wantPath: "/v1/messages",
 			},
 			{
 				name:     "preserves /anthropic plus /v1/messages",
+				provider: AIProviderAnthropic,
 				baseURL:  "https://proxy.corp.example/anthropic",
 				reqPath:  "/v1/messages",
 				wantPath: "/anthropic/v1/messages",
 			},
 			{
+				name:     "deduplicates /anthropic/v1 plus /v1/messages",
+				provider: AIProviderAnthropic,
+				baseURL:  "https://proxy.corp.example/anthropic/v1",
+				reqPath:  "/v1/messages",
+				wantPath: "/anthropic/v1/messages",
+			},
+			{
 				name:     "deduplicates only a single overlapping /v1 segment",
+				provider: AIProviderOpenAI,
 				baseURL:  "https://api.openai.com/v1",
 				reqPath:  "/v1/v1/chat/completions",
 				wantPath: "/v1/v1/chat/completions",
 			},
 			{
 				name:     "does not strip suffix that is not a /v1 segment",
+				provider: AIProviderAnthropic,
 				baseURL:  "https://proxy.corp.example/myv1",
-				reqPath:  "/v1/chat/completions",
-				wantPath: "/myv1/v1/chat/completions",
+				reqPath:  "/v1/messages",
+				wantPath: "/myv1/v1/messages",
 			},
 		}
 		for _, tc := range cases {
@@ -509,9 +545,9 @@ func TestRelayAnthropicAndOpenAIHeaderInjection(t *testing.T) {
 					t.Fatalf("new request %q: %v", tc.reqPath, err)
 				}
 				req.RequestURI = tc.reqPath
-				got, _, err := rewriteAIRelayURL(baseURL, req)
+				got, _, err := rewriteAIRelayURL(baseURL, tc.provider, req)
 				if err != nil {
-					t.Fatalf("rewriteAIRelayURL(%q, %q): %v", tc.baseURL, tc.reqPath, err)
+					t.Fatalf("rewriteAIRelayURL(%q, %q, %q): %v", tc.baseURL, tc.provider, tc.reqPath, err)
 				}
 				if got.Path != tc.wantPath {
 					t.Errorf("path = %q, want %q", got.Path, tc.wantPath)
