@@ -99,7 +99,7 @@ func startDistribution(t *testing.T, name string, command []string) netip.AddrPo
 }
 
 func registryReady(ctx context.Context, address netip.AddrPort) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+address.String()+"/v2/", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+address.String()+"/v2/", http.NoBody)
 	if err != nil {
 		return err
 	}
@@ -119,7 +119,7 @@ func registryReady(ctx context.Context, address netip.AddrPort) error {
 }
 
 func helloReady(ctx context.Context, address netip.AddrPort) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+address.String()+"/", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+address.String()+"/", http.NoBody)
 	if err != nil {
 		return err
 	}
@@ -163,7 +163,7 @@ func repoRoot(t *testing.T) string {
 func pushBlobReader(t *testing.T, ctx context.Context, baseURL, repo, digestStr string, size int64, openBody func() (io.ReadCloser, error), creds Credentials) {
 	t.Helper()
 	httpClient := &http.Client{Timeout: 2 * time.Minute}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/v2/"+repo+"/blobs/uploads/", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/v2/"+repo+"/blobs/uploads/", http.NoBody)
 	if err != nil {
 		t.Fatalf("build upload POST: %v", err)
 	}
@@ -246,7 +246,7 @@ func pushManifest(t *testing.T, ctx context.Context, baseURL, repo, ref, mediaTy
 	}
 }
 
-func buildTarLayer(t *testing.T, name string, content []byte, mode int64, compress bool) (blobBytes []byte, diffID string, mediaType string) {
+func buildTarLayer(t *testing.T, name string, content []byte, mode int64, compress bool) (blobBytes []byte, diffID, mediaType string) {
 	t.Helper()
 	var tarBuf bytes.Buffer
 	tw := tar.NewWriter(&tarBuf)
