@@ -1068,7 +1068,7 @@ For orchestrating multiple processes:
 ```
 cmd=background:seq=<N>:exec=<command>[:stdin=<name>][:name=<handle>][:timeout=<dur>][:ready=<text>]
 cmd=foreground:seq=<N>:exec=<command>[:stdin=<name>][:timeout=<dur>][:exit=<N>]
-cmd=stop:seq=<N>:name=<handle>[:signal=kill|term]
+cmd=stop:seq=<N>:name=<handle>[:signal=kill|term][:await=<text>]
 ```
 
 | Key | Description |
@@ -1081,6 +1081,7 @@ cmd=stop:seq=<N>:name=<handle>[:signal=kill|term]
 | `name` | Handle for a background process, so a later `cmd=stop` can target it. |
 | `ready` | `cmd=background` only: text the process prints once it can serve. See below. |
 | `signal` | `cmd=stop` only: `kill` (SIGKILL, default) or `term` (SIGTERM). |
+| `await` | `cmd=stop` only: text the named process must have printed before the runner signals it. See below. |
 
 Markers may appear in any order; each value runs to the next key in the table
 above, whichever key that is.
@@ -1331,6 +1332,28 @@ ipsec sa` emptying once an IKE responder is killed and DPD fires).
 - `signal=term` sends **SIGTERM**, escalating to SIGKILL if the process does not
   exit within the teardown grace period -- a graceful stop.
 
+`await=<text>` holds the signal until the named process has printed the text on
+its stdout or stderr. Use it when an assertion reads the last output of a
+process that prints on its own schedule, such as a command that streams: without
+it the stop cuts the stream wherever the process is.
+
+```
+cmd=background:seq=12:exec=ze cli -c "monitor container log":name=logstream
+expect=stdout:pattern="sequence":\s*8
+cmd=foreground:seq=13:exec=ze cli -c "request container restart name talking-log | json":exit=0
+cmd=stop:seq=14:name=logstream:signal=term:await="sequence":8
+```
+
+- The runner watches the process from its start, so a text printed before the
+  stop step counts.
+- The wait has no deadline of its own. The test budget bounds it. When the
+  budget ends first, or the process exits without printing the text, the test
+  fails with `stop_text_never_printed`, and the message names the process, the
+  text, which of the two ended the wait, and all output of the process.
+- An empty value is refused because it matches any output.
+- The text is a substring match, and any `:<word>=` span ends it, as with every
+  other key.
+
 Fail-closed: a `cmd=stop` naming a process that was never started (no matching
 `name=`) **fails the test** with a clear error; it never silently no-ops, and it
 can only ever signal a process the runner itself started (never an arbitrary PID).
@@ -1340,8 +1363,10 @@ step already reaped.
 <!-- source: internal/test/runner/record_parse_cmd.go -- parseCmdExec (name=), parseCmdStop -->
 <!-- source: internal/test/runner/runner_exec_util.go -- stopNamedBackground, stopBackgroundProcess -->
 <!-- source: internal/test/runner/runner_exec.go -- modeStop step + namedBg registration -->
+<!-- source: internal/test/runner/background_ready.go -- awaitBeforeStop, awaitText, stopAwaitText -->
 <!-- test: internal/test/runner/record_parse_cmd_test.go TestParseStopBackgroundDirective, TestParseAndAdd_StopDirective -->
 <!-- test: internal/test/runner/runner_stop_test.go TestStopBackgroundKillsNamedProcess, TestTeardownToleratesStoppedProcess -->
+<!-- test: internal/test/runner/background_ready_test.go TestStopAwaitsText, TestStopAwaitTextFollowsTheHandle -->
 <!-- test: test/runner/stop-background.ci -- full parse->start->stop->assert wiring proof -->
 
 **Provenance:** added by spec-fixit-runner-kill-background to unblock end-to-end

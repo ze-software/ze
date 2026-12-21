@@ -179,6 +179,27 @@ func TestParseStopBackgroundDirective(t *testing.T) {
 			line:    "cmd=stop:seq=3:name=responder:signal=hup",
 			wantErr: "invalid signal=",
 		},
+		{
+			// The text holds a colon and quotes, and is kept whole.
+			name: "await_last",
+			line: `cmd=stop:seq=3:name=stream:signal=term:await="sequence":8`,
+			want: RunCommand{Mode: "stop", Seq: 3, Name: "stream", Signal: "term", Await: `"sequence":8`},
+		},
+		{
+			name: "await_before_name",
+			line: "cmd=stop:seq=3:await=last row:name=stream",
+			want: RunCommand{Mode: "stop", Seq: 3, Name: "stream", Signal: "kill", Await: "last row"},
+		},
+		{
+			name:    "empty_await",
+			line:    "cmd=stop:seq=3:name=stream:await=",
+			wantErr: "cmd=stop empty await=",
+		},
+		{
+			name:    "unknown_key",
+			line:    "cmd=stop:seq=3:name=stream:ready=up",
+			wantErr: "(accepts await, name, seq, signal)",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

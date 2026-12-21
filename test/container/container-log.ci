@@ -18,7 +18,9 @@
 # Note: `ze-containerprobe` has no shell and `run-talking` emits 2 lines
 # (1 stdout, 1 stderr) per run. Restarting `talking-log` twice produces 6
 # buffered rows (sequences 1..6) for checking `lines 5` and `after 3`, and a
-# third restart while `monitor container log` runs produces rows 7..8.
+# third restart while `monitor container log` runs produces rows 7..8. The stream
+# polls the buffer, so row 8 can reach it after the container has stopped: the
+# stop of the stream waits for that row (`await=`).
 # One-shot REST/MCP sample behavior is covered by TestMonitorLogOneShotAndStream.
 option=needs-linux:caps=sys-admin
 option=exclusive:group=container
@@ -110,5 +112,5 @@ cmd=foreground:seq=13:exec=ze cli -c "request container restart name talking-log
 cmd=foreground:seq=14:exec=ze-containerprobe state-check talking-log stopped "exited with status 3" 30:timeout=45s:exit=0
 expect=stdout:contains=talking-log holds state stopped
 
-cmd=stop:seq=15:name=logstream:signal=term
+cmd=stop:seq=15:name=logstream:signal=term:await="sequence":8
 cmd=stop:seq=16:name=daemon:signal=term

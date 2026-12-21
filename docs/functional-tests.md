@@ -2256,7 +2256,11 @@ separate A/B prefixes, and each routed negative places one entity behind the
 other. Before starting traffic the fixture reads back address ownership, prefix
 lengths, veth peer indices and bridge attachments. S never owns N's advertised
 Global or Link-Local. These are configured topology facts, not ND or liveness
-requirements.
+requirements. N's link generates no Link-Local of its own, so `fe80::9` is the
+only one it holds, and in `same-link` the fixture seeds S's neighbor table with
+permanent entries for N's two addresses. There the control route names N's Global
+alone, and S must add `fe80::9` to it (RFC 2545 Section 3), an address S reads
+from that table only.
 
 Both peer scripts MUST use `option=linger:value=true`. The source starts after
 P's establishment marker, and P checks the complete MP_REACH field for the
@@ -2269,7 +2273,7 @@ joins all children and output copiers before accepting the verdict. An internal
 for joining children and removing namespaces. Setup or deadline failures are not
 protocol violations. This fixture does not exercise third-party origination's
 missing Link-Local source, RFC2545-3-6.
-<!-- source: internal/test/fixture/plugin_fixture_rfc2545_joint_subnet_linux.go -- jointSubnetDriver, configure, assertOwnership -->
+<!-- source: internal/test/fixture/plugin_fixture_rfc2545_joint_subnet_linux.go -- jointSubnetDriver, configure, assertOwnership, seedAnnouncerNeighbor -->
 <!-- source: internal/test/fixture/plugin_fixture_rfc2545_joint_subnet_process_linux.go -- runJointSubnetPeers, jointSubnetOutput -->
 
 The closed `case replay` uses the same common-link construction with
@@ -4215,7 +4219,7 @@ expect=json:conn=1:seq=1:json={...}
 | `option=` | `option=file:path=test.conf` | Test configuration |
 | `cmd=` | `cmd=api:conn=1:seq=1:text=...` | API command |
 | `cmd=background:...:name=` | `cmd=background:seq=1:exec=ze -:name=responder` | Start a background process under a handle |
-| `cmd=stop:` | `cmd=stop:seq=3:name=responder[:signal=kill\|term]` | Terminate a named background process mid-test (SIGKILL default) |
+| `cmd=stop:` | `cmd=stop:seq=3:name=responder[:signal=kill\|term][:await=<text>]` | Terminate a named background process mid-test (SIGKILL default), with `await=` only once it has printed the text |
 | `expect=bgp:` | `expect=bgp:conn=1:seq=1:hex=...` | Expected wire bytes. `prefix=`, `contains=`, `announced=`, `withdrawn=` and `ordered=` expect part of a message: when none arrives, the failure says `Missing: the received message does not match <key>=<hex>`, not a decode error (`docs/architecture/testing/ci-format.md`, "BGP Wire Expectations") |
 | `expect=json:` | `expect=json:conn=1:seq=1:json=...` | Expected JSON |
 | `expect=stdout:` | `expect=stdout:contains=text` | Substring match in the stdout of the `cmd=` above it, never its stderr |

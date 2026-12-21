@@ -22,6 +22,7 @@ const (
 	markerName    = ":name="
 	markerSignal  = ":signal="
 	markerReady   = ":ready="
+	markerAwait   = ":await="
 )
 
 // cmdExecKeys and cmdStopKeys are the keys each cmd= parser reads, declared
@@ -30,7 +31,7 @@ const (
 // are one declaration rather than two (ai/rules/principles.md).
 var (
 	cmdExecKeys = []string{markerSeq, markerExec, markerStdin, markerTimeout, markerExit, markerName, markerReady}
-	cmdStopKeys = []string{markerSeq, markerName, markerSignal}
+	cmdStopKeys = []string{markerSeq, markerName, markerSignal, markerAwait}
 )
 
 // markerValue returns the value marker introduces in line, and reports whether
@@ -128,7 +129,10 @@ func parseCmdExec(mode, line string) (RunCommand, error) {
 // parseCmdStop extracts fields from a cmd=stop line using marker-based parsing,
 // consistent with parseCmdExec.
 //
-// Format: cmd=stop:seq=N:name=NAME[:signal=kill|term].
+// Format: cmd=stop:seq=N:name=NAME[:signal=kill|term][:await=TEXT].
+//
+// await= names a text the process must have printed, on stdout or stderr, before
+// the signal is sent (awaitBeforeStop).
 //
 // name= is REQUIRED and must match the name= a prior cmd=background line assigned;
 // the step executor fails the test if it names no tracked background process
@@ -166,6 +170,14 @@ func parseCmdStop(line string) (RunCommand, error) {
 			return RunCommand{}, fmt.Errorf("%s invalid signal=%q (want %q or %q)", directive, sig, signalKill, signalTerm)
 		}
 		rc.Signal = sig
+	}
+
+	// Every output contains an empty text, so waiting for one waits for nothing.
+	if await, ok := markerValue(line, markerAwait, cmdStopKeys); ok {
+		if await == "" {
+			return RunCommand{}, fmt.Errorf("%s empty await=", directive)
+		}
+		rc.Await = await
 	}
 
 	return rc, nil

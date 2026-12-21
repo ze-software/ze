@@ -61,7 +61,7 @@ EOF_CONF
 # `replace` rather than `add`: `add` fails with EEXIST on a second run in the
 # same network namespace, and this is the only .ci in test/ that puts an address
 # on an interface. The pair is removed again at the end, so the namespace is
-# left as it was found whichever way the run goes.
+# left as it was found whichever way the verdict goes.
 cmd=foreground:seq=1:exec=ip -6 addr replace fd00:5882::1/128 dev lo
 expect=exit:code=0
 cmd=foreground:seq=2:exec=ip -6 addr replace fd00:5882::2/128 dev lo
@@ -70,7 +70,14 @@ cmd=foreground:seq=3:exec=ze -:stdin=ze-bfd:timeout=30s
 expect=exit:code=0
 expect=stderr:contains=OK: the first packet was selected by its destination address fd00:5882::1
 
-cmd=foreground:seq=4:exec=ip -6 addr del fd00:5882::1/128 dev lo
-expect=exit:code=0
-cmd=foreground:seq=5:exec=ip -6 addr del fd00:5882::2/128 dev lo
+# The runner does not wait for a ze foreground command before it starts the next
+# one, so this barrier keeps the addresses until the observer has its verdict.
+# The observer asks the daemon to stop after a pass and after a failure alike,
+# and the barrier returns once the daemon has exited. Without it the deletes ran
+# while the observer still sent, and the send failed with "network is
+# unreachable".
+cmd=foreground:seq=4:exec=le test fixture daemon/await-exit:exit=0
+expect=stderr:contains=OK: the first daemon exited
+cmd=foreground:seq=5:exec=ip -6 addr del fd00:5882::1/128 dev lo:exit=0
+cmd=foreground:seq=6:exec=ip -6 addr del fd00:5882::2/128 dev lo
 expect=exit:code=0

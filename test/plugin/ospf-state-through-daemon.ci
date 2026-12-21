@@ -1,9 +1,21 @@
 # Test: ospf-state-through-daemon
+# Question: does the OSPF boot count a daemon saves reach its store on disk, and
+# does the next daemon on that store save a higher one (RFC 7474 Section 2)?
 # VALIDATES: storage backend parity through the production binary and decoded persistent values.
 # PREVENTS: silent loose-file fallback or loss of state at restart.
+#
+# A unit test cannot decide it: the count crosses the plugin's state RPC, the
+# daemon's disk store and a process restart.
+#
+# OSPF saves a count only when an interface that sends packets signs them with a
+# cryptographic key chain, so the fixture's config runs OSPF on eth0 with an HMAC
+# chain, and the option below provisions eth0. The save runs on a worker that no
+# start waits for, so a plugin of the same daemon (storage/ospf-boot-count) waits
+# for the new count in the store before it lets the daemon stop.
 option=storage:value=disk
 option=timeout:value=90s
 option=needs-linux:caps=net-admin,net-raw
+option=netns-link:name=eth0:address=10.0.1.1/24
 cmd=foreground:seq=1:exec=le test fixture storage/tree ospf-state-through-daemon:timeout=90s:exit=0
 expect=exit:code=0
 expect=stdout:contains=OK: ospf-state-through-daemon

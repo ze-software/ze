@@ -80,6 +80,12 @@ const (
 	// process rather than failing later as a protocol stall.
 	FailTypeBackgroundNeverReady = "background_never_ready"
 
+	// FailTypeStopTextNeverPrinted marks a cmd=stop whose target exited, or
+	// outlasted the test budget, without printing the step's await= text. The
+	// output the test asserts on is incomplete, so the test stops here and names
+	// the text and the process.
+	FailTypeStopTextNeverPrinted = "stop_text_never_printed"
+
 	// FailTypeLoopbackMissing marks a test whose fixture binds an address this
 	// host does not carry. The runner adds an IPv4 loopback alias itself where
 	// it can, and can never add an IPv6 one, so this is an environment fault
@@ -365,6 +371,12 @@ type RunCommand struct {
 	// proof) or "term" (SIGTERM, a graceful stop that lets the process flush and
 	// send protocol teardown). Empty on non-stop commands.
 	Signal string
+
+	// Await is the text the target of a cmd=stop directive must have printed, on
+	// stdout or stderr, before the runner signals it (cmd=stop:...:await=TEXT).
+	// The test fails when the target exits or the budget ends first. Empty means
+	// the stop signals at once.
+	Await string
 
 	// The stream assertions authored UNDER this command: every expect=stdout,
 	// reject=stdout, expect=stderr and reject=stderr line between this cmd=

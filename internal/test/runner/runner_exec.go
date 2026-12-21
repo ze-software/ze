@@ -687,6 +687,9 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 	// this map after it is reaped, so fgProc selection skips it. Its deferred
 	// lifetime cleanup remains registered (see the modeStop case below).
 	namedBg := make(map[string]*ownedProcess)
+	// Name -> the watcher of that process's output for the await= text of its
+	// cmd=stop, written with namedBg. nil when that stop declares no text.
+	stopAwaits := make(map[string]*syncWriter)
 
 	// await=stderr fence: when set, the daemon's relayed stderr is teed through
 	// this syncWriter so the runner can block until it carries the needle before
@@ -730,6 +733,13 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 		// Exec would otherwise trip errEmptyExecCommand). An unknown name fails
 		// the test (AC-2); the process is reaped before step N+1 runs (AC-1).
 		if cmd.Mode == modeStop {
+			// await= holds the signal until the process has printed its text. A
+			// name no process carries is not waited for: the stop refuses it.
+			if target, named := namedBg[cmd.Name]; named && cmd.Await != "" {
+				if !awaitBeforeStop(testCtx, rec, cmd, target, stopAwaits[cmd.Name]) {
+					return false
+				}
+			}
 			stopped, newBgProcs, stopErr := stopNamedBackground(cmd, bgProcs, namedBg)
 			if stopErr != nil {
 				rec.Error = stopErr
@@ -1058,6 +1068,18 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 			proc.Stderr = teeDaemonStderr(&clientStderr, awaitStderrSW, binName == binNameZe)
 		}
 
+		// stopSW watches both streams for the await= text of the cmd=stop that
+		// ends this process. It starts with the process, because the text can
+		// arrive before the stop step is reached.
+		var stopSW *syncWriter
+		if cmd.Mode == modeBackground {
+			if text := stopAwaitText(cmds[cmdIdx+1:], cmd.Name); text != "" {
+				stopSW = newSyncWriterPattern(text)
+				proc.Stdout = io.MultiWriter(proc.Stdout, stopSW)
+				proc.Stderr = io.MultiWriter(proc.Stderr, stopSW)
+			}
+		}
+
 		// Fix B: drop the test's processes to a normal user. ze's readiness
 		// handshake needs it (A-4: the readiness file is written after
 		// dropPrivileges, so a root ze never writes it), and the setcap'd binary
@@ -1104,6 +1126,7 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 			// alongside the tracked *exec.Cmd, not a second registry.
 			if cmd.Name != "" {
 				namedBg[cmd.Name] = owned
+				stopAwaits[cmd.Name] = stopSW
 			}
 			// A background command's timeout= is its LIFETIME: the process is
 			// stopped that long after it starts. cmd=background documents

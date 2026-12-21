@@ -15,11 +15,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -44,6 +46,7 @@ func init() {
 	Register("storage/tree", storageTreeScenario)
 	Register("storage/probe", storageProbe, StopsDaemon)
 	Register("storage/state-observer", storageStateObserver, StopsDaemon)
+	Register("storage/ospf-boot-count", storageOSPFBootCountObserver, StopsDaemon)
 }
 
 func storageEmptyTree(_ context.Context, _ []string) error {
@@ -956,32 +959,127 @@ func storageStateRestart(ctx context.Context) error {
 	return nil
 }
 
+// storageOSPFConfig is the daemon each pass of storageOSPFRestart starts. OSPF
+// saves a boot count only for an interface that sends packets and signs them with
+// a cryptographic key chain (docs/architecture/ospf/ospf-12-auth.md), so eth0,
+// which the .ci provisions, is active and inherits the area's HMAC chain. The
+// observer holds the daemon up until the count that follows previous is saved.
+func storageOSPFConfig(previous uint32) string {
+	var config textbuf.Buffer
+	return config.Str(`bus {
+ endpoint ospf-boot-count {
+  external {
+   run "le test fixture storage/ospf-boot-count `).Int(int64(previous)).Str(`"
+  }
+  encoding json
+ }
+}
+bgp { router-id 1.2.3.4; session { asn { local 65000; } } }
+ospf {
+ router-id 10.0.0.1
+ key-chains signing {
+  key 1 {
+   algorithm hmac-sha-256
+   secret boot-count-secret
+  }
+ }
+ areas {
+  area 0.0.0.0 {
+   authentication {
+    key-chain signing
+   }
+  }
+ }
+ interfaces {
+  interface eth0 {
+   area 0.0.0.0
+   authentication {
+    mode inherit
+   }
+  }
+ }
+}
+`).String()
+}
+
+// storageOSPFBootCount reads the boot count the daemon under test saved in its
+// store, and reports whether it has saved one. It is safe beside a running daemon.
+func storageOSPFBootCount() (count uint32, saved bool, err error) {
+	store, err := openDaemonStoreReadOnly(os.Environ(), ".")
+	if err != nil {
+		return 0, false, err
+	}
+	value, readErr := store.ReadKey("meta/ospf/auth/boot-count")
+	if closeErr := store.Close(); closeErr != nil {
+		return 0, false, errors.Join(readErr, closeErr)
+	}
+	if errors.Is(readErr, fs.ErrNotExist) {
+		return 0, false, nil
+	}
+	if readErr != nil {
+		return 0, false, readErr
+	}
+	if len(value) != 4 {
+		return 0, false, fmt.Errorf("OSPF boot counter has %d bytes, want 4", len(value))
+	}
+	return binary.BigEndian.Uint32(value), true, nil
+}
+
+// storageOSPFBootCountDelay spaces the observer's reads of the saved count.
+const storageOSPFBootCountDelay = 100 * time.Millisecond
+
+// storageOSPFBootCountObserver is `storage/ospf-boot-count <previous>`, a plugin
+// of the daemon under test. OSPF saves the count on a worker that no start waits
+// for, so a daemon stopped at once may never save one. The observer waits until
+// the store holds a count other than previous, then lets the daemon stop. It does
+// not judge whether the count rose: storageOSPFRestart does.
+func storageOSPFBootCountObserver(ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: storage/ospf-boot-count <previous count>")
+	}
+	previous, err := strconv.ParseUint(args[0], 10, 32)
+	if err != nil {
+		return fmt.Errorf("previous OSPF boot count: %w", err)
+	}
+	return Observe(ctx, "ospf-boot-count", &sdk.Registration{}, func(ctx context.Context, _ *sdk.Plugin) error {
+		var count uint32
+		var saved bool
+		var readErr error
+		answered := Poll(ctx, WaitAttempts(50, storageOSPFBootCountDelay, 250), storageOSPFBootCountDelay, func() bool {
+			count, saved, readErr = storageOSPFBootCount()
+			if readErr != nil {
+				return true
+			}
+			return saved && uint64(count) != previous
+		})
+		if readErr != nil {
+			return fmt.Errorf("read the saved OSPF boot count: %w", readErr)
+		}
+		if !answered {
+			return fmt.Errorf("the running daemon saved no new OSPF boot count: saved=%v count=%d, previous=%d", saved, count, previous)
+		}
+		return nil
+	})
+}
+
+// storageOSPFRestart starts the daemon twice on one store and requires each start
+// to leave a higher boot count on disk than the one before.
 func storageOSPFRestart(ctx context.Context) error {
-	config := storageProbeConfig + "\nospf { router-id 10.0.0.1; areas { area 0.0.0.0 { } } }\n"
 	var previous uint32
 	for range 2 {
-		if err := os.WriteFile("ospf.conf", []byte(config), 0o600); err != nil {
+		if err := os.WriteFile("ospf.conf", []byte(storageOSPFConfig(previous)), 0o600); err != nil {
 			return err
 		}
 		if _, err := storageRequireCommand(ctx, "", "start", "ospf.conf"); err != nil {
 			return err
 		}
-		store, err := openDaemonStoreReadOnly(os.Environ(), ".")
+		current, saved, err := storageOSPFBootCount()
 		if err != nil {
 			return err
 		}
-		value, readErr := store.ReadKey("meta/ospf/auth/boot-count")
-		closeErr := store.Close()
-		if readErr != nil {
-			return readErr
+		if !saved {
+			return errors.New("the stopped daemon left no OSPF boot count in its store")
 		}
-		if closeErr != nil {
-			return closeErr
-		}
-		if len(value) != 4 {
-			return fmt.Errorf("OSPF boot counter has %d bytes, want 4", len(value))
-		}
-		current := binary.BigEndian.Uint32(value)
 		if current <= previous {
 			return fmt.Errorf("OSPF restart did not increment persisted counter: %d <= %d", current, previous)
 		}
