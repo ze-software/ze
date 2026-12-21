@@ -167,12 +167,12 @@
     },
     "repo.design_comments": {
       "category": "committed-data",
-      "value": 17253,
+      "value": 17303,
       "source": "git ls-files '*.go', counting the file-header annotations"
     },
     "repo.detail_comments": {
       "category": "committed-data",
-      "value": 18500,
+      "value": 18630,
       "source": "git ls-files '*.go', counting the file-header annotations"
     },
     "repo.go_packages": {
@@ -182,17 +182,17 @@
     },
     "repo.go_source_lines": {
       "category": "committed-data",
-      "value": 2505851,
+      "value": 2514259,
       "source": "activity Go inventory: tracked first-party non-test Go files, including tooling, comments and blank lines; excluding dependencies"
     },
     "repo.go_test_lines": {
       "category": "committed-data",
-      "value": 3013393,
+      "value": 3023464,
       "source": "activity Go inventory: tracked first-party _test.go files, including comments and blank lines; excluding dependencies"
     },
     "repo.go_vendor_lines": {
       "category": "committed-data",
-      "value": 2726320,
+      "value": 2728102,
       "source": "activity Go inventory: tracked vendor Go files, including comments and blank lines"
     }
   },
