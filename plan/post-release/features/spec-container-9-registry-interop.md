@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | containers |
@@ -164,10 +164,10 @@ No wire format, config schema, CLI grammar, or plugin protocol changes. This is 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Docker `29.9.2` and `cache/container-seed/redis` are available on `claude` outside the sandbox, so `docker`-tagged tests run locally here; CI (`evidence-nightly.yml`) needs the `cache/container-seed` step to run `TestRegistryInteropRedis` | Observed `docker info` returning `29.9.2` and `cache/container-seed/redis/` present on 2026-12-21; `.github/workflows/evidence-nightly.yml` lines 40–75 lack the seed step | On a host without Docker, `labtest.Start` skips unless `ZE_REQUIRE_DOCKER=1` | Running `./le test integration docker-peers` (or scoped `go test -tags "... docker"`) on `claude` | confirmed (host); pending (CI) |
-| A-2 | CNCF Distribution `v3.1.4` accepts `PUT` of OCI image manifests, indexes, and blobs over plain HTTP `/v2/` with default filesystem storage and no TLS when `http.addr` is `:5000` | `cmd/registry/config-example.yml` and `registry/handlers/manifests.go` read at `fc2200e74c2adf7378c96147770e1c13f1fb286f` | Would need TLS cert configuration in the test container | `TestRegistryInteropDistribution` container startup and push/pull | unvalidated |
-| A-3 | Distribution `v3.1.4` runs cleanly as a non-root user (`65532:65532`) with writable storage directory (e.g. `/var/lib/registry` owned by `65532:65532` or `/tmp/registry`) | Static Go binary from `./cmd/registry` matching `test/interop-flowexport/Dockerfile.collectors` non-root convention | Adjust Dockerfile directory ownership or entrypoint config | Building `Dockerfile.registry` and starting via `labtest.Start` | unvalidated |
-| A-4 | `test/interop-container/Dockerfile.hello` builds a tiny static `CGO_ENABLED=0` Go binary into `FROM scratch` and serves HTTP `200` `"hello\n"` on TCP port `8080` as user `65532:65532` | Go stdlib `net/http` only, mirroring `test/interop/freertr-entrypoint/main.go` | Adjust Dockerfile flags or port binding | `TestRegistryInteropDistribution` starting `hello` via `labtest.Start` and issuing `GET /` | unvalidated |
+| A-1 | Docker `29.9.2` and `cache/container-seed/redis` are available on `claude` outside the sandbox, so `docker`-tagged tests run locally here; CI (`evidence-nightly.yml`) needs the `cache/container-seed` step to run `TestRegistryInteropRedis` | Observed `docker info` returning `29.9.2` and `cache/container-seed/redis/` present on 2026-12-21; `.github/workflows/evidence-nightly.yml` lines 40–75 lacked the seed step | On a host without Docker, `labtest.Start` skips unless `ZE_REQUIRE_DOCKER=1` | Running `./le test integration docker-peers` (or scoped `go test -tags "... docker"`) on `claude` and `TestDockerPeersSeedsContainerImagesBeforeItsTests` | confirmed |
+| A-2 | CNCF Distribution `v3.1.4` accepts `PUT` of OCI image manifests, indexes, and blobs over plain HTTP `/v2/` with default filesystem storage and no TLS when `http.addr` is `:5000` | `cmd/registry/config-example.yml` and `registry/handlers/manifests.go` read at `fc2200e74c2adf7378c96147770e1c13f1fb286f` | Would need TLS cert configuration in the test container | `TestRegistryInteropDistribution` and `TestRegistryInteropRedis` live push/pull runs on 2026-12-21 | confirmed |
+| A-3 | Distribution `v3.1.4` runs cleanly as a non-root user (`65532:65532`) with writable storage directory (e.g. `/var/lib/registry` owned by `65532:65532` or `/tmp/registry`) | Static Go binary from `./cmd/registry` matching `test/interop-flowexport/Dockerfile.collectors` non-root convention | Adjust Dockerfile directory ownership or entrypoint config | `TestRegistryInteropDistribution` (`anonymous-and-mismatch` and `basic-auth`) and `TestRegistryInteropRedis` live container runs on 2026-12-21 | confirmed |
+| A-4 | `test/interop-container/Dockerfile.hello` builds a tiny static `CGO_ENABLED=0` Go binary into `FROM scratch` and serves HTTP `200` `"hello\n"` on TCP port `8080` as user `65532:65532` | Go stdlib `net/http` only, mirroring `test/interop/freertr-entrypoint/main.go` | Adjust Dockerfile flags or port binding | `TestRegistryInteropDistribution/hello-container` PASS (`40.549s`) on 2026-12-21 | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -370,15 +370,163 @@ none
 ## Known Limitations
 - `TestRegistryLivePublicPull` requires live internet access and stays manual/ad-hoc (`//go:build live`) until `hello.pin` is published on `ghcr.io` to avoid Docker Hub HTTP `429` rate limits in nightly CI.
 
+## Implementation Summary
+
+### What Was Implemented
+- `cfba926d93` (Phase 1 — Wiring): added `cache/container-seed` restore, `./le test container-seed fetch`, and save steps to `.github/workflows/evidence-nightly.yml` job `docker-peers`, pinned by `internal/le/workflowcheck/docker_peers_seed_test.go` (`TestDockerPeersSeedsContainerImagesBeforeItsTests`).
+- `543a043c34` (Phases 2–4):
+  - Added `test/interop-container/hello/main.go` (standalone stdlib-only Go HTTP server, zero Ze imports, named `waitForShutdown`, `run() int`, listening on `PORT` or `:8080`, serving HTTP `200` `"hello\n"` on `GET /`).
+  - Added `test/interop-container/Dockerfile.hello` (`golang:1.27-alpine3.24` builder to `FROM scratch`, user `65532:65532`, port `8080`).
+  - Added `test/interop-container/Dockerfile.registry` (CNCF Distribution `v3.1.4`, commit `fc2200e74c2adf7378c96147770e1c13f1fb286f`, non-root `65532:65532`, baked `config-anon.yml` and `config-basic.yml` with bcrypt `htpasswd`, port `5000`).
+  - Added `internal/plugins/container/registry/interop_docker_test.go` (`//go:build docker`): `TestRegistryInteropDistribution` (`hello-container`, `anonymous-and-mismatch`, `basic-auth`) and `TestRegistryInteropRedis` (missing-seed refusal + running-arch Redis push/pull from `cache/container-seed/redis`).
+  - Added `internal/plugins/container/registry/interop_live_test.go` (`//go:build live`): `TestRegistryLivePublicPull` preferring `hello.pin` and falling back to `redis.pin`.
+  - Updated `test/README.md`, `docs/architecture/container/image-store.md`, `docs/architecture/testing/interop.md`, `docs/architecture/testing/ci-workflows.md`, and `docs/functional-tests.md`.
+
+### Bugs Found/Fixed
+- In the first live run of `TestRegistryInteropDistribution/anonymous-and-mismatch/digest-and-size-mismatch`, requesting `sha256:0000...` directly from Distribution `v3.1.4` returned `404 BLOB_UNKNOWN` because Distribution does not store that digest. Replaced with a 1-byte-flipping reverse proxy (`httputil.NewSingleHostReverseProxy`) in front of Distribution so `copyVerified` receives HTTP `200` with corrupted bytes of identical size. Verified RED when disabling `copyVerified`'s SHA-256 check (`error = <nil>, want a registry Error of class digest-mismatch`, `9.569s`) and GREEN after restoring (`10.122s`).
+- Fixed `gocritic` `exitAfterDefer` lint finding in `test/interop-container/hello/main.go` by extracting `run() int` so `main()` calls `os.Exit(run())`. Re-verified `TestRegistryInteropDistribution/hello-container` PASS (`40.549s`).
+
+### Documentation Updates
+- `test/README.md`: added `interop-container/hello` entry beside `interop/freertr-entrypoint`.
+- `docs/architecture/container/image-store.md`: replaced deferred `spec-container-9-registry-interop.md` sentence with landed interop test description and added `<!-- test: ... -->` anchors for `interop_docker_test.go` and `interop_live_test.go`.
+- `docs/architecture/testing/interop.md`: updated CNCF Distribution `v3.1.4` Facts row to record live container runs on 2026-12-21 and added source/test anchors for `hello/main.go`, `Dockerfile.registry`, `TestRegistryInteropDistribution`, and `TestRegistryInteropRedis`.
+- `docs/architecture/testing/ci-workflows.md`: added `TestDockerPeersSeedsContainerImagesBeforeItsTests` source anchor.
+- `docs/functional-tests.md`: updated `Docker peers` row to name `TestRegistryInteropDistribution`, `TestRegistryInteropRedis`, and `TestRegistryLivePublicPull`.
+- `./le doc check all`: 0 errors on all 5 touched docs.
+
+### Deviations from Plan
+- `digest-and-size-mismatch` uses a local reverse proxy that flips one byte in transit so Distribution serves HTTP `200` with wrong SHA-256 rather than `404 BLOB_UNKNOWN`.
+- Baked both `config-anon.yml` and `config-basic.yml` (plus bcrypt `htpasswd`) into `Dockerfile.registry` because `labtest.Spec` has no `Mounts` or `Env` fields (per design judge note 1).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `digest-and-size-mismatch` initially requested `sha256:0000...` directly from Distribution | Distribution legitimately returns `404 BLOB_UNKNOWN` for unstored digests instead of serving mismatched bytes | First live Docker run (`task-2780`) | Placed a 1-byte-flipping `httputil.NewSingleHostReverseProxy` in front of Distribution and verified discrimination RED -> GREEN |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| `test/interop-container/hello/main.go` + `Dockerfile.hello` | Done | `test/interop-container/hello/main.go` (`main`, `run`, `waitForShutdown`), `test/interop-container/Dockerfile.hello` | Static `CGO_ENABLED=0`, `FROM scratch`, `65532:65532`, port `8080`, `"hello\n"` |
+| `test/interop-container/Dockerfile.registry` | Done | `test/interop-container/Dockerfile.registry` | Pinned CNCF Distribution `v3.1.4` (`fc2200e74c2adf7378c96147770e1c13f1fb286f`) |
+| `TestRegistryInteropDistribution` | Done | `internal/plugins/container/registry/interop_docker_test.go`, `TestRegistryInteropDistribution` | `hello-container`, `anonymous-and-mismatch`, `basic-auth` all PASS |
+| `TestRegistryInteropRedis` | Done | `internal/plugins/container/registry/interop_docker_test.go`, `TestRegistryInteropRedis` | Missing-seed refusal + live Redis pull from `cache/container-seed/redis` PASS (`15.45s`) |
+| `TestRegistryLivePublicPull` | Done | `internal/plugins/container/registry/interop_live_test.go`, `TestRegistryLivePublicPull` | Live `docker.io` pull PASS (`2.374s`, 7 layers) |
+| `evidence-nightly.yml` seed caching + pin test | Done | `.github/workflows/evidence-nightly.yml` (`docker-peers`), `internal/le/workflowcheck/docker_peers_seed_test.go`, `TestDockerPeersSeedsContainerImagesBeforeItsTests` | TDD RED -> GREEN (`15.8s`) |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestRegistryInteropDistribution/anonymous-and-mismatch` | Distribution `v3.1.4` static binary runs as `65532:65532` and serves HTTP `200` on `GET /v2/` at `:5000` |
+| AC-2 | Done | `TestRegistryInteropDistribution` (`anonymous-and-mismatch` `17.087s`, `basic-auth` `10.00s`) | Synthetic + `hello` images, bcrypt `htpasswd` accept/refuse/redact, 1-byte-flipped proxy digest mismatch + size mismatch leaving 0-byte file; discrimination RED (`9.569s`) -> GREEN (`10.122s`) |
+| AC-3 | Done | `TestRegistryInteropRedis` (`15.45s`) | Missing seed fails naming `./le test container-seed fetch`; single-entry index wrapping running-arch Redis manifest/config/layers verified byte-for-byte |
+| AC-4 | Done | `TestRegistryLivePublicPull` (`2.374s`) | Verified `docker.io/library/redis@sha256:1f88291b...` -> `sha256:e2728231...` (7 layers) over HTTPS |
+| AC-5 | Done | `TestDockerPeersSeedsContainerImagesBeforeItsTests` (`15.8s`) | Observed RED before edit, GREEN after |
+| AC-6 | Done | `TestRegistryInteropDistribution/hello-container` (`40.549s`) | `FROM scratch` container runs as `65532:65532` and answers HTTP `200` `"hello\n"` on `GET /` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestDockerPeersSeedsContainerImagesBeforeItsTests` | Done | `internal/le/workflowcheck/docker_peers_seed_test.go`, `TestDockerPeersSeedsContainerImagesBeforeItsTests` | RED -> GREEN (`15.8s`) |
+| `TestRegistryInteropDistribution` | Done | `internal/plugins/container/registry/interop_docker_test.go`, `TestRegistryInteropDistribution` | Live Docker PASS + discrimination RED -> GREEN |
+| `TestRegistryInteropRedis` | Done | `internal/plugins/container/registry/interop_docker_test.go`, `TestRegistryInteropRedis` | Live Docker PASS (`15.45s`) |
+| `TestRegistryLivePublicPull` | Done | `internal/plugins/container/registry/interop_live_test.go`, `TestRegistryLivePublicPull` | Live `docker.io` PASS (`2.374s`) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `.github/workflows/evidence-nightly.yml` | Done | Committed in `cfba926d93` |
+| `internal/le/workflowcheck/docker_peers_seed_test.go` | Done | Committed in `cfba926d93` |
+| `test/interop-container/hello/main.go` | Done | Committed in `543a043c34` |
+| `test/interop-container/Dockerfile.hello` | Done | Committed in `543a043c34` |
+| `test/interop-container/Dockerfile.registry` | Done | Committed in `543a043c34` |
+| `internal/plugins/container/registry/interop_docker_test.go` | Done | Committed in `543a043c34` |
+| `internal/plugins/container/registry/interop_live_test.go` | Done | Committed in `543a043c34` |
+| `test/README.md`, `docs/architecture/container/image-store.md`, `docs/architecture/testing/interop.md`, `docs/architecture/testing/ci-workflows.md`, `docs/functional-tests.md` | Done | Committed in `543a043c34` |
+
+### Audit Summary
+- **Total items:** 6 ACs, 4 test functions, 12 files
+- **Done:** 100%
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0 (test setup adjustment for `digest-and-size-mismatch` recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Minimal runnable Go `hello` container serves `"hello\n"` on `:8080` | interop test | `TestRegistryInteropDistribution/hello-container` PASS (`40.549s`) against `Dockerfile.hello` (`FROM scratch`, `65532:65532`) |
+| `registry.Client` interoperates with real CNCF Distribution `v3.1.4` | interop test + discrimination | `TestRegistryInteropDistribution` (`anonymous-and-mismatch` `17.087s`, `basic-auth` `10.00s`); discrimination RED (`error = <nil>, want a registry Error of class digest-mismatch`, `9.569s`) -> GREEN (`10.122s`) |
+| `registry.Client` pulls pinned Redis image from real Distribution `v3.1.4` | interop test | `TestRegistryInteropRedis` PASS (`15.45s`) using `cache/container-seed/redis` |
+| `registry.Client` pulls from live public registry | live interop test | `TestRegistryLivePublicPull` PASS (`2.374s`, `docker.io/library/redis@sha256:1f88291b...` -> `sha256:e2728231...`, 7 layers) |
+| Nightly CI `docker-peers` stays self-contained with Redis seed | unit test | `TestDockerPeersSeedsContainerImagesBeforeItsTests` observed RED before edit, GREEN (`15.8s`) after |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Publishing `test/interop-container/hello` to `ghcr.io/ze-software/ze-hello` and adding `hello.pin` | Deferred to owner publication decision (no push performed); `TestRegistryLivePublicPull` already supports `hello.pin` automatically when present and passes against `redis.pin` today | None required (no code defect; optional follow-up if Thomas chooses to publish the fixture image) |
+
 ## Review Gate
 
-### Run 1
-| Date | Reviewer | Files | Outcome | Issues |
-|------|----------|-------|---------|--------|
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/container-9-registry-interop-bcddb813-ca39-4193-9717-7e21b01d499e.md` |
+| `./le spec review check` | clean (12 files, verdict=clean) |
+| Rounds | 2 |
+| Reviewer lenses used | logic+wiring, security+edge-cases, docs+style |
 
-### Run 2
-| Date | Reviewer | Files | Outcome | Issues |
-|------|----------|-------|---------|--------|
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| rev-1 | ISSUE | `TestDockerPeersSeedsContainerImagesBeforeItsTests` omitted `fetch > save`, `id: container-seed-cache`, and the cache-miss guard | `internal/le/workflowcheck/docker_peers_seed_test.go`, `TestDockerPeersSeedsContainerImagesBeforeItsTests` | Added `id: container-seed-cache`, `if: steps.container-seed-cache.outputs.cache-hit != 'true'`, and `restore > fetch \|\| fetch > save \|\| save > tests` |
+| rev-2 | NOTE | `Related:` comments used three `../` levels instead of four | `internal/plugins/container/registry/interop_docker_test.go`, `interop_live_test.go` | Fixed to `../../../../test/interop-container/...` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/interop-container/hello/main.go` | Yes | Committed in `543a043c34` (76 lines) |
+| `test/interop-container/Dockerfile.hello` | Yes | Committed in `543a043c34` (13 lines) |
+| `test/interop-container/Dockerfile.registry` | Yes | Committed in `543a043c34` (65 lines) |
+| `internal/plugins/container/registry/interop_docker_test.go` | Yes | Committed in `543a043c34` (752 lines) |
+| `internal/plugins/container/registry/interop_live_test.go` | Yes | Committed in `543a043c34` (97 lines) |
+| `internal/le/workflowcheck/docker_peers_seed_test.go` | Yes | Committed in `cfba926d93` (58 lines) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Distribution `v3.1.4` non-root serves HTTP `200` on `/v2/` `:5000` | `TestRegistryInteropDistribution/anonymous-and-mismatch` PASS (`17.087s`) |
+| AC-2 | Anonymous, Basic auth accept/refuse/redact, mismatch empty file | `anonymous-and-mismatch` PASS (`17.087s`), `basic-auth` PASS (`10.00s`), discrimination RED (`9.569s`) -> GREEN (`10.122s`) |
+| AC-3 | Redis seed pull + missing-seed failure | `TestRegistryInteropRedis` PASS (`15.45s`) |
+| AC-4 | Live public pull + offline handling | `TestRegistryLivePublicPull` PASS (`2.374s`, 7 layers) |
+| AC-5 | `evidence-nightly.yml` `docker-peers` seed order | `TestDockerPeersSeedsContainerImagesBeforeItsTests` RED -> GREEN (`15.8s`) |
+| AC-6 | `hello` container serves `"hello\n"` on `:8080` as `65532:65532` | `TestRegistryInteropDistribution/hello-container` PASS (`40.549s`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `./le test integration docker-peers` | N/A (`//go:build docker` package tests) | Discovers `internal/plugins/container/registry` via `buildtag.Packages(root, "docker")` |
+| `go test -tags "... live" ./internal/plugins/container/registry -run TestRegistryLivePublicPull` | N/A (`//go:build live` package test) | Verified live PASS (`2.374s`) |
+| `.github/workflows/evidence-nightly.yml` (`docker-peers`) | N/A (`workflowcheck` unit test) | `TestDockerPeersSeedsContainerImagesBeforeItsTests` PASS (`15.8s`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Docker `29.9.2` + `cache/container-seed/redis` verified locally; `evidence-nightly.yml` seed step pinned by `TestDockerPeersSeedsContainerImagesBeforeItsTests` |
+| A-2 | confirmed | Plain HTTP `:5000` push/pull verified in `TestRegistryInteropDistribution` and `TestRegistryInteropRedis` |
+| A-3 | confirmed | Non-root `65532:65532` verified in `TestRegistryInteropDistribution` and `TestRegistryInteropRedis` |
+| A-4 | confirmed | `hello` `FROM scratch` `65532:65532` served HTTP `200` `"hello\n"` in `hello-container` (`40.549s`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/architecture/container/image-store.md` removes deferred F-9 mention and anchors both new test files | `./le doc check all` clean; `./le spec citation check` 0 broken `container-9` citations | Yes |
+| `docs/architecture/testing/interop.md` Distribution `v3.1.4` Facts row live-verified + source/test anchors | `./le doc check all` clean | Yes |
+| `test/README.md`, `docs/architecture/testing/ci-workflows.md`, `docs/functional-tests.md` | `./le doc check all` clean | Yes |
 
 ## Checklist
 

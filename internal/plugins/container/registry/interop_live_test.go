@@ -1,7 +1,7 @@
 //go:build live
 
 // Design: docs/architecture/container/image-store.md -- live public registry pull verification
-// Related: ../../../test/interop-container/redis.pin -- fallback pinned public image digest
+// Related: ../../../../test/interop-container/redis.pin -- fallback pinned public image digest
 // Related: client.go, auth.go, manifest.go, blob.go -- registry client under test
 
 package registry

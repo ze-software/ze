@@ -2,8 +2,8 @@
 
 // Design: docs/architecture/container/image-store.md -- real Distribution registry interoperability tests
 // Design: docs/architecture/testing/interop.md -- labtest server containers for package interop tests
-// Related: ../../../test/interop-container/Dockerfile.registry -- pinned CNCF Distribution v3.1.4 peer
-// Related: ../../../test/interop-container/Dockerfile.hello -- minimal runnable Go hello fixture image
+// Related: ../../../../test/interop-container/Dockerfile.registry -- pinned CNCF Distribution v3.1.4 peer
+// Related: ../../../../test/interop-container/Dockerfile.hello -- minimal runnable Go hello fixture image
 // Related: client.go, auth.go, manifest.go, blob.go -- registry client under test
 
 package registry

@@ -48,7 +48,13 @@ func TestDockerPeersSeedsContainerImagesBeforeItsTests(t *testing.T) {
 		if save < 0 {
 			t.Fatalf("%s job docker-peers does not save cache/container-seed on cache miss", name)
 		}
-		if restore > fetch || fetch > tests || save > tests {
+		if !strings.Contains(body, "id: container-seed-cache") {
+			t.Fatalf("%s job docker-peers restore step lacks id: container-seed-cache", name)
+		}
+		if !strings.Contains(body, "if: steps.container-seed-cache.outputs.cache-hit != 'true'") {
+			t.Fatalf("%s job docker-peers save step lacks cache-miss guard", name)
+		}
+		if restore > fetch || fetch > save || save > tests {
 			t.Fatalf("%s job docker-peers orders seed steps wrongly (restore=%d fetch=%d save=%d tests=%d)",
 				name, restore, fetch, save, tests)
 		}
