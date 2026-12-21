@@ -422,6 +422,23 @@ func TestWireguardStartupConf(t *testing.T) {
 	})
 }
 
+func TestLACPStartupConf(t *testing.T) {
+	t.Run("disabled_by_default", func(t *testing.T) {
+		out := generateToString(t, defaultTestSettings())
+		if strings.Contains(out, "lacp_plugin.so") {
+			t.Errorf("lacp_plugin.so must not appear when the toggle is off:\n%s", out)
+		}
+	})
+	t.Run("enabled_emits_plugin", func(t *testing.T) {
+		s := defaultTestSettings()
+		s.Plugins.LACP = true
+		out := generateToString(t, s)
+		if !strings.Contains(out, "plugin lacp_plugin.so {") || !strings.Contains(out, "enable") {
+			t.Errorf("expected lacp_plugin.so enable block:\n%s", out)
+		}
+	})
+}
+
 // TestStartupConfPollSleep verifies AC-1/AC-2: poll-sleep-usec is emitted inside
 // the unix section (NOT the cpu section) when the leaf is set (including an
 // explicit 0), and is absent when unset (leaving startup.conf byte-identical).

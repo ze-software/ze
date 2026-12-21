@@ -6,6 +6,9 @@
 package iface
 
 import (
+	"errors"
+	"fmt"
+
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -555,11 +558,135 @@ func applyBondReload(
 			if errs, deferred, stopped = runBondNoSlavesReload(e.Name, bondIndex, infos, prev, hadPrev, updateSpec, undoSpec, released, b, journal, record); stopped {
 				return released, errs, deferred, true
 			}
-		case bondReloadNone, bondReloadVPPReattach, bondReloadVPPRecreate:
-			// VPP detach/recreate actions are handled in Phase 6.
+		case bondReloadVPPReattach:
+			if errs, deferred, stopped = runBondVPPReattachReload(e.Name, bondIndex, infos, prev, hadPrev, released, b, journal, record); stopped {
+				return released, errs, deferred, true
+			}
+		case bondReloadVPPRecreate:
+			if errs, deferred, stopped = runBondVPPRecreateReload(e.Name, bondIndex, infos, prev, hadPrev, updateSpec, undoSpec, released, b, journal, record); stopped {
+				return released, errs, deferred, true
+			}
+		case bondReloadNone:
 		}
 	}
 	return released, nil, false, false
+}
+
+func runBondVPPReattachReload(
+	bondName string,
+	bondIndex int,
+	infos []InterfaceInfo,
+	prev bondEntry,
+	hadPrev bool,
+	released map[string]bool,
+	b Backend,
+	journal *sdk.Journal,
+	record func(string, error) ([]error, bool),
+) (errs []error, deferred, stopped bool) {
+	if bondIndex <= 0 {
+		return nil, false, false
+	}
+	for i := range infos {
+		if infos[i].MasterIndex != bondIndex {
+			continue
+		}
+		port := infos[i].Name
+		prevSpec := prev.Spec
+		if err := applyBackendStep(journal, func() error {
+			return b.BondDelMember(port)
+		}, func() error {
+			if !hadPrev {
+				return nil
+			}
+			return b.BondAddMember(bondName, port, prevSpec)
+		}); err != nil {
+			var tb textbuf.Buffer
+			errs, deferred = record(tb.Str("bond ").Str(bondName).Str(" detach member ").Str(port).String(), err)
+			return errs, deferred, true
+		}
+		released[port] = true
+	}
+	return nil, false, false
+}
+
+func runBondVPPRecreateReload(
+	bondName string,
+	bondIndex int,
+	infos []InterfaceInfo,
+	prev bondEntry,
+	hadPrev bool,
+	updateSpec, undoSpec BondSpec,
+	released map[string]bool,
+	b Backend,
+	journal *sdk.Journal,
+	record func(string, error) ([]error, bool),
+) (errs []error, deferred, stopped bool) {
+	if errs, deferred, stopped = runBondVPPReattachReload(bondName, bondIndex, infos, prev, hadPrev, released, b, journal, record); stopped {
+		return errs, deferred, true
+	}
+	if err := applyBackendStep(journal, func() error {
+		return b.DeleteInterface(bondName)
+	}, func() error {
+		if !hadPrev {
+			return nil
+		}
+		if err := b.CreateBond(undoSpec); err != nil {
+			return err
+		}
+		return b.SetupLCPPair(bondName, bondName)
+	}); err != nil {
+		errs, deferred = record("bond "+bondName+" delete for recreate", err)
+		return errs, deferred, true
+	}
+	if err := applyBackendStep(journal, func() error {
+		if err := b.CreateBond(updateSpec); err != nil {
+			return err
+		}
+		return b.SetupLCPPair(bondName, bondName)
+	}, func() error {
+		return b.DeleteInterface(bondName)
+	}); err != nil {
+		errs, deferred = record("bond "+bondName+" recreate", err)
+		return errs, deferred, true
+	}
+	return nil, false, false
+}
+
+// drainActiveBonds gracefully withdraws 802.3ad LACP members on managed VPP
+// stops so remote slow-rate peers do not blackhole traffic for up to 90s.
+// Kernel bonds and externally supervised VPP instances (vpp.external == true)
+// stay untouched for hitless daemon restarts.
+func drainActiveBonds(cfg *ifaceConfig, b Backend) error {
+	if cfg == nil {
+		return nil
+	}
+	if cfg.Backend != vppBackendName {
+		return nil
+	}
+	if b == nil {
+		return nil
+	}
+	if db, ok := b.(bondDrainBackend); ok && !db.ShouldDrainBonds() {
+		return nil
+	}
+	log := loggerPtr.Load()
+	var errs []error
+	for i := range cfg.Bond {
+		e := &cfg.Bond[i]
+		if e.Disable {
+			continue
+		}
+		if normalizeBondSpec(e.Spec).Mode != BondMode8023AD {
+			continue
+		}
+		for _, member := range e.Members {
+			if err := b.BondDelMember(member); err != nil {
+				log.Warn("iface: failed to detach 802.3ad bond member during drain", "bond", e.Name, "member", member, "err", err, "code", codeDoctorIfaceBondDegraded)
+				errs = append(errs, fmt.Errorf("drain bond %q member %q: %w", e.Name, member, err))
+			}
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func runBondIfDownReload(

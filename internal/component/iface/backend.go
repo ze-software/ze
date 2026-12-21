@@ -77,6 +77,12 @@ type VLANSpec struct {
 	EgressQoSMap  map[uint32]uint32 // internal priority -> transmitted PCP
 }
 
+// bondDrainBackend is optionally implemented by backends (such as VPP) that
+// need graceful 802.3ad LACP member withdrawal on clean daemon stop.
+type bondDrainBackend interface {
+	ShouldDrainBonds() bool
+}
+
 // Backend defines the operations that an interface management backend must
 // implement. The iface component dispatches all OS-specific work through
 // this interface. Implementations are registered via RegisterBackend and

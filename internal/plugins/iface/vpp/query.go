@@ -115,6 +115,7 @@ func (b *vppBackendImpl) ListInterfaces() ([]iface.InterfaceInfo, error) {
 		attachVPPIfaceStats(&info, statsMap)
 		out = append(out, info)
 	}
+	b.fillBondInfos(out)
 	return out, nil
 }
 
@@ -186,6 +187,11 @@ func (b *vppBackendImpl) GetInterface(name string) (*iface.InterfaceInfo, error)
 	}
 	statsMap, _ := readVPPIfaceStats() //nolint:errcheck // a nil map attaches no Stats, which is "not read"
 	attachVPPIfaceStats(&info, statsMap)
+	if info.Type == iface.TypeBond {
+		single := []iface.InterfaceInfo{info}
+		b.fillBondInfos(single)
+		info = single[0]
+	}
 	return &info, nil
 }
 
@@ -430,7 +436,12 @@ func vppInterfaceType(d *interfaces.SwInterfaceDetails) string {
 		return vppDevTypeVxlan
 	case vppDevTypeWireguard:
 		return vppDevTypeWireguard
+	case iface.TypeBond:
+		return iface.TypeBond
 	default:
+		if strings.HasPrefix(trimCString(d.InterfaceName), "BondEthernet") {
+			return iface.TypeBond
+		}
 		return d.Type.String()
 	}
 }

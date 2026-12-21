@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // ErrBondNotSupported signals that the active backend does not implement bond
@@ -570,4 +571,51 @@ func parseBondLACP(spec *BondSpec, m map[string]any) error {
 		spec.LACPSelectSet = true
 	}
 	return nil
+}
+
+// IEEE 802.1AX LACP port state bitmask flags shared by kernel and VPP backends.
+const (
+	lacpPortStateActivity     uint16 = 1 << 0
+	lacpPortStateTimeout      uint16 = 1 << 1
+	lacpPortStateAggregation  uint16 = 1 << 2
+	lacpPortStateSync         uint16 = 1 << 3
+	lacpPortStateCollecting   uint16 = 1 << 4
+	lacpPortStateDistributing uint16 = 1 << 5
+	lacpPortStateDefaulted    uint16 = 1 << 6
+	lacpPortStateExpired      uint16 = 1 << 7
+)
+
+var lacpPortStateFlags = []struct {
+	bit  uint16
+	name string
+}{
+	{lacpPortStateActivity, "activity"},
+	{lacpPortStateTimeout, "timeout"},
+	{lacpPortStateAggregation, "aggregation"},
+	{lacpPortStateSync, "sync"},
+	{lacpPortStateCollecting, "collecting"},
+	{lacpPortStateDistributing, "distributing"},
+	{lacpPortStateDefaulted, "defaulted"},
+	{lacpPortStateExpired, "expired"},
+}
+
+// FormatLACPPortState renders an IEEE 802.1AX LACP port state bitmask as a
+// comma-separated list of flag names, or "none" when no bits are set.
+func FormatLACPPortState(state uint16) string {
+	var tb textbuf.Buffer
+	wrote := false
+	for _, f := range lacpPortStateFlags {
+		if state&f.bit == 0 {
+			continue
+		}
+		if wrote {
+			tb.Byte(',')
+		}
+		tb.Str(f.name)
+		wrote = true
+	}
+	if !wrote {
+		return bondValueNone
+	}
+	return tb.String()
 }

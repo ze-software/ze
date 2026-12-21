@@ -114,6 +114,11 @@ type vppBackendImpl struct {
 	// rejected before it collides in VPP. Lazily initialized.
 	lcpMu    sync.Mutex
 	lcpHosts map[string]string // ze interface name -> host TAP name
+
+	// bondMu guards bondMembers (member ze name -> bond ze name) so role
+	// guards refuse LCP, mirror, and bridge attachments on enslaved members.
+	bondMu      sync.Mutex
+	bondMembers map[string]string
 }
 
 // recordDeleter registers a kind-specific teardown closure for a created
@@ -803,6 +808,9 @@ func (b *vppBackendImpl) ResetCounters(name string) error {
 // --- Bridge operations ---
 
 func (b *vppBackendImpl) BridgeAddPort(bridgeName, portName string) error {
+	if err := b.refuseIfBondMember(portName, "bridge member"); err != nil {
+		return err
+	}
 	bdID, err := b.resolveBridgeDomain(bridgeName)
 	if err != nil {
 		return err
@@ -824,22 +832,6 @@ func (b *vppBackendImpl) BridgeAddPort(bridgeName, portName string) error {
 		return fmt.Errorf("ifacevpp: BridgeAddPort retval=%d", reply.Retval)
 	}
 	return nil
-}
-
-func (b *vppBackendImpl) CreateBond(spec iface.BondSpec) error {
-	return fmt.Errorf("ifacevpp: bond %q: %w", spec.Name, iface.ErrBondNotSupported)
-}
-
-func (b *vppBackendImpl) UpdateBond(spec iface.BondSpec) error {
-	return fmt.Errorf("ifacevpp: bond %q: %w", spec.Name, iface.ErrBondNotSupported)
-}
-
-func (b *vppBackendImpl) BondAddMember(bondName, portName string, _ iface.BondSpec) error {
-	return fmt.Errorf("ifacevpp: bond %q member %q: %w", bondName, portName, iface.ErrBondNotSupported)
-}
-
-func (b *vppBackendImpl) BondDelMember(portName string) error {
-	return fmt.Errorf("ifacevpp: bond member %q: %w", portName, iface.ErrBondNotSupported)
 }
 
 func (b *vppBackendImpl) BridgeDelPort(portName string) error {

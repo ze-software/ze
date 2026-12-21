@@ -372,6 +372,14 @@ module ze-vpp-conf {
                     configured as interface wireguard under backend vpp.";
                 ze:help "Load wireguard_plugin.so for the vpp interface backend.";
             }
+
+            leaf lacp {
+                type boolean;
+                default false;
+                description "Load lacp_plugin.so so the vpp interface backend can program IEEE 802.3ad LACP bonds. Static bond
+                    modes (active-backup, balance-xor, broadcast, balance-rr) do not require this plugin.";
+                ze:help "Load lacp_plugin.so for 802.3ad LACP bonds on the vpp interface backend.";
+            }
         }
     }
 }

@@ -84,6 +84,16 @@ var vppDoctorChecks = []diagnostic.DoctorCheck{
 		Check:        checkVPPWireguardPlugin,
 	},
 	{
+		Name:         "vpp-lacp-plugin",
+		Phase:        diagnostic.DoctorPhaseParsedConfig,
+		Order:        743,
+		Component:    backendVPP,
+		Dependencies: []string{"vpp-lacp-plugin"},
+		Platforms:    []string{diagnostic.DoctorPlatformAny},
+		Codes:        []string{codeDoctorVPPLACP},
+		Check:        checkVPPLACPPlugin,
+	},
+	{
 		Name:         "vpp-lcp-plugin",
 		Phase:        diagnostic.DoctorPhasePostConfig,
 		Order:        742,
@@ -150,6 +160,37 @@ func checkVPPWireguardPlugin(ctx diagnostic.DoctorCheckContext) []diagnostic.Dia
 		Severity: diagnostic.SeverityError,
 		Message: tb.Str(wireguardPluginMissingProblem(ifaces)).
 			Str("; wireguard_plugin.so will not load and the interface will fail at apply").String(),
+	}}
+}
+
+// checkVPPLACPPlugin reports an error when an 802.3ad bond is configured under
+// interface backend vpp while vpp.plugins.lacp is not enabled. It delegates to
+// checkLACPPluginTree so `ze doctor` and verifyLACPPluginTree share one rule.
+func checkVPPLACPPlugin(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
+	tree, ok := ctx.Tree.(*config.Tree)
+	// refuse-by-default: guards vppDoctorChecks -- a context holding a non-*Tree is rejected by the doctor runner
+	if !ok || tree == nil {
+		return nil
+	}
+	bonds, err := checkLACPPluginTree(tree)
+	if err != nil {
+		return []diagnostic.Diagnostic{{
+			Code:     codeDoctorVPPLACP,
+			Fix:      "ze config validate",
+			Severity: diagnostic.SeverityError,
+			Message:  err.Error(),
+		}}
+	}
+	if len(bonds) == 0 {
+		return nil
+	}
+	var tb textbuf.Buffer
+	return []diagnostic.Diagnostic{{
+		Code:     codeDoctorVPPLACP,
+		Fix:      fixEnableVPPLACPPlugin,
+		Severity: diagnostic.SeverityError,
+		Message: tb.Str(lacpPluginMissingProblem(bonds)).
+			Str("; lacp_plugin.so will not load and the bond will fail at apply").String(),
 	}}
 }
 
@@ -464,7 +505,11 @@ func lcpEnabled(tree *config.Tree) bool {
 // for the same reason: a non-answer is not evidence.
 func checkVPPLCPPlugin(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	tree, ok := ctx.Tree.(*config.Tree)
-	if !ok || tree == nil {
+	// refuse-by-default: guards vppDoctorChecks -- a context holding a non-*Tree is rejected by the doctor runner
+	if !ok {
+		return nil
+	}
+	if tree == nil {
 		return nil
 	}
 	if !lcpEnabled(tree) {
@@ -473,6 +518,7 @@ func checkVPPLCPPlugin(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 	// VPP is Linux-only, so on any other host the probe is nil and nothing is
 	// opened. Checked AFTER the config gate so the skip reason is "wrong
 	// platform", not "config absent".
+	// refuse-by-default: guards vppDoctorChecks -- nil probe means non-Linux platform where VPP does not run
 	if lcpPluginProbe == nil {
 		return nil
 	}

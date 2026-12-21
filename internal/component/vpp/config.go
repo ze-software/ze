@@ -49,6 +49,7 @@ type VPPSettings struct {
 // emits an explicit `plugin <name>.so { enable }`.
 type PluginSettings struct {
 	Wireguard bool
+	LACP      bool
 	DPDK      *bool // nil consumes the YANG enabled default
 	AFPacket  *bool // nil consumes the YANG disabled default
 }
@@ -324,11 +325,14 @@ func parsePlugins(data json.RawMessage, plugins *PluginSettings) error {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return fmt.Errorf("vpp plugins: %w", err)
 	}
-	if err := unknownKeys("plugins", raw, []string{"wireguard", "dpdk", "af-packet"}); err != nil {
+	if err := unknownKeys("plugins", raw, []string{"wireguard", "lacp", "dpdk", "af-packet"}); err != nil {
 		return err
 	}
 	if v, ok := raw["wireguard"]; ok {
 		plugins.Wireguard = strings.Trim(string(v), `"`) == yangTrue
+	}
+	if v, ok := raw["lacp"]; ok {
+		plugins.LACP = strings.Trim(string(v), `"`) == yangTrue
 	}
 	if v, ok := raw["dpdk"]; ok {
 		selected, err := parseStartupPluginChoice("dpdk", v)

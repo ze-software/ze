@@ -90,8 +90,9 @@ func setActiveConnector(c *Connector) {
 // creating Linux Control Plane pairs. Guarded by connectorMu since it is set
 // and cleared alongside the connector in Run.
 var (
-	activeLCP    LCPSettings
-	activeLCPSet bool
+	activeLCP         LCPSettings
+	activeLCPSet      bool
+	activeVPPExternal bool
 )
 
 // GetActiveLCPSettings returns the LCP settings of the running VPP Manager and
@@ -103,11 +104,26 @@ func GetActiveLCPSettings() (LCPSettings, bool) {
 	return activeLCP, activeLCPSet
 }
 
+// GetActiveVPPExternal reports whether the running VPP Manager uses external
+// supervision (vpp.external == true). Returns active=false when no VPP Manager
+// is running.
+func GetActiveVPPExternal() (external, active bool) {
+	connectorMu.Lock()
+	defer connectorMu.Unlock()
+	return activeVPPExternal, activeLCPSet
+}
+
 func setActiveLCPSettings(lcp LCPSettings, ok bool) {
 	connectorMu.Lock()
 	defer connectorMu.Unlock()
 	activeLCP = lcp
 	activeLCPSet = ok
+}
+
+func setActiveVPPExternal(external bool) {
+	connectorMu.Lock()
+	defer connectorMu.Unlock()
+	activeVPPExternal = external
 }
 
 // IfaceStatsReader is the subset of the VPP stats provider that dependent
@@ -230,6 +246,8 @@ func (m *VPPManager) runWithOps(ctx context.Context, ops managerRunOps) (failure
 
 	// Publish the LCP settings so ifacevpp can create Linux Control Plane pairs
 	// in the configured netns when the iface backend is vpp.
+	setActiveVPPExternal(m.settings.External)
+	defer setActiveVPPExternal(false)
 	setActiveLCPSettings(m.settings.LCP, true)
 	defer setActiveLCPSettings(LCPSettings{}, false)
 

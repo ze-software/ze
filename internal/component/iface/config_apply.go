@@ -1302,6 +1302,15 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			return record("bond "+e.Name+" create", err)
 		}
 		bondCreated[e.Name] = created
+		if created && cfg.Backend == vppBackendName {
+			if err := applyBackendStep(journal, func() error {
+				return b.SetupLCPPair(e.Name, e.Name)
+			}, func() error {
+				return b.RemoveLCPPair(e.Name)
+			}); err != nil {
+				return record("bond "+e.Name+" lcp", err)
+			}
+		}
 	}
 	for _, e := range cfg.Bridge {
 		if e.Disable {

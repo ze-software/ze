@@ -1282,6 +1282,22 @@ func runEngine(conn net.Conn) int {
 		return checkIfaceDrift(activeCfg.Load()), nil
 	})
 
+	p.OnDrain(func(_ context.Context, _ rpc.DrainInput) error {
+		cfg := activeCfg.Load()
+		if cfg == nil {
+			return nil
+		}
+		if cfg.Backend != vppBackendName {
+			return nil
+		}
+		backend, err := RequireActiveBackend(vppBackendName)
+		// refuse-by-default: guards drainActiveBonds -- no active VPP backend means nothing to withdraw
+		if err != nil {
+			return nil //nolint:nilerr // no active VPP backend means nothing to withdraw
+		}
+		return drainActiveBonds(cfg, backend)
+	})
+
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	if err := p.Run(ctx, &sdk.Registration{
@@ -1289,6 +1305,7 @@ func runEngine(conn net.Conn) int {
 		ConfigOperations: ifaceConfigOperationDecls(),
 		VerifyBudget:     2,
 		ApplyBudget:      10,
+		DrainBudget:      5,
 		Commands:         commandDecls(),
 		Sends:            ifaceSends(),
 		DoctorChecks:     []sdk.DoctorCheckDecl{pppoeCleanupDoctorDeclaration()},

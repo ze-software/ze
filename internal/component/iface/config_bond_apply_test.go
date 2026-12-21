@@ -169,6 +169,11 @@ func (b *bondRecordingBackend) CreateVLAN(spec VLANSpec) error {
 	return b.fakeBackend.CreateVLAN(spec)
 }
 
+func (b *bondRecordingBackend) DeleteInterface(name string) error {
+	b.ops = append(b.ops, "delete:"+name)
+	return b.fakeBackend.DeleteInterface(name)
+}
+
 func (b *bondRecordingBackend) AddAddress(name, cidr string) error {
 	b.ops = append(b.ops, "add-addr:"+name+":"+cidr)
 	return b.fakeBackend.AddAddress(name, cidr)
@@ -639,4 +644,131 @@ func TestBondVLANUnitBringsParentUpBeforeCreateVLAN(t *testing.T) {
 	if upCount != 1 {
 		t.Fatalf("expected exactly one admin-up:bond0 call, got %d; ops=%v", upCount, b.ops)
 	}
+}
+
+type vppDrainFakeBackend struct {
+	*bondRecordingBackend
+	shouldDrain bool
+}
+
+func (b *vppDrainFakeBackend) ShouldDrainBonds() bool { return b.shouldDrain }
+
+func TestVPPBondOnDrain(t *testing.T) {
+	cfg := &ifaceConfig{
+		Backend: vppBackendName,
+		Bond: []bondEntry{
+			{
+				Name:    "bond0",
+				Members: []string{"eth0", "eth1"},
+				Spec:    BondSpec{Name: "bond0", Mode: BondMode8023AD},
+			},
+			{
+				Name:    "bond1",
+				Members: []string{"eth2"},
+				Spec:    BondSpec{Name: "bond1", Mode: BondModeActiveBackup},
+			},
+		},
+	}
+
+	t.Run("managed_vpp_detaches_8023ad_only", func(t *testing.T) {
+		b := &vppDrainFakeBackend{bondRecordingBackend: newBondRecordingBackend(), shouldDrain: true}
+		if err := drainActiveBonds(cfg, b); err != nil {
+			t.Fatalf("drainActiveBonds: %v", err)
+		}
+		want := []string{"bond-del:eth0", "bond-del:eth1"}
+		if !slices.Equal(b.ops, want) {
+			t.Fatalf("ops = %v, want %v", b.ops, want)
+		}
+	})
+
+	t.Run("external_vpp_stays_hitless", func(t *testing.T) {
+		b := &vppDrainFakeBackend{bondRecordingBackend: newBondRecordingBackend(), shouldDrain: false}
+		if err := drainActiveBonds(cfg, b); err != nil {
+			t.Fatalf("drainActiveBonds: %v", err)
+		}
+		if len(b.ops) != 0 {
+			t.Fatalf("expected no detach ops for external VPP, got %v", b.ops)
+		}
+	})
+
+	t.Run("kernel_backend_stays_hitless", func(t *testing.T) {
+		kernelCfg := &ifaceConfig{Backend: "kernel", Bond: cfg.Bond}
+		b := &vppDrainFakeBackend{bondRecordingBackend: newBondRecordingBackend(), shouldDrain: true}
+		if err := drainActiveBonds(kernelCfg, b); err != nil {
+			t.Fatalf("drainActiveBonds: %v", err)
+		}
+		if len(b.ops) != 0 {
+			t.Fatalf("expected no detach ops for kernel backend, got %v", b.ops)
+		}
+	})
+}
+
+func TestVPPBondReloadReattachAndRecreate(t *testing.T) {
+	setup := func() (*bondRecordingBackend, *ifaceConfig) {
+		b := newBondRecordingBackend()
+		b.ifaces = map[string]fakeIface{
+			"bond0": {name: "bond0", linkType: TypeBond, index: 10, state: LinkStateUp},
+			"eth0":  {name: "eth0", linkType: zeTypeEthernet, index: 1, masterIndex: 10, state: LinkStateUp},
+		}
+		prev := &ifaceConfig{
+			Backend:  vppBackendName,
+			Ethernet: []ifaceEntry{{Name: "eth0"}},
+			Bond: []bondEntry{{
+				Name:    "bond0",
+				Members: []string{"eth0"},
+				Spec:    BondSpec{Name: "bond0", Mode: BondMode8023AD, HashPolicy: BondHashPolicyLayer23, LACPRate: BondLACPRateSlow},
+			}},
+		}
+		return b, prev
+	}
+
+	t.Run("lacp_rate_reattaches_without_delete", func(t *testing.T) {
+		b, prev := setup()
+		next := &ifaceConfig{
+			Backend:  vppBackendName,
+			Ethernet: []ifaceEntry{{Name: "eth0"}},
+			Bond: []bondEntry{{
+				Name:    "bond0",
+				Members: []string{"eth0"},
+				Spec:    BondSpec{Name: "bond0", Mode: BondMode8023AD, HashPolicy: BondHashPolicyLayer23, LACPRate: BondLACPRateFast, LACPRateSet: true},
+			}},
+		}
+		if errs := applyConfig(next, prev, b); len(errs) > 0 {
+			t.Fatalf("applyConfig: %v", errs)
+		}
+		delIdx := slices.Index(b.ops, "bond-del:eth0")
+		addIdx := slices.Index(b.ops, "bond-add:bond0:eth0")
+		if delIdx < 0 || addIdx < 0 || delIdx >= addIdx {
+			t.Fatalf("expected bond-del then bond-add on VPP rate change, got %v", b.ops)
+		}
+		if slices.Contains(b.ops, "delete:bond0") {
+			t.Fatalf("rate change should reattach, not delete bond0; ops=%v", b.ops)
+		}
+	})
+
+	t.Run("hash_policy_recreates_bond", func(t *testing.T) {
+		b, prev := setup()
+		next := &ifaceConfig{
+			Backend:  vppBackendName,
+			Ethernet: []ifaceEntry{{Name: "eth0"}},
+			Bond: []bondEntry{{
+				Name:    "bond0",
+				Members: []string{"eth0"},
+				Spec:    BondSpec{Name: "bond0", Mode: BondMode8023AD, HashPolicy: BondHashPolicyLayer34, HashPolicySet: true, LACPRate: BondLACPRateSlow},
+			}},
+		}
+		if errs := applyConfig(next, prev, b); len(errs) > 0 {
+			t.Fatalf("applyConfig: %v", errs)
+		}
+		delMember := slices.Index(b.ops, "bond-del:eth0")
+		delBond := slices.Index(b.ops, "delete:bond0")
+		createBond := slices.Index(b.ops, "create-bond:bond0")
+		addMember := slices.Index(b.ops, "bond-add:bond0:eth0")
+		if delMember < 0 || delBond < 0 || createBond < 0 || addMember < 0 {
+			t.Fatalf("expected detach, delete, recreate, re-add; ops=%v", b.ops)
+		}
+		if delMember >= delBond || delBond >= createBond || createBond >= addMember {
+			t.Fatalf("wrong VPP recreate sequence; ops=%v", b.ops)
+		}
+	})
 }

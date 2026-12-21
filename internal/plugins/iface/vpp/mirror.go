@@ -31,6 +31,12 @@ import (
 // backend's errIfaceMirrorAtLeastOneOf). The installed (dst, is_l2) entry is
 // recorded so RemoveMirror can disable it.
 func (b *vppBackendImpl) SetupMirror(srcIface, dstIface string, ingress, egress bool) error {
+	if err := b.refuseIfBondMember(srcIface, "mirror source"); err != nil {
+		return err
+	}
+	if err := b.refuseIfBondMember(dstIface, "mirror destination"); err != nil {
+		return err
+	}
 	if !ingress && !egress {
 		return fmt.Errorf("ifacevpp: mirror %q: at least one of ingress or egress must be set", srcIface)
 	}

@@ -119,6 +119,9 @@ func GenerateStartupConf(w io.Writer, s *VPPSettings, inv CPUInventory) error {
 		if s.Plugins.Wireguard {
 			b.plugin("wireguard_plugin.so")
 		}
+		if s.Plugins.LACP {
+			b.plugin("lacp_plugin.so")
+		}
 		for _, feature := range s.startup {
 			b.plugin(feature.plugin)
 		}

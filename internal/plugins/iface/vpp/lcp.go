@@ -44,6 +44,9 @@ var getActiveLCPSettings = vppcomp.GetActiveLCPSettings
 // can call it unconditionally for vpp-backed interfaces. hostName defaults to
 // the ze interface name; it is validated <= 15 bytes and rejected on collision.
 func (b *vppBackendImpl) SetupLCPPair(vppIface, hostName string) error {
+	if err := b.refuseIfBondMember(vppIface, "LCP pair"); err != nil {
+		return err
+	}
 	settings, ok := getActiveLCPSettings()
 	if !ok || !settings.Enabled {
 		return nil

@@ -8,6 +8,7 @@ const (
 	codeDoctorVPPLCPNetns    = "doctor-vpp-lcp-netns"
 	codeDoctorVPPLCPPlugin   = "doctor-vpp-lcp-plugin"
 	codeDoctorVPPWireguard   = "doctor-vpp-wireguard" //nolint:gosec // G101: a doctor code name; the credential pattern matched "PW" in VPPWireguard
+	codeDoctorVPPLACP        = "doctor-vpp-lacp"
 	codeDoctorVPPMonitorEmit = "doctor-vpp-monitor-emit"
 	exampleDoctorJSON        = "ze doctor '|' json"
 
@@ -47,6 +48,12 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "VPP wireguard plugin not enabled",
 		Description: "A wireguard interface is configured under the vpp backend, but the VPP wireguard plugin is not enabled (vpp.plugins.wireguard) or not loaded in the running VPP. VPP cannot program wireguard tunnels without it, so the interface will fail at apply.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-vpp-wireguard"},
+	},
+	{
+		Code:        codeDoctorVPPLACP,
+		Title:       "VPP lacp plugin not enabled",
+		Description: "An 802.3ad bond interface is configured under the vpp backend, but the VPP LACP plugin is not enabled (vpp.plugins.lacp). VPP leaves lacp_plugin.so disabled unless vpp.plugins.lacp is true, so 802.3ad bonds cannot be programmed without it. Static bond modes do not require lacp_plugin.so.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-vpp-lacp"},
 	},
 	{
 		Code:        codeDoctorVPPMonitorEmit,

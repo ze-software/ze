@@ -1,0 +1,326 @@
+// Design: docs/research/vpp-deployment-reference.md -- VPP bond and LACP unit tests
+// Related: bond.go -- CreateBond, BondAddMember, BondDelMember, fillBondInfos, ShouldDrainBonds
+// Related: verify_lacp.go -- verifyLACPPluginTree, checkLACPPluginTree
+
+package ifacevpp
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"go.fd.io/govpp/api"
+	"go.fd.io/govpp/binapi/bond"
+	"go.fd.io/govpp/binapi/ethernet_types"
+	interfaces "go.fd.io/govpp/binapi/interface"
+	"go.fd.io/govpp/binapi/interface_types"
+	"go.fd.io/govpp/binapi/lacp"
+	"go.fd.io/govpp/binapi/lcp"
+
+	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/iface"
+	vppcomp "github.com/ze-software/ze/internal/component/vpp"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+)
+
+type bondFakeChannel struct {
+	requests    []api.Message
+	bondIdx     interface_types.InterfaceIndex
+	swDetails   []interfaces.SwInterfaceDetails
+	bondDetails []bond.SwBondInterfaceDetails
+	memberRows  []bond.SwMemberInterfaceDetails
+	lacpRows    []lacp.SwInterfaceLacpDetails
+}
+
+var _ api.Channel = (*bondFakeChannel)(nil)
+
+func (c *bondFakeChannel) SendRequest(msg api.Message) api.RequestCtx {
+	c.requests = append(c.requests, msg)
+	return &bondFakeReqCtx{ch: c, req: msg}
+}
+
+func (c *bondFakeChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
+	c.requests = append(c.requests, msg)
+	switch msg.(type) {
+	case *interfaces.SwInterfaceDump:
+		items := make([]api.Message, 0, len(c.swDetails))
+		for i := range c.swDetails {
+			d := c.swDetails[i]
+			items = append(items, &d)
+		}
+		return &bondFakeMultiCtx{items: items}
+	case *bond.SwBondInterfaceDump:
+		items := make([]api.Message, 0, len(c.bondDetails))
+		for i := range c.bondDetails {
+			d := c.bondDetails[i]
+			items = append(items, &d)
+		}
+		return &bondFakeMultiCtx{items: items}
+	case *bond.SwMemberInterfaceDump:
+		items := make([]api.Message, 0, len(c.memberRows))
+		for i := range c.memberRows {
+			d := c.memberRows[i]
+			items = append(items, &d)
+		}
+		return &bondFakeMultiCtx{items: items}
+	case *lacp.SwInterfaceLacpDump:
+		items := make([]api.Message, 0, len(c.lacpRows))
+		for i := range c.lacpRows {
+			d := c.lacpRows[i]
+			items = append(items, &d)
+		}
+		return &bondFakeMultiCtx{items: items}
+	default:
+		return &bondFakeMultiCtx{}
+	}
+}
+
+func (c *bondFakeChannel) SubscribeNotification(_ chan api.Message, _ api.Message) (api.SubscriptionCtx, error) {
+	return nil, errors.New("bondFakeChannel: SubscribeNotification not implemented")
+}
+func (c *bondFakeChannel) SetReplyTimeout(_ time.Duration) {}
+func (c *bondFakeChannel) CheckCompatiblity(_ ...api.Message) error {
+	return nil
+}
+func (c *bondFakeChannel) Close() {}
+
+type bondFakeReqCtx struct {
+	ch  *bondFakeChannel
+	req api.Message
+}
+
+func (r *bondFakeReqCtx) ReceiveReply(reply api.Message) error {
+	switch out := reply.(type) {
+	case *bond.BondCreate2Reply:
+		out.SwIfIndex = r.ch.bondIdx
+	case *bond.BondDeleteReply, *bond.BondAddMemberReply, *bond.BondDetachMemberReply, *lcp.LcpItfPairAddDelReply:
+	default:
+		return fmt.Errorf("unexpected reply type %T", reply)
+	}
+	return nil
+}
+
+type bondFakeMultiCtx struct {
+	items []api.Message
+	idx   int
+}
+
+func (m *bondFakeMultiCtx) ReceiveReply(reply api.Message) (bool, error) {
+	if m.idx >= len(m.items) {
+		return true, nil
+	}
+	src := m.items[m.idx]
+	m.idx++
+	switch dst := reply.(type) {
+	case *interfaces.SwInterfaceDetails:
+		s, ok := src.(*interfaces.SwInterfaceDetails)
+		if !ok {
+			return false, fmt.Errorf("bad sw detail %T", src)
+		}
+		*dst = *s
+	case *bond.SwBondInterfaceDetails:
+		s, ok := src.(*bond.SwBondInterfaceDetails)
+		if !ok {
+			return false, fmt.Errorf("bad bond detail %T", src)
+		}
+		*dst = *s
+	case *bond.SwMemberInterfaceDetails:
+		s, ok := src.(*bond.SwMemberInterfaceDetails)
+		if !ok {
+			return false, fmt.Errorf("bad member detail %T", src)
+		}
+		*dst = *s
+	case *lacp.SwInterfaceLacpDetails:
+		s, ok := src.(*lacp.SwInterfaceLacpDetails)
+		if !ok {
+			return false, fmt.Errorf("bad lacp detail %T", src)
+		}
+		*dst = *s
+	}
+	return false, nil
+}
+
+func TestVPPBondExactOrReject(t *testing.T) {
+	ch := &bondFakeChannel{bondIdx: 9}
+	b := &vppBackendImpl{ch: ch, chReady: true, names: newNameMap()}
+
+	cases := []struct {
+		name string
+		spec iface.BondSpec
+		want string
+	}{
+		{"min-links", iface.BondSpec{Name: "bond0", Mode: iface.BondMode8023AD, MinLinks: 2, MinLinksSet: true}, "min-links"},
+		{"primary", iface.BondSpec{Name: "bond0", Mode: iface.BondModeActiveBackup, Primary: "eth0"}, "primary"},
+		{"primary-reselect", iface.BondSpec{Name: "bond0", Mode: iface.BondModeActiveBackup, PrimaryReselectSet: true}, "primary-reselect"},
+		{"fail-over-mac", iface.BondSpec{Name: "bond0", Mode: iface.BondModeActiveBackup, FailOverMacSet: true}, "fail-over-mac"},
+		{"miimon", iface.BondSpec{Name: "bond0", Mode: iface.BondMode8023AD, Miimon: 100, MiimonSet: true}, "miimon"},
+		{"up-delay", iface.BondSpec{Name: "bond0", Mode: iface.BondMode8023AD, UpDelaySet: true}, "up-delay"},
+		{"down-delay", iface.BondSpec{Name: "bond0", Mode: iface.BondMode8023AD, DownDelaySet: true}, "down-delay"},
+		{"system-priority", iface.BondSpec{Name: "bond0", Mode: iface.BondMode8023AD, LACPSystemPriority: 4096, LACPSystemPrioritySet: true}, "lacp system-priority"},
+		{"lacp-select", iface.BondSpec{Name: "bond0", Mode: iface.BondMode8023AD, LACPSelectSet: true}, "lacp select"},
+		{"encap2+3", iface.BondSpec{Name: "bond0", Mode: iface.BondMode8023AD, HashPolicy: iface.BondHashPolicyEncap23}, "encap2+3"},
+		{"encap3+4", iface.BondSpec{Name: "bond0", Mode: iface.BondMode8023AD, HashPolicy: iface.BondHashPolicyEncap34}, "encap3+4"},
+		{"vlan+srcmac", iface.BondSpec{Name: "bond0", Mode: iface.BondMode8023AD, HashPolicy: iface.BondHashPolicyVLANSrcMAC}, "vlan+srcmac"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := b.CreateBond(tc.spec)
+			if err == nil {
+				t.Fatalf("expected error for %s, got nil", tc.name)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error %q does not mention %q", err.Error(), tc.want)
+			}
+		})
+	}
+
+	t.Run("lacp_plugin_tree_validator_and_doctor", func(t *testing.T) {
+		tree := config.NewTree()
+		ifTree := tree.GetOrCreateContainer("interface")
+		ifTree.Set("backend", "vpp")
+		bondEntry := config.NewTree()
+		bondEntry.Set("name", "bond0")
+		bondEntry.Set("mode", "802.3ad")
+		ifTree.AddListEntry("bond", "bond0", bondEntry)
+
+		if err := verifyLACPPluginTree(tree); err == nil || !strings.Contains(err.Error(), fixEnableVPPLACPPlugin) {
+			t.Fatalf("expected refusal naming %q, got %v", fixEnableVPPLACPPlugin, err)
+		}
+		diags := checkVPPLACPPlugin(diagnostic.DoctorCheckContext{Tree: tree})
+		if len(diags) != 1 || diags[0].Code != codeDoctorVPPLACP {
+			t.Fatalf("expected 1 %s diagnostic, got %+v", codeDoctorVPPLACP, diags)
+		}
+
+		// Static mode does not require lacp_plugin.so.
+		bondEntry.Set("mode", "active-backup")
+		if err := verifyLACPPluginTree(tree); err != nil {
+			t.Fatalf("static mode should not require lacp plugin: %v", err)
+		}
+
+		// Default (omitted) mode is 802.3ad and requires lacp_plugin.so.
+		bondDefault := config.NewTree()
+		bondDefault.Set("name", "bond1")
+		ifTree.AddListEntry("bond", "bond1", bondDefault)
+		if err := verifyLACPPluginTree(tree); err == nil || !strings.Contains(err.Error(), "bond1") {
+			t.Fatalf("omitted mode should require lacp plugin for bond1, got %v", err)
+		}
+
+		// Enabling vpp.plugins.lacp satisfies validator and doctor.
+		tree.GetOrCreateContainer("vpp").GetOrCreateContainer("plugins").Set("lacp", "true")
+		if err := verifyLACPPluginTree(tree); err != nil {
+			t.Fatalf("expected pass with vpp.plugins.lacp=true, got %v", err)
+		}
+		if diags := checkVPPLACPPlugin(diagnostic.DoctorCheckContext{Tree: tree}); len(diags) != 0 {
+			t.Fatalf("expected 0 diagnostics, got %+v", diags)
+		}
+	})
+}
+
+func TestVPPBondCreateAddDelListAndRoleGuards(t *testing.T) {
+	origLCP := getActiveLCPSettings
+	origExt := getActiveVPPExternal
+	t.Cleanup(func() {
+		getActiveLCPSettings = origLCP
+		getActiveVPPExternal = origExt
+	})
+	getActiveLCPSettings = func() (vppcomp.LCPSettings, bool) { return vppcomp.LCPSettings{Enabled: true}, true }
+	getActiveVPPExternal = func() (bool, bool) { return false, true }
+
+	ch := &bondFakeChannel{
+		bondIdx: 9,
+		swDetails: []interfaces.SwInterfaceDetails{
+			{SwIfIndex: 1, InterfaceName: "eth0"},
+			{SwIfIndex: 9, InterfaceName: "BondEthernet0", InterfaceDevType: "bond"},
+		},
+		bondDetails: []bond.SwBondInterfaceDetails{
+			{SwIfIndex: 9, ID: 0, Mode: bond.BOND_API_MODE_LACP, Lb: bond.BOND_API_LB_ALGO_L34, ActiveMembers: 1, Members: 1, InterfaceName: "BondEthernet0"},
+		},
+		memberRows: []bond.SwMemberInterfaceDetails{
+			{SwIfIndex: 1, InterfaceName: "eth0", IsPassive: true, IsLongTimeout: false},
+		},
+		lacpRows: []lacp.SwInterfaceLacpDetails{
+			{
+				SwIfIndex:     1,
+				InterfaceName: "eth0",
+				ActorSystem:   ethernet_types.MacAddress{0x02, 0, 0, 0, 0, 1},
+				PartnerSystem: ethernet_types.MacAddress{0x02, 0, 0, 0, 0, 2},
+				ActorKey:      10,
+				PartnerKey:    20,
+				ActorState:    0x3f,
+				PartnerState:  0x3d,
+			},
+		},
+	}
+	b := &vppBackendImpl{ch: ch, chReady: true, names: newNameMap()}
+	b.names.Add("eth0", 1, "eth0")
+
+	if !b.ShouldDrainBonds() {
+		t.Fatal("expected ShouldDrainBonds() == true for managed VPP")
+	}
+	getActiveVPPExternal = func() (bool, bool) { return true, true }
+	if b.ShouldDrainBonds() {
+		t.Fatal("expected ShouldDrainBonds() == false for external VPP")
+	}
+
+	spec := iface.BondSpec{
+		Name:       "bond0",
+		Mode:       iface.BondMode8023AD,
+		HashPolicy: iface.BondHashPolicyLayer34,
+		LACPRate:   iface.BondLACPRateFast,
+		LACPMode:   iface.BondLACPModePassive,
+	}
+	if err := b.CreateBond(spec); err != nil {
+		t.Fatalf("CreateBond: %v", err)
+	}
+	if err := b.BondAddMember("bond0", "eth0", spec); err != nil {
+		t.Fatalf("BondAddMember: %v", err)
+	}
+	if err := b.SetupLCPPair("bond0", "bond0"); err != nil {
+		t.Fatalf("SetupLCPPair on bond0 should succeed: %v", err)
+	}
+
+	// Enslaved member must refuse LCP, mirror, and bridge membership.
+	if err := b.SetupLCPPair("eth0", "eth0"); err == nil {
+		t.Fatal("expected SetupLCPPair on enslaved member eth0 to fail")
+	}
+	if err := b.SetupMirror("eth0", "bond0", true, false); err == nil {
+		t.Fatal("expected SetupMirror with enslaved member source to fail")
+	}
+	if err := b.BridgeAddPort("br0", "eth0"); err == nil {
+		t.Fatal("expected BridgeAddPort on enslaved member eth0 to fail")
+	}
+
+	// Verify ListInterfaces populates bond metadata and LACP state with no LACPDU counters.
+	infos, err := b.ListInterfaces()
+	if err != nil {
+		t.Fatalf("ListInterfaces: %v", err)
+	}
+	var gotBond *iface.InterfaceInfo
+	for i := range infos {
+		if infos[i].Name == "bond0" {
+			gotBond = &infos[i]
+		}
+	}
+	if gotBond == nil || gotBond.Type != iface.TypeBond || gotBond.Bond == nil {
+		t.Fatalf("expected bond0 InterfaceInfo with Bond payload, got %+v", gotBond)
+	}
+	if gotBond.Bond.Mode != "802.3ad" || gotBond.Bond.HashPolicy != "layer3+4" || gotBond.Bond.LACPRate != "fast" || gotBond.Bond.LACPMode != "passive" {
+		t.Fatalf("unexpected BondInfo: %+v", gotBond.Bond)
+	}
+	if len(gotBond.Bond.Members) != 1 || gotBond.Bond.Members[0].LACPDURx != nil || gotBond.Bond.Members[0].LACPDUTx != nil {
+		t.Fatalf("unexpected BondInfo.Members: %+v", gotBond.Bond.Members)
+	}
+	if gotBond.Bond.Members[0].State != "active" || !strings.Contains(gotBond.Bond.Members[0].ActorState, "collecting") {
+		t.Fatalf("unexpected LACP member state: %+v", gotBond.Bond.Members[0])
+	}
+
+	if err := b.BondDelMember("eth0"); err != nil {
+		t.Fatalf("BondDelMember: %v", err)
+	}
+	if err := b.DeleteInterface("bond0"); err != nil {
+		t.Fatalf("DeleteInterface: %v", err)
+	}
+}
