@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Scope | tooling |
 | Priority | P3 |
 | Subsystem | evidence |
@@ -90,8 +90,8 @@ C-2). No file under `website/` is edited.
 - [ ] `internal/le/feature/check.go` - `./le feature check`; registers no commit check.
 
 **Behavior to preserve:**
-- Every existing gate, its order, its exit codes and its refusal texts.
-- `./le rfc check` and `./le feature check` over a whole tree keep their verdicts, except that `./le rfc check` also judges the form of the new record of Choice C-1. A feature's `RFCs` entry still needs a summary.
+- Every existing gate, its order, its exit codes and its refusal texts, except that the owner-record guard's text gains the scope command, and the decision-page check also covers the four trees added to the shipped list.
+- `./le rfc check` and `./le feature check` over a whole tree keep their verdicts, with two exceptions: `./le rfc check` also judges the form of the new record of Choice C-1, and an RFC source text it cannot read becomes an error instead of an absent text. A feature's `RFCs` entry still needs a summary.
 - A commit that touches no judged file pays no measurable cost.
 
 **Behavior to change:**
@@ -445,6 +445,8 @@ still tells the author to fill `Work Not Done`, which closure owes anyway.
 | `TestAccountForEachState` | Each row of the accounted-for table, from what the commit leaves; a declined or a reference document accounts for nothing | |
 | `TestSummaryMovedOutOfScopeNeedsTheRecord` | A blocked summary marked out of scope, or given to other code, is refused without a `none` record | |
 | `TestShippedTreesHoldWhatShippedCodeImports` | Every package of this repository that shipped Go imports lies in the list, or in a named exception | |
+| `TestDecisionPageCheckCoversTheAddedTrees` | The existing check that binds a new decision page to changed shipped code judges a file under `internal/exabgp` | |
+| `TestUnreadableSourceTextIsAnError` | `./le rfc check` cannot run on a source text it cannot read, and never calls it absent | |
 | `TestCitationShapeIgnoresIncidentalProse` | RFC 2119 and RFC 3339 mentions are not citations | |
 | `TestCitationJudgesOnlyAnRFCTheParentDoesNotCite` | Moved comments and existing debt pass | |
 | `TestCreateAcceptsACitationWithItsScopeRecord` | Through `./le commit create`: `none` alone passes, and a profile passes with its finished summary | |
@@ -497,7 +499,7 @@ No `.ci` test is planned: `./le commit create` writes to the repository it runs 
 - `internal/le/commit` - the RFC gaps closure gate, and the owner comparison in the Subsystem gate
 - `internal/le/rfc` - the accounted-for answer, the citation and summary judges, the scope record and the action that writes it, and what a named row still owes
 - `internal/le/feature` - the registered check over new directories and changed declarations, and the nearest-owner answer
-- `internal/le/doc/consistency` - its list of shipped source trees is exported for the citation check
+- `internal/le/doc/consistency` - its list of shipped source trees gains the four it misses, and is exported for the citation check
 - `internal/le/hookruntime` - the refusal text of the owner-record guard names the scope command
 - `standards/rfc` - the directory of scope records and its README
 
