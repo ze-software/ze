@@ -1178,7 +1178,9 @@ func admitEveryOwner(uint64) bool { return true }
 
 // grStateRowsLocked answers one row per peer in graceful restart whose owner
 // admit accepts, in owner order. A peer whose address is no longer known has
-// no row. Caller MUST hold peerMu.
+// no row. Neither has one whose routes are retained and not yet marked stale:
+// its restart time and deadline arrive with the mark, and until then a row
+// could only answer 0 seconds and year 1 for them. Caller MUST hold peerMu.
 func (r *RIBManager) grStateRowsLocked(admit func(owner uint64) bool) []map[string]any {
 	owners := make([]uint64, 0, len(r.grState))
 	for owner := range r.grState {
@@ -1191,6 +1193,9 @@ func (r *RIBManager) grStateRowsLocked(admit func(owner uint64) bool) []map[stri
 	grRows := make([]map[string]any, 0, len(owners))
 	for _, owner := range owners {
 		state := r.grState[owner]
+		if state.StaleAt.IsZero() {
+			continue
+		}
 		address, known := r.peerAddressLocked(owner)
 		if !known {
 			continue

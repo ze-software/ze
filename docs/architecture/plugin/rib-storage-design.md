@@ -3423,7 +3423,9 @@ holds the fourteen core keys every protocol writes and nothing else.
 
 `show rib bgp | status` includes the aggregate `stale-routes` count and
 `gr-state` row array with `owner`, `address`, `stale-at`, and `expires-at`
-absolute times.
+absolute times. A peer has a row from `mark-stale` on: between `retain-routes`
+and `mark-stale` its routes are held and no restart time is known yet.
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go — grStateRowsLocked -->
 
 ---
 

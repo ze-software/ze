@@ -188,6 +188,32 @@ func TestGRSourceSafetyExpiryKeepsSuccessor(t *testing.T) {
 	require.Equal(t, uint64(82), surviving.SourceConnectionID())
 }
 
+// TestGRStateRowAppearsWithTheStaleMark reads the graceful-restart rows between
+// the two commands bgp-gr sends at a session's DOWN.
+//
+// VALIDATES: a peer has a gr-state row once its routes are marked stale, holding
+// the Restart Time the mark carried.
+// PREVENTS: a status read between retain-routes and mark-stale answering a
+// restart time of 0 seconds and a deadline in year 1, as CI run 50876761480 read.
+func TestGRStateRowAppearsWithTheStaleMark(t *testing.T) {
+	r, _ := sourceLeaseTestRIB(t, true)
+	grSourceCommandRoute(t, r, netip.MustParseAddr("192.0.2.245"), 722, 83, 53, 32, nil)
+	rows := func() []map[string]any {
+		r.peerMu.RLock()
+		defer r.peerMu.RUnlock()
+		return r.grStateRowsLocked(admitEveryOwner)
+	}
+	grSourceCommandRun(t, r, "retain-routes", 722, 83, "on-down", "families", "ipv4/unicast")
+	require.Empty(t, rows())
+	grSourceCommandRun(t, r, "mark-stale", 722, 83, "restart-time", "7")
+	marked := rows()
+	require.Len(t, marked, 1)
+	require.Equal(t, uint16(7), marked[0]["restart-time"])
+	r.peerMu.Lock()
+	r.stopGRExpiryLocked(r.grState[722])
+	r.peerMu.Unlock()
+}
+
 // All six source declarations reach handlers, while malformed or unknown
 // original identities are refused before any route or retention mark changes.
 func TestGRSourceCommandRegistrationAndRefusal(t *testing.T) {
