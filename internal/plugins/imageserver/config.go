@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/installarg"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/rescueauth"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
@@ -41,6 +42,7 @@ type imageConfig struct {
 	SSHUsername      string
 	SSHPasswordHash  string
 	RescueAuth       string
+	Reformat         string
 	Access           *sourceaccess.Policy
 }
 
@@ -64,6 +66,9 @@ func (c imageConfig) equalWithoutAccess(other imageConfig) bool {
 		return false
 	}
 	if c.RescueAuth != other.RescueAuth {
+		return false
+	}
+	if c.Reformat != other.Reformat {
 		return false
 	}
 	return slices.Equal(c.ListenInterfaces, other.ListenInterfaces)
@@ -144,6 +149,12 @@ func parseConfigMap(root map[string]any, groups policygroup.Lookup) (imageConfig
 	if v, ok := imgMap["rescue-auth"].(string); ok {
 		cfg.RescueAuth = v
 	}
+	cfg.Reformat = installarg.DefaultPXE.String()
+	if v, ok := imgMap["reformat"].(string); ok {
+		if v != "" {
+			cfg.Reformat = v
+		}
+	}
 
 	allow := sourceaccess.Members(imgMap, "allow-from")
 	deny := sourceaccess.Members(imgMap, "deny-from")
@@ -157,6 +168,9 @@ func parseConfigMap(root map[string]any, groups policygroup.Lookup) (imageConfig
 }
 
 func verifyConfig(cfg imageConfig) error {
+	if _, err := installarg.ParseFlag(cfg.Reformat, installarg.DefaultPXE); err != nil {
+		return fmt.Errorf("image-server: reformat: %w", err)
+	}
 	if !cfg.Enabled {
 		return nil
 	}

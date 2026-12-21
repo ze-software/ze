@@ -6,6 +6,7 @@ package appliance
 import (
 	"context"
 	"encoding/binary"
+	"hash/crc32"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,8 +37,12 @@ func writeValidPermSuperblock(t *testing.T, permImg string, modify func(raw []by
 	binary.LittleEndian.PutUint16(raw[0xFE:], 64)   // s_desc_size
 	copy(raw[0x200:], permformat.MountOption+"\x00")
 	binary.LittleEndian.PutUint32(raw[0x26C:], 14) // s_prj_quota_inum
+	raw[0x175] = 1                                 // s_checksum_type (crc32c)
 	if modify != nil {
 		modify(raw)
+	}
+	if binary.LittleEndian.Uint32(raw[0x64:])&ext4fs.ROCompatMetadataCsum != 0 {
+		binary.LittleEndian.PutUint32(raw[0x3FC:], ^crc32.Checksum(raw[:0x3FC], crc32.MakeTable(crc32.Castagnoli)))
 	}
 	f, err := os.OpenFile(permImg, os.O_CREATE|os.O_WRONLY, 0o600) //nolint:gosec // test fixture
 	if err != nil {

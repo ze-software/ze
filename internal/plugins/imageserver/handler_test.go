@@ -745,3 +745,47 @@ func TestImageServerSeedExactFit(t *testing.T) {
 		}
 	}
 }
+
+func TestServeBootIPXECarriesTheReformatAnswer(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name     string
+		reformat string
+		want     string
+	}{
+		{name: "default-refuse", reformat: "", want: "ze.reformat=refuse"},
+		{name: "accept", reformat: "accept", want: "ze.reformat=accept"},
+		{name: "refuse", reformat: "refuse", want: "ze.reformat=refuse"},
+		{name: "ask", reformat: "ask", want: "ze.reformat=ask"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			imageDir := t.TempDir()
+			bootDir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(imageDir, "ze.img"), []byte("IMG"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cfg := imageConfig{
+				Enabled:        true,
+				ImageDirectory: imageDir,
+				BootDirectory:  bootDir,
+				Reformat:       tc.reformat,
+			}
+			ts := httptest.NewServer(newMux(cfg, "", "198.19.255.1"))
+			defer ts.Close()
+			resp := testGet(t, ts.URL+"/install/boot/boot.ipxe")
+			defer closeBody(t, resp)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d, want 200", resp.StatusCode)
+			}
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(body), tc.want) {
+				t.Fatalf("boot.ipxe missing %q:\n%s", tc.want, string(body))
+			}
+		})
+	}
+}

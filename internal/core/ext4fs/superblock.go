@@ -86,6 +86,8 @@ type Superblock struct {
 	// ProjectQuotaInum is the inode number that tracks project quotas
 	// (s_prj_quota_inum).
 	ProjectQuotaInum uint32
+	// VolumeName is the NUL-terminated volume label (s_volume_name, offset 0x78).
+	VolumeName string
 	// QuotaFeature says the filesystem carries quota in hidden system inodes
 	// (the read-only-compatible feature "quota").
 	QuotaFeature bool
@@ -178,6 +180,9 @@ const (
 	// s_feature_ro_compat, a little-endian 32-bit set.
 	// LINUX-EXT4-DISK-LAYOUT-Super-8: "0x64 - __le32 - s_feature_ro_compat - Readonly-compatible feature set."
 	featureROCompatOffset = 0x64
+	// s_volume_name, 16-byte volume label (may lack a trailing NUL when full).
+	volumeNameOffset = 0x78
+	volumeNameLen    = 16
 	// s_reserved_gdt_blocks, a little-endian 16-bit count.
 	reservedGDTBlocksOffset = 0xCE
 	// s_journal_inum, a little-endian 32-bit inode number.
@@ -239,6 +244,10 @@ func ReadSuperblock(filesystem io.ReaderAt) (Superblock, error) {
 	if nul := bytes.IndexByte(mountOptsRaw, 0); nul >= 0 {
 		mountOptsRaw = mountOptsRaw[:nul]
 	}
+	volumeNameRaw := raw[volumeNameOffset : volumeNameOffset+volumeNameLen]
+	if nul := bytes.IndexByte(volumeNameRaw, 0); nul >= 0 {
+		volumeNameRaw = volumeNameRaw[:nul]
+	}
 	return Superblock{
 		InodesCount:       binary.LittleEndian.Uint32(raw[inodesCountOffset:]),
 		BlockSize:         1024 << logBlockSize,
@@ -254,6 +263,7 @@ func ReadSuperblock(filesystem io.ReaderAt) (Superblock, error) {
 		DescSize:          binary.LittleEndian.Uint16(raw[descSizeOffset:]),
 		MountOpts:         string(mountOptsRaw),
 		ProjectQuotaInum:  binary.LittleEndian.Uint32(raw[projectQuotaInumOffset:]),
+		VolumeName:        string(volumeNameRaw),
 		// LINUX-EXT4-DISK-LAYOUT-Super-15: "0x100 - `Quota <Quota>`__ (RO_COMPAT_QUOTA)."
 		QuotaFeature: featureROCompat&ROCompatQuota != 0,
 		// LINUX-EXT4-DISK-LAYOUT-Super-18: "0x2000 - Filesystem tracks project quotas. (RO_COMPAT_PROJECT)"

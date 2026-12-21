@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/installarg"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -28,10 +29,15 @@ type imageHandler struct {
 	zefsPath   string
 	serverAddr string
 	serverPort int
-	rescueAuth string // salted argon2id of the rescue token; gates the installer rescue shell
+	rescueAuth string          // salted argon2id of the rescue token; gates the installer rescue shell
+	reformat   installarg.Mode // ze.reformat policy emitted on the generated iPXE script
 }
 
 func newMux(cfg imageConfig, zefsPath, serverAddr string) *http.ServeMux {
+	reformatMode, err := installarg.ParseFlag(cfg.Reformat, installarg.DefaultPXE)
+	if err != nil {
+		reformatMode = installarg.DefaultPXE
+	}
 	h := &imageHandler{
 		imageDir:   cfg.ImageDirectory,
 		bootDir:    cfg.BootDirectory,
@@ -39,6 +45,7 @@ func newMux(cfg imageConfig, zefsPath, serverAddr string) *http.ServeMux {
 		serverAddr: serverAddr,
 		serverPort: cfg.ListenPort,
 		rescueAuth: cfg.RescueAuth,
+		reformat:   reformatMode,
 	}
 
 	mux := http.NewServeMux()
@@ -217,7 +224,7 @@ func (h *imageHandler) serveBootIPXE(w http.ResponseWriter, r *http.Request) {
 		// possible moment. Without them the installer kernel defaults to the quiet
 		// loglevel and a client whose framebuffer/serial console hands over late
 		// shows a blank screen through the entire install.
-		Str(" ip=dhcp ze.mac=${mac}").Str(authArg).Str(" loglevel=8 earlycon panic=-1 ${zeconsole}\n").
+		Str(" ip=dhcp ze.mac=${mac}").Str(authArg).Byte(' ').Str(installarg.FormatCmdline(h.reformat)).Str(" loglevel=8 earlycon panic=-1 ${zeconsole}\n").
 		Str("initrd ").Str(baseURL).Str("/install/boot/initrd.img.gz\n").
 		Str("boot\n").
 		String()

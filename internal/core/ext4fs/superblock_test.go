@@ -365,3 +365,29 @@ func TestReadSuperblockVerifiesTheChecksum(t *testing.T) {
 		}
 	})
 }
+
+func TestReadSuperblockVolumeLabel(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		label string
+		want  string
+	}{
+		{name: "empty", label: "", want: ""},
+		{name: "nul-terminated", label: "ONIE-BOOT\x00noise", want: "ONIE-BOOT"},
+		{name: "full-16-chars-no-nul", label: "0123456789ABCDEF", want: "0123456789ABCDEF"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			img := makeSuperblockImage(func(raw []byte) {
+				clear(raw[volumeNameOffset : volumeNameOffset+volumeNameLen])
+				copy(raw[volumeNameOffset:volumeNameOffset+volumeNameLen], tc.label)
+			})
+			sb, err := ReadSuperblock(img)
+			if err != nil {
+				t.Fatalf("ReadSuperblock: %v", err)
+			}
+			if sb.VolumeName != tc.want {
+				t.Fatalf("VolumeName = %q, want %q", sb.VolumeName, tc.want)
+			}
+		})
+	}
+}

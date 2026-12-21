@@ -59,6 +59,9 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"unicode/utf16"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // SectorBytes is the logical sector the appliance's table is written in: the
@@ -118,6 +121,72 @@ func (entry Entry) OffsetBytes() uint64 { return entry.FirstLBA * SectorBytes }
 
 // SizeBytes is the size of the partition.
 func (entry Entry) SizeBytes() uint64 { return (entry.LastLBA - entry.FirstLBA + 1) * SectorBytes }
+
+// NameString decodes entry.Name (UTF-16LE) up to the first NUL code unit.
+func (entry Entry) NameString() string {
+	var units [36]uint16
+	n := 0
+	for i := range 36 {
+		u := binary.LittleEndian.Uint16(entry.Name[i*2 : i*2+2])
+		if u == 0 {
+			break
+		}
+		units[n] = u
+		n++
+	}
+	return string(utf16.Decode(units[:n]))
+}
+
+// MBRRecord is one 16-byte partition record from logical sector 0.
+type MBRRecord struct {
+	Number   int
+	Type     byte
+	FirstLBA uint32
+	Sectors  uint32
+}
+
+// SectorReadError reports a failed read at a specific logical sector.
+type SectorReadError struct {
+	Sector uint64
+	Cause  error
+}
+
+func (e *SectorReadError) Error() string {
+	var tb textbuf.Buffer
+	tb.Str("read sector ").Uint(e.Sector)
+	if e.Cause != nil {
+		tb.Str(": ").Str(e.Cause.Error())
+	}
+	return tb.String()
+}
+
+func (e *SectorReadError) Unwrap() error { return e.Cause }
+
+// ScanResult holds the raw GPT scan outcome without checksum verification.
+type ScanResult struct {
+	AnnouncesGPT bool
+	Entries      []Entry
+}
+
+// ReadMBRRecords reads logical sector 0, checks for the 0x55 0xAA signature,
+// and returns all four 16-byte MBR partition records.
+func ReadMBRRecords(disk io.ReaderAt) (records [4]MBRRecord, hasSig bool, err error) {
+	mbr, err := readSector(disk, 0)
+	if err != nil {
+		return records, false, fmt.Errorf("read the MBR: %w", err)
+	}
+	hasSig = mbr[510] == 0x55 && mbr[511] == 0xaa
+	for index := range mbrRecordsCount {
+		raw := mbr[mbrRecords+16*index : mbrRecords+16*(index+1)]
+		records[index] = MBRRecord{
+			Number:   index + 1,
+			Type:     raw[4],
+			FirstLBA: binary.LittleEndian.Uint32(raw[8:12]),
+			Sectors:  binary.LittleEndian.Uint32(raw[12:16]),
+		}
+	}
+	return records, hasSig, nil
+}
 
 // Table is a primary table that Parse validated, with the bytes it was read
 // from, so Grow changes only the fields it means to.
@@ -225,26 +294,173 @@ func parseAt(disk io.ReaderAt, diskBytes, headerAt uint64) (Table, error) {
 // at sector 1: without them the kernel does not read the GPT. The packer's
 // hybrid MBR carries the 0xEE record beside the boot partition's record.
 func readProtectiveMBR(disk io.ReaderAt) error {
-	mbr, err := readSector(disk, 0)
+	records, hasSig, err := ReadMBRRecords(disk)
 	if err != nil {
-		return fmt.Errorf("read the MBR: %w", err)
+		return err
 	}
-	if mbr[510] != 0x55 {
-		return fmt.Errorf("%w: sector 0 has no MBR signature (byte 510 is not 0x55)", ErrInvalidTable)
+	if !hasSig {
+		return fmt.Errorf("%w: sector 0 has no MBR signature (0x55 0xAA)", ErrInvalidTable)
 	}
-	if mbr[511] != 0xaa {
-		return fmt.Errorf("%w: sector 0 has no MBR signature (byte 511 is not 0xAA)", ErrInvalidTable)
-	}
-	for index := range mbrRecordsCount {
-		record := mbr[mbrRecords+16*index : mbrRecords+16*(index+1)]
-		if record[4] != protectiveType {
+	for _, record := range records {
+		if record.Type != protectiveType {
 			continue
 		}
-		if binary.LittleEndian.Uint32(record[8:12]) == headerLBA {
+		if record.FirstLBA == headerLBA {
 			return nil
 		}
 	}
 	return fmt.Errorf("%w: the MBR has no protective 0xEE record starting at sector 1", ErrInvalidTable)
+}
+
+// ScanGPTEntries detects whether disk announces a GPT (any 0xEE record at
+// logical sector 0, or "EFI PART" at logical sector 1 or the last logical
+// sector) and, on 512-byte disks, scans the referenced entry arrays without
+// requiring checksums. Every read error is returned as *SectorReadError naming
+// the failing logical sector.
+func ScanGPTEntries(disk io.ReaderAt, diskBytes uint64, sectorBytes uint32) (ScanResult, error) {
+	if sectorBytes < SectorBytes {
+		return ScanResult{}, fmt.Errorf("%w: logical sector size %d is below %d", ErrUnsupportedDisk, sectorBytes, SectorBytes)
+	}
+	if diskBytes < uint64(sectorBytes) {
+		return ScanResult{}, fmt.Errorf("%w: disk size %d is below one %d-byte sector", ErrInvalidTable, diskBytes, sectorBytes)
+	}
+	totalSectors := diskBytes / uint64(sectorBytes)
+
+	sec0 := make([]byte, sectorBytes)
+	if _, err := disk.ReadAt(sec0, 0); err != nil {
+		return ScanResult{}, &SectorReadError{Sector: 0, Cause: err}
+	}
+	hasEE := false
+	for index := range mbrRecordsCount {
+		if sec0[mbrRecords+16*index+4] == protectiveType {
+			hasEE = true
+			break
+		}
+	}
+
+	var primarySig, backupSig bool
+	var primaryHdr, backupHdr []byte
+	if totalSectors >= 2 {
+		hdr, err := readLogicalSector(disk, 1, sectorBytes)
+		if err != nil {
+			return ScanResult{}, &SectorReadError{Sector: 1, Cause: err}
+		}
+		if bytes.Equal(hdr[:8], headerSignature) {
+			primarySig = true
+			primaryHdr = hdr
+		}
+		lastLBA := totalSectors - 1
+		if lastLBA > 1 {
+			bhdr, err := readLogicalSector(disk, lastLBA, sectorBytes)
+			if err != nil {
+				return ScanResult{}, &SectorReadError{Sector: lastLBA, Cause: err}
+			}
+			if bytes.Equal(bhdr[:8], headerSignature) {
+				backupSig = true
+				backupHdr = bhdr
+			}
+		}
+	}
+
+	announces := hasEE || primarySig || backupSig
+	if !announces {
+		return ScanResult{AnnouncesGPT: false}, nil
+	}
+	if sectorBytes != SectorBytes {
+		return ScanResult{AnnouncesGPT: true}, nil
+	}
+
+	var entries []Entry
+	if primarySig {
+		got, err := scanHeaderEntries(disk, totalSectors, primaryHdr)
+		if err != nil {
+			return ScanResult{}, err
+		}
+		entries = append(entries, got...)
+	}
+	if backupSig {
+		got, err := scanHeaderEntries(disk, totalSectors, backupHdr)
+		if err != nil {
+			return ScanResult{}, err
+		}
+		entries = append(entries, got...)
+	}
+	if !primarySig {
+		if !backupSig {
+			if hasEE {
+				if totalSectors >= 34 {
+					got, err := scanRawEntriesAt(disk, primaryEntriesLBA, entryCountMax)
+					if err != nil {
+						return ScanResult{}, err
+					}
+					entries = append(entries, got...)
+				}
+			}
+		}
+	}
+	return ScanResult{AnnouncesGPT: true, Entries: entries}, nil
+}
+
+func scanHeaderEntries(disk io.ReaderAt, totalSectors uint64, hdr []byte) ([]Entry, error) {
+	entriesLBA := binary.LittleEndian.Uint64(hdr[72:80])
+	entryCount := binary.LittleEndian.Uint32(hdr[80:84])
+	entrySize := binary.LittleEndian.Uint32(hdr[84:88])
+	if entrySize != entryBytes {
+		return nil, nil
+	}
+	if entryCount == 0 {
+		return nil, nil
+	}
+	if entriesLBA < primaryEntriesLBA {
+		return nil, nil
+	}
+	count := min(entryCount, entryCountMax)
+	entrySectors := (uint64(count)*entryBytes + SectorBytes - 1) / SectorBytes
+	if entriesLBA > totalSectors {
+		return nil, nil
+	}
+	if entrySectors > totalSectors-entriesLBA {
+		return nil, nil
+	}
+	return scanRawEntriesAt(disk, entriesLBA, int(count))
+}
+
+func scanRawEntriesAt(disk io.ReaderAt, entriesLBA uint64, count int) ([]Entry, error) {
+	var unused [16]byte
+	sectors := (uint64(count)*entryBytes + SectorBytes - 1) / SectorBytes
+	raw := make([]byte, sectors*SectorBytes)
+	for i := range sectors {
+		lba := entriesLBA + i
+		if _, err := disk.ReadAt(raw[i*SectorBytes:(i+1)*SectorBytes], int64(lba*SectorBytes)); err != nil { //nolint:gosec // bounded against totalSectors
+			return nil, &SectorReadError{Sector: lba, Cause: err}
+		}
+	}
+	var out []Entry
+	for index := range count {
+		rec := raw[index*entryBytes : (index+1)*entryBytes]
+		if bytes.Equal(rec[:16], unused[:]) {
+			continue
+		}
+		e := Entry{
+			Number:     index + 1,
+			FirstLBA:   binary.LittleEndian.Uint64(rec[32:40]),
+			LastLBA:    binary.LittleEndian.Uint64(rec[40:48]),
+			Attributes: binary.LittleEndian.Uint64(rec[48:56]),
+		}
+		copy(e.Type[:], rec[0:16])
+		copy(e.GUID[:], rec[16:32])
+		copy(e.Name[:], rec[56:128])
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+func readLogicalSector(disk io.ReaderAt, lba uint64, sectorBytes uint32) ([]byte, error) {
+	buf := make([]byte, sectorBytes)
+	if _, err := disk.ReadAt(buf, int64(lba*uint64(sectorBytes))); err != nil { //nolint:gosec // bounded by diskBytes
+		return nil, err
+	}
+	return buf, nil
 }
 
 // checkHeader validates the signature, the size, the checksum and the

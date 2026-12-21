@@ -5,6 +5,8 @@ package disk
 import (
 	"os"
 	"strings"
+
+	"github.com/ze-software/ze/internal/core/installarg"
 )
 
 // installConfig holds parsed kernel cmdline parameters for the installer.
@@ -18,6 +20,11 @@ type installConfig struct {
 	MediaID    string // ISO media identifier (32 hex chars)
 	Mac        string // boot NIC MAC for pinning (ze.mac)
 	RescueAuth string // salted argon2id of the rescue token (ze.rescue-auth)
+	Reformat   string // persistent-partition reformat mode (ze.reformat)
+}
+
+func (c installConfig) reformatMode() (installarg.Mode, error) {
+	return installarg.Parse(c.Reformat)
 }
 
 func defaultConfig() installConfig {
@@ -56,6 +63,8 @@ func parseCmdlineString(line string) installConfig {
 			cfg.Mac = v
 		case "ze.rescue-auth":
 			cfg.RescueAuth = v
+		case installarg.Param:
+			cfg.Reformat = v
 		}
 	}
 	return cfg

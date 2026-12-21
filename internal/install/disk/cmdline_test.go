@@ -6,6 +6,8 @@ package disk
 import (
 	"os"
 	"testing"
+
+	"github.com/ze-software/ze/internal/core/installarg"
 )
 
 func TestParseCmdlineMacAuth(t *testing.T) {
@@ -77,5 +79,30 @@ func createFakeIface(t *testing.T, dir, name, mac string) {
 	}
 	if err := os.WriteFile(ifDir+"/address", []byte(mac+"\n"), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestParseCmdlineReadsTheReformatAnswer(t *testing.T) {
+	cases := []struct {
+		line string
+		want installarg.Mode
+	}{
+		{line: "ze.source=http ze.server=10.0.0.1", want: installarg.ModeRefuse},
+		{line: "ze.source=http ze.reformat=accept", want: installarg.ModeAccept},
+		{line: "ze.source=http ze.reformat=refuse", want: installarg.ModeRefuse},
+		{line: "ze.source=iso ze.reformat=ask", want: installarg.ModeAsk},
+	}
+	for _, tc := range cases {
+		cfg := parseCmdlineString(tc.line)
+		got, err := cfg.reformatMode()
+		if err != nil {
+			t.Fatalf("parseCmdlineString(%q).reformatMode(): %v", tc.line, err)
+		}
+		if got != tc.want {
+			t.Fatalf("parseCmdlineString(%q).reformatMode() = %v, want %v", tc.line, got, tc.want)
+		}
+		if got == installarg.ModeUnspecified {
+			t.Fatalf("parseCmdlineString(%q).reformatMode() returned ModeUnspecified", tc.line)
+		}
 	}
 }

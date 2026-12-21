@@ -152,3 +152,40 @@ func TestParseImageConfigInvalid(t *testing.T) {
 		})
 	}
 }
+
+func TestParseConfigReadsTheReformatLeaf(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		data string
+		want string
+	}{
+		{name: "default-refuse", data: `{"service":{"image-server":{"enabled":"true","image-directory":"/tmp/img"}}}`, want: "refuse"},
+		{name: "accept", data: `{"service":{"image-server":{"enabled":"true","image-directory":"/tmp/img","reformat":"accept"}}}`, want: "accept"},
+		{name: "refuse", data: `{"service":{"image-server":{"enabled":"true","image-directory":"/tmp/img","reformat":"refuse"}}}`, want: "refuse"},
+		{name: "ask", data: `{"service":{"image-server":{"enabled":"true","image-directory":"/tmp/img","reformat":"ask"}}}`, want: "ask"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := parseConfig(tc.data)
+			if err != nil {
+				t.Fatalf("parseConfig: %v", err)
+			}
+			if cfg.Reformat != tc.want {
+				t.Fatalf("Reformat = %q, want %q", cfg.Reformat, tc.want)
+			}
+			if err := verifyConfig(cfg); err != nil {
+				t.Fatalf("verifyConfig: %v", err)
+			}
+		})
+	}
+
+	bad, err := parseConfig(`{"service":{"image-server":{"enabled":"true","image-directory":"/tmp/img","reformat":"maybe"}}}`)
+	if err != nil {
+		t.Fatalf("parseConfig(maybe): %v", err)
+	}
+	if err := verifyConfig(bad); err == nil {
+		t.Fatal("verifyConfig(maybe) = nil, want error")
+	}
+}

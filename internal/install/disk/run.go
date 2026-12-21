@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/fetch"
 	"github.com/ze-software/ze/internal/core/gptdisk"
+	"github.com/ze-software/ze/internal/core/installarg"
 	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -101,6 +102,10 @@ func validateConfig(cfg installConfig) error {
 		if err := validateRescueAuth(cfg.RescueAuth); err != nil {
 			return fmt.Errorf("ze.rescue-auth: %w", err)
 		}
+	}
+
+	if _, err := installarg.Parse(cfg.Reformat); err != nil {
+		return fmt.Errorf("%s: %w", installarg.Param, err)
 	}
 
 	return nil

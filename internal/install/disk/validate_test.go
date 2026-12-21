@@ -272,3 +272,26 @@ func TestValidateRescueAuthWrapsShapeErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateConfigRefusesAnUnknownReformatAnswer(t *testing.T) {
+	for _, valid := range []string{"", "accept", "refuse", "ask"} {
+		cfg := defaultConfig()
+		cfg.Server = "10.0.0.1"
+		cfg.Reformat = valid
+		if err := validateConfig(cfg); err != nil {
+			t.Fatalf("validateConfig(reformat=%q) = %v, want nil", valid, err)
+		}
+	}
+	cfg := defaultConfig()
+	cfg.Server = "10.0.0.1"
+	cfg.Reformat = "maybe"
+	err := validateConfig(cfg)
+	if err == nil {
+		t.Fatal("validateConfig(reformat=maybe) = nil, want error")
+	}
+	for _, want := range []string{"ze.reformat", "accept", "refuse", "ask"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("err = %q, missing %q", err.Error(), want)
+		}
+	}
+}

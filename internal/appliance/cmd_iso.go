@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
+	"github.com/ze-software/ze/internal/core/installarg"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/thirdparty/fat"
@@ -60,6 +61,7 @@ type isoOptions struct {
 	kernelPath  string
 	initrdPath  string
 	target      string
+	reformat    string
 	builderPath string
 	keepStaging bool
 }
@@ -76,6 +78,7 @@ type isoBuildInput struct {
 	kernelPath  string
 	initrdPath  string
 	target      string
+	reformat    installarg.Mode
 	grubPath    string
 	grubModules string
 	xorrisoPath string
@@ -90,6 +93,7 @@ type isoManifest struct {
 	Kernel           string `json:"kernel"`
 	Initrd           string `json:"initrd"`
 	Target           string `json:"target,omitempty"`
+	Reformat         string `json:"reformat,omitempty"`
 	MediaID          string `json:"media-id"`
 	CreatedAt        string `json:"created-at"`
 }
@@ -117,6 +121,7 @@ func runIso(args []string) int {
 	fs.StringVar(&opts.kernelPath, "kernel", "", "Installer kernel path (default: build/kernel/Image)")
 	fs.StringVar(&opts.initrdPath, "initrd", defaultISOInitrd, "Installer initrd path")
 	fs.StringVar(&opts.target, "target", "", "Optional explicit installer target disk, for example /dev/vda")
+	fs.StringVar(&opts.reformat, installarg.Flag, "", "Persistent partition reformat policy: accept, refuse, or ask (default: ask)")
 	fs.StringVar(&opts.builderPath, "builder", "", "GRUB standalone builder binary (default: grub-mkstandalone or grub2-mkstandalone from PATH)")
 	fs.BoolVar(&opts.keepStaging, "keep-staging", false, "Keep temporary ISO staging directory for inspection")
 	fs.BoolVar(&checkOnly, "check", false, "Check prerequisites without building")
@@ -347,6 +352,10 @@ func resolveISOInput(name string, opts isoOptions) (isoBuildInput, error) {
 	if err := validateISOTarget(opts.target); err != nil {
 		return isoBuildInput{}, err
 	}
+	reformatMode, err := installarg.ParseFlag(opts.reformat, installarg.DefaultISO)
+	if err != nil {
+		return isoBuildInput{}, fmt.Errorf("--%s: %w", installarg.Flag, err)
+	}
 
 	dir := getBaseDir()
 	cfgPath := ConfigPath(dir, name)
@@ -444,6 +453,7 @@ func resolveISOInput(name string, opts isoOptions) (isoBuildInput, error) {
 		kernelPath:  kernel,
 		initrdPath:  initrd,
 		target:      opts.target,
+		reformat:    reformatMode,
 		grubPath:    grubPath,
 		grubModules: grubModules,
 		xorrisoPath: xorrisoPath,
@@ -791,6 +801,7 @@ func stageISO(input isoBuildInput, img *os.File, staging string) error {
 		Kernel:           "boot/kernel",
 		Initrd:           "boot/initrd.img.gz",
 		Target:           input.target,
+		Reformat:         input.reformat.String(),
 		MediaID:          input.mediaID,
 		CreatedAt:        time.Now().UTC().Format(time.RFC3339),
 	}
@@ -879,6 +890,11 @@ func writeGrubConfig(path string, input isoBuildInput) error {
 	b.Str("    linux /boot/kernel ").Str(consoleArgs)
 	b.Str(" ze.source=iso ze.image=").Str(input.imageName)
 	b.Str(" ze.media-id=").Str(input.mediaID)
+	reformatMode := input.reformat
+	if reformatMode == installarg.ModeUnspecified {
+		reformatMode = installarg.DefaultISO
+	}
+	b.Byte(' ').Str(installarg.FormatCmdline(reformatMode))
 	if input.target != "" {
 		b.Str(" ze.target=").Str(input.target)
 	}

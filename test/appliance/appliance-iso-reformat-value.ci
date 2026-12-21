@@ -1,0 +1,11 @@
+# Test: ze appliance iso --reformat rejects invalid policy before building.
+# One question: does the real `ze appliance iso` CLI refuse `--reformat maybe`
+# with exit 1 before touching any config, image, or tool, and name accept,
+# refuse, and ask on stderr? A unit test calls resolveISOInput directly and
+# cannot prove flag parsing + CLI stderr wiring on the real binary.
+
+cmd=foreground:seq=1:exec=ze appliance iso --reformat maybe lab
+expect=exit:code=1
+expect=stderr:contains=accept
+expect=stderr:contains=refuse
+expect=stderr:contains=ask

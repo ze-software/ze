@@ -8,6 +8,10 @@ module ze-image-server-conf {
 
     description "Image server configuration for Ze provisioning";
 
+    revision 2026-12-21 {
+        description "Add reformat leaf under service image-server (accept, refuse, ask; default refuse).";
+    }
+
     revision 2026-12-14 {
         description "Add shared source access lists under service image-server.";
     }
@@ -109,6 +113,22 @@ module ze-image-server-conf {
                              so it MUST commit only to a dedicated rescue token, and
                              never to the admin password.";
                 ze:help "Salted argon2id of the installer rescue token, as '<saltHex>:<digestHex>'.";
+            }
+
+            leaf reformat {
+                type enumeration {
+                    enum accept;
+                    enum refuse;
+                    enum ask;
+                }
+                default refuse;
+                description "Ze emits this value on the installer kernel cmdline as
+                             ze.reformat. It selects what the installer does when an
+                             existing persistent partition cannot be used: refuse stops
+                             without writing, accept reformats it after announcing why,
+                             and ask prompts only on an interactive TTY (refusing
+                             immediately without hanging otherwise). Default is refuse.";
+                ze:help "Persistent partition reformat policy emitted as ze.reformat.";
             }
         }
     }

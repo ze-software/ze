@@ -256,3 +256,83 @@ func (disk sliceWriter) WriteAt(data []byte, offset int64) (int, error) {
 	}
 	return copy(disk[offset:], data), nil
 }
+
+// MSDOSRecord describes one 16-byte MBR partition record for MSDOSDisk.
+type MSDOSRecord struct {
+	Type     byte
+	FirstLBA uint32
+	Sectors  uint32
+}
+
+// MSDOSDisk returns a sectors-long 512-byte-sector image carrying an MBR
+// signature (0x55 0xAA) and up to four records.
+func MSDOSDisk(sectors uint64, records []MSDOSRecord) []byte {
+	disk := make([]byte, sectors*SectorBytes)
+	for i, rec := range records {
+		if i >= 4 {
+			break
+		}
+		off := 446 + 16*i
+		disk[off+4] = rec.Type
+		binary.LittleEndian.PutUint32(disk[off+8:off+12], rec.FirstLBA)
+		binary.LittleEndian.PutUint32(disk[off+12:off+16], rec.Sectors)
+	}
+	disk[510], disk[511] = 0x55, 0xaa
+	return disk
+}
+
+// DiagPartition returns a vendor diagnostics GPT partition entry carrying
+// attribute bit 0 and the given -DIAG name.
+func DiagPartition(name string, first, last uint64) Partition {
+	return Partition{
+		Type:       TypeLinuxFilesystem,
+		GUID:       [16]byte{0x44, 0x49, 0x41, 0x47, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+		First:      first,
+		Last:       last,
+		Attributes: 1,
+		Name:       name,
+	}
+}
+
+// ONIEBIOS returns a compact GPT disk matching ONIE's BIOS layout: GRUB-BOOT
+// and ONIE-BOOT starting at sector 2048, followed by freeSectors usable sectors.
+func ONIEBIOS(freeSectors uint64) Layout {
+	return WithForeign([]Partition{
+		{
+			Type:  TypeGRUBBoot,
+			GUID:  [16]byte{0x11, 0x11, 0x11, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+			First: 2048,
+			Last:  2048 + 64 - 1,
+			Name:  "GRUB-BOOT",
+		},
+		{
+			Type:  TypeONIEBoot,
+			GUID:  [16]byte{0x22, 0x22, 0x22, 0x22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2},
+			First: 2048 + 64,
+			Last:  2048 + 64 + 128 - 1,
+			Name:  "ONIE-BOOT",
+		},
+	}, freeSectors)
+}
+
+// ONIEUEFI returns a compact GPT disk matching ONIE's UEFI layout: EFI System
+// Partition and ONIE-BOOT starting at sector 2048, followed by freeSectors
+// usable sectors.
+func ONIEUEFI(freeSectors uint64) Layout {
+	return WithForeign([]Partition{
+		{
+			Type:  TypeEFISystem,
+			GUID:  [16]byte{0x11, 0x11, 0x11, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+			First: 2048,
+			Last:  2048 + 128 - 1,
+			Name:  "EFI System Partition",
+		},
+		{
+			Type:  TypeONIEBoot,
+			GUID:  [16]byte{0x22, 0x22, 0x22, 0x22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2},
+			First: 2048 + 128,
+			Last:  2048 + 128 + 128 - 1,
+			Name:  "ONIE-BOOT",
+		},
+	}, freeSectors)
+}

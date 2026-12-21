@@ -830,3 +830,48 @@ func TestIsoExplicitGrubBuilderRequiresXorriso(t *testing.T) {
 		t.Fatalf("output exists after missing xorriso preflight: %v", err)
 	}
 }
+
+func TestWriteGrubConfigCarriesTheReformatAnswer(t *testing.T) {
+	appDir := setupIsoTestAppliance(t)
+	img := filepath.Join(appDir, "ze-20260101-000000.img")
+	writeIsoTestFile(t, img, "image")
+	writeIsoTestChecksum(t, img)
+
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "default-ask", args: nil, want: "ze.reformat=ask"},
+		{name: "accept", args: []string{"--reformat", "accept"}, want: "ze.reformat=accept"},
+		{name: "refuse", args: []string{"--reformat", "refuse"}, want: "ze.reformat=refuse"},
+		{name: "ask", args: []string{"--reformat", "ask"}, want: "ze.reformat=ask"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"--keep-staging"}, tc.args...)
+			calls := runIsoWithTestBuilder(t, appDir, args...)
+			grub, err := os.ReadFile(filepath.Join(calls[0].StagingDir, "boot", "grub", "grub.cfg")) //nolint:gosec // test fixture
+			if err != nil {
+				t.Fatalf("read grub.cfg: %v", err)
+			}
+			text := string(grub)
+			if strings.Count(text, "menuentry ") != 1 {
+				t.Fatalf("expected exactly one menuentry, got:\n%s", text)
+			}
+			if !strings.Contains(text, tc.want) {
+				t.Fatalf("grub.cfg missing %q:\n%s", tc.want, text)
+			}
+		})
+	}
+
+	// Invalid value refused before any config/kernel/builder check.
+	if _, err := resolveISOInput("lab", isoOptions{reformat: "maybe"}); err == nil {
+		t.Fatal("expected error for --reformat maybe")
+	} else {
+		for _, word := range []string{"accept", "refuse", "ask"} {
+			if !strings.Contains(err.Error(), word) {
+				t.Fatalf("err = %q, missing %q", err.Error(), word)
+			}
+		}
+	}
+}

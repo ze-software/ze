@@ -2042,3 +2042,100 @@ func TestPlaceReformatsOnlyWithTheOperatorsAnswer(t *testing.T) {
 		}
 	}
 }
+
+func TestReadMBRRecordsAndScanGPTEntries(t *testing.T) {
+	// ReadMBRRecords over MSDOS fixture.
+	msdos := gptfixture.MSDOSDisk(128, []gptfixture.MSDOSRecord{
+		{Type: 0x83, FirstLBA: 34, Sectors: 64},
+	})
+	recs, hasSig, err := ReadMBRRecords(bytes.NewReader(msdos))
+	if err != nil {
+		t.Fatalf("ReadMBRRecords: %v", err)
+	}
+	if !hasSig {
+		t.Fatal("expected MBR signature")
+	}
+	if recs[0].Type != 0x83 || recs[0].FirstLBA != 34 || recs[0].Sectors != 64 || recs[0].Number != 1 {
+		t.Fatalf("unexpected record 0: %+v", recs[0])
+	}
+
+	// Non-GPT MSDOS disk does not announce GPT.
+	scanMSDOS, err := ScanGPTEntries(bytes.NewReader(msdos), uint64(len(msdos)), SectorBytes)
+	if err != nil {
+		t.Fatalf("ScanGPTEntries MSDOS: %v", err)
+	}
+	if scanMSDOS.AnnouncesGPT {
+		t.Fatal("plain MSDOS disk must not announce GPT")
+	}
+
+	// ONIE BIOS fixture with broken header checksum still scans ONIE-BOOT and GRUB-BOOT.
+	onieRaw := gptfixture.ONIEBIOS(256).Image()
+	onieRaw[SectorBytes+16] ^= 0xFF // corrupt primary header checksum
+	scanONIE, err := ScanGPTEntries(bytes.NewReader(onieRaw), uint64(len(onieRaw)), SectorBytes)
+	if err != nil {
+		t.Fatalf("ScanGPTEntries ONIE: %v", err)
+	}
+	if !scanONIE.AnnouncesGPT {
+		t.Fatal("ONIE disk should announce GPT")
+	}
+	foundONIE := false
+	for _, e := range scanONIE.Entries {
+		if e.Type == gptfixture.TypeONIEBoot && e.NameString() == "ONIE-BOOT" {
+			foundONIE = true
+		}
+	}
+	if !foundONIE {
+		t.Fatal("ScanGPTEntries did not find ONIE-BOOT with NameString")
+	}
+
+	// Boundary: entryCount == 256 is capped at 128; entrySize != 128 ignored; out-of-bounds array ignored.
+	capped := bytes.Clone(onieRaw)
+	binary.LittleEndian.PutUint32(capped[SectorBytes+80:SectorBytes+84], 256)
+	binary.LittleEndian.PutUint32(capped[len(capped)-SectorBytes+84:len(capped)-SectorBytes+88], 256) // backup bad entry size
+	scanCap, err := ScanGPTEntries(bytes.NewReader(capped), uint64(len(capped)), SectorBytes)
+	if err != nil {
+		t.Fatalf("ScanGPTEntries capped: %v", err)
+	}
+	if len(scanCap.Entries) != 2 {
+		t.Fatalf("got %d entries, want 2 from primary (backup ignored)", len(scanCap.Entries))
+	}
+
+	oob := bytes.Clone(onieRaw)
+	binary.LittleEndian.PutUint64(oob[SectorBytes+72:SectorBytes+80], uint64(len(oob)/SectorBytes)+10)
+	binary.LittleEndian.PutUint64(oob[len(oob)-SectorBytes+72:len(oob)-SectorBytes+80], uint64(len(oob)/SectorBytes)+10)
+	scanOOB, err := ScanGPTEntries(bytes.NewReader(oob), uint64(len(oob)), SectorBytes)
+	if err != nil {
+		t.Fatalf("ScanGPTEntries oob: %v", err)
+	}
+	if len(scanOOB.Entries) != 0 {
+		t.Fatalf("expected 0 entries when arrays lie outside disk, got %d", len(scanOOB.Entries))
+	}
+
+	// 4096-byte disk announcing GPT via EFI PART at logical sector 1 returns AnnouncesGPT=true with no entries.
+	disk4k := make([]byte, 4*4096)
+	copy(disk4k[4096:], "EFI PART")
+	scan4k, err := ScanGPTEntries(bytes.NewReader(disk4k), uint64(len(disk4k)), 4096)
+	if err != nil {
+		t.Fatalf("ScanGPTEntries 4k: %v", err)
+	}
+	if !scan4k.AnnouncesGPT || len(scan4k.Entries) != 0 {
+		t.Fatalf("4k scan = %+v, want AnnouncesGPT=true and 0 entries", scan4k)
+	}
+
+	// Read error returns *SectorReadError naming exact failing sector.
+	readErr := errors.New("media fault")
+	fd := &failingReadDisk{
+		placeTestDisk: newPlaceTestDisk(onieRaw),
+		failAtLBA:     1,
+		failOnNth:     1,
+		err:           readErr,
+	}
+	_, err = ScanGPTEntries(fd, uint64(len(onieRaw)), SectorBytes)
+	sre, ok := errors.AsType[*SectorReadError](err)
+	if !ok {
+		t.Fatalf("err = %v, want *SectorReadError", err)
+	}
+	if sre.Sector != 1 || !errors.Is(err, readErr) {
+		t.Fatalf("SectorReadError = %+v, want sector 1 wrapping media fault", sre)
+	}
+}
