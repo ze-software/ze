@@ -1,0 +1,13 @@
+# Minimal runnable Go HTTP greeting server for container registry interop tests.
+# Builds test/interop-container/hello/main.go as a static binary into FROM scratch.
+FROM golang:1.27-alpine3.24 AS builder
+
+WORKDIR /src
+COPY hello/main.go ./main.go
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/hello ./main.go
+
+FROM scratch
+COPY --from=builder /out/hello /hello
+EXPOSE 8080
+USER 65532:65532
+ENTRYPOINT ["/hello"]

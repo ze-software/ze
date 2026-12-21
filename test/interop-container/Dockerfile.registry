@@ -1,0 +1,65 @@
+# CNCF Distribution v3.1.4 registry peer for container registry interop tests.
+# Built from the immutable upstream commit for tag v3.1.4 (released 2026-12-08).
+# Bakes both anonymous and bcrypt htpasswd Basic-auth configs so labtest.Start
+# selects between them via Spec.Command (labtest.Spec carries no Mounts or Env).
+FROM golang:1.27-alpine3.24 AS builder
+
+RUN apk add --no-cache apache2-utils ca-certificates curl tar
+
+WORKDIR /src/distribution
+RUN curl --fail --location --output /tmp/distribution.tar.gz \
+        https://codeload.github.com/distribution/distribution/tar.gz/fc2200e74c2adf7378c96147770e1c13f1fb286f \
+    && tar -xzf /tmp/distribution.tar.gz --strip-components=1 \
+    && rm /tmp/distribution.tar.gz \
+    && CGO_ENABLED=0 go build -tags grpcnotrace -trimpath -ldflags="-s -w" -o /out/registry ./cmd/registry \
+    && htpasswd -Bbn zeuser zepass > /out/htpasswd
+
+FROM alpine:3.24.3
+
+RUN mkdir -p /var/lib/registry /etc/registry \
+    && chown -R 65532:65532 /var/lib/registry /etc/registry
+
+COPY --from=builder /out/registry /usr/local/bin/registry
+COPY --from=builder --chown=65532:65532 /out/htpasswd /etc/registry/htpasswd
+COPY --from=builder /src/distribution/LICENSE /usr/share/doc/distribution/copyright
+
+COPY --chown=65532:65532 <<'EOF' /etc/registry/config-anon.yml
+version: 0.1
+log:
+  fields:
+    service: registry
+storage:
+  cache:
+    blobdescriptor: inmemory
+  filesystem:
+    rootdirectory: /var/lib/registry
+http:
+  addr: :5000
+  headers:
+    X-Content-Type-Options: [nosniff]
+EOF
+
+COPY --chown=65532:65532 <<'EOF' /etc/registry/config-basic.yml
+version: 0.1
+log:
+  fields:
+    service: registry
+storage:
+  cache:
+    blobdescriptor: inmemory
+  filesystem:
+    rootdirectory: /var/lib/registry
+http:
+  addr: :5000
+  headers:
+    X-Content-Type-Options: [nosniff]
+auth:
+  htpasswd:
+    realm: ze-interop
+    path: /etc/registry/htpasswd
+EOF
+
+EXPOSE 5000
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/registry", "serve"]
+CMD ["/etc/registry/config-anon.yml"]

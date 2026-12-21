@@ -28,5 +28,6 @@ Non-test Go packages under `test/`:
 
 - `codeql` — Independently built authored-source sentinel (`package codeqlsentinel`) verifying CodeQL Go AST extraction in CI.
 - `interop/freertr-entrypoint` — Container entrypoint (`package main`) that starts freeRtr and its raw Ethernet bridge inside the interop image.
+- `interop-container/hello` — Minimal static Go HTTP greeting server (`package main`, zero Ze imports) built from `test/interop-container/Dockerfile.hello` serving HTTP `200` `"hello\n"` on port `8080` for container registry interop tests.
 
 All other subdirectories hold non-Go test suites and fixtures: `.ci` functional suites (`encode/`, `decode/`, `parse/`, `plugin/`, `reload/`, `editor/`, `policy/`, `firewall/`, `static/`, `bfd/`, `dhcp/`, `ospf/`, `ospfv3/`, `isis/`, `ldp/`, `rsvpte/`, `ipsec/`, `l2tp/`, `pppoe/`, `vrrp/`, `vpp/`, `traffic/`, `flow-export/`, `managed/`, `health/`, `appliance/`, `install/`, `container/`, `chaos/`, `chaos-web/`, `exabgp/`, `exabgp-compat/`, `runner/`, `ui/`, `web/`), `draft/` work-in-progress suites, `interop*` Docker interop and topology scenarios, `integration/`, `mutation/`, `perf/`, `stress/`, `internet/`, and `vlan-qos-lab/`.

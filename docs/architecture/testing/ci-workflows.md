@@ -55,6 +55,7 @@ a restriction it lifts) is pinned by a test in `internal/le/workflowcheck`,
 which goes red when the step leaves the workflow.
 <!-- source: internal/le/workflowcheck/qemu_guest_binaries_test.go -- TestQEMUNightlyBuildsEveryGuestDaemon -->
 <!-- source: internal/le/workflowcheck/docker_peers_userns_test.go -- TestDockerPeersLiftsTheUsernsRestrictionBeforeItsTests -->
+<!-- source: internal/le/workflowcheck/docker_peers_seed_test.go -- TestDockerPeersSeedsContainerImagesBeforeItsTests -->
 
 ### CodeQL's Go population
 

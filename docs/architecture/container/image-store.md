@@ -34,9 +34,12 @@ project IDs allocated from `meta/container/project-id` starting at `1000`,
 `container-quota` kernel capability at order `791`, `container-storage-usage`
 runtime check at order `812`, `doctor-container-kernel-quota-unavailable`,
 `doctor-container-kernel-quota-unknown`, and `doctor-container-storage-full`).
-Docker and live registry interop tests (`TestRegistryInteropDistribution`,
-`TestRegistryInteropRedis`, `TestRegistryLivePublicPull`) remain deferred to
-`plan/post-release/features/spec-container-9-registry-interop.md`.
+Docker and live registry interop tests now cover the pull-only client against
+a real CNCF Distribution `v3.1.4` peer (`test/interop-container/Dockerfile.registry`),
+a minimal runnable Go greeting container (`test/interop-container/hello/main.go`,
+`Dockerfile.hello`), the pinned Redis seed (`cache/container-seed/redis`), and
+the live public registry (`TestRegistryInteropDistribution`,
+`TestRegistryInteropRedis`, `TestRegistryLivePublicPull`).
 
 | Piece | Where | Today |
 |-------|-------|-------|
@@ -251,6 +254,8 @@ writes no log line.
 <!-- test: internal/plugins/container/registry/mirror_test.go TestMirrorTriedFirstThenRegistry, TestMirrorGetsNoRegistryCredentials, TestMirrorPathPrefixesEveryMirrorRequest, TestMirrorPathRule -->
 <!-- test: internal/plugins/container/registry/tls_test.go TestHTTPTransportFetchesOverPlainHTTP, TestHTTPSTransportRefusesPlainHTTP, TestTrustAnchorReplacesSystemRoots -->
 <!-- test: internal/plugins/container/registry/secret_test.go TestCredentialsNeverInErrorOrLog -->
+<!-- test: internal/plugins/container/registry/interop_docker_test.go TestRegistryInteropDistribution, TestRegistryInteropRedis -->
+<!-- test: internal/plugins/container/registry/interop_live_test.go TestRegistryLivePublicPull -->
 
 ## Layer application
 
