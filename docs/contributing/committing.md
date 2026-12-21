@@ -871,6 +871,23 @@ it from his own terminal. Outside the Ze checkout it reads
 script runs it as its re-check, and a lint there would only slow the push.
 <!-- source: internal/le/commit/push.go -- pushLint, pushPrepared.Text -->
 
+After the `lint=` line and before `script=`, it prints a `push-check=` line:
+what the last `./le push check` found about P, read from its record ("Checking
+before a push", below). Like the lint it refuses nothing, and it runs no
+check: a red is fixed and committed, and the check run again, before the
+script runs.
+
+| `push-check=` | Meaning |
+|---------------|---------|
+| `CLEAN at <sha>` | The last check judged P and every stage passed. `(working tree had uncommitted changes)` follows when it judged P with uncommitted work beside it |
+| `RED at <sha> (<n> stage(s)); fix each red, then run: ./le push check` | The last check judged P and `<n>` stages were red; `./le push check` names each with its fix |
+| `NOT RUN on <P> (last run on <sha>); run: ./le push check` | The last check judged another commit |
+| `NOT RUN on <P> (no push check is recorded in this checkout); run: ./le push check` | No check has run in this checkout |
+| `NOT RUN on <P> (the record ... could not be read: <why>); run: ./le push check` | The record is unreadable or malformed, and is read as no record |
+| `NOT-APPLICABLE (...)` | Outside the Ze checkout, where no push check runs |
+<!-- source: internal/le/commit/push.go -- pushCheckLine -->
+<!-- source: internal/le/push/record/record.go -- Line, lineOf, lineWithoutRecord -->
+
 | Script already at the session's path | `./le commit push` | `create ... append` |
 |--------------------------------------|--------------------|---------------------|
 | commit blocks not yet run | refused: run that script first, then push | as before |
@@ -893,6 +910,88 @@ tree, so the push that follows needs no new verification. The script builds it
 on its parent's tree and refuses it if the diff names any path.
 <!-- source: internal/le/commit/attest.go -- attestationTrailer, ledgerCarriedTrailers -->
 <!-- source: internal/le/commit/script.go -- renderEmptyPublish -->
+
+## Checking before a push
+
+`./le push check` runs the gates of CI's `verify` workflow that judge
+structure or text and finish in minutes, in this checkout, so a red is met
+before `git push` rather than in the workflow after it. It is not a
+`./le verify` command: it runs no test, and an agent runs it. It lints, so it
+is heavy: the main thread runs it, and a subagent hands it back as an owed
+command.
+
+**What it runs.** Every stage of the verify populations that declares the
+`structure` class (`CheckStages`, `internal/le/verify/engine/stages.go`): the
+doc, arch, plugin, config, rule and RFC gates, the CLI grammar gate, the checks
+that a derived file is current, and `go lint run changed`, the lint of every
+package the change set reaches, which reports every finding in those
+packages, as CI's lint stage does. The class is declared on each stage where
+its population lists it, so a stage added later runs here or not by its own
+declaration ("What each stage costs" in
+`docs/architecture/testing/verify-freshness-scope.md`).
+
+**What it leaves to CI.** The stages of the other classes: the unit, race and
+functional tests, the ExaBGP suite, the hook golden rows and the allocation
+benchmarks (`tests`); the Staticcheck matrix, the whole-module lint, the
+whole-tree compile and the evidence vet (`whole-tree`); and `govulncheck`,
+which needs the network (`host`).
+
+**What it judges.** The change set `./le verify changed` reads: from the anchor
+(`ResolveAnchor`, the merge base of HEAD and its upstream, or of HEAD and
+`refs/remotes/origin/HEAD`) to HEAD, plus the uncommitted work, in the main
+checkout and never in a worktree or an export. It publishes that scope once,
+as a scoped verify run does, so every stage that reads the scope judges the
+same change set. A checkout with no anchor is refused, exit 3, with the
+command that sets the upstream.
+
+**How it runs.** It claims the `push-check` label in the job registry, so it
+waits for a slot like any heavy job, and a second check of the same tree
+shares the running one's verdict. Each stage runs through the verify stage
+runner (`verifydispatch.RunAction`) inside that slot, one at a time, in
+declared order. A red stage or one that could not run does not stop it, so one
+run names every red. An interrupt stops it before the next stage.
+
+**What it answers.** One line per stage (`pass`, `RED`, `could not run`, `not
+reached`), the counts, then each red and each stage that could not run with
+the last twenty lines it printed, its whole log under `tmp/push-check/`, and
+the `./le` line that reruns that stage alone. A stage that exits 2 or 3 said
+it could not judge its subject, so it is `could not run`, never red. It
+refuses nothing. The exit code is 0 when every stage passed, 1 when a stage
+was red, and 3 when none was red but a stage could not run, an interrupt
+stopped it, or it could not start.
+
+```text
+push check of 3f2a... (working tree: clean), change set since 9b1c... (@{u})
+pass           arch tier/check            2.1s
+RED            doc wiring                14.0s
+pass           go lint/run/changed       95.3s
+result: 1 red, 0 could not run or not reached, 2 passed, of 3 stage(s)
+
+RED: doc wiring (exit 1)
+  | doc wiring: docs/guide/x.md cites internal/le/y.go, which does not exist
+  log: tmp/push-check/check-123/02-doc-wiring.log
+  fix what it names, then rerun it with:
+  ./le doc wiring
+
+record: written to tmp/ze-push-check.status; ./le commit push prints it as push-check=RED at 3f2a... (1 stage(s)); fix each red, then run: ./le push check
+when every stage is fixed, run the whole check again: ./le push check
+```
+
+**The record.** A run that reached every stage and found it clean or red
+writes `tmp/ze-push-check.status`, beside the verify records, by one rename:
+the commit it judged, whether the working tree held uncommitted changes (a
+tree dirty at the start or at the end of the run counts as dirty), the
+verdict, the stage counts and the time. A run with no red and a stage that
+could not run, an interrupted run, a run whose HEAD moved while it ran, and a
+run that could not read the working tree write none, and leave the previous
+record, which is still true about its own commit. The report's `record:` line
+says which. `./le commit push` reads it for its `push-check=` line
+("Pushing", above).
+<!-- source: internal/le/push/check.go -- check, record, gitQuery -->
+<!-- source: internal/le/push/report.go -- fillStages, codeOf -->
+<!-- source: internal/le/push/record/record.go -- Write, Read, Parse -->
+<!-- source: internal/le/verify/engine/check.go -- RunChecks, checkVerdict -->
+<!-- source: internal/le/verify/engine/stages.go -- CheckStages, Class -->
 
 ## Worked invocations
 

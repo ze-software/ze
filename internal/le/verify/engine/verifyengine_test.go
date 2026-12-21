@@ -29,7 +29,7 @@ func TestFullStagesMatchesNativeActionPopulation(t *testing.T) {
 		"arch tier/check", "rfc/check", "arch iface-resolution",
 		"plugin boundary/check", "config coercion/check", "deps/check", "arch fs-persistence/check",
 		"cli stdio/check", "config ports/check", "go version-pin/check", "go patch-stamps/check", "config claims",
-		"test sensitivity/check",
+		"test sensitivity/check", "cli grammar/check",
 		"repo compiles/check", "doc wiring",
 		"doc check/all", "doc check/links", "doc check/retired-commands", "doc check/retired-selector-values", "repo/check/tree",
 		"plugin imports/check", "plugin gated-table/check", "plugin coupling/check", "plugin declarations/check", "plugin registration-sites/check", "arch enumeration/check",

@@ -1,0 +1,308 @@
+// Design: docs/contributing/committing.md -- the push check, run before a push
+// Detail: report.go -- the answer it prints and the record it leaves
+//
+// Package push holds `./le push check`: the stages of CI's verify that judge
+// structure or text and finish in minutes, run in this checkout over the change
+// set the next push publishes plus the uncommitted work, so a red is met before
+// `git push` rather than after it.
+package push
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/le/job"
+	leaction "github.com/ze-software/ze/internal/le/le/action"
+	lepath "github.com/ze-software/ze/internal/le/le/path"
+	pushrecord "github.com/ze-software/ze/internal/le/push/record"
+	repochanged "github.com/ze-software/ze/internal/le/repo/changed"
+	verifydispatch "github.com/ze-software/ze/internal/le/verify/dispatch"
+	verifyengine "github.com/ze-software/ze/internal/le/verify/engine"
+)
+
+// jobLabel is the name a push check claims in the shared job registry, so it
+// queues behind the machine's other heavy work and a second check of the same
+// tree takes the running one's verdict.
+const jobLabel = "push-check"
+
+// gitDeadline bounds each git query the check makes before its stages start.
+const gitDeadline = 30 * time.Second
+
+// The exit codes, in le's vocabulary: 0 nothing red, 1 a stage judged the
+// change and found it wrong, 3 the check could not reach a verdict.
+const (
+	codeClean  = 0
+	codeRed    = 1
+	codeNotRun = 3
+)
+
+// checking is what one check needs from the machine, so a test can run the
+// whole action with no real gate, git or job registry.
+type checking struct {
+	head   func(root string) string
+	dirty  func(root string) (bool, error)
+	anchor func(root string) (repochanged.Anchor, error)
+	admit  func(ctx context.Context, root string) (*job.Ticket, error)
+	run    func(ctx context.Context, root string, slot verifyengine.Slot) verifyengine.CheckRun
+	now    func() time.Time
+}
+
+// machine is the real one.
+func machine() checking {
+	return checking{
+		head:   job.Head,
+		dirty:  dirtyTree,
+		anchor: func(root string) (repochanged.Anchor, error) { return repochanged.ResolveAnchor(root, gitQuery) },
+		admit: func(ctx context.Context, root string) (*job.Ticket, error) {
+			admission, err := job.NewIn(root)
+			if err != nil {
+				return nil, err
+			}
+			return admission.AdmitContext(ctx, jobLabel, []string{"le", area, "check"})
+		},
+		run: func(ctx context.Context, root string, slot verifyengine.Slot) verifyengine.CheckRun {
+			return verifyengine.RunChecks(ctx, root, verifydispatch.RunAction, slot)
+		},
+		now: time.Now,
+	}
+}
+
+// answerCheck is `./le push check`.
+func answerCheck() (any, int) {
+	root, err := lepath.Root()
+	if err != nil {
+		leaction.ReportError(opererr.New(
+			"push check: the Ze checkout could not be found ("+oneLine(err.Error())+")",
+			"so there is no change set to check",
+			"cd to the Ze checkout, then run "+pushrecord.Command,
+		))
+		return nil, codeNotRun
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	report, failure := checkAnswer(ctx, root, machine())
+	if failure != nil {
+		leaction.ReportError(failure)
+		return nil, report.Code
+	}
+	return &report, report.Code
+}
+
+// notRun ends report with the operator error that says why the check reached
+// no verdict: its exit code, its rendered Problem and the error itself.
+func notRun(report Report, failure *opererr.Error) Report {
+	report.Code = codeNotRun
+	report.Problem = failure.Error()
+	report.failure = failure
+	return report
+}
+
+// checkAnswer runs check and answers, beside its report, the operator error
+// that says why it reached no verdict, or nil when it reached one.
+func checkAnswer(ctx context.Context, root string, with checking) (Report, *opererr.Error) {
+	report := check(ctx, root, with)
+	return report, report.failure
+}
+
+// check runs the push check at root and records its verdict.
+func check(ctx context.Context, root string, with checking) Report {
+	head := with.head(root)
+	if head == job.Unknown {
+		return notRun(Report{}, opererr.New(
+			"push check: git names no HEAD commit in "+root,
+			"so there is no change to check",
+			"make the first commit, then run "+pushrecord.Command,
+		))
+	}
+	report := Report{Commit: head}
+	dirtyBefore, dirtyErr := with.dirty(root)
+	report.WorkingTree = treeState(dirtyBefore, dirtyErr)
+	anchor, err := with.anchor(root)
+	if err != nil {
+		return notRun(report, opererr.New(
+			"push check: the change set has no start ("+oneLine(err.Error())+")",
+			"so no stage can be scoped to it",
+			"git branch --set-upstream-to=origin/<branch>",
+		))
+	}
+	report.Anchor = anchor.Commit
+	report.Upstream = anchor.Upstream
+
+	ticket, err := with.admit(ctx, root)
+	if err != nil {
+		return notRun(report, opererr.New(
+			"push check: the job registry did not admit the check ("+oneLine(err.Error())+")",
+			"so no stage ran; ./le job list shows what holds the machine",
+			pushrecord.Command,
+		))
+	}
+	if ticket.Kind == job.KindAttached {
+		report.Code = ticket.Code
+		report.Attached = ticket.Log
+		report.Record = "not written by this run: the check it shared writes it"
+		return report
+	}
+	slot, closeSlot := slotFor(root, ticket)
+	run := with.run(ctx, root, slot)
+	closeSlot()
+	fillStages(&report, run)
+	ticket.Release(report.Code)
+
+	report.Record = record(root, &report, run, recordFacts{
+		dirtyBefore: dirtyBefore, dirtyErr: dirtyErr, with: with,
+	})
+	return report
+}
+
+// recordFacts is what record reads besides the run: the working tree as the
+// run started, and the machine to ask again as it ends.
+type recordFacts struct {
+	dirtyBefore bool
+	dirtyErr    error
+	with        checking
+}
+
+// record writes the verdict of a finished run against the commit it judged,
+// and answers the line that says what it wrote or why it wrote nothing. Only a
+// run that reached every stage and found it clean or red is recorded: a run
+// that could not judge a stage, and had no red, has no verdict to keep.
+func record(root string, report *Report, run verifyengine.CheckRun, facts recordFacts) string {
+	if stoppedEarly(run) {
+		return "not written: the check stopped before its last stage"
+	}
+	var verdict pushrecord.Verdict
+	switch report.Code {
+	case codeClean:
+		verdict = pushrecord.VerdictClean
+	case codeRed:
+		verdict = pushrecord.VerdictRed
+	default:
+		return "not written: no verdict, because a stage could not run and none was red"
+	}
+	if facts.dirtyErr != nil {
+		return "not written: whether the working tree held uncommitted changes could not be read (" +
+			oneLine(facts.dirtyErr.Error()) + ")"
+	}
+	after := facts.with.head(root)
+	if after != report.Commit {
+		return "not written: HEAD moved from " + report.Commit + " to " + after +
+			" during the check, so its verdict describes neither commit; run " + pushrecord.Command + " again"
+	}
+	dirtyAfter, err := facts.with.dirty(root)
+	if err != nil {
+		return "not written: whether the working tree held uncommitted changes could not be read (" +
+			oneLine(err.Error()) + ")"
+	}
+	// A tree that was clean when the check started and is dirty now was judged
+	// partly dirty, so the record says it was not clean.
+	clean := !facts.dirtyBefore && !dirtyAfter
+	reds, notRun := report.counts()
+	written, err := pushrecord.New(report.Commit, clean, verdict, len(report.Stages), reds, notRun, facts.with.now())
+	if err != nil {
+		return "not written: " + oneLine(err.Error())
+	}
+	if err := pushrecord.Write(root, written); err != nil {
+		return "not written: " + oneLine(err.Error())
+	}
+	return "written to " + pushrecord.Path + "; ./le commit push prints it as push-check=" +
+		pushrecord.Line(root, report.Commit)
+}
+
+// stoppedEarly reports whether the run ended before its last stage: an
+// interrupt, a run that broke, or a stage it never started.
+func stoppedEarly(run verifyengine.CheckRun) bool {
+	if run.Interrupted {
+		return true
+	}
+	if run.Broken != "" {
+		return true
+	}
+	return len(run.Unreached) != 0
+}
+
+// treeState spells what the working tree held as the check started.
+func treeState(dirty bool, err error) string {
+	if err != nil {
+		return "unknown (" + oneLine(err.Error()) + ")"
+	}
+	if dirty {
+		return "uncommitted changes"
+	}
+	return "clean"
+}
+
+// dirtyTree answers whether any path of the checkout differs from HEAD, by the
+// definition every verify record reads (job.DirtyManifest).
+func dirtyTree(root string) (bool, error) {
+	manifest, err := job.DirtyManifest(root)
+	if err != nil {
+		return false, err
+	}
+	return len(manifest) != 0, nil
+}
+
+// gitQuery runs one git query at root and answers its standard output, the
+// shape repochanged.ResolveAnchor asks for.
+func gitQuery(root string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
+	defer cancel()
+	command := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- fixed git queries; every value is an argv operand.
+	command.Dir = root
+	var stdout, complaint strings.Builder
+	command.Stdout = &stdout
+	command.Stderr = &complaint
+	if err := command.Run(); err != nil {
+		var text textbuf.Buffer
+		return "", errors.New(text.Str("git ").Join(args, " ").Str(": ").Err(err).Str(": ").
+			Str(strings.TrimSpace(complaint.String())).String())
+	}
+	return stdout.String(), nil
+}
+
+// slotFor answers what a claimed ticket gives the run, and the close that MUST
+// run after the run ends and before the ticket is released, because Release
+// removes the log a writer would still hold.
+func slotFor(root string, ticket *job.Ticket) (verifyengine.Slot, func()) {
+	var slot verifyengine.Slot
+	if ticket.Entry != "" {
+		slot.Entry = filepath.Join(root, filepath.FromSlash(ticket.Entry))
+	}
+	if ticket.Log == "" {
+		return slot, func() {}
+	}
+	//nolint:gosec // this run's own registry log, named from a validated label
+	file, err := os.OpenFile(filepath.Join(root, filepath.FromSlash(ticket.Log)),
+		os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		leaction.ReportError(opererr.New(
+			"push check: its progress log "+ticket.Log+" could not be opened ("+oneLine(err.Error())+")",
+			"so the job registry sees no growth and can stop the check",
+			"free the disk, then run "+pushrecord.Command,
+		))
+		return slot, func() {}
+	}
+	slot.Progress = file
+	return slot, func() {
+		if err := file.Close(); err != nil {
+			leaction.ReportError(opererr.New(
+				"push check: its progress log "+ticket.Log+" could not be closed ("+oneLine(err.Error())+")",
+				"so its last progress lines may be missing; the verdict is unaffected",
+				pushrecord.Command,
+			))
+		}
+	}
+}
+
+// oneLine keeps a message on the line it is printed in.
+func oneLine(message string) string {
+	return strings.Join(strings.Fields(message), " ")
+}

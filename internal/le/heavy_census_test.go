@@ -71,6 +71,8 @@ var heavyCensus = []censusArea{
 	{area: "weekly", heavy: []string{"report"}},
 	{area: "job", heavy: []string{"run"}},
 	{area: "ai hooks", heavy: []string{"unit"}},
+	// It runs a lint and the minutes-long verify gates.
+	{area: "push", heavy: []string{"check"}},
 	{area: "test stress-repro", every: true},
 	// Areas the census read and found light, kept here so a heavy
 	// declaration added to one of them is a decision and not an accident.
@@ -247,6 +249,8 @@ var censusSelfAdmitting = []string{
 	"verify worktree",
 	"verify current",
 	"verify changed",
+	// It claims the push-check label, and its stages run inside that slot.
+	"push check",
 	"test qemu run",
 	"test attribution report",
 	"test stress-repro run",

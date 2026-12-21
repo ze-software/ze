@@ -52,6 +52,24 @@ The cached pass is cut the same way, into two stages, `verify deps/unit-cached/p
 <!-- source: internal/le/verify/engine/stages.go -- HeavyStages, fullStages -->
 <!-- source: internal/le/workflowcheck/verify_shard_test.go -- TestEachHeavyStageHasAShardOfItsOwn -->
 
+### What each stage costs, and the push check
+
+Every stage declares a class (`Stage.Class`), written through `classed` where its population lists it, as `Whole` is written through `whole`. The class says what the stage spends to reach its verdict:
+
+| Class | The stage | Examples |
+|-------|-----------|----------|
+| `structure` | reads the checkout's text, structure or git history, and finishes in minutes with the checkout and the Go toolchain alone | the doc, arch, plugin, config, rule and RFC gates, `cli grammar check`, the checks that a derived file is current, `go lint run changed` |
+| `tests` | runs tests, benchmarks or functional suites | the unit, cached and race passes, the gating and ExaBGP suites, `ai hooks unit`, the allocation benchmarks |
+| `whole-tree` | compiles, vets, type-checks or lints the whole module, or a population no change narrows | `go lint run`, the Staticcheck pieces, `repo compiles check`, the evidence vet |
+| `host` | needs the network, root, a VM or Docker | `verify deps vulnerability` (govulncheck) |
+
+The zero value declares nothing and is no answer: `TestEveryStageDeclaresAClass` refuses a stage of any population that leaves it.
+
+`CheckStages` derives the population `./le push check` runs (`docs/contributing/committing.md`, "Checking before a push"): every `structure` stage of the full and changed populations, once, in declared order. It reads the class and no stage name, so a stage added to either population runs there or not by the class it declares, with no edit to the push check. `RunChecks` (`internal/le/verify/engine/check.go`) runs it in place over the working tree, with the change set published exactly as a scoped run publishes it (`publishChangeScope` with the mode `check`), and every stage through the same runner a verify run uses. That is why the changed population's `go lint run changed`, which lints the scope's packages, is in it and the full population's whole-module `go lint run` is not. A check run is no verification: it writes no certificate, no failure index and no stage-time history, so it can never replace a verify record. It does not stop at a red, and a stage that exits 2 or 3 is a stage that could not judge, never a red.
+<!-- source: internal/le/verify/engine/stages.go -- Class, classed, CheckStages, structureStages -->
+<!-- source: internal/le/verify/engine/check.go -- RunChecks, runChecks, checkVerdict, cutShort -->
+<!-- source: internal/le/verify/engine/check_test.go -- TestEveryStageDeclaresAClass, TestCheckStagesFollowTheClassNotTheName -->
+
 <!-- source: internal/le/verify/deps/verifydeps.go -- runUnitRaceChanged, skipUnitRaceChanged -->
 <!-- source: internal/le/repo/changed/changed.go -- Select -->
 <!-- source: internal/le/repo/changed/anchor.go -- ResolveAnchor -->
@@ -318,7 +336,7 @@ The declared-group protocol is available to EVERY stage, not only `./le doc wiri
 
 ### Structural stages
 
-No stage is marked structural any more. The mark (`structural(...)`, `verifyengine.Structural`) existed so that `./le commit create` refused a commit for a broken tree, and a red now prevents a release, never a commit (`ai/META-DECISIONS.md`, "Ze is pre-release"). Every stage's red is owed at Thomas's release check, whatever kind of check produced it.
+No stage is marked structural any more. The mark (`structural(...)`, `verifyengine.Structural`) existed so that `./le commit create` refused a commit for a broken tree, and a red now prevents a release, never a commit (`ai/META-DECISIONS.md`, "Ze is pre-release"). Every stage's red is owed at Thomas's release check, whatever kind of check produced it. The `structure` class ("What each stage costs, and the push check", above) is not that mark: it decides only which stages `./le push check` runs, and it refuses nothing.
 <!-- source: internal/le/verify/engine/stages.go -- stage, fullStages -->
 
 ### The scoped run and its record

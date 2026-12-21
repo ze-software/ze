@@ -114,6 +114,7 @@ Claude/agent hook runtime.
 | `./le test weakened selftest` | Weakening detector refuses unapproved weakening and accepts approved records |
 | `./le test smoke check`, `./le test smoke selftest` | Every shipped plugin carries a valid `testdata/smoke.ci` fixture |
 | `./le doc check all` | Documentation links, source anchors, hierarchy, and consistency |
+| `./le push check` | Before a push: every verify stage of the `structure` class over the change set the push publishes plus the uncommitted work, lint of the reached packages included ([committing.md](../contributing/committing.md), "Checking before a push") |
 
 ## Codex CLI probe
 

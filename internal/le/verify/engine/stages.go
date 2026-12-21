@@ -75,6 +75,99 @@ type Stage struct {
 	// imports: a reader in a package the action calls into is not seen, so a
 	// Whole claim over such an action rests on the reviewer of the claim.
 	Whole bool `json:"whole,omitempty"`
+	// Class is what the stage spends to reach its verdict, declared where its
+	// population lists it (classed). The push check runs the stages of
+	// ClassStructure and no other (CheckStages).
+	Class Class `json:"class"`
+}
+
+// Class says what a stage spends to reach its verdict: whether it reads the
+// checkout and finishes in minutes, or runs tests, compiles the whole module,
+// or needs more of the host than the checkout.
+//
+// It is declared on the stage where its population lists it, so `./le push
+// check`, which runs ClassStructure alone, needs no edit when a stage is added:
+// the new stage lands on the side its class names. The zero value declares
+// nothing and is no answer: CheckStages leaves such a stage out, and
+// TestEveryStageDeclaresAClass refuses it, so no stage joins or leaves the push
+// check by omission.
+type Class uint8
+
+const (
+	// ClassUnspecified is a stage that declared no class.
+	ClassUnspecified Class = iota
+	// ClassStructure judges the checkout's text, its structure or its git
+	// history and finishes in minutes with the checkout and the Go toolchain
+	// alone: a doc, arch, plugin, config or rule gate, a check that a derived
+	// file is current, and the lint of the change set's packages.
+	ClassStructure
+	// ClassTests runs tests, benchmarks or functional suites.
+	ClassTests
+	// ClassWholeTree compiles, vets, type-checks or lints the whole module, or
+	// one population no change narrows, once or once per feature row: the
+	// stages that take a large part of an hour or more on a hosted runner.
+	ClassWholeTree
+	// ClassHost needs the network, root, a VM or Docker.
+	ClassHost
+)
+
+// String names the class for a reader.
+func (c Class) String() string {
+	switch c {
+	case ClassStructure:
+		return "structure"
+	case ClassTests:
+		return "tests"
+	case ClassWholeTree:
+		return "whole-tree"
+	case ClassHost:
+		return "host"
+	case ClassUnspecified:
+		return "unspecified"
+	}
+	return "class-" + strconv.Itoa(int(c))
+}
+
+// MarshalText spells the class in the population's JSON by its name.
+func (c Class) MarshalText() ([]byte, error) { return []byte(c.String()), nil }
+
+// classed declares the class of each stage (Stage.Class). It is the only way a
+// stage declares one, so the class is written where the stage is.
+func classed(class Class, stages ...Stage) []Stage {
+	for index := range stages {
+		stages[index].Class = class
+	}
+	return stages
+}
+
+// CheckStages answers the population `./le push check` runs: every stage of
+// the full and the changed populations that declares ClassStructure, once, in
+// declared order. The selection reads the class and no stage name, so a stage
+// added to either population joins it or stays out by the class it declares.
+//
+// It runs in place over the working tree with the change set published, as
+// the fast and changed populations do, so a stage that reads the scope
+// judges the change set (RunChecks). That is why the changed population's
+// `go lint run changed` is in it and the full population's whole-module
+// `go lint run` is not.
+func CheckStages() []Stage {
+	return structureStages(slices.Concat(fullStages(), changedStages()))
+}
+
+// structureStages is CheckStages over the populations it reads, so a test can
+// hand it stages nobody declared.
+func structureStages(populations []Stage) []Stage {
+	var stages []Stage
+	for _, current := range populations {
+		if current.Class != ClassStructure {
+			continue
+		}
+		if slices.ContainsFunc(stages, func(one Stage) bool { return one.Identity.Name == current.Identity.Name }) {
+			continue
+		}
+		stages = append(stages, current)
+	}
+	return stages
 }
 
 // JudgesInPart reports whether mode's population judges the named stage only
@@ -163,7 +256,7 @@ func staticcheckStages() []Stage {
 		stages = append(stages, stage("go staticcheck", "check",
 			"part", strconv.Itoa(part), "of", strconv.Itoa(staticcheckParts)))
 	}
-	return stages
+	return classed(ClassWholeTree, stages...)
 }
 
 // cachedStages returns one stage per piece of the cacheable unit pass. Each
@@ -176,7 +269,7 @@ func cachedStages() []Stage {
 		stages = append(stages, stage("verify deps", unitCachedVerb,
 			"part", strconv.Itoa(part), "of", strconv.Itoa(cachedParts)))
 	}
-	return whole(stages...)
+	return whole(classed(ClassTests, stages...)...)
 }
 
 // raceStages returns one stage per piece of the race pass. Each piece lists
@@ -190,7 +283,7 @@ func raceStages() []Stage {
 		stages = append(stages, stage("verify deps", "unit-race-changed",
 			"part", strconv.Itoa(part), "of", strconv.Itoa(raceParts)))
 	}
-	return whole(stages...)
+	return whole(classed(ClassTests, stages...)...)
 }
 
 // HeavyStages returns the stages that each take a large part of an hour or more
@@ -210,12 +303,14 @@ func raceStages() []Stage {
 // shard in the workflow.
 func HeavyStages() []Stage {
 	return slices.Concat(
-		whole(stage("go lint", "run")),
+		// The whole-module lint. The push check lints the change set's
+		// packages through the changed population's stage instead.
+		whole(classed(ClassWholeTree, stage("go lint", "run"))...),
 		staticcheckStages(),
 		cachedStages(),
 		raceStages(),
-		// The gating suites read the published scope, so they declare nothing.
-		[]Stage{stage(FunctionalCommand, "gating")},
+		// The gating suites read the published scope, so they declare no Whole.
+		classed(ClassTests, stage(FunctionalCommand, "gating")),
 	)
 }
 
@@ -225,11 +320,14 @@ func HeavyStages() []Stage {
 // Every stage whose action judges its whole subject whatever scope the run
 // published is declared so through whole (Stage.Whole). The Staticcheck parts,
 // `arch enumeration check` and the gating suite read the published scope and
-// declare nothing, which is what makes a partial run's verdict on them a
+// do not claim Whole, which is what makes a partial run's verdict on them a
 // partial one. A stage added here without whole is judged in part by any
 // partial population that shares it, which is the safe answer.
+//
+// Every stage also declares its Class through classed, and that class alone
+// decides whether `./le push check` runs it (CheckStages).
 func fullStages() []Stage {
-	light := whole(
+	light := whole(classed(ClassStructure,
 		stage("arch tier", "check"),
 		stage("rfc", "check"),
 		stage("arch iface-resolution"),
@@ -245,9 +343,16 @@ func fullStages() []Stage {
 		stage("go patch-stamps", "check"),
 		stage("config claims"),
 		stage("test sensitivity", "check"),
-	)
+		// Every command, root, demo call site and offline flag obeys the CLI
+		// grammar. It judges every registered command whatever the scope, and
+		// before it was a stage only the unit tests ran it, so no check run
+		// before a push met it.
+		stage("cli grammar", "check"),
+	)...)
 	return slices.Concat(HeavyStages(), light, whole(
-		stage("repo compiles", "check"),
+		// The whole-tree compile, in every shipped flavor.
+		classed(ClassWholeTree, stage("repo compiles", "check"))...,
+	), whole(classed(ClassStructure,
 		stage("doc wiring"),
 		stage("doc check", "all"),
 		stage("doc check", "links"),
@@ -272,12 +377,12 @@ func fullStages() []Stage {
 		// Every registering call of the plugin registry sits in package
 		// initialization of a register file, so none can run after the seal.
 		stage("plugin registration-sites", "check"),
-	), []Stage{
+	)...), classed(ClassStructure,
 		// arch enumeration judges the CHANGE SET rather than the tree: the copies
 		// already in the tree are `le arch enumeration report`, and this stage's red
 		// means the change under test added one (owner decision, 2026-09-14).
 		stage("arch enumeration", "check"),
-	}, whole(
+	), whole(classed(ClassStructure,
 		// arch compound-guard judges the LINES in the unpushed range, committed or
 		// not: the base is the merge base of HEAD and the upstream, or origin/main,
 		// read from refs, so this detached worktree answers the same range as its
@@ -324,12 +429,21 @@ func fullStages() []Stage {
 		// objects, never the published scope, and exits 2 on a shallow clone.
 		stage("site history", "check"),
 		stage("web htmx", "check"),
-		stage("verify deps", "evidence-vet"),
-		stage("ai hooks", "unit"),
-		stage("verify deps", "vulnerability"),
+	)...), whole(
+		// go vet over the Linux evidence-script packages, a population no
+		// change narrows.
+		classed(ClassWholeTree, stage("verify deps", "evidence-vet"))...,
+	), whole(
+		// Every hook golden row and behavioral fixture, run as tests in process.
+		classed(ClassTests, stage("ai hooks", "unit"))...,
+	), whole(
+		// govulncheck reads the vulnerability database over the network.
+		classed(ClassHost, stage("verify deps", "vulnerability"))...,
+	), whole(classed(ClassTests,
 		stage(FunctionalCommand, "exabgp"),
+		// The hot-path allocation benchmarks.
 		stage("verify deps", "alloc"),
-	))
+	)...))
 }
 
 // fastStages returns the per-edit population: every full stage except the
@@ -388,13 +502,14 @@ func wholeTreeOnly(identity Identity) bool {
 // It is owner-only; no agent runs any `./le verify` command (AGENTS.md). It is
 // admitted through the job slots like any job and is not a release check.
 func changedStages() []Stage {
-	stages := []Stage{
-		stage("go lint", "run", "changed"),
-		stage("verify deps", "unit-changed"),
-	}
-	return slices.Concat(stages, staticcheckStages(), raceStages(), []Stage{
-		stage(FunctionalCommand, "gating"),
-	})
+	return slices.Concat(
+		// The lint of the scope's packages, which the push check runs too.
+		classed(ClassStructure, stage("go lint", "run", "changed")),
+		classed(ClassTests, stage("verify deps", "unit-changed")),
+		staticcheckStages(),
+		raceStages(),
+		classed(ClassTests, stage(FunctionalCommand, "gating")),
+	)
 }
 
 // whole declares each stage a full judgement in every population that holds

@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/le/human"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
+	pushrecord "github.com/ze-software/ze/internal/le/push/record"
 )
 
 // pushTag is the tag a push-only script's name carries in place of a commit
@@ -36,6 +37,9 @@ type pushPrepared struct {
 	// Lint is the lint of the lines the published range adds. It refuses
 	// nothing (pushLint).
 	Lint LintState `json:"lint"`
+	// PushCheck is what the last `./le push check` found about the commit this
+	// push publishes, read from its record. It refuses nothing (pushCheckLine).
+	PushCheck string `json:"push-check"`
 }
 
 // preparePush derives what a push owes and, when the derivation admits it,
@@ -97,7 +101,20 @@ func preparePush(root, authorisation string) (pushPrepared, int, error) {
 	// Last, once the push is prepared: the lint refuses nothing, so a push
 	// any step above refuses pays for none.
 	prepared.Lint = pushLint(root, &prepared)
+	prepared.PushCheck = pushCheckLine(root, &prepared)
 	return prepared, 0, nil
+}
+
+// pushCheckLine answers what the last push check found about P: CLEAN or RED
+// when its record judged P, NOT RUN with the command when it judged another
+// commit or none. Like the lint it refuses nothing: the gates it ran are CI's,
+// and a red is fixed before the script runs. Outside the Ze checkout no push
+// check runs, so it says so.
+func pushCheckLine(root string, prepared *pushPrepared) string {
+	if !prepared.Applicable {
+		return "NOT-APPLICABLE (" + notCheckoutDetail + ")"
+	}
+	return pushrecord.Line(root, prepared.Target)
 }
 
 // pushLint lints the lines the range the push publishes adds, from where P
@@ -248,12 +265,16 @@ func renderPushScript(root, session, reason string, prepared *pushPrepared) stri
 	return page.String()
 }
 
-// Text prints the lint of the published range first, so a finding is read
-// before the script is run, then the script path and what the push carries.
+// Text prints the lint of the published range and the last push check's
+// verdict first, so a finding or a red is read before the script is run, then
+// the script path and what the push carries.
 func (p *pushPrepared) Text() string {
 	var text textbuf.Buffer
 	if p.Lint.State != "" {
 		text.Str("lint=").Str(p.Lint.label("this push")).Byte('\n')
+	}
+	if p.PushCheck != "" {
+		text.Str("push-check=").Str(p.PushCheck).Byte('\n')
 	}
 	text.Str("script=").Str(p.Script).Str("\npush=").Str(p.Target).Str(" -> ").Str(p.Remote).
 		Byte(' ').Str(p.Branch).Byte('\n')
