@@ -147,13 +147,19 @@ func ResolveDataPlaneSelector(tree *Tree, schema *Schema, ownerName string) (val
 	return value, defaultVal, nil
 }
 
+// ErrNoPrimaryDataPlane is the answer when no registered plugin declares the
+// primary data-plane selector, so the build offers no data plane to choose. It
+// is not a config fault: a caller that asks whether one named plane is chosen
+// can answer no from it, and every other caller refuses.
+var ErrNoPrimaryDataPlane = errors.New("primary data-plane selector is not registered")
+
 // ResolvePrimaryDataPlane resolves the primary data-plane selector
 // (SelectsDataPlane == true) against tree and schema. It fails closed whenever
 // no primary selector is registered or its value/default cannot be read.
 func ResolvePrimaryDataPlane(tree *Tree, schema *Schema) (string, error) {
 	primary, _ := collectRegisteredSelectors(registry.AllWithoutYANG())
 	if primary == nil {
-		return "", errors.New("primary data-plane selector is not registered")
+		return "", ErrNoPrimaryDataPlane
 	}
 	value, _, _, err := resolveSelectorLeaf(tree, schema, primary.reg.Name, primary.sel)
 	if err != nil {
@@ -170,7 +176,7 @@ func ResolvePrimaryDataPlane(tree *Tree, schema *Schema) (string, error) {
 func ResolvePrimaryDataPlaneFromMap(tree map[string]any, schema *Schema) (string, error) {
 	primary, _ := collectRegisteredSelectors(registry.AllWithoutYANG())
 	if primary == nil {
-		return "", errors.New("primary data-plane selector is not registered")
+		return "", ErrNoPrimaryDataPlane
 	}
 	if schema == nil {
 		return "", fmt.Errorf("config schema is unavailable while resolving %q selector %q", primary.reg.Name, primary.sel.LeafPath)

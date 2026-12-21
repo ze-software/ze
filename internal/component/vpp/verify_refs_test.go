@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	_ "github.com/ze-software/ze/internal/component/iface"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
@@ -305,6 +306,43 @@ interface {
 				t.Fatalf("%s unexpectedly rejected: %v", tc.name, err)
 			}
 		})
+	}
+}
+
+// TestVPPInterfaceRefsJudgeOnlyAVPPCandidate gives the verifier a role conflict
+// under a kernel data plane, under VPP, and in a build whose plugins declare no
+// data plane.
+//
+// VALIDATES: a candidate that does not select VPP is accepted without being
+// rebuilt into a tree, and the same conflict is refused once it selects VPP.
+// PREVENTS: a commit or reload refused by a VPP check on a router that runs no
+// VPP, or in a build with no interface component.
+func TestVPPInterfaceRefsJudgeOnlyAVPPCandidate(t *testing.T) {
+	isolateRoleProviders(t)
+	mustRegisterTestProvider(t, "test-roles", []InterfaceUsage{
+		{Interface: "dummy0", Role: RoleMember, Source: "bridge br0 member dummy0"},
+		{Interface: "dummy0", Role: RoleFeature, Source: "traffic control interface dummy0"},
+	})
+	_, onVPP := mustParseVPPConfigMap(t, `
+interface {
+	backend vpp;
+	dummy dummy0 {
+	}
+}
+`)
+	if err := verifyVPPInterfaceRefs(nil, onVPP); err == nil {
+		t.Fatal("the conflict was accepted on the VPP data plane")
+	}
+	// An int is no config value, so rebuilding this map into a tree fails.
+	offVPP := map[string]any{"revision": 1}
+	if err := verifyVPPInterfaceRefs(nil, offVPP); err != nil {
+		t.Fatalf("a candidate on the default data plane was refused: %v", err)
+	}
+	snapshot := registry.Snapshot()
+	t.Cleanup(func() { registry.Restore(snapshot) })
+	registry.Reset()
+	if err := verifyVPPInterfaceRefs(nil, offVPP); err != nil {
+		t.Fatalf("a build that offers no data plane refused the candidate: %v", err)
 	}
 }
 

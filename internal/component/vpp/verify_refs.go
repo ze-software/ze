@@ -144,7 +144,25 @@ type conflictKey struct {
 	srcB  string
 }
 
+// isVPPDataPlane reports whether tree selects VPP.
 func isVPPDataPlane(tree *config.Tree) (bool, error) {
+	return selectsVPP(func(schema *config.Schema) (string, error) {
+		return config.ResolvePrimaryDataPlane(tree, schema)
+	})
+}
+
+// isVPPDataPlaneMap is isVPPDataPlane over a lowered config map. It reads the
+// selector alone, so a commit on another data plane is not rebuilt into a tree.
+func isVPPDataPlaneMap(candidate map[string]any) (bool, error) {
+	return selectsVPP(func(schema *config.Schema) (string, error) {
+		return config.ResolvePrimaryDataPlaneFromMap(candidate, schema)
+	})
+}
+
+// selectsVPP asks resolve for the chosen data plane and reports whether it is
+// VPP. The interface component declares the primary selector, so a build with no
+// selector has no interface configuration and no interface VPP could own.
+func selectsVPP(resolve func(*config.Schema) (string, error)) (bool, error) {
 	schema, err := config.YANGSchema()
 	if err != nil {
 		return false, opererr.Wrap(err,
@@ -153,7 +171,10 @@ func isVPPDataPlane(tree *config.Tree) (bool, error) {
 			doctorFixCmd,
 		)
 	}
-	plane, err := config.ResolvePrimaryDataPlane(tree, schema)
+	plane, err := resolve(schema)
+	if errors.Is(err, config.ErrNoPrimaryDataPlane) {
+		return false, nil
+	}
 	if err != nil {
 		return false, opererr.Wrap(err,
 			"VPP interface references could not be checked: primary data plane unavailable",
@@ -392,6 +413,14 @@ func verifyVPPInterfaceRefs(previous, candidate map[string]any) error {
 	if candidate == nil {
 		return nil
 	}
+	candVPP, err := isVPPDataPlaneMap(candidate)
+	if err != nil {
+		return err
+	}
+	// refuse-by-default: guards config.RunCandidateVerifiers -- non-VPP data plane configs are outside VPP role checks
+	if !candVPP {
+		return nil
+	}
 	candTree, err := config.TreeFromPluginMap(candidate)
 	if err != nil {
 		return opererr.Wrap(err,
@@ -399,14 +428,6 @@ func verifyVPPInterfaceRefs(previous, candidate map[string]any) error {
 			"The candidate configuration map could not be reconstructed into a config tree.",
 			doctorFixCmd,
 		)
-	}
-	candVPP, err := isVPPDataPlane(candTree)
-	if err != nil {
-		return err
-	}
-	// refuse-by-default: guards config.RunCandidateVerifiers -- non-VPP data plane configs are outside VPP role checks
-	if !candVPP {
-		return nil
 	}
 	candUsages, err := collectInterfaceUsages(candTree)
 	if err != nil {

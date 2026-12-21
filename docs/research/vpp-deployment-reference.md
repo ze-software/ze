@@ -413,6 +413,10 @@ and daemon reloads uniformly. `LoadConfigForStart` does not run candidate
 verifiers, so `ze start` stays unblocked by pre-existing conflicts; instead,
 the parsed-config `ze doctor` check `vpp-interface-in-use` reports them under
 `doctor-vpp-interface-in-use`.
+The verifier reads the primary data-plane selector first and accepts every
+candidate that does not select VPP, including one in a build whose plugins
+declare no selector.
+<!-- source: internal/component/vpp/verify_refs.go -- verifyVPPInterfaceRefs, isVPPDataPlaneMap, selectsVPP -->
 <!-- source: internal/component/config/plugin_verify.go -- RegisterCandidateVerifier, RunCandidateVerifiers, VerifyPluginConfigMapTransition -->
 <!-- source: internal/component/plugin/server/reload.go -- Server.reloadConfig -->
 <!-- source: internal/component/vpp/register_doctor_codes.go -- doctorVPPInterfaceInUseCode, doctorDiagnosticCodes -->
