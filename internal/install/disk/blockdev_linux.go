@@ -16,6 +16,7 @@ func init() {
 	blkRereadPart = sysBlkRereadPart
 	blkSizeBytes = sysBlkSizeBytes
 	blkSectorBytes = sysBlkSectorBytes
+	promptReformat = sysPromptReformat
 	syncFS = func() { unix.Sync() }
 	rebootFS = func() {
 		unix.Sync()

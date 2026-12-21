@@ -247,25 +247,102 @@ func CheckSHA256(path, expectedSHA string) error {
 	return nil
 }
 
-// ToDisk streams url directly to a block device (or file), computing
-// sha256 on the fly. When expectedSHA is non-empty, the hash is compared
-// after the transfer completes. A partial transfer (truncated body) is
-// caught by the SHA mismatch. Retries on failure.
-func ToDisk(url, disk, expectedSHA string) error {
+// ErrNoRetry stops Stream's retry loop immediately when returned by consume
+// (for example, when a disk check refuses before any write or an image layout
+// does not match the disk).
+var ErrNoRetry = errors.New("download refused")
+
+// Stream downloads url with retry, a stall timeout, and the SameOrigin
+// redirect policy, passing the response body (hashed on the fly when
+// expectedSHA is non-empty) and verifySHA to consume. Callers that commit a
+// final sector or boot code call verifySHA after draining r to EOF and before
+// that commit write. If consume returns an error wrapping ErrNoRetry, Stream
+// stops retrying immediately and returns it.
+func Stream(url, expectedSHA string, consume func(r io.Reader, verifySHA func() error) error) error {
 	delay := retryDelay
 	var err error
 	for attempt := 1; attempt <= retryMax; attempt++ {
-		err = doToDisk(url, disk, expectedSHA)
+		err = doStream(url, expectedSHA, consume)
 		if err == nil {
 			return nil
 		}
-		slog.Warn("stream to disk failed", "url", redact.URL(url), "disk", disk, "attempt", attempt, "error", err)
+		if errors.Is(err, ErrNoRetry) {
+			return err
+		}
+		slog.Warn("stream failed", "url", redact.URL(url), "attempt", attempt, "error", err)
 		if attempt < retryMax {
 			time.Sleep(delay)
 			delay *= 2
 		}
 	}
-	return fmt.Errorf("stream %s to %s failed after %d attempts: %w", redact.URL(url), disk, retryMax, err)
+	return fmt.Errorf("stream %s failed after %d attempts: %w", redact.URL(url), retryMax, err)
+}
+
+func doStream(url, expectedSHA string, consume func(r io.Reader, verifySHA func() error) error) error {
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, http.NoBody)
+	if err != nil {
+		return fmt.Errorf("build request for %s: %w", redact.URL(url), redact.URLError(err))
+	}
+	resp, err := streamClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("GET %s: %w", redact.URL(url), redact.URLError(err))
+	}
+	defer resp.Body.Close() //nolint:errcheck // read-only
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("GET %s: status %d", redact.URL(url), resp.StatusCode)
+	}
+
+	sr := NewStallReader(resp.Body, stallTimeout)
+	defer sr.Close()
+
+	var r io.Reader = sr
+	var h hash.Hash
+	if expectedSHA != "" {
+		h = sha256.New()
+		r = io.TeeReader(sr, h)
+	}
+	verifySHA := func() error {
+		if h == nil {
+			return nil
+		}
+		actual := textbuf.StringHex(h.Sum(nil))
+		if !strings.EqualFold(actual, expectedSHA) {
+			return fmt.Errorf("sha256 mismatch: got %s, want %s", actual, expectedSHA)
+		}
+		return nil
+	}
+	return consume(r, verifySHA)
+}
+
+// ToDisk streams url directly to a block device (or file), computing
+// sha256 on the fly. When expectedSHA is non-empty, the hash is compared
+// after the transfer completes. A partial transfer (truncated body) is
+// caught by the SHA mismatch. Retries on failure.
+func ToDisk(url, disk, expectedSHA string) error {
+	return Stream(url, expectedSHA, func(r io.Reader, verifySHA func() error) error {
+		f, err := os.OpenFile(disk, os.O_WRONLY, 0) //nolint:gosec // disk from validated cmdline
+		if err != nil {
+			return fmt.Errorf("open %s: %w", disk, err)
+		}
+		closed := false
+		defer func() {
+			if !closed {
+				f.Close() //nolint:errcheck // cleanup on error path
+			}
+		}()
+
+		if _, err := io.Copy(f, r); err != nil {
+			return fmt.Errorf("write to %s: %w", disk, err)
+		}
+
+		closed = true
+		if err := f.Close(); err != nil {
+			return fmt.Errorf("close %s: %w", disk, err)
+		}
+
+		return verifySHA()
+	})
 }
 
 // ErrStalled is the error a StallReader's Read wraps once its timer closed
@@ -315,59 +392,4 @@ func (sr *StallReader) Read(p []byte) (int, error) {
 // close the body, which stays the caller's.
 func (sr *StallReader) Close() {
 	sr.timer.Stop()
-}
-
-func doToDisk(url, disk, expectedSHA string) error {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, http.NoBody)
-	if err != nil {
-		return fmt.Errorf("build request for %s: %w", redact.URL(url), redact.URLError(err))
-	}
-	resp, err := streamClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("GET %s: %w", redact.URL(url), redact.URLError(err))
-	}
-	defer resp.Body.Close() //nolint:errcheck // read-only
-
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("GET %s: status %d", redact.URL(url), resp.StatusCode)
-	}
-
-	f, err := os.OpenFile(disk, os.O_WRONLY, 0) //nolint:gosec // disk from validated cmdline
-	if err != nil {
-		return fmt.Errorf("open %s: %w", disk, err)
-	}
-	closed := false
-	defer func() {
-		if !closed {
-			f.Close() //nolint:errcheck // cleanup on error path
-		}
-	}()
-
-	sr := NewStallReader(resp.Body, stallTimeout)
-	defer sr.Close()
-
-	var w io.Writer = f
-	var h hash.Hash
-	if expectedSHA != "" {
-		h = sha256.New()
-		w = io.MultiWriter(f, h)
-	}
-
-	if _, err := io.Copy(w, sr); err != nil {
-		return fmt.Errorf("write to %s: %w", disk, err)
-	}
-
-	closed = true
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("close %s: %w", disk, err)
-	}
-
-	if h != nil {
-		actual := textbuf.StringHex(h.Sum(nil))
-		if actual != expectedSHA {
-			return fmt.Errorf("sha256 mismatch: got %s, want %s", actual, expectedSHA)
-		}
-	}
-
-	return nil
 }

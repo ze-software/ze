@@ -250,3 +250,74 @@ func TestDownloadToDiskPartialTransferFails(t *testing.T) {
 		t.Fatal("ToDisk should detect partial transfer via SHA mismatch")
 	}
 }
+
+func TestStreamVerifyBeforeCommitAndNoRetry(t *testing.T) {
+	body := []byte("stream-body-for-verify")
+	sum := sha256.Sum256(body)
+	goodSHA := fmt.Sprintf("%x", sum)
+	badSHA := "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+	origDelay := retryDelay
+	retryDelay = time.Millisecond
+	t.Cleanup(func() { retryDelay = origDelay })
+
+	attempts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		attempts++
+		w.Write(body) //nolint:errcheck // test
+	}))
+	defer srv.Close()
+
+	// Good SHA: verifySHA succeeds only after draining r, allowing commit.
+	committed := false
+	err := Stream(srv.URL, goodSHA, func(r io.Reader, verifySHA func() error) error {
+		got, err := io.ReadAll(r)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(got, body) {
+			return errors.New("body mismatch")
+		}
+		if err := verifySHA(); err != nil {
+			return err
+		}
+		committed = true
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Stream(goodSHA): %v", err)
+	}
+	if !committed || attempts != 1 {
+		t.Fatalf("committed=%v attempts=%d, want true and 1", committed, attempts)
+	}
+
+	// Bad SHA: verifySHA fails before commit, and transient failures retry.
+	attempts = 0
+	committed = false
+	err = Stream(srv.URL, badSHA, func(r io.Reader, verifySHA func() error) error {
+		if _, err := io.ReadAll(r); err != nil {
+			return err
+		}
+		if err := verifySHA(); err != nil {
+			return err
+		}
+		committed = true
+		return nil
+	})
+	if err == nil || committed {
+		t.Fatalf("Stream(badSHA): err=%v committed=%v, want error and false", err, committed)
+	}
+	if attempts != retryMax {
+		t.Fatalf("Stream(badSHA) attempts=%d, want %d", attempts, retryMax)
+	}
+
+	// ErrNoRetry stops immediately on the first attempt.
+	attempts = 0
+	sentinel := fmt.Errorf("refused: %w", ErrNoRetry)
+	err = Stream(srv.URL, goodSHA, func(_ io.Reader, _ func() error) error {
+		return sentinel
+	})
+	if !errors.Is(err, ErrNoRetry) || attempts != 1 {
+		t.Fatalf("Stream(ErrNoRetry): err=%v attempts=%d, want ErrNoRetry and 1", err, attempts)
+	}
+}

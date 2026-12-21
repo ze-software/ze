@@ -93,6 +93,10 @@ const (
 
 var headerSignature = []byte("EFI PART")
 
+// TypeONIEBoot is the GPT partition type GUID of ONIE-BOOT
+// (7412F7D5-A156-4B13-81DC-867174929325), in on-disk mixed-endian byte order.
+var TypeONIEBoot = [16]byte{0xd5, 0xf7, 0x12, 0x74, 0x56, 0xa1, 0x13, 0x4b, 0x81, 0xdc, 0x86, 0x71, 0x74, 0x92, 0x93, 0x25}
+
 // ErrInvalidTable is what Parse answers, wrapped with the reason, for bytes
 // that do not hold a GPT the kernel reads.
 var ErrInvalidTable = errors.New("not a valid GPT partition table")
@@ -165,6 +169,8 @@ func (e *SectorReadError) Unwrap() error { return e.Cause }
 // ScanResult holds the raw GPT scan outcome without checksum verification.
 type ScanResult struct {
 	AnnouncesGPT bool
+	HasMBRSig    bool
+	MBRRecords   [4]MBRRecord
 	Entries      []Entry
 }
 
@@ -279,7 +285,7 @@ func parseAt(disk io.ReaderAt, diskBytes, headerAt uint64) (Table, error) {
 	}
 	table.entries = make([]byte, uint64(table.EntryCount)*entryBytes)
 	if _, err := disk.ReadAt(table.entries, int64(table.entriesLBA*SectorBytes)); err != nil { //nolint:gosec // bounded by checkBounds: below the disk's size
-		return Table{}, fmt.Errorf("read the GPT entries: %w", err)
+		return Table{}, fmt.Errorf("read the GPT entries: %w", &SectorReadError{Sector: table.entriesLBA, Cause: err})
 	}
 	if crc32.ChecksumIEEE(table.entries) != binary.LittleEndian.Uint32(header[88:92]) {
 		return Table{}, fmt.Errorf("%w: the entry array checksum does not match", ErrInvalidTable)
@@ -330,11 +336,19 @@ func ScanGPTEntries(disk io.ReaderAt, diskBytes uint64, sectorBytes uint32) (Sca
 	if _, err := disk.ReadAt(sec0, 0); err != nil {
 		return ScanResult{}, &SectorReadError{Sector: 0, Cause: err}
 	}
+	hasMBRSig := sec0[510] == 0x55 && sec0[511] == 0xaa
+	var mbrRecs [4]MBRRecord
 	hasEE := false
 	for index := range mbrRecordsCount {
-		if sec0[mbrRecords+16*index+4] == protectiveType {
+		raw := sec0[mbrRecords+16*index : mbrRecords+16*(index+1)]
+		mbrRecs[index] = MBRRecord{
+			Number:   index + 1,
+			Type:     raw[4],
+			FirstLBA: binary.LittleEndian.Uint32(raw[8:12]),
+			Sectors:  binary.LittleEndian.Uint32(raw[12:16]),
+		}
+		if mbrRecs[index].Type == protectiveType {
 			hasEE = true
-			break
 		}
 	}
 
@@ -364,10 +378,10 @@ func ScanGPTEntries(disk io.ReaderAt, diskBytes uint64, sectorBytes uint32) (Sca
 
 	announces := hasEE || primarySig || backupSig
 	if !announces {
-		return ScanResult{AnnouncesGPT: false}, nil
+		return ScanResult{AnnouncesGPT: false, HasMBRSig: hasMBRSig, MBRRecords: mbrRecs}, nil
 	}
 	if sectorBytes != SectorBytes {
-		return ScanResult{AnnouncesGPT: true}, nil
+		return ScanResult{AnnouncesGPT: true, HasMBRSig: hasMBRSig, MBRRecords: mbrRecs}, nil
 	}
 
 	var entries []Entry
@@ -398,7 +412,7 @@ func ScanGPTEntries(disk io.ReaderAt, diskBytes uint64, sectorBytes uint32) (Sca
 			}
 		}
 	}
-	return ScanResult{AnnouncesGPT: true, Entries: entries}, nil
+	return ScanResult{AnnouncesGPT: true, HasMBRSig: hasMBRSig, MBRRecords: mbrRecs, Entries: entries}, nil
 }
 
 func scanHeaderEntries(disk io.ReaderAt, totalSectors uint64, hdr []byte) ([]Entry, error) {
@@ -611,7 +625,7 @@ func headerChecksum(header []byte) uint32 {
 func readSector(disk io.ReaderAt, lba uint64) ([]byte, error) {
 	sector := make([]byte, SectorBytes)
 	if _, err := disk.ReadAt(sector, int64(lba*SectorBytes)); err != nil { //nolint:gosec // every caller bounds lba by the disk's size
-		return nil, err
+		return nil, &SectorReadError{Sector: lba, Cause: err}
 	}
 	return sector, nil
 }

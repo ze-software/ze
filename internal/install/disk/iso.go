@@ -194,9 +194,10 @@ func checkISOContent(dev, _, image, mediaID string) *isoMedia {
 	}
 }
 
-// localImageToDisk verifies the checksum of a local image and writes it
-// to disk, handling both raw and gzip-compressed images.
-func localImageToDisk(imagePath, checksumPath, disk string) error {
+// streamLocalImage verifies the checksum of a local image against checksumPath
+// before opening any stream, then opens the image once (decompressing gzip if
+// suffixed with .gz) and passes the stream to consume.
+func streamLocalImage(imagePath, checksumPath string, consume func(r io.Reader, verifySHA func() error) error) error {
 	expectedSHA, err := readExpectedSHA(checksumPath)
 	if err != nil {
 		return fmt.Errorf("read checksum: %w", err)
@@ -211,10 +212,45 @@ func localImageToDisk(imagePath, checksumPath, disk string) error {
 	}
 	slog.Info("local image checksum verified", "sha256", expectedSHA)
 
-	if strings.HasSuffix(imagePath, ".gz") {
-		return decompressGzToDisk(imagePath, disk)
+	in, err := os.Open(imagePath) //nolint:gosec // build-controlled path
+	if err != nil {
+		return fmt.Errorf("open %s: %w", imagePath, err)
 	}
-	return copyFileToDisk(imagePath, disk)
+	defer in.Close() //nolint:errcheck // read-only
+
+	noopVerify := func() error { return nil }
+	if strings.HasSuffix(imagePath, ".gz") {
+		gz, err := gzip.NewReader(in)
+		if err != nil {
+			return fmt.Errorf("gzip reader: %w", err)
+		}
+		defer gz.Close() //nolint:errcheck // read-only
+		return consume(gz, noopVerify)
+	}
+	return consume(in, noopVerify)
+}
+
+// localImageToDisk verifies the checksum of a local image and writes it
+// to disk, handling both raw and gzip-compressed images.
+func localImageToDisk(imagePath, checksumPath, disk string) error {
+	return streamLocalImage(imagePath, checksumPath, func(r io.Reader, _ func() error) error {
+		out, err := os.OpenFile(disk, os.O_WRONLY, 0) //nolint:gosec // validated disk path
+		if err != nil {
+			return fmt.Errorf("open %s: %w", disk, err)
+		}
+		outClosed := false
+		defer func() {
+			if !outClosed {
+				out.Close() //nolint:errcheck // cleanup on error path
+			}
+		}()
+
+		if _, err := io.Copy(out, r); err != nil { //nolint:gosec // installer writes multi-GB disk images; no bomb risk
+			return fmt.Errorf("copy to %s: %w", disk, err)
+		}
+		outClosed = true
+		return out.Close()
+	})
 }
 
 func readExpectedSHA(path string) (string, error) {
@@ -241,63 +277,6 @@ func fileSHA256(path string) (string, error) {
 		return "", err
 	}
 	return textbuf.StringHex(h.Sum(nil)), nil
-}
-
-func decompressGzToDisk(src, disk string) error {
-	slog.Info("decompressing gzip image to disk", "src", src, "disk", disk)
-	in, err := os.Open(src) //nolint:gosec // build-controlled path
-	if err != nil {
-		return fmt.Errorf("open %s: %w", src, err)
-	}
-	defer in.Close() //nolint:errcheck // read-only
-
-	gz, err := gzip.NewReader(in)
-	if err != nil {
-		return fmt.Errorf("gzip reader: %w", err)
-	}
-	defer gz.Close() //nolint:errcheck // read-only
-
-	out, err := os.OpenFile(disk, os.O_WRONLY, 0) //nolint:gosec // validated disk path
-	if err != nil {
-		return fmt.Errorf("open %s: %w", disk, err)
-	}
-	outClosed := false
-	defer func() {
-		if !outClosed {
-			out.Close() //nolint:errcheck // cleanup on error path
-		}
-	}()
-
-	if _, err := io.Copy(out, gz); err != nil { //nolint:gosec // installer writes multi-GB disk images; no bomb risk
-		return fmt.Errorf("decompress to %s: %w", disk, err)
-	}
-	outClosed = true
-	return out.Close()
-}
-
-func copyFileToDisk(src, disk string) error {
-	in, err := os.Open(src) //nolint:gosec // build-controlled path
-	if err != nil {
-		return fmt.Errorf("open %s: %w", src, err)
-	}
-	defer in.Close() //nolint:errcheck // read-only
-
-	out, err := os.OpenFile(disk, os.O_WRONLY, 0) //nolint:gosec // validated disk path
-	if err != nil {
-		return fmt.Errorf("open %s: %w", disk, err)
-	}
-	outClosed := false
-	defer func() {
-		if !outClosed {
-			out.Close() //nolint:errcheck // cleanup on error path
-		}
-	}()
-
-	if _, err := io.Copy(out, in); err != nil {
-		return fmt.Errorf("copy to %s: %w", disk, err)
-	}
-	outClosed = true
-	return out.Close()
 }
 
 func blockDevNodes(name string) []string {

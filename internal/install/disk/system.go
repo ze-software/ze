@@ -57,10 +57,18 @@ var (
 // test runs runHTTP and runISO whole and writes to no device. Production code
 // never assigns them.
 var (
-	selectTargetDisk = findTargetDisk
-	writeHTTPImage   = fetch.ToDisk
-	writeISOImage    = localImageToDisk
-	locateISOMedia   = findInstallerISO
+	selectTargetDisk    = findTargetDisk
+	writeHTTPImage      = fetch.ToDisk
+	writeISOImage       = localImageToDisk
+	locateISOMedia      = findInstallerISO
+	promptReformat      = func(string) (bool, bool) { return false, false }
+	judgeTargetDisk     = defaultJudgeTargetDisk
+	repairPrimaryTable  = defaultRepairPrimaryTable
+	openTargetDisk      = defaultOpenTargetDisk
+	writeHTTPWholeImage = defaultWriteHTTPWholeImage
+	updateHTTPImage     = defaultUpdateHTTPImage
+	writeISOWholeImage  = defaultWriteISOWholeImage
+	updateISOImage      = defaultUpdateISOImage
 )
 
 // permMount is where the installer mounts the persistent partition of the

@@ -127,6 +127,31 @@ func runHTTP(cfg installConfig) int {
 	}
 	slog.Info("target disk", "disk", disk)
 
+	mode, err := cfg.reformatMode()
+	if err != nil {
+		slog.Error("invalid reformat mode", "error", err)
+		return 1
+	}
+	decision := judgeTargetDisk(disk, mode, sourceHTTP)
+	if decision.action == actionRefuse {
+		slog.Error(decision.consoleMsg, "fix", decision.fixLine)
+		return 1
+	}
+	if decision.action != actionInspectHeadForMark {
+		slog.Info(decision.consoleMsg)
+	}
+	if decision.action == actionRepairAndUpdate {
+		if err := repairPrimaryTable(disk, decision.geometry); err != nil {
+			slog.Error("primary partition table repair failed", "disk", disk, "error", err)
+			return 1
+		}
+		decision = judgeTargetDisk(disk, mode, sourceHTTP)
+		if decision.action != actionUpdate {
+			slog.Error("post-repair judgment did not allow in-place update", "disk", disk, "msg", decision.consoleMsg, "fix", decision.fixLine)
+			return 1
+		}
+	}
+
 	shaURL := tb.Reset().Str(baseURL).Str("/install/image/").Str(cfg.Image).Str(".sha256").String()
 	expectedSHA := ""
 	shaFile, tmpErr := os.CreateTemp("", "ze-image-*.sha256")
@@ -148,8 +173,20 @@ func runHTTP(cfg installConfig) int {
 	}
 
 	imageURL := tb.Reset().Str(baseURL).Str("/install/image/").Str(cfg.Image).String()
+	if decision.action == actionUpdate {
+		slog.Info("updating install in place", "url", redact.URL(imageURL), "disk", disk)
+		if err := updateHTTPImage(imageURL, disk, expectedSHA, &decision.judgment); err != nil {
+			slog.Error("in-place update failed", "error", err)
+			return 1
+		}
+		syncFS()
+		slog.Info("installation complete, rebooting")
+		doReboot()
+		return 0
+	}
+
 	slog.Info("streaming image to disk", "url", redact.URL(imageURL), "disk", disk)
-	if err := writeHTTPImage(imageURL, disk, expectedSHA); err != nil {
+	if err := writeHTTPWholeImage(imageURL, disk, expectedSHA, &decision); err != nil {
 		slog.Error("image write failed", "error", err)
 		return 1
 	}
@@ -199,11 +236,58 @@ func runISO(cfg installConfig) int {
 	}
 	slog.Info("target disk", "disk", disk)
 
+	mode, err := cfg.reformatMode()
+	if err != nil {
+		slog.Error("invalid reformat mode", "error", err)
+		_ = umountFS(isoMount)
+		return 1
+	}
+	decision := judgeTargetDisk(disk, mode, sourceISO)
+	if decision.action == actionRefuse {
+		slog.Error(decision.consoleMsg, "fix", decision.fixLine)
+		_ = umountFS(isoMount)
+		return 1
+	}
+	if decision.action != actionInspectHeadForMark {
+		slog.Info(decision.consoleMsg)
+	}
+	if decision.action == actionRepairAndUpdate {
+		if err := repairPrimaryTable(disk, decision.geometry); err != nil {
+			slog.Error("primary partition table repair failed", "disk", disk, "error", err)
+			_ = umountFS(isoMount)
+			return 1
+		}
+		decision = judgeTargetDisk(disk, mode, sourceISO)
+		if decision.action != actionUpdate {
+			slog.Error("post-repair judgment did not allow in-place update", "disk", disk, "msg", decision.consoleMsg, "fix", decision.fixLine)
+			_ = umountFS(isoMount)
+			return 1
+		}
+	}
+
 	var tb textbuf.Buffer
 	imagePath := tb.Str(isoMount).Str("/ze-install/images/").Str(cfg.Image).String()
 	checksumPath := tb.Reset().Str(imagePath).Str(".sha256").String()
 
-	if err := writeISOImage(imagePath, checksumPath, disk); err != nil {
+	if decision.action == actionUpdate {
+		if err := updateISOImage(imagePath, checksumPath, disk, &decision.judgment); err != nil {
+			slog.Error("in-place update failed", "error", err)
+			_ = umountFS(isoMount)
+			return 1
+		}
+		syncFS()
+		if err := finishISOWrite(disk); err != nil {
+			slog.Error("ISO image finalization failed", "disk", disk, "error", err)
+			_ = umountFS(isoMount)
+			return 1
+		}
+		_ = umountFS(isoMount)
+		slog.Info("ISO installation complete, powering off")
+		doPoweroff()
+		return 0
+	}
+
+	if err := writeISOWholeImage(imagePath, checksumPath, disk, &decision); err != nil {
 		slog.Error("image write failed", "error", err)
 		_ = umountFS(isoMount)
 		return 1

@@ -2139,3 +2139,24 @@ func TestReadMBRRecordsAndScanGPTEntries(t *testing.T) {
 		t.Fatalf("SectorReadError = %+v, want sector 1 wrapping media fault", sre)
 	}
 }
+
+func TestJudgeWrapsTableReadErrorsAsSectorReadError(t *testing.T) {
+	raw := gptfixture.ONIEBIOS(256).Image()
+	readErr := errors.New("disk I/O fault")
+	for _, failLBA := range []uint64{0, 1, 2} {
+		fd := &failingReadDisk{
+			placeTestDisk: newPlaceTestDisk(raw),
+			failAtLBA:     failLBA,
+			failOnNth:     1,
+			err:           readErr,
+		}
+		_, err := Judge(fd, Geometry{DiskBytes: uint64(len(raw)), SectorBytes: SectorBytes})
+		sre, ok := errors.AsType[*SectorReadError](err)
+		if !ok {
+			t.Fatalf("failLBA=%d: err = %v, want *SectorReadError", failLBA, err)
+		}
+		if sre.Sector != failLBA || !errors.Is(err, readErr) {
+			t.Fatalf("failLBA=%d: got SectorReadError=%+v, want sector %d wrapping %v", failLBA, sre, failLBA, readErr)
+		}
+	}
+}

@@ -434,6 +434,12 @@ func isGokrazyGUID(guid [16]byte) bool {
 	return bytes.Equal(guid[:10], gokrazyGUIDPrefix[:]) && guid[14] == 0x00
 }
 
+// IsGokrazyPersistentGUID reports whether guid carries the gokrazy packer's
+// prefix and persistent partition number (4).
+func IsGokrazyPersistentGUID(guid [16]byte) bool {
+	return isGokrazyGUID(guid) && gokrazyPart(guid) == PersistentPartition
+}
+
 func gokrazyHost(guid [16]byte) uint32 {
 	return binary.BigEndian.Uint32(guid[10:14])
 }
