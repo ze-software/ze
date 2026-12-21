@@ -93,6 +93,8 @@
 6 internal/component/firewall/config.go
 # parseExternalOptionalUint32 reads external set size and timeout seconds, not AS numbers.
 1 internal/component/firewall/pair_external_group.go
+# parseBondLinkOptions reads the bond miimon, up-delay and down-delay times, not AS numbers.
+3 internal/component/iface/bond.go
 7 internal/component/iface/config.go
 2 internal/component/iface/config_ra.go
 1 internal/component/ike/cmd/show_dataplane.go
