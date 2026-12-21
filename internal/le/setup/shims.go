@@ -309,17 +309,30 @@ func isExecutable(info fs.FileInfo) bool {
 // answer alike for a real tool, because le's PATH is the caller's with patched
 // tree bins added, and a tree's bin holds no shimmed tool that is not a shim.
 func (s *Setup) presentPastShim(name string) bool {
+	_, found := s.pathPastShim(name)
+	return found
+}
+
+// pathPastShim answers the copy of name a run starts: the one PATH finds, or,
+// when that is the le shim, the real copy behind it. A file IsShim cannot read
+// is answered as itself, as presentPastShim always counted it: a shim is a
+// script the shell must read to run, so a file this user cannot read is not
+// one.
+func (s *Setup) pathPastShim(name string) (string, bool) {
 	path, ok := s.Shell.Which(name)
 	if !ok {
-		return false
+		return "", false
 	}
 	shim, err := leexec.IsShim(path)
-	if err == nil && shim {
-		// realTool passes over every shim, so no directory needs skipping.
-		_, found := realTool(s.env("PATH"), name, "")
-		return found
+	// refuse-by-default: guards presentPastShim -- an unreadable file is not a shim, since sh must read a shim to run it
+	if err != nil {
+		return path, true
 	}
-	return true
+	if !shim {
+		return path, true
+	}
+	// realTool passes over every shim, so no directory needs skipping.
+	return realTool(s.env("PATH"), name, "")
 }
 
 // shimScript answers the shim for name: a POSIX sh script that carries

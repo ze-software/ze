@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/le/go/lintversion"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 )
 
@@ -178,7 +179,7 @@ func (s *claudeServerSetup) toolEnvironment() []string {
 // install outside the module links staticcheck's own older x/tools, which
 // cannot read the export data the go.mod toolchain writes.
 func (s *claudeServerSetup) installStaticcheck(report *claudeServerReport) error {
-	argv := []string{sudoBin, "-u", s.User, envBin, "CGO_ENABLED=0", s.goBinary(),
+	argv := []string{sudoBin, "-u", s.User, envBin, cgoOff, s.goBinary(),
 		"-C", s.repositoryPath(), installVerb, vendorFlag, staticcheckTarget}
 	if err := s.run(report, "install staticcheck", Cmd{Argv: argv}); err != nil {
 		return err
@@ -188,6 +189,38 @@ func (s *claudeServerSetup) installStaticcheck(report *claudeServerReport) error
 		return fmt.Errorf("verify staticcheck: %s", result.complaint())
 	}
 	report.add(toolStaticcheck, "installed", strings.TrimSpace(result.Out))
+	return nil
+}
+
+// installGolangCI builds golangci-lint from the clone's vendor tree, the
+// install GitHub CI runs (lintversion.InstallLine), unless the account's
+// golangci-lint already is the pinned release. It runs after the clone
+// because the vendor tree is the pin. A linter that merely exists is not
+// enough: a v2.14.0 stayed on this server for seven weeks against the pinned
+// v2.15.0, printing "0 issues" on code CI's lint stage refused.
+func (s *claudeServerSetup) installGolangCI(report *claudeServerReport) error {
+	environment := s.toolEnvironment()
+	ask := func(_ context.Context, binary string, environ []string) (string, error) {
+		result := s.Shell.Run(Cmd{Argv: []string{binary, lintversion.Subcommand, lintversion.BuildFlag}, Env: environ})
+		if !result.OK() {
+			return "", errors.New(result.complaint())
+		}
+		return result.Out, nil
+	}
+	repository := s.repositoryPath()
+	if lintversion.Check(context.Background(), ask, toolGolangCI, environment, repository) == nil {
+		report.add(toolGolangCI, "present", lintversion.Pinned)
+		return nil
+	}
+	argv := []string{sudoBin, "-u", s.User, envBin, cgoOff, s.goBinary(),
+		"-C", repository, installVerb, vendorFlag, golangciTarget}
+	if err := s.run(report, "install golangci-lint", Cmd{Argv: argv}); err != nil {
+		return err
+	}
+	if refusal := lintversion.Check(context.Background(), ask, toolGolangCI, environment, repository); refusal != nil {
+		return fmt.Errorf("verify golangci-lint: %w", refusal)
+	}
+	report.add(toolGolangCI, "installed", lintversion.Pinned)
 	return nil
 }
 
@@ -248,6 +281,9 @@ func (s *claudeServerSetup) setup() (*claudeServerReport, int, error) {
 		return report, 1, err
 	}
 	if err := s.installStaticcheck(report); err != nil {
+		return report, 1, err
+	}
+	if err := s.installGolangCI(report); err != nil {
 		return report, 1, err
 	}
 	s.verify(report)
@@ -362,26 +398,13 @@ func (s *claudeServerSetup) installGoTools(report *claudeServerReport) error {
 		return err
 	}
 	environment := s.toolEnvironment()
-	lint := s.Shell.Run(Cmd{Argv: []string{toolGolangCI, versionFlag}, Env: environment})
-	if lint.OK() {
-		report.add(toolGolangCI, "present", "already installed: "+firstLine(lint.Out))
-	} else {
-		target := "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@" + GolangCIVersion
-		if err := s.run(report, "install golangci-lint", Cmd{Argv: []string{"go", installVerb, target}, Env: environment}); err != nil {
-			return err
-		}
-		if err := s.run(report, "own GOPATH", Cmd{Argv: []string{"chown", "-R", s.User + ":" + s.User, gopath}}); err != nil {
-			return err
-		}
-		report.add(toolGolangCI, "installed", GolangCIVersion)
-	}
 	goBinary := s.goBinary()
 	goimports := s.Shell.Run(Cmd{Argv: []string{toolGoimports, "--help"}, Env: environment})
 	if goimports.OK() {
 		report.add(toolGoimports, "present", "already installed")
 		return nil
 	}
-	argv := []string{sudoBin, "-u", s.User, envBin, "CGO_ENABLED=0", goBinary, installVerb, goimportsTarget}
+	argv := []string{sudoBin, "-u", s.User, envBin, cgoOff, goBinary, installVerb, goimportsTarget}
 	if err := s.run(report, "install goimports", Cmd{Argv: argv}); err != nil {
 		return err
 	}

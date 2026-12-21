@@ -28,10 +28,21 @@
 //	            read the export data the local Go writes, so it reports
 //	            hundreds of import failures that read as source defects in
 //	            files that are correct.
+//
+//	golangci-lint must be one exact RELEASE, lintversion.Pinned, read from
+//	            the build information the binary prints. A different release
+//	            runs and reports other findings than CI's lint stage: a
+//	            v2.14.0 stayed on a development server for seven weeks,
+//	            printing "0 issues" on code CI's v2.15.0 refused, because this
+//	            probe only asked whether a golangci-lint existed. A binary of
+//	            another release is not present, so install mode builds the
+//	            pinned one from the vendor tree, as CI does.
 
 package setup
 
 import (
+	"context"
+	"errors"
 	"go/version"
 	"os"
 	"path/filepath"
@@ -45,6 +56,7 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/le/go/lintversion"
 )
 
 // staticcheckProbeTimeout bounds `staticcheck -version`, which prints a string
@@ -53,15 +65,16 @@ const staticcheckProbeTimeout = 5 * time.Second
 
 // Probe reports whether a tool is present and usable.
 //
-// The code selects the two special cases by name instead of by a function in
-// the table. Therefore, a test can read the table without an import of this
-// code.
+// The code selects the special cases by name instead of by a function in the
+// table. Therefore, a test can read the table without an import of this code.
 func (s *Setup) Probe(tool Tool) bool {
 	switch tool.Name {
 	case toolE2fsprogs:
 		return s.probeE2fsprogs()
 	case toolStaticcheck:
 		return s.probeStaticcheck(tool)
+	case toolGolangCI:
+		return s.probeGolangCI(tool)
 	case toolPpp:
 		return s.probeRootOnlyFile(tool.Probe[0])
 	}
@@ -108,6 +121,30 @@ func (s *Setup) probeStaticcheck(tool Tool) bool {
 	}
 	return s.staticcheckBuiltNewEnough(path)
 }
+
+// probeGolangCI reports whether the golangci-lint a run starts is the release
+// the repository pins (lintversion.Check). The binary asked is the real one
+// past the le shims, the one the shim runs; an absent one, one that cannot say
+// which release it is, and one of another release are all not present, so
+// install mode builds the pinned release from the vendor tree.
+func (s *Setup) probeGolangCI(tool Tool) bool {
+	path, ok := s.pathPastShim(tool.Probe[0])
+	if !ok {
+		return false
+	}
+	ask := func(_ context.Context, binary string, _ []string) (string, error) {
+		result := s.Shell.Run(Cmd{Argv: []string{binary, lintversion.Subcommand, lintversion.BuildFlag}, Timeout: golangciProbeTimeout})
+		if !result.OK() {
+			return "", errors.New(result.complaint())
+		}
+		return result.Out, nil
+	}
+	return lintversion.Check(context.Background(), ask, path, nil, s.Root) == nil
+}
+
+// golangciProbeTimeout bounds `golangci-lint version --debug`, which prints
+// its build information and exits.
+const golangciProbeTimeout = 10 * time.Second
 
 // staticcheckBuiltNewEnough reports whether the staticcheck binary was built
 // with a Go at least as new as the one go.mod asks for, and linked against an

@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/appliance/instance"
+	"github.com/ze-software/ze/internal/le/go/lintversion"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 )
 
@@ -253,16 +254,32 @@ func TestTheStaticcheckPinIsCarriedIntoTheInstall(t *testing.T) {
 	}
 }
 
-// TestGoModRequiresThePinnedGolangCI proves GolangCIVersion, the release
-// `./le setup` installs with @version, is the release go.mod requires, which
-// is the one CI builds from vendor/. VALIDATES: the two copies agree.
+// TestGoModRequiresThePinnedGolangCI proves lintversion.Pinned, the release
+// every le lint run checks its linter against, is the release go.mod
+// requires, which is the one `./le setup` and CI build from vendor/, and that
+// the setup row builds it from vendor/ as CI does.
+// VALIDATES: the pin and go.mod agree, and the install is CI's.
 // PREVENTS: a host linting with a release CI does not run (CI once ran
-// v2.13.1 against go.mod's v2.14.0, which cannot read Go 1.27 export data).
+// v2.13.1 against go.mod's v2.14.0, which cannot read Go 1.27 export data,
+// and a development server ran v2.14.0 against v2.15.0).
 func TestGoModRequiresThePinnedGolangCI(t *testing.T) {
 	repo := &Setup{Root: filepath.Join("..", "..", "..")}
-	if got := repo.goModRequire("github.com/golangci/golangci-lint/v2"); got != GolangCIVersion {
-		t.Errorf("go.mod requires golangci-lint %q, but GolangCIVersion is %q; change them together", got, GolangCIVersion)
+	if got := repo.goModRequire(lintversion.Module); got != lintversion.Pinned {
+		t.Errorf("go.mod requires golangci-lint %q, but lintversion.Pinned is %q; change them together", got, lintversion.Pinned)
 	}
+	for _, tool := range requiredTools() {
+		if tool.Name != toolGolangCI {
+			continue
+		}
+		if tool.GoInstall != lintversion.Package {
+			t.Errorf("the golangci-lint row installs %q, want the vendored package %q", tool.GoInstall, lintversion.Package)
+		}
+		if !tool.Vendored {
+			t.Error("the golangci-lint row is not built from vendor/, so it is not the binary CI builds")
+		}
+		return
+	}
+	t.Fatal("the required table holds no golangci-lint row")
 }
 
 // staticcheckModuleVersion is the honnef.co/go/tools module version that
@@ -565,7 +582,7 @@ func TestGoInstallRouteWinsOverThePackageManager(t *testing.T) {
 	rec := rootShell("go", "apt-get")
 	setup := &Setup{Shell: rec.shell()}
 	installer := setup.NewInstaller(ManagerApt, &Report{})
-	installer.Install(Tool{Name: "gopls", GoInstall: goplsTarget, Apt: "golang-gopls"})
+	installer.Install(Tool{Name: "gopls", GoInstall: goplsTarget, Vendored: true, Apt: "golang-gopls"})
 	want := []string{"go install -mod=vendor " + goplsTarget}
 	if !slices.Equal(rec.ran(), want) {
 		t.Errorf("it ran %v, want %v", rec.ran(), want)

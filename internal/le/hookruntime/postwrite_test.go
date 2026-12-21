@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/le/derived"
 	docindex "github.com/ze-software/ze/internal/le/doc/index"
 	leexec "github.com/ze-software/ze/internal/le/exec"
+	"github.com/ze-software/ze/internal/le/go/lintversion"
 	"github.com/ze-software/ze/internal/le/job"
 	repopackagemap "github.com/ze-software/ze/internal/le/repo/packagemap"
 )
@@ -424,7 +425,8 @@ func TestPostLintVerdictJudgesOnlyTheEditedFile(t *testing.T) {
 // lintProbeFixture builds a throwaway module holding one unformatted Go file,
 // and a PATH that holds the real gofmt beside a stand-in golangci-lint. The
 // stand-in leaves a marker file when it is started, reports one issue in the
-// edited file and exits as a run that found issues, so a test reads whether
+// edited file and exits as a run that found issues, and answers the release
+// question as the pinned golangci-lint does, so a test reads whether
 // postFormatGo started a linter process without running the real one. It
 // answers the module root, the edited file and the marker's path.
 func lintProbeFixture(t *testing.T) (root, edited, marker string) {
@@ -438,7 +440,11 @@ func lintProbeFixture(t *testing.T) (root, edited, marker string) {
 	writeHookFixture(t, root, "pkg/x.go", unformattedGo)
 	tools := t.TempDir()
 	marker = filepath.Join(tools, "lint-started")
-	script := "#!/bin/sh\n: > '" + marker + "'\necho 'pkg/x.go:1:1: stand-in issue (standin)'\nexit " + strconv.Itoa(lintIssuesFound) + "\n"
+	// The marker is written before the release question is answered, so a
+	// subagent's edit that only asked for the release would still be seen.
+	script := "#!/bin/sh\n: > '" + marker + "'\n" +
+		"if [ \"$1\" = version ]; then printf 'dep\\t%s\\t%s\\t\\n' '" + lintversion.Module + "' '" + lintversion.Pinned + "'; exit 0; fi\n" +
+		"echo 'pkg/x.go:1:1: stand-in issue (standin)'\nexit " + strconv.Itoa(lintIssuesFound) + "\n"
 	if err := os.WriteFile(filepath.Join(tools, "golangci-lint"), []byte(script), 0o700); err != nil { //nolint:gosec // an executable stand-in the test itself wrote
 		t.Fatal(err)
 	}

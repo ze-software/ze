@@ -286,19 +286,26 @@ the shim directory, keeps its default cache.
 | `git` | Version control |
 | `protobuf` (`protoc`) | Protocol buffer compiler |
 | `jq` | JSON processing |
-| `golangci-lint` | Go linter (via `go install`) |
+| `golangci-lint` | Go linter, pinned to the release `go.mod` requires of `github.com/golangci/golangci-lint/v2`, built from the vendor tree with `go install -mod=vendor`, the install GitHub CI runs |
 | `staticcheck` | Feature-tag structural type checker, pinned to 2026.2.2 (honnef.co/go/tools v0.8.2 in `go.mod`, built from the vendor tree with `go install -mod=vendor` so it links the x/tools `go.mod` requires) |
 | `goimports` | Go import formatter (via `go install`) |
 | `gopls` | Go language server behind the agent LSP tool (via `go install`) |
 | `govulncheck` | Dependency vulnerability scanner for the verification gate, built from the vendored copy (via `go install`) |
 
-The linter's module dependency and setup install target move together. Use the
-pinned release: its exhaustive analyzer checks enum switches through type
-aliases as well as directly named types. An existing `golangci-lint` on PATH is
-only presence-probed by setup, so changing the pin alone does not replace that
-binary.
-<!-- source: internal/le/setup/tools.go -- GolangCIVersion, golangciTarget -->
-<!-- source: internal/le/setup/probes.go -- Setup.Probe -->
+The linter's release is declared once, as `lintversion.Pinned`, and `go.mod`
+requires the same release, so the vendor tree builds it. Use the pinned
+release: its exhaustive analyzer checks enum switches through type aliases as
+well as directly named types, and any other release reports other findings
+than CI's lint stage. Setup asks the `golangci-lint` a run starts (the real one
+behind the shim) for its release with `golangci-lint version --debug`. A binary
+of another release, or one that cannot say which it is, is not present:
+`./le setup check` reports it missing, and `./le setup install` builds the
+pinned one from `vendor/`. Changing the pin therefore replaces the binary on
+the next install. Every le lint run makes the same check before it lints
+(`docs/contributing/testing.md`, "The linter is the pinned release").
+<!-- source: internal/le/go/lintversion/lintversion.go -- Pinned, Check -->
+<!-- source: internal/le/setup/tools.go -- golangciTarget, Tool.Vendored -->
+<!-- source: internal/le/setup/probes.go -- Setup.Probe, probeGolangCI -->
 
 Regenerate the checked-in protobuf Go files after you change
 `api/proto/ze.proto` or the module path:

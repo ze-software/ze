@@ -129,10 +129,15 @@ func fixtureOps(root string, tracked []string) (runnerOps, *[]captureCall) {
 		lookPath:      func(name string) (string, error) { return "/bin/" + name, nil },
 		capture:       capture,
 		stream:        func(context.Context, []string, string, []string, io.Writer) (int, error) { return 0, nil },
+		release:       pinnedLinter,
 		inputSnapshot: unchangedSnapshot,
 		inputChanges:  unchangedInputs,
 	}, &calls
 }
+
+// pinnedLinter is the release seam of a fixture whose linter is the pinned
+// release: it refuses nothing.
+func pinnedLinter(context.Context, string) error { return nil }
 
 // unchangedSnapshot and unchangedInputs are the input seam of a fixture in
 // which no input moves.
@@ -1156,6 +1161,7 @@ func TestExecuteRunsAllChildrenAndReturnsTheFirstFailureCode(t *testing.T) {
 				return 0, nil
 			}
 		},
+		release:       pinnedLinter,
 		inputSnapshot: unchangedSnapshot,
 		inputChanges:  unchangedInputs,
 	}
@@ -1300,6 +1306,7 @@ func TestExecuteRemovesDerivedTaglessConfiguration(t *testing.T) {
 			seen = !strings.Contains(string(content), "build-tags:")
 			return 0, nil
 		},
+		release:       pinnedLinter,
 		inputSnapshot: unchangedSnapshot,
 		inputChanges:  unchangedInputs,
 	}
@@ -1404,6 +1411,7 @@ func TestExecuteCopiesChildOutputToTheSlotLog(t *testing.T) {
 			}
 			return 1, nil
 		},
+		release:       pinnedLinter,
 		inputSnapshot: unchangedSnapshot,
 		inputChanges:  unchangedInputs,
 	}
@@ -1469,6 +1477,7 @@ func TestAPassThatDidNotCompleteIsNamedApartFromFindings(t *testing.T) {
 				return 0, nil
 			}
 		},
+		release:       pinnedLinter,
 		inputSnapshot: unchangedSnapshot,
 		inputChanges:  unchangedInputs,
 	}

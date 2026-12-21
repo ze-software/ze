@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/le/derived"
 	leexec "github.com/ze-software/ze/internal/le/exec"
 	"github.com/ze-software/ze/internal/le/gitenv"
+	"github.com/ze-software/ze/internal/le/go/lintversion"
 	"github.com/ze-software/ze/internal/le/heavytool"
 	"github.com/ze-software/ze/internal/le/job"
 	specjournal "github.com/ze-software/ze/internal/le/spec/journal"
@@ -135,11 +136,29 @@ func postFormatGo(ctx context) *verdict {
 	if err != nil {
 		return lintNotRun(pkg, "golangci-lint could not be resolved past the le shims", err.Error(), "./le setup tools")
 	}
+	if refusal := postLintRelease(stdcontext.Background(), lintversion.Run, linter, module, pkg); refusal != nil {
+		return refusal
+	}
 	timeout, cancel := stdcontext.WithTimeout(stdcontext.Background(), postLintBudget)
 	output, runErr := postLintCommand(timeout, linter, module, relative).CombinedOutput()
 	expired := timeout.Err() != nil
 	cancel()
 	return postLintVerdict(pkg, filepath.ToSlash(relative), string(output), runErr, expired)
+}
+
+// postLintRelease answers nil when linter is the golangci-lint release the
+// repository pins, and otherwise the "lint did NOT run" verdict, whose reason
+// names the installed and pinned releases and whose fix is CI's install line
+// run in module (lintversion.Check). A linter of another release runs and
+// answers, and its answer differs from CI's: v2.14.0 printed "0 issues" on
+// code CI's v2.15.0 refused, so its silence is not a pass. ask is
+// lintversion.Run; a test answers without a binary.
+func postLintRelease(ctx stdcontext.Context, ask lintversion.Ask, linter job.Tool, module, pkg string) *verdict {
+	refusal := lintversion.Check(ctx, ask, linter.Path, linter.Environ, module)
+	if refusal == nil {
+		return nil
+	}
+	return lintNotRun(pkg, lintversion.Line(refusal), "", refusal.Fix())
 }
 
 // postLintBudget is how long the post-edit lint may take, the wait for

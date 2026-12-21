@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	golint "github.com/ze-software/ze/internal/le/go/lint"
+	"github.com/ze-software/ze/internal/le/go/lintversion"
 )
 
 // VALIDATES: each lint state renders its `lint=` value, a finding on a line of
@@ -133,6 +134,48 @@ func TestCreateReportsALintThatCouldNotRunAndStillPrepares(t *testing.T) {
 	}
 	if !strings.Contains(text, `run it with: ./le go lint run scope "./prod ./user"`) {
 		t.Fatalf("the create report does not give the lint run for the commit's packages:\n%s", text)
+	}
+}
+
+// VALIDATES: a commit whose golangci-lint is of another release than the
+// pinned one is prepared, and its report reads NOT-JUDGED with the installed
+// and pinned releases as the reason, then CI's install line run in the
+// checkout before the scoped lint. The lint is handed the release-checking
+// Linter.
+// PREVENTS: a stale linter's "0 issues" reading as OK in the lint= report,
+// so the push meets the finding in CI's lint stage first.
+func TestCreateReportsALinterOfAnotherReleaseAndStillPrepares(t *testing.T) {
+	root := compileGateRepository(t, map[string]string{gateProdPath: gateProd, gateUserPath: gateUser})
+	writeScaledChange(t, root)
+	stale := func(context.Context, string, []string) (string, error) {
+		return "dep\t" + lintversion.Module + "\tv2.14.0\t\n", nil
+	}
+	replaceLint(t, func(ctx context.Context, run golint.AddedRun) golint.AddedVerdict {
+		if run.Linter == nil {
+			t.Error("the lint was handed no Linter, so nothing checks the linter's release")
+		}
+		refusal := lintversion.Check(ctx, stale, "/bin/golangci-lint", nil, run.Repo)
+		if refusal == nil {
+			t.Error("lintversion.Check passed v2.14.0")
+			return golint.AddedVerdict{State: golint.AddedClean, Packages: run.Added.Packages()}
+		}
+		return golint.AddedVerdict{State: golint.AddedNotJudged, Packages: run.Added.Packages(),
+			Detail: lintversion.Line(refusal), Fix: refusal.Fix()}
+	})
+
+	prepared, err := compileGateCreate(t, root, &Options{Files: []string{gateProdPath, gateProdTestPath, gateUserPath}})
+
+	if err != nil {
+		t.Fatalf("a commit whose linter is of another release was refused: %v", err)
+	}
+	text := prepared.Text()
+	if !strings.Contains(text, "\nlint=NOT-JUDGED (the installed golangci-lint (/bin/golangci-lint) is v2.14.0, but this repository pins "+
+		lintversion.Pinned) {
+		t.Fatalf("the create report does not say which release the linter is:\n%s", text)
+	}
+	want := "run it with: cd " + root + " && " + lintversion.InstallLine + ` && ./le go lint run scope "./prod ./user"`
+	if !strings.Contains(text, want) {
+		t.Fatalf("the create report does not give CI's install line before the lint run:\n%s", text)
 	}
 }
 

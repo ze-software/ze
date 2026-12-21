@@ -1,6 +1,7 @@
 // Design: docs/contributing/testing.md -- lint coverage spans every selected Go build
 // Detail: matrix.go -- the ordered host, integration, platform, capability, and personality builds
 // Related: ../gotoolchain/gotoolchain.go -- the derived toolchain and resource ceilings
+// Related: release.go -- pinnedRelease, the release check newRunner asks before planning
 package golint
 
 import (
@@ -143,6 +144,11 @@ type runnerOps struct {
 	lookPath func(string) (string, error)
 	capture  func(context.Context, []string, string, []string) commandResult
 	stream   func(context.Context, []string, string, []string, io.Writer) (int, error)
+	// release answers nil when the golangci-lint the passes start in the
+	// checkout is the release it pins, and the refusal that names the fix
+	// otherwise (pinnedRelease, release.go). newRunner asks it once, so a run
+	// whose findings would differ from CI's lints nothing.
+	release func(context.Context, string) error
 
 	// inputSnapshot records the lint inputs before the first query, and
 	// inputChanges names the paths among those the population reaches that
@@ -199,7 +205,8 @@ type Runner struct {
 func (r *Runner) Progress(writer io.Writer) { r.progress = writer }
 
 // NewRunner loads the current toolchain and lint configuration and refuses a
-// missing required executable before any population query starts.
+// missing required executable, or a golangci-lint of another release than the
+// one the repository pins, before any population query starts.
 func NewRunner(ctx context.Context, root string) (*Runner, error) {
 	if ctx == nil {
 		return nil, errors.New("lint context is missing")
@@ -238,10 +245,20 @@ func newRunner(ctx context.Context, root string, chain gotoolchain.Toolchain, op
 	if ops.inputChanges == nil {
 		return nil, errors.New("lint input change operation is missing")
 	}
+	if ops.release == nil {
+		return nil, errors.New("lint release check operation is missing")
+	}
 	for _, program := range []string{lintProgram, listProgram, trackedProgram} {
 		if _, err := ops.lookPath(program); err != nil {
 			return nil, fmt.Errorf("required lint tool %s is unavailable: %w", program, err)
 		}
+	}
+	// A linter of another release than the one the repository pins answers,
+	// and its answer differs from CI's, so the run refuses it here, before any
+	// query, as it refuses a missing one. The refusal is returned whole: it
+	// ends with the install line that fixes it.
+	if err := ops.release(ctx, root); err != nil {
+		return nil, err
 	}
 	config, err := os.ReadFile(filepath.Join(root, configName)) //nolint:gosec // the verifier reads its checkout configuration
 	if err != nil {
@@ -259,6 +276,7 @@ func realRunnerOps() runnerOps {
 		lookPath:           exec.LookPath,
 		capture:            captureCommand,
 		stream:             streamCommand,
+		release:            pinnedRelease,
 		inputSnapshot:      snapshotLintInputs,
 		inputChanges:       job.ChangedInputs,
 		listWorkers:        lintPlanWorkers(),

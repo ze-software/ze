@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/le/go/lintversion"
 )
 
 func TestClaudeServerIsOneRegisteredNativeSetupAction(t *testing.T) {
@@ -259,12 +261,16 @@ func TestClaudeServerSetupSucceedsNativelyAndIsSafeToRepeat(t *testing.T) {
 					return Result{Argv: cmd.Argv, Out: "go version go" + claudeServerGoVersion + " linux/amd64\n"}
 				}
 				return Result{Argv: cmd.Argv, Code: 1, Err: "missing"}
-			case line == "golangci-lint --version":
+			case line == "golangci-lint "+lintversion.Subcommand+" "+lintversion.BuildFlag:
+				// The server starts with the stale v2.14.0 that stayed on it for
+				// seven weeks; only the vendored install makes it the pinned one.
+				release := "v2.14.0"
 				if states["lint"] {
-					return Result{Argv: cmd.Argv, Out: "golangci-lint has version 2.13.1\n"}
+					release = lintversion.Pinned
 				}
-				return Result{Argv: cmd.Argv, Code: 1, Err: "missing"}
-			case strings.Contains(line, "golangci-lint/v2/cmd/golangci-lint@"):
+				return Result{Argv: cmd.Argv, Out: "go\tgo1.27.2\nmod\tgithub.com/ze-software/ze\t(devel)\t\ndep\t" +
+					lintversion.Module + "\t" + release + "\t\n"}
+			case strings.Contains(line, " install -mod=vendor "+golangciTarget):
 				states["lint"] = true
 			case line == "staticcheck -version":
 				if states["staticcheck"] {
@@ -351,7 +357,9 @@ func TestClaudeServerSetupSucceedsNativelyAndIsSafeToRepeat(t *testing.T) {
 	for _, want := range []string{
 		"apt-get update -qq",
 		"apt-get install -y -qq build-essential git curl wget jq unzip mosh",
-		"go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@" + GolangCIVersion,
+		"sudo -u alice env CGO_ENABLED=0 " + filepath.Join(goRoot, "bin", "go") + " -C " +
+			filepath.Join(home, "Code", "github.com", "ze-software", "ze", "main") +
+			" install -mod=vendor " + golangciTarget,
 		"sudo -u alice env CGO_ENABLED=0 " + filepath.Join(goRoot, "bin", "go") + " -C " +
 			filepath.Join(home, "Code", "github.com", "ze-software", "ze", "main") +
 			" install -mod=vendor " + staticcheckTarget,
@@ -388,7 +396,7 @@ func TestClaudeServerSetupSucceedsNativelyAndIsSafeToRepeat(t *testing.T) {
 		}
 	}
 	for _, line := range serverCommandLines(calls[firstCalls:]) {
-		if strings.Contains(line, "golangci-lint@") || strings.Contains(line, "goimports@") || strings.HasPrefix(line, "npm install ") || line == "apt-get install -y -qq nodejs" {
+		if strings.Contains(line, " install -mod=vendor "+golangciTarget) || strings.Contains(line, "goimports@") || strings.HasPrefix(line, "npm install ") || line == "apt-get install -y -qq nodejs" {
 			t.Errorf("idempotent branch reinstalled an already discovered tool: %s", line)
 		}
 	}

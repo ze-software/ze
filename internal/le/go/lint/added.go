@@ -2,6 +2,7 @@
 //
 // Related: verifylint.go -- passPlan, the host pass whose command and environment this file runs
 // Related: ../../repo/compiles/change.go -- JudgeChange and InspectTree, the exported trees this file lints
+// Related: release.go -- Linter, the golangci-lint this file runs, proved the pinned release
 //
 // added.go answers one question for the commit tooling: what does golangci-lint
 // say about the lines a change adds. It lints the packages those lines sit in,
@@ -26,10 +27,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
-	leexec "github.com/ze-software/ze/internal/le/exec"
+	"github.com/ze-software/ze/internal/le/go/lintversion"
 	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
-	"github.com/ze-software/ze/internal/le/heavytool"
+	"github.com/ze-software/ze/internal/le/job"
 )
 
 // ConfigName is the lint configuration a tree MUST hold to be linted.
@@ -95,6 +97,10 @@ type AddedVerdict struct {
 	Packages []string
 	// Findings holds the findings on added lines, sorted by path and line.
 	Findings []Issue
+	// Fix is the command that cures a run that was not judged, when the cure
+	// is not a second lint: the install line of the pinned golangci-lint for a
+	// linter of another release. It is empty otherwise.
+	Fix string
 }
 
 // AddedRun is one lint of the packages a change adds Go lines to.
@@ -106,6 +112,11 @@ type AddedRun struct {
 	Tree string
 	// Added is the change's added lines, as ParseAddedLines read them.
 	Added AddedLines
+	// Linter answers the golangci-lint to run for Repo, proved the pinned
+	// release, or the refusal that says why it cannot be: Linter (release.go)
+	// in production, a function a test controls otherwise. It MUST be set for
+	// a run that reaches the linter.
+	Linter func(ctx context.Context, repo string) (job.Tool, error)
 }
 
 // AddedBetween answers the lines the change from tree-ish before to tree-ish
@@ -292,15 +303,25 @@ func LintAdded(ctx context.Context, run AddedRun) AddedVerdict {
 	if _, err := os.Stat(filepath.Join(run.Tree, configName)); err != nil {
 		return verdict.notJudged("the tree holds no " + configName + ", so no configuration names what to lint")
 	}
-	chain, err := gotoolchain.New(run.Repo)
-	if err != nil {
-		return verdict.notJudged("the lint toolchain could not be derived: " + err.Error())
+	if run.Linter == nil {
+		panic("BUG: golint: LintAdded called without a Linter")
 	}
 	// The real golangci-lint, past the le shims: the shim would wait for a job
 	// slot, and a commit's lint stays outside job admission as its compile does.
-	linter, err := leexec.Program(run.Repo, []string{heavytool.Linter}, os.Environ())
+	// It is asked for its release before anything else: a linter of another
+	// release than the pinned one answers, and its answer differs from CI's.
+	linter, err := run.Linter(ctx, run.Repo)
+	if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+		verdict = verdict.notJudged(lintversion.Line(refusal))
+		verdict.Fix = refusal.Fix()
+		return verdict
+	}
 	if err != nil {
-		return verdict.notJudged("golangci-lint could not be resolved past the le shims: " + firstLine(err.Error()))
+		return verdict.notJudged(err.Error())
+	}
+	chain, err := gotoolchain.New(run.Repo)
+	if err != nil {
+		return verdict.notJudged("the lint toolchain could not be derived: " + err.Error())
 	}
 	report, err := os.CreateTemp(filepath.Dir(run.Tree), "lint-report-*.json")
 	if err != nil {

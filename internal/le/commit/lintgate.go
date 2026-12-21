@@ -63,6 +63,10 @@ type LintState struct {
 	// Findings holds each finding on an added line,
 	// `path:line:col: message (linter)`.
 	Findings []string `json:"findings,omitempty"`
+	// Fix is the command that cures a lint that was not judged when the cure
+	// is not a second lint (golint.AddedVerdict.Fix): the install line of the
+	// pinned golangci-lint. The report runs it before the scoped lint.
+	Fix string `json:"fix,omitempty"`
 }
 
 // label renders the report's `lint=` value. subject names what adds the
@@ -83,9 +87,12 @@ func (l *LintState) label(subject string) string {
 	case lintNotApplicable:
 		return tb.Str("NOT-APPLICABLE (").Str(l.Detail).Byte(')').String()
 	case lintNotJudged:
-		return tb.Str("NOT-JUDGED (").Str(l.Detail).Str("): lint did NOT run on what ").Str(subject).
-			Str(" adds, so its findings are unknown and GitHub CI's lint stage may fail on them; run it with: ").
-			Str(l.scopeCommand()).String()
+		tb.Str("NOT-JUDGED (").Str(l.Detail).Str("): lint did NOT run on what ").Str(subject).
+			Str(" adds, so its findings are unknown and GitHub CI's lint stage may fail on them; run it with: ")
+		if l.Fix != "" {
+			tb.Str(l.Fix).Str(" && ")
+		}
+		return tb.Str(l.scopeCommand()).String()
 	}
 	panic("BUG: commit: a lint state label does not name: " + l.State)
 }
@@ -113,7 +120,7 @@ func lintChange(caller context.Context, root, before, after, tree string, bound 
 	if len(added) == 0 {
 		return LintState{State: lintNotApplicable, Detail: "no line added to a Go file"}
 	}
-	run := golint.AddedRun{Repo: root, Tree: tree, Added: added}
+	run := golint.AddedRun{Repo: root, Tree: tree, Added: added, Linter: golint.Linter}
 	if tree != "" {
 		verdict := lintAdded(ctx, run)
 		return lintStateOf(&verdict, bound, ctx.Err() != nil)
@@ -162,8 +169,10 @@ func lintStateOf(verdict *golint.AddedVerdict, bound time.Duration, expired bool
 		state.State = lintNotApplicable
 	case golint.AddedNotJudged:
 		state.State = lintNotJudged
+		state.Fix = verdict.Fix
 		if expired {
 			state.Detail = lintExpired(bound)
+			state.Fix = ""
 		}
 	case golint.AddedUnspecified:
 		state.State = lintNotJudged

@@ -73,6 +73,7 @@ func planRealScope(t *testing.T, root string, patterns []string, prune bool, wor
 			return captureCommand(ctx, argv, dir, environment)
 		},
 		stream:             func(context.Context, []string, string, []string, io.Writer) (int, error) { return 0, nil },
+		release:            pinnedLinter,
 		inputSnapshot:      unchangedSnapshot,
 		inputChanges:       unchangedInputs,
 		listWorkers:        workers,
@@ -539,6 +540,7 @@ func TestScopedPruneDetectsDriftEvenWhenAllExtrasPruned(t *testing.T) {
 					lookPath:      func(name string) (string, error) { return "/bin/" + name, nil },
 					capture:       captureCommand,
 					stream:        func(context.Context, []string, string, []string, io.Writer) (int, error) { return 0, nil },
+					release:       pinnedLinter,
 					inputSnapshot: measured.inputSnapshot,
 					inputChanges: func(dir string, start job.InputSnapshot, reaches func(string) bool) ([]job.InputChange, error) {
 						changes, err := measured.inputChanges(dir, start, reaches)

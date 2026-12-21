@@ -6,7 +6,11 @@
 
 package setup
 
-import "runtime"
+import (
+	"runtime"
+
+	"github.com/ze-software/ze/internal/le/go/lintversion"
+)
 
 // StaticcheckVersion is the one release of staticcheck this repository runs.
 // A different one on PATH runs and disagrees, which is worse than one that is
@@ -21,14 +25,6 @@ import "runtime"
 // so this constant moves with that require. staticcheckModuleVersion in
 // setup_test.go names the module version and proves go.mod requires it.
 const StaticcheckVersion = "2026.2.2"
-
-// GolangCIVersion is the one release of golangci-lint this repository runs.
-// The linter type-checks with its own copy of go/types, so a release older
-// than the Go directive in go.mod cannot read the export data the ambient
-// toolchain writes and reports every package as a typecheck failure. The pinned
-// release also includes exhaustive's type-alias support; older analyzers can
-// silently miss an incomplete switch through an alias.
-const GolangCIVersion = "v2.15.0"
 
 // PackageManager is the one package manager this host installs system packages
 // with.
@@ -154,6 +150,11 @@ type Tool struct {
 	// GoInstall is a `go install` target. It works on both platforms, so it
 	// wins over the system package manager.
 	GoInstall string
+	// Vendored says GoInstall is a package of the root vendor tree, built with
+	// -mod=vendor in the checkout: the release go.mod requires, linked against
+	// the x/tools go.mod requires, with no network. An `@version` target is not
+	// vendored.
+	Vendored bool
 	// Required says the run fails without it.
 	Required bool
 	// Shim says `le setup` writes a shim for this tool in its shim directory that starts the
@@ -209,8 +210,12 @@ const grubNote = "no first-party Homebrew formula; macOS skips (ISO builds are L
 // ships without it, and the Linux loopback step at the end of the run needs it.
 const iproute2Note = "macOS skips: its loopback step uses ifconfig"
 
-// The pinned `go install` targets.
-const golangciTarget = "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@" + GolangCIVersion
+// golangciTarget is pinned by go.mod and vendored, so it builds from the
+// vendor tree as GitHub CI builds it (lintversion.InstallLine): the release
+// lintversion.Pinned names, the same binary on every machine. An `@version`
+// install names a second copy of the version and resolves the linter's own
+// module graph instead.
+const golangciTarget = lintversion.Package
 
 // staticcheckTarget is pinned by tools.go and vendored, so it builds from the
 // vendor tree like gopls, against the x/tools go.mod requires. An `@version`
@@ -237,11 +242,11 @@ func requiredTools() []Tool {
 		{Name: "protobuf", Probe: []string{"protoc"}, Brew: "protobuf", Apt: "protobuf-compiler", Required: true},
 		{Name: "jq", Probe: []string{"jq"}, Brew: "jq", Apt: "jq", Required: true},
 		{Name: toolCaddy, Probe: []string{toolCaddy}, Brew: toolCaddy, Apt: toolCaddy, Required: true},
-		{Name: toolGolangCI, Probe: []string{toolGolangCI}, GoInstall: golangciTarget, Required: true, Shim: true},
-		{Name: toolStaticcheck, Probe: []string{toolStaticcheck}, GoInstall: staticcheckTarget, Required: true, Shim: true},
+		{Name: toolGolangCI, Probe: []string{toolGolangCI}, GoInstall: golangciTarget, Vendored: true, Required: true, Shim: true},
+		{Name: toolStaticcheck, Probe: []string{toolStaticcheck}, GoInstall: staticcheckTarget, Vendored: true, Required: true, Shim: true},
 		{Name: toolGoimports, Probe: []string{toolGoimports}, GoInstall: goimportsTarget, Required: true},
-		{Name: toolGopls, Probe: []string{toolGopls}, GoInstall: goplsTarget, Required: true, Shim: true, Note: goplsNote},
-		{Name: toolGovulncheck, Probe: []string{toolGovulncheck}, GoInstall: govulncheckTarget, Required: true},
+		{Name: toolGopls, Probe: []string{toolGopls}, GoInstall: goplsTarget, Vendored: true, Required: true, Shim: true, Note: goplsNote},
+		{Name: toolGovulncheck, Probe: []string{toolGovulncheck}, GoInstall: govulncheckTarget, Vendored: true, Required: true},
 
 		{
 			Name:     "qemu",

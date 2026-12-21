@@ -46,6 +46,9 @@ func (s *Setup) detectPackageManager() PackageManager {
 	return ManagerNone
 }
 
+// cgoOff builds a pure Go tool: no C compiler is needed on the machine.
+const cgoOff = "CGO_ENABLED=0"
+
 // The two system package managers, and the subcommand every install route
 // takes.
 const (
@@ -114,24 +117,24 @@ func (i *Installer) fail(tool Tool, result Result) bool {
 	return false
 }
 
-// goInstall builds and installs a Go tool. The pinned gopls, govulncheck and
-// staticcheck packages are built from the root vendor tree; versioned standalone tools
-// retain their explicit module target.
+// goInstall builds and installs a Go tool. A row that declares Vendored
+// (golangci-lint, gopls, govulncheck, staticcheck) is built from the root
+// vendor tree; a versioned standalone tool retains its explicit module target.
 func (i *Installer) goInstall(tool Tool, target string) bool {
 	if !i.setup.Shell.Present(toolGo) {
 		return i.skip(tool, "go not available yet")
 	}
 	argv := []string{toolGo, installSubcommand, target}
 	dir := i.setup.Root
-	if target == goplsTarget || target == govulncheckTarget || target == staticcheckTarget {
+	if tool.Vendored {
 		argv = []string{toolGo, installSubcommand, vendorFlag, target}
 	}
 	var tb textbuf.Buffer
-	i.report.Note(tb.Str("  CGO_ENABLED=0 ").Join(argv, " ").String())
+	i.report.Note(tb.Str("  "+cgoOff+" ").Join(argv, " ").String())
 	result := i.setup.Shell.Run(Cmd{
 		Argv: argv,
 		Dir:  dir,
-		Env:  append(os.Environ(), "CGO_ENABLED=0"),
+		Env:  append(os.Environ(), cgoOff),
 	})
 	if !result.OK() {
 		return i.fail(tool, result)

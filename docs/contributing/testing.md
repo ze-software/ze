@@ -642,6 +642,56 @@ spawning `go list`, preserving the full matrix order and falling back to
 querying every flavor when a pattern is unbounded or a file cannot be matched.
 <!-- source: internal/le/go/lint/scopeprune.go -- collectScopedCandidates, flavorCanSelectAny, selectScopedFlavors, planScopedPasses -->
 
+### The linter is the pinned release
+
+<!-- source: internal/le/go/lintversion/lintversion.go -- Pinned, InstallLine, Installed, Check -->
+<!-- source: internal/le/go/lint/release.go -- Linter, pinnedRelease -->
+<!-- source: internal/le/go/lint/verifylint.go -- newRunner -->
+<!-- source: internal/le/hookruntime/postwrite.go -- postLintRelease -->
+
+A golangci-lint of another release runs, and its findings differ from those of
+GitHub CI's lint stage. CI builds the release `go.mod` requires from `vendor/`:
+
+```bash
+CGO_ENABLED=0 go install -mod=vendor github.com/golangci/golangci-lint/v2/cmd/golangci-lint
+```
+
+A v2.14.0 binary once stayed on a development server for seven weeks while the
+repository pinned v2.15.0. v2.15's errcheck reports a discarded receive from an
+error channel, and v2.14's does not, so the local lint printed `0 issues` on
+code CI refused.
+
+Every `le` path that runs golangci-lint therefore asks the binary it resolved,
+once per run, which release it is, and compares the answer with
+`lintversion.Pinned`, the one declaration of the release
+(`internal/le/go/lintversion`). The paths are `./le go lint run`, the `lint=`
+report of `./le commit create` and `./le commit push`, and the post-edit hook.
+The question is `golangci-lint version --debug`, which prints the binary's
+build information. Its `github.com/golangci/golangci-lint/v2` line names the
+release: a `dep` line for a build from Ze's `vendor/`, a `mod` line for an
+`@version` install. `version --short` cannot answer, because a build from
+`vendor/` is a build of the Ze module, so it prints Ze's version.
+
+A binary of another release, or one that cannot say which release it is, is
+not run. Each path says so as loudly as a finding, with the problem, why it
+matters, and CI's install line run in the checkout as the fix:
+
+```
+error: the installed golangci-lint (/home/you/go/bin/golangci-lint) is v2.14.0, but this repository pins v2.15.0
+its findings would differ from those of GitHub CI's lint stage, which builds v2.15.0 from vendor/, so le does not lint with it
+fix: cd /home/you/ze && CGO_ENABLED=0 go install -mod=vendor github.com/golangci/golangci-lint/v2/cmd/golangci-lint
+```
+
+| Path | What it does with a linter of another release |
+|------|-----------------------------------------------|
+| `./le go lint run` | Prints the refusal above and exits 2, before any planning query and before job admission |
+| `lint=` of `./le commit create` and `./le commit push` | Reads `NOT-JUDGED`, with the problem and why as the reason, and ends with the install line followed by the scoped lint (`committing.md`, "The lint report") |
+| The post-edit hook | Prints its `lint did NOT run on <package>` line with the same reason, and `Run:` the install line |
+
+`./le setup install` counts a golangci-lint of another release as not
+installed and builds the pinned one with the same `-mod=vendor` install
+(`docs/guide/developer-setup.md`, "What It Installs").
+
 ### Waiting for the linter's own lock
 
 <!-- source: internal/le/go/lint/verifylint.go -- passPlan, allowSerial -->
