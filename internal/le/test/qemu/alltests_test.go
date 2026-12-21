@@ -183,8 +183,12 @@ func TestTheRunEmitsOneCommandPerSuitePlusEveryPhase(t *testing.T) {
 	if unit < 0 {
 		t.Fatalf("no phase is named %q: %v", unitPhaseName, report.Phases)
 	}
-	if !slices.Contains(report.Phases[unit].Command, "./"+linuxUnitPackage) {
-		t.Errorf("the unit phase runs %v, which does not name ./%s", report.Phases[unit].Command, linuxUnitPackage)
+	batches := report.Phases[unit].Batches
+	if len(batches) != 1 {
+		t.Fatalf("the unit phase reports %d batches, want exactly 1 for its one package", len(batches))
+	}
+	if !slices.Contains(batches[0].Command, "./"+linuxUnitPackage) {
+		t.Errorf("the unit phase runs %v, which does not name ./%s", batches[0].Command, linuxUnitPackage)
 	}
 }
 

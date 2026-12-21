@@ -652,14 +652,20 @@ func (a *allTestsRun) note(line string) {
 	a.Note(line)
 }
 
-// child runs one command through the run's runner, defaulted to a streaming run
-// in the workspace. Its callers are the phases that report no test count of
-// their own, so it hands the runner no tally writer.
+// child runs one command through the run's runner, for a phase that reads
+// nothing out of the child's output.
 func (a *allTestsRun) child(argv, environ []string) int {
+	return a.childTee(argv, environ, nil)
+}
+
+// childTee runs one command through the run's runner, defaulted to a streaming
+// run in the workspace, and hands tally a second copy of its stdout. A nil
+// tally takes none.
+func (a *allTestsRun) childTee(argv, environ []string, tally io.Writer) int {
 	if a.Run == nil {
-		return gaterun.StreamTee(argv, a.Workspace, environ, nil)
+		return gaterun.StreamTee(argv, a.Workspace, environ, tally)
 	}
-	return a.Run(argv, environ, nil)
+	return a.Run(argv, environ, tally)
 }
 
 // look answers where a command lives, through the run's lookup, defaulted to

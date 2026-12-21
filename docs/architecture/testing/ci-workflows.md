@@ -23,7 +23,7 @@ developer host.
 | `./le test deployment docker-l2tp-ppp`, inside `./le test qemu docker-lab` | `evidence-nightly.yml`, job `l2tp-interop` | schedule | advisory |
 | `./le test deployment docker-pppoe-accel`, inside `./le test qemu docker-lab` | `evidence-nightly.yml`, job `pppoe-interop` | schedule | advisory |
 | `./le test qemu all`, inside a guest booting the runtime kernel. Its integration phase is where the iface package's PPPoE client end-to-end tests reach a verdict | `qemu-nightly.yml`, job `needs-linux` | schedule `43 4 * * *` | advisory |
-| The LDP, IS-IS and VRRP protocol labs, each inside `./le test qemu run` | `qemu-nightly.yml`, job `protocol-labs` | schedule | advisory |
+| The LDP, IS-IS and VRRP protocol labs, each inside `./le test qemu run`. The LDP and IS-IS guests run a test binary the job builds before they boot | `qemu-nightly.yml`, job `protocol-labs` | schedule | advisory |
 | The L2TP appliance proof, the accel-ppp lab and the traffic-usage eBPF proof, plus the PPPoE suite and the plugin namespace subset (ASPA, RFC 2545 replay, route policy and system-RIB placement) inside `./le test qemu docker-lab harness` | `qemu-nightly.yml`, job `runtime-kernel-labs` | schedule | advisory |
 | `./le perf track --check` against `test/perf/history/ze.ndjson` | `perf-nightly.yml`, job `perf-regression-check` | schedule `42 3 * * *` | advisory | <!-- doc-links: ignore (the history is recorded on the owner's Mac and committed when available; absent or empty history fails this job) -->
 | `./le verify deps vulnerability` | `govulncheck.yml` | schedule `37 5 * * *` | advisory |

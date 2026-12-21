@@ -18,6 +18,18 @@ import (
 // unitTestTimeout bounds one package's test binary in the unit phase.
 const unitTestTimeout = 20 * time.Minute
 
+// unitBatchSize is the most packages one `go test` of the unit phase takes.
+//
+// The go command keeps every archive it compiles in its work directory until it
+// exits, and a linked test binary until its test has run, which waits for every
+// earlier package of the command to build. That directory is on the guest's
+// /tmp, a tmpfs of half the guest's memory. In the 2026-12-21 nightly one
+// command took all 40 packages, and with 8 GiB of guest memory the first 14
+// finished before a link failed with "no space left on device". Seven is half of
+// that. A later batch reads the archives an earlier one compiled from GOCACHE,
+// so it writes only its own.
+const unitBatchSize = 7
+
 // linuxTag is the build constraint a Linux-only test file carries, by its name
 // or by its //go:build line.
 const linuxTag = "linux"
@@ -115,6 +127,10 @@ func covered(dir string, patterns []string) bool {
 // unitPhase runs the unit tests of guestUnitPackages without -race. The guest
 // ships no C compiler, and the race detector needs CGO. Native host runs
 // provide race coverage.
+//
+// It runs one `go test` per batch of unitBatchSize packages, so the guest gets
+// each batch's work directory back before the next one starts. A red batch
+// stops nothing: the later ones still run, and the phase is red.
 func (a *allTestsRun) unitPhase(environ []string) (PhaseResult, error) {
 	tags, err := a.integrationTags()
 	if err != nil {
@@ -129,11 +145,79 @@ func (a *allTestsRun) unitPhase(environ []string) (PhaseResult, error) {
 		return PhaseResult{Name: unitPhaseName, Skipped: true,
 			Reason: "every Linux-only unit test of the workspace runs in another phase"}, nil
 	}
-	argv := make([]string, 0, len(packages)+8)
-	argv = append(argv, "env", "CGO_ENABLED=0", "go", goTestVerb,
-		"-timeout", unitTestTimeout.String(),
-		tagsFlag, tags)
-	argv = append(argv, packages...)
 	a.note(banner(unitPhaseName))
-	return PhaseResult{Name: unitPhaseName, Command: argv, Code: a.child(argv, environ)}, nil
+	phase := PhaseResult{Name: unitPhaseName}
+	for batch := range slices.Chunk(packages, unitBatchSize) {
+		argv := make([]string, 0, len(batch)+8)
+		argv = append(argv, "env", "CGO_ENABLED=0", "go", goTestVerb,
+			"-timeout", unitTestTimeout.String(),
+			tagsFlag, tags)
+		argv = append(argv, batch...)
+
+		var verdicts packageVerdicts
+		code := a.childTee(argv, environ, &verdicts)
+		result := PhaseBatch{Command: argv, Code: code}
+		if code != 0 {
+			result.FailedPackages = verdicts.failed(batch)
+		}
+		if phase.Code == 0 {
+			phase.Code = code
+		}
+		phase.Batches = append(phase.Batches, result)
+	}
+	return phase, nil
+}
+
+// packageVerdicts reads which packages passed out of a copy of the stdout of
+// one `go test` over package patterns. The zero value is ready to use, as the
+// tally of childTee. It is NOT safe for concurrent use.
+type packageVerdicts struct {
+	boundedLines
+	// passed holds the import path of each package that answered `ok`, or that
+	// holds no test file.
+	passed []string
+}
+
+// Write assembles lines and reads the verdict out of each completed one.
+func (v *packageVerdicts) Write(p []byte) (int, error) {
+	v.feed(p, v.read)
+	return len(p), nil
+}
+
+// read takes the package from a line `go test` prints for one that did not
+// fail: `ok  <tab><import path><tab>...` or `?   <tab><import path><tab>...`.
+func (v *packageVerdicts) read(line string) {
+	verdict, rest, tabbed := strings.Cut(line, "\t")
+	if !tabbed {
+		return
+	}
+	word := strings.TrimSpace(verdict)
+	if word != "ok" && word != "?" {
+		return
+	}
+	pkg, _, _ := strings.Cut(rest, "\t")
+	v.passed = append(v.passed, pkg)
+}
+
+// failed answers, of a batch whose `go test` answered non-zero, the packages
+// that did not pass. A package with no verdict line is one of them: a go
+// command that was killed or that refused its arguments never reached it. When
+// every package passed, the go command itself failed and no line says over
+// which package, so the answer is the whole batch.
+//
+// The caller MUST NOT ask it about a green batch.
+func (v *packageVerdicts) failed(batch []string) []string {
+	var failed []string
+	for _, pattern := range batch {
+		// A pattern is ./<directory>, and an import path is the module path
+		// followed by /<directory>.
+		directory := strings.TrimPrefix(pattern, ".")
+		if !slices.ContainsFunc(v.passed, func(pkg string) bool { return strings.HasSuffix(pkg, directory) }) {
+			failed = append(failed, pattern)
+		}
+	}
+	if len(failed) == 0 {
+		return batch
+	}
+	return failed
 }

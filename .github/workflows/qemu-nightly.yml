@@ -182,6 +182,24 @@ jobs:
         with:
           path: ~/.cache/ze
           key: ze-runtime-kernel-amd64-${{ hashFiles('internal/appliance/kernel.version', 'deploy/kernel/runtime/**', 'deploy/kernel/builder/**') }}
+      # ze compiles only against Ze's patched crypto/tls, so every later go
+      # command in this job runs under the patched GOROOT the generator answers
+      # (docs/contributing/patching-the-standard-library.md).
+      - name: Select the patched Go standard library
+        shell: bash
+        run: |
+          tree="$(go run ./internal/le/go/stdpatch/goroot)"
+          echo "GOROOT=$tree" >> "$GITHUB_ENV"
+          echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
+          echo "$tree/bin" >> "$GITHUB_PATH"
+      # The FRR labs run a test binary built here, before their guest boots. A
+      # lab's timeout also covers the guest's own setup, and a Go install and a
+      # compile in the guest used all of the LDP lab's 150s before its test
+      # answered (2026-12-21).
+      - name: Build the LDP lab test
+        run: |
+          CGO_ENABLED=0 go run ./internal/le/yang/glue/gen ensure
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -tags integration -o tmp/qemu/linux-amd64/ldp.test ./internal/plugins/ldp
       - name: LDP against FRR
         env:
           ZE_QEMU_MEMORY: "8192"
@@ -191,7 +209,11 @@ jobs:
           ./le test qemu run kernel tmp/kernel/build/vmlinuz
           packages "frr iproute2 kmod"
           timeout 150s
-          command 'go test -tags integration -count=1 -timeout 150s -run TestLDPInteropFRR ./internal/plugins/ldp/...'
+          without-go
+          command 'cd internal/plugins/ldp && /workspace/tmp/qemu/linux-amd64/ldp.test -test.v -test.timeout 150s -test.run "^TestLDPInteropFRR$"'
+      - name: Build the IS-IS lab test
+        if: ${{ !cancelled() }}
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -tags integration -o tmp/qemu/linux-amd64/isis.test ./internal/plugins/isis
       - name: IS-IS against FRR
         if: ${{ !cancelled() }}
         env:
@@ -202,7 +224,8 @@ jobs:
           ./le test qemu run kernel tmp/kernel/build/vmlinuz
           packages "frr iproute2 kmod tcpdump"
           timeout 180s
-          command 'go test -tags integration -count=1 -timeout 180s -run TestISISInteropFRR ./internal/plugins/isis/...'
+          without-go
+          command 'cd internal/plugins/isis && /workspace/tmp/qemu/linux-amd64/isis.test -test.v -test.timeout 180s -test.run "^TestISISInteropFRR$"'
       - name: VRRP against keepalived
         if: ${{ !cancelled() }}
         env:

@@ -3,6 +3,7 @@
 package testqemu
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -49,6 +50,159 @@ func TestGuestUnitPackagesFollowTheRule(t *testing.T) {
 	want := []string{"./internal/core/added", "./internal/core/feature", "./internal/core/tagged"}
 	if !slices.Equal(got, want) {
 		t.Errorf("the unit phase runs %v, want %v", got, want)
+	}
+}
+
+// unitFixture is vmFixture's workspace holding count packages with a
+// Linux-only test each, and answers their go test patterns in run order.
+func unitFixture(t *testing.T, count int) (*allTestsRun, []string) {
+	t.Helper()
+	run := vmFixture(t)
+	packages := []string{"./" + linuxUnitPackage}
+	for i := range count - 1 {
+		dir := "internal/core/unit" + string(rune('a'+i))
+		writeFile(t, run.Workspace, dir+"/kernel_linux_test.go", "package unit\n")
+		packages = append(packages, "./"+dir)
+	}
+	return run, packages
+}
+
+// goTestLine is the verdict line `go test` prints for one package pattern.
+func goTestLine(verdict, pattern, rest string) string {
+	return verdict + "\tgithub.com/ze-software/ze" + strings.TrimPrefix(pattern, ".") + rest + "\n"
+}
+
+// VALIDATES: the unit phase runs its packages in `go test` children of at most
+// unitBatchSize packages, and every package is in exactly one of them. The
+// count covers full batches and a partial last one.
+// PREVENTS: one `go test` holding every archive it compiled in its work
+// directory until it exits, which filled the guest's /tmp and left 11 packages
+// of the 2026-12-21 nightly as "build failed".
+func TestTheUnitPhaseRunsEachPackageOnceInBatches(t *testing.T) {
+	run, packages := unitFixture(t, 2*unitBatchSize+1)
+	rec := &recorder{}
+	run.Run = rec.run
+
+	phase, err := run.unitPhase(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if phase.Code != 0 {
+		t.Errorf("a phase whose every batch answered 0 has code %d", phase.Code)
+	}
+	if len(phase.failedPackages()) != 0 {
+		t.Errorf("a green phase names failed packages: %v", phase.failedPackages())
+	}
+	if len(rec.calls) != 3 {
+		t.Fatalf("%d go test children ran, want exactly 3", len(rec.calls))
+	}
+	if len(phase.Batches) != len(rec.calls) {
+		t.Fatalf("the phase reports %d batches, want the %d that ran", len(phase.Batches), len(rec.calls))
+	}
+
+	var ran []string
+	for i, call := range rec.calls {
+		if !slices.Equal(phase.Batches[i].Command, call) {
+			t.Errorf("batch %d reports %v, and %v ran", i, phase.Batches[i].Command, call)
+		}
+		first := slices.IndexFunc(call, func(word string) bool { return strings.HasPrefix(word, "./") })
+		if first < 0 {
+			t.Fatalf("batch %d names no package: %v", i, call)
+		}
+		if size := len(call) - first; size > unitBatchSize {
+			t.Errorf("batch %d holds %d packages, want at most %d", i, size, unitBatchSize)
+		}
+		ran = append(ran, call[first:]...)
+	}
+	if !slices.Equal(ran, packages) {
+		t.Errorf("the batches ran %v, want each of %v once", ran, packages)
+	}
+}
+
+// VALIDATES: a red batch leaves the later ones running, makes the phase red,
+// and every package that did not pass is named in the report and its summary,
+// across batches: a failed test, a failed build, and a package `go test` never
+// answered for.
+// PREVENTS: a later green batch hiding an earlier red one, and a summary that
+// says only that the unit phase failed.
+func TestARedUnitBatchStopsNothingAndNamesItsPackages(t *testing.T) {
+	run, packages := unitFixture(t, 2*unitBatchSize+1)
+	failed := packages[0]
+	unbuilt := packages[1]
+	silent := packages[unitBatchSize]
+	calls := 0
+	run.Run = func(argv, _ []string, tally io.Writer) int {
+		calls++
+		code := 0
+		for _, word := range argv {
+			if !strings.HasPrefix(word, "./") {
+				continue
+			}
+			line := goTestLine("ok  ", word, "\t0.010s")
+			switch word {
+			case failed:
+				line, code = "--- FAIL: TestX (0.00s)\nFAIL\n"+goTestLine("FAIL", word, "\t0.010s"), 1
+			case unbuilt:
+				line, code = goTestLine("FAIL", word, " [build failed]"), 1
+			case silent:
+				line, code = "", 2
+			}
+			if _, err := io.WriteString(tally, line); err != nil {
+				t.Errorf("write the tally: %v", err)
+			}
+		}
+		return code
+	}
+
+	phase, err := run.unitPhase(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 3 {
+		t.Errorf("%d batches ran, want 3: a red batch must not stop the later ones", calls)
+	}
+	if phase.Code != 1 {
+		t.Errorf("the phase answers %d, want 1, the first red batch's code", phase.Code)
+	}
+	want := []string{failed, unbuilt, silent}
+	if !slices.Equal(phase.failedPackages(), want) {
+		t.Errorf("the phase names %v as failed, want exactly %v", phase.failedPackages(), want)
+	}
+
+	report := AllTestsReport{Planned: []string{unitPhaseName}}
+	report.add(phase)
+	if !slices.Equal(report.Failed, []string{unitPhaseName}) {
+		t.Errorf("the failed phases are %v, want exactly [%s]", report.Failed, unitPhaseName)
+	}
+	line := "FAILED PACKAGES in " + unitPhaseName + ": " + strings.Join(want, ", ") + "\n"
+	if text := report.Text(); !strings.Contains(text, line) {
+		t.Errorf("the summary lacks %q:\n%s", line, text)
+	}
+}
+
+// VALIDATES: a red batch whose every package answered `ok` names the whole
+// batch, because the go command failed for a reason no package line carries.
+// PREVENTS: a red phase that names no package at all.
+func TestARedUnitBatchWithNoFailedPackageNamesTheBatch(t *testing.T) {
+	run, packages := unitFixture(t, 2)
+	run.Run = func(argv, _ []string, tally io.Writer) int {
+		for _, word := range argv {
+			if !strings.HasPrefix(word, "./") {
+				continue
+			}
+			if _, err := io.WriteString(tally, goTestLine("ok  ", word, "\t(cached)")); err != nil {
+				t.Errorf("write the tally: %v", err)
+			}
+		}
+		return 1
+	}
+
+	phase, err := run.unitPhase(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(phase.failedPackages(), packages) {
+		t.Errorf("the phase names %v, want the whole batch %v", phase.failedPackages(), packages)
 	}
 }
 

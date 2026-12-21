@@ -28,6 +28,7 @@ import (
 
 	"github.com/ze-software/ze/internal/appliance/dockerhost"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/core/tmplink"
 	goversionpin "github.com/ze-software/ze/internal/le/go/versionpin"
@@ -122,6 +123,10 @@ type RunOptions struct {
 	Timeout   time.Duration
 	Kernel    string
 	KeepAlive bool
+	// WithoutGo leaves the Go release, the patched standard library and the
+	// compiled YANG out of the guest's setup, for a command that compiles
+	// nothing: Timeout covers that setup too.
+	WithoutGo bool
 	Memory    string
 	CPUs      string
 	Boot      time.Duration
@@ -163,10 +168,17 @@ func parseRunArguments(args leaction.Arguments) (RunOptions, error) {
 		Timeout: DefaultCommandTimeout, Kernel: args.One(keywordKernel),
 		KeepAlive: args.Has("keep-alive"), Memory: settingOr(runMemoryEntry.Key, DefaultRunMemory),
 		CPUs: settingOr(runCPUsEntry.Key, DefaultRunCPUs), Boot: DefaultBootTimeout,
+		WithoutGo: args.Has(keywordWithoutGo),
 	}
 	hasRunMode := options.Command != "" || options.KeepAlive
 	if !hasRunMode {
 		return options, errors.New("qemu run requires command <value> or keep-alive")
+	}
+	loginWithoutGo := options.KeepAlive && options.WithoutGo
+	if loginWithoutGo {
+		return options, opererr.New("qemu run takes keep-alive or without-go, not both",
+			"the login profile of a guest that stays up selects its Go toolchain, and without-go installs none",
+			"./le test qemu run keep-alive")
 	}
 	if named := args.One(keywordTimeout); named != "" {
 		timeout, err := positiveWholeSeconds(keywordTimeout, named)
@@ -501,9 +513,12 @@ func (r *Run) Plan(ctx context.Context) (RunPlan, error) {
 	if err != nil {
 		return plan, err
 	}
-	goRelease, err := goversionpin.DeclaredRelease(r.Tree)
-	if err != nil {
-		return plan, fmt.Errorf("read the Go release the guest must install: %w", err)
+	goRelease := ""
+	if !r.Options.WithoutGo {
+		goRelease, err = goversionpin.DeclaredRelease(r.Tree)
+		if err != nil {
+			return plan, fmt.Errorf("read the Go release the guest must install: %w", err)
+		}
 	}
 	setup, err := r.setupCommand(goRelease)
 	if err != nil {
@@ -517,7 +532,7 @@ func (r *Run) Plan(ctx context.Context) (RunPlan, error) {
 		BootTimeoutSeconds:    int64(r.Options.Boot / time.Second),
 		CommandTimeoutSeconds: int64(r.Options.Timeout / time.Second),
 		Command:               r.Options.Command, Packages: append([]string(nil), r.Options.Packages...),
-		KeepAlive: r.Options.KeepAlive, QEMUArgv: argv,
+		KeepAlive: r.Options.KeepAlive, WithoutGo: r.Options.WithoutGo, QEMUArgv: argv,
 		BootstrapCommand: runBootstrapCommand, SetupCommand: setup,
 	}
 	return plan, nil
@@ -813,6 +828,7 @@ func shellQuote(value string) string {
 // here because a copy of that declaration drifted once already, and a guest a
 // minor behind downloads a second toolchain on its first `go` command
 // (internal/le/go/versionpin, DeclaredRelease).
+// Under RunOptions.WithoutGo the line installs no Go and reads no goRelease.
 // Each optional shell alternative MUST stay grouped: an ungrouped OR would
 // recover the failure of an earlier required step in the joined AND chain.
 func (r *Run) setupCommand(goRelease string) (string, error) {
@@ -865,25 +881,42 @@ func (r *Run) setupCommand(goRelease string) (string, error) {
 			Str(share.Tag).Byte(' ').Str(shellQuote(share.Guest)).String()
 		parts = append(parts, mkdir, mount)
 	}
-	b.Reset()
+	parts = append(parts, "cd /workspace")
+	if !r.Options.WithoutGo {
+		parts = append(parts, guestGoInstall(goRelease, arch)...)
+	}
+	parts = append(parts,
+		"export HOME=\"/root\"", "export TMPDIR=\"/tmp\"",
+		"{ git config --global --add safe.directory '*' 2>/dev/null || true; }",
+	)
+	if !r.Options.WithoutGo {
+		parts = append(parts, guestPatchedTree)
+	}
+	parts = append(parts,
+		"mkdir -p /workspace/tmp/evidence", "mount -t tmpfs tmpfs /workspace/tmp/evidence",
+		guestRunParentSetup(guestRunJobParent),
+	)
+	return strings.Join(parts, " && "), nil
+}
+
+// guestGoInstall answers the setup steps that unpack Go goRelease for arch in
+// the guest, from the archive the checkout caches or go.dev, and export the
+// environment its go command builds under.
+func guestGoInstall(goRelease, arch string) []string {
+	var b textbuf.Buffer
 	goTar := b.Str("GO_TAR=\"/workspace/tmp/qemu/go-dl/go").Str(goRelease).
 		Str(".linux-").Str(arch).Str(".tar.gz\"").String()
 	b.Reset()
 	goURL := b.Str("https://go.dev/dl/go").Str(goRelease).Str(".linux-").Str(arch).Str(".tar.gz").String()
-	parts = append(parts,
-		"cd /workspace", "mkdir -p /workspace/tmp/qemu/go-dl", goTar,
-		b.Reset().Str("{ [ -f \"$GO_TAR\" ] || curl -fsSL -o \"$GO_TAR\" \"").Str(goURL).Str("\"; }").String(),
+	b.Reset()
+	fetch := b.Str("{ [ -f \"$GO_TAR\" ] || curl -fsSL -o \"$GO_TAR\" \"").Str(goURL).Str("\"; }").String()
+	return []string{
+		"mkdir -p /workspace/tmp/qemu/go-dl", goTar, fetch,
 		"tar -C /usr/local -xzf \"$GO_TAR\"",
 		"export PATH=\"/usr/local/go/bin:$PATH\"",
 		"export GOROOT=\"/usr/local/go\"",
 		"export GOCACHE=\"/workspace/cache/go-cache\"",
 		"export GOMODCACHE=\"/workspace/tmp/qemu/gomodcache\"",
 		"export GOFLAGS=\"-buildvcs=false\"", "export CGO_ENABLED=\"0\"",
-		"export HOME=\"/root\"", "export TMPDIR=\"/tmp\"",
-		"{ git config --global --add safe.directory '*' 2>/dev/null || true; }",
-		guestPatchedTree,
-		"mkdir -p /workspace/tmp/evidence", "mount -t tmpfs tmpfs /workspace/tmp/evidence",
-		guestRunParentSetup(guestRunJobParent),
-	)
-	return strings.Join(parts, " && "), nil
+	}
 }

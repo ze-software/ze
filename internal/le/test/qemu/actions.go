@@ -44,6 +44,9 @@ const (
 	keywordKernel   = "kernel"
 	keywordPackages = "packages"
 	keywordTimeout  = "timeout"
+	// keywordWithoutGo is the switch of `test qemu run` for a command that
+	// compiles nothing (RunOptions.WithoutGo).
+	keywordWithoutGo = "without-go"
 )
 
 // valueDuration is the value placeholder every timeout keyword shows in help.
@@ -472,6 +475,7 @@ var runParameters = []leaction.Parameter{
 	{Keyword: keywordTimeout, Kind: leaction.KindDuration, Help: helpGuestTimeout, Value: valueDuration, Requirement: leaction.Optional},
 	{Keyword: keywordKernel, Kind: leaction.KindPath, Help: "the kernel image to boot instead of the default", Value: "path", Requirement: leaction.Optional},
 	{Keyword: "keep-alive", Kind: leaction.KindSwitch, Help: "leave the guest running after the command"},
+	{Keyword: keywordWithoutGo, Kind: leaction.KindSwitch, Help: "install no Go in the guest: the command compiles nothing"},
 }
 
 // dockerLabParameters are the keywords `test qemu docker-lab` takes. The action

@@ -26,8 +26,12 @@ import (
 type PhaseResult struct {
 	Name    string   `json:"name"`
 	Command []string `json:"command,omitempty"`
-	Code    int      `json:"code"`
-	Skipped bool     `json:"skipped,omitempty"`
+	// Batches are the children of a phase that runs its population in more than
+	// one, in the order they ran. Command is then empty, and Code is the first
+	// red batch's code.
+	Batches []PhaseBatch `json:"batches,omitempty"`
+	Code    int          `json:"code"`
+	Skipped bool         `json:"skipped,omitempty"`
 	// Reason says why the phase did not run, or why its verdict is what it is.
 	Reason string `json:"reason,omitempty"`
 	// Namespace names the network namespace a functional suite ran in. It is
@@ -45,6 +49,25 @@ type PhaseResult struct {
 	Tests   int                     `json:"tests"`
 	Counted bool                    `json:"counted,omitempty"`
 	Stress  *teststressrepro.Report `json:"stress,omitempty"`
+}
+
+// PhaseBatch is one child of a phase that runs its population in batches.
+type PhaseBatch struct {
+	Command []string `json:"command"`
+	Code    int      `json:"code"`
+	// FailedPackages names, as go test patterns, every package of a red batch
+	// that did not pass (packageVerdicts.failed). It is empty for a green one.
+	FailedPackages []string `json:"failed-packages,omitempty"`
+}
+
+// failedPackages names every package that did not pass, across the batches, in
+// the order they ran.
+func (p PhaseResult) failedPackages() []string {
+	var failed []string
+	for _, batch := range p.Batches {
+		failed = append(failed, batch.FailedPackages...)
+	}
+	return failed
 }
 
 // AllTestsReport is the whole answer of one run.
@@ -148,6 +171,11 @@ func (r AllTestsReport) Text() string {
 	}
 	if len(r.Failed) > 0 {
 		tb.Str("FAILED: ").Join(r.Failed, ", ").Byte('\n')
+	}
+	for _, phase := range r.Phases {
+		if failed := phase.failedPackages(); len(failed) > 0 {
+			tb.Str("FAILED PACKAGES in ").Str(phase.Name).Str(": ").Join(failed, ", ").Byte('\n')
+		}
 	}
 	if len(unreached) == 0 && len(r.Failed) == 0 {
 		tb.Str("ALL PHASES PASSED\n")

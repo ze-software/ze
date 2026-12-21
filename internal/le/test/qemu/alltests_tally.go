@@ -1,6 +1,7 @@
 // Design: docs/architecture/testing/qemu-integration.md -- what the VM proves
 // Related: alltests.go -- the run whose suite children this reads
 // Related: alltests_report.go -- where the count is carried
+// Related: alltests_unit.go -- packageVerdicts, which reads `go test` lines through boundedLines
 //
 // alltests_tally.go reads the number of tests a functional suite EXECUTED out
 // of the suite's own output.
@@ -41,6 +42,38 @@ const (
 	tallyFail = "fail"
 )
 
+// boundedLines assembles the lines of a child's output, whatever pieces the
+// pipe delivers them in, and holds at most tallyLineMax bytes of one. It is NOT
+// safe for concurrent use.
+type boundedLines struct {
+	line []byte
+	// over says the line being assembled passed tallyLineMax and is discarded
+	// to its newline.
+	over bool
+}
+
+// feed hands read each line p completes, without its newline. A discarded line
+// is handed over empty.
+func (l *boundedLines) feed(p []byte, read func(line string)) {
+	for _, b := range p {
+		if b == '\n' {
+			read(string(l.line))
+			l.line = l.line[:0]
+			l.over = false
+			continue
+		}
+		if l.over {
+			continue
+		}
+		if len(l.line) == tallyLineMax {
+			l.over = true
+			l.line = l.line[:0]
+			continue
+		}
+		l.line = append(l.line, b)
+	}
+}
+
 // suiteTally counts the tests one functional suite executed, by reading the
 // runner's summary line out of a copy of its stdout.
 //
@@ -49,10 +82,7 @@ const (
 // written by one goroutine, the one copying the child's output, and read after
 // the child exits. It is NOT safe for concurrent use.
 type suiteTally struct {
-	line []byte
-	// over says the line being assembled passed tallyLineMax and is discarded
-	// to its newline.
-	over bool
+	boundedLines
 	// Seen says a summary line was read. Without it the suite executed no test
 	// and skipped none, which is not a pass.
 	Seen bool
@@ -68,23 +98,7 @@ type suiteTally struct {
 
 // Write assembles lines and reads the summary out of each completed one.
 func (t *suiteTally) Write(p []byte) (int, error) {
-	for _, b := range p {
-		if b == '\n' {
-			t.read(string(t.line))
-			t.line = t.line[:0]
-			t.over = false
-			continue
-		}
-		if t.over {
-			continue
-		}
-		if len(t.line) == tallyLineMax {
-			t.over = true
-			t.line = t.line[:0]
-			continue
-		}
-		t.line = append(t.line, b)
-	}
+	t.feed(p, t.read)
 	return len(p), nil
 }
 

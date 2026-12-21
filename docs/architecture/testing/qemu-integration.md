@@ -165,7 +165,26 @@ is refused. Both groups keep their verify-workflow run.
 
 The phase compiled `./...` until 2026-12-18. That filled the guest's `/tmp`,
 and about 800 packages then reported `[build failed]`.
-<!-- source: internal/le/test/qemu/alltests_unit.go -- guestUnitPackages, hostTestPackages, allTestsRun.unitPhase -->
+
+The phase runs its packages in batches of at most seven (`unitBatchSize`), one
+`go test` per batch. The go command keeps every archive it compiles in its work
+directory until it exits, and a linked test binary until its test has run. That
+directory is on `/tmp`, a tmpfs of half the guest's memory. On 2026-12-21 one
+command took all 40 packages in an 8 GiB guest: 14 finished, then links and
+compiles failed with `no space left on device` and 11 packages reported
+`[build failed]`. Seven is half of the 14 that fitted. The exit of a batch frees
+its work directory, and the next batch reads the archives already compiled from
+`GOCACHE`.
+
+A red batch does not stop the later ones, and the phase is red when any batch
+is. The summary prints `FAILED PACKAGES in <phase>:` with each package of a red
+batch that did not answer `ok`, so a package the go command never reached is
+named too. The report's JSON holds each batch's command, code and failed
+packages under `batches`.
+<!-- source: internal/le/test/qemu/alltests_unit.go -- unitBatchSize, allTestsRun.unitPhase, packageVerdicts.failed -->
+<!-- source: internal/le/test/qemu/alltests_report.go -- PhaseBatch, AllTestsReport.Text -->
+<!-- test: internal/le/test/qemu/alltests_unit_test.go -- TestTheUnitPhaseRunsEachPackageOnceInBatches, TestARedUnitBatchStopsNothingAndNamesItsPackages, TestARedUnitBatchWithNoFailedPackageNamesTheBatch -->
+<!-- source: internal/le/test/qemu/alltests_unit.go -- guestUnitPackages, hostTestPackages -->
 <!-- source: internal/le/test/buildtag/buildtag.go -- TestFiles, fileConstraint -->
 <!-- test: internal/le/test/qemu/alltests_unit_test.go -- TestGuestUnitPackagesFollowTheRule, TestGuestUnitPackagesAreTheOnesTheGuestAddsTo -->
 
@@ -846,6 +865,27 @@ This shell contract does not attribute the historical cache-symlink xattr
 unconfirmed cause.
 <!-- source: internal/le/test/qemu/run.go -- setupCommand, virtfsArgs, cacheShare -->
 
+The `timeout` of `./le test qemu run` covers the whole setup command as well as
+the caller's command: the package install, the Go download and unpack, the
+patched-tree generator and the YANG generation. A command that only runs a binary
+built on the host adds the `without-go` switch, and the setup then installs no Go
+and runs neither generator. `without-go` is refused beside `keep-alive`, whose
+login profile selects the Go toolchain.
+
+The LDP and IS-IS labs of `qemu-nightly.yml` use it. The job builds each
+package's test binary into `tmp/qemu/linux-amd64/` before the guest boots, and the
+guest runs that file from the package's directory. Before that, the guest
+compiled the test inside the lab's limit, and on 2026-12-21 the LDP lab reached
+its 2m30s before its test answered. The VRRP lab keeps the Go install: its guest
+`le` is built on the host, but `buildGuestZe` compiles the `ze` under test in the
+guest.
+<!-- source: internal/le/test/qemu/run.go -- RunOptions.WithoutGo, parseRunArguments, setupCommand, guestGoInstall -->
+<!-- source: internal/le/test/qemu/run_guestcommand.go -- Run.runGuestCommand -->
+<!-- source: internal/le/test/qemu/guest_linux.go -- buildGuestZe -->
+<!-- source: .github/workflows/qemu-nightly.yml -- protocol-labs -->
+<!-- test: internal/le/test/qemu/run_test.go -- TestRunWithoutGoInstallsNoGoInTheGuest, TestRunWithoutGoKeyword -->
+<!-- test: internal/le/workflowcheck/qemu_protocol_labs_test.go -- TestQEMUNightlyFRRLabsRunATestBuiltOnTheHost -->
+
 With a `kernel`, the command line `Run.qemuArgs` appends names the serial
 console of the machine, `ttyS0` on amd64 and `ttyAMA0` on arm64. Alpine's
 init spawns the login getty on that device, so a wrong name boots a guest
@@ -1246,7 +1286,9 @@ whole `test qemu all`. A whole run therefore names a Go tree the guest can read
 and a cache on the share. The nightly copies the patched tree with `cp -RL` into
 `tmp/qemu/_guest-go`, whose `_` keeps it out of every `./...` pattern, and
 assigns `PATH` with that tree's `bin` first, `GOROOT`, `GOTOOLCHAIN=local`,
-`GOCACHE` and `GOMODCACHE` in its command. `PATH` is what makes it work: le and
+`GOCACHE` and `GOMODCACHE` in its command. Each `le` start in the guest finds that
+the copy already carries every patch and answers it, building no tree of its own
+(`docs/contributing/patching-the-standard-library.md`, the generator's step 3). `PATH` is what makes it work: le and
 the phases find `go` through `exec.LookPath`, and `sudo` reset the variable, so the
 command's own shell expands the assignment. A selected `.ci` compiles nothing and needs none of this. A test that shells out
 to a tool the image lacks (the image ships `ip`, `nft`, `setcap`, `getcap`, sudo,
@@ -2098,7 +2140,7 @@ The guest is an Alpine live system with no systemd. It provides:
 | PTY pairs | Yes | `/dev/ptmx` |
 | Network namespaces | Yes | `ip netns` |
 | nftables | Yes | Installed through the `packages` keyword of `./le test qemu run` |
-| Go toolchain | Yes | Downloaded and cached under `tmp/qemu/` |
+| Go toolchain | Yes | Downloaded and cached under `tmp/qemu/`; absent under `without-go` |
 | Repository | Yes | Mounted read-write over virtio-9p at `/workspace` |
 | Kernel modules | **No** | See below |
 | systemd | **No** | Alpine uses OpenRC, or the test skips |

@@ -52,7 +52,7 @@ type RunPlan struct {
 	AlpineVersion         string   `json:"alpine-version"`
 	AlpineMinor           string   `json:"alpine-minor"`
 	AlpineArch            string   `json:"alpine-arch"`
-	GoVersion             string   `json:"go-version"`
+	GoVersion             string   `json:"go-version,omitempty"`
 	QEMUBinary            string   `json:"qemu-binary"`
 	ISO                   string   `json:"iso"`
 	Kernel                string   `json:"kernel,omitempty"`
@@ -64,6 +64,7 @@ type RunPlan struct {
 	Command               string   `json:"command,omitempty"`
 	Packages              []string `json:"packages,omitempty"`
 	KeepAlive             bool     `json:"keep-alive"`
+	WithoutGo             bool     `json:"without-go"`
 	QEMUArgv              []string `json:"qemu-argv"`
 	BootstrapCommand      string   `json:"bootstrap-command"`
 	SetupCommand          string   `json:"setup-command"`

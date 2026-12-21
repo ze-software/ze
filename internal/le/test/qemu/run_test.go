@@ -474,6 +474,63 @@ func TestRunBuildsBootstrapSetupAndSSHCommands(t *testing.T) {
 	}
 }
 
+// VALIDATES: without-go leaves every Go step out of the guest's setup (the
+// release, its environment, the patched tree and the compiled YANG) and keeps
+// the rest: the packages, the checkout mount and the host slot.
+// PREVENTS: a command that only runs a binary built on the host spending its
+// timeout on a Go toolchain it never calls, which stopped the nightly's LDP lab
+// at 2m30s before its test answered (2026-12-21).
+func TestRunWithoutGoInstallsNoGoInTheGuest(t *testing.T) {
+	run := fixtureRun(t, ArchAMD64)
+	run.Options.Packages = []string{"frr"}
+	run.Options.WithoutGo = true
+	plan, err := run.Plan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.GoVersion != "" {
+		t.Errorf("the plan installs Go %q, want none", plan.GoVersion)
+	}
+	if !plan.WithoutGo {
+		t.Error("the plan does not say the guest has no Go")
+	}
+	for _, step := range []string{"go-dl", "/usr/local/go", "GOROOT", "GOCACHE", "stdpatch", "yang/glue"} {
+		if strings.Contains(plan.SetupCommand, step) {
+			t.Errorf("setup command still holds the Go step %q:\n%s", step, plan.SetupCommand)
+		}
+	}
+	for _, step := range []string{
+		"apk add --no-cache frr", "workspace /workspace && ", "cd /workspace",
+		"export HOME=\"/root\"", guestRunParentSetup(guestRunJobParent),
+	} {
+		if !strings.Contains(plan.SetupCommand, step) {
+			t.Errorf("setup command misses %q:\n%s", step, plan.SetupCommand)
+		}
+	}
+}
+
+// VALIDATES: without-go is read from the line, reaches the options, is spelled
+// back for the child a claimed slot re-executes, and is refused beside
+// keep-alive, whose login profile selects a Go toolchain.
+// PREVENTS: the claimed child installing Go because its line lost the switch.
+func TestRunWithoutGoKeyword(t *testing.T) {
+	args := leaction.Arguments{keywordCommand: {"true"}, keywordWithoutGo: {}}
+	options, err := parseRunArguments(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !options.WithoutGo {
+		t.Error("without-go did not reach the run options")
+	}
+	want := []string{"le", "test", "qemu", "run", keywordCommand, "true", keywordWithoutGo}
+	if got := runArgv(args); !slices.Equal(got, want) {
+		t.Errorf("runArgv answered %q, want %q", got, want)
+	}
+	if _, err := parseRunArguments(leaction.Arguments{"keep-alive": {}, keywordWithoutGo: {}}); err == nil {
+		t.Error("without-go was accepted beside keep-alive")
+	}
+}
+
 // VALIDATES: the guest kernel assertion is an explicit proof failure and uses
 // one SSH command carrying the expected version.
 // PREVENTS: a stock Alpine kernel producing a successful or operating verdict.
