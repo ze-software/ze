@@ -11,6 +11,10 @@ module ze-l2tp-api {
          for operator-initiated teardown. RFC 2661 supplies the
          field semantics (tunnel/session state, AVP values).";
 
+    revision 2026-12-21 {
+        description "l2tp-health sorts by echo loss and answers loss-ratio.";
+    }
+
     revision 2026-10-21 {
         description "Declare l2tp-health, moved from ze-cli-show-api.";
     }
@@ -234,8 +238,12 @@ no echo data is refused with 'no echo data'.";
             leaf echo {
                 type string;
                 description "The keys are login, last-rtt-ms and bucket-state. echo-interval is
-present when a positive echo interval is set. loss-ratio is present only when
-the bucket has a positive expected echo count; a computed zero remains present.";
+present when a positive echo interval is set. loss-ratio is the share of the
+echoes sent in the current bucket at least one interval ago that got no answer,
+and a loss of zero is shown. After a reconnect later than the end of that bucket,
+it counts the echoes sent since instead. loss-ratio is absent when there is no
+such echo, when the interval is longer than a bucket, and when the peer rejects
+Echo-Request.";
                 ze:help "JSON object with echo state.";
             }
         }
@@ -578,10 +586,11 @@ or Ze supplied one, result-code.";
     // show l2tp health (ze-l2tp:show-health) points at this rpc from
     // ze-l2tp-cmd; the handler is show_health.go.
     rpc l2tp-health {
-        description "The rows are sorted by average round-trip time, highest first.
+        description "The rows are sorted by echo loss, worst first.
 Each row carries the login, the last state, the echo count, the average
-round-trip time in milliseconds and the bucket count. The degraded key counts
-the logins whose last state is not established.";
+round-trip time in milliseconds and the bucket count, and loss-ratio when the
+loss is known. A login whose loss is unknown comes last. The degraded key
+counts the logins whose last state is not established.";
         ze:help "Show L2TP session health sorted by echo loss.";
     }
 }

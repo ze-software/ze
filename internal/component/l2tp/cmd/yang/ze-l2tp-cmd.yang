@@ -12,6 +12,10 @@ module ze-l2tp-cmd {
          Adds 'show l2tp' commands for inspection, 'clear l2tp' commands
          for teardown, and 'request l2tp' operator actions.";
 
+    revision 2026-12-21 {
+        description "show l2tp health answers the echo loss of each login and sorts by it.";
+    }
+
     revision 2026-12-12 {
         description "clear l2tp tunnel id, clear l2tp session id, user and address declare the
                      words their handlers read (the ID, user name or address, the session
@@ -114,8 +118,11 @@ sessions. Pipe to '| statistics' for aggregate L2TP protocol counters.";
                 ze:command "ze-l2tp:show-health";
                 ze:rpc "ze-l2tp-api:l2tp-health";
                 description "Sorts sessions by echo loss ratio (worst first). Shows
-subscriber login, session state, echo count, average RTT, and CQM bucket count.
-Reports how many sessions are degraded.";
+subscriber login, session state, loss ratio, echo count, average RTT, and CQM
+bucket count. The loss counts the echoes due so far in the current 100-second
+bucket, or since the login reconnected when that bucket had already ended. A
+login with none due yet, or whose peer rejects Echo-Request, has no loss ratio
+and comes last. Reports how many sessions are degraded.";
                 ze:help "Find your worst L2TP sessions at a glance.";
             }
 

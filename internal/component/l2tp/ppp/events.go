@@ -302,6 +302,22 @@ type EventEchoRTT struct {
 
 func (EventEchoRTT) isPPPEvent() {}
 
+// EventEchoUnsupported is emitted when Ze stops its LCP echo probes because the
+// peer Code-Rejected Echo-Request, a Code the peer does not implement. No
+// EventEchoRTT follows it, and it comes again after each LCP renegotiation of
+// the session. The L2TP reactor tells the CQM observer, which then does not
+// count the answers that never come as loss.
+type EventEchoUnsupported struct {
+	Birth        subscriberid.L2TPBirth `json:",omitzero"`
+	SubscriberID string                 `json:",omitempty"`
+	// Control identifies this exact admitted worker; numeric fields are labels.
+	Control   SessionControl
+	TunnelID  uint16
+	SessionID uint16
+}
+
+func (EventEchoUnsupported) isPPPEvent() {}
+
 // EventSessionRejected is emitted when a StartSession is refused
 // before any per-session goroutine starts. The refusal reasons are
 // transport bugs or StartSession hygiene problems: missing ownership or
@@ -384,6 +400,11 @@ func (session *pppSession) bindEventControl(event Event) Event {
 		value.Control = session.control
 		return value
 	case EventEchoRTT:
+		value.Birth = session.l2tpBirth
+		value.SubscriberID = session.subscriberID
+		value.Control = session.control
+		return value
+	case EventEchoUnsupported:
 		value.Birth = session.l2tpBirth
 		value.SubscriberID = session.subscriberID
 		value.Control = session.control

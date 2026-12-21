@@ -417,6 +417,7 @@ func (s *pppSession) run(start *StartSession) {
 				// later Opened edge, where this arm stops it again.
 				echoTicker.Stop()
 				echoTickerC = nil
+				s.sendEvent(EventEchoUnsupported{TunnelID: s.tunnelID, SessionID: s.sessionID})
 				continue
 			}
 			s.mu.Lock()

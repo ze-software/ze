@@ -367,6 +367,10 @@ func (r *l2tpReactor) handlePPPEvent(ev ppp.Event) {
 		r.handleEchoRTT(echoRTT)
 		return
 	}
+	if unsupported, ok := ev.(ppp.EventEchoUnsupported); ok {
+		r.handleEchoUnsupported(unsupported)
+		return
+	}
 
 	// spec-l2tp-7 Phase 6: EventSessionIPAssigned drives the route
 	// observer. Handled before the teardown switch so it does not
@@ -849,6 +853,7 @@ func (r *l2tpReactor) handleSessionUp(ev ppp.EventSessionUp) {
 	}
 	sess.interfaceMTU = ev.MTU
 	ifaceName := sess.pppInterface
+	username := sess.username
 	birth := sess.Birth()
 	subscriberID := sess.SubscriberID()
 	if ifaceName == "" {
@@ -881,6 +886,8 @@ func (r *l2tpReactor) handleSessionUp(ev ppp.EventSessionUp) {
 		}); err != nil {
 			r.logger.Warn("l2tp: session-up emit failed", "error", err)
 		}
+		// PPP starts its echo ticker right after it published session-up.
+		r.observer.startEchoes(r.params.Generation, birth, username)
 	})
 
 	// RFC 2865 Section 5.27/5.28: start RADIUS-driven timeouts.
@@ -907,7 +914,10 @@ func (r *l2tpReactor) handleSessionParamsChanged(ev ppp.EventSessionParamsChange
 	}
 	sess.interfaceMTU = ev.MTU
 	ifaceName := sess.pppInterface
+	username := sess.username
 	r.tunnelsMu.Unlock()
+	// PPP starts its echo ticker again right after it published this event.
+	r.observer.startEchoes(r.params.Generation, ev.Birth, username)
 	r.logger.Info("l2tp: PPP session renegotiated",
 		reportFieldTunnelID, ev.TunnelID,
 		reportFieldSessionID, ev.SessionID,
@@ -953,6 +963,24 @@ func (r *l2tpReactor) handleEchoRTT(ev ppp.EventEchoRTT) {
 	}); err != nil {
 		r.logger.Warn("l2tp: echo-rtt emit failed", "error", err)
 	}
+}
+
+// handleEchoUnsupported tells the CQM observer that PPP sends this peer no
+// echo, so the answers that never come are no loss.
+func (r *l2tpReactor) handleEchoUnsupported(ev ppp.EventEchoUnsupported) {
+	r.tunnelsMu.Lock()
+	_, sess := r.pppSessionLocked("echo-unsupported", ev.TunnelID, ev.SessionID, ev.Control, ev.Birth, ev.SubscriberID)
+	if sess == nil {
+		r.tunnelsMu.Unlock()
+		return
+	}
+	if !ev.Control.Active() {
+		r.tunnelsMu.Unlock()
+		return
+	}
+	username := sess.username
+	r.tunnelsMu.Unlock()
+	r.observer.refuseEchoes(r.params.Generation, ev.Birth, username)
 }
 
 // handleKernelError processes a setup failure reported by the kernel

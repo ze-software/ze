@@ -1,6 +1,7 @@
 // Design: docs/architecture/l2tp/l2tp-9-observer.md -- observer, event ring, ring pool
 // Related: cqm.go -- CQM bucket types and sample ring
 // Related: events/events.go -- typed event handles subscribed by observer
+// Related: observer_loss.go -- the echo loss of the current bucket
 
 package l2tp
 
@@ -176,6 +177,16 @@ type lruEntry struct {
 	state        BucketState
 	contributor  subscriberid.L2TPBirth
 	downConsumed bool
+	// echoFrom is when the contributor began to send echoes, zero while it
+	// sends none. echoesBefore counts the echoes of the current bucket that were
+	// due when an earlier run of echoes stopped. echoRefused stays set for as
+	// long as the contributor is one whose peer implements no Echo-Request.
+	// echoesLate is set when a run began after the current bucket ended: both
+	// counts then hold the echoes sent since, and no answer closed the bucket.
+	echoFrom     time.Time
+	echoesBefore uint64
+	echoesLate   bool
+	echoRefused  bool
 	series       cqmSeriesLease
 	metrics      *l2tpMetrics
 	prev         *lruEntry
@@ -333,13 +344,16 @@ type LoginSummary struct {
 	LastState   string
 	EchoCount   uint64
 	AvgRTT      time.Duration
+	// LossRatio is the echo loss of the current bucket, as in LoginEchoState.
+	LossRatio *float64
 }
 
-// LoginSummaries returns a summary of every tracked login.
+// LoginSummaries returns a summary of every tracked login, sorted by login.
 func (o *Observer) LoginSummaries() []LoginSummary {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
+	now := time.Now()
 	out := make([]LoginSummary, 0, len(o.logins))
 	for login, entry := range o.logins {
 		s := LoginSummary{
@@ -348,6 +362,7 @@ func (o *Observer) LoginSummaries() []LoginSummary {
 			LastState:   entry.current.State.String(),
 			EchoCount:   entry.current.EchoCount,
 			AvgRTT:      entry.current.AvgRTT(),
+			LossRatio:   o.lossLocked(entry, now),
 		}
 		out = append(out, s)
 	}
@@ -367,8 +382,11 @@ func (o *Observer) LoginSummaries() []LoginSummary {
 type LoginEchoState struct {
 	Login   string
 	LastRTT time.Duration
-	// LossRatio is nil when the original interval yields no expected echoes.
-	// A computed zero remains present and must not be treated as unavailable.
+	// LossRatio is the share of the echoes due so far in the current bucket that
+	// did not arrive, or in the time since a session that came up after that
+	// bucket ended. It is nil when none is due yet, when the interval is longer
+	// than a bucket, and when the peer implements no Echo-Request. A computed
+	// zero remains present and must not be treated as unavailable.
 	LossRatio    *float64
 	EchoInterval time.Duration
 	BucketState  string
@@ -388,20 +406,10 @@ func (o *Observer) EchoState(login string) *LoginEchoState {
 		Login:        login,
 		EchoInterval: o.echoInterval,
 		BucketState:  entry.current.State.String(),
+		LossRatio:    o.lossLocked(entry, time.Now()),
 	}
 	if entry.current.EchoCount > 0 {
 		state.LastRTT = entry.current.AvgRTT()
-	}
-	if o.expectedEchoesPerBucket > 0 {
-		received := float64(entry.current.EchoCount)
-		expected := float64(o.expectedEchoesPerBucket)
-		if expected > 0 {
-			loss := 1.0 - (received / expected)
-			if loss < 0 {
-				loss = 0
-			}
-			state.LossRatio = &loss
-		}
 	}
 	return state
 }
@@ -441,8 +449,11 @@ func (o *Observer) Stop() {
 	o.admission = observerClosed
 	unsubs := o.unsubs
 	o.unsubs = nil
+	// No echo is counted from here on, so none is due either.
+	stopped := time.Now()
 	for _, entry := range o.logins {
 		entry.series.Release()
+		o.stopEchoesLocked(entry, stopped)
 	}
 	o.mu.Unlock()
 	for _, fn := range unsubs {
@@ -545,6 +556,8 @@ func (o *Observer) maybeCloseBucket(entry *lruEntry, now time.Time) {
 			Start: entry.current.Start.Add(BucketInterval),
 			State: entry.state,
 		}
+		entry.echoesBefore = 0
+		entry.echoesLate = false
 	}
 	if now.Sub(entry.current.Start) >= BucketInterval {
 		skip := now.Sub(entry.current.Start) / BucketInterval

@@ -39,7 +39,7 @@ type pppDriverIface interface {
 // expected to treat this assertion as a checklist: the length MUST
 // equal the number of ppp.Event cases handled in handlePPPEvent. When
 // spec-6b adds EventAuthRequest etc., bump the length AND add a case.
-var _ = [7]ppp.Event{
+var _ = [8]ppp.Event{
 	ppp.EventLCPUp{},
 	ppp.EventLCPDown{},
 	ppp.EventSessionUp{},
@@ -47,6 +47,7 @@ var _ = [7]ppp.Event{
 	ppp.EventSessionDown{},
 	ppp.EventSessionRejected{},
 	ppp.EventEchoRTT{},
+	ppp.EventEchoUnsupported{},
 }
 
 // peerKey uniquely identifies a tunnel during SCCRQ retransmit dedup.

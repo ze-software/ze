@@ -492,6 +492,8 @@ func (s *Subsystem) handlePPPEvent(ev ppp.Event) {
 		// PPPoE keeps no CQM state: only the L2TP reactor relays echo
 		// round-trip times. One arrives per LCP Echo-Reply, so it must
 		// never reach the defect arm below.
+	case ppp.EventEchoUnsupported:
+		// PPPoE counts no echo loss, so it has nothing to correct.
 	default:
 		s.reportUnhandledPPPEvent(ev)
 	}

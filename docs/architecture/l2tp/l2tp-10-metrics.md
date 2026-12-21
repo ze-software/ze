@@ -31,7 +31,9 @@ finalized bucket. The key remains the username.
 
 Expected and received echo counts retain their complete 64-bit values through
 the loss calculation. A short positive sampling interval does not narrow the
-expected count before computing the ratio.
+expected count before computing the ratio. The gauge expects the echoes of the
+whole bucket. `show l2tp echo` and `show l2tp health` use the same computation
+over the echoes due so far ([l2tp-9-observer.md](l2tp-9-observer.md)).
 
 **Quality series belong to their original physical registration.** When the
 metrics registry already exists at `Start`, startup binds metrics before

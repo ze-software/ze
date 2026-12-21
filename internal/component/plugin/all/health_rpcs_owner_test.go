@@ -29,7 +29,7 @@ var healthRPCOwners = []healthRPCOwner{
 		module:      "ze-l2tp-api",
 		rpc:         "l2tp-health",
 		help:        "Show L2TP session health sorted by echo loss.",
-		description: "The rows are sorted by average round-trip time, highest first.",
+		description: "The rows are sorted by echo loss, worst first.",
 	},
 }
 

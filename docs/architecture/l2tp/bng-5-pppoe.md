@@ -241,7 +241,8 @@ withdraw that family's routes. No PADT is sent. The next
 
 **Every `ppp.Event` type has a case.** `EventEchoRTT`, which only the L2TP
 reactor relays for CQM, has an explicit no-op case, because one arrives per
-LCP Echo-Reply. Any other type the switch does not name reaches the default
+LCP Echo-Reply. So has `EventEchoUnsupported`, which corrects an echo loss that
+PPPoE does not count. Any other type the switch does not name reaches the default
 arm, `reportUnhandledPPPEvent`: a Warn with `CodeDoctorInternalDefect`, its
 fix and the Go type, beside the matching runtime doctor finding. Only a Ze
 defect produces one: the sealed event set gained a type this switch lacks.

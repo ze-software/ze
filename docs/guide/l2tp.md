@@ -358,6 +358,7 @@ datagram whose message type is not SCCRQ keeps its silent drop.
 | `show l2tp session traffic` | Traffic for the current inventory, retaining an error row if an original ended |
 | `show l2tp observer [tunnel-id <tid>] [listener <name-or-endpoint>] \| limit id <id>` | The captured original's event history |
 | `show l2tp \| statistics` | Protocol counters (tunnel/session counts, per-message stats) |
+| `show l2tp health` | One row for each login with `last-state`, `loss-ratio`, `echo-count`, `avg-rtt-ms` and `bucket-count`, highest echo loss first. A login whose loss is not known yet has no `loss-ratio` and comes last. `degraded` counts the logins that are not `established`. Refused when CQM is off <!-- source: internal/component/l2tp/show_health.go -- handleShowL2TPHealth --> |
 | `show l2tp listeners` | Bound UDP endpoints |
 | `show l2tp config` | Effective runtime config, including `mru` and `authentication-allow`; `shared-secret` redacted to `<set>`/`<unset>` |
 
@@ -1827,9 +1828,29 @@ LCP echo interval used for sampling. An invalid or
 non-positive value logs a warning and falls back to `1s`.
 The echo state reports the exact accepted interval, including values that do
 not divide a 100-second bucket or are longer than one bucket.
-Loss ratio appears only when the bucket has a positive expected echo count.
-An interval longer than one bucket leaves loss unavailable; a computed zero
-remains present in the echo state.
+The loss ratio of `show l2tp echo` and `show l2tp health` is the share of the
+echoes that got no answer, among those sent in the current bucket at least one
+interval ago. Ze sends the first echo one interval after the session is up, with
+every enabled address family negotiated. A measured loss of zero is shown. The
+loss ratio is absent, because the loss is not known:
+
+- during about the first two intervals of a session, and of each bucket
+- always, when the interval is longer than one bucket
+- when the subscriber's equipment Code-Rejects Echo-Request, because Ze then
+  sends it no more echoes
+- when two sessions share one login and the newer one ends, from the next bucket
+  on, for as long as the older one stays up
+
+A login that goes silent keeps the loss of its current bucket after that bucket
+ends, until an echo is answered again or the login reconnects. With a long
+interval this matters: at `30s`, a login that goes silent near the end of a
+bucket can show no loss for about two minutes, until Ze ends the session for its
+unanswered echoes.
+
+When a login reconnects after its bucket ended, the loss covers only the echoes
+sent since. It is `1` once the first one stays unanswered, and it stays `1`
+through later redials until an echo is answered. Until then `echo-count` and
+`avg-rtt-ms` still describe the old bucket.
 
 <!-- source: internal/component/l2tp/observer.go -->
 <!-- source: internal/component/l2tp/subsystem.go -- cqmEchoInterval -->

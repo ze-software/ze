@@ -67,11 +67,72 @@ echoes in a 100-second bucket. Summaries retain the complete bucket count.
 The observer retains its original positive sampling interval separately from
 the expected echo count. EchoState reports that exact interval even when it
 does not divide 100 seconds or exceeds the bucket duration. Non-positive direct
-observer intervals remain disabled; expected counts and loss still use the
-existing whole-echo count for each bucket.
-A live loss ratio is available only when that expected count is positive.
-The echo view keeps an unavailable ratio separate from a computed zero, while
-still reporting the exact positive interval when it exceeds one bucket.
+observer intervals remain disabled.
+
+**A loss counts the echoes due so far.** `echoLoss` is the one computation:
+the missing echoes over the due ones, or unknown when none was due. What is due
+depends on who asks:
+
+| Reader | Echoes due |
+|--------|------------|
+| The Prometheus loss gauge, when a bucket closes | Those of the whole 100-second bucket |
+| `show l2tp echo` and `show l2tp health`, at any moment | Those PPP sent in the current bucket at least one interval ago, or since a later reconnect (below) |
+
+The second row is why a healthy login reads zero ten seconds into its bucket.
+Measured against the whole bucket, it would read 90% loss. An echo has one
+interval to come back, so one still on its way is not counted lost.
+
+The live views count from the moment PPP starts its echo ticker, which is when
+the network phase completes. An address assignment is too early, because the
+other address family can still be negotiating. The reactor tells the observer
+directly at session-up, and again after an LCP renegotiation, where the ticker
+restarts. An answered echo starts the count too, for a login that was evicted
+while its session was up. The time with no session up, and the time after Stop,
+owes no echo. PPP sends none during a renegotiation either, and the live views do
+count the whole intervals one lasts, less the last, as loss. The gauge knows none
+of this: it counts a gap between two sessions as loss.
+
+The loss is unknown in four cases:
+
+- No echo is due yet, which is so for about two intervals after session-up and at
+  the start of each bucket.
+- The interval is longer than the bucket.
+- The peer Code-Rejected Echo-Request, after which PPP sends it none
+  (`ppp.EventEchoUnsupported`). This holds until another session takes the login
+  over.
+- Two live sessions share the login, and the selected contributor goes down. The
+  answers of the other session still close buckets, but only a contributor's
+  echoes are due. From the next bucket on, the loss is unknown for as long as the
+  other session stays up, or until a new session takes the login over.
+
+Both views keep an unknown loss apart from a computed zero: `loss-ratio` is absent
+from the answer, and `show l2tp health` puts the login after those whose loss is
+known.
+
+**A silent login keeps the loss of its last bucket until it reconnects.** Only an
+answered echo closes a bucket, and an echo that a session of the bucket sends
+after its end is not due in it. So a login that goes silent near the end of a
+bucket shows that bucket's loss until an echo is answered or PPP ends the session,
+about two minutes with a 30-second interval. Counting past the end would give a
+loss for echoes that the row's echo count and round-trip time do not cover, and a
+bucket with one answer that nothing closed would no longer read as the gauge will
+report it.
+
+**Echoes that start after the bucket ended have a loss of their own.** A login
+that reconnects, or renegotiates LCP, after its bucket's end has nothing left to
+measure in that bucket. The live views then set the bucket aside: the loss is
+unknown until one of the new echoes is due, and one after that, because an answer
+would have closed the bucket. The count goes on through the next sessions and
+the time between them, so a login that redials a dead line stays at the top of
+`show l2tp health`. The first answer closes the old bucket and ends it. The echo
+count and the round-trip time of the row stay those of the old bucket until then.
+<!-- test: internal/component/l2tp/observer_loss_reconnect_test.go TestEchoLossOfASilentReconnect -->
+<!-- test: internal/component/l2tp/observer_loss_reconnect_test.go TestEchoLossOfARedialLoop -->
+<!-- test: internal/component/l2tp/observer_loss_reconnect_test.go TestEchoLossOfAHealthyReconnect -->
+
+<!-- source: internal/component/l2tp/observer_loss.go -- echoLoss, startEchoes, refuseEchoes, echoesDue, lossLocked -->
+<!-- source: internal/component/l2tp/reactor_kernel.go -- handleSessionUp, handleSessionParamsChanged, handleEchoUnsupported -->
+<!-- source: internal/component/l2tp/show_health.go -- compareEchoLoss, handleShowL2TPHealth -->
 
 The observer assigns bucket phases and event types locally, rather than reading
 their numbers from a peer. Their `String` methods name every declared value and

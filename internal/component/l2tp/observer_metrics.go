@@ -77,12 +77,8 @@ func (m *l2tpMetrics) observeCQMBucket(username string, bucket CQMBucket, expect
 	if bucket.EchoCount > 0 {
 		m.lcpEchoRTTSecs.With(username).Observe(bucket.AvgRTT().Seconds())
 	}
-	if expectedEchoes > 0 {
-		var lost uint64
-		if bucket.EchoCount < expectedEchoes {
-			lost = expectedEchoes - bucket.EchoCount
-		}
-		m.lcpEchoLossRatio.With(username).Set(float64(lost) / float64(expectedEchoes))
+	if loss, known := echoLoss(bucket.EchoCount, expectedEchoes); known {
+		m.lcpEchoLossRatio.With(username).Set(loss)
 	}
 	m.bucketState.With(username).Set(float64(bucket.State))
 }

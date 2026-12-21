@@ -122,6 +122,7 @@ func (o *Observer) observeEvent(generation l2tpevents.ObservationGeneration, ev 
 			}
 		}
 		entry.downConsumed = true
+		o.stopEchoesLocked(entry, ev.Timestamp)
 		entry.state = BucketStateDown
 		entry.current.State = BucketStateDown
 		return nil
@@ -141,6 +142,12 @@ func (o *Observer) observeEvent(generation l2tpevents.ObservationGeneration, ev 
 		if err != nil {
 			return err
 		}
+		if entry.contributor != ev.Birth {
+			// This session sends no echo until its network phase completes
+			// (startEchoes), and its peer can answer what the last one refused.
+			o.stopEchoesLocked(entry, ev.Timestamp)
+			entry.echoRefused = false
+		}
 		entry.contributor = ev.Birth
 		entry.downConsumed = false
 		entry.state = BucketStateEstablished
@@ -155,6 +162,13 @@ func (o *Observer) observeEvent(generation l2tpevents.ObservationGeneration, ev 
 		}
 		o.maybeCloseBucket(entry, ev.Timestamp)
 		entry.current.addEcho(ev.RTT)
+		if entry.echoFrom.IsZero() {
+			// An answer proves that PPP sends echoes. A login evicted after its
+			// session came up learns it here only.
+			if current, live := o.liveLoginLocked(generation, ev.Birth, login); live {
+				o.startEchoesLocked(current, ev.Timestamp)
+			}
+		}
 	}
 	return nil
 }
