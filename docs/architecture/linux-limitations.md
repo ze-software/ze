@@ -903,6 +903,99 @@ For a `library` entry, read the module in the module cache:
 
 <!-- source: internal/plugins/iface/netlink/rpf_linux.go -- ReplaceIPv6RPF -->
 
+### LL-IPV6-BOUND-SOURCE-OUTLIVES-ADDRESS
+
+- **Kind:** kernel
+- **Effect:** constrains design
+- **Status:** unverified
+- **Checked:** Linux 7.3, 2026-12-21
+- **Limitation:** A socket bound to an IPv6 address goes on sending from it
+  after the kernel has removed the address, an expired valid lifetime
+  included. A new socket can neither bind to the address nor be given it.
+- **Blocks:** meeting RFC4862-5.5.4-7 with the autoconfiguration settings Ze
+  writes alone.
+- **Evidence:** observed on Ze's 7.3 kernel; the source was read in Linux 7.3.4, the stable update of the 7.3 Ze
+  ships, and not at 7.3 itself. `net/ipv6/udp.c` `udpv6_sendmsg` copies the
+  bound source with no check that it is still local:
+  `if (ipv6_addr_any(&fl6->saddr) && !ipv6_addr_any(&np->saddr))` then
+  `fl6->saddr = np->saddr;`. `net/ipv6/ip6_output.c` `ip6_dst_lookup_tail`
+  selects a source only under `if (ipv6_addr_any(&fl6->saddr)) {`.
+  `net/ipv6/addrconf.c` `ipv6_del_addr` removes the address and its routes and
+  touches no socket.
+- **Alternatives:** closing the bound sockets when an address goes leaves a
+  window between the expiry and the close.
+- **Re-check:** read the three functions at tag `v7.3` to make this entry
+  verified, and at each new version; lifted if a send from a removed address
+  is refused.
+- **Ze meanwhile:** carries the gap, owned by
+  `plan/post-release/features/spec-iface-ipv6-expired-source-and-p2p-return.md`.
+  An nftables rule in the output hook that drops a packet whose source is no
+  local address would close it; it has to let the unspecified address and
+  transparent sockets through.
+
+<!-- source: internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go -- TestRFC4862ExpiredAddressAsSource -->
+
+### LL-IPV6-POINT-TO-POINT-RETURN
+
+- **Kind:** kernel
+- **Effect:** constrains design
+- **Status:** unverified
+- **Checked:** Linux 7.3, 2026-12-21
+- **Limitation:** A router forwards a packet that arrived on a point-to-point
+  link back onto it when the destination is another address of that link's
+  subnet, and sends no Destination Unreachable.
+- **Blocks:** meeting RFC7084-4.1-2 (RFC 4443 Section 3.1) with addresses and
+  routes alone, and with it RFC7084-4.1-1, which asks for all of RFC 4443.
+- **Evidence:** observed on Ze's 7.3 kernel; the source was read in Linux 7.3.4, the stable update of the 7.3 Ze
+  ships, and not at 7.3 itself. `net/ipv6/ip6_output.c` `ip6_forward` treats a
+  packet that leaves by the device it came in on as a reason to send a
+  Redirect, `if (IP6CB(skb)->iif == dev->ifindex &&` then
+  `ndisc_send_redirect(skb, target);`, and goes on to forward it. A search for
+  `IFF_POINTOPOINT` in that file, `net/ipv6/ip6_input.c` and
+  `net/ipv6/route.c` finds no line.
+- **Alternatives:** an unreachable route for the subnet would replace the
+  on-link route that carries the link's own traffic.
+- **Re-check:** read `ip6_forward` and repeat the search at tag `v7.3` to make
+  this entry verified, and at each new version; lifted if the packet is
+  refused with code 3.
+- **Ze meanwhile:** carries the gap, owned by
+  `plan/post-release/features/spec-iface-ipv6-expired-source-and-p2p-return.md`.
+  An nftables forward rule on each such link would close it. Which links count
+  needs a decision first: a WireGuard interface is point-to-point to the
+  kernel, and may relay between two peers of one subnet.
+
+<!-- source: internal/component/iface/rfc7084_wan_kernel_integration_linux_test.go -- TestRFC7084PointToPointLinkReturnsNothing -->
+
+### LL-IPV6-REDIRECT-ROUTE-MTU
+
+- **Kind:** kernel
+- **Effect:** constrains design
+- **Status:** unverified
+- **Checked:** Linux 7.3, 2026-12-21
+- **Limitation:** A host does not follow a Redirect for a destination whose
+  route has an MTU of its own. A Router Advertisement whose MTU option changes
+  the link MTU sets one on the router's default route.
+- **Blocks:** meeting RFC4861-8.3-3 on a link whose router advertises an MTU.
+- **Evidence:** the source was read in Linux 7.3.4, the stable update of the 7.3 Ze
+  ships, and not at 7.3 itself; Ze's 7.3 kernel sent to the
+  router after such a Redirect. `net/ipv6/ndisc.c` `ndisc_router_discovery` sets the
+  route's MTU: `fib6_metric_set(rt, RTAX_MTU, mtu);`. `net/ipv6/route.c`
+  `rt6_do_redirect` builds a route that inherits it, and
+  `rt6_insert_exception` refuses that route:
+  `if (dst_metric_raw(&nrt->dst, RTAX_MTU) >= fib6_mtu(res)) {` then
+  `err = -EINVAL;`.
+- **Alternatives:** `accept_ra_mtu` 0 keeps the MTU off the route and makes the
+  host ignore the MTU its router advertises.
+- **Re-check:** read the three functions at tag `v7.3` to make this entry
+  verified, and at each new version; lifted if the check skips a route a
+  Redirect made.
+- **Ze meanwhile:** carries the gap, owned by
+  `plan/post-release/features/spec-rfc4861-nd-proxy-and-ipsec-nd.md`. A patch in
+  `deploy/kernel/runtime/patches/` that exempts such a route from the check
+  would close it on the kernel Ze ships.
+
+<!-- source: internal/component/iface/rfc4861_nd_redirect_integration_linux_test.go -- TestRFC4861RedirectOnLinkAfterMTUOption -->
+
 ### LL-NETLINK-XFRM-DECODE
 
 - **Kind:** library
