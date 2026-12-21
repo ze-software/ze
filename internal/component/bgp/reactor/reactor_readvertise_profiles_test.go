@@ -14,7 +14,9 @@ import (
 	"encoding/binary"
 	"net"
 	"net/netip"
+	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -70,8 +72,10 @@ func (profileFlipListenerFactory) Listen(ctx context.Context, transport, address
 }
 
 // readvertiseCooldownClock wraps readvertiseTestClock and signals armed every
-// time Peer.waitReadvertiseCooldown arms its 1 s cooldown timer. Starts ahead
-// of real wall clock so net.Pipe SetWriteDeadline never spuriously expires.
+// time Peer.waitReadvertiseCooldown arms its 1 s cooldown timer, and for no
+// other timer. senderRecheck.run arms the same duration through the same
+// Peer.newReadvertiseTimer, so the clock tells the two apart by caller. Starts
+// ahead of real wall clock so net.Pipe SetWriteDeadline never spuriously expires.
 type readvertiseCooldownClock struct {
 	*readvertiseTestClock
 	armed chan struct{}
@@ -88,13 +92,35 @@ func newReadvertiseCooldownClock() *readvertiseCooldownClock {
 
 func (c *readvertiseCooldownClock) NewTimer(d time.Duration) clock.Timer {
 	timer := c.readvertiseTestClock.NewTimer(d)
-	if d == defaultReadvertiseCooldown {
+	if d == defaultReadvertiseCooldown && passCooldownArming() {
 		select {
 		case c.armed <- struct{}{}:
 		default:
 		}
 	}
 	return timer
+}
+
+// passCooldownArming reports whether the timer being armed on this stack is the
+// cooldown of a re-advertisement pass: Peer.newReadvertiseTimer called directly
+// by Peer.waitReadvertiseCooldown. The direct caller is what counts, because
+// waitReadvertiseCooldown also runs senderRecheck.run, whose own cooldown goes
+// through newReadvertiseTimer too. Inlined frames are included
+// (runtime.CallersFrames). A renamed function answers false for every timer, so
+// waitArmed then fails by name rather than letting the test advance early.
+func passCooldownArming() bool {
+	var pcs [16]uintptr
+	frames := runtime.CallersFrames(pcs[:runtime.Callers(2, pcs[:])])
+	for {
+		frame, more := frames.Next()
+		if !more {
+			return false
+		}
+		if strings.HasSuffix(frame.Function, ".(*Peer).newReadvertiseTimer") {
+			caller, _ := frames.Next()
+			return strings.HasSuffix(caller.Function, ".(*Peer).waitReadvertiseCooldown")
+		}
+	}
 }
 
 func (c *readvertiseCooldownClock) waitArmed(t *testing.T) {
