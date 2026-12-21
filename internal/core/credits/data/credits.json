@@ -1,6 +1,6 @@
 {
   "generated-by": "./le deps credits update",
-  "declaration-sha256": "5246260d6593c47e8e0e1d41448ab1453128e64f050e4d0120aab1788869c59e",
+  "declaration-sha256": "910dcf5c6eef0ad5373ee846cc632a2078edab7f43531e89ed1b441de06f46c6",
   "groups": [
     "Terminal, Web & SSH Interfaces",
     "Networking & Protocols",
@@ -1681,7 +1681,7 @@
       "group": "Linux Kernel Interfaces",
       "licence": "MIT",
       "copyright": "Matt Layher",
-      "why": "Low-level sockets underneath the netlink and packet capture libraries.",
+      "why": "Low-level sockets underneath the packet capture and netlink libraries.",
       "source": "https://github.com/mdlayher/socket",
       "files": [
         {

@@ -113,6 +113,12 @@ var retiredExceptions = [...]retiredException{
 		why:   "the nftables table named ze_test, not the build tag",
 	},
 	{
+		file:  "internal/component/pki/rfc5280_issued_encoding_test.go",
+		old:   retiredZeTestTag,
+		lines: []string{"{\"ze_test\", asn1.TagUTF8String},"},
+		why:   "a certificate name whose underscore needs UTF8String, not the build tag",
+	},
+	{
 		file:  "docs/architecture/testing/qemu-integration.md",
 		old:   retiredZeTestTag,
 		lines: []string{"| Firewall table | nftables in netns | `nft add table ip ze_test` in an isolated namespace |"},

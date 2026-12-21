@@ -15,7 +15,7 @@ New to Ze? Start with the [quickstart](quickstart/). To set up a coding assistan
 
 - [ISO and PXE installation](ze-install/#appliance-iso-install) <!-- feature-guide -->
 - [Build options](ubuntu-build-install/#2-build-ze) <!-- feature-guide -->
-- [Docker](docker/) <!-- feature-guide -->
+- [Docker](docker/) <!-- feature-guide --> <!-- doc-links: ignore (a page of the site, not a directory of the repository) -->
 - [VM and gokrazy appliance](appliance/) <!-- feature-guide -->
 - [Containerlab and netlab](netlab/) <!-- feature-guide -->
 - [Self-update](self-update/) <!-- feature-guide -->

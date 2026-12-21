@@ -372,3 +372,20 @@ func TestHierarchyActionViaAnswer(t *testing.T) {
 		t.Errorf("broken hierarchy Answer missing orphan finding:\n%s", report.Text())
 	}
 }
+
+// VALIDATES: a licence text ze carries may name a file of its own project.
+// PREVENTS: a red on words Ze copies byte for byte and cannot repair.
+func TestLinksLeaveCreditTextsAlone(t *testing.T) {
+	const citation = "See `internal/absent/owner.go` for the plots.\n"
+	root := fixtureRepository(t, map[string]string{
+		creditTextsPrefix + "0a1b": citation,
+		"docs/page.md":             citation,
+	})
+	report, err := checkLinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Errors) != 1 || !strings.Contains(report.Errors[0], "docs/page.md") {
+		t.Fatalf("errors=%q, want the page's dead citation alone", report.Errors)
+	}
+}

@@ -50,6 +50,7 @@ var retiredSelectorNotZePrefixes = [...]string{
 	"website/assets/vendor/xterm/",
 	"deploy/kernel/runtime/patches/",
 	"internal/le/vendorpatch/patches/",
+	creditTextsPrefix,
 }
 
 // retiredSelectorStandardsCopy reports whether rel is a published standard
@@ -284,6 +285,18 @@ var selectorDecisionCopies = struct {
 // retiredSelectorLiterals permits only occurrences inside the reviewed bytes.
 // A second selector on the same line, before or after them, is still judged.
 var retiredSelectorLiterals = [...]retiredSelectorException{
+	{
+		file:  "internal/plugins/rsvpte/dropped_messages_test.go",
+		old:   selectorValNetlink,
+		lines: []string{"Last cause: netlink", "strings.Repeat(\"netlink \""},
+		why:   selectorNetlinkMechanismWhy,
+	},
+	{
+		file:  "internal/plugins/rsvpte/transport_dump_linux_test.go",
+		old:   selectorValNetlink,
+		lines: []string{"errors.New(\"netlink refused\")"},
+		why:   selectorNetlinkMechanismWhy,
+	},
 	{
 		file: "plan/post-release/features/spec-iface-bond-lacp.md",
 		old:  selectorValNetlink,

@@ -300,8 +300,13 @@ func sweepExcluded(rel string) bool {
 	if rel == "internal/le/doc/check/links_test.go" {
 		return true
 	}
-	return false
+	return strings.HasPrefix(rel, creditTextsPrefix)
 }
+
+// creditTextsPrefix holds the licence and notice files of the modules ze links,
+// copied byte for byte (docs/architecture/third-party-credits.md). A path in one
+// names a file of its own project, so no sweep of Ze's words reads them.
+const creditTextsPrefix = "internal/core/credits/data/texts/"
 
 func loadBaseline(root string) (map[citationPair]bool, error) {
 	body, err := readRepositoryFile(root, baselineRel)

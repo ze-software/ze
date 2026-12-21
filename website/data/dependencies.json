@@ -1084,7 +1084,7 @@
         {
             "module": "github.com/mdlayher/socket",
             "group": "Linux Kernel Interfaces",
-            "why": "Low-level sockets underneath the netlink and packet capture libraries.",
+            "why": "Low-level sockets underneath the packet capture and netlink libraries.",
             "licence": "MIT",
             "copyright": "Matt Layher",
             "source": "https://github.com/mdlayher/socket"
