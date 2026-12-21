@@ -48,6 +48,12 @@ var wiringAllowlist = map[allowKey]bool{
 	// Until then no installer calls it, and Grow refuses a torn primary.
 	{Path: "internal/core/gptdisk/grow.go", Name: "RewritePrimaryFromBackup"}: true,
 
+	// The first sector the gokrazy packer gives a boot partition. Its caller is
+	// the shift of plan/post-release/features/spec-onie-2-relative-partitions.md
+	// ("Run"), which removes this entry when it lands. Until then only the test
+	// that compares it with the vendored packer reads it.
+	{Path: "internal/core/bootcode/bootcode.go", Name: "PackerBootStartLBA"}: true,
+
 	// The sibling-collision rule needs sibling token names at one tree level.
 	// Only the static grammar gate sees the complete YANG command tree.
 	// Per-command registration cannot see siblings. This gate-only function has
