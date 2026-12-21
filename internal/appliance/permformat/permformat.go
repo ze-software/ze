@@ -203,13 +203,25 @@ func VerifySuperblock(sb ext4fs.Superblock) error {
 	if sb.ProjectQuotaInum == 0 {
 		return fmt.Errorf("permformat: superblock project quota inode is 0, want non-zero")
 	}
+	if sb.BlockCount == 0 {
+		return fmt.Errorf("permformat: superblock block count is 0, want > 0")
+	}
 	if sb.BlocksPerGroup == 0 {
 		return fmt.Errorf("permformat: superblock blocks per group is 0, want > 0")
 	}
 	if sb.InodesPerGroup == 0 {
 		return fmt.Errorf("permformat: superblock inodes per group is 0, want > 0")
 	}
-	wantInodesPerGroup := (uint64(sb.BlocksPerGroup) * uint64(sb.BlockSize)) / BytesPerInode
+	// mke2fs spreads totalBytes / BytesPerInode evenly across all block groups
+	// (including a partial last group), rounded up to a multiple of inodes per
+	// block. On a 944 MiB appliance /perm (241664 blocks, 8 groups) that yields
+	// 7552 inodes per group rather than 8192.
+	groups := (sb.BlockCount + uint64(sb.BlocksPerGroup) - 1) / uint64(sb.BlocksPerGroup)
+	blocksPerInode := BytesPerInode / uint64(sb.BlockSize)
+	inodesPerBlock := uint64(sb.BlockSize) / uint64(sb.InodeSize)
+	wantTotal := (sb.BlockCount + blocksPerInode - 1) / blocksPerInode
+	perGroup := (wantTotal + groups - 1) / groups
+	wantInodesPerGroup := ((perGroup + inodesPerBlock - 1) / inodesPerBlock) * inodesPerBlock
 	if uint64(sb.InodesPerGroup) != wantInodesPerGroup {
 		return fmt.Errorf("permformat: superblock inodes per group is %d, want %d for %d bytes per inode", sb.InodesPerGroup, wantInodesPerGroup, BytesPerInode)
 	}

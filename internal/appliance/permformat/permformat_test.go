@@ -293,3 +293,43 @@ func TestPermFormatDefinitionNamesEveryProperty(t *testing.T) {
 		})
 	}
 }
+
+// TestVerifySuperblockInodesPerGroupDistribution validates that
+// VerifySuperblock matches mke2fs's exact inode-per-group distribution across
+// partial last block groups (measured with e2fsprogs 1.47.0 on 943 MiB,
+// 944 MiB, 945 MiB, 1000 MiB, and 1500 MiB images).
+//
+// VALIDATES: real 944 MiB appliance /perm partition passes VerifySuperblock
+// (7552 inodes per group across 8 groups, not 8192).
+// PREVENTS: appliance builds failing superblock verification when partition 4
+// is not an exact multiple of 128 MiB.
+func TestVerifySuperblockInodesPerGroupDistribution(t *testing.T) {
+	sizeCases := []struct {
+		name           string
+		blockCount     uint64
+		inodesPerGroup uint32
+	}{
+		{name: "943 MiB", blockCount: 241408, inodesPerGroup: 7552},
+		{name: "944 MiB", blockCount: 241664, inodesPerGroup: 7552},
+		{name: "945 MiB", blockCount: 241920, inodesPerGroup: 7568},
+		{name: "1000 MiB", blockCount: 256000, inodesPerGroup: 8000},
+		{name: "1500 MiB", blockCount: 384000, inodesPerGroup: 8000},
+	}
+	for _, sc := range sizeCases {
+		t.Run(sc.name, func(t *testing.T) {
+			sb := validSuperblock()
+			sb.BlockCount = sc.blockCount
+			sb.InodesPerGroup = sc.inodesPerGroup
+			if err := VerifySuperblock(sb); err != nil {
+				t.Fatalf("VerifySuperblock(%s) failed: %v", sc.name, err)
+			}
+		})
+	}
+	t.Run("zero block count refused", func(t *testing.T) {
+		sb := validSuperblock()
+		sb.BlockCount = 0
+		if err := VerifySuperblock(sb); err == nil || !strings.Contains(err.Error(), "block count") {
+			t.Fatalf("VerifySuperblock(BlockCount=0) = %v, want block count error", err)
+		}
+	})
+}

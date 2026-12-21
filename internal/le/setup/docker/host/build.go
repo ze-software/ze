@@ -1,7 +1,7 @@
 // Design: docs/architecture/appliance/docker-host.md -- le builds the docker-host image
 // Related: static.go -- the source builds in the pinned builder container
 // Related: extrafiles.go -- the extra files tar the image carries
-// Related: perm.go -- formats /perm, which gok leaves unformatted on darwin
+// Related: perm.go -- formats /perm using the shared appliance format
 // Related: pins.go -- the pins and the image key
 
 package dockerhost

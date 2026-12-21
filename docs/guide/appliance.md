@@ -61,12 +61,11 @@ sudo apt-get install -y e2fsprogs qemu-system-x86   # Debian, Ubuntu
 sudo dnf install -y e2fsprogs qemu-system-x86       # Fedora
 ```
 
-The build needs `mkfs.ext4` and `debugfs` from e2fsprogs. If `e2fsck` is
-available, the builder also checks ext4 structure; otherwise it warns and skips
-that check. The native
-builder resolves each tool independently from the Homebrew keg, standard sbin
-directories, and `PATH`.
-<!-- source: internal/appliance/cmd_build.go -- ResolveE2FSTool -->
+The build requires e2fsprogs 1.43 or later with all four tools (`mkfs.ext4`,
+`debugfs`, `tune2fs`, and `e2fsck`), failing and naming any missing tool. The
+native builder resolves each tool independently from the Homebrew keg, standard
+sbin directories, and `PATH`.
+<!-- source: internal/appliance/cmd_build.go -- ResolveE2FSTool, missingE2FSToolsError -->
 <!-- source: internal/appliance/diskverify.go -- verifyE2fsck -->
 
 For appliance ISO creation, install `grub-mkstandalone` (or `grub2-mkstandalone`)
@@ -132,6 +131,7 @@ Each symbol has a producer in Ze rather than a test that wanted it.
 | Interfaces and VPN | `DUMMY`, `VETH`, `MACVLAN`, `VLAN_8021Q`, `INET_ESP`, `INET6_ESP`, `XFRM_STATISTICS`, `HUGETLBFS`, `BPF_SYSCALL`, `BPF_JIT` | Interface creation, IPsec, VPP hugepages, and the eBPF surfaces |
 | IPsec and WireGuard | `XFRM_USER`, `XFRM_INTERFACE`, `XFRM_MIGRATE`, `INET_AH`, `INET6_AH`, `WIREGUARD`, `CRYPTO_CBC`, `CRYPTO_DES`, `CRYPTO_NULL`, `CRYPTO_GCM`, `CRYPTO_CHACHA20POLY1305`, `CRYPTO_SHA1`, `CRYPTO_SHA256`, `CRYPTO_SHA512` | Every SA install (XFRM netlink messages), route-based IPsec, MOBIKE, OSPFv3 authentication, WireGuard links, and one symbol for each ESP transform Ze can install, so every cipher Ze accepts in config is carried by the kernel |
 | Container networking | `BRIDGE`, `BRIDGE_NETFILTER`, `VETH`, `NFT_FIB`, `NFT_FIB_IPV4`, `NFT_FIB_IPV6`, `NFT_FIB_INET`, `NF_NAT`, `NFT_NAT`, `NFT_MASQ` | `zcn-NAME` container bridges and `zc-INDEX-SLOT` veth links, outbound masquerading and published-port translation (`ze_container`/`ze_container6`), and `destination-local` FIB address-type matching (`internal/plugins/container/register_network_kernelcap_linux.go`). `BRIDGE` and `BRIDGE_NETFILTER` are pinned in `runtime.require` (shared with the Docker manifest entries; bridged same-network filtering with `bridge-nf-call-iptables=1` and `bridge-nf-call-ip6tables=1` is verified on Linux `7.3.0-ze` by `test/container/container-network-same-network-filter.ci`); `VETH` and `NFT_FIB` are pinned in `runtime.require`; `NFT_FIB_IPV4`, `NFT_FIB_IPV6`, `NFT_FIB_INET`, `NF_NAT`, `NFT_NAT`, and `NFT_MASQ` are pinned in both `kernel.require` and `runtime.require` |
+| Persistent storage | `EXT4_FS`, `QUOTA`, `QFMT_V2` | Mounting the `/perm` ext4 partition read-write with project quota support (`internal/appliance/permformat`). `QUOTA` and `QFMT_V2` must be built in (`=y`) because ext4's hidden quota inodes use the vfsv1 format |
 
 `CONFIG_NET_UDP_TUNNEL` and `CONFIG_TUN` are `=y` in the config fragment and
 are not pinned in a manifest.
@@ -651,10 +651,9 @@ and `growth: "not-grown"` in `ze show host | storage`. Run
 partition size (`BLKPG_RESIZE_PARTITION`), and grow the mounted ext4 filesystem
 online without a reboot. The `project-quota` field in `ze show host | storage`
 reports what the running filesystem supports (`enforced`, `not-enforced`,
-`no-feature`, or `unknown`); it reports `enforced` once images are built with
-the stored project-quota option from `internal/appliance/permformat`
-(`spec-appliance-perm-format.md`). Currently `injectZeFS` formats `/perm` with
-`-O ^metadata_csum` and does not call `permformat`.
+`no-feature`, or `unknown`); images built by `injectZeFS` derive `/perm` from
+`internal/appliance/permformat` (including `metadata_csum` and the stored
+`prjquota` mount option), so the mounted partition reports `enforced`.
 <!-- source: internal/plugins/host-cmd/cmd/storage_grow_linux.go -- handleStorageGrow -->
 <!-- source: internal/plugins/host-cmd/cmd/storage_grown_doctor.go -- checkStorageGrown -->
 <!-- source: internal/component/host/storage_linux.go -- DetectPersistentStorage -->

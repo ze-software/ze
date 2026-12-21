@@ -278,10 +278,18 @@ func verifyGuestPermSuperblock(t *testing.T, sb ext4fs.Superblock) {
 	if sb.ProjectQuotaInum == 0 {
 		t.Error("ProjectQuotaInum = 0, want != 0")
 	}
-	if sb.BlocksPerGroup == 0 || sb.InodesPerGroup == 0 {
-		t.Errorf("BlocksPerGroup=%d InodesPerGroup=%d, want both > 0", sb.BlocksPerGroup, sb.InodesPerGroup)
-	} else if want := uint64(sb.BlocksPerGroup) * uint64(sb.BlockSize) / wantBytesPerInode; uint64(sb.InodesPerGroup) != want {
-		t.Errorf("InodesPerGroup = %d, want %d for %d bytes/inode", sb.InodesPerGroup, want, wantBytesPerInode)
+	if sb.BlockCount == 0 || sb.BlocksPerGroup == 0 || sb.InodesPerGroup == 0 {
+		t.Errorf("BlockCount=%d BlocksPerGroup=%d InodesPerGroup=%d, want all > 0", sb.BlockCount, sb.BlocksPerGroup, sb.InodesPerGroup)
+	} else {
+		groups := (sb.BlockCount + uint64(sb.BlocksPerGroup) - 1) / uint64(sb.BlocksPerGroup)
+		blocksPerInode := uint64(wantBytesPerInode) / uint64(sb.BlockSize)
+		inodesPerBlock := uint64(sb.BlockSize) / uint64(sb.InodeSize)
+		wantTotal := (sb.BlockCount + blocksPerInode - 1) / blocksPerInode
+		perGroup := (wantTotal + groups - 1) / groups
+		want := ((perGroup + inodesPerBlock - 1) / inodesPerBlock) * inodesPerBlock
+		if uint64(sb.InodesPerGroup) != want {
+			t.Errorf("InodesPerGroup = %d, want %d for %d bytes/inode", sb.InodesPerGroup, want, wantBytesPerInode)
+		}
 	}
 	if !slices.Contains(strings.Split(sb.MountOpts, ","), wantMountOpt) {
 		t.Errorf("MountOpts = %q, want %q", sb.MountOpts, wantMountOpt)

@@ -1,0 +1,16 @@
+# Test: `ze appliance build` refuses to run when `e2fsck` is absent even though `mkfs.ext4`, `debugfs`, and `tune2fs` are on `PATH`
+# Question: Does `ze appliance build <name>` exit 1, name `e2fsck` and its install fix on stderr, and write no image
+#   when `PATH` holds `mkfs.ext4`, `debugfs`, and `tune2fs` but no `e2fsck`?
+# Why not a unit test: proves real `ze appliance build` CLI dispatch, init-time `ResolveE2FSTool` lookup,
+#   `checkGokHost`, `runtimeKernelReachable`, and `missingE2FSToolsError` exit behavior end-to-end.
+# VALIDATES: AC-1 of spec-appliance-perm-format.
+# PREVENTS: `ze appliance build` shipping an image whose persistent partition skipped the required `e2fsck`
+#   structural, quota-accounting, and metadata-checksum check.
+
+option=needs-linux
+option=timeout:value=40s
+option=env:var=ze_appliance_ssh_password:value=secret
+
+cmd=foreground:seq=1:exec=le test fixture appliance/build-requires-e2fsck:timeout=35s
+expect=exit:code=0
+expect=stderr:contains=OK: ze appliance build refused missing e2fsck

@@ -1871,10 +1871,12 @@ A focused VM run that needs an extra Alpine package, such as `strace` or
 The integration tests of `internal/core/ext4fs` and `internal/core/projquota`
 need ext4 filesystems they can enlarge and that differ in the quota feature
 and the stored mount option, and none of them may be the guest's own
-persistent partition. Ze's image carries no `mkfs.ext4` and no `tune2fs`, so
-`./le test qemu guest-binaries` makes them on the host, after the daemons,
-with the host's e2fsprogs and the persistent partition's format definition
-(`internal/appliance/permformat`), into `tmp/qemu/linux-<arch>/ext4-fixtures`.
+persistent partition (whose own project quota enforcement is checked separately
+by `TestGuestPersistentPartitionEnforcesProjectQuota`, AC-4). Ze's image carries
+no `mkfs.ext4` and no `tune2fs`, so `./le test qemu guest-binaries` makes the
+fixtures on the host, after the daemons, with the host's e2fsprogs and the
+persistent partition's format definition (`internal/appliance/permformat`,
+including `metadata_csum`), into `tmp/qemu/linux-<arch>/ext4-fixtures`.
 It refuses, naming the tool, when e2fsprogs is missing.
 
 | Fixture | Made by |
@@ -1925,7 +1927,7 @@ with `ZE_EXT4_FIXTURES` naming the fixture directory at its absolute host path.
 <!-- source: internal/le/test/qemu/alltests.go -- allTestsRun.environment -->
 <!-- test: internal/core/ext4fs/resize_integration_linux_test.go -- TestOnlineResizeGrowsMountedFilesystem -->
 <!-- test: internal/core/gptdisk/grow_integration_linux_test.go -- TestGrowLivePartitionWhileMounted, TestKernelReadsATableAtEveryStopOfTheRewrite -->
-<!-- test: internal/core/projquota/quota_integration_linux_test.go -- TestProjectQuotaRefusesWritePastLimit, TestProjectQuotaEnableOnMountedFilesystem, TestProjectQuotaStateWithoutFeature, TestProjectQuotaStoredOptionEnforcesAtMount -->
+<!-- test: internal/core/projquota/quota_integration_linux_test.go -- TestProjectQuotaRefusesWritePastLimit, TestProjectQuotaEnableOnMountedFilesystem, TestProjectQuotaStateWithoutFeature, TestProjectQuotaStoredOptionEnforcesAtMount, TestGuestPersistentPartitionEnforcesProjectQuota -->
 
 ### Failing ONE Socket Under a Daemon
 

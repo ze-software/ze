@@ -22,7 +22,7 @@ const (
 	applianceE2fsckName          = "lab"
 	applianceE2fsckDebugfs       = "debugfs"
 	applianceE2fsckInstall       = "install e2fsprogs 1.43 or later"
-	applianceE2fsckGuestHint     = "./le test qemu ci test test/draft/appliance/appliance-build-requires-e2fsck.ci"
+	applianceE2fsckGuestHint     = "./le test qemu ci test test/appliance/appliance-build-requires-e2fsck.ci"
 	applianceE2fsckSSHPassword   = "ZE_APPLIANCE_SSH_PASSWORD" //nolint:gosec // environment variable name, not a credential
 	applianceE2fsckPassphraseEnv = "ZE_APPLIANCE_PASSPHRASE"   //nolint:gosec // environment variable name, not a credential
 )
@@ -67,19 +67,12 @@ func runApplianceBuildRequiresE2fsck(ctx context.Context, args []string) error {
 		}
 	}
 
-	goBin, err := exec.LookPath("go")
+	// Also drop a minimal go stub into fakeBin that answers `go env GOVERSION`
+	// with the version go.mod requires: Ze's docker-host QEMU guest carries no
+	// Go toolchain, and checkGokHost runs before missingE2FSToolsError.
+	goVersion, err := readGoModVersion(filepath.Join(repoRoot, "go.mod"))
 	if err != nil {
-		return fmt.Errorf("locate go for checkGokHost preflight: %w", err)
-	}
-	goDir := filepath.Dir(goBin)
-	goE2fsck := filepath.Join(goDir, permformat.CheckTool)
-	_, statErr := os.Stat(goE2fsck)
-	if statErr == nil {
-		return fmt.Errorf("%s exists beside go, so adding %s to PATH would expose %s; run inside Ze's docker-host QEMU guest with: %s",
-			goE2fsck, goDir, permformat.CheckTool, applianceE2fsckGuestHint)
-	}
-	if !errors.Is(statErr, os.ErrNotExist) {
-		return fmt.Errorf("stat %s: %w", goE2fsck, statErr)
+		return err
 	}
 
 	relDir, err := os.MkdirTemp(".", "appliance-e2fsck-")
@@ -108,6 +101,10 @@ func runApplianceBuildRequiresE2fsck(ctx context.Context, args []string) error {
 			return fmt.Errorf("write stub %s: %w", tool, err)
 		}
 	}
+	goStub := "#!/bin/sh\nif [ \"$1\" = \"env\" ] && [ \"$2\" = \"GOVERSION\" ]; then echo \"go" + goVersion + "\"; exit 0; fi\necho \"unexpected go invocation: $*\" >&2\nexit 99\n"
+	if err := writeFixtureFileAtomic(filepath.Join(fakeBin, "go"), []byte(goStub), 0o755); err != nil {
+		return fmt.Errorf("write stub go: %w", err)
+	}
 
 	var cfgBuf textbuf.Buffer
 	cfgBuf.Str("{\n").
@@ -135,7 +132,7 @@ func runApplianceBuildRequiresE2fsck(ctx context.Context, args []string) error {
 		return fmt.Errorf("ze appliance init failed: %w\n%s", initErr, strings.TrimSpace(string(initOut)))
 	}
 
-	buildPath := fakeBin + string(os.PathListSeparator) + goDir
+	buildPath := fakeBin
 	buildCmd := exec.CommandContext(ctx, zeBin, applianceSubcommand, "--dir", appliancesDir, "build", applianceE2fsckName) //nolint:gosec // fixture runs real ze appliance build
 	buildCmd.Dir = repoRoot
 	buildCmd.Env = extra1Environment(map[string]string{
@@ -184,4 +181,18 @@ func runApplianceBuildRequiresE2fsck(ctx context.Context, args []string) error {
 	var tb textbuf.Buffer
 	return tb.Str("OK: ze appliance build refused missing ").Str(permformat.CheckTool).
 		Str(" with exit 1 and no image\n").StdErr()
+}
+
+func readGoModVersion(path string) (string, error) {
+	data, err := os.ReadFile(path) //nolint:gosec // repository go.mod under ZE_REPO_ROOT
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", path, err)
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[0] == "go" {
+			return fields[1], nil
+		}
+	}
+	return "", fmt.Errorf("%s has no go directive", path)
 }

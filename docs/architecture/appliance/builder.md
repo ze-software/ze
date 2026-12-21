@@ -145,17 +145,26 @@ absolute `--dir`; it does not guess another appliance directory.
 <!-- source: internal/appliance/manifest.go -- build manifest and image checksums -->
 <!-- source: internal/appliance/kernelargs.go -- the one kernel-cmdline assembly seam -->
 
-Image injection takes an explicit context and command executor through
-formatting, database writes and verification. The native appliance proof supplies
-its existing checked process-group executor, so cancellation during `mkfs.ext4`,
-`debugfs`, `e2fsck` or mount verification joins the command before returning and
-starts no later phase. Every injection command retains the existing ten-minute
-bound. The ordinary appliance build supplies its existing executor at its own
-root; this does not establish a new signal root for that separate command.
-The appliance package imports no development-tool runner to achieve this.
-<!-- source: internal/appliance/cmd_build.go -- InjectDatabase, injectZeFS, runExternal -->
+Image injection requires all four e2fsprogs 1.43+ tools (`mkfs.ext4`,
+`debugfs`, `tune2fs`, and `e2fsck`) and takes an explicit context and command
+executor through formatting, database writes, quota setup, and verification.
+`injectZeFS` formats partition 4 with `permformat.FormatArgs` (`mkfs.ext4`),
+writes the seed (and optional `build.json` manifest) with `debugfs`, applies
+`permformat.QuotaStepArgs` (`tune2fs`), verifies the injected bytes and checks
+the superblock in Go with `permformat.VerifySuperblock`, and runs required
+`e2fsck -f -n` (plus read-only loopback mount verification on Linux as root).
+The native appliance proof supplies its existing checked process-group executor,
+so cancellation during `mkfs.ext4`, `debugfs`, `tune2fs`, `e2fsck` or mount
+verification joins the command before returning and starts no later phase.
+Every injection command retains the existing ten-minute bound. The ordinary
+appliance build supplies its existing executor at its own root; this does not
+establish a new signal root for that separate command. The appliance package
+imports no development-tool runner to achieve this.
+<!-- source: internal/appliance/cmd_build.go -- InjectDatabase, injectZeFS, runExternal, missingE2FSToolsError -->
+<!-- source: internal/appliance/diskverify.go -- verifyInject, verifySuperblockProperties, verifyE2fsck -->
 <!-- source: internal/appliance/inject_command.go -- runInjectionCommand -->
 <!-- source: internal/le/test/deployment/gokrazyimage.go -- runNativeImageCommand -->
+<!-- source: test/appliance/appliance-build-requires-e2fsck.ci -- AC-1 refusal when e2fsck is missing -->
 
 ## Kernel command line
 

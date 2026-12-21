@@ -242,7 +242,7 @@ a rebuilt entry keeps its name and changes its bytes, and `docker-lab command`
 refuses an image embedding any other kernel) and
 a source digest of `cmd/ze-docker-host`, `internal/appliance/dockerhost`,
 `deploy/appliance/docker-host` (generated instance artifacts excepted), `internal/le/setup/docker/host`,
-`internal/appliance/instance` and `internal/le/build/gokrazy` (test files and
+`internal/appliance/instance`, `internal/le/build/gokrazy` and `internal/appliance/permformat` (test files and
 `testdata` excepted, `digestRoots`), the arch's busybox tar,
 the builder recipe and the size. When the entry holds the image, the build
 answers it and runs nothing. Before anything else it resolves the arch's
@@ -289,9 +289,15 @@ it does not rediscover a different checkout from the invocation directory.
    the default size, and `/perm` holds all of Docker's data, so the default
    has to fit a runtime kernel build beside the lab images: 16 GiB did not.
    The image file is sparse, so the size costs disk only as it fills;
-5. `/perm`, partition 4 of the image's GPT, is formatted ext4 when it carries
-   no superblock: gok formats it only where `mkfs.ext4` is on its PATH, which
-   a Mac does not have. The offset comes from the partition table.
+5. `/perm`, partition 4 of the image's GPT, is formatted by `formatPerm` on
+   every image build. Because `tune2fs` has no offset option, `formatPerm`
+   creates a sparse temporary file sized to whole 4096-byte blocks (rounding
+   down past the 33-sector backup GPT), formats it with
+   `permformat.FormatArgs()` (`mkfs.ext4`), applies `permformat.QuotaStepArgs()`
+   (`tune2fs`), verifies the superblock with `ext4fs.ReadSuperblock` and
+   `permformat.VerifySuperblock`, runs required `e2fsck -f -n`, and copies only
+   non-zero 1 MiB chunks back at the partition offset from the GPT so the image
+   stays sparse.
 
 `build`, `start` and `stop` take an exclusive lock on
 `~/.cache/ze/docker-host/setup.lock`; a second run refuses at once naming the
@@ -436,8 +442,8 @@ profile that already exists only because the image key digests
 Every colima argv is built by `colimaArgv`, which always passes
 `--profile ze`: setup never names Colima's `default` profile.
 
-`stop` stops the profile when it runs. `check` reports colima, limactl, docker
-and `mkfs.ext4`, the recorded image, whether the profile runs and whether its
+`stop` stops the profile when it runs. `check` reports colima, limactl, docker,
+`mkfs.ext4`, `tune2fs` and `e2fsck`, the recorded image, whether the profile runs and whether its
 socket exists, and exits 1 naming the fix for each failure.
 
 <!-- source: internal/le/dockerhost/dockerhost.go -- ColimaHome, ZeSocket, ZeProfile -->
