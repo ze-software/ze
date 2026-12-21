@@ -83,7 +83,10 @@ func sendDiscoveryFrame(fd, ifindex int, frame []byte) error {
 		Halen:    EthALen,
 		Addr:     dstMAC,
 	}
-	return unix.Sendto(fd, frame, 0, sa)
+	if err := unix.Sendto(fd, frame, 0, sa); err != nil {
+		return fmt.Errorf("pppoe: send discovery frame on interface index %d: %w", ifindex, err)
+	}
+	return nil
 }
 
 // pppoeCreate creates a PPPoE session socket (AF_PPPOX + PX_PROTO_OE)

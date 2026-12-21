@@ -80,6 +80,14 @@ func TestNativeCPEFinalCounterOutcomeUsesOriginal(t *testing.T) {
 		if closeOriginal {
 			name = "closed original refused"
 		}
+		// Each case has its own veth pair. The resolver keeps the interface index
+		// it read for a name until a link event drops it, and no monitor runs
+		// here, so a second pair under the first one's name would be dialed on
+		// the index of a device that is gone.
+		clientLink, peerLink := "zec0", "zea0"
+		if closeOriginal {
+			clientLink, peerLink = "zec1", "zea1"
+		}
 		t.Run(name, func(t *testing.T) {
 			backend, err := iface.OpenBackend("kernel")
 			if err != nil {
@@ -97,7 +105,7 @@ func TestNativeCPEFinalCounterOutcomeUsesOriginal(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			peer := pppoeac.OpenVeth(t, "zec0", "zea0", 44)
+			peer := pppoeac.OpenVeth(t, clientLink, peerLink, 44)
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			peerDone := make(chan error, 1)
@@ -113,7 +121,7 @@ func TestNativeCPEFinalCounterOutcomeUsesOriginal(t *testing.T) {
 			})
 			dialer := &finalCounterNativeDialer{owner: owner, sessions: make(chan iface.PPPoESession, 1), failed: make(chan error, 1)}
 			client := iface.NewPPPoEClient(iface.PPPoEClientConfig{
-				Name: "finalwan", SourceInterface: "zec0", MTU: 1400, RoutePriority: 73,
+				Name: "finalwan", SourceInterface: clientLink, MTU: 1400, RoutePriority: 73,
 				Timing: testDialTiming, Username: "subscriber", AuthSecret: "secret",
 			}, dialer, slog.New(slog.NewTextHandler(io.Discard, nil)))
 			client.Start()
