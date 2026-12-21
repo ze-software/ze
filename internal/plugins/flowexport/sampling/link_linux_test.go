@@ -37,7 +37,7 @@ func TestLinkOfLinkType(t *testing.T) {
 		{name: "InfiniBand", arphrd: unix.ARPHRD_INFINIBAND, refused: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			info := &nl.IfInfomsg{IfInfomsg: unix.IfInfomsg{Type: tt.arphrd}}
+			info := &nl.IfInfomsg{Type: tt.arphrd}
 			link, err := linkOf("port0", &netlink.LinkAttrs{Index: 70000, EncapType: info.EncapType()})
 			if tt.refused {
 				if err == nil {

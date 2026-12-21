@@ -334,7 +334,7 @@ func TestHostLinksAreListedOncePerSecond(t *testing.T) {
 			t.Errorf("a list that fails is read %d times in one second, want 1", lists)
 		}
 
-		listErr, links = nil, []sampling.HostLink{{Link: sampling.Link{Index: 9, Name: "other", Ethernet: true}}}
+		listErr, links = nil, []sampling.HostLink{{Index: 9, Name: "other", Ethernet: true}}
 		time.Sleep(hostLinksLife)
 		for range 3 {
 			if err := export(); err != nil {

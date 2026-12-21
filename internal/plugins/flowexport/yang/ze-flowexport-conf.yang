@@ -138,13 +138,14 @@ module ze-flowexport-conf {
                 key "name";
                 description "Per-interface packet sampling configuration. Ze installs the tc action for each entry on its
                     own, so a failure on one entry does not stop another. Ze maps each sample the kernel delivers
-                    back to its entry by kernel interface index.";
+                    back to its entry by psample group and kernel interface index.";
                 ze:help "Per-interface packet sampling configuration";
 
                 leaf name {
                     type string;
                     description "Interface to sample, and the key of this list. Ze installs the tc sample action on this
-                        interface and resolves its kernel index once, so a sample is reported under this name.";
+                        interface, and installs it again when the interface is deleted and created again. An
+                        interface that does not exist yet is sampled when it appears.";
                     ze:help "Interface to sample";
                 }
 
@@ -176,9 +177,9 @@ module ze-flowexport-conf {
                     }
                     default 1;
                     description "psample group ID, default 1. Ze writes it into the tc sample action, which tags each
-                        sample the kernel emits. Ze does not read it back. The reader joins the psample packets
-                        multicast group and maps each sample to its interface by index. This value therefore does
-                        not select which samples Ze reads.";
+                        sample the kernel emits. Ze reads the group of each sample to tell its own samples from
+                        those of another program, and to count the lost ones when one interface is alone in the
+                        group. The value does not select which samples Ze exports: it exports both.";
                     ze:help "psample group ID";
                 }
             }
