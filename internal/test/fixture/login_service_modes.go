@@ -107,9 +107,8 @@ func lsFixtureTacacs(ctx context.Context, args []string) error {
 		return errors.New("tacweb with web-only tacacs-profile unexpectedly authenticated on SSH")
 	}
 
-	logText := daemon.logText()
-	if !strings.Contains(logText, lsGateLogMsg) {
-		return fmt.Errorf("daemon log missing %q:\n%s", lsGateLogMsg, logText)
+	if _, err := daemon.awaitLog(ctx, lsGateLogMsg); err != nil {
+		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: TACACS+ tacacs-profile login-service refused excluded doors terminally and admitted included doors")
 	return nil
@@ -186,12 +185,11 @@ func lsFixtureRadius(ctx context.Context, args []string) error {
 		return fmt.Errorf("RADIUS admin on excluded web door returned HTTP %d, want 401 (must not fall through to local)", webResp.status)
 	}
 
-	logText := daemon.logText()
-	if !strings.Contains(logText, "source=radius") {
-		return fmt.Errorf("daemon log missing source=radius:\n%s", logText)
+	if _, err := daemon.awaitLog(ctx, "source=radius"); err != nil {
+		return err
 	}
-	if !strings.Contains(logText, lsGateLogMsg) {
-		return fmt.Errorf("daemon log missing %q:\n%s", lsGateLogMsg, logText)
+	if _, err := daemon.awaitLog(ctx, lsGateLogMsg); err != nil {
+		return err
 	}
 	mockLog := mock.contents()
 	if !strings.Contains(mockLog, "nas-port-id=ssh") {
@@ -705,7 +703,25 @@ func lsFixtureChainTerminal(ctx context.Context, args []string) error {
 		return errors.New("localnoweb on web form unexpectedly received a session cookie")
 	}
 
-	// Gate refusal must be logged ONCE for this attempt (AC-15: web fallback did not re-run/admit).
+	// Same excluded account succeeds on SSH (after TACACS+ unreachable fallback to local).
+	if _, err := lsExecSSHPassword(sshPort, "localnoweb", lsTestPassword, lsCmdShowVersion); err != nil {
+		return fmt.Errorf("localnoweb failed on included SSH door: %w\n%s", err, daemon.logText())
+	}
+	// Control account succeeds on Web form.
+	okForm, err := lsWebFormLogin(ctx, webClient, webPort, "localweb", lsTestPassword)
+	if err != nil {
+		return fmt.Errorf("localweb failed on included web door: %w", err)
+	}
+	if okForm.status != http.StatusSeeOther {
+		return fmt.Errorf("localweb on web form returned HTTP %d, want 303", okForm.status)
+	}
+	if okForm.cookie == "" {
+		return errors.New("localweb on web form received no session cookie")
+	}
+	// Gate refusal must be logged ONCE for the web attempt (AC-15: web fallback did
+	// not re-run/admit). ze relays its log through a pipe, so the count is read from
+	// the log of a stopped daemon, which holds every line.
+	daemon.stop()
 	logText := daemon.logText()
 	refusalLines := 0
 	for line := range strings.SplitSeq(logText, "\n") {
@@ -722,22 +738,6 @@ func lsFixtureChainTerminal(ctx context.Context, args []string) error {
 	}
 	if refusalLines != 1 {
 		return fmt.Errorf("expected exactly 1 login-service gate refusal log line for localnoweb/web, got %d:\n%s", refusalLines, logText)
-	}
-
-	// Same excluded account succeeds on SSH (after TACACS+ unreachable fallback to local).
-	if _, err := lsExecSSHPassword(sshPort, "localnoweb", lsTestPassword, lsCmdShowVersion); err != nil {
-		return fmt.Errorf("localnoweb failed on included SSH door: %w\n%s", err, daemon.logText())
-	}
-	// Control account succeeds on Web form.
-	okForm, err := lsWebFormLogin(ctx, webClient, webPort, "localweb", lsTestPassword)
-	if err != nil {
-		return fmt.Errorf("localweb failed on included web door: %w", err)
-	}
-	if okForm.status != http.StatusSeeOther {
-		return fmt.Errorf("localweb on web form returned HTTP %d, want 303", okForm.status)
-	}
-	if okForm.cookie == "" {
-		return errors.New("localweb on web form received no session cookie")
 	}
 	fmt.Fprintln(os.Stderr, "OK: unreachable remote backend fell through to local and web gate refusal stayed terminal")
 	return nil
