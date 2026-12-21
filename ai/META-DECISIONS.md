@@ -225,6 +225,13 @@ rule: it goes in the spec or commit it applies to.
   locally to discover them.
 - When the user asks for a commit, prepare the script and run it. Do not review
   again or rerun gates for the commit.
+- Work that changes what an operator sees updates every public page it reaches
+  before its spec closes: the feature's own declaration under `features/`
+  (written when the feature is new), its user documentation, the website-only
+  pages that cover the subject, and the pages that compare Ze with other router
+  software. The closure's news fragment names each page or says why there is
+  none, and the closure report tells Thomas what waits for the website's next
+  publication.
 - Commit known implemented work in coherent increments, without waiting for
   all testing or the whole spec to finish. Record what is implemented, the
   checks that passed, known failures and remaining validation in the spec and

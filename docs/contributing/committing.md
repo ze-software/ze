@@ -620,8 +620,8 @@ the Existing Mechanisms and Subsystem gates, in the Ze checkout only. A spec clo
 commit that removes the spec, as `closedSpecStem` decides) is refused unless
 the tree the commit produces holds `website/changes/fragments/<spec stem>.md`
 written by this spec's work, or the closure gives `no-news "<reason>"`. The
-refusal names the file to write, its front matter (`spec`, `topic`, optional
-`feature` and `found-by`) and the six headings `## Before`, `## After`,
+refusal names the file to write, its front matter (`spec`, `topic`, the page
+answers `feature`, `pages` and `compare`, optional `found-by`) and the six headings `## Before`, `## After`,
 `## Corrects`, `## Exposure`, `## Upstream` and `## Asked by`, which
 `newsHeadings` declares once; `website/changes/fragments/README.md` is the
 format page and is never judged as a fragment. Carry the fragment in commit A
@@ -643,6 +643,42 @@ fragment whose `spec` key names another spec is refused, naming the key to
 set. `no-news` on a commit that closes no spec states nothing and is refused,
 naming the keyword to drop; a spec relocation, rename or split is not a closure.
 
+The closure's fragment also says which public pages the change reached
+(`newsClosurePagesProblem`, `internal/le/commit/newspages.go`), because the
+site is rebuilt from those pages and a page nobody updated is published wrong.
+Three front matter keys each take a value or `none: <reason>`:
+
+| Key | Value | What refuses it |
+|-----|-------|-----------------|
+| `feature` | The id of the `features/<id>.md` declaration the change belongs to, which the feature status page is rendered from | No such declaration in the tree the commit produces, so a new feature lands its declaration first |
+| `pages` | The pages under `docs/` or `website/` that now describe the change, separated by commas | A path that is not such a page (`website/changes/` is news and `website/blog/` holds articles), a comparison page, one the tree does not hold, one the website does not publish, or one no work of the spec changed |
+| `compare` | The pages under `website/compare/` the change made different. `docs/comparison.md` is not published, so its website copy `website/compare/bgp.md` is updated beside it and named | A path outside `website/compare/`, or any of the last three reasons above |
+
+The website publishes a guide only when `internal/le/site/docsmanifest.go`
+names it, so a new guide lands its row there. The project page
+(`website/project/index.md`) has a renderer of its own and needs no row. The gate reads that file from the tree the commit produces, never from
+the running `le`, so a row commit A adds counts. A website `index.html` is
+published where it stands. When other work already described the change on a
+page, the answer is `none: <page> was updated by <commit or spec>`.
+<!-- source: internal/le/commit/newspages.go -- sitePages -->
+
+An unanswered key and a `none` with no reason are refused, and one refusal
+names every fault. The gate does not judge whether a reason is true: the
+closing agent's documentation review does. A fragment that closes no spec owes
+none of the three.
+<!-- source: internal/le/commit/newspages.go -- newsPageAnswers, newsClosurePagesProblem, newsFeatureProblem, newsPagesProblems -->
+
+A closure's report carries a `site=` line: how many operator-visible changes
+the published site lacks, the closing spec's own among them, and their names. It
+counts the fragments added between the commit the site was generated from, the
+`revision` in the published `data/release-roadmap.json`, and the tree the
+closure produces. It reads `origin/gh-pages` as this checkout last fetched it,
+and a partial site build that refreshes that file moves the revision too, so
+the count can then miss a change. It refuses nothing, because the site is
+published on Thomas's order; the report to him repeats it.
+`site=unknown: <why>` means git could not answer.
+<!-- source: internal/le/commit/newspages.go -- sitePendingReport -->
+
 Every commit that carries a file under `website/changes/fragments/`, a closure
 or not, has each one judged, so a fix outside a spec owes a valid fragment
 too. One refusal names every fragment at fault and, for each, what is wrong
@@ -655,7 +691,8 @@ the same commit adds is accepted; a `found-by` outside the closed list
 a heading that is missing, empty, unknown, repeated or out of order, and
 `none` alone under `## Before` or `## After`. `none` is accepted under the
 other four.
-<!-- source: internal/le/commit/newsfragment.go -- newsFragmentRefusal, newsHeadings, newsFragmentOwed, newsFragmentWrittenBySpec, newsFragmentClosureProblem -->
+<!-- source: internal/le/commit/newsfragment.go -- newsFragmentRefusal, newsHeadings, newsFragmentOwed, newsFragmentClosureProblem -->
+<!-- source: internal/le/commit/designapproval.go -- closureChangeSet -->
 <!-- source: internal/le/commit/newsfragment.go -- newsFragmentsCarried, parseNewsFragment, newsFoundBy -->
 <!-- source: internal/le/site/topics/topics.go -- Parse -->
 

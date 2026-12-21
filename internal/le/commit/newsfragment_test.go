@@ -433,8 +433,12 @@ func TestNewsFragmentUnreadableCouldNotRun(t *testing.T) {
 // newsClosureFragment is a valid fragment for spec x, the stem the closure
 // fixtures remove.
 func newsClosureFragment() string {
-	return newsFragmentText("spec: x\ntopic: BGP\n", newsValidSections())
+	return newsFragmentText("spec: x\ntopic: BGP\n"+newsNoPages, newsValidSections())
 }
+
+// newsNoPages declines the three page questions a closure's fragment answers,
+// each with a reason.
+const newsNoPages = "feature: none: fixture\npages: none: fixture\ncompare: none: fixture\n"
 
 // newsClosureFragmentPath is where spec x's fragment is written.
 const newsClosureFragmentPath = newsFragmentDirectory + "x.md"
@@ -504,7 +508,7 @@ func TestNewsFragmentClosureAccepted(t *testing.T) {
 func TestNewsFragmentClosureNamesItsSpecRefused(t *testing.T) {
 	root := newsFragmentRepository(t, "news-closure-wrong-spec")
 	specWorkHistory(t, root)
-	wrong := newsFragmentText("spec: y\ntopic: BGP\n", newsValidSections())
+	wrong := newsFragmentText("spec: y\ntopic: BGP\n"+newsNoPages, newsValidSections())
 	_, err := prepareFragmentClosure(t, root, map[string]string{newsClosureFragmentPath: wrong},
 		[]string{newsClosureFragmentPath}, "")
 	if err == nil {

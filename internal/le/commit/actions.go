@@ -631,6 +631,9 @@ func (p *Prepared) Text() string {
 	if p.Debt != "" {
 		text.Str("debt=").Str(p.Debt).Byte('\n')
 	}
+	if p.SitePending != "" {
+		text.Str("site=").Str(p.SitePending).Byte('\n')
+	}
 	// The staged paths and their size against HEAD, last so it sits directly
 	// above the prompt. A file that reads bigger than the author expects is
 	// another session's work riding along; see FileStat for why this prints.

@@ -101,6 +101,9 @@ type Prepared struct {
 	// and the open person acts a push would meet. It is empty outside the Ze
 	// checkout.
 	Debt string `json:"debt,omitempty"`
+	// SitePending says what waits for the website's next publication. Only a
+	// spec closure fills it (sitePendingReport); it refuses nothing.
+	SitePending string `json:"site-pending,omitempty"`
 	// Stats is how much of each staged path this commit carries, measured
 	// against HEAD. See FileStat: it is printed, never enforced.
 	Stats []FileStat `json:"stats,omitempty"`
@@ -323,6 +326,13 @@ func Create(root string, options *Options) (Prepared, error) {
 		noNews, err = newsFragmentRefusal(root, options, paths, removed, selection, content)
 		if err != nil {
 			return result, err
+		}
+		closing, err := closedSpecStem(paths, removed, workingTreeSides(root, content.before, selection))
+		if err != nil {
+			return result, err
+		}
+		if closing != "" {
+			result.SitePending = sitePendingReport(root, content.tree)
 		}
 		// Existing ordinary modules permit full reuse; other uses, including
 		// circl, retain exact-ledger approval (ai/META-DECISIONS.md).

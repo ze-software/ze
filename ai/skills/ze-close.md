@@ -239,10 +239,20 @@ The main thread sets the spec back to `in-progress` when the blocker clears.
    **A news fragment, or `no-news`.** `./le commit create` refuses commit B
    unless the closure says whether operators see a change. Pick exactly one:
    - **Operators see a change:** write `website/changes/fragments/<stem>.md`,
-     where `<stem>` is the spec's file name without `.md`, and carry it in
+     where `<stem>` is the spec's file name without `spec-` and `.md`, and carry it in
      commit A. Its front matter names the spec, a `topic` (a tag family from
-     `website/data/topics.json`), and, where they apply, the feature id and
-     `found-by`. Its body has the six fixed headings, in order. Write `none`
+     `website/data/topics.json`), and, where it applies, `found-by`. It also
+     answers three questions, each with a value or `none: <reason>`: `feature`
+     (the `features/<id>.md` declaration, added when the feature is new),
+     `pages` (the published `docs/` and `website/` pages this spec updated for
+     the user; a new guide is published by its row in
+     `internal/le/site/docsmanifest.go`)
+     and `compare` (the pages this spec updated that compare Ze with other
+     router software). Before you write `none`, search `docs/`,
+     `website/use-cases/`, `website/faq/`, `website/labs/`, `website/guides/`
+     and `website/compare/` for the
+     subject: a table there that says Ze lacks what this spec built is a page
+     this spec owes. Its body has the six fixed headings, in order. Write `none`
      under a heading whose fact is truly absent, never under Before or After.
      The format, and the one declaration the gate reads, are in
      `website/changes/fragments/README.md`.
@@ -320,7 +330,7 @@ The main thread sets the spec back to `in-progress` when the blocker clears.
       - **Sweep EVERY journal row this session wrote, not only step 6a's.** Run `git status --porcelain plan/journal/` and add `file <path>` for each row whose text this session added: a defect met while implementing is written the moment it is found, and it then waits, uncommitted, for a commit that names it. Rows belonging to another session stay out (`ai/rules/completion.md`, "Recording"; why: `ai/rationale/ze-close.md`, "Sweeping every journal row").
       - **Commit B (spec closure):** run `./le commit create append remove <spec-path>` using the same actual path with the spec closure commit message, plus `no-news "<reason>"` when commit A carries no fragment. Leave the spec file on disk: once commit B succeeds, the script deletes it, because commit A's `file <spec-path>` committed exactly that content. A copy edited after `create` ran is kept and named on stderr (`NOTE: kept <path>`); decide about that copy, never delete it blind.
       - The native command owns the session ID, message files, executable script, ignored-path rejection, the commit itself, and journal-row checks.
-   e. The main thread runs the generated script, with `bash` and the path from its `script=` line; the scoped runs of steps 3 and 5 are commit A's evidence, and the committed-tree compile is CI's. Then the spec claim is released, `./le spec release`, which also frees a slot against the WIP cap (`./le spec wip`). The main thread reports the resulting commit SHA(s), the script path, message files, commit subjects, and included files.
+   e. The main thread runs the generated script, with `bash` and the path from its `script=` line; the scoped runs of steps 3 and 5 are commit A's evidence, and the committed-tree compile is CI's. Then the spec claim is released, `./le spec release`, which also frees a slot against the WIP cap (`./le spec wip`). The main thread reports the resulting commit SHA(s), the script path, message files, commit subjects, and included files, and repeats to Thomas what the `site=` line of `./le commit create` says waits for the next publication of the website.
    f. **No verify run over the closing commits.** No agent runs any `./le
       verify` command, `./le verify changed` included: GitHub CI verifies the
       pushed commit. The scoped runs owed at steps 3 and 5, which the main

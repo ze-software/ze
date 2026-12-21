@@ -46,9 +46,29 @@ reason becomes a `No-news:` trailer; never write that line by hand.
 |-----|----------|-------|
 | `spec` or `journal` | one of the two | The canonical spec stem without `spec-` or `.md`, matching the fragment's filename stem, or the journal row the fix closes (class file and date) |
 | `topic` | yes | A tag family from `website/data/topics.json`. Add a missing family there, in the same commit |
-| `feature` | no | The feature id under `features/`, when the change belongs to one. Name it; do not restate its level or scope |
+| `feature` | at a spec closure | The feature id under `features/` the change belongs to. A new feature adds its declaration first. Name it; do not restate its level or scope |
+| `pages` | at a spec closure | The published pages under `docs/` or `website/` this spec updated to describe the change, separated by commas. A new guide is published by adding its row to `internal/le/site/docsmanifest.go` |
+| `compare` | at a spec closure | The pages this spec updated that compare Ze with other router software: `website/compare/bgp.md` (with its source `docs/comparison.md`), `website/compare/nos.md` |
 | `found-by` | no | For a fix: what surfaced the defect. One of `rfc-check`, `interop`, `test-judge`, `review`, `operator-report`, `upstream` |
 <!-- source: internal/le/commit/newsfragment.go -- newsFragmentClosureProblem, newsMetadataProblems -->
+<!-- source: internal/le/commit/newspages.go -- newsPageAnswers, newsClosurePagesProblem -->
+
+`feature`, `pages` and `compare` each accept `none: <reason>` when the change
+truly reaches no such page. A spec that adds a feature operators configure
+would write:
+
+```yaml
+spec: firewall-geoip-set
+topic: Firewall
+feature: firewall
+pages: docs/guide/firewall.md, docs/guide/command-reference.md
+compare: website/compare/nos.md
+```
+
+Every page named must be one this spec's own commits changed. When other work
+already described the change there, write
+`none: <page> was updated by <commit or spec>`. The published
+command list needs no entry: the site build reads it from the built `ze`.
 
 The date is read from git, so a fragment carries none.
 

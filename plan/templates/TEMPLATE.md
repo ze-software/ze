@@ -321,13 +321,14 @@ repository, such as a peer or a third-party plugin, is still a row.
 | 8 | Plugin SDK/protocol changed? | | `ai/rules/plugins.md`, `docs/architecture/api/process-protocol.md` |
 | 9 | RFC behavior implemented, changed, or newly proven? | | `standards/rfc/short/rfcNNNN.md` and the `docs/features/rfc-status.md` row, with source anchors |
 | 10 | Test infrastructure changed? | | `docs/functional-tests.md` |
-| 11 | Affects daemon comparison? | | `docs/comparison.md` |
+| 11 | Adds, completes or removes something a comparison with other router software lists? | | `docs/comparison.md` and its website copy `website/compare/bgp.md` (BGP daemons), `website/compare/nos.md` (network operating systems) |
 | 12 | Internal architecture changed? | | `docs/architecture/core-design.md` or subsystem doc |
 | 13 | Route metadata keys added/changed? | | `docs/architecture/meta/README.md`, `docs/architecture/meta/<plugin>.md` |
 | 14 | Prometheus counters added/changed? | | `docs/plugin-development/metrics.md` or subsystem telemetry doc |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | | `docs/plugin-overview.md`, `docs/features/plugins.md`, `docs/guide/status.md` |
 | 16 | Any changed source file referenced by existing doc source anchors? | | DERIVED, do not answer from memory: `./le spec citation anchors spec plan/<work-folder>/spec-<name>.md` lists them. A doc DECLARED by the `// Design:` header of a file an older spec names under Files to Modify BLOCKS until named here; a doc declared by a file under a `## Subsystems changed` directory, or one that only `<!-- source: -->` mentions, is advisory, because the pages a change makes wrong are known at implementation. Naming it as unaffected, with the reason, satisfies the check |
 | 17 | Existing docs show config/CLI/API examples for this area? | | Verify examples against YANG/parser/handler and update stale syntax |
+| 18 | Does a page written only for the website cover this area? | | Search `website/use-cases/`, `website/faq/`, `website/labs/` and `website/guides/`, and name each page the change makes wrong or incomplete |
 
 ## Design presentation
 
