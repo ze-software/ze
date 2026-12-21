@@ -14,7 +14,7 @@ Dependencies page reads it, and so does the generator. It holds three lists:
 | List | Holds | Each entry carries |
 |------|-------|--------------------|
 | `categories[].modules[]` | The curated direct modules, grouped as the page shows them. The category name is the group | `module`, `why`, `licence`, `copyright`, `source`, and where needed `licence-files` and `licence-note` |
-| `linked` | Every other module a shipped build links. Their group is "Also in the shipped binary" | `module`, `licence`, `copyright`, `source` |
+| `linked` | Every other module a shipped build links. Their group is "Also in the shipped binary" | `module`, `licence`, `copyright`, `source`, and where needed `licence-files` and `licence-note` |
 | `works` | Works that are not vendored Go modules: Go itself, the web assets, code copied or ported into Ze | `name`, `version`, `licence`, `copyright`, `source`, `why`, `group`, `files`, and `carried-by` on every work but Go itself, which carries `toolchain: true` instead |
 
 The work marked `toolchain` is the Go toolchain: every binary is built by it,

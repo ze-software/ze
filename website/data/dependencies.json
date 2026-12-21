@@ -40,7 +40,7 @@
                 },
                 {
                     "module": "charm.land/fantasy",
-                    "why": "Opt-in (ze_ai) LLM agent loop and OpenAI-compatible, OpenAI, and Anthropic providers running over the engineer's reverse SSH channel.",
+                    "why": "LLM agent loop and OpenAI-compatible, OpenAI, and Anthropic providers (ze_ai, compile-out-able) running over the engineer's reverse SSH channel.",
                     "licence": "Apache-2.0",
                     "copyright": "Charmbracelet, Inc.",
                     "source": "https://github.com/charmbracelet/fantasy"
@@ -552,6 +552,35 @@
             "source": "https://github.com/charmbracelet/log"
         },
         {
+            "module": "cloud.google.com/go/auth",
+            "licence": "Apache-2.0",
+            "copyright": "Google LLC",
+            "copyright-file": "vendor/cloud.google.com/go/auth/auth.go",
+            "source": "https://github.com/googleapis/google-cloud-go"
+        },
+        {
+            "module": "cloud.google.com/go/auth/oauth2adapt",
+            "licence": "Apache-2.0",
+            "copyright": "Google LLC",
+            "copyright-file": "vendor/cloud.google.com/go/auth/oauth2adapt/oauth2adapt.go",
+            "source": "https://github.com/googleapis/google-cloud-go"
+        },
+        {
+            "module": "cloud.google.com/go/compute/metadata",
+            "licence": "Apache-2.0",
+            "copyright": "Google LLC",
+            "copyright-file": "vendor/cloud.google.com/go/compute/metadata/metadata.go",
+            "source": "https://github.com/googleapis/google-cloud-go"
+        },
+        {
+            "module": "github.com/anthropics/anthropic-sdk-go",
+            "licence": "MIT",
+            "copyright": "Anthropic, PBC, The Go Authors",
+            "copyright-file": "vendor/github.com/anthropics/anthropic-sdk-go/internal/encoding/json/decode.go",
+            "source": "https://github.com/anthropics/anthropic-sdk-go",
+            "licence-note": "the files under internal/encoding/json are copied from Go's library, and their headers name a BSD-style licence whose text the module does not carry"
+        },
+        {
             "module": "github.com/antihax/optional",
             "licence": "MIT",
             "copyright": "Adam Hintz",
@@ -564,10 +593,132 @@
             "source": "https://github.com/atotto/clipboard"
         },
         {
+            "module": "github.com/aws/aws-sdk-go-v2",
+            "licence": "Apache-2.0 AND BSD-3-Clause",
+            "copyright": "Amazon.com, Inc. or its affiliates, Stripe, Inc., The Go Authors",
+            "source": "https://github.com/aws/aws-sdk-go-v2",
+            "licence-files": [
+                "vendor/github.com/aws/aws-sdk-go-v2/internal/sync/singleflight/LICENSE"
+            ]
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/config",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/credentials",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/feature/ec2/imds",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/internal/configsources",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/internal/endpoints/v2",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/internal/v4a",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/service/internal/presigned-url",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/service/signin",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/service/sso",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/service/ssooidc",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/service/sts",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/smithy-go",
+            "licence": "Apache-2.0 AND BSD-3-Clause",
+            "copyright": "Amazon.com, Inc. or its affiliates, The Go Authors",
+            "source": "https://github.com/aws/smithy-go",
+            "licence-files": [
+                "vendor/github.com/aws/smithy-go/internal/sync/singleflight/LICENSE",
+                "vendor/github.com/aws/smithy-go/transport/http/protocol/internal/json/internal/stdlib/LICENSE"
+            ]
+        },
+        {
+            "module": "github.com/bahlo/generic-list-go",
+            "licence": "BSD-3-Clause",
+            "copyright": "The Go Authors",
+            "source": "https://github.com/bahlo/generic-list-go"
+        },
+        {
             "module": "github.com/beorn7/perks",
             "licence": "MIT",
             "copyright": "Blake Mizerany",
             "source": "https://github.com/beorn7/perks"
+        },
+        {
+            "module": "github.com/buger/jsonparser",
+            "licence": "MIT",
+            "copyright": "Leonid Bugaev",
+            "source": "https://github.com/buger/jsonparser"
         },
         {
             "module": "github.com/cespare/xxhash/v2",
@@ -582,10 +733,24 @@
             "source": "https://github.com/charmbracelet/keygen"
         },
         {
+            "module": "github.com/charmbracelet/openai-go",
+            "licence": "Apache-2.0",
+            "copyright": "OpenAI, The Go Authors",
+            "copyright-file": "vendor/github.com/charmbracelet/openai-go/internal/encoding/json/decode.go",
+            "source": "https://github.com/charmbracelet/openai-go",
+            "licence-note": "the files under internal/encoding/json are copied from Go's library, and their headers name a BSD-style licence whose text the module does not carry"
+        },
+        {
             "module": "github.com/charmbracelet/ultraviolet",
             "licence": "MIT",
             "copyright": "Charmbracelet, Inc",
             "source": "https://github.com/charmbracelet/ultraviolet"
+        },
+        {
+            "module": "github.com/charmbracelet/x/exp/slice",
+            "licence": "MIT",
+            "copyright": "Charmbracelet, Inc.",
+            "source": "https://github.com/charmbracelet/x"
         },
         {
             "module": "github.com/charmbracelet/x/term",
@@ -618,6 +783,12 @@
             "source": "https://github.com/clipperhouse/uax29/v2"
         },
         {
+            "module": "github.com/coder/websocket",
+            "licence": "ISC",
+            "copyright": "Coder",
+            "source": "https://github.com/coder/websocket"
+        },
+        {
             "module": "github.com/containerd/console",
             "licence": "Apache-2.0",
             "copyright": "The containerd Authors",
@@ -637,6 +808,12 @@
             "source": "https://github.com/donovanhide/eventsource"
         },
         {
+            "module": "github.com/felixge/httpsnoop",
+            "licence": "MIT",
+            "copyright": "Felix Geisendörfer (felix@debuggable.com)",
+            "source": "https://github.com/felixge/httpsnoop"
+        },
+        {
             "module": "github.com/fsnotify/fsnotify",
             "licence": "BSD-3-Clause",
             "copyright": "The Go Authors, fsnotify Authors",
@@ -653,6 +830,34 @@
             "licence": "MIT",
             "copyright": "go-logfmt",
             "source": "https://github.com/go-logfmt/logfmt"
+        },
+        {
+            "module": "github.com/go-logr/logr",
+            "licence": "Apache-2.0",
+            "copyright": "The logr Authors",
+            "copyright-file": "vendor/github.com/go-logr/logr/logr.go",
+            "source": "https://github.com/go-logr/logr"
+        },
+        {
+            "module": "github.com/go-logr/stdr",
+            "licence": "Apache-2.0",
+            "copyright": "The logr Authors",
+            "copyright-file": "vendor/github.com/go-logr/stdr/stdr.go",
+            "source": "https://github.com/go-logr/stdr"
+        },
+        {
+            "module": "github.com/go-viper/mapstructure/v2",
+            "licence": "MIT",
+            "copyright": "Mitchell Hashimoto",
+            "source": "https://github.com/go-viper/mapstructure"
+        },
+        {
+            "module": "github.com/goccy/go-yaml",
+            "licence": "MIT",
+            "copyright": "Masaaki Goshima, The Go Authors",
+            "copyright-file": "vendor/github.com/goccy/go-yaml/stdlib_quote.go",
+            "source": "https://github.com/goccy/go-yaml",
+            "licence-note": "stdlib_quote.go is copied from Go's strconv package, and its header names a BSD-style licence whose text the module does not carry"
         },
         {
             "module": "github.com/godbus/dbus/v5",
@@ -678,6 +883,50 @@
             "copyright": "Google Inc.",
             "copyright-file": "vendor/github.com/google/renameio/v2/doc.go",
             "source": "https://github.com/google/renameio/v2"
+        },
+        {
+            "module": "github.com/google/s2a-go",
+            "licence": "Apache-2.0",
+            "copyright": "Google LLC",
+            "copyright-file": "vendor/github.com/google/s2a-go/s2a.go",
+            "source": "https://github.com/google/s2a-go"
+        },
+        {
+            "module": "github.com/google/uuid",
+            "licence": "BSD-3-Clause",
+            "copyright": "Google Inc.",
+            "source": "https://github.com/google/uuid"
+        },
+        {
+            "module": "github.com/googleapis/enterprise-certificate-proxy",
+            "licence": "Apache-2.0",
+            "copyright": "Google LLC",
+            "copyright-file": "vendor/github.com/googleapis/enterprise-certificate-proxy/client/client.go",
+            "source": "https://github.com/googleapis/enterprise-certificate-proxy"
+        },
+        {
+            "module": "github.com/googleapis/gax-go/v2",
+            "licence": "BSD-3-Clause",
+            "copyright": "Google Inc.",
+            "source": "https://github.com/googleapis/gax-go"
+        },
+        {
+            "module": "github.com/invopop/jsonschema",
+            "licence": "MIT",
+            "copyright": "Alec Thomas",
+            "source": "https://github.com/invopop/jsonschema"
+        },
+        {
+            "module": "github.com/kaptinlin/jsonpointer",
+            "licence": "MIT",
+            "copyright": "kaptinlin",
+            "source": "https://github.com/kaptinlin/jsonpointer"
+        },
+        {
+            "module": "github.com/kaptinlin/jsonschema",
+            "licence": "MIT",
+            "copyright": "kaptinlin",
+            "source": "https://github.com/kaptinlin/jsonschema"
         },
         {
             "module": "github.com/lucasb-eyer/go-colorful",
@@ -730,6 +979,16 @@
             "source": "https://github.com/moby/sys/userns"
         },
         {
+            "module": "github.com/molecule-man/go-brrr",
+            "licence": "MIT",
+            "copyright": "Andrii Berezhynskyi, Brotli Authors, Arm Limited",
+            "copyright-file": "vendor/github.com/molecule-man/go-brrr/internal/encoder/log2.go",
+            "source": "https://github.com/molecule-man/go-brrr",
+            "licence-files": [
+                "vendor/github.com/molecule-man/go-brrr/README.md"
+            ]
+        },
+        {
             "module": "github.com/mrunalp/fileutils",
             "licence": "Apache-2.0",
             "copyright": "Docker, Inc.",
@@ -759,6 +1018,19 @@
             "licence": "MIT",
             "copyright": "Lucas TESSON - PandatiX <lucastesson@protonmail.com>",
             "source": "https://github.com/pandatix/go-abnf"
+        },
+        {
+            "module": "github.com/pb33f/go-yaml",
+            "licence": "Apache-2.0 AND MIT",
+            "copyright": "Kirill Simonov, Canonical Ltd, The go-yaml Project Contributors",
+            "source": "https://github.com/pb33f/go-yaml"
+        },
+        {
+            "module": "github.com/pb33f/ordered-map/v2",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/pb33f/ordered-map"
         },
         {
             "module": "github.com/pierrec/lz4/v4",
@@ -792,6 +1064,36 @@
             "source": "https://github.com/spf13/pflag"
         },
         {
+            "module": "github.com/standard-webhooks/standard-webhooks/libraries",
+            "licence": "MIT",
+            "copyright": "Svix",
+            "source": "https://github.com/standard-webhooks/standard-webhooks"
+        },
+        {
+            "module": "github.com/tidwall/gjson",
+            "licence": "MIT",
+            "copyright": "Josh Baker",
+            "source": "https://github.com/tidwall/gjson"
+        },
+        {
+            "module": "github.com/tidwall/match",
+            "licence": "MIT",
+            "copyright": "Josh Baker",
+            "source": "https://github.com/tidwall/match"
+        },
+        {
+            "module": "github.com/tidwall/pretty",
+            "licence": "MIT",
+            "copyright": "Josh Baker",
+            "source": "https://github.com/tidwall/pretty"
+        },
+        {
+            "module": "github.com/tidwall/sjson",
+            "licence": "MIT",
+            "copyright": "Josh Baker",
+            "source": "https://github.com/tidwall/sjson"
+        },
+        {
             "module": "github.com/u-root/uio",
             "licence": "BSD-3-Clause",
             "copyright": "u-root Authors",
@@ -804,6 +1106,61 @@
             "source": "https://github.com/xo/terminfo"
         },
         {
+            "module": "github.com/yosida95/uritemplate/v3",
+            "licence": "BSD-3-Clause",
+            "copyright": "Kohei YOSHIDA",
+            "source": "https://github.com/yosida95/uritemplate"
+        },
+        {
+            "module": "go.opentelemetry.io/auto/sdk",
+            "licence": "Apache-2.0",
+            "copyright": "The OpenTelemetry Authors",
+            "copyright-file": "vendor/go.opentelemetry.io/auto/sdk/doc.go",
+            "source": "https://pkg.go.dev/go.opentelemetry.io/auto/sdk"
+        },
+        {
+            "module": "go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc",
+            "licence": "Apache-2.0 AND BSD-3-Clause",
+            "copyright": "The OpenTelemetry Authors, The Go Authors",
+            "copyright-file": "vendor/go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc/config.go",
+            "source": "https://github.com/open-telemetry/opentelemetry-go-contrib"
+        },
+        {
+            "module": "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp",
+            "licence": "Apache-2.0 AND BSD-3-Clause",
+            "copyright": "The OpenTelemetry Authors, The Go Authors",
+            "copyright-file": "vendor/go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp/handler.go",
+            "source": "https://github.com/open-telemetry/opentelemetry-go-contrib"
+        },
+        {
+            "module": "go.opentelemetry.io/otel",
+            "licence": "Apache-2.0 AND BSD-3-Clause",
+            "copyright": "The OpenTelemetry Authors, The Go Authors",
+            "copyright-file": "vendor/go.opentelemetry.io/otel/trace.go",
+            "source": "https://github.com/open-telemetry/opentelemetry-go"
+        },
+        {
+            "module": "go.opentelemetry.io/otel/log",
+            "licence": "Apache-2.0 AND BSD-3-Clause",
+            "copyright": "The OpenTelemetry Authors, The Go Authors",
+            "copyright-file": "vendor/go.opentelemetry.io/otel/log/logger.go",
+            "source": "https://github.com/open-telemetry/opentelemetry-go"
+        },
+        {
+            "module": "go.opentelemetry.io/otel/metric",
+            "licence": "Apache-2.0 AND BSD-3-Clause",
+            "copyright": "The OpenTelemetry Authors, The Go Authors",
+            "copyright-file": "vendor/go.opentelemetry.io/otel/metric/meter.go",
+            "source": "https://github.com/open-telemetry/opentelemetry-go"
+        },
+        {
+            "module": "go.opentelemetry.io/otel/trace",
+            "licence": "Apache-2.0 AND BSD-3-Clause",
+            "copyright": "The OpenTelemetry Authors, The Go Authors",
+            "copyright-file": "vendor/go.opentelemetry.io/otel/trace/trace.go",
+            "source": "https://github.com/open-telemetry/opentelemetry-go"
+        },
+        {
             "module": "golang.org/x/crypto/x509roots/fallback",
             "licence": "BSD-3-Clause",
             "copyright": "The Go Authors",
@@ -814,6 +1171,22 @@
             "licence": "BSD-3-Clause",
             "copyright": "The Go Authors",
             "source": "https://golang.org/x/oauth2"
+        },
+        {
+            "module": "golang.org/x/time",
+            "licence": "BSD-3-Clause",
+            "copyright": "The Go Authors",
+            "source": "https://golang.org/x/time"
+        },
+        {
+            "module": "google.golang.org/api",
+            "licence": "BSD-3-Clause",
+            "copyright": "Google Inc., LightStep Inc., Joshua Tacoma, The Go Authors",
+            "copyright-file": "vendor/google.golang.org/api/internal/third_party/uritemplates/utils.go",
+            "source": "https://github.com/googleapis/google-api-go-client",
+            "licence-files": [
+                "vendor/google.golang.org/api/internal/third_party/uritemplates/LICENSE"
+            ]
         },
         {
             "module": "google.golang.org/genproto/googleapis/rpc",
