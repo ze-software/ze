@@ -160,7 +160,7 @@ func loadSourceInterfaceBackend(t *testing.T) {
 }
 
 // nativeCPEDefaultRoute reports whether route is an IPv4 default route. The
-// kernel sends no destination attribute for one, and the netlink decoder
+// kernel sends no destination attribute for one, and the vendored decoder
 // (deserializeRoute) then fills Dst with 0.0.0.0/0, so Dst is never nil here.
 func nativeCPEDefaultRoute(route *netlink.Route) bool {
 	if route.Dst == nil {

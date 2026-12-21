@@ -8,7 +8,7 @@
 # Why a unit test cannot decide this: unit tests run against fakeBackend and an
 # in-memory temp store; only a real Linux kernel with a real veth device and a
 # restarted daemon reading the on-disk database/ tree proves the SDK state RPC
-# grant (KeyIfaceOriginalMAC), /proc/sys/kernel/random/boot_id read, and netlink
+# grant (KeyIfaceOriginalMAC), /proc/sys/kernel/random/boot_id read, and kernel
 # SetMACAddress restore work together end to end.
 #
 # VALIDATES: spec-iface-restore-permanent-mac AC-3.

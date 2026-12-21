@@ -176,6 +176,8 @@
 1 internal/test/fixture/netfilter_nft_check_fixture.go
 # The uid and gid fields of a passwd line, not AS numbers.
 2 internal/test/fixture/privilege_drop_process.go
+# The OSPF boot count a restart must raise, not an AS number.
+1 internal/test/fixture/storage_tree_fixture.go
 1 internal/test/fixture/tunnel_fixture_l2tp_ppp.go
 # The mock RADIUS server's Session-Timeout argument, a number of seconds, not an AS number.
 1 internal/test/fixture/tunnel_fixture_l2tp_radius.go
