@@ -81,6 +81,7 @@ func exemptionRules() map[string]string {
 var fileAllowlist = map[string]string{
 	// --- kernel / device control interfaces (must stay raw) ---
 	"internal/plugins/ntp/clock_linux.go":                             "writes the /dev/rtc0 hardware clock",
+	"internal/plugins/host-cmd/cmd/storage_grow_linux.go":             "opens the persistent storage's block device read-write to grow its GPT partition and ext4 file system (request host storage grow); a disk, not daemon state",
 	"internal/component/host/tuning_linux.go":                         "sysfs cpu governor + procfs IRQ affinity",
 	"internal/component/iface/offload_linux.go":                       "sysfs/ethtool offload knobs",
 	"internal/component/sysctl/backend_linux.go":                      "/proc/sys sysctl writes",
