@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | cli |
 | Priority | P3 |
 | Subsystem | appliance |
@@ -483,3 +483,187 @@ One cited fact is unverified, a row of `on-device-installer.md`, "Facts", and th
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove` the spec's path only, in the same `./le commit create` script
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Checked in and patched `github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44` in `third_party/gokrazy/modcache/.gitignore` and `third_party/gokrazy/patches/relative-partitions-rootdev.patch` (`dd32ddcc44`):
+  - `gpt/gpt.go` `readPartitionEntries`: reads the primary GPT header signature (`EFI PART`), entry array LBA, entry count, and entry size; bounds entries to `gptEntryBytes = 128` and `gptEntryCountMax = 128` (16384 bytes max), checks `entryArrayLBA < 2` and `entryArrayLBA > math.MaxInt64/gptSectorSize` before seeking, and returns `nil, nil` on invalid headers.
+  - `rootdev/rootdev.go` `findGPTPartUUID`, `findDev`, `ActiveRootPartition`, `Partition`: scans every GPT entry returned by `gpt.PartitionUUIDs(f)`, records 1-based `base`, keeps last-matching-disk-wins (R-3), preserves `PARTUUID=<lower> not found` (AC-11), and numbers `Boot`, `Root2`, `Root3`, and `Perm` relative to `base`.
+  - Adds `gpt/gpt_test.go` (`TestPartitionUUIDsReadsEveryEntryOfTheHeader`, `TestPartitionUUIDsRefusesAnUnboundedHeader`) and `rootdev/rootdev_test.go` (`TestRootdevFindsABootIDAtAnyEntry`).
+- Added `third_party/gokrazy/patches/relative-partitions-update.patch` (`dd32ddcc44`):
+  - `signed_update.go` `handleMBR`, `bootPartitionShift`, `retargetMBRCode`: after signature verification and before `streamRequestTo`, shifts both 32-bit LBA fields (offsets 432 and 436) by `entry.FirstLBA - deviceconfig.DefaultBootPartitionStartLBA` on GPT devices, writes only the first 440 bytes when `shift != 0` (leaving bytes 440..511 unchanged), and keeps `writeUpdateDigest` over the received signed `buf`.
+  - Adds `update_test.go` (`TestRetargetVectorsAreWhatConfigureReturns`, `TestPushHandlerWritesAtMost440BytesWhenRelocated`) and `testdata/retarget-vectors.txt`.
+- Added pure-Go core leaf `internal/core/bootcode` (`dd32ddcc44`): `CodeBytes = 440`, `PackerBootStartLBA = 8192`, `Retarget(code []byte, shift uint64) ([]byte, error)`, `testdata/retarget-vectors.txt`, and `retarget_test.go` (`TestRetargetIsIdentityAtZeroShift`, `TestRetargetRefusesBadInputs`, `TestRetargetMatchesConfigure`).
+- Replaced the two remaining literal `4` calls to `partitionPath(disk, 4)` in `internal/install/disk/run.go` (`runHTTP`, `growISOPerm`) with `gptdisk.PersistentPartition` and added entry-4/entry-6 tests (`TestGrowExtendsTheEntryItIsGiven`, `TestGrowRefusesAnEntryThatIsNotLast`) in `internal/core/gptdisk/grow_test.go` (`dd32ddcc44`).
+- Extended `internal/le/vendorpatch/gokrazy_runtime_patch_test.go` (`assertRuntimePatchAppliedAfter`, `TestGokrazyRuntimeRelativeUpdatePatchApplied`, `TestGokrazyInternalRelativeRootdevPatchApplied`, `verifyPinnedGokrazyInternal`, `TestGokrazyInternalGPTLimitsMatchGptdisk`, `TestBootcodePackerSectorMatchesDeviceconfig`) and added `internal/le/vendorpatch/gokrazy_retarget_test.go` (`TestRetargetAgreesWithTheRuntimePatch`) (`dd32ddcc44`).
+- Existing `gptdisk.Grow`, `sysGrowPermTable`, and `handleStorageGrow` already accepted the caller-supplied entry number from `spec-appliance-perm-grows-at-install` (`9b6e1bc6eb`).
+
+### Bugs Found/Fixed
+- None in `dd32ddcc44`; `TestSignedUpdatePatchApplies` was updated to use `assertRuntimePatchAppliedAfter` so it verifies `signed-update.patch` beneath `relative-partitions-update.patch`.
+
+### Documentation Updates
+- `docs/architecture/appliance/gokrazy-build-pins.md` (`dd32ddcc44`, section "Why a module cache is checked in"): updated to describe the three `github.com/gokrazy/gokrazy` patches, the checked-in `github.com/gokrazy/internal` module and its `relative-partitions-rootdev.patch`, reverse-order verification in `TestPinnedGokrazyRuntimeMatchesUpstream`, and the three new consistency tests, with source anchors for `relative-partitions-update.patch`, `relative-partitions-rootdev.patch`, `gokrazy_runtime_patch_test.go`, and `gokrazy_retarget_test.go`.
+- `docs/architecture/appliance/ota-push.md` (`dd32ddcc44`, section "Decisions", row "Write only the first 440 MBR bytes"): updated to describe `handleMBR` re-targeting on relocated devices, keeping bytes 440..511 unchanged, hashing the received signed payload, `internal/core/bootcode`, and the R-8 requirement that a relocated device takes only images built from this work on.
+- Note: `docs/architecture/appliance/ota-push.md` carries unrelated concurrent uncommitted edits in the working tree (RFC 5280 path rules and refused device certificate text); those hunks are excluded from this closure.
+- `./le doc check all` ran on 2026-12-21: all checks covering `gokrazy-build-pins.md`, `ota-push.md`, source anchors, hierarchy, and indexes passed; exit 1 due only to pre-existing unrelated `internal/le/cli/catalog/catalog.go` (`show vpn ipsec dataplane policy` row 509 mismatch).
+
+### Deviations from Plan
+- The spec's Task prose says AC-6 and AC-16 relocated-device clauses close once `spec-onie-7-relocated-proof` legs pass. Closure is executed now with the landed runtime/bootcode/growth implementation and unit/whole-disk regression proofs; the relocated QEMU proof legs (`installer-relocated` / `test/install/qemu-relocated.ci`) are explicitly recorded under `## Work Not Done` and owned by `plan/post-release/features/spec-onie-7-relocated-proof.md`.
+- Surviving risks carried forward from `## Risks & Assumptions`: R-1 (whole-disk regression; covered by existing `installer` and `installer-iso` QEMU proofs), R-2 (push re-targets BIOS boot code on relocated device; unit-tested here, QEMU leg in `spec-onie-7-relocated-proof.md`), R-3 (two disks with same boot ID keep last-match-wins), R-6 (re-target logic duplicated between `bootcode` and `signed_update.go`, pinned by shared `retarget-vectors.txt`), R-8 (pre-work image pushed to relocated device cannot boot; documented on `ota-push.md`), and R-11 (untrusted GPT header bounded to 128-byte entries and 128 entries, 16384 bytes max, verified against `gptdisk.go`).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Runtime reads every GPT entry declared by header (bounded) | Done | `third_party/gokrazy/patches/relative-partitions-rootdev.patch` (`gpt/gpt.go` `readPartitionEntries`) | Bounded to `gptEntryBytes = 128` and `gptEntryCountMax = 128` (16384 bytes max) |
+| Runtime finds boot ID at any entry and counts 1..4 from match | Done | `third_party/gokrazy/patches/relative-partitions-rootdev.patch` (`rootdev/rootdev.go` `findGPTPartUUID`, `findDev`, `ActiveRootPartition`, `Partition`) | Keeps last-match-wins (R-3) and `PARTUUID=<lower> not found` (AC-11) |
+| Push handler re-targets MBR boot code to device offset | Done | `third_party/gokrazy/patches/relative-partitions-update.patch` (`signed_update.go` `handleMBR`, `bootPartitionShift`, `retargetMBRCode`) | Writes first 440 bytes when `shift != 0`; preserves bytes 440..511 and received payload digest |
+| Core `bootcode` leaf declares packer sector and re-targets 440 bytes | Done | `internal/core/bootcode/bootcode.go`, `internal/core/bootcode/retarget.go` | Called by `internal/core/gptdisk/place.go` (`findValidRun`) and `internal/install/disk/judge.go` (`updateFromStream`) |
+| Growth extends caller-supplied entry number; no literal 4 in installer code | Done | `internal/core/gptdisk/grow.go` (`Grow`, from `9b6e1bc6eb`), `internal/install/disk/run.go` (`runHTTP`, `growISOPerm`) | `git grep -n 'partitionPath(.*, 4)' internal/install/disk/` hits only test files |
+| Relocated QEMU boot/push/grow proof legs | Changed | `plan/post-release/features/spec-onie-7-relocated-proof.md` | Recorded under `## Work Not Done` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-6 | Done (unit); QEMU relocated leg in `spec-onie-7` | `TestGrowExtendsTheEntryItIsGiven`, `TestGrowRefusesAnEntryThatIsNotLast` (`internal/core/gptdisk/grow_test.go`) | Entry 4 and entry 6 grow cleanly; non-last/0/-1/129 refused without modifying disk |
+| AC-10 | Done | `TestRetargetIsIdentityAtZeroShift` (`internal/core/bootcode/retarget_test.go`) | Exact 440 bytes returned as a fresh copy |
+| AC-11 | Done | `TestRootdevFindsABootIDAtAnyEntry/missing-boot-id` (`rootdev/rootdev_test.go` in `relative-partitions-rootdev.patch`) | Panics with `PARTUUID=<lower> not found` (`ok github.com/gokrazy/internal/rootdev 0.045s`) |
+| AC-16 | Done (unit); QEMU relocated leg in `spec-onie-7` | `TestPushHandlerWritesAtMost440BytesWhenRelocated` (`update_test.go` in `relative-partitions-update.patch`) | Covers 446-byte `gok update`, 440-byte `ze push`, and whole-disk unchanged; bytes 440..511 preserved; response digest matches received payload |
+| AC-19 | Done | `TestPartitionUUIDsReadsEveryEntryOfTheHeader`, `TestPartitionUUIDsRefusesAnUnboundedHeader` (`gpt/gpt_test.go` in `relative-partitions-rootdev.patch`) | 6 used entries, 128x128 boundary (16384 bytes), relocated array LBA 5, and 5 invalid headers (`ok github.com/gokrazy/internal/gpt 0.009s`) |
+| AC-34 | Done | `TestGokrazyInternalGPTLimitsMatchGptdisk` (`internal/le/vendorpatch/gokrazy_runtime_patch_test.go`) | Verifies value equality and source comment; mutation subtests fail on drift/missing/no-source |
+| AC-35 | Done | `TestBootcodePackerSectorMatchesDeviceconfig` (`internal/le/vendorpatch/gokrazy_runtime_patch_test.go`) | Verifies value equality and source comment; mutation subtests fail on drift/missing/no-source |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestPushHandlerWritesAtMost440BytesWhenRelocated` | Done | `third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update_test.go` | Carried in `relative-partitions-update.patch` |
+| `TestGrowRefusesAnEntryThatIsNotLast` | Done | `internal/core/gptdisk/grow_test.go` (`TestGrowRefusesAnEntryThatIsNotLast`) | Passed in `job-unit-pkg-dc796ada.log` |
+| `TestRetargetIsIdentityAtZeroShift` | Done | `internal/core/bootcode/retarget_test.go` (`TestRetargetIsIdentityAtZeroShift`) | Passed in `job-unit-pkg-c8dcb55d.log` |
+| `TestRetargetMatchesConfigure` | Done | `internal/core/bootcode/retarget_test.go` (`TestRetargetMatchesConfigure`) | Passed in `job-unit-pkg-c8dcb55d.log` |
+| `TestRetargetVectorsAreWhatConfigureReturns` | Done | `third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update_test.go` | Carried in `relative-partitions-update.patch` |
+| `TestRetargetAgreesWithTheRuntimePatch` | Done | `internal/le/vendorpatch/gokrazy_retarget_test.go` (`TestRetargetAgreesWithTheRuntimePatch`) | Passed in `job-unit-pkg-c8dcb55d.log` |
+| `TestBootcodePackerSectorMatchesDeviceconfig` | Done | `internal/le/vendorpatch/gokrazy_runtime_patch_test.go` (`TestBootcodePackerSectorMatchesDeviceconfig`) | Passed in `job-unit-pkg-c8dcb55d.log` |
+| `TestRootdevFindsABootIDAtAnyEntry` | Done | `third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/rootdev/rootdev_test.go` | Passed (`ok github.com/gokrazy/internal/rootdev 0.045s`) |
+| `TestPartitionUUIDsReadsEveryEntryOfTheHeader` | Done | `third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/gpt/gpt_test.go` | Passed (`ok github.com/gokrazy/internal/gpt 0.009s`) |
+| `TestPartitionUUIDsRefusesAnUnboundedHeader` | Done | `third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/gpt/gpt_test.go` | Passed (`ok github.com/gokrazy/internal/gpt 0.009s`) |
+| `TestGokrazyRuntimeRelativeUpdatePatchApplied` | Done | `internal/le/vendorpatch/gokrazy_runtime_patch_test.go` (`TestGokrazyRuntimeRelativeUpdatePatchApplied`) | Passed in `job-unit-pkg-c8dcb55d.log` |
+| `TestGokrazyInternalRelativeRootdevPatchApplied` | Done | `internal/le/vendorpatch/gokrazy_runtime_patch_test.go` (`TestGokrazyInternalRelativeRootdevPatchApplied`) | Passed in `job-unit-pkg-c8dcb55d.log` |
+| `TestGokrazyInternalGPTLimitsMatchGptdisk` | Done | `internal/le/vendorpatch/gokrazy_runtime_patch_test.go` (`TestGokrazyInternalGPTLimitsMatchGptdisk`) | Passed in `job-unit-pkg-c8dcb55d.log` |
+| `TestGrowExtendsTheEntryItIsGiven` | Done | `internal/core/gptdisk/grow_test.go` (`TestGrowExtendsTheEntryItIsGiven`) | Passed in `job-unit-pkg-dc796ada.log` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/core/gptdisk/grow_test.go` | Done | Committed in `dd32ddcc44` |
+| `internal/install/disk/run.go` | Done | Committed in `dd32ddcc44` |
+| `internal/le/vendorpatch/gokrazy_runtime_patch_test.go` | Done | Committed in `dd32ddcc44` |
+| `third_party/gokrazy/modcache/.gitignore` | Done | Committed in `dd32ddcc44` |
+| `docs/architecture/appliance/gokrazy-build-pins.md` | Done | Committed in `dd32ddcc44` |
+| `docs/architecture/appliance/ota-push.md` | Done | Committed in `dd32ddcc44` |
+| `third_party/gokrazy/patches/relative-partitions-rootdev.patch` | Done | Committed in `dd32ddcc44` |
+| `third_party/gokrazy/patches/relative-partitions-update.patch` | Done | Committed in `dd32ddcc44` |
+| `internal/core/bootcode/bootcode.go` | Done | Committed in `dd32ddcc44` |
+| `internal/core/bootcode/retarget.go` | Done | Committed in `dd32ddcc44` |
+| `internal/core/bootcode/retarget_test.go` | Done | Committed in `dd32ddcc44` |
+| `internal/core/bootcode/testdata/retarget-vectors.txt` | Done | Committed in `dd32ddcc44` |
+| `internal/le/vendorpatch/gokrazy_retarget_test.go` | Done | Committed in `dd32ddcc44` |
+| `third_party/gokrazy/modcache/github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44/**` | Done | Committed in `dd32ddcc44` (checked-in upstream + `relative-partitions-rootdev.patch`) |
+| `third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/signed_update.go`, `update_test.go`, `testdata/retarget-vectors.txt` | Done | Committed in `dd32ddcc44` |
+
+### Audit Summary
+- **Total items:** 41 (6 Task rows, 7 AC rows, 14 TDD rows, 14+ file groups)
+- **Done:** 40 (including AC-6/AC-16 unit coverage)
+- **Partial:** 0 (relocated QEMU legs moved to `spec-onie-7-relocated-proof.md` in `## Work Not Done`)
+- **Skipped:** 0
+- **Changed:** 1 (relocated QEMU proof legs tracked in `spec-onie-7-relocated-proof.md`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Running system finds its four partitions relative to the boot partition at any GPT entry | Unit test + patch guard | `relative-partitions-rootdev.patch` (`gpt/gpt.go`, `rootdev/rootdev.go`), `TestRootdevFindsABootIDAtAnyEntry` (bases 1, 3, 6; last-match-wins; missing ID panic), `TestPartitionUUIDsReadsEveryEntryOfTheHeader`, `TestPartitionUUIDsRefusesAnUnboundedHeader`, and `internal/le/vendorpatch` (`ok github.com/ze-software/ze/internal/le/vendorpatch 6.612s`, log `tmp/session/2026-12-20-202502/scratch/job-unit-pkg-c8dcb55d.log`) |
+| Push re-targets BIOS MBR boot code to device's own offset without touching bytes 440..511 | Unit test + vector agreement | `relative-partitions-update.patch` (`signed_update.go` `handleMBR`), `internal/core/bootcode/retarget.go`, `TestRetargetIsIdentityAtZeroShift`, `TestRetargetMatchesConfigure`, `TestRetargetAgreesWithTheRuntimePatch` (`ok github.com/ze-software/ze/internal/core/bootcode 1.079s`, `ok github.com/ze-software/ze/internal/le/vendorpatch 6.612s`, log `tmp/session/2026-12-20-202502/scratch/job-unit-pkg-c8dcb55d.log`), `TestRetargetVectorsAreWhatConfigureReturns`, `TestPushHandlerWritesAtMost440BytesWhenRelocated` |
+| Growth extends the caller-supplied entry number (4 whole disk, 6 relocated) and refuses non-last/out-of-range | Unit test | `TestGrowExtendsTheEntryItIsGiven`, `TestGrowRefusesAnEntryThatIsNotLast` (`ok github.com/ze-software/ze/internal/core/gptdisk 20.416s`, `ok github.com/ze-software/ze/internal/core/ext4fs 1.026s`, log `tmp/session/2026-12-20-202502/scratch/job-unit-pkg-dc796ada.log`) |
+| Whole-disk devices experience no regression | QEMU functional regression proof | `ZE_INSTALL_KERNEL=.../build/kernel/Image ./le test qemu installer` (`INSTALL-QEMU: PASS`, 5m49s) and `./le test qemu installer-iso` (`INSTALL-ISO-QEMU: PASS`, 4m43s) |
+| Relocated device end-to-end QEMU boot, push, testboot, and grow | Functional test (owned by sibling spec) | Not run in this spec; owned by `plan/post-release/features/spec-onie-7-relocated-proof.md` (`installer-relocated` / `test/install/qemu-relocated.ci`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Relocated QEMU boot, push, testboot, and grow proof (`installer-relocated` and `test/install/qemu-relocated.ci`) | Proof harness and relocated `.ci` live in the sibling proof spec, which exercises `spec-onie-2`, `spec-onie-4`, `spec-onie-5`, and `spec-onie-6` together | `plan/post-release/features/spec-onie-7-relocated-proof.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/onie-6-relative-runtime-bcddb813-ca39-4193-9717-7e21b01d499e.md` |
+| `./le spec review check` | `review_gate: OK (38 code files, clean, hashes match tmp/review/onie-6-relative-runtime-bcddb813-ca39-4193-9717-7e21b01d499e.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring, security+edge-cases, design-documents, spec-completeness, go-style (7-question pass) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | Run 1 CLEAN (0 BLOCKER, 0 ISSUE). NOTEs: (1) `signed_update.go` `handleMBR` passes empty `bootPartUUID` (shift 0) if `v.bootPartUUIDFn` is nil, though `newSignedUpdateVerifier()` always initializes it to `rootdev.PARTUUID`. (2) Relocated QEMU proof legs are owned by `spec-onie-7-relocated-proof.md`. (3) Unrelated working-tree reds in `./le doc check all` (`internal/le/cli/catalog/catalog.go` row 509), `./le repo check` (10 unrelated exports), `./le test weakened check` (6 unrelated findings), and `./le spec citation check` (6 unrelated dangling refs). | `dd32ddcc44` | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/core/bootcode/bootcode.go` | Yes | `ls -la`: `-rw-r--r-- 1 thomas thomas 1137 Dec 21 12:37` |
+| `internal/core/bootcode/retarget.go` | Yes | `ls -la`: `-rw-r--r-- 1 thomas thomas 1539 Dec 21 12:42` |
+| `internal/core/bootcode/retarget_test.go` | Yes | `ls -la`: `-rw-r--r-- 1 thomas thomas 4320 Dec 21 12:50` |
+| `internal/core/bootcode/testdata/retarget-vectors.txt` | Yes | `ls -la`: `-rw-r--r-- 1 thomas thomas 5507 Dec 21 12:45` |
+| `internal/le/vendorpatch/gokrazy_retarget_test.go` | Yes | `ls -la`: `-rw-r--r-- 1 thomas thomas 1270 Dec 21 12:43` |
+| `third_party/gokrazy/patches/relative-partitions-rootdev.patch` | Yes | `ls -la`: `-rw-rw-rw- 1 thomas thomas 18460 Dec 21 12:41` |
+| `third_party/gokrazy/patches/relative-partitions-update.patch` | Yes | `ls -la`: `-rw-rw-rw- 1 thomas thomas 19548 Dec 21 12:47` |
+| `third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update_test.go` | Yes | `ls -la`: `-rw-r--r-- 1 thomas thomas 6850 Dec 21 12:45` |
+| `third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/testdata/retarget-vectors.txt` | Yes | `ls -la`: `-rw-r--r-- 1 thomas thomas 5507 Dec 21 12:45` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-6 | `Grow` extends given entry (4 or 6) and refuses non-last/out-of-range | `ok github.com/ze-software/ze/internal/core/gptdisk 20.416s` (`job-unit-pkg-dc796ada.log`); `git grep -n 'partitionPath(.*, 4)' internal/install/disk/` hits only test files |
+| AC-10 | `Retarget` returns identical 440 bytes (fresh copy) at shift 0 | `ok github.com/ze-software/ze/internal/core/bootcode 1.079s` (`job-unit-pkg-c8dcb55d.log`) |
+| AC-11 | Missing boot ID panics with `PARTUUID=<lower> not found` | `rootdev/rootdev.go` returns `fmt.Errorf("PARTUUID=%s not found", uuid)` and `findDev` panics; `TestRootdevFindsABootIDAtAnyEntry/missing-boot-id` in `relative-partitions-rootdev.patch` |
+| AC-16 | Relocated push writes re-targeted 440 bytes, preserves bytes 440..511 and digest | `signed_update.go` `handleMBR` + `retargetMBRCode`; `TestPushHandlerWritesAtMost440BytesWhenRelocated` and `TestRetargetVectorsAreWhatConfigureReturns` in `relative-partitions-update.patch` |
+| AC-19 | Bounded GPT reader handles 6 used entries, 128x128 max, rejects 5 bad headers | `gpt/gpt.go` checks `"EFI PART"`, `entrySize == 128`, `1 <= entryCount <= 128`, `entryArrayLBA >= 2`, `entryArrayLBA <= math.MaxInt64/512`; `TestPartitionUUIDsReadsEveryEntryOfTheHeader` and `TestPartitionUUIDsRefusesAnUnboundedHeader` in `relative-partitions-rootdev.patch` |
+| AC-34 | `gpt.go` limits match `gptdisk.go` and name source in comment | `TestGokrazyInternalGPTLimitsMatchGptdisk` in `internal/le/vendorpatch` (`ok 6.612s`, `job-unit-pkg-c8dcb55d.log`) |
+| AC-35 | `bootcode.PackerBootStartLBA` matches `deviceconfig.DefaultBootPartitionStartLBA` and names source in comment | `TestBootcodePackerSectorMatchesDeviceconfig` in `internal/le/vendorpatch` (`ok 6.612s`, `job-unit-pkg-c8dcb55d.log`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Boot ID lookup at any GPT entry (`rootdev` + `gpt` patches) | Patch guard in `internal/le/vendorpatch` (`TestPinnedGokrazyRuntimeMatchesUpstream`); whole-disk QEMU `installer` and `installer-iso` passed; relocated `qemu-relocated.ci` owned by `spec-onie-7-relocated-proof.md` | Yes (unit + whole-disk regression; relocated QEMU in `spec-onie-7`) |
+| Push handler MBR re-targeting (`signed_update.go` `handleMBR`) | `TestGokrazyRuntimeRelativeUpdatePatchApplied`, `TestRetargetAgreesWithTheRuntimePatch`, `TestPushHandlerWritesAtMost440BytesWhenRelocated`; relocated `qemu-relocated.ci` owned by `spec-onie-7-relocated-proof.md` | Yes (unit + patch guard; relocated QEMU in `spec-onie-7`) |
+| `bootcode.PackerBootStartLBA` and `bootcode.Retarget` | Called by `internal/core/gptdisk/place.go` (`findValidRun`) and `internal/install/disk/judge.go` (`updateFromStream`) (`git grep -n "bootcode\.Retarget\|bootcode\.PackerBootStartLBA"`) | Yes |
+| Growth by caller-supplied entry number (`gptdisk.Grow`) | `internal/install/disk/run.go` (`runHTTP`, `growISOPerm`) pass `gptdisk.PersistentPartition`; `TestGrowExtendsTheEntryItIsGiven` passed (`job-unit-pkg-dc796ada.log`) | Yes |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `github.com/gokrazy/internal@v0.0.0-20260625065634-6994f9152c44` is checked in and verified by `verifyPinnedGokrazyInternal` in `TestPinnedGokrazyRuntimeMatchesUpstream` (`ok 6.612s`, `job-unit-pkg-c8dcb55d.log`) against `runtime/go.mod` |
+| A-2 | confirmed | `mbr.Configure` writes kernel and cmdline LBAs at offsets 432 and 436; `internal/core/bootcode/testdata/retarget-vectors.txt` matches the runtime patch's copy byte-for-byte (`TestRetargetAgreesWithTheRuntimePatch`) and `TestRetargetMatchesConfigure` passed (`ok 1.079s`, `job-unit-pkg-c8dcb55d.log`) |
+| A-5 | confirmed | `kexecReboot` in `reboot_amd64.go` mounts `rootdev.Partition(rootdev.Boot)` and loads `vmlinuz`/`cmdline.txt` from it, following the patched `rootdev` lookup |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/architecture/appliance/gokrazy-build-pins.md` ("Why a module cache is checked in", departed row) | Updated in `dd32ddcc44` to document the 3 `gokrazy` patches, checked-in `github.com/gokrazy/internal` + `relative-partitions-rootdev.patch`, reverse-order verification, and 3 consistency tests; source anchors resolve | Yes |
+| `docs/architecture/appliance/ota-push.md` ("Decisions", "Write only the first 440 MBR bytes", R-8) | Updated in `dd32ddcc44` to document `handleMBR` re-targeting, keeping bytes 440..511 and received payload digest, `internal/core/bootcode`, and R-8 | Yes |
+| Categories 1-11, 13-15, 17 (No) | `git grep -n "source: .*bootcode\|source: .*gokrazy_runtime_patch_test\|source: .*gokrazy_retarget_test\|source: .*grow_test\|source: .*internal/install/disk/run\.go" docs/` returned only `gokrazy-build-pins.md`, `iso-installer.md`, `on-device-installer.md`, `doctor-and-health-checks.md`, `docs/guide/appliance.md`, and `docs/guide/ze-install.md` (all consistent); no CLI, config, YANG, RPC, plugin, RFC, or doctor check changed | Yes |
+| Security Review Checklist: R-11 bounded GPT header | `gpt/gpt.go` `readPartitionEntries` checks `"EFI PART"`, `entrySize == 128`, `1 <= entryCount <= 128` (16384 bytes max), `entryArrayLBA >= 2`, and `entryArrayLBA <= math.MaxInt64/gptSectorSize` before seeking | Yes |
+| Security Review Checklist: R-3 boot ID collision | `rootdev/rootdev.go` `findGPTPartUUID` breaks only the inner entry loop and continues walking all disks so last matching disk wins | Yes |
+| Journal sweep (`git status --porcelain plan/journal/`) | Empty output (no uncommitted journal rows) | Yes |
