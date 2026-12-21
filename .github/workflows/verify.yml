@@ -225,7 +225,7 @@ jobs:
         run: |
           missing=""
           for module in \
-            8021q act_mirred act_police act_sample bridge cls_fw cls_matchall cls_u32 \
+            8021q act_mirred act_police act_sample bonding bridge cls_fw cls_matchall cls_u32 \
             dummy esp4 esp6 ip6_gre ip6_tunnel ip_gre ipip \
             l2tp_core l2tp_netlink l2tp_ppp macvlan mpls_iptunnel mpls_router nf_conntrack \
             nf_conntrack_amanda nf_conntrack_bridge nf_conntrack_ftp \
