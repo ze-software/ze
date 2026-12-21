@@ -638,6 +638,18 @@ func (liveLocalAuthorizer) Authorize(username, remoteAddr, command string, isRea
 		Authorize(username, remoteAddr, command, isReadOnly)
 }
 
+// AuthorizeDetail implements authz.DetailAuthorizer so callers can name the
+// profile that denied a command (such as request ai).
+func (liveLocalAuthorizer) AuthorizeDetail(username, remoteAddr, command string, isReadOnly bool) (bool, string) {
+	state := acceptedLocalIdentity.Load()
+	var store *authz.Store
+	if state != nil {
+		store = state.authorizer
+	}
+	return (authz.StoreAuthorizer{Store: store}).
+		AuthorizeDetail(username, remoteAddr, command, isReadOnly)
+}
+
 func (liveLocalAuthorizer) AuthorizeCommandArgs(username, remoteAddr, command string, args []string, peer string, isReadOnly bool) bool {
 	state := acceptedLocalIdentity.Load()
 	var store *authz.Store
@@ -833,6 +845,19 @@ func (a acceptedLocalGenerationAuthorizer) Authorize(username, remoteAddr, comma
 		return false
 	}
 	return authorizer.Authorize(username, remoteAddr, command, isReadOnly)
+}
+
+// AuthorizeDetail implements authz.DetailAuthorizer so callers can name the
+// profile that denied a command (such as request ai).
+func (a acceptedLocalGenerationAuthorizer) AuthorizeDetail(username, remoteAddr, command string, isReadOnly bool) (bool, string) {
+	authorizer := a.currentAuthorizer()
+	if authorizer == nil {
+		return false, ""
+	}
+	if detailed, ok := authorizer.(authz.DetailAuthorizer); ok {
+		return detailed.AuthorizeDetail(username, remoteAddr, command, isReadOnly)
+	}
+	return authorizer.Authorize(username, remoteAddr, command, isReadOnly), ""
 }
 
 func (a acceptedLocalGenerationAuthorizer) AuthorizeCommandArgs(username, remoteAddr, command string, args []string, peer string, isReadOnly bool) bool {
@@ -1157,6 +1182,22 @@ func (liveAAABundleAuthorizer) Authorize(username, remoteAddr, command string, i
 	return bundle.Authorizer.Authorize(username, remoteAddr, command, isReadOnly)
 }
 
+// AuthorizeDetail implements authz.DetailAuthorizer so callers can name the
+// profile that denied a command (such as request ai).
+func (liveAAABundleAuthorizer) AuthorizeDetail(username, remoteAddr, command string, isReadOnly bool) (bool, string) {
+	bundle := aaaBundle.Load()
+	if bundle == nil {
+		return false, ""
+	}
+	if bundle.Authorizer == nil {
+		return true, ""
+	}
+	if detailed, ok := bundle.Authorizer.(authz.DetailAuthorizer); ok {
+		return detailed.AuthorizeDetail(username, remoteAddr, command, isReadOnly)
+	}
+	return bundle.Authorizer.Authorize(username, remoteAddr, command, isReadOnly), ""
+}
+
 func (liveAAABundleAuthorizer) AuthorizeCommandArgs(
 	username, remoteAddr, command string,
 	args []string,
@@ -1257,6 +1298,20 @@ func (a liveAAABundleProfileAuthorizer) Authorize(username, remoteAddr, command 
 		return false
 	}
 	return a.bound(bundle).Authorize(username, remoteAddr, command, isReadOnly)
+}
+
+// AuthorizeDetail implements authz.DetailAuthorizer so callers can name the
+// profile that denied a command (such as request ai).
+func (a liveAAABundleProfileAuthorizer) AuthorizeDetail(username, remoteAddr, command string, isReadOnly bool) (bool, string) {
+	bundle := aaaBundle.Load()
+	if bundle == nil {
+		return false, ""
+	}
+	authorizer := a.bound(bundle)
+	if detailed, ok := authorizer.(authz.DetailAuthorizer); ok {
+		return detailed.AuthorizeDetail(username, remoteAddr, command, isReadOnly)
+	}
+	return authorizer.Authorize(username, remoteAddr, command, isReadOnly), ""
 }
 
 // bound answers bundle's authorizer bound to a's profiles. A bundle with no

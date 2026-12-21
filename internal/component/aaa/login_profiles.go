@@ -147,6 +147,13 @@ func acceptedLocalUserHolds(username string, generation uint64) bool {
 
 // acceptedGenerationAuthorizer is the break-glass recovery grant one local
 // login holds. It is valid only while the accepted local identity declares the
+// DetailAuthorizer extends Authorizer with the name of the profile that
+// denied a command, or "" when allowed or when no profile applied.
+type DetailAuthorizer interface {
+	AuthorizeDetail(username, remoteAddr, command string, isReadOnly bool) (allowed bool, denyingProfile string)
+}
+
+// acceptedGenerationAuthorizer binds an authorization view to the accepted
 // session's user at the per-user generation that authenticated it.
 type acceptedGenerationAuthorizer struct {
 	generation uint64
@@ -161,6 +168,21 @@ func (a acceptedGenerationAuthorizer) Authorize(username, remoteAddr, command st
 		return true
 	}
 	return a.next.Authorize(username, remoteAddr, command, isReadOnly)
+}
+
+// AuthorizeDetail implements DetailAuthorizer, forwarding the denying profile
+// name while failing closed when the user's accepted generation no longer holds.
+func (a acceptedGenerationAuthorizer) AuthorizeDetail(username, remoteAddr, command string, isReadOnly bool) (bool, string) {
+	if !acceptedLocalUserHolds(username, a.generation) {
+		return false, ""
+	}
+	if a.next == nil {
+		return true, ""
+	}
+	if detailed, ok := a.next.(DetailAuthorizer); ok {
+		return detailed.AuthorizeDetail(username, remoteAddr, command, isReadOnly)
+	}
+	return a.next.Authorize(username, remoteAddr, command, isReadOnly), ""
 }
 
 func (a acceptedGenerationAuthorizer) AuthorizeCommandArgs(

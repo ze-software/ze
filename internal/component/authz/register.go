@@ -14,9 +14,7 @@ import (
 
 // DetailAuthorizer extends aaa.Authorizer with the name of the profile
 // that denied a command, or "" when allowed or when no profile applied.
-type DetailAuthorizer interface {
-	AuthorizeDetail(username, remoteAddr, command string, isReadOnly bool) (allowed bool, denyingProfile string)
-}
+type DetailAuthorizer = aaa.DetailAuthorizer
 
 // StoreAuthorizer adapts *Store to aaa.Authorizer (bool return). It maps the
 // profile-based Action verdict to a boolean: any decision other than Deny is
@@ -44,6 +42,17 @@ func authorizeWithNilStore(username, command string, isReadOnly bool) bool {
 		return false
 	}
 	return true
+}
+
+// AuthorizeDetail implements DetailAuthorizer, returning whether the command
+// is allowed and the name of the profile that denied it (or "" when allowed or
+// when no profile applied).
+func (a StoreAuthorizer) AuthorizeDetail(username, _, command string, isReadOnly bool) (allowed bool, denyingProfile string) {
+	if a.Store == nil {
+		return authorizeWithNilStore(username, command, isReadOnly), ""
+	}
+	action, profile := a.Store.AuthorizeDetail(username, command, isReadOnly)
+	return action != Deny, profile
 }
 
 // BindProfiles returns a request-carried authorizer for one authentication

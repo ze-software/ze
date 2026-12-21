@@ -756,6 +756,13 @@ func (s *Store) Authorize(username, command string, isReadOnly bool) Action {
 	return action
 }
 
+// AuthorizeDetail evaluates username against its configured profile
+// assignments and returns the name of the profile that denied the command,
+// or "" when allowed or when no profile applied.
+func (s *Store) AuthorizeDetail(username, command string, isReadOnly bool) (Action, string) {
+	return s.authorizeDetail(username, nil, false, command, isReadOnly)
+}
+
 // AuthorizeWithProfiles evaluates one authenticated session's resolved profile
 // names. It does not consult the mutable username profile view.
 func (s *Store) AuthorizeWithProfiles(username string, profiles []string, command string, isReadOnly bool) Action {

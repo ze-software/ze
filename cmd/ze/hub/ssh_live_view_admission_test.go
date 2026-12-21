@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/config/infra"
@@ -193,6 +194,53 @@ func TestSSHLiveViewAdmissionAdmitsAndEnforcesEditRBACForAI(t *testing.T) {
 					return
 				}
 				assert.Empty(t, accounting.stops, "open request ai chat overlay must keep its accounting interval open")
+			})
+		}
+	}
+}
+
+// TestSSHLiveViewAdmissionNamesProfileThroughLiveAAABundle verifies that the
+// production AAA bundle authorizer chain (liveAAABundleAuthorizer ->
+// liveLocalAuthorizer -> StoreAuthorizer, and liveAAABundleProfileAuthorizer ->
+// boundStoreAuthorizer) forwards the denying profile name through
+// aaa.DetailAuthorizer when refusing `request ai` and `request ai chat`.
+//
+// VALIDATES: live SSH refusal names `"read-only"` instead of falling back to no applicable profile.
+// PREVENTS: wrapper structs dropping DetailAuthorizer between SSH login and admitSSHAILiveView.
+func TestSSHLiveViewAdmissionNamesProfileThroughLiveAAABundle(t *testing.T) {
+	resetAAABundleForTest(t)
+	store := authz.NewStore()
+	store.InstallBuiltinProfiles()
+	store.AssignProfiles("viewer", []string{"read-only"})
+	users := []authz.UserConfig{{Name: "viewer", Hash: bcryptHash(t, "viewer-secret")}}
+	publishAcceptedLocalIdentity(newAcceptedLocalIdentity(users, store, nil, ""))
+	aaaBundle.Store(&aaa.Bundle{Authorizer: liveLocalAuthorizer{}})
+
+	cases := []struct {
+		name       string
+		authorizer plugin.Authorizer
+	}{
+		{
+			name:       "local live bundle",
+			authorizer: aaa.AuthorizerForResult(liveAAABundleAuthorizer{}, aaa.AuthResult{Source: aaa.SourceLocal, Profiles: []string{"read-only"}}),
+		},
+		{
+			name:       "remote bound profile bundle",
+			authorizer: aaa.AuthorizerForResult(liveAAABundleAuthorizer{}, aaa.AuthResult{Source: "radius", Profiles: []string{"read-only"}}),
+		},
+	}
+
+	for _, tc := range cases {
+		for _, line := range []string{"request ai hello", "request ai chat"} {
+			t.Run(tc.name+"/"+line, func(t *testing.T) {
+				server, accounting := startedMonitorServer(t)
+				var polls, pings atomic.Int32
+				model := liveViewSession(t, server, tc.authorizer, "viewer", &polls, &pings)
+				model = typeSessionLine(t, &model, line)
+				require.Error(t, model.Error())
+				assert.Contains(t, model.Error().Error(), `denied by authorization profile "read-only"`)
+				assert.Equal(t, []string{"viewer|192.0.2.25:1234|" + line}, accounting.starts)
+				assert.Len(t, accounting.stops, 1)
 			})
 		}
 	}
