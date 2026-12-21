@@ -9,6 +9,8 @@ const (
 	codeDoctorWireGuardUnknown         = "doctor-wireguard-unknown"
 	codeDoctorXFRMInterfaceUnavailable = "doctor-xfrm-interface-unavailable"
 	codeDoctorXFRMInterfaceUnknown     = "doctor-xfrm-interface-unknown"
+	codeDoctorBondUnavailable          = "doctor-bond-unavailable"
+	codeDoctorBondUnknown              = "doctor-bond-unknown"
 	codeDoctorIfaceMirrorUnavailable   = "doctor-iface-mirror-unavailable"
 	codeDoctorIfaceMirrorUnknown       = "doctor-iface-mirror-unknown"
 	codeDoctorIfaceNetlinkMonitorEmit  = "doctor-iface-netlink-monitor-emit"
@@ -58,6 +60,24 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"daemon and a refusal for a Docker host that runs Ze's labs. The message carries the reason.",
 		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-xfrm-interface-unknown"},
 		RelatedCodes: []string{codeDoctorXFRMInterfaceUnavailable},
+	},
+	{
+		Code:  codeDoctorBondUnavailable,
+		Title: "Bond interface unavailable",
+		Description: "The configuration uses a bond interface and the kernel does not provide the bond link kind (CONFIG_BONDING). " +
+			"The probe asks for a bond link with an invalid mode inside a throwaway network namespace, which the kernel refuses after finding the link kind; it needs CAP_SYS_ADMIN to create that namespace. This is an ERROR: the daemon refuses to start, and a Docker host that runs " +
+			"Ze's labs is refused on it too. Remedy: run a kernel built with CONFIG_BONDING, such as Ze's own runtime kernel.",
+		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-bond-unavailable"},
+		RelatedCodes: []string{codeDoctorBondUnknown},
+	},
+	{
+		Code:  codeDoctorBondUnknown,
+		Title: "Bond interface support could not be determined",
+		Description: "The configuration uses a bond interface and the probe for the bond link kind (CONFIG_BONDING) gave no verdict, " +
+			"usually because the process lacks a privilege the probe needs. This is a WARNING for the " +
+			"daemon and a refusal for a Docker host that runs Ze's labs. The message carries the reason.",
+		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-bond-unknown"},
+		RelatedCodes: []string{codeDoctorBondUnavailable},
 	},
 	{
 		Code:  codeDoctorIfaceMirrorUnavailable,

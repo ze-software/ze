@@ -55,6 +55,11 @@ type counterLink struct {
 	// bridgeSTP is read from the same answer as link, because the library's
 	// Bridge does not carry IFLA_BR_STP_STATE (bridgeSTPFromAttrs).
 	bridgeSTP iface.BridgeSTP
+	// bond holds raw rtnetlink IFLA_INFO_DATA for bond links, including
+	// IFLA_BOND_AD_LACP_ACTIVE and IFLA_BOND_AD_INFO.
+	bond *bondLinkAttrs
+	// bondMember holds raw rtnetlink IFLA_INFO_SLAVE_DATA for bond slaves.
+	bondMember *bondSlaveDecoded
 }
 
 type counterDump struct {
@@ -285,8 +290,15 @@ func (s *counterSource) consume(dump *counterDump, message syscall.NetlinkMessag
 			return errors.New("counter dump interface limit exceeded")
 		}
 		entry := counterLink{link: link, generation: state.generation}
+		rawAttrs := message.Data[unix.SizeofIfInfomsg:]
 		if link.Type() == linkTypeBridge {
-			entry.bridgeSTP = bridgeSTPFromAttrs(message.Data[unix.SizeofIfInfomsg:])
+			entry.bridgeSTP = bridgeSTPFromAttrs(rawAttrs)
+		}
+		if link.Type() == linkTypeBond {
+			entry.bond = bondInfoFromAttrs(rawAttrs)
+		}
+		if link.Attrs().MasterIndex > 0 {
+			entry.bondMember = bondSlaveInfoFromAttrs(rawAttrs)
 		}
 		dump.links = append(dump.links, entry)
 	}

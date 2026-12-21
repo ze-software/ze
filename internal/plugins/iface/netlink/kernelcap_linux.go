@@ -41,12 +41,28 @@ const (
 	kernelcapComponent = "iface"
 	wireguardFamily    = "wireguard"
 	xfrmProbeLinkName  = "zeprobe0"
+	bondProbeLinkName  = "zebondprobe0"
 )
 
 // xfrmInterfaceProbeAdd sends the RTM_NEWLINK from inside the throwaway
 // namespace. Tests replace it and MUST restore it.
 var xfrmInterfaceProbeAdd = func(handle *netlink.Handle) error {
 	return handle.LinkAdd(&netlink.Xfrmi{Name: xfrmProbeLinkName})
+}
+
+// bondInterfaceProbeAdd sends the RTM_NEWLINK for a bond with an invalid mode
+// from inside the throwaway namespace. If a kernel unexpectedly creates the
+// link, it is deleted before returning. Tests replace it and MUST restore it.
+var bondInterfaceProbeAdd = func(handle *netlink.Handle) error {
+	bond := netlink.NewLinkBond(netlink.LinkAttrs{Name: bondProbeLinkName})
+	bond.Mode = netlink.BOND_MODE_UNKNOWN
+	err := handle.LinkAdd(bond)
+	if err == nil {
+		if delErr := handle.LinkDel(bond); delErr != nil {
+			logger().Warn("iface: failed to delete probe bond inside throwaway namespace", "bond", bondProbeLinkName, "err", delErr, "code", codeDoctorBondUnknown)
+		}
+	}
+	return err
 }
 
 // ifaceKernelCapabilities returns the capabilities this backend enrolls.
@@ -90,6 +106,19 @@ func ifaceKernelCapabilities() []kernelcap.Capability {
 			Order:        753,
 			InUse:        interfaceMirrorInUse,
 			Probe:        ifaceMirrorProbe,
+		},
+		{
+			Subsystem:    "bond",
+			Component:    kernelcapComponent,
+			Kernel:       "CONFIG_BONDING",
+			ConfigLeaf:   "interface bond",
+			ModuleSource: kernelcap.SourceModules,
+			Modules:      []string{"bonding"},
+			CodeAbsent:   codeDoctorBondUnavailable,
+			CodeUnknown:  codeDoctorBondUnknown,
+			Order:        754,
+			InUse:        interfaceKindInUse(linkTypeBond),
+			Probe:        bondInterfaceProbe,
 		},
 	}
 }
@@ -193,6 +222,44 @@ func classifyXFRMInterfaceProbe(err error) kernelcap.Result {
 		return kernelcap.Result{State: kernelcap.StatePresent}
 	}
 	if errors.Is(err, unix.EINVAL) {
+		return kernelcap.Result{State: kernelcap.StatePresent}
+	}
+	if errors.Is(err, unix.EOPNOTSUPP) {
+		return kernelcap.Result{State: kernelcap.StateAbsent, Reason: err}
+	}
+	return kernelcap.Result{State: kernelcap.StateUnknown, Reason: err}
+}
+
+// bondInterfaceProbe sends the link request from a throwaway namespace, so a
+// kernel that creates the link creates it there and nowhere else.
+func bondInterfaceProbe() kernelcap.Result {
+	return kernelcap.InThrowawayNetworkNamespace(askBondInterface)
+}
+
+// askBondInterface runs inside the throwaway namespace of bondInterfaceProbe.
+func askBondInterface() kernelcap.Result {
+	handle, err := netlink.NewHandle(unix.NETLINK_ROUTE)
+	if err != nil {
+		return kernelcap.Result{State: kernelcap.StateUnknown, Reason: fmt.Errorf("open rtnetlink in the probe namespace: %w", err)}
+	}
+	defer handle.Close()
+
+	return classifyBondInterfaceProbe(bondInterfaceProbeAdd(handle))
+}
+
+// classifyBondInterfaceProbe maps the RTM_NEWLINK answer for a bond link to a
+// verdict. EINVAL or ERANGE means the kernel resolved the bond link kind and
+// refused the invalid mode; nil means the bond link was created (and removed)
+// inside the throwaway namespace. EOPNOTSUPP is rtnetlink's "Unknown device
+// type". Anything else, such as EPERM, says nothing about kernel support.
+func classifyBondInterfaceProbe(err error) kernelcap.Result {
+	if err == nil {
+		return kernelcap.Result{State: kernelcap.StatePresent}
+	}
+	if errors.Is(err, unix.EINVAL) {
+		return kernelcap.Result{State: kernelcap.StatePresent}
+	}
+	if errors.Is(err, unix.ERANGE) {
 		return kernelcap.Result{State: kernelcap.StatePresent}
 	}
 	if errors.Is(err, unix.EOPNOTSUPP) {

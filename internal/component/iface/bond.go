@@ -296,7 +296,7 @@ func (f BondFailOverMac) String() string {
 	case BondFailOverMacUnspecified:
 		return ""
 	case BondFailOverMacNone:
-		return "none"
+		return bondValueNone
 	case BondFailOverMacActive:
 		return bondValueActive
 	case BondFailOverMacFollow:
@@ -309,7 +309,7 @@ func (f BondFailOverMac) String() string {
 // ParseBondFailOverMac parses a YANG fail-over-mac string.
 func ParseBondFailOverMac(name string) (BondFailOverMac, bool) {
 	switch name {
-	case "none":
+	case bondValueNone:
 		return BondFailOverMacNone, true
 	case bondValueActive:
 		return BondFailOverMacActive, true
@@ -325,6 +325,7 @@ const (
 	defaultBondMiimon             uint32 = 100
 	defaultBondLACPSystemPriority uint16 = 65535
 	bondValueActive                      = "active"
+	bondValueNone                        = "none"
 )
 
 // BondSpec holds the configuration parameters passed to Backend bond operations.

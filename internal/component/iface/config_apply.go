@@ -1233,19 +1233,28 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		}
 	}
 	// Bonds are created BEFORE bridges so a bridge can list a bond in its
-	// `member` block on a fresh start.
+	// `member` block on a fresh start. Existing bonds are adopted without
+	// calling CreateBond; parameter updates and member changes run in Phase 2a
+	// after the selector map and live listing exist.
+	bondCreated := make(map[string]bool, len(cfg.Bond))
 	for i := range cfg.Bond {
 		e := &cfg.Bond[i]
 		if e.Disable {
 			continue
 		}
-		existed, existsErr := interfaceExists(b, e.Name)
-		if existsErr != nil {
-			return record(e.Name+" read", existsErr)
+		held, heldErr := b.GetLink(e.Name)
+		existed := heldErr == nil
+		if heldErr != nil && !errors.Is(heldErr, ErrInterfaceNotFound) {
+			return record(e.Name+" read", heldErr)
 		}
+		if existed && held != nil && held.Type == TypeBond {
+			continue
+		}
+		createSpec := e.Spec
+		createSpec.Primary = ""
 		created := false
 		if err := applyBackendStep(journal, func() error {
-			if err := b.CreateBond(e.Spec); err != nil {
+			if err := b.CreateBond(createSpec); err != nil {
 				if existed && errors.Is(err, ErrInterfaceExists) {
 					return nil
 				}
@@ -1261,6 +1270,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		}); err != nil {
 			return record("bond "+e.Name+" create", err)
 		}
+		bondCreated[e.Name] = created
 	}
 	for _, e := range cfg.Bridge {
 		if e.Disable {
@@ -1354,29 +1364,36 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 	previousDevices := previous.bindDevices(infos)
 	cfg.rememberPreviousManaged(previous, previousDevices)
 
-	// Phase 2a: enslave each bridge's members.
+	// Phase 2a: unified two-step release-before-enslave for bonds and bridges.
 	//
-	// A member names another interface, so this is the one create-time step
-	// that has to translate a logical name into a kernel device, and the map
-	// that does it cannot exist until Phase 1 has created the devices a
-	// selector can bind to. Enslaving by the logical name is what put the
-	// WRONG physical port in a bridge: a member naming an entry bound by
-	// mac/match reached whatever device happened to carry that name.
-	//
-	// Running here rather than beside the bridge create is safe in both
-	// directions. It still precedes every property the loop below sets, which
-	// is where it ran before. And it cannot invalidate the bindings just
-	// taken, because enslaving a port changes neither its name nor the address
-	// it was matched on: the bridge takes the port's address, never the
-	// reverse.
+	// Step 1 releases every removed member from BOTH previous bonds and
+	// previous bridges before any new member is enslaved, so single-commit
+	// bond<->bond and bridge<->bond moves never fail with EBUSY (AC-15).
+	// Parameter reloads on existing bonds run next (NOSLAVES reloads release
+	// members before Step 2a re-enslaves them). Step 2a enslaves bond members
+	// (admin-down before LinkSetMaster on kernel, AC-21), then Step 2b
+	// enslaves non-VLAN bridge members (allowing a bond as a bridge member,
+	// AC-18).
 	//
 	// A member that is a VLAN unit waits for the Phase 2 loop below, which is
 	// what creates its VLAN: enslaving it here named a device that did not
 	// exist yet on a fresh apply, and the apply rolled back.
 	targets := newInterfaceTargets(cfg, devices)
+	prevTargets := newInterfaceTargets(previous, previousDevices)
+	if stepErrs, deferred, stopped := releaseRemovedAggregatorMembers(cfg, previous, targets, prevTargets, infos, b, journal, record); stopped {
+		return stepErrs, deferred
+	}
+	releasedByReload, stepErrs, deferred, stopped := applyBondReload(cfg, previous, targets, prevTargets, infos, bondCreated, b, journal, record)
+	if stopped {
+		return stepErrs, deferred
+	}
+	if stepErrs, deferred, stopped := enslaveBondMembers(cfg, targets, releasedByReload, b, journal, record); stopped {
+		return stepErrs, deferred
+	}
 	if stepErrs, deferred, stopped := enslaveBridgeMembers(cfg, targets, false, b, journal, record); stopped {
 		return stepErrs, deferred
 	}
+	bondMembers := bondMemberDevices(cfg, targets)
 
 	allEntries := allIfaceEntries(cfg)
 
@@ -1448,6 +1465,9 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		// takes it, never e.Name: the logical name steers the config tree, the
 		// device steers the hardware.
 		device, _ := deviceFor(devices, e.Name)
+		if bondMembers[device] {
+			continue
+		}
 		if e.MTU > 0 {
 			oldMTU := 0
 			if held := linkFacts(b, device); held != nil {
@@ -1684,6 +1704,9 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			continue
 		}
 		device, _ := deviceFor(devices, e.Name)
+		if bondMembers[device] {
+			continue
+		}
 		// The administrative state decides, never the operational one: a
 		// bridge with no carrier is administratively up and operationally
 		// down, and bringing it up again needs CAP_NET_ADMIN for a change
@@ -1809,6 +1832,7 @@ func reconcileOnReadyWithJournal(cfg *ifaceConfig, b Backend, journal *sdk.Journ
 	// listing, so the prune scope below names the devices it actually made.
 	devices := cfg.bindDevices(currentInfos)
 	previousDevices := previous.bindDevices(currentInfos)
+	bondMembers := bondMemberDevices(cfg, newInterfaceTargets(cfg, devices))
 	desiredAddrs, managedNames, staleNames := cfg.desiredState(devices)
 
 	record := func(msg string, err error) {
@@ -1857,6 +1881,9 @@ func reconcileOnReadyWithJournal(cfg *ifaceConfig, b Backend, journal *sdk.Journ
 	// Devices go in name order so a pass is the same sequence every time.
 	desiredNames := slices.Sorted(maps.Keys(desiredAddrs))
 	for _, osName := range desiredNames {
+		if bondMembers[osName] {
+			continue
+		}
 		current := currentAddrs[osName]
 		for _, addr := range desiredAddrs[osName] {
 			if slices.Contains(current, addr) {
@@ -1878,6 +1905,9 @@ func reconcileOnReadyWithJournal(cfg *ifaceConfig, b Backend, journal *sdk.Journ
 	// link-local) is not the config's to remove: learnedAddrSet. Removal walks
 	// the backend's listing order, so it is deterministic too.
 	for _, osName := range desiredNames {
+		if bondMembers[osName] {
+			continue
+		}
 		desired := desiredAddrs[osName]
 		for _, addr := range currentAddrs[osName] {
 			if slices.Contains(desired, addr) {
@@ -2304,10 +2334,14 @@ func recreateManagedVLAN(parent string, units []unitEntry, name string, b Backen
 // vppevents.EventConnected.
 func addDesiredAddresses(cfg *ifaceConfig, b Backend, devices map[string]string) {
 	log := loggerPtr.Load()
+	bondMembers := bondMemberDevices(cfg, newInterfaceTargets(cfg, devices))
 	desiredAddrs, _, _ := cfg.desiredState(devices)
 	// Configured order, as reconcileOnReadyWithJournal installs: the first
 	// address added is the interface's primary.
 	for _, osName := range slices.Sorted(maps.Keys(desiredAddrs)) {
+		if bondMembers[osName] {
+			continue
+		}
 		for _, addr := range desiredAddrs[osName] {
 			if err := b.AddAddress(osName, addr); err != nil {
 				if isDeferredAddressAddBenign(err) {

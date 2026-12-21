@@ -57,11 +57,29 @@ func (b *netlinkBackend) ListInterfaces() ([]iface.InterfaceInfo, error) {
 	if err != nil {
 		return nil, fmt.Errorf("iface: list interfaces: %w", err)
 	}
+	indexToName := make(map[int]string, len(links))
+	for _, link := range links {
+		attrs := link.link.Attrs()
+		indexToName[attrs.Index] = attrs.Name
+	}
 	result := make([]iface.InterfaceInfo, 0, len(links))
+	bondByIndex := make(map[int]*iface.BondInfo)
 	for _, link := range links {
 		info := linkToInfo(link.link)
 		info.CounterGeneration = link.generation
 		info.BridgeSTP = link.bridgeSTP
+		if link.bond != nil && link.bond.info != nil {
+			bi := *link.bond.info
+			if link.bond.primaryIndex > 0 {
+				if name, ok := indexToName[int(link.bond.primaryIndex)]; ok {
+					bi.Primary = name
+				}
+			}
+			info.Bond = &bi
+		}
+		if link.bondMember != nil && info.PermanentMAC == "" && link.bondMember.info.PermanentMAC != "" {
+			info.PermanentMAC = link.bondMember.info.PermanentMAC
+		}
 		addrs, err := addrList(link.link)
 		if err != nil {
 			return nil, fmt.Errorf("iface: list interfaces: %w", err)
@@ -70,6 +88,24 @@ func (b *netlinkBackend) ListInterfaces() ([]iface.InterfaceInfo, error) {
 		info.AddressesRead = true
 		info.DADReported = true // addrList surfaces IFA_F_TENTATIVE and IFA_F_DADFAILED
 		result = append(result, info)
+	}
+	for i := range result {
+		if result[i].Bond != nil {
+			bondByIndex[result[i].Index] = result[i].Bond
+		}
+	}
+	for _, link := range links {
+		if link.bondMember == nil {
+			continue
+		}
+		attrs := link.link.Attrs()
+		bondInfo, ok := bondByIndex[attrs.MasterIndex]
+		if !ok {
+			continue
+		}
+		member := link.bondMember.info
+		member.Name = attrs.Name
+		bondInfo.Members = append(bondInfo.Members, member)
 	}
 	return result, nil
 }
@@ -120,7 +156,41 @@ func (b *netlinkBackend) readLink(name string) (netlink.Link, iface.InterfaceInf
 	info := linkToInfo(links[0].link)
 	info.CounterGeneration = links[0].generation
 	info.BridgeSTP = links[0].bridgeSTP
+	if links[0].bondMember != nil && info.PermanentMAC == "" && links[0].bondMember.info.PermanentMAC != "" {
+		info.PermanentMAC = links[0].bondMember.info.PermanentMAC
+	}
+	if links[0].bond != nil && links[0].bond.info != nil {
+		bi := *links[0].bond.info
+		b.attachBondMembers(info.Index, &bi, links[0].bond.primaryIndex)
+		info.Bond = &bi
+	}
 	return links[0].link, info, nil
+}
+
+// attachBondMembers populates primary name and member details for a single-link
+// bond read from a full counter snapshot. A failed snapshot leaves Bond
+// metadata intact without members rather than failing the single-link read.
+func (b *netlinkBackend) attachBondMembers(bondIndex int, bondInfo *iface.BondInfo, primaryIndex uint32) {
+	all, err := b.counters.snapshot("")
+	if err != nil {
+		logger().Warn("iface: could not read bond member snapshot", "bond-index", bondIndex, "err", err, "code", iface.CodeDoctorIfaceStateUnread)
+		return
+	}
+	for _, link := range all {
+		attrs := link.link.Attrs()
+		if primaryIndex > 0 && uint32(attrs.Index) == primaryIndex {
+			bondInfo.Primary = attrs.Name
+		}
+		if attrs.MasterIndex != bondIndex {
+			continue
+		}
+		if link.bondMember == nil {
+			continue
+		}
+		member := link.bondMember.info
+		member.Name = attrs.Name
+		bondInfo.Members = append(bondInfo.Members, member)
+	}
 }
 
 func linkToInfo(link netlink.Link) iface.InterfaceInfo {
