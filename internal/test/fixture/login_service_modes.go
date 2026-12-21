@@ -107,7 +107,7 @@ func lsFixtureTacacs(ctx context.Context, args []string) error {
 		return errors.New("tacweb with web-only tacacs-profile unexpectedly authenticated on SSH")
 	}
 
-	if _, err := daemon.awaitLog(ctx, lsGateLogMsg); err != nil {
+	if err := daemon.awaitLog(ctx, lsGateLogMsg); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: TACACS+ tacacs-profile login-service refused excluded doors terminally and admitted included doors")
@@ -185,10 +185,10 @@ func lsFixtureRadius(ctx context.Context, args []string) error {
 		return fmt.Errorf("RADIUS admin on excluded web door returned HTTP %d, want 401 (must not fall through to local)", webResp.status)
 	}
 
-	if _, err := daemon.awaitLog(ctx, "source=radius"); err != nil {
+	if err := daemon.awaitLog(ctx, "source=radius"); err != nil {
 		return err
 	}
-	if _, err := daemon.awaitLog(ctx, lsGateLogMsg); err != nil {
+	if err := daemon.awaitLog(ctx, lsGateLogMsg); err != nil {
 		return err
 	}
 	mockLog := mock.contents()

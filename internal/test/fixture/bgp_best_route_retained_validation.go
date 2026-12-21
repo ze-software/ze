@@ -168,8 +168,9 @@ func bgpRetainedScenario(ctx context.Context, plugin *sdk.Plugin, address, retir
 	if err := p12WaitPeersEOR(ctx, plugin, "control"); err != nil {
 		return err
 	}
-	if err := bgpRetainedEOR(control); err != nil {
-		return err
+	// The retained route is selected when this session comes up.
+	if err := bgpRetainedInitial(control, retirement, nlri, path); err != nil {
+		return fmt.Errorf("control source initial snapshot: %w", err)
 	}
 	controlNLRI := []byte{24, 10, 252, 0}
 	if err := bgpBestRouteSend(control, controlNLRI, false, false); err != nil {
@@ -272,8 +273,22 @@ func bgpRetainedScenario(ctx context.Context, plugin *sdk.Plugin, address, retir
 	if err := p12WaitPeersEOR(ctx, plugin, peerNameSource); err != nil {
 		return err
 	}
-	if err := bgpRetainedEOR(replacement); err != nil {
-		return fmt.Errorf("replacement source initial EOR: %w", err)
+	// The live control route is still selected. The retired route, a withdrawal
+	// or a second marker in place of what this session is owed is refused.
+	if err := bgpRetainedInitial(replacement, retirement, controlNLRI, path); err != nil {
+		return fmt.Errorf("replacement source initial snapshot: %w", err)
+	}
+	// quiesce joins the selected output still owed to this session. The API route
+	// written after it MUST be the next frame on this socket, so a retired route
+	// that follows the snapshot is refused too.
+	if err := quiesce(ctx, plugin); err != nil {
+		return err
+	}
+	if err := liveStagesRoute(ctx, plugin, addrLoopbackSecond+" update text nhop 192.0.2.1 nlri add 10.253.4.0/24"); err != nil {
+		return err
+	}
+	if err := bgpBestRouteExpect(replacement, []byte{24, 10, 253, 4}, nil, []byte{2, 1, 0xfd, 0xe8}); err != nil {
+		return fmt.Errorf("replacement source output after its initial snapshot: %w", err)
 	}
 	if err := bgpBestRouteSend(replacement, nlri, false, false); err != nil {
 		return err
@@ -569,6 +584,23 @@ func bgpRetainedFence(ctx context.Context, plugin *sdk.Plugin, target net.Conn, 
 	return bgpBestRouteAPI(ctx, plugin, target, fmt.Sprintf("10.253.%d.0/24", phase), []byte{24, 10, 253, phase}, []byte{2, 1, 0xfd, 0xe8})
 }
 
+// bgpRetainedInitial requires what a session other than destination receives
+// when it comes up while route is selected. The expiry configurations let
+// bgp-rib send to every peer, so the session is owed route and the marker, in
+// either order. The purge configurations grant bgp-rib the destination alone
+// (send > message bgp:update > to), so the marker is all it may receive.
+func bgpRetainedInitial(conn net.Conn, retirement string, route, path []byte) error {
+	if retirement == "purge" {
+		return bgpRetainedEOR(conn)
+	}
+	return bgpBestRouteRefreshInitial(conn, route, path)
+}
+
+// bgpRetainedEOR requires the marker to be the first UPDATE. The caller MUST
+// use it only on a session that comes up with no route owed to it: the
+// marker waits for no process, so a selected route can reach the peer first
+// (docs/architecture/behavior/peer-lifecycle.md, "What the End-of-RIB marker
+// orders, and what it does not"). bgpBestRouteRefreshInitial reads the others.
 func bgpRetainedEOR(conn net.Conn) error {
 	update, err := atomicAggregatePolicyRead(conn)
 	if err != nil {

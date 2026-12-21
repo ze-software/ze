@@ -532,18 +532,18 @@ func (d *lsManagedDaemon) logText() string {
 	return string(raw)
 }
 
-// awaitLog polls the daemon log until it holds want, and answers the log. ze
-// relays its stderr through a pipe (internal/core/crashlog), so a line can reach
-// the file after the answer to the request that logged it.
-func (d *lsManagedDaemon) awaitLog(ctx context.Context, want string) (string, error) {
+// awaitLog polls the daemon log until it holds want. ze relays its stderr
+// through a pipe (internal/core/crashlog), so a line can reach the file after
+// the answer to the request that logged it.
+func (d *lsManagedDaemon) awaitLog(ctx context.Context, want string) error {
 	var text string
 	if !Poll(ctx, WaitAttempts(40, lsPollDelay, lsPollAttempts), lsPollDelay, func() bool {
 		text = d.logText()
 		return strings.Contains(text, want)
 	}) {
-		return "", fmt.Errorf("daemon log missing %q:\n%s", want, text)
+		return fmt.Errorf("daemon log missing %q:\n%s", want, text)
 	}
-	return text, nil
+	return nil
 }
 
 func (d *lsManagedDaemon) reloadAndWait(ctx context.Context) error {

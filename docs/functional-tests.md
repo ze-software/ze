@@ -6322,6 +6322,15 @@ recipient socket detects any obsolete resurrection. A new connection at the
 old source address then supplies useful fresh output with a different
 connection, receipt and UPDATE ID. The expiry scenario waits for authoritative
 absence caused by the advertised 45-second GR timer, rather than a sleep.
+
+A session that comes up while a route is selected for it receives that route
+and End-of-RIB in either order, because the marker waits for no process
+([what the marker orders](architecture/behavior/peer-lifecycle.md#what-the-end-of-rib-marker-orders-and-what-it-does-not)).
+In the expiry scenarios the observer therefore requires exactly those two UPDATEs
+from the control session and the reconnected source, and refuses any other route,
+a withdrawal or a repeated marker. The purge scenarios let `bgp-rib` send to the
+destination alone, so there the marker is all either session receives. On the reconnected source an API fence
+must be the next UPDATE after them, so a retired route cannot follow unseen.
 <!-- source: internal/test/fixture/bgp_best_route_retained_validation.go -- bgpRetainedScenario -->
 
 ---
