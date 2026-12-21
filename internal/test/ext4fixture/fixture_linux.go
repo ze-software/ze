@@ -70,7 +70,7 @@ func Mount(t *testing.T, fixture Fixture) *Mounted {
 // fixture is missing.
 func guestFixture(t *testing.T, fixture Fixture) string {
 	t.Helper()
-	requireGuestRoot(t)
+	RequireGuestRoot(t)
 	source := filepath.Join(os.Getenv(DirEnv), string(fixture))
 	if _, err := os.Stat(source); err != nil {
 		t.Fatalf("ext4fixture: %v; make the fixtures with ./le test qemu guest-binaries", err)
@@ -78,9 +78,9 @@ func guestFixture(t *testing.T, fixture Fixture) string {
 	return source
 }
 
-// requireGuestRoot skips the test outside a guest run and fails it in a
+// RequireGuestRoot skips the test outside a guest run and fails it in a
 // guest run that is not root: a loop device and a mount need root.
-func requireGuestRoot(t *testing.T) {
+func RequireGuestRoot(t *testing.T) {
 	t.Helper()
 	if os.Getenv(DirEnv) == "" {
 		t.Skip(DirEnv + " is unset: the ext4 fixtures exist only in a guest run of ./le test qemu all")

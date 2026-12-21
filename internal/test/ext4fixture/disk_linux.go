@@ -71,7 +71,7 @@ func CopyInto(t *testing.T, fixture Fixture, image string, offsetBytes int64) {
 // not root.
 func AttachDisk(t *testing.T, image string) *Disk {
 	t.Helper()
-	requireGuestRoot(t)
+	RequireGuestRoot(t)
 	device, loop, err := attachLoop(image, unix.LO_FLAGS_AUTOCLEAR|unix.LO_FLAGS_PARTSCAN)
 	if err != nil {
 		t.Fatalf("ext4fixture: attach %s with partition scanning: %v", image, err)

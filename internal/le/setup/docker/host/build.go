@@ -347,8 +347,9 @@ func restoreEnviron(saved []string) error {
 // digestRoots are the repository paths whose content shapes the image
 // besides the pins and the kernel: the guest program and the instance, this
 // package (which assembles the extra files, their modes and the static
-// recipe), the instance preparation it calls (internal/appliance/instance)
-// and the gok run that writes the image (internal/le/build/gokrazy).
+// recipe), the instance preparation it calls (internal/appliance/instance),
+// the gok run that writes the image (internal/le/build/gokrazy) and the
+// persistent partition format (internal/appliance/permformat).
 var digestRoots = []string{
 	"cmd/ze-docker-host",
 	"internal/appliance/dockerhost",
@@ -356,6 +357,7 @@ var digestRoots = []string{
 	"internal/le/setup/docker/host",
 	"internal/appliance/instance",
 	"internal/le/build/gokrazy",
+	"internal/appliance/permformat",
 }
 
 // derivedZeBuildDirGoSum is the gitignored ze-module go.sum that gok

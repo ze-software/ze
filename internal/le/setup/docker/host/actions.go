@@ -21,6 +21,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/ze-software/ze/internal/appliance/permformat"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
@@ -84,7 +85,9 @@ var dockerHostActions = leaction.New(dockerHostArea,
 	leaction.Action{
 		Verb:    "check",
 		Summary: "report the docker-host tools, image and profile",
-		Why: "report the tools the docker-host image needs (colima, limactl, docker, mkfs.ext4), the image the `ze`" +
+		Why: "report the tools the docker-host image needs (colima, limactl, docker, " +
+			permformat.FormatTool + ", " + permformat.QuotaTool + ", " + permformat.CheckTool +
+			"), the image the `ze`" +
 			" profile was started with, whether the profile runs and whether its Docker socket exists; exits 1 naming each fix",
 		Answer: runCheck,
 	},
@@ -262,10 +265,12 @@ func checkRows(ctx context.Context) []checkRow {
 			rows = append(rows, checkRow{tool.name, verdictFail, "not on PATH. Fix: " + tool.fix})
 		}
 	}
-	if path, err := findMkfs(); err == nil {
-		rows = append(rows, checkRow{"mkfs.ext4", verdictPass, path})
-	} else {
-		rows = append(rows, checkRow{"mkfs.ext4", verdictFail, err.Error()})
+	for _, name := range []string{permformat.FormatTool, permformat.QuotaTool, permformat.CheckTool} {
+		if path, err := findE2fsTool(name); err == nil {
+			rows = append(rows, checkRow{name, verdictPass, path})
+		} else {
+			rows = append(rows, checkRow{name, verdictFail, err.Error()})
+		}
 	}
 	rows = append(rows, imageRow(), profileRow(ctx), socketRow())
 	return rows

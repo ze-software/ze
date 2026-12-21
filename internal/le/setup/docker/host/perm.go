@@ -1,30 +1,33 @@
-// Design: docs/architecture/appliance/docker-host.md -- /perm on a darwin-built image
+// Design: docs/architecture/appliance/docker-host.md -- /perm formatted from the shared appliance format
 // Related: build.go -- the build that formats the image gok wrote
 
 package dockerhost
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
-	"strconv"
 
 	"github.com/ze-software/ze/internal/appliance"
+	"github.com/ze-software/ze/internal/appliance/permformat"
+	"github.com/ze-software/ze/internal/core/ext4fs"
 	"github.com/ze-software/ze/internal/core/gptdisk"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-const (
-	// ext4MagicOffset is the superblock's magic, 1024 bytes into the
-	// partition plus 56 into the superblock.
-	ext4MagicOffset = 1024 + 56
-)
+// sparseCopyChunkBytes bounds the copy buffer and defines the granularity at
+// which all-zero runs stay sparse holes in the destination image.
+const sparseCopyChunkBytes = 1 << 20
 
 // linuxDataTypeGUID is the GPT type of a Linux file system partition, in the
 // mixed-endian order it is stored on disk (0FC63DAF-8483-4772-8E79-3D69D8477DE4).
 var linuxDataTypeGUID = []byte{0xaf, 0x3d, 0xc6, 0x0f, 0x83, 0x84, 0x72, 0x47, 0x8e, 0x79, 0x3d, 0x69, 0xd8, 0x47, 0x7d, 0xe4}
+
+// lookupE2FSTool resolves an e2fsprogs tool path; tests override it because
+// ResolveE2FSTool checks system sbin directories before PATH.
+var lookupE2FSTool = appliance.ResolveE2FSTool
 
 // partitionSpan is a partition's place in an image, in bytes.
 type partitionSpan struct {
@@ -32,43 +35,73 @@ type partitionSpan struct {
 	size   int64
 }
 
-// formatPerm gives the image's /perm partition an ext4 file system when it
-// carries none. gok formats /perm only where mkfs.ext4 is on its PATH, which
-// a Mac does not have (spec Phase 1 constraint); the offset and size come
-// from the image's own partition table, never a constant.
+// formatPerm formats the image's /perm partition using the shared appliance
+// persistent-partition format (internal/appliance/permformat) on every build.
+// It runs mkfs.ext4, tune2fs, the Go superblock check, and the required e2fsck
+// structural check on a sparse temporary file (tune2fs has no offset option),
+// then copies only non-zero chunks into the image at the partition offset read
+// from its GPT so sparse holes remain unallocated.
 func formatPerm(image string) error {
 	span, err := permPartition(image)
 	if err != nil {
 		return err
 	}
-	formatted, err := hasExt4(image, span)
+	if span.size <= 0 {
+		return fmt.Errorf("/perm in %s has invalid size %d bytes", image, span.size)
+	}
+	if span.size%permformat.BlockSize != 0 {
+		return fmt.Errorf("/perm in %s has size %d bytes, not a multiple of %d-byte blocks", image, span.size, permformat.BlockSize)
+	}
+	mkfs, err := findE2fsTool(permformat.FormatTool)
 	if err != nil {
 		return err
 	}
-	if formatted {
-		return nil
-	}
-	mkfs, err := findMkfs()
+	tune2fs, err := findE2fsTool(permformat.QuotaTool)
 	if err != nil {
 		return err
 	}
-	// The size argument is in KiB, which divides a partition gok aligns to MiB.
-	output, err := exec.Command(mkfs, "-F", "-E", "offset="+strconv.Itoa(int(span.offset)), //nolint:gosec,noctx // a local formatter over the build's own image
-		image, strconv.Itoa(int(span.size/1024))+"k").CombinedOutput()
+	e2fsck, err := findE2fsTool(permformat.CheckTool)
 	if err != nil {
+		return err
+	}
+
+	tmpPath := image + ".perm.tmp"
+	if err := createSparseFile(tmpPath, span.size); err != nil {
+		return fmt.Errorf("create temporary /perm file %s: %w", tmpPath, err)
+	}
+	defer os.Remove(tmpPath) //nolint:errcheck // best-effort cleanup of build temp file
+
+	var tb textbuf.Buffer
+	blocks := tb.Int(span.size / permformat.BlockSize).String()
+	mkfsArgs := append(permformat.FormatArgs(), tmpPath, blocks)
+	if output, err := exec.Command(mkfs, mkfsArgs...).CombinedOutput(); err != nil { //nolint:gosec,noctx // local formatter over the build's own image
 		return fmt.Errorf("%s over /perm in %s failed: %w: %s", mkfs, image, err, bytes.TrimSpace(output))
+	}
+	quotaArgs := append(permformat.QuotaStepArgs(), tmpPath)
+	if output, err := exec.Command(tune2fs, quotaArgs...).CombinedOutput(); err != nil { //nolint:gosec,noctx // local formatter over the build's own image
+		return fmt.Errorf("%s over /perm in %s failed: %w: %s", tune2fs, image, err, bytes.TrimSpace(output))
+	}
+	if err := verifyPermSuperblock(tmpPath); err != nil {
+		return fmt.Errorf("verify /perm superblock in %s: %w", image, err)
+	}
+	if output, err := exec.Command(e2fsck, "-f", "-n", tmpPath).CombinedOutput(); err != nil { //nolint:gosec,noctx // local checker over the build's own image
+		return fmt.Errorf("%s over /perm in %s failed: %w: %s", e2fsck, image, err, bytes.TrimSpace(output))
+	}
+	if err := copySparseAt(tmpPath, image, span.offset, span.size); err != nil {
+		return fmt.Errorf("copy /perm into %s at offset %d: %w", image, span.offset, err)
 	}
 	return nil
 }
 
-// findMkfs answers the mkfs.ext4 to run, found where `ze appliance build`
-// finds it: Homebrew keeps e2fsprogs keg-only, so it is not on PATH on a Mac.
-func findMkfs() (string, error) {
-	if path := appliance.ResolveE2FSTool("mkfs.ext4"); path != "" {
+// findE2fsTool answers the path to an e2fsprogs tool, found where
+// `ze appliance build` finds it: Homebrew keeps e2fsprogs keg-only, so it is
+// not on PATH on a Mac.
+func findE2fsTool(name string) (string, error) {
+	if path := lookupE2FSTool(name); path != "" {
 		return path, nil
 	}
-	return "", errors.New("mkfs.ext4 is not installed, and the image's /perm needs an ext4 file system. " +
-		"Fix: brew install e2fsprogs (macOS) or install e2fsprogs (Linux)")
+	return "", fmt.Errorf("%s is not installed, and the image's /perm needs e2fsprogs 1.43 or later. "+
+		"Fix: brew install e2fsprogs (macOS) or install e2fsprogs (Linux)", name)
 }
 
 // permPartition reads the GPT through the shared parse and answers partition
@@ -101,16 +134,98 @@ func permPartition(image string) (partitionSpan, error) {
 	return partitionSpan{offset: int64(entry.OffsetBytes()), size: int64(entry.SizeBytes())}, nil //nolint:gosec // bounded by the image's size, which fits int64
 }
 
-// hasExt4 answers whether the partition carries an ext4 superblock.
-func hasExt4(image string, span partitionSpan) (bool, error) {
-	file, err := os.Open(image) //nolint:gosec // the image this build wrote
+// createSparseFile creates path with mode 0600 and truncates it to size bytes.
+func createSparseFile(path string, size int64) error {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0o600) //nolint:gosec // build-controlled temporary file
 	if err != nil {
-		return false, fmt.Errorf("open %s: %w", image, err)
+		return err
+	}
+	if err := file.Truncate(size); err != nil {
+		file.Close() //nolint:errcheck,gosec // the truncate error is the one reported
+		return err
+	}
+	return file.Close()
+}
+
+// verifyPermSuperblock reads the ext4 superblock at the start of path and
+// checks it against permformat.
+func verifyPermSuperblock(path string) error {
+	file, err := os.Open(path) //nolint:gosec // temporary file created by formatPerm
+	if err != nil {
+		return err
 	}
 	defer file.Close() //nolint:errcheck // read-only
-	magic := make([]byte, 2)
-	if _, err := file.ReadAt(magic, span.offset+ext4MagicOffset); err != nil && !errors.Is(err, io.EOF) {
-		return false, fmt.Errorf("read /perm's superblock in %s: %w", image, err)
+	sb, err := ext4fs.ReadSuperblock(file)
+	if err != nil {
+		return err
 	}
-	return magic[0] == 0x53 && magic[1] == 0xef, nil
+	return permformat.VerifySuperblock(sb)
+}
+
+// copySparseAt writes only non-zero chunks of srcPath into dstPath starting at
+// dstOffset, keeping all-zero runs as sparse holes in dstPath.
+func copySparseAt(srcPath, dstPath string, dstOffset, expectedSize int64) error {
+	src, err := os.Open(srcPath) //nolint:gosec // temporary file created by formatPerm
+	if err != nil {
+		return fmt.Errorf("open %s: %w", srcPath, err)
+	}
+	defer src.Close() //nolint:errcheck // read-only
+	srcInfo, err := src.Stat()
+	if err != nil {
+		return fmt.Errorf("stat %s: %w", srcPath, err)
+	}
+	if srcInfo.Size() != expectedSize {
+		return fmt.Errorf("%s has size %d bytes, want %d", srcPath, srcInfo.Size(), expectedSize)
+	}
+
+	dst, err := os.OpenFile(dstPath, os.O_WRONLY, 0) //nolint:gosec // the image this build wrote
+	if err != nil {
+		return fmt.Errorf("open %s: %w", dstPath, err)
+	}
+	closed := false
+	defer func() {
+		if !closed {
+			dst.Close() //nolint:errcheck // cleanup on error path
+		}
+	}()
+	dstInfo, err := dst.Stat()
+	if err != nil {
+		return fmt.Errorf("stat %s: %w", dstPath, err)
+	}
+	if dstOffset < 0 {
+		return fmt.Errorf("destination offset %d is negative", dstOffset)
+	}
+	if expectedSize > dstInfo.Size()-dstOffset {
+		return fmt.Errorf("%s has size %d bytes, smaller than partition end", dstPath, dstInfo.Size())
+	}
+
+	buf := make([]byte, sparseCopyChunkBytes)
+	var offset int64
+	for offset < expectedSize {
+		chunkLen := int(min(int64(len(buf)), expectedSize-offset))
+		chunk := buf[:chunkLen]
+		if _, err := io.ReadFull(src, chunk); err != nil {
+			return fmt.Errorf("read %s at offset %d: %w", srcPath, offset, err)
+		}
+		if bytesAllZero(chunk) {
+			offset += int64(chunkLen)
+			continue
+		}
+		if _, err := dst.WriteAt(chunk, dstOffset+offset); err != nil {
+			return fmt.Errorf("write %s at offset %d: %w", dstPath, dstOffset+offset, err)
+		}
+		offset += int64(chunkLen)
+	}
+	closed = true
+	return dst.Close()
+}
+
+// bytesAllZero answers whether every byte in chunk is zero.
+func bytesAllZero(chunk []byte) bool {
+	for _, b := range chunk {
+		if b != 0 {
+			return false
+		}
+	}
+	return true
 }

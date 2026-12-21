@@ -15,6 +15,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -136,6 +138,8 @@ func TestProjectQuotaEnableOnMountedFilesystem(t *testing.T) {
 // the superblock check here is what makes that answer the right one, and the
 // format fixture's superblock is read too, so a feature bit read from the
 // wrong place fails here rather than reading every filesystem as no-feature.
+// LINUX-EXT4-DISK-LAYOUT-Super-15: "0x100 - `Quota <Quota>`__ (RO_COMPAT_QUOTA)."
+// LINUX-EXT4-DISK-LAYOUT-Super-18: "0x2000 - Filesystem tracks project quotas. (RO_COMPAT_PROJECT)"
 func TestProjectQuotaStateWithoutFeature(t *testing.T) {
 	withFeature := ext4fixture.Mount(t, ext4fixture.PermFormat)
 	if sb := readSuperblock(t, withFeature.Device); !sb.QuotaFeature || !sb.ProjectFeature {
@@ -173,6 +177,114 @@ func TestProjectQuotaRefusesBoundaries(t *testing.T) {
 	mkdir(t, dir, "entry")
 	if err := projquota.AssignProject(dir, 1); !errors.Is(err, projquota.ErrFolderNotEmpty) {
 		t.Errorf("AssignProject on a folder with an entry = %v, want ErrFolderNotEmpty", err)
+	}
+}
+
+// TestGuestPersistentPartitionEnforcesProjectQuota proves spec AC-4 on the
+// own-system guest's own /perm partition: its superblock carries every
+// property of the appliance format, project quota reads enforced with no
+// caller step, a write past a 1 MiB limit is refused with EDQUOT, and a
+// control folder with no project accepts the same 2 MiB.
+func TestGuestPersistentPartitionEnforcesProjectQuota(t *testing.T) {
+	ext4fixture.RequireGuestRoot(t)
+
+	const permDir = "/perm"
+	device := permMountDevice(t, permDir)
+	sb := readSuperblock(t, device)
+	verifyGuestPermSuperblock(t, sb)
+
+	if got := projquota.Probe(permDir); got.State != projquota.StateEnforced {
+		t.Fatalf("AC-4 broken: /perm project quota reads %s (%s), want enforced with no caller step", got.State, got.Reason)
+	}
+
+	root, err := os.MkdirTemp(permDir, "ze-ac4-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+
+	const project = 31
+	capped := mkdir(t, root, "capped")
+	if err := projquota.AssignProject(capped, project); err != nil {
+		t.Fatal(err)
+	}
+	if err := projquota.SetLimit(permDir, project, limitBytes); err != nil {
+		t.Fatal(err)
+	}
+	written, err := writeUnprivileged(filepath.Join(capped, "payload"), writeBytes)
+	if !errors.Is(err, unix.EDQUOT) {
+		t.Fatalf("AC-4 broken: write into capped folder on /perm stopped at %d bytes with %v, want EDQUOT", written, err)
+	}
+
+	control := mkdir(t, root, "control")
+	if written, err := writeUnprivileged(filepath.Join(control, "payload"), writeBytes); err != nil {
+		t.Fatalf("AC-4 broken: unlimited control folder on /perm took %d bytes and failed with %v", written, err)
+	}
+}
+
+func permMountDevice(t *testing.T, mountPoint string) string {
+	t.Helper()
+	data, err := os.ReadFile("/proc/mounts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[1] == mountPoint {
+			return fields[0]
+		}
+	}
+	t.Fatalf("mount point %s not found in /proc/mounts", mountPoint)
+	return ""
+}
+
+func verifyGuestPermSuperblock(t *testing.T, sb ext4fs.Superblock) {
+	t.Helper()
+	const (
+		wantBlockSize     = 4096
+		wantInodeSize     = 256
+		wantBytesPerInode = 16384
+		wantMountOpt      = "prjquota"
+		wantCompat        = ext4fs.CompatHasJournal | ext4fs.CompatExtAttr | ext4fs.CompatResizeInode | ext4fs.CompatDirIndex
+		wantIncompat      = ext4fs.IncompatFiletype | ext4fs.IncompatExtents | ext4fs.Incompat64Bit | ext4fs.IncompatFlexBG
+		wantROCompat      = ext4fs.ROCompatSparseSuper | ext4fs.ROCompatLargeFile | ext4fs.ROCompatHugeFile |
+			ext4fs.ROCompatDirNlink | ext4fs.ROCompatExtraIsize | ext4fs.ROCompatQuota |
+			ext4fs.ROCompatMetadataCsum | ext4fs.ROCompatProject
+	)
+	if sb.BlockSize != wantBlockSize {
+		t.Errorf("BlockSize = %d, want %d", sb.BlockSize, wantBlockSize)
+	}
+	if sb.InodeSize != wantInodeSize {
+		t.Errorf("InodeSize = %d, want %d", sb.InodeSize, wantInodeSize)
+	}
+	if sb.FeatureCompat&wantCompat != wantCompat {
+		t.Errorf("FeatureCompat = %#x, missing bits from %#x", sb.FeatureCompat, wantCompat)
+	}
+	if sb.FeatureIncompat&wantIncompat != wantIncompat {
+		t.Errorf("FeatureIncompat = %#x, missing bits from %#x", sb.FeatureIncompat, wantIncompat)
+	}
+	if sb.FeatureROCompat&wantROCompat != wantROCompat {
+		t.Errorf("FeatureROCompat = %#x, missing bits from %#x", sb.FeatureROCompat, wantROCompat)
+	}
+	if sb.GDTCsumFeature {
+		t.Errorf("GDTCsumFeature is set beside MetadataCsumFeature")
+	}
+	if sb.ReservedGDTBlocks == 0 {
+		t.Error("ReservedGDTBlocks = 0, want > 0")
+	}
+	if sb.JournalInum == 0 {
+		t.Error("JournalInum = 0, want != 0")
+	}
+	if sb.ProjectQuotaInum == 0 {
+		t.Error("ProjectQuotaInum = 0, want != 0")
+	}
+	if sb.BlocksPerGroup == 0 || sb.InodesPerGroup == 0 {
+		t.Errorf("BlocksPerGroup=%d InodesPerGroup=%d, want both > 0", sb.BlocksPerGroup, sb.InodesPerGroup)
+	} else if want := uint64(sb.BlocksPerGroup) * uint64(sb.BlockSize) / wantBytesPerInode; uint64(sb.InodesPerGroup) != want {
+		t.Errorf("InodesPerGroup = %d, want %d for %d bytes/inode", sb.InodesPerGroup, want, wantBytesPerInode)
+	}
+	if !slices.Contains(strings.Split(sb.MountOpts, ","), wantMountOpt) {
+		t.Errorf("MountOpts = %q, want %q", sb.MountOpts, wantMountOpt)
 	}
 }
 

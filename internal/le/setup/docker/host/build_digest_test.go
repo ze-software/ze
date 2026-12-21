@@ -3,6 +3,7 @@ package dockerhost
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -23,6 +24,7 @@ func TestSourceDigestCoversEveryPathThatShapesTheImage(t *testing.T) {
 		"internal/le/setup/docker/host",
 		"internal/appliance/instance",
 		"internal/le/build/gokrazy",
+		"internal/appliance/permformat",
 	}
 	repo := t.TempDir()
 	write := func(relative, content string) {
@@ -136,5 +138,58 @@ func TestSourceDigestIgnoresDerivedZeBuildDirGoSum(t *testing.T) {
 	}
 	if afterTracked == base {
 		t.Errorf("modifying tracked %s kept the digest %s", trackedGoSum, base)
+	}
+}
+
+// TestImageKeyCoversThePermFormat verifies that internal/appliance/permformat
+// is in digestRoots and that changing a file inside it moves the image key.
+//
+// VALIDATES: spec R-10: changing the shared persistent-partition format
+// definition produces a new docker-host image key.
+// PREVENTS: a cached lab image built under an earlier persistent format from
+// being reused after permformat changes.
+func TestImageKeyCoversThePermFormat(t *testing.T) {
+	const permFormatDir = "internal/appliance/permformat"
+	if !slices.Contains(digestRoots, permFormatDir) {
+		t.Fatalf("digestRoots %v does not contain %s", digestRoots, permFormatDir)
+	}
+
+	repo := t.TempDir()
+	write := func(relative, content string) {
+		t.Helper()
+		path := filepath.Join(repo, relative)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dir := range digestRoots {
+		write(dir+"/source.go", "package x\n")
+	}
+	write("cmd/ze-serial-shell/_gokrazy/extrafiles_arm64.tar", "busybox\n")
+
+	pins := &Pins{downloads: []Pin{{Name: dockerCLI, Arch: "arm64"}}}
+	baseDigest, err := sourceDigest(repo, "arm64", 8)
+	if err != nil {
+		t.Fatalf("sourceDigest baseline: %v", err)
+	}
+	baseKey, err := ImageKey(pins, KeyInputs{Arch: "arm64", KernelKey: "kernel-sha", SourceDigest: baseDigest})
+	if err != nil {
+		t.Fatalf("ImageKey baseline: %v", err)
+	}
+
+	write(permFormatDir+"/permformat.go", "package permformat // changed\n")
+	afterDigest, err := sourceDigest(repo, "arm64", 8)
+	if err != nil {
+		t.Fatalf("sourceDigest after permformat edit: %v", err)
+	}
+	afterKey, err := ImageKey(pins, KeyInputs{Arch: "arm64", KernelKey: "kernel-sha", SourceDigest: afterDigest})
+	if err != nil {
+		t.Fatalf("ImageKey after permformat edit: %v", err)
+	}
+	if afterKey == baseKey {
+		t.Errorf("changing %s/permformat.go kept image key %s", permFormatDir, baseKey)
 	}
 }
