@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | containers |
 | Release reason | A post-release validation spec split from `spec-container-7-followup` (F-9). Adds real-server Docker and live public registry interop tests for the pull-only OCI registry client plus a minimal runnable Go hello fixture image; does not change shipped `ze` behavior. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | DESIGN |
+| Phase | IMPLEMENT |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
