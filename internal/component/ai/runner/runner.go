@@ -1,5 +1,6 @@
-// Design: docs/architecture/ai-assistant.md -- Fantasy openaicompat streaming agent runner
+// Design: docs/architecture/ai-assistant.md -- Fantasy streaming agent runner
 // Detail: register.go -- init() registration into internal/component/ai
+// Detail: providers.go -- registered Fantasy provider factories
 // Detail: tools.go -- compact 7-tool bridge, masking, and UTF-8 output truncation
 
 package runner
@@ -12,7 +13,6 @@ import (
 	"sync"
 
 	"charm.land/fantasy"
-	"charm.land/fantasy/providers/openaicompat"
 
 	"github.com/ze-software/ze/internal/component/ai"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -22,12 +22,12 @@ import (
 type fantasyRunner struct{}
 
 // Run validates req, dials the laptop relay exclusively via req.DialContext,
-// and streams one bounded Fantasy openaicompat agent turn.
+// and streams one bounded Fantasy agent turn using the registered provider.
 func (*fantasyRunner) Run(ctx context.Context, req ai.Request, emit func(ai.Event)) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	limits, err := validateRequest(req)
+	spec, limits, err := validateRequest(req)
 	if err != nil {
 		return err
 	}
@@ -41,26 +41,27 @@ func (*fantasyRunner) Run(ctx context.Context, req ai.Request, emit func(ai.Even
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport}
 
-	provider, err := openaicompat.New(
-		openaicompat.WithBaseURL(relayBaseURL),
-		openaicompat.WithAPIKey(relayAPIKey),
-		openaicompat.WithHTTPClient(client),
-	)
+	provider, err := spec.build(spec.baseURL, relayAPIKey, client)
 	if err != nil {
+		var problem, why textbuf.Buffer
+		problem.Str("request ai could not initialize the ").Str(req.Provider).Str(" provider")
+		why.Str("building the Fantasy ").Str(req.Provider).Str(" client over the SSH relay failed")
 		return opererr.Wrap(
 			err,
-			"request ai could not initialize the OpenAI-compatible provider",
-			"building the Fantasy openaicompat client over the SSH relay failed",
+			problem.String(),
+			why.String(),
 			"verify the selected profile in ~/.config/ze/ai.conf and reconnect with 'ze cli --remote <host:port>'",
 		)
 	}
 
 	model, err := provider.LanguageModel(turnCtx, req.Model)
 	if err != nil {
+		var why textbuf.Buffer
+		why.Str("Fantasy rejected the model identifier for the ").Str(req.Provider).Str(" provider")
 		return opererr.Wrap(
 			err,
 			"request ai could not select the requested model",
-			"Fantasy rejected the model identifier for the openaicompat provider",
+			why.String(),
 			"set a valid model in ~/.config/ze/ai.conf or pass --ai-model <model> to 'ze cli'",
 		)
 	}
@@ -86,8 +87,10 @@ func (*fantasyRunner) Run(ctx context.Context, req ai.Request, emit func(ai.Even
 		fantasy.WithTools(tools...),
 	)
 
+	historyMsgs := convertHistoryMessages(req.History)
 	_, err = agent.Stream(turnCtx, fantasy.AgentStreamCall{
 		Prompt:   req.Prompt,
+		Messages: historyMsgs,
 		StopWhen: []fantasy.StopCondition{fantasy.StepCountIs(limits.MaxSteps)},
 		OnTextDelta: func(_, text string) error {
 			safeEmit(ai.Event{Kind: ai.EventTextDelta, Text: text})
@@ -98,7 +101,7 @@ func (*fantasyRunner) Run(ctx context.Context, req ai.Request, emit func(ai.Even
 		},
 	})
 	if err != nil {
-		wrapped := wrapStreamError(turnCtx, err)
+		wrapped := wrapStreamError(turnCtx, req.Provider, err)
 		emitMu.Lock()
 		alreadyEmitted := errEmitted
 		emitMu.Unlock()
@@ -112,43 +115,86 @@ func (*fantasyRunner) Run(ctx context.Context, req ai.Request, emit func(ai.Even
 	return nil
 }
 
-func validateRequest(req ai.Request) (ai.TurnLimits, error) {
+func validateRequest(req ai.Request) (providerSpec, ai.TurnLimits, error) {
 	if req.DialContext == nil {
-		return ai.TurnLimits{}, ai.InteractiveRequiredError()
+		return providerSpec{}, ai.TurnLimits{}, ai.InteractiveRequiredError()
 	}
 	if req.Tools == nil {
-		return ai.TurnLimits{}, opererr.New(
+		return providerSpec{}, ai.TurnLimits{}, opererr.New(
 			"request ai has no tool bridge",
 			"the session cannot expose Ze reference, execution, or candidate tools without a ToolBridge",
 			"reconnect interactively with 'ze cli --remote <host:port>' and run 'request ai <prompt>' inside the session",
 		)
 	}
 	if strings.TrimSpace(req.Prompt) == "" {
-		return ai.TurnLimits{}, opererr.New(
+		return providerSpec{}, ai.TurnLimits{}, opererr.New(
 			"request ai prompt is empty",
 			"a non-empty prompt is required to start an AI turn",
 			"run 'request ai <prompt>' with a question or configuration request",
 		)
 	}
-	if req.Provider != providerOpenAICompat {
-		var problem textbuf.Buffer
-		return ai.TurnLimits{}, opererr.New(
-			problem.Str("request ai provider ").Quoted(req.Provider).Str(" is not supported").String(),
-			"this build supports only the "+providerOpenAICompat+" provider over the SSH relay",
-			"set 'type "+providerOpenAICompat+";' in ~/.config/ze/ai.conf and reconnect with 'ze cli --remote <host:port>'",
-		)
+	spec, ok := lookupProvider(req.Provider)
+	if !ok {
+		names := strings.Join(registeredProviderNames(), ", ")
+		var problem, why, fix textbuf.Buffer
+		problem.Str("request ai provider ").Quoted(req.Provider).Str(" is not supported")
+		why.Str("this build supports only these providers over the SSH relay: ").Str(names)
+		fix.Str("set 'type <provider>;' (one of: ").Str(names).Str(") in ~/.config/ze/ai.conf and reconnect with 'ze cli --remote <host:port>'")
+		return providerSpec{}, ai.TurnLimits{}, opererr.New(problem.String(), why.String(), fix.String())
 	}
 	if err := validateModel(req.Model); err != nil {
-		return ai.TurnLimits{}, err
+		return providerSpec{}, ai.TurnLimits{}, err
+	}
+	if err := validateHistoryRoles(req.History); err != nil {
+		return providerSpec{}, ai.TurnLimits{}, err
 	}
 	limits := ai.DefaultTurnLimits()
 	if req.Limits != nil {
 		limits = *req.Limits
 	}
 	if err := limits.Validate(); err != nil {
-		return ai.TurnLimits{}, err
+		return providerSpec{}, ai.TurnLimits{}, err
 	}
-	return limits, nil
+	return spec, limits, nil
+}
+
+func validateHistoryRoles(history []ai.Message) error {
+	for _, msg := range history {
+		switch msg.Role {
+		case ai.RoleUser, ai.RoleAssistant:
+		default:
+			// Role is open from callers outside runner; refuse unknown values.
+			var problem textbuf.Buffer
+			problem.Str("request ai history role ").Quoted(string(msg.Role)).Str(" is not supported")
+			return opererr.New(
+				problem.String(),
+				"conversation history entries must have role 'user' or 'assistant'",
+				"pass only user and assistant turns in Request.History or reset the chat session",
+			)
+		}
+	}
+	return nil
+}
+
+func convertHistoryMessages(history []ai.Message) []fantasy.Message {
+	if len(history) == 0 {
+		return nil
+	}
+	msgs := make([]fantasy.Message, 0, len(history))
+	for _, m := range history {
+		switch m.Role {
+		case ai.RoleUser:
+			msgs = append(msgs, fantasy.NewUserMessage(m.Content))
+		case ai.RoleAssistant:
+			msgs = append(msgs, fantasy.Message{
+				Role:    fantasy.MessageRoleAssistant,
+				Content: []fantasy.MessagePart{fantasy.TextPart{Text: m.Content}},
+			})
+		default:
+			panic("BUG: ai/runner: unvalidated history role " + string(m.Role))
+		}
+	}
+	return msgs
 }
 
 func validateModel(model string) error {
@@ -187,7 +233,7 @@ func modelControlCharError() *opererr.Error {
 	)
 }
 
-func wrapStreamError(turnCtx context.Context, err error) error {
+func wrapStreamError(turnCtx context.Context, provider string, err error) error {
 	ctxErr := turnCtx.Err()
 	if errors.Is(ctxErr, context.DeadlineExceeded) {
 		return opererr.Wrap(
@@ -205,10 +251,12 @@ func wrapStreamError(turnCtx context.Context, err error) error {
 			"run 'request ai <prompt>' again when ready",
 		)
 	}
+	var why textbuf.Buffer
+	why.Str("the upstream ").Str(provider).Str(" relay returned an error or closed the stream")
 	return opererr.Wrap(
 		err,
 		"request ai stream failed",
-		"the upstream OpenAI-compatible relay returned an error or closed the stream",
+		why.String(),
 		"verify the active profile in ~/.config/ze/ai.conf and check reachability of the backend from your client host",
 	)
 }

@@ -34,9 +34,12 @@ func TestBuildTag_AI_AbsentBinaryDropsFantasySymbols(t *testing.T) {
 	}
 
 	const (
-		seamSymbol    = "internal/component/ai."
-		runnerSymbol  = "internal/component/ai/runner"
-		fantasySymbol = "charm.land/fantasy"
+		seamSymbol      = "internal/component/ai."
+		runnerSymbol    = "internal/component/ai/runner"
+		fantasySymbol   = "charm.land/fantasy"
+		anthropicSymbol = "github.com/anthropics/anthropic-sdk-go"
+		awsSDKSymbol    = "github.com/aws/aws-sdk-go-v2"
+		googleOAuthSym  = "golang.org/x/oauth2/google"
 	)
 
 	// The always-on seam must be linked, or the absence of runner and Fantasy
@@ -48,6 +51,15 @@ func TestBuildTag_AI_AbsentBinaryDropsFantasySymbols(t *testing.T) {
 		}
 		if strings.Contains(line, fantasySymbol) {
 			t.Fatalf("ze_core ze_ssh binary retained fantasy symbol %q", line)
+		}
+		if strings.Contains(line, anthropicSymbol) {
+			t.Fatalf("ze_core ze_ssh binary retained anthropic SDK symbol %q", line)
+		}
+		if strings.Contains(line, awsSDKSymbol) {
+			t.Fatalf("ze_core ze_ssh binary retained AWS SDK symbol %q", line)
+		}
+		if strings.Contains(line, googleOAuthSym) {
+			t.Fatalf("ze_core ze_ssh binary retained Google OAuth symbol %q", line)
 		}
 		if strings.Contains(line, seamSymbol) {
 			seamLinked = true

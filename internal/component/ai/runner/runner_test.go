@@ -208,7 +208,7 @@ func TestCandidateToolsNeverAutoCommit(t *testing.T) {
 	r := &fantasyRunner{}
 	err := r.Run(t.Context(), ai.Request{
 		Prompt:      "Set hostname to edge-01",
-		Provider:    providerOpenAICompat,
+		Provider:    ai.ProviderOpenAICompat,
 		Model:       "qwen2.5:32b",
 		DialContext: dialTestServer(sseServer),
 		Tools:       bridge,
@@ -354,7 +354,7 @@ func TestAgentStepAndDeadlineCaps(t *testing.T) {
 		r := &fantasyRunner{}
 		err := r.Run(t.Context(), ai.Request{
 			Prompt:      "Keep checking diff",
-			Provider:    providerOpenAICompat,
+			Provider:    ai.ProviderOpenAICompat,
 			Model:       "qwen2.5:32b",
 			DialContext: dialTestServer(loopServer),
 			Tools:       &fakeToolBridge{diffOutput: "no diff"},
@@ -394,7 +394,7 @@ func TestAgentStepAndDeadlineCaps(t *testing.T) {
 		r := &fantasyRunner{}
 		err := r.Run(turnCtx, ai.Request{
 			Prompt:      "Wait forever",
-			Provider:    providerOpenAICompat,
+			Provider:    ai.ProviderOpenAICompat,
 			Model:       "qwen2.5:32b",
 			DialContext: dialTestServer(stallServer),
 			Tools:       &fakeToolBridge{},
@@ -419,6 +419,223 @@ func TestAgentStepAndDeadlineCaps(t *testing.T) {
 			t.Fatal("server handler did not unblock after deadline cancellation")
 		}
 	})
+}
+
+// TestProviderRegistryDispatch verifies all registered providers dispatch
+// through providerRegistry to the expected relay URL paths, forward multi-turn
+// Request.History messages, and refuse unknown providers and history roles.
+//
+// VALIDATES: Spec 2 Phase 1 -- provider registry dispatch and multi-turn history forwarding.
+// PREVENTS: broken provider registration, wrong SDK base-URL paths, dropped
+// conversation history on follow-up turns, or accepted unknown providers/roles.
+func TestProviderRegistryDispatch(t *testing.T) {
+	wantProviders := []string{
+		ai.ProviderAnthropic,
+		ai.ProviderOpenAI,
+		ai.ProviderOpenAICompat,
+	}
+	if got := registeredProviderNames(); !slices.Equal(got, wantProviders) {
+		t.Fatalf("registeredProviderNames() = %v, want %v", got, wantProviders)
+	}
+
+	cases := []struct {
+		name     string
+		provider string
+		model    string
+		wantPath string
+		wantText string
+		respond  func(w http.ResponseWriter, text string)
+	}{
+		{
+			name:     "openai-compatible",
+			provider: ai.ProviderOpenAICompat,
+			model:    "qwen2.5:32b",
+			wantPath: "/v1/chat/completions",
+			wantText: "ok from openaicompat",
+			respond:  writeSSEText,
+		},
+		{
+			name:     "openai",
+			provider: ai.ProviderOpenAI,
+			model:    "gpt-4o-mini",
+			wantPath: "/v1/chat/completions",
+			wantText: "ok from openai",
+			respond:  writeSSEText,
+		},
+		{
+			name:     "anthropic",
+			provider: ai.ProviderAnthropic,
+			model:    "claude-sonnet-4-6",
+			wantPath: "/v1/messages",
+			wantText: "ok from anthropic",
+			respond:  writeAnthropicSSEText,
+		},
+	}
+
+	history := []ai.Message{
+		{Role: ai.RoleUser, Content: "prior question"},
+		{Role: ai.RoleAssistant, Content: "prior answer"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotPath string
+			var gotBody string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotPath = r.URL.Path
+				raw, err := io.ReadAll(r.Body)
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+					return
+				}
+				gotBody = string(raw)
+				tc.respond(w, tc.wantText)
+			}))
+			t.Cleanup(srv.Close)
+
+			var streamed strings.Builder
+			var sawDone bool
+			r := &fantasyRunner{}
+			err := r.Run(t.Context(), ai.Request{
+				Prompt:      "follow-up question",
+				Provider:    tc.provider,
+				Model:       tc.model,
+				History:     history,
+				DialContext: dialTestServer(srv),
+				Tools:       &fakeToolBridge{},
+			}, func(ev ai.Event) {
+				if ev.Kind == ai.EventTextDelta {
+					streamed.WriteString(ev.Text)
+				}
+				if ev.Kind == ai.EventDone {
+					sawDone = true
+				}
+			})
+			if err != nil {
+				t.Fatalf("Run(%s): %v", tc.provider, err)
+			}
+			if gotPath != tc.wantPath {
+				t.Fatalf("request path = %q, want %q", gotPath, tc.wantPath)
+			}
+			for _, want := range []string{"prior question", "prior answer", "follow-up question"} {
+				if !strings.Contains(gotBody, want) {
+					t.Errorf("request body missing %q: %s", want, gotBody)
+				}
+			}
+			if !strings.Contains(streamed.String(), tc.wantText) {
+				t.Errorf("streamed text = %q, want %q", streamed.String(), tc.wantText)
+			}
+			if !sawDone {
+				t.Error("missing EventDone")
+			}
+		})
+	}
+
+	t.Run("refuses unknown provider", func(t *testing.T) {
+		var dialed atomic.Bool
+		r := &fantasyRunner{}
+		err := r.Run(t.Context(), ai.Request{
+			Prompt:   "hello",
+			Provider: "unsupported-llm",
+			Model:    "test-model",
+			DialContext: func(context.Context, string, string) (net.Conn, error) {
+				dialed.Store(true)
+				return nil, errors.New("should not dial")
+			},
+			Tools: &fakeToolBridge{},
+		}, nil)
+		if err == nil {
+			t.Fatal("Run with unknown provider = nil, want error")
+		}
+		if dialed.Load() {
+			t.Fatal("unexpected dial attempt for unknown provider")
+		}
+		for _, name := range wantProviders {
+			if !strings.Contains(err.Error(), name) {
+				t.Errorf("unknown provider error %q does not list registered provider %q", err.Error(), name)
+			}
+		}
+	})
+
+	t.Run("refuses unknown history role", func(t *testing.T) {
+		var dialed atomic.Bool
+		r := &fantasyRunner{}
+		err := r.Run(t.Context(), ai.Request{
+			Prompt:   "hello",
+			Provider: ai.ProviderOpenAICompat,
+			Model:    "qwen2.5:32b",
+			History:  []ai.Message{{Role: ai.Role("system"), Content: "inject"}},
+			DialContext: func(context.Context, string, string) (net.Conn, error) {
+				dialed.Store(true)
+				return nil, errors.New("should not dial")
+			},
+			Tools: &fakeToolBridge{},
+		}, nil)
+		if err == nil {
+			t.Fatal("Run with unknown history role = nil, want error")
+		}
+		if dialed.Load() {
+			t.Fatal("unexpected dial attempt for unknown history role")
+		}
+		if !strings.Contains(err.Error(), "system") {
+			t.Errorf("unknown role error = %q, want mention of 'system'", err.Error())
+		}
+	})
+}
+
+func writeAnthropicSSEText(w http.ResponseWriter, text string) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	flusher, _ := w.(http.Flusher)
+
+	writeEvent := func(event string, payload any) {
+		raw, _ := json.Marshal(payload)                      //nolint:errcheck // static map payload in test fixture
+		_, _ = io.WriteString(w, "event: "+event+"\ndata: ") //nolint:errcheck // test SSE fixture
+		_, _ = w.Write(raw)                                  //nolint:errcheck // test SSE fixture
+		_, _ = io.WriteString(w, "\n\n")                     //nolint:errcheck // test SSE fixture
+	}
+
+	writeEvent("message_start", map[string]any{
+		"type": "message_start",
+		"message": map[string]any{
+			"id":            "msg_test",
+			"type":          "message",
+			"role":          "assistant",
+			"content":       []any{},
+			"model":         "claude-sonnet-4-6",
+			"stop_reason":   nil,
+			"stop_sequence": nil,
+			"usage": map[string]any{
+				"input_tokens":  10,
+				"output_tokens": 1,
+			},
+		},
+	})
+	writeEvent("content_block_start", map[string]any{
+		"type":          "content_block_start",
+		"index":         0,
+		"content_block": map[string]any{"type": "text", "text": ""},
+	})
+	writeEvent("content_block_delta", map[string]any{
+		"type":  "content_block_delta",
+		"index": 0,
+		"delta": map[string]any{"type": "text_delta", "text": text},
+	})
+	writeEvent("content_block_stop", map[string]any{
+		"type":  "content_block_stop",
+		"index": 0,
+	})
+	writeEvent("message_delta", map[string]any{
+		"type":  "message_delta",
+		"delta": map[string]any{"stop_reason": "end_turn", "stop_sequence": nil},
+		"usage": map[string]any{"output_tokens": 4},
+	})
+	writeEvent("message_stop", map[string]any{
+		"type": "message_stop",
+	})
+	if flusher != nil {
+		flusher.Flush()
+	}
 }
 
 func dialTestServer(srv *httptest.Server) func(context.Context, string, string) (net.Conn, error) {

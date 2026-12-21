@@ -1,4 +1,5 @@
 // Design: docs/architecture/ai-assistant.md -- opt-in ze_ai Fantasy runner registration
+// Detail: providers.go -- registered Fantasy provider factories
 // Detail: runner.go -- fantasyRunner validation and streaming agent execution
 // Detail: tools.go -- compact 7-tool bridge, secret masking, and output cap
 // Related: ../seam.go -- Runner interface and RegisterRunner seam
@@ -10,14 +11,11 @@
 // whether it links into a ze binary.
 package runner
 
-import "github.com/ze-software/ze/internal/component/ai"
-
-const (
-	relayBaseURL         = "http://ze-ai-relay.invalid/v1"
-	relayAPIKey          = "relay"
-	providerOpenAICompat = "openai-compatible"
+import (
+	"github.com/ze-software/ze/internal/component/ai"
 )
 
 func init() {
+	registerDefaultProviders()
 	ai.RegisterRunner(&fantasyRunner{})
 }

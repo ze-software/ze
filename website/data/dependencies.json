@@ -40,7 +40,7 @@
                 },
                 {
                     "module": "charm.land/fantasy",
-                    "why": "Opt-in (ze_ai) LLM agent loop and OpenAI-compatible provider running over the engineer's reverse SSH channel.",
+                    "why": "Opt-in (ze_ai) LLM agent loop and OpenAI-compatible, OpenAI, and Anthropic providers running over the engineer's reverse SSH channel.",
                     "licence": "Apache-2.0",
                     "copyright": "Charmbracelet, Inc.",
                     "source": "https://github.com/charmbracelet/fantasy"
