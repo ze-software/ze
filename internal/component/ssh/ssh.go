@@ -168,9 +168,14 @@ type MonitorSessionFactory func(username, remoteAddr string, authorizer plugin.A
 
 // SessionRequest selects the configuration and initial mode of a terminal.
 // An empty selection keeps the daemon's normal SSH login behavior.
+// AIForward, DialAI, and AIWarning carry optional SSH-forwarded AI metadata;
+// malformed ZE_AI_* values populate AIWarning without refusing login.
 type SessionRequest struct {
 	ConfigName string
 	Mode       string
+	AIForward  AIForwardMeta
+	DialAI     func(ctx context.Context, network, addr string) (net.Conn, error)
+	AIWarning  string
 }
 
 // SessionModelFactory creates a terminal with the authenticated authorization
@@ -1328,6 +1333,12 @@ func (s *Server) teaHandler(sess ssh.Session) (tea.Model, []tea.ProgramOption) {
 		writeExecError(sess, err)
 		_ = sess.Exit(1)
 		return nil, nil
+	}
+	aiMeta, aiWarn := parseSessionAIForward(sess.Environ())
+	request.AIWarning = aiWarn
+	if aiMeta.Enabled {
+		request.AIForward = aiMeta
+		request.DialAI = newReverseAIChannelDialer(sess)
 	}
 	sessCtx := sourceaccess.WithCommitOrigin(
 		sess.Context(),

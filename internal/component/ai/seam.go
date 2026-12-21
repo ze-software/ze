@@ -10,9 +10,81 @@ import (
 	"context"
 	"net"
 	"sync"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
+
+// Turn limit and model bounds enforced by Request validation and AI runners.
+const (
+	MinMaxSteps               = 1
+	DefaultMaxSteps           = 12
+	MaxMaxSteps               = 50
+	MinToolOutputMaxBytes     = 1024
+	DefaultToolOutputMaxBytes = 32768
+	MaxToolOutputMaxBytes     = 262144
+	MinTurnDeadline           = 5 * time.Second
+	DefaultTurnDeadline       = 120 * time.Second
+	MaxTurnDeadline           = 600 * time.Second
+	MaxModelBytes             = 128
+)
+
+// TurnLimits bounds one AI prompt turn: LLM steps, tool output bytes, and
+// wall-clock deadline.
+type TurnLimits struct {
+	MaxSteps           int
+	ToolOutputMaxBytes int
+	TurnDeadline       time.Duration
+}
+
+// DefaultTurnLimits returns the default bounds applied when Request.Limits is nil.
+func DefaultTurnLimits() TurnLimits {
+	return TurnLimits{
+		MaxSteps:           DefaultMaxSteps,
+		ToolOutputMaxBytes: DefaultToolOutputMaxBytes,
+		TurnDeadline:       DefaultTurnDeadline,
+	}
+}
+
+// Validate checks that every limit falls within its declared minimum and maximum.
+func (l TurnLimits) Validate() error {
+	if l.MaxSteps < MinMaxSteps {
+		return rangeError("max steps", int64(l.MaxSteps), MinMaxSteps, MaxMaxSteps, "steps")
+	}
+	if l.MaxSteps > MaxMaxSteps {
+		return rangeError("max steps", int64(l.MaxSteps), MinMaxSteps, MaxMaxSteps, "steps")
+	}
+	if l.ToolOutputMaxBytes < MinToolOutputMaxBytes {
+		return rangeError("tool output max bytes", int64(l.ToolOutputMaxBytes), MinToolOutputMaxBytes, MaxToolOutputMaxBytes, "bytes")
+	}
+	if l.ToolOutputMaxBytes > MaxToolOutputMaxBytes {
+		return rangeError("tool output max bytes", int64(l.ToolOutputMaxBytes), MinToolOutputMaxBytes, MaxToolOutputMaxBytes, "bytes")
+	}
+	if l.TurnDeadline < MinTurnDeadline {
+		return durationRangeError(l.TurnDeadline)
+	}
+	if l.TurnDeadline > MaxTurnDeadline {
+		return durationRangeError(l.TurnDeadline)
+	}
+	return nil
+}
+
+func rangeError(name string, got, minVal, maxVal int64, unit string) *opererr.Error {
+	var problem, why, fix textbuf.Buffer
+	problem.Str("request ai ").Str(name).Byte(' ').Int(got).Str(" is out of range")
+	why.Str(name).Str(" must be between ").Int(minVal).Str(" and ").Int(maxVal).Byte(' ').Str(unit)
+	fix.Str("set ").Str(name).Str(" to a value from ").Int(minVal).Str(" to ").Int(maxVal)
+	return opererr.New(problem.String(), why.String(), fix.String())
+}
+
+func durationRangeError(got time.Duration) *opererr.Error {
+	var problem, why, fix textbuf.Buffer
+	problem.Str("request ai turn deadline ").Str(got.String()).Str(" is out of range")
+	why.Str("turn deadline must be between ").Str(MinTurnDeadline.String()).Str(" and ").Str(MaxTurnDeadline.String())
+	fix.Str("set turn deadline between ").Str(MinTurnDeadline.String()).Str(" and ").Str(MaxTurnDeadline.String())
+	return opererr.New(problem.String(), why.String(), fix.String())
+}
 
 // EventKind classifies an event emitted by a Runner during one AI turn.
 type EventKind uint8
@@ -54,13 +126,15 @@ type ToolBridge interface {
 
 // Request describes one SSH-forwarded AI prompt turn. DialContext opens a
 // reverse SSH channel to the engineer's laptop relay; credentials and base URLs
-// never cross into this struct.
+// never cross into this struct. When Limits is nil, runners apply
+// DefaultTurnLimits().
 type Request struct {
 	Prompt      string
 	Provider    string
 	Model       string
 	DialContext func(ctx context.Context, network, addr string) (net.Conn, error)
 	Tools       ToolBridge
+	Limits      *TurnLimits
 }
 
 // Runner executes one SSH-forwarded AI prompt turn and emits streaming events.
