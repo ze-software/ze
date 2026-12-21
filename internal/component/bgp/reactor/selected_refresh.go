@@ -118,7 +118,7 @@ func (a *reactorAPIAdapter) SelectRefresh(ctx context.Context, request *plugin.S
 			dropConn(conn)
 			return nil, canceled
 		}
-		return nil, err
+		return nil, endedByWriter(session, err)
 	}
 	peer.incrRefreshSent()
 	session.recordSelectedRefresh(conn, request.Family(), input.Action, owner)

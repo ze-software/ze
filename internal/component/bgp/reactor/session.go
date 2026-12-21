@@ -601,6 +601,12 @@ type Session struct {
 	initialReplay atomic.Uint64
 	// A write failure seals this exact connection before any further writer.
 	writeFailed error
+	// writerRetired says retireWrite ended this session's output: its connection
+	// is closed and its Adj-RIB-Out is cleared, although the FSM can still read
+	// Established until the read loop sees the close. It only ever becomes true.
+	// Atomic, so a reader that must not wait for writeMu can ask
+	// (selectedDestination).
+	writerRetired atomic.Bool
 	// writeBudgetArmed says the socket carries a write deadline a writer armed
 	// (armWriteDeadline) and no release has cleared, so releaseWrites owes its
 	// clearing. Owned by writeMu. It is set by the holder of the path, or left

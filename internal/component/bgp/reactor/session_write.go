@@ -1369,6 +1369,9 @@ func (s *Session) retireWrite(err error) {
 	if s.conn != nil {
 		closeConnQuietly(s.conn)
 	}
+	// Set once the routes are cleared and the socket is closed, and not before:
+	// a selected call reads it as "this session holds nothing any more".
+	s.writerRetired.Store(true)
 	// closeConn is deliberately bypassed under writeMu. The socket retirement
 	// above is complete, so wake both Run and standalone admission readers.
 	s.stopAdmission()

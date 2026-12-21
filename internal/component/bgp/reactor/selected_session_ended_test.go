@@ -1,8 +1,10 @@
 // Design: docs/architecture/api/process-protocol.md -- the ended-session cause of a selected call.
-// Related: reactor_api_selected.go -- selectedDestination, the one producer of that cause.
+// Related: reactor_api_selected.go -- selectedDestination and endedByWriter, the producers of that cause.
 package reactor
 
 import (
+	"bufio"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -55,6 +57,12 @@ func TestSelectedCallsNameAnEndedDestinationSession(t *testing.T) {
 			f.peer.session.initialReplay.Store(72)
 			return nil
 		},
+		"a failed write closed the connection": func(f *selectedWriterFixture) error {
+			f.peer.session.writeMu.Lock()
+			defer f.peer.session.writeMu.Unlock()
+			f.peer.session.retireWrite(errInjectedWrite)
+			return nil
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fixture, input := selectedRefreshFixture(t)
@@ -66,6 +74,38 @@ func TestSelectedCallsNameAnEndedDestinationSession(t *testing.T) {
 			require.Empty(t, fixture.conn.written())
 		})
 	}
+}
+
+// brokenPipeWriter fails every write, as a socket the peer closed does.
+type brokenPipeWriter struct{}
+
+func (brokenPipeWriter) Write([]byte) (int, error) { return 0, syscall.EPIPE }
+
+// VALIDATES: the selected call whose own write loses the connection answers the
+// ended-session cause, with the write's error beside it, while the session's FSM
+// still reads Established.
+// PREVENTS: an announcement refused because the peer closed its session as the
+// route was being written. The deciding process read the plain write error as a
+// refusal of the route, instead of passing over a session that holds nothing.
+func TestSelectedCallThatLosesTheConnectionNamesTheEndedSession(t *testing.T) {
+	t.Run("select-routes", func(t *testing.T) {
+		fixture, input := selectedRefreshFixture(t)
+		fixture.peer.session.bufWriter = bufio.NewWriter(brokenPipeWriter{})
+		answers := selectedEndedCalls(t, fixture, input)
+		require.Equal(t, fsm.StateEstablished, fixture.peer.session.fsm.State())
+		require.ErrorIs(t, answers["select-routes"], syscall.EPIPE)
+		require.ErrorIs(t, answers["select-routes"], rpc.ErrSelectedSessionEnded)
+	})
+	t.Run("select-refresh", func(t *testing.T) {
+		fixture, input := selectedRefreshFixture(t)
+		fixture.peer.session.bufWriter = bufio.NewWriter(brokenPipeWriter{})
+		request, err := plugin.NewSelectedRefresh(input)
+		require.NoError(t, err)
+		_, err = fixture.api.SelectRefresh(t.Context(), request, fixture.owner)
+		require.Equal(t, fsm.StateEstablished, fixture.peer.session.fsm.State())
+		require.ErrorIs(t, err, syscall.EPIPE)
+		require.ErrorIs(t, err, rpc.ErrSelectedSessionEnded)
+	})
 }
 
 // VALIDATES: a peer state other than Established refuses both operations without

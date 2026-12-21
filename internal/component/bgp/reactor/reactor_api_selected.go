@@ -53,7 +53,7 @@ func (a *reactorAPIAdapter) SelectRoutes(ctx context.Context, batch *plugin.Sele
 	for i, route := range input.Routes {
 		result, err := a.selectRoute(ctx, peer, session, owner, snapshot, kind, route, input.Refresh)
 		if err != nil {
-			return nil, fmt.Errorf("select-routes: destination %s key %x: %w", input.Destination, route.KeyNLRI, err)
+			return nil, fmt.Errorf("select-routes: destination %s key %x: %w", input.Destination, route.KeyNLRI, endedByWriter(session, err))
 		}
 		output.Results[i] = result
 	}
@@ -63,7 +63,10 @@ func (a *reactorAPIAdapter) SelectRoutes(ctx context.Context, batch *plugin.Sele
 // selectedDestination answers the established destination a selected call names.
 // It returns rpc.ErrSelectedSessionEnded when that exact session is over, and
 // only then: the deciding process stops using the destination for good on it.
-// The matched session's own FSM decides that. It never becomes Established
+// The matched session's own FSM decides that, or its writer when a failed write
+// closed the connection first (Session.writerRetired): the FSM leaves
+// Established only once the read loop sees that close, and by then the session
+// already holds no route. The FSM never becomes Established
 // twice, and it leaves that state before Peer.leaveSession runs and so before
 // the DOWN is announced, so this answer is already available to a caller that a
 // DOWN handler waits for. The peer's state is not that fact: it belongs to the
@@ -92,6 +95,9 @@ func (a *reactorAPIAdapter) selectedDestination(address netip.Addr, receipt uint
 		if session.fsm.State() != fsm.StateEstablished {
 			return nil, nil, rpc.ErrSelectedSessionEnded
 		}
+		if session.writerRetired.Load() {
+			return nil, nil, rpc.ErrSelectedSessionEnded
+		}
 		if peer.State() != PeerStateEstablished {
 			return nil, nil, errAdjOutSession
 		}
@@ -102,6 +108,17 @@ func (a *reactorAPIAdapter) selectedDestination(address netip.Addr, receipt uint
 		return peers[0], session, nil
 	}
 	return nil, nil, rpc.ErrSelectedSessionEnded
+}
+
+// endedByWriter names the ended-session cause on the failure of a selected call
+// whose session lost its connection to a failed write, this call's or another
+// writer's, and answers every other failure unchanged. Routes of the request
+// written before that ended with the session, so the caller owes it nothing.
+func endedByWriter(session *Session, failure error) error {
+	if !session.writerRetired.Load() {
+		return failure
+	}
+	return fmt.Errorf("%w: %w", rpc.ErrSelectedSessionEnded, failure)
 }
 
 func selectedExportKind(peer *Peer, session *Session, owner plugin.SelectedOwner) (*disseminationSnapshot, filterapi.ExportKind, error) {

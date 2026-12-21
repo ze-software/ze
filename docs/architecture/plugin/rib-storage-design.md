@@ -413,7 +413,8 @@ destination's readiness report, which carries no route of the source.
 
 Only the ended-session cause lets them pass over a destination
 (`selectedDestination.sessionEnded`), and the engine gives it from the FSM of the
-Session that carries the token. The `update-route` cause of a bound replay is
+Session that carries the token, or from that Session's writer when a failed write
+closed the connection before the FSM left Established. The `update-route` cause of a bound replay is
 wider and does not prove that the Session ended. A worker it retired sends
 nothing more but keeps its obligations until DOWN. A source cleanup and an event
 settlement read its refusal at once, without a wait, the source lease stays

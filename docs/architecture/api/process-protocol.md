@@ -3612,22 +3612,25 @@ held back. Incomplete, unknown and mismatched receipts fail validation.
 
 The optional numeric `failure-cause` of `select-routes` and `select-refresh`
 says why an answer carries no receipt. `1` means no established session carries
-the requested destination and session token any more: nothing of the request
-reached that session, and its Adj-RIB-Out ended with it. The answer is then
+the requested destination and session token any more, or that a failed write
+closed that session's connection. Its Adj-RIB-Out ended with it, along with
+whatever part of the request was written before. The answer is then
 `ok` with an empty `results`, or with marker outcome `0`. The SDK returns the
 output beside an error that answers `errors.Is(err, rpc.ErrSelectedSessionEnded)`
 and `errors.Is(err, rpc.ErrTargetSessionRetired)`. Zero or absent means the
 receipts stand. A cause beside a receipt and a cause the SDK does not know fail
 validation.
 
-The reactor gives this cause from one check alone, the lookup of the destination
-session. Its later refusals of a retired publication stay plain errors, because a
+The reactor gives this cause from two facts: the lookup of the destination
+session, and a write that lost the connection, this call's or another writer's.
+The second is known before the session's state machine leaves Established,
+which it does only when the read loop sees the close. The reactor's later refusals of a retired publication stay plain errors, because a
 reload can change the owner snapshot of a session that is still established, and
 a caller that stopped using that session would lose its routes. The cause is
 available before the peer's DOWN event is delivered, so a plugin never has to
 wait for that event to learn it.
 <!-- source: pkg/plugin/rpc/selected_failure.go -- SelectedFailureCause, ErrSelectedSessionEnded -->
-<!-- source: internal/component/bgp/reactor/reactor_api_selected.go -- selectedDestination -->
+<!-- source: internal/component/bgp/reactor/reactor_api_selected.go -- selectedDestination, endedByWriter -->
 <!-- source: internal/component/plugin/server/dispatch_selected.go -- selectRoutes -->
 <!-- source: internal/component/plugin/server/dispatch_selected_refresh.go -- selectRefresh -->
 

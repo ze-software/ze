@@ -16,9 +16,10 @@ type SelectedFailureCause uint8
 const (
 	SelectedFailureUnspecified SelectedFailureCause = iota
 	// SelectedFailureSessionEnded is set only when the engine found no
-	// established session for the requested destination and session token.
-	// Nothing of the request reached that session, and its Adj-RIB-Out ended
-	// with it, so the caller owes it nothing more.
+	// established session for the requested destination and session token, or
+	// when that session lost its connection to a failed write. Its Adj-RIB-Out
+	// ended with it, along with whatever part of the request was written
+	// before, so the caller owes it nothing more.
 	SelectedFailureSessionEnded
 )
 

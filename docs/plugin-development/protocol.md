@@ -1363,8 +1363,9 @@ returns an error.
 
 When the destination's session has ended, `SelectRoutes` and `SelectRefresh`
 answer `failure-cause` `1` in place of their receipts. The Go SDK also returns
-an error that answers `errors.Is(err, rpc.ErrSelectedSessionEnded)`. Nothing
-reached that session and you owe it nothing more, so send it no retry. Do not
+an error that answers `errors.Is(err, rpc.ErrSelectedSessionEnded)`. Whatever
+was written to that session ended with it and you owe it nothing more, so send
+it no retry. Do not
 wait for the peer's DOWN event either: the engine can end a session before that
 event reaches you, and the event can be waiting for the work you are doing.
 Retry any other refusal, because the session can still be established.
