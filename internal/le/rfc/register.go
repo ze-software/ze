@@ -38,9 +38,10 @@ func init() {
 	// operators act on it.
 	leroot.RegisterShape(area, command.ShapeMap)
 
-	// `./le commit create` refuses a commit that stales an RFC proof record
-	// without carrying its re-taken record (discriminate_commit.go).
-	changecheck.Register(changecheck.Check{Name: area + " check", Judge: judgeStaleRecords})
+	// `./le commit create` refuses a commit that stales an RFC proof record, or
+	// that takes an RFC out of the published count with nothing to say so
+	// (change.go).
+	changecheck.Register(changecheck.Check{Name: area + " check", Judge: judgeChange})
 
 	// The census counts these gates as ported from here, in the same init()
 	// that registers the command. A claim whose command never registered is

@@ -560,13 +560,18 @@ func validateRelocation(relocatedTo, reservedID, where, stem string) (string, st
 // parseExtractionArtifact reads and validates one standards/rfc/extraction/<stem>.json.
 func parseExtractionArtifact(tree, path string) (Extraction, error) {
 	rel := relTo(tree, path)
-	wantStem := strings.TrimSuffix(filepath.Base(path), ".json")
-	var tb textbuf.Buffer
-
 	raw, err := os.ReadFile(path) // #nosec G304 -- a path under the checkout this gate judges
 	if err != nil {
+		var tb textbuf.Buffer
 		return Extraction{}, parseErr(tb.Str(rel).Str(": cannot read: ").Err(err))
 	}
+	return parseExtraction(raw, rel, strings.TrimSuffix(filepath.Base(path), ".json"))
+}
+
+// parseExtraction validates one sign-off already read: raw is its bytes, rel the
+// path a refusal names, and wantStem the stem its file name states.
+func parseExtraction(raw []byte, rel, wantStem string) (Extraction, error) {
+	var tb textbuf.Buffer
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	// UseNumber keeps the literal an author wrote, which is what tells an int
 	// from a float. A decoded float64 has already lost the difference, and the

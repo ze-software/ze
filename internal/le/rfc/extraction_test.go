@@ -583,7 +583,7 @@ func TestEveryActionOfTheAreaCarriesItsGateAndItsReason(t *testing.T) {
 			writes[row.Verb] = true
 		}
 	}
-	// Exactly ten actions change the tree, and each one owns its output:
+	// Exactly eleven actions change the tree, and each one owns its output:
 	// extraction create and extraction classify own one standards/rfc/extraction
 	// artifact between them, the first deriving it and the second applying an
 	// authored walk to it; record owns one standards/rfc/discrimination
@@ -596,13 +596,14 @@ func TestEveryActionOfTheAreaCarriesItsGateAndItsReason(t *testing.T) {
 	// move owns the moved test files and the path keys and citations that name
 	// them, and propose writes only the plan file it is given. evidence-split
 	// owns the per-requirement files it converts a retired per-RFC file into.
+	// scope owns one standards/rfc/scope record and its receipt.
 	// Read-only is the default
 	// and the listing prints the exception, so a reader never has to look it up.
-	if len(writes) != 10 || !writes["evidence-split"] || !writes["create"] || !writes["classify"] ||
+	if len(writes) != 11 || !writes["scope"] || !writes["evidence-split"] || !writes["create"] || !writes["classify"] ||
 		!writes["record"] || !writes["reseal"] || !writes["update"] ||
 		!writes["approve"] || !writes["quote-backfill"] || !writes["audit-stamp"] || !writes["move"] {
 		t.Errorf("the actions that write are %v, want exactly [approve audit-stamp classify create "+
-			"evidence-split move quote-backfill record reseal update]", sortedKeys(writes))
+			"evidence-split move quote-backfill record reseal scope update]", sortedKeys(writes))
 	}
 	if Subs() == "" {
 		t.Error("help renders no hint under the command")

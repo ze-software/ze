@@ -90,7 +90,7 @@ C-2). No file under `website/` is edited.
 - [ ] `internal/le/feature/check.go` - `./le feature check`; registers no commit check.
 
 **Behavior to preserve:**
-- Every existing gate, its order, its exit codes and its refusal texts, except that the owner-record guard's text gains the scope command, and the decision-page check also covers the four trees added to the shipped list.
+- Every existing gate, its order, its exit codes and its refusal texts, except that the owner-record guard's text gains the scope command, and the decision-page check also covers the five trees added to the shipped list.
 - `./le rfc check` and `./le feature check` over a whole tree keep their verdicts, with two exceptions: `./le rfc check` also judges the form of the new record of Choice C-1, and an RFC source text it cannot read becomes an error instead of an absent text. A feature's `RFCs` entry still needs a summary.
 - A commit that touches no judged file pays no measurable cost.
 
@@ -274,9 +274,9 @@ need none.
 |---|---------|--------|--------------|
 | 1 | A carried shipped Go file, not a test, gains a comment of the shape `// RFC <number> Section` or `// RFC <number> Appendix` | Each RFC so cited that no shipped non-test Go of the parent cites in that shape | The RFC is not accounted for |
 | 2a | A plugin or component directory gains its first registration, a package `init` function or a YANG module, and the parent held neither under it | The declarations the commit leaves | No `Components` entry names the directory or a path below it |
-| 2b | A carried spec declares `Subsystems changed`, its id is not `evidence`, and its parent text, at its old path when it moved, did not hold the same contradiction | The owners of its directories: the declaration with the longest `Components` path at or above the directory, else those below it. Equal paths give several owners | Every directory has an owner, all owners share one component, and it is not the spec's |
+| 2b | A carried spec declares `Subsystems changed`, its id is not `evidence`, and its parent text, at its old path when it moved, did not hold the same contradiction | The owners of its directories: the declaration with the longest `Components` path at or above the directory, else those below it. Equal paths give several owners. An entry that names one of the three parent directories of check 2a does not own a plugin or component below it | Every directory has an owner, all owners share one component, and it is not the spec's |
 | 3 | The commit closes a spec whose `RFC gaps` row names an item, or carries a spec whose row lost an item the parent's row held | Each such item: a requirement, or each MUST row of a named RFC; over the tree the commit leaves | The item still owes work, and no other spec open in that tree names it in its own `RFC gaps` row |
-| 4 | A summary or an extraction sign-off is carried, or a summary is removed | The problem kinds the commit leaves, less those the parent had: unparsable, new for a numbered RFC with no scope record or in another profile than the record names, moved into an uncounted state with no `none` record, new and gated but not enrolled, enrolled at the parent and no longer, no valid sign-off, no public row, a requirement row removed with no retirement paragraph, removed while shipped Go still cites it | A new kind appears |
+| 4 | A summary or an extraction sign-off is carried, or a summary is removed | The problem kinds the commit leaves, less those the parent had: unparsable, new for a numbered RFC with no scope record or in another profile than the record names, moved into an uncounted state with no `none` record, new and gated but not enrolled, enrolled at the parent and no longer, no valid sign-off, no public row, a requirement row removed with no retirement paragraph (in a summary of any publisher), a gated row that is no longer gated with no correction that authorizes it, removed while shipped Go still cites it | A new kind appears |
 | 5 | A carried declaration gains an `RFCs` entry, or does not parse and is new or parsed at the parent | Each added entry | The RFC has no summary, or its summary is not accounted for |
 
 **2a, which directories.** The direct children of `internal/plugins`, of
@@ -368,7 +368,7 @@ still tells the author to fill `Work Not Done`, which closure owes anyway.
 - `internal/le/rfc/register.go` - its one registered check runs the record, summary and citation judges.
 - `internal/le/feature/register.go` - registers the feature check.
 - `Create` in `internal/le/commit/prepare.go` - calls the RFC gaps gate directly after `departureRefusal`.
-- `shippedSourceRoots` in `internal/le/doc/consistency/decisionsbinding.go` - the one list of shipped source trees, exported so that the citation check reads it. It misses four trees that shipped Go imports: `internal/exabgp`, `internal/mrt`, `internal/graph` and `internal/thirdparty`. They are added, which also corrects the design-page check that reads the list today. A test compares the list with the imports, so a new tree cannot be missed. Its named exceptions are `internal/chaos` (only its fault injector is linked, and that holds no protocol rule), and `internal/test` and `internal/le` (reached only from a testing package or behind a build tag no shipped build sets).
+- `shippedSourceRoots` in `internal/le/doc/consistency/decisionsbinding.go` - the one list of shipped source trees, exported so that the citation check reads it. It misses five trees that shipped Go imports: `internal/exabgp`, `internal/mrt`, `internal/graph`, `internal/thirdparty` and `api/proto` (generated, and it cites no RFC). They are added, which also corrects the design-page check that reads the list today. A test compares the list with the imports, so a new tree cannot be missed. Its named exceptions are `internal/chaos` (only its fault injector is linked, and that holds no protocol rule), and `internal/test` and `internal/le` (reached only from a testing package or behind a build tag no shipped build sets).
 - `evaluateExtraction` in `internal/le/rfc/signoff.go`, and the source and sign-off readers it needs - each gains a form that reads through one path-reading function, so one judgment serves a checkout and the tree a commit leaves. An unreadable source text, which reads as absent today, becomes an error in `./le rfc check`.
 
 ### Architectural Verification
@@ -390,7 +390,7 @@ still tells the author to fill `Work Not Done`, which closure owes anyway.
 | A-2 | The figures can be derived from an exported tree with no generated file present | GitHub CI runs `./le rfc check` from a clean checkout | The closure gate cannot judge | A test that derives one row's state from an export | unvalidated |
 | A-3 | One closure with RFC gaps costs seconds, not minutes | `./le rfc tree profile dns` derives the whole corpus in 5.8 seconds | The gate slows closures | Timing on a real closed spec | unvalidated |
 | A-4 | The parsers can judge text rather than a path on disk | `ParseMeta` and `ParseSummaryText` take text; the sign-off parser reads a path | The sign-off parser is split into a read and a parse | Unit test over carried text | unvalidated |
-| A-5 | The comment shape names a claim about the RFC's text, not incidental prose | 7,191 comments of this shape in the shipped trees today; RFC 2119 wording and RFC 3339 timestamps are written without a section | A refusal on prose | The replay of AC-10 | unvalidated |
+| A-5 | The comment shape names a claim about the RFC's text, not incidental prose | 7,191 comments of this shape in the shipped trees today; RFC 2119 wording and RFC 3339 timestamps are written without a section | A refusal on prose | The replay of AC-10 | validated: 15 refusals, each a comment on code that follows the RFC |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -499,7 +499,7 @@ No `.ci` test is planned: `./le commit create` writes to the repository it runs 
 - `internal/le/commit` - the RFC gaps closure gate, and the owner comparison in the Subsystem gate
 - `internal/le/rfc` - the accounted-for answer, the citation and summary judges, the scope record and the action that writes it, and what a named row still owes
 - `internal/le/feature` - the registered check over new directories and changed declarations, and the nearest-owner answer
-- `internal/le/doc/consistency` - its list of shipped source trees gains the four it misses, and is exported for the citation check
+- `internal/le/doc/consistency` - its list of shipped source trees gains the five it misses, and is exported for the citation check
 - `internal/le/hookruntime` - the refusal text of the owner-record guard names the scope command
 - `standards/rfc` - the directory of scope records and its README
 
@@ -682,6 +682,21 @@ none
 ## Design Insights
 
 - Profile membership is a row of the RFC's own summary. "No summary for an RFC no profile lists" therefore covers every RFC with no summary, which is why a new citation needs a home that is not a summary.
+- The review found that `features/plugins.md`, a `daemon` declaration, names the whole BGP plugin directory. By the longest path alone it owned 15 BGP plugins, and a `bgp` spec that changes only graceful restart was told to write `daemon`. The rule of check 2a, that such an entry covers no plugin below it, therefore holds for ownership too.
+
+### Replay over history, 2026-12-21 (AC-10)
+
+The checks judged past commits with a throwaway harness that is not committed.
+Each verdict was read. The last three rows were run again on the code after both
+reviews, with the same refusals. The citation judge of the first row did not
+change after its run.
+
+| Check | Commits | Refused | Reading |
+|-------|---------|---------|---------|
+| 1, citations | the last 2,500 that touch shipped Go | 15 | Exactly the 15 listed under Current Behavior, compared by commit id |
+| 4, summaries | the 50 that touch the summaries or sign-offs at their present path | 1 | `83c0d5fa79` moved the whole store from `rfc/` to `standards/rfc/`, so every summary looked new. A move of the store happens once |
+| 2a, new directories | the last 2,500 that touch `features/`, plugins or components | 11 | Each registered a plugin or component that no declaration named: `602b4a0622`, `037280e58f`, `4096f645dc`, `30629bf25f`, `acdae9f4a3`, `04dc7a7e26`, `fefd30ab74`, `89069bb7a0`, `973f746c42`, `dc6fb631f3`, `12c0ef5d2e` |
+| 5, declarations | the same 2,500 | 8 | Six wrote an unescaped pipe in a Description, which splits the row of the published table: `b148c5a6a4`, `3e157b4263`, `5c4486d355`, `0bb5f42ae6`, `787c0cf077`, `955508b41b`. Two added an RFC whose summary is a backlog: `0c737ab78b` (rfc6987) and `32c0edc2e2` (rfc1035) |
 
 ## Owned journal rows
 | Class file | Date | Surface (short) |
@@ -698,6 +713,9 @@ none
 - A spec that changes only `internal/component/bgp/reactor` and is tagged `daemon` still passes. Declarations of three components name that directory, so no single owner exists.
 - The 52 RFCs already cited with no summary, and the directories already registered with no declaration, are not refused and not repaired here. The request excludes existing debt.
 - The tiles' `capabilities` and `limitations` text stays hand-written (Choice C-2).
+- A new address family under `internal/component/bgp/plugins/nlri`, or a new command under `internal/component/bgp/plugins/cmd`, is not judged by check 2a, because `nlri` and `cmd` are the direct children.
+- The replay of AC-10 covers the citation, summary, directory and declaration checks. It does not cover the scope records, which did not exist in history, the lost rows of another publisher's summary, check 2b, which was measured over the 24 comparable specs, or check 3, which was measured over the 34 closed specs that named gaps. Unit tests and tests through `Create` prove those.
+
 ## Review Gate
 
 Filled by `/ze-close` before closure.

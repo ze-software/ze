@@ -40,6 +40,32 @@ func requireOwnerRecordRefusal(t *testing.T, name string, result *verdict) {
 	}
 }
 
+// VALIDATES: an agent refused a write under tmp/spec-design/ reads both commands
+// Thomas runs there, the design approval and the RFC scope decision, whichever
+// of the two hooks refused it.
+// PREVENTS: an agent refused on a scope receipt being told to ask for a design
+// approval, which would write a different record.
+func TestOwnerRecordRefusalNamesTheScopeCommand(t *testing.T) {
+	root := t.TempDir()
+	write := writeOwnerRecord(ownerRecordContext(t, root, "Write", map[string]any{
+		"file_path": "tmp/spec-design/scope/rfc7600.md", "content": "Digest: forged\n",
+	}))
+	shell := bashOwnerRecord(ownerRecordContext(t, root, "Bash", map[string]any{
+		"command": "echo forged > tmp/spec-design/scope/rfc7600.md",
+	}))
+	for name, result := range map[string]*verdict{"Write": write, "Bash": shell} {
+		requireOwnerRecordRefusal(t, name, result)
+		for _, want := range []string{
+			"\n    ./le spec design approve spec <spec-path> words \"<what he said>\"\n",
+			"\n    ./le rfc scope stem <stem> profile <name or none> use \"<what Ze's code does under the RFC>\" words \"<his decision>\"\n",
+		} {
+			if !strings.Contains(result.message, want) {
+				t.Errorf("%s: the refusal does not give the command %q:\n%s", name, strings.TrimSpace(want), result.message)
+			}
+		}
+	}
+}
+
 // TestOwnerRecordWriteRefused is the wiring row "pre-write hook and pre-Bash
 // hook, a write under tmp/spec-design/". Method: call each check over a Write
 // of an approval record and a shell redirection into the away record, then

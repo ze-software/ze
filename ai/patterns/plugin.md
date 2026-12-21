@@ -32,6 +32,8 @@ internal/component/bgp/plugins/<name>/
 
 After creating, run `./le repo update` to update `internal/component/plugin/all/all.go`.
 
+A new plugin directory owes a `features/*.md` declaration that names it in `Components`, carried in the same commit: `./le commit create` refuses it otherwise (`docs/contributing/feature-maturity.md`, "What a commit is refused for").
+
 ## register.go Template
 
 ```go

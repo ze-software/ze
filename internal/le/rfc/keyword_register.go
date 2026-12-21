@@ -8,7 +8,6 @@ package rfc
 import (
 	"encoding/json"
 	"errors"
-	"os"
 	"regexp"
 	"strings"
 
@@ -76,6 +75,11 @@ var bcp14AdoptionRE = regexp.MustCompile(`\bRFC\s*2119\b|\bBCP\s*14\b`)
 // whose RFC text is missing, are errors, because the register cannot be
 // answered from either.
 func KeywordRegisterOf(tree, stem string) (KeywordRegister, error) {
+	return keywordRegisterOver(treeLeaves(tree), stem)
+}
+
+// keywordRegisterOver is KeywordRegisterOf over any tree a LeavesReader reads.
+func keywordRegisterOver(leaves LeavesReader, stem string) (KeywordRegister, error) {
 	byNumber := registerByNumber(stem)
 	if byNumber == registerLowercase {
 		return byNumber, nil
@@ -83,7 +87,7 @@ func KeywordRegisterOf(tree, stem string) (KeywordRegister, error) {
 	if IsDraft(stem) {
 		return byNumber, nil
 	}
-	signed, found, err := extractionRegisterOf(tree, stem)
+	signed, found, err := extractionRegisterOver(leaves, stem)
 	if err != nil {
 		return registerUnspecified, err
 	}
@@ -93,13 +97,16 @@ func KeywordRegisterOf(tree, stem string) (KeywordRegister, error) {
 	if signed != registerProse {
 		return byNumber, nil
 	}
-	text, held := SourceText(tree, stem)
+	text, _, held, err := sourceTextOver(leaves, stem)
+	if err != nil {
+		return registerUnspecified, err
+	}
 	if !held {
 		var tb textbuf.Buffer
 		return registerUnspecified, errors.New(tb.Str(extractionRel).Byte('/').Str(stem).
 			Str(".json signs register prose, but the document's text is not in ").Str(fullRel).
 			Str(", so whether the document adopts BCP 14 cannot be read: ").
-			Str(sourceFetchAdvice(tree, stem)).String())
+			Str(sourceFetchAdviceOver(leaves, stem)).String())
 	}
 	if bcp14AdoptionRE.MatchString(text) {
 		return byNumber, nil
@@ -107,25 +114,24 @@ func KeywordRegisterOf(tree, stem string) (KeywordRegister, error) {
 	return registerLowercase, nil
 }
 
-// extractionRegisterOf answers the register the extraction sign-off of stem
-// declares, and false when tree holds no extraction for it. It reads that one
+// extractionRegisterOver answers the register the extraction sign-off of stem
+// declares, and false when the tree leaves reads holds no extraction for it. It reads that one
 // field: a sign-off whose other fields fail their own gate still declares
 // its register, and checkExtractions refuses the rest by name.
-func extractionRegisterOf(tree, stem string) (string, bool, error) {
-	var name textbuf.Buffer
-	rel := name.Str(extractionRel).Byte('/').Str(stem).Str(".json").String()
-	raw, err := os.ReadFile(treePath(tree, rel)) // #nosec G304 -- a path under the checkout this gate judges
-	if errors.Is(err, os.ErrNotExist) {
-		return "", false, nil
-	}
+func extractionRegisterOver(leaves LeavesReader, stem string) (string, bool, error) {
+	rel := correctionExtractionRel(stem)
+	raw, held, err := leaves(rel)
 	var tb textbuf.Buffer
 	if err != nil {
 		return "", false, errors.New(tb.Str(rel).Str(": cannot read: ").Err(err).String())
 	}
+	if !held {
+		return "", false, nil
+	}
 	var declared struct {
 		Register string `json:"register"`
 	}
-	if err := json.Unmarshal(raw, &declared); err != nil {
+	if err := json.Unmarshal([]byte(raw), &declared); err != nil {
 		return "", false, errors.New(tb.Str(rel).Str(": is not JSON, so its register cannot be read: ").Err(err).String())
 	}
 	if !knownRegister(declared.Register) {

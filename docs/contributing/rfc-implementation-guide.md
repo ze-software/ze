@@ -636,6 +636,20 @@ never sums the two, because a nightly tier is not merge-gate proof.
   For an enrolled RFC the gate fails unless every MUST has its pair or a
   reasoned annotation. Writing a summary does not enrol an RFC.
   <!-- source: internal/le/rfc/actions.go -- Actions -->
+- **Ask for Thomas's scope record before you write a new summary.** The summary of
+  a numbered RFC that `standards/rfc/short/` does not hold yet needs his decision
+  first, whether it enrolls the RFC or not. He takes it from his own terminal:
+
+  ```
+  ./le rfc scope stem rfc7600 profile <name or none> use "<what Ze's code does under the RFC>" words "<his decision>"
+  ```
+
+  The commit that adds the summary carries the record this writes,
+  `standards/rfc/scope/<stem>.md`. `./le commit create` refuses the summary
+  without it, and refuses a summary in another profile than the record names. An
+  Internet-Draft and another publisher's contract need no record
+  ([rfc-conformance-gates.md](rfc-conformance-gates.md), "The scope record").
+  <!-- source: internal/le/rfc/scope_commit.go -- judgeSummaryScope -->
 - **Declare enrolment in the summary, and the public row with it.** Both live in
   the `## Meta` table of `standards/rfc/short/<stem>.md`, and nowhere else.
   `standards/rfc/enrolled.txt`, `standards/rfc/not-enrolled.txt` and `docs/features/rfc-status.md` are

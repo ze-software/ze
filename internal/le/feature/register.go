@@ -8,6 +8,7 @@ package feature
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/registry"
+	"github.com/ze-software/ze/internal/le/commit/changecheck"
 	"github.com/ze-software/ze/internal/le/derived"
 	leroot "github.com/ze-software/ze/internal/le/le/root"
 )
@@ -27,6 +28,10 @@ func init() {
 	leroot.RegisterActions(area, Actions)
 	// Both answers carry row sets, so the row operators act on them.
 	leroot.RegisterShape(area, command.ShapeMap)
+
+	// `./le commit create` runs the change-set half over each commit it
+	// prepares (change.go).
+	changecheck.Register(changecheck.Check{Name: area + " check", Judge: judgeChange})
 
 	// docs/features.md is DERIVED from the declarations (render.go), so it is
 	// not tracked and no gate compares a re-render against a committed copy.

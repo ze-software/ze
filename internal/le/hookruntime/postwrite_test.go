@@ -28,11 +28,44 @@ import (
 	repopackagemap "github.com/ze-software/ze/internal/le/repo/packagemap"
 )
 
-// derivedFixture builds a throwaway checkout holding one Go package and one
-// documentation page, then renders all three derived artifacts over it.
+// featurePage is the page internal/le/feature renders from the declarations
+// under features/. This package links that one through the commit tooling.
+const featurePage = "docs/features.md"
+
+// fixtureFeature is one declaration the feature page renders from.
+const fixtureFeature = `# X
+
+## Meta
+
+| Field | Value |
+|-------|-------|
+| Name | X |
+| Page | docs/architecture/core-design.md |
+| Kind | dev-tool |
+| Scope | complete |
+| Level | experimental |
+| Components | internal/core/x |
+
+## Description
+
+X does x.
+`
+
+// derivedFixture builds a throwaway checkout holding one Go package, one
+// documentation page and one feature declaration, then renders over it every
+// derived artifact a session start may build.
 func derivedFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
+	writeHookFixture(t, root, "features/x.md", fixtureFeature)
+	for _, artifact := range derived.All() {
+		if artifact.Path != featurePage {
+			continue
+		}
+		if err := artifact.Rebuild(root); err != nil {
+			t.Fatalf("seed %s: %v", featurePage, err)
+		}
+	}
 	writeHookFixture(t, root, "ai/.keep", "")
 	writeHookFixture(t, root, "internal/core/x/x.go",
 		"// Design: docs/architecture/core-design.md -- x\n// Package x does x.\npackage x\n")

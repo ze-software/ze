@@ -2179,23 +2179,25 @@ runs a full verification covers that case.
 
 ### Issuing owner authorization also requires a terminal
 
-The same stdin/stdout detector gates nine issuance routes:
-`./le rfc approve` when its reason cites an owner ruling,
+The same stdin/stdout detector gates ten issuance routes:
+`./le rfc approve` when its reason cites an owner ruling, `./le rfc scope`,
 `./le commit create ... attest`, `./le commit create ... decision-change`,
 `./le spec review record` whenever `owner-authorised` is supplied,
-`./le commit push` preparation, `./le deps approve`, and the three records
-of Thomas's design approval: `./le spec design approve`, `./le spec design
-away until <YYYY-MM-DD>` and `./le spec design return`. Those three records
-live under `tmp/spec-design/`, which the pre-write and pre-Bash hooks refuse
-any other writer (`writeOwnerRecord`, `bashOwnerRecord`).
+`./le commit push` preparation, `./le deps approve`, and the three actions
+on Thomas's design approval: `./le spec design approve`, `./le spec design
+away until <YYYY-MM-DD>` and `./le spec design return`. The records of those
+three live under `tmp/spec-design/`, and so does the receipt `./le rfc scope`
+writes, `tmp/spec-design/scope/<stem>.md`, beside the tracked record
+`standards/rfc/scope/<stem>.md`. The pre-write and pre-Bash hooks refuse that
+directory any other writer (`writeOwnerRecord`, `bashOwnerRecord`).
 Both streams must be terminals; a detector error refuses rather than guessing.
 The refusal explains owner authorization, not full verification, and names the
 command Thomas must run himself. It happens before session-directory or artifact
 writes. No environment variable, keyword or flag skips it.
 
-The retry preserves the actual operands, including the ruling reason, attestation
-target and message options, push instruction, or complete review scope and
-above-cap reason. It uses the invocation echo's shell quoting, so apostrophes,
+The retry preserves the actual operands, including the ruling reason, the scope
+decision, attestation target and message options, push instruction, or complete
+review scope and above-cap reason. It uses the invocation echo's shell quoting, so apostrophes,
 dollar signs and backticks stay data. Existing `ZE_REPO_ROOT`,
 `CLAUDE_CODE_SESSION_ID` and `ZE_AGENT_ID` assignments preserve the originating
 checkout and known harness/agent identity when Thomas's terminal has different
@@ -2210,6 +2212,7 @@ file or admission keyword and turn a refused request into an owner attestation.
 <!-- source: internal/le/commit/authorization.go -- requireOwnerTerminal, ownerRetryArguments -->
 <!-- source: internal/le/spec/review_authorization.go -- requireOwnerReviewTerminal -->
 <!-- source: internal/le/deps/approve.go -- admit -->
+<!-- source: internal/le/rfc/scope.go -- admitScope, writeScope -->
 <!-- source: internal/le/spec/design/approve.go -- answerApprove -->
 <!-- source: internal/le/spec/design/away.go -- answerAway, answerReturn -->
 <!-- source: internal/le/hookruntime/ownerrecord.go -- writeOwnerRecord, bashOwnerRecord -->

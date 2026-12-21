@@ -17,6 +17,7 @@ import (
 func TestPreparedReplacementPublishesDistinctObligations(t *testing.T) {
 	root := newOwedRepository(t)
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "message-publication")
+	pushSummaryWithoutLimit(t, root)
 	base := revParse(t, root, "HEAD")
 	// This is the predecessor's actual six-cell row shape, retained as foreign
 	// evidence rather than selected for either new commit.

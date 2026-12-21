@@ -162,7 +162,7 @@ func isWordByte(char byte) bool {
 // this reds naming the site. When the spec CLOSES the file is removed and this
 // reds too, which is correct rather than unfortunate: the obligation has landed
 // in the summary by then, so the site is a mapping now.
-func relocationErrors(tree string, art Extraction, site ExtractionSite,
+func relocationErrors(specs specReader, art Extraction, site ExtractionSite,
 	knownIDs map[string]bool, cache map[string]*string) []string {
 	var where textbuf.Buffer
 	place := where.Str(art.Path).Str(": site ").Str(site.ID).String()
@@ -178,24 +178,7 @@ func relocationErrors(tree string, art Extraction, site ExtractionSite,
 	}
 
 	if _, seen := cache[rel]; !seen {
-		// The artifact names a bucket path, and a spec relocated between
-		// buckets since it was signed off still exists: resolve the NAME so
-		// the pointer is judged on whether the spec is there, not on whether
-		// the bucket in the artifact is still the one holding it.
-		relative, findErr := specpath.Find(tree, filepath.Base(rel))
-		var raw []byte
-		var err error
-		if findErr != nil {
-			err = findErr
-		} else {
-			raw, err = os.ReadFile(treePath(tree, relative)) // #nosec G304 -- the spec path specpath resolved
-		}
-		if err != nil {
-			cache[rel] = nil
-		} else {
-			text := replaceInvalidUTF8(string(raw))
-			cache[rel] = &text
-		}
+		cache[rel] = specs(rel)
 	}
 	text := cache[rel]
 
@@ -222,9 +205,41 @@ func relocationErrors(tree string, art Extraction, site ExtractionSite,
 	return nil
 }
 
-// evaluateExtraction judges ONE sign-off against the freshly re-derived
-// inventory.
+// specReader answers the text of the spec a relocated site points at, and nil
+// when no spec bucket holds exactly one readable spec of that name.
+//
+// The artifact names a bucket path, and a spec relocated between buckets since
+// it was signed off still exists: a reader resolves the NAME, so the pointer is
+// judged on whether the spec is there, not on whether the bucket in the
+// artifact is still the one holding it.
+type specReader func(rel string) *string
+
+// treeSpecs reads the specs of one checkout.
+func treeSpecs(tree string) specReader {
+	return func(rel string) *string {
+		relative, err := specpath.Find(tree, filepath.Base(rel))
+		// refuse-by-default: guards relocationErrors -- it refuses a nil spec as one that does not exist or cannot be read
+		if err != nil {
+			return nil
+		}
+		raw, err := os.ReadFile(treePath(tree, relative)) // #nosec G304 -- the spec path specpath resolved
+		// refuse-by-default: guards relocationErrors -- it refuses a nil spec as one that does not exist or cannot be read
+		if err != nil {
+			return nil
+		}
+		text := replaceInvalidUTF8(string(raw))
+		return &text
+	}
+}
+
+// evaluateExtraction judges ONE sign-off of a checkout against the freshly
+// re-derived inventory.
 func evaluateExtraction(tree string, art Extraction, inv *Inventory, reqs []Requirement) []string {
+	return evaluateSignOff(treeSpecs(tree), art, inv, reqs)
+}
+
+// evaluateSignOff is the ONE judgment of a sign-off, over any tree specs reads.
+func evaluateSignOff(specs specReader, art Extraction, inv *Inventory, reqs []Requirement) []string {
 	var errs []string
 	where := art.Path
 
@@ -393,7 +408,7 @@ func evaluateExtraction(tree string, art Extraction, inv *Inventory, reqs []Requ
 					Str("cover an RFC in which nothing is actually mapped").String())
 			}
 		case site.ExcludedKind == relocatedToSpec:
-			errs = append(errs, relocationErrors(tree, art, site, knownIDs, specCache)...)
+			errs = append(errs, relocationErrors(specs, art, site, knownIDs, specCache)...)
 		}
 	}
 

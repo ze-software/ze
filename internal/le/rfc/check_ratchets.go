@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -233,6 +234,18 @@ func checkEvidenceRatchet(requirements []Requirement, tags []Tag, enrolled map[s
 	return errs
 }
 
+// lostRequirementIDs answers, sorted, the ids of held that no row carries now
+// and that no paragraph retires. It is the one rule of a lost requirement, asked
+// by checkRetiredRequirements over a tree and by the commit judge over a summary.
+func lostRequirementIDs(held, live, retired map[string]bool) []string {
+	return slices.DeleteFunc(sortedSet(held), func(rid string) bool {
+		if live[rid] {
+			return true
+		}
+		return retired[rid]
+	})
+}
+
 // checkRetiredRequirements refuses an id of an enrolled RFC that HEAD^ held and
 // the summary no longer carries. The one accepted disappearance is an id in
 // retired (retiredIDs): a row no sentence of the RFC states, retired by a
@@ -264,13 +277,7 @@ func checkRetiredRequirements(requirements []Requirement, enrolled, baselineIDs,
 		}
 	}
 	var errs []string
-	for _, rid := range sortedSet(baselineIDs) {
-		if live[rid] {
-			continue
-		}
-		if retired[rid] {
-			continue
-		}
+	for _, rid := range lostRequirementIDs(baselineIDs, live, retired) {
 		stem := ""
 		for _, candidate := range ordered {
 			if hasRIDStem(rid, candidate) {
@@ -365,15 +372,23 @@ func retiredIDs(tree string) (map[string]bool, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read %s/%s: %w", correctionRel, entry.Name(), err)
 		}
-		for _, correction := range parseCorrections(string(text)) {
-			for _, rid := range correction.RIDs {
-				if hasRIDStem(rid, stem) && correction.retires(rid) {
-					retired[rid] = true
-				}
+		maps.Copy(retired, retiredBy(string(text), stem))
+	}
+	return retired, nil
+}
+
+// retiredBy answers the ids the correction record of stem retires. An id of
+// another document counts for nothing there.
+func retiredBy(record, stem string) map[string]bool {
+	retired := map[string]bool{}
+	for _, correction := range parseCorrections(record) {
+		for _, rid := range correction.RIDs {
+			if hasRIDStem(rid, stem) && correction.retires(rid) {
+				retired[rid] = true
 			}
 		}
 	}
-	return retired, nil
+	return retired
 }
 
 func parseCorrections(text string) []correction {
@@ -442,15 +457,37 @@ func correctionAuthorizes(rid string, corrections []correction, source string) b
 	return false
 }
 
+// leftGatedLevels reports whether a row that stood at the level was is gated no
+// longer. An empty was is a row nobody held, which left nothing. Such a row
+// passes only with a correction correctionAuthorizes accepts. checkLevelRatchet
+// and the commit judge share both functions, over an RFC enrolled before and
+// after.
+func leftGatedLevels(was string, now *Requirement) bool {
+	if !gatedLevels[was] {
+		return false
+	}
+	return !now.Gated()
+}
+
 func checkLevelRatchet(tree string, requirements []Requirement, enrolled map[string]bool,
 	levels map[string]string, baselineEnrolled map[string]bool) []string {
 	seen := map[string]bool{}
 	corrections := map[string][]correction{}
 	sources := map[string]string{}
 	var errs []string
-	for _, req := range requirements {
-		was, held := levels[req.RID]
-		if !enrolled[req.RFC] || !baselineEnrolled[req.RFC] || !held || !gatedLevels[was] || req.Gated() || seen[req.RID] {
+	for index := range requirements {
+		req := requirements[index]
+		was := levels[req.RID]
+		if !enrolled[req.RFC] {
+			continue
+		}
+		if !baselineEnrolled[req.RFC] {
+			continue
+		}
+		if !leftGatedLevels(was, &req) {
+			continue
+		}
+		if seen[req.RID] {
 			continue
 		}
 		seen[req.RID] = true
@@ -481,6 +518,62 @@ func checkLevelRatchet(tree string, requirements []Requirement, enrolled map[str
 	return errs
 }
 
+// newSummaryDebt is what a summary owes when its tree gains it and does not
+// enroll it. Zero is no answer.
+type newSummaryDebt uint8
+
+const (
+	newSummaryUnspecified newSummaryDebt = iota
+	// newSummarySettled is a summary that may stand as it is.
+	newSummarySettled
+	// newSummaryUnread is one whose Meta table or checklist does not parse.
+	newSummaryUnread
+	// newSummaryUngated is one with gated requirements no gate checks.
+	newSummaryUngated
+	// newSummaryEmpty is one with no gated requirement over a text that states
+	// MUST-level obligations.
+	newSummaryEmpty
+)
+
+// newSummaryOwes judges one summary that is new to its tree and not enrolled.
+// checkNewSummaries asks it over a tree and the commit judge over a commit, so
+// the two cannot disagree. parseProblem is what no reader could parse, and gated
+// the count of gated rows. count is the number a refusal states: the gated rows,
+// or the MUST-level keywords of the source text. inventory is asked only for a
+// summary with no gated row.
+func newSummaryOwes(meta *Meta, parseProblem string, gated int,
+	inventory func() (*Inventory, error)) (debt newSummaryDebt, count int) {
+	// An out-of-scope summary is the one un-enrolled shape that is
+	// allowed to declare gated MUSTs. It declares them precisely so
+	// they are not lost: the extraction is done and the FEATURE is
+	// what the owner declined, so demanding enrolment here would
+	// pressure the next author to delete the checklist instead, which
+	// is the failure checkRetiredRequirements exists to prevent.
+	// checkOutOfScope holds the other half: such a summary may not
+	// claim public support.
+	if meta.OutOfScope() {
+		return newSummarySettled, 0
+	}
+	if parseProblem != "" {
+		return newSummaryUnread, 0
+	}
+	if gated > 0 {
+		return newSummaryUngated, gated
+	}
+	found, err := inventory()
+	if err != nil {
+		// refuse-by-default: guards checkNewSummaries -- an unreadable text is an error of its own, from checkSourcesReadable over a tree and from trackedLeaves.failed over a commit
+		return newSummarySettled, 0
+	}
+	if found == nil {
+		return newSummarySettled, 0
+	}
+	if found.KeywordSites == 0 {
+		return newSummarySettled, 0
+	}
+	return newSummaryEmpty, found.KeywordSites
+}
+
 func checkNewSummaries(deriver *Deriver, stems, baselineStems, enrolled map[string]bool,
 	requirements []Requirement, parseByStem map[string]string, baselineKnown bool,
 	metas map[string]Meta) []string {
@@ -493,38 +586,26 @@ func checkNewSummaries(deriver *Deriver, stems, baselineStems, enrolled map[stri
 		if enrolled[stem] {
 			continue
 		}
-		// An out-of-scope summary is the one un-enrolled shape that is
-		// allowed to declare gated MUSTs. It declares them precisely so
-		// they are not lost: the extraction is done and the FEATURE is
-		// what the owner declined, so demanding enrolment here would
-		// pressure the next author to delete the checklist instead, which
-		// is the failure checkRetiredRequirements exists to prevent.
-		// checkOutOfScope holds the other half: such a summary may not
-		// claim public support.
 		meta := metas[stem]
-		if meta.OutOfScope() {
-			continue
-		}
-		if problem := parseByStem[stem]; problem != "" {
-			var tb textbuf.Buffer
-			errs = append(errs, tb.Str("standards/rfc/short/").Str(stem).Str(".md is new and does not parse: ").Str(problem).Str(". A new summary must parse before it can be enrolled").String())
-			continue
-		}
-		if gated[stem] > 0 {
-			var tb textbuf.Buffer
-			errs = append(errs, tb.Str("standards/rfc/short/").Str(stem).Str(".md is new and declares ").Int(int64(gated[stem])).
+		debt, count := newSummaryOwes(&meta, parseByStem[stem], gated[stem], func() (*Inventory, error) {
+			return deriver.Inventory(stem, gated[stem])
+		})
+		var tb textbuf.Buffer
+		switch debt {
+		case newSummarySettled:
+		case newSummaryUnread:
+			errs = append(errs, tb.Str("standards/rfc/short/").Str(stem).Str(".md is new and does not parse: ").Str(parseByStem[stem]).Str(". A new summary must parse before it can be enrolled").String())
+		case newSummaryUngated:
+			errs = append(errs, tb.Str("standards/rfc/short/").Str(stem).Str(".md is new and declares ").Int(int64(count)).
 				Str(" gated MUST-level requirement(s), but does not declare `| Enrolment | enrolled |` -- so none of them is checked. Enroll it in its own Meta table (see ai/skills/ze-rfc.md), classifying each requirement as tested or with one declared annotation kind: ").
 				Str(strings.Join(AnnotationKinds(), ", ")).Str(". A derived annotation names rows already classified").String())
-			continue
+		case newSummaryEmpty:
+			errs = append(errs, tb.Str("standards/rfc/short/").Str(stem).Str(".md is new and declares NO MUST-level requirement, but the source text has ").Int(int64(count)).
+				Str(" MUST-level keyword(s) outside any RFC 2119 key-words paragraph this gate recognizes. An absent summary is indistinguishable from a compliant one. Enroll the stem, with the obligations extracted; when those keywords are not requirements on a speaker (a key-words paragraph written \"keywords\", or \"defined in RFC 2119\", is invisible to the exclusion), record that at each site as not-a-requirement in standards/rfc/extraction/").Str(stem).
+				Str(".json -- the sign-off enrolling requires anyway").String())
+		case newSummaryUnspecified:
+			panic("BUG: checkNewSummaries: newSummaryOwes answered no debt")
 		}
-		inventory, err := deriver.Inventory(stem, gated[stem])
-		if err != nil || inventory == nil || inventory.KeywordSites == 0 {
-			continue
-		}
-		var tb textbuf.Buffer
-		errs = append(errs, tb.Str("standards/rfc/short/").Str(stem).Str(".md is new and declares NO MUST-level requirement, but the source text has ").Int(int64(inventory.KeywordSites)).
-			Str(" MUST-level keyword(s) outside any RFC 2119 key-words paragraph this gate recognizes. An absent summary is indistinguishable from a compliant one. Enroll the stem, with the obligations extracted; when those keywords are not requirements on a speaker (a key-words paragraph written \"keywords\", or \"defined in RFC 2119\", is invisible to the exclusion), record that at each site as not-a-requirement in standards/rfc/extraction/").Str(stem).
-			Str(".json -- the sign-off enrolling requires anyway").String())
 	}
 	return errs
 }
@@ -858,10 +939,12 @@ func driftIsCommitted(in discriminationInput, verdict *DiscriminationVerdict) bo
 	key := driftedKey(verdict)
 	rel := keyFile(key)
 	was, atHead, err := resolveKeyText(in.HeadSources.read, in.Index, key, record.Source)
+	// refuse-by-default: guards discriminationDrifted -- a drift not known to be committed is reported there, and never counted as proven
 	if err != nil {
 		return false
 	}
 	now, here, err := resolveKeyText(in.Sources.read, in.Index, key, record.Source)
+	// refuse-by-default: guards discriminationDrifted -- a drift not known to be committed is reported there, and never counted as proven
 	if err != nil {
 		return false
 	}

@@ -310,6 +310,11 @@ func Create(root string, options *Options) (Prepared, error) {
 		if err := departureRefusal(root, options, paths, removed, selection, content); err != nil {
 			return result, err
 		}
+		// An RFC gap a spec names is finished, or an open spec names it, before
+		// the spec closes or its row drops the gap (rfcgaps.go).
+		if err := rfcGapsRefusal(root, paths, removed, selection, content); err != nil {
+			return result, err
+		}
 		// A spec the commit edits owes its Existing Mechanisms analysis
 		// (ai/META-DECISIONS.md, "How agents work"). It runs after the review
 		// gate, so a closure still learns first that it owes its review.

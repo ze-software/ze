@@ -78,6 +78,7 @@ claimed test with and without its break.
 |------|-------|
 | `standards/rfc/full/<stem>.txt`, `standards/rfc/drafts/` | The RFC's own text. The source, and the only thing a conformance claim may quote |
 | `standards/rfc/declined/texts/<stem>.txt`, `standards/rfc/declined/short/<stem>.md` | RFCs and Internet-Drafts that Ze will never implement, kept for historical reference only (`standards/rfc/declined/README.md`) |
+| `standards/rfc/scope/<stem>.md` | Thomas's decision on the scope of one RFC that Ze's own code follows and that had no summary: the profile it counts in, or `none` ("The scope record") |
 | `standards/rfc/errata/<stem>/<number>.txt` | The verified text of one erratum a row cites: its original and corrected text as the RFC Editor publishes them. A row that cites it is quoted against it ("The row quote") |
 | `standards/rfc/short/<stem>.md` | The extracted summary, and the ONE place every fact about that RFC is declared. One checklist row per requirement, plus the `## Meta` table. That table states whether the RFC is gated, and what the public page claims for it |
 | `standards/rfc/enrolled.txt`, `standards/rfc/not-enrolled.txt` | GENERATED from the Meta tables by `./le rfc update`: which summaries are gated, and the recorded reason for each that is not |
@@ -170,9 +171,10 @@ rows are not checked until that check reads every publisher's folder under
 (`plan/post-release/engineering/spec-standards-folder-rfc-move.md`). A test may
 still carry the tag of such a row: the check looks the id up in every
 publisher's summaries, refuses an id none of them lists, and names the ones it
-found on a `not judged` line, counted as evidence nowhere. Two readers
-do read every publisher's summaries today: the roadmap's Profiles column and the
-resolver of a spec's `RFC gaps` item. So each summary under
+found on a `not judged` line, counted as evidence nowhere. Three readers
+do read every publisher's summaries today: the roadmap's Profiles column, the
+resolver of a spec's `RFC gaps` item, and the commit check of a lost row ("What
+a commit is refused for"). So each summary under
 `standards/<publisher>/short/` carries the Meta rows an RFC's does. One Meta
 table the roadmap cannot read leaves every spec's RFC gaps unjudged, and the
 diagnostic names the file.
@@ -265,6 +267,11 @@ listed rather than absorbed into a percentage.
 
 The third answer shares an exit code with the second on purpose. A gate that
 never ran MUST NOT render as a pass (`ai/rules/principles.md`).
+
+An RFC text that is in the tree and cannot be read gives that third answer too,
+naming the path. Every stage below asks only whether a text is held, so it would
+otherwise be reported as one the repository does not have.
+<!-- source: internal/le/rfc/check_scope.go -- checkSourcesReadable -->
 
 `CheckReport` (`internal/le/rfc/check.go`) is the ONE payload behind all three.
 `| json`, `| yaml` and `| table` render that object. `CheckReport.Text` renders
@@ -2029,6 +2036,163 @@ read back from that JSON carries the sections `./le rfc tree` prints
 <!-- source: internal/le/rfc/priority_export.go -- RequirementStems -->
 <!-- source: internal/le/rfc/profile.go -- ParseProfiles -->
 
+## Whether an RFC is accounted for
+
+An RFC is accounted for when the published count holds it, or when a recorded
+decision leaves it out. `AccountFor` answers that for one RFC. It reads one path
+at a time through a `LeavesReader`, so the same answer serves a checkout and the
+tree a commit leaves, which exists nowhere as files. The first row that matches
+is the state:
+
+| State of the RFC | Accounted for? |
+|------------------|----------------|
+| No summary, and a scope record that says `none` | yes, not counted, by Thomas's decision |
+| No summary, and a scope record that names a profile | no: the summary is still to be written in that profile |
+| No summary, and no scope record that reads as one | no. A copy under `standards/rfc/declined/` or `standards/reference/` changes nothing here, because neither is a decision of his on code that follows the RFC |
+| A summary that does not parse, or that names a profile with no file | no |
+| Implementation `third-party` or `foundation`, whatever the Enrolment | yes, not counted |
+| Enrolment `out-of-scope`, `non-normative` or `source-restricted` | yes, not counted |
+| Enrolment `backlog` or `blocked` | no |
+| Enrolled, with no public row or no valid extraction sign-off | no |
+| Enrolled, with a public row and a valid sign-off | yes, and counted |
+
+The parsers and the judgment of a sign-off are the ones `./le rfc check` uses.
+A file that cannot be read is an error, never one of these states.
+`AccountRepair` gives the fix a refusal prints: finish the summary there is,
+write the one his record asks for, or ask him.
+<!-- source: internal/le/rfc/account.go -- AccountFor, AccountRepair, Account.Accounted, Account.HasSummary -->
+<!-- source: internal/le/rfc/leaves.go -- LeavesReader, treeLeaves, CommitLeaves -->
+<!-- source: internal/le/rfc/signoff.go -- evaluateSignOff -->
+
+## The scope record
+
+Whether an RFC that Ze's own code follows is in scope is Thomas's decision. He
+takes it from his own terminal:
+
+```
+./le rfc scope stem rfc7600 profile <name or none> use "<what Ze's code does under the RFC>" words "<his decision>"
+```
+
+`profile` is a file name of `standards/rfc/profiles/` without its `.md`, or
+`none`. The action refuses every caller whose stdin and stdout are not an
+interactive terminal, and prints the line for him. It writes two files, each
+replaced by an atomic rename, and a second run replaces both:
+
+| File | Holds | Tracked |
+|------|-------|---------|
+| `standards/rfc/scope/<stem>.md` | Five fields: `RFC`, `Profile`, `Use`, `Decision` (his words) and `Date` | yes, the commit carries it |
+| `tmp/spec-design/scope/<stem>.md` | The receipt: the record's path and the SHA-256 of its text | no |
+
+The record is no summary: it holds no requirement, enrolls nothing and enters no
+figure. It is about a numbered RFC, so an Internet-Draft and another publisher's
+contract take none.
+
+Two judges read the records:
+
+| Judge | Refuses |
+|-------|---------|
+| `judgeScopeRecords`, over a commit | A record the commit adds or changes that is incomplete, that contradicts the tree the commit leaves, or whose receipt is absent or does not match. The removal of a record while shipped Go still cites the RFC and nothing else accounts for it. A file of the directory that is no record |
+| `checkScopeRecords`, in `./le rfc check` | The same faults of form and the same contradictions, over every record. It never asks for the receipt, which CI does not hold |
+
+A record contradicts the tree when it says `none` beside an enrolled summary,
+when it names a profile the summary does not name, or when that profile has no
+file.
+<!-- source: internal/le/rfc/scope.go -- writeScope, admitScope, parseScopeRecord, scopeContradiction, scopeReceipt -->
+<!-- source: internal/le/rfc/scope_commit.go -- judgeScopeRecords -->
+<!-- source: internal/le/rfc/check_scope.go -- checkScopeRecords -->
+
+A summary cannot take the place of the decision. `judgeSummaryScope` reads the
+summaries of numbered RFCs that a commit carries, and refuses two cases:
+
+- A summary the parent does not hold, with no scope record, or in another
+  profile than the record names. A summary that moves within
+  `standards/rfc/short/` is not new.
+- A summary that enters a state the count leaves out (`out-of-scope`,
+  `non-normative`, `source-restricted`, `third-party` or `foundation`) with no
+  record that says `none`. One that was already in such a state is not judged,
+  and one that was enrolled is refused by `judgeSummaries` alone, record or not.
+
+A summary whose Meta table does not parse is judged by the `Enrolment` and
+`Implementation` rows the table still spells, before and after the commit. So the
+repair of a broken out-of-scope summary needs no record, and an enrolled one
+cannot leave the scope by being broken in one commit and repaired in the next.
+When those rows cannot be read at all, a repair into such a state needs the
+record.
+<!-- source: internal/le/rfc/scope_commit.go -- judgeSummaryScope, leavesEnrolment, uncountedState, declaredState -->
+
+## What a commit is refused for
+
+`./le rfc check` judges a whole tree. `./le commit create` runs a narrower
+check, over what the commit adds. Debt its parent already holds never refuses
+it. The judges run in this order, and their refusals are printed a blank line
+apart:
+
+| Judge | Refuses |
+|-------|---------|
+| `judgeStaleRecords` | A proof record the commit makes stale ("The commit carries the record it stales") |
+| `judgeScopeRecords` | A scope record that cannot stand ("The scope record") |
+| `judgeSummaries` | A summary the commit takes out of the count, or leaves with no gate |
+| `judgePublisherSummaries` | A requirement row dropped from the summary of another publisher |
+| `judgeSummaryScope` | A summary that settles the scope of an RFC without Thomas's record ("The scope record") |
+| `judgeCitations` | An RFC that shipped Go starts to follow while nothing accounts for it |
+
+A judge that cannot read its input answers an error. The command then exits 3
+and prints no refusal.
+<!-- source: internal/le/rfc/change.go -- judgeChange -->
+
+**A citation** is a Go line comment that opens with the RFC and its section or
+appendix, such as `// RFC 7600 Section 5`. A mention with no section claims
+nothing about the text, and a string literal is no comment. The files judged are
+the Go files of the shipped trees, tests and fixtures left out. The commit is
+refused when all three of these hold:
+
+1. A carried file cites the RFC more often than its parent text did.
+2. The RFC is not accounted for in the tree the commit leaves ("Whether an RFC
+   is accounted for").
+3. No shipped Go of the parent cites the RFC.
+
+The parent's shipped Go is thousands of files, so it is read only for an RFC the
+first two leave open. The refusal names each file and line, the state of the RFC
+and the fix that state owes.
+<!-- source: internal/le/rfc/citation_commit.go -- judgeCitations, citationsIn, citationIndex -->
+<!-- source: internal/le/doc/consistency/decisionsbinding.go -- IsShippedGo, ShippedSourceRoots -->
+
+**A summary** is judged when the commit carries or removes it, or its extraction
+sign-off. An Internet-Draft's summary and a contract's are judged too. The kinds
+of problem the commit leaves are compared with those its parent had, and only a
+new kind is refused, so a broken summary can be repaired in steps:
+
+| Problem | What repairs it |
+|---------|-----------------|
+| The Meta table or the checklist does not parse | Correct the summary |
+| It was enrolled and is no longer, whatever it now declares | Restore the `Enrolment` and `Implementation` rows |
+| It is new, is neither enrolled nor `out-of-scope`, and lists gated requirements | Enroll it and walk the RFC's text. When Ze's own Go does not implement the RFC, declare it `out-of-scope` |
+| It is new, is neither enrolled nor `out-of-scope`, and lists no gated requirement while the RFC's text states MUST-level obligations | List them, enroll it and walk the text. When Ze's own Go does not implement the RFC, declare it `out-of-scope` |
+| A requirement row of the parent is gone, and no `Retired` paragraph retires its id. The summary of a numbered RFC that owes no gate, before and after, is not judged | Put the row back, or write the paragraph in `standards/rfc/corrections/<stem>.md` |
+| A row of an RFC enrolled before and after moves from a gated level to an advisory one, and no `Correction` paragraph authorizes it | Restore the level, or write the paragraph in `standards/rfc/corrections/<stem>.md` |
+| It is enrolled with no public row | Name its aggregate in the `Support` row |
+| It is enrolled with no valid extraction sign-off | Finish the walk and carry the sign-off |
+| The commit removes it while shipped Go still cites the RFC | Keep it, or remove the code that follows the RFC |
+
+A summary that does not parse hides its other problems, so the commit that makes
+it parse again is not refused for them.
+
+The rules of a new summary, a lost row and a lowered level are the ones
+`checkNewSummaries`, `checkRetiredRequirements` and `checkLevelRatchet` apply to
+the whole tree. The commit asks for a retirement in a summary that is not
+enrolled too, which the whole-tree check does not.
+<!-- source: internal/le/rfc/summary_commit.go -- judgeSummaries, summaryProblems, unenrolledSummary, lostRequirements, loweredLevels, removedSummary -->
+<!-- source: internal/le/rfc/check_ratchets.go -- newSummaryOwes, lostRequirementIDs, retiredBy, leftGatedLevels, correctionAuthorizes -->
+
+**The summary of another publisher**, `standards/<publisher>/short/<stem>.md`, is
+judged for its lost rows alone, because no gate and no figure reads its
+enrolment, its walk or its public row. A row that goes, with the file or without
+it, needs its `Retired` paragraph in `standards/rfc/corrections/<stem>.md`, the
+record the closure of a spec reads for every publisher. A summary that moves is
+compared with its text at the old path, and one that stops parsing is refused,
+because its rows could be dropped unseen.
+<!-- source: internal/le/rfc/publisher_commit.go -- judgePublisherSummaries -->
+
 ## The extraction sign-off
 
 `./le rfc check` verifies that every requirement LISTED in a summary is covered.
@@ -2255,8 +2419,8 @@ and an escape's reason and kernel fields. A `mutant` record also gets the
 `./le rfc discriminate` proposer line, because the mutant selector moves with
 the code.
 
-The gate is the change-set check `rfc check` (`judgeStaleRecords`). It judges
-only what the commit does, so it is a refusal and never a red, and it holds
+The gate is `judgeStaleRecords`, the first judge of the change-set check
+`rfc check` ("What a commit is refused for"). It judges only what the commit does, so it is a refusal and never a red, and it holds
 before release:
 
 | Record | Verdict |

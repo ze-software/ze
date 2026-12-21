@@ -974,19 +974,27 @@ func checkUseCases(stem string, meta *Meta, profiles Profiles, where string) err
 				continue
 			}
 			var tb textbuf.Buffer
-			tb.Str(where).Str(": `").Str(row.label).Str("` names ").Str(pyRepr(name))
 			if _, aggregate := profiles.Aggregates[name]; aggregate {
-				tb.Str(", which is a technology aggregate, not a use-case profile: an aggregate is named in ").
-					Str("`").Str(metaSupport).Str("` or `").Str(metaAggregate).Str("`, and `| ").
-					Str(metaAggregateTier).Str(" | ").Str(aggregateTierOptional).
-					Str(" |` lists the RFC in that aggregate's optional tier")
+				tb.Str(aggregateAsUseCase(row.label, name, where))
 			} else {
-				tb.Str(", but there is no ").Str(profileRel).Byte('/').Str(name).Str(".md")
+				tb.Str(where).Str(": `").Str(row.label).Str("` names ").Str(pyRepr(name)).
+					Str(", but there is no ").Str(profileRel).Byte('/').Str(name).Str(".md")
 			}
 			return parseErr(tb.Str(". The use cases are ").Str(pyRepr(sortedKeysOf(profiles.UseCases))))
 		}
 	}
 	return nil
+}
+
+// aggregateAsUseCase says that a use-case row, label, names an aggregate. It
+// lists no profile: a caller that read them all adds the list.
+func aggregateAsUseCase(label, name, where string) string {
+	var tb textbuf.Buffer
+	return tb.Str(where).Str(": `").Str(label).Str("` names ").Str(pyRepr(name)).
+		Str(", which is a technology aggregate, not a use-case profile: an aggregate is named in ").
+		Str("`").Str(metaSupport).Str("` or `").Str(metaAggregate).Str("`, and `| ").
+		Str(metaAggregateTier).Str(" | ").Str(aggregateTierOptional).
+		Str(" |` lists the RFC in that aggregate's optional tier").String()
 }
 
 // checkUseCaseMembers refuses every use-case profile no summary requires
@@ -1014,8 +1022,28 @@ func checkUseCaseMembers(profiles Profiles, metas map[string]Meta) []string {
 	return out
 }
 
+// checkAggregateKind refuses a use case named where a summary names its
+// aggregate. It MUST run before checkAggregate, which knows the aggregates alone
+// and would say that the use case has no profile file.
+func checkAggregateKind(meta *Meta, profiles Profiles, where string) error {
+	_, useCase := profiles.UseCases[meta.Aggregate]
+	// refuse-by-default: guards checkMeta -- a name that is no use case is checkAggregate's to judge
+	if !useCase {
+		return nil
+	}
+	label := metaAggregate
+	if meta.Row {
+		label = metaSupport
+	}
+	var tb textbuf.Buffer
+	return parseErr(tb.Str(where).Str(": `").Str(label).Str("` names ").Str(pyRepr(meta.Aggregate)).
+		Str(", which is a use-case profile, not a technology aggregate: a use case is named in `").
+		Str(metaUseCases).Str("` or `").Str(metaOptionalUseCases).Str("`"))
+}
+
 // checkAggregate refuses a summary naming an aggregate no profile declares,
 // and a public row whose cells do not fit its aggregate's table shape (AC-4).
+// checkAggregateKind MUST have accepted the name before it.
 func checkAggregate(meta *Meta, aggregates map[string]Aggregate, stem, where string) error {
 	aggregate, held := aggregates[meta.Aggregate]
 	if !held {
@@ -1229,21 +1257,29 @@ func summaryMetas(tree string, stems map[string]bool, profiles Profiles) (map[st
 			problems[stem] = err.Error()
 			continue
 		}
-		if err := checkAggregate(&meta, profiles.Aggregates, stem, rel); err != nil {
-			problems[stem] = err.Error()
-			continue
-		}
-		if err := checkUseCases(stem, &meta, profiles, rel); err != nil {
-			problems[stem] = err.Error()
-			continue
-		}
-		if err := checkContractSource(stem, &meta, rel); err != nil {
+		if err := checkMeta(stem, &meta, profiles, rel); err != nil {
 			problems[stem] = err.Error()
 			continue
 		}
 		out[stem] = meta
 	}
 	return out, problems, nil
+}
+
+// checkMeta refuses a parsed Meta table that contradicts the profiles it names,
+// or a contract that names no source. A summary that fails here does not parse
+// for any reader, whichever tree it was read from.
+func checkMeta(stem string, meta *Meta, profiles Profiles, where string) error {
+	if err := checkAggregateKind(meta, profiles, where); err != nil {
+		return err
+	}
+	if err := checkAggregate(meta, profiles.Aggregates, stem, where); err != nil {
+		return err
+	}
+	if err := checkUseCases(stem, meta, profiles, where); err != nil {
+		return err
+	}
+	return checkContractSource(stem, meta, where)
 }
 
 // enrolledFrom answers the gated set.

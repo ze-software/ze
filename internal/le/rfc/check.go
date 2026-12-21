@@ -6,6 +6,7 @@
 // Detail: check_extraction.go -- extraction, drain, and generated-page checks
 // Detail: check_compile.go -- tagged-package type checking
 // Detail: check_publisher.go -- tags of contracts kept outside standards/rfc/
+// Detail: check_scope.go -- the scope records, and a source text nobody can read
 // Detail: discriminate.go -- the recorded proofs this check reads and counts
 //
 // check.go owns the control flow for `le rfc check`. Every leaf computes one
@@ -391,6 +392,9 @@ func check(tree string, today time.Time, approvals map[string]string) (CheckRepo
 	if err != nil {
 		return CheckReport{}, err
 	}
+	if err := checkSourcesReadable(tree, stems); err != nil {
+		return CheckReport{}, err
+	}
 	baseMetas, enrolledKnown := baselineMetas(tree)
 	baselineEnrolled := enrolledFrom(baseMetas)
 	baseEnrolled := baselineEnrolled
@@ -494,6 +498,13 @@ func check(tree string, today time.Time, approvals map[string]string) (CheckRepo
 		return CheckReport{}, err
 	}
 	findings = append(findings, inGroup(CheckRequirementLists, notes(declinedErrors))...)
+	// A scope record is Thomas's decision on an RFC no profile lists. The commit
+	// judge holds it to his receipt; this stage holds it to its form and the tree.
+	scopeErrors, err := checkScopeRecords(tree)
+	if err != nil {
+		return CheckReport{}, err
+	}
+	findings = append(findings, inGroup(CheckRequirementLists, notes(scopeErrors))...)
 	findings = append(findings, inGroup(CheckRequirementLists, notes(checkIDAllocation(collected.Requirements, ids, unreadableLevels, retired, levelsKnown)))...)
 	judgedTags, publisherTags, err := splitPublisherTags(tree, collected.Requirements, collected.Tags)
 	if err != nil {

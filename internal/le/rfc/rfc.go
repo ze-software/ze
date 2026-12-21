@@ -71,6 +71,10 @@ const (
 	// along with their summaries; DeclinedReadmeRel states that rule.
 	DeclinedRel       = RootDir + "/declined"
 	DeclinedReadmeRel = DeclinedRel + "/README.md"
+	// scopeRel holds Thomas's decision on the scope of an RFC Ze's own code
+	// follows, one record per RFC; scopeReadmeRel states the rule.
+	scopeRel       = RootDir + "/scope"
+	scopeReadmeRel = scopeRel + "/README.md"
 
 	summaryRel        = SummaryRel
 	enrolledRel       = EnrolledRel

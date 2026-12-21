@@ -114,6 +114,9 @@ func committedAuditSource(tree string, stems map[string]bool, extraPaths []strin
 		if err != nil {
 			return auditSource{}, err
 		}
+		if err := checkAggregateKind(&meta, parsedProfiles, rel); err != nil {
+			return auditSource{}, err
+		}
 		if err := checkAggregate(&meta, parsedProfiles.Aggregates, stem, rel); err != nil {
 			return auditSource{}, err
 		}

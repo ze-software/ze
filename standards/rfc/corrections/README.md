@@ -19,6 +19,12 @@ file, and `correctionAuthorizes` checks the quote against the RFC's own text in
 Raising a level to a gated one needs no record. The gate never charges for a
 conformance improvement.
 
+`./le commit create` applies the same two rules to the summaries a commit
+carries, so the record goes in the commit that lowers the level or drops the row.
+It also asks for the retirement of a row dropped from a summary of another
+publisher (`standards/<publisher>/short/<stem>.md`), which `./le rfc check` does
+not read. That record is kept here too, under the stem of the document.
+
 ## Paragraph format
 
 | Part | Requirement |

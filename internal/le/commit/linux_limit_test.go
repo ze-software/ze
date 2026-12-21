@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/le/le/human/humantest"
+	"github.com/ze-software/ze/internal/le/rfc"
 )
 
 const linuxLimitSummary = "standards/rfc/short/rfc9999.md"
@@ -15,12 +16,50 @@ const linuxLimitRID = "RFC9999-2-1"
 const linuxLimitRow = "- [ ] [RFC9999-2-1] [MUST] A speaker MUST send the widget (§2)"
 const linuxLimitAnnotation = " {linux-limit: LL-EXAMPLE; Linux cannot provide this primitive}"
 
+// pushSummaryWithoutLimit lands linuxLimitSummary on the pushed branch with its
+// row marked a gap. A new summary owes Thomas's scope record (`rfc check`),
+// which is another question than a limit's, so a test that records a limit
+// starts from a summary its parent holds. The commit is pushed, so what the
+// test derives from the unpushed range is what it was without it.
+func pushSummaryWithoutLimit(t *testing.T, root string) {
+	t.Helper()
+	commitOwed(t, root, "the summary", map[string]string{linuxLimitSummary: linuxLimitRow + " {gap: work remains}\n"}, nil)
+	runCommitGit(t, root, "push", "-q", "origin", "main")
+}
+
+// TestALinuxLimitInANewSummaryOwesTheOwnersAttestation records a limit in a
+// summary the parent does not hold, through Create. The commit carries what a
+// new summary owes, the scope record his terminal left a receipt for and the
+// walk of the RFC's text, and the limit still owes its attestation.
+func TestALinuxLimitInANewSummaryOwesTheOwnersAttestation(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "linux-limit-new-summary")
+	root := newCommitRepository(t)
+	corpus := rfc.FixtureFiles()
+	corpus[gapFullText] = walkedText
+	delete(corpus, linuxLimitSummary)
+	commitFixture(t, root, "the corpus without the summary", corpus, nil)
+	writeCommitFixture(t, root, linuxLimitSummary, gapSummaryText(t, linuxLimitRow+linuxLimitAnnotation))
+	if err := rfc.FixtureProof(root, rfc.FixtureStem, map[string]string{"2:1": linuxLimitRID}); err != nil {
+		t.Fatal(err)
+	}
+	writeScopeDecision(t, root, rfc.FixtureAggregate)
+	files := []string{linuxLimitSummary, scopePath, signOffPath}
+
+	prepared, err := Create(root, &Options{Subject: "record a Linux limit", Files: files, DryRun: true})
+
+	requirePrepared(t, prepared.Added, err, files)
+	if got, want := strings.Join(prepared.Trailers, "\n"), trailerLinuxLimitOwed+linuxLimitRID+": LL-EXAMPLE"; got != want {
+		t.Fatalf("trailers %q, want %q", got, want)
+	}
+}
+
 // TestALinuxLimitCommitOwesTheOwnersAttestation drives Create, its generated
 // commit, push derivation and Create's empty attestation path (AC-15).
 func TestALinuxLimitCommitOwesTheOwnersAttestation(t *testing.T) {
 	humantest.Streams(t, "terminal")
 	root := newOwedRepository(t)
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "linux-limit-approval")
+	pushSummaryWithoutLimit(t, root)
 	writeCommitFixture(t, root, linuxLimitSummary, linuxLimitRow+linuxLimitAnnotation+"\n")
 	prepared, err := Create(root, &Options{Subject: "record a Linux limit", Files: []string{linuxLimitSummary}})
 	if err != nil {
@@ -172,9 +211,17 @@ func TestLinuxLimitCreateBillsEachChangedRow(t *testing.T) {
 func TestLinuxLimitCreateRefusesMalformedAnnotations(t *testing.T) {
 	root := newOwedRepository(t)
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "linux-limit-malformed")
+	// The parent holds the summary, so `rfc check` accepts the edit and the
+	// refusal is the annotation parser's.
+	commitOwed(t, root, "the summary", map[string]string{linuxLimitSummary: linuxLimitRow + " {gap: work remains}\n"}, nil)
 	writeCommitFixture(t, root, linuxLimitSummary, linuxLimitRow+" {linux-limit: LL-EXAMPLE; }\n")
-	if _, err := Create(root, &Options{Subject: "malformed limit", Files: []string{linuxLimitSummary}, DryRun: true}); err == nil {
+	_, err := Create(root, &Options{Subject: "malformed limit", Files: []string{linuxLimitSummary}, DryRun: true})
+	if err == nil {
 		t.Fatal("malformed Linux-limit annotation was committed without approval debt")
+	}
+	// Another gate refusing this commit would prove nothing about the annotation.
+	if !strings.Contains(err.Error(), "linux-limit needs a reason") {
+		t.Errorf("Create refused for another cause than the malformed limit: %v", err)
 	}
 }
 
@@ -206,7 +253,17 @@ func TestLinuxLimitCreateRefusesSelectedSymlinkSummary(t *testing.T) {
 		t.Run(prior, func(t *testing.T) {
 			root := newOwedRepository(t)
 			t.Setenv("CLAUDE_CODE_SESSION_ID", "linux-limit-selected-link")
-			if prior == "regular" {
+			options := &Options{Subject: "linked summary", DryRun: true}
+			switch prior {
+			case "absent":
+				// A summary that is new to the tree owes Thomas's scope record
+				// (`rfc check`), so the link takes the place of one that moves.
+				const moved = "standards/rfc/short/old/rfc9999.md"
+				commitOwed(t, root, "a summary elsewhere", map[string]string{
+					moved: linuxLimitRow + " {gap: work remains}\n",
+				}, nil)
+				options.Remove = []string{moved}
+			case "regular":
 				commitOwed(t, root, "regular summary", map[string]string{
 					linuxLimitSummary: linuxLimitRow + " {gap: work remains}\n",
 				}, nil)
@@ -217,8 +274,8 @@ func TestLinuxLimitCreateRefusesSelectedSymlinkSummary(t *testing.T) {
 			const target = "docs/summary.txt"
 			writeCommitFixture(t, root, target, linuxLimitRow+linuxLimitAnnotation+"\n")
 			writeLinuxLimitSymlink(t, root, "../../../"+target)
-			_, err := Create(root, &Options{Subject: "linked summary", DryRun: true,
-				Files: []string{linuxLimitSummary, target}})
+			options.Files = []string{linuxLimitSummary, target}
+			_, err := Create(root, options)
 			assertLinuxLimitSymlinkRefusal(t, err)
 		})
 	}

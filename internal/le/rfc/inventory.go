@@ -175,14 +175,40 @@ func RequirementSHA(text string) string {
 // source searches. One lookup, so a source one reader can see and another
 // cannot is impossible by construction.
 func SourcePath(tree, stem string) (string, bool) {
-	for _, sub := range []string{fullRel, draftsRel} {
-		var tb textbuf.Buffer
-		rel := tb.Str(sub).Byte('/').Str(stem).Str(".txt").String()
+	for _, rel := range sourceHomes(stem) {
 		if _, err := os.Stat(treePath(tree, rel)); err == nil {
 			return rel, true
 		}
 	}
 	return "", false
+}
+
+// sourceHomes answers the paths an RFC's own text is kept at, in the order every
+// reader of the source searches them.
+func sourceHomes(stem string) []string {
+	homes := make([]string, 0, 2)
+	for _, sub := range []string{fullRel, draftsRel} {
+		var tb textbuf.Buffer
+		homes = append(homes, tb.Str(sub).Byte('/').Str(stem).Str(".txt").String())
+	}
+	return homes
+}
+
+// sourceTextOver answers an RFC's own text and the path it was read from, over
+// any tree a LeavesReader reads, and held false when that tree has neither path.
+// A path that cannot be read is an error, never an absent text.
+func sourceTextOver(leaves LeavesReader, stem string) (text, rel string, held bool, err error) {
+	for _, home := range sourceHomes(stem) {
+		raw, present, err := leaves(home)
+		if err != nil {
+			var tb textbuf.Buffer
+			return "", "", false, parseErr(tb.Str(home).Str(": cannot read: ").Err(err))
+		}
+		if present {
+			return replaceInvalidUTF8(raw), home, true, nil
+		}
+	}
+	return "", "", false, nil
 }
 
 // SourceText answers an RFC's own text, and false when it is absent or cannot
@@ -1030,7 +1056,8 @@ func DeriveRegister(keywordSites, proseSites, sourced int) string {
 	return registerManualWalk
 }
 
-// inventoryKey is every input the derivation reads.
+// inventoryKey is every input the derivation reads, so derive needs nothing
+// else and the same derivation serves a checkout and the tree a commit leaves.
 //
 // The RAW bytes, never the normalized fingerprint. Normalizing strips each line
 // and drops the blank ones, and the derivation depends on exactly those two
@@ -1061,13 +1088,22 @@ type inventoryKey struct {
 // RFC. A fully drained corpus would otherwise add seconds to every run, and a
 // gate that doubles verify time is one people learn to skip.
 type Deriver struct {
-	tree string
-	memo map[inventoryKey]*Inventory
+	tree   string
+	leaves LeavesReader
+	memo   map[inventoryKey]*Inventory
 }
 
 // NewDeriver answers a deriver for one checkout.
 func NewDeriver(tree string) *Deriver {
-	return &Deriver{tree: tree, memo: map[inventoryKey]*Inventory{}}
+	deriver := newDeriverOver(treeLeaves(tree))
+	deriver.tree = tree
+	return deriver
+}
+
+// newDeriverOver answers a deriver for any tree a LeavesReader reads, which may
+// be no checkout, so its Tree is empty.
+func newDeriverOver(leaves LeavesReader) *Deriver {
+	return &Deriver{leaves: leaves, memo: map[inventoryKey]*Inventory{}}
 }
 
 // Tree answers the checkout this deriver reads.
@@ -1095,42 +1131,69 @@ func (d *Deriver) Inventory(stem string, sourced int) (*Inventory, error) {
 // register reads. Deriving the stronger register's sites for it instead reds a
 // prose walk the moment its stem's sourced count reaches the keyword sites.
 func (d *Deriver) InventoryUnder(stem string, sourced int, signed string) (*Inventory, error) {
-	raw, ok := SourceText(d.tree, stem)
-	if !ok {
+	key, held, err := inventoryInputs(d.leaves, stem, sourced, signed)
+	if err != nil {
+		return nil, err
+	}
+	// refuse-by-default: guards evaluateExtractions -- it reports a nil inventory as a sign-off nobody can re-derive
+	if !held {
 		// "This repository holds no source text" is a state each caller
 		// REPORTS as its own violation, naming the artifact and the two paths
 		// it looked in. A sentinel error would make every one of them unwrap
 		// it to say the same thing.
 		return nil, nil //nolint:nilnil // nil means "I could not look", stated in the doc comment
 	}
-	rel, _ := SourcePath(d.tree, stem)
-	reading, err := sourceReadingOf(d.tree, stem)
-	if err != nil {
-		return nil, err
-	}
-	key := inventoryKey{stem: stem, sourced: sourced, signed: signed, raw: raw, path: rel, reading: reading}
 	if found, seen := d.memo[key]; seen {
 		return found, nil
 	}
+	inv, err := key.derive()
+	if err != nil {
+		return nil, err
+	}
+	// Memoised only on the way OUT, so a derivation that raised a guard is
+	// never cached as an answer.
+	d.memo[key] = inv
+	return inv, nil
+}
 
-	stripped := stripPageFurniture(raw)
+// inventoryInputs reads what the derivation of stem's inventory needs from the
+// tree leaves reads, and held false when that tree holds no source text.
+func inventoryInputs(leaves LeavesReader, stem string, sourced int, signed string) (key inventoryKey, held bool, err error) {
+	raw, rel, held, err := sourceTextOver(leaves, stem)
+	if err != nil {
+		return inventoryKey{}, false, err
+	}
+	if !held {
+		return inventoryKey{}, false, nil
+	}
+	reading, err := sourceReadingOver(leaves, stem)
+	if err != nil {
+		return inventoryKey{}, false, err
+	}
+	return inventoryKey{stem: stem, sourced: sourced, signed: signed, raw: raw, path: rel, reading: reading}, true, nil
+}
+
+// derive walks the source text the key holds. It is the ONE derivation, and it
+// reads nothing outside the key.
+func (key *inventoryKey) derive() (*Inventory, error) {
+	stripped := stripPageFurniture(key.raw)
 	// One section split and one sentence split serve both patterns and the
 	// section list below: each pass over the whole text costs the same.
-	bodies := sectionBodies(stripped, reading)
+	bodies := sectionBodies(stripped, key.reading)
 	split := sentencesBySection(bodies)
 	keyword := sitesIn(split, siteKeywordRE)
-	register := DeriveRegister(len(keyword), 0, sourced)
+	register := DeriveRegister(len(keyword), 0, key.sourced)
 	// The prose scan runs only where a site set or the register reads it.
 	var prose []Site
 	if register != registerRFC2119 {
 		prose = sitesIn(split, siteProseRE)
-		register = DeriveRegister(len(keyword), len(prose), sourced)
+		register = DeriveRegister(len(keyword), len(prose), key.sourced)
 	}
 	// Only prose lowers the set. A manual-walk sign-off rests on a declared
 	// section walk rather than on an inventory, so it keeps the sites the
 	// source derives, as it always has.
 	under := register
-	if signed == registerProse && register == registerRFC2119 {
+	if key.signed == registerProse && register == registerRFC2119 {
 		under = registerProse
 	}
 	var sites []Site
@@ -1165,22 +1228,18 @@ func (d *Deriver) InventoryUnder(stem string, sourced int, signed string) (*Inve
 	for _, section := range sections {
 		sectionIDs = append(sectionIDs, section.ID)
 	}
-	if err := refuseDuplicates(rel, "site locator", siteIDs); err != nil {
+	if err := refuseDuplicates(key.path, "site locator", siteIDs); err != nil {
 		return nil, err
 	}
-	if err := refuseDuplicates(rel, "section id", sectionIDs); err != nil {
+	if err := refuseDuplicates(key.path, "section id", sectionIDs); err != nil {
 		return nil, err
 	}
 
-	inv := &Inventory{
-		Stem: stem, Register: register, SourcePath: rel,
-		SourceSHA: RequirementSHA(raw), Sections: sections, Sites: sites,
+	return &Inventory{
+		Stem: key.stem, Register: register, SourcePath: key.path,
+		SourceSHA: RequirementSHA(key.raw), Sections: sections, Sites: sites,
 		KeywordSites: len(keyword),
-	}
-	// Memoised only on the way OUT, so a derivation that raised the guard above
-	// is never cached as an answer.
-	d.memo[key] = inv
-	return inv, nil
+	}, nil
 }
 
 func refuseDuplicates(rel, label string, ids []string) error {

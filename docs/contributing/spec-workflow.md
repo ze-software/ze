@@ -15,9 +15,9 @@ validates it on every write.
 |-------|---------|--------|
 | Status | Current state | `skeleton`, `design`, `ready`, `in-progress`, `verification`, `blocked`, `deferred`, `done` |
 | Priority | Ordering within the release queue | `P0` security, data loss or fail-open; `P1` routing, configuration or lifecycle correctness; `P2` release proof/delivery or a release-independent proposal; `P3` post-release work |
-| Subsystem | The component the spec belongs to | A component `id` of `website/data/release-components.json`. Every spec under `plan/release/` owes one row naming a release component, and every spec under `plan/post-release/` one row naming any component, release or after the release (`vpp`); `./le commit create` refuses either missing, empty, repeated or unknown, and a release spec naming a component after the release. The homepage countdown counts only the release specs: a post-release row is ready for the objective the next release sets. A proposal may carry it. An absent row reads as empty |
+| Subsystem | The component the spec belongs to | A component `id` of `website/data/release-components.json`. Every spec under `plan/release/` owes one row naming a release component, and every spec under `plan/post-release/` one row naming any component, release or after the release (`vpp`); `./le commit create` refuses either missing, empty, repeated or unknown, and a release spec naming a component after the release. The homepage countdown counts only the release specs: a post-release row is ready for the objective the next release sets. A proposal may carry it. An absent row reads as empty. A row that contradicts the feature declarations is refused too: when every directory of `## Subsystems changed` has an owner (`docs/contributing/feature-maturity.md`, "What a commit is refused for") and all the owners share one component, the row names that component, or `evidence`. A release spec whose owner comes after the first release moves under `plan/post-release/` instead. A contradiction the spec's parent text already held is not refused |
 | Release reason | Why this work belongs in its release category | A concise rationale based on remaining work and evidence |
-| RFC gaps | The RFC gaps the spec closes | A comma list of requirement ids (`RFC3948-5.1-1`) and RFC summary stems (`rfc7947`), or `-` for none. An absent row also declares none |
+| RFC gaps | The RFC gaps the spec closes | A comma list of requirement ids (`RFC3948-5.1-1`) and RFC summary stems (`rfc7947`), or `-` for none. An absent row also declares none. `./le commit create` refuses to close the spec, or to drop an item from the row, while the item still owes work and no other open spec names it ([committing.md](committing.md), "What the command refuses") |
 | Handoff | Who closes this spec | `verify` for the two-session handoff, `-` for closure in the same session |
 | Design tier | The model tier for the agents that design the spec and review its design | `development tier` or `strongest tier`. A tier, never a vendor's model name. Optional: a row names the tier for every agent of the phase, an absent row means the strongest tier for the agents that design and the development tier for the judge and for revisions that write in a ruling or a refusal, and no gate reads it. The strongest tier, named by a row or not, is what the phase asks for: each spawn on it needs Thomas's authorization, asked for each time, and runs on the development tier without it (`ai/META-DECISIONS.md`, "Delegate to subagents") |
 | Implementation tier | The model tier for the agents that implement, test and review the implementation | `development tier` or `strongest tier`, as for Design tier. An absent row means each agent's tier follows its work: the strongest tier for the creative parts, under the same authorization, and the development tier for legwork (`ai/META-DECISIONS.md`, "Delegate to subagents") |
@@ -41,6 +41,7 @@ The Status values are declared once, in `Vocabulary`. The validation hook and
 the release roadmap both read it.
 
 <!-- source: internal/le/spec/status/specstatus.go -- rfcGaps -->
+<!-- source: internal/le/commit/rfcgaps.go -- rfcGapsRefusal -->
 The `RFC gaps` cell is split into its items as written. An empty or repeated
 item is reported as a warning that names the spec and the edit that fixes it,
 and is left out of the list. The parser reads one spec and never the RFC
@@ -86,6 +87,7 @@ spec's Existing Mechanisms for it either, and its split rule
 (`specpath.ClosedStems`) still judges the split itself: the row declares a
 split only in the commit that removes the named spec.
 <!-- source: internal/le/spec/status/subsystem.go -- ExemptRowAdded, SubsystemRows, SubsystemConflictRemoved -->
+<!-- source: internal/le/commit/specsubsystem.go -- specSubsystemRefusal, specOwnerRefusals -->
 <!-- source: internal/le/hookruntime/specrelocation.go -- writeRelocation, addedRow -->
 <!-- source: internal/le/spec/path/closure.go -- SplitFromValue -->
 <!-- source: internal/le/commit/specmechanisms.go -- specTextUnedited -->
@@ -505,9 +507,11 @@ ends with the `approve` line that puts the design back to him.
 
 <!-- source: internal/le/spec/design/records.go -- replaceRecord, readRecord -->
 <!-- source: internal/le/spec/design/away.go -- recordAway, ActiveAway, answerReturn -->
-All four are untracked files under `tmp/spec-design/`, each `Key: value`
-lines, written only by `./le spec design` and replaced atomically. A record
-that cannot be read or parsed is refused, never read as absent.
+<!-- source: internal/le/rfc/scope.go -- writeScope, scopeReceipt -->
+All five are untracked files under `tmp/spec-design/`, each `Key: value`
+lines, replaced atomically. `./le spec design` writes the first four, and
+`./le rfc scope` writes the last. A record that cannot be read or parsed is
+refused, never read as absent.
 
 | Record | Written by | Fields |
 |--------|------------|--------|
@@ -515,6 +519,7 @@ that cannot be read or parsed is refused, never read as absent.
 | `approved/<stem>.md` | `approve`, from Thomas's terminal | `Spec`, `Digest`, `Date`, `Machine`, `Owner words`, `Judge` (the judge record's digest, date and sentence), one `Departure` line per `departs` row: page, section and quoted statement |
 | `carried/<stem>.md` | `carry`, from any agent | The approval record's fields, with `Digest` the later text, `Date` and `Owner words` those of his approval, `Machine` the host that carried it, `Judge` the judge's verdict on the later text, and two more: `Carried from` (the digest he approved) and `Carried on` |
 | `away.md` | `away until <YYYY-MM-DD> words "<text>"`, from Thomas's terminal; `return` removes it | `From`, `Until`, `Owner words` |
+| `scope/<stem>.md` | `./le rfc scope`, from Thomas's terminal | `Record` (the path of the RFC scope record it is the receipt for) and `Digest` (the SHA-256 of that record). `./le commit create` compares it with the record a commit carries (`docs/contributing/rfc-conformance-gates.md`, "The scope record") |
 
 `away` refuses a missing `until`, a value that is not a date, and a day
 already over. The record lapses on its own after its `until` day.

@@ -20,6 +20,9 @@ const (
 	doesReport = "report"
 )
 
+// valueName is how help spells the value of a keyword that takes a profile.
+const valueName = "name"
+
 // actions is the `rfc` command surface; the extraction walk is its sub-area,
 // extractionActions below.
 var actions = leaction.New(area,
@@ -108,6 +111,23 @@ var actions = leaction.New(area,
 			{Keyword: keyCommit, Kind: leaction.KindString, Help: "the exact historical change, as a canonical full commit SHA", Value: "fullSHA", Requirement: leaction.Optional},
 		},
 		PrepareArgs: approveAnswer},
+	leaction.Action{
+		Verb:    "scope",
+		Does:    doesRecord,
+		Summary: "record Thomas's decision on the scope of one RFC",
+		Why: "record whether an RFC that Ze's own code follows is in scope: the profile it counts in, or none. " +
+			"Thomas alone runs it: it refuses unless stdin and stdout are his interactive terminal, and prints the " +
+			"line for him. It writes standards/rfc/scope/<stem>.md, which the commit carries, and the receipt " +
+			"tmp/spec-design/scope/<stem>.md that `./le commit create` compares the record with. A second call " +
+			"replaces both. It refuses none for an enrolled summary, and a profile the summary does not name",
+		Writes: true,
+		Parameters: []leaction.Parameter{
+			{Keyword: keyStem, Kind: leaction.KindLabel, Help: "the numbered RFC, such as rfc7600", Value: keyStem, Requirement: leaction.Required},
+			{Keyword: keyProfile, Kind: leaction.KindLabel, Help: "the profile the RFC counts in, or none for out of scope", Value: valueName, Requirement: leaction.Required, Source: scopeProfileCandidates},
+			{Keyword: keyUse, Kind: leaction.KindString, Help: "what Ze's code does under the RFC, on one line", Value: "text", Requirement: leaction.Required},
+			{Keyword: keyWords, Kind: leaction.KindString, Help: "Thomas's decision in his own words, on one line", Value: "text", Requirement: leaction.Required},
+		},
+		PrepareArgs: scopeAnswer},
 	leaction.Action{Verb: "check", Heavy: true, Summary: "check RFC coverage, evidence and sign-off", Why: "verify RFC requirement coverage, evidence strength, public status, audit " +
 		"verdicts and extraction sign-off, judged from the summaries and the tags and " +
 		"never from a generated page, without writing",
@@ -213,7 +233,7 @@ var actions = leaction.New(area,
 			"are never owed or counted. For an aggregate it lists the members naming it, then those whose " +
 			"`Aggregate tier` row is `optional` under their own rollup",
 		Parameters: []leaction.Parameter{
-			{Keyword: keyProfile, Kind: leaction.KindLabel, Help: "profile or aggregate under standards/rfc/profiles/ to limit", Value: "name", Requirement: leaction.Optional, Source: profileCandidates},
+			{Keyword: keyProfile, Kind: leaction.KindLabel, Help: "profile or aggregate under standards/rfc/profiles/ to limit", Value: valueName, Requirement: leaction.Optional, Source: profileCandidates},
 		},
 		AnswerArgs: treeAnswer},
 	leaction.Action{Verb: "next", Does: doesReport, Summary: "name the next RFC gap to close",
@@ -225,7 +245,7 @@ var actions = leaction.New(area,
 			"section with their own rollup, never as the answered gap. Once the mandatory figure is complete " +
 			"it names the next optional-register gap instead. Without profile it judges every release profile at once",
 		Parameters: []leaction.Parameter{
-			{Keyword: keyProfile, Kind: leaction.KindLabel, Help: "profile or aggregate under standards/rfc/profiles/ to judge", Value: "name", Requirement: leaction.Optional, Source: profileCandidates},
+			{Keyword: keyProfile, Kind: leaction.KindLabel, Help: "profile or aggregate under standards/rfc/profiles/ to judge", Value: valueName, Requirement: leaction.Optional, Source: profileCandidates},
 		},
 		AnswerArgs: nextAnswer},
 	leaction.Action{Verb: "update", Summary: "regenerate the RFC requirement index and tables", Why: "regenerate ai/RFC-REQUIREMENTS.md and one requirement table per RFC under " +

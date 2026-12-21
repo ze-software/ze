@@ -24,6 +24,7 @@ func TestNativeRFCVerdictCannotHideALaterLinuxLimitObligation(t *testing.T) {
 	} {
 		t.Run(control.name, func(t *testing.T) {
 			root := newOwedRepository(t)
+			pushSummaryWithoutLimit(t, root)
 			installNativeReviewChecker(t, root)
 			commitOwed(t, root, "original tagged carrier", map[string]string{owedTaggedPath: taggedThingText("check(1)")}, nil)
 			writeCommitFixture(t, root, owedTaggedPath, taggedThingText("check(2)"))

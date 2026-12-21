@@ -521,6 +521,7 @@ func assertNeighborUntouched(t *testing.T, root, neighbor string) {
 func TestPrepareAppendMessageIsolation(t *testing.T) {
 	root := newOwedRepository(t)
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "message-isolation")
+	pushSummaryWithoutLimit(t, root)
 	draws := 0
 	saved := messageNonce
 	messageNonce = func(nonce []byte) (int, error) {

@@ -553,20 +553,23 @@ pass. The checks registered today:
 | `commit secrets` | newly added credential files, private keys outside test fixtures, API token prefixes, live secret-named environment values, or the committer's local home directory path (a deliberate synthetic fixture marks that line with `secret-scan: allow`) | `ai/rules/git-safety.md` |
 | `deps credits` | a third-party dependency change whose `website/data/dependencies.json` or generated `internal/core/credits/data/` is missing or stale | `docs/contributing/dependency-approval.md`, "What a new dependency owes" |
 | `doc consistency` | in a carried or removed `.md` page's `## Design decisions` section: a row whose cells break the page format, or a shape problem (wrong columns, a repeated heading, no row) the parent's side did not hold; a newly added `## Design decisions` row under `docs/features/` or `docs/guide/` instead of `docs/architecture/`; a shipped Go or YANG file changed beside a newly added `## Design decisions` row that is bound to none of those decision pages via `// Design:` (for Go) or a `<!-- source: -->` anchor on a `docs/architecture/` page (for Go and YANG); and a row present at the parent that the commit changes or removes, unless `decision-change` carries Thomas's words or an approved `departs` row of a spec names the page and the row. A row the commit leaves alone is never judged, and adding a bound row on a `docs/architecture/` page or reordering rows needs nobody. The same one check judges the `## Facts` section of a carried page under `docs/`: a fact row the commit adds or changes that breaks the page format, or a shape problem the parent's side did not hold; changing or removing a well-formed fact row needs nobody | `docs/architecture/README.md`, "Page format" |
+| `feature` | a plugin or component directory that registers for the first time, by a package `init` or a YANG module, while no `features/*.md` declaration names it or a path below it (a directory that moved is not new, and a declaration with Scope `rejected` does not count); a declaration that is new and does not parse, or no longer parses; and an added `RFCs` entry that is no document's name, or whose RFC has no summary or is not accounted for | `docs/contributing/feature-maturity.md`, "What a commit is refused for" |
 | `repo go-style` | an un-gofmt'd or mis-grouped Go file, or newly added shipped Go lines carrying banned patterns (`fmt.Sprintf/Printf/Fprintf`, `strconv.FormatInt/FormatUint`, legacy `log.*`, `os.Exit` outside entrypoints including registration files, direct `os.Getenv("ZE_*")`, `.String() ==`, fake `BufHandle`, `switch args[0]`, `go func`, `init()` outside `register*/init/all`, or unexplained `//nolint`) | `docs/contributing/ze-go-style.md` |
-| `rfc` | an RFC proof record under `standards/rfc/discrimination/` that verifies against the parent and no longer verifies against what the commit leaves, because the commit changed its tagged unit or its claim, or deleted it while its tag stays (a commit that changes only a producer the record broke stales nothing: the proof belongs to its test); the refusal names each record, why, and the `./le rfc record` line that re-takes it | `docs/contributing/rfc-conformance-gates.md`, "The commit carries the record it stales" |
+| `rfc` | an RFC proof record under `standards/rfc/discrimination/` that verifies against the parent and no longer verifies against what the commit leaves, because the commit changed its tagged unit or its claim, or deleted it while its tag stays (a commit that changes only a producer the record broke stales nothing: the proof belongs to its test); the refusal names each record, why, and the `./le rfc record` line that re-takes it. Shipped Go that starts to cite, by section, an RFC nothing accounts for. A summary, or its extraction sign-off, changed or removed so that the RFC leaves the published count or its requirements lose their gate. A requirement row dropped, with no paragraph that retires it, from the summary of any publisher. A scope record that did not come from Thomas's terminal, and a new summary with no such record | `docs/contributing/rfc-conformance-gates.md`, "The commit carries the record it stales" and "What a commit is refused for" |
 
 <!-- source: internal/le/arch/compoundguard/change.go -- judgeChange -->
 <!-- source: internal/le/arch/errorwrap/change.go -- judgeChange -->
 <!-- source: internal/le/arch/operatorerror/report.go -- judgeChange -->
 <!-- source: internal/le/arch/refusebydefault/change.go -- judgeChange -->
 <!-- source: internal/le/rfc/discriminate_commit.go -- judgeStaleRecords -->
+<!-- source: internal/le/rfc/change.go -- judgeChange -->
 <!-- source: internal/le/arch/doctorcoverage/report.go -- judgeChange -->
 <!-- source: internal/le/arch/errorinventory/report.go -- judgeChange -->
 <!-- source: internal/le/doc/consistency/decisionschange.go -- judgeDecisionRows, approvedDeparture -->
 <!-- source: internal/le/doc/consistency/decisionsbinding.go -- isNotDecisionPage, unboundDecisionSources, sourceAnchorPaths -->
 <!-- source: internal/le/doc/consistency/register.go -- judgeDocRows -->
 <!-- source: internal/le/doc/consistency/factschange.go -- judgeFactRows -->
+<!-- source: internal/le/feature/change.go -- judgeChange -->
 <!-- source: internal/le/repo/gostyle.go -- CheckAddedGoStyle -->
 <!-- source: internal/le/commit/changechecks.go -- changeCheckRefusal -->
 <!-- source: internal/le/commit/secrets/secrets.go -- judgeChange -->
@@ -596,6 +599,34 @@ A closure of a spec with no `departs` row, and a commit that closes no spec,
 owe nothing here. A spec, a record or a history the check cannot read answers
 exit 3, never a pass.
 <!-- source: internal/le/commit/designapproval.go -- departureRefusal, closedSpecPath, closureChangeSet -->
+
+`rfcGapsRefusal` (`internal/le/commit/rfcgaps.go`) runs right after it. It
+reads the `RFC gaps` row of every spec the commit closes, moves, renames,
+splits or edits, as the parent held it, and refuses each item that no spec of
+the tree the commit leaves names and that still owes work there. A spec names
+an item with the item itself or with the stem of its whole RFC, and every spec
+file in a current bucket counts. So a gap passes when the spec keeps it, when
+the pieces of a split share it, and when another spec takes it over in its own
+`RFC gaps` row.
+
+| Item | Still owes work while |
+|------|-----------------------|
+| A requirement of a summary under `standards/rfc/short/` | `./le rfc next` would say so: Ze code, or a test of the layer under Ze for a `{lower-layer}` row |
+| A `{rollup}` row | A row it sums does, or it sums a row no summary lists, an RFC that is not enrolled, or itself |
+| A requirement of another publisher's summary | The summary marks it `{gap}` or `{partial}` |
+| A whole RFC | One of its MUST rows does and no spec names that row, or it has no valid extraction sign-off |
+| A row, or the whole, of a numbered RFC whose summary the published count leaves out: `out-of-scope`, `non-normative`, `source-restricted`, `third-party` or `foundation` | Never. Thomas's scope record or its state before this check accounts for the RFC (`docs/contributing/rfc-conformance-gates.md`, "Whether an RFC is accounted for"). A draft or another publisher's contract needs no record to be marked so, and its rows owe work by the rows above |
+| An id no summary lists | At a closure, unless a paragraph under `standards/rfc/corrections/` retires it. An edit may drop one that the parent's summaries did not list either, which is how a misspelled id is corrected |
+
+The refusal names each item, what it owes and the fixes: finish it, or add it
+to the `RFC gaps` row of the open spec that takes it over and to the
+`Work Not Done` table. An edit is first told to put the item back in the row,
+which a closure cannot do. The figures are derived from an export of the tree the
+commit leaves, made only when no spec names some item and removed before
+`create` answers, so an ordinary commit pays for none. A spec, a tree or a
+summary the check cannot read answers exit 3 and names it, never a pass.
+<!-- source: internal/le/commit/rfcgaps.go -- rfcGapsRefusal, unownedGapClaims, judgeGapClaims, readExportedTree -->
+<!-- source: internal/le/rfc/gapitems.go -- JudgeGaps, ListedGaps, GapNames -->
 
 `specSubsystemRefusal` (`internal/le/commit/specsubsystem.go`) runs right
 after the Existing Mechanisms gate. It judges every spec the commit carries,

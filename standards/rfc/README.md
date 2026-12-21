@@ -10,6 +10,11 @@ RFCs and Internet-Drafts that Ze will never implement live in `standards/rfc/dec
 so they never enter the dependency graph or conformance ledger. See
 `standards/rfc/declined/README.md`.
 
+Thomas's decisions on the scope of an RFC that Ze's own code follows live in
+`standards/rfc/scope/`, one record per RFC, written only by `./le rfc scope`
+from his terminal. A record is no summary and enters no figure. See
+`standards/rfc/scope/README.md`.
+
 ## Profiles and the priority tree
 
 `standards/rfc/profiles/` holds one file per profile: a use-case profile (its roots and

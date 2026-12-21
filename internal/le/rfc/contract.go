@@ -4,10 +4,8 @@
 package rfc
 
 import (
-	"errors"
 	"io/fs"
 	"net/url"
-	"os"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -61,20 +59,26 @@ const sourceSectionsNumbered = "numbered"
 // cannot be read, a Meta table that does not parse, or a value
 // sourceReadingFrom refuses is an error, never a reading.
 func sourceReadingOf(tree, stem string) (headingReading, error) {
+	return sourceReadingOver(treeLeaves(tree), stem)
+}
+
+// sourceReadingOver is sourceReadingOf over any tree a LeavesReader reads.
+func sourceReadingOver(leaves LeavesReader, stem string) (headingReading, error) {
 	if !IsContract(stem) {
 		return readingNumbered, nil
 	}
 	rel := summaryRelOf(stem)
-	raw, err := os.ReadFile(treePath(tree, rel)) // #nosec G304 -- a path under the checkout this gate judges
-	if errors.Is(err, fs.ErrNotExist) {
-		return readingWhole, nil
-	}
+	text, held, err := leaves(rel)
 	if err != nil {
 		var tb textbuf.Buffer
 		return readingUnspecified, parseErr(tb.Str(rel).Str(": cannot read the `").Str(metaSourceSections).
 			Str("` row that decides how ").Str(fullRel).Byte('/').Str(stem).Str(".txt is cut into sections: ").Err(err))
 	}
-	rows, err := metaRows(string(raw), rel)
+	// refuse-by-default: guards inventoryInputs -- a contract with no summary declares no sections, so its text is one section
+	if !held {
+		return readingWhole, nil
+	}
+	rows, err := metaRows(text, rel)
 	if err != nil {
 		return readingUnspecified, err
 	}
@@ -180,6 +184,11 @@ func sourceTextHomes(stem string) string {
 // contract is published. A contract whose summary cannot be read, or names no
 // URL, is told to add the row first.
 func sourceFetchAdvice(tree, stem string) string {
+	return sourceFetchAdviceOver(treeLeaves(tree), stem)
+}
+
+// sourceFetchAdviceOver is sourceFetchAdvice over any tree a LeavesReader reads.
+func sourceFetchAdviceOver(leaves LeavesReader, stem string) string {
 	var tb textbuf.Buffer
 	if IsRFC(stem) {
 		return tb.Str("fetch it with `curl -o ").Str(fullRel).Byte('/').Str(stem).
@@ -190,7 +199,10 @@ func sourceFetchAdvice(tree, stem string) string {
 			Str(stem).Str(".txt").String()
 	}
 	rel := summaryRelOf(stem)
-	text, err := readFile(treePath(tree, rel), rel)
+	text, held, err := leaves(rel)
+	if err == nil && !held {
+		err = fs.ErrNotExist
+	}
 	if err != nil {
 		return tb.Str("its summary cannot be read for the `").Str(metaAuthoritativeURL).Str("` it is published at (").
 			Err(err).Str("): write ").Str(rel).Str(" with that Meta row, then capture the document from that URL to ").

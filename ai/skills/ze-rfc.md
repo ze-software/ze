@@ -40,6 +40,17 @@ it expects.
    https://www.rfc-editor.org/rfc/$ARGUMENTS.txt`, or the datatracker archive for a draft.
    Enrolment REQUIRES this file (`check_enrolment`, owner ruling 2026-07-27; why:
    `ai/rationale/ze-rfc.md`, "Why enrolment requires the source text").
+2b. ASK THOMAS FIRST when the RFC is numbered and `standards/rfc/short/$ARGUMENTS.md` does not
+   exist (BLOCKING). Whether the RFC is in scope is his decision, so `./le commit create` refuses
+   its new summary without his record, `standards/rfc/scope/$ARGUMENTS.md`. When that record is
+   not there, give him this line with the `use` text filled in, and stop. He runs it from his own
+   terminal, and the action refuses every other caller:
+   `./le rfc scope stem $ARGUMENTS profile <name or none> use "<what Ze's code does under the RFC>" words "<his decision>"`
+   Never write the record or its receipt yourself. When the record names a profile, write the
+   summary in that profile and finish it. When it says `none`, only an `out-of-scope` summary may
+   be written, for a protocol other code implements for Ze. Carry the record in the commit that
+   adds the summary. An Internet-Draft and another publisher's contract need no record
+   (`docs/contributing/rfc-conformance-gates.md`, "The scope record").
 3. WRITE: `standards/rfc/short/$ARGUMENTS.md`
 4. CHECK errata: https://www.rfc-editor.org/errata/rfcNNNN
 5. ALLOCATE requirement IDs (see "Requirement IDs" below) — every checklist line gets one

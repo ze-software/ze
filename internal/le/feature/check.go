@@ -324,6 +324,12 @@ func declaresFunction(file, function string) bool {
 	if err != nil {
 		return false
 	}
+	return fileDeclares(parsed, function)
+}
+
+// fileDeclares reports whether parsed declares the package-level function
+// named function. A method of that name is not one.
+func fileDeclares(parsed *ast.File, function string) bool {
 	for _, declaration := range parsed.Decls {
 		fn, ok := declaration.(*ast.FuncDecl)
 		if !ok {

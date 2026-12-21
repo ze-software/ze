@@ -241,6 +241,48 @@ or a fresh review. A change date is the committer date of the newest commit
 touching the path, or today for a path with uncommitted changes. A shallow
 checkout has no history to read it from, and the check refuses to answer there.
 
+## What a commit is refused for
+
+`./le feature check` judges a whole tree. `./le commit create` runs a narrower
+check, over what the commit adds: debt its parent already holds never refuses
+it. Each refusal names the file and the edit that repairs it.
+
+| What the commit does | Why it is refused |
+|----------------------|-------------------|
+| A direct child of `internal/plugins`, `internal/component` or `internal/component/bgp/plugins` registers for the first time, and no declaration names it or a path below it | The website lists what ships from the declarations, so nothing would mention the new directory. Add it to the `Components` of the feature it belongs to and renew that `Doc review`, or write a new declaration, with Scope `future` when the feature is not there yet |
+| A carried declaration does not parse, and it is new or its parent's text parsed | The feature status page renders from the declarations, and one that does not parse stops it |
+| A carried declaration gains an `RFCs` entry whose RFC has no summary, or whose summary is not accounted for | The website would list an RFC that the published share of proven requirements leaves out. Finish the summary, or remove the entry when there is none |
+| A carried declaration gains an `RFCs` entry that is no document's name, such as `RFC7600` | An entry is the file name of a summary without its `.md`, so nothing finds the RFC. The refusal gives the right spelling, `rfc7600` |
+
+A directory registers when it holds shipped Go that declares a package `init`,
+or a YANG module in a `yang/` directory: the `init` that registers a module is
+generated, and git does not track it. A directory with neither ships no
+feature and owes nothing. A declaration that names only a directory above the
+new one does not count, because `features/plugins.md` names the whole BGP
+plugin directory, and neither does one with Scope `rejected`, because the
+directory ships. A deeper directory, such as a new backend, belongs to its
+plugin and is not judged.
+
+A directory that moves is not new. The commit must remove every file that
+registered the old directory, which no declaration of the parent named, and one
+of those files must be in the new directory with nothing changed but the
+directory's name, spelled with underscores or with hyphens. So keep one registering file (a YANG module is one) free of
+other edits in the commit that moves a plugin. An `RFCs` entry that moves is not
+new either: one that leaves a declaration the commit removes or edits may
+appear in another.
+
+The declarations also say which component owns a directory. The owners are the
+declarations with the longest `Components` path at or above it, or, when there
+is none, those with a path below it. A declaration that names
+`internal/plugins`, `internal/component` or `internal/component/bgp/plugins`
+itself owns that directory alone and nothing below it, so
+`features/bgp-protocol.md` owns graceful restart and `features/plugins.md` does
+not. `./le commit create` compares a carried spec's `Subsystem` row with the
+owners ([the spec workflow](spec-workflow.md)).
+
+<!-- source: internal/le/feature/change.go -- judgeChange, judgeDeclarations, misspelledRefusal, judgeDirectories, movedFrom, registersAtInit, DeclarationsLeft -->
+<!-- source: internal/le/feature/owner.go -- OwnersOf, holdsDirectory -->
+
 ## The published surfaces
 
 Two public surfaces state feature maturity, and both derive it from the

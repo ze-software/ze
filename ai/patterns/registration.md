@@ -20,6 +20,8 @@ Communication is through text commands (`DispatchCommand`) and registries.
 the filesystem for `register.go` files. Adding/removing a plugin = add/remove files
 + run `./le repo update`.
 
+A plugin or component directory that registers for the first time owes a `features/*.md` declaration naming it, in the same commit (`docs/contributing/feature-maturity.md`, "What a commit is refused for").
+
 ## All Registration Mechanisms
 
 ### Plugin Registry (central)

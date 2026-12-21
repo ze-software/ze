@@ -18,7 +18,8 @@ import (
 )
 
 // ownerRecordsDir is the directory of Thomas's design approvals, his away
-// record and the judge's verdicts, written only by `./le spec design`.
+// record and the judge's verdicts, written only by `./le spec design`, and of
+// the receipts of his RFC scope records, written only by `./le rfc scope`.
 const ownerRecordsDir = "tmp/spec-design"
 
 // ownerRecordPath matches a slash path that lies in the records directory of
@@ -36,9 +37,8 @@ var ownerRecordTools = []string{toolWrite, toolEdit, toolMultiEdit, "NotebookEdi
 
 // ze point: none -- the rule that only Thomas's terminal records an owner authorization lives in ai/META-DECISIONS.md, "Test changes", outside the rule corpus
 // writeOwnerRecord refuses a Write, Edit, MultiEdit or NotebookEdit whose path
-// lies under tmp/spec-design/, where only `./le spec design` writes Thomas's
-// approvals (spec-design-needs-owner-approval,
-// AC-34). The path is judged in every checkout, a worktree's included,
+// lies under tmp/spec-design/, where only `./le spec design` and `./le rfc
+// scope` write Thomas's decisions (spec-design-needs-owner-approval, AC-34). The path is judged in every checkout, a worktree's included,
 // because each one's records admit its own claims.
 func writeOwnerRecord(ctx context) *verdict {
 	if !oneOf(ctx.tool, ownerRecordTools...) {
@@ -1857,11 +1857,13 @@ func leCommitCreate(command lineCommand) bool {
 // command to hand Thomas.
 func ownerRecordBlockVerdict(what string) *verdict {
 	return &verdict{2, strings.Join([]string{
-		red + bold + "BLOCKED: tmp/spec-design/ holds Thomas's approvals, written only by ./le spec design" + reset,
+		red + bold + "BLOCKED: tmp/spec-design/ holds Thomas's approvals, written only by ./le spec design and ./le rfc scope" + reset,
 		"  refused: " + what,
-		"  why: an approval record admits a spec's claim, so only Thomas's terminal or the judge action may write one",
-		"  fix: hand Thomas the command to run from his own terminal:",
+		"  why: an approval record admits a spec's claim and a scope receipt admits an RFC, so only Thomas's terminal or the judge action may write one",
+		"  fix: hand Thomas the command to run from his own terminal, for a design:",
 		"    ./le spec design approve spec <spec-path> words \"<what he said>\"",
+		"  or for the scope of an RFC:",
+		"    ./le rfc scope stem <stem> profile <name or none> use \"<what Ze's code does under the RFC>\" words \"<his decision>\"",
 		"  or, for a judge verdict, run ./le spec design judge from the judge agent",
 	}, "\n")}
 }

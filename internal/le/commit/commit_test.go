@@ -909,6 +909,9 @@ func TestATaggedTestNeedsNoLedgerRegeneration(t *testing.T) {
 	// checklist line carries the requirement ID alone, because the polarity
 	// word belongs to the TAG and never to the summary that declares the MUST.
 	requirement := strings.TrimSuffix(rfcTagRequirement, " positive")
+	// The parent holds the summary: a new one owes Thomas's scope record, which
+	// is another question than the ledger's.
+	commitFixture(t, root, "the summary", map[string]string{"standards/rfc/short/rfc9999.md": "# RFC 9999\n"}, nil)
 	writeCommitFixture(t, root, "standards/rfc/short/rfc9999.md",
 		"# RFC 9999\n\n- [ ] {must} "+requirement+" -- the thing the tagged test proves\n")
 	writeCommitFixture(t, root, "internal/component/bgp/message/rfc9999_test.go",
