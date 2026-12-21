@@ -127,6 +127,10 @@ func TestMPLSIntegration_PathMTU(t *testing.T) {
 	if !userns.Enter(t) {
 		return
 	}
+	// RFC requirement: RFC3209-2.6-4 positive -- on an MPLS push and on a transit swap, bounded by the installed path MTU or by the link, an IPv4 datagram one octet over the limit left by the outgoing labels is forwarded, with DF clear, as fragments within that limit that each carry the whole label stack and reassemble to the original, and, with DF set, is not forwarded and draws ICMP Fragmentation Needed
+	// RFC requirement: RFC3209-2.6-4 negative -- a DF-set IPv4 datagram of exactly the limit is forwarded labeled and whole on the same route
+	// RFC requirement: RFC3209-2.6-5 positive -- on the same routes, an IPv6 datagram one octet over the limit is not forwarded and draws ICMPv6 Packet Too Big
+	// RFC requirement: RFC3209-2.6-5 negative -- an IPv6 datagram of exactly the limit is forwarded labeled and whole on the same route
 	loadMPLSModules(t)
 	for _, transit := range []bool{false, true} {
 		role := "push"

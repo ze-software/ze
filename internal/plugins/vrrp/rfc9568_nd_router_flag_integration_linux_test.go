@@ -35,6 +35,7 @@ func TestVRRPSolicitedNACarriesRouterFlag(t *testing.T) {
 	}
 	// RFC requirement: RFC9568-6.4.3-3 positive -- with host IPv6 forwarding off and the virtual addresses installed on the Virtual Router MAC macvlan under the product's IPv6 recipe (applyDataplaneSysctls dataplane_linux.go), every Neighbor Advertisement a LAN host's Neighbor Solicitation draws for a virtual IPv6 address carries the Router flag (R), observed on the wire
 	// RFC requirement: RFC9568-6.4.3-3 negative -- control: with the macvlan's forwarding knob cleared, the same solicitation draws Neighbor Advertisements whose Router flag is clear, so the capture detects an answer without the R flag
+	// RFC requirement: RFC4861-7.2.4-2 positive -- the Neighbor Advertisements that answer a Neighbor Solicitation on the virtual-MAC macvlan carry the Router flag set while the interface's IPv6 forwarding setting makes it a router, and clear once that setting is off
 	w := newGatewayWire(t)
 	parent := w.parent.Attrs().Name
 	gatewaySysctl(t, "ipv6/conf/all/forwarding", "0")
