@@ -25,7 +25,8 @@ What this phase delivers:
 - **A Loc-RIB per table.** The shared Loc-RIB becomes a set of Loc-RIBs, one per table, each exactly the store of today. Selection, the import gate, distances and the change stream work per table, and every change says which table it happened in.
 - **Table-addressed route RPCs.** `route-install` and `route-remove` entries carry `table-id`. A `route-install` entry may also carry `next-hop-table-id`, the table its next hop is resolved in when that is not the route's own. The engine applies each entry to the table it names, tracks what each plugin installed per table, and withdraws it per table when the plugin disconnects.
 - **A system RIB per table, in both placements.** Forwarding state, recursive next-hop resolution, equal-cost groups, publication order and the output ledger are kept per table. The route-view protocol carries the table, so a forked system RIB resolves and publishes exactly as the in-process one does. Every published forwarding change names its table.
-- **FIB writers own a route per table and prefix.** `fib-kernel`, `fib-vpp` and `fib-dummy` hold and program one route per table and prefix. A second table for a prefix is a second route, never a move. `fib-vpp` maps the main table to the VPP table `fib vpp table-id` names.
+- **FIB writers own a route per table and prefix.** `fib-kernel`, `fib-vpp` and `fib-dummy` hold and program one route per table and prefix. A second table for a prefix is a second route, never a move. `fib-vpp` maps the main table to the VPP table `fib vpp table-id` names, for an IP route, a labeled route and an SRv6 route alike.
+- **SRv6 routes on VPP follow the same rule.** The steering of a prefix goes into the VPP table of its route, and two tables steer one prefix independently. The Service SID is always reached through the main table, whatever table the route is in.
 - **`show rib` answers one table, and says when others hold routes.** Bare `show rib` lists the main table. A new `| limit table-id <number>` key lists any table by its number, named or not. A counter of the answer says how many tables other than the one it lists hold a route in the Loc-RIB.
 - **The kernel route importer stops misattributing.** A kernel route in a table other than main is no longer announced as a main-table route. It is not imported at all in this phase, where the umbrella says it is imported with its table: choice C-4.
 - **The refusal of a missing table lands last.** No commit leaves an in-tree producer whose routes are refused.
@@ -49,6 +50,9 @@ What this phase does not deliver, and where it lives:
   → Constraint: the wire carries names the engine resolves; an unknown protocol is refused, never registered. A table follows the same rule: validated, never created from a request outside the valid set.
 - [ ] `docs/architecture/fib/fib-vpp-route-ownership.md` - the `ze-fib-vpp` source and the stale sweep
   → Decision: one FIB source for every Ze run; the sweep lists every table VPP holds under that source.
+- [ ] `docs/architecture/fib/fib-depth-4-srv6.md` - SRv6 encapsulation in the FIB writers, "VPP backend" and "Ownership and restart"
+  → Constraint: a VPP policy names the table of the outer IPv6 lookup and is shared by every prefix that uses its SID; the steering entry names the table of the destination prefix. Only the second is the route's table.
+  → Constraint: SRv6 steering is never swept: the durable records keep it until an explicit change for its prefix, so a record left under an earlier `fib vpp table-id` needs a rule of its own.
 - [ ] `docs/architecture/static-routes.md` - main-table routes through the Loc-RIB, named tables written directly
   → Constraint: a named operator table has one writer and keeps the direct write (`RTPROT_STATIC`); this phase leaves it alone and corrects the page's reason ("the Loc-RIB carries no table").
   → Constraint: `show rib static` already writes a table's name in `table` and its number in `table-id` under `attributes`; `show rib` follows the same two keys.
@@ -65,7 +69,9 @@ What this phase does not deliver, and where it lives:
   → Decision: shared components keyed by table, per-instance protocols only (owner choice, 2026-12-21); table IDs are manual, in `1000..1999` (owner choice, 2026-12-21).
 
 ### RFC Summaries
-- [ ] N-A - no protocol behaviour changes in this phase; RFC 4364 work is Phases 8a and 8b.
+- [ ] `standards/rfc/short/rfc9252.md` - the SRv6 Service SID of a BGP route, and the check that the SID is reachable
+  → Constraint: RFC 9252 Section 5 (`standards/rfc/full/rfc9252.txt`): "If the SRv6 SID is reachable via more than one forwarding table, local policy is used to determine which table to use." Ze's policy is the main table, for a route of any table.
+- No other protocol behaviour changes in this phase; RFC 4364 work is Phases 8a and 8b.
 
 **Key insights:**
 - `fib-kernel` already compares tables and treats a changed table for a prefix as a move; `fib-vpp` already keys IP routes by table and prefix but not labeled ones, and sends `254` to VPP as VPP table 254.
@@ -74,6 +80,8 @@ What this phase does not deliver, and where it lives:
 - `show rib | limit table 1001` is refused today: the `table` key takes a table's NAME, which the routing-table registry resolves, and an instance table has no name before Phase 3.
 - The valid tables have one source in Go, `networkinstance.DefaultTableID` and `iprule.VRFTables`. A YANG range is static text and cannot read it, so this spec writes no table number in YANG.
 - The system RIB's resolver reads through a small reader interface that a Loc-RIB and the forked projection both satisfy, so a resolver per table needs no new abstraction.
+- An SRv6 route on VPP involves two tables: the one its destination prefix is steered in, and the one the encapsulated packet is looked up in. Today the first is any non-zero number, unchanged, so main named as `254` would land in VPP table 254.
+- `fib-vpp` guesses the table of an SRv6 withdrawal that names none, and refuses a labeled fallback outside the configured table. Both exist only because a change may name no table and a labeled route is keyed by prefix alone. Both reasons go in this phase.
 
 ## Current Behavior (MANDATORY)
 
@@ -85,7 +93,7 @@ What this phase does not deliver, and where it lives:
 - [ ] `pkg/plugin/rpc/types.go` - `RouteInstallEntry`, `RouteRemoveEntry`, `RouteMetricsInput` and `InjectWireRouteInput` carry no table.
 - [ ] `pkg/plugin/rpc/route_view.go` - `RouteViewEntry` and `RouteViewCandidatesInput` identify a route by AFI, SAFI and prefix.
 - [ ] `internal/component/plugin/server/dispatch_route.go` - `routeKey` is family, prefix, source, instance; `parseRouteInstall` validates a whole batch before `applyRouteInstall` writes; `withdrawPluginRoutes` removes a plugin's keys from `locrib.Default()`.
-- [ ] `internal/component/sysrib/sysrib.go` - `prefixKey` is family and prefix; `resolvedFibEntry` resolves the winner's gateway through the one resolver.
+- [ ] `internal/component/sysrib/sysrib.go` - `prefixKey` is family and prefix; `resolvedFibEntry` resolves the winner's gateway through the one resolver, and `srv6SIDResolvable` asks the same resolver whether the Service SID is reachable.
 - [ ] `internal/component/sysrib/nhresolver.go` - `newNHResolver` takes one reader; `Resolve` follows a recursive chain by longest match on family and address.
 - [ ] `internal/component/sysrib/fibimport.go` - `fibChange` builds the published entry and sets no table.
 - [ ] `internal/component/sysrib/route_view_output.go` - `routeViewValidateOutputEntry` refuses a table other than `0` or `254`; the cleanup withdraw copies the ledger's table.
@@ -98,6 +106,12 @@ What this phase does not deliver, and where it lives:
 - [ ] `internal/plugins/fib/vpp/fibvpp.go` - `installed` is keyed by prefix and table, `mplsInstalled` by prefix text.
 - [ ] `internal/plugins/fib/vpp/backend.go` - `addRichRoute` reads table `0` as the configured table and any other number as a VPP table of that number.
 - [ ] `internal/plugins/fib/vpp/mpls.go` - a label route carries the IP table an egress pop looks its payload up in.
+- [ ] `internal/plugins/fib/vpp/srv6.go` - `srv6ChangeKey` passes a non-zero table unchanged and reads zero as the configured table; on a withdrawal it first looks for the one table that owns the prefix, and refuses when there are several. `hasSRv6Route` reads zero as any table. `acquirePolicy` gives the policy the configured table for the outer lookup; `addSRv6Steer` steers in the table of the key. Neither asks VPP whether the steering table exists.
+- [ ] `internal/plugins/fib/vpp/srv6_fallback.go` - an ordinary route kept beside steering; a labeled one is refused unless its table is the configured one.
+- [ ] `internal/plugins/fib/vpp/srv6_state.go` - `restore` refuses a retained labeled fallback of another table, and that refusal stops every later route mutation.
+- [ ] `internal/plugins/fib/kernel/nexthop_linux.go` - `buildSEG6Encap` writes the SID and no table; the kernel looks the encapsulated packet up itself.
+- [ ] `internal/plugins/fib/dummy/fibdummy.go` - keys a route by table and prefix, and reads a SID only to know that the route has a target.
+- [ ] `internal/core/rib/ribrows/row.go` - the comment of `Core.Table` says null is "for a route that sits in no table".
 - [ ] `internal/plugins/fib/vpp/routesource.go` - `dumpRoutes` lists every table under the source; `markStale` records them by table and prefix.
 - [ ] `internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang` - `leaf table-id`, `uint32`, default `0`.
 - [ ] `internal/plugins/kernel/kernel.go` - `handleRouteEvent` keys `announced` by prefix and never reads the event's table.
@@ -117,7 +131,9 @@ What this phase does not deliver, and where it lives:
 **Behavior to change:**
 - A route names its table at every stage; a route that names none is refused.
 - A second table for a prefix is a second route in every FIB writer.
-- `fib-vpp` maps `254` to the configured VPP table.
+- `fib-vpp` maps `254` to the configured VPP table, for IP, labeled and SRv6 routes.
+- `fib-vpp` no longer guesses the table of a withdrawal that names none, no longer refuses a labeled fallback outside the configured table, and refuses to steer into a VPP table that VPP does not hold.
+- After a change of `fib vpp table-id`, a main-table route takes away the SRv6 steering and the kept fallback its prefix still has in the previous VPP table.
 - The kernel importer ignores routes outside the main table.
 - A VPP path that names a gateway and no device carries the VPP table that gateway is looked up in. Today it carries none, for an IP route, a labeled route and a label swap or pop alike, so VPP looks the gateway up in VPP table 0 even when `fib vpp table-id` is `7`. Only an egress pop names its table today.
 - `show rib` answers one table: main by default, another by number through the new `| limit table-id`. The `table` key keeps its meaning, the table's name.
@@ -138,6 +154,9 @@ What this phase does not deliver, and where it lives:
 | Forwarding event | `internal/component/sysrib/events/events.go` (`BestChangeEntry.TableID`) | Field exists, unset on adds | Extends: always set; gains the next-hop table |
 | Kernel table handling | `internal/plugins/fib/kernel/fibkernel.go` (`movedTable`, `staleTables`, `supersededTables`) | Per prefix, with a list of tables beside it | Replaces: ownership keyed by table and prefix; the move and the table lists go |
 | VPP route key | `internal/plugins/fib/vpp/backend.go` (`ipRouteKey`) | Table and prefix for IP routes | Extends: labeled routes use the same key |
+| SRv6 steering on VPP | `internal/plugins/fib/vpp/srv6.go` (`srv6ChangeKey`, `acquirePolicy`, `addSRv6Steer`) | Steers a prefix into a table by a policy that looks the outer packet up in the configured table | Extends: the key takes the mapped table. Replaces: the search for the table of a change that names none |
+| SRv6 ownership records | `internal/plugins/fib/vpp/srv6_state.go`, `srv6_fallback.go` | Keep policies, steering and fallbacks across a restart, by prefix and VPP table | Extends: the records keep their format, and a labeled fallback may be in any table a route may be in |
+| Service SID check | `internal/component/sysrib/sysrib.go` (`srv6SIDResolvable`), `fibimport.go` (`trackNextHops`) | Resolves the SID with the one resolver, and tracks it | Extends: always the main table's resolver, and the dependency is tracked there |
 | Stale sweep by owner mark | `rtm_protocol` 250 in `fib-kernel`, FIB source `ze-fib-vpp` in `fib-vpp` | Lists every table for Ze's mark | Does not change the listing: the mark already proves ownership in any table |
 | Label channel | `internal/core/mplsfib/events.go` (`Entry.TableID`) | Private push contexts in a mark namespace | Does not apply: another namespace with another zero |
 | Direct static write | `docs/architecture/static-routes.md`, "A NAMED table keeps the direct write" | Named operator tables bypass the Loc-RIB | Does not apply: one writer per such table, no instance |
@@ -168,6 +187,23 @@ What this phase does not deliver, and where it lives:
 | `docs/architecture/forked-route-install.md` | A sink per installer, not a remote Loc-RIB | `internal/core/rib/routeinstall` | "A persistent install or remove failure while the plugin's run context is live" | agrees | The design orders its phases around this: no in-tree sender is ever refused |
 | `docs/architecture/forked-route-install.md` | Data-plane writer boundaries and direct-write exceptions | `internal/plugins/fib/kernel` | "static routes in a named routing table" | agrees | The exception stands; named operator tables keep the direct write |
 | `docs/architecture/fib/fib-vpp-route-ownership.md` | The sweep | `internal/plugins/fib/vpp` | "the writer lists every route under its source in" | agrees | The listing stays by source over every table; survival is judged per table and prefix |
+| `docs/architecture/fib/fib-depth-4-srv6.md` | VPP backend | `internal/plugins/fib/vpp` | "Ze uses the configured backend table for that underlay lookup." | agrees | That table is the VPP table of main, so the outer packet is looked up in the table the SID was resolved in. A policy is shared by every prefix that uses its SID, in any table |
+| `docs/architecture/fib/fib-depth-4-srv6.md` | VPP backend | `internal/plugins/fib/vpp` | "A route's nonzero table override selects only its destination steering table." | departs | There is no override: every route names its table, `254` steers in the VPP table `fib vpp table-id` names, and `1000..1999` steers in the VPP table of that number. It still selects the steering table alone |
+| `docs/architecture/fib/fib-depth-4-srv6.md` | VPP backend | `internal/plugins/fib/vpp` | "A zero-table withdrawal can recover a uniquely owned prefix's table." | departs | A withdrawal names its table, and one that names none is skipped and logged (AC-17). What the recovery also did, after a change of `fib vpp table-id`, gets a rule of its own (AC-25) |
+| `docs/architecture/fib/fib-depth-4-srv6.md` | Ownership and restart | `internal/plugins/fib/vpp` | "The existing MPLS backend supports only its configured table; a transition or restored MPLS fallback requiring another configured table is refused." | departs | The refusal has no reason left: its only one was that a labeled route was keyed by prefix alone and written in one table, and AC-9 keys it by table and prefix. The fallback is installed, restored and removed in its own table (AC-24) |
+| `docs/architecture/fib/fib-depth-4-srv6.md` | Ownership and restart | `internal/plugins/fib/vpp` | "Retained table zero is an actual table identity, even if the configured default later changes." | agrees | The records hold VPP table numbers, where 0 is a real table. The mapping happens once, when a change enters the writer, so no later code reads a zero as absent |
+| `docs/architecture/fib/fib-depth-4-srv6.md` | Ownership and restart | `internal/plugins/fib/vpp` | "absence from a partial replay is not permission to sweep them" | agrees | Nothing sweeps steering. AC-25 removes a former main table's steering only when a main-table change for the same prefix arrives |
+| `docs/architecture/fib/fib-depth-4-srv6.md` | Kernel backend | `internal/plugins/fib/kernel` | "`buildSEG6Encap` builds the encapsulation and `buildRichRoute` reaches it." | agrees | The encapsulation names no table, so the kernel writer has nothing to map. Its route goes in the kernel table the entry names, as any route |
+| `standards/rfc/short/rfc9252.md` | Compliance Checklist | `internal/component/sysrib` | "[RFC9252-5-2] [MUST] Therefore, the ingress PE MUST perform a resolvability check for the SRv6 Service SID before considering the received prefix for the BGP best path computation. (S5)" | agrees | The BGP check asks the main table and is unchanged. The system RIB's second check asks the main table too, for a route of any table, so the two cannot disagree on the table |
+| `docs/features/srv6.md` | Limitations | `internal/component/sysrib` | "awaits VRF forwarding-table plumbing" | departs | The table is chosen here: a Service SID is reached through the main table |
+| `docs/guide/vpp.md` | SRv6 service routes | `internal/plugins/fib/vpp` | "A nonzero per-route table override selects destination steering, not the underlay table." | departs | The same change as in `fib-depth-4-srv6.md` |
+| `docs/architecture/core-design.md` | FIB VPP | `internal/plugins/fib/vpp` | "uses per-change table ID" | departs | The writer maps the number of the change: `254` to the configured VPP table, an instance table to the VPP table of the same number |
+| `docs/architecture/testing/interop.md` | Real VPP SRv6 service-route proof | `internal/plugins/fib/vpp` | "for the same prefix in tenant tables 10 and 20" | departs | `fib-vpp` refuses a table outside `254` and `1000..1999`, so the probe uses tables `1001` and `1002`, and names `254` for its main-table entries |
+| `docs/architecture/mpls/mpls-kernel.md` | Label entries on VPP | `internal/plugins/fib/vpp` | "Every label path is sent with `sw_if_index` ~0 (no interface)" | agrees | Such a path makes VPP look its gateway up in the table it names, so a swap or a pop toward a gateway now names the VPP table of main. The page gains that sentence |
+| `docs/architecture/rib/unified-locrib.md` | The decisions | `internal/core/rib/locrib` | "publishes a snapshot and calls `Reselect` on the process-wide RIB" | departs | It re-judges the store of every table (AC-20) |
+| `docs/architecture/rib/unified-locrib.md` | The decisions | `internal/component/sysrib` | "the path has no existing `Labels` or `SRv6SID`, and the advertising peer's next hops contain the path's resolved `NextHop`" | departs | One condition more: the route is in the main table (AC-21) |
+| `docs/architecture/rib/unified-locrib.md` | The decisions | `internal/component/sysrib` | "Member Service SIDs participate in next-hop dependency tracking." | agrees | They are tracked in the main table's resolver, so a change there re-evaluates a route of any table (AC-23) |
+| `docs/architecture/rib/unified-locrib.md` | Authoritative selected views | `internal/core/rib/ribrows` | "A key the path holds no value for is JSON `null`." | agrees | A null `table` is a table with no name, or no table at all. `attributes.table-id` tells the two apart: it is present in the first case and absent in the second (AC-18) |
 | `docs/architecture/fib/fib-vpp-route-ownership.md` | Facts | `internal/plugins/fib/vpp` | "GoVPP's binding of VPP's FIB path carries a table id (`FibPath.TableID`, wire name `table_id`)." | agrees | The next-hop table of a path is written there |
 | `docs/architecture/fib/fib-vpp-route-ownership.md` | Facts | `internal/plugins/fib/vpp` | "VPP looks a path's next hop up in the IP table the path's `table_id` names only when the path names no interface (`sw_if_index` is all ones), and it refuses a table it does not hold. A path that names an interface leaves by that interface, and VPP does not consult its `table_id`." | agrees | A path that names a gateway and no device always carries the VPP table of that gateway; a path that names a device carries the device, which decides the forwarding alone |
 | `standards/rfc/short/rfc4271.md` | Compliance Checklist | `internal/component/sysrib` | "[RFC4271-9.1.2.1-1] [MUST] Notice that even though BGP routes do not have to be installed in the Routing Table with the immediate next-hop(s), implementations MUST take care that, before any packets are forwarded along a BGP route, its associated NEXT_HOP address is resolved to the immediate (directly connected) next-hop address, and that this address (or multiple addresses) is finally used for actual packet forwarding. (§9.1.2)" | agrees | The system RIB still resolves every gateway to its directly connected next hop before it publishes, now inside the route's table or the table its next hop names; the tagged test `rfc4271_nexthop_resolution_test.go` keeps passing for the main table and is not changed |
@@ -377,10 +413,10 @@ What this phase does not deliver, and where it lives:
 ### Transformation Path
 1. **Admission.** The engine validates a whole batch before it writes anything: each entry names a table, the table is `254` or inside `1000..1999`, and a `next-hop-table-id`, when present, passes the same test. One refusal refuses the batch.
 2. **Selection.** The entry is written to the Loc-RIB of its table. The import gate, the distance and best-path selection run there, among the paths of that table only. The change that follows names the table. A new `rib distance` or import policy re-judges the stored paths of every table, not of the main one alone.
-3. **Forwarding evaluation.** The system RIB keys its state by table, family and prefix and holds one resolver per table, each over that table's reader. It resolves the winner's gateway with the resolver of the table the path's next-hop table names, or of the route's own table when it names none; a recursive chain stays inside the table it started in. Dependencies are tracked per table, so a cover that changes in one table re-evaluates only the routes that resolved through it. An LDP label binding decorates main-table routes only: LDP runs in the default instance (the umbrella refuses it in any other), and the same prefix and next hop in another table are another route.
+3. **Forwarding evaluation.** The system RIB keys its state by table, family and prefix and holds one resolver per table, each over that table's reader. It resolves the winner's gateway with the resolver of the table the path's next-hop table names, or of the route's own table when it names none; a recursive chain stays inside the table it started in. Dependencies are tracked per table, so a cover that changes in one table re-evaluates only the routes that resolved through it. An SRv6 Service SID, the route's own or an equal-cost member's, is always resolved in the main table, for a route of any table, and a next-hop table does not change that: it names the table of the gateway. RFC 9252 Section 5 leaves the choice to local policy, and main is the table the data planes look the encapsulated packet up in: on VPP the table `fib vpp table-id` names, on Linux the table the routing rules give a packet that names no device. It is also the table BGP's own check of the SID asks. An LDP label binding decorates main-table routes only: LDP runs in the default instance (the umbrella refuses it in any other), and the same prefix and next hop in another table are another route.
 4. **Publication.** The system RIB orders a publication so that a cover precedes its dependents, judging a cover only against entries of the table the dependent resolves in. Each entry carries `table-id`, always, and `next-hop-table-id` when the next hop was resolved in another table. Withdrawals carry the table of the route they withdraw.
 5. **Forked placement.** The daemon sends selected entries with their table over route-view, the forked system RIB keeps its projection per table and resolves in it, and its published output carries the table. The daemon validates the table of each published entry and keeps its ledger per table and prefix.
-6. **Programming.** Each FIB writer looks its state up by table and prefix. `fib-kernel` writes the route into the kernel table of that number with the resolved gateway and device. `fib-vpp` writes it into the VPP table the number maps to. VPP reads a path's table only when the path names no interface, so a path that names a device carries the device and no table, and a path that names a gateway and no device always carries the VPP table that gateway is looked up in: the mapped next-hop table when the entry names one, the route's own mapped table otherwise. The same rule holds for each equal-cost member and for a labeled route. A label swap or pop toward a gateway carries the main table's VPP table, because label entries belong to the default instance; an egress pop already does. A discard route has no gateway and its path carries no table. VPP refuses a table it does not hold, and the writer reports that as any refused install. `fib-dummy` records it. `fib-p4` refuses a table other than main.
+6. **Programming.** Each FIB writer looks its state up by table and prefix. `fib-kernel` writes the route into the kernel table of that number with the resolved gateway and device. `fib-vpp` writes it into the VPP table the number maps to. VPP reads a path's table only when the path names no interface, so a path that names a device carries the device and no table, and a path that names a gateway and no device always carries the VPP table that gateway is looked up in: the mapped next-hop table when the entry names one, the route's own mapped table otherwise. The same rule holds for each equal-cost member and for a labeled route. A label swap or pop toward a gateway carries the main table's VPP table, because label entries belong to the default instance; an egress pop already does. A discard route has no gateway and its path carries no table. VPP refuses such a route when it does not hold the table, and the writer reports that as any refused install. The number is mapped once, when the change enters `fib-vpp`: `254` to the VPP table `fib vpp table-id` names, `1000..1999` to the same number, and any other number is refused. Everything the writer keeps afterwards holds VPP table numbers, where 0 is a real table. An SRv6 route takes the same mapped table for its steering. Its policy keeps the VPP table of main for the binding SID and for the outer lookup, so two tables that use one SID share one policy. VPP does not check that the table of a steering request exists, so the writer asks VPP for its tables first and reports a missing one as a refused install. An ordinary route kept beside steering, labeled or not, is installed, restored and removed in its own table. `fib-dummy` records the route, and reads a SID only as a sign that the route has a target; `fib-p4` programs no SRv6. Neither has an SRv6 table to choose. `fib-p4` refuses a table other than main.
 7. **Display.** `show rib` reads the table asked, main when the line names none. The system RIB asks the daemon for that table's candidates, in both placements, and the daemon answers with them how many tables other than that one hold a route. No other key changes that number. A protocol's own answer (`show rib static`, `show rib bgp`) carries no such counter: static already lists every table it writes, and the others hold main-table routes only.
 
 ### Boundaries Crossed
@@ -411,6 +447,7 @@ What this phase does not deliver, and where it lives:
 | route-view publish | reader | `internal/component/sysrib/route_view_output.go` (`routeViewValidateOutput`), `internal/component/sysrib/yang/ze-sysrib-api.yang` | Validation and schema | Change: accepts `254` and `1000..1999`, refuses any other, zero included |
 | `(system-rib, best-change)` | writer | `internal/component/sysrib/fibimport.go` (`fibChange`), `route_view_output.go` (`publish`, `withdraw`) | The only emitters | Change: `table-id` on every entry, `next-hop-table-id` when set |
 | `(system-rib, best-change)` | reader | `internal/plugins/fib/kernel`, `fib/vpp`, `fib/dummy`, `fib/p4`; `internal/test/plugins/fakefib`; `internal/test/fixture/sysrib_forwarding_capture_fixture.go`; external FIB plugins | Subscribers of the event | Change: read the table; an entry with none is refused once the system RIB stamps every entry |
+| `(system-rib, best-change)` | writer | `internal/le/test/deployment/vpp_srv6_managed_probe_integration_linux_test.go`, and the oracle test beside it | A test plugin emits entries for one prefix in tables 10 and 20 | Change: tables `1001` and `1002`, and `254` for main; the assertions stay |
 | `(kernel, route-change)` | writer | `internal/plugins/kernel/kernel.go` (`emit`) | Batch has no table field | Preserve: format unchanged; the importer stops emitting for other tables |
 | `(kernel, route-change)` | reader | redistribution consumers of `kernelevents.RouteChange` | Read the batch as today | Preserve: unchanged |
 | `(mpls-fib, entry)` | writer | label sources through `internal/core/mplsfib` | `Entry.TableID` in a mark namespace | Preserve: untouched |
@@ -457,6 +494,9 @@ What this phase does not deliver, and where it lives:
 | R-6 | A VPP table that does not exist: Phase 3 creates VPP tables | VPP refuses the route | The writer reports VPP's answer as any refused install; the functional test creates its table |
 | R-7 | Concurrent creation of a table and a set-level subscription | A lost first change | The set serialises creation with subscription exactly as families do today |
 | R-8 | The Prometheus label added to the shard metrics breaks a dashboard | A metric series changes its label set | The label is added, none is renamed; the metrics page says so |
+| R-9 | Ze steers a prefix into a VPP table that does not exist, and VPP uses the missing table without a check (`docs/architecture/fib/fib-depth-4-srv6.md`, "Facts") | VPP crashes, or writes elsewhere | The writer lists VPP's tables before it steers into a table, and refuses the route when the table is missing (AC-22) |
+| R-10 | A steering record of a former main table is taken for an instance's, or the reverse | Steering removed from a live table | The two cannot meet: `fib vpp table-id` is refused inside `1000..1999`, and an instance table maps only there |
+| R-11 | Tests pin the SRv6 behaviour that goes: the recovery of a table (`TestSRv6ConsumerUnknownActionAndAmbiguousTable`, `TestVPPTableDeleteStoredTableID`), and tables such as 10 and 42 | Red tests in `fib/vpp` | The first two are replaced by the tests of AC-17 and AC-25, judged by `ze-test-judge`; the others change their table numbers alone |
 
 ## Blast Radius
 
@@ -476,6 +516,7 @@ What this phase does not deliver, and where it lives:
 | Kernel route added in table 1001 by another program | → | the importer's table filter | `TestKernelImporterAnnouncesMainTableOnly` |
 | `show rib \| limit table-id 1001` | → | the value kind, the table's candidates, the row and its counter | `test/plugin/fib-vrf-table.ci` |
 | `route-install` entry with `table-id` 1001 on VPP | → | `fib-vpp` table mapping | `test/vpp/vpp-fib-vrf-table.ci` |
+| A published SRv6 entry for one prefix in tables 1001 and 1002 on a real VPP | → | `fib-vpp` steering per table over one shared policy | `./le test deployment vpp`, the managed SRv6 probe |
 
 ## Acceptance Criteria
 
@@ -498,10 +539,14 @@ What this phase does not deliver, and where it lives:
 | AC-15 | `fib dummy` receives the routes of AC-1 | `show fib dummy` lists two rows for the prefix, each with its table, and one after the withdrawal | The main row |
 | AC-16 | A `route-metrics` request whose prospective entry names table `1001` | The request is refused with an operator error saying that next-hop metrics answer for the main table; a request whose entries name `254` is answered as today | Requests for the main table, because the BGP RIB that asks has one instance until Phase 4 |
 | AC-17 | A published forwarding entry with no table reaches a FIB writer, or a forked system RIB publishes one, after the last phase | The writer skips the entry and logs an error with a doctor code; the daemon refuses the publication as it refuses any malformed one | Entries that name a valid table |
-| AC-18 | With the routes of AC-1: `show rib \| limit table-id 1001`, `\| limit table-id 254`, `\| limit table default`, `\| limit table-id 1002`, `\| limit table 1001`, and Tab after `\| limit table-id` | The first lists the table `1001` row with `table` null and `attributes.table-id` `1001`. The second and the third list the main rows. The fourth is refused as an unknown table number, naming the tables that exist, and the fifth as an unknown table name. Tab offers `254` and `1001`. The answers are the same with the system RIB forked | `table` still takes a name only, so its key keeps one meaning when Phase 3 gives instance tables names |
+| AC-18 | With the routes of AC-1: `show rib \| limit table-id 1001`, `\| limit table-id 254`, `\| limit table default`, `\| limit table-id 1002`, `\| limit table 1001`, and Tab after `\| limit table-id` | The first lists the table `1001` row with `table` null and `attributes.table-id` `1001`. The second and the third list the main rows. The fourth is refused as an unknown table number, naming the tables that exist, and the fifth as an unknown table name. Tab offers `254` and `1001`. The answers are the same with the system RIB forked. A row of `show rib bmp`, a route in none of Ze's tables, has `table` null and no `attributes.table-id`, and no `\| limit table-id` keeps it | `table` still takes a name only, so its key keeps one meaning when Phase 3 gives instance tables names |
 | AC-19 | Bare `show rib` with the routes of AC-1, then after the table `1001` route is withdrawn | The answer lists main rows only and carries `other-tables-total` `1`, then `0`. With both routes present, `\| limit table-id 1001` also carries `1`, for the main table. Every other key leaves the counter as it is, and it is the same in both placements | Every other counter of the answer, which counts the rows listed as today |
 | AC-20 | Tables `254` and `1001` each hold `10.6.0.0/16` from two protocols. The operator commits a `rib distance` that reverses their order, then a `rib` import policy that rejects the new winner | After the first commit `show rib` and `show rib \| limit table-id 1001` each list the other protocol's path as selected. After the second each lists that path as hidden and the first protocol's path as selected. The producers sent their routes once | Both paths stay stored in both tables, because a distance or a policy changes the ranking and never the offer |
 | AC-21 | An LDP peer advertises a label for `10.5.0.0/16`, and tables `254` and `1001` each hold an OSPF route to it through that peer's address; the binding is then withdrawn and advertised again | The published main-table entry carries the label, loses it, and carries it again. The published table `1001` entry keeps its next hop and an empty label stack throughout | A label that a producer puts on its own table `1001` route, which is not LDP's |
+| AC-22 | `fib vpp table-id 7`; `10.4.0.0/16` arrives in tables `254`, `1001` and `1002`, each with the Service SID `2001:db8:5::1`; the table `1001` route is then withdrawn. VPP holds tables 7, 1001 and 1002, and no table 1003, which a fourth route names | VPP steers the prefix in tables 7, 1001 and 1002, all three through one policy whose lookup table is 7. The withdrawal removes the steering of table 1001 alone. The route in table `1003` is refused before any steering request for that table reaches VPP, is logged, and `ze show doctor` reports it | The shared policy, while one steering entry uses it; it goes with the last one, as today |
+| AC-23 | A route in table `1001` carries a Service SID that only table `1001` covers. A cover of the SID is then added to table `254`, and removed again. The same is done for the SID of an equal-cost member, and with `next-hop-table-id` `1001` on the route | The route is withheld, then published, then withdrawn, with no new message from its producer. The member joins and leaves its group the same way. The answers are the same with the system RIB forked | The route stays selected in `show rib \| limit table-id 1001` throughout, because the SID decides forwarding and not selection, as today |
+| AC-24 | With `fib vpp table-id 7`, a labeled route for `10.4.0.0/16` in table `1001` becomes an SRv6 route, then a labeled route again. Ze restarts, and the route is withdrawn. The same is done after a restart with `fib vpp table-id 8` | Each step works in VPP table 1001, and the last leaves neither a labeled route nor steering there. A kept fallback of another table no longer stops other routes after the restart | The labeled route kept beside the steering, which stays until its own withdrawal, as today |
+| AC-25 | Ze steers the main route `10.4.0.0/16` in VPP table 0 and `10.3.0.0/16` in table 1001, then restarts with `fib vpp table-id 7`. The main route is announced again; in a second run it is withdrawn instead | The announcement steers the prefix in table 7 and then removes the steering, and any kept fallback, from table 0. The withdrawal removes them from table 0. In both runs the steering of `10.3.0.0/16` in table 1001 stays | Steering of a main prefix that no message names after the restart, which stays until one does, because a partial replay proves nothing |
 
 ## End-to-End User Stories
 
@@ -557,6 +602,14 @@ What this phase does not deliver, and where it lives:
 | `TestVPPPathTableFromNextHopTable` | A path with a gateway and no device carries the mapped next-hop table when the entry names one and the route's own mapped table otherwise; a path with a device, and a discard path, carry no table. IP, equal-cost and labeled paths (AC-9) | |
 | `TestVPPLabelSwapPathNamesMainTable` | A swap and a pop toward a gateway carry the configured main table (AC-9); red before the fix, which leaves VPP table 0 | |
 | `TestVPPSweepPerTableAndPrefix` | AC-10 on the VPP writer | |
+| `TestVPPSRv6SteeringPerTable` | AC-22: one prefix steered in three tables through one policy, one withdrawn; `254` steers in the configured table, red today because it steers in 254 | |
+| `TestVPPSRv6RefusesMissingTable` | AC-22: no steering request for a table VPP does not hold, and the doctor finding | |
+| `TestVPPSRv6WithdrawalWithoutTableIsSkipped` | AC-17 for a prefix with steering: nothing is removed, even when one table alone owns the prefix | |
+| `TestVPPSRv6LabeledFallbackPerTable` | AC-24, both transitions, the restore, and the restore after a changed `table-id` | |
+| `TestVPPSRv6FormerMainTableIsCleaned` | AC-25, by an announcement and by a withdrawal, and that a table inside `1000..1999` is never taken for a former main table | |
+| `TestSysRIBServiceSIDResolvesInMainTable` | AC-23, for the route's own SID and a member's, in both placements | |
+| `TestKernelSRv6RoutePerTable` | An SRv6 route in tables `254` and `1001` is two kernel routes with the same encapsulation (AC-2) | |
+| `TestTableNullTellsNoNameFromNoTable` | The row half of AC-18: a table with no name has `table-id`, a BMP row has none | |
 | `TestVPPRefusesInstanceRangeAsMainTable` | `fib vpp table-id` inside `1000..1999` is refused at verify with its fix | |
 | `TestDummyHoldsOneRoutePerTable` | AC-15 | |
 | `TestP4RefusesOtherTable` | `fib-p4` refuses a route outside main and says so | |
@@ -585,6 +638,7 @@ What this phase does not deliver, and where it lives:
 | `vpp-fib-vrf-table` | `test/vpp/vpp-fib-vrf-table.ci` | AC-9 against the VPP stub, modelled on `vpp-fib-route.ci` | |
 | `fib-dummy-vrf-table` | `test/plugin/fib-dummy-vrf-table.ci` | AC-15 | |
 | real VPP | `./le test deployment vpp` scenario `fib-vrf-table` | AC-9 and the next-hop table on a real VPP, which runs what the Facts row of `fib-vpp-route-ownership.md` only read | |
+| real VPP, SRv6 | `./le test deployment vpp`, the managed SRv6 probe `docs/architecture/testing/interop.md` describes | AC-22 on a real VPP: steering in tables 1001 and 1002, one policy, captured packets, independent withdrawal | |
 
 ### Interop Tests
 N-A: no wire protocol with another implementation changes.
@@ -594,14 +648,14 @@ N-A: no wire protocol with another implementation changes.
 - `internal/core/rib/routeinstall` - the forked sink is bound to one table and stamps it on every entry it ships
 - `pkg/plugin/rpc` - `table-id` on the route-install, route-remove and route-view wire records, `next-hop-table-id` on route-install and route-view paths
 - `internal/component/plugin/server` - route dispatch applies each entry to the table it names, tracks ownership per table, withdraws per table on disconnect, refuses an entry that names no table
-- `internal/component/sysrib` - the forwarding state, the resolver, the projection, the publication order and the output ledger are kept per table; every published entry names its table; `show rib` answers one table and counts the others; the `table-id` value kind
-- `internal/core/rib/ribrows` - the `table-id` limit key, the table number a row carries for it, and a routes-envelope counter whose value the producer supplies
+- `internal/component/sysrib` - the forwarding state, the resolver, the projection, the publication order and the output ledger are kept per table; every published entry names its table; an SRv6 Service SID is resolved in the main table; `show rib` answers one table and counts the others; the `table-id` value kind
+- `internal/core/rib/ribrows` - the two meanings of a null `table` in the row's comment, the `table-id` limit key, the table number a row carries for it, and a routes-envelope counter whose value the producer supplies
 - `internal/core/routingtable` - answers whether a number is a configured operator table, and lists those numbers
 - `internal/component/bgp/plugins/rib` - its `show rib bgp` and `show rib bmp` rows answer the `table-id` key as they answer `table` today
 - `internal/component/bgp/plugins/adj_rib_in` - its received-route rows answer the `table-id` key as they answer `table` today
 - `internal/plugins/static` - its `show rib static` rows give their table number to that key
 - `internal/plugins/fib/kernel` - ownership per table and prefix; a second table for a prefix is a second route, never a move
-- `internal/plugins/fib/vpp` - ownership per table and prefix for IP and labeled routes; the main table maps to the configured VPP table; the path's lookup table
+- `internal/plugins/fib/vpp` - ownership per table and prefix for IP and labeled routes; the main table maps to the configured VPP table; the path's lookup table; SRv6 steering and its kept fallback per table, over a policy that looks up in the main table
 - `internal/plugins/fib/dummy` - holds one route per table and prefix
 - `internal/plugins/fib/p4` - refuses a route outside the main table
 - `internal/plugins/kernel` - the route importer announces main-table routes only
@@ -626,18 +680,18 @@ N-A: no wire protocol with another implementation changes.
 ### Documentation Update Checklist (BLOCKING)
 | # | Question | Applies? | File to update |
 |---|----------|----------|---------------|
-| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | Yes | `features/route-installation.md`: routes are table-addressed |
-| 2 | Config syntax changed? | Yes | `docs/guide/vpp.md`: `fib vpp table-id` refuses the instance range and names the VPP table of the main table |
+| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | Yes | `features/route-installation.md`: routes are table-addressed; `docs/features/srv6.md`: steering per table, and the "Limitations" entry on several tables gives way to the rule that a Service SID is reached through the main table |
+| 2 | Config syntax changed? | Yes | `docs/guide/vpp.md`: `fib vpp table-id` refuses the instance range and names the VPP table of the main table; "SRv6 service routes" says which table each half uses and that every route names its table |
 | 3 | CLI command added/changed? | Yes | `docs/guide/command-reference.md`: the `table-id` limit key and the `other-tables-total` counter of `show rib`; `docs/architecture/api/commands.md`: the key's value kind |
 | 4 | API/RPC added/changed? | Yes | `docs/architecture/api/process-protocol.md`: route-install, route-remove, route-view records |
 | 5 | Plugin added/changed? | No | No plugin is added |
 | 6 | Has a user guide page? | Yes | `docs/guide/plugins.md`, `docs/guide/route-injection.md` |
 | 7 | Wire format changed? | No | No protocol wire format; the plugin wire is row 8 |
 | 8 | Plugin SDK/protocol changed? | Yes | `docs/architecture/api/process-protocol.md`, `docs/plugin-development/protocol.md`, `docs/architecture/forked-route-install.md` |
-| 9 | RFC behavior implemented, changed, or newly proven? | No | None |
-| 10 | Test infrastructure changed? | No | The fixtures change, the harness does not |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc9252.md`: the Section 5 sentence on a SID reachable through several tables, which is no numbered requirement, gets Ze's local policy, the main table |
+| 10 | Test infrastructure changed? | Yes | The harness does not change. `docs/architecture/testing/interop.md`: the managed SRv6 probe uses tables 1001 and 1002 |
 | 11 | Adds, completes or removes something a comparison with other router software lists? | No | VRF is listed when Phase 3 makes it reachable from configuration |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/rib/unified-locrib.md` (the table set, the `table` and `table-id` keys), `docs/architecture/core-design.md` ("Which protocols insert, and what winning means": the Loc-RIB holds a store per table; "FIB Kernel": main is `254` only), `docs/architecture/static-routes.md` (the reason a named table keeps the direct write, and the pointer to the spec that owns the table dimension), `docs/architecture/fib/fib-vpp-route-ownership.md` (the mapping, the sweep per table and prefix), `internal/core/rib/README.md`, `internal/component/sysrib/README.md`, `internal/plugins/kernel/README.md` |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/rib/unified-locrib.md`: the table set; "Authoritative selected views" (the `table` and `table-id` keys, and the two meanings of a null `table`, which the comments of `Core.Table` in `ribrows/row.go` and of `rowTableDefault` in the BGP rows repeat); the passage on `Reselect` in the distance table and the one that begins "`locrib.PublishPolicy` publishes a snapshot", which both re-judge every table (AC-20); "LDP label-binding decoration in sysrib", whose conditions gain the main table (AC-21); "Member Service SIDs participate in next-hop dependency tracking", which names the main table (AC-23). `docs/architecture/fib/fib-depth-4-srv6.md`: "VPP backend" (the mapping, the steering table, the missing-table refusal, no recovery of a table), "Ownership and restart" (the labeled fallback in any table, the former main table) and "Kernel backend" (the encapsulation names no table). `docs/architecture/mpls/mpls-kernel.md`, "Label entries on VPP" (a path toward a gateway names the VPP table of main). `ai/digests/fib-programming.md` (the Loc-RIB per table). `docs/architecture/core-design.md` ("Which protocols insert, and what winning means": the Loc-RIB holds a store per table; "FIB Kernel": main is `254` only; "FIB VPP": the table of a change is mapped), `docs/architecture/static-routes.md` (the reason a named table keeps the direct write, and the pointer to the spec that owns the table dimension), `docs/architecture/fib/fib-vpp-route-ownership.md` (the mapping, the sweep per table and prefix), `internal/core/rib/README.md`, `internal/component/sysrib/README.md`, `internal/plugins/kernel/README.md` |
 | 13 | Route metadata keys added/changed? | No | None |
 | 14 | Prometheus counters added/changed? | Yes | `docs/plugin-development/metrics.md` or the Loc-RIB telemetry section that lists the shard metrics |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | The event keeps its name and gains fields |
@@ -684,11 +738,23 @@ A route gains one more part of its address: the number of the route table it bel
 7. **After a restart.** Ze left routes in table `1001`, and no plugin announces them again.
    - Before and after: they are removed after the sweep delay, because they carry Ze's own mark. Only the bookkeeping changes: a route re-announced in the main table no longer protects the same prefix in table `1001`.
 
+8. **An SRv6 route on VPP.** `fib vpp table-id` is `7`. `10.4.0.0/16` carries the Service SID `2001:db8:5::1` in the main table and in table `1001`.
+   - Before: a route that names no table is steered in VPP table 7, and one that names `254` would be steered in VPP table 254. A withdrawal that names no table removes the prefix from the one table that holds it, and is refused when two do.
+   - After: the main route is steered in VPP table 7 and the other in VPP table 1001. Both packets are looked up in VPP table 7 once encapsulated, because the SID is reached through the main table. Each withdrawal names its table and removes that steering alone.
+   - A SID that only table `1001` can reach does not count as reachable: the route is held back, as an unreachable SID is today.
+
+9. **Reading a null `table`.** `show rib` rows gain a second reason to read null.
+   - Before: null means the route is in none of Ze's tables, such as a route a BMP feed reports.
+   - After: look at `attributes.table-id`. `table: null` with `table-id: 1001` is a route in table 1001, which has no name yet. `table: null` with no `table-id` is a route in none of Ze's tables, as before.
+
 ### Alternatives set aside
 
 | Alternative | Why set aside |
 |-------------|---------------|
 | One Loc-RIB whose outer map is keyed by table and family, with a table argument on every operation (the umbrella's wording) | Every in-process producer and several hundred test call sites change to pass a constant, on the full-table BGP path, and an integer argument can still be zero. A store per table leaves the insert path untouched and makes a table-less write impossible in process. Offered as choice C-1 |
+| A Service SID resolved in the route's own table, or in its next-hop table | The check would accept a SID the encapsulated packet cannot reach: VPP looks that packet up in the policy's table and Linux by the routing rules, both main. A policy per table would be needed on VPP, and Linux gives the encapsulation no table to set |
+| Keeping the search for the table of an SRv6 withdrawal that names none | It is a guess, it already fails when two tables hold the prefix, and every sender names its table after this phase |
+| Keeping the refusal of a labeled fallback outside the configured table | It would withhold a labeled route in table `1001` only when the prefix had been an SRv6 route before |
 | The table inside the path key | The two routes would still share one path group and compete; the umbrella rules it out |
 | `0` as the main table inside Ze, `254` on the wire | Two spellings need a conversion at every boundary, and the zero value of a forgotten field would read as the main table: the silent default this phase removes |
 | The refusal of a missing table in the commit that adds the field | Twenty-six fixture files and the interop helper would be refused, and each refused sender loses every route when its sink closes the connection |
@@ -707,10 +773,19 @@ A route gains one more part of its address: the number of the route table it bel
 - `docs/architecture/static-routes.md`, "The Loc-RIB is keyed by (family, prefix) and carries no table". Before: the page gives this as the first reason a static route in a named table keeps its direct kernel write. After: the page says the Loc-RIB holds a store per table, and keeps the second reason alone: such a table has exactly one writer and belongs to no instance, so there is nothing to select. The page also gives "the table dimension" and the production of `BestChangeEntry.TableID` to `spec-fib-nexthop-objects-vpp-metric.md`; after this work it names the Loc-RIB per table instead, because the umbrella moved that ownership to this spec.
 - `docs/architecture/core-design.md`, "System RIB", the paragraph "Which protocols insert, and what winning means", "because the Loc-RIB is keyed by (family, prefix) and carries no table". Before and after: as for `static-routes.md`, which this passage cites.
 - `docs/architecture/core-design.md`, "FIB Kernel", "a producer may name it as 0 or 254 (sysrib accepts both)". Before: two spellings of the main table are accepted, and `fib-kernel` turns `254` into `0` to compare them. After: the page says a producer names the main table as `254`, that `0` is refused, and that `fib-kernel` compares the number as the kernel lists it.
+- `docs/architecture/fib/fib-depth-4-srv6.md`, "VPP backend", "A route's nonzero table override selects only its destination steering table." Before: a route may name no table, which means the configured one, and any other number is used as it is, `254` included. After: the page says every route names its table, that `254` is steered in the VPP table `fib vpp table-id` names and an instance table in the VPP table of its number, that any other number is refused, that the policy keeps the VPP table of main for the outer lookup, and that Ze asks VPP whether the steering table exists.
+- `docs/architecture/fib/fib-depth-4-srv6.md`, "VPP backend", "A zero-table withdrawal can recover a uniquely owned prefix's table." Before: a withdrawal that names no table removes the prefix from the one table that holds it, and is refused when several do. After: the page says a withdrawal names its table and one that names none is skipped and logged. It also says what the recovery did besides: after a change of `fib vpp table-id`, the next main-table change of a prefix removes the steering and the fallback that prefix has in the previous VPP table.
+- `docs/architecture/fib/fib-depth-4-srv6.md`, "Ownership and restart", "The existing MPLS backend supports only its configured table; a transition or restored MPLS fallback requiring another configured table is refused." Before: a labeled route kept beside steering must be in the configured table, and a restored one that is not stops every route change. After: the page says a labeled fallback is installed, restored and removed in the table its record names, like a plain one.
+- `docs/features/srv6.md`, "Limitations", "awaits VRF forwarding-table plumbing". Before: the page says Ze does not yet choose among several tables that reach a Service SID. After: the page says the main table is chosen, for a route of any table, and the entry keeps its other half, on `ignore true`. The page's sentence on "a nonzero per-route table override" changes as in `fib-depth-4-srv6.md`.
+- `docs/guide/vpp.md`, "SRv6 service routes", "A nonzero per-route table override selects destination steering, not the underlay table." Before and after: as for `fib-depth-4-srv6.md`, "VPP backend".
+- `docs/architecture/core-design.md`, "FIB VPP", "uses per-change table ID". Before: the number of the change is the VPP table, and a change with none goes to the configured table. After: the page says the number is mapped, `254` to the configured VPP table and an instance table to the VPP table of its number.
+- `docs/architecture/testing/interop.md`, "Real VPP SRv6 service-route proof", "for the same prefix in tenant tables 10 and 20". Before: the managed SRv6 probe publishes entries for tables 10 and 20, and names no table for main. After: the page says tables 1001 and 1002, and `254` for main. What the probe proves does not change.
+- `docs/architecture/rib/unified-locrib.md`, "The decisions", "publishes a snapshot and calls `Reselect` on the process-wide RIB". Before: a new import policy, like a new distance, re-judges the paths of the one Loc-RIB. After: the page says it re-judges the paths of every table's Loc-RIB.
+- `docs/architecture/rib/unified-locrib.md`, "The decisions", "the path has no existing `Labels` or `SRv6SID`, and the advertising peer's next hops contain the path's resolved `NextHop`". Before: those conditions decide whether a route takes an LDP label. After: the page adds that the route is in the main table, because LDP runs in the default instance only.
 
 ### Choices for Thomas
 
-The umbrella heads its decision table "agreed with owner", and that table words each of these four differently from the recommendation here. Each recommendation is the design agent's, not Thomas's. If he keeps the umbrella's wording, this spec changes to option (b); if he takes option (a), the umbrella's row changes.
+**Each option (a) asks Thomas to change something the umbrella records as already agreed with him.** The umbrella heads its decision table "agreed with owner", and for each of these four that table says what option (b) says. Option (b) keeps the agreement, and this spec then changes to follow it. Option (a) replaces the agreement, and the umbrella's row is then rewritten. The recommendations are the design agent's, not Thomas's.
 
 | # | Choice | What the umbrella's agreed table says | Options | Decision |
 |---|--------|---------------------------------------|---------|----------|
@@ -726,6 +801,7 @@ Not asked, because a source already answers:
 | Which tables the stale sweep lists | Every table that holds a route with Ze's own mark | `docs/architecture/fib/fib-vpp-route-ownership.md`, "The sweep": the writer "lists every route under its source in every IPv4 and IPv6 table"; `docs/architecture/core-design.md`, "FIB Kernel", for the kernel |
 | Which phase owns the static `next-table` path | Phase 6 | The umbrella's static `next-table` row (owner choice, 2026-12-21) and its Phase 6 row |
 | When VPP uses a path's `table_id` | Only when the path names no interface | `docs/architecture/fib/fib-vpp-route-ownership.md`, "Facts" |
+| In which table a Service SID is resolved | The main table, for a route of any table | RFC 9252 Section 5: "local policy is used to determine which table to use". Ze's policy is already written: `docs/architecture/fib/fib-depth-4-srv6.md`, "VPP backend", "Ze uses the configured backend table for that underlay lookup", and the BGP check asks the main table |
 
 ## Implementation Steps
 
@@ -741,21 +817,21 @@ Each phase is one work package of about sixty tool calls, one commit, and leaves
 3. **Phase: `fib-kernel` per table** -- ownership by table and prefix, the move and the table lists removed, `254` and the absent table both read as main for now
    - Depends: 1. Serialised with `spec-fib-nexthop-objects-vpp-metric.md`
    - Tests: `TestKernel*`; the tests that pin the move are replaced under `ze-test-judge`
-4. **Phase: `fib-vpp`, `fib-dummy`, `fib-p4` per table** -- labeled routes by table and prefix, the main-table mapping, the lookup table of a path with no device, the verify that refuses `fib vpp table-id` inside the instance range, `254` and the absent table both read as main for now
+4. **Phase: `fib-vpp`, `fib-dummy`, `fib-p4` per table** -- labeled routes by table and prefix, the main-table mapping, SRv6 steering and its kept fallback per table with the check that the table exists and the clean-up of a former main table, the lookup table of a path with no device, the verify that refuses `fib vpp table-id` inside the instance range, `254` and the absent table both read as main for now
    - Depends: 1. Parallel with 3
-   - Tests: `TestVPP*`, `TestDummy*`, `TestP4*`
-5. **Phase: The system RIB per table** -- keys, a resolver per table, cascade, publication order, ledger, `show rib` with its `table-id` key and `other-tables-total` counter; every published entry names its table; route-view carries it in both codecs
+   - Tests: `TestVPP*` but `TestVPPSRv6WithdrawalWithoutTableIsSkipped`, `TestDummy*`, `TestP4*`; the managed SRv6 probe moves to tables 1001 and 1002. The search for the table of a withdrawal that names none stays until phase 8, because until then such a withdrawal can still arrive
+5. **Phase: The system RIB per table** -- keys, a resolver per table, the Service SID in the main table's, cascade, publication order, ledger, `show rib` with its `table-id` key and `other-tables-total` counter; every published entry names its table; route-view carries it in both codecs
    - Depends: 2, 3, 4 (a writer must understand `254` before it is published)
-   - Tests: `TestSysRIB*`, `TestRouteView*`, `TestShowRIB*`, `TestTableIDKind*`, `TestStaticRowsAnswerTableID`, `TestProtocolRowsAnswerTableID`, `TestLDPBindingDecoratesMainTableOnly`, `TestInstanceTableRangeMatchesVRFTables`
+   - Tests: `TestSysRIB*`, `TestRouteView*`, `TestShowRIB*`, `TestTableIDKind*`, `TestStaticRowsAnswerTableID`, `TestProtocolRowsAnswerTableID`, `TestTableNullTellsNoNameFromNoTable`, `TestLDPBindingDecoratesMainTableOnly`, `TestInstanceTableRangeMatchesVRFTables`
 6. **Phase: Table-addressed route RPCs** -- the wire fields and their YANG, the sink, dispatch, ownership and disconnect per table, the codemod that makes every in-tree sender name `254`, and, in the same commit, the refusal of a table-less or invalid entry
    - Depends: 2, 5
    - Tests: `TestSink*`, `TestRouteInstall*`, `TestRouteRemove*`, `TestDisconnect*`, `TestRouteMetricsRefusesOtherTable`, `TestEveryInTreeRouteSenderNamesATable`
 7. **Phase: The kernel importer** -- main-table routes only
    - Depends: 1. Parallel with 2 to 6
    - Tests: `TestKernelImporterAnnouncesMainTableOnly`, `kernel-import-main-only.ci`
-8. **Phase: Closing the zero, and the proofs** -- the FIB writers and the route-view output validation stop reading an absent table as main; the functional tests; every page of the Documentation checklist
+8. **Phase: Closing the zero, and the proofs** -- the FIB writers and the route-view output validation stop reading an absent table as main; `fib-vpp` stops searching for the table of a withdrawal that names none, and the tests that pin the search are replaced under `ze-test-judge`; the functional tests; every page of the Documentation checklist
    - Depends: 5, 6
-   - Tests: `TestFIBWritersRefuseTablelessEntry`, `TestRouteViewOutputRefusesInvalidTable`, every `.ci` of the plan, written through `/ze-test`
+   - Tests: `TestFIBWritersRefuseTablelessEntry`, `TestVPPSRv6WithdrawalWithoutTableIsSkipped`, `TestRouteViewOutputRefusesInvalidTable`, every `.ci` of the plan, written through `/ze-test`
 
 ### Critical Review Checklist
 
@@ -835,6 +911,9 @@ Each phase is one work package of about sixty tool calls, one commit, and leaves
 | `table` is a name, `table-id` a number, and a table with no name reads null | This design | `table` taking either | One meaning per key, and nothing an operator scripted changes when Phase 3 names the tables |
 | A VPP path with a gateway and no device always names its lookup table | This design, from the Facts row of `fib-vpp-route-ownership.md` | Naming it only for a next hop in another table | VPP reads an unset table as table 0, which is wrong for every route outside it |
 | The valid tables are checked in Go only | This design | A YANG range | YANG cannot read `iprule.VRFTables` |
+| A Service SID is resolved in the main table, for a route of any table | This design, from RFC 9252 Section 5 and `fib-depth-4-srv6.md`, "VPP backend" | The route's own table, or its next-hop table | It is the table both data planes look the encapsulated packet up in |
+| `fib-vpp` maps a table number once, when the change enters it | This design | A mapping in each of the IP, labeled and SRv6 paths | One place decides, and everything the writer keeps holds VPP numbers, where 0 is a real table |
+| A former main table is cleaned by the next main-table change of the prefix | This design | A sweep of steering at start | A partial replay proves nothing about steering, as `fib-depth-4-srv6.md` says |
 | `fib vpp table-id` names the VPP table of the main table | This design (C-3) | Removing the leaf | The documented setting keeps working |
 | Static routes in operator-named tables keep the direct write | This design | Moving them into the Loc-RIB | One writer, no instance, nothing to arbitrate; and their tables are outside the valid set |
 | The importer keeps main-table routes only | This design (C-4) | Tagging other tables' routes | No consumer exists before Phase 6 |
@@ -848,6 +927,7 @@ Each phase is one work package of about sixty tool calls, one commit, and leaves
 - Kernel routes of other tables are not imported until per-instance redistribution, `plan/post-release/features/spec-vrf-6-redistribution.md` (C-4).
 - `show rib rpf` and `show rib nexthop` answer for the main table until `plan/post-release/features/spec-vrf.md` makes instances reachable.
 - `fib-p4` programs the main table only; its client is not written.
+- On a Linux kernel without Ze's patch `0014-seg6-forward-ttl.patch`, the kernel looks a forwarded and encapsulated packet up with its ingress device. No device belongs to an instance in this phase, so that is the main table. When `plan/post-release/features/spec-vrf.md` puts devices in instances, such a kernel would use the instance's table; that spec has to refuse or document the case, and its Task does not name it yet.
 - The umbrella's Task still describes the default instance as "internal table ID `0`", which contradicts its own decision row and `networkinstance.DefaultTableID`; the correction is `254`.
 
 ## Review Gate
@@ -873,7 +953,7 @@ Each phase is one work package of about sixty tool calls, one commit, and leaves
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-21 all demonstrated
+- [ ] AC-1..AC-25 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests for what changed pass, run in the main checkout by the main thread
