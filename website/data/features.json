@@ -301,7 +301,7 @@
         }
       ],
       "bullets": [
-        "Ethernet, VLAN, bridge, **WireGuard**",
+        "Ethernet, VLAN, bridge, **bond/LACP**, **WireGuard**",
         "8 tunnel kinds, **DHCP** client",
         "NTP sync, **offload** tuning, mirroring",
         "Built-in **IPv6 Router Advertisements**, an alternative to radvd"
