@@ -539,7 +539,7 @@ func (c ospfConfig) v6Families() []v6AFConfig {
 		out = append(out, v6AFConfig{af: af, cfg: *c.V6})
 	}
 	out = append(out, c.V6Extra...)
-	return out
+	return shareInterfaceIPsec(out) // RFC 5838 Section 4
 }
 
 // multiAF reports whether the router runs more than one OSPFv3 address family, so the
@@ -909,8 +909,9 @@ func validNSSATranslateRole(s string) bool {
 
 func validateConfig(cfg ospfConfig) error { return validateConfigAF(cfg, false) }
 
-// validateConfigAF validates one address family. isV6 is true for the IPv6
-// (OSPFv3) family, which alone may carry a RFC 4552 IPsec block.
+// validateConfigAF validates one address family. isV6 is true for the OSPFv3 families,
+// which alone may carry a RFC 4552 IPsec block. refuseFamilyIPsec refuses one that is
+// written under another of them than IPv6 unicast.
 func validateConfigAF(cfg ospfConfig, isV6 bool) error {
 	if !cfg.present {
 		return nil
@@ -1023,11 +1024,14 @@ func validateConfigAF(cfg ospfConfig, isV6 bool) error {
 		if !afInstanceIDInRange(ex.af, ex.cfg.InstanceID) {
 			return fmt.Errorf("%w: %s instance-id %d", ErrInstanceIDRange, ex.af, ex.cfg.InstanceID)
 		}
-		if err := validateConfig(ex.cfg); err != nil {
+		if err := refuseFamilyIPsec(ex, cfg.V6); err != nil { // RFC 5838 Section 4
+			return err
+		}
+		if err := validateConfigAF(ex.cfg, true); err != nil {
 			return fmt.Errorf("address-family %s: %w", ex.af, err)
 		}
 	}
-	return nil
+	return validateSharedIPsec(cfg.v6Families()) // RFC 5838 Section 4, RFC 4552 Section 8
 }
 
 // validateVirtualLinks enforces the config-time virtual-link rules of RFC 2328 section 15

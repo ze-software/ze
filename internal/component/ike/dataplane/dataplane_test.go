@@ -2,6 +2,7 @@ package dataplane
 
 import (
 	"net"
+	"sync"
 	"testing"
 )
 
@@ -150,6 +151,102 @@ func TestRegisterAndLoad(t *testing.T) {
 	}
 	if Get() != nil {
 		t.Fatal("Get should return nil after Close")
+	}
+}
+
+// useBackends makes the named backends the only registered ones, with none active. Each load
+// makes a new instance, and loads counts them. The factories run under mu.
+func useBackends(t *testing.T, names ...string) (loads *int) {
+	t.Helper()
+	mu.Lock()
+	savedBackends, savedActive, savedName := backends, active, activeName
+	backends, active, activeName = make(map[string]func() (Dataplane, error)), nil, ""
+	mu.Unlock()
+	t.Cleanup(func() {
+		mu.Lock()
+		backends, active, activeName = savedBackends, savedActive, savedName
+		mu.Unlock()
+	})
+	loads = new(int)
+	for _, name := range names {
+		if err := Register(name, func() (Dataplane, error) {
+			*loads++
+			return &mockDataplane{}, nil
+		}); err != nil {
+			t.Fatalf("Register %s: %v", name, err)
+		}
+	}
+	return loads
+}
+
+// TestGetOrLoadKeepsTheActiveBackend asks for a backend before and after another caller
+// loaded one.
+//
+// VALIDATES: the active backend is answered whatever name is asked for, and nothing is
+// loaded. With none active, the named one is loaded and is active. An unknown name is an
+// error.
+// PREVENTS: OSPF that replaces the backend IKE loaded, with the policy owners it recorded.
+func TestGetOrLoadKeepsTheActiveBackend(t *testing.T) {
+	loads := useBackends(t, "ike", "ospf")
+	if dp, err := GetOrLoad("unknown"); err == nil || dp != nil {
+		t.Fatalf("GetOrLoad of an unknown backend = %v, %v, want an error alone", dp, err)
+	}
+	if err := Load("ike"); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := Get()
+	got, err := GetOrLoad("ospf")
+	if err != nil {
+		t.Fatalf("GetOrLoad: %v", err)
+	}
+	if got != want {
+		t.Error("GetOrLoad answers another backend than the active one")
+	}
+	if dp, name := GetNamed(); dp != want || name != "ike" || *loads != 1 {
+		t.Errorf("the active backend is %q after %d loads, want the first instance of ike", name, *loads)
+	}
+
+	if err := CloseBackend(); err != nil {
+		t.Fatalf("CloseBackend: %v", err)
+	}
+	got, err = GetOrLoad("ospf")
+	if err != nil {
+		t.Fatalf("GetOrLoad with no active backend: %v", err)
+	}
+	if dp, name := GetNamed(); dp == nil || dp != got || name != "ospf" {
+		t.Errorf("the active backend is %q, want the ospf one that was answered", name)
+	}
+}
+
+// TestGetOrLoadLoadsOnceForAll has many callers ask at once while no backend is active.
+//
+// VALIDATES: one load, and the same backend for each caller.
+// PREVENTS: a look and a load in two steps, where the second caller replaces what the first
+// one loaded.
+func TestGetOrLoadLoadsOnceForAll(t *testing.T) {
+	loads := useBackends(t, "xfrm")
+	answers := make([]Dataplane, 32)
+	start := make(chan struct{})
+	var callers sync.WaitGroup
+	for i := range answers {
+		callers.Go(func() {
+			<-start
+			dp, err := GetOrLoad("xfrm")
+			if err != nil {
+				t.Errorf("GetOrLoad: %v", err)
+			}
+			answers[i] = dp
+		})
+	}
+	close(start)
+	callers.Wait()
+	if *loads != 1 {
+		t.Errorf("%d loads, want 1", *loads)
+	}
+	for i := range answers {
+		if answers[i] != Get() {
+			t.Errorf("caller %d has a backend that is not the active one", i)
+		}
 	}
 }
 

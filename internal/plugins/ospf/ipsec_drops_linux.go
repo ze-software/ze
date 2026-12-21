@@ -3,11 +3,10 @@
 // Design: docs/architecture/ospf/ospf-ext-16-ipsec-auth.md -- kernel XFRM drop stats (Linux).
 // RFC: standards/rfc/short/rfc4552.md (§3/§4 silent discard of unprotected/failed packets).
 //
-// /proc/net/xfrm_stat exposes node-global XFRM SNMP-style counters. The relevant
-// inbound-drop lines map to RFC 4552 §3/§4 silent-discard reasons: a packet that
-// arrives without the required policy (unprotected) and a packet that fails the
-// integrity/decryption check. These are the drops the OSPFv3 IPsec inbound policy
-// performs below the socket, surfaced as a metric (Ze never sees the dropped bytes).
+// /proc/net/xfrm_stat holds node-global XFRM counters. The ones mapped here count the
+// packets RFC 4552 §3/§4 has a receiver silently discard: a packet without the required
+// protection, and a packet that fails the check of its SA. The kernel drops them below
+// the socket, so OSPF never sees them.
 
 package ospf
 
@@ -20,19 +19,25 @@ import (
 // xfrmStatPath is the procfs XFRM counters file; overridable in tests.
 var xfrmStatPath = "/proc/net/xfrm_stat"
 
-// The values of the reason label the XFRM drop counters carry.
-const (
-	reasonNoPolicy   = "no-policy"
-	reasonAuthFailed = "auth-failed"
-)
-
 // xfrmDropReasons maps /proc/net/xfrm_stat field names to the metric reason label.
+//
+// XfrmInTmplMismatch is the counter an unprotected packet raises. A policy of Ze's matches
+// that packet, the inbound one for multicast and the OSPF socket's for unicast, and the
+// packet then fails the policy's template. XfrmInNoPols means that no policy matched at
+// all, so it does not count that packet.
+//
+// The counters left out are for other faults: malformed or oversized input
+// (XfrmInHdrError, XfrmInBufferError), the block policy of another subsystem
+// (XfrmInPolBlock), and states Ze never installs for OSPF (XfrmInStateExpired, because a
+// manual SA has no lifetime, and XfrmInStateModeError, because it is transport mode).
 var xfrmDropReasons = map[string]string{
-	"XfrmInNoPols":          reasonNoPolicy,   // inbound OSPF packet with no matching (required) policy
-	"XfrmInNoStates":        reasonNoPolicy,   // inbound protected packet with no matching SA
-	"XfrmInStateProtoError": reasonAuthFailed, // transform (ESP/AH) processing error
-	"XfrmInIntegFailures":   reasonAuthFailed, // integrity check failed
-	"XfrmInStateInvalid":    reasonAuthFailed,
+	"XfrmInTmplMismatch":    reasonUnprotected, // policy matched, packet clear or under another SA
+	"XfrmInNoStates":        reasonNoSA,        // no SA for the destination, SPI and protocol
+	"XfrmInStateInvalid":    reasonNoSA,        // the SA found is no longer valid
+	"XfrmInStateProtoError": reasonAuthFailed,  // AH or ESP refused the packet, a wrong ICV included
+	"XfrmInStateSeqError":   reasonReplayed,    // repeated, or left of the anti-replay window
+	"XfrmInStateMismatch":   reasonSAMismatch,  // outside the SA's selector, or wrong encapsulation
+	"XfrmInNoPols":          reasonNoPolicy,    // no policy matched and the default is block
 }
 
 func readXfrmDropsPlatform() (map[string]uint64, error) {

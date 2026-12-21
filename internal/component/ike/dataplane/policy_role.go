@@ -42,7 +42,9 @@ const (
 	// PolicyRoleOperator is an operator `vpn ipsec policy` entry.
 	PolicyRoleOperator
 	// PolicyRoleOSPF is an OSPFv3 RFC 4552 manual-SA policy, which the OSPF plugin
-	// installs through the same dataplane (plugins/ospf/ipsec_install.go). It is Ze's
+	// installs through the same dataplane (plugins/ospf/ipsec_install.go): the
+	// interface's SPD entries, and the per-socket policy that requires IPsec of what its
+	// socket receives (RequireSocketIPsec), told apart by PriorityOSPFSocket. It is Ze's
 	// own entry, so it is never left to read as "unknown".
 	PolicyRoleOSPF
 	// PolicyRoleESPFormSocket is the per-socket policy of Ze's ESP form reader
@@ -74,8 +76,9 @@ var policyRoleNames = [...]string{
 }
 
 // socketPolicyRole names a per-socket policy from its priority, the mark Ze writes
-// into each of its own: PriorityESPFormSocket on the ESP form reader, and
-// PriorityIKESocket on every IKE socket. A process that copies a mark
+// into each of its own: PriorityESPFormSocket on the ESP form reader,
+// PriorityIKESocket on every IKE socket, and PriorityOSPFSocket on an OSPFv3 socket
+// whose interface requires IPsec. A process that copies a mark
 // is listed as Ze's; doctor still counts every socket policy, so the copy is not
 // hidden there.
 func socketPolicyRole(priority int) PolicyRole { //nolint:unused // called only by the Linux backend (xfrm_linux.go policyInfoFromKernel); a non-Linux lint pass sees no caller
@@ -84,6 +87,8 @@ func socketPolicyRole(priority int) PolicyRole { //nolint:unused // called only 
 		return PolicyRoleESPFormSocket
 	case PriorityIKESocket:
 		return PolicyRoleIKEBypass
+	case PriorityOSPFSocket:
+		return PolicyRoleOSPF
 	}
 	return PolicyRoleSocketOverride
 }

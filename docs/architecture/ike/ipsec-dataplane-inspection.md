@@ -258,7 +258,7 @@ beside the selector:
 | Key | Value |
 |-----|-------|
 | `spd` | `node` for if_id 0; the bound XFRM interface's name for an if_id Ze bound an interface to; `if-id <n>` for an if_id no bound interface has; `socket` for a per-socket policy, which overrides every SPD for its one socket |
-| `role` | The job Ze installed the entry for: `catch-all` (the node-wide final entry `unmatched` configures), `interface-catch-all` (an interface SPD's final DISCARD entry), `interface-exemption` (the if_id 0 BYPASS that hands traffic routed into a bound interface on to its SPD), `ike-bypass` (the per-socket bypass each of Ze's IKE sockets carries, SPD `socket`), `child-sa`, `operator` (a `vpn ipsec policy` entry), `ospf` (an OSPFv3 RFC 4552 manual-SA policy), `esp-form-socket` (the ESP form reader's own socket policy), `socket-override` (any other process's socket policy), or `unknown` for an entry Ze did not install |
+| `role` | The job Ze installed the entry for: `catch-all` (the node-wide final entry `unmatched` configures), `interface-catch-all` (an interface SPD's final DISCARD entry), `interface-exemption` (the if_id 0 BYPASS that hands traffic routed into a bound interface on to its SPD), `ike-bypass` (the per-socket bypass each of Ze's IKE sockets carries, SPD `socket`), `child-sa`, `operator` (a `vpn ipsec policy` entry), `ospf` (an OSPFv3 RFC 4552 manual-SA policy, or with SPD `socket` the requirement on an OSPFv3 socket), `esp-form-socket` (the ESP form reader's own socket policy), `socket-override` (any other process's socket policy), or `unknown` for an entry Ze did not install |
 | `if-index` | The selector's interface index; 0 matches every interface |
 
 The role is recorded where the entry is built, never inferred from its

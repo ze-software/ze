@@ -301,8 +301,10 @@ install/read-back therefore does not establish an operator-usable VPP tunnel.
   INFORMATIONAL request through the owner's request window. Its authenticated
   response clears the wait only when its Message ID matches the outstanding
   probe. MOBIKE probes include NAT-detection hashes for the current tuple.
-- **`dataplane.Get()` returns nil until `Load("xfrm")` succeeds** (called once at
-  `runEngine` start, `engine/register.go`); `createFirstChildSA` then silently skips
+- **`dataplane.Get()` returns nil until a backend is loaded.** IKE calls `Load("xfrm")`
+  once at `runEngine` start (`engine/register.go`). OSPFv3 calls `GetOrLoad("xfrm")` when
+  it opens an interface, with IPsec or without, which loads one only when none is active
+  (`plugins/ospf/ipsec_install.go`). While it is nil, `createFirstChildSA` then silently skips
   the kernel install and only logs at Debug (`child.go`), easy to mistake
   for a working tunnel with zero SAs actually in the kernel.
 - **IKE uses state and policy selectors.** `childPairPolicy` projects each

@@ -21,7 +21,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeOSPFv3IPsec,
 		Title:       "OSPFv3 IPsec (RFC 4552) kernel unavailable",
-		Description: "An OSPFv3 (IPv6-family) interface configures RFC 4552 manual IPsec (AH/ESP), but the kernel XFRM dataplane cannot be reached to install the transport-mode Security Associations and policies. This needs CAP_NET_ADMIN and kernel IPsec support; without it the interface would form an UNPROTECTED adjacency, so Ze warns instead of silently claiming protection.",
+		Description: "An OSPFv3 (IPv6-family) interface configures RFC 4552 manual IPsec (AH/ESP), but the kernel XFRM dataplane cannot be reached to install the transport-mode Security Associations and policies. This needs CAP_NET_ADMIN and kernel IPsec support; without it OSPFv3 stays down on that interface, because it would accept packets that no neighbor protected.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-ospfv3-ipsec"},
 	},
 }

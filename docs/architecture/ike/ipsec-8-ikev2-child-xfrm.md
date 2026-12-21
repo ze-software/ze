@@ -62,7 +62,11 @@ engine must support Linux XFRM and VPP.
 plugin.
 
 **The backend is chosen by `Load("xfrm")` at engine startup, not by
-auto-detection.** Linux against VPP is a deployment decision.
+auto-detection.** Linux against VPP is a deployment decision. OSPFv3 uses the backend that
+is active, and `GetOrLoad("xfrm")` loads one only when there is none. The look and the load
+are one step, so OSPFv3 never replaces the backend the engine loads at the same time.
+<!-- source: internal/component/ike/dataplane/dataplane.go -- Load, GetOrLoad -->
+<!-- source: internal/plugins/ospf/ipsec_install.go -- defaultDataplaneSource -->
 
 **The outbound SPI of a Child SA is always the peer's number, never Ze's.**
 It comes from SAr2, SAi2, or the SA payload of a CREATE_CHILD_SA. RFC 4303
@@ -2739,7 +2743,7 @@ stat(2) encoding differs from it once the minor reaches 256. Both helpers are in
 `bpf_base_func_proto` ahead of its `CAP_BPF` gate, and `cg_sockopt_func_proto`
 falls through to it (`kernel/bpf/helpers.c`, `kernel/bpf/cgroup.c`, v7.3).
 
-Ze's one socket policy, the ESP form reader's inbound ALLOW
+The socket policy of the ESP form reader, an inbound ALLOW
 (`espFormBypassInboundPolicy`), lets the complete path read the bare ESP copy
 that Ze's own inbound Child SA policy would refuse at `raw_rcv`. It covers that
 read and nothing else: the datagram the reader writes into `ze-espform` gets the
@@ -2747,7 +2751,9 @@ inbound policy check (see "Both ESP forms on one inbound state"). The policy
 carries `PriorityESPFormSocket` as a mark. The
 kernel copies a socket policy's priority (`copy_from_user_policy`, reached from
 `xfrm_compile_policy`) and never matches on it, so the read-back names that row
-`esp-form-socket` and any other `socket-override` (`socketPolicyRole`). A
+`esp-form-socket`. The IKE sockets (`ike-bypass`) and the OSPFv3 sockets that require
+IPsec (`ospf`) carry marks of their own, and any other row is `socket-override`
+(`socketPolicyRole`). A
 process that set its policy before the guard attached can copy the mark; doctor
 therefore counts every socket policy, not only the unmarked ones.
 

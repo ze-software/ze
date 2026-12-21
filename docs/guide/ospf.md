@@ -515,13 +515,26 @@ Each enabled interface with a usable Link ID (a Full neighbour on point-to-point
 
 An inter-AS TE link (RFC 5392) is a proxied advertisement with no OSPF adjacency on the link. Configure it with an `inter-as` sub-block; it originates an Opaque-type-6 LSA carrying the Remote AS Number (required) and at least one Remote ASBR ID (IPv4 sub-TLV 22 or IPv6 sub-TLV 24), omitting the Link ID sub-TLV (RFC 5392 §3.2.1). The `scope` selects the flooding scope per RFC 5392 §3.1.1: `area` (Type 10) or `as` (Type 11, AS-wide). A Type-11 inter-AS entry is held usable only while its originator is reachable (RFC 5250 §5).
 
-```
-traffic-engineering {
-    enable true
-    inter-as {
-        remote-as 65001
-        remote-asbr-ipv4 203.0.113.9
-        scope as        # Type 11 (AS-wide); "area" for Type 10
+```ze
+ospf {
+    router-id 10.0.0.1
+    opaque true
+    router-address 10.0.0.1
+    areas { area 0.0.0.0 { area-type normal; } }
+    interfaces {
+        interface eth0 {
+            area 0.0.0.0
+            network-type point-to-point
+            cost 10
+            traffic-engineering {
+                enable true
+                inter-as {
+                    remote-as 65001
+                    remote-asbr-ipv4 203.0.113.9
+                    scope as        # Type 11 (AS-wide); "area" for Type 10
+                }
+            }
+        }
     }
 }
 ```
@@ -774,11 +787,19 @@ Keys are organised as named chains for hitless rotation: a chain holds multiple 
 ## OSPFv3 IPsec (RFC 4552)
 
 OSPFv3 has no authentication field of its own, so an IPv6-family interface is protected by
-a manually keyed IPsec Security Association instead. The `ipsec` block installs one
-transport-mode kernel SA and three protocol-89 XFRM policies (out, in and forward) scoped
-to that interface. AH gives integrity only; ESP gives integrity, and confidentiality when
-an `encryption-algorithm` and `encryption-key` are set. This path is Linux-only, and it is
-mutually exclusive with a RFC 7166 authentication key chain on the same interface.
+manually keyed IPsec Security Associations (SAs) instead. AH gives integrity only; ESP
+gives integrity, and confidentiality when an `encryption-algorithm` and `encryption-key`
+are set. This path is Linux-only, and it is mutually exclusive with a RFC 7166
+authentication key chain on the same interface.
+
+One `ipsec` block puts these in the kernel. All SAs have the block's `spi` and `key`.
+
+| Entry | Number |
+|-------|--------|
+| Transport-mode SA | One each for `ff02::5`, `ff02::6` and the interface's own link-local address, and one for each neighbor |
+| XFRM policy for protocol 89 | Three, for out, in and forward, on that interface only |
+| Requirement on the OSPFv3 socket | One for each OSPFv3 address family on the interface. The kernel gives the socket only the packets that these SAs protect |
+<!-- source: internal/plugins/ospf/ipsec_install.go -- buildIPsecInterfaceSAs, onNeighborSeen, buildIPsecPolicies, installLocked -->
 
 ```ze-ospf-ipsec
 ospf {
@@ -803,10 +824,35 @@ ospf {
 }
 ```
 
-Each interface needs its own SPI: the kernel identifies the shared wildcard state by
-destination, SPI and protocol, so two interfaces sharing an SPI collide. `spi` is 256 or
+Give an interface its own `spi` to give it its own SA. Two interfaces with the same `spi`
+and `protocol` share one SA (RFC 4552 §8), so the rest of their `ipsec` blocks must be
+the same too, and Ze refuses the config when it is not. With a shared SA, a packet that
+somebody records on one link passes the IPsec check on the other link. Two interfaces that
+share an SA need `replay-window 0`, because one SA has one window and the neighbors on two
+links have sequence numbers of their own (RFC 4302 §2.5, RFC 4303 §2.2). The same holds for
+several neighbors on one link, which Ze cannot see in the config. Write the `ipsec` block
+under `address-family ipv6`: every other OSPFv3 address family on the interface uses it, and
+Ze refuses a block under one of them. `spi` is 256 or
 above, because RFC 4303 §2.1 reserves 0 to 255. The `key` length must match `algorithm`
 (sha1 40, sha256 64, sha384 96, sha512 128 hex characters).
+<!-- source: internal/plugins/ospf/config_ipsec.go -- validateSharedIPsec -->
+
+An `ipsec` block does not work on an XFRM interface (`interface xfrm`), because the kernel
+does not apply OSPFv3's IPsec there. OSPFv3 stays down on it until you remove the block.
+<!-- source: internal/plugins/ospf/ipsec_install.go -- refuseXFRMDevice -->
+
+OSPFv3 never runs without IPsec on an interface that has an `ipsec` block. Every OSPFv3
+packet that arrives there without it is dropped, multicast and unicast, in every OSPFv3
+address family on that interface. When Ze cannot install the protection, OSPFv3 stays down
+on that interface and the others run. `ze doctor` and the log then report
+`doctor-ospfv3-ipsec-interface-down` with the interface and the cause. Ze tries again
+every 30 seconds.
+
+A new `spi`, `key` or other `ipsec` value restarts OSPFv3 on that interface, so its
+adjacencies go down until the neighbors have the same values.
+<!-- source: internal/plugins/ospf/ipsec_install.go -- secure -->
+<!-- source: internal/plugins/ospf/ipsec_failure.go -- interfaceDown -->
+<!-- source: internal/plugins/ospf/instance.go -- reconcile -->
 
 `replay-window` is the anti-replay window in packets, for AH and ESP alike. RFC 4302
 §3.4.3 and RFC 4303 §3.4.3 require every implementation to support the anti-replay service
@@ -824,8 +870,25 @@ begins again at sequence 1, and a receiver holding a window from before the rest
 those packets until its own SA is reinstalled. Enable the window only where a peer restart
 is an event you handle, because recovery needs the receiving interface to bounce.
 
+The kernel drops a packet that fails these checks before OSPF sees it. When a neighbor
+does not come up, read `ze_ospfv3_ipsec_kernel_drops_total{interface,reason}`. The reason
+that rises tells you what to check:
+
+| `reason` | What to check |
+|----------|---------------|
+| `unprotected` | The neighbor sends OSPF without IPsec, or under another SA |
+| `no-sa` | The neighbor uses another `spi` or another `protocol` |
+| `auth-failed` | The neighbor uses another `key` or another algorithm |
+| `replayed` | `replay-window` is on, and the neighbor restarted or packets were repeated |
+| `sa-mismatch` | The neighbor sends something other than OSPF under this SA |
+| `no-policy` | The node blocks by default, and no IPsec policy covers the packet |
+
+Ze samples the counter every 15 seconds. The kernel keeps these numbers for the whole
+node, so the `interface` label is always empty and drops from IKE tunnels are included.
+
 <!-- source: internal/plugins/ospf/config_ipsec.go -- parseIPsec, validateIPsecInterface -->
-<!-- source: internal/plugins/ospf/ipsec_install.go -- buildIPsecSA, buildIPsecPolicies -->
+<!-- source: internal/plugins/ospf/ipsec_install.go -- buildIPsecSA, buildIPsecPolicies, sampleKernelDrops -->
+<!-- source: internal/plugins/ospf/ipsec_drops_linux.go -- xfrmDropReasons -->
 <!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- the ipsec container -->
 
 ## Operational Commands

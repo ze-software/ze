@@ -55,6 +55,41 @@ it finalizes the address-bound checksum on transmit.
   <!-- source: internal/plugins/ospf/v3/transport/panic_guard.go -- receivePanics, receiveEnded -->
   <!-- source: internal/plugins/ospf/v3/transport/backend_linux.go -- readLoop -->
   <!-- source: internal/plugins/ospf/v3/transport/transport.go -- rxLoop, linkDown -->
+- **A socket is secured before it is read.** `HandleLinkUp` opens the socket, runs the
+  callback `SetSecurer` registered, drops what the socket received so far, joins
+  `ff02::5`, and then starts the reader. An error keeps the interface closed for the
+  rescan. `InterfaceSource` and `InterfaceSocket` answer for the interface while the
+  callback runs. A close takes the socket away before the down callback runs, and one
+  lock orders a close and the open after it. RFC 4552 IPsec is the user
+  ([ospf-ext-16-ipsec-auth.md](ospf-ext-16-ipsec-auth.md)).
+  <!-- source: internal/plugins/ospf/v3/transport/transport.go -- SetSecurer, publish, InterfaceSocket, linkDown -->
+  <!-- source: internal/plugins/ospf/v3/transport/backend_linux.go -- Recv, DiscardQueued -->
+- **An interface that has a new link-local closes and opens again.** What secured the
+  interface named the address it had then, and a neighbor sends to the address that OSPFv3
+  sends from. At each address event and each rescan, `closeMoved` compares the address the
+  interface was secured with to the source it uses now, and then to the addresses of the
+  interface. The source can change while the old address is still there, when two
+  link-locals were in Duplicate Address Detection at the open. An interface that has no
+  usable link-local, or whose addresses cannot be read, keeps its socket. Every lookup uses
+  the interface's name in the configuration and not the kernel's name, because the
+  `os-name` selector can cross the two.
+  <!-- source: internal/plugins/ospf/v3/transport/transport.go -- closeMoved, moved, InterfaceSource -->
+  <!-- source: internal/plugins/ospf/v3/transport/backend_linux.go -- SourceGone, LinkLocalSource -->
+  <!-- test: internal/plugins/ospf/v3/transport/source_gone_linux_test.go -- TestOSPFv3SourceGone, TestOSPFv3SourceFollowsTheConfiguredName -->
+- **A received packet says when its socket closed.** The receive queue is one for all
+  interfaces and outlives each socket, so a packet can wait in it while its interface closes
+  and opens again with IPsec. `RawPacket.Closed` closes with the socket, and the engine drops
+  a packet for which `Stale` answers true.
+  <!-- source: internal/plugins/ospf/wire/rawpacket.go -- RawPacket, Stale -->
+  <!-- source: internal/plugins/ospf/panic_guard.go -- receivePackets -->
+- **A rescan logs a lasting failure once.** The first caller of an open gets its error. The
+  rescan tries again every 30 seconds and logs an error only when it is not the one of the
+  attempt before.
+  <!-- source: internal/plugins/ospf/v3/transport/transport.go -- RescanInterfaces, noteOpen -->
+- **No interface opens after `Close`.** An open that is in progress ends with the socket
+  closed and its protection taken off, so `Close` waits only for tasks that end.
+  <!-- source: internal/plugins/ospf/v3/transport/transport.go -- Close, wantedLocked -->
+  <!-- test: internal/plugins/ospf/v3/transport/secure_lifecycle_test.go -- TestOSPFv3TransportCloseDuringASecurer -->
 
 ## Traps
 

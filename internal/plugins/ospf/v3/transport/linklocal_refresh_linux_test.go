@@ -43,6 +43,7 @@ func TestLinkLocalSourceRefreshesWhileTentative(t *testing.T) {
 	)
 
 	li := &linuxInterface{
+		name:               "ospf0",
 		ifi:                &net.Interface{Index: 7, Name: "ens3"},
 		linkLocal:          netipMustParse(t, "fe80::1"),
 		linkLocalTentative: true,

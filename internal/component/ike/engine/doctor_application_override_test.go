@@ -51,8 +51,9 @@ func diagnosticCodes(diags []rpc.DoctorCheckDiagnostic) string {
 // SPD can be in.
 //
 // VALIDATES: AC-21 and AC-17: under deny a detached guard is an error and a socket
-// policy not attributable to Ze a warning; Ze's own ESP form policy and the bypass on
-// each IKE socket (both directions) are not reported;
+// policy not attributable to Ze a warning; Ze's own ESP form policy, the bypass on
+// each IKE socket (both directions) and the requirement on an OSPFv3 socket are not
+// reported;
 // under allow nothing about socket policies is reported.
 // PREVENTS: a guard detached behind the administrator's back going unreported, and a
 // warning the administrator already accepted by choosing allow.
@@ -61,6 +62,8 @@ func TestDoctorApplicationOverride(t *testing.T) {
 	zeOwn := dataplane.PolicyInfo{PerSocket: true, Dir: dataplane.SADirIn, Src: any4, Dst: any4, Role: dataplane.PolicyRoleESPFormSocket}
 	zeIKEIn := dataplane.PolicyInfo{PerSocket: true, Dir: dataplane.SADirIn, Src: any4, Dst: any4, Role: dataplane.PolicyRoleIKEBypass}
 	zeIKEOut := dataplane.PolicyInfo{PerSocket: true, Dir: dataplane.SADirOut, Src: any4, Dst: any4, Role: dataplane.PolicyRoleIKEBypass}
+	_, any6, _ := net.ParseCIDR("::/0")
+	zeOSPF := dataplane.PolicyInfo{PerSocket: true, Dir: dataplane.SADirIn, Src: any6, Dst: any6, Role: dataplane.PolicyRoleOSPF}
 	foreign := dataplane.PolicyInfo{PerSocket: true, Dir: dataplane.SADirOut, Src: any4, Dst: any4, Role: dataplane.PolicyRoleSocketOverride}
 	spdEntry := dataplane.PolicyInfo{Dir: dataplane.SADirOut, Src: any4, Dst: any4}
 	attached := dataplane.OverrideGuardState{Status: dataplane.OverrideGuardAttached}
@@ -78,6 +81,8 @@ func TestDoctorApplicationOverride(t *testing.T) {
 			&socketPolicyDP{policies: []dataplane.PolicyInfo{zeOwn, spdEntry}, state: attached}, ""},
 		{"deny, attached, Ze's own IKE socket bypass", ipsec.ApplicationOverrideDeny,
 			&socketPolicyDP{policies: []dataplane.PolicyInfo{zeOwn, zeIKEIn, zeIKEOut, spdEntry}, state: attached}, ""},
+		{"deny, attached, Ze's own OSPFv3 socket requirement", ipsec.ApplicationOverrideDeny,
+			&socketPolicyDP{policies: []dataplane.PolicyInfo{zeOSPF, spdEntry}, state: attached}, ""},
 		{"deny, attached, a foreign socket policy beside Ze's IKE bypass", ipsec.ApplicationOverrideDeny,
 			&socketPolicyDP{policies: []dataplane.PolicyInfo{zeIKEIn, foreign, zeIKEOut}, state: attached}, warn},
 		{"deny, attached, a foreign socket policy", ipsec.ApplicationOverrideDeny,

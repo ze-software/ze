@@ -14,7 +14,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 var (
@@ -92,6 +96,9 @@ func (c ipsecInterfaceConfig) encKeyBytes() []byte {
 // not validate: validateIPsecInterface (called with address-family context) owns range,
 // enum, hex-length, ESP-only-confidentiality, and RFC 7166 mutual-exclusion checks so a
 // v4-family block reports the family error rather than a hex error.
+//
+// Two ways to write one value give one result, because ipsecEqual compares blocks: the null
+// cipher is no encryption-algorithm, and the keys are in lower case.
 func parseIPsec(m map[string]any) *ipsecInterfaceConfig {
 	c := &ipsecInterfaceConfig{}
 	if v, ok := configNumber(m["spi"]); ok && v <= 0xFFFFFFFF {
@@ -99,9 +106,12 @@ func parseIPsec(m map[string]any) *ipsecInterfaceConfig {
 	}
 	c.Protocol = strings.ToLower(configString(m["protocol"]))
 	c.AuthAlgo = strings.ToLower(configString(m["algorithm"]))
-	c.AuthKey = configString(m["key"])
+	c.AuthKey = strings.ToLower(configString(m["key"]))
 	c.EncAlgo = strings.ToLower(configString(m["encryption-algorithm"]))
-	c.EncKey = configString(m["encryption-key"])
+	if c.EncAlgo == ipsecEncNull {
+		c.EncAlgo = ""
+	}
+	c.EncKey = strings.ToLower(configString(m["encryption-key"]))
 	if v, ok := configNumber(m["replay-window"]); ok {
 		c.ReplayWindow = v
 	}
@@ -199,8 +209,161 @@ func validateESPConfidentiality(ic interfaceConfig) error {
 	return nil
 }
 
-// ipsecEqual reports whether two IPsec blocks are identical, so a reconcile installs a
-// changed SPI/algorithm/key and leaves an unchanged one alone (spec-ospf-ext-16 AC-11).
+// validateSharedIPsec checks the ipsec blocks as the engines get them, after
+// shareInterfaceIPsec gave each family its own. An interface can be passive in the family
+// that has the block and active in another one.
+//
+// It refuses one SPI and protocol on two interfaces that cannot share an SA (sharedSAFault).
+func validateSharedIPsec(families []v6AFConfig) error {
+	var protected []interfaceConfig
+	used := make(map[uint32]bool)
+	for i := range families {
+		for _, ic := range families[i].cfg.activeInterfaces() {
+			if ic.IPsec == nil {
+				continue
+			}
+			if err := validateIPsecInterface(ic); err != nil {
+				return fmt.Errorf("address-family %s: %w", families[i].af, err)
+			}
+			protected = append(protected, ic)
+			used[ic.IPsec.SPI] = true
+		}
+	}
+	owners := make(map[ipsecSAIdentity]*interfaceConfig)
+	for i := range protected {
+		ic := &protected[i]
+		id := ipsecSAIdentity{spi: ic.IPsec.SPI, proto: ipsecProtoNumber(ic.IPsec.Protocol)}
+		owner, taken := owners[id]
+		if !taken {
+			owners[id] = ic
+			continue
+		}
+		fault, why := sharedSAFault(owner, ic)
+		if fault == "" {
+			continue
+		}
+		free := uint32(ipsecSPIMin)
+		for used[free] { // Ends: used holds one entry for each interface at most.
+			free++
+		}
+		var problem, fix textbuf.Buffer
+		problem.Str("OSPFv3 interfaces ").Str(owner.Name).Str(" and ").Str(ic.Name).
+			Str(" both use ipsec spi ").Uint32(ic.IPsec.SPI).Str(" with ").Str(ic.IPsec.Protocol).
+			Str(", and ").Str(fault)
+		fix.Str("set ospf address-family ipv6 interfaces interface ").Str(ic.Name).
+			Str(" ipsec spi ").Uint32(free)
+		return opererr.New(problem.String(), why, fix.String())
+	}
+	return nil
+}
+
+// sharedSAFault says what stops two interfaces with one SPI and protocol from sharing the
+// SA, and why that matters. Both answers are empty when nothing does, and for one interface
+// in two address families. Both interfaces need an SA to ff02::5 with the same identity, and
+// the kernel holds one, so the blocks have to be equal.
+//
+// RFC 4552 Section 8: "The user SHOULD be given the choice of sharing the same SA among
+// multiple interfaces or using a unique SA per interface."
+//
+// An SA has one replay window, and the neighbors on two links are two senders:
+//
+// RFC 4302 Section 2.5: "Thus, for a multi-sender SA, the anti-reply features of AH are not
+// available (see Sections 3.3.2 and 3.4.3)."
+// RFC 4303 Section 2.2: "Thus, for a multi-sender SA, the anti-replay features of ESP are
+// not available (see Sections 3.3.3 and 3.4.3.)"
+func sharedSAFault(owner, ic *interfaceConfig) (fault, why string) {
+	if !ipsecEqual(owner.IPsec, ic.IPsec) {
+		return "the rest of their ipsec blocks differs",
+			"interfaces with one SPI and protocol share one security association in the kernel, which has one key, one " +
+				"algorithm and one replay window; give both the same block, or one of them another SPI, on every router of that link"
+	}
+	if owner.Name == ic.Name {
+		return "", ""
+	}
+	if ic.IPsec.ReplayWindow == ipsecReplayWindowOff {
+		return "", ""
+	}
+	return "their replay-window is not 0",
+		"interfaces with one SPI and protocol share one security association in the kernel, and its one replay window " +
+			"drops the packets of the neighbor whose sequence number is lower; give one of them another SPI, on every " +
+			"router of that link, or set replay-window 0 on both"
+}
+
+// refuseFamilyIPsec refuses an ipsec block under an address family other than IPv6 unicast.
+// That family gives its block to the others on the interface (shareInterfaceIPsec), and a
+// second block could name another SA. unicast is nil when the family is not configured.
+//
+// RFC 5838 Section 4: "When multiple OSPFv3 instances use the same interface, they all MUST use the same Security Association (SA), since the SA selectors do not provide selection based on data in OSPFv3 Header fields (e.g., the Instance ID)."
+func refuseFamilyIPsec(extra *v6AFConfig, unicast *ospfConfig) error {
+	for i := range extra.cfg.Interfaces {
+		ic := &extra.cfg.Interfaces[i]
+		if ic.IPsec == nil {
+			continue
+		}
+		var problem, remove textbuf.Buffer
+		problem.Str("OSPFv3 interface ").Str(ic.Name).Str(" has an ipsec block under address-family ").Str(extra.af.String())
+		remove.Str("delete ospf address-family ").Str(extra.af.String()).Str(" interfaces interface ").Str(ic.Name).Str(" ipsec")
+		if hasIPsecOn(unicast, ic.Name) {
+			return opererr.New(problem.String(),
+				"an interface has one ipsec block, under address-family ipv6, and every address family on the interface uses "+
+					"that one (RFC 5838 Section 4)",
+				remove.String())
+		}
+		var why, move textbuf.Buffer
+		why.Str("an interface has one ipsec block, under address-family ipv6, and every address family on the interface uses " +
+			"that one (RFC 5838 Section 4); write it there, also when ipv6 itself does not run on the interface, and then remove " +
+			"this one with `").Str(remove.String()).Str("`")
+		move.Str("edit ospf address-family ipv6 interfaces interface ").Str(ic.Name).Str(" ipsec")
+		return opererr.New(problem.String(), why.String(), move.String())
+	}
+	return nil
+}
+
+// hasIPsecOn reports whether the family has an ipsec block on the interface. A family that
+// is not configured has none.
+func hasIPsecOn(family *ospfConfig, name string) bool {
+	if family == nil {
+		return false
+	}
+	return slices.ContainsFunc(family.Interfaces, func(ic interfaceConfig) bool {
+		return ic.Name == name && ic.IPsec != nil
+	})
+}
+
+// shareInterfaceIPsec gives every other OSPFv3 address family the ipsec block that the
+// IPv6-unicast family, the first and the only one that takes the block, has on the same
+// interface. Each family has its own socket there, and an unprotected packet MUST reach
+// none of them. The block holds for the interface, so a family that is disabled or passive
+// there still gives it to the others.
+//
+// RFC 5838 Section 4: "When multiple OSPFv3 instances use the same interface, they all MUST use the same Security Association (SA), since the SA selectors do not provide selection based on data in OSPFv3 Header fields (e.g., the Instance ID)."
+func shareInterfaceIPsec(families []v6AFConfig) []v6AFConfig {
+	if len(families) < 2 {
+		return families
+	}
+	blocks := make(map[string]*ipsecInterfaceConfig)
+	first := families[0].cfg.Interfaces
+	for i := range first {
+		if first[i].IPsec != nil {
+			blocks[first[i].Name] = first[i].IPsec
+		}
+	}
+	if len(blocks) == 0 {
+		return families
+	}
+	for i := 1; i < len(families); i++ {
+		interfaces := slices.Clone(families[i].cfg.Interfaces)
+		for j := range interfaces {
+			interfaces[j].IPsec = blocks[interfaces[j].Name]
+		}
+		families[i].cfg.Interfaces = interfaces
+	}
+	return families
+}
+
+// ipsecEqual reports whether two IPsec blocks are identical, so a reload reopens the
+// interface of a changed SPI/algorithm/key and leaves an unchanged one alone
+// (spec-ospf-ext-16 AC-11).
 func ipsecEqual(a, b *ipsecInterfaceConfig) bool {
 	if (a == nil) != (b == nil) {
 		return false

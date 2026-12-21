@@ -147,12 +147,17 @@ func socketPolicyDiagnostics(dp dataplane.Dataplane) []rpc.DoctorCheckDiagnostic
 		if !p.PerSocket {
 			continue
 		}
-		// Ze's own: the ESP form reader's policy and the bypass on each IKE socket
-		// (dataplane.BypassIKESocket). They are counted in total above all the same.
+		// Ze's own: the ESP form reader's policy, the bypass on each IKE socket
+		// (dataplane.BypassIKESocket), and the requirement on each OSPFv3 socket whose
+		// interface has IPsec (dataplane.RequireSocketIPsec). They are counted in total
+		// above all the same.
 		if p.Role == dataplane.PolicyRoleESPFormSocket {
 			continue
 		}
 		if p.Role == dataplane.PolicyRoleIKEBypass {
+			continue
+		}
+		if p.Role == dataplane.PolicyRoleOSPF {
 			continue
 		}
 		var tb textbuf.Buffer

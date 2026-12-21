@@ -30,6 +30,12 @@ const PriorityESPFormSocket = PriorityUnmatched - 2
 // ze_ike-gated transport package.
 const PriorityIKESocket = PriorityUnmatched - 3
 
+// PriorityOSPFSocket is the priority Ze writes into the per-socket policy of an OSPFv3
+// socket whose interface requires IPsec (RequireSocketIPsec, socket_require_linux.go).
+// It is a mark like the two above: the listing names the row ospf by it, and doctor does
+// not report it as an application override.
+const PriorityOSPFSocket = PriorityUnmatched - 4
+
 // ErrNoSocketPolicySPD is a backend's declaration that its SPD holds no per-socket
 // policies at all, so no application can override it and there is nothing to guard.
 // The VPP backend answers it: its SPD lives in VPP, not in the kernel's XFRM, and a

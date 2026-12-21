@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC4552-3-4",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc4552_wire_integration_linux_test.go::TestOSPFv3IPsecDiscardsWhatFailsItsChecks",
+    "unit-sha": "6b042072c17cd6af",
+    "claim-sha": "6e87ff0bd7512a33",
+    "route": "mutant",
+    "producer": "internal/component/ike/dataplane/socket_require_linux.go::RequireSocketIPsec",
+    "producer-sha": "76f4ef4dd8b383b8",
+    "break": "line 41: \"unix.SetsockoptString(int(fd), unix.IPPROTO_IPV6, unix.IPV6_XFRM_POLICY, value)\" -\u003e \"func() error { _, _ = fd, value; return nil }()\""
+  },
+  {
+    "rid": "RFC4552-3-4",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/rfc4552_wire_integration_linux_test.go::TestOSPFv3IPsecDiscardsWhatFailsItsChecks",
+    "unit-sha": "6b042072c17cd6af",
+    "claim-sha": "7d0f2f6d9f5fbd60",
+    "route": "mutant",
+    "producer": "internal/component/ike/dataplane/socket_require_linux.go::socketRequireTemplate",
+    "producer-sha": "77d893f5792f3678",
+    "break": "line 80: \"want.Proto\" -\u003e \"ProtoESP\""
+  }
+]

@@ -270,9 +270,10 @@ outbound SA share one key.";
                     leaf spi {
                         type uint32 { range "256..4294967295"; }
                         description "RFC 4552 section 7 gives the inbound SA and the outbound SA
-the same SPI, because a manually keyed group negotiates nothing. Give each protected
-interface its own SPI. The kernel identifies the state by the destination, the SPI and the
-protocol, so two interfaces that share an SPI collide.";
+the same SPI, because a manually keyed group negotiates nothing. Two interfaces with the
+same spi and protocol share one Security Association (RFC 4552 section 8), so Ze refuses
+them when the rest of their ipsec blocks differs, or when their replay-window is not 0. An
+interface with its own SPI has its own Security Association.";
                         ze:help "Security Parameters Index (RFC 4303 §2.1 reserves 0..255).";
                     }
                     leaf protocol {

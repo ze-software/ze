@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/net/ipv6"
@@ -141,6 +142,7 @@ func (b linuxBackend) OpenInterface(name string, recordDrop DropRecorder) (Inter
 		return nil, err
 	}
 	li := &linuxInterface{
+		name:               name,
 		conn:               conn,
 		pc:                 pc,
 		ifi:                resolved.ifi,
@@ -150,7 +152,6 @@ func (b linuxBackend) OpenInterface(name string, recordDrop DropRecorder) (Inter
 		stop:               make(chan struct{}),
 		recordDrop:         recordDrop,
 	}
-	go li.readLoop()
 	return li, nil
 }
 
@@ -191,6 +192,9 @@ func setupSocket(conn net.PacketConn, pc *ipv6.PacketConn, ifi *net.Interface) e
 }
 
 type linuxInterface struct {
+	// name is the interface's name in the configuration, which the iface resolver takes.
+	// The kernel device in ifi can have the configured name of another interface.
+	name       string
 	conn       net.PacketConn
 	pc         *ipv6.PacketConn
 	ifi        *net.Interface
@@ -199,6 +203,7 @@ type linuxInterface struct {
 	recordDrop DropRecorder
 	sendMu     sync.Mutex
 	closed     sync.Once
+	reader     sync.Once
 
 	// srcMu guards linkLocal and linkLocalTentative, which LinkLocalSource
 	// refreshes in place while the address is still in DAD.
@@ -207,8 +212,65 @@ type linuxInterface struct {
 	linkLocalTentative bool
 }
 
-func (li *linuxInterface) IfIndex() int           { return li.ifi.Index }
-func (li *linuxInterface) Recv() <-chan RawPacket { return li.recvCh }
+func (li *linuxInterface) IfIndex() int { return li.ifi.Index }
+
+// Recv returns the channel of received packets. The first call starts the socket reader,
+// which runs until Close, so nothing reads the socket before the transport secured it
+// (Transport.SetSecurer).
+func (li *linuxInterface) Recv() <-chan RawPacket {
+	li.reader.Do(func() { go li.readLoop() })
+	return li.recvCh
+}
+
+// queuedPacketsMax bounds DiscardQueued. A receive buffer holds a few hundred packets, so
+// a queue that outlasts this many reads fills faster than it empties.
+const queuedPacketsMax = 1 << 16
+
+// DiscardQueued drops every packet the socket holds. It MUST be called before Recv.
+func (li *linuxInterface) DiscardQueued() error {
+	raw, err := li.RawSocket()
+	if err != nil {
+		return err
+	}
+	var readErr error
+	if err := raw.Control(func(fd uintptr) { readErr = discardQueued(int(fd)) }); err != nil {
+		return fmt.Errorf("ospfv3/transport: reach the socket of %s: %w", li.ifi.Name, err)
+	}
+	if readErr != nil {
+		return fmt.Errorf("ospfv3/transport: discard early packets on %s: %w", li.ifi.Name, readErr)
+	}
+	return nil
+}
+
+func discardQueued(fd int) error {
+	var octet [1]byte // The kernel drops the rest of a packet that does not fit.
+	for range queuedPacketsMax {
+		_, _, err := unix.Recvfrom(fd, octet[:], unix.MSG_DONTWAIT)
+		if errors.Is(err, unix.EAGAIN) {
+			return nil
+		}
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, unix.EINTR) {
+			return err
+		}
+	}
+	return errors.New("packets arrive faster than they can be discarded")
+}
+
+// RawSocket gives access to the interface's kernel socket (Transport.InterfaceSocket).
+func (li *linuxInterface) RawSocket() (syscall.RawConn, error) {
+	conn, ok := li.conn.(*net.IPConn)
+	if !ok {
+		return nil, fmt.Errorf("ospfv3/transport: unexpected conn type %T", li.conn)
+	}
+	raw, err := conn.SyscallConn()
+	if err != nil {
+		return nil, fmt.Errorf("ospfv3/transport: syscall conn: %w", err)
+	}
+	return raw, nil
+}
 
 // LinkLocalSource returns the address to use as the packet source, re-resolving
 // it while the one captured at open is still tentative.
@@ -229,7 +291,7 @@ func (li *linuxInterface) LinkLocalSource() netip.Addr {
 	if !li.linkLocalTentative {
 		return li.linkLocal
 	}
-	addr, tentative, err := interfaceLinkLocal(li.ifi.Name)
+	addr, tentative, err := interfaceLinkLocal(li.name)
 	if err != nil || !addr.IsValid() {
 		// Keep what we have: an interface that briefly reports no address at all
 		// (a re-add, a transient resolver error) must not lose its source.
@@ -237,6 +299,33 @@ func (li *linuxInterface) LinkLocalSource() netip.Addr {
 	}
 	li.linkLocal, li.linkLocalTentative = addr, tentative
 	return addr
+}
+
+// SourceGone reports whether the interface has a usable link-local address, and source is
+// not on it any more (Transport.closeMoved). It answers false for an interface that has no
+// usable one now.
+func (li *linuxInterface) SourceGone(source netip.Addr) (bool, error) {
+	addrs, err := resolveIfaceAddresses(li.name)
+	if err != nil {
+		return false, fmt.Errorf("ospfv3/transport: read the addresses of %s: %w", li.name, err)
+	}
+	usable := false
+	for _, addr := range addrs {
+		if !addr.LinkLocal {
+			continue
+		}
+		ip, err := netip.ParseAddr(addr.Address)
+		if err != nil {
+			continue
+		}
+		if ip.WithZone("") == source {
+			return false, nil
+		}
+		if ip.Is6() && !addr.Tentative {
+			usable = true
+		}
+	}
+	return usable, nil
 }
 
 // JoinAllSPFRouters joins ff02::5 on the interface (RFC 5340 §2.9: all routers).

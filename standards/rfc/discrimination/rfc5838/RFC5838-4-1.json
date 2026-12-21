@@ -1,0 +1,35 @@
+[
+  {
+    "rid": "RFC5838-4-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc5838_ipsec_order_test.go::TestIPsecCoversEveryAddressFamilyOnTheInterface",
+    "unit-sha": "1a7859a1533d5da6",
+    "claim-sha": "8d30d053c57e89e5",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/config_ipsec.go::shareInterfaceIPsec",
+    "producer-sha": "8f660226b21d0d68",
+    "break": "line 357: \"interfaces[j].IPsec = blocks\" -\u003e \"_ = blocks\""
+  },
+  {
+    "rid": "RFC5838-4-1",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/rfc5838_ipsec_order_test.go::TestIPsecSecondSAForAnotherFamilyIsRefused",
+    "unit-sha": "6d1f11041aae297e",
+    "claim-sha": "f7ef040c70af9fbc",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/config_ipsec.go::refuseFamilyIPsec",
+    "producer-sha": "37563d0abb11be74",
+    "break": "line 300: \"ic.IPsec == nil\" -\u003e \"ic.IPsec == nil || hasIPsecOn(unicast, ic.Name)\""
+  },
+  {
+    "rid": "RFC5838-4-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc5838_ipsec_socket_integration_linux_test.go::TestOSPFv3InstancesOnOneInterfaceShareTheSA",
+    "unit-sha": "830282408b9c9210",
+    "claim-sha": "829e8c651b54460b",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/ipsec_shared.go::InstallSA",
+    "producer-sha": "fa01d55e21b77d19",
+    "break": "line 305: \"held.users++\" -\u003e \"_ = held\""
+  }
+]

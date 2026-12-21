@@ -91,6 +91,9 @@ func (e *engine) receivePackets(recv <-chan transport.RawPacket) (resume bool) {
 			if !ok {
 				return false
 			}
+			if rp.Stale() { // RFC 4552 Section 3
+				continue
+			}
 			current = rp
 			e.dispatch.dispatch(rp)
 		}

@@ -37,11 +37,13 @@ type v6EngineSet struct {
 	started bool
 	afGauge metrics.GaugeVec
 	state   stateClient
+	ipsec   *sharedIPsecDataplane
 }
 
 // newV6EngineSet builds an empty set and registers the ze_ospf_af_instances gauge.
 func newV6EngineSet() *v6EngineSet {
 	m := &v6EngineSet{
+		ipsec:   newSharedIPsecDataplane(defaultDataplaneSource),
 		engines: make(map[addressFamily]*engine),
 		afGauge: metrics.NopRegistry{}.GaugeVec("", "", nil),
 	}
@@ -73,15 +75,18 @@ func (m *v6EngineSet) spawn(af addressFamily) *engine {
 	if eb := getEventBus(); eb != nil {
 		e.setEventSink(newEventSink(eb))
 	}
-	// RFC 4552 (spec-ospf-ext-16): attach this AF engine's kernel IPsec installer. It reads
-	// the interface link-local + ifindex from THIS engine's v3 transport and is driven by the
-	// engine's OnInterfaceUp/OnInterfaceDown hooks, so the kernel policy+SA exist before the
-	// first Hello. Per-engine wiring matches the v6set model (each AF has its own transport);
-	// only interfaces that actually configure `ipsec` (the IPv6 default family) install
-	// anything, and the ze_ospfv3_ipsec_* series are registration-idempotent so sharing the
-	// registry across AF engines is safe.
+	// RFC 4552 (spec-ospf-ext-16): attach this AF engine's kernel IPsec installer. Each AF
+	// has its own transport, so each has its own OSPF socket on an interface, and its own
+	// installer to protect that socket before the engine reads it. The kernel entries are
+	// one set for all of them (RFC 5838 Section 4), which m.ipsec counts. The
+	// ze_ospfv3_ipsec_* series are registration-idempotent, so sharing the registry across
+	// AF engines is safe.
 	ipsecInstaller := newIPsecInstaller(getMetricsRegistry(), logger())
+	ipsecInstaller.dpSource = m.ipsec.open
+	ipsecInstaller.reqIDs = m.ipsec
+	ipsecInstaller.xfrmDevice = ipsecXFRMDevice
 	ipsecInstaller.setTransportSource(v6transport.InterfaceSource)
+	ipsecInstaller.setSocketProtector(transportSocketProtector(v6transport))
 	e.installIPsecHooks(ipsecInstaller)
 	return e
 }

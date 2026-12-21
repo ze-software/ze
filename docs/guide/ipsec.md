@@ -69,14 +69,14 @@ IPsec is configured under `vpn { ipsec { } }`. Named `ike-group` and `esp-group`
 IPsec programs Linux kernel XFRM states and policies only. Under `interface backend vpp`, any configuration holding `vpn ipsec` is refused at `ze config validate`, commit, reload, and daemon start (and reported by `ze doctor` under `doctor-dataplane-mismatch`), naming `vpn ipsec` with the fix `set interface backend kernel`. See [Features by Data Plane](dataplane-features.md).
 <!-- source: internal/component/config/dataplane_verdict.go -- evaluateDataPlaneVerdict -->
 
-```text
+```ze-security-x509
 pki {
     ca my-ca {
-        certificate "-----BEGIN CERTIFICATE-----...";
+        certificate "<ca-certificate-der-base64>";
     }
     certificate my-cert {
-        certificate "-----BEGIN CERTIFICATE-----...";
-        private-key "<PEM or base64-DER>";
+        certificate "<device-certificate-der-base64>";
+        private-key "<device-private-key>";
     }
 }
 
@@ -124,7 +124,7 @@ vpn {
 
 Traffic selectors constrain which protected networks a peer negotiates.
 Route-based forwarding also needs a route through the bound XFRM interface.
-The generated [configuration reference](https://ze-software.net/reference/configuration/#xfrm-interfaces)
+The generated [configuration reference](https://ze-software.net/release/master/reference/configuration/#interface/xfrm)
 documents the XFRM interface leaves.
 <!-- source: demos/terminal/topics/ipsec/3-peer.conf -- protected traffic selectors -->
 <!-- source: demos/terminal/topics/ipsec/4-xfrm.conf -- XFRM interface and protected route -->
@@ -308,7 +308,7 @@ whichever order the two complete, so one tunnel remains.
 <!-- source: internal/component/ike/engine/responder.go -- finishResponderEstablish -->
 
 
-```text
+```ze-security-psk
 vpn {
     ipsec {
         interface eth0;
@@ -526,7 +526,7 @@ certificate with no extendedKeyUsage, or add id-kp-ipsecIKE to it. With
 openssl, put this line in the extension file given to `openssl x509 -req
 -extfile` or `openssl ca -extfile`:
 
-```
+```text
 extendedKeyUsage = 1.3.6.1.5.5.7.3.17
 ```
 
@@ -537,15 +537,37 @@ ocspSigning and msSmartcardLogon only. Issue that certificate with openssl, or w
 strongSwan and no `--flag`, which writes no extendedKeyUsage.
 <!-- source: internal/component/ike/engine/cert_payload.go -- getRemoteCert -->
 
+Ze also holds the CAs on the peer's chain to these rules of RFC 5280:
+
+| On the peer's chain | Refused when |
+|---------------------|--------------|
+| A CA certificate with a keyUsage extension | it does not set keyCertSign, or, for a CA with a `crl`, cRLSign. An extension that sets no bit is refused too |
+| A CA that constrains mail addresses | a certificate below it has a mail address the CA does not allow, in its subject or in its subject alternative name |
+| A CA that constrains URIs | a certificate below it has a URI on a host the CA does not allow, or a URI whose host is an IP address or a single label, such as `https://router/` |
+
+For mail addresses and URIs, a permitted name of `example.net` covers that host
+alone. To permit the hosts below it, the CA certificate needs `.example.net`.
+
+A CA with no keyUsage extension and no name constraints is not affected. The
+refusal names the certificate, the CA and what to reissue. The same rules apply
+to EAP-TLS and to the certificates in the `pki` block, so a commit refuses a
+`pki certificate` whose own chain breaks one. It also refuses a `pki ca` whose
+keyUsage extension sets no bit.
+<!-- source: internal/core/certpath/certpath.go -- Conforming, CheckCRLIssuer, coversHost -->
+<!-- source: internal/component/pki/config.go -- parseCACert -->
+
 ### Revoking a peer certificate
 
 Ze checks a certificate peer against the revocation lists in the PKI store. To
 revoke a peer certificate, add the list its CA published to the `crl` of the
 `pki ca` entry that holds that CA:
 
-```
+```ze-security-crl
 pki {
-    ca corp-root { certificate "<pem>"; crl "<pem>"; }
+    ca corp-root {
+        certificate "<ca-certificate-der-base64>";
+        crl "<ca-crl-der-base64>";
+    }
 }
 ```
 
@@ -580,10 +602,16 @@ needs. Ze does not fetch them from the Authority Information Access URL, so
 that SHOULD is not met; this list is the pre-configuration the same section
 names for a server that cannot retrieve them.
 
-```
+```ze-security-responder
 pki {
-    ca corp-root { certificate "<pem>"; crl "<pem>"; }
-    ca corp-sub  { certificate "<pem>"; crl "<pem>"; }
+    ca corp-root {
+        certificate "<ca-certificate-der-base64>";
+        crl "<ca-crl-der-base64>";
+    }
+    ca corp-sub {
+        certificate "<intermediate-certificate-der-base64>";
+        crl "<intermediate-crl-der-base64>";
+    }
 }
 vpn ipsec site-to-site peer branch {
     connection-type respond
@@ -649,8 +677,8 @@ authority authenticates as any peer.
 
 A subject alternative name binds. The subject common name binds only when the
 certificate carries no alternative name extension at all. The two fields do not
-carry the same attestation: X.509 name constraints reach the alternative names
-and never the subject distinguished name. An authority that permits only
+carry the same attestation: X.509 name constraints on a `dNSName` reach the
+alternative names and never the subject common name. An authority that permits only
 `dNSName .branch.example.com` leaves the common name free, so a common name read
 after a present alternative name would defeat that constraint.
 
@@ -817,7 +845,7 @@ Commit refuses `*` beside any other entry so no rule becomes dead configuration.
 An EAP-TLS initiator peer verifies the authenticator certificate under RFC 2818 Section 3.1.
 Set `server-identity` to an exact IP address, DNS hostname, or `user@realm` NAI without wildcards.
 
-```
+```ze-security-initiator
 vpn ipsec site-to-site peer hq {
     connection-type initiate
     remote-address 198.51.100.1
@@ -1053,11 +1081,11 @@ leaf-list. Each value is an `X509 CRL` PEM document or base64-encoded DER, and o
 hold several, which is what a segmented CRL or a rollover needs. A list this CA did not
 sign is refused at commit, because it cannot answer for the certificates this CA issued.
 
-```text
+```ze-security-crl
 pki {
     ca my-ca {
-        certificate "-----BEGIN CERTIFICATE-----...";
-        crl "-----BEGIN X509 CRL-----...";
+        certificate "<ca-certificate-der-base64>";
+        crl "<ca-crl-der-base64>";
     }
 }
 ```
@@ -1091,15 +1119,19 @@ list refuses the same peers a missing one does.
 ## EAP-TLS 1.3 staples the OCSP response you give it
 
 RFC 9190 Section 5.4 says that "EAP-TLS servers supporting TLS 1.3 MUST implement
-Certificate Status Requests (OCSP stapling)". Ze answers one with the response configured on
-the certificate it presents, in an `ocsp-response` leaf beside that certificate:
+Certificate Status Requests (OCSP stapling)". Ze answers with the response in the
+`ocsp-response` leaf beside the certificate it presents. Include the issuing CA
+so Ze can verify the server certificate at commit.
 
-```text
+```ze-security-ocsp
 pki {
+    ca my-ca {
+        certificate "<ca-certificate-der-base64>";
+    }
     certificate vpn-server {
-        certificate "-----BEGIN CERTIFICATE-----...";
-        ocsp-response "MIIBxAoBAKCB...";
-        private-key "...";
+        certificate "<device-certificate-der-base64>";
+        ocsp-response "<ocsp-response-der-base64>";
+        private-key "<device-private-key>";
     }
 }
 ```
@@ -1325,7 +1357,7 @@ By default Ze does both:
 
 To turn both off for a peer:
 
-```
+```ze-security-peer-set
 set vpn ipsec site-to-site peer branch icmp-error-check false
 ```
 
@@ -1379,7 +1411,7 @@ no `vpn ipsec policy` entry applies.
 
 The refusal names the peer and the entry, and one of these fixes it:
 
-```
+```ze-security-peer-set
 set vpn ipsec site-to-site peer branch icmp-error-check false
 set vpn ipsec unmatched discard
 ```
@@ -1415,7 +1447,7 @@ RFC 4301 Section 8.1 makes the DF treatment of each tunnel-mode SA
 configurable: "set, clear, copy from inner header". `df-bit` under a peer is
 that setting, for the IPv4 tunnel header the peer's outbound Child SAs build.
 
-```
+```ze-security-df
 vpn {
     ipsec {
         site-to-site {
@@ -2148,11 +2180,21 @@ set vpn ipsec application-override deny
 
 A box with no `vpn ipsec` block attaches nothing: it has no SPD to protect.
 
-Ze's own exception is the ESP form reader's inbound socket policy (see "Both
-ESP wire forms"): it is the IPsec implementation's receive path, not an
-application, and the listing names it `esp-form-socket`. The program recognises
-Ze by its process id inside Ze's own PID namespace, so the exception holds when
-Ze runs in a container.
+Ze sets a socket policy on three kinds of socket of its own, and the program lets
+Ze do so. `show vpn ipsec dataplane policy` names each by its role:
+
+| Role | Socket | What the policy does |
+|---|---|---|
+| `esp-form-socket` | The ESP form reader (see "Both ESP wire forms") | Lets the reader receive the ESP packets it hands back to IPsec |
+| `ike-bypass` | The IKE sockets | Keeps IKE outside the IPsec policy, so it can negotiate the SAs |
+| `ospf` | The OSPFv3 socket of an interface with an `ipsec` block (see the [OSPF guide](ospf.md#ospfv3-ipsec-rfc-4552)) | Refuses every packet that IPsec did not protect. It exempts nothing |
+
+The program recognises Ze by its process id inside Ze's own PID namespace, so
+this holds when Ze runs in a container. It does not hold for OSPF run as a
+separate process: OSPFv3 then stays down on an interface with an `ipsec` block
+while the value is `deny`.
+<!-- source: internal/component/ike/dataplane/policy_role.go -- socketPolicyRole -->
+<!-- source: internal/component/ike/dataplane/override_guard_linux.go -- overrideGuardInstructions -->
 
 `deny` needs `CAP_BPF` and `CAP_NET_ADMIN`, a cgroup2 mount (Ze finds it in
 `/proc/self/mountinfo`; gokrazy's init and systemd both mount it at
@@ -2207,7 +2249,8 @@ What the guard cannot do, and what `ze doctor` reports instead:
 | A process holding `CAP_SYS_ADMIN` or `CAP_BPF` can detach the program | It is an ordinary cgroup link | `doctor-ipsec-override-guard`, an error when the guard is not attached under `deny` |
 
 `show vpn ipsec dataplane policy` lists every socket policy with SPD `socket`,
-its direction, and role `esp-form-socket` or `socket-override`.
+its direction, and its role: `esp-form-socket`, `ike-bypass` or `ospf` for Ze's own, and
+`socket-override` for any other.
 
 <!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- application-override -->
 <!-- source: internal/component/ike/dataplane/override_guard_linux.go -- attach, overrideGuardInstructions, currentPIDNamespace -->
@@ -2427,7 +2470,7 @@ site's table, and its fix depends on that:
   nft rule there would be gone after the next one. The fix is three lines to
   paste into `ze config edit`, here for table `wan` and chain `input`:
 
-  ```
+  ```console
   set firewall table wan chain input term accept-esp when protocol esp
   set firewall table wan chain input term accept-esp then accept
   commit now
@@ -2839,7 +2882,7 @@ encapsulates when it detected a NAT.
 A peer's `traffic-selector` list states which traffic its Child SAs carry. It is also the
 policy RFC 7296 Section 2.9 narrows a peer's proposal against.
 
-```
+```ze-security-selectors
 vpn { ipsec { site-to-site { peer branch-1 {
     traffic-selector 1 {
         protocol 6
@@ -2860,7 +2903,7 @@ Both `local prefix` and `remote prefix` use `policy:address-member`, so one
 entry can reference static CIDR `policy address-group` definitions instead of
 repeating one entry per subnet:
 
-```text
+```ze-security-selectors
 policy {
     address-group sites {
         cidr [ 10.2.0.0/24 ];
@@ -2969,7 +3012,7 @@ A route-based peer that carries both families writes one entry for each family. 
 with no list proposes the wildcard of its outer family alone, so a peer reached over IPv4
 would never propose IPv6.
 
-```
+```ze-security-vti
 interface {
     xfrm vti0 {
         if-id 7;
@@ -3079,7 +3122,7 @@ rather than install a guess.
 notification of RFC 7296 Section 1.3.1. Tunnel mode is the default, and it is the RFC's own
 default.
 
-```
+```ze-security-transport
 vpn { ipsec { site-to-site { peer host-1 {
     mode transport
     transport-required true
@@ -3193,7 +3236,7 @@ Health monitoring reports certificate expiry as a warning at 30 days and an erro
 
 ## XFRM interfaces
 
-XFRM interfaces provide route-based IPsec. Traffic routed through the XFRM interface is encrypted, and incoming traffic is decrypted before it appears on the interface. The generated [configuration reference](https://ze-software.net/reference/configuration/#xfrm-interfaces) documents the interface surface.
+XFRM interfaces provide route-based IPsec. Traffic routed through the XFRM interface is encrypted, and incoming traffic is decrypted before it appears on the interface. The generated [configuration reference](https://ze-software.net/release/master/reference/configuration/#interface/xfrm) documents the interface settings.
 
 ## Reading the kernel dataplane
 
@@ -3475,9 +3518,9 @@ boundaries; neither is a claim that every IKE extension is implemented.
 
 ## See also
 
-- The generated [configuration reference](https://ze-software.net/reference/configuration/#ipsec-vpn) covers every IPsec and XFRM configuration leaf.
+- The configuration reference lists the [IPsec settings](https://ze-software.net/release/master/reference/configuration/#vpn/ipsec) and [XFRM interface settings](https://ze-software.net/release/master/reference/configuration/#interface/xfrm).
 - [Monitoring](monitoring.md) covers the health registry and operational visibility.
-- [Feature inventory](https://ze-software.net/reference/feature-status/) shows the maturity of each IKE and IPsec capability.
+- [Feature inventory](https://ze-software.net/release/master/reference/feature-status/) shows the maturity of each IKE and IPsec capability.
 
 <!-- source: internal/component/ike/engine/fsm.go -- IKE exchange state machine -->
 <!-- source: internal/component/ike/engine/responder.go -- responder role -->

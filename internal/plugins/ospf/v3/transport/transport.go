@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/iface"
@@ -111,6 +112,22 @@ type ifaceState struct {
 	name   string
 	handle InterfaceHandle
 	stop   chan struct{}
+	// source is the link-local the interface was secured with. The handle's own can change
+	// later, while the kernel checks an address for a duplicate (moved).
+	source netip.Addr
+}
+
+// moved reports whether the interface uses, or has to use, another link-local than the one
+// it was secured with. The handle changes its own source while the kernel still checks the
+// first one for a duplicate, and both addresses can then be on the interface.
+func (st *ifaceState) moved() (bool, error) {
+	if st.handle.LinkLocalSource() != st.source {
+		return true, nil
+	}
+	if watcher, ok := st.handle.(sourceWatcher); ok {
+		return watcher.SourceGone(st.source)
+	}
+	return false, nil
 }
 
 // Transport is the OSPFv3 raw IPv6 transport orchestrator.
@@ -124,7 +141,21 @@ type Transport struct {
 	deliver chan RawPacket
 	onDown  func(ifindex int, name string)
 	onUp    func(ifindex int, name string)
+	secure  func(ifindex int, name string) error
 	signer  func(name string, payload []byte) []byte
+
+	// lifecycle is held while an opened socket is secured and published, and while an
+	// interface is closed, so a close and the open that follows it never overlap. It is
+	// taken before mu and never under it. opening is the interface being secured, and mu
+	// guards it.
+	lifecycle sync.Mutex
+	opening   *ifaceState
+	// closed is set by Close. No interface opens after it, so Close waits only for tasks it
+	// stopped itself.
+	closed bool
+	// openFailures holds why each interface did not open the last time, so a rescan logs a
+	// lasting failure once.
+	openFailures map[string]string
 
 	subscribe   func(name string) (<-chan iface.LinkEvent, func())
 	ifaceSubs   map[string]func()
@@ -139,13 +170,14 @@ type Transport struct {
 // pass a fake. Nil backend is allowed for tests that exercise pure helpers only.
 func New(backend Backend) *Transport {
 	return &Transport{
-		backend:    backend,
-		enabled:    make(map[string]types.InstanceID),
-		interfaces: make(map[string]*ifaceState),
-		ifaceSubs:  make(map[string]func()),
-		subscribe:  iface.Subscribe,
-		deliver:    make(chan RawPacket, 256),
-		metrics:    nopTransportMetrics(),
+		backend:      backend,
+		enabled:      make(map[string]types.InstanceID),
+		interfaces:   make(map[string]*ifaceState),
+		openFailures: make(map[string]string),
+		ifaceSubs:    make(map[string]func()),
+		subscribe:    iface.Subscribe,
+		deliver:      make(chan RawPacket, 256),
+		metrics:      nopTransportMetrics(),
 	}
 }
 
@@ -218,6 +250,17 @@ func (t *Transport) OnInterfaceUp(fn func(ifindex int, name string)) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.onUp = fn
+}
+
+// SetSecurer registers what protects an interface before OSPFv3 uses it. fn runs when the
+// socket exists, has joined no group and is read by nothing. InterfaceSource and
+// InterfaceSocket answer for the interface while fn runs. An error closes the socket and
+// keeps the interface down, and the rescan tries again. The OnInterfaceDown callback
+// undoes what fn did. The caller MUST set fn before the first interface opens.
+func (t *Transport) SetSecurer(fn func(ifindex int, name string) error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.secure = fn
 }
 
 // Receive returns the channel of received OSPFv3 datagrams.
@@ -302,7 +345,9 @@ func (t *Transport) subscribeIface(name string) {
 			} else {
 				// Link-up and addr-added both retry the open; HandleLinkUp is
 				// idempotent, so an addr-added after a pending open (IPv6 DAD) now
-				// completes it.
+				// completes it. An address event can also mean that the open socket's
+				// address is gone.
+				t.closeMoved(ev.Name)
 				err = t.HandleLinkUp(ev.Name)
 			}
 			if err != nil {
@@ -312,37 +357,99 @@ func (t *Transport) subscribeIface(name string) {
 	})
 }
 
-// RescanInterfaces re-attempts an open for every enabled-but-not-open interface.
+// RescanInterfaces re-attempts an open for every enabled-but-not-open interface, and opens
+// an interface again whose socket has an address the interface no longer has.
 // This backstops a pending open whose link-local source was not yet ready at
 // link-up (IPv6 DAD).
+//
+// The caller of the first open got its error, so a rescan logs a failure only when it is
+// not the one of the attempt before.
 func (t *Transport) RescanInterfaces() {
 	t.mu.Lock()
-	pending := make([]string, 0, len(t.enabled))
+	names := make([]string, 0, len(t.enabled))
 	for name := range t.enabled {
-		if _, open := t.interfaces[name]; !open {
-			pending = append(pending, name)
-		}
+		names = append(names, name)
 	}
 	t.mu.Unlock()
-	for _, name := range pending {
-		if err := t.HandleLinkUp(name); err != nil {
+	for _, name := range names {
+		t.closeMoved(name)
+		known := t.openFailure(name)
+		err := t.HandleLinkUp(name)
+		if err == nil {
+			continue
+		}
+		if err.Error() != known {
 			logger().Warn("ospfv3/transport: rescan open interface", "interface", name, "err", err)
 		}
 	}
 }
 
-// HandleLinkUp opens the per-interface socket, joins ff02::5, and starts the RX
-// loop. A backend error (including ErrNoLinkLocal while the link-local source is
-// still tentative) leaves the interface enabled-but-not-open for the rescan to
-// retry.
+func (t *Transport) openFailure(name string) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.openFailures[name]
+}
+
+// noteOpen keeps how an attempt to open an interface ended.
+func (t *Transport) noteOpen(name string, err error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.openFailures, name)
+	if err != nil {
+		t.openFailures[name] = err.Error()
+	}
+}
+
+// sourceWatcher is the optional capability of an InterfaceHandle to tell that the
+// interface no longer has the address source. A test backend without it keeps its address.
+type sourceWatcher interface {
+	SourceGone(source netip.Addr) (bool, error)
+}
+
+// closeMoved closes an open interface that has another link-local than the one it was
+// secured with. A neighbor sends to the new address, and what secured the interface
+// (SetSecurer) named the old one. The caller opens it again. An interface whose addresses
+// cannot be read keeps its socket.
+func (t *Transport) closeMoved(name string) {
+	t.mu.Lock()
+	st, open := t.interfaces[name]
+	t.mu.Unlock()
+	if !open {
+		return
+	}
+	moved, err := st.moved()
+	if err != nil {
+		logger().Warn("ospfv3/transport: cannot tell whether the interface has a new link-local address, so OSPFv3 keeps its socket",
+			"code", codeDoctorOSPFv3RawSocket, "interface", name, "err", err)
+		return
+	}
+	if !moved {
+		return
+	}
+	logger().Info("ospfv3/transport: the interface has a new link-local address, so OSPFv3 opens it again", "interface", name)
+	if err := t.linkDown(name, st); err != nil {
+		logger().Warn("ospfv3/transport: close an interface whose link-local changed",
+			"code", codeDoctorOSPFv3RawSocket, "interface", name, "err", err)
+	}
+}
+
+// HandleLinkUp opens the per-interface socket, secures it (SetSecurer), joins ff02::5,
+// and starts the RX loop. A backend error (including ErrNoLinkLocal while the link-local
+// source is still tentative) or a refusal to secure leaves the interface
+// enabled-but-not-open for the rescan to retry.
 func (t *Transport) HandleLinkUp(name string) error {
 	t.mu.Lock()
-	_, enabled := t.enabled[name]
-	_, open := t.interfaces[name]
+	wanted := t.wantedLocked(name)
 	t.mu.Unlock()
-	if !enabled || open {
+	if !wanted {
 		return nil
 	}
+	err := t.open(name)
+	t.noteOpen(name, err)
+	return err
+}
+
+func (t *Transport) open(name string) error {
 	if t.backend == nil {
 		return ErrNoBackend
 	}
@@ -350,49 +457,124 @@ func (t *Transport) HandleLinkUp(name string) error {
 	if err != nil {
 		return err
 	}
-	// NOTE (RFC 4552 residual startup gap, spec-ospf-ext-16 FIX-3): the socket is
-	// opened and joins ff02::5 here, but the inbound IPsec require-policy is installed
-	// later, in the onUp callback below (engine.onInterfaceUp -> ipsecInstaller). Until
-	// that policy exists, the kernel has no reason to drop unprotected inbound OSPF, so
-	// a neighbor's unprotected Hello arriving in this brief window could be delivered.
-	// The outbound path is safe (onUp installs the SA/policy before the interface FSM
-	// sends the first Hello). Closing the inbound window requires installing the inbound
-	// policy before the group join, which means splitting the single onUp callback into
-	// a pre-join "secure" hook and a post-open "start FSM" hook across the shared engine
-	// Transport seam (the v4 engine has no IPsec) -- deferred as a larger refactor.
-	if err := handle.JoinAllSPFRouters(); err != nil {
-		if cerr := handle.Close(); cerr != nil {
-			logger().Warn("ospfv3/transport: close after join failure", "interface", name, "err", cerr)
-		}
+	st := &ifaceState{name: name, handle: handle, stop: make(chan struct{}), source: handle.LinkLocalSource()}
+	published, err := t.publish(st)
+	if err != nil {
 		return err
 	}
-
-	st := &ifaceState{name: name, handle: handle, stop: make(chan struct{})}
-	t.mu.Lock()
-	if _, stillEnabled := t.enabled[name]; !stillEnabled {
-		t.mu.Unlock()
-		if cerr := handle.Close(); cerr != nil {
-			logger().Warn("ospfv3/transport: close disabled interface", "interface", name, "err", cerr)
-		}
+	if !published {
 		return nil
 	}
-	if _, dup := t.interfaces[name]; dup {
-		t.mu.Unlock()
-		if cerr := handle.Close(); cerr != nil {
-			logger().Warn("ospfv3/transport: close duplicate interface", "interface", name, "err", cerr)
-		}
-		return nil
-	}
-	t.interfaces[name] = st
-	t.metrics.socketsOpen.Set(float64(len(t.interfaces) * socketsPerInterface))
-	onUp := t.onUp
-	t.mu.Unlock()
 
 	t.wg.Go(func() { t.rxLoop(st) })
+	t.mu.Lock()
+	onUp := t.onUp
+	t.mu.Unlock()
 	if onUp != nil {
 		onUp(handle.IfIndex(), name)
 	}
 	return nil
+}
+
+// publish secures st and makes it the open state of its interface. It answers false when
+// the interface was disabled, or opened by another caller, while the backend opened st.
+// It closes the handle in every case but success.
+func (t *Transport) publish(st *ifaceState) (bool, error) {
+	t.lifecycle.Lock()
+	defer t.lifecycle.Unlock()
+
+	t.mu.Lock()
+	secure, onDown := t.secure, t.onDown
+	wanted := t.wantedLocked(st.name)
+	if wanted {
+		t.opening = st
+	}
+	t.mu.Unlock()
+	if !wanted {
+		t.closeUnpublished(st)
+		return false, nil
+	}
+
+	if secure != nil {
+		if err := secure(st.handle.IfIndex(), st.name); err != nil {
+			t.endOpening()
+			t.closeUnpublished(st)
+			return false, err
+		}
+	}
+	err := joinSecured(st)
+	if err == nil && t.publishSecured(st) {
+		return true, nil
+	}
+	t.endOpening()
+	// The interface is secured and OSPFv3 will not use it. The socket closes first, and
+	// then the down callback takes the protection off.
+	t.closeUnpublished(st)
+	if secure != nil && onDown != nil {
+		onDown(st.handle.IfIndex(), st.name)
+	}
+	return false, err
+}
+
+// wantedLocked reports whether the interface is enabled and not open, on a transport that
+// is not closed. The caller holds t.mu.
+func (t *Transport) wantedLocked(name string) bool {
+	if t.closed {
+		return false
+	}
+	if _, enabled := t.enabled[name]; !enabled {
+		return false
+	}
+	_, open := t.interfaces[name]
+	return !open
+}
+
+// publishSecured makes st the open state of its interface, unless the interface was
+// disabled while st was secured. The caller holds t.lifecycle.
+func (t *Transport) publishSecured(st *ifaceState) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.wantedLocked(st.name) {
+		return false
+	}
+	t.opening = nil
+	t.interfaces[st.name] = st
+	t.metrics.socketsOpen.Set(float64(len(t.interfaces) * socketsPerInterface))
+	return true
+}
+
+func (t *Transport) endOpening() {
+	t.mu.Lock()
+	t.opening = nil
+	t.mu.Unlock()
+}
+
+func (t *Transport) closeUnpublished(st *ifaceState) {
+	if err := st.handle.Close(); err != nil {
+		logger().Warn("ospfv3/transport: close an interface that did not open",
+			"code", codeDoctorOSPFv3RawSocket, "interface", st.name, "err", err)
+	}
+}
+
+// queueDiscarder is the optional capability of an InterfaceHandle to drop what its socket
+// received so far. A test backend without a socket does not have it.
+type queueDiscarder interface {
+	DiscardQueued() error
+}
+
+// joinSecured starts the reception of a secured socket. The socket received from the
+// moment the backend created it, so a packet it holds now can have come in before the
+// interface was secured, and is dropped unread.
+//
+// RFC 4552 Section 3: "OSPFv3 packets that are not protected with AH or ESP MUST be
+// silently discarded."
+func joinSecured(st *ifaceState) error {
+	if queue, ok := st.handle.(queueDiscarder); ok {
+		if err := queue.DiscardQueued(); err != nil {
+			return err
+		}
+	}
+	return st.handle.JoinAllSPFRouters()
 }
 
 // HandleLinkDown stops RX, leaves groups (via Close), closes the socket, and
@@ -403,8 +585,12 @@ func (t *Transport) HandleLinkDown(name string) error {
 
 // linkDown closes the open interface name. With only non-nil it closes the
 // interface only while only is still its open state, so receiveEnded never
-// closes an interface a link-down and link-up already replaced.
+// closes an interface a link-down and link-up already replaced. The socket closes before
+// the down callback takes the interface's protection off, so no packet meets a socket
+// whose protection is gone.
 func (t *Transport) linkDown(name string, only *ifaceState) error {
+	t.lifecycle.Lock()
+	defer t.lifecycle.Unlock()
 	t.mu.Lock()
 	st, open := t.interfaces[name]
 	if !open {
@@ -480,6 +666,9 @@ func (t *Transport) rxLoop(st *ifaceState) {
 				}
 			}
 			t.metrics.packetsReceived.With(st.name, packetTypeLabel(pkt.Payload)).Inc()
+			// The queue outlives the socket. The packet says when its socket closed, and
+			// the engine drops it then.
+			pkt.Closed = st.stop
 			select {
 			case t.deliver <- pkt:
 			case <-st.stop:
@@ -494,6 +683,7 @@ var (
 	ErrNoBackend          = errors.New("ospfv3/transport: no backend")
 	ErrInterfaceNotOpen   = errors.New("ospfv3/transport: interface not open")
 	ErrInvalidDestination = errors.New("ospfv3/transport: invalid destination")
+	ErrNoSocket           = errors.New("ospfv3/transport: the backend has no kernel socket")
 	// ErrNoLinkLocal is always wrapped with the interface name by its producer
 	// (interfaceLinkLocal), so the sentinel itself carries only the condition.
 	// Unwrapped it named no subject, and the ospfv3-vlink QEMU failure logged
@@ -603,18 +793,53 @@ func (t *Transport) LeaveAllDRouters(name string) error {
 	return st.handle.LeaveAllDRouters()
 }
 
-// InterfaceSource returns the bound link-local source and kernel ifindex of an open
-// interface, or ok=false when the interface is not open. The RFC 4552 IPsec installer
-// uses it to scope the transport-mode SA/policy selectors to the exact on-wire source
-// (RFC 5340 §A.3.1) and to derive a per-interface reqid.
+// stateLocked answers the interface that is open, or that publish is securing now. The
+// caller holds t.mu.
+func (t *Transport) stateLocked(name string) (*ifaceState, bool) {
+	if st, open := t.interfaces[name]; open {
+		return st, true
+	}
+	if t.opening == nil {
+		return nil, false
+	}
+	return t.opening, t.opening.name == name
+}
+
+// InterfaceSource returns the link-local address and the kernel ifindex that an interface
+// was opened with, for an open interface and for the one the securer runs for, and ok=false
+// for any other. The address is the destination of the RFC 4552 SA that verifies what the
+// neighbors send to this router alone. It holds while the interface is open, because the
+// transport opens the interface again when its source changes (closeMoved).
 func (t *Transport) InterfaceSource(name string) (netip.Addr, int, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	st, ok := t.interfaces[name]
+	st, ok := t.stateLocked(name)
 	if !ok {
 		return netip.Addr{}, 0, false
 	}
-	return st.handle.LinkLocalSource(), st.handle.IfIndex(), true
+	return st.source, st.handle.IfIndex(), true
+}
+
+// rawSocketHandle is the optional capability of an InterfaceHandle to give access to its
+// kernel socket. A test backend without a socket does not have it.
+type rawSocketHandle interface {
+	RawSocket() (syscall.RawConn, error)
+}
+
+// InterfaceSocket returns the socket of an open interface, or of the one the securer runs
+// for. The RFC 4552 IPsec installer sets on it which protection a received packet needs.
+func (t *Transport) InterfaceSocket(name string) (syscall.RawConn, error) {
+	t.mu.Lock()
+	st, ok := t.stateLocked(name)
+	t.mu.Unlock()
+	if !ok {
+		return nil, ErrInterfaceNotOpen
+	}
+	handle, ok := st.handle.(rawSocketHandle)
+	if !ok {
+		return nil, ErrNoSocket
+	}
+	return handle.RawSocket()
 }
 
 // InterfaceOpen reports whether the interface socket is currently open.
@@ -644,9 +869,11 @@ func (t *Transport) InterfaceNameByIfIndex(ifindex int) (string, bool) {
 	return "", false
 }
 
-// Close tears down all subscriptions and interfaces and waits for goroutines.
+// Close tears down all subscriptions and interfaces and waits for goroutines. An interface
+// that is being secured does not open any more. The transport MUST NOT be used again.
 func (t *Transport) Close() {
 	t.mu.Lock()
+	t.closed = true
 	teardown := t.teardown
 	t.teardown = nil
 	names := make([]string, 0, len(t.interfaces))

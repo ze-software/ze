@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC4552-4-3",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc4552_wire_integration_linux_test.go::TestOSPFv3IPsecDiscardsWhatFailsItsChecks",
+    "unit-sha": "6b042072c17cd6af",
+    "claim-sha": "1e50215b6f1dfadc",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/ipsec_install.go::installLocked",
+    "producer-sha": "e3ad7708d477ce2f",
+    "break": "line 534: \"i.protectSocket != nil\" -\u003e \"i.protectSocket != nil \u0026\u0026 !spec.hasConfidentiality()\""
+  }
+]

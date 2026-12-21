@@ -194,7 +194,9 @@ lifecycle callbacks, transport enrollment and config validation.
   graceful restart (`ospf-ext-9-graceful-restart.md`), an incomplete restart
   drain, under `doctor-ospf-drain-grace-incomplete`, and a prepared restart that
   did not take place, under `doctor-ospf-graceful-restart-lapsed`.
-  One site raises a warning, which it clears when the condition ends: interfaces
+  Two sites raise a warning, which they clear when the condition ends: an OSPFv3
+  interface that stays down because its IPsec could not be set up, under
+  `doctor-ospfv3-ipsec-interface-down` (`ospf-ext-16-ipsec-auth.md`), and interfaces
   that send nothing because their boot count is not saved yet, under
   `doctor-ospf-boot-count-pending` (`ospf-12-auth.md`).
   <!-- source: internal/plugins/ospf/boot_count.go -- bootCounter.report, clearReport -->

@@ -48,7 +48,8 @@ re-opened. See `docs/architecture/wire/ospfv3.md` for the wire view.
 ## Constraints on callers
 
 - A per-address-family feature attaches to the engine SET, never to a single v6
-  engine. IPsec had to hook its installer into the per-engine lifecycle for this
+  engine. IPsec has one installer for each engine and one shared set of kernel
+  entries (`ospf-ext-16-ipsec-auth.md`) for this
   reason.
 - Prefix decoding and the forwarding-address decode are address-family aware: 4
   bytes for an IPv4 family, 16 for an IPv6 family.

@@ -9,6 +9,18 @@ package ospf
 
 import "github.com/ze-software/ze/internal/core/metrics"
 
+// The values of the reason label ze_ospfv3_ipsec_kernel_drops_total carries. Each one
+// names what the kernel found wrong with the packet; xfrmDropReasons maps the kernel's
+// counters to them.
+const (
+	reasonUnprotected = "unprotected" // the packet lacks the protection its policy requires
+	reasonNoSA        = "no-sa"       // no usable SA for the packet's destination, SPI and protocol
+	reasonAuthFailed  = "auth-failed" // the ICV check or the decryption failed
+	reasonReplayed    = "replayed"    // the anti-replay window refused the sequence number
+	reasonSAMismatch  = "sa-mismatch" // the SA was found and does not cover this packet
+	reasonNoPolicy    = "no-policy"   // no policy matched and the node's default is to block
+)
+
 type ipsecMetrics struct {
 	sas         metrics.GaugeVec
 	policies    metrics.GaugeVec
@@ -38,7 +50,8 @@ func newIPsecMetrics(reg metrics.Registry) *ipsecMetrics {
 		),
 		kernelDrops: reg.CounterVec(
 			"ze_ospfv3_ipsec_kernel_drops_total",
-			"Total kernel XFRM inbound drops attributable to OSPFv3 IPsec, by interface (empty=node-global XFRM stat) and reason.",
+			"Total inbound packets the kernel's IPsec dropped on the whole node, OSPFv3 or not, by interface (always empty) and reason ("+
+				reasonUnprotected+", "+reasonNoSA+", "+reasonAuthFailed+", "+reasonReplayed+", "+reasonSAMismatch+", "+reasonNoPolicy+").",
 			[]string{labelInterface, labelReason},
 		),
 	}

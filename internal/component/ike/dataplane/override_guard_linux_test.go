@@ -17,7 +17,8 @@ import (
 // plan/journal/kernel-value-outside-the-decoded-set.md fixed (AC-20): the dump's
 // socket directions 3 to 5 read in, out and fwd with SPD "socket", a socket policy
 // carrying the ESP form reader's mark reads esp-form-socket, one carrying the IKE
-// socket mark reads ike-bypass in both directions, and any other socket-override, and a
+// socket mark reads ike-bypass in both directions, one carrying the OSPFv3 socket mark
+// reads ospf, and any other socket-override, and a
 // direction outside the six reads unknown rather than a direction it does not carry.
 //
 // VALIDATES: policyDirFromKernel, socketPolicyRole and SPDName.
@@ -34,6 +35,7 @@ func TestPolicyInfoMapsSocketDirections(t *testing.T) {
 		{netlink.XFRM_SOCKET_IN, PriorityESPFormSocket, SADirIn, spdNameSocket, PolicyRoleESPFormSocket},
 		{netlink.XFRM_SOCKET_IN, PriorityIKESocket, SADirIn, spdNameSocket, PolicyRoleIKEBypass},
 		{netlink.XFRM_SOCKET_OUT, PriorityIKESocket, SADirOut, spdNameSocket, PolicyRoleIKEBypass},
+		{netlink.XFRM_SOCKET_IN, PriorityOSPFSocket, SADirIn, spdNameSocket, PolicyRoleOSPF},
 		{netlink.XFRM_SOCKET_OUT, 0, SADirOut, spdNameSocket, PolicyRoleSocketOverride},
 		{netlink.XFRM_SOCKET_FWD, 7, SADirFwd, spdNameSocket, PolicyRoleSocketOverride},
 		{netlink.XFRM_DIR_OUT, 0, SADirOut, spdNameNode, PolicyRoleUnspecified},

@@ -1,6 +1,8 @@
 // Design: docs/architecture/ospf/ospf-ext-16-ipsec-auth.md -- RFC 4552 IPsec installer (IPv6 family).
 // Related: config_ipsec.go -- the validated per-interface IPsec block this consumes.
-// Related: v3/transport/transport.go -- InterfaceSource supplies the link-local + ifindex.
+// Related: v3/transport/transport.go -- SetSecurer runs secure before an interface opens.
+// Related: ipsec_failure.go -- what the operator is told when an interface cannot be protected.
+// Related: ipsec_shared.go -- the one set of kernel entries several OSPFv3 instances use.
 // RFC: standards/rfc/short/rfc4552.md -- OSPFv3 IPsec AH/ESP; standards/rfc/short/rfc4303.md -- ESP SPI/keys.
 //
 // The installer translates the RFC 4552 manual-SA config into kernel transport-mode
@@ -41,19 +43,35 @@
 //     (ND/ICMPv6) is untouched. One policy per direction still serves every destination:
 //     the template carries the reqid and no address, so the flow's own daddr picks which
 //     of the interface's states resolves it.
+//   - The interface's own OSPF socket carries the same requirement (protectSocket),
+//     because the inbound policy matches multicast only. The kernel compares its IfIndex
+//     with the device of the packet's route, and the route to a local unicast address is
+//     on lo. Without the socket's policy, an unprotected Database Description, Link State
+//     Request, Link State Update or acknowledgement sent to this router is accepted, and
+//     so is a unicast Hello. RFC 4552 §3: "OSPFv3 packets that are not protected with AH
+//     or ESP MUST be silently discarded."
+//
+// The order is what keeps clear packets out. secure runs before OSPF can read the socket,
+// and an interface it cannot protect does not open. A changed ipsec block closes the
+// interface and opens it again (engine.reconcile): the old socket is gone before the old
+// protection is, and the new socket has its requirement before OSPF reads it.
 //
 // Because the require-policies are interface-scoped (§6), a plain non-IPsec OSPFv3
-// interface on the SAME node is unaffected -- its inbound OSPF does not match this
-// interface's inbound require-policy. Multiple IPsec interfaces coexist by using
-// distinct per-interface SPIs: a state's identity is (daddr, spi, proto), and two
-// interfaces sharing an SPI would collide on the two multicast groups, which have the
-// same destination on every link.
+// interface on the SAME node is unaffected: its inbound OSPF does not match this
+// interface's inbound require-policy, and its socket carries no policy. RFC 4552 §8: "The
+// user SHOULD be given the choice of sharing the same SA among multiple interfaces or using
+// a unique SA per interface." A state's identity is (daddr, spi, proto), so interfaces with
+// one SPI and protocol share their states, and sharedIPsecDataplane counts the users. The
+// reqid belongs to the SPI and protocol for the same reason: it is what lets the policies
+// and the sockets of those interfaces, and of no other, resolve the shared states. Blocks
+// that share an SPI and differ in anything else are refused (validateSharedIPsec).
 
 package ospf
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -61,6 +79,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/metrics"
@@ -71,9 +90,13 @@ import (
 	ospfv3transport "github.com/ze-software/ze/internal/plugins/ospf/v3/transport"
 )
 
-// ipsecReqIDBase namespaces the per-interface XFRM reqid (base + ifindex) so the OSPF
-// SAs and policies bind to each other without colliding with IKE child-SA reqids.
-const ipsecReqIDBase uint32 = 0x054F0000
+// The reqids of OSPF's SAs, policies and sockets are in a range of their own, so they do not
+// collide with those of IKE. Each SPI and protocol has one reqid (claimReqID), counted from
+// the index of the first interface that uses it.
+const (
+	ipsecReqIDBase uint32 = 0x054F0000
+	ipsecReqIDMax         = ipsecReqIDBase + 0xFFFF
+)
 
 // ipsecSharedDir is the direction a multicast-group state carries: none of its own. The
 // zero SADir names NEITHER direction (dataplane.SAParams.Dir), and RFC 4552 §7 gives the
@@ -87,26 +110,23 @@ const ipsecSharedDir dataplane.SADir = 0
 const kernelDropPollInterval = 15 * time.Second
 
 // ipsecDataplane is the subset of dataplane.Dataplane the installer uses. Narrowing it
-// keeps the installer testable with a fake and documents that IPsec never lists/closes.
+// keeps the installer testable with a fake and documents that IPsec never closes it.
 type ipsecDataplane interface {
+	// ListSAs answers ErrNotSupported on a backend that cannot enumerate its SAs.
+	ListSAs(ifID uint32) ([]dataplane.SAInfo, error)
+	ListPolicies() ([]dataplane.PolicyInfo, error)
 	InstallSA(dataplane.SAParams) error
 	RemoveSA(spi uint32, dst net.IP, proto uint8) error
 	InstallPolicy(dataplane.SPParams) error
 	RemovePolicyParams(dataplane.SPParams) error
 }
 
-// defaultDataplaneSource returns the active XFRM backend, loading it on first use so the
-// OSPFv3 IPv6 family works even when IKE has not loaded it (spec-ospf-ext-16 A-8).
+// defaultDataplaneSource returns the active IPsec backend, and loads XFRM when there is none,
+// so the OSPFv3 IPv6 family works even when IKE has not loaded one (spec-ospf-ext-16 A-8).
 func defaultDataplaneSource() (ipsecDataplane, error) {
-	if dp := dataplane.Get(); dp != nil {
-		return dp, nil
-	}
-	if err := dataplane.Load("xfrm"); err != nil {
+	dp, err := dataplane.GetOrLoad("xfrm")
+	if err != nil {
 		return nil, err
-	}
-	dp := dataplane.Get()
-	if dp == nil {
-		return nil, dataplane.ErrNotRegistered
 	}
 	return dp, nil
 }
@@ -124,12 +144,11 @@ type ipsecStatus struct {
 type installedIPsec struct {
 	spec    ipsecInterfaceConfig
 	ifindex int
-	// local is the link-local the inbound unicast SA is keyed on. A new link-local on the
-	// same ifindex makes that SA unreachable, so reconcileInterfaceLocked reinstalls.
-	local    netip.Addr
+	// reqid binds the interface's socket and policies to its SAs (claimReqID).
+	reqid    uint32
 	policies []dataplane.SPParams
 	// sas holds the states an interface has for as long as it is protected: the two
-	// multicast groups and local. The per-adjacency ones are in neighbors.
+	// multicast groups and its own link-local. The per-adjacency ones are in neighbors.
 	sas []dataplane.SAParams
 	// neighbors maps a neighbor's router id to the link-local its outbound SA is keyed
 	// on. The router id is the identity the interface state machine reports a drop under,
@@ -151,10 +170,29 @@ type ipsecInstaller struct {
 	// source + ifindex of an open interface. Both are injected for tests.
 	dpSource func() (ipsecDataplane, error)
 	source   func(name string) (netip.Addr, int, bool)
+	// protectSocket makes the interface's OSPF socket receive only packets under the SA
+	// want names. Nothing takes the requirement off: it goes with the socket.
+	// installIPsecHooks refuses an installer without it. Only a test that opens no OSPF
+	// socket leaves it nil.
+	protectSocket func(name string, want dataplane.SocketIPsec) error
+	// reqIDs gives every interface with one SPI and protocol one reqid. An installer
+	// without it is alone, and each interface has a reqid of its own.
+	reqIDs *sharedIPsecDataplane
+	// xfrmDevice reports whether an interface is an XFRM interface. A test without real
+	// interfaces leaves it nil.
+	xfrmDevice func(name string) (bool, error)
+	// family names the OSPFv3 instance in a report, because each one has its own installer.
+	family string
 
 	mu        sync.Mutex
 	desired   map[string]ipsecInterfaceConfig
 	installed map[string]installedIPsec
+	// secured holds the block each interface was secured with, nil for none. The transport
+	// secures from its own tasks, so it can differ from desired after a reload (outdated).
+	secured map[string]*ipsecInterfaceConfig
+	// failed holds, for each interface that stays down for want of IPsec, the error the
+	// operator was last given (interfaceDown).
+	failed map[string]string
 
 	// kernel-drop poller lifecycle.
 	pollOnce sync.Once
@@ -163,7 +201,8 @@ type ipsecInstaller struct {
 }
 
 // newIPsecInstaller builds an installer bound to the production dataplane source. reg
-// may be nil (metrics become no-ops). Call setTransportSource before interfaces open.
+// may be nil (metrics become no-ops). Call setTransportSource and setSocketProtector
+// before interfaces open.
 func newIPsecInstaller(reg metrics.Registry, log *slog.Logger) *ipsecInstaller {
 	if log == nil {
 		log = slogutil.DiscardLogger()
@@ -174,21 +213,34 @@ func newIPsecInstaller(reg metrics.Registry, log *slog.Logger) *ipsecInstaller {
 		dpSource:  defaultDataplaneSource,
 		desired:   make(map[string]ipsecInterfaceConfig),
 		installed: make(map[string]installedIPsec),
+		secured:   make(map[string]*ipsecInterfaceConfig),
+		failed:    make(map[string]string),
 		stopPoll:  make(chan struct{}),
 		lastDrop:  make(map[string]uint64),
 	}
 }
 
-// installIPsecHooks attaches the RFC 4552 installer to the IPv6-family engine and wires
-// the v3 transport link-local/ifindex source. The engine's onInterfaceUp / onInterfaceDown
-// (registered on the transport via Transport.OnInterfaceUp / Transport.OnInterfaceDown in
-// newEngineWithCodec) drive install/remove, so the kernel policy+SA exist before the first
-// Hello (spec-ospf-ext-16 R-1). Called from register_multiaf.go for each v6 engine only.
+// installIPsecHooks attaches the RFC 4552 installer to an OSPFv3 engine. The transport
+// calls inst.secure before it uses an interface's socket (SetSecurer), and the engine's
+// onInterfaceDown removes the protection once the socket is closed. Called from
+// register_multiaf.go for each v6 engine only.
 //
 // MUST be called before the first interface starts: startInterfaceLocked copies the
 // installer into the interface's nsmAdapter, which is what installs a neighbor's SA, and
 // an adapter built while this field was nil would protect no neighbor and say nothing.
+// inst MUST have a socket protector, or unprotected unicast OSPF would be accepted.
 func (e *engine) installIPsecHooks(inst *ipsecInstaller) {
+	if inst.protectSocket == nil {
+		panic("BUG: installIPsecHooks without a socket protector")
+	}
+	transport, ok := e.transport.(interface {
+		SetSecurer(fn func(ifindex int, name string) error)
+	})
+	if !ok {
+		panic("BUG: installIPsecHooks on a transport that opens an interface unprotected")
+	}
+	inst.family = e.af.String()
+	transport.SetSecurer(inst.secure)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if len(e.interfaces) != 0 {
@@ -245,7 +297,28 @@ func (i *ipsecInstaller) setTransportSource(fn func(name string) (netip.Addr, in
 	i.mu.Unlock()
 }
 
+// setSocketProtector wires what puts the IPsec requirement on an interface's OSPF socket.
+func (i *ipsecInstaller) setSocketProtector(fn func(name string, want dataplane.SocketIPsec) error) {
+	i.mu.Lock()
+	i.protectSocket = fn
+	i.mu.Unlock()
+}
+
+// transportSocketProtector is the production socket protector: it reaches the socket the
+// OSPFv3 transport holds for the interface.
+func transportSocketProtector(t *ospfv3transport.Transport) func(string, dataplane.SocketIPsec) error {
+	return func(name string, want dataplane.SocketIPsec) error {
+		socket, err := t.InterfaceSocket(name)
+		if err != nil {
+			return err
+		}
+		// RFC 4552 Section 3
+		return dataplane.RequireSocketIPsec(socket, want)
+	}
+}
+
 // setConfig replaces the desired per-interface IPsec map from the IPv6-family interfaces.
+// It changes no kernel state: engine.reconcile reopens each interface whose block changed.
 func (i *ipsecInstaller) setConfig(interfaces []interfaceConfig) {
 	next := make(map[string]ipsecInterfaceConfig)
 	for _, ic := range interfaces {
@@ -254,42 +327,140 @@ func (i *ipsecInstaller) setConfig(interfaces []interfaceConfig) {
 		}
 	}
 	i.mu.Lock()
+	defer i.mu.Unlock()
 	i.desired = next
-	i.mu.Unlock()
+	for name := range i.failed {
+		if _, want := next[name]; !want {
+			i.clearFailure(name)
+		}
+	}
 }
 
-// onInterfaceUp installs (or reconciles) the interface's IPsec on link-up. It runs
-// synchronously so the kernel SA/policy exist before the engine sends the first Hello
-// (spec-ospf-ext-16 R-1/AC-7).
-func (i *ipsecInstaller) onInterfaceUp(ifindex int, name string) {
+// secure protects an interface whose socket the transport just created and OSPF does not
+// use yet (Transport.SetSecurer). An interface with no ipsec block needs no protection, only
+// that of an earlier Ze gone. For any other, an error means OSPF MUST NOT use the socket,
+// and the transport closes it.
+//
+// RFC 4552 Section 3: "When OSPFv3 authentication is enabled,"
+// "OSPFv3 packets that are not protected with AH or ESP MUST be silently discarded."
+func (i *ipsecInstaller) secure(ifindex int, name string) error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	i.reconcileInterfaceLocked(ifindex, name)
+	i.removeLocked(name) // A record left here protected an earlier socket.
+	delete(i.secured, name)
+	spec, want := i.desired[name]
+	// refuse-by-default: guards SetSecurer -- no ipsec block means the operator asked for plain OSPFv3 here
+	if !want {
+		i.clearFailure(name)
+		i.secured[name] = nil
+		i.freeOfLeftovers(name)
+		return nil
+	}
+	if err := i.installLocked(ifindex, name, i.linkLocalLocked(name), spec); err != nil {
+		return i.interfaceDown(name, err)
+	}
+	i.clearFailure(name)
+	i.secured[name] = &spec
+	return nil
 }
 
-// onInterfaceDown removes the interface's IPsec on link-down (AC-10).
+// freeOfLeftovers makes dpSource remove what an earlier Ze left in the kernel, before an
+// interface with no ipsec block opens. A policy left there drops all of its OSPF. The
+// interface opens also when Ze cannot look: its configuration asks for no protection, and a
+// policy that stays only drops packets. A kernel without XFRM holds no policy.
+func (i *ipsecInstaller) freeOfLeftovers(name string) {
+	if !xfrmProbe() {
+		return
+	}
+	_, err := i.dpSource()
+	if err == nil {
+		return
+	}
+	issue := opererr.Wrap(err, "OSPFv3 cannot tell that interface "+name+" is free of the IPsec policies of an earlier Ze",
+		"a Ze that was killed can leave such a policy, and it drops every OSPF packet of an interface that has no ipsec block; "+
+			"Ze looks again when it next opens an OSPFv3 interface, and the cause is",
+		"ze doctor")
+	i.log.LogAttrs(context.Background(), slog.LevelWarn, issue.Problem(),
+		issue.LogAttrs(slog.String("code", codeOSPFv3IPsec), slog.String("interface", name))...)
+}
+
+// onInterfaceDown removes the interface's IPsec on link-down (AC-10). The transport closed
+// the socket before it.
 func (i *ipsecInstaller) onInterfaceDown(_ int, name string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	i.removeLocked(name)
+	delete(i.secured, name)
 }
 
-// reconcileAll re-evaluates every desired/installed interface against the current config,
-// installing changed SPIs/keys and removing dropped blocks (AC-11).
-func (i *ipsecInstaller) reconcileAll() {
+// outdated lists the interfaces that are secured for another ipsec block than the one the
+// configuration has now, no block included.
+func (i *ipsecInstaller) outdated() []string {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	seen := make(map[string]struct{}, len(i.desired)+len(i.installed))
-	for name := range i.desired {
-		seen[name] = struct{}{}
+	var names []string
+	for name, was := range i.secured {
+		var now *ipsecInterfaceConfig
+		if spec, ok := i.desired[name]; ok {
+			now = &spec
+		}
+		if !ipsecEqual(was, now) {
+			names = append(names, name)
+		}
 	}
-	for name := range i.installed {
-		seen[name] = struct{}{}
+	return names
+}
+
+// claimReqIDLocked answers the reqid of an interface's block. releaseReqIDLocked MUST
+// follow once per claim.
+func (i *ipsecInstaller) claimReqIDLocked(ifindex int, spec ipsecInterfaceConfig) uint32 {
+	if i.reqIDs == nil {
+		return ipsecReqIDBase + uint32(ifindex)
 	}
-	for name := range seen {
-		ifindex := i.ifindexLocked(name)
-		i.reconcileInterfaceLocked(ifindex, name)
+	return i.reqIDs.claimReqID(spec.SPI, ipsecProtoNumber(spec.Protocol), ifindex)
+}
+
+func (i *ipsecInstaller) releaseReqIDLocked(spec ipsecInterfaceConfig) {
+	if i.reqIDs != nil {
+		i.reqIDs.releaseReqID(spec.SPI, ipsecProtoNumber(spec.Protocol))
 	}
+}
+
+// ipsecXFRMDevice reads from the iface component whether an interface is an XFRM interface.
+func ipsecXFRMDevice(name string) (bool, error) {
+	binding, err := iface.Resolve(name)
+	if err != nil {
+		return false, err
+	}
+	device := binding.OsName
+	if device == "" {
+		device = name
+	}
+	link, err := iface.GetLink(device)
+	if err != nil {
+		return false, err
+	}
+	return link.Type == "xfrm", nil
+}
+
+// refuseXFRMDevice answers an error for an XFRM interface. What arrives there came out of
+// the tunnel's own SA, and the kernel gives such a packet the device's if_id
+// (net/xfrm/xfrm_interface_core.c, xfrmi_decode_session). It applies a policy only when the
+// policy has the same if_id (net/xfrm/xfrm_policy.c, xfrm_policy_match and
+// xfrm_sk_policy_lookup, Linux 7.3.4), and OSPF's policies and its socket's have none. So
+// neither would refuse an OSPF packet that has no protection of its own.
+func (i *ipsecInstaller) refuseXFRMDevice(name string) error {
+	if i.xfrmDevice == nil {
+		return nil
+	}
+	is, err := i.xfrmDevice(name)
+	if err != nil {
+		return fmt.Errorf("read the type of the interface: %w", err)
+	}
+	if is {
+		return errIPsecXFRMDevice
+	}
+	return nil
 }
 
 // status reports the IPsec state of an interface for `show ospf ipv6 interface`.
@@ -303,50 +474,18 @@ func (i *ipsecInstaller) status(name string) (ipsecStatus, bool) {
 	return ipsecStatus{Protocol: cur.spec.Protocol, SPI: cur.spec.SPI}, true
 }
 
-// Close stops the kernel-drop poller.
+// Close stops the kernel-drop poller and takes back what was reported about interfaces.
 func (i *ipsecInstaller) Close() {
 	i.mu.Lock()
 	defer i.mu.Unlock()
+	for name := range i.failed {
+		i.clearFailure(name)
+	}
 	select {
 	case <-i.stopPoll:
 	default:
 		close(i.stopPoll)
 	}
-}
-
-func (i *ipsecInstaller) ifindexLocked(name string) int {
-	if cur, ok := i.installed[name]; ok && cur.ifindex != 0 {
-		return cur.ifindex
-	}
-	if i.source != nil {
-		if _, ifindex, ok := i.source(name); ok {
-			return ifindex
-		}
-	}
-	return 0
-}
-
-// reconcileInterfaceLocked installs, replaces, or removes the IPsec for one interface.
-func (i *ipsecInstaller) reconcileInterfaceLocked(ifindex int, name string) {
-	desired, want := i.desired[name]
-	cur, have := i.installed[name]
-	if !want {
-		if have {
-			i.removeLocked(name)
-		}
-		return
-	}
-	if ifindex == 0 {
-		return // interface not open yet; onInterfaceUp installs when it opens.
-	}
-	local := i.linkLocalLocked(name)
-	if have && cur.ifindex == ifindex && cur.local == local && ipsecEqual(&cur.spec, &desired) {
-		return
-	}
-	if have {
-		i.removeLocked(name)
-	}
-	i.installLocked(ifindex, name, local, desired)
 }
 
 // linkLocalLocked reports the interface's link-local source address, or the invalid
@@ -364,60 +503,74 @@ func (i *ipsecInstaller) linkLocalLocked(name string) netip.Addr {
 	return local
 }
 
-// installLocked builds and installs the interface's destination-scoped transport-mode
-// SAs then the proto-89 policies. The SAs are installed before the policies so an
-// inbound "require" policy never predates its SA (spec-ospf-ext-16 R-1).
-func (i *ipsecInstaller) installLocked(ifindex int, name string, local netip.Addr, spec ipsecInterfaceConfig) {
-	if i.source == nil {
-		i.metrics.failures.With(name, "no-transport-source").Inc()
-		return
-	}
-	// A valid link-local gates protection twice over: a tentative or absent source means
-	// the transport has not finished opening the interface, and it is also the
-	// destination the inbound unicast SA is keyed on, so there is nothing to install
-	// without it.
+// installLocked puts the requirement on the interface's socket, then installs its
+// destination-scoped transport-mode SAs, then its proto-89 policies. The socket comes
+// first, so it refuses clear packets through every later step, and the SAs come before the
+// policies, so a require-policy never predates its SA. On an error it leaves no kernel
+// entry behind, and the caller closes the socket.
+func (i *ipsecInstaller) installLocked(ifindex int, name string, local netip.Addr, spec ipsecInterfaceConfig) error {
+	// The link-local is the destination the inbound unicast SA is keyed on, so there is
+	// nothing to install without it.
 	if !local.IsValid() {
 		i.metrics.failures.With(name, "no-link-local").Inc()
-		i.log.Warn("ospf ipsec: no link-local source; interface NOT protected", "interface", name)
-		return
+		return errIPsecNoLinkLocal
+	}
+	if err := i.refuseXFRMDevice(name); err != nil {
+		i.metrics.failures.With(name, "interface-type").Inc()
+		return err
 	}
 	dp, err := i.dpSource()
-	if err != nil || dp == nil {
+	if err != nil {
 		i.metrics.failures.With(name, "no-dataplane").Inc()
-		// R-7/AC-12: fail loud, never silently claim protection.
-		i.log.Error("ospf ipsec: kernel dataplane unavailable; interface NOT protected", "interface", name, "err", err)
-		return
+		return fmt.Errorf("reach the kernel's IPsec: %w", err)
+	}
+	reqid := i.claimReqIDLocked(ifindex, spec)
+	kept := false
+	defer func() {
+		if !kept {
+			i.releaseReqIDLocked(spec)
+		}
+	}()
+	if i.protectSocket != nil {
+		want := dataplane.SocketIPsec{Proto: ipsecProtoNumber(spec.Protocol), ReqID: reqid}
+		// RFC 4552 Section 3
+		if err := i.protectSocket(name, want); err != nil {
+			i.metrics.failures.With(name, "socket-policy").Inc()
+			return fmt.Errorf("require IPsec on the OSPF socket: %w", err)
+		}
 	}
 	// One state per destination the interface already has (the two groups and its own
 	// link-local); a neighbor's arrives later through onNeighborSeen.
 	sas := buildIPsecInterfaceSAs(ifindex, local, spec)
 	policies := buildIPsecPolicies(ifindex, spec)
 
-	rec := installedIPsec{spec: spec, ifindex: ifindex, local: local, neighbors: make(map[types.RouterID]netip.Addr)}
+	rec := installedIPsec{spec: spec, ifindex: ifindex, reqid: reqid, neighbors: make(map[types.RouterID]netip.Addr)}
 	for index := range sas {
 		sa := &sas[index]
+		sa.ReqID = reqid
 		if err := dp.InstallSA(*sa); err != nil {
 			i.metrics.failures.With(name, "sa-install").Inc()
-			i.log.Error("ospf ipsec: install SA", "interface", name, "spi", sa.SPI, "dst", sa.Dst.String(), "err", err)
-			i.rollback(dp, rec)
-			return
+			i.uninstallLocked(dp, name, rec)
+			return fmt.Errorf("add the security association to %s: %w", sa.Dst, err)
 		}
 		rec.sas = append(rec.sas, *sa)
 	}
 	for index := range policies {
 		policy := &policies[index]
+		policy.ReqID = reqid
 		if err := dp.InstallPolicy(*policy); err != nil {
 			i.metrics.failures.With(name, "policy-install").Inc()
-			i.log.Error("ospf ipsec: install policy", "interface", name, "err", err)
-			i.rollback(dp, rec)
-			return
+			i.uninstallLocked(dp, name, rec)
+			return fmt.Errorf("add the %s security policy: %w", xfrmDirName(policy.Dir), err)
 		}
 		rec.policies = append(rec.policies, *policy)
 	}
+	kept = true
 	i.installed[name] = rec
 	i.setGauges(name, rec)
 	i.startPoller()
 	i.log.Info("ospf ipsec: installed", "interface", name, "protocol", spec.Protocol, "spi", spec.SPI, "states", len(rec.sas))
+	return nil
 }
 
 // onNeighborSeen installs the outbound SA for one neighbor's unicast address, which is
@@ -447,18 +600,32 @@ func (i *ipsecInstaller) onNeighborSeen(name string, id types.RouterID, addr net
 	dp, err := i.dpSource()
 	if err != nil || dp == nil {
 		i.metrics.failures.With(name, "no-dataplane").Inc()
-		i.log.Error("ospf ipsec: kernel dataplane unavailable; neighbor NOT protected", "interface", name, "neighbor", id.String(), "err", err)
+		i.logNeighborUnreachable(name, id, addr, err)
 		return
 	}
 	sa := buildIPsecSA(rec.ifindex, addr, dataplane.SADirOut, rec.spec)
+	sa.ReqID = rec.reqid
 	if err := dp.InstallSA(sa); err != nil {
 		i.metrics.failures.With(name, "neighbor-sa-install").Inc()
-		i.log.Error("ospf ipsec: install neighbor SA", "interface", name, "neighbor", id.String(), "dst", addr.String(), "err", err)
+		i.logNeighborUnreachable(name, id, addr, err)
 		return
 	}
 	rec.neighbors[id] = addr
 	i.setGauges(name, rec)
 	i.log.Info("ospf ipsec: neighbor protected", "interface", name, "neighbor", id.String(), "dst", addr.String())
+}
+
+// logNeighborUnreachable tells the operator that a neighbor has no outbound SA. Nothing
+// leaves in clear: the interface's outbound policy requires an SA, so the kernel drops
+// each unicast packet to that neighbor.
+func (i *ipsecInstaller) logNeighborUnreachable(name string, id types.RouterID, addr netip.Addr, cause error) {
+	issue := opererr.Wrap(cause, "OSPFv3 cannot send to "+neighborOwner(name, id)+", because its IPsec could not be set up",
+		"the kernel drops each OSPF packet sent to this neighbor's own address, so the adjacency does not come up; "+
+			"Ze tries again at the neighbor's next Hello, and the cause is",
+		"ze doctor")
+	i.log.LogAttrs(context.Background(), slog.LevelError, issue.Problem(),
+		issue.LogAttrs(slog.String("code", codeOSPFv3IPsec), slog.String("interface", name),
+			slog.String("neighbor", id.String()), slog.String("dst", addr.String()))...)
 }
 
 // onNeighborLost removes one neighbor's outbound SA. nsmAdapter.NeighborDown calls it for
@@ -501,44 +668,70 @@ func (i *ipsecInstaller) clearNeighbors(name string) {
 // holds i.mu and owns the gauges, so this stays usable inside a loop over the map.
 func (i *ipsecInstaller) removeNeighborSALocked(name string, rec installedIPsec, id types.RouterID, addr netip.Addr) {
 	delete(rec.neighbors, id)
-	dp, err := i.dpSource()
-	if err != nil || dp == nil {
-		i.log.Error("ospf ipsec: kernel dataplane unavailable; neighbor SA left installed", "interface", name, "neighbor", id.String(), "err", err)
-		return
-	}
-	if err := dp.RemoveSA(rec.spec.SPI, addr.AsSlice(), ipsecProtoNumber(rec.spec.Protocol)); err != nil {
+	if err := i.removalDataplane().RemoveSA(rec.spec.SPI, addr.AsSlice(), ipsecProtoNumber(rec.spec.Protocol)); err != nil {
 		i.reportSARemoval(name, neighborOwner(name, id), rec.spec.SPI, addr.AsSlice(), rec.spec.Protocol, err)
 	}
 }
+
+// removalDataplane answers what the installer deletes entries through. It never fails: when
+// the kernel cannot be reached, each delete answers that error and is reported. The shared
+// dataplane gets every delete all the same, because it counts the users of an entry.
+func (i *ipsecInstaller) removalDataplane() ipsecDataplane {
+	if i.reqIDs != nil {
+		return i.reqIDs
+	}
+	dp, err := i.dpSource()
+	if err != nil {
+		return unreachableDataplane{err}
+	}
+	return dp
+}
+
+// unreachableDataplane answers every call with the reason the kernel's IPsec cannot be
+// reached.
+type unreachableDataplane struct{ err error }
+
+func (u unreachableDataplane) ListSAs(uint32) ([]dataplane.SAInfo, error) { return nil, u.err }
+func (u unreachableDataplane) ListPolicies() ([]dataplane.PolicyInfo, error) {
+	return nil, u.err
+}
+func (u unreachableDataplane) InstallSA(dataplane.SAParams) error          { return u.err }
+func (u unreachableDataplane) RemoveSA(uint32, net.IP, uint8) error        { return u.err }
+func (u unreachableDataplane) InstallPolicy(dataplane.SPParams) error      { return u.err }
+func (u unreachableDataplane) RemovePolicyParams(dataplane.SPParams) error { return u.err }
 
 func (i *ipsecInstaller) removeLocked(name string) {
 	cur, ok := i.installed[name]
 	if !ok {
 		return
 	}
-	if dp, err := i.dpSource(); err == nil && dp != nil {
-		for idx := range cur.policies {
-			if err := dp.RemovePolicyParams(cur.policies[idx]); err != nil {
-				i.reportPolicyRemoval(name, cur.policies[idx], err)
-			}
-		}
-		owner := "interface " + name
-		for idx := range cur.sas {
-			sa := &cur.sas[idx]
-			if err := dp.RemoveSA(sa.SPI, sa.Dst, sa.Proto); err != nil {
-				i.reportSARemoval(name, owner, sa.SPI, sa.Dst, cur.spec.Protocol, err)
-			}
-		}
-		proto := ipsecProtoNumber(cur.spec.Protocol)
-		for id, addr := range cur.neighbors {
-			if err := dp.RemoveSA(cur.spec.SPI, addr.AsSlice(), proto); err != nil {
-				i.reportSARemoval(name, neighborOwner(name, id), cur.spec.SPI, addr.AsSlice(), cur.spec.Protocol, err)
-			}
-		}
-	}
+	i.uninstallLocked(i.removalDataplane(), name, cur)
+	i.releaseReqIDLocked(cur.spec)
 	delete(i.installed, name)
 	i.clearGauges(name, cur.spec)
 	i.log.Info("ospf ipsec: removed", "interface", name)
+}
+
+// uninstallLocked deletes every kernel entry rec holds and reports each one that stays.
+func (i *ipsecInstaller) uninstallLocked(dp ipsecDataplane, name string, rec installedIPsec) {
+	for idx := range rec.policies {
+		if err := dp.RemovePolicyParams(rec.policies[idx]); err != nil {
+			i.reportPolicyRemoval(name, rec.policies[idx], err)
+		}
+	}
+	owner := "interface " + name
+	for idx := range rec.sas {
+		sa := &rec.sas[idx]
+		if err := dp.RemoveSA(sa.SPI, sa.Dst, sa.Proto); err != nil {
+			i.reportSARemoval(name, owner, sa.SPI, sa.Dst, rec.spec.Protocol, err)
+		}
+	}
+	proto := ipsecProtoNumber(rec.spec.Protocol)
+	for id, addr := range rec.neighbors {
+		if err := dp.RemoveSA(rec.spec.SPI, addr.AsSlice(), proto); err != nil {
+			i.reportSARemoval(name, neighborOwner(name, id), rec.spec.SPI, addr.AsSlice(), rec.spec.Protocol, err)
+		}
+	}
 }
 
 // codeOSPFv3IPsecEntryLeft is the event an IPsec entry the installer could not delete
@@ -548,10 +741,11 @@ func (i *ipsecInstaller) removeLocked(name string) {
 const codeOSPFv3IPsecEntryLeft = "doctor-ospfv3-ipsec-entry-left"
 
 // ipsecRemovalWhy is why a failed delete matters: the installer forgets the entry
-// whatever the dataplane answered, so nothing in Ze removes it later. The fix each
-// report builds is the iproute2 command for the kernel's XFRM backend, which is the
-// one OSPF loads itself (defaultDataplaneSource); IKE may have loaded another.
-const ipsecRemovalWhy = "Ze no longer tracks this entry, so it stays in the IPsec dataplane until it is deleted by hand; " +
+// whatever the dataplane answered. Ze tries again before it next opens an OSPFv3 interface
+// (removeLeftovers), and that can be never. The fix each report builds is the
+// iproute2 command for the kernel's XFRM backend, which is the one OSPF loads itself
+// (defaultDataplaneSource); IKE may have loaded another.
+const ipsecRemovalWhy = "Ze no longer tracks this entry, so it can stay in the IPsec dataplane until it is deleted by hand; " +
 	"the fix is for the kernel's XFRM backend, and with another backend ze show vpn ipsec dataplane sa " +
 	"and ze show vpn ipsec dataplane policy list what that backend holds"
 
@@ -655,16 +849,6 @@ func xfrmDirName(dir dataplane.SADir) string {
 		return "fwd"
 	default:
 		panic("BUG: an OSPF IPsec policy carries no direction buildIPsecPolicies sets")
-	}
-}
-
-// rollback undoes a partially-installed interface after an install error.
-func (i *ipsecInstaller) rollback(dp ipsecDataplane, rec installedIPsec) {
-	for idx := range rec.policies {
-		_ = dp.RemovePolicyParams(rec.policies[idx])
-	}
-	for idx := range rec.sas {
-		_ = dp.RemoveSA(rec.sas[idx].SPI, rec.sas[idx].Dst, rec.sas[idx].Proto)
 	}
 }
 
@@ -862,7 +1046,7 @@ func (i *ipsecInstaller) pollKernelDrops() {
 
 // sampleKernelDrops reads the XFRM inbound drop counters and advances the Prometheus
 // counter by the delta. XFRM error stats are node-global, so the interface label is
-// empty (documented limitation): the reason distinguishes no-policy vs auth-failed.
+// empty (documented limitation). The reason label is the one xfrmDropReasons gives.
 func (i *ipsecInstaller) sampleKernelDrops() {
 	drops, err := readXfrmDrops()
 	if err != nil || drops == nil {

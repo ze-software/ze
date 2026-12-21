@@ -57,7 +57,8 @@ that holds it (spd: node for if_id 0, the bound XFRM interface, or if-id and the
 number) and the job Ze installed it for (role), which reads unknown for a policy
 Ze did not install. A per-socket policy, which overrides every SPD entry for its one
 socket, reads spd socket, its direction in, out or fwd, and role esp-form-socket for
-Ze's own ESP form reader or socket-override for any other process's. A policy with no matching SA is the failure
+Ze's own ESP form reader, ike-bypass for its IKE sockets, ospf for an OSPFv3 socket
+that requires IPsec, or socket-override for any other process's. A policy with no matching SA is the failure
 this command exists to show. RFC 4301 Section 4.4 keeps the SPD and the SAD
 separate, and so does this tree.";
                         ze:help "Show the Security Policy Database the kernel holds.";

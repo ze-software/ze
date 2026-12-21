@@ -937,6 +937,27 @@ func Register(name string, factory func() (Dataplane, error)) error {
 func Load(name string) error {
 	mu.Lock()
 	defer mu.Unlock()
+	return loadLocked(name)
+}
+
+// GetOrLoad returns the active dataplane backend, and loads the named one first when none is
+// active. The look and the load are one step, so it never replaces a backend that another
+// caller loads at the same time, which would lose the policy owners that backend recorded.
+// Safe for concurrent use.
+func GetOrLoad(name string) (Dataplane, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	if active == nil {
+		if err := loadLocked(name); err != nil {
+			return nil, err
+		}
+	}
+	return active, nil
+}
+
+// loadLocked makes a new instance of the named backend the active dataplane. The caller
+// holds mu.
+func loadLocked(name string) error {
 	factory, ok := backends[name]
 	if !ok {
 		return fmt.Errorf("dataplane: backend %q not registered", name)
@@ -970,6 +991,7 @@ func GetNamed() (Dataplane, string) {
 func CloseBackend() error {
 	mu.Lock()
 	defer mu.Unlock()
+	// refuse-by-default: guards Dataplane.Close -- with no backend loaded there is nothing to close, and that is what the caller asked for
 	if active == nil {
 		return nil
 	}

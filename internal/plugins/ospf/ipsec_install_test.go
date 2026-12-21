@@ -69,6 +69,14 @@ func (f *fakeDP) RemoveSA(spi uint32, dst net.IP, _ uint8) error {
 	return f.removeSAErr
 }
 
+func (f *fakeDP) ListSAs(uint32) ([]dataplane.SAInfo, error) {
+	return nil, dataplane.ErrNotSupported
+}
+
+func (f *fakeDP) ListPolicies() ([]dataplane.PolicyInfo, error) {
+	return nil, dataplane.ErrNotSupported
+}
+
 func (f *fakeDP) InstallPolicy(p dataplane.SPParams) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -152,6 +160,10 @@ func TestIPsecInstallOnInterfaceUp(t *testing.T) {
 	}
 }
 
+// onInterfaceUp is secure for a test that reads what reached the dataplane, not the answer
+// (the answer has its own tests, rfc5838_ipsec_order_test.go).
+func (i *ipsecInstaller) onInterfaceUp(ifindex int, name string) { _ = i.secure(ifindex, name) }
+
 func TestIPsecInstallBeforeFirstHello(t *testing.T) {
 	// R-1/AC-7: install completes synchronously within the up callback, so the kernel
 	// policy+SA exist before the engine starts the interface FSM (which sends Hellos).
@@ -181,23 +193,125 @@ func TestIPsecRemoveOnInterfaceDown(t *testing.T) {
 }
 
 func TestIPsecReconcileReplacesSA(t *testing.T) {
-	inst, fake := testInstaller(t, netip.MustParseAddr("fe80::1"))
-	inst.setConfig([]interfaceConfig{espIface(256)})
-	inst.onInterfaceUp(testIfIndex, "eth1")
+	cfg := ipsecV6Config(t, "") // SPI 256 on eth0
+	eng, fake := newIPsecV6Engine(t, cfg)
 
-	// Rekey: change the SPI, push new config, reconcile.
-	inst.setConfig([]interfaceConfig{espIface(512)})
-	inst.reconcileAll()
+	// Rekey: change the SPI and reload. The engine finds the changed interface itself.
+	block := *cfg.Interfaces[0].IPsec
+	block.SPI = 512
+	eng.reconcile(withIPsec(cfg, &block))
 
 	if len(fake.removedSAs) != 3 {
 		t.Errorf("rekey RemoveSA count = %d, want 3 (the old SPI's three states removed)", len(fake.removedSAs))
 	}
+	for _, spi := range fake.removedSAs {
+		if spi != 256 {
+			t.Errorf("rekey removed a state of SPI %d, want only the old SPI 256", spi)
+		}
+	}
 	if len(fake.sas) != 6 {
 		t.Errorf("total InstallSA = %d, want 6 (3 old + 3 new)", len(fake.sas))
 	}
-	st, ok := inst.status("eth1")
+	st, ok := eng.ipsec.status("eth0")
 	if !ok || st.SPI != 512 {
 		t.Errorf("status after rekey = %+v, want spi 512", st)
+	}
+}
+
+// TestIPsecSocketRequirementNamesTheSAs reads what the installer asks of the OSPF socket.
+//
+// VALIDATES: the socket requires the protocol and the reqid the interface's SAs carry.
+// PREVENTS: a socket that refuses every packet, or that takes a packet another interface's
+// SA protected: the kernel compares the two values with those of the SA (RFC 4552
+// Section 3).
+func TestIPsecSocketRequirementNamesTheSAs(t *testing.T) {
+	for protocol, number := range map[string]uint8{ipsecProtoAH: dataplane.ProtoAH, ipsecProtoESP: dataplane.ProtoESP} {
+		t.Run(protocol, func(t *testing.T) {
+			inst, fake := testInstaller(t, netip.MustParseAddr("fe80::1"))
+			var asked []dataplane.SocketIPsec
+			inst.setSocketProtector(func(name string, want dataplane.SocketIPsec) error {
+				if name != "eth1" {
+					t.Errorf("the requirement is for the socket of %q, want eth1", name)
+				}
+				asked = append(asked, want)
+				return nil
+			})
+			ic := espIface(256)
+			ic.IPsec.Protocol = protocol
+			inst.setConfig([]interfaceConfig{ic})
+			if err := inst.secure(testIfIndex, "eth1"); err != nil {
+				t.Fatalf("secure: %v", err)
+			}
+
+			want := dataplane.SocketIPsec{Proto: number, ReqID: ipsecReqIDBase + testIfIndex}
+			if !slices.Equal(asked, []dataplane.SocketIPsec{want}) {
+				t.Fatalf("the socket was asked for %+v, want one requirement %+v", asked, want)
+			}
+			if len(fake.sas) != 3 {
+				t.Fatalf("%d SAs installed, want 3", len(fake.sas))
+			}
+			for index := range fake.sas {
+				sa := &fake.sas[index]
+				if sa.Proto != want.Proto || sa.ReqID != want.ReqID {
+					t.Errorf("the SA to %s has protocol %d and reqid %#x, and the socket requires %+v", sa.Dst, sa.Proto, sa.ReqID, want)
+				}
+			}
+		})
+	}
+}
+
+// refusingDP is a kernel that takes no SA.
+type refusingDP struct{ *fakeDP }
+
+func (refusingDP) InstallSA(dataplane.SAParams) error { return syscall.EPERM }
+
+// TestIPsecNeighborWithoutSAIsExplained makes a neighbor's outbound SA fail in both ways.
+//
+// VALIDATES: the operator reads which neighbor on which interface, what it stops, the cause
+// and the fix, and the next Hello installs the SA.
+// PREVENTS: a message that calls the neighbor unprotected, although the kernel drops the
+// packets to it, and one that prints the key.
+func TestIPsecNeighborWithoutSAIsExplained(t *testing.T) {
+	neighbor := netip.MustParseAddr("fe80::2")
+	for _, tc := range []struct {
+		name   string
+		source func(*fakeDP) (ipsecDataplane, error)
+	}{
+		{"the kernel's IPsec is out of reach", func(*fakeDP) (ipsecDataplane, error) { return nil, syscall.EPERM }},
+		{"the kernel refuses the SA", func(fake *fakeDP) (ipsecDataplane, error) { return refusingDP{fake}, nil }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inst, fake := testInstaller(t, netip.MustParseAddr("fe80::1"))
+			sink := warnSinkFor(inst)
+			inst.setConfig([]interfaceConfig{espIface(256)})
+			inst.onInterfaceUp(testIfIndex, "eth1")
+			working := inst.dpSource
+
+			inst.dpSource = func() (ipsecDataplane, error) { return tc.source(fake) }
+			inst.onNeighborSeen("eth1", ridOf("10.0.0.2"), neighbor)
+			line := sink.String()
+			if got := strings.Count(line, "level=ERROR"); got != 1 {
+				t.Fatalf("%d ERROR lines, want 1:\n%s", got, line)
+			}
+			for _, part := range []string{
+				"OSPFv3 cannot send to neighbor 10.0.0.2 on interface eth1, because its IPsec could not be set up",
+				"the kernel drops each OSPF packet sent to this neighbor's own address",
+				`fix="ze doctor"`, "code=" + codeOSPFv3IPsec, syscall.EPERM.Error(), "dst=fe80::2",
+			} {
+				if !strings.Contains(line, part) {
+					t.Errorf("the line lacks %q:\n%s", part, line)
+				}
+			}
+			if strings.Contains(line, hexKey(32)) {
+				t.Error("the line prints the interface's key")
+			}
+
+			inst.dpSource = working
+			inst.onNeighborSeen("eth1", ridOf("10.0.0.2"), neighbor)
+			if _, ok := fake.installedTo(neighbor); !ok {
+				t.Error("the next Hello did not install the neighbor's SA")
+			}
+		})
 	}
 }
 

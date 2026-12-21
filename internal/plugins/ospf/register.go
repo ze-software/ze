@@ -314,6 +314,19 @@ var ospfDiagnosticCodes = []diagnostic.CodeMeta{
 		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ospfv3-ipsec-entry-left"},
 	},
 	{
+		Code:  codeOSPFv3IPsecInterfaceDown,
+		Title: "OSPFv3 stays down on an interface because its IPsec could not be set up",
+		Description: "The interface has an ipsec block (RFC 4552), and Ze could not install a part of it: the requirement " +
+			"on the OSPF socket, a security association or a security policy. OSPFv3 does not run there, because it would " +
+			"accept packets that no neighbor protected (RFC 4552 Section 3). Other interfaces run. The warning names the " +
+			"interface, the address family and the cause. On an XFRM interface the cause is the interface itself: the " +
+			"kernel does not apply the IPsec of OSPFv3 there, so remove the ipsec block, and the tunnel's own IPsec " +
+			"protects what goes through it. `operation not permitted` means Ze lacks CAP_NET_ADMIN, or runs OSPF as a separate process while `vpn ipsec application-override deny` lets only " +
+			"the Ze daemon set an IPsec policy on a socket. Ze tries again every 30 seconds, and the warning goes away " +
+			"when the interface opens or its ipsec block is removed. Run `ze doctor` to find a kernel or capability problem.",
+		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ospfv3-ipsec-interface-down"},
+	},
+	{
 		Code:  codeOSPFDrainGraceIncomplete,
 		Title: "OSPF planned graceful restart Grace-LSA drain incomplete",
 		Description: "During a restart-kind drain with the OSPF graceful-restart restarter enabled, " +
@@ -360,6 +373,9 @@ func registerOSPFDiagnosticCodes() {
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeOSPFv3IPsecEntryLeft}); err != nil {
 		panic("BUG: register OSPFv3 IPsec entry event: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeOSPFv3IPsecInterfaceDown}); err != nil {
+		panic("BUG: register OSPFv3 IPsec interface event: " + err.Error())
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeOSPFDrainGraceIncomplete}); err != nil {
 		panic("BUG: register OSPF drain grace event: " + err.Error())

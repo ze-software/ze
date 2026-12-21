@@ -33,8 +33,10 @@ func init() {
 // dataplane runs inside it (RunsInProcessOnly, register.go), so the hold covers
 // the commits of every table owner: the operator's firewall, the tunnel-source
 // guard and the rest. With no engine running, dataplane.Get() answers nil, or,
-// when OSPF loaded the XFRM backend for RFC 4552, a backend with no dual-form
-// receiver, whose release is a no-op: no fast path runs that needs holding off.
+// when OSPFv3 loaded the XFRM backend, a backend with no dual-form receiver, whose
+// release is a no-op: no fast path runs that needs holding off. OSPFv3 loads it to
+// protect an interface (RFC 4552), and before it opens one without IPsec, to remove
+// what an earlier Ze left in the kernel.
 //
 // It never calls into the firewall package: it runs inside reconcileMu, and a
 // call back would deadlock (firewall.CommitObserver).

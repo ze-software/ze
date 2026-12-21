@@ -574,9 +574,10 @@ func (e *engine) setConfig(cfg ospfConfig) {
 	// (restarter support/interval, helper support/strict-checking). Family-neutral.
 	e.gr.configure(cfg.GracefulRestart)
 	// RFC 4552 (IPv6 family only): push the desired per-interface IPsec so the
-	// installer can install on interface-up and reconcile on a config change.
+	// installer can protect an interface before it opens. An interface that does not open
+	// needs none, and a warning about it goes away.
 	if e.ipsec != nil {
-		e.ipsec.setConfig(cfg.Interfaces)
+		e.ipsec.setConfig(cfg.activeInterfaces())
 	}
 	e.publishBGPLS()
 }
@@ -926,6 +927,9 @@ func (e *engine) reconcile(newCfg ospfConfig) reconcileResult {
 	current := make(map[string]interfaceConfig, len(e.running))
 	maps.Copy(current, e.running)
 	e.mu.Unlock()
+	// Before setConfig, or a rescan could open an interface that leaves OSPF without the
+	// ipsec block it had.
+	e.disableUnused(oldCfg, newCfg, current)
 	e.setConfig(newCfg)
 	// The base engine of a plugin that started without OSPF configuration opens its
 	// interfaces here, not in openInterfaces. The release comes after setConfig, because the
@@ -941,6 +945,21 @@ func (e *engine) reconcile(newCfg ospfConfig) reconcileResult {
 			e.closeInterface(name)
 			res.closed = append(res.closed, name)
 		}
+	}
+	// RFC 4552 Section 3. An interface whose IPsec changed closes here and opens again
+	// below. No clear packet gets in between, because no socket is there to receive it. All
+	// of them close first, so an interface can take the SPI another one gives up.
+	for name, want := range desired {
+		have, exists := current[name]
+		if !exists {
+			continue
+		}
+		if !e.ipsecChanged(have, want) {
+			continue
+		}
+		e.closeInterface(name)
+		delete(current, name)
+		res.changed[name] = true
 	}
 	for name, want := range desired {
 		have, exists := current[name]
@@ -981,6 +1000,7 @@ func (e *engine) reconcile(newCfg ospfConfig) reconcileResult {
 			e.mu.Unlock()
 		}
 	}
+	e.reopenOutdated(desired, res.changed)
 	// Replay imports and reconcile both default-information and mandatory NSSA
 	// defaults against the new configuration. Live RIB changes use watchDefaultRoute.
 	e.reconcileExternalImports()
@@ -990,11 +1010,6 @@ func (e *engine) reconcile(newCfg ospfConfig) reconcileResult {
 	// sign its packets any more.
 	e.startHeldInterfaces()
 	e.bootCounter.reconfigured()
-	// RFC 4552 AC-11: reconcile kernel IPsec against the new config (a changed SPI/key/
-	// algorithm removes the old SA/policy and installs the new; a removed block clears it).
-	if e.ipsec != nil {
-		e.ipsec.reconcileAll()
-	}
 	// Converge BFD sessions with the reloaded per-interface config: open for already-Full
 	// neighbors on newly-enabled interfaces (AC-11), release on disabled/removed ones (AC-10),
 	// without bouncing the adjacency.
@@ -1011,6 +1026,61 @@ func (e *engine) reconcile(newCfg ospfConfig) reconcileResult {
 	// The LSDB skips unchanged bodies.
 	e.originateSelfLSAs()
 	return res
+}
+
+// disableUnused stops the transport from opening an interface that oldCfg used and newCfg
+// does not: it is gone, disabled, passive or a loopback now. An interface that never opened
+// is not in running, and nothing else disables it.
+func (e *engine) disableUnused(oldCfg, newCfg ospfConfig, running map[string]interfaceConfig) {
+	if e.transport == nil {
+		return
+	}
+	used := make(map[string]bool)
+	for _, ic := range newCfg.activeInterfaces() {
+		used[ic.Name] = true
+	}
+	for _, ic := range oldCfg.activeInterfaces() {
+		if used[ic.Name] {
+			continue
+		}
+		if _, open := running[ic.Name]; open && e.ipsec == nil {
+			continue // reconcile closes it below
+		}
+		e.transport.DisableInterface(ic.Name)
+	}
+}
+
+// reopenOutdated opens each interface again that is secured for another ipsec block than
+// the configured one. The transport opens interfaces from tasks of its own, so one can have
+// read the old configuration while reconcile stored the new one, and running does not show
+// it. All of them close before the first one opens.
+//
+// RFC 4552 Section 3: "OSPFv3 packets that are not protected with AH or ESP MUST be
+// silently discarded."
+func (e *engine) reopenOutdated(desired map[string]interfaceConfig, changed map[string]bool) {
+	if e.ipsec == nil {
+		return
+	}
+	outdated := e.ipsec.outdated()
+	for _, name := range outdated {
+		e.closeInterface(name)
+	}
+	for _, name := range outdated {
+		want, ok := desired[name]
+		if !ok {
+			continue
+		}
+		changed[name] = true
+		if err := e.openConfiguredInterface(want); err != nil {
+			e.log.Warn("ospf: reconcile open failed", "code", codeOSPFv3IPsecInterfaceDown, "interface", name, "err", err)
+		}
+	}
+}
+
+// ipsecChanged reports whether a running interface has another ipsec block now. The
+// transport itself opens an interface again when its link-local changes.
+func (e *engine) ipsecChanged(have, want interfaceConfig) bool {
+	return e.ipsec != nil && !ipsecEqual(have.IPsec, want.IPsec)
 }
 
 func (e *engine) closeInterface(name string) {
@@ -1432,13 +1502,9 @@ func (e *engine) onInterfaceDown(ifindex int, name string) {
 	}
 }
 
-func (e *engine) onInterfaceUp(ifindex int, name string) {
-	// RFC 4552 R-1/AC-7: install the kernel policy+SA BEFORE starting the interface FSM
-	// (below) so the first Hello is already protected. Runs outside e.mu (the installer
-	// has its own lock and uses netlink sockets).
-	if e.ipsec != nil {
-		e.ipsec.onInterfaceUp(ifindex, name)
-	}
+// onInterfaceUp starts an interface the transport opened. Its RFC 4552 IPsec, if it has
+// any, is already in the kernel (ipsecInstaller.secure), so the first Hello is protected.
+func (e *engine) onInterfaceUp(_ int, name string) {
 	if e.startInterfaceUpLocked(name) {
 		// Bring the LDP-sync machine up in not-synchronized for a returning link.
 		e.updateLDPSyncMachines()
@@ -1562,9 +1628,6 @@ func (e *engine) shutdown() {
 	if e.spf != nil {
 		e.spf.Stop()
 	}
-	if e.ipsec != nil {
-		e.ipsec.Close()
-	}
 	// Registration holds spawnMu through wg.Go. Cancel under the same lock so
 	// maintenance cannot register after the Wait below starts. Release spawnMu
 	// before transport callbacks take mu or Wait joins active origination.
@@ -1573,6 +1636,10 @@ func (e *engine) shutdown() {
 	e.spawnMu.Unlock()
 	if e.transport != nil {
 		e.transport.Close()
+	}
+	// After the transport, whose rescan could report an interface again.
+	if e.ipsec != nil {
+		e.ipsec.Close()
 	}
 	e.wg.Wait()
 	if e.lsdb != nil {

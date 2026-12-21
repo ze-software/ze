@@ -5,7 +5,7 @@
 //
 // The check is a no-op unless an IPv6-family interface configures IPsec; when it does and
 // the kernel XFRM dataplane cannot be reached, it warns (spec-ospf-ext-16 AC-12 / R-7) so
-// the operator is not misled into thinking an unprotected adjacency is protected.
+// the operator learns why OSPFv3 stays down on that interface (ipsecInstaller.secure).
 
 package ospf
 
@@ -57,7 +57,8 @@ func ospfIPsecDiagnostics(cfg ospfConfig, xfrmOK bool) []diagnostic.Diagnostic {
 	return []diagnostic.Diagnostic{{
 		Code:     codeOSPFv3IPsec,
 		Severity: diagnostic.SeverityWarning,
-		Message:  "an OSPFv3 interface configures RFC 4552 IPsec but the kernel XFRM dataplane is unavailable (needs CAP_NET_ADMIN and kernel IPsec); the interface would form an UNPROTECTED adjacency",
+		Message:  "an OSPFv3 interface configures RFC 4552 IPsec but the kernel XFRM dataplane is unavailable (needs CAP_NET_ADMIN and kernel IPsec), so OSPFv3 stays down on that interface",
+		Fix:      "boot a kernel built with CONFIG_XFRM_USER=y, CONFIG_INET6_ESP=y and CONFIG_INET6_AH=y",
 	}}
 }
 

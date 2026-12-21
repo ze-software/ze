@@ -17,4 +17,21 @@ type RawPacket struct {
 	Dst      netip.Addr
 	HopLimit uint8
 	Payload  []byte
+	// Closed is closed with the socket the packet came in on. It is nil on a transport that
+	// does not say.
+	Closed <-chan struct{}
+}
+
+// Stale reports whether the socket the packet came in on is closed. The receiver MUST drop
+// such a packet: the interface can be open again with IPsec that the packet did not pass.
+//
+// RFC 4552 Section 3: "OSPFv3 packets that are not protected with AH or ESP MUST be
+// silently discarded."
+func (p *RawPacket) Stale() bool {
+	select {
+	case <-p.Closed:
+		return true
+	default:
+		return false
+	}
 }
