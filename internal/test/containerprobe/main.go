@@ -756,16 +756,11 @@ func observe() (string, error) {
 		return "", err
 	}
 	report.WriteString("loopback-flags=" + strings.TrimSpace(string(flags)) + "\n")
-	devices, err := os.ReadDir("/sys/class/net")
+	entries, err := os.ReadDir("/sys/class/net")
 	if err != nil {
 		return "", err
 	}
-	names := make([]string, 0, len(devices))
-	for _, device := range devices {
-		names = append(names, device.Name())
-	}
-	slices.Sort(names)
-	report.WriteString("interfaces=" + strings.Join(names, ",") + "\n")
+	report.WriteString("interfaces=" + strings.Join(deviceNames(entries), ",") + "\n")
 	for _, namespace := range namespaces {
 		link, err := os.Readlink("/proc/self/ns/" + namespace)
 		if err != nil {
@@ -784,6 +779,23 @@ func observe() (string, error) {
 	}
 	report.WriteString(defFacts)
 	return report.String(), nil
+}
+
+// deviceNames answers, sorted, the network devices among the entries of
+// /sys/class/net. The kernel lists each device there as a symbolic link to its
+// own directory. A plain file there is a driver's control file, such as the
+// bonding_masters file of the bonding driver, which every network namespace
+// shows.
+func deviceNames(entries []os.DirEntry) []string {
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.Type()&os.ModeSymlink == 0 {
+			continue
+		}
+		names = append(names, entry.Name())
+	}
+	slices.Sort(names)
+	return names
 }
 
 // testStoreUpper answers the upper folder of container name's writable layer
