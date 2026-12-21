@@ -761,8 +761,9 @@ func validLineCount(text string, allowPlus bool) bool {
 // edit gates hold it to the primary design doc and the full per-package
 // reading (directoryBriefPages). A path whose primary design doc is unknown
 // (no README.md, or a README.md declaring none) falls back to every required
-// page, read and cited. While ai/doc-coverage-baseline.txt is non-empty it
-// warns (exit 1); once empty or absent it blocks (exit 2).
+// page, read and cited. In a test judge's brief (testJudgeBrief) a named file
+// owes what its directory does. While ai/doc-coverage-baseline.txt is non-empty
+// it warns (exit 1); once empty or absent it blocks (exit 2).
 func agentDocsRead(ctx context) *verdict {
 	prompt := stringInput(ctx.input, "prompt")
 	if strings.TrimSpace(prompt) == "" {
@@ -783,6 +784,7 @@ func agentDocsRead(ctx context) *verdict {
 	if modeErr != nil {
 		return docsBaselineErrorVerdict(checkout.root, modeErr)
 	}
+	judge := testJudgeBrief(ctx, prompt)
 	var (
 		ledgerLoaded bool
 		ledger       map[string]bool
@@ -798,6 +800,9 @@ func agentDocsRead(ctx context) *verdict {
 		if owedErr != nil {
 			return docsGateErrorVerdict(checkout.root, "could not inspect "+checkout.name(refPath)+" for subagent brief: "+owedErr.Error(),
 				"Repair the unreadable path, then try again.")
+		}
+		if judge {
+			owed = directoryBriefPages(cov)
 		}
 		if len(owed.read) == 0 && len(owed.cited) == 0 {
 			continue
@@ -830,6 +835,26 @@ func agentDocsRead(ctx context) *verdict {
 		return nil
 	}
 	return &verdict{mode.code, formatAgentBriefMessage(checkout, gaps, mode)}
+}
+
+const (
+	// readOnlyAgent is the agent type that carries no edit tool.
+	readOnlyAgent = "ze-read"
+	// testJudgeSkill is the skill that judges a change to a test.
+	testJudgeSkill = "ze-test-judge"
+)
+
+// testJudgeBrief reports whether a spawn hands a test change to its independent
+// judge: a read-only agent told to run the ze-test-judge skill. The judge reads
+// the code each test exercises itself and edits nothing, so the design pages of
+// every file the brief names, read whole by the spawner, protect no edit. They
+// can run to a megabyte for a one-word change to an expected list. An agent that
+// can edit never qualifies, whatever its prompt names.
+func testJudgeBrief(ctx context, prompt string) bool {
+	if stringInput(ctx.input, "subagent_type") != readOnlyAgent {
+		return false
+	}
+	return strings.Contains(prompt, testJudgeSkill)
 }
 
 // briefPages is what a subagent brief owes for one path it names: read holds

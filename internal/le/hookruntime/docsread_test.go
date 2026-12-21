@@ -908,6 +908,52 @@ func requireOwedThenAdvisory(t *testing.T, what, message, declared string) strin
 	return owed
 }
 
+// TestAgentDocsReadTestJudgeBrief spawns the test judge, and agents that are not
+// it, with a brief naming one file whose Design page the spawner never read.
+//
+// VALIDATES: a read-only agent told to run ze-test-judge owes the subsystem
+// README.md and primary design doc only, both named in the brief.
+// PREVENTS: an editing agent, or a read-only agent on other work, escaping the
+// file's own Design pages by the same route.
+func TestAgentDocsReadTestJudgeBrief(t *testing.T) {
+	const (
+		session    = "sess-agent-judge"
+		subDir     = "internal/component/sample"
+		sampleRel  = subDir + "/sample.go"
+		primaryRel = "docs/architecture/component/sample.md"
+		extraRel   = "docs/architecture/component/extra.md"
+	)
+	root := t.TempDir()
+	readmeRel := seedCoveredSubsystemFixture(t, root, subDir, primaryRel, "")
+	writeFixtureFile(t, root, extraRel, "# Extra\n")
+	writeFixtureFile(t, root, sampleRel, "// Design: "+extraRel+" -- sample\n\npackage sample\n")
+	markDocsRead(t, root, session, "", readmeRel)
+
+	entry := "Read " + readmeRel + " and " + primaryRel + ". "
+	judge := "Run the ze-test-judge skill on " + sampleRel + "."
+	for _, tc := range []struct {
+		name, agent, prompt string
+		want                int
+	}{
+		{"judge", "ze-read", entry + judge, 0},
+		{"judge naming no entry page", "ze-read", judge, 2},
+		{"read-only agent on other work", "ze-read", entry + "Review " + sampleRel + ".", 2},
+		{"editing agent naming the skill", "ze-work", entry + judge, 2},
+		{"no agent type", "", entry + judge, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, _, msg := runHook(t, root, hookPretoolAgent, map[string]any{
+				"session_id": session,
+				"tool_name":  toolAgent,
+				"tool_input": map[string]any{"subagent_type": tc.agent, "prompt": tc.prompt},
+			})
+			if code != tc.want {
+				t.Fatalf("code=%d, want %d (msg=%q)", code, tc.want, msg)
+			}
+		})
+	}
+}
+
 func TestAgentDocsReadClaudeAndAntigravity(t *testing.T) {
 	const (
 		claudeSession = "sess-agent-d3"

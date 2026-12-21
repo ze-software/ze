@@ -43,6 +43,24 @@ contracts; subsystem-specific contracts, boundaries, and reading lists live in
 each code tree's local `<subsystem>/README.md` and its owning
 `docs/architecture/` page.
 
+### What a subagent brief owes
+
+A brief that names a repository path is refused until the session that spawns
+the agent has read that path's pages and the brief names them.
+
+| Path the brief names | Pages the spawning session has read | Pages the brief names |
+|----------------------|-------------------------------------|-----------------------|
+| An existing file | The subsystem `README.md`, the primary design doc and each page the file declares | The same pages |
+| A directory, or a path not yet on disk | The subsystem `README.md` | The `README.md` and the primary design doc |
+| A file, in the test judge's brief | The subsystem `README.md` | The `README.md` and the primary design doc |
+
+The test judge's brief is a `ze-read` agent told to run the `ze-test-judge`
+skill. It edits nothing and reads the code each test exercises itself, so the
+spawning session does not read every page of every file first. An agent that can
+edit gets no such allowance, whatever its brief says.
+<!-- source: internal/le/hookruntime/docsread.go -- agentDocsRead, briefRequiredPages, directoryBriefPages, testJudgeBrief -->
+<!-- test: internal/le/hookruntime/docsread_test.go TestAgentDocsReadTestJudgeBrief -->
+
 ### Subsystem code README.md format
 
 Each required subsystem or code-tree directory holds a short `README.md`
