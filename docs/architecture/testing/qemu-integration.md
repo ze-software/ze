@@ -1745,8 +1745,10 @@ Boot 1 configures `docker.io` over HTTP mirroring `10.0.2.2:<port>` and
 instance `app` with `storage 2` (2 MiB) and `volume data` (`size 1`, 1 MiB),
 fetches `probe`, verifies `show container store | json` (`caps-enforced: true`
 and `size == 2097152`), `show container volume list | json` (`size == 1048576`,
-`state == "in-use"`), and no `doctor-container-kernel-quota-unavailable` or
-`doctor-container-kernel-quota-unknown` finding. It then runs
+`state == "in-use"`), and none of `doctor-container-kernel-quota-unavailable`,
+`doctor-container-kernel-quota-unknown`,
+`doctor-container-storage-quota-unavailable`, or
+`doctor-container-storage-quota-unknown`. It then runs
 `/ze-containerprobe fill /big 4194304` and
 `/ze-containerprobe fill /data/big 2097152` over SSH and requires non-zero
 exit status mentioning quota exceeded or `EDQUOT`, checks that

@@ -62,6 +62,14 @@ func TestJudgeQuotaDoctor(t *testing.T) {
 	if reason := judgeQuotaDoctor(unknown); reason == "" {
 		t.Fatal("expected failure for unknown quota code")
 	}
+	storageUnavailable := `{"diagnostics":[{"code":"doctor-container-storage-quota-unavailable","severity":"error","message":"no prjquota"}]}`
+	if reason := judgeQuotaDoctor(storageUnavailable); reason == "" {
+		t.Fatal("expected failure for storage-quota unavailable code")
+	}
+	storageUnknown := `{"diagnostics":[{"code":"doctor-container-storage-quota-unknown","severity":"warning","message":"data dir unset"}]}`
+	if reason := judgeQuotaDoctor(storageUnknown); reason == "" {
+		t.Fatal("expected failure for storage-quota unknown code")
+	}
 	if reason := judgeQuotaDoctor(`{}`); reason == "" {
 		t.Fatal("expected failure when diagnostics array is omitted")
 	}

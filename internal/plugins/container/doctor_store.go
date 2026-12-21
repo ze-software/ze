@@ -17,17 +17,19 @@ import (
 // table (docs/architecture/container/image-store.md, "Doctor
 // checks and codes"). The image-absent and store-orphan codes are the
 // operator surface package's, so they are not here. The storage-cap codes
-// (container-quota capability and container-storage-usage runtime check) are
-// registered here on every platform so the code table is identical wherever
-// the plugin is built.
+// (container-quota kernel capability, container-storage-quota post-config
+// check, and container-storage-usage runtime check) are registered here on
+// every platform so the code table is identical wherever the plugin is built.
 const (
 	// The state of the store, reported by the runtime check container-store.
 	codeStoreUnwritable = "doctor-container-store-unwritable"
 	codeStoreFull       = "doctor-container-store-full"
-	// The storage-cap check and kernel capability enrolment.
-	codeKernelQuotaUnavailable = "doctor-container-kernel-quota-unavailable"
-	codeKernelQuotaUnknown     = "doctor-container-kernel-quota-unknown"
-	codeStorageFull            = "doctor-container-storage-full"
+	// The storage-cap checks and kernel capability enrolment.
+	codeKernelQuotaUnavailable  = "doctor-container-kernel-quota-unavailable"
+	codeKernelQuotaUnknown      = "doctor-container-kernel-quota-unknown"
+	codeStorageQuotaUnavailable = "doctor-container-storage-quota-unavailable"
+	codeStorageQuotaUnknown     = "doctor-container-storage-quota-unknown"
+	codeStorageFull             = "doctor-container-storage-full"
 	// The failures of one fetch, each raised on the report bus.
 	codeRegistryUnreachable = "doctor-container-registry-unreachable"
 	codeRegistryAuthRefused = "doctor-container-registry-auth-refused"
@@ -251,18 +253,34 @@ var storeDiagnosticCodes = []diagnostic.CodeMeta{
 	},
 	{
 		Code:         codeKernelQuotaUnavailable,
-		Title:        "The data directory filesystem cannot enforce container storage caps",
-		Description:  "The configuration holds an enabled container instance, and the data directory filesystem does not enforce ext4 project quotas (CONFIG_QUOTA with the quota feature and prjquota enabled). Ze caps every writable layer and persistent volume with project quotas, so validate, start, and reload refuse enabled containers on a filesystem that cannot enforce them. Move the data directory to an ext4 filesystem formatted with project quotas by setting export ZE_DATA_DIR=<ext4-with-prjquota>, or disable the container.",
+		Title:        "The kernel lacks quota support for container storage caps",
+		Description:  "The configuration holds an enabled container instance, and /proc/sys/fs/quota is absent, so the kernel was built without CONFIG_QUOTA. Ze caps every writable layer and persistent volume with ext4 project quotas, which require CONFIG_QUOTA in the kernel. Run on a kernel built with CONFIG_QUOTA, or disable the container.",
 		Examples:     []string{exampleShowDoctor, "ze show diagnostic " + codeKernelQuotaUnavailable},
-		RelatedCodes: []string{codeKernelQuotaUnknown},
+		RelatedCodes: []string{codeKernelQuotaUnknown, codeStorageQuotaUnavailable},
 		HostVerdict:  true,
 	},
 	{
 		Code:         codeKernelQuotaUnknown,
-		Title:        "Cannot determine whether the data directory enforces container storage caps",
-		Description:  "The configuration holds an enabled container instance, and Ze could not determine whether the data directory filesystem enforces ext4 project quotas. This is a warning: the daemon starts, and resolving a container fails if the filesystem cannot enforce project quotas. Ensure the data directory is readable and on an ext4 filesystem with project quotas (export ZE_DATA_DIR=<ext4-with-prjquota>), then check ze show doctor again.",
+		Title:        "Cannot determine whether the kernel supports quotas for container storage caps",
+		Description:  "The configuration holds an enabled container instance, and Ze could not read /proc/sys/fs to check for the quota directory (CONFIG_QUOTA). This is a warning: the daemon starts, and resolving a container fails if the kernel or data directory filesystem cannot enforce project quotas. Ensure /proc/sys/fs is readable, then check ze show doctor again.",
 		Examples:     []string{exampleShowDoctor, "ze show diagnostic " + codeKernelQuotaUnknown},
-		RelatedCodes: []string{codeKernelQuotaUnavailable},
+		RelatedCodes: []string{codeKernelQuotaUnavailable, codeStorageQuotaUnknown},
+		HostVerdict:  true,
+	},
+	{
+		Code:         codeStorageQuotaUnavailable,
+		Title:        "The data directory filesystem cannot enforce container storage caps",
+		Description:  "The configuration holds an enabled container instance, and the data directory filesystem does not enforce ext4 project quotas (the quota feature and prjquota enabled). Ze caps every writable layer and persistent volume with project quotas, so resolving a container fails on a filesystem that cannot enforce them. Move the data directory to an ext4 filesystem formatted with project quotas by setting export ZE_DATA_DIR=<ext4-with-prjquota>, or disable the container.",
+		Examples:     []string{exampleShowDoctor, "ze show diagnostic " + codeStorageQuotaUnavailable},
+		RelatedCodes: []string{codeStorageQuotaUnknown, codeKernelQuotaUnavailable},
+		HostVerdict:  true,
+	},
+	{
+		Code:         codeStorageQuotaUnknown,
+		Title:        "Cannot determine whether the data directory enforces container storage caps",
+		Description:  "The configuration holds an enabled container instance, and Ze could not determine whether the data directory filesystem enforces ext4 project quotas. This is a warning: the daemon starts, and resolving a container fails if the filesystem cannot enforce project quotas. Ensure the data directory is set and readable on an ext4 filesystem with project quotas (export ZE_DATA_DIR=<ext4-with-prjquota>), then check ze show doctor again.",
+		Examples:     []string{exampleShowDoctor, "ze show diagnostic " + codeStorageQuotaUnknown},
+		RelatedCodes: []string{codeStorageQuotaUnavailable, codeKernelQuotaUnknown},
 		HostVerdict:  true,
 	},
 	{

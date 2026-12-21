@@ -23,9 +23,11 @@
 //      and a writable layer entry for `app` with `size == 2097152` (2 MiB).
 //   4. Verifies `show container volume list | json` reports `app`/`data` with
 //      `size == 1048576` (1 MiB) and `state == "in-use"`.
-//   5. Verifies `show doctor | json` reports neither
-//      `doctor-container-kernel-quota-unavailable` nor
-//      `doctor-container-kernel-quota-unknown`.
+//   5. Verifies `show doctor | json` reports none of
+//      `doctor-container-kernel-quota-unavailable`,
+//      `doctor-container-kernel-quota-unknown`,
+//      `doctor-container-storage-quota-unavailable`, or
+//      `doctor-container-storage-quota-unknown`.
 //   6. Runs `ze-containerprobe fill /big 4194304` inside `app` and verifies a
 //      non-zero exit mentioning quota exceeded or EDQUOT.
 //   7. Runs `ze-containerprobe fill /data/big 2097152` inside `app` and
@@ -103,11 +105,13 @@ const (
 
 // The container plugin's doctor codes this proof reads.
 //
-// enumeration: exempt (this proof reads the three codes its capped store must clear or raise; the plugin's other codes report conditions the proof never sets up, and le does not link the plugin, whose code table is unexported)
+// enumeration: exempt (this proof reads the five codes its capped store must clear or raise; the plugin's other codes report conditions the proof never sets up, and le does not link the plugin, whose code table is unexported)
 const (
-	codeContainerKernelQuotaUnavailable = "doctor-container-kernel-quota-unavailable"
-	codeContainerKernelQuotaUnknown     = "doctor-container-kernel-quota-unknown"
-	codeContainerStorageFull            = "doctor-container-storage-full"
+	codeContainerKernelQuotaUnavailable  = "doctor-container-kernel-quota-unavailable"
+	codeContainerKernelQuotaUnknown      = "doctor-container-kernel-quota-unknown"
+	codeContainerStorageQuotaUnavailable = "doctor-container-storage-quota-unavailable"
+	codeContainerStorageQuotaUnknown     = "doctor-container-storage-quota-unknown"
+	codeContainerStorageFull             = "doctor-container-storage-full"
 )
 
 // containerStoreLayerTime fixes the probe tar entry timestamp so repeated runs
@@ -777,16 +781,16 @@ func judgeQuotaDoctor(raw string) string {
 	}
 	var found []string
 	for _, entry := range doc.Diagnostics {
-		if entry.Code == codeContainerKernelQuotaUnavailable {
-			found = append(found, entry.Code+": "+entry.Message)
-			continue
-		}
-		if entry.Code == codeContainerKernelQuotaUnknown {
+		switch entry.Code {
+		case codeContainerKernelQuotaUnavailable,
+			codeContainerKernelQuotaUnknown,
+			codeContainerStorageQuotaUnavailable,
+			codeContainerStorageQuotaUnknown:
 			found = append(found, entry.Code+": "+entry.Message)
 		}
 	}
 	if len(found) > 0 {
-		return "unexpected container-quota doctor finding(s): " + strings.Join(found, "; ")
+		return "unexpected container quota doctor finding(s): " + strings.Join(found, "; ")
 	}
 	return ""
 }

@@ -31,9 +31,12 @@ list`, `delete container volume name`, and `show container store` (with
 Capped storage enforces `instance storage` (default `256` MiB) and declared
 `volume` sizes (default `64` MiB) with ext4 project quotas (`projquota`,
 project IDs allocated from `meta/container/project-id` starting at `1000`,
-`container-quota` kernel capability at order `791`, `container-storage-usage`
-runtime check at order `812`, `doctor-container-kernel-quota-unavailable`,
-`doctor-container-kernel-quota-unknown`, and `doctor-container-storage-full`).
+`container-quota` kernel capability at order `791`, `container-storage-quota`
+post-config host check at order `792`, `container-storage-usage` runtime check
+at order `812`, `doctor-container-kernel-quota-unavailable`,
+`doctor-container-kernel-quota-unknown`,
+`doctor-container-storage-quota-unavailable`,
+`doctor-container-storage-quota-unknown`, and `doctor-container-storage-full`).
 Docker and live registry interop tests now cover the pull-only client against
 a real CNCF Distribution `v3.1.4` peer (`test/interop-container/Dockerfile.registry`),
 a minimal runnable Go greeting container (`test/interop-container/hello/main.go`,
@@ -48,7 +51,7 @@ the live public registry (`TestRegistryInteropDistribution`,
 | The seam the commands ask | `storeseam_operations.go`: `ImageOperations`, `StoreChecker`, `StoreDetail`, `StoreUsageChecker` | A store MAY also implement each optional interface; an image command refuses, naming why, when it is not an `ImageOperations` |
 | The store a daemon builds | `engineStoreFactory`, `storeseam_engine.go` and `storeseam_zetest.go` | A shipped build builds the store package's store. A `zetest` daemon builds the runtime's fixture store when `ze.test.container.store` is set, and the real store otherwise |
 | The commands | `image_cmd.go`, `yang/ze-container-cmd.yang` | Ten command nodes, each proxied to the plugin's process |
-| The doctor codes | `doctor_store.go` | Eleven codes registered from the plugin's package: two for `container-store` (order `796`), two for `container-quota` (order `791`, `DoctorPhasePostConfig`), one for `container-storage-usage` (order `812`, `DoctorPhaseRuntime`), and six fetch event codes raised/cleared on the report bus |
+| The doctor codes | `doctor_store.go` | Thirteen codes registered from the plugin's package: two for `container-store` (order `796`), two for `container-quota` (order `791`, `DoctorPhasePostConfig`), two for `container-storage-quota` (order `792`, `DoctorPhasePostConfig`), one for `container-storage-usage` (order `812`, `DoctorPhaseRuntime`), and six fetch event codes raised/cleared on the report bus |
 | The state keys | `pkg/zefs/keys.go` | Three patterns under `meta/container/`, granted to the plugin |
 | The data directory | `internal/core/paths/paths.go` | `ze.data.dir` wins. Without it the directory follows the binary's location, as the config directory does (the table below) |
 | The registry client | `internal/plugins/container/registry`, gated by `ze_container` | Resolves a reference and fetches checked blobs (the section below), for the fetch worker |
@@ -678,15 +681,17 @@ totals:
 The plugin registers the store's codes beside the runtime's, from its own
 package (`registerContainerDiagnosticCodes`), so a build without `ze_container`
 holds none of them. The six codes of a fetch's failures are also declared as
-event codes (`registerStoreEventCodes`), after their explanations. The three
+event codes (`registerStoreEventCodes`), after their explanations. The five
 storage-cap codes are registered on every platform alongside the store codes.
 
 | Code | Problem | Reported by |
 |------|---------|-------------|
 | `doctor-container-store-unwritable` | The store folder is absent, on a read-only filesystem, cannot be written, or is open to group or others | The runtime check `container-store`, from the store's `CheckStore`: no data directory, an absent root, a symbolic link, not a folder, another owner, access for group or others, or a non-mutating writability failure (`checkStoreWritable`: `Fstatfs` `ST_RDONLY` + `Faccessat` `W_OK` on Linux; `Access` on non-Linux). Also the WARN line of a start whose preparation failed |
 | `doctor-container-store-full` | The data filesystem is below the store's reserve | The runtime check `container-store`, as a warning, from the store's `CheckStoreSpace`, for a root `CheckStore` accepts: the free bytes, the reserve and `ze delete container image all`. A space that cannot be read (statfs failed, a filesystem of zero bytes, a byte count past 64 bits) is the same warning, with `ze show system kernel-log`, never no finding. The reserve is read by `readSpace`, the one reading a fetch refuses on (`doctor-container-fetch-no-space`) |
-| `doctor-container-kernel-quota-unavailable` | The data directory filesystem does not enforce ext4 project quotas | The post-config kernel capability enrolment `container-quota` (order `791`, `CONFIG_QUOTA`), from `probeQuotaDir(paths.DefaultDataDir(), projquota.Probe)` when `projquota.StateNotEnforced` or `StateNoFeature` is returned with an enabled container in config. Refuses start/validate/reload and names `export ZE_DATA_DIR=<ext4-with-prjquota>` |
-| `doctor-container-kernel-quota-unknown` | Ze cannot determine whether the data directory enforces ext4 project quotas | The same `container-quota` enrolment when `dataDir` is empty (without probing `"."`), ancestor `os.Stat` fails, or `projquota.Probe` returns `StateUnknown` or `StateUnspecified` (warning) |
+| `doctor-container-kernel-quota-unavailable` | The kernel was built without `CONFIG_QUOTA` | The post-config kernel capability enrolment `container-quota` (order `791`, `CONFIG_QUOTA`), from `sysctlPresence(kernelcap.ProcPath("sys", "fs"), quotaSysctlDir)` when `/proc/sys/fs/quota` is absent with an enabled container in config. Refuses start/validate/reload |
+| `doctor-container-kernel-quota-unknown` | Ze cannot determine whether the kernel was built with `CONFIG_QUOTA` | The same `container-quota` enrolment when `/proc/sys/fs` cannot be read (warning) |
+| `doctor-container-storage-quota-unavailable` | The data directory filesystem does not enforce ext4 project quotas | The post-config host check `container-storage-quota` (order `792`), from `checkStorageQuotaDir(storageQuotaDataDir(), storageQuotaProbe)` when `projquota.StateNotEnforced` or `StateNoFeature` is returned with an enabled container in config. Error naming `export ZE_DATA_DIR=<ext4-with-prjquota>` |
+| `doctor-container-storage-quota-unknown` | Ze cannot determine whether the data directory enforces ext4 project quotas | The same `container-storage-quota` check when `dataDir` is empty (without probing `"."`), ancestor `os.Stat` fails, or `projquota.Probe` returns `StateUnknown` or `StateUnspecified` (warning naming `export ZE_DATA_DIR=<ext4-with-prjquota>`) |
 | `doctor-container-storage-full` | A container writable layer or persistent volume reached its hard project-quota cap | The runtime check `container-storage-usage` (order `812`), from `StoreUsageChecker.CheckStorageUsage`, as a warning naming the instance (and volume), used bytes, limit bytes, and `ze clear container layer name <inst>` or `set container instance <inst> volume <vol> size <SIZE>` |
 | `doctor-container-registry-unreachable` | A fetch could not reach the registry | Raised on the report bus at warning severity by `reportFetchOutcome` (`fetch.go`), cleared on code change, success, or image deletion (`delete.go`) |
 | `doctor-container-registry-auth-refused` | The registry refused the credentials or the access | Same report-bus lifecycle |
@@ -704,12 +709,14 @@ on the config filesystem. The space is read only once the root is usable:
 an unusable root is already the error, and its path may name no folder.
 
 <!-- source: internal/plugins/container/doctor_store.go -- storeDiagnosticCodes, registerStoreEventCodes, storeDoctorChecks, answerStoreUsable, answerStorageUsage, storeFinding -->
-<!-- source: internal/plugins/container/kernelcap_linux.go -- capabilityQuota, quotaProbe, probeQuotaDir -->
+<!-- source: internal/plugins/container/kernelcap_linux.go -- capabilityQuota, quotaProbe, sysctlPresence -->
+<!-- source: internal/plugins/container/doctor_host_linux.go -- registerHostDoctorChecks, checkContainerStorageQuota, checkStorageQuotaDir -->
 <!-- source: internal/plugins/container/storeseam_operations.go -- StorageUsageFinding, StoreUsageChecker -->
 <!-- source: internal/plugins/container/imagestore/store.go -- CheckStore, CheckStoreSpace -->
 <!-- source: internal/plugins/container/imagestore/fetch_steps.go -- readSpace, storeReserve -->
 <!-- test: internal/plugins/container/doctor_store_check_test.go TestStoreDoctorCheckAnswersTheStoresRefusal, TestStoreDoctorCheckReportsTheReserve, TestContainerStorageUsageDoctorCheck -->
 <!-- test: internal/plugins/container/kernelcap_linux_test.go TestContainerQuotaCapabilityStates -->
+<!-- test: internal/plugins/container/doctor_host_linux_test.go TestContainerStorageQuotaDoctorCheck -->
 <!-- test: internal/plugins/container/imagestore/space_test.go TestCheckStoreSpaceAnswersTheReserve -->
 <!-- source: internal/plugins/container/register.go -- registerContainerDiagnosticCodes -->
 <!-- test: internal/plugins/container/doctor_store_test.go TestStoreDiagnosticCodesRegisterFromThePlugin -->

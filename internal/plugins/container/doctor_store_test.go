@@ -26,7 +26,9 @@ import (
 func TestStoreDiagnosticCodesRegisterFromThePlugin(t *testing.T) {
 	owned := []string{
 		codeStoreUnwritable, codeStoreFull,
-		codeKernelQuotaUnavailable, codeKernelQuotaUnknown, codeStorageFull,
+		codeKernelQuotaUnavailable, codeKernelQuotaUnknown,
+		codeStorageQuotaUnavailable, codeStorageQuotaUnknown,
+		codeStorageFull,
 		codeRegistryUnreachable, codeRegistryAuthRefused,
 		codeImageNotFound, codeImageDigestMismatch, codeImageRefused, codeFetchNoSpace,
 	}

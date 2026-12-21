@@ -805,19 +805,26 @@ an option. Run `ze doctor` to check the active configuration or
 The `container` plugin enrols `container-cpu-limit` (`Order: 790`,
 `CONFIG_CFS_BANDWIDTH`) and `container-quota` (`Order: 791`, `CONFIG_QUOTA`),
 both in `DoctorPhasePostConfig` and in use when the configuration holds a
-container instance whose `enabled` is not false. `cpuLimitProbe` reads whether
-`/proc/sys/kernel/sched_cfs_bandwidth_slice_us` exists. `quotaProbe` calls
-`probeQuotaDir(paths.DefaultDataDir(), projquota.Probe)`, walking up to the
-nearest existing ancestor of the data directory (returning `unknown` when the
-data directory is unset without probing `"."`), reporting `present` for
-`StateEnforced`, `absent` for `StateNotEnforced` or `StateNoFeature` (with
-`export ZE_DATA_DIR=<ext4-with-prjquota>`), and `unknown` otherwise. Their
-codes (`doctor-container-kernel-cpu-limit-{unavailable,unknown}` and
-`doctor-container-kernel-quota-{unavailable,unknown}`) register from the
+container instance whose `enabled` is not false. Both call `sysctlPresence`:
+`cpuLimitProbe` checks whether `/proc/sys/kernel/sched_cfs_bandwidth_slice_us`
+exists, and `quotaProbe` checks whether `/proc/sys/fs/quota` exists (returning
+`unknown` when the parent procfs directory cannot be read, never `absent`).
+Data-directory ext4 project-quota enforcement is checked separately by the
+post-config host check `container-storage-quota` (`Order: 792`), which calls
+`checkStorageQuotaDir(storageQuotaDataDir(), storageQuotaProbe)`, walking up
+to the nearest existing ancestor of the data directory (warning without probing
+`"."` when unset), reporting `doctor-container-storage-quota-unavailable`
+(error) for `StateNotEnforced` or `StateNoFeature` and
+`doctor-container-storage-quota-unknown` (warning) otherwise, both naming
+`export ZE_DATA_DIR=<ext4-with-prjquota>`. Their codes
+(`doctor-container-kernel-cpu-limit-{unavailable,unknown}`,
+`doctor-container-kernel-quota-{unavailable,unknown}`, and
+`doctor-container-storage-quota-{unavailable,unknown}`) register from the
 plugin's package, never from the always-on code table, because a build can
 leave the plugin out (`docs/architecture/container/runtime.md`, "The kernel
 requirement"; `docs/architecture/container/image-store.md`, "Doctor codes").
-<!-- source: internal/plugins/container/kernelcap_linux.go -- containerKernelCapabilities, containerInUse, cpuLimitProbe, quotaProbe, probeQuotaDir -->
+<!-- source: internal/plugins/container/kernelcap_linux.go -- containerKernelCapabilities, containerInUse, cpuLimitProbe, quotaProbe, sysctlPresence -->
+<!-- source: internal/plugins/container/doctor_host_linux.go -- registerHostDoctorChecks, checkContainerStorageQuota, checkStorageQuotaDir -->
 
 The firewall checks the selected table family and the expressions each
 rule uses. These include connection tracking and marks, address translation,

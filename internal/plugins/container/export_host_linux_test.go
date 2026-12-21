@@ -9,6 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/projquota"
 )
 
 // HostDoctorFixesForTest invokes Linux post-config host doctor checks against
@@ -58,6 +59,24 @@ func HostDoctorFixesForTest(tree *config.Tree) []DoctorFixEntry {
 		out = append(out, DoctorFixEntry{Source: "host:container-cgroup:controllers", Line: ctrlFindings[i].Fix})
 	}
 	cgroupV2Probe = prevCgroup
+
+	prevDataDir := storageQuotaDataDir
+	prevQuotaProbe := storageQuotaProbe
+	storageQuotaDataDir = func() string { return "/" }
+	storageQuotaProbe = func(string) projquota.Status {
+		return projquota.Status{State: projquota.StateNoFeature}
+	}
+	quotaUnavailable := checkContainerStorageQuota(ctx)
+	for i := range quotaUnavailable {
+		out = append(out, DoctorFixEntry{Source: "host:container-storage-quota:unavailable", Line: quotaUnavailable[i].Fix})
+	}
+	storageQuotaDataDir = func() string { return "" }
+	quotaUnknown := checkContainerStorageQuota(ctx)
+	for i := range quotaUnknown {
+		out = append(out, DoctorFixEntry{Source: "host:container-storage-quota:unknown", Line: quotaUnknown[i].Fix})
+	}
+	storageQuotaDataDir = prevDataDir
+	storageQuotaProbe = prevQuotaProbe
 
 	return out
 }

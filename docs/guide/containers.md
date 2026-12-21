@@ -46,7 +46,8 @@ writable layers and persistent volumes are hard-capped with project quotas.
   data directory filesystem enforces ext4 project quotas (`caps-enforced: true`
   in `show container store`), Ze assigns project IDs from
   `meta/container/project-id` and enforces hard limits on both; `ze doctor`
-  checks the filesystem with `container-quota` (`CONFIG_QUOTA`).
+  checks the kernel with `container-quota` (`CONFIG_QUOTA`) and the data
+  directory filesystem with `container-storage-quota`.
 
 <!-- source: internal/plugins/container/supervise.go -- supervisor.startLocked, supervisor.restart -->
 <!-- source: internal/plugins/container/config.go -- parseContainerSections -->
@@ -291,7 +292,8 @@ and network (`798`–`805`) checks:
 | `container-unhealthy` | 811 | `doctor-container-unhealthy` | warning | Running container's `health-check` reached `retries` consecutive failures past `start-period` | `ze show container list \| limit name NAME \| extensive` |
 | `container-storage-usage` | 812 | `doctor-container-storage-full` | warning | Capped writable layer or persistent volume reached its hard project-quota limit | `ze clear container layer name NAME` or `set container instance NAME volume VOLUME size <SIZE>` |
 | `container-port-blocked` | 798 | `doctor-container-port-blocked` | warning | Forward-hook drop chain blocks a published port | `set firewall ...` term lines printed by the finding |
-| `container-quota` | 791 (post-config) | `doctor-container-kernel-quota-unavailable`, `doctor-container-kernel-quota-unknown` | error / warning | Enabled container configured on a data directory that cannot enforce ext4 project quotas (or whose quota state could not be read) | `export ZE_DATA_DIR=<ext4-with-prjquota>` |
+| `container-quota` | 791 (post-config) | `doctor-container-kernel-quota-unavailable`, `doctor-container-kernel-quota-unknown` | error / warning | Enabled container configured on a kernel without `CONFIG_QUOTA` (`/proc/sys/fs/quota`) or when `/proc/sys/fs` cannot be read | Run on a kernel built with `CONFIG_QUOTA` |
+| `container-storage-quota` | 792 (post-config) | `doctor-container-storage-quota-unavailable`, `doctor-container-storage-quota-unknown` | error / warning | Enabled container configured on a data directory that cannot enforce ext4 project quotas (or whose quota state could not be read) | `export ZE_DATA_DIR=<ext4-with-prjquota>` |
 
 Use `ze show diagnostic <code>` for the full explanation of any code. For
 runtime checks (`container-out-of-memory`, `container-process-limit`,

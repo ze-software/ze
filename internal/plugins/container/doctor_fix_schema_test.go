@@ -43,6 +43,7 @@ var fixProseAllowlist = map[string]string{
 	"enable overlayfs and fsopen support on this host so container init sealing does not copy the ze binary into memory": "host kernel capability prose (checkContainerSeal), not a CLI or config statement",
 	"mount -t cgroup2 none /sys/fs/cgroup":                                                                               "Linux shell command (checkContainerCgroup), not a Ze CLI or config command",
 	`echo "+memory +pids +cpu" > /sys/fs/cgroup/cgroup.subtree_control`:                                                  "Linux shell command (checkContainerCgroup), not a Ze CLI or config command",
+	"export ZE_DATA_DIR=<ext4-with-prjquota>":                                                                            "Linux shell command (checkContainerStorageQuota), not a Ze CLI or config command",
 }
 
 // placeholderValues replaces documented uppercase placeholder tokens before
@@ -399,7 +400,7 @@ func TestContainerDoctorFixLinesParseAgainstSchema(t *testing.T) {
 		if !usedAllowlist[line] {
 			// On non-Linux hosts, Linux-only host doctor fixes are not emitted.
 			if runtime.GOOS != "linux" {
-				if strings.Contains(reason, "checkContainerSeal") || strings.Contains(reason, "checkContainerCgroup") || strings.Contains(reason, "privilegeFix") {
+				if strings.Contains(reason, "checkContainerSeal") || strings.Contains(reason, "checkContainerCgroup") || strings.Contains(reason, "checkContainerStorageQuota") || strings.Contains(reason, "privilegeFix") {
 					continue
 				}
 			}
