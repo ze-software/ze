@@ -2132,7 +2132,7 @@ apart:
 | `judgeStaleRecords` | A proof record the commit makes stale ("The commit carries the record it stales") |
 | `judgeScopeRecords` | A scope record that cannot stand ("The scope record") |
 | `judgeSummaries` | A summary the commit takes out of the count, or leaves with no gate |
-| `judgePublisherSummaries` | A requirement row dropped from the summary of another publisher |
+| `judgePublisherSummaries` | A requirement row dropped from the summary of another publisher, or with the summary of a draft or a contract removed from `standards/rfc/short/` |
 | `judgeSummaryScope` | A summary that settles the scope of an RFC without Thomas's record ("The scope record") |
 | `judgeCitations` | An RFC that shipped Go starts to follow while nothing accounts for it |
 
@@ -2167,18 +2167,20 @@ new kind is refused, so a broken summary can be repaired in steps:
 | The Meta table or the checklist does not parse | Correct the summary |
 | It was enrolled and is no longer, whatever it now declares | Restore the `Enrolment` and `Implementation` rows |
 | It is new, is neither enrolled nor `out-of-scope`, and lists gated requirements | Enroll it and walk the RFC's text. When Ze's own Go does not implement the RFC, declare it `out-of-scope` |
-| It is new, is neither enrolled nor `out-of-scope`, and lists no gated requirement while the RFC's text states MUST-level obligations | List them, enroll it and walk the text. When Ze's own Go does not implement the RFC, declare it `out-of-scope` |
+| It is new, is neither enrolled nor `out-of-scope`, and lists no gated requirement while the RFC's text states MUST-level obligations | List them, enroll it and walk the text. When Ze's own Go does not implement the RFC, list them and declare it `out-of-scope` |
+| It is new and `out-of-scope`, and lists no gated requirement | List the obligations. An RFC whose text states none is `non-normative` |
 | A requirement row of the parent is gone, and no `Retired` paragraph retires its id. The summary of a numbered RFC that owes no gate, before and after, is not judged | Put the row back, or write the paragraph in `standards/rfc/corrections/<stem>.md` |
 | A row of an RFC enrolled before and after moves from a gated level to an advisory one, and no `Correction` paragraph authorizes it | Restore the level, or write the paragraph in `standards/rfc/corrections/<stem>.md` |
 | It is enrolled with no public row | Name its aggregate in the `Support` row |
 | It is enrolled with no valid extraction sign-off | Finish the walk and carry the sign-off |
 | The commit removes it while shipped Go still cites the RFC | Keep it, or remove the code that follows the RFC |
+| The commit removes the summary of a draft or a contract whose rows are not all retired | Keep it, or write a `Retired` paragraph for each row |
 
 A summary that does not parse hides its other problems, so the commit that makes
 it parse again is not refused for them.
 
 The rules of a new summary, a lost row and a lowered level are the ones
-`checkNewSummaries`, `checkRetiredRequirements` and `checkLevelRatchet` apply to
+`checkNewSummaries`, `checkOutOfScope`, `checkRetiredRequirements` and `checkLevelRatchet` apply to
 the whole tree. The commit asks for a retirement in a summary that is not
 enrolled too, which the whole-tree check does not.
 <!-- source: internal/le/rfc/summary_commit.go -- judgeSummaries, summaryProblems, unenrolledSummary, lostRequirements, loweredLevels, removedSummary -->

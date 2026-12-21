@@ -264,10 +264,14 @@ func TestNewSummaryIsJudgedAsTheWholeTreeJudgesIt(t *testing.T) {
 		"Record a keyword that binds no speaker there as not-a-requirement. " + walkFix
 	rowlessUncounted := accountSummaryRel + " is new and lists no gated requirement, and the RFC's text holds 1 MUST-level keyword(s)\n" +
 		"a summary that missed its requirements reads the same as an RFC that has none\n" +
-		"fix: when Ze's own Go does not implement the RFC, write the row `| Enrolment | out-of-scope |` with a dated reason in the Meta table of " +
-		accountSummaryRel + ". When it does, list those obligations in " + accountSummaryRel +
-		", write the rows `| Enrolment | enrolled |` and `| Implementation | ze |` in its Meta table, and " + walk +
+		"fix: list those obligations in " + accountSummaryRel + ". When Ze's own Go does not implement the RFC, write the row " +
+		"`| Enrolment | out-of-scope |` with a dated reason in its Meta table. When it does, write the rows " +
+		"`| Enrolment | enrolled |` and `| Implementation | ze |` there, and " + walk +
 		"Record a keyword that binds no speaker there as not-a-requirement. " + walkFix
+	emptyScope := accountSummaryRel + " is new, declares Enrolment out-of-scope, and lists no gated requirement\n" +
+		"that disposition says the requirements are written down and the feature alone is declined, so an empty list records nothing\n" +
+		"fix: list the RFC's MUST-level obligations in " + accountSummaryRel + " with /ze-rfc. When its text states none, declare " +
+		"`| Enrolment | non-normative |` with a reason that cites the text"
 	for _, one := range []struct {
 		name, old, replacement, row, source, want string
 	}{
@@ -275,7 +279,8 @@ func TestNewSummaryIsJudgedAsTheWholeTreeJudgesIt(t *testing.T) {
 		{"backlog, no rows, no MUST in the text", enrolledRow, "| Enrolment | backlog |", "", quietText, ""},
 		{"non-normative, no rows, a MUST in the text", enrolledRow, "| Enrolment | non-normative |", "", mustText, rowlessUncounted},
 		{"third-party, no rows, a MUST in the text", "| Implementation | ze |", "| Implementation | third-party |", "", mustText, rowlessUncounted},
-		{"out of scope, no rows, a MUST in the text", enrolledRow, "| Enrolment | out-of-scope |", "", mustText, ""},
+		{"out of scope, no rows, a MUST in the text", enrolledRow, "| Enrolment | out-of-scope |", "", mustText, emptyScope},
+		{"out of scope, no rows, no MUST in the text", enrolledRow, "| Enrolment | out-of-scope |", "", quietText, emptyScope},
 		{"out of scope, with its rows", enrolledRow, "| Enrolment | out-of-scope |", fixtureRow, mustText, ""},
 		{"non-normative, with gated rows", enrolledRow, "| Enrolment | non-normative |", fixtureRow, mustText, uncounted("Enrolment non-normative")},
 		{"third-party, with gated rows", "| Implementation | ze |", "| Implementation | third-party |", fixtureRow, mustText,
@@ -283,6 +288,8 @@ func TestNewSummaryIsJudgedAsTheWholeTreeJudgesIt(t *testing.T) {
 	} {
 		after := FixtureFiles()
 		after[accountSourceRel] = one.source
+		// A dated reason, so that checkOutOfScope below judges the list alone.
+		swap(t, after, accountSummaryRel, "| Enrolment reason | the fixture RFC,", "| Enrolment reason | 2026-12-21: the fixture RFC,")
 		swap(t, after, accountSummaryRel, one.old, one.replacement)
 		swap(t, after, accountSummaryRel, fixtureRow, one.row)
 		before := maps.Clone(after)
@@ -297,6 +304,9 @@ func TestNewSummaryIsJudgedAsTheWholeTreeJudgesIt(t *testing.T) {
 		}
 		whole := checkNewSummaries(NewDeriver(root), map[string]bool{FixtureStem: true}, map[string]bool{"rfc9998": true},
 			map[string]bool{}, wholeTreeRequirements(t, root), map[string]string{}, true, map[string]Meta{FixtureStem: meta})
+		if meta.OutOfScope() {
+			whole = append(whole, checkOutOfScope(accountSummaryRel+": ", &meta, gatedCounts(wholeTreeRequirements(t, root))[FixtureStem])...)
+		}
 		if (len(whole) != 0) != (one.want != "") {
 			t.Errorf("%s: the whole-tree check answered %q, and the commit judge %q", one.name, whole, one.want)
 		}

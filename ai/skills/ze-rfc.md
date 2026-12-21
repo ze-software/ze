@@ -47,8 +47,9 @@ it expects.
    terminal, and the action refuses every other caller:
    `./le rfc scope stem $ARGUMENTS profile <name or none> use "<what Ze's code does under the RFC>" words "<his decision>"`
    Never write the record or its receipt yourself. When the record names a profile, write the
-   summary in that profile and finish it. When it says `none`, only an `out-of-scope` summary may
-   be written, for a protocol other code implements for Ze. Carry the record in the commit that
+   summary in that profile and finish it. When it says `none`, only a
+   summary that lists the obligations and is `out-of-scope` may be written, for a protocol other
+   code implements for Ze, or a `non-normative` one when the RFC's text states no MUST. Carry the record in the commit that
    adds the summary. An Internet-Draft and another publisher's contract need no record
    (`docs/contributing/rfc-conformance-gates.md`, "The scope record").
 3. WRITE: `standards/rfc/short/$ARGUMENTS.md`

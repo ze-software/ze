@@ -8,7 +8,9 @@
 // summary of another publisher (standards/<publisher>/short/). `./le rfc check`
 // does not read those summaries, so nothing else would notice, and a spec could
 // then drop the gap it named. Enrolment, the walk and the public row are not
-// judged: no gate and no figure reads them there.
+// judged: no gate and no figure reads them there. A draft or a contract kept in
+// standards/rfc/short/ is judged here once its summary is removed, because
+// `./le rfc check` no longer sees it either.
 package rfc
 
 import (
@@ -45,7 +47,8 @@ func (l *trackedLeaves) summaryAmong(homes []string, stem string) (summaryForm, 
 }
 
 // judgePublisherSummaries answers one refusal per summary of another publisher
-// that lost a row with no retirement paragraph, or "" when none did. A stem
+// that lost a row with no retirement paragraph, or "" when none did. It judges
+// the removal of a draft or a contract from standards/rfc/short/ the same way. A stem
 // names one document whatever its directory (LoadRequirementStems refuses two),
 // so a summary that moves, out of standards/rfc/short/ too, is compared with the
 // text it had where it stood. A summary that stops parsing is refused as well:
@@ -67,7 +70,15 @@ func judgePublisherSummaries(change changecheck.Change) (string, error) {
 	for _, stem := range sortedKeysOf(homes) {
 		inRFCStore := func(rel string) bool { return rel == summaryRelOf(stem) }
 		if !slices.ContainsFunc(homes[stem], func(rel string) bool { return !inRFCStore(rel) }) {
-			continue
+			// judgeSummaries reads the RFC store, and removedSummary the removal of
+			// a numbered RFC, which shipped Go cites. Nothing cites a draft or a
+			// contract kept there, so its removal is judged by its rows, here.
+			if IsRFC(stem) {
+				continue
+			}
+			if _, stays := leaves.text(summaryRelOf(stem)); stays {
+				continue
+			}
 		}
 		was, held := parent.summaryAmong(homes[stem], stem)
 		now, left := leaves.summaryAmong(homes[stem], stem)

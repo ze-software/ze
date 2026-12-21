@@ -252,7 +252,15 @@ func unenrolledSummary(leaves *trackedLeaves, stem string, now, was *summaryForm
 	if !now.listed {
 		return nil
 	}
-	debt, count := newSummaryOwes(now.meta, "", gatedCounts(now.rows)[stem], func() (*Inventory, error) {
+	gated := gatedCounts(now.rows)[stem]
+	// The rule is checkOutOfScope's, which judges every summary of a tree.
+	if now.meta.OutOfScope() && gated == 0 {
+		return opererr.New(rel+" is new, declares "+metaEnrolment+" "+dispositionOutOfScope+", and lists no gated requirement",
+			"that disposition says the requirements are written down and the feature alone is declined, so an empty list records nothing",
+			"list the RFC's MUST-level obligations in "+rel+" with /ze-rfc. When its text states none, declare `| "+metaEnrolment+" | "+
+				dispositionNonNormative+" |` with a reason that cites the text")
+	}
+	debt, count := newSummaryOwes(now.meta, "", gated, func() (*Inventory, error) {
 		return newDeriverOver(leaves.read).Inventory(stem, 0)
 	})
 	walk := "walk the RFC's text into " + correctionExtractionRel(stem) + " with /ze-rfc. "
@@ -276,9 +284,9 @@ func unenrolledSummary(leaves *trackedLeaves, stem string, now, was *summaryForm
 		walk += "Record a keyword that binds no speaker there as not-a-requirement. "
 		fix := "list those obligations in " + rel + ", write the row " + enroll + " in its Meta table, and " + walk + start
 		if _, is := uncountedMeta(now.meta); is {
-			fix = "when Ze's own Go does not implement the RFC, write the row `| " + metaEnrolment + " | " + dispositionOutOfScope +
-				" |` with a dated reason in the Meta table of " + rel + ". When it does, list those obligations in " + rel +
-				", write the rows " + enroll + " and `| " + metaImplementation + " | " + implementationZe + " |` in its Meta table, and " + walk + start
+			fix = "list those obligations in " + rel + ". When Ze's own Go does not implement the RFC, write the row `| " +
+				metaEnrolment + " | " + dispositionOutOfScope + " |` with a dated reason in its Meta table. When it does, write the rows " +
+				enroll + " and `| " + metaImplementation + " | " + implementationZe + " |` there, and " + walk + start
 		}
 		return opererr.New(tb.Str(rel).Str(" is new and lists no gated requirement, and the RFC's text holds ").Int(int64(count)).
 			Str(" MUST-level keyword(s)").String(),

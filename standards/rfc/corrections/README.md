@@ -23,7 +23,8 @@ conformance improvement.
 carries, so the record goes in the commit that lowers the level or drops the row.
 It also asks for the retirement of a row dropped from a summary of another
 publisher (`standards/<publisher>/short/<stem>.md`), which `./le rfc check` does
-not read. That record is kept here too, under the stem of the document.
+not read, and of every row of a draft or a contract whose summary is removed from
+`standards/rfc/short/`. That record is kept here too, under the stem of the document.
 
 ## Paragraph format
 
