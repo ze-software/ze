@@ -31,9 +31,9 @@ const (
 	rfcScopeSelectorMaximum = 64
 	rfcScopeFeatureExact    = 1 << 0
 	rfcScopeFeatureQuote    = 1 << 1
-	// Context, guard, final-ICMP, ICMP-reverse and forwarded ICMP mapping bits (2 to
-	// 6) may appear once their patches are present.
-	rfcScopeKnownFeatures = (1 << 7) - 1
+	// Context, guard, final-ICMP, ICMP-reverse, forwarded ICMP mapping and forwarded
+	// ICMP gate bits (2 to 7) may appear once their patches are present.
+	rfcScopeKnownFeatures = (1 << 8) - 1
 )
 
 // rfcScopeAttributeValue deliberately reads raw netlink replies, so this proof
