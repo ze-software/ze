@@ -9579,7 +9579,7 @@ starting, use 'show vpp trace show' to retrieve the captured packets. Requires
 the VPP backend.
 
 Mode: read-only | Wire: `ze-iface:show-vpp-trace-start`
-Usage: `show vpp trace start [node <node>] [count <count>]`
+Usage: `show vpp trace start [node <node>] [packets <packets>]`
 Answer shape: `doc`
 
 **Arguments:**
@@ -9587,7 +9587,7 @@ Answer shape: `doc`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `node` | `string` |  |  | VPP graph node to trace. | The VPP graph node whose incoming packets are captured, such as dpdk-input or ip4-input. Absent, the node is dpdk-input. |
-| `count` | `uint` |  |  | Number of packets to capture. | The capture stops after this many packets. Absent, the count is 100. |
+| `packets` | `uint` |  |  | Number of packets to capture. | The capture stops after this many packets. Absent, the count is 100. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 

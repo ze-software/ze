@@ -516,6 +516,9 @@ var excludedIntegrationPackages = map[string]string{
 		" docs/architecture/testing/runner-architecture.md",
 	"internal/le/test/deployment": "requires the host Docker daemon and privileged VPP containers;" +
 		" run TestVPPSRv6ServiceRoute through ./le job run as documented in docs/architecture/testing/interop.md",
+	"internal/plugins/iface/vpp": "TestVPPBondLACPDeployment drives a VPP container through the host Docker" +
+		" daemon; build the image with ./le build vpp deployment, then run it through ./le job run as documented" +
+		" in docs/architecture/testing/interop.md",
 	"internal/le/test/qemu": "boots its own QEMU guest on the host (TestDockerLabGuestBootsZeKernel), so it" +
 		" cannot run inside one; run it on the host through ./le job run as documented in" +
 		" docs/architecture/testing/qemu-integration.md",

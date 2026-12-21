@@ -24,6 +24,9 @@ CONFIG_XFRM_MIGRATE
 CONFIG_XFRM_FRAGMENT_GUARD
 CONFIG_TCP_MD5SIG
 
+# Container storage caps its writable layers and volumes with ext4 project quotas.
+CONFIG_QUOTA
+
 # Fan control must not depend on gokrazy's pre-service module loader.
 CONFIG_HWMON
 CONFIG_PWM

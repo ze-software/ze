@@ -834,6 +834,15 @@ and 16M stats segment. The harness never changes global hugepage reservations.
 the image and matching target architecture through the existing VPP settings.
 The test prints the selected image, VPP version, and retained scratch directory.
 <!-- source: internal/le/test/deployment/vpp_srv6_integration_test.go -- TestVPPSRv6ServiceRoute -->
+`TestVPPBondLACPDeployment` proves an LACP bond over two members in the same
+image, with `NET_ADMIN`, `SYS_ADMIN` and `IPC_LOCK` and never `--privileged`:
+
+```bash
+./le job run label vpp-bond command go test -tags 'integration ze_core ze_vpp' \
+  -count=1 ./internal/plugins/iface/vpp -run '^TestVPPBondLACPDeployment$' -v
+```
+
+<!-- source: internal/plugins/iface/vpp/bond_deployment_integration_linux_test.go -- TestVPPBondLACPDeployment -->
 These Docker-host integration tests are excluded from the QEMU guest package
 population: the guest has no Docker daemon. The native admission command above
 runs their real container and packet probes rather than substituting guest mocks.

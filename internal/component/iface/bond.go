@@ -6,7 +6,6 @@
 package iface
 
 import (
-	"errors"
 	"fmt"
 	"strconv"
 
@@ -14,10 +13,6 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
-
-// ErrBondNotSupported signals that the active backend does not implement bond
-// interface operations yet.
-var ErrBondNotSupported = errors.New("iface: bond operations not supported by this backend")
 
 // BondMode selects the link aggregation mode for a bond interface.
 type BondMode uint8

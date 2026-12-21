@@ -54,6 +54,11 @@ func newGRWithRealRIB(t *testing.T) (*grPlugin, *realGRRIB) {
 	gp.answerHook = func(command string, args ...string) json.RawMessage { return r.command(command, args...) }
 	t.Cleanup(func() {
 		gp.state.removePeer(source.grPeer)
+		// Stopping a timer does not stop its callback. One still sending its
+		// commands MUST finish before the engine it sends them to stops.
+		if waitErr := gp.state.awaitExpiry(ctx, source.owner); waitErr != nil {
+			t.Errorf("retention timer callback: %v", waitErr)
+		}
 		// This explicit operator cleanup is deliberately peer-wide within the
 		// isolated fixture. GR itself always uses original physical commands.
 		r.command("request bgp rib release-routes", testPeer)

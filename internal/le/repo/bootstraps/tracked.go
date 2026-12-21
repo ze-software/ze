@@ -80,8 +80,10 @@ const (
 )
 
 // DefaultDeadline bounds the whole run. A wedged `git archive` or `go build`
-// would otherwise stall a post-commit check with no limit at all.
-const DefaultDeadline = 10 * time.Minute
+// would otherwise stall a post-commit check with no limit at all. It is the
+// bound `le repo compiles check` gives the same work, a cold build of an
+// exported tree: 10 minutes ended that build on a four-core CI runner.
+const DefaultDeadline = 25 * time.Minute
 
 // usageTitle is the title of the usage block that opens le's root help page.
 // That block shows how to call le and names no command, so listsCommands
