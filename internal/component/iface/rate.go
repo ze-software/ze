@@ -108,6 +108,12 @@ type ifaceMetrics struct {
 	// delegations.record). 0 says the client holds no delegation, so no LAN
 	// unit numbered from it has a /64 (RFC 9915 Section 6.3).
 	delegatedPrefixes metrics.GaugeVec
+	// bondMembersActive counts active members in a bond interface labeled by
+	// interface name and bond mode.
+	bondMembersActive metrics.GaugeVec
+	// bondMembersConfigured counts configured members in a bond interface
+	// labeled by interface name and bond mode.
+	bondMembersConfigured metrics.GaugeVec
 }
 
 var ifaceMetricsPtr atomic.Pointer[ifaceMetrics]
@@ -142,6 +148,10 @@ func bindMetricsRegistry(reg metrics.Registry) {
 			"Link events that arrived while the worker was waiting for the lock a config commit holds", []string{metricLabelName}),
 		delegatedPrefixes: reg.GaugeVec("ze_iface_delegated_prefixes_held",
 			"Delegated prefixes the DHCPv6 lease of a pppoe-client holds, by client name", []string{metricLabelName}),
+		bondMembersActive: reg.GaugeVec("ze_interface_bond_members_active",
+			"Active members in a bond interface", []string{metricLabelName, "mode"}),
+		bondMembersConfigured: reg.GaugeVec("ze_interface_bond_members_configured",
+			"Configured members in a bond interface", []string{metricLabelName, "mode"}),
 		configApplies: reg.Counter("ze_iface_config_apply_started_total",
 			"Config applies that STARTED the DHCP and RA reconcile, counted as they take the lock link event handling needs. No completion counter exists, so a wedged reconcile reads the same as a healthy one"),
 	}
@@ -149,6 +159,53 @@ func bindMetricsRegistry(reg metrics.Registry) {
 }
 
 var globalTracker atomic.Pointer[rateTracker]
+
+var bondConfiguredCounts atomic.Pointer[map[string]int]
+
+type bondMetricKey struct {
+	name string
+	mode string
+}
+
+type bondMetricSample struct {
+	active     int
+	configured int
+}
+
+// recordBondConfiguredCounts records the configured member count for each
+// enabled bond so rateTracker.collect can report configured vs active members.
+func recordBondConfiguredCounts(cfg *ifaceConfig) {
+	if cfg == nil {
+		bondConfiguredCounts.Store(nil)
+		return
+	}
+	if len(cfg.Bond) == 0 {
+		bondConfiguredCounts.Store(nil)
+		return
+	}
+	counts := make(map[string]int, len(cfg.Bond))
+	for i := range cfg.Bond {
+		e := &cfg.Bond[i]
+		if e.Disable {
+			continue
+		}
+		counts[e.Name] = len(e.Members)
+	}
+	if len(counts) == 0 {
+		bondConfiguredCounts.Store(nil)
+		return
+	}
+	bondConfiguredCounts.Store(&counts)
+}
+
+func configuredBondMemberCount(name string) (int, bool) {
+	counts := bondConfiguredCounts.Load()
+	if counts == nil {
+		return 0, false
+	}
+	n, ok := (*counts)[name]
+	return n, ok
+}
 
 // CollectNotifyFunc is called after each collect() cycle with the raw
 // (pre-baseline) interface data from ListInterfaces().
@@ -234,7 +291,7 @@ func RegisterCollectNotify(fn CollectNotifyFunc) {
 
 // rateTracker computes per-interface rates from kernel counter deltas.
 //
-// Goroutine confinement: prev, prevAt, and knownNames are accessed
+// Goroutine confinement: prev, prevAt, knownNames, and knownBonds are accessed
 // only by the ticker goroutine (via collect). The mutex protects
 // rates for concurrent reads from snapshot/get.
 type rateTracker struct {
@@ -244,6 +301,7 @@ type rateTracker struct {
 	prev       map[string]InterfaceStats // ticker goroutine only
 	prevAt     time.Time                 // ticker goroutine only
 	knownNames map[string]bool           // ticker goroutine only
+	knownBonds map[bondMetricKey]bool    // ticker goroutine only
 	stopCh     chan struct{}
 }
 
@@ -252,6 +310,7 @@ func newRateTracker() *rateTracker {
 		prev:       make(map[string]InterfaceStats),
 		rates:      make(map[string]InterfaceRate),
 		knownNames: make(map[string]bool),
+		knownBonds: make(map[bondMetricKey]bool),
 	}
 }
 
@@ -295,9 +354,26 @@ func (t *rateTracker) collect() {
 	current := make(map[string]InterfaceStats, len(ifs))
 	newRates := make(map[string]InterfaceRate, len(ifs))
 	newNames := make(map[string]bool, len(ifs))
+	bondSamples := make(map[bondMetricKey]bondMetricSample)
+	newBonds := make(map[bondMetricKey]bool)
 
 	for i := range ifs {
 		info := &ifs[i]
+		if info.Bond != nil {
+			key := bondMetricKey{name: info.Name, mode: info.Bond.Mode}
+			active := 0
+			for j := range info.Bond.Members {
+				if bondMemberIsActive(info.Bond.Mode, info.Bond.Members[j]) {
+					active++
+				}
+			}
+			configured := len(info.Bond.Members)
+			if n, ok := configuredBondMemberCount(info.Name); ok {
+				configured = n
+			}
+			bondSamples[key] = bondMetricSample{active: active, configured: configured}
+			newBonds[key] = true
+		}
 		if info.Stats == nil {
 			continue
 		}
@@ -323,16 +399,20 @@ func (t *rateTracker) collect() {
 	}
 
 	previousNames := t.knownNames
+	previousBonds := t.knownBonds
 
 	t.mu.Lock()
 	t.prev = current
 	t.prevAt = now
 	t.rates = newRates
 	t.knownNames = newNames
+	t.knownBonds = newBonds
 	t.mu.Unlock()
 
 	updateIfaceMetrics(newRates)
 	cleanStaleIfaceMetrics(previousNames, newNames)
+	updateBondMetrics(bondSamples)
+	cleanStaleBondMetrics(previousBonds, newBonds)
 
 	if subs := collectSubsPtr.Load(); len(subs.entries) > 0 {
 		for i := range subs.entries {
@@ -417,6 +497,31 @@ func cleanStaleIfaceMetrics(previousNames, currentNames map[string]bool) {
 		m.txErrors.Delete(name)
 		m.rxDropped.Delete(name)
 		m.txDropped.Delete(name)
+	}
+}
+
+func updateBondMetrics(samples map[bondMetricKey]bondMetricSample) {
+	m := ifaceMetricsPtr.Load()
+	if m == nil {
+		return
+	}
+	for key, s := range samples {
+		m.bondMembersActive.With(key.name, key.mode).Set(float64(s.active))
+		m.bondMembersConfigured.With(key.name, key.mode).Set(float64(s.configured))
+	}
+}
+
+func cleanStaleBondMetrics(previous, current map[bondMetricKey]bool) {
+	m := ifaceMetricsPtr.Load()
+	if m == nil {
+		return
+	}
+	for key := range previous {
+		if current[key] {
+			continue
+		}
+		m.bondMembersActive.Delete(key.name, key.mode)
+		m.bondMembersConfigured.Delete(key.name, key.mode)
 	}
 }
 

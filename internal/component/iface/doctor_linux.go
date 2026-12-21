@@ -46,7 +46,7 @@ var ethernetDoctorCheck = diagnostic.DoctorCheck{
 	Name:         "iface-ethernet",
 	Phase:        diagnostic.DoctorPhasePostConfig,
 	Order:        130,
-	Component:    "iface",
+	Component:    reportSourceIface,
 	Dependencies: []string{"sysfs"},
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
 	Codes: []string{

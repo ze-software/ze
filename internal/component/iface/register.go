@@ -161,6 +161,9 @@ func init() {
 	if err := diagnostic.RegisterDoctorCheck(ownedDeviceDoctorCheck); err != nil {
 		panic("BUG: iface owned-device doctor check registration refused: " + err.Error())
 	}
+	if err := diagnostic.RegisterDoctorCheck(bondDoctorCheck); err != nil {
+		panic("BUG: iface bond doctor check registration refused: " + err.Error())
+	}
 	// The backend close failure is an event of the stop, raised on the report
 	// bus, so the recent-events check answers for its code.
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: CodeDoctorIfaceBackendClose}); err != nil {

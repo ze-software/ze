@@ -43,6 +43,10 @@ const codeIfaceDown = "doctor-iface-down"
 // reaches by name.
 const codeIfaceMACOverrideByName = "doctor-iface-mac-override-by-name"
 
+// codeDoctorIfaceBondDegraded names a configured bond whose operstate,
+// min-links threshold, or 802.3ad member collecting/distributing state is degraded.
+const codeDoctorIfaceBondDegraded = "doctor-iface-bond-degraded"
+
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
 var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
@@ -122,6 +126,12 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "Stale kernel IPv6 default routes could not be listed for cleanup",
 		Description: "Before suppressing kernel Router Advertisement default routes on an interface, ze attempted to list pre-existing `::/0` routes so they could be removed, and the backend lookup failed. Pre-existing kernel default routes may remain beside Ze-managed routes with different metrics. Inspect routes with `ip -6 route show default dev <interface>` and remove any stale kernel default route.",
 		Examples:    []string{exampleShowDoctor, exampleShowErrors, exampleShowInterface, "ze show diagnostic " + codeDoctorIfaceStaleRouteCleanup},
+	},
+	{
+		Code:        codeDoctorIfaceBondDegraded,
+		Title:       "Bond interface is degraded",
+		Description: "A configured bond interface is missing, its operational state is not up while members are configured, its active member count is below min-links, or an 802.3ad member is not collecting and distributing traffic with its LACP partner. Check partner LACP configuration and physical links with `ze show interface | limit type bond`.",
+		Examples:    []string{exampleShowDoctor, "ze show interface | limit type bond", "ze show diagnostic " + codeDoctorIfaceBondDegraded},
 	},
 }
 

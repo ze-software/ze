@@ -47,7 +47,7 @@ var ownedDeviceDoctorCheck = diagnostic.DoctorCheck{
 	Name:         "iface-owned-devices",
 	Phase:        diagnostic.DoctorPhaseRuntime,
 	Order:        743,
-	Component:    "iface",
+	Component:    reportSourceIface,
 	Dependencies: []string{"plugin-owned-devices"},
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
 	Codes: []string{

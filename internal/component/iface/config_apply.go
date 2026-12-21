@@ -709,6 +709,7 @@ func xfrmSpecEqual(a, b XFRMSpec) bool {
 // no committed config asked for.
 func applyAndPublish(cfg, previous *ifaceConfig, b Backend) []error {
 	setResolverConfig(cfg)
+	recordBondConfiguredCounts(cfg)
 	return applyConfig(cfg, previous, b)
 }
 
