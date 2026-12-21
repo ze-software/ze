@@ -3,11 +3,15 @@
 Choose a deployment path for the environment you want to evaluate. Ze is
 pre-release software; start with an isolated lab.
 
+To try Ze without compiling it, [download a nightly Linux build](https://nightly.ze-software.net/ze/).
+Choose the download for the target host (`amd64` or `arm64`). These builds are unsigned.
+<!-- source: third_party/unkernel/nightly.py -- ZE_ARCHIVES, ze_index -->
+
 ## Choose a deployment path
 
 | Goal | Guide | Success check |
 |------|-------|---------------|
-| Exchange routes on one Linux host | [Two-peer quickstart](quickstart.md#local-two-peer-lab) | Both peers establish and each received RIB contains the other peer's prefix. This checks the control plane. |
+| Exchange routes on one Linux host | [Build Ze and run the two-peer lab](quickstart.md#build-from-source) | Both peers establish and each received RIB contains the other peer's prefix. This checks the control plane. |
 | Run a Linux service | [Local installation](#local-installation) and [build prerequisites](ubuntu-build-install.md) | The service is active, authenticated management connects, and repeat installation retains configuration and credentials. |
 | Run a daemon in Docker | [Docker Compose](docker.md) | A committed configuration change and the same login survive container recreation on the same named volume. |
 | Install a VM or dedicated router | [Appliance build](appliance.md#build-an-image) and [ISO installation](#appliance-iso-install) | After removing installer media, the written disk boots and authenticated SSH reports the selected image. |
@@ -50,13 +54,22 @@ to test it: see [Use Ze with an AI agent](ai-agent.md).
 
 ## Linux Packages (.deb and .rpm)
 
+For an isolated lab on Debian or Ubuntu, follow the
+[nightly package instructions](quickstart.md#debian-and-ubuntu-deb).
+Other Linux distributions can use a
+[nightly archive](https://nightly.ze-software.net/ze/#verify-and-install)
+or [build from source](quickstart.md#build-from-source).
+<!-- source: third_party/unkernel/nightly.py -- ZE_ARCHIVES, ze_index -->
+<!-- source: internal/le/build/release/packages.go -- WriteDebPackage, WriteRPMPackage -->
+
 Linux `.deb` (Debian 12+, Ubuntu 24.04+) and GPG-signed `.rpm` (Rocky Linux 9+,
 Fedora 41+) packages install Ze under `/usr` (`/usr/bin/ze` launcher,
 `/usr/lib/ze/<release>/ze`, `/usr/lib/systemd/system/ze.service`,
 `/usr/share/ze/install-method`, `sysusers.d`, `tmpfiles.d`, vendor bash/zsh/fish
 completions, and RPM `50-ze.preset` + `%license`).
 
-Verify the release envelope (`SHA256SUMS.asc` or `release-manifest.json.asc`)
+For [signed releases](../contributing/releasing.md), verify the release
+envelope (`SHA256SUMS.asc` or `release-manifest.json.asc`)
 against the Ze release signing key before installing, then install or upgrade
 with the system package manager:
 
@@ -75,10 +88,12 @@ sudo dnf install ./ze-<version>-1.<arch>.rpm
 On fresh installation, the package creates the locked `ze:ze` system account,
 runs `/usr/bin/ze init --automatic` (bootstrapping a loopback-only `127.0.0.1:2222`
 store in `/etc/ze` with a 32-byte CSPRNG `admin` credential stored hashed only),
-enables `ze.service` (respecting `/usr/sbin/policy-rc.d` on Debian/Ubuntu and
-`/etc/systemd/system-preset/` on RPM hosts), and starts the service unless
-masked (`/etc/systemd/system/ze.service -> /dev/null`) or running without PID 1
-systemd. Inspect readiness on a packaged host as user `ze`:
+and configures `ze.service` if systemd is running and the unit is unmasked.
+The Debian package enables the service. The RPM applies the host's systemd
+preset. The installer starts the enabled service unless local policy
+(`/usr/sbin/policy-rc.d`) blocks startup. Check readiness before you try
+to start the service yourself.
+<!-- source: internal/le/build/release/scripts/postinstall.sh -- run_ze_init_automatic, policy_allows_start, is_unit_masked -->
 
 ```bash
 sudo runuser -u ze -- ze doctor
@@ -131,6 +146,10 @@ with exit 2, lists the installed releases, and prints the command with
 `ZE_VERSION` unset.
 
 ### Quick Start
+
+For a nightly build, use the [nightly installation instructions](https://nightly.ze-software.net/ze/#verify-and-install).
+The steps below apply to signed release archives.
+<!-- source: third_party/unkernel/nightly.py -- ze_index -->
 
 Extract a release tarball at `/` to place the launcher and version directory,
 then run `sudo ze install` to initialize `/etc/ze` and configure `ze.service`:

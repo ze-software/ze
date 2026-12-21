@@ -8,10 +8,12 @@ journey: Evaluate
 
 These recordings run real Ze commands against isolated local fixtures. Each checked-in tape file defines every keystroke, pause, and terminal size. A release can therefore regenerate the recordings when Ze changes.
 
-Choose a chapter from the contents or press **Play** to start the first step.
+Press **Play** to go straight to the first command. To read the introduction
+first, select the opening chapter from the contents.
 Each chapter explains what we’ll do and what to look for in the output.
 Use **Chapters** to revisit a step, **Zoom** to enlarge the terminal or
 **Full screen** to use the whole display.
+<!-- source: website/assets/js/lab-player.js -- mountLab, layout -->
 
 You can select and copy commands in the terminal. The guided player adds
 reading time to the recording and shortens long pauses in some walkthroughs.

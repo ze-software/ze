@@ -961,7 +961,7 @@ Keep the logs if a check fails.</code></pre>
                                     </div>
                                     <div class="screen-media" data-cast-start="{management_demo_start}">{management_demo}</div>
                                     <figcaption class="screen-description">
-                                        <p>Playback starts at the SSH introduction ({management_demo_start}) in the full recorded session. Use full screen for a closer look.</p>
+                                        <p>Playback starts at the SSH introduction’s first command. The preview shows the session at {management_demo_start}. Use full screen for a closer look.</p>
                                         <a href="{management_demo_guide}">Full recording and quickstart →</a>
                                     </figcaption>
                                 </figure>

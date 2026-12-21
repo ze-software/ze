@@ -161,25 +161,47 @@ or review the [installation options](#install).
 
 ## Install
 
-> **Pre-release note:** Ze has not published any prebuilt packages or GitHub
-> Releases yet; official packages will be published starting with the first
-> release. Until then, [build from source](#build-from-source) above, or build
-> your own local `.deb`, `.rpm`, tarball, and Homebrew formula from this
-> repository using `./le build release` (see
-> [docs/contributing/releasing.md](../contributing/releasing.md)).
+> [Download the nightly Linux build](https://nightly.ze-software.net/ze/)
+> for `amd64` or `arm64`, or [build from source](#build-from-source).
+> Nightly downloads are unsigned development builds for isolated labs.
+> Follow the [nightly installation instructions](https://nightly.ze-software.net/ze/#verify-and-install).
+<!-- source: third_party/unkernel/nightly.py -- ZE_ARCHIVES, ze_index -->
 
-Every Linux and macOS release channel (whether built locally or downloaded from
-[GitHub Releases](https://github.com/ze-software/ze/releases) once the first
-version ships, named `YY.WW.DR`: ISO week-year, ISO week, ISO weekday, release within the day) uses the same versioned
-layout: a POSIX sh launcher at `<prefix>/bin/ze` and one directory per release
-under `<prefix>/lib/ze/<release>/ze`.
+The instructions for signed releases apply once
+Ze publishes its first [release](https://github.com/ze-software/ze/releases).
+Maintainers [build release packages](../contributing/releasing.md) from a signed tag.
+Each release uses the name `YY.WW.DR` (ISO week-year, ISO week, ISO weekday
+and release number for that day). Linux and macOS installs use a POSIX shell
+launcher at `<prefix>/bin/ze` and a binary at `<prefix>/lib/ze/<release>/ze`.
+<!-- source: internal/le/build/release/build.go -- Build -->
+<!-- source: internal/core/installlayout/layout.go -- LauncherScript, VersionDir, LauncherPath -->
 
 ### Debian and Ubuntu (`.deb`)
 
-Download `ze_<release>_<arch>.deb` (`amd64` or `arm64`) from the release page:
+For an isolated lab, open [nightly downloads](https://nightly.ze-software.net/ze/#download).
+Choose the `.deb` for your host. Run `dpkg --print-architecture` if you
+are unsure whether to select `amd64` or `arm64`. If the build lists only
+archives, use the [archive instructions](https://nightly.ze-software.net/ze/#verify-and-install).
+<!-- source: third_party/unkernel/nightly.py -- ze_download_cards, ze_index -->
+
+The nightly packages are unsigned. Download `SHA256SUMS` from the same build.
+In the download directory, check the package before you install it.
 
 ```bash
-sudo apt install ./ze_<release>_amd64.deb
+package="ze-linux-$(dpkg --print-architecture).deb"
+awk -v file="$package" '$2 == file' SHA256SUMS | sha256sum --check - &&
+    sudo apt install "./$package"
+```
+<!-- source: third_party/unkernel/nightly.py -- ZE_ARCHIVES, ze_index -->
+
+For a signed release, [verify the package](ze-install.md#linux-packages-deb-and-rpm)
+for your architecture (`amd64` or `arm64`). Replace `<release>` and `<arch>`
+with the values in the downloaded filename.
+<!-- source: internal/le/build/release/packages.go -- DebName -->
+<!-- source: internal/le/build/release/targets.go -- releaseTargets -->
+
+```bash
+sudo apt install ./ze_<release>_<arch>.deb
 ze version
 systemctl status ze.service
 ```
@@ -196,7 +218,8 @@ upgrades use `sudo apt install ./ze_<new>_<arch>.deb`; removing the package
 
 ### Fedora and RPM-based Linux (`.rpm`)
 
-Import the Ze release GPG signing key once, then install the signed `.rpm`
+After the first release, import the Ze release GPG signing key once.
+Then install the signed `.rpm`
 (`x86_64` or `aarch64`):
 
 ```bash
@@ -217,6 +240,11 @@ policy, readiness and upgrades.
 <!-- source: internal/le/build/release/packages.go -- WriteRPMPackage -->
 
 ### Linux and macOS tarball (direct versioned install)
+
+For an unsigned Linux nightly archive, use the
+[nightly installation instructions](https://nightly.ze-software.net/ze/#verify-and-install).
+The steps below apply to signed releases.
+<!-- source: third_party/unkernel/nightly.py -- ze_index -->
 
 Release archives contain final paths under `usr/local/` (`usr/local/bin/ze`
 and `usr/local/lib/ze/<release>/ze`, `LICENSE`, `README.md`).

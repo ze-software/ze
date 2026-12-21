@@ -860,6 +860,9 @@ website edit.
 
 | Ruling | Scope | Rule that applies it | Test that pins it |
 |--------|-------|----------------------|-------------------|
+| Thomas, 2026-12-21 (transcribed) “I see no deb, should we create them with the nightly and add a download section in the menu going to nightly atm” and “Yes, add both nightly .deb packages” | Start menu and nightly downloads | The Downloads section in `data/nav.json` links to the nightly Linux builds. The nightly site offers unsigned Debian packages and archives for amd64 and arm64. | Pending page review |
+| Thomas, 2026-12-21 (transcribed) “we we have a zone with a "copy" buttom on the top left, most often, the text is not near it, still the text is pushed down when the button should be floating” | All code blocks with a Copy button | `initCodeCopyButtons` in `website/assets/js/site.js` places the button before the code. The button floats beside the first line in `website/assets/css/30-components.css`. | Pending page review |
+| Thomas, 2026-12-21 (transcribed) “on the recording, we have the picture showing what the video is about, there is NO need when we press play to have the title staying any longer than one frame, we know what we asked to be played !” | Terminal recordings on the homepage, in the gallery and in guides | `lab-player.js` and `site.js` start playback after the opening card. Selecting the first chapter still shows its explanation. | Pending page review |
 | Show a progress bar while wget downloads the Ze binary in the browser's Linux guest. | Homepage router lab status bar | `homeTemplate` in `internal/le/site/homebody.go` and `startTransfer` in `website/assets/js/router-lab.js` | Live download remains untested |
 | Deny commands by default in the RBAC example. Show Ze refusing configure before it displays any settings. Flag recordings from before the entry check. | RBAC lab and operator access guide | `demos/terminal/rbac`, `lab-lessons.js` and `docs/guide/operator-access-rbac.md` | `website/tools/lab-player.test.mjs` |
 | Show readable contents before playback. Start the first chapter immediately on Play and introduce each action before showing it. Leave time to read command output before the next card covers it. Compare each configuration merge before the next change. | Full demonstrations in the gallery and feature guides | `lab-player.js`, `lab-lessons.js`, `32-lab-player.css` and shared topic tapes | `website/tools/lab-player.test.mjs`, `TestEveryLabComparesEachMerge` |
@@ -1150,8 +1153,8 @@ The initial preview enlarges the peer table within the existing media frame.
 Playing, seeking or stepping through frames removes the enlargement.
 Full screen also shows the whole terminal. The preview does not set the
 playback start and never autoplays.
-The management chapter's `data-cast-start` still sets both its preview and
-playback start, taking precedence over a surrounding preview.
+The management chapter's `data-cast-start` selects its preview and chapter,
+taking precedence over a surrounding preview. Play skips the opening card.
 Recheck the preview time when the selected recording changes. Keep the
 recording's original provenance; selecting a frame is not a new recording.
 <!-- source: website/assets/js/site.js -- initTerminalDemoPlayers -->
@@ -1175,10 +1178,10 @@ without relying on a host SSH service or shell.
 The management section keeps that explanation, its compact interface map and
 both documentation links on the left. The right column reuses the verified
 recording selected by `homeManagementDemo`, with its full-session and transcript
-links. `homeManagementStart` opens playback at the SSH introduction; check that
+links. `homeManagementStart` selects the SSH introduction for the preview. Check that
 position against the cast when changing or re-recording the demonstration.
-The shared player reads the nearest `data-cast-start` value as its native
-`startAt` option and uses that recorded frame as its poster. It retains all
+The shared player uses the nearest `data-cast-start` frame as its poster.
+If that frame shows a chapter card, Play starts at the next action. It retains all
 controls and never autoplays. The columns stack at 960px.
 <!-- source: internal/le/site/homebody.go -- homeTemplate -->
 <!-- source: internal/le/site/home.go -- homeBody -->

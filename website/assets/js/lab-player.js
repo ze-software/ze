@@ -91,7 +91,8 @@ function locate(events, id) {
     const steps = stepsFor(id);
     // Published casts predate config enter. Keep their evidence intact and
     // warn before viewers reach the earlier editor behaviour.
-    if (id === "rbac" && text.includes("Can the operator change the hostname?")) {
+    const oldPermissions = id === "rbac" && text.includes("Can the operator change the hostname?");
+    if (oldPermissions) {
         steps[0] = [id, [steps[0][1][0], "Earlier Ze build · Check permissions",
             "This recording predates the check on configure. The account could still read settings. Don’t use this build for version-only access.",
             "We’ll read the run and edit rules. Both deny by default. Entry 10 allows only show version."]];
@@ -102,7 +103,7 @@ function locate(events, id) {
             "The older build blocked the change but exposed the configuration. Don’t grant this account to someone who must only check the version.",
             "Test configure first. Stop if the prompt changes to ze#."]];
     }
-    return steps.map(([topic, [anchor, title, body, hint]]) => {
+    const slides = steps.map(([topic, [anchor, title, body, hint]]) => {
         const command = anchor.startsWith("@");
         const marker = command ? anchor.slice(1) : "\n  " + anchor + "\r\n  ===";
         const match = text.indexOf(marker, cursor);
@@ -131,6 +132,8 @@ function locate(events, id) {
         }
         return { topic, title, body, hint, afterResult, first, next: command ? first : index + 1 };
     });
+    if (oldPermissions) slides[0].warning = slides[0].body;
+    return slides;
 }
 
 function chapterTimeline(events, id) {
@@ -231,8 +234,28 @@ export function prepareLab(id, cast) {
     return { slides, cues, presses, start, end, data };
 }
 
-// Only full lessons use the chapter player. Short homepage excerpts keep
-// their authored poster, original time base and native player controls.
+// Keep the homepage poster and the recording's time base. Locate the end
+// of the opening card in the cast, since its duration varies on each take.
+export async function recordingStart(url, chapter) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("Recording unavailable " + url);
+    const cast = await response.text();
+    const id = new URL(url, document.baseURI).pathname.split("/").pop().replace(/\.cast$/, "");
+    const [header, ...rows] = cast.trimEnd().split("\n");
+    const events = rows.map(row => JSON.parse(row));
+    const steps = locate(events, id);
+    const start = chapter ? chapter.split(":").reduce((n, part) => 60 * n + Number(part), 0) : 0;
+    const card = chapter ? steps.findLast(step => events[step.first][0] <= start) : steps[0];
+    const action = card && events[card.next];
+    if (!action || card.first === card.next || action[0] <= start) return { data: cast, start };
+    // Some recordings type directly below the title instead of clearing it.
+    if (!action[2].includes("\x1b[2J") && events[card.next - 1][2].endsWith("$ ")) {
+        action[2] = "\x1b[H\x1b[2J\x1b[?2004h$ " + action[2];
+        rows[card.next] = JSON.stringify(action);
+    }
+    return { data: [header, ...rows, ""].join("\n"), start: action[0] };
+}
+
 let currentPlayer;
 
 function element(parent, tag, className, text) {
@@ -323,7 +346,7 @@ function layout(figure, media, id, slides, choose) {
             heading.textContent = id === "web-config" ? "Choose a step or open the guide" : "Choose a chapter or press Play";
             element(panel, "span", "kicker", id === "web-config" ? "Ze / Browser lab" : "Ze / Terminal lab");
             element(panel, "div", "title", lesson.title);
-            element(panel, "div", "body", lesson.goal);
+            element(panel, "div", "body", slides[0].warning || lesson.goal);
             const list = element(panel, "div", "list");
             list.style.setProperty("--lab-rows", Math.ceil(chapters.length / 2));
             list.classList.toggle("lab-short", chapters.length < 5);
@@ -446,9 +469,12 @@ export async function mountLab(mount, url) {
     let playing = false;
     let scrubbing = false;
     let timer;
+    // A topology card can lead directly into another card. Play starts at
+    // the first terminal action. The chapter menu keeps every explanation.
+    const opening = slides.find((slide, i) => slide.end < (slides[i + 1]?.time ?? end));
     const toggle = button(controls, "▶ Play", async () => {
         if (playing) await player.pause();
-        else if (contents || player.getCurrentTime() >= end - 0.1) await choose(0);
+        else if (contents || player.getCurrentTime() >= end - 0.1) await playFrom(opening?.end ?? start);
         else await play();
     });
     const seek = element(controls, "input");
@@ -515,8 +541,10 @@ export async function mountLab(mount, url) {
             display(start);
             return;
         }
+        await playFrom(slides[i].time + 0.01);
+    }
+    async function playFrom(at) {
         contents = false;
-        const at = slides[i].time + 0.01;
         await player.seek(at);
         display(at);
         await play();

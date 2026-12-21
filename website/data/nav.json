@@ -14,6 +14,8 @@
                     {"href": "guides/netlab/", "icon": "🧪", "title": "containerlab and netlab", "desc": "Start the supplied three-node topology by hand"}
                 ],
                 [
+                    {"label_only": "Downloads"},
+                    {"href": "./#nightly", "icon": "☾", "title": "Nightly builds for Linux", "desc": "Try an unsigned build for x86-64 or ARM64 in your lab"},
                     {"label_only": "Learn"},
                     {"href": "architecture/", "icon": "🏗️", "title": "Architecture", "desc": "How the pieces fit together", "feature": true},
                     {"href": "features/bgp-configuration/", "icon": "⚙️", "title": "BGP configuration", "desc": "Peer settings, validation, inheritance, and policy"},

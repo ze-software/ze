@@ -533,6 +533,9 @@ document.addEventListener("DOMContentLoaded", function () {
             menuToggle.addEventListener("click", function () {
                 setMenu(!navLinks.classList.contains("is-open"));
             });
+            navLinks.addEventListener("click", function (event) {
+                if (event.target.closest("a[href]")) setMenu(false);
+            });
             document.addEventListener("click", function (event) {
                 if (!navLinks.classList.contains("is-open")) return;
                 if (event.target.closest(".nav")) return;
@@ -2277,7 +2280,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 });
             });
             pre.classList.add("code-copy-wrap");
-            pre.appendChild(button);
+            pre.insertBefore(button, code);
         });
     }
 
@@ -2352,13 +2355,24 @@ document.addEventListener("DOMContentLoaded", function () {
             mountRecording(mount, src, manifest);
         }
 
-        function mountRecording(mount, src, manifest) {
+        async function mountRecording(mount, src, manifest) {
             var chapter = mount.closest("[data-cast-start]");
             var preview = mount.closest("[data-cast-poster]");
-            var poster = chapter ? chapter.getAttribute("data-cast-start") :
-                preview ? preview.getAttribute("data-cast-poster") : undefined;
-            var player = AsciinemaPlayer.create(castVersion(manifest, src), mount, {
-                startAt: chapter ? chapter.getAttribute("data-cast-start") : undefined,
+            var start = chapter ? chapter.getAttribute("data-cast-start") : undefined;
+            var poster = start || (preview ? preview.getAttribute("data-cast-poster") : undefined);
+            var source = castVersion(manifest, src);
+            if (chapter || preview) {
+                try {
+                    var labs = await import("./lab-player.js");
+                    var recording = await labs.recordingStart(source, start);
+                    source = { data: recording.data };
+                    start = recording.start;
+                } catch (error) {
+                    console.warn("Playing the original recording", error);
+                }
+            }
+            var player = AsciinemaPlayer.create(source, mount, {
+                startAt: start,
                 poster: poster !== undefined ? "npt:" + poster : undefined,
                 autoPlay: false,
                 fit: "both",

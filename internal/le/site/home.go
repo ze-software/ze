@@ -35,7 +35,7 @@ const (
 	homeTourDemo = homeWebDemo
 	// homeWebDemo supplies the browser configuration screenshot and transcript.
 	homeWebDemo = "web-config"
-	// homeManagementDemo starts at the SSH introduction in the recorded session.
+	// homeManagementDemo shows the SSH introduction at homeManagementStart as its preview.
 	homeManagementDemo  = "zefs-config"
 	homeManagementStart = "0:36"
 )
@@ -299,8 +299,8 @@ func homeMirror(page string) (string, error) {
 }
 
 // homeHeroSlots answers the homepage's demonstration slots from the selected
-// demonstrations and their manifest entries. The management walkthrough keeps the
-// complete session available but opens at its SSH introduction.
+// demonstrations and their manifest entries. The player finds the first SSH
+// command after the preview so the walkthrough can use the full recording.
 func homeHeroSlots(catalog *demoCatalog) ([]string, error) {
 	mount, err := catalog.heroMount(siteterminaldemo.HeroDemo)
 	if err != nil {

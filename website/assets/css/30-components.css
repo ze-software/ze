@@ -616,8 +616,9 @@ main.has-page-sidebar > .page-sidebar { margin-top: 2rem; }
 .journey-hero code, .md-content .journey-hero code { background: var(--bg-soft); }
 .journey-hero .journey-eyebrow { display: flex; width: fit-content; color: var(--hero-muted); }
 .journey-hero :is(input, select) { color: var(--text); background: var(--panel); }
-pre.code-copy-wrap, .md-content pre.code-copy-wrap { position: relative; padding-top: 3.25rem; }
-.code-copy-button { position: absolute; top: 0.65rem; right: 0.75rem; padding: 0.35rem 0.7rem; border: 1px solid #59748b; border-radius: var(--radius-md); background: #173653; color: #e5f3fc; font: 700 0.75rem/1.4 Lato, sans-serif; cursor: pointer; }
+pre.code-copy-wrap { display: flow-root; }
+.code-copy-button { float: right; margin-left: 0.75rem; padding: 0.35rem 0.7rem; border: 1px solid #59748b; border-radius: var(--radius-md); background: #173653; color: #e5f3fc; font: 700 0.75rem/1.4 Lato, sans-serif; cursor: pointer; }
+.md-content .code-copy-button { margin-top: -0.65rem; margin-right: -0.75rem; }
 .code-copy-button:hover { background: #254767; border-color: var(--blue); }
 .code-copy-button:focus-visible { outline-color: var(--blue); }
 .doc-body .config-help { margin: 0 0 1.25rem; font-size: 0.9rem; }
@@ -1736,7 +1737,7 @@ body:has(.home-opening) { isolation: isolate; }
     .site-home #nightly { grid-template-columns: minmax(0, 1fr); }
     .nightly-sky { grid-row: 1; width: min(60%, 14rem); justify-self: center; }
     .site-home .nightly-downloads { gap: 0.6rem; }
-    .site-home .nightly-downloads .button { flex: 1 1 9rem; padding-inline: 0.7rem; gap: 0.35rem; }
+    .site-home .nightly-downloads .button { flex: 1 1 10.75rem; padding-inline: 0.7rem; gap: 0.35rem; white-space: nowrap; }
 }
 .site-home .hero-grid .hero-copy { min-width: 0; max-width: 36rem; align-self: center; }
 .site-home .hero-copy h2, .site-home .home-section-panel .section-head h2,

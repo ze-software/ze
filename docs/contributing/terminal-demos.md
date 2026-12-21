@@ -28,7 +28,12 @@ compares the list with the tape for `traceroute`, `launcher` and
 <!-- source: website/tools/lab-player.test.mjs -- pressedKeys -->
 
 The contents stay visible until the viewer chooses a chapter or presses
-Play. The standalone IRR tape uses `Set Presentation Chaptered` to carry
+Play. Play and Replay start with the first terminal action. The chapter
+menu keeps the opening explanation available. Put any warning the viewer
+needs before playback on the contents screen.
+<!-- source: website/assets/js/lab-player.js -- mountLab, locate, layout -->
+
+The standalone IRR tape uses `Set Presentation Chaptered` to carry
 its own introductions. Shared fragments use the compact form in the
 continuous showcase. Keep both paths in sync. After rendering, run
 `node --test website/tools/lab-player.test.mjs` from the repository root

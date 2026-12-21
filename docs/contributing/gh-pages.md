@@ -645,11 +645,13 @@ The homepage terminal shows a genuine recorded frame before playback. Its
 `data-cast-poster` selects the BGP dashboard at 32 seconds without changing the
 full replay's start. Check that frame against the published cast and transcript
 when changing or re-recording the selected demo. The shared player uses
-`data-cast-start` for both the poster and playback start of a chapter; that
-chapter setting takes precedence over a preview-only poster. Neither player
+`data-cast-start` to select a chapter and its poster. That setting takes
+precedence over a preview-only poster. Play starts at the first action
+after the opening card (see “Owner rulings” in `website/AI.md`). Neither player
 autoplays, and both retain controls and transcript links.
 <!-- source: internal/le/site/homebody.go -- homeTemplate -->
 <!-- source: website/assets/js/site.js -- initTerminalDemoPlayers -->
+<!-- source: website/assets/js/lab-player.js -- recordingStart -->
 
 The opening preview enlarges the dashboard's upper-left area only while the
 player shows its initial play overlay. Full-screen mode shows the whole
