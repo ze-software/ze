@@ -8,7 +8,7 @@
 | Release reason | Full VRF isolation is not yet offered; the August correction refuses the formerly silent schema-only leaf, so that old defect is not deferred again. |
 | Depends | spec-vrf-0-umbrella.md |
 | Phase | - |
-| Updated | 2026-08-29 |
+| Updated | 2026-12-20 |
 
 ## Post-Compaction Recovery
 
@@ -42,22 +42,25 @@ saying VRF is not implemented and the isolation is not in force. That refusal is
 a placeholder for this spec, not a substitute for it: implementing VRF means
 deleting the validator, its registration, and the `ze:validate` binding.
 
-Implement real VRF support:
+Implement real VRF support on both the Linux kernel dataplane and the VPP dataplane (both post-release per `ai/META-DECISIONS.md`):
 
-- Create Linux VRF master devices and enslave member interfaces (`ip link ... master
-  vrf`), each VRF bound to its own routing table.
-- Apply the per-unit `vrf` leaf so an interface's traffic uses the VRF's table.
-- Provide the routing/fwmark rules that make VRF-bound interfaces (including tunnels
-  such as WireGuard) forward out of the correct table.
-- Replace the `unimplemented-vrf` refusal with validation of real VRF names
-  and membership when the feature becomes functional.
+- **Linux kernel backend (`internal/plugins/iface/netlink/`):**
+  - Create Linux VRF master devices (`netlink.Vrf` with `Table: N`) and enslave member interfaces (`LinkSetMaster`), each VRF bound to its own routing table (default VRF = table 0 internally / `RT_TABLE_MAIN` 254 with no l3mdev device).
+  - Install high-metric `unreachable 0.0.0.0/0` and `unreachable ::/0` routes in every non-default Linux VRF table so lookup misses never fall through to `main`.
+  - Provide the routing/fwmark rules that make VRF-bound interfaces (including tunnels such as WireGuard) forward out of the correct table without colliding with `policyroute`'s fwmark range (`0x50000..0x5FFFF`).
+  - Support `veth` pairs (`interface veth`) for real-hop inter-VRF stitching.
+  - Carry the Ze kernel patch requirement (owner choice, 2026-12-20) for static `next-table <vrf>` (~300-500 line self-contained `lwtunnel` action with bounded recursion depth and route-cache invalidation, `vishvananda/netlink` patch, and runtime kernel-capability check refusing `next-table` cleanly on stock distribution kernels lacking the patch).
+- **VPP backend (`internal/plugins/iface/vpp/`):**
+  - Create and delete VPP IPv4 and IPv6 FIB tables (`ip_table_add_del` with `IsIP6: false` and `IsIP6: true`, `TableID: N`, `Name: <vrf>`; table 0 is built-in default and is never created or deleted).
+  - Bind interfaces and VLAN subinterfaces to their VRF tables via `sw_interface_set_table` for both address families, enforcing VPP's strict ordering: create tables before binding; bind before `sw_interface_add_del_address`; on live reload rebind between VRFs, remove addresses first, run `sw_interface_set_table` for both AFs, then re-add addresses; on VRF teardown, withdraw Ze routes and detach/delete interfaces before `ip_table_add_del(IsAdd: false)`.
+  - Reconcile live VPP tables and interface bindings on boot and VPP reconnect using `ip_table_dump` and `sw_interface_get_table`.
+  - Extend `ListKernelRoutes`, `RouteLookup`, and `AddressIsLocal` in `internal/plugins/iface/vpp/fib.go` to accept a table ID instead of hardcoding `TableID: 0`.
+  - Separate WireGuard and tunnel inner overlay VRF (`sw_interface_set_table`) from outer underlay table (`WireguardPeer.TableID`, `GreTunnel.OuterTableID`, `IpipTunnel.TableID`, `VxlanAddDelTunnelV3.EncapVrfID`), and refuse Linux `wireguard fwmark` under `interface backend vpp` (`ze:backend "kernel"` on `leaf fwmark` in `ze-iface-conf.yang` plus defense-in-depth refusal in `internal/plugins/iface/vpp/wireguard.go`).
+  - Mirror VRFs hosting Linux control-plane services or management listeners onto matching Linux l3mdev VRF devices (same table ID) and enslave their LCP TAP shadow interfaces into them when LCP is enabled on that VRF (owner choice, 2026-12-20; see `spec-vrf-management-listeners.md`).
+  - Implement VPP `pipe` pairs (`pipe_create` / `pipe_delete`, vendoring GoVPP's `pipe` binary API in a separate dependency commit) behind `CreateVeth` and widen `list veth` to `ze:backend "kernel vpp"` for real-hop inter-VRF stitching (owner choice, 2026-12-20).
+- **Shared validation:** Replace the `unimplemented-vrf` refusal with validation of real VRF names and membership when the feature becomes functional.
 
-This child owns the device and membership implementation and retains AC-1
-through AC-6, including route isolation and WireGuard table selection.
-Its routing/sysrib and policyroute integration follows the umbrella's table
-model. VRF-bound services are owned by the umbrella's phase 5; the service
-story below is a cross-child integration obligation. Detailed research and
-design remain required before this skeleton is ready to implement.
+This child owns the VRF table/device lifecycle, interface binding and make-before-break rebinding order, Linux unreachable-default guard, WireGuard/tunnel underlay table separation, LCP VRF mirroring, and `veth`/`pipe` pairs across both backends. Route table programming, explicit `BestChangeEntry.TableID` (and `NextHopTableID`) production/consumption, per-`(table, prefix)` FIB ownership, `FibPath.TableID` resolution table, and table-scoped VPP stale sweeping belong to `plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md` (AC-9) with no duplication here. VRF-bound services remain owned by the umbrella's phase 5 (`spec-vrf-5-services.md` and `spec-vrf-management-listeners.md`). Detailed research and design remain required before this skeleton is ready to implement.
 
 ## Required Reading
 
@@ -66,11 +69,14 @@ design remain required before this skeleton is ready to implement.
   → Constraint: VRF enslavement mirrors bridge-port enslavement but binds a routing table; today `LinkSetMaster` is used only for bridge ports.
 - [ ] `internal/plugins/policyroute/` - existing ip-rule / fwmark machinery (independent mark range).
   → Constraint: VRF table selection must coordinate with, not collide with, policyroute's fwmark range.
-- [ ] `ai/rules/platform-linux.md` - VRF is Linux-only; QEMU integration tests are mandatory.
-  → Constraint: never skip QEMU tests for "needs hardware".
+- [ ] `internal/plugins/iface/vpp/` - VPP interface, LCP, tunnel, WireGuard, and FIB readback code.
+  → Constraint: `ip_table_add_del`, `sw_interface_set_table`, `ip_table_dump`, and `sw_interface_get_table` exist in vendored GoVPP; `pipe` binapi is not yet vendored.
+- [ ] `docs/research/vpp-deployment-reference.md` and `docs/features/interfaces.md` - VPP interface/LCP contracts and design decisions.
+- [ ] `ai/rules/platform-linux.md` - VRF is Linux-only; QEMU and VPP integration tests are mandatory.
+  → Constraint: never skip QEMU or VPP tests for "needs hardware".
 
 ### RFC Summaries (MUST for protocol work)
-- [ ] N/A - VRF is a Linux dataplane feature, not a wire protocol. No RFC summary required (kernel `vrf` / l3mdev behaviour instead).
+- [ ] N/A - VRF is a dataplane feature (Linux kernel `vrf`/l3mdev and VPP IP FIB tables), not a wire protocol. No RFC summary required.
 
 **Key insights:**
 - The `vrf` leaf already exists in config; the work is dataplane + routing-table plumbing, plus wiring the leaf to it.
@@ -82,6 +88,12 @@ design remain required before this skeleton is ready to implement.
 - [ ] `internal/component/iface/yang/ze-iface-conf.yang` - per-unit `leaf vrf` is a string with `ze:validate "unimplemented-vrf"`. The refusal must stay until VRF device and membership behavior is implemented; then replace it with real name and membership validation.
   -> Decision: the leaf is REFUSED rather than deleted. Nothing in the config walk emits `ErrTypeUnknown` (`internal/component/config/validate_sections.go`), so deleting the leaf would leave `vrf red` skipped in silence, which is the defect again with a different spelling.
 - [ ] `internal/plugins/policyroute/rules_linux.go` - the only ip-rule/fwmark machinery, with its own independent mark range; no VRF or table linkage.
+- [ ] `internal/plugins/iface/vpp/ifacevpp.go` - `CreateVeth` returns `errNotSupported`; no `ip_table_add_del` or `sw_interface_set_table` calls exist.
+- [ ] `internal/plugins/iface/vpp/fib.go` - `ListKernelRoutes`, `RouteLookup`, and `AddressIsLocal` hardcode `TableID: 0`.
+- [ ] `internal/plugins/iface/vpp/wireguard.go` - leaves `WireguardPeer.TableID` at 0 and ignores `spec.FWMark`; `ze-iface-conf.yang` `leaf fwmark` lacks `ze:backend "kernel"`.
+- [ ] `internal/plugins/iface/vpp/tunnel.go` and `internal/plugins/iface/vpp/vxlan.go` - leave `GreTunnel.OuterTableID`, `IpipTunnel.TableID`, and `VxlanAddDelTunnelV3.EncapVrfID` at 0.
+- [ ] `internal/plugins/iface/vpp/lcp.go` - creates host TAP shadows without enslaving them into a Linux l3mdev VRF device.
+- [ ] `internal/component/iface/yang/ze-iface-conf.yang` - `list veth` currently carries `ze:backend "kernel"` instead of `ze:backend "kernel vpp"`.
 
 **Behavior to preserve:**
 - Non-VRF interfaces behave exactly as today.
@@ -98,23 +110,27 @@ design remain required before this skeleton is ready to implement.
 - Applied via the iface kernel backend at config apply.
 
 ### Transformation Path
-1. Config parsed: VRF definitions (name, table) and per-interface membership.
-2. The kernel backend creates a VRF master device per VRF, bound to its table id.
-3. Member interfaces are enslaved to the VRF master (`LinkSetMaster` to the VRF, analogous to bridge ports).
-4. Routing/ip-rules direct traffic on member interfaces to the VRF table; tunnel interfaces (e.g. WireGuard fwmark) resolve to the correct table.
-5. VRF-aware services bind within the VRF where configured.
+1. Config parsed: VRF definitions (name, table ID, reconciled with `routing { table }` and `iprule.VRFTables`) and per-interface `vrf` membership.
+2. **Kernel boot/apply:** create Linux l3mdev VRF master devices (`netlink.Vrf` with `Table: N`), install high-metric `unreachable 0.0.0.0/0` and `unreachable ::/0` in every non-default table, enslave member interfaces (`LinkSetMaster`), and create `veth` pairs for real-hop stitching.
+3. **VPP boot/apply:** create VPP IPv4 and IPv6 tables (`ip_table_add_del` for `IsIP6: false` and `IsIP6: true`) before binding any interface or subinterface (`sw_interface_set_table` for both AFs), and bind before calling `sw_interface_add_del_address`. Create VPP `pipe` pairs (`pipe_create`) for `interface veth`. Set inner overlay VRF via `sw_interface_set_table` and outer underlay table via `WireguardPeer.TableID`, `GreTunnel.OuterTableID`, `IpipTunnel.TableID`, or `VxlanAddDelTunnelV3.EncapVrfID`.
+4. **VPP live reload rebinding (make-before-break safety):** remove IPv4/IPv6 addresses from the interface first, call `sw_interface_set_table` for both AFs to move it to the target VRF, then re-add addresses. Because `sysrib` always emits explicit `BestChangeEntry.TableID` (`spec-fib-nexthop-objects-vpp-metric.md` AC-9), route updates never infer a table from the interface mid-rebind.
+5. **VPP reconnect reconciliation:** query `ip_table_dump` and `sw_interface_get_table` to reconcile live tables and interface bindings after a VPP restart or reconnect.
+6. **Teardown:** withdraw Ze routes from the VRF table, detach or delete member interfaces/subinterfaces (and `pipe`/`veth` pairs and LCP shadows), then delete the non-default VPP IPv4/IPv6 tables (`ip_table_add_del` with `IsAdd: false`) or Linux VRF master device.
+7. **LCP VRF mirroring (VPP with LCP):** when a VRF carries host services or management listeners and LCP is enabled, create the matching Linux l3mdev VRF device (same table ID) and enslave each LCP TAP shadow interface to it.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Config ↔ iface kernel backend | VRF defs + membership → device creation/enslavement | [ ] |
-| iface ↔ routing/sysrib | per-VRF table id, routes installed into the right table | [ ] |
-| iface ↔ policyroute | fwmark/table rules coordinated, no mark-range collision | [ ] |
+| Config ↔ iface kernel/VPP backends | VRF defs + membership → Linux l3mdev or VPP IP tables + binding | [ ] |
+| iface ↔ routing/sysrib | per-VRF table id; explicit `BestChangeEntry.TableID` owned by `spec-fib-nexthop-objects-vpp-metric.md` AC-9 | [ ] |
+| iface ↔ policyroute | fwmark/table rules coordinated on kernel, no mark-range collision; `policy route` refused on VPP | [ ] |
+| iface/vpp ↔ Linux l3mdev (LCP) | LCP TAP shadow enslaved to mirrored Linux VRF device for `SO_BINDTODEVICE` host services | [ ] |
 
 ### Integration Points
-- `internal/plugins/iface/netlink/` - VRF device creation + enslavement.
-- `internal/component/iface/` - parse VRF defs and membership; validate the `vrf` leaf.
-- `internal/plugins/policyroute/` and `internal/component/sysrib/` - table selection / route installation per VRF.
+- `internal/plugins/iface/netlink/` - Linux VRF device creation, unreachable default guard, enslavement, `veth` pairs.
+- `internal/plugins/iface/vpp/` - VPP IPv4/IPv6 table lifecycle, `sw_interface_set_table` bind/rebind, `fib.go` table-aware readback, tunnel/WireGuard underlay table IDs, `fwmark` refusal, LCP TAP VRF mirroring, and VPP `pipe` pairs.
+- `internal/component/iface/` - parse VRF defs and membership; validate the `vrf` leaf; widen `list veth` backend annotation and tighten `leaf fwmark` to `ze:backend "kernel"`.
+- `internal/plugins/policyroute/` and `internal/component/sysrib/` - kernel fwmark coordination and explicit table-addressed FIB contract (`spec-fib-nexthop-objects-vpp-metric.md`).
 
 ### Architectural Verification
 - [ ] No bypassed layers (config via the standard iface path)
@@ -136,6 +152,9 @@ design remain required before this skeleton is ready to implement.
 |----|------|--------------|----------------------|
 | R-1 | Partial VRF (device made, routing not table-aware) leaks traffic to main table | traffic uses wrong table in QEMU test | do not ship until end-to-end table isolation is proven in QEMU |
 | R-2 | Interaction with existing services binding to main table | services break when moved to a VRF | phase: interface enslavement first, service binding later |
+| R-3 | VPP rejects `sw_interface_set_table` with `VNET_API_ERROR_ADDRESS_FOUND_FOR_INTERFACE` if addresses are still present | live VRF rebind fails on reload | remove addresses before `sw_interface_set_table` for both AFs, then re-add addresses |
+| R-4 | Deleting a VPP table while routes or interfaces still reference it orphans state or fails teardown | VRF delete fails or leaves forwarding active | withdraw Ze routes and detach/delete interfaces before `ip_table_add_del(IsAdd: false)` |
+| R-5 | GoVPP `pipe` binary API is not yet vendored | `interface veth` on VPP cannot build | land the vendored `pipe` GoVPP package in a separate dependency commit before implementing VPP `pipe` support (`ai/META-DECISIONS-SITUATIONAL.md`) |
 
 ## Wiring Test (MANDATORY)
 
@@ -152,7 +171,14 @@ design remain required before this skeleton is ready to implement.
 | AC-3 | traffic on a VRF interface | uses the VRF table (isolation proven in QEMU) |
 | AC-4 | WireGuard interface in a VRF | encrypted traffic routes out the correct table |
 | AC-5 | invalid `vrf` leaf value | config verify rejects (leaf validation tightened) |
-| AC-6 | no `vrf` on an interface | unchanged, uses main table |
+| AC-6 | no `vrf` on an interface | unchanged, uses main table (kernel) or table 0 (VPP) |
+| AC-7 | Named VRF `red` (table N) created and deleted under `interface backend vpp` | VPP creates both IPv4 and IPv6 tables `N` (`ip_table_add_del`) before binding, never creates or deletes table 0, and withdraws routes plus detaches/deletes interfaces before deleting tables `N` |
+| AC-8 | VPP interface or VLAN subinterface bound to VRF `red`, then rebound to VRF `blue` with addresses configured | Bind runs before `sw_interface_add_del_address`; live reload removes addresses, runs `sw_interface_set_table` for both AFs to `blue`, and re-adds addresses cleanly with no `VNET_API_ERROR_ADDRESS_FOUND_FOR_INTERFACE` |
+| AC-9 | Table-isolated forwarding on both backends | Non-default Linux VRF tables hold high-metric `unreachable 0.0.0.0/0` and `unreachable ::/0` so misses never fall through to `main`; non-default VPP tables drop misses via VPP's built-in default drop and never fall through to table 0; `iface/vpp/fib.go` readbacks (`ListKernelRoutes`, `RouteLookup`, `AddressIsLocal`) query the requested table instead of hardcoding 0 |
+| AC-10 | WireGuard and GRE/IPIP/VXLAN tunnels in a VRF under `interface backend vpp` | Inner overlay VRF binds via `sw_interface_set_table`, outer underlay table uses `WireguardPeer.TableID` / `GreTunnel.OuterTableID` / `IpipTunnel.TableID` / `VxlanAddDelTunnelV3.EncapVrfID`; Linux `wireguard fwmark` is refused at verify (`ze:backend "kernel"`) and in `wireguard.go` |
+| AC-11 | VRF `mgmt` with LCP enabled under `interface backend vpp` | Ze creates the matching Linux l3mdev VRF device (same table ID) and enslaves the LCP TAP shadow interface into it; when LCP is disabled on `mgmt`, VRF-bound host services refuse at verify (`spec-vrf-management-listeners.md`) |
+| AC-12 | `interface veth` pair with ends in VRF `red` and VRF `blue` under `interface backend vpp` | Lowered to VPP `pipe` pair (`pipe_create` / `pipe_delete`) with each end bound to its VRF table, decrementing TTL across the hop and supporting per-interface ACLs and local peering |
+| AC-13 | VPP reconnect or restart with non-default VRFs configured | `iface/vpp` reconciles live tables and bindings via `ip_table_dump` and `sw_interface_get_table` so missing tables and mismatched bindings are restored |
 
 ## End-to-End User Stories (MANDATORY for new features)
 
@@ -167,7 +193,10 @@ design remain required before this skeleton is ready to implement.
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
 | `TestVRFLeafValidation` | `internal/component/iface/..._test.go` | `vrf` leaf constraint + completion | |
-| `TestVRFEnslavePlan` | `internal/plugins/iface/netlink/vrf_test.go` | membership → enslavement plan | |
+| `TestVRFEnslavePlan` | `internal/plugins/iface/netlink/vrf_test.go` | membership → enslavement plan and unreachable default guard | |
+| `TestVPPVRFTableLifecycle` | `internal/plugins/iface/vpp/vrf_test.go` | IPv4+IPv6 `ip_table_add_del` order, rebind-with-addresses order, teardown order, table-0 never deleted, reconnect dump reconciliation | |
+| `TestVPPPipePair` | `internal/plugins/iface/vpp/pipe_test.go` | `pipe_create` / `pipe_delete` wiring behind `CreateVeth` and per-end VRF binding | |
+| `TestVPPWireguardFWMarkRefused` | `internal/plugins/iface/vpp/verify_wireguard_test.go` | verify-time and backend refusal of `wireguard fwmark` on VPP plus `WireguardPeer.TableID` underlay wiring | |
 
 ### Boundary Tests (MANDATORY for numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -177,7 +206,11 @@ design remain required before this skeleton is ready to implement.
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `vrf-enslave` | `test/qemu/vrf-enslave.ci` | interface enslaved, table isolation proven | |
+| `vrf-enslave` | `test/qemu/vrf-enslave.ci` | interface enslaved, unreachable default guard, table isolation proven on kernel | |
+| `vpp-vrf-enslave` | `test/vpp/vpp-vrf-enslave.ci` | VPP IPv4/IPv6 table creation, interface/subinterface binding, default-drop isolation, teardown | |
+| `vpp-vrf-rebind` | `test/vpp/vpp-vrf-rebind.ci` | live reload rebinds addressed VPP interface across VRFs cleanly without orphaned routes | |
+| `vpp-vrf-wireguard` | `test/vpp/vpp-vrf-wireguard.ci` | VPP WireGuard inner/outer table separation and verify-time `fwmark` refusal | |
+| `vpp-vrf-pipe` | `test/vpp/vpp-vrf-pipe.ci` | VPP `pipe` pair (`interface veth`) real-hop inter-VRF stitching with TTL decrement | |
 
 ### Interop Tests (MANDATORY for protocol features)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |

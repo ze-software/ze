@@ -10,7 +10,7 @@
 | Depends | spec-vrf-0-umbrella.md |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-28 |
+| Updated | 2026-12-20 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -31,15 +31,34 @@ required, and the owner moved them here:
    (`internal/plugins/fib/vpp/backend.go`) uses explicit next-hop weights and
    does not read `r.Metric`. Explicit path weight and route metric are separate
    inputs today.
-3. **TableID production.** `fibChange` (`internal/component/sysrib/fibimport.go`)
-   leaves `BestChangeEntry.TableID` zero, although both backends can consume a
-   supplied value. Populating the table dimension end to end, including safe
-   per-table route identity, waits on the VRF design in
-   `plan/post-release/features/spec-vrf-0-umbrella.md`.
+3. **Table-addressed FIB contract (`sysrib` -> `fib-kernel` and `fib-vpp`).**
+   This spec is the single owner of the table-addressed FIB contract referenced
+   by `plan/post-release/features/spec-vrf-0-umbrella.md` and
+   `plan/post-release/features/spec-vrf.md` (with no duplication between them):
+   - Every `BestChangeEntry` emitted by `sysrib` (add, update, AND withdraw)
+     carries the owning VRF's explicit `TableID` (`0` = default VRF, `N` = named
+     VRF). Neither `fib-kernel` nor `fib-vpp` may infer the route table from
+     egress `Interface`/`SwIfIndex`, nor guess an omitted table on withdraw, so
+     make-before-break interface VRF rebinding in `spec-vrf.md` can never leave
+     routes in the wrong table or orphan them.
+   - Cross-VRF leaked routes additionally carry `NextHopTableID` on
+     `BestChangeEntry` and `ECMPPath` (the source VRF table ID where VPP
+     resolves the next hop; `0`/unset means resolve in the owning `TableID`,
+     never hardcoded to VPP table 0).
+   - Static `next-table <vrf>` routes (owner choice, 2026-12-20) use a native
+     VPP table-lookup `FibPath` (`SwIfIndex = ~0`, zero next-hop address,
+     `FibPath.TableID = targetVRFTableID`, family derived from destination
+     prefix) on VPP and a Ze kernel patch (`lwtunnel` action with bounded depth
+     and route-cache invalidation, refused via capability check on stock distro
+     kernels) on Linux.
+   - VRF table/device creation, interface binding/rebinding order, Linux
+     unreachable defaults, LCP VRF mirroring, and `veth`/`pipe` pairs stay owned
+     by `spec-vrf.md`.
 
-The source facts above are the parent spec's 2026-09-19 reading, carried as
-claims; the design phase re-reads each producer before writing Current
-Behavior.
+The source facts for items 1 and 2 above are the parent spec's 2026-09-19
+reading, carried as claims; the design phase re-reads each producer before
+writing Current Behavior. The table-addressed gaps in item 3 were verified
+directly from live source on 2026-12-20 (see `## Current Behavior` below).
 
 ## Acceptance Criteria
 
@@ -49,7 +68,8 @@ Moved verbatim from `spec-fib-depth`:
 |-------|-------------------|-------------------|
 | AC-4 | ECMP change emitted to kernel backend | Linux nexthop group created, route points to nhg ID |
 | AC-8 | BestChangeEntry with Metric set | Kernel: route.Priority = metric, VPP: route weight |
-| AC-9 | BestChangeEntry with TableID != 0 | Kernel: route installed in table N, VPP: route in table N |
+| AC-9 | BestChangeEntry with TableID (0 or N) on add, update, or withdraw | Same prefix installed, updated, and withdrawn independently in two tables (`0` and `N`, or `N` and `M`) across IP unicast, MPLS push, and SRv6 on both `fib-kernel` and `fib-vpp`, with zero collision and zero false cross-table deletion; withdraw requires explicit `TableID` and never guesses an omitted table or infers table from egress `Interface`/`SwIfIndex` during make-before-break VRF rebinding; `FibPath.TableID` is set to `NextHopTableID` (defaulting to the route's own `TableID`, never `0`) in both `fib-vpp` and `static/vpp`; `fib-vpp` keeps the single shared `"ze-fib-vpp"` FIB source across all VRFs and scopes `markStale`/stale sweep strictly to the table(s) that writer owns so one VRF's reconnect/replay never sweeps another VRF's routes |
+| AC-13 | Cross-VRF leaked route or static `next-table <vrf>` programmed on VPP | Leaked route encodes `IPRouteV2.TableID = dstTable`, `FibPath.TableID = srcTable`, and explicit `SwIfIndex` (or `~0` for recursive resolution in `srcTable`); static `next-table <vrf>` encodes `SwIfIndex = ~0`, zero next-hop address, `FibPath.TableID = targetTable`, and protocol family derived from destination prefix |
 
 | AC-10 | The same RIB selection under `interface backend kernel` and under `interface backend vpp` | Both backends program the same route set; `test/plugin/fib-kernel-vpp-parity.ci` proves it |
 | AC-11 | A route honored as RFC 7999 BLACKHOLE under `interface backend vpp` | VPP holds a drop route for the prefix; `test/vpp/vpp-blackhole-drop.ci` proves it |
@@ -89,10 +109,23 @@ Moved verbatim from `spec-fib-depth` (2026-10-09):
 
 ## Current Behavior (MANDATORY)
 
-**Source files read:** (the design phase reads each before writing this section)
+**Source files read (table-addressed items verified 2026-12-20; AC-4/AC-8 pending design phase):**
 - [ ] `internal/plugins/fib/kernel/backend_linux.go` - [`buildRichRoute` per-route MultiPath; read at design time]
-- [ ] `internal/plugins/fib/vpp/backend.go` - [`richRouteAddDel` weights; read at design time]
-- [ ] `internal/component/sysrib/fibimport.go` - [`fibChange` TableID; read at design time]
+- [x] `internal/plugins/fib/kernel/fibkernel.go` - `installed`, `forwarding`, `forwardingEpoch`, `retained`, `pending`, `pendingChanges`, `backups`, and `mplsInstalled` are all keyed by `string` (`prefix` only), causing cross-VRF collisions and false `movedTable` deletions when the same prefix exists in two tables.
+- [x] `internal/component/sysrib/sysrib.go` and `internal/component/sysrib/fibimport.go` - `prefixKey` lacks `tableID`; `fibChange`, `recordWithheldWinner`, and `applyFIBImport` leave `BestChangeEntry.TableID` unset on adds, updates, and withdraws.
+- [x] `internal/plugins/fib/vpp/fibvpp.go` - `mplsInstalled` is keyed by `prefix` only; `delVPPRoute` calls `srv6ChangeKey(..., recoverTable=true)` to guess an omitted `TableID == 0` and fails when a prefix is installed in multiple tables.
+- [x] `internal/plugins/fib/vpp/backend.go` and `internal/plugins/static/vpp/backend.go` - `toFibPath` leaves `FibPath.TableID` at Go zero `0`, so recursive next hops in non-default VPP table `N` would silently resolve in table `0` instead of table `N` (or `NextHopTableID`); `addRichRoute`/`delRichRoute` conflate explicit table `0` with "default to `b.tableID`".
+- [x] `internal/plugins/fib/vpp/mpls.go` - `govppMPLSBackend.addMPLSRoute`/`delMPLSRoute` hardcode `b.tableID` instead of `c.TableID`; `labelRoute.ipTableID` is fixed to `f.ipTableID` rather than a per-VRF pop table (required by umbrella Phase 9 L3VPN).
+- [x] `internal/plugins/fib/vpp/routesource.go` - registers one shared `"ze-fib-vpp"` VPP FIB source (must stay single: VPP allocates at most 255 sources and never frees them), but `dumpRoutes()` dumps and sweeps EVERY VPP IP table (`ip_table_dump`); multi-VRF requires scoping `markStale`/stale sweep to the table(s) owned by that writer.
+
+## Existing Mechanisms
+
+| Mechanism | Where | What it does today | This spec |
+|-----------|-------|--------------------|-----------|
+| `BestChangeEntry.TableID` | `internal/component/sysrib/events/events.go` | Carries a `uint32` table ID on the wire (`table-id`), left zero by `sysrib` | Extends: populated on every add, update, and withdraw; adds `NextHopTableID` for cross-VRF leaks |
+| `buildRichRoute` and `forwardingTable` | `internal/plugins/fib/kernel/nexthop_linux.go`, `richroute.go` | Consumes supplied `TableID` and normalizes main table 254 to 0 | Reuses; pairs with per-`(table, prefix)` ownership maps in `fibkernel.go` |
+| `routeSource` (`"ze-fib-vpp"`) and `srv6RouteKey` | `internal/plugins/fib/vpp/routesource.go`, `srv6_state.go` | Single shared VPP FIB source for `ip_route_add_del_v2`; SRv6 already keys state by `(prefix, table)` | Extends: keep single source, scope stale sweep to owned table(s), key IP and MPLS maps by `(table, prefix)` too |
+| `toFibPath` | `internal/plugins/fib/vpp/backend.go`, `internal/plugins/static/vpp/backend.go` | Builds `fib_types.FibPath` leaving `TableID` at 0 | Extends: sets `FibPath.TableID` to `NextHopTableID` (defaulting to owning `TableID`), and encodes native `next-table` paths (`SwIfIndex = ~0`, zero next-hop) |
 
 ## Data Flow (MANDATORY)
 
@@ -144,6 +177,11 @@ Security review rows moved verbatim from `spec-fib-depth` (2026-10-09):
 | `TestKernelTable` | `internal/plugins/fib/kernel/fibkernel_test.go` | Route in specified table | |
 | `TestKernelNexhopGroup` | `internal/plugins/fib/kernel/fibkernel_test.go` | ECMP via nexthop objects | |
 | `TestVPPTable` | `internal/plugins/fib/vpp/fibvpp_test.go` | Per-change table override | |
+| `TestKernelPerTableRouteIdentity` | `internal/plugins/fib/kernel/fibkernel_test.go` | AC-9: same prefix in two tables added, updated, and withdrawn independently without false `movedTable` delete | |
+| `TestVPPPerTableRouteIdentity` | `internal/plugins/fib/vpp/fibvpp_test.go` | AC-9: same prefix in two tables across IP, MPLS push, and SRv6; withdraw refuses omitted table | |
+| `TestVPPFibPathTableIDIntraAndCrossVRF` | `internal/plugins/fib/vpp/fibvpp_test.go` | AC-9, AC-13: `FibPath.TableID` set to owning table for intra-VRF, source table for leaks, and target table for `next-table` | |
+| `TestVPPStaleSweepScopedToOwnedTables` | `internal/plugins/fib/vpp/routesource_test.go` | AC-9: single `"ze-fib-vpp"` source retained and stale sweep touches only owned table(s) | |
+| `TestSysRIBExplicitTableIDOnWithdraw` | `internal/component/sysrib/fibimport_test.go` | AC-9: add, update, and withdraw carry explicit `TableID` | |
 | [rest written at design time] | | | |
 
 The four rows above moved verbatim from `spec-fib-depth` (2026-10-09).
@@ -161,8 +199,9 @@ Moved verbatim from `spec-fib-depth` with AC-9 (2026-10-09):
 
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `test-fib-vrf-table` | `test/bgp/fib-vrf-table.ci` | Route installed in non-default table | |
-| `fib-kernel-vpp-parity` | `test/plugin/fib-kernel-vpp-parity.ci` | AC-10: kernel and VPP program the same route set for the same RIB | |
+| `test-fib-vrf-table` | `test/bgp/fib-vrf-table.ci` | Route installed in non-default table (kernel) | |
+| `vpp-fib-vrf-table` | `test/vpp/vpp-fib-vrf-table.ci` | AC-9, AC-13: same prefix in two VPP tables, single `"ze-fib-vpp"` source, table-scoped sweep, `FibPath.TableID` intra- and cross-VRF | |
+| `fib-kernel-vpp-parity` | `test/plugin/fib-kernel-vpp-parity.ci` | AC-10: kernel and VPP program the same route set for the same RIB, including multi-table parity | |
 | `vpp-blackhole-drop` | `test/vpp/vpp-blackhole-drop.ci` | AC-11: a honored BLACKHOLE route becomes a VPP drop | |
 
 ## Files to Modify

@@ -11,7 +11,7 @@
 | Depends | `plan/post-release/features/spec-vrf-0-umbrella.md` |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-08 |
+| Updated | 2026-12-20 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -25,8 +25,27 @@ only from the management network and never from a customer-facing table.
 "HTTPS API" as services that bind with `SO_BINDTODEVICE` through a shared
 `internal/core/vrfnet` helper. It does not cover the other management
 listeners, and it does not cover how config validation judges a listener in a
-VRF. This child spec owns both: every `ze:listener` service accepts a VRF, and
-the listener conflict check and its error text understand VRFs.
+VRF. This child spec owns both: every `ze:listener` service accepts a VRF, and the
+listener conflict check and its error text understand VRFs across both the
+Linux kernel dataplane and the VPP dataplane (owner choice, 2026-12-20):
+
+- **Under `interface backend kernel`:** `vrfnet.Listen` binds `SO_BINDTODEVICE`
+  to the Linux l3mdev VRF device (`default` or absent binds no device).
+- **Under `interface backend vpp`:** management listeners remain Linux
+  userspace sockets in Ze's host network namespace. They reach VPP VRF
+  interfaces through LCP TAP shadow interfaces enslaved to a mirrored Linux
+  l3mdev VRF device (same table ID, with host-side routes programmed by
+  `fib-kernel` beside `fib-vpp`, as permitted by the 2026-11-23 decision in
+  `docs/architecture/core-design.md`).
+- **Exact-or-reject on VPP:** if a non-default `vrf <name>` is configured on
+  any `ze:listener` under `interface backend vpp` while LCP is disabled for
+  that VRF (or before LCP-VRF mirroring is implemented), config verify and
+  `ze config validate` MUST refuse it with an error naming the VRF, why VPP
+  without LCP provides no host socket VRF device, and the exact fix (enable
+  LCP on the VRF's interfaces, remove `vrf`, or set `interface backend kernel`).
+  It MUST never silently bind the listener in the default host table.
+  `vrf default` (or omitted `vrf`) stays accepted on VPP without LCP-VRF
+  mirroring.
 
 VyOS reference: T9559 (`~/Code/github.com/vyos/vyos-1x`, `git log --grep=T9559`),
 two fixes on 2026-11-05 that are the pitfalls here:
@@ -71,6 +90,8 @@ two fixes on 2026-11-05 that are the pitfalls here:
 | VRF socket helper | `spec-vrf-0-umbrella.md`, planned `internal/core/vrfnet` | Listen and Dial bound to a VRF device | Extends: every management listener binds through it; this spec adds no second helper |
 | Listener migration | `cmd/ze/hub/listener_migrate.go` `listenerMigrator.reloadListeners` | Rebinds REST, gRPC, web, LG, MCP and SSH on reload | Extends: a VRF change is an address change and rebinds |
 | Doctor | `internal/core/diagnostic/codes.go` `config-listener-conflict` | Names a listener conflict | Extends: a missing VRF gets its own code |
+| VPP LCP TAP shadows | `internal/plugins/iface/vpp/lcp.go` `SetupLCPPair` | Creates host TAP shadows for VPP interfaces with no Linux VRF enslavement | Extends: `spec-vrf.md` mirrors non-default VRFs onto Linux l3mdev devices and enslaves LCP TAPs so `vrfnet` `SO_BINDTODEVICE` works identically on VPP |
+| Data-plane verdict gate | `internal/component/config/dataplane_verdict.go` `evaluateDataPlaneVerdict` | Refuses incompatible kernel/VPP config combinations at verify and validate | Extends: refuses non-default `vrf` on any `ze:listener` under `interface backend vpp` when LCP is disabled on that VRF (or until LCP-VRF mirroring is implemented) |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -142,6 +163,9 @@ two fixes on 2026-11-05 that are the pitfalls here:
 | AC-5 | The VRF device is absent at bind time (config valid) | Bind fails with an error naming the VRF device, and doctor reports it with the fix | None |
 | AC-6 | Reload moves a listener from the default VRF to `mgmt` | The listener rebinds in `mgmt` before the commit answers; a failed bind rolls back, as listener migration does today | None |
 | AC-7 | Status of each listener from every surface | Shows its VRF | None |
+| AC-8 | Under `interface backend vpp` with LCP enabled on `mgmt` and LCP-VRF mirroring active, web, SSH, gNMI, gRPC, MCP, LG, and exporter configured with `vrf mgmt` | Each binds via `SO_BINDTODEVICE` to the mirrored Linux `mgmt` l3mdev VRF device, answers over the VPP `mgmt` interface, and is unreachable from VPP default table 0 | None |
+| AC-9 | Under `interface backend vpp` when LCP is disabled on `mgmt` (or before LCP-VRF mirroring is implemented), any `ze:listener` configured with `vrf mgmt` | Refused at verify and `ze config validate` naming the VRF, why VPP without LCP provides no host socket VRF device, and the exact fix; never silently bound in the default host table | None |
+| AC-10 | Under `interface backend vpp`, a listener with `vrf default` or no `vrf` | Accepted and bound normally with no LCP-VRF mirroring requirement, no false refusal, and no false port conflict | None |
 
 ## 🧪 TDD Test Plan
 
@@ -151,6 +175,8 @@ two fixes on 2026-11-05 that are the pitfalls here:
 | `TestListenerConflictPerVRF` | `internal/component/config/listener_test.go` | AC-2 | |
 | `TestDefaultVRFIsNoVRF` | same | AC-3 | |
 | `TestMissingVRFNamedNotConflict` | same | AC-4 | |
+| `TestListenerVPPRequiresLCPForNonDefaultVRF` | `internal/component/config/listener_test.go` | AC-9 | |
+| `TestListenerVPPDefaultVRFAllowed` | same | AC-10 | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -162,6 +188,7 @@ two fixes on 2026-11-05 that are the pitfalls here:
 |------|----------|-------------------|--------|
 | `vrf-mgmt-listener` | `test/plugin/` | AC-1, AC-6 in netns | |
 | `vrf-listener-missing` | `test/parse/` | AC-3, AC-4 | |
+| `vpp-vrf-mgmt-listener` | `test/vpp/vpp-vrf-mgmt-listener.ci` | AC-8, AC-9, AC-10 on VPP with and without LCP | |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
