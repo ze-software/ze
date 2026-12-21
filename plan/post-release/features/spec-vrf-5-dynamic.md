@@ -1,4 +1,4 @@
-# Spec: vrf-5-dynamic -- Dynamic network-instance hot reload, graceful drain, and VPP teardown
+# Spec: vrf-5-dynamic -- Dynamic network-instance hot reload and graceful drain
 
 | Field | Value |
 |-------|-------|
@@ -6,7 +6,7 @@
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | forwarding |
-| Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); Phase 5 adds live hot reload of running protocols/listeners, graceful drain on instance deletion, and VPP teardown ordering. |
+| Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); Phase 5 adds live hot reload of running protocols/listeners and graceful drain on instance deletion. |
 | RFC gaps | - |
 | Depends | spec-vrf-4-protocols-and-services.md, spec-vrf-management-listeners.md |
 | Phase | 5 |
@@ -17,11 +17,10 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Phase 5 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Owns runtime hot reload, graceful drain, and deletion of active non-default `network { instance }` entries without disturbing `default`. Live Linux FIB/MPLS rule transitions (`0 -> 1` and `1 -> 0`, including restoring `pref 0 lookup local` with `Protocol: unix.RTPROT_KERNEL`) are owned wholly by Phase 3 (`spec-vrf.md`):
+Phase 5 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Owns runtime hot reload, graceful drain, and non-disruptive deletion of active non-default `network { instance }` entries without disturbing `default`. Both live Linux FIB/MPLS rule transitions (`0 -> 1` and `1 -> 0`, including restoring `pref 0 lookup local` with `Protocol: unix.RTPROT_KERNEL`) and VPP teardown ordering (`withdraw routes -> detach/delete interfaces -> ip_table_add_del(IsAdd: false)`) are owned wholly by Phase 3 (`spec-vrf.md`):
 
 - **Non-disruptive add/delete:** adding or deleting a non-default instance on a running router must leave `default`'s routes, `iface` backend, and top-level `firewall` rules intact.
-- **Graceful drain and hot reload:** drain per-instance BGP/IGP sessions and stop instance-scoped listeners before detaching devices on delete; hot-reload updated instance parameters without restarting `default`.
-- **VPP teardown ordering:** withdraw routes and detach/delete interfaces (including `pipe` `cross-connect` pairs and LCP shadows) before calling `ip_table_add_del(IsAdd: false)`.
+- **Graceful drain and hot reload:** drain per-instance BGP/IGP sessions and stop instance-scoped listeners before invoking Phase 3's teardown (which detaches devices and deletes VPP/Linux tables); hot-reload updated instance parameters without restarting `default`.
 
 ## Required Reading
 
@@ -41,15 +40,14 @@ Phase 5 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Owns runti
 
 | Mechanism | Where | What it does today | This spec |
 |-----------|-------|--------------------|-----------|
-| Live `0 -> 1` and `1 -> 0` rule transitions | Phase 3 (`spec-vrf.md`) | Handles MPLS swap and `RTPROT_KERNEL` restore | Reused: Phase 5 triggers teardown/drain before Phase 3 restores rules |
+| Live `0 -> 1` / `1 -> 0` rule transitions & VPP teardown ordering | Phase 3 (`spec-vrf.md`) | Handles MPLS swap, `RTPROT_KERNEL` restore, and ordered VPP table teardown | Reused: Phase 5 triggers drain/listener stop before Phase 3's teardown and rule restoration |
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior |
 |-------|-------------------|-----------|
 | AC-1 | Adding or deleting a non-default `network { instance }` on a running router | Zero deleted `default` routes, closed `iface` backend, or replaced top-level `firewall` rules |
-| AC-2 | Deleting an active non-default instance with BGP/IGP sessions and listeners | Graceful drain and listener stop complete before device detach and Phase 3 rule restoration |
-| AC-3 | Deleting a non-default VPP instance | Routes withdrawn and interfaces detached/deleted before `ip_table_add_del(IsAdd: false)` |
+| AC-2 | Deleting an active non-default instance with BGP/IGP sessions and listeners | Graceful drain and listener stop complete before invoking Phase 3's device/table teardown and rule restoration |
 
 ## TDD Test Plan
 
