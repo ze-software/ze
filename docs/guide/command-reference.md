@@ -507,6 +507,168 @@ converted by `ze exabgp migrate` (below).
 | `--dry-run` | Show which conversions the file needs without writing (migrate) |
 | `--list` | List the format conversions this binary carries (migrate) |
 
+### Config tools for a file or supplied text
+
+These commands read a configuration and return a result. None of them writes a
+file, stages a candidate or changes the running router. Each tool has two forms:
+
+| Form | Input | Typed as |
+|------|-------|----------|
+| File | A file on the host that answers | `show config <tool> file <path>` |
+| Supplied | Bytes the caller holds, in padded base64 | `show config supplied <tool> content <base64>` |
+
+In your own `ze` process, the file form also takes `-` for stdin. Through the
+daemon, the path must be inside the daemon's configuration directories.
+<!-- source: internal/component/config/cli/config_supplied_tools.go -- fileToolAnswer -->
+<!-- source: internal/plugins/config-cli/yang/ze-config-cli-cmd.yang -- source-file, supplied-content -->
+
+| Tool | Options | Answer |
+|------|---------|--------|
+| `validation` | | The verdict, with one diagnostic for each problem |
+| `fix-plan` | | The diagnostics and the repair candidates. Nothing is applied, and an invalid configuration still gets its plan |
+| `migrate` | `format set` (the default) or `format hierarchical` | The configuration in that written form, with any password warnings beside it |
+| `fmt` | `check`, `diff` | The formatted text, or the selected check or diff |
+| `graph` | | The dependencies between components, as JSON. Inactive blocks are left out |
+| `source` | `path "<words>"` | The source tree before inheritance, with secrets masked |
+| `set`, `activate`, `deactivate` | `dry-run` | The configuration after one editing command |
+| `replace` | `dry-run` | The replacement text, validated against the original |
+
+`dry-run` returns the masked difference in place of the text. The supplied form
+of the first six tools also takes `name <label>`, a filename without a directory
+that the diagnostics use. The default is `supplied.conf`.
+<!-- source: internal/component/config/cli/register.go -- registerSuppliedCommands -->
+<!-- source: internal/component/config/cli/config_supplied_tools.go -- suppliedMigrate, suppliedFixPlan, suppliedSource -->
+
+What `content` holds depends on the command:
+
+| Command | `content` |
+|---------|-----------|
+| `show config supplied validation`, `show config supplied fix-plan`, `show config supplied migrate`, `show config supplied fmt`, `show config supplied graph`, `show config supplied source` | The configuration |
+| `show config set`, `show config activate`, `show config deactivate` | One editing command that starts with the same verb. The configuration is in `file` |
+| `show config replace` | The complete replacement configuration. The original is in `file` |
+| `show config supplied set`, `show config supplied activate`, `show config supplied deactivate`, `show config supplied replace` | One JSON object with `before` and `after` strings, as described under [Conventions](#conventions) |
+<!-- source: internal/component/config/cli/config_detached.go -- fileMutation, fileReplace, suppliedMutation -->
+
+This example previews one change to a file, converts the file, then lists its
+repairs. The encoded text of the first command is `set bgp router-id 192.0.2.1`.
+The last command sends the bytes of a file the daemon cannot read:
+
+```
+ze show config set file router.conf content c2V0IGJncCByb3V0ZXItaWQgMTkyLjAuMi4x dry-run
+ze show config migrate file router.conf format hierarchical
+ze show config fix-plan file router.conf
+ze cli -c "show config supplied validation content $(base64 -w0 router.conf) name router.conf"
+```
+
+An editing command with a pipe, a second line or a different first word is
+refused. So is content of more than 195,840 bytes after decoding.
+<!-- source: internal/component/config/cli/config_detached.go -- detachedEditingStatement -->
+<!-- source: internal/component/command/content.go -- DecodeContent, ContentOctetsMax -->
+
+`show config environment-validation` takes no argument. It checks the
+environment variables of the process that answers, and returns one diagnostic
+with the corrected line for each registered variable Ze cannot use. Typed as
+`ze show config environment-validation`, it judges your own shell. Through the
+daemon, it judges the daemon's environment.
+<!-- source: internal/component/config/cli/config_environment.go -- environmentValidationAnswer -->
+
+### show, request and delete config artifact
+
+An artifact is a private copy of a `.zefs` backup that the daemon holds for your
+account while you inspect or edit it. The [backup
+workspace](web-interface.md#offline-backup-workspace) in the browser uses the
+same commands. Only the `request config artifact restore` commands change the
+running device. All artifact commands need edit authorization, because an
+artifact can hold credentials.
+<!-- source: internal/component/config/cli/register_artifact.go -- init -->
+<!-- source: internal/component/config/artifact/owner.go -- Owner.find -->
+
+Type each value after its keyword, as the tables show. A bare value at the end of
+one of these commands is refused.
+<!-- source: internal/component/config/cli/artifact_rpc.go -- artifactCommandOwner -->
+
+**Transfers.** Bytes go in and out in chunks of at most 195,840 bytes. Each
+`begin` returns a `transfer` identity. Each answer gives `next`, the offset of
+the next chunk.
+
+| Command | Purpose |
+|---------|---------|
+| `request config artifact upload begin name <label> [total <bytes>]` | Start the upload of a backup, 64 MiB at most. The label holds no directory. With `total`, a different length is refused at the end |
+| `request config artifact text begin [total <bytes>]` | Start the upload of a configuration or of one editing statement, 4 MiB at most |
+| `request config artifact upload append transfer <id> offset <next> content <base64>` | Append one chunk. A wrong offset is refused and appends nothing |
+| `request config artifact upload finish transfer <id>` | Complete the upload. A backup is checked and must hold at least one committed configuration. The answer gives its `artifact` identity and its configuration `names`. A text upload keeps its `transfer` identity |
+| `request config artifact upload abort transfer <id>` | Remove a transfer and its bytes, for an upload or a download |
+| `request config artifact system snapshot` | Snapshot the complete store of this device for download. The answer is a transfer, not an artifact |
+| `request config artifact download begin artifact <id>` | Snapshot the whole artifact with its saved edits |
+| `request config artifact source begin artifact <id> name <config>` | Snapshot the raw committed text of one configuration, secrets included |
+| `show config artifact transfer read transfer <id> offset <next>` | Read one chunk. `complete` is true on the last one. Abort the transfer afterward |
+<!-- source: internal/component/config/cli/artifact_rpc.go -- artifactBegin, artifactUploadAppend, artifactUploadFinish, artifactTransferRead -->
+<!-- source: internal/component/config/artifact/transfer.go -- Owner.begin, Owner.Append, Owner.Finish, Owner.Snapshot, Owner.Read, Owner.Abort -->
+<!-- source: internal/component/config/cli/artifact_system.go -- artifactSystemSnapshot -->
+
+**Artifacts.**
+
+| Command | Purpose |
+|---------|---------|
+| `show config artifact list` | Your artifacts, with `artifact`, `label`, `bytes` and `names` |
+| `show config artifact info artifact <id>` | One artifact, with the SHA-256 `digest` of its file |
+| `delete config artifact artifact <id>` | Close one artifact and remove its private copy |
+<!-- source: internal/component/config/cli/artifact_rpc.go -- artifactList, artifactInfo, artifactDelete -->
+
+**Edit the committed text.** `set`, `activate` and `deactivate` apply one
+statement and publish the result into the artifact at once. `validate`, `review`
+and `save` take a complete text and publish it only after a review.
+
+| Command | Purpose |
+|---------|---------|
+| `request config artifact set artifact <id> name <config> text <transfer> [dry-run]` | Apply one `set` statement |
+| `request config artifact activate artifact <id> name <config> text <transfer> [dry-run]` | Apply one `activate` statement |
+| `request config artifact deactivate artifact <id> name <config> text <transfer> [dry-run]` | Apply one `deactivate` statement |
+| `request config artifact validate artifact <id> name <config> text <transfer> base <digest>` | Check the text. Nothing is saved |
+| `request config artifact review artifact <id> name <config> text <transfer> base <digest>` | Check the text, then return a `review` token and `diff-transfer`, a transfer that holds the masked difference |
+| `request config artifact save artifact <id> name <config> text <transfer> base <digest> review <token>` | Publish the reviewed text into the artifact |
+
+`base` is the SHA-256, in hexadecimal, of the committed text you started from. If
+that configuration changed since, the command is refused and the artifact keeps
+its content. `save` is refused when the text is not the text you reviewed.
+<!-- source: internal/component/config/artifact/edit.go -- Owner.Edit, Digest, ReviewToken -->
+<!-- source: internal/component/config/cli/artifact_config.go -- artifactConfigMutation -->
+
+**Resume saved edits.** A backup can hold edits that your account saved from the
+local CLI and never committed. The `session` commands continue them. Each one
+also takes `artifact <id> name <config>`.
+
+| Command | Purpose |
+|---------|---------|
+| `request config artifact session resume`, `request config artifact session diff` | Show the masked difference between the saved edits and the committed text |
+| `request config artifact session changes` | List each pending change, with `path`, `kind` and `detail` |
+| `request config artifact session history` | List the stored revisions of the configuration |
+| `request config artifact session set`, `request config artifact session activate`, `request config artifact session deactivate`, `request config artifact session delete`, with `text <transfer>` | Apply one statement that starts with the same word |
+| `request config artifact session replace`, `request config artifact session merge`, with `text <transfer>` | Load a complete text in place of the candidate, or into it |
+| `request config artifact session save` | Save the pending changes into the shared draft |
+| `request config artifact session discard` | Drop the edits of your account only |
+| `request config artifact session commit [force]` | Validate and publish. A conflict or a validation warning is refused, and `force` accepts both |
+<!-- source: internal/component/config/cli/artifact_session.go -- artifactSessionOperation -->
+
+This example uploads a backup, reads its inventory and closes it. `<transfer>` is
+the identity that `begin` returned, and `<artifact>` the one that `finish`
+returned:
+
+```
+request config artifact upload begin name edge1.zefs
+request config artifact upload append transfer <transfer> offset 0 content <base64>
+request config artifact upload finish transfer <transfer>
+show config artifact info artifact <artifact>
+delete config artifact artifact <artifact>
+```
+
+A transfer expires after two minutes without use, and an artifact after one hour.
+The daemon holds at most 32 artifacts, eight for each account, in 256 MiB. An
+artifact of another account is reported as unavailable, as an expired one is.
+Raw keys, integrity checks and restore are in the [web interface
+guide](web-interface.md#offline-backup-workspace).
+<!-- source: internal/component/config/artifact/owner.go -- Idle, TransferIdle, CountMax, AccountMax, OwnerBytesMax, missing -->
+
 ### ze secret
 
 Decode a `$9$` secret to its plaintext, or encode a plaintext. A `ze:sensitive`
@@ -1164,6 +1326,24 @@ your own shell.
 
 <!-- source: internal/component/plugin/conformance/register.go -- dataConformance, refuseRemoteCaller, init -->
 <!-- source: internal/component/plugin/conformance/conformance.go -- Run, Row, ExitConforms, ExitViolation, ExitNoRun -->
+
+### request plugin conformance
+
+```
+ze request plugin conformance <name>
+```
+
+The daemon form of the check above, for a plugin you already configured. The
+daemon starts the program behind the external bus endpoint `<name>` in declare
+mode, in its configured working directory. The answer holds the same rows under
+`checks`, and a failed row makes the command fail.
+
+Only an external endpoint of the running configuration is accepted. For an
+unknown name, or an endpoint that is staged and not committed, the command is
+refused and starts nothing. It needs edit authorization.
+<!-- source: internal/component/plugin/conformance/request.go -- handleRequestConformance -->
+<!-- source: internal/component/plugin/conformance/register.go -- init -->
+<!-- source: internal/component/plugin/yang/ze-plugin-show-cmd.yang -- request plugin conformance -->
 
 ### request container restart
 
@@ -2124,6 +2304,22 @@ whose `RxErrors`, `RxDropped`, `TxErrors`, `TxDropped` counters are all
 zero. The response includes only the four counter fields per interface
 for compact diffing across snapshots.
 
+### request class-of-service cleanup
+
+```
+ze show class-of-service               # Each profile with its ingress and egress maps
+ze request class-of-service cleanup    # Retry cleanup that failed earlier
+```
+
+When Ze cannot finish the cleanup of an interface whose class-of-service maps
+subscriber sessions changed, it keeps that work. Correct the cause, then run the
+cleanup command. It retries each kept item once and answers `attempted` and
+`recovered`. Live subscribers keep their maps. If an item fails again, the
+command returns an error with both counts and keeps the item for the next run.
+The command takes no argument.
+<!-- source: internal/plugins/cos/cleanup.go -- executeCoSCleanup, retrySharedCleanup, sharedCoSCleanupFailure -->
+<!-- source: internal/plugins/cos/yang/ze-cos-cmd.yang -- request class-of-service cleanup -->
+
 ### show traffic control
 
 Traffic control (TC) state and live qdisc/class statistics. Queries the active
@@ -2586,6 +2782,70 @@ cat router-lsa.hex | ze ospf decode --v3 -
 <!-- source: internal/plugins/ospf/cli/decode.go -- cmdDecode, readWire -->
 <!-- source: internal/plugins/ospf/cli/run.go -- usage -->
 
+### show ospf ldp-sync
+
+Lists each interface where OSPF synchronizes with LDP (RFC 5443, RFC 6138), under
+`interfaces`. OSPF keeps transit traffic off such a link until LDP is ready on it.
+
+| Key | Value |
+|-----|-------|
+| `interface` | The interface name |
+| `state` | `not-synchronized`, `hold-down` or `synchronized` |
+| `holddown-seconds` | The configured hold-down |
+| `remaining-holddown-seconds` | What is left of it |
+| `effective-metric` | The metric in use now. A point-to-point link that is not synchronized takes the maximum metric. A broadcast link keeps its cost |
+| `stuck` | True when the link was synchronized before and is held not synchronized now |
+<!-- source: internal/plugins/ospf/ldp_sync.go -- ldpSyncSnapshotEntry, ldpSyncManager.snapshot -->
+<!-- source: internal/plugins/ospf/cmd_pipes.go -- ospfLDPSyncEnvelope -->
+
+### debug ospf inject
+
+Puts a crafted LSA into the local database, to test how a decoder reads it. Ze
+floods the LSA to its neighbors, so use these commands in a lab.
+
+| Command | Purpose |
+|---------|---------|
+| `debug ospf inject enable` | Permit injection for OSPFv2 and OSPFv3. It is off at startup |
+| `debug ospf inject disable` | Refuse injection again. It withdraws nothing, so withdraw your LSAs first |
+| `debug ip ospf inject opaque scope <link\|area\|as> id <0..16777215> [type <128..255>] [hex <octets>] [tlv <type> <value-hex>] [withdraw]` | Originate one opaque LSA (RFC 5250), or withdraw it |
+| `debug ipv6 ospf inject lsa` | The OSPFv3 form |
+
+`hex` and `tlv` can repeat, and the body grows in the order typed. Without
+`type`, Ze uses a Private-Use type. `scope area` uses the backbone area.
+`scope link`, and a link-scope LS Type on OSPFv3, use the first OSPF interface in
+name order that is up and neither passive nor a loopback: with `eth0` down, that
+is `eth1`. With no such interface, Ze refuses the injection.
+
+To withdraw an LSA, repeat its `scope`, `id` and `type`, then add `withdraw`. Ze
+finds a link-scope LSA on whichever link it was injected, also when that link is
+down or another one came up since. Ze refuses to withdraw an LSA that you did not
+inject.
+
+An injected LSA stays until you withdraw it. A change of the OSPF router ID
+withdraws every injected LSA. When OSPF stops, or when the interface of a
+link-scope LSA leaves the OSPF configuration, Ze drops its own copy only: each
+neighbor keeps the LSA until it ages out, within an hour. Withdraw your LSAs first
+to remove them at once.
+
+On OSPFv3 you can inject over an LSA that Ze originates itself, such as its
+Router-LSA. Ze then sends yours, and originates its own again after the
+withdrawal. Ze refuses LS Type `000b`, the Grace-LSA, because Ze needs that LSA for
+its own graceful restart.
+
+```
+debug ospf inject enable
+debug ip ospf inject opaque scope area id 1 hex 00010004c0000201
+debug ip ospf inject opaque scope area id 1 withdraw
+debug ospf inject disable
+```
+
+An injection is refused while injection is off, and on a router with no OSPF
+router ID.
+<!-- source: internal/plugins/ospf/inject.go -- debugInjectOpaque, parseOpaqueInject, injectionLink -->
+<!-- source: internal/plugins/ospf/lsdb/injected.go -- InjectSelf, InjectLinkSelf, WithdrawInjected, EndInjections -->
+<!-- source: internal/plugins/ospf/lsdb/router_id.go -- RetireRouterID -->
+<!-- source: internal/plugins/ospf/cmd_pipes.go -- cmdDebugInjectEnable, cmdDebugInjectDisable -->
+
 ### show pki
 
 PKI certificate store introspection. Shows certificates loaded from
@@ -2811,17 +3071,37 @@ retains the shared raw RIR manifests and chunks used by other configured
 <!-- source: internal/plugins/addressgroup/owner.go -- refreshURLGroup, refreshDNSUnit, refreshCountryGroupNow -->
 <!-- source: internal/plugins/addressgroup/rir_store.go -- rirStore.showRows, rirStore.gcUnusedAll -->
 
-### show system uptime
+### show uptime
 
 ```
-ze show system uptime        # Daemon start time and uptime duration
+ze show uptime               # Daemon start time, uptime and host inventory
 ```
 
-Returns `start-time` (RFC3339) and `uptime` (truncated to seconds).
-Returns an error when the daemon is not running (context is nil or the
-reactor is absent).
+Returns `start-time` (RFC3339), `uptime` (truncated to seconds) and `hardware`,
+the inventory of the host. When detection fails, `hardware-error` gives the
+cause. On a system Ze cannot inventory, both keys are absent. The command
+returns an error when the daemon is not running.
 
 <!-- source: internal/component/cmd/show/show.go -- handleShowUptime -->
+<!-- source: internal/component/cmd/show/yang/ze-cli-show-cmd.yang -- show uptime -->
+
+### show system ntp
+
+```
+ze show system ntp           # Is the clock synchronized, and to which server
+ze show system ntp peers     # One row for each configured NTP server
+```
+
+| Command | Answer |
+|---------|--------|
+| `show system ntp` | `enabled`, `synced`, `source`, `offset`, `stratum` and `poll-interval`. `last-sync` is present once a synchronization has happened. With NTP off, the answer is `enabled` false alone |
+| `show system ntp peers` | `peers`, one row for each server, and `count`. A row holds `address`, `offset`, `rtt`, `stratum` and `reach`, then `last-query` and `last-error` when they exist. With NTP off, `peers` is empty and `count` is 0 |
+
+Before the NTP client has recorded a first state, both commands return an error
+rather than an empty answer. To configure the client, see
+[NTP Client](configuration.md#ntp-client).
+<!-- source: internal/plugins/ntp/register.go -- handleShowSystemNTP, handleShowSystemNTPPeers -->
+<!-- source: internal/plugins/ntp/register_commands.go -- forwardShowSystemNTP, forwardShowSystemNTPPeers -->
 
 ### show system sockets
 
@@ -2976,11 +3256,45 @@ command refuses to run and names it.
 
 <!-- source: internal/component/traceroute/cmd/traceroute.go -- handleTraceroute -->
 
+### show probe-round
+
+```
+ze show probe-round 192.0.2.1                 # one probe at each hop, all at once
+ze show probe-round 192.0.2.1 max-hops 32     # a longer path
+ze show probe-round 192.0.2.1 timeout 5s      # a slow path: wait up to 5s
+ze show probe-round 192.0.2.1 probes 3        # three probes at each hop
+```
+
+Sends the probes of every hop at the same time and answers `hops`, one row for
+each hop. The target is an address or a hostname.
+
+| Option | Values | Default |
+|--------|--------|---------|
+| `probes` | 1 to 10 probes at each hop | 1 |
+| `max-hops` | 1 to 64 | 16 |
+| `timeout` | 1s to 30s | 1s |
+
+The answer comes as soon as every hop up to the target has replied to all its
+probes. Otherwise it comes when `timeout` ends, so one lost probe makes the
+command wait that long. A hop that replied to no probe reads `*`. With several
+probes, a hop shows the address that replied to its first answered probe and the
+round-trip time of its last answered one, as on `show traceroute`.
+
+The REST and MCP servers close a connection 30 seconds after they read the
+request header. With `timeout 30s` and one lost probe, the round ends too late and
+the client gets no answer. Over REST or MCP, use a shorter `timeout`, such as `timeout 25s`, or run
+the command from the CLI.
+<!-- source: internal/component/api/rest/server.go -- WriteTimeout -->
+<!-- source: cmd/ze/hub/service_mcp.go -- WriteTimeout -->
+<!-- source: internal/component/traceroute/cmd/probe_round.go -- roundArgsOf, handleProbeRound, doProbeRound -->
+<!-- source: internal/component/traceroute/yang/ze-traceroute-cmd.yang -- show probe-round -->
+
 ### monitor traceroute
 
 ```
 monitor traceroute 8.8.8.8                          # Live mtr-style path trace (alt screen)
-monitor traceroute 8.8.8.8 max-hops 10              # Limit to 10 hops (1-64, default 16)
+monitor traceroute 8.8.8.8 max-hops 10              # Limit to 10 hops (1-64, default 16 in the live view)
+monitor traceroute 8.8.8.8 timeout 5s               # Wait up to 5s for each round (1s-30s, default 1s)
 monitor traceroute 8.8.8.8 | log                    # Appending scrollback, one line per round
 monitor traceroute 8.8.8.8 | log | resolve          # Log with reverse DNS in hop legend
 monitor traceroute 8.8.8.8 | log | origin           # Log with ASN/network in hop legend
@@ -2991,6 +3305,15 @@ monitor traceroute 8.8.8.8 | json                   # Alt screen with JSON per r
 Continuous mtr-style traceroute. Plain mode uses the alt screen with columns:
 Hop, Address, Loss%, Snt, Last, Avg, Best, Wrst, StDev. Each round is a
 complete trace. Esc/q/Ctrl-C to stop; last snapshot copied to scrollback.
+
+The target can also follow its keyword: `monitor traceroute destination 8.8.8.8`.
+A `max-hops` outside 1 to 64 is refused, and no trace starts.
+
+A round sends one probe to each hop. It ends once every hop up to the target has
+replied, after one second at the earliest, or when `timeout` ends. A hop that
+never replies therefore makes every round last the whole `timeout`. The text
+streams (`ze monitor traceroute` and `ze cli -c`) probe 30 hops by default.
+<!-- source: internal/component/traceroute/cmd/stream.go -- streamProbeRound -->
 
 In `| log` mode, the hop legend (printed every 25 rounds) is enriched by
 `| resolve` (adds reverse DNS hostnames) or `| origin` (adds ASN name
@@ -3166,6 +3489,20 @@ is newer, so it answers with no network. An AS number in no delegated range and
 a table that cannot be read are two different answers, and both are errors.
 
 <!-- source: internal/component/resolve/cmd/rir.go -- handleRIRASN -->
+
+### resolve irr expand / resolve irr prefix
+
+```
+resolve irr expand AS-EXAMPLE                       # The AS numbers in an AS-SET, nested sets included
+resolve irr prefix AS-EXAMPLE                       # The prefixes those AS numbers registered
+resolve irr prefix as-set AS-EXAMPLE                # The same, with the keyword
+```
+
+The daemon asks its IRR server and answers `members` or `prefixes`. The AS-SET
+name is required. The offline tool spells the first one `ze resolve irr as-set`
+(see [ze resolve](#ze-resolve)).
+<!-- source: internal/component/resolve/cmd/resolve.go -- handleIRRExpand, handleIRRPrefix -->
+<!-- source: internal/plugins/resolve-cmd/yang/ze-resolve-cmd.yang -- resolve irr -->
 
 ### update resolve rir
 
@@ -3873,6 +4210,22 @@ without underflow.
 <!-- source: internal/component/iface/dispatch.go -- ResetCounters, GetStats/ListInterfaces/GetInterface apply baseline -->
 <!-- source: internal/component/iface/cli/main.go -- Run; internal/component/iface/cli/show.go -- cmdShow -->
 
+### delete interface
+
+```
+ze delete interface name <name>                      # delete the interface
+ze delete interface name <name> unit <vid>           # delete the VLAN device <name>.<vid>
+ze delete interface name <name> address <prefix>     # remove one address
+```
+
+These commands act on the live interface and do not edit the configuration.
+`unit` takes a VLAN ID of 1 to 4094 and keeps the parent. `address` takes the
+CIDR form the address was added with, such as `192.0.2.1/24`, and keeps the other
+addresses. The `create interface` forms are in
+[Interfaces](../features/interfaces.md#compound-commands-auto-ensure-parent).
+<!-- source: internal/component/iface/cmd/manage.go -- handleDelete, handleUnitDel, handleAddrDel -->
+<!-- source: internal/component/iface/yang/ze-iface-cmd.yang -- delete interface name -->
+
 ### ze exabgp
 
 ExaBGP compatibility tools.
@@ -3938,8 +4291,10 @@ ze cli -c "show schema methods | match peer"
 ```
 <!-- source: internal/component/config/yang/cli/main.go -- Run -->
 
-`ze schema show <module>` is a local command only: a running Ze serves the
-other five as `show schema ...` and has no `show schema show`.
+`ze schema show <module>` is a local command only. A running Ze serves the other
+five as `show schema list`, `show schema handlers`, `show schema methods`,
+`show schema events` and `show schema protocol`, and has no `show schema show`.
+<!-- source: internal/plugins/config-schema/yang/ze-schema-cli-cmd.yang -- show schema -->
 
 `ze schema` starts no program. A `--plugin` that names an external program
 adds nothing to the answer: the command answers from the modules compiled into
@@ -4949,11 +5304,11 @@ Shell completion offers env keys after `ze env get` and `ze env registered` via 
 Query DNS, Team Cymru, PeeringDB, and IRR resolution services. Offline tool -- no running daemon required.
 
 ```
-ze resolve dns a example.com                           # IPv4 address records
-ze resolve dns aaaa example.com                        # IPv6 address records
-ze resolve dns txt example.com                         # TXT records
-ze resolve dns ptr 8.8.8.8                             # Reverse DNS
-ze resolve cymru asn-name 13335                        # ASN to org name
+ze resolve dns --server 9.9.9.9 a example.com          # IPv4 address records
+ze resolve dns --server 9.9.9.9 aaaa example.com       # IPv6 address records
+ze resolve dns --server 9.9.9.9 txt example.com        # TXT records
+ze resolve dns --server 9.9.9.9 ptr 8.8.8.8            # Reverse DNS
+ze resolve cymru --dns-server 9.9.9.9 asn-name 13335   # ASN to org name
 ze resolve peeringdb max-prefix 13335                  # IPv4/IPv6 prefix counts
 ze resolve peeringdb as-set 13335                      # Registered IRR AS-SETs
 ze resolve irr as-set AS-CLOUDFLARE                    # Expand AS-SET to member ASNs
@@ -4963,8 +5318,9 @@ ze resolve rir 15169                                   # Which registry holds an
 
 | Flag | Subcommand | Purpose |
 |------|------------|---------|
-| `--server <host>` | dns, irr | Override DNS/whois server |
-| `--dns-server <host>` | cymru | Override DNS server for TXT queries |
+| `--server <host>` | dns | DNS server to ask. Required |
+| `--server <host>` | irr | Override the whois server |
+| `--dns-server <host>` | cymru | DNS server for TXT queries. Required |
 | `--url <url>` | peeringdb | Override PeeringDB API base URL <!-- source: internal/component/resolve/cli/main.go -- Run --> |
 
 ### le perf
@@ -5406,6 +5762,19 @@ names that word, so `discard rate-limit 500` announces nothing.
 <!-- source: internal/component/bgp/plugins/cmd/announce/yang/ze-cli-announce-cmd.yang -- announce-forms, withdraw-forms -->
 <!-- source: internal/component/bgp/plugins/cmd/announce/announce.go -- parseTrailingOpts -->
 
+`show announcements` lists what these commands originated and did not yet
+withdraw, under `announcements`, with a `count`. Each row holds the `id` that
+`withdraw id` takes, `tag-key`, `tag-value`, `family`, `selector`, `source` and
+`created`. A row made with `for` also holds `expires`. Narrow the list with
+`tag <key>`, `selector <sel>` or `family <afi/safi>`. The selector is compared as
+text, so spell it as the announcement did:
+
+```
+show announcements tag maintenance family ipv4/unicast
+```
+<!-- source: internal/component/bgp/plugins/cmd/announce/announce.go -- handleShowAnnouncements -->
+<!-- source: internal/component/bgp/plugins/cmd/announce/yang/ze-cli-announce-cmd.yang -- show announcements -->
+
 Text format attributes:
 
 | Attribute | Syntax |
@@ -5457,6 +5826,7 @@ unicast; `mp <family> add <prefixes>`, `mp <family> del <prefixes>` and
 | `show rib bgp \| adj-rib-in \| status` | read-only | Adj-RIB-In summary with `total-routes`, `filtered-routes`, `validation-decisions-dropped`, and per-peer `peers[]` count rows. The counts cover only the routes every `\| limit peer`, `asn`, `family`, `prefix`, `exact` and `covering` selects, so `show rib bgp \| limit exact 10.0.0.0/8 \| adj-rib-in \| status` counts that prefix's routes; every peer the peer limit admits keeps its row. A route operation (`\| first`, `\| match`, `\| count`) is refused <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_commands.go -- queryStatus, status, adjRIBInStatusLimits --> |
 | `clear bgp rib in <selector>` | write | Clear Adj-RIB-In for the peers the selector matches (`*` for all peers; the bare `clear bgp rib in` is refused) |
 | `clear bgp rib out <selector> [family <family>]` | write | Regenerate and re-advertise Adj-RIB-Out (`*` for all peers; the bare `clear bgp rib out` is refused). Each family is sent between a BoRR and an EoRR to a peer that negotiated Enhanced Route Refresh (RFC 7313). `family` limits the replay to one family, typed after its keyword: `clear bgp rib out * family ipv4/unicast`; a family with no keyword is refused |
+| `clear bgp rib advertised <selector> [family <family>]` | write | Withdraw every route advertised to the matching peers, configured routes included. The peers hold nothing from Ze until routes are announced again. To resend the table instead, use `clear bgp rib out`. `*` selects every peer. The bare form is refused, and so is a selector that matches no peer <!-- source: internal/component/bgp/plugins/cmd/peer/advertised.go -- handleRibClearAdvertised --> |
 | `clear bgp rib out-excluding-owner owner <id> [family <family>]` | write | Replay to live destinations except one nonzero unsigned 64-bit configured owner. Same-address owners remain separate. Ordinary destinations use selected routes; auxiliary destinations reoffer held output under the captured receipt (original export input for full policy, sent view for opted-only stale policy). On an overtaken held-row receipt (transactional `ReplayPhaseCancelled` or non-transactional `UpdateRouteOutput` warning), auxiliary replay waits 1 s, re-reads the current SENT row under the same session, and retries inside the open BoRR/EoRR bracket (skipping any row withdrawn meanwhile) until every surviving row settles or the 30 s budget ends. A previously policy-withdrawn auxiliary route has no SENT bytes and is included in the captured family only while its source lease and denial token W remain current; full policy can restore it on that session while an unchanged output cut holds (a cut gap refuses the old proof and requires a fresh current-owner offer), continued denial sends no further withdrawal, and source or destination retirement removes it. Completion waits for the captured session's output; continued churn, an overtaken row at budget expiry, an unknown outcome, or a replaced or unresolved destination withholds End (no EoRR) and returns one operator error naming each failed peer, family, and cause with one precedence-selected fix command. Returns refreshed and refused destination counts on completion. <!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- parseOwnerExcludedResend, resend --> |
 | `request bgp rib source retain-routes owner <id> connection <id> on-down families <afi/safi>...` | internal write | Prepare only the original received connection's negotiated GR/LLGR families |
 | `request bgp rib source mark-stale owner <id> connection <id> restart-time <seconds> [stale-level <level>] [family <afi/safi>]` | internal write | Mark only the original retained received and sent provenance |
@@ -5497,6 +5867,62 @@ outside the system RIB and do not appear in `show fib dummy`.
 
 <!-- source: internal/plugins/fib/dummy/register.go -- commandDecls -->
 <!-- source: internal/plugins/fib/dummy/show.go -- routeRow, countersSnapshot, routeRows, counters -->
+
+### Other FIB Backends
+
+| Command | Access | Purpose |
+|---------|--------|---------|
+| `show fib kernel` | read-only | The routes `fib-kernel` programmed into the Linux forwarding table, one row each with `prefix` and `next-hop` <!-- source: internal/plugins/fib/kernel/backend.go -- fibKernel.showInstalled --> |
+| `show fib p4` | read-only | The routes `fib-p4` holds, with the same two columns. This backend has no connection to a P4 switch yet: it writes each route to the log and programs nothing <!-- source: internal/plugins/fib/p4/fibp4.go -- fibP4.showInstalled; internal/plugins/fib/p4/backend.go -- noopBackend --> |
+
+Each command is answered by its own plugin and takes no argument. To see every
+kernel route, whoever installed it, use `show route`.
+<!-- source: internal/plugins/fib/kernel/cmd_show.go -- forwardShowKernel -->
+<!-- source: internal/plugins/fib/p4/cmd_show.go -- forwardShowP4 -->
+
+### Watchdog Commands
+
+A watchdog is a named group of routes that you announce and withdraw together.
+To add routes to a group, put `watchdog { name <name>; }` in an `update` block of
+a peer. The [healthcheck](healthcheck.md) plugin uses the same groups.
+
+| Command | Access | Purpose |
+|---------|--------|---------|
+| `request bgp watchdog announce <name> [med <n>] [peer <peer>] [if-exists]` | write | Announce the routes of the group. `med` replaces the MED of each route |
+| `request bgp watchdog withdraw <name> [peer <peer>] [if-exists]` | write | Withdraw the routes of the group |
+
+`<peer>` is one peer address. Without it, or with `*`, the command acts on every
+peer that has the group:
+
+```
+request bgp watchdog announce dns
+request bgp watchdog announce dns med 500 peer 192.0.2.1
+request bgp watchdog withdraw dns
+```
+
+The arguments after the name can be in any order. You can leave out the keyword
+`peer`, but not `med`. To use a group whose name is a keyword, such as `med`,
+type `name` before it: `request bgp watchdog announce name med`.
+
+The routes stay announced or withdrawn across a reconnect. For one peer, `count`
+is the number of routes that changed. For every peer, `peers` counts the peers
+that have the group.
+
+If no selected peer has the group, Ze refuses the command and names the groups
+it knows. These cases are not errors:
+
+- The routes of the group are already announced or withdrawn.
+- You add `if-exists`. A script can use it when the group is possibly not there.
+  With `peer <peer>`, it also covers a group that only another peer has.
+
+A group that a configuration reload removed is unknown, so Ze refuses it. The
+reload already withdrew its routes.
+
+`med` is refused for a group that holds routes a process gave, because Ze cannot
+change their MED.
+<!-- source: internal/component/bgp/plugins/watchdog/server.go -- handlePoolAction, handlePoolActionAll, handlePoolActionSingle -->
+<!-- source: internal/component/bgp/plugins/watchdog/pool_request.go -- readPoolRequest, answerNoGroup, unknownGroupError -->
+<!-- source: internal/component/bgp/plugins/watchdog/yang/ze-watchdog-cmd.yang -- request bgp watchdog -->
 
 ### IRR Filter Commands
 
@@ -5667,6 +6093,7 @@ When fib-kernel is loaded, it automatically enables IPv4 and IPv6 forwarding as 
 | `show l2tp observer` | run | Summary of current event rings, including complete subscriber references and original tunnel IDs |
 | `show l2tp cqm \| limit login <login>` | run | Per-login CQM bucket history (100s echo RTT/loss aggregates) |
 | `show l2tp cqm` | run | Aggregate CQM state across all tracked logins |
+| `show l2tp health` | run | One row for each subscriber login, highest echo loss (`loss-ratio`) first and unknown loss last, with `count` and `degraded`, the logins whose last state is not `established` <!-- source: internal/component/l2tp/show_health.go -- handleShowL2TPHealth --> |
 | `show l2tp echo \| limit login <login>` | run | Current echo state for a login (RTT, loss ratio, interval) |
 | `show l2tp reliable \| limit id <tid>` | run | Reliable transport window state (Ns, Nr, cwnd, retransmits) |
 | `clear l2tp tunnel id <tid>` | run | Send StopCCN for one tunnel |
@@ -5889,6 +6316,7 @@ active after enabling debug or applying a profile.
 | `show fleet audit` | read-only | Centralized hub fleet audit log entries visible to the caller, newest first, recording connect/disconnect, config delivery, hold, divergence resolution, and offline mode-change receipts (`\| limit device`, `\| limit type`, `\| limit since`, `\| limit until`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container audit --> |
 | `show event list` | read-only | List available event types <!-- source: internal/plugins/meta/yang/ze-command-meta-cmd.yang -- module ze-command-meta-cmd --> |
 | `show event delivery` | read-only | Show which peers feed which attached processes <!-- source: internal/component/cmd/show/yang/ze-cli-show-cmd.yang -- container delivery --> |
+| `show event namespaces` | read-only | Each namespace in the recent event ring, with the number of its events the ring holds now. Give the name to `show event recent \| limit namespace <name>` <!-- source: internal/component/cmd/show/show.go -- handleShowEventNamespaces; internal/component/plugin/server/event_ring.go -- EventRing.NamespaceCounts --> |
 | `show event recent [\| limit namespace <name>] [\| first <n>]` | read-only | Show recent events from the global event ring with `timestamp`, `namespace`, `event-type`, and optional `source`, `subject`, `direction`, and `operation-id`; supports `\| limit operation <id>` (MCP `pipe: [{"name": "limit", "args": ["operation", "<id>"]}]`) <!-- source: internal/component/cmd/show/show.go -- handleShowEventRecent --> |
 
 ---

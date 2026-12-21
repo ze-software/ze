@@ -4077,6 +4077,11 @@ ingress/egress map entries.
 
 <!-- source: internal/plugins/cos/register.go -- showProfiles, OnExecuteCommand "show class-of-service" -->
 
+When Ze could not finish the cleanup of the maps a subscriber session changed,
+correct the cause, then run [`request class-of-service
+cleanup`](command-reference.md#request-class-of-service-cleanup).
+<!-- source: internal/plugins/cos/cleanup.go -- executeCoSCleanup -->
+
 ### Reverse Path Filtering (rpf-check)
 
 The `rpf-check` leaf in the `ipv4` and `ipv6` unit containers controls unicast
@@ -5372,6 +5377,11 @@ so an unprivileged developer host keeps its clock and the QEMU guest
 
 <!-- source: internal/plugins/ntp/yang/ze-ntp-conf.yang -- NTP config schema -->
 <!-- source: internal/plugins/ntp/ntp.go -- parseNTPConfig, doSync -->
+
+To check the client, use `show system ntp` for the synchronization state and
+`show system ntp peers` for each server. See
+[show system ntp](command-reference.md#show-system-ntp).
+<!-- source: internal/plugins/ntp/register.go -- handleShowSystemNTP, handleShowSystemNTPPeers -->
 
 ### DHCP Server
 

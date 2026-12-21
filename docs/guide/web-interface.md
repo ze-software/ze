@@ -232,6 +232,8 @@ transfer contains one complete `set` statement; activation transfers similarly
 contain one `activate` or `deactivate` statement. A replacement contains the
 configuration. Adding `dry-run` returns a masked preview without changing the
 retained artifact. These operations preserve saved drafts and unrelated keys.
+Every artifact command, with a worked upload, is in the
+[command reference](command-reference.md#show-request-and-delete-config-artifact).
 <!-- source: internal/component/config/cli/artifact_config.go -- artifactConfigMutation, artifactReplace, artifactRollback -->
 <!-- source: internal/plugins/config-cli/yang/ze-config-artifact-cmd.yang -- native-change, revision -->
 

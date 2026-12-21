@@ -1856,7 +1856,7 @@ The streaming handlers of the three commands that also own a live view:
 |---------|-------------------|----------|-----------------|
 | `monitor bgp` | `streamBGPMonitor` (`internal/component/bgp/plugins/cmd/monitor/register.go`) | `StreamMonitor` over the daemon's monitor set: a header, then one line per BGP event | `OneShotStreamingOnly` |
 | `monitor ping` | `streamMonitorPing` (`internal/component/ping/cmd/monitor.go`) | `NewPingSession`: one line per probe, the text `ze monitor ping` prints | `OneShotSample`: the rows of a bounded run (the requested count, else 5) |
-| `monitor traceroute` | `streamMonitorTraceroute` (`internal/component/traceroute/cmd/monitor.go`) | `NewTracerouteSession`: one block per probe round, a round each second | `OneShotSample`: one probe round, as `show probe-round` |
+| `monitor traceroute` | `streamMonitorTraceroute` (`internal/component/traceroute/cmd/monitor.go`) | `NewTracerouteSession`: one block per probe round, with a one-second pause between rounds | `OneShotSample`: one probe round, as `show probe-round` |
 
 `TestEveryMonitorCommandStreams` reads every monitor command from the streaming
 prefixes, the live views and the YANG paths under `monitor`, and fails any one
@@ -2799,12 +2799,66 @@ The following legacy commands have been removed:
 The ExaBGP bridge still reads ExaBGP's `announce vpls` and `withdraw vpls`
 (`docs/architecture/exabgp-bridge.md`); it is ze's own API that no longer has them.
 
+### Commands programs send
+
+An operator does not need these commands, so no page under `docs/guide/` teaches
+them. They stay in the registry because a plugin, a script or a client reaches
+the daemon through the same dispatcher as the CLI.
+
+| Family | Sent by | Purpose |
+|--------|---------|---------|
+| `plugin session ping`, `plugin session bye` | A plugin or API client | `ping` answers the daemon's process id. `bye` is acknowledged and frees nothing. See [Session Commands](#session-commands) |
+| `plugin help`, `plugin command help`, `plugin command complete` | A plugin or API client | List the `plugin` subcommands, describe one plugin command, complete a partial one |
+| `system help`, `system version software`, `system version api`, `system dispatch` | A plugin or API client | Discover the daemon and its protocol version. `system dispatch` runs the command line typed after it. See [System Commands](#system-commands) |
+| `system command complete`, `show command complete` | An interactive client, for Tab | One handler answers both |
+| `request bgp adj-rib-in enable-validation`, `disable-validation`, `batch-validate` | `bgp-rpki` | Hold received routes until it returns a validation decision |
+| `request bgp adj-rib-in accept-routes`, `reject-routes`, `revalidate`, `replay peer` | A validation or route-server plugin | Decide one pending route, list a prefix again, or replay stored routes to one peer. No shipped plugin sends these four by name |
+| `request bgp rib release-routes`, `attach-community`, `delete-with-community` | `bgp-gr` | Graceful restart. See [Inter-Plugin RIB Commands](#inter-plugin-rib-commands-grllgr) |
+| `request bgp rib withdraw router`, `withdraw protocol` | `bgp-bmp` | Remove the monitored routes of a router or a peer that left |
+| `request bgp rib fastpath` | A developer | Switch the zero-copy hand-off to the Loc-RIB consumer, or read its counters. It is off at startup |
+| `request bgp watchdog give`, `forget` | The ExaBGP bridge | Give a watchdog the routes of a script, and withdraw them when that script exits |
+| `request peer <selector> borr`, `eorr` | A plugin that replays routes | Mark the start and the end of a replay (RFC 7313). `request peer <selector> clear soft` is the operator command |
+<!-- source: internal/component/plugin/server/session.go -- handlePluginSessionPing, handlePluginSessionBye -->
+<!-- source: internal/component/plugin/server/plugin_rpc.go -- handlePluginHelp -->
+<!-- source: internal/component/plugin/server/system.go -- handleSystemDispatch, handleSystemCommandComplete -->
+<!-- source: internal/component/bgp/plugins/rpki/register.go -- sends list, request bgp adj-rib-in -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- adj-rib-in and rib RPC registrations -->
+<!-- source: internal/component/bgp/plugins/bmp/bmp.go -- request bgp rib withdraw router -->
+<!-- source: internal/component/bgp/plugins/rib/forward_tracker.go -- request bgp rib fastpath -->
+<!-- source: internal/component/bgp/plugins/watchdog/given.go -- parseGivenRequest, handleForget -->
+<!-- source: internal/component/bgp/plugins/route_refresh/handler/refresh.go -- handleBoRR, handleEoRR -->
+
 ### Watchdog Commands
 
 ```
-request bgp watchdog announce <name> [med <N>] [peer]  # Send all routes in pool (optional MED override)
-request bgp watchdog withdraw <name> [peer]            # Withdraw all routes in pool from peers
+request bgp watchdog announce <name> [med <N>] [peer <peer>] [if-exists]  # Send all routes in pool (optional MED override)
+request bgp watchdog withdraw <name> [peer <peer>] [if-exists]            # Withdraw all routes in pool from peers
 ```
+
+The name and the peer are read bare, in that order, or after the keywords `name`
+and `peer`. `med` is keyword-only. The engine judges the words against the YANG
+leaves and forwards them as typed, so the plugin binds them with the same model
+(`command.ValidateModelArgs`) rather than by position.
+
+A pool no selected peer carries is refused with an operator error that names the
+known pools. A pool a config reload removed is refused the same way: the plugin
+keeps no memory of it. With `if-exists` the same request is a success that moves
+no route, also when a peer the command does not select carries the pool. A pool
+with nothing left to move is a success.
+
+`if-exists` exists because a refusal crosses the plugin protocol as text with no
+code: a program that accepts an unknown pool asks for that answer and never
+matches the text. The ExaBGP bridge sends it on every move, and a healthcheck
+probe on the withdraw it sends when it stops, because the reload that stops the
+probe can remove the pool too, before or after.
+
+A program types the name last, after its keyword: `if-exists name <name>`,
+`med <N> name <name>`. Only there is every name read as a name. `name name
+if-exists` gives the first `name` to the open `peer` leaf, and names the pool
+`if-exists`.
+<!-- source: internal/component/bgp/plugins/watchdog/pool_request.go -- readPoolRequest, answerNoGroup, unknownGroupError -->
+<!-- source: internal/component/bgp/plugins/healthcheck/healthcheck.go -- dispatchStateAction, announceArgs -->
+<!-- source: internal/exabgp/bridge/bridge_watchdog.go -- watchdogMoveCommand -->
 
 A pool holds the routes the config places under a watchdog
 (`watchdog { name <name>; }` in a peer's update block). `update text` and the

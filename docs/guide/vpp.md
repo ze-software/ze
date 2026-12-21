@@ -572,6 +572,20 @@ Two places expose VPP state through ze:
    answers an error saying why instead.
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- showInstalled -->
 <!-- source: internal/plugins/fib/vpp/register.go -- answerShowFibVPP -->
+3. **The `show vpp` commands.** Each one runs a VPP CLI command and
+   returns its text in `output`. They need a running VPP.
+
+   | Command | Purpose |
+   |---------|---------|
+   | `show vpp runtime` | Statistics for each graph node, to find the node that limits throughput |
+   | `show vpp trace start [node <node>] [count <n>]` | Trace the next `<n>` packets that enter at `<node>`: 1 to 10000, 100 by default, at `dpdk-input` by default |
+   | `show vpp trace show` | Show the packets captured since the start |
+   | `show vpp trace clear` | Discard them |
+<!-- source: internal/plugins/iface/vpp/cmd_show.go -- handleVPPRuntime, handleVPPTraceStart, handleVPPTraceShow, handleVPPTraceClear -->
+
+   A trace costs forwarding capacity while it captures, so start it for one
+   problem and clear it afterward.
+<!-- source: internal/plugins/iface/vpp/yang/ze-vpp-cmd.yang -- show vpp trace -->
 
 Direct VPP introspection (`vppctl show int`, `vppctl show ip fib`) is
 still available through the CLI socket ze writes to `/run/vpp/cli.sock`.

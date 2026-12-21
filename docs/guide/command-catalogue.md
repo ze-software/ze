@@ -7,16 +7,16 @@
 - [clear](#clear) (36)
 - [create](#create) (12)
 - [debug](#debug) (4)
-- [delete](#delete) (12)
+- [delete](#delete) (13)
 - [doctor](#doctor) (1)
 - [help](#help) (3)
 - [monitor](#monitor) (9)
 - [plugin](#plugin) (9)
-- [request](#request) (112)
+- [request](#request) (115)
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (291)
+- [show](#show) (292)
 - [system](#system) (7)
 - [thanks](#thanks) (2)
 - [update](#update) (21)
@@ -944,7 +944,9 @@ Usage: `debug ip ospf inject opaque scope <link|area|as> id <opaque-id> [type <t
 ### `debug ipv6 ospf inject lsa`
 
 The flooding scope is derived from the LS Type S2/S1 bits (a reserved scope is
-rejected). Requires \`debug ospf inject enable\`.
+rejected). For link scope Ze injects on the first OSPFv3 interface, in name order, that is up
+and neither passive nor a loopback, and refuses the command when there is none. Requires
+\`debug ospf inject enable\`.
 
 Mode: daemon | Wire: `ze-ospf:debug-ospfv3-inject`
 Usage: `debug ipv6 ospf inject lsa type <ls-type> id <link-state-id> [scope <link|area|as>] [hex <body> ...] [withdraw] [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
@@ -983,6 +985,7 @@ Usage: `debug ospf inject enable`
 | `delete config artifact` | daemon | Remove one private artifact workspace. |
 | `delete container image all` | daemon | Delete every stored image no configured container holds. |
 | `delete container image digest` | daemon | Delete the stored image a digest names. |
+| `delete container session id` | daemon | Close the shell session with the given id. |
 | `delete container volume name` | daemon | Delete a stored volume the configuration no longer declares. |
 | `delete data key` | daemon | Remove one runtime-state key from the daemon's store. |
 | `delete debug module` | daemon, offline | Disable debug for a subsystem, or remove one of its flags or scopes. |
@@ -1067,6 +1070,24 @@ Answer shape: `doc`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `digest` | `string` | yes |  | Digest of the image. | A digest, or a prefix of at least 12 hexadecimal digits that names one image, typed after the digest keyword. The leaf repeats the command's last keyword, so the usage line writes delete container image digest \<digest\>. |
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `delete container session id`
+
+Closes only the named shell session with reason operator-closed,
+leaving all other sessions and the container running. An unknown id is refused
+with ze show container session list.
+
+Mode: daemon | Wire: `ze-container:delete-session`
+Usage: `delete container session id <id>`
+Answer shape: `doc`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `id` | `string` | yes |  | Identifier of the shell session to close. | Identifier of an open shell session, a decimal number as shown by show container session list. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -1296,15 +1317,16 @@ Command-specific:
 
 ### `monitor container log`
 
-Streams new stdout and stderr rows from a container's bounded log
-buffer as they arrive. Use \| limit name \<name\> (or the container name as the
-default key) to select one container. One-shot surfaces return the newest 100
-rows.
+Streams new stdout and stderr rows from containers' bounded log
+buffers as they arrive: name, sequence, time, stream, and sanitized line. Use
+\| limit name \<name\> (or the container name as the default key) to select one
+container; omit it to follow all containers that retain output. One-shot
+surfaces return the newest 100 rows.
 
 Mode: read-only | Wire: `ze-container:monitor-log`
 Usage: `monitor container log`
 Answer shape: `tab`
-Column orders: `sequence`, `time`, `stream`, `line`
+Column orders: `name`, `sequence`, `time`, `stream`, `line`
 **Task support:** required
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -1391,7 +1413,7 @@ Shows each hop with running RTT statistics. Keeps probing so you can watch
 path changes and latency shifts over time.
 
 Mode: read-only, offline | Wire: `ze-traceroute:monitor-traceroute`
-Usage: `monitor traceroute <destination> [max-hops <max-hops>] [timeout <timeout>] [probes <probes>] [do-not-fragment <honor-cache|bypass-cache>]`
+Usage: `monitor traceroute <destination> [max-hops <max-hops>] [timeout <timeout>]`
 Answer shape: `tab`
 Address fields: `addr`
 Column orders: `ttl`, `addr`, `rtt-ms`
@@ -1402,10 +1424,8 @@ Column orders: `ttl`, `addr`, `rtt-ms`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `destination` | `string` | yes |  | Host or IP address to trace. | The value is the first bare word of the command, or follows the destination keyword. A host name is resolved in either address family, and the family of the answer selects ICMPv4 or ICMPv6. |
-| `max-hops` | `uint` |  |  | Maximum number of hops. | The value is the largest time-to-live the stream probes. Absent, the stream probes 30 hops, and the one-shot round of the API surfaces probes 16. |
-| `timeout` | `string` |  |  | Timeout duration, accepted and not read. | The value is accepted in Go duration syntax, 1s to 30s, and then not read: each probe round waits one second for every answer. |
-| `probes` | `uint` |  |  | Number of probes per hop, accepted and not read. | The value is accepted in the range 1 to 10 and then not read: a probe round sends one probe at each time-to-live. |
-| `do-not-fragment` | `enum` |  | `honor-cache`, `bypass-cache` | Don't Fragment mode, accepted and not read. | The keyword takes one of two values, honor-cache or bypass-cache, as on show traceroute, and then neither is read: a probe round sends every probe with the Don't Fragment bit off. |
+| `max-hops` | `uint` |  |  | Maximum number of hops. | The value is the largest time-to-live the stream probes. Absent, the stream probes 30 hops, and the live view and the one-shot round of the API surfaces probe 16. |
+| `timeout` | `string` |  |  | Longest wait of each round, 1s to 30s. | The value is the longest time each round waits for its answers, in Go duration syntax, 1s to 30s. A hop that has not answered by then reads \*. A round ends sooner once every hop up to the target has answered. A streamed round lasts at least one second. Absent, the value is 1s. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -1561,6 +1581,8 @@ Usage: `plugin session ready`
 
 | Command | Mode | Description |
 |---------|------|-------------|
+| `request ai` | daemon | Run a prompt against the SSH-forwarded AI assistant. |
+| `request ai chat` | daemon | Open the multi-turn interactive AI chat overlay. |
 | `request as112 healthcheck` | daemon | Send one authoritative query and check the AS112 answer. |
 | `request bgp adj-rib-in accept-routes` | daemon | Install one pending route under a validation state. |
 | `request bgp adj-rib-in batch-validate` | daemon | Apply a batch of validation decisions. |
@@ -1635,6 +1657,7 @@ Usage: `plugin session ready`
 | `request config artifact upload finish` | daemon | Verify and retain a completed upload. |
 | `request config artifact validate` | daemon | Validate supplied offline configuration text. |
 | `request container restart name` | daemon | Stop the named container, then start it again. |
+| `request container shell name` | daemon | Run a shell or command inside the named running container. |
 | `request data backup` | daemon | Write a backup of the whole store to a file on the daemon's host. |
 | `request data config rename` | daemon | Rename a stored configuration and preserve all its saved state. |
 | `request data config rollback` | daemon | Restore one stored revision through the configuration owner. |
@@ -1673,6 +1696,32 @@ Usage: `plugin session ready`
 | `request system trace snapshot` | daemon | Capture an execution trace snapshot from the flight recorder now. |
 | `request unsubscribe` | daemon | Stop receiving events you previously subscribed to. |
 | `request wireguard keypair` | daemon, offline | Generate a WireGuard keypair. |
+
+### `request ai`
+
+Runs one prompt against the LLM forwarded over the current interactive ze cli SSH session. Any configuration edits are staged in the session candidate tree and are never committed automatically. On builds without ze\_ai, or on non-interactive surfaces without AI forwarding, Ze refuses the command with the exact fix.
+
+Mode: daemon | Wire: `ze-ai:request`
+Usage: `request ai [prompt <prompt>]`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `prompt` | `string` |  |  | Prompt text to send to the forwarded AI assistant. | Free-text prompt sent to the forwarded AI assistant: every word after 'request ai', or after the keyword prompt, joined by one space. No word in it is interpreted as a command keyword. |
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+**Subcommands:** `chat`
+
+### `request ai chat`
+
+Opens an interactive multi-turn chat overlay against the LLM forwarded over the current interactive ze cli SSH session. Any configuration edits are staged in the session candidate tree and are never committed automatically. On builds without ze\_ai, or on non-interactive surfaces without AI forwarding, Ze refuses the command with the exact fix.
+
+Mode: daemon | Wire: `ze-ai:chat`
+Usage: `request ai chat`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `request as112 healthcheck`
 
@@ -2141,7 +2190,7 @@ Removes every route a protocol filed under one router, as BMP does when
 a monitored router goes away. The protocol comes first, then the router prefix.
 
 Mode: daemon | Wire: `ze-bgp:rib-withdraw-router`
-Usage: `request bgp rib withdraw router <router> <protocol>`
+Usage: `request bgp rib withdraw router <protocol> <router-prefix>`
 **Task support:** forbidden
 
 **Arguments:**
@@ -2149,7 +2198,7 @@ Usage: `request bgp rib withdraw router <router> <protocol>`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `protocol` | `string` | yes |  | Protocol name | The protocol the routes were filed under. |
-| `router` | `string` | yes |  | Router key prefix | The prefix of the keys the protocol filed the router's routes under. |
+| `router-prefix` | `string` | yes |  | Router key prefix | The prefix of the keys the protocol filed the router's routes under. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2176,20 +2225,22 @@ Usage: `request bgp rpki validate <prefix> <origin-asn>`
 
 Ze announces every route of the watchdog to each peer that carries it, and
 the routes stay announced across a reconnect. The peer is every peer, \*, or
-the one address typed after the name. A watchdog whose routes a process gave
-refuses med, because Ze cannot change the MED of an update text it did not
-write.
+one address. A watchdog whose routes a process gave refuses med, because Ze
+cannot change the MED of an update text it did not write. A watchdog none
+of the selected peers carries is refused, and the refusal names the ones Ze
+knows. One whose routes are already announced is a success.
 
 Mode: daemon | Wire: `ze-bgp:watchdog-announce`
-Usage: `request bgp watchdog announce <name> [med <med>] [peer <peer>]`
+Usage: `request bgp watchdog announce <name> [med <med>] [peer <peer>] [if-exists]`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Watchdog name | The watchdog's name. med is refused as a name, because it is the keyword of the MED override. |
+| `name` | `string` | yes |  | Watchdog name | The watchdog's name. A name that is also a keyword of this command, such as med, is typed after the keyword name. |
 | `med` | `uint` |  |  | MED override | The MED the configured routes are announced with, in place of their own. Absent, each route keeps its configured MED. |
 | `peer` | `string` |  |  | Peer address, or \* for every peer | The peer the routes are announced to, or \* for every peer that carries the watchdog. Absent, the peer the command was sent for. |
+| `if-exists` | `flag` |  |  | Succeed when no selected peer has the watchdog | Given, a watchdog the selected peer does not carry is a success that moves no route, even when another peer carries it. With every peer selected, that is a watchdog no peer carries. The ExaBGP bridge sends it, because ExaBGP answers done for such a watchdog. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2236,17 +2287,20 @@ Usage: `request bgp watchdog give <name> <owner>`
 ### `request bgp watchdog withdraw`
 
 Ze withdraws every route of the watchdog from each peer that carries it, and
-holds them withdrawn across a reconnect until the next announce.
+holds them withdrawn across a reconnect until the next announce. A watchdog
+none of the selected peers carries is refused, and the refusal names the ones
+Ze knows. One whose routes are already withdrawn is a success.
 
 Mode: daemon | Wire: `ze-bgp:watchdog-withdraw`
-Usage: `request bgp watchdog withdraw <name> [peer <peer>]`
+Usage: `request bgp watchdog withdraw <name> [peer <peer>] [if-exists]`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Watchdog name | The watchdog's name. med is refused as a name. |
+| `name` | `string` | yes |  | Watchdog name | The watchdog's name. A name that is also a keyword of this command, such as peer, is typed after the keyword name. |
 | `peer` | `string` |  |  | Peer address, or \* for every peer | The peer the routes are withdrawn from, or \* for every peer that carries the watchdog. Absent, the peer the command was sent for. |
+| `if-exists` | `flag` |  |  | Succeed when no selected peer has the watchdog | Given, a watchdog the selected peer does not carry is a success that moves no route, even when another peer carries it. With every peer selected, that is a watchdog no peer carries. The ExaBGP bridge sends it, because ExaBGP answers done for such a watchdog, and a healthcheck probe sends it when it stops, because the reload that stops it can remove the watchdog too. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2355,7 +2409,7 @@ Usage: `request config archive <name>`
 Apply one native activate statement to an artifact configuration, preserving the complete surrounding artifact.
 
 Mode: daemon | Wire: `ze-config:artifact-activate`
-Usage: `request config artifact <artifact> activate <name> <text> [dry-run]`
+Usage: `request config artifact <artifact> activate name <name> text <text> [dry-run]`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2374,7 +2428,7 @@ Answer shape: `doc`
 Begin a bounded binary source transfer. Unlike a workspace upload, finishing retains arbitrary bytes for raw-key writes or native check and repair.
 
 Mode: daemon | Wire: `ze-config:artifact-bytes-begin`
-Usage: `request config artifact bytes begin <name> [total <total>]`
+Usage: `request config artifact bytes begin name <name> [total <total>]`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2391,7 +2445,7 @@ Answer shape: `doc`
 Apply one native deactivate statement to an artifact configuration, preserving the complete surrounding artifact.
 
 Mode: daemon | Wire: `ze-config:artifact-deactivate`
-Usage: `request config artifact <artifact> deactivate <name> <text> [dry-run]`
+Usage: `request config artifact <artifact> deactivate name <name> text <text> [dry-run]`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2426,7 +2480,7 @@ Answer shape: `doc`
 Import complete raw source bytes under one configuration basename through native data import, preserving other artifact keys and recorded publication fences. Input need not be valid configuration.
 
 Mode: daemon | Wire: `ze-config:artifact-import`
-Usage: `request config artifact <artifact> import <name> <transfer>`
+Usage: `request config artifact <artifact> import name <name> transfer <transfer>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2478,7 +2532,7 @@ Answer shape: `doc`
 Write complete private source bytes to one explicit key through the native store writer and complete artifact staging.
 
 Mode: daemon | Wire: `ze-config:artifact-key-write`
-Usage: `request config artifact <artifact> key <key> write <transfer>`
+Usage: `request config artifact <artifact> key <key> write transfer <transfer>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2496,7 +2550,7 @@ Answer shape: `doc`
 Salvage a completed binary source into a new independent private artifact. The original source stays retained; the native frame and history repair grade determines success, warning or error with complete finding rows.
 
 Mode: daemon | Wire: `ze-config:artifact-repair`
-Usage: `request config artifact repair <transfer>`
+Usage: `request config artifact repair transfer <transfer>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2512,7 +2566,7 @@ Answer shape: `doc`
 Validate and replace one committed configuration using a complete private text transfer. The native tree editor and serializer preserve warnings and validate the result.
 
 Mode: daemon | Wire: `ze-config:artifact-replace`
-Usage: `request config artifact <artifact> replace <name> <text> [dry-run]`
+Usage: `request config artifact <artifact> replace name <name> text <text> [dry-run]`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2565,7 +2619,7 @@ Answer shape: `doc`
 Review a masked offline configuration difference. The private owner checks the authenticated account, cancellation and resource allowance.
 
 Mode: daemon | Wire: `ze-config:artifact-review`
-Usage: `request config artifact <artifact> review <base> <name> <text>`
+Usage: `request config artifact <artifact> review base <base> name <name> text <text>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2584,7 +2638,7 @@ Answer shape: `doc`
 Publish one verified native history revision inside the private artifact. Pending candidate and interrupted publication fences remain enforced.
 
 Mode: daemon | Wire: `ze-config:artifact-rollback`
-Usage: `request config artifact <artifact> rollback <name> <revision>`
+Usage: `request config artifact <artifact> rollback name <name> revision <revision>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2602,7 +2656,7 @@ Answer shape: `doc`
 Save reviewed text into its private artifact. The private owner checks the authenticated account, cancellation and resource allowance.
 
 Mode: daemon | Wire: `ze-config:artifact-save`
-Usage: `request config artifact <artifact> save <review> <base> <name> <text>`
+Usage: `request config artifact <artifact> save review <review> base <base> name <name> text <text>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2622,7 +2676,7 @@ Answer shape: `doc`
 Apply one native activate statement to this account's resumed artifact candidate.
 
 Mode: daemon | Wire: `ze-config:artifact-session-activate`
-Usage: `request config artifact <artifact> session activate <name> <text>`
+Usage: `request config artifact <artifact> session activate name <name> text <text>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2640,7 +2694,7 @@ Answer shape: `doc`
 Resume this account's native session and inspect its pending change summaries with secret masking.
 
 Mode: daemon | Wire: `ze-config:artifact-session-changes`
-Usage: `request config artifact <artifact> session changes <name>`
+Usage: `request config artifact <artifact> session changes name <name>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2657,7 +2711,7 @@ Answer shape: `doc`
 Validate and publish this account's native saved session through candidate promotion, preserving other owners and reporting conflicts and warnings.
 
 Mode: daemon | Wire: `ze-config:artifact-session-commit`
-Usage: `request config artifact <artifact> session commit <name> [force]`
+Usage: `request config artifact <artifact> session commit name <name> [force]`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2675,7 +2729,7 @@ Answer shape: `doc`
 Apply one native deactivate statement to this account's resumed artifact candidate.
 
 Mode: daemon | Wire: `ze-config:artifact-session-deactivate`
-Usage: `request config artifact <artifact> session deactivate <name> <text>`
+Usage: `request config artifact <artifact> session deactivate name <name> text <text>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2693,7 +2747,7 @@ Answer shape: `doc`
 Apply one native delete statement to this account's resumed artifact candidate.
 
 Mode: daemon | Wire: `ze-config:artifact-session-delete`
-Usage: `request config artifact <artifact> session delete <name> <text>`
+Usage: `request config artifact <artifact> session delete name <name> text <text>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2711,7 +2765,7 @@ Answer shape: `doc`
 Resume this account's saved edits and return the native masked difference from committed configuration.
 
 Mode: daemon | Wire: `ze-config:artifact-session-diff`
-Usage: `request config artifact <artifact> session diff <name>`
+Usage: `request config artifact <artifact> session diff name <name>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2728,7 +2782,7 @@ Answer shape: `doc`
 Discard only this account's resumed session intent, preserving every other account and origin.
 
 Mode: daemon | Wire: `ze-config:artifact-session-discard`
-Usage: `request config artifact <artifact> session discard <name>`
+Usage: `request config artifact <artifact> session discard name <name>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2745,7 +2799,7 @@ Answer shape: `doc`
 Resume this account's native session and inspect the existing indexed stored history.
 
 Mode: daemon | Wire: `ze-config:artifact-session-history`
-Usage: `request config artifact <artifact> session history <name>`
+Usage: `request config artifact <artifact> session history name <name>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2762,7 +2816,7 @@ Answer shape: `doc`
 Merge complete configuration input through the native session load producer, without committing it.
 
 Mode: daemon | Wire: `ze-config:artifact-session-merge`
-Usage: `request config artifact <artifact> session merge <name> <text>`
+Usage: `request config artifact <artifact> session merge name <name> text <text>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2780,7 +2834,7 @@ Answer shape: `doc`
 Load complete replacement configuration through the native session load producer, without committing it.
 
 Mode: daemon | Wire: `ze-config:artifact-session-replace`
-Usage: `request config artifact <artifact> session replace <name> <text>`
+Usage: `request config artifact <artifact> session replace name <name> text <text>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2798,7 +2852,7 @@ Answer shape: `doc`
 Resume only the authenticated account's native local-origin records and inspect its isolated candidate.
 
 Mode: daemon | Wire: `ze-config:artifact-session-resume`
-Usage: `request config artifact <artifact> session resume <name>`
+Usage: `request config artifact <artifact> session resume name <name>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2815,7 +2869,7 @@ Answer shape: `doc`
 Save this account's pending native changes into the shared draft while retaining other owners' intent.
 
 Mode: daemon | Wire: `ze-config:artifact-session-save`
-Usage: `request config artifact <artifact> session save <name>`
+Usage: `request config artifact <artifact> session save name <name>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2832,7 +2886,7 @@ Answer shape: `doc`
 Apply one native set statement to this account's resumed isolated candidate, leaving committed content unchanged.
 
 Mode: daemon | Wire: `ze-config:artifact-session-set`
-Usage: `request config artifact <artifact> session set <name> <text>`
+Usage: `request config artifact <artifact> session set name <name> text <text>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2850,7 +2904,7 @@ Answer shape: `doc`
 Apply one native set statement to a committed artifact configuration. Complete text comes from the authenticated account's private text transfer. Existing drafts and pending candidates remain separate.
 
 Mode: daemon | Wire: `ze-config:artifact-set`
-Usage: `request config artifact <artifact> set <name> <text> [dry-run]`
+Usage: `request config artifact <artifact> set name <name> text <text> [dry-run]`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2869,7 +2923,7 @@ Answer shape: `doc`
 Snapshot raw committed configuration text. The private owner checks the authenticated account, cancellation and resource allowance.
 
 Mode: daemon | Wire: `ze-config:artifact-source-begin`
-Usage: `request config artifact <artifact> source begin <name>`
+Usage: `request config artifact <artifact> source begin name <name>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2912,7 +2966,7 @@ Answer shape: `doc`
 Remove a private transfer and its retained bytes. The private owner checks the authenticated account, cancellation and resource allowance.
 
 Mode: daemon | Wire: `ze-config:artifact-upload-abort`
-Usage: `request config artifact upload abort <transfer>`
+Usage: `request config artifact upload abort transfer <transfer>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2928,7 +2982,7 @@ Answer shape: `doc`
 Append bytes at the expected upload offset. The private owner checks the authenticated account, cancellation and resource allowance.
 
 Mode: daemon | Wire: `ze-config:artifact-upload-append`
-Usage: `request config artifact upload append content <content> <offset> <transfer>`
+Usage: `request config artifact upload append content <content> offset <offset> transfer <transfer>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2946,7 +3000,7 @@ Answer shape: `doc`
 Begin a private artifact upload. The private owner checks the authenticated account, cancellation and resource allowance.
 
 Mode: daemon | Wire: `ze-config:artifact-upload-begin`
-Usage: `request config artifact upload begin <name> [total <total>]`
+Usage: `request config artifact upload begin name <name> [total <total>]`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2963,7 +3017,7 @@ Answer shape: `doc`
 Verify and retain a completed upload. The private owner checks the authenticated account, cancellation and resource allowance.
 
 Mode: daemon | Wire: `ze-config:artifact-upload-finish`
-Usage: `request config artifact upload finish <transfer>`
+Usage: `request config artifact upload finish transfer <transfer>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2979,7 +3033,7 @@ Answer shape: `doc`
 Validate supplied offline configuration text. The private owner checks the authenticated account, cancellation and resource allowance.
 
 Mode: daemon | Wire: `ze-config:artifact-validate`
-Usage: `request config artifact <artifact> validate <base> <name> <text>`
+Usage: `request config artifact <artifact> validate base <base> name <name> text <text>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -3008,6 +3062,28 @@ Usage: `request container restart name <name>`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `name` | `string` | yes |  | Name of the container. | The name of a configured container, as its instance entry spells it. It is typed after the name keyword, which the leaf repeats. |
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `request container shell name`
+
+Opens a live session on terminal surfaces (SSH, ze cli, gRPC
+stream) or runs one bounded command on one-shot surfaces (REST, MCP, web, gRPC
+Execute). Defaults to /bin/sh when command is omitted. Refuses stopped, disabled,
+waiting-image, missing-program, missing-pts (when a terminal is requested), and
+trace-capable containers.
+
+Mode: daemon | Wire: `ze-container:request-shell`
+Usage: `request container shell name <name> [command <command>] [input <input>] [timeout <timeout>]`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `name` | `string` | yes |  | Name of the container. | The name of a running container, typed after the name keyword. |
+| `command` | `string` |  |  | Program and arguments to execute directly. | Program and arguments to run directly inside the container, split by Ze's quoted-word grammar without invoking a shell wrapper. |
+| `input` | `string` |  |  | Input sent to the program on bounded runs. | Input text delivered to the program's standard input before closing input on bounded one-shot surfaces. |
+| `timeout` | `uint` |  |  | Timeout in seconds for bounded runs (default 30). | Time bound for bounded one-shot runs, in seconds (1 to 600). |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3775,7 +3851,13 @@ Recursively resolves nested AS-SET objects via WHOIS into a flat list. Useful
 for building prefix filters from IRR data.
 
 Mode: read-only | Wire: `ze-resolve:irr-expand`
-Usage: `resolve irr expand`
+Usage: `resolve irr expand <as-set>`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `as-set` | `string` | yes |  | AS-SET name. | The name of an AS-SET object in the Internet Routing Registry, such as AS-EXAMPLE. The IRR server Ze queries must hold the object. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3785,7 +3867,13 @@ Expands the AS-SET, then returns every route/route6 object for each member
 ASN. Use this to build or verify prefix filters.
 
 Mode: read-only | Wire: `ze-resolve:irr-prefix`
-Usage: `resolve irr prefix`
+Usage: `resolve irr prefix <as-set>`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `as-set` | `string` | yes |  | AS-SET name. | The name of an AS-SET object in the Internet Routing Registry, such as AS-EXAMPLE. The IRR server Ze queries must hold the object. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3861,7 +3949,7 @@ Usage: `resolve traceroute <target> [source <source>] [max-hops <max-hops>] [tim
 | `source` | `string` |  |  | Source IP address to bind, whose family also selects the family the target is resolved in. | The value is a local IPv4 or IPv6 address, with an optional %zone, that Ze binds the probe socket to. Absent, the kernel picks the source. |
 | `max-hops` | `uint` |  |  | Largest time-to-live to probe. | The trace stops early when the target answers. Absent, the value is 30. |
 | `timeout` | `string` |  |  | Per-probe timeout, 1s to 30s, in Go duration syntax. | The value is the time Ze waits for one probe before it records a missing answer. Absent, the value is 3s. |
-| `probes` | `uint` |  |  | Number of probes per hop. | Each probe at one time-to-live reports its own round-trip time. Absent, the value is 3. |
+| `probes` | `uint` |  |  | Number of probes per hop. | A hop reports the round-trip time of the last probe it answered. Absent, the value is 3. |
 | `do-not-fragment` | `enum` |  | `honor-cache`, `bypass-cache` | Set the Don't Fragment bit; honor-cache obeys the cached path MTU, bypass-cache ignores it. | The keyword takes one of two values. honor-cache sets the Don't Fragment bit and honors the kernel's cached path MTU: a probe larger than the cached value is refused at send time, and a router's Fragmentation Needed answer updates the cache. bypass-cache sets the bit and ignores the cached value, so the probe is put on the wire at its full size. Absent, the kernel fragments a probe larger than the path, which is the behavior of before the keyword existed. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -4251,6 +4339,7 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show container list` | read-only | Show every configured container, its state and the image it runs. |
 | `show container log` | read-only | Show recent stdout and stderr rows from a container's log buffer. |
 | `show container network list` | read-only | Show every configured container network and its attachment count. |
+| `show container session list` | read-only | List open shell sessions across containers. |
 | `show container store` | read-only | Show the image store's place, its space and its layers. |
 | `show container volume list` | read-only | Show the stored volumes, their size and their use. |
 | `show crashes` | read-only | View saved crash reports, and whether kernel capture is armed. |
@@ -4276,7 +4365,7 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show errors` | read-only | Show recent errors across all subsystems, newest first. |
 | `show event delivery` | read-only | Show which peers feed which bus participants. |
 | `show event list` | read-only | List every event type you can subscribe to. |
-| `show event namespaces` | read-only | List all event namespaces and how many events each has logged. |
+| `show event namespaces` | read-only | Count the recent events Ze still holds, by namespace. |
 | `show event recent` | read-only | Show recent events, newest first. |
 | `show exabgp migration config` | read-only, offline | Convert supplied ExaBGP configuration to Ze configuration. |
 | `show exabgp migration environment` | read-only, offline | Convert supplied ExaBGP INI environment to Ze configuration. |
@@ -5237,7 +5326,7 @@ Column orders: `source`, `path`
 Compare resolved configurations or one history revision, with the native secret masking and ordered-list semantics. Select exactly one of other or revision.
 
 Mode: read-only | Wire: `ze-config:artifact-diff`
-Usage: `show config artifact <artifact> diff <name> [other <other>] [revision <revision>]`
+Usage: `show config artifact <artifact> diff name <name> [other <other>] [revision <revision>]`
 Answer shape: `doc`
 
 **Arguments:**
@@ -5256,7 +5345,7 @@ Answer shape: `doc`
 List native indexed configuration history and retained draft state in one artifact.
 
 Mode: read-only | Wire: `ze-config:artifact-history`
-Usage: `show config artifact <artifact> history <name>`
+Usage: `show config artifact <artifact> history name <name>`
 Answer shape: `tab`
 Column orders: `revision`, `timestamp`, `path`, `state`
 
@@ -5319,7 +5408,7 @@ Column orders: `artifact`, `label`, `bytes`, `names`, `digest`
 Inspect masked committed configuration source. The private owner checks the authenticated account, cancellation and resource allowance.
 
 Mode: read-only | Wire: `ze-config:artifact-source`
-Usage: `show config artifact <artifact> source <name> [path <path>]`
+Usage: `show config artifact <artifact> source name <name> [path <path>]`
 Answer shape: `blob`
 
 **Arguments:**
@@ -5337,7 +5426,7 @@ Answer shape: `blob`
 Read one bounded immutable snapshot chunk. The private owner checks the authenticated account, cancellation and resource allowance.
 
 Mode: read-only | Wire: `ze-config:artifact-transfer-read`
-Usage: `show config artifact transfer <transfer> read <offset>`
+Usage: `show config artifact transfer <transfer> read offset <offset>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -5924,7 +6013,7 @@ Mode: read-only | Wire: `ze-container:show-list`
 Usage: `show container list`
 Answer shape: `tab`
 Address fields: `address`
-Column orders: `name`, `state`, `reason`, `image`, `digest`, `restart-count`, `last-exit-status`, `since`
+Column orders: `name`, `state`, `health`, `reason`, `image`, `digest`, `restart-count`, `last-exit-status`, `since`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -5934,15 +6023,17 @@ Command-specific:
 
 ### `show container log`
 
-Recent output rows from a container's bounded in-memory log buffer:
-sequence, time, stream (stdout or stderr), and sanitized line, newest last.
+Recent output rows from containers' bounded in-memory log buffers:
+name, sequence, time, stream (stdout or stderr), and sanitized line, newest last.
 Use \| limit name \<name\> (or the container name as the default key) to select
-one container. Refused when the container's log setting is none.
+one container; omit it to merge the newest rows across all containers that
+retain output. The after cursor requires \| limit name \<name\>. Refused when a
+selected container's log setting is none.
 
 Mode: read-only | Wire: `ze-container:show-log`
 Usage: `show container log [lines <lines>] [after <after>]`
 Answer shape: `tab`
-Column orders: `sequence`, `time`, `stream`, `line`
+Column orders: `name`, `sequence`, `time`, `stream`, `line`
 
 **Arguments:**
 
@@ -5966,6 +6057,18 @@ Mode: read-only | Wire: `ze-container:show-network-list`
 Usage: `show container network list`
 Answer shape: `tab`
 Column orders: `name`, `prefix`, `gateway`, `interface`, `mtu`, `masquerade`, `attached`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `show container session list`
+
+One row for each open container shell session: id, container,
+user, surface, remote-address, started-at, and idle-seconds.
+
+Mode: read-only | Wire: `ze-container:show-session-list`
+Usage: `show container session list`
+Answer shape: `tab`
+Column orders: `id`, `container`, `user`, `surface`, `remote-address`, `started-at`, `idle-seconds`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -6366,8 +6469,9 @@ Column orders: `events`
 
 ### `show event namespaces`
 
-Tells you which subsystems are generating events and how active
-they are.
+Counts the events the ring of recent events holds now, by namespace.
+A full ring drops its oldest event for each new one, so a count is not a total since the
+daemon started, and a namespace with no event left in the ring is absent.
 
 Mode: read-only | Wire: `ze-cmd:show-event-namespaces`
 Usage: `show event namespaces`
@@ -7243,13 +7347,16 @@ Command-specific:
 ### `show l2tp health`
 
 Sorts sessions by echo loss ratio (worst first). Shows
-subscriber login, session state, echo count, average RTT, and CQM bucket count.
-Reports how many sessions are degraded.
+subscriber login, session state, loss ratio, echo count, average RTT, and CQM
+bucket count. The loss counts the echoes due so far in the current 100-second
+bucket, or since the login reconnected when that bucket had already ended. A
+login with none due yet, or whose peer rejects Echo-Request, has no loss ratio
+and comes last. Reports how many sessions are degraded.
 
 Mode: read-only | Wire: `ze-l2tp:show-health`
 Usage: `show l2tp health`
 Answer shape: `tab`
-Column orders: `login`, `last-state`, `echo-count`, `avg-rtt-ms`, `bucket-count`
+Column orders: `login`, `last-state`, `loss-ratio`, `echo-count`, `avg-rtt-ms`, `bucket-count`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -8314,11 +8421,12 @@ Command-specific:
 
 ### `show probe-round`
 
-Sends all probes concurrently for faster results than sequential traceroute.
-Returns per-hop RTT and IP. Use probes and max-hops to tune accuracy vs speed.
+Sends the probes of every time-to-live at the same time, so it answers
+sooner than the sequential traceroute. Returns per-hop RTT and IP as soon as every hop up
+to the target has answered all its probes, or when the timeout ends.
 
 Mode: read-only | Wire: `ze-traceroute:show-probe-round`
-Usage: `show probe-round [dest <dest>] [probes <probes>] [max-hops <max-hops>] [timeout <timeout>]`
+Usage: `show probe-round <dest> [probes <probes>] [max-hops <max-hops>] [timeout <timeout>]`
 Answer shape: `tab`
 Address fields: `addr`
 Column orders: `ttl`, `addr`, `rtt-ms`
@@ -8327,10 +8435,10 @@ Column orders: `ttl`, `addr`, `rtt-ms`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `dest` | `string` |  |  | Target host or IP address. | The value is the first bare word of the command. A host name is resolved in either address family, and the family of the answer selects ICMPv4 or ICMPv6. |
-| `probes` | `uint` |  |  | Number of probes per hop. | The value is accepted in the range 1 to 10 and then not read: a probe round sends one probe at each time-to-live. |
-| `max-hops` | `uint` |  |  | Maximum number of hops. | The value is the largest time-to-live Ze probes, 1 to 64. Absent, or set to 30, the round probes 16 hops. |
-| `timeout` | `string` |  |  | Timeout duration. | The value is accepted in Go duration syntax, 1s to 30s, and then not read: a probe round waits one second for every answer. |
+| `dest` | `string` | yes |  | Target host or IP address. | The value is the first bare word of the command. A host name is resolved in either address family, and the family of the answer selects ICMPv4 or ICMPv6. |
+| `probes` | `uint` |  |  | Number of probes per hop. | The value is the number of probes Ze sends at each time-to-live. A hop reports the round-trip time of the last probe it answered. A lost probe makes the round last the whole timeout. Absent, the round sends 1. |
+| `max-hops` | `uint` |  |  | Maximum number of hops. | The value is the largest time-to-live Ze probes. Absent, the round probes 16 hops. |
+| `timeout` | `string` |  |  | Longest wait for the answers, 1s to 30s. | The value is the longest time the round waits for its answers, in Go duration syntax, 1s to 30s. A hop that has not answered by then reads \*. Absent, the value is 1s. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -8999,10 +9107,11 @@ Command-specific:
 
 ### `show system ntp`
 
-The answer carries enabled false alone when NTP is off. It carries the
-same when the daemon has recorded no state yet, so the two cases read
-alike. An enabled client answers whether it is synced, its source, the
-offset, the stratum and the poll interval. The last-sync time is
+The answer carries enabled false alone when NTP is off. Until an enabled
+client has recorded its first state, the command returns an error,
+because a state not known yet is not NTP off. An enabled client
+answers whether it is synced, its source, the offset, the stratum
+and the poll interval. The last-sync time is
 present only after a synchronization has happened.
 
 Mode: read-only | Wire: `ze-ntp:show-system-ntp`
@@ -9246,7 +9355,7 @@ Column orders: `ttl`, `addr`, `rtt-ms`, `status`, `next-hop-mtu`, `next-hop-mtu-
 | `dest` | `string` |  |  | Target host or IP address. | The value is the first bare word of the command. A host name is resolved in either address family, and the family of the answer selects ICMPv4 or ICMPv6. |
 | `max-hops` | `uint` |  |  | Maximum number of hops. | The value is the largest time-to-live Ze probes, 1 to 64. The trace stops early when the target answers. Absent, the value is 30. |
 | `timeout` | `string` |  |  | Timeout duration. | The value is the time Ze waits for one probe, in Go duration syntax, 1s to 30s. Absent, the value is 3s. |
-| `probes` | `uint` |  |  | Number of probes per hop. | The value is the number of probes Ze sends at each time-to-live, 1 to 10, and each probe reports its own round-trip time. Absent, the value is 3. |
+| `probes` | `uint` |  |  | Number of probes per hop. | The value is the number of probes Ze sends at each time-to-live, 1 to 10. A hop reports the round-trip time of the last probe it answered. Absent, the value is 3. |
 | `do-not-fragment` | `enum` |  | `honor-cache`, `bypass-cache` | Set the Don't Fragment bit; honor-cache obeys the cached path MTU, bypass-cache ignores it. | The keyword takes one of two values. honor-cache sets the Don't Fragment bit and honors the kernel's cached path MTU: a probe larger than the cached value is refused at send time, and a router's Fragmentation Needed answer updates the cache. bypass-cache sets the bit and ignores the cached value, so the probe is put on the wire at its full size. Absent, the kernel fragments a probe larger than the path, which is the behavior of before the keyword existed. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -9470,8 +9579,15 @@ starting, use 'show vpp trace show' to retrieve the captured packets. Requires
 the VPP backend.
 
 Mode: read-only | Wire: `ze-iface:show-vpp-trace-start`
-Usage: `show vpp trace start`
+Usage: `show vpp trace start [node <node>] [count <count>]`
 Answer shape: `doc`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `node` | `string` |  |  | VPP graph node to trace. | The VPP graph node whose incoming packets are captured, such as dpdk-input or ip4-input. Absent, the node is dpdk-input. |
+| `count` | `uint` |  |  | Number of packets to capture. | The capture stops after this many packets. Absent, the count is 100. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -10086,7 +10202,7 @@ Usage: `update system firmware rollback`
 
 ---
 
-*545 commands total.*
+*550 commands total.*
 
 ## Hidden commands
 
