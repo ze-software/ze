@@ -439,6 +439,11 @@ or release-profile RFC list.
   HTTPS (RFC 9110, RFC 9111) come from Go's standard library. Its summary is
   kept as a reference, marked out of scope, binds Ze to none of its
   requirements and counts in no conformance figure.
+- A commit whose shipped Go code starts to follow an RFC that no profile lists
+  waits for Thomas's scope decision. Either he brings the RFC into a profile,
+  and its summary is written and finished, or he decides from his own terminal
+  that it stays out of scope, and that decision is recorded. An agent never
+  records that decision for him.
 - ISO/IEC 10589 (IS-IS) is not counted in any conformance figure. Ze holds no
   authoritative text for it, only a reconstruction the project wrote, and a
   requirement list drawn from that reconstruction proves nothing about the

@@ -2933,6 +2933,12 @@ check counts it across its findings.
 <!-- source: internal/le/rfc/rename.go -- pairRefusals, judgeRenameTarget, refusePair -->
 <!-- source: internal/le/rfc/check.go -- check -->
 
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| A commit whose shipped Go code starts to follow an RFC that no profile lists waits until Thomas brings that RFC into a profile, or decides that it stays out of scope. In his words: "I will go with B but with an escape hatch where I can decide to not bring it in scope". | Letting such a commit through on a record an author or an agent wrote. Recording the out-of-scope decision anywhere but from his own terminal. Holding a commit for an RFC the shipped code already cited. | plan/records/ruling-new-rfc-waits-for-scope.md | 2026-12-21 |
+
 ## What the ratchets cannot see
 
 A tagged test whose assertions are weakened IN PLACE, while the shape stays the
