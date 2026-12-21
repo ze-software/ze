@@ -518,7 +518,8 @@ inside a `terminator=` block):
   `{not-applicable: why}` cover deliberate divergence and inapplicability,
   `{lower-layer: <layer>; <path>.go::<Symbol> ...}` covers a behavior a layer
   under Ze performs on state Ze installs, where Ze's own boundary carries no
-  value to assert, and `{feature-declined: "<RFC sentence>"; <path>.go::<Symbol>
+  value to assert (a `positive` test of that layer proves it, and it needs no
+  `negative`), and `{feature-declined: "<RFC sentence>"; <path>.go::<Symbol>
   ...}` covers an obligation conditional on a feature the RFC makes optional and
   Ze declined. `{rollup: <id or stem>, ...; why}` is for a row that asserts
   nothing of its own ("implement all of this document"). The gate derives its

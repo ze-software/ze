@@ -220,6 +220,259 @@ func TestALowerLayerRowAcceptsATaggedTest(t *testing.T) {
 	}
 }
 
+// VALIDATES: an `enforced` verdict over a {lower-layer} row needs a positive
+// test alone, by the ruling of 2026-12-21 (plan/records/
+// ruling-positive-test-proves-lower-layer-requirement.md), and every other row
+// keeps the demand for both polarities.
+// PREVENTS: the audit gate refusing a row the figures count as OS verified, and
+// the exception reaching a row Ze's own code performs.
+//
+// Method: one complete `enforced` verdict through verdictClaims, and the same
+// row and tags through polarityCovered, over each annotation and tag set. The
+// two answers must agree, because the audit rollup publishes what the schema
+// accepts.
+func TestAnEnforcedVerdictOverALowerLayerRowNeedsAPositiveTestAlone(t *testing.T) {
+	const rid = "RFC1-1-1"
+	positive := Tag{RID: rid, Polarity: PolarityPositive, File: "a_test.go"}
+	negative := Tag{RID: rid, Polarity: PolarityNegative, File: "a_test.go"}
+	verdict := map[string]any{"verdict": VerdictEnforced, "note": "read",
+		fingerprintTests: map[string]any{"a_test.go::TestA": "sha"}}
+	lower := lowerLayerRow(rid)
+	bare := Requirement{RFC: "rfc1", RID: rid, Level: levelMust}
+	rollup := Requirement{RFC: "rfc1", RID: rid, Level: levelMust, Annotation: &Annotation{Kind: AnnotationRollup}}
+
+	cases := []struct {
+		name    string
+		req     Requirement
+		tags    []Tag
+		missing string
+	}{
+		{"lower-layer with a positive test alone", lower, []Tag{positive}, ""},
+		{"lower-layer with both", lower, []Tag{positive, negative}, ""},
+		{"lower-layer with a negative test alone", lower, []Tag{negative}, "has no positive test (only negative)"},
+		{"lower-layer with no tag", lower, nil, "has no positive test (only none)"},
+		{"a row Ze performs with a positive test alone", bare, []Tag{positive}, "has no negative test (only positive)"},
+		{"another annotation with a positive test alone", rollup, []Tag{positive}, "has no negative test (only positive)"},
+	}
+	for _, one := range cases {
+		t.Run(one.name, func(t *testing.T) {
+			errs := verdictClaims("rfc1", rid, verdict, one.req, one.tags)
+			if covered := polarityCovered(one.req, one.tags); covered != (one.missing == "") {
+				t.Errorf("polarityCovered = %v, and the audit gate answered %v", covered, errs)
+			}
+			if one.missing == "" {
+				if len(errs) != 0 {
+					t.Fatalf("the verdict was refused: %v", errs)
+				}
+				return
+			}
+			if len(errs) != 1 || !strings.Contains(errs[0], one.missing) {
+				t.Fatalf("want one refusal saying %q, got %v", one.missing, errs)
+			}
+		})
+	}
+}
+
+// VALIDATES: the coverage ratchet lets a row that was {lower-layer} at HEAD^,
+// and still is, lose its negative test, and refuses every other lost polarity.
+// PREVENTS: annotating a row Ze performs {lower-layer} becoming a way to drop
+// its negative test, a {lower-layer} row losing the test that proves it, and a
+// negative test a recorded break proved leaving with the rest.
+//
+// Method: a row holding both polarities at HEAD, through heldOwed and
+// checkCoverageRatchet, with the tags, the HEAD^ fingerprint and the records at
+// HEAD varied.
+func TestTheCoverageRatchetAsksALowerLayerRowForItsPositiveTestAlone(t *testing.T) {
+	const rid = "RFC1-1-1"
+	row := lowerLayerRow(rid)
+	bare := Requirement{RFC: "rfc1", RID: rid, Level: levelMust}
+	positiveCover := Cover{RID: rid, Polarity: PolarityPositive, Unit: "a_test.go::TestA"}
+	negativeCover := Cover{RID: rid, Polarity: PolarityNegative, Unit: "a_test.go::TestB"}
+	held := map[Cover][]Tag{positiveCover: nil, negativeCover: nil}
+	before := lowerLayerRow(rid)
+	before.Annotation.Reason += ", and more"
+	reworded := map[string]string{rid: evidenceFingerprint(&before)}
+	positive := []Tag{{RID: rid, Polarity: PolarityPositive, File: "a_test.go"}}
+	negative := []Tag{{RID: rid, Polarity: PolarityNegative, File: "a_test.go"}}
+	same := map[string]string{rid: evidenceFingerprint(&row)}
+	unannotated := map[string]string{rid: ""}
+	enrolled := map[string]bool{"rfc1": true}
+
+	cases := []struct {
+		name   string
+		req    Requirement
+		tags   []Tag
+		prints map[string]string
+		proven map[Cover]bool
+		lost   string
+	}{
+		{"a lower-layer row loses its negative", row, positive, same, nil, ""},
+		{"a lower-layer row loses its positive", row, negative, same, nil, "the positive test(s)"},
+		{"a row newly annotated lower-layer loses its negative", row, positive, unannotated, nil, "the negative test(s)"},
+		{"a row whose annotation was reworded loses its negative", row, positive, reworded, nil, "the negative test(s)"},
+		{"a row HEAD^ does not hold loses its negative", row, positive, nil, nil, "the negative test(s)"},
+		{"a row Ze performs loses its negative", bare, positive, unannotated, nil, "the negative test(s)"},
+		{"a lower-layer row loses a negative a break proved", row, positive, same,
+			map[Cover]bool{negativeCover: true}, "the negative test(s)"},
+		{"a lower-layer row loses a negative an escape covered", row, positive, same,
+			map[Cover]bool{negativeCover: false}, ""},
+		{"a lower-layer row loses a negative beside a proven positive", row, positive, same,
+			map[Cover]bool{positiveCover: true}, ""},
+	}
+	for _, one := range cases {
+		t.Run(one.name, func(t *testing.T) {
+			requirements := []Requirement{one.req}
+			errs := checkCoverageRatchet(requirements, one.tags, enrolled,
+				heldOwed(held, requirements, one.prints, one.proven), enrolled, nil)
+			if one.lost == "" {
+				if len(errs) != 0 {
+					t.Fatalf("the ratchet refused it: %v", errs)
+				}
+				return
+			}
+			if len(errs) != 1 || !strings.Contains(errs[0], one.lost) {
+				t.Fatalf("want one refusal naming %q, got %v", one.lost, errs)
+			}
+		})
+	}
+}
+
+// lowerLayerFixtureSummary is checkFixtureTree's summary with its one row
+// annotated {lower-layer}.
+const lowerLayerFixtureSummary = "# RFC 9999\n\n" + selftestMeta + "\n## Compliance Checklist\n\n" +
+	"- [ ] [" + selftestRIDSend + "] [MUST] A speaker MUST send the widget (§2) {lower-layer: Linux; " +
+	selftestProducerUnit + " installs the state and the kernel sends the widget}\n"
+
+// VALIDATES: `./le rfc check` hands the coverage ratchet the right revision of
+// each input: the tags and the proof records of HEAD, and the row's annotation
+// of HEAD^.
+// PREVENTS: a commit that annotates a row {lower-layer} freeing its negative
+// test, and a proven negative test leaving with its record.
+//
+// Method: a base commit, a tip commit, and a working tree that drops the
+// negative tag, through Check. Each refused case turns green when check reads
+// one input at the other revision, or does not read it.
+func TestCheckJudgesALostNegativeAgainstTheRightRevision(t *testing.T) {
+	const positiveOnly = "# RFC requirement: " + selftestRIDSend + " positive -- the daemon sends\n" +
+		"# the widget when it is asked for one.\n" + selftestCIDirective + "\n"
+	annotated := func(files map[string]string) map[string]string {
+		files[selftestSummaryRel] = lowerLayerFixtureSummary
+		return files
+	}
+	baseWithoutNegative := fixtureCorpus()
+	baseWithoutNegative[selftestCIPath] = positiveOnly
+
+	proven := fixtureCorpus()
+	putDiscrimination(t, proven, sealFixture(t, proven, &DiscriminationRecord{
+		RID: selftestRIDSend, Polarity: PolarityNegative,
+		Unit: selftestCIPath, Route: RouteRevert, Citation: selftestCIDirective,
+		Producer: selftestProducerUnit, Break: selftestBreak,
+	}))
+	tipWithRecord := map[string]string{selftestDiscriminationRel: proven[selftestDiscriminationRel]}
+
+	dropped := map[string]string{selftestCIPath: positiveOnly}
+	for _, one := range []struct {
+		name               string
+		base, tip, working map[string]string
+		refused            bool
+	}{
+		{"annotated in the base commit", annotated(fixtureCorpus()), fixtureCorpusNudge(), dropped, false},
+		{"annotated by the tip commit", fixtureCorpus(), annotated(fixtureCorpusNudge()), dropped, true},
+		{"negative added by the tip commit", baseWithoutNegative, map[string]string{selftestCIPath: fixtureWidgetCI}, dropped, true},
+		{"negative proven by the tip commit", annotated(fixtureCorpus()), tipWithRecord,
+			map[string]string{selftestCIPath: positiveOnly, selftestDiscriminationRel: fixtureRemoved}, true},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			report, _ := Check(commitFixtureTip(t, one.base, one.tip, one.working), nil)
+			if report.CannotRun != "" {
+				t.Fatalf("the check did not run: %s", report.CannotRun)
+			}
+			const lost = selftestRIDSend + " is no longer proven -- the negative test(s)"
+			if refused := strings.Contains(strings.Join(report.Violations, "\n"), lost); refused != one.refused {
+				t.Errorf("refused = %v, want %v:\n%s", refused, one.refused, report.Text())
+			}
+		})
+	}
+}
+
+// VALIDATES: a verdict given before its row became {lower-layer} is refused
+// until somebody judges the row again, in the commit that annotates the row.
+// PREVENTS: an old verdict read as fresh over a row that now owes another
+// proof, because the requirement fingerprint leaves this annotation out.
+//
+// Method: the base commit records a verdict, the tip commit annotates the row
+// and keeps or rewrites the note, and the tree is judged detached.
+func TestCheckRefusesAVerdictOlderThanTheLowerLayerAnnotation(t *testing.T) {
+	const refusal = selftestRIDSend + " became {lower-layer} since HEAD^ and keeps the 'weak' verdict"
+	for _, one := range []struct {
+		name    string
+		tip     func(t *testing.T, document map[string]any) map[string]string
+		refused bool
+	}{
+		{"annotated, verdict kept", func(*testing.T, map[string]any) map[string]string {
+			return map[string]string{selftestSummaryRel: lowerLayerFixtureSummary}
+		}, true},
+		{"annotated, judged again", func(t *testing.T, document map[string]any) map[string]string {
+			_, verdict := checkAuditBaselineSendVerdict(t, document)
+			verdict[verdictFieldNote] = "the widget test does not watch the kernel send"
+			files := checkAuditBaselineFiles(t, document)
+			files[selftestSummaryRel] = lowerLayerFixtureSummary
+			return files
+		}, false},
+		{"not annotated", func(*testing.T, map[string]any) map[string]string {
+			return fixtureCorpusNudge()
+		}, false},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			report, _ := Check(checkAuditBaselineTree(t, func(document map[string]any) map[string]string {
+				return one.tip(t, document)
+			}), nil)
+			if report.CannotRun != "" {
+				t.Fatalf("the check did not run: %s", report.CannotRun)
+			}
+			if refused := strings.Contains(strings.Join(report.Violations, "\n"), refusal); refused != one.refused {
+				t.Errorf("refused = %v, want %v:\n%s", refused, one.refused, report.Text())
+			}
+		})
+	}
+}
+
+// VALIDATES: checkAuditLowerLayer judges a change of annotation kind alone.
+// PREVENTS: a reworded reason, or a row HEAD^ does not hold, asking for a new
+// judgement of every verdict over a {lower-layer} row.
+//
+// Method: one row and one unchanged verdict, with the HEAD^ fingerprint varied.
+func TestOnlyANewLowerLayerAnnotationAsksForANewVerdict(t *testing.T) {
+	const rid = "RFC1-1-1"
+	row := lowerLayerRow(rid)
+	reworded := lowerLayerRow(rid)
+	reworded.Annotation.Reason += ", and more"
+	declined := lowerLayerRow(rid)
+	declined.Annotation.Kind = AnnotationNotApplicable
+	verdict := map[string]any{"verdict": VerdictEnforced, verdictFieldNote: "read"}
+	audits := map[string]Audit{"rfc1": {Verdicts: map[string]any{rid: verdict}}}
+	baseline := map[string]map[string]map[string]any{"rfc1": {rid: verdict}}
+
+	for _, one := range []struct {
+		name    string
+		prints  map[string]string
+		refused int
+	}{
+		{"same annotation", map[string]string{rid: evidenceFingerprint(&row)}, 0},
+		{"reworded reason", map[string]string{rid: evidenceFingerprint(&reworded)}, 0},
+		{"row absent at HEAD^", nil, 0},
+		{"no annotation at HEAD^", map[string]string{rid: ""}, 1},
+		{"another kind at HEAD^", map[string]string{rid: evidenceFingerprint(&declined)}, 1},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			errs := checkAuditLowerLayer([]Requirement{row}, map[string]bool{"rfc1": true}, audits, baseline, one.prints)
+			if len(errs) != one.refused {
+				t.Fatalf("answered %d refusals, want %d: %v", len(errs), one.refused, errs)
+			}
+		})
+	}
+}
+
 // TestCheckLowerLayerProducerReadsTheTree is the check that makes the kind
 // checkable rather than assertable: the named producer has to be findable, and
 // a rename or a deletion under the annotation is the event it catches.

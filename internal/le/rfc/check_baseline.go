@@ -754,6 +754,10 @@ func followRename(unit string, renames map[string]string) string {
 // baselineDiscrimination answers the covers the recorded proofs carried at
 // HEAD, and false when git could not answer.
 //
+// Every recorded cover is a key. Its value says whether a record proves it: an
+// escape (RouteNoBreak) claims that no break exists, so it answers false.
+// discriminationWithdrawnErrors asks for the keys, and heldOwed for the value.
+//
 // A blob that does not decode is skipped rather than refused, which is what
 // every baseline reader here does: the baseline says what WAS committed, and a
 // malformed committed record is a violation the working-tree loader raises
@@ -777,7 +781,8 @@ func baselineDiscrimination(tree string) (map[Cover]bool, bool) {
 			continue
 		}
 		for position := range records {
-			out[records[position].Cover()] = true
+			cover := records[position].Cover()
+			out[cover] = out[cover] || records[position].Proves()
 		}
 	}
 	return out, true

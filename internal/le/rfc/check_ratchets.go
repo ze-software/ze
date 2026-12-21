@@ -161,9 +161,11 @@ func checkEnrolment(tree string, current, baseline, summaries, signed map[string
 // HEAD. held is HEAD's cover set, keyed by the unit each tag sat in, and
 // approvals is this commit session's `./le rfc approve` rows, unit to reason.
 //
-// The one accepted loss is an owner-ruled one: a tag move to a
+// Two losses are accepted. One is owner-ruled: a tag move to a
 // {single-polarity} row (OWNER RULING 6(b), 2026-10-02) or an absent feature
-// recorded as a {gap} (OWNER RULING 8(g)). ownerRuledMove says which.
+// recorded as a {gap} (OWNER RULING 8(g)). ownerRuledMove says which. The other
+// is the negative test of a {lower-layer} row, which does not owe one. heldOwed
+// has already taken that cover out of held, so it is not judged here.
 func checkCoverageRatchet(requirements []Requirement, tags []Tag, enrolled map[string]bool,
 	held map[Cover][]Tag, baselineEnrolled map[string]bool, approvals map[string]string) []string {
 	current := baselinePolarities(tags)
@@ -193,7 +195,7 @@ func checkCoverageRatchet(requirements []Requirement, tags []Tag, enrolled map[s
 		var tb textbuf.Buffer
 		errs = append(errs, tb.Str(requirementWhere(req)).Str(": ").Str(req.RID).
 			Str(" is no longer proven -- the ").Str(strings.Join(lost, "/")).
-			Str(" test(s) that covered it at HEAD are gone. Coverage is monotonic: evidence that existed cannot quietly stop existing. Restore the test, or retire the requirement id if the obligation itself is gone. An annotation does not substitute for proof that was already there; the one exception is a loss the owner ruled, which needs both an `./le rfc approve` row for every unit that lost the tag and a {single-polarity} (a tag move) or {gap} (an absent feature) annotation on this row, each citing the same `owner ruling <id>`").String())
+			Str(" test(s) that covered it at HEAD are gone. Coverage is monotonic: evidence that existed cannot quietly stop existing. Restore the test, or retire the requirement id if the obligation itself is gone. An annotation does not substitute for proof that was already there, with two exceptions. The first is a loss the owner ruled, which needs both an `./le rfc approve` row for every unit that lost the tag and a {single-polarity} (a tag move) or {gap} (an absent feature) annotation on this row, each citing the same `owner ruling <id>`. The second is the negative test of a {lower-layer} row that carried the same annotation at HEAD^, when no `mutant` or `revert` record at HEAD proves that test").String())
 	}
 	return errs
 }
@@ -640,8 +642,10 @@ type discriminationInput struct {
 	// MEASURED against it and never billed.
 	BacklogCovers map[Cover]bool
 	BacklogRef    string
-	// HeadRecords is the recorded set at HEAD, and HeadKnown is false when git
-	// could not answer, where the monotonic branch judges nothing.
+	// HeadRecords is the recorded set at HEAD, one key per recorded cover, with
+	// a value that says whether a record proves it (baselineDiscrimination).
+	// Only the keys are read here. HeadKnown is false when git could not answer,
+	// where the monotonic branch judges nothing.
 	HeadRecords map[Cover]bool
 	HeadKnown   bool
 	// Carriers decides which proof route a new tag's violation names.

@@ -6,7 +6,7 @@ description: Audit that RFC tests still enforce the letter and spirit of their r
 # RFC Requirement Audit
 
 `./le rfc check` proves a **link** exists: this requirement has a positive test and a
-negative test. It cannot read either. A test can be tagged, green, and still not enforce
+negative test (a `{lower-layer}` row needs the positive one alone). It cannot read either. A test can be tagged, green, and still not enforce
 what the RFC says.
 
 This skill is the other half. Read the requirement, read the tests, and judge whether the
@@ -75,6 +75,13 @@ Then the polarity pair:
 - **negative** must violate *this* requirement, not a neighbouring one.
 - If both tags point at the same assertion wearing two hats, that is one test, not a pair.
 
+A `{lower-layer}` row owes no pair and no recorded break, because the kernel or a library
+decides the behavior. Its positive test is the whole proof, so judge that test on these points
+(`docs/contributing/rfc-conformance-gates.md`, "OS verified"): it reaches the behavior through
+the Ze code the annotation names, it observes the behavior itself, and a test that expects
+silence also shows that the path was alive. A missing negative is not a finding. A test that
+fails one of these points is `weak`, and the row then stops counting as OS verified.
+
 ## Verdicts
 
 Each verdict is its own file, `standards/rfc/audit/<stem>/<requirement-id>.json`, holding the
@@ -93,7 +100,7 @@ different requirements never edit the same file. `standards/rfc/audit/rfc7606/RF
 
 | Verdict | Meaning |
 |---------|---------|
-| `enforced` | The tests would fail if the code stopped complying. The only verdict that means "proven". Requires a non-empty `tests` map AND both polarities (or a `{single-polarity}` annotation). |
+| `enforced` | The tests would fail if the code stopped complying. The only verdict that means "proven". Requires a non-empty `tests` map AND both polarities, or a `{single-polarity}` annotation, or a positive test on a `{lower-layer}` row. |
 | `partial` | Tests enforce only the declared Tested scope; the whole requirement remains unmet. Requires a valid `{partial}` marker, both polarities, tests/units maps, the real gap-context Producer in code, and a current verified mutant/revert per distinct cover. The note quotes Tested and Gap and names Producer. Weak/wrong remain when the scoped assertions fail judgment. |
 | `weak` | Tagged and green, but cannot fail on non-compliance (a floor assertion, a cascade-confounded buffer, a positive that proves only "no error"). **Report it. Do not leave it silently tagged.** |
 | `wrong` | The test asserts something the RFC does not say. The requirement is not covered and the test is misinformation. |

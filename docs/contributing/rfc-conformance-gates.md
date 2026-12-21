@@ -307,7 +307,7 @@ means the evidence held rather than that nobody looked.
 | Ratchet | Producer | Fires when |
 |---------|----------|-----------|
 | Enrolment is monotonic | `checkEnrolment` | an RFC whose MUSTs were gated stops being gated |
-| Proof is monotonic | `checkCoverageRatchet` | a requirement loses a polarity it had at HEAD. A `{gap}` an author writes is NOT an escape: it is the move being blocked. The one accepted loss is a loss the owner ruled, and it needs both halves citing one ruling: every unit that held the lost polarity at HEAD has an `./le rfc approve` row in this commit session whose reason names `owner ruling <id>`, and the row now carries an annotation citing the same `owner ruling <id>` that states what it keeps. For a tag move (OWNER RULING 6(b), 2026-10-02) that is `{single-polarity: <the polarity it keeps>; ... owner ruling <id> ...}`. For an absent feature the owner ruled a gap (OWNER RULING 8(g), 2026-10-02) it is `{gap: ... owner ruling <id> ...}`, and the row may then lose both polarities, since a `{gap}` row carries no tag. `<id>` is the ruling's date or number, matched case-blind (`ownerRuledMove`, `coverage_ruling.go`). Either half alone is refused, because each is an edit an author makes unaided. `./le rfc check` reads the rows of the session it runs in, so the move passes where the author runs it and in that session's verify; the approval reaches the commit as an `RFC-approved:` trailer and is dropped from the file once the commit lands, when HEAD no longer holds the lost tag |
+| Proof is monotonic | `checkCoverageRatchet` | a requirement loses a polarity it had at HEAD. A `{gap}` an author writes is NOT an escape: it is the move being blocked. A `{lower-layer}` row that carried the same annotation at `HEAD^` may lose its negative, which it does not owe, unless a `mutant` or `revert` record at HEAD proves that test (`heldOwed`, "OS verified" below). The one other accepted loss is a loss the owner ruled, and it needs both halves citing one ruling: every unit that held the lost polarity at HEAD has an `./le rfc approve` row in this commit session whose reason names `owner ruling <id>`, and the row now carries an annotation citing the same `owner ruling <id>` that states what it keeps. For a tag move (OWNER RULING 6(b), 2026-10-02) that is `{single-polarity: <the polarity it keeps>; ... owner ruling <id> ...}`. For an absent feature the owner ruled a gap (OWNER RULING 8(g), 2026-10-02) it is `{gap: ... owner ruling <id> ...}`, and the row may then lose both polarities, since a `{gap}` row carries no tag. `<id>` is the ruling's date or number, matched case-blind (`ownerRuledMove`, `coverage_ruling.go`). Either half alone is refused, because each is an edit an author makes unaided. `./le rfc check` reads the rows of the session it runs in, so the move passes where the author runs it and in that session's verify; the approval reaches the commit as an `RFC-approved:` trailer and is dropped from the file once the commit lands, when HEAD no longer holds the lost tag |
 | Gating is monotonic | `checkLevelRatchet` | a requirement leaves the MUST-level population, because its level was gated at `HEAD^` and is advisory now. The baseline is `HEAD^`, not HEAD, so the ratchet sees a demotion the commit under test made in the detached verify worktree. That is the cheapest route from red to green, cheaper than `{gap}` and cheaper than deleting the row, because the id and the tests survive while every coverage obligation attached to the row disappears. The one escape is a `Correction <YYYY-MM-DD>:` paragraph in `standards/rfc/corrections/<stem>.md`, naming the id and quoting at least 24 characters of the RFC verbatim, matched against the same page-stripped haystack as a row quote. The record lives beside the summary rather than in it, because a summary carries what the RFC obliges and not a log of what this repository once got wrong. A row GAINING a gated level is never reported |
 | Requirements do not vanish | `checkRetiredRequirements` | a requirement id of an enrolled RFC that `HEAD^` holds disappears from its summary. Without this, deleting the checklist line is cheaper than `{gap}`, which costs a public disclosure row, and the ratchet would pressure people to hide obligations rather than declare them. Correcting a misquote means editing the TEXT under the same id, which is allowed. The one accepted disappearance is a row no sentence of the RFC states: a `Retired <YYYY-MM-DD>:` paragraph in `standards/rfc/corrections/<stem>.md` names the id as its first backticked id, and every section read as `§<n>`, after the tags have moved. It retires that first id only, so the row a tag moved to can be named after it (`retiredIDs`, format in `standards/rfc/corrections/README.md`). A `Correction` paragraph does not retire a row, and `checkIDAllocation` refuses any row that carries a retired id again |
 | Adding an RFC adds checking | `checkNewSummaries` | a summary NEW since `HEAD^` declares gated MUSTs and does not declare itself enrolled, fails to parse, or captures zero requirements while `standards/rfc/full/<stem>.txt` has MUST-level keywords. A document's own RFC 2119 key-words paragraph does not count, and neither does its reference-list entry for RFC 2119 or RFC 8174: both say where the words come from, and neither binds anybody |
@@ -1108,7 +1108,31 @@ The test does the proving, so it owes three things a reader checks:
   answered. Otherwise an interface that is down passes it.
 
 The negative polarity is written where it can be checked, and its absence does
-not hold the row back.
+not hold the row back. Every gate reads that from the predicate the figures use
+(`osMet`):
+
+- `polaritiesOwed` asks such a row for a positive tag alone, so
+  `./le rfc check` accepts an `enforced` audit verdict over it and the audit
+  rollup counts it auditable. A negative tag alone is refused. Every other row
+  still owes both polarities, or a `{single-polarity}` line.
+- The proof ratchet (`checkCoverageRatchet`) lets the row lose its negative
+  test when it carried the same `{lower-layer}` annotation at `HEAD^`
+  (`heldOwed`). Losing the positive test is refused, and so is a negative test
+  dropped in the commit that adds or rewords the annotation. A negative test
+  that a `mutant` or `revert` record at HEAD proves stays owed whatever the
+  annotation says: it went red when a line of Ze's was broken, so Ze decides
+  that half. An escape proves nothing and keeps no test. When git cannot read
+  the records at HEAD, no row may lose its negative test. Removing a tagged
+  test still needs the judge's approval.
+- An audit verdict given before the row became `{lower-layer}` is refused until
+  the row is judged again with a new note (`checkAuditLowerLayer`), because the
+  annotation changes what proves the row and the requirement fingerprint does
+  not hold it. The commit that adds the annotation is the one judged. A reworded
+  reason asks for nothing.
+<!-- source: internal/le/rfc/coverage.go -- polaritiesOwed, polarityCovered -->
+<!-- source: internal/le/rfc/check_audit.go -- checkAuditLowerLayer -->
+<!-- source: internal/le/rfc/check_baseline.go -- baselineDiscrimination -->
+<!-- source: internal/le/rfc/coverage_ruling.go -- heldOwed -->
 <!-- source: internal/le/rfc/profilecoverage.go -- osVerified, osTestedOf, figureEvidenceOf -->
 <!-- source: internal/le/rfc/check_ratchets.go -- proofGated -->
 

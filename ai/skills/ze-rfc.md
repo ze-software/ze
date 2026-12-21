@@ -608,7 +608,7 @@ Rules:
 - One ID per tag line, with a mandatory polarity. Multiple tags = multiple lines.
 - **Every gated requirement needs BOTH a positive and a negative tag** unless it carries
   `{single-polarity: ...}` (why: `ai/rationale/ze-rfc.md`, "Why a requirement needs both
-  polarities").
+  polarities"). A `{lower-layer}` row is proven by a positive tag alone.
 - Place the tag on the test function's doc comment when the function tests exactly one
   requirement. Place it **inline at the table case** when one function covers many
   (e.g. `TestRFC7606SystematicLengthCorruption` spans ~100 cases across a dozen

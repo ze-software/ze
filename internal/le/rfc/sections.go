@@ -199,8 +199,9 @@ func renderAuditCoverage(in RenderInput) []string {
 			Str(" auditable requirement(s) carry a `ze-rfc-audit` verdict (").Float2(pct).
 			Str("%), across ").Int(int64(withVerdict)).Str(" of ").Int(int64(len(rows))).
 			Str(" enrolled RFC(s). **Auditable** = gated, enrolled, and polarity ").
-			Str("coverage complete: a pair of tests, or one test over a ").
-			Str("`{single-polarity}` line saying why the other cannot exist. Until then ").
+			Str("coverage complete: a pair of tests, one test over a ").
+			Str("`{single-polarity}` line saying why the other cannot exist, or a positive test ").
+			Str("over a `{lower-layer}` line, whose behavior a layer under Ze performs. Until then ").
 			Str("there is nothing for an auditor to judge.").String(),
 		"",
 		provenNote.Str("**Proven** (").Int(int64(proven)).

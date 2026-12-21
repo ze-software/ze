@@ -60,6 +60,17 @@ func evidenceFingerprint(req *Requirement) string {
 	return tb.Str(req.Section).Byte(0).Str(req.Annotation.Kind).Byte(0).Str(req.Annotation.Reason).String()
 }
 
+// evidencePrintKind answers the annotation kind evidenceFingerprint wrote into
+// fingerprint. An empty fingerprint is a row no evidence kind annotated, so it
+// answers "" as well.
+func evidencePrintKind(fingerprint string) string {
+	fields := strings.SplitN(fingerprint, "\x00", 3)
+	if len(fields) != 3 {
+		return ""
+	}
+	return fields[1]
+}
+
 // containsWords answers whether phrase occurs in text at word boundaries
 // (wordIndex), so "s" is not found in "a speaker" and "speaker" is found in
 // "a bgp speaker must".

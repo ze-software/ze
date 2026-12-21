@@ -105,6 +105,42 @@ func approvalUnitOf(unit string) string {
 	return path.Base(directory) + "." + name
 }
 
+// heldOwed answers held without the negative covers of the rows a layer under
+// Ze performs (osMet), so checkCoverageRatchet does not demand back a polarity
+// such a row does not owe (polaritiesOwed). Every positive cover stays, so
+// losing the test that proves the row is still refused.
+//
+// The row must have carried the same annotation at HEAD^: prints is the
+// evidence fingerprints baselineLevels read there. Otherwise annotating a row
+// Ze's own code performs would drop its negative test in the same commit.
+//
+// A negative cover whose record at HEAD proves a break stays too, whatever
+// commit wrote the annotation: a test that went red when a line of Ze's was
+// broken shows that Ze decides that half. proven is baselineDiscrimination's
+// answer. It is read at HEAD and not from the tree, because a record whose tag
+// is gone no longer verifies, and the commit that drops the test may delete it.
+func heldOwed(held map[Cover][]Tag, requirements []Requirement, prints map[string]string,
+	proven map[Cover]bool) map[Cover][]Tag {
+	excused := map[string]bool{}
+	for index := range requirements {
+		req := &requirements[index]
+		if !osMet(req) {
+			continue
+		}
+		if prints[req.RID] == evidenceFingerprint(req) {
+			excused[req.RID] = true
+		}
+	}
+	out := make(map[Cover][]Tag, len(held))
+	for cover, tags := range held {
+		if cover.Polarity == PolarityNegative && excused[cover.RID] && !proven[cover] {
+			continue
+		}
+		out[cover] = tags
+	}
+	return out
+}
+
 // heldPolarities answers the polarities each requirement held, from a cover
 // set.
 func heldPolarities(held map[Cover][]Tag) map[string]map[string]bool {

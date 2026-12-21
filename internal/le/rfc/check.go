@@ -209,7 +209,8 @@ func (r *CheckReport) Text() string {
 		}
 		tb.Str("\nRules: every MUST-level requirement of an enrolled RFC needs\n").
 			Str("a positive AND a negative test tagged `RFC requirement: <ID> <polarity>`,\n").
-			Str("or an annotation saying why not. A {gap} row can also carry a\n").
+			Str("or an annotation saying why not. A {lower-layer} row is proven by a\n").
+			Str("positive test alone. A {gap} row can also carry a\n").
 			Str("`RFC requirement: <ID> gap` tag on a Go test that calls rfcgap.Demonstrate.\n").
 			Str("See ai/skills/ze-rfc.md.\n")
 		tb.Str("partial: ").Int(int64(r.Partial)).Str(" gated rows; zero whole-requirement credit.\n")
@@ -465,6 +466,14 @@ func check(tree string, today time.Time, approvals map[string]string) (CheckRepo
 		return CheckReport{}, err
 	}
 
+	headRecords, headRecordsKnown := baselineDiscrimination(tree)
+	// Without HEAD's records nobody can say whether a lost negative test was
+	// proven, so no row is excused one.
+	heldAtHead := committed.Head
+	if headRecordsKnown {
+		heldAtHead = heldOwed(committed.Head, collected.Requirements, evidencePrints, headRecords)
+	}
+
 	var findings []Finding
 	findings = append(findings, inGroup(CheckRequirementLists, notes(checkEnrolment(tree, collected.Enrolled, baseEnrolled, stems, signedSet)))...)
 	findings = append(findings, inGroup(CheckRequirementLists, notes(checkNewSummaries(deriver, stems, baselineStems, collected.Enrolled,
@@ -479,7 +488,7 @@ func check(tree string, today time.Time, approvals map[string]string) (CheckRepo
 		findings = append(findings, inGroup(CheckRequirementLists, notes(checkLevelRatchet(tree, collected.Requirements, collected.Enrolled,
 			levels, baseEnrolled)))...)
 		findings = append(findings, inGroup(CheckTestEvidence, notes(checkCoverageRatchet(collected.Requirements, collected.Tags,
-			collected.Enrolled, committed.Head, baseEnrolled, approvals)))...)
+			collected.Enrolled, heldAtHead, baseEnrolled, approvals)))...)
 		findings = append(findings, inGroup(CheckTestEvidence, notes(checkEvidenceRatchet(collected.Requirements, collected.Tags,
 			collected.Enrolled, carriers, baselineEvidence(tree, committed.Tags), baseEnrolled)))...)
 	}
@@ -592,8 +601,9 @@ func check(tree string, today time.Time, approvals map[string]string) (CheckRepo
 		baselineAuditSet, auditsKnown)))...)
 	findings = append(findings, inGroup(CheckAudits, notes(checkAuditVerdictRatchet(collected.Requirements, collected.Enrolled, audits,
 		baselineAuditSet, auditsKnown, baseEnrolled)))...)
+	findings = append(findings, inGroup(CheckAudits, notes(checkAuditLowerLayer(collected.Requirements, collected.Enrolled, audits,
+		baselineAuditSet, evidencePrints)))...)
 
-	headRecords, headRecordsKnown := baselineDiscrimination(tree)
 	headRecordBlobs, headRecordBlobsKnown := baselineRecordBlobs(tree, records)
 	obligations := discriminationInput{Verdicts: discrimination,
 		Requirements: collected.Requirements, Gated: proofGated(collected.Requirements, collected.Enrolled), Covers: discriminationCovers,

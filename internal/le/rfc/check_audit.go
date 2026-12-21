@@ -125,26 +125,28 @@ func verdictClaims(rfc, rid string, verdict map[string]any, req Requirement, fou
 			var tb textbuf.Buffer
 			errs = append(errs, tb.Str(rel).Str(" is 'enforced' with an empty 'tests' map. 'enforced' means the tests would fail if the code stopped complying, so it must cite at least one. If no reachable code path could satisfy or violate the requirement, the honest verdict is 'not-applicable' with a 'no_code_path' reason and an agreeing {not-applicable} or {feature-declined} annotation").String())
 		}
-		if !traits.SinglePolarity {
-			var missing []string
-			for _, polarity := range []string{PolarityNegative, PolarityPositive} {
-				if !polarities[polarity] {
-					missing = append(missing, polarity)
-				}
+		var missing []string
+		for _, polarity := range polaritiesOwed(&req) {
+			if !polarities[polarity] {
+				missing = append(missing, polarity)
 			}
-			if len(missing) > 0 {
-				held := make([]string, 0, len(polarities))
-				for polarity := range polarities {
-					held = append(held, polarity)
-				}
-				slices.Sort(held)
-				if len(held) == 0 {
-					held = []string{"none"}
-				}
-				var tb textbuf.Buffer
-				errs = append(errs, tb.Str(rel).Str(" is 'enforced' but has no ").Str(strings.Join(missing, "/")).
-					Str(" test (only ").Str(strings.Join(held, "/")).Str("). One polarity cannot prove a requirement: add the missing test, or annotate the summary line {single-polarity: <polarity>; why}").String())
+		}
+		if len(missing) > 0 {
+			held := make([]string, 0, len(polarities))
+			for polarity := range polarities {
+				held = append(held, polarity)
 			}
+			slices.Sort(held)
+			if len(held) == 0 {
+				held = []string{"none"}
+			}
+			advice := "One polarity cannot prove a requirement: add the missing test, or annotate the summary line {single-polarity: <polarity>; why}"
+			if osMet(&req) {
+				advice = "A layer under Ze performs this row, and a positive test of what that layer does on the state Ze installs is its whole proof: add that test"
+			}
+			var tb textbuf.Buffer
+			errs = append(errs, tb.Str(rel).Str(" is 'enforced' but has no ").Str(strings.Join(missing, "/")).
+				Str(" test (only ").Str(strings.Join(held, "/")).Str("). ").Str(advice).String())
 		}
 	}
 	if value == VerdictUnimplemented {
@@ -341,6 +343,54 @@ func mapsEqualString(left, right map[string]string) bool {
 		}
 	}
 	return true
+}
+
+// checkAuditLowerLayer refuses a verdict given before its row became
+// {lower-layer} and kept since. The annotation changes what proves the row
+// (polaritiesOwed), and AuditRequirementSHA leaves it out so that a reworded
+// reason stales no verdict, so checkAuditFreshness reads the old one as fresh.
+//
+// prints and baseline are the evidence fingerprints and the verdicts at HEAD^.
+// A row or a verdict HEAD^ does not hold is not judged. The notes are compared,
+// because a reseal moves a verdict's fingerprints and judges nothing.
+func checkAuditLowerLayer(requirements []Requirement, enrolled map[string]bool, audits map[string]Audit,
+	baseline map[string]map[string]map[string]any, prints map[string]string) []string {
+	var errs []string
+	for i := range requirements {
+		req := &requirements[i]
+		if !enrolled[req.RFC] {
+			continue
+		}
+		if !osMet(req) {
+			continue
+		}
+		fingerprint, held := prints[req.RID]
+		if !held {
+			continue
+		}
+		if evidencePrintKind(fingerprint) == req.Annotation.Kind {
+			continue
+		}
+		was, held := baseline[req.RFC][req.RID]
+		if !held {
+			continue
+		}
+		now, held := audits[req.RFC].Verdict(req.RID)
+		if !held {
+			continue
+		}
+		oldNote, _ := was[verdictFieldNote].(string)
+		note, _ := now[verdictFieldNote].(string)
+		if note != oldNote {
+			continue
+		}
+		var tb textbuf.Buffer
+		errs = append(errs, tb.Str(auditRecordRel(req.RFC, req.RID)).Str(": ").Str(req.RID).
+			Str(" became {").Str(req.Annotation.Kind).Str("} since HEAD^ and keeps the ").Str(pyRepr(verdictValue(now))).
+			Str(" verdict and the note written before that. A layer under Ze now performs the row and a positive test of that layer is its whole proof, so the old judgement answered another question. Judge it again with a new note (the ze-rfc-audit skill, ai/skills/ze-rfc-audit.md), then run: ./le rfc audit-stamp stem ").
+			Str(req.RFC).Str(" from <file> mode rejudge").String())
+	}
+	return errs
 }
 
 func checkAuditVerdictRatchet(requirements []Requirement, enrolled map[string]bool,

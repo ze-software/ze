@@ -242,31 +242,52 @@ type worklistRow struct {
 	Reason string `json:"reason"`
 }
 
-// polarityCovered answers whether a requirement's polarity coverage is
-// COMPLETE, by the rule the audit schema uses.
+// polaritiesOwed answers the polarities a row's tests must carry before an
+// `enforced` verdict can stand on it. The audit schema (verdictClaims) and the
+// audit rollup (polarityCovered) both read it, so they cannot disagree about
+// what complete coverage is.
 //
-// A `{single-polarity}` requirement is exempt from the both-polarity demand:
-// the annotation IS the missing polarity's justification, and it is what makes
-// an `enforced` verdict legal over one test. Deriving the same fact from tags
-// alone, without reading the annotation, made the coverage rollup and the
-// schema disagree about what complete coverage is -- and every annotated
-// requirement fell outside Auditable while the schema was happy to judge it.
-func polarityCovered(req Requirement, found []Tag) bool {
-	var traits AnnotationTraits
+//   - A row a layer under Ze performs (osMet, the predicate osVerified counts
+//     it by) owes a positive test alone: a negative that cannot be checked is
+//     accepted as missing (Thomas, 2026-12-21).
+//   - A `{single-polarity}` row owes no fixed polarity here. The annotation is
+//     the missing one's justification, and evaluate holds the side it names.
+//   - Every other row owes both, one with an unknown annotation included.
+func polaritiesOwed(req *Requirement) []string {
+	if osMet(req) {
+		return []string{PolarityPositive}
+	}
 	if req.Annotation != nil {
-		var known bool
-		traits, known = AnnotationTraitsOf(req.Annotation.Kind)
-		if !known {
-			return false
+		traits, known := AnnotationTraitsOf(req.Annotation.Kind)
+		if known && traits.SinglePolarity {
+			return nil
 		}
 	}
-	if bothPolarities(found) {
-		return true
+	return []string{PolarityNegative, PolarityPositive}
+}
+
+// polarityCovered answers whether a requirement's polarity coverage is
+// COMPLETE: at least one test, and every polarity polaritiesOwed names. A row
+// with an unknown annotation is never complete.
+func polarityCovered(req Requirement, found []Tag) bool {
+	if req.Annotation != nil {
+		if _, known := AnnotationTraitsOf(req.Annotation.Kind); !known {
+			return false
+		}
 	}
 	if len(found) == 0 {
 		return false
 	}
-	return traits.SinglePolarity
+	held := map[string]bool{}
+	for index := range found {
+		held[found[index].Polarity] = true
+	}
+	for _, polarity := range polaritiesOwed(&req) {
+		if !held[polarity] {
+			return false
+		}
+	}
+	return true
 }
 
 // auditCoverageInput is what the audit rollup reads.
