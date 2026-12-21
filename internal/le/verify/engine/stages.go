@@ -443,6 +443,8 @@ func fullStages() []Stage {
 		stage(FunctionalCommand, "exabgp"),
 		// The hot-path allocation benchmarks.
 		stage("verify deps", "alloc"),
+		// ./... skips the regression tests Ze carries in vendor patches.
+		stage("test unit", "pkg", "vendor-patches"),
 	)...))
 }
 

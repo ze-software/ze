@@ -649,9 +649,10 @@ that executes, and the ratchet it feeds MUST NOT.
 **`le test unit` runs Go tests three ways, and only one of them is a verdict about
 the checkout.** The six named verbs are targeted subsets a developer runs while
 working inside one of them: `bgp`, `core`, `plugins`, `config`, `cli` and
-`installer`. `pkg` runs the packages its repeated `path` keyword names, or the
-ones `changed` takes from the reached-package selector, or vets them with
-`vet`, under the same feature tag set and race detector as a host group. It is
+`installer`. `pkg` selects packages by repeated `path`, by the changes that
+reach them (`changed`), or by the tracked tests Ze adds to vendored modules
+(`vendor-patches`). It uses the same feature tags and race detector as a host
+group. With `vet` it type-checks the selection instead. It is
 the one action of the area that takes arguments, so the area answers a line
 that opens with it rather than sweeping it, and it runs through job
 admission's quiet run under the `unit-pkg` or `vet-pkg` label, where the groups
@@ -691,6 +692,7 @@ its compile-out groups after a failure and returns the first non-zero code.
 <!-- source: internal/le/go/toolchain/gotoolchain.go -- EnvironmentContext, nativeTestEnvironment -->
 <!-- source: internal/le/test/unit/actions.go -- runner, allRunner -->
 <!-- source: internal/le/test/unit/pkg.go -- pkgAction, answerPkg, packageGroup, changedPackages, PkgReport -->
+<!-- source: internal/le/test/unit/vendorpatches.go -- vendorPatchPackages -->
 <!-- source: internal/le/test/unit/groups.go -- place -->
 <!-- source: internal/le/runlog/runlog.go -- Failures, PackageResults -->
 

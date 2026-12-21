@@ -210,6 +210,12 @@ Every other stage took 11 minutes or less, and each shard takes three or four
 of them. A shard runs its share in reverse, so those have reported before its
 heavy stage starts.
 
+One of those stages runs `./le test unit pkg vendor-patches`. It races the
+packages where Ze's patches add tests that build on Linux. This covers them
+on every verification run even though `./...` skips vendored packages.
+<!-- source: internal/le/verify/engine/stages.go -- fullStages -->
+<!-- source: internal/le/test/unit/vendorpatches.go -- vendorPatchPackages -->
+
 Until 2026-12-18 six shards shared all of this: shard 1 ran lint, a Staticcheck
 piece and the whole cached pass in turn, and the third never finished.
 

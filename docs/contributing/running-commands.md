@@ -2308,6 +2308,7 @@ main thread runs it (`ai/rules/commands.md`).
 ./le test unit pkg path ./internal/le/job/ path ./internal/le/runlog/
 ./le test unit pkg path ./internal/le/commit/ vet
 ./le test unit pkg changed
+./le test unit pkg vendor-patches
 ```
 
 It runs `go test` with the toolchain's timeout, the checkout's feature tags and
@@ -2317,6 +2318,13 @@ the same tags instead, which type-checks the packages and their test files.
 `changed` takes the packages `./le repo changed scope print packages` answers
 for this checkout, in place of `path`. Each value follows its own keyword, and
 a value that begins with a dash is refused, so no word can become a `go` flag.
+
+`vendor-patches` selects the packages with tracked `_test.go` files under
+`vendor/` that match this host and the command's build tags. Use it in place
+of `path` or `changed`. It refuses an empty selection. The Linux CI runner
+uses this command to test the changes Ze carries in vendored modules.
+<!-- source: internal/le/test/unit/vendorpatches.go -- vendorPatchPackages -->
+<!-- source: internal/le/verify/engine/stages.go -- fullStages -->
 
 The run is admitted under the label `unit-pkg`, or `vet-pkg` for a vet, as a
 quiet job ("`quiet`, and the pattern it replaces"), and the action answers from

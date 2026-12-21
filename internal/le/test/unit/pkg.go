@@ -7,14 +7,15 @@
 // tests or vets the packages it names under the checkout's feature tags, with
 // the race detector, admitted under a job label, its output in this session's
 // scratch log. `le test unit pkg changed [vet]` does the same for the packages
-// the change reaches. It is the scoped test an agent runs while it develops a
+// the change reaches. The vendor-patches switch selects tests Ze carries in
+// vendor. It is the scoped test an agent runs while it develops a
 // package, spelled in one short line: the long form it replaces is `le job run
 // label unit-pkg quiet command go test -timeout ... -tags ... -race <package>`,
 // whose tag list the caller had to copy from feature-gates.txt.
 //
-// The action builds no argv of its own: the toolchain's GoTest and GoVet do,
-// with the options a host group uses. It starts no child of its own either: the
-// quiet run of internal/le/job admits and runs it. What it adds is the answer:
+// The toolchain's GoTest and GoVet build the command with the options a host
+// group uses. The quiet run of internal/le/job admits and runs that command.
+// What the action adds is the answer:
 // the lines under each failed test, then one summary line that counts only the
 // packages that ran a test and says how much of the run they spent testing.
 package testunit
@@ -39,11 +40,12 @@ import (
 // The action's word and its keywords. Each keyword types the value after it,
 // so a package spelled like a keyword is still a package.
 const (
-	pkgVerb        = "pkg"
-	pathKeyword    = "path"
-	runKeyword     = "run"
-	vetKeyword     = "vet"
-	changedKeyword = "changed"
+	pkgVerb              = "pkg"
+	pathKeyword          = "path"
+	runKeyword           = "run"
+	vetKeyword           = "vet"
+	changedKeyword       = "changed"
+	vendorPatchesKeyword = "vendor-patches"
 )
 
 // The job labels a run is admitted under. A vet has its own, because the
@@ -129,6 +131,8 @@ func pkgParameters() []leaction.Parameter {
 			Help: "vet the packages and test files instead of testing"},
 		{Keyword: changedKeyword, Kind: leaction.KindSwitch,
 			Help: "test the packages the change reaches, in place of path"},
+		{Keyword: vendorPatchesKeyword, Kind: leaction.KindSwitch,
+			Help: "test the packages with tracked vendor tests for this build"},
 	}
 }
 
@@ -142,8 +146,7 @@ func pkgAction(tc gotoolchain.Toolchain) leaction.Action {
 		Why: "test the named packages with the feature tags, the race detector and the toolchain timeout," +
 			" admitted under the unit-pkg job label, the output in this session's scratch log." +
 			" `vet` type-checks them and their test files instead, under vet-pkg. `changed` takes the packages" +
-			" the change reaches. The scoped test of a package you are developing; the groups and `all` are" +
-			" the wider runs",
+			" the change reaches. `vendor-patches` takes the packages with tests Ze carries in vendor.",
 		// admittedQuietRun takes the slot, with the run's own log and report.
 		// The row is heavy by its area (leroot.RegisterHeavy).
 		AdmitsItself: true,
@@ -176,6 +179,15 @@ func answerPkg(tc gotoolchain.Toolchain, args leaction.Arguments) (any, int) {
 		return nil, 1
 	}
 
+	if args.Has(vendorPatchesKeyword) {
+		line.Packages, err = vendorPatchPackages(tc, line.Vet)
+		if err != nil {
+			leaction.ReportError(opererr.Wrap(err, "test unit pkg vendor-patches could not select packages",
+				"the run needs tracked vendor tests that build on this host",
+				"check git ls-files 'vendor/*_test.go' and the build constraints on the files it lists"))
+			return nil, 2
+		}
+	}
 	report := PkgReport{Vet: line.Vet, Run: line.Run}
 	if line.Changed {
 		packages, leftOut, code := changedPackages(tc.Root, module)
@@ -207,9 +219,15 @@ func pkgLineOf(args leaction.Arguments) (pkgLine, error) {
 		return pkgLine{}, errors.New("test unit pkg takes path or changed, not both: each names the packages to test;" +
 			" run ./le test unit pkg changed, or ./le test unit pkg path <package>")
 	}
-	if !args.Has(changedKeyword) && !args.Has(pathKeyword) {
-		return pkgLine{}, errors.New("test unit pkg needs path <package> or changed: nothing says which packages to test;" +
-			" run ./le test unit pkg path <package>, repeating path for each one, or ./le test unit pkg changed")
+	if args.Has(vendorPatchesKeyword) {
+		if args.Has(pathKeyword) {
+			return pkgLine{}, errors.New("vendor-patches already selects packages, drop path to test vendor patches")
+		}
+		if args.Has(changedKeyword) {
+			return pkgLine{}, errors.New("vendor-patches already selects packages, drop changed to test vendor patches")
+		}
+	} else if !args.Has(changedKeyword) && !args.Has(pathKeyword) {
+		return pkgLine{}, errors.New("test unit pkg needs path <package>, changed or vendor-patches to select packages")
 	}
 	if args.Has(runKeyword) && args.Has(vetKeyword) {
 		return pkgLine{}, errors.New("test unit pkg takes run or vet, not both: vet runs no test for run to select;" +

@@ -42,6 +42,7 @@ func TestFullStagesMatchesNativeActionPopulation(t *testing.T) {
 		"test health/check", "site facts/check", "site history/check",
 		"web htmx/check", "verify deps/evidence-vet", "ai hooks/unit",
 		"verify deps/vulnerability", "test functional/exabgp", "verify deps/alloc",
+		"test unit/pkg/vendor-patches",
 	}
 	stages := fullStages()
 	if len(stages) != len(want) {

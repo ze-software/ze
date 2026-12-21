@@ -128,10 +128,13 @@ widens like any other graph failure.
 
 ### What each changed path selects
 
-A changed file under `vendor/` selects no package for the race pass. Vendoring
-drops a module's tests, so there is nothing of Ze's to race, and a vendored
-package can hold files for another platform only, which `go list` refuses. A
-change set of vendored files alone skips the pass and says so.
+A changed file under `vendor/` selects no package for the changed race pass.
+Some dependencies contain only files for a different platform. The separate
+`test unit/pkg/vendor-patches` stage races the packages with tracked tests
+that build on this host. It runs in full and fast mode regardless of the
+change set. A vendor-only change still skips the changed race pass.
+<!-- source: internal/le/test/unit/vendorpatches.go -- vendorPatchPackages -->
+<!-- source: internal/le/verify/engine/stages.go -- fullStages, fastStages -->
 
 <!-- source: internal/le/repo/changed/selector.go -- nonGoPathRules, packageDirsFor, uncompiledTreeReaders -->
 <!-- source: internal/le/repo/changed/changed.go -- owningPackageDir, groupFiles -->

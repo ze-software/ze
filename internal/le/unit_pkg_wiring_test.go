@@ -2,7 +2,7 @@
 // Related: test/unit/pkg.go -- the action these cases reach through the dispatcher
 //
 // VALIDATES: `le test unit pkg` is reachable from the dispatcher the binary
-// uses: its help page lists its four words, and a `path` line reaches the
+// uses: its help page lists its keywords, and a `path` line reaches the
 // action's body, observed at the quiet-run seam with the label, the toolchain's
 // argv, the checkout root and the race environment.
 // PREVENTS: an action that exists in its package's table and unit tests but
@@ -44,7 +44,7 @@ func TestTestUnitPkgIsReachableFromDispatch(t *testing.T) {
 	}
 	// pageListsWord (actions_test.go) matches a line that opens with the word,
 	// so "vet" inside the summary's prose does not count as listed.
-	for _, keyword := range []string{"path", "run", "vet", "changed"} {
+	for _, keyword := range []string{"path", "run", "vet", "changed", "vendor-patches"} {
 		if !pageListsWord(page, keyword) {
 			t.Errorf("the page does not list the keyword %q:\n%s", keyword, page)
 		}
