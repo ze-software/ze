@@ -1821,6 +1821,7 @@ go.fd.io/govpp/adapter/statsclient
 go.fd.io/govpp/api
 go.fd.io/govpp/binapi/acl
 go.fd.io/govpp/binapi/acl_types
+go.fd.io/govpp/binapi/bond
 go.fd.io/govpp/binapi/classify
 go.fd.io/govpp/binapi/ethernet_types
 go.fd.io/govpp/binapi/fib
@@ -1835,6 +1836,7 @@ go.fd.io/govpp/binapi/ipip
 go.fd.io/govpp/binapi/ipsec
 go.fd.io/govpp/binapi/ipsec_types
 go.fd.io/govpp/binapi/l2
+go.fd.io/govpp/binapi/lacp
 go.fd.io/govpp/binapi/lcp
 go.fd.io/govpp/binapi/memclnt
 go.fd.io/govpp/binapi/mfib_types
