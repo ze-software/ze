@@ -109,10 +109,6 @@ var flagDeclarationDebt = map[string]flagPathDebt{
 		Reason: "the flags are parsed in internal/appliance/cmd_unlock.go and no RegisterCommandFlags call declares them",
 		Flags:  []string{"--duration", "--stop"},
 	},
-	"cli": {
-		Reason: "the flags are parsed in internal/component/cli/client/main.go and no RegisterCommandFlags call declares them",
-		Flags:  []string{"--format", "--remote", "--user", "-c", "-u"},
-	},
 	"config archive": {
 		Reason: "the flags are parsed in internal/component/config/cli/cmd_archive.go and no RegisterCommandFlags call declares them",
 		Flags:  []string{"--user"},

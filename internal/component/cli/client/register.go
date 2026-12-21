@@ -22,4 +22,18 @@ func init() {
 		Section:   registry.SectionOperations,
 		Subs:      "-c <cmd> for single command",
 	})
+	// The flags runBGP parses (main.go). Shell completion and the dispatcher's
+	// line judgment read this declaration, so a flag added there is added here;
+	// the CLI grammar gate refuses one that is not.
+	registry.RegisterCommandFlags("cli", []registry.FlagSpec{
+		{Name: "-c", Description: "Execute single command and exit", ValueHint: registry.FlagValueText},
+		{Name: "--format", Description: formatHelpDescription("the daemon's configured format"), ValueHint: registry.FlagValueText},
+		{Name: "--user", Description: "SSH login username (overrides zefs super-admin)", ValueHint: registry.FlagValueText},
+		{Name: "-u", Description: "Short alias for --user", ValueHint: registry.FlagValueText},
+		{Name: "--remote", Description: "Connect to remote daemon (host:port)", ValueHint: registry.FlagValueText},
+		{Name: "--ai-profile", Description: "Select a named AI profile from ai.conf for this session", ValueHint: registry.FlagValueText},
+		{Name: "--no-ai", Description: "Disable AI forwarding for this session", ValueHint: registry.FlagValueNone},
+		{Name: "--ai-endpoint", Description: "Override the active AI profile's base-url for this session", ValueHint: registry.FlagValueText},
+		{Name: "--ai-model", Description: "Override the active AI profile's model for this session", ValueHint: registry.FlagValueText},
+	})
 }
