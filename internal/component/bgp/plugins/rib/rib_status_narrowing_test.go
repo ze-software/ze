@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/netip"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -43,8 +44,8 @@ func newNarrowingRIB(t *testing.T) *RIBManager {
 			"10.0.0.0/24": {Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "10.0.0.1", Origin: new(OriginIGP)},
 		},
 	})
-	r.grState[1] = &peerGRState{}
-	r.grState[2] = &peerGRState{}
+	r.grState[1] = &peerGRState{StaleAt: time.Now()}
+	r.grState[2] = &peerGRState{StaleAt: time.Now()}
 	return r
 }
 
