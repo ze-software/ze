@@ -19,6 +19,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // Protocol marker constants for startup protocol.
@@ -80,7 +82,8 @@ func setupTestBinaries(t *testing.T) {
 		}
 
 		testZePath = filepath.Join(testTmpDir, "ze")
-		if testSetupErr = buildTestBinary(ctx, projectRoot, "ze_core,ze_distro", testZePath); testSetupErr != nil {
+		// ze_exabgp links `ze exabgp plugin`, the command every test here runs.
+		if testSetupErr = buildTestBinary(ctx, projectRoot, "ze_core,ze_distro,ze_exabgp", testZePath); testSetupErr != nil {
 			return
 		}
 		testZeTestPath = filepath.Join(testTmpDir, "le")
@@ -218,6 +221,53 @@ func (sc *stderrCollector) StringAfterWait(timeout time.Duration) string {
 	return sc.String()
 }
 
+// sendBridgeEvent delivers one event as the engine does once a plugin is ready:
+// body inside the ze-bgp envelope, as the string argument of a deliver-event
+// request on the connection's #<id> framing. The bridge drops any other line.
+func sendBridgeEvent(t *testing.T, stdin io.Writer, id uint64, body map[string]any) {
+	t.Helper()
+	event, err := json.Marshal(map[string]any{"type": "bgp", "bgp": body})
+	require.NoError(t, err)
+	t.Logf("-> %s", event)
+	payload, err := json.Marshal(map[string]string{"event": string(event)})
+	require.NoError(t, err)
+	_, err = fmt.Fprintln(stdin, string(rpc.AppendRequest(nil, id, "ze-plugin-callback:deliver-event", payload)))
+	require.NoError(t, err)
+}
+
+// readBridgeCommand answers the text of the next command the script caused,
+// playing the engine's half of the connection. Each dispatch request is
+// answered with a clean terminator, because the bridge holds its next command
+// until it is. Two lines are passed over: the ok that acknowledges an event,
+// and the flush the bridge itself sends after a batch of routes.
+func readBridgeCommand(t *testing.T, stdin io.Writer, reader *lineReader, timeout time.Duration) (string, bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		line, ok := reader.ReadLine(time.Until(deadline))
+		if !ok {
+			return "", false
+		}
+		id, verb, payload, err := parseMuxLine(line)
+		require.NoError(t, err)
+		if verb == "ok" {
+			continue
+		}
+		require.Equal(t, "ze-plugin-engine:dispatch-command", verb)
+		var request struct {
+			Command string `json:"command"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(payload), &request))
+		answer := strings.TrimRight(string(rpc.AppendAnswerTerminator(nil, id, 0, 0, "")), "\n")
+		_, err = fmt.Fprintln(stdin, answer)
+		require.NoError(t, err)
+		if strings.HasPrefix(request.Command, "request peer ") && strings.HasSuffix(request.Command, " flush") {
+			continue
+		}
+		return request.Command, true
+	}
+}
+
 // bridgeTestHarness encapsulates a running bridge process for testing.
 type bridgeTestHarness struct {
 	cmd       *exec.Cmd
@@ -225,6 +275,8 @@ type bridgeTestHarness struct {
 	reader    *lineReader
 	stderrCol *stderrCollector
 	t         *testing.T
+	// eventID is the request id of the last event sent.
+	eventID uint64
 }
 
 // bridgeTestLifetime bounds a harness's bridge process from its start, so a
@@ -233,13 +285,17 @@ const bridgeTestLifetime = 15 * time.Second
 
 // newBridgeTestHarness creates and starts a bridge process with the given
 // flags. The process is killed bridgeTestLifetime after the binaries are built.
+//
+// The echo helper parses JSON events, so the bridge is told so. An ExaBGP
+// operator declares `encoder json` for such a script, because ExaBGP's default
+// is text, and `ze exabgp migrate` writes that leaf as this flag.
 func newBridgeTestHarness(t *testing.T, testMode string, flags ...string) *bridgeTestHarness {
 	t.Helper()
 	setupTestBinaries(t)
 	ctx, cancel := context.WithTimeout(context.Background(), bridgeTestLifetime)
 	t.Cleanup(cancel)
 
-	args := append([]string{"exabgp", "plugin"}, flags...)
+	args := append([]string{"exabgp", "plugin", "--encoder", "json"}, flags...)
 	args = append(args, testZeTestPath, "test", "interop-bgp", "exabgp-api", "echo")
 
 	//nolint:gosec // Test harness, paths from test fixtures.
@@ -323,20 +379,17 @@ func (h *bridgeTestHarness) CompleteStartup() []string {
 	return declarations
 }
 
-// SendJSON marshals and sends a JSON event.
-func (h *bridgeTestHarness) SendJSON(event map[string]any) {
+// SendJSON delivers one ze-bgp event body to the bridge.
+func (h *bridgeTestHarness) SendJSON(body map[string]any) {
 	h.t.Helper()
-	eventJSON, err := json.Marshal(event)
-	require.NoError(h.t, err)
-	h.t.Logf("-> %s", string(eventJSON))
-	_, err = fmt.Fprintln(h.stdin, string(eventJSON)) //nolint:errcheck // output
-	require.NoError(h.t, err)
+	h.eventID++
+	sendBridgeEvent(h.t, h.stdin, h.eventID, body)
 }
 
-// ReadResponse reads a response line with timeout.
+// ReadResponse answers the next command the script caused, with timeout.
 func (h *bridgeTestHarness) ReadResponse(timeout time.Duration) string {
 	h.t.Helper()
-	line, ok := h.reader.ReadLine(timeout)
+	line, ok := readBridgeCommand(h.t, h.stdin, h.reader, timeout)
 	if !ok {
 		h.t.Fatalf("timeout reading response\nstderr: %s", h.stderrCol.StringAfterWait(100*time.Millisecond))
 	}
@@ -364,7 +417,7 @@ func TestBridgeIntegration_RealPlugin(t *testing.T) {
 	defer cancel()
 
 	//nolint:gosec // Test code, paths from test fixtures.
-	bridgeCmd := exec.CommandContext(ctx, testZePath, "exabgp", "plugin",
+	bridgeCmd := exec.CommandContext(ctx, testZePath, "exabgp", "plugin", "--encoder", "json",
 		"--family", "ipv4/unicast", testZeTestPath, "test", "interop-bgp", "exabgp-api", "echo")
 	bridgeCmd.Env = append(os.Environ(), "TEST_MODE=echo")
 
@@ -441,23 +494,18 @@ func TestBridgeIntegration_RealPlugin(t *testing.T) {
 	t.Log("Stage 6: Testing announce...")
 
 	zebgpEvent := map[string]any{
-		"meta":    map[string]any{"version": "1.0.0", "format": "ze-bgp"},
 		"message": map[string]any{"type": "update", "id": 1, "direction": "received"},
 		"peer":    map[string]any{"remote": map[string]any{"address": "10.0.0.1", "as": 65001}},
-		"origin":  "igp",
-		"ipv4/unicast": []any{
-			map[string]any{"action": "add", "next-hop": "10.0.0.1", "nlri": []any{"192.168.1.0/24"}},
+		"update": map[string]any{
+			"attr": map[string]any{"origin": "igp"},
+			"nlri": map[string]any{"ipv4/unicast": []any{
+				map[string]any{"action": "add", "next-hop": "10.0.0.1", "nlri": []any{"192.168.1.0/24"}},
+			}},
 		},
 	}
+	sendBridgeEvent(t, stdin, 1, zebgpEvent)
 
-	eventJSON, err := json.Marshal(zebgpEvent)
-	require.NoError(t, err)
-
-	t.Logf("  -> %s", string(eventJSON))
-	_, err = fmt.Fprintln(stdin, string(eventJSON)) //nolint:errcheck // output
-	require.NoError(t, err)
-
-	line, ok = reader.ReadLine(3 * time.Second)
+	line, ok = readBridgeCommand(t, stdin, reader, 3*time.Second)
 	if !ok {
 		t.Fatalf("timeout reading response\nstderr: %s", stderrCol.StringAfterWait(100*time.Millisecond))
 	}
@@ -472,22 +520,17 @@ func TestBridgeIntegration_RealPlugin(t *testing.T) {
 	t.Log("Stage 7: Testing withdraw...")
 
 	withdrawEvent := map[string]any{
-		"meta":    map[string]any{"version": "1.0.0", "format": "ze-bgp"},
 		"message": map[string]any{"type": "update", "id": 2, "direction": "received"},
 		"peer":    map[string]any{"remote": map[string]any{"address": "10.0.0.1", "as": 65001}},
-		"ipv4/unicast": []any{
-			map[string]any{"action": "del", "nlri": []any{"192.168.1.0/24"}},
+		"update": map[string]any{
+			"nlri": map[string]any{"ipv4/unicast": []any{
+				map[string]any{"action": "del", "nlri": []any{"192.168.1.0/24"}},
+			}},
 		},
 	}
+	sendBridgeEvent(t, stdin, 2, withdrawEvent)
 
-	eventJSON, err = json.Marshal(withdrawEvent)
-	require.NoError(t, err)
-
-	t.Logf("  -> %s", string(eventJSON))
-	_, err = fmt.Fprintln(stdin, string(eventJSON)) //nolint:errcheck // output
-	require.NoError(t, err)
-
-	line, ok = reader.ReadLine(3 * time.Second)
+	line, ok = readBridgeCommand(t, stdin, reader, 3*time.Second)
 	if !ok {
 		t.Fatalf("timeout reading withdraw response\nstderr: %s", stderrCol.StringAfterWait(100*time.Millisecond))
 	}
@@ -605,7 +648,7 @@ func TestBridgeIntegration_PluginExit(t *testing.T) {
 	defer cancel()
 
 	//nolint:gosec // Test code, paths from test fixtures.
-	bridgeCmd := exec.CommandContext(ctx, testZePath, "exabgp", "plugin",
+	bridgeCmd := exec.CommandContext(ctx, testZePath, "exabgp", "plugin", "--encoder", "json",
 		"--family", "ipv4/unicast", testZeTestPath, "test", "interop-bgp", "exabgp-api", "echo")
 	bridgeCmd.Env = append(os.Environ(), "TEST_MODE=noop")
 
@@ -651,8 +694,15 @@ func TestBridgeIntegration_PluginExit(t *testing.T) {
 	require.Equal(t, readyMarker, line)
 
 	// Send event - plugin exits in noop mode
-	event := `{"meta":{"version":"1.0.0"},"message":{"type":"update"},"peer":{"remote":{"address":"10.0.0.1"}},"ipv4/unicast":[{"action":"add","nlri":["10.0.0.0/8"]}]}`
-	_, _ = fmt.Fprintln(stdin, event) //nolint:errcheck // output
+	sendBridgeEvent(t, stdin, 1, map[string]any{
+		"message": map[string]any{"type": "update"},
+		"peer":    map[string]any{"remote": map[string]any{"address": "10.0.0.1"}},
+		"update": map[string]any{
+			"nlri": map[string]any{"ipv4/unicast": []any{
+				map[string]any{"action": "add", "nlri": []any{"10.0.0.0/8"}},
+			}},
+		},
+	})
 
 	// Wait for stdout to drain (plugin exited), then close stdin.
 	// When the plugin exits, its stdout closes and lineReader's channel drains.
@@ -692,12 +742,13 @@ func TestBridgeIntegration_IPv6(t *testing.T) {
 	h.CompleteStartup()
 
 	h.SendJSON(map[string]any{
-		"meta":    map[string]any{"version": "1.0.0", "format": "ze-bgp"},
 		"message": map[string]any{"type": "update", "direction": "received"},
 		"peer":    map[string]any{"remote": map[string]any{"address": "2001:db8::1", "as": 65001}},
-		"origin":  "igp",
-		"ipv6/unicast": []any{
-			map[string]any{"action": "add", "next-hop": "2001:db8::1", "nlri": []any{"2001:db8:1::/48"}},
+		"update": map[string]any{
+			"attr": map[string]any{"origin": "igp"},
+			"nlri": map[string]any{"ipv6/unicast": []any{
+				map[string]any{"action": "add", "next-hop": "2001:db8::1", "nlri": []any{"2001:db8:1::/48"}},
+			}},
 		},
 	})
 
@@ -721,16 +772,17 @@ func TestBridgeIntegration_MultipleNLRI(t *testing.T) {
 	h.CompleteStartup()
 
 	h.SendJSON(map[string]any{
-		"meta":    map[string]any{"version": "1.0.0", "format": "ze-bgp"},
 		"message": map[string]any{"type": "update", "direction": "received"},
 		"peer":    map[string]any{"remote": map[string]any{"address": "10.0.0.1", "as": 65001}},
-		"origin":  "igp",
-		"ipv4/unicast": []any{
-			map[string]any{
-				"action":   "add",
-				"next-hop": "10.0.0.1",
-				"nlri":     []any{"192.168.1.0/24", "192.168.2.0/24", "192.168.3.0/24"},
-			},
+		"update": map[string]any{
+			"attr": map[string]any{"origin": "igp"},
+			"nlri": map[string]any{"ipv4/unicast": []any{
+				map[string]any{
+					"action":   "add",
+					"next-hop": "10.0.0.1",
+					"nlri":     []any{"192.168.1.0/24", "192.168.2.0/24", "192.168.3.0/24"},
+				},
+			}},
 		},
 	})
 
@@ -761,7 +813,6 @@ func TestBridgeIntegration_StateMessage(t *testing.T) {
 	h.CompleteStartup()
 
 	h.SendJSON(map[string]any{
-		"meta":    map[string]any{"version": "1.0.0", "format": "ze-bgp"},
 		"message": map[string]any{"type": "state", "direction": "received"},
 		"peer":    map[string]any{"remote": map[string]any{"address": "10.0.0.1", "as": 65001}},
 		"state":   "up",
@@ -788,7 +839,6 @@ func TestBridgeIntegration_NotificationMessage(t *testing.T) {
 	h.CompleteStartup()
 
 	h.SendJSON(map[string]any{
-		"meta":    map[string]any{"version": "1.0.0", "format": "ze-bgp"},
 		"message": map[string]any{"type": "notification", "direction": "received"},
 		"peer":    map[string]any{"remote": map[string]any{"address": "10.0.0.1", "as": 65001}},
 		"notification": map[string]any{

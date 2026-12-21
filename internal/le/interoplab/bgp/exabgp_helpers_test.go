@@ -206,6 +206,58 @@ func TestExaBGPEchoPreservesAnnounceAndWithdraw(t *testing.T) {
 	}
 }
 
+// VALIDATES: a state change and a notification each get their line on the
+// diagnostic stream in every mode but noop, which exits before it.
+// PREVENTS: the helper dropping the two lines exabgp_echo.py wrote, which the
+// bridge integration tests wait for.
+func TestExaBGPEchoLogsStateAndNotification(t *testing.T) {
+	events := []struct {
+		name, input, line string
+	}{
+		{
+			"state",
+			`{"type":"state","neighbor":{"address":{"peer":"10.0.0.1"},"state":"up"}}`,
+			"[exabgp_echo] state change: up\n",
+		},
+		{
+			"notification",
+			`{"type":"notification","neighbor":{"address":{"peer":"10.0.0.1"},"notification":{"code":6,"subcode":4}}}`,
+			"[exabgp_echo] notification: code=6\n",
+		},
+	}
+	modes := []struct {
+		name, value string
+		logged      bool
+	}{
+		{"unset", "", true},
+		{"echo", "echo", true},
+		{"log", "log", true},
+		{"noop", "noop", false},
+	}
+	for _, mode := range modes {
+		// One event per run: noop exits after its first, so a second event in
+		// the same input would be silent whatever noop did with it.
+		for _, event := range events {
+			t.Run(mode.name+"/"+event.name, func(t *testing.T) {
+				t.Setenv("TEST_MODE", mode.value)
+				var output, diagnostic bytes.Buffer
+				if err := runExaBGPEcho(strings.NewReader(event.input+"\n"), &output, &diagnostic); err != nil {
+					t.Fatal(err)
+				}
+				if output.Len() != 0 {
+					t.Errorf("command output = %q, want none", output.String())
+				}
+				if !strings.Contains(diagnostic.String(), "[exabgp_echo] received: ") {
+					t.Fatalf("diagnostics = %q, want the event received", diagnostic.String())
+				}
+				if got := strings.Contains(diagnostic.String(), event.line); got != mode.logged {
+					t.Errorf("diagnostics = %q, holds %q = %t, want %t", diagnostic.String(), event.line, got, mode.logged)
+				}
+			})
+		}
+	}
+}
+
 // VALIDATES: the graph lab declares only the injection command and sends every
 // route with the peer, family, prefix and attributes that command accepts.
 // PREVENTS: an undeclared send, a broader RIB grant or a malformed injection.

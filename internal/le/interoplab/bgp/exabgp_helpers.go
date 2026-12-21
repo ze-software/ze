@@ -12,9 +12,18 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-const exabgpCommandShutdown = "shutdown"
+const (
+	exabgpCommandShutdown = "shutdown"
+	// exabgpEventNotification is both the type of a notification event and the
+	// key its neighbor object holds the notification under.
+	exabgpEventNotification = "notification"
+	// exabgpValueUnknown stands in a log line for a value the event omits.
+	exabgpValueUnknown = "unknown"
+)
 
 type exaProfile struct {
 	startup, between, wait time.Duration
@@ -135,9 +144,36 @@ func runExaBGPEcho(input io.Reader, output, diagnostic io.Writer) error {
 				return err
 			}
 		}
+		logExaBGPEvent(event, diagnostic)
 	}
 	_, _ = fmt.Fprintln(diagnostic, "[exabgp_echo] exiting")
 	return scanner.Err()
+}
+
+// logExaBGPEvent writes the line a state change or a notification gets, and
+// nothing for any other event. The bridge integration tests wait for these
+// lines, because neither event makes the helper write a command.
+func logExaBGPEvent(event map[string]any, diagnostic io.Writer) {
+	neighbor, _ := event["neighbor"].(map[string]any)
+	var line textbuf.Buffer
+	switch event["type"] {
+	case fieldState:
+		state, ok := neighbor[fieldState].(string)
+		if !ok {
+			state = exabgpValueUnknown
+		}
+		line.Str("[exabgp_echo] state change: ").Str(state).Byte('\n')
+	case exabgpEventNotification:
+		notification, _ := neighbor[exabgpEventNotification].(map[string]any)
+		line.Str("[exabgp_echo] notification: code=")
+		if code, ok := notification["code"].(float64); ok {
+			line.Int(int64(code))
+		} else {
+			line.Str(exabgpValueUnknown)
+		}
+		line.Byte('\n')
+	}
+	_, _ = io.WriteString(diagnostic, line.String())
 }
 
 func echoExaBGPUpdate(event map[string]any, output, diagnostic io.Writer) error {
