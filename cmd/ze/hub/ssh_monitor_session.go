@@ -11,6 +11,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -107,14 +108,17 @@ func presentMonitorSession(input string) (monitorSessionPresentation, error) {
 
 // sshLiveViewAdmission is the live-view admission of an interactive SSH
 // session, the SSH session model and the `ze cli` TUI alike. A typed line
-// that opens a registered live view (the bare `monitor bgp` dashboard, the
-// `monitor ping` and `monitor traceroute` views) is admitted as
+// that opens a stream-backed registered live view (the bare `monitor bgp`
+// dashboard, the `monitor ping` and `monitor traceroute` views) is admitted as
 // sshMonitorSessionFactory admits a stream line (admitSSHStream): read once
 // with the dispatcher's resolver, accounted and authorized as read under the
 // session's identity, and looked up, so a profile that denies the command
-// refuses the view as it refuses the stream. A refused line is the error and
-// opens no view; an admitted one answers the close of its accounting
-// interval, which the model calls when the view ends.
+// refuses the view as it refuses the stream. Non-streaming AI live views
+// (`request ai`, `request ai chat`) are accounted and authorized under `edit`
+// rules (isReadOnly false) via admitSSHAILiveView without requiring a daemon
+// streaming handler. A refused line is the error and opens no view; an
+// admitted one answers the close of its accounting interval, which the model
+// calls when the view ends.
 //
 // The view presents the line's pipe chain itself, a `| save` included, so the
 // line is read as a client that presents does
@@ -137,12 +141,38 @@ func sshLiveViewAdmission(apiServer func() *pluginserver.Server, username, remot
 			return nil, errLiveViewNoDispatcher
 		}
 		caller := sshStreamCaller(ctx, server, username, remoteAddr, authorizer)
+		if key, prefix, ok := cli.ResolveViewKey(line); ok {
+			if isAILiveViewKey(key) {
+				return admitSSHAILiveView(d, caller, username, remoteAddr, authorizer, prefix, line)
+			}
+		}
 		stream, err := admitSSHStream(d, caller, zessh.StreamRequest{Line: line, Rendering: command.StreamRenderingClientPresentation})
 		if err != nil {
 			return nil, err
 		}
 		return stream.end, nil
 	}
+}
+
+func isAILiveViewKey(key string) bool {
+	return key == cli.ViewKeyAI || key == cli.ViewKeyAIChat
+}
+
+// admitSSHAILiveView accounts and authorizes a typed request ai or
+// request ai chat line under edit RBAC rules (VerbRequest is RoleAction),
+// failing closed with the denying profile name before the view opens.
+func admitSSHAILiveView(d *pluginserver.Dispatcher, caller *pluginserver.CommandContext, username, remoteAddr string, authorizer plugin.Authorizer, prefix, line string) (func(), error) {
+	end := d.BeginAccounting(caller, line)
+	allowed, denyingProfile := authorizeAIAction(&aiSessionContext{
+		Username:   username,
+		RemoteAddr: remoteAddr,
+		Authorizer: authorizer,
+	}, prefix, false)
+	if !allowed {
+		end()
+		return nil, aiAuthorizationDeniedError(prefix, denyingProfile)
+	}
+	return end, nil
 }
 
 // startProviderMonitorSession presents an admitted stream full-screen through

@@ -169,6 +169,17 @@ func resolveView(input string) (viewSpec, bool) {
 	return matchViewSpecs(viewRegistry, input)
 }
 
+// ResolveViewKey returns the registered view key and matched prefix for a
+// typed command line, using the same longest-prefix word-boundary matcher as
+// openTypedView.
+func ResolveViewKey(input string) (key, prefix string, ok bool) {
+	spec, found := resolveView(input)
+	if !found {
+		return "", "", false
+	}
+	return spec.key, spec.prefix, true
+}
+
 // matchViewSpecs selects, among specs whose matches(input) is true, the one
 // with the longest prefix. This mirrors the daemon-side monitor-provider
 // resolution (handler.go GetMonitorProvider): sibling "monitor *" prefixes

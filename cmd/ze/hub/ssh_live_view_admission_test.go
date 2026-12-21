@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -107,5 +108,92 @@ func TestInteractiveLiveViewRefusedByProfile(t *testing.T) {
 			assert.Len(t, accounting.starts, 2, "the allowed view line was not accounted")
 			assert.Len(t, accounting.stops, 1, "the allowed view's accounting interval closed while the view runs")
 		})
+	}
+}
+
+// TestSSHLiveViewAdmissionAdmitsAndEnforcesEditRBACForAI verifies that typed
+// `request ai <prompt>` and `request ai chat` lines are admitted through
+// admitSSHAILiveView (edit RBAC + RFC 8907 accounting) instead of being
+// rejected by admitSSHStream as unknown streaming commands.
+//
+// VALIDATES: live SSH `request ai` and `request ai chat` admission under edit RBAC.
+// PREVENTS: admitSSHStream rejecting non-streaming AI live views or checking `run` instead of `edit`.
+func TestSSHLiveViewAdmissionAdmitsAndEnforcesEditRBACForAI(t *testing.T) {
+	store := authz.NewStore()
+	store.InstallBuiltinProfiles()
+	baseAuthz := authz.StoreAuthorizer{Store: store}
+	readOnlyAuthz := baseAuthz.BindProfiles([]string{"read-only"})
+	adminAuthz := baseAuthz.BindProfiles([]string{"admin"})
+
+	lines := []struct {
+		name     string
+		line     string
+		viewKey  string
+		waitCall bool
+	}{
+		{name: "one-shot", line: "request ai explain bgp", viewKey: cli.ViewKeyAI, waitCall: true},
+		{name: "chat", line: "request ai chat", viewKey: cli.ViewKeyAIChat, waitCall: false},
+	}
+
+	for _, ln := range lines {
+		for _, tc := range []struct {
+			name        string
+			user        string
+			authorizer  plugin.Authorizer
+			wantErrSub  string
+			wantAllowed bool
+		}{
+			{name: "read-only denied", user: "alice", authorizer: readOnlyAuthz, wantErrSub: "read-only"},
+			{name: "nil authorizer fails closed", user: "nobody", authorizer: nil, wantErrSub: "no applicable authorization profile"},
+			{name: "admin allowed", user: "admin", authorizer: adminAuthz, wantAllowed: true},
+		} {
+			t.Run(ln.name+"/"+tc.name, func(t *testing.T) {
+				server, accounting := startedMonitorServer(t)
+				var polls, pings atomic.Int32
+				model := liveViewSession(t, server, tc.authorizer, tc.user, &polls, &pings)
+				called := make(chan struct{}, 1)
+				if ln.viewKey == cli.ViewKeyAI {
+					model.SetViewFactory(cli.ViewKeyAI, cli.AIFactory(func(context.Context, string, cli.AICandidateOps, func(cli.AIEvent)) error {
+						select {
+						case called <- struct{}{}:
+						default:
+						}
+						return nil
+					}))
+				} else {
+					model.SetViewFactory(cli.ViewKeyAIChat, cli.AIChatFactory(func(context.Context, []cli.AIMessage, string, cli.AICandidateOps, func(cli.AIEvent)) error {
+						select {
+						case called <- struct{}{}:
+						default:
+						}
+						return nil
+					}))
+				}
+
+				model = typeSessionLine(t, &model, ln.line)
+				assert.Equal(t, []string{tc.user + "|192.0.2.25:1234|" + ln.line}, accounting.starts)
+				if !tc.wantAllowed {
+					require.Error(t, model.Error())
+					assert.Contains(t, model.Error().Error(), tc.wantErrSub)
+					assert.Len(t, accounting.stops, 1, "denied AI view line must close its accounting interval")
+					select {
+					case <-called:
+						t.Fatal("denied AI view line must not invoke the AI factory")
+					default:
+					}
+					return
+				}
+				assert.NoError(t, model.Error())
+				if ln.waitCall {
+					select {
+					case <-called:
+					case <-time.After(2 * time.Second):
+						t.Fatal("allowed request ai line did not invoke AIFactory")
+					}
+					return
+				}
+				assert.Empty(t, accounting.stops, "open request ai chat overlay must keep its accounting interval open")
+			})
+		}
 	}
 }
