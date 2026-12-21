@@ -84,6 +84,35 @@ func TestParseAddedLinesReadsTheNewSideOfGoFiles(t *testing.T) {
 	}
 }
 
+// VALIDATES: ParseAddedLines leaves out the files CI's `./...` lint does not
+// reach: the module's vendor tree, and testdata, dot and underscore
+// directories. A package at the module root, and one that only holds "vendor"
+// in its name or below the root, stay in.
+// PREVENTS: a push that adds a dependency reporting findings in vendored code,
+// which CI never lints and nobody may fix there.
+func TestParseAddedLinesLeavesOutWhatCIDoesNotLint(t *testing.T) {
+	kept := []string{"main.go", "pkg/a.go", "pkg/vendor/b.go", "vendored/c.go"}
+	left := []string{"vendor/example.com/x/d.go", "pkg/testdata/case/e.go", ".golangci/ruleguard/f.go", "pkg/_old/g.go"}
+	var diff strings.Builder
+	for _, name := range append(slices.Clone(kept), left...) {
+		diff.WriteString("diff --git a/" + name + " b/" + name + "\n--- /dev/null\n+++ b/" + name + "\n@@ -0,0 +1 @@\n+package x\n")
+	}
+	added, err := ParseAddedLines(diff.String())
+	if err != nil {
+		t.Fatalf("the diff was refused: %v", err)
+	}
+	for _, name := range kept {
+		if !slices.Equal(added[name], []lineSpan{{first: 1, last: 1}}) {
+			t.Errorf("%s spans = %v, want its one added line", name, added[name])
+		}
+	}
+	for _, name := range left {
+		if spans, ok := added[name]; ok {
+			t.Errorf("%s spans = %v, want it left out", name, spans)
+		}
+	}
+}
+
 // VALIDATES: a hunk header that does not parse is refused, never skipped.
 // PREVENTS: a malformed diff read as one that adds nothing.
 func TestParseAddedLinesRefusesAMalformedHunk(t *testing.T) {

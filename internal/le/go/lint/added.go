@@ -144,8 +144,9 @@ func AddedBetween(ctx context.Context, repo, before, after string) (AddedLines, 
 
 // ParseAddedLines reads a unified diff written with zero context lines
 // (`git diff -U0`) and answers, per Go file the diff adds lines to, the spans
-// of added lines in the new file. A file the diff deletes, and a hunk that
-// only removes lines, add nothing.
+// of added lines in the new file. A file the diff deletes, a hunk that only
+// removes lines, and a file CI's lint does not reach (wildcardReaches) add
+// nothing.
 func ParseAddedLines(diff string) (AddedLines, error) {
 	added := AddedLines{}
 	file := ""
@@ -183,11 +184,27 @@ func ParseAddedLines(diff string) (AddedLines, error) {
 		if err != nil {
 			return nil, err
 		}
-		if strings.HasSuffix(name, ".go") {
+		if !strings.HasSuffix(name, ".go") {
+			continue
+		}
+		if wildcardReaches(name) {
 			file = name
 		}
 	}
 	return added, nil
+}
+
+// wildcardReaches answers whether the `./...` CI lints reaches the package
+// directory of a repository-relative file. The Go tool leaves out the module's
+// vendor tree and every directory skipScopedWalkDir names, so CI reports no
+// finding there. golangci-lint still lints such a package when it is named.
+func wildcardReaches(file string) bool {
+	if strings.HasPrefix(file, "vendor/") {
+		return false
+	}
+	return !slices.ContainsFunc(strings.Split(path.Dir(file), "/"), func(segment string) bool {
+		return segment != "." && skipScopedWalkDir(segment)
+	})
 }
 
 // diffPath reads the new-side path of a `+++` line: "" for a deleted file.
@@ -297,7 +314,7 @@ func LintAdded(ctx context.Context, run AddedRun) AddedVerdict {
 	}
 	packages := run.Added.Packages()
 	if len(packages) == 0 {
-		return AddedVerdict{State: AddedNotApplicable, Detail: "no Go file"}
+		return AddedVerdict{State: AddedNotApplicable, Detail: "no Go file CI lints"}
 	}
 	verdict := AddedVerdict{Packages: packages}
 	if _, err := os.Stat(filepath.Join(run.Tree, configName)); err != nil {

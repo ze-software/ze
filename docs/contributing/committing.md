@@ -831,8 +831,10 @@ the compile refuses is not linted.
 The added lines come from `git diff -U0` between the tree the commit starts
 from and the tree it produces, the same two trees the compile reads: for each
 Go file, the new-side line range of every hunk. A deletion adds no line, and a
-deleted file adds none. The packages linted are the directories those lines
-sit in, and not their importers. When the compile judged the commit, the lint
+deleted file adds none. Files CI's `./...` lint does not reach are left out:
+the `vendor/` tree at the root, and every directory named `testdata` or
+starting with a dot or an underscore. The packages linted are the directories
+the remaining lines sit in, and not their importers. When the compile judged the commit, the lint
 runs in the compile's own export, after the compile's answer and before the
 export is removed (`Change.Inspect`); when the compile did not run (`no-compile`)
 or could not answer, the lint exports the tree itself (`InspectTree`). Either
@@ -853,7 +855,7 @@ four minutes plus five.
 |---------|---------|
 | `OK (<n> package(s))` | The packages were linted and no finding sits on a line the commit adds |
 | `FINDINGS (<n>) on lines this commit adds; ...` | Each finding follows on its own indented line, `path:line:col: message (linter)`. The commit is prepared; fix each finding before the push, then check with the `./le go lint run scope "<packages>"` line the report prints |
-| `NOT-APPLICABLE (...)` | The commit adds no line to a Go file, or none in a package this host compiles under the tags |
+| `NOT-APPLICABLE (...)` | The commit adds no line to a Go file CI lints, or none in a package this host compiles under the tags |
 | `NOT-JUDGED (<why>): lint did NOT run ...` | The lint could not answer, and the commit is prepared. The reasons: the five-minute bound ended it; the tree holds no `.golangci.yml`; golangci-lint could not be resolved or started, or stopped with a code other than findings; golangci-lint is not the release the repository pins, or cannot say which release it is; a package does not type-check under the lint configuration; the export failed. It ends with the exact `./le go lint run scope "<packages>"` line to run. For a linter of another release, the reason names the installed and pinned releases, and that line is preceded by CI's install of the pinned one, as one command: `cd <checkout> && CGO_ENABLED=0 go install -mod=vendor github.com/golangci/golangci-lint/v2/cmd/golangci-lint && ./le go lint run scope "<packages>"` (`testing.md`, "The linter is the pinned release") |
 
 What the lint does not see: the other passes of `./le go lint run` (the Linux
