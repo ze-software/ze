@@ -577,6 +577,45 @@ func TestRFCCheckReportsUnknownRequirementInCommandTests(t *testing.T) {
 	t.Fatalf("unknown command-test requirement was not reported:\n%s", report.Text())
 }
 
+// VALIDATES: a test tag naming a requirement listed under
+// standards/<publisher>/short/ is no unknown id, and the report names it as not
+// judged; an id no publisher lists stays refused in the same tree.
+// PREVENTS: a contract's own test tag reading as a mistyped RFC id, and that
+// tag passing with nothing in the report to say no row of it was judged.
+func TestRFCCheckNamesThePublisherTagsItDoesNotJudge(t *testing.T) {
+	const path = "cmd/widget/widget_test.go"
+	const listed = "WIDGET-LAYOUT-Header-1"
+	const mistyped = "WIDGET-LAYOUT-Header-2"
+	files := fixtureCorpus()
+	files["go.mod"] = "module example.com/widget\n\ngo 1.27.0\n"
+	files["standards/widget/short/widget-layout.md"] = strings.NewReplacer(
+		FixtureRequirement, listed, FixtureStem, "widget-layout").Replace(fixtureSummary)
+	files[path] = "package widget\n\nimport \"testing\"\n\n" +
+		"// RFC requirement: " + listed + " positive -- the header is read.\n" +
+		"// RFC requirement: " + mistyped + " positive -- no summary lists this id.\n" +
+		"func TestHeader(t *testing.T) { t.Fatal(\"no header\") }\n"
+	report, code := Check(checkFixtureTree(t, files), nil)
+	if report.CannotRun != "" {
+		t.Fatalf("cannot check the publisher fixture: %s", report.CannotRun)
+	}
+	if code != 1 {
+		t.Fatalf("a mistyped publisher id answered %d, want 1:\n%s", code, report.Text())
+	}
+	violations := strings.Join(report.Violations, "\n")
+	if !strings.Contains(violations, "unknown RFC requirement: "+mistyped) {
+		t.Errorf("the id no publisher lists was not refused:\n%s", violations)
+	}
+	if strings.Contains(violations, listed) {
+		t.Errorf("the id standards/widget/short/ lists was refused:\n%s", violations)
+	}
+	if !slices.Equal(report.PublisherTags, []string{listed}) {
+		t.Errorf("not judged = %v, want %v", report.PublisherTags, []string{listed})
+	}
+	if !strings.Contains(report.Text(), "not judged: 1 tagged requirement(s)") {
+		t.Errorf("the report does not say the tag was not judged:\n%s", report.Text())
+	}
+}
+
 // VALIDATES: AC-1 -- an armed drain schedule reds `./le rfc check` at its public entry
 // point, and the one violation it answers names the floor, the rate, the start date, the
 // enrolled cap, the credited total and the remaining backlog.

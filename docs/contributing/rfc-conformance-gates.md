@@ -167,7 +167,10 @@ serial-console documents, the UEFI boot variables and GPT) is kept under
 `standards/<publisher>/` instead, which `./le rfc check` does not read yet: its
 rows are not checked until that check reads every publisher's folder under
 `standards/`, after the first release
-(`plan/post-release/engineering/spec-standards-folder-rfc-move.md`). Two readers
+(`plan/post-release/engineering/spec-standards-folder-rfc-move.md`). A test may
+still carry the tag of such a row: the check looks the id up in every
+publisher's summaries, refuses an id none of them lists, and names the ones it
+found on a `not judged` line, counted as evidence nowhere. Two readers
 do read every publisher's summaries today: the roadmap's Profiles column and the
 resolver of a spec's `RFC gaps` item. So each summary under
 `standards/<publisher>/short/` carries the Meta rows an RFC's does. One Meta
@@ -175,6 +178,7 @@ table the roadmap cannot read leaves every spec's RFC gaps unjudged, and the
 diagnostic names the file.
 <!-- source: internal/le/rfc/roadmapcorpus.go -- readRoadmapCorpus -->
 <!-- source: internal/le/rfc/priority_export.go -- LoadRequirementStems -->
+<!-- source: internal/le/rfc/check_publisher.go -- splitPublisherTags -->
 
 The summary of a contract the RFC store holds is `standards/rfc/short/<stem>.md`
 under its own stem, `<owner>-<subject>` such as `onie-nos-interface`, and its

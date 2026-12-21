@@ -5,6 +5,7 @@
 // Detail: check_audit.go -- audit schema, freshness, disclosure, and ratchets
 // Detail: check_extraction.go -- extraction, drain, and generated-page checks
 // Detail: check_compile.go -- tagged-package type checking
+// Detail: check_publisher.go -- tags of contracts kept outside standards/rfc/
 // Detail: discriminate.go -- the recorded proofs this check reads and counts
 //
 // check.go owns the control flow for `le rfc check`. Every leaf computes one
@@ -101,6 +102,11 @@ type CheckReport struct {
 	// the exit code.
 	EvidenceBaseline string `json:"evidence-baseline,omitempty"`
 	Tags             int    `json:"tags,omitempty"`
+	// PublisherTags names the requirements a test tags whose contract is kept
+	// under standards/<publisher>/ and not standards/rfc/. The check judges no
+	// row of such a contract yet, so they count in no figure here, and the
+	// report says so (splitPublisherTags).
+	PublisherTags []string `json:"publisher-tags,omitempty"`
 	// The two gap figures render even at zero, for the reason the
 	// discrimination figures below do: they are published debt. A demonstrated
 	// gap is a `{gap}` row a test asserts through rfcgap.Demonstrate, which goes
@@ -210,6 +216,7 @@ func (r *CheckReport) Text() string {
 			req := &r.PartialScopes[i]
 			tb.Str(req.RID).Str(": ").Str(req.Text).Str("\n  scoped evidence: ").Str(req.Annotation.Reason).Str("; whole requirement remains unproven.\n")
 		}
+		r.writePublisherTags(&tb)
 		r.writeLinuxLimitCandidates(&tb)
 		r.writeEvidenceBaseline(&tb)
 		return tb.String()
@@ -220,6 +227,7 @@ func (r *CheckReport) Text() string {
 	}
 	tb.Str("rfc-requirements OK: ").Int(int64(r.Gated)).Str(" gated MUST-level requirement(s) across ").
 		Int(int64(r.Enrolled)).Str(" enrolled RFC(s); ").Int(int64(r.Tags)).Str(" test tag(s) resolved.\n")
+	r.writePublisherTags(&tb)
 	tb.Str("evidence: ").Str(evidencePhrase(r.Evidence)).Str(" (unit evidence proves the algorithm; only a running non-unit test proves the daemon or a peer).\n")
 	tb.Str("gaps: ").Int(int64(r.GapsDemonstrated)).Str(" demonstrated by a test, ").
 		Int(int64(r.GapsDescribed)).Str(" described by the annotation alone, of ").
@@ -487,7 +495,13 @@ func check(tree string, today time.Time, approvals map[string]string) (CheckRepo
 	}
 	findings = append(findings, inGroup(CheckRequirementLists, notes(declinedErrors))...)
 	findings = append(findings, inGroup(CheckRequirementLists, notes(checkIDAllocation(collected.Requirements, ids, unreadableLevels, retired, levelsKnown)))...)
-	findings = append(findings, inGroup(CheckTestEvidence, evaluate(collected.Requirements, collected.Tags, collected.Enrolled))...)
+	judgedTags, publisherTags, err := splitPublisherTags(tree, collected.Requirements, collected.Tags)
+	if err != nil {
+		var tb textbuf.Buffer
+		findings = append(findings, inGroup(CheckRequirementLists, notes([]string{
+			tb.Str("a test tag names an id standards/rfc/short/ does not list, and the other publishers' summaries could not be read to look for it: ").Err(err).String()}))...)
+	}
+	findings = append(findings, inGroup(CheckTestEvidence, evaluate(collected.Requirements, judgedTags, collected.Enrolled))...)
 	// One reader for every check that holds a row to its RFC text or to what the
 	// shipped ze links: cutting a text into sections and sentences, and listing
 	// the linked packages, are the same answers each time.
@@ -605,7 +619,8 @@ func check(tree string, today time.Time, approvals map[string]string) (CheckRepo
 	}
 	credited := credited(signed, collected.Enrolled)
 	report.Enrolled = len(collected.Enrolled)
-	report.Tags = len(collected.Tags)
+	report.Tags = len(judgedTags)
+	report.PublisherTags = publisherTags
 	report.GapsByStem = gapCounts(collected.Requirements, demonstratedGaps(collected.Requirements, collected.GapTags))
 	for _, count := range report.GapsByStem {
 		report.GapsDemonstrated += count.Demonstrated
@@ -623,7 +638,7 @@ func check(tree string, today time.Time, approvals map[string]string) (CheckRepo
 			report.PartialScopes = append(report.PartialScopes, *req)
 		}
 	}
-	report.Evidence = evidenceCounts(collected.Tags, carriers)
+	report.Evidence = evidenceCounts(judgedTags, carriers)
 	report.Signed = len(credited)
 	report.SignedByRegister = registerCounts(credited)
 	report.Unsigned = len(collected.Enrolled) - len(credited)
