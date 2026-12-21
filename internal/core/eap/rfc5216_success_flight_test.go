@@ -78,6 +78,10 @@ type eapTLSFlight struct {
 	// HandshakeContext succeeded. Its position is observable even when the
 	// peer never receives Finished or the EAP layer sends the wrong final Code.
 	serverFinishedAt int
+
+	// indicationAt indexes the packet in serverSent from which the peer first
+	// decrypted application data. -1 when it decrypted none.
+	indicationAt int
 }
 
 // driveEAPTLSFlight runs the real authenticator Session against the real peer and
@@ -128,7 +132,7 @@ func driveTunedEAPTLSFlight(
 		tune(method.tlsConfig)
 	}
 
-	fl := &eapTLSFlight{sess: sess, successAt: -1, failureAt: -1, serverFinishedAt: -1}
+	fl := &eapTLSFlight{sess: sess, successAt: -1, failureAt: -1, serverFinishedAt: -1, indicationAt: -1}
 	req := sess.Begin()
 
 	for range maxRounds {
@@ -145,6 +149,9 @@ func driveTunedEAPTLSFlight(
 		}
 
 		pres := peer.Process(req)
+		if fl.indicationAt < 0 && peer.indication.Load() != nil {
+			fl.indicationAt = len(fl.serverSent) - 1
+		}
 		if pres.Response != nil {
 			fl.peerSent = append(fl.peerSent, pres.Response)
 		}

@@ -161,10 +161,13 @@ func driveRejectedEAPTLS13(t *testing.T, cfg MethodConfig, peer *PeerSession) (*
 // further EAP-Request: the next and last packet it sends is EAP-Success
 // (step 3).
 //
-// RFC requirement: RFC9190-2.5-2 positive -- no EAP-Request before that one
-// carries an application_data record, so the indication was not sent before the
-// client Finished had been processed. The handshake completing, and the two MSKs
-// agreeing, is what proves the client Finished WAS processed on that round.
+// RFC requirement: RFC9190-2.5-2 positive -- the first EAP-Request from which the
+// peer decrypts application data is the one immediately before EAP-Success, and
+// the authenticator had completed its TLS handshake before it sent that request.
+//
+// The peer's decrypted data is read, not the record content type: a TLS 1.3
+// handshake record is sealed under the same application_data type, so a count of
+// that type cannot tell the server's own flight from an early indication.
 func TestEAPTLS13SendsProtectedSuccessIndication(t *testing.T) {
 	pki := newEAPTLSPKI(t)
 	peer := NewPeerSessionTLS("eap-tls-client", &PeerTLSConfig{
@@ -208,11 +211,16 @@ func TestEAPTLS13SendsProtectedSuccessIndication(t *testing.T) {
 		t.Fatalf("the packet before EAP-Success carries %d application_data records, want 1", n)
 	}
 
-	// RFC9190-2.5-2: nothing earlier carried one.
-	for i := range fl.successAt - 1 {
-		if n := eapTLSAppDataRecords(fl.serverSent[i]); n > 0 {
-			t.Fatalf("server packet %d carries %d application_data record(s) before the client Finished round (%d)", i, n, fl.successAt-1)
-		}
+	// RFC9190-2.5-2: the peer decrypted application data from no earlier packet,
+	// and the authenticator's handshake was complete when it sent this one.
+	if fl.indicationAt != fl.successAt-1 {
+		t.Fatalf("the peer first decrypted application data from server packet %d, want %d, the packet before EAP-Success", fl.indicationAt, fl.successAt-1)
+	}
+	if fl.serverFinishedAt < 0 {
+		t.Fatal("the authenticator never completed its TLS handshake")
+	}
+	if fl.indicationAt < fl.serverFinishedAt {
+		t.Fatalf("server packet %d carried the indication, and the authenticator completed its TLS handshake only before packet %d", fl.indicationAt, fl.serverFinishedAt)
 	}
 
 	// Step 4: the peer answers the indication with the no-data EAP-Response.
@@ -246,11 +254,13 @@ func TestEAPTLS13SendsProtectedSuccessIndication(t *testing.T) {
 // TestEAPTLS13RefusedClientGetsNoSuccessIndication drives a TLS 1.3 exchange the
 // authenticator refuses, and asserts no protected success indication is sent.
 //
-// RFC requirement: RFC9190-2.5-2 negative -- the client's chain does not verify,
-// so the authenticator never successfully processes the client Finished. It
-// sends its fatal TLS alert and reports the failure, and it never sends the
-// encrypted record carrying application data 0x00. A server that sent it anyway
-// would be telling a peer it had just refused that it had succeeded.
+// RFC requirement: RFC9190-2.5-2 negative -- when the client's chain does not
+// verify, the authenticator leaves its handshake-complete flag unset, the flag
+// Process reads before it writes the indication, and the peer decrypts no
+// application data from the EAP-Request that carries the fatal alert.
+//
+// crypto/tls holds the second half by itself: tls.Conn.Write returns the error
+// of the failed handshake, so no break of Ze's code can put the record there.
 //
 // RFC requirement: RFC9190-2.5-1 negative -- the procedure's precondition
 // ("successfully processed the TLS client Finished") does not hold, so the
@@ -282,6 +292,15 @@ func TestEAPTLS13RefusedClientGetsNoSuccessIndication(t *testing.T) {
 	}
 	if method.successIndicated {
 		t.Fatal("the authenticator sent the RFC 9190 Section 2.5 protected success indication to a client it refused")
+	}
+
+	// What the refused peer reads off the wire: the alert, and nothing else.
+	peer.Process(refusal.FinalRequest)
+	if peer.indicationErr.Load() == nil {
+		t.Fatal("the peer did not read the authenticator's fatal TLS alert, so the next check would prove nothing")
+	}
+	if seen := peer.indication.Load(); seen != nil {
+		t.Fatalf("the refused peer decrypted application data % x", *seen)
 	}
 }
 

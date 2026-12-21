@@ -1,0 +1,35 @@
+[
+  {
+    "rid": "RFC3786-6-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/rfc3786_hello_identity_test.go::TestRFC3786LANHelloMatchesContainingLSP",
+    "unit-sha": "07e8d69a464f05db",
+    "claim-sha": "821fde8420b585c2",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/circuit/hello.go::buildLANHello",
+    "producer-sha": "5017032522e2bdb0",
+    "break": "line 199: \"c.systemID\" -\u003e \"types.SystemID(c.snpa)\""
+  },
+  {
+    "rid": "RFC3786-6-1",
+    "polarity": "negative",
+    "unit": "internal/plugins/isis/rfc3786_hello_identity_test.go::TestRFC3786NormalHelloIdentityReload",
+    "unit-sha": "0b79620c1248b20a",
+    "claim-sha": "88e9258e9f055823",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/server.go::reconcile",
+    "producer-sha": "8a80d59335d19636",
+    "break": "line 773: \"identityChanged\" -\u003e \"identityChanged \u0026\u0026 false\""
+  },
+  {
+    "rid": "RFC3786-6-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/rfc3786_hello_identity_test.go::TestRFC3786NormalHelloMatchesContainingLSP",
+    "unit-sha": "7adc3e459c4bfb88",
+    "claim-sha": "911511f8766e1c23",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/circuit/hello.go::buildP2PHello",
+    "producer-sha": "6b62ddd2df68bc5c",
+    "break": "line 217: \"c.systemID\" -\u003e \"types.SystemID(c.snpa)\""
+  }
+]

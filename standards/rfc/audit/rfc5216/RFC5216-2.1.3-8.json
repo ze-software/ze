@@ -2,8 +2,8 @@
   "note": "The first EAP-Success must follow the closing flight and the peer's empty EAP-TLS acknowledgement in the successful exchange. The test identifies the closing flight independently of the success index and checks the next outgoing packet. The untrusted-peer case forbids EAP-Success, exercising RFC 5216 section 2.1.3.",
   "requirement_sha": "c1f354ff6707f33a",
   "tests": {
-    "internal/core/eap/rfc5216_success_flight_test.go::TestRFC5216NoClosingFlightOrSuccessWhenThePeerIsRejected": "0380d2c27bcb6300",
-    "internal/core/eap/rfc5216_success_flight_test.go::TestRFC5216SuccessfulTerminationSendsFlightAckThenSuccess": "0380d2c27bcb6300"
+    "internal/core/eap/rfc5216_success_flight_test.go::TestRFC5216NoClosingFlightOrSuccessWhenThePeerIsRejected": "4e274ae54c4d26ff",
+    "internal/core/eap/rfc5216_success_flight_test.go::TestRFC5216SuccessfulTerminationSendsFlightAckThenSuccess": "4e274ae54c4d26ff"
   },
   "units": {
     "internal/core/eap/rfc5216_success_flight_test.go::TestRFC5216NoClosingFlightOrSuccessWhenThePeerIsRejected": "174ae2e4b4954f1b",

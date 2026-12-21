@@ -1,13 +1,19 @@
 {
-  "note": "Forbidden behaviour: sending IS Hellos (ISH) or IS-IS Hellos with a system-id other than that of the LSP that contains the neighbor. assertNormalHelloIdentity first requires the neighbor in the node's normal LSP, then t.Fatalf when a captured ISH NET system-id or a P2P IIH SystemID differs from lsp.LSPID.SystemID(), and requires both to be seen. TestRFC3786NormalHelloMatchesContainingLSP is the positive; TestRFC3786NormalHelloIdentityReload reloads the NET twice and requires both hellos to follow, so a circuit keeping its old identity goes red. The S' (extended LSP) clause has no producer in Ze (no extended LSP sets), so the normal system-id is the only identity the MUST can require here.",
+  "code": {
+    "internal/plugins/isis/rfc3786_hello_identity_test.go::assertNormalHelloIdentity": "a076dc2505cf9f8c",
+    "internal/plugins/isis/rfc3786_hello_identity_test.go::rfc3786ListsNeighbor": "af4d7d28c63ad174"
+  },
+  "note": "Re-judged 2026-12-21 (independent judge) against RFC 3786 Section 6 in standards/rfc/full/rfc3786.txt: 'an IS MUST use the system-id of the LSP that will include a neighbor, when forming an adjacency with that neighbor.' Each test first requires the neighbor in the production LSP, then compares the System ID on the captured wire with lsp.LSPID.SystemID(), and fails when no such Hello was sent. TestRFC3786NormalHelloMatchesContainingLSP covers the point-to-point circuit (the ISH NET and the P2P IIH against the normal LSP). TestRFC3786LANHelloMatchesContainingLSP, new, covers the broadcast circuit (the LAN IIH against the pseudonode LSP that holds the neighbor). TestRFC3786NormalHelloIdentityReload is the negative: it changes the System ID, then the NET, and requires both Hellos to follow. It now skips the frames a retained circuit captured before the reload, so an old Hello can neither satisfy nor fail it. Recorded breaks: the wrong System ID in buildP2PHello and in buildLANHello, and a reconcile that ignores the identity change. The extended-LSP clause (S') has no producer in Ze, which originates no extended LSP set, so the normal System ID is the only identity the sentence can require. Not driven: a reload on a broadcast circuit, Level 2, and a LAN where another router is DIS; they use the same builders and the same reconcile branch.",
   "requirement_sha": "a47765f0bafdf1b4",
   "tests": {
-    "internal/plugins/isis/rfc3786_hello_identity_test.go::TestRFC3786NormalHelloIdentityReload": "e9feb48870967281",
-    "internal/plugins/isis/rfc3786_hello_identity_test.go::TestRFC3786NormalHelloMatchesContainingLSP": "e9feb48870967281"
+    "internal/plugins/isis/rfc3786_hello_identity_test.go::TestRFC3786LANHelloMatchesContainingLSP": "50019571d1aef140",
+    "internal/plugins/isis/rfc3786_hello_identity_test.go::TestRFC3786NormalHelloIdentityReload": "50019571d1aef140",
+    "internal/plugins/isis/rfc3786_hello_identity_test.go::TestRFC3786NormalHelloMatchesContainingLSP": "50019571d1aef140"
   },
   "units": {
-    "internal/plugins/isis/rfc3786_hello_identity_test.go::TestRFC3786NormalHelloIdentityReload": "6c45437776353261",
-    "internal/plugins/isis/rfc3786_hello_identity_test.go::TestRFC3786NormalHelloMatchesContainingLSP": "84375606523c0c19"
+    "internal/plugins/isis/rfc3786_hello_identity_test.go::TestRFC3786LANHelloMatchesContainingLSP": "0037a93e63e84251",
+    "internal/plugins/isis/rfc3786_hello_identity_test.go::TestRFC3786NormalHelloIdentityReload": "c4da0e6d949c11be",
+    "internal/plugins/isis/rfc3786_hello_identity_test.go::TestRFC3786NormalHelloMatchesContainingLSP": "e52fe00c89684416"
   },
   "verdict": "enforced"
 }
