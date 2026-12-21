@@ -291,7 +291,7 @@ func irrDynamicMember(ctx context.Context, p *sdk.Plugin) error {
 		return err
 	}
 	if err := irrMemberIsFiltered(ctx, p, first, irrListedPrefix, irrMemberSecondPrefix); err != nil {
-		return fmt.Errorf("the member of AS %d: %w", first.asn, err)
+		return fmt.Errorf("the member of AS %d: %w; %s", first.asn, err, irrMemberEvidence(ctx, p))
 	}
 
 	const teardown = "request peer " + addrLoopback + " teardown 4"
@@ -310,7 +310,7 @@ func irrDynamicMember(ctx context.Context, p *sdk.Plugin) error {
 
 	second := irrPolicy{peers: first.peers, asn: irrMemberSecondASN, filter: irrFilterBare, asSet: irrMemberSecondASSet, selectedBy: irrSelectedByASNumber, status: irrPolicyOK}
 	if err := irrMemberIsFiltered(ctx, p, second, irrMemberSecondPrefix, irrListedPrefix); err != nil {
-		return fmt.Errorf("the member of AS %d: %w", second.asn, err)
+		return fmt.Errorf("the member of AS %d: %w; %s", second.asn, err, irrMemberEvidence(ctx, p))
 	}
 	_ = textbuf.New().Str("OK: two members from one address were each judged by the set of their own AS\n").StdErr()
 	return nil
@@ -340,6 +340,24 @@ func irrMemberIsFiltered(ctx context.Context, p *sdk.Plugin, policy irrPolicy, o
 		return nil
 	}
 	return mismatch
+}
+
+// irrMemberEvidence is what ze shows of a member that was not filtered as wanted:
+// its session with its counters, the list the filter has for it, and what the irr
+// plugin fetched. A member with no route reads the same whichever of them is missing.
+func irrMemberEvidence(ctx context.Context, p *sdk.Plugin) string {
+	var evidence textbuf.Buffer
+	for i, command := range []string{cmdShowBGP + " | recursive", cmdShowBGPIRR, "show irr"} {
+		if i > 0 {
+			evidence.Str("; ")
+		}
+		result := command07(ctx, p, command)
+		evidence.Str(command).Str(": status=").Str(result.status).Str(" data=").Str(text07(result.data))
+		if result.err != nil {
+			evidence.Str(" error=").Err(result.err)
+		}
+	}
+	return evidence.String()
 }
 
 // irrReload commits irrNextConfig by SIGHUP and requires the reload to end with
