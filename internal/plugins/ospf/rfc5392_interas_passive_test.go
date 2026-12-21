@@ -35,14 +35,14 @@ func TestRFC5392InterASInterfaceIsPassive(t *testing.T) {
 	// sent over the inter-AS link.
 	// RFC requirement: RFC5392-4-2 negative -- the same interface runs no neighbor FSM, so
 	// no OSPF adjacency is formed over the inter-AS link.
-	ic, active := rfc5392Interfaces(t, `{"enable":true,"inter-as":{"remote-as":"65001","remote-asbr-ipv4":"203.0.113.9"}}`)
+	ic, active := rfc5392Interfaces(t, `{"enabled":true,"inter-as":{"remote-as":"65001","remote-asbr-ipv4":"203.0.113.9"}}`)
 	if !ic.Passive || active {
 		t.Fatalf("an inter-AS TE interface must be passive and not active: passive %v active %v", ic.Passive, active)
 	}
 
 	// Control: intra-AS TE alone does not make an interface passive, so the assertion above
 	// is carried by the inter-as block and not by the TE block or the fixture.
-	ic, active = rfc5392Interfaces(t, `{"enable":true}`)
+	ic, active = rfc5392Interfaces(t, `{"enabled":true}`)
 	if ic.Passive || !active {
 		t.Fatalf("an intra-AS TE interface must stay active: passive %v active %v", ic.Passive, active)
 	}

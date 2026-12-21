@@ -11,6 +11,76 @@ module ze-authz-conf {
         description "Initial revision";
     }
 
+    grouping access-rules {
+        leaf default-action {
+            type enumeration {
+                enum allow { ze:help "Permit a command that no entry of this section matches."; }
+                enum deny { ze:help "Refuse a command that no entry of this section matches."; }
+            }
+            description "Action when no entry of this section matches the command. Ze reads the value allow,
+                and it leaves the section at deny for every other state, the absent leaf included. A
+                user who carries several profiles falls back to the default of the first profile whose
+                section was reached.";
+            ze:help "Action when no entry matches";
+        }
+        list entry {
+            key "number";
+            description "Ordered authorization entry. Ze sorts the entries of the section by number and takes
+                the action of the first one that matches. A command that matches no entry falls to
+                default-action. An entry with an empty match is rejected at commit.";
+            ze:help "Ordered authorization entry";
+
+            leaf number {
+                type uint32;
+                description "Sequence number, and the key of this list. Ze sorts the entries by this number and
+                    evaluates them in that order, so the number decides which entry wins. Write the
+                    numbers with gaps, such as 10 and 20, to leave room for a later entry between
+                    them. Ze refuses two entries of one section with the same number, such as 10
+                    and 010, at commit and at reload.";
+                ze:help "Sequence number that orders this entry in the section.";
+            }
+
+            leaf action {
+                type enumeration {
+                    enum allow { ze:help "Permit the command this entry matches and stop the search."; }
+                    enum deny { ze:help "Refuse the command this entry matches and stop the search."; }
+                }
+                description "Authorization action for a command this entry matches. Ze reads the value allow, and
+                    it leaves the entry at deny for every other state, the absent leaf included. The
+                    first matching entry decides, so a deny stops the search even where a later entry
+                    allows.";
+                ze:help "Authorization action";
+            }
+
+            leaf match {
+                type string;
+                description "Command path prefix, or a regular expression when regex is true. A prefix
+                    comparison ignores case and stops at a word boundary. 'show bgp' therefore matches
+                    'show bgp' and 'show bgp summary', and it does not match 'show bgpx'. Ze refuses
+                    an entry with no match at commit and at reload, and a prefix no command line is
+                    written as: one with a space at either end, two in a row outside quotes, or quotes
+                    around a word that needs none. When it starts on one, a deny entry denies every
+                    command that reaches it, and an allow entry grants nothing. A prefix that names no
+                    command Ze knows, or leaves out a selector that stands between the words of one, is
+                    logged as a warning and kept, because a plugin can register its commands later. The
+                    line holds a mandatory selector in its place, so 'request peer 192.0.2.9 pause'
+                    matches and 'request peer pause' does not.";
+                ze:help "Command path prefix or regex pattern";
+            }
+
+            leaf regex {
+                type boolean;
+                description "If true, match is a regular expression. Ze refuses a pattern that does not
+                    compile at commit and at reload. When it starts on one, a deny entry denies every
+                    command that reaches it, and an allow entry grants nothing. The pattern is not
+                    anchored, so it matches anywhere inside the command text. Write ^ and $ where the
+                    whole command has to match. A regex entry ignores case, as a prefix entry does. A
+                    group such as (?-i:Edge-A) compares its own letters exactly.";
+                ze:help "If true, match is a regular expression";
+            }
+        }
+    }
+
     augment "/sys:system" {
         container authentication {
             description "System authentication settings. The user list under it holds the local accounts, which the local
@@ -118,148 +188,14 @@ module ze-authz-conf {
                     description "Operational command authorization, which is the set of read-only commands. Ze evaluates this section when the dispatcher marks the command read-only, and the edit section for every other command.";
                     ze:help "Operational command authorization (read-only commands)";
 
-                    leaf default-action {
-                        type enumeration {
-                            enum allow { ze:help "Permit a command that no entry of this section matches."; }
-                            enum deny { ze:help "Refuse a command that no entry of this section matches."; }
-                        }
-                        description "Action when no entry of this section matches the command. Ze reads the value allow,
-                            and it leaves the section at deny for every other state, the absent leaf included. A
-                            user who carries several profiles falls back to the default of the first profile whose
-                            section was reached.";
-                        ze:help "Action when no entry matches";
-                    }
-
-                    list entry {
-                        key "number";
-                        description "Ordered authorization entry. Ze sorts the entries of the section by number and takes
-                            the action of the first one that matches. A command that matches no entry falls to
-                            default-action. An entry with an empty match is rejected at commit.";
-                        ze:help "Ordered authorization entry";
-
-                        leaf number {
-                            type uint32;
-                            description "Sequence number, and the key of this list. Ze sorts the entries by this number and
-                                evaluates them in that order, so the number decides which entry wins. Write the
-                                numbers with gaps, such as 10 and 20, to leave room for a later entry between
-                                them. Ze refuses two entries of one section with the same number, such as 10
-                                and 010, at commit and at reload.";
-                            ze:help "Sequence number that orders this entry in the section.";
-                        }
-
-                        leaf action {
-                            type enumeration {
-                                enum allow { ze:help "Permit the command this entry matches and stop the search."; }
-                                enum deny { ze:help "Refuse the command this entry matches and stop the search."; }
-                            }
-                            description "Authorization action for a command this entry matches. Ze reads the value allow, and
-                                it leaves the entry at deny for every other state, the absent leaf included. The
-                                first matching entry decides, so a deny stops the search even where a later entry
-                                allows.";
-                            ze:help "Authorization action";
-                        }
-
-                        leaf match {
-                            type string;
-                            description "Command path prefix, or a regular expression when regex is true. A prefix
-                                comparison ignores case and stops at a word boundary. 'show bgp' therefore matches
-                                'show bgp' and 'show bgp summary', and it does not match 'show bgpx'. Ze refuses
-                                an entry with no match at commit and at reload, and a prefix no command line is
-                                written as: one with a space at either end, two in a row outside quotes, or quotes
-                                around a word that needs none. When it starts on one, a deny entry denies every
-                                command that reaches it, and an allow entry grants nothing. A prefix that names no
-                                command Ze knows, or leaves out a selector that stands between the words of one, is
-                                logged as a warning and kept, because a plugin can register its commands later. The
-                                line holds a mandatory selector in its place, so 'request peer 192.0.2.9 pause'
-                                matches and 'request peer pause' does not.";
-                            ze:help "Command path prefix or regex pattern";
-                        }
-
-                        leaf regex {
-                            type boolean;
-                            description "If true, match is a regular expression. Ze refuses a pattern that does not
-                                compile at commit and at reload. When it starts on one, a deny entry denies every
-                                command that reaches it, and an allow entry grants nothing. The pattern is not
-                                anchored, so it matches anywhere inside the command text. Write ^ and $ where the
-                                whole command has to match. A regex entry ignores case, as a prefix entry does. A
-                                group such as (?-i:Edge-A) compares its own letters exactly.";
-                            ze:help "If true, match is a regular expression";
-                        }
-                    }
+                    uses access-rules;
                 }
 
                 container edit {
                     description "Configuration command authorization, which is the set of commands that change the config. Ze evaluates this section for every command the dispatcher does not mark read-only.";
                     ze:help "Configuration command authorization (write commands)";
 
-                    leaf default-action {
-                        type enumeration {
-                            enum allow { ze:help "Permit a command that no entry of this section matches."; }
-                            enum deny { ze:help "Refuse a command that no entry of this section matches."; }
-                        }
-                        description "Action when no entry of this section matches the command. Ze reads the value allow,
-                            and it leaves the section at deny for every other state, the absent leaf included. A
-                            user who carries several profiles falls back to the default of the first profile whose
-                            section was reached.";
-                        ze:help "Action when no entry matches";
-                    }
-
-                    list entry {
-                        key "number";
-                        description "Ordered authorization entry. Ze sorts the entries of the section by number and takes
-                            the action of the first one that matches. A command that matches no entry falls to
-                            default-action. An entry with an empty match is rejected at commit.";
-                        ze:help "Ordered authorization entry";
-
-                        leaf number {
-                            type uint32;
-                            description "Sequence number, and the key of this list. Ze sorts the entries by this number and
-                                evaluates them in that order, so the number decides which entry wins. Write the
-                                numbers with gaps, such as 10 and 20, to leave room for a later entry between
-                                them. Ze refuses two entries of one section with the same number, such as 10
-                                and 010, at commit and at reload.";
-                            ze:help "Sequence number that orders this entry in the section.";
-                        }
-
-                        leaf action {
-                            type enumeration {
-                                enum allow { ze:help "Permit the command this entry matches and stop the search."; }
-                                enum deny { ze:help "Refuse the command this entry matches and stop the search."; }
-                            }
-                            description "Authorization action for a command this entry matches. Ze reads the value allow, and
-                                it leaves the entry at deny for every other state, the absent leaf included. The
-                                first matching entry decides, so a deny stops the search even where a later entry
-                                allows.";
-                            ze:help "Authorization action";
-                        }
-
-                        leaf match {
-                            type string;
-                            description "Command path prefix, or a regular expression when regex is true. A prefix
-                                comparison ignores case and stops at a word boundary. 'show bgp' therefore matches
-                                'show bgp' and 'show bgp summary', and it does not match 'show bgpx'. Ze refuses
-                                an entry with no match at commit and at reload, and a prefix no command line is
-                                written as: one with a space at either end, two in a row outside quotes, or quotes
-                                around a word that needs none. When it starts on one, a deny entry denies every
-                                command that reaches it, and an allow entry grants nothing. A prefix that names no
-                                command Ze knows, or leaves out a selector that stands between the words of one, is
-                                logged as a warning and kept, because a plugin can register its commands later. The
-                                line holds a mandatory selector in its place, so 'request peer 192.0.2.9 pause'
-                                matches and 'request peer pause' does not.";
-                            ze:help "Command path prefix or regex pattern";
-                        }
-
-                        leaf regex {
-                            type boolean;
-                            description "If true, match is a regular expression. Ze refuses a pattern that does not
-                                compile at commit and at reload. When it starts on one, a deny entry denies every
-                                command that reaches it, and an allow entry grants nothing. The pattern is not
-                                anchored, so it matches anywhere inside the command text. Write ^ and $ where the
-                                whole command has to match. A regex entry ignores case, as a prefix entry does. A
-                                group such as (?-i:Edge-A) compares its own letters exactly.";
-                            ze:help "If true, match is a regular expression";
-                        }
-                    }
+                    uses access-rules;
                 }
             }
 

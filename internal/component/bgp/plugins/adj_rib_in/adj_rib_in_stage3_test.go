@@ -12,6 +12,7 @@ import (
 
 	bgp "github.com/ze-software/ze/internal/component/bgp"
 	ribcmdyang "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/rib/yang"
+	ribyang "github.com/ze-software/ze/internal/component/bgp/plugins/rib/yang"
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/config/yang/compiler"
@@ -68,7 +69,7 @@ func TestAdjRIBInHiddenPlumbingCommandDecls(t *testing.T) {
 func adjRIBInCommandTree(t *testing.T) *command.Node {
 	t.Helper()
 	loader := compiler.NewLoader()
-	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions), "load the embedded modules")
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions, ribyang.ZeRibAPI), "load the embedded modules")
 	require.NoError(t, loader.AddModuleFromText("ze-rib-cmd.yang", ribcmdyang.ZeRibCmd.SourceText()), "load ze-rib-cmd")
 	schema, err := loader.Resolve()
 	require.NoError(t, err, "resolve ze-rib-cmd")

@@ -15,6 +15,13 @@ ospf {
 	router-id 10.0.0.1
 	reference-bandwidth 100000
 	maximum-paths 8
+	timers {
+		spf-delay 10
+		spf-hold 20
+		spf-max-hold 30
+		min-ls-interval 40
+		min-ls-arrival 50
+	}
 	areas {
 		area 0.0.0.0 {
 			area-type normal

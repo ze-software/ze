@@ -33,7 +33,7 @@ const (
 	DefaultReferenceBandwidth = uint32(100000)
 	DefaultMaximumPaths       = uint8(8)
 	// The SPF timer defaults are the SPF computer's own, declared once as durations in
-	// the spf package and expressed here in the milliseconds the `spf-*-ms` leaves use.
+	// the spf package and expressed here in the milliseconds the `spf-*` leaves use.
 	DefaultSPFDelayMS         = uint32(ospfspf.DefaultSPFDelay / time.Millisecond)
 	DefaultSPFHoldMS          = uint32(ospfspf.DefaultSPFHold / time.Millisecond)
 	DefaultSPFMaxHoldMS       = uint32(ospfspf.DefaultSPFMaxHold / time.Millisecond)
@@ -1177,13 +1177,13 @@ func parseGracefulRestart(m map[string]any) gracefulRestartConfig {
 }
 
 // parseFastReroute resolves the RFC 5286 / TI-LFA `fast-reroute` container: an
-// `enable` flag, a `mode` enum (lfa|ti-lfa, default lfa) and a `node-protection`
+// `enabled` flag, a `mode` enum (lfa|ti-lfa, default lfa) and a `node-protection`
 // preference. The mode enumeration is constrained by YANG; an unrecognized token
 // degrades to base lfa.
 func parseFastReroute(m map[string]any) fastRerouteConfig {
 	cfg := fastRerouteConfig{
 		present:        true,
-		Enabled:        configBool(m["enable"], false),
+		Enabled:        configBool(m["enabled"], false),
 		NodeProtection: configBool(m["node-protection"], true),
 	}
 	if configString(m["mode"]) == "ti-lfa" {
@@ -1217,19 +1217,19 @@ func parseRouterInformation(m map[string]any) routerInformationConfig {
 
 func parseTimers(m map[string]any) timerConfig {
 	t := defaultOSPFConfig().Timers
-	if v, ok := configUint32(m["spf-delay-ms"]); ok {
+	if v, ok := configUint32(m["spf-delay"]); ok {
 		t.SPFDelayMS = v
 	}
-	if v, ok := configUint32(m["spf-hold-ms"]); ok {
+	if v, ok := configUint32(m["spf-hold"]); ok {
 		t.SPFHoldMS = v
 	}
-	if v, ok := configUint32(m["spf-max-hold-ms"]); ok {
+	if v, ok := configUint32(m["spf-max-hold"]); ok {
 		t.SPFMaxHoldMS = v
 	}
-	if v, ok := configUint32(m["min-ls-interval-ms"]); ok {
+	if v, ok := configUint32(m["min-ls-interval"]); ok {
 		t.MinLSIntervalMS = v
 	}
-	if v, ok := configUint32(m["min-ls-arrival-ms"]); ok {
+	if v, ok := configUint32(m["min-ls-arrival"]); ok {
 		t.MinLSArrivalMS = v
 	}
 	return t
@@ -1468,7 +1468,7 @@ func parseInterface(entry listEntry) (interfaceConfig, error) {
 	}
 	// RFC 5443 / RFC 6138 LDP-IGP synchronization (per-interface, local mechanism).
 	if ls, ok := m["ldp-sync"].(map[string]any); ok {
-		ic.LDPSyncEnabled = configBool(ls["enable"], false)
+		ic.LDPSyncEnabled = configBool(ls["enabled"], false)
 		if v, ok := configNumber(ls["holddown"]); ok {
 			// holddown is a 16-bit seconds field (YANG range 0..65535); reject an
 			// out-of-range value rather than silently truncating via uint16.

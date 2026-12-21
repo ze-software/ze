@@ -49,13 +49,7 @@ module ze-bmp-conf {
                              receiver has no default endpoint.";
                 ze:help "BMP receiver listen endpoints";
 
-                leaf name {
-                    type string;
-                    description "The name is the list key alone. Ze binds the ip and the port of
-                                 each entry and reads no name, so the name only keeps two
-                                 entries of the list apart.";
-                    ze:help "Listener instance name";
-                }
+                uses zt:listener-name;
 
                 uses zt:listener {
                     refine ip {
@@ -130,14 +124,7 @@ module ze-bmp-conf {
                         ze:help "Collector instance name";
                     }
 
-                    leaf address {
-                        type zt:ip-address;
-                        mandatory true;
-                        description "The leaf is mandatory, because a collector with no address has nothing to dial.
-                            The address is part of the session identity. A reload that changes it ends the session
-                            with a Termination message, then opens a new one.";
-                        ze:help "Collector IP address";
-                    }
+                    uses zt:collector-address;
 
                     leaf port {
                         type zt:port;
@@ -148,13 +135,7 @@ module ze-bmp-conf {
                         ze:help "Collector TCP port";
                     }
 
-                    leaf source-address {
-                        type zt:ip-address;
-                        description "Ze binds the address on the outbound connection. When the leaf is absent, the kernel
-                            picks the source address of the route to the collector. The address is part of the
-                            session identity, so a reload that changes it opens a new session.";
-                        ze:help "Source IP address for outbound BMP connections";
-                    }
+                    uses zt:collector-source-address;
                 }
 
                 leaf route-monitoring-policy {

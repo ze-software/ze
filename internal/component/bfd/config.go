@@ -208,17 +208,17 @@ func parseProfile(name string, fields map[string]any) (profileConfig, error) {
 		}
 		p.detectMult = uint8(n)
 	}
-	if v, ok := fields["desired-min-tx-us"].(string); ok && v != "" {
+	if v, ok := fields["desired-min-tx"].(string); ok && v != "" {
 		n, err := strconv.ParseUint(v, 10, 32)
 		if err != nil {
-			return profileConfig{}, fmt.Errorf("bfd: profile %q: desired-min-tx-us %q: %w", name, v, err)
+			return profileConfig{}, fmt.Errorf("bfd: profile %q: desired-min-tx %q: %w", name, v, err)
 		}
 		p.desiredMinTxUs = uint32(n)
 	}
-	if v, ok := fields["required-min-rx-us"].(string); ok && v != "" {
+	if v, ok := fields["required-min-rx"].(string); ok && v != "" {
 		n, err := strconv.ParseUint(v, 10, 32)
 		if err != nil {
-			return profileConfig{}, fmt.Errorf("bfd: profile %q: required-min-rx-us %q: %w", name, v, err)
+			return profileConfig{}, fmt.Errorf("bfd: profile %q: required-min-rx %q: %w", name, v, err)
 		}
 		p.requiredMinRxUs = uint32(n)
 	}
@@ -250,13 +250,13 @@ func parseProfile(name string, fields map[string]any) (profileConfig, error) {
 // echo-rx at zero.
 func parseEchoConfig(profileName string, fields map[string]any) (*echoConfig, error) {
 	ec := &echoConfig{desiredMinEchoTxUs: 50_000}
-	if v, ok := fields["desired-min-echo-tx-us"].(string); ok && v != "" {
+	if v, ok := fields["desired-min-echo-tx"].(string); ok && v != "" {
 		n, err := strconv.ParseUint(v, 10, 32)
 		if err != nil {
-			return nil, fmt.Errorf("bfd: profile %q: echo desired-min-echo-tx-us %q: %w", profileName, v, err)
+			return nil, fmt.Errorf("bfd: profile %q: echo desired-min-echo-tx %q: %w", profileName, v, err)
 		}
 		if n == 0 {
-			return nil, fmt.Errorf("bfd: profile %q: echo desired-min-echo-tx-us must be > 0", profileName)
+			return nil, fmt.Errorf("bfd: profile %q: echo desired-min-echo-tx must be > 0", profileName)
 		}
 		ec.desiredMinEchoTxUs = uint32(n)
 	}

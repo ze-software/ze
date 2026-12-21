@@ -12,6 +12,20 @@ module ze-flowspec-conf {
         description "Store each FlowSpec field separately and preserve compact route input.";
     }
 
+    typedef ipv6-prefix-offset {
+        type string {
+            pattern '[0-9A-Fa-f:.]+/[0-9]+(/[0-9]+)?';
+        }
+        description "An IPv6 prefix with an optional bit offset.";
+    }
+
+    typedef match-term {
+        type string {
+            pattern '[^\s\[\]]+';
+        }
+        description "One term in an ordered FlowSpec match expression.";
+    }
+
     grouping route {
         container flowspec {
             presence "Include this FlowSpec route.";
@@ -29,9 +43,7 @@ module ze-flowspec-conf {
                 ze:help "Destination IPv4 prefix";
             }
             leaf destination-ipv6 {
-                type string {
-                    pattern '[0-9A-Fa-f:.]+/[0-9]+(/[0-9]+)?';
-                }
+                type ipv6-prefix-offset;
                 description "Match this IPv6 destination prefix, optionally starting at a bit offset.";
                 ze:help "Destination IPv6 prefix";
             }
@@ -41,124 +53,96 @@ module ze-flowspec-conf {
                 ze:help "Source IPv4 prefix";
             }
             leaf source-ipv6 {
-                type string {
-                    pattern '[0-9A-Fa-f:.]+/[0-9]+(/[0-9]+)?';
-                }
+                type ipv6-prefix-offset;
                 description "Match this IPv6 source prefix, optionally starting at a bit offset.";
                 ze:help "Source IPv6 prefix";
             }
             leaf-list protocol {
-                type string {
-                    pattern '[^\s\[\]]+';
-                }
+                type match-term;
                 ordered-by user;
                 ze:ordered;
                 description "Test the IPv4 protocol number against one term or a bracketed sequence of terms in the order written.";
                 ze:help "Match the IPv4 protocol number";
             }
             leaf-list next-header {
-                type string {
-                    pattern '[^\s\[\]]+';
-                }
+                type match-term;
                 ordered-by user;
                 ze:ordered;
                 description "Test the IPv6 next header value against one term or a bracketed sequence of terms in the order written.";
                 ze:help "Match the IPv6 next header value";
             }
             leaf-list port {
-                type string {
-                    pattern '[^\s\[\]]+';
-                }
+                type match-term;
                 ordered-by user;
                 ze:ordered;
                 description "Test either transport port against one term or a bracketed sequence of terms in the order written.";
                 ze:help "Match either transport port";
             }
             leaf-list destination-port {
-                type string {
-                    pattern '[^\s\[\]]+';
-                }
+                type match-term;
                 ordered-by user;
                 ze:ordered;
                 description "Test the destination transport port against one term or a bracketed sequence of terms in the order written.";
                 ze:help "Match the destination transport port";
             }
             leaf-list source-port {
-                type string {
-                    pattern '[^\s\[\]]+';
-                }
+                type match-term;
                 ordered-by user;
                 ze:ordered;
                 description "Test the source transport port against one term or a bracketed sequence of terms in the order written.";
                 ze:help "Match the source transport port";
             }
             leaf-list icmp-type {
-                type string {
-                    pattern '[^\s\[\]]+';
-                }
+                type match-term;
                 ordered-by user;
                 ze:ordered;
                 description "Test the ICMP message type against one term or a bracketed sequence of terms in the order written.";
                 ze:help "Match the ICMP message type";
             }
             leaf-list icmp-code {
-                type string {
-                    pattern '[^\s\[\]]+';
-                }
+                type match-term;
                 ordered-by user;
                 ze:ordered;
                 description "Test the ICMP message code against one term or a bracketed sequence of terms in the order written.";
                 ze:help "Match the ICMP message code";
             }
             leaf-list tcp-flags {
-                type string {
-                    pattern '[^\s\[\]]+';
-                }
+                type match-term;
                 ordered-by user;
                 ze:ordered;
                 description "Test the TCP flags against one term or a bracketed sequence of terms in the order written.";
                 ze:help "Match the TCP flags";
             }
             leaf-list packet-length {
-                type string {
-                    pattern '[^\s\[\]]+';
-                }
+                type match-term;
                 ordered-by user;
                 ze:ordered;
                 description "Test the packet length in octets against one term or a bracketed sequence of terms in the order written.";
                 ze:help "Match the packet length in octets";
             }
             leaf-list dscp {
-                type string {
-                    pattern '[^\s\[\]]+';
-                }
+                type match-term;
                 ordered-by user;
                 ze:ordered;
                 description "Test the differentiated services code point against one term or a bracketed sequence of terms in the order written.";
                 ze:help "Match the differentiated services code point";
             }
             leaf-list traffic-class {
-                type string {
-                    pattern '[^\s\[\]]+';
-                }
+                type match-term;
                 ordered-by user;
                 ze:ordered;
                 description "Test the traffic class against one term or a bracketed sequence of terms in the order written.";
                 ze:help "Match the traffic class";
             }
             leaf-list fragment {
-                type string {
-                    pattern '[^\s\[\]]+';
-                }
+                type match-term;
                 ordered-by user;
                 ze:ordered;
                 description "Test the packet fragmentation flags against one term or a bracketed sequence of terms in the order written.";
                 ze:help "Match the packet fragmentation flags";
             }
             leaf-list flow-label {
-                type string {
-                    pattern '[^\s\[\]]+';
-                }
+                type match-term;
                 ordered-by user;
                 ze:ordered;
                 description "Test the IPv6 flow label against one term or a bracketed sequence of terms in the order written.";

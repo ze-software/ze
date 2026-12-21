@@ -264,6 +264,36 @@ func TestPeerCmdModule(t *testing.T) {
 		GetCommandExtension(peer.Child("plugin").Child("session").Child("ready")))
 }
 
+// VALIDATES: The RPC and command trees expose the same notification inputs.
+// PREVENTS: Clients enforcing the generic argument length on notification data.
+func TestPeerNotificationInputLengths(t *testing.T) {
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
+	loadCmdModule(t, loader, "../../../component/bgp/yang/ze-bgp-api.yang")
+	loadCmdModule(t, loader, cmdPluginBase+"cmd/peer/yang/ze-peer-cmd.yang")
+	schema, err := loader.Resolve()
+	require.NoError(t, err)
+	api := schema.ModuleRoot("ze-bgp-api").Module()
+	peer := schema.ModuleRoot("ze-peer-cmd").Module().Root("request").Child("peer")
+	for _, tc := range []struct {
+		action, leaf string
+		limit        uint64
+	}{
+		{"teardown", "message", 4075},
+		{"disable", "message", 4075},
+		{"notify", "text", 4075},
+		{"notify", "hex", 8150},
+	} {
+		input := api.Root("peer-" + tc.action).Child("input")
+		for _, parent := range []*model.Node{input, peer.Child(tc.action)} {
+			leaf := parent.Child(tc.leaf)
+			require.NotNil(t, leaf, "%s %s", tc.action, tc.leaf)
+			require.NotNil(t, leaf.Type)
+			assert.Equal(t, []model.Interval{{Max: model.Number{Magnitude: tc.limit}}}, leaf.Type.Lengths)
+		}
+	}
+}
+
 // TestRibCmdModule verifies ze-rib-cmd.yang (RIB operations from cmd/rib plugin).
 //
 // VALIDATES: RIB command YANG module loads with correct hierarchy and WireMethod refs.
@@ -272,6 +302,7 @@ func TestRibCmdModule(t *testing.T) {
 	loader := newFixtureCompiler()
 	err := loader.AddCoreSources()
 	require.NoError(t, err)
+	loadCmdModule(t, loader, cmdPluginBase+"rib/yang/ze-rib-api.yang")
 	loadCmdModule(t, loader, cmdPluginBase+"cmd/rib/yang/ze-rib-cmd.yang")
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
@@ -315,6 +346,52 @@ func TestRibCmdModule(t *testing.T) {
 	require.NotNil(t, queryRoutes, "bgp-rib's hidden query command has its node")
 	assert.Equal(t, "ze-bgp:rib-query-routes", GetCommandExtension(queryRoutes))
 	assert.Equal(t, yangBooleanTrue, extensionArgument(queryRoutes.Extensions, "hidden"))
+}
+
+// VALIDATES: RIB clear and route mutation RPCs take the command's inputs in order.
+// PREVENTS: A clear without a selector, a family on clear-in or a lost interface zone.
+func TestRIBRPCInputsMatchCommands(t *testing.T) {
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
+	loadCmdModule(t, loader, cmdPluginBase+"rib/yang/ze-rib-api.yang")
+	loadCmdModule(t, loader, cmdPluginBase+"cmd/rib/yang/ze-rib-cmd.yang")
+	schema, err := loader.Resolve()
+	require.NoError(t, err)
+	api := schema.ModuleRoot("ze-rib-api").Module()
+	cmd := schema.ModuleRoot("ze-rib-cmd").Module()
+	clearRIB := cmd.Root("clear").Child("bgp").Child("rib")
+	request := cmd.Root("request").Child("bgp").Child("rib")
+	for name, node := range map[string]*model.Node{
+		"clear-in":  clearRIB.Child("in"),
+		"clear-out": clearRIB.Child("out"),
+		"inject":    request.Child("inject"),
+		"withdraw":  request.Child("withdraw").Child("peer"),
+	} {
+		input := api.Root(name).Child("input")
+		require.NotNil(t, input, name)
+		require.NotNil(t, node, name)
+		require.NotEmpty(t, node.Children, name)
+		require.Len(t, input.Children, len(node.Children), name)
+		for i, arg := range node.Children {
+			leaf := input.Children[i]
+			assert.Equal(t, arg.Name, leaf.Name, name)
+			assert.Equal(t, arg.Mandatory, leaf.Mandatory, name)
+			// Pattern indices belong to each module's own table. Compare
+			// the shared declaration and its resolved base and typedefs.
+			assert.Equal(t, arg.Origin, leaf.Origin, name)
+			require.NotNil(t, arg.Type)
+			require.NotNil(t, leaf.Type)
+			assert.Equal(t, arg.Type.Kind, leaf.Type.Kind, name)
+			assert.Equal(t, arg.Type.TypedefChain, leaf.Type.TypedefChain, name)
+		}
+	}
+	for _, name := range []string{"clear-in", "clear-out"} {
+		selector := api.Root(name).Child("input").Child("selector")
+		require.NotNil(t, selector, name)
+		assert.Equal(t, model.True, selector.Mandatory)
+	}
+	assert.Nil(t, api.Root("clear-in").Child("input").Child("family"))
+	require.NotNil(t, api.Root("clear-out").Child("input").Child("family"))
 }
 
 // TestRefreshCmdModule verifies ze-refresh-cmd.yang (route refresh from route_refresh plugin).
@@ -676,6 +753,7 @@ func TestBuildCommandTreeCommandNodes(t *testing.T) {
 	loader := newFixtureCompiler()
 	err := loader.AddCoreSources()
 	require.NoError(t, err)
+	loadCmdModule(t, loader, cmdPluginBase+"rib/yang/ze-rib-api.yang")
 	loadCmdModule(t, loader, cmdPluginBase+"cmd/rib/yang/ze-rib-cmd.yang")
 	// show rib is declared by the system RIB; BGP's table is its bgp provider.
 	loadCmdModule(t, loader, "../../../component/sysrib/yang/ze-sysrib-cmd.yang")
@@ -1705,6 +1783,62 @@ func TestArgDefsAreDeterministic(t *testing.T) {
 			continue
 		}
 		assert.Equal(t, first, names, "run %d produced a different order", run)
+	}
+}
+
+// VALIDATES: Nested imports put arguments and modifiers at the uses statement.
+// PREVENTS: Positional arguments moving behind a direct leaf and modifiers
+// sorting by name with another module's augments.
+func TestCommandOrderAcrossNestedUses(t *testing.T) {
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
+	require.NoError(t, loader.AddModuleFromText("test-input.yang", `
+module test-input {
+    namespace "urn:test:input";
+    prefix ti;
+    import ze-extensions { prefix ze; }
+    grouping identity {
+        leaf peer { type string; mandatory true; }
+        leaf family { type string; mandatory true; }
+    }
+    grouping route {
+        uses identity;
+        leaf prefix { type string; mandatory true; }
+        container tag { config false; ze:modifier "once"; }
+        container for { config false; ze:modifier "once"; }
+    }
+}`))
+	require.NoError(t, loader.AddModuleFromText("test-route-cmd.yang", `
+module test-route-cmd {
+    namespace "urn:test:route:cmd";
+    prefix tr;
+    import ze-extensions { prefix ze; }
+    import test-input { prefix ti; }
+    container send {
+        config false;
+        ze:command "ze-test:send";
+        uses ti:route;
+        leaf message { type string; ze:rest-of-line; }
+    }
+}`))
+	require.NoError(t, loader.AddModuleFromText("test-match-cmd.yang", `
+module test-match-cmd {
+    namespace "urn:test:match:cmd";
+    prefix tm;
+    import ze-extensions { prefix ze; }
+    import test-route-cmd { prefix tr; }
+    augment "/tr:send" {
+        container match { config false; ze:modifier "repeat"; }
+    }
+}`))
+	schema, err := loader.Resolve()
+	require.NoError(t, err)
+	send := BuildCommandTree(schema).Children["send"]
+	require.NotNil(t, send)
+	assert.Equal(t, []string{"peer", "family", "prefix", "message"}, argDefNames(send.ArgDefs))
+	for name, order := range map[string]int{"tag": 1, "for": 2, "match": 0} {
+		require.NotNil(t, send.Children[name], name)
+		assert.Equal(t, order, send.Children[name].ModifierOrder, name)
 	}
 }
 

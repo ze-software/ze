@@ -52,7 +52,7 @@ module ze-tacacs-conf {
                 }
 
                 leaf port {
-                    type uint16;
+                    type zt:port;
                     default 49;
                     description "Port 49 is the port IANA assigns to TACACS+, and
                                  RFC 8907 Section 3.4 names it. Ze opens one TCP

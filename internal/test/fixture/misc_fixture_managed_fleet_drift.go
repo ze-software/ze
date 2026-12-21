@@ -249,7 +249,7 @@ func fleetDriftFullOnlyConfig(s *fleetHoldScenario, routerID string) string {
 	var b textbuf.Buffer
 	b.Str(strings.ReplaceAll(s.deviceListener, "    ", "\t"))
 	b.Str("bus {\n\thub {\n")
-	b.Str("\t\tclient ").Str(caTrustClientName).Str(" { host 127.0.0.1; port ").Str(s.managedPort).
+	b.Str("\t\tclient ").Str(caTrustClientName).Str(" { address 127.0.0.1; port ").Str(s.managedPort).
 		Str("; secret \"").Str(caTrustClientSecret).Str("\"; }\n")
 	b.Str("\t}\n}\n")
 	b.Str("bgp {\n\trouter-id ").Str(routerID).Str("\n\tsession { asn { local 65000; } }\n}\n")

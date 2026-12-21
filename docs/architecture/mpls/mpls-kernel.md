@@ -529,7 +529,7 @@ is the vpp component's own report.
 <!-- source: internal/core/mplsfib/refusal.go -- Refusals, Findings -->
 <!-- source: internal/core/mplsfib/doctor.go -- CodeDoctorNoWriter -->
 
-`mpls { enable true; }` under `backend vpp` reaches VPP through the iface
+`mpls { enabled true; }` under `backend vpp` reaches VPP through the iface
 backend's whole-set `ReplaceMPLSInput`: the VPP backend creates table 0, reads
 the enabled set back with `MplsInterfaceDump`, enables only what VPP does not
 already report, and disables once an interface the set no longer names. The
@@ -579,7 +579,7 @@ read its table.
 <!-- source: internal/component/mpls/forwarding_other.go -- the non-Linux refusal -->
 <!-- source: internal/plugins/fib/vpp/mplsforwarding.go -- readMPLSForwarding, dumpLabelForwarding, dumpPushForwarding -->
 
-Per-interface MPLS input is enabled through the iface YANG (`mpls { enable }`,
+Per-interface MPLS input is enabled through the iface YANG (`mpls { enabled }`,
 which sets `net.mpls.conf.<iface>.input`), not through a standalone MPLS module.
 The global label-space size is `net.mpls.platform_labels`.
 

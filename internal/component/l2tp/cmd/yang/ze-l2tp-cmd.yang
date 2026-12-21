@@ -49,24 +49,32 @@ module ze-l2tp-cmd {
         description "Initial revision (spec-l2tp-7-subsystem).";
     }
 
+    typedef tunnel-id-text {
+        type string {
+            pattern '0*([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])' {
+                error-message "tunnel-id is a decimal number from 1 to 65535: RFC 2661 reserves 0, which is never assigned. Give the local-tid of a row show l2tp tunnel lists.";
+            }
+        }
+    }
+
     grouping session-read-cli-qualifiers {
         description "CLI string qualifiers for selecting one original session without numeric-identifier ambiguity.";
         leaf tunnel-id {
-            type string;
+            type tunnel-id-text;
             ze:keyword-only;
             description "Restrict selection to the local tunnel carrying the original session.
 A session ID shared by several tunnels requires this qualifier.";
             ze:help "Original local tunnel ID.";
         }
         leaf listener {
-            type string { length "1..253"; }
+            type l2tpapi:listener-name;
             ze:keyword-only;
             description "Configured listener name or bound IP:port from the listener inventory.
 Equal session and tunnel IDs on different listeners require this qualifier.";
             ze:help "Configured listener name or bound IP:port.";
         }
         leaf expected-id {
-            type string { length "37"; pattern 'l2tp-[0-9a-f]{32}'; }
+            type l2tpapi:session-reference;
             ze:keyword-only;
             description "Require the displayed immutable original reference. An ended
 original refuses instead of selecting a replacement with the same numeric IDs.";
@@ -79,7 +87,7 @@ original refuses instead of selecting a replacement with the same numeric IDs.";
 (disconnect-audit in ze-l2tp-api), as the operator types it. The reason is free
 text and takes the rest of the line, so it is declared last.";
         leaf actor {
-            type string { length "1..256"; }
+            type l2tpapi:audit-text;
             ze:keyword-only;
             description "The actor label recorded with the disconnect request. Authorization
 continues to use the authenticated caller.";
@@ -92,7 +100,7 @@ continues to use the authenticated caller.";
             ze:help "RADIUS Disconnect-Cause audit value.";
         }
         leaf reason {
-            type string;
+            type l2tpapi:audit-text;
             ze:keyword-only;
             ze:rest-of-line;
             description "The free-text disconnect reason. The handler reads it up to the next
@@ -309,11 +317,7 @@ tunnel is disconnected. Pass the local tunnel ID: clear l2tp tunnel id
                         // 5.3: "The value of 0 for Session ID and Tunnel ID is
                         // special and MUST NOT be used as an Assigned Session ID or
                         // Assigned Tunnel ID."
-                        type string {
-                            pattern '0*([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])' {
-                                error-message "tunnel-id is a decimal number from 1 to 65535: RFC 2661 reserves 0, which is never assigned. Give the local-tid of a row show l2tp tunnel lists.";
-                            }
-                        }
+                        type tunnel-id-text;
                         mandatory true;
                         description "The ID Ze assigned to the tunnel, the local-tid of a tunnels row. Zero
 is refused because RFC 2661 reserves it.";

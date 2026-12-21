@@ -128,9 +128,7 @@ module ze-sr-policy-conf {
                         description "Each hop uses an MPLS label or an IPv6 segment identifier.";
                         ze:help "Forwarding identifier for this hop";
                         leaf mpls {
-                            type uint32 {
-                                range "0..1048575";
-                            }
+                            type zt:mpls-label;
                             description "Forward using the MPLS label of this segment.";
                             ze:help "Type A segment label";
                         }

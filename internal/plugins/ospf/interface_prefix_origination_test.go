@@ -303,7 +303,7 @@ func TestInterfaceInventoryFailurePreservesAreaSelfLSAs(t *testing.T) {
 		t.Fatal("prefix origination backend was not loaded")
 	}
 	synctest.Test(t, func(t *testing.T) {
-		cfg, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval-ms":"1"},"areas":{"area":{"0":{"area-id":"0"},"1":{"area-id":"1"}}},"interfaces":{"interface":{"lan0":{"area":"0","passive":"true","cost":"17"},"lo":{"area":"1","passive":"true","cost":"17"}}}}}`), nil)
+		cfg, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval":"1"},"areas":{"area":{"0":{"area-id":"0"},"1":{"area-id":"1"}}},"interfaces":{"interface":{"lan0":{"area":"0","passive":"true","cost":"17"},"lo":{"area":"1","passive":"true","cost":"17"}}}}}`), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -412,7 +412,7 @@ func TestInterfaceInventoryPartialReadKeepsNetworkMask(t *testing.T) {
 		t.Fatal("prefix origination backend was not loaded")
 	}
 	synctest.Test(t, func(t *testing.T) {
-		cfg, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval-ms":"1"},"areas":{"area":{"0":{"area-id":"0"}}},"interfaces":{"interface":{"lan0":{"area":"0","network-type":"broadcast","cost":"17"}}}}}`), nil)
+		cfg, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval":"1"},"areas":{"area":{"0":{"area-id":"0"}}},"interfaces":{"interface":{"lan0":{"area":"0","network-type":"broadcast","cost":"17"}}}}}`), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

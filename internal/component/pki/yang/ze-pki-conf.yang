@@ -3,6 +3,7 @@ module ze-pki-conf {
     prefix pki;
 
     import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
 
     description "PKI certificate store configuration for Ze.
                  Holds CA certificates and device certificates with
@@ -79,7 +80,7 @@ module ze-pki-conf {
             ze:help "Trusted CA certificate.";
 
             leaf name {
-                type string;
+                type zt:pki-name;
                 description "The name is the list key, so one name holds one CA entry. Another block names this entry to
                     reach the trust anchor: an ipsec peer names it in ca-certificate, and a managed-client block
                     names it in ca. Ze takes letters, digits, dash, underscore and dot, up to 255 characters, and
@@ -131,7 +132,7 @@ module ze-pki-conf {
                      intermediate certificates.";
 
             leaf name {
-                type string;
+                type zt:pki-name;
                 description "The name is the list key, so one name holds one certificate entry. Another block names this
                     entry to present it: an ipsec peer in certificate, and a managed-client listener in certificate.
                     'show pki certificate pem | limit name <name>' prints the entry under this name. Ze takes letters,

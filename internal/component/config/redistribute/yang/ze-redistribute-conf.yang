@@ -3,6 +3,7 @@ module ze-redistribute-conf {
     prefix redist;
 
     import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
 
     description "Route redistribution between protocols.
                  Protocols augment this container with their source types.
@@ -40,7 +41,9 @@ load, validate and commit.";
 
             list import {
                 key "source";
-                description "With no filters and no final, Ze imports every route of the source.";
+                description "With no filters and no final, Ze imports every route of the source.
+                             Ze refuses filters that have no route evaluator or that read a field
+                             a redistributed route does not carry.";
                 ze:help "Import routes from a source into this destination.";
 
                 leaf source {
@@ -50,22 +53,10 @@ load, validate and commit.";
                     ze:help "Name of the route source this rule imports from.";
                 }
 
-                leaf-list filters {
-                    type string { length "1..max"; }
-                    ordered-by user;
-                    description "Run these filter instances, defined under the top-level policy root, in
-order. Each one passes the route on, with what it sets, accepts, or denies it. A filter of a type with no route
-evaluator, or one reading a field a redistributed route does not carry, is refused. Select a family or a
-tag with a statement: statement V4 { rule v4 { when { family [ ipv4/unicast ]; } action accept; } default deny; }.";
-                    ze:help "Ordered filter instance references";
-                    ze:reference "policy-filter";
-                }
+                uses zt:filter-references;
 
                 leaf final {
-                    type enumeration {
-                        enum accept { ze:help "Import a route that passes every filter"; }
-                        enum deny { ze:help "Do not import a route that passes every filter"; }
-                    }
+                    type zt:filter-decision;
                     description "The decision after every filter passes. An import with filters must set it.
 An import with neither filters nor final imports every route from the source.";
                     ze:help "Decision after every filter passes";

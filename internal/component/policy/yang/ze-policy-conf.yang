@@ -88,9 +88,7 @@ module ze-policy-conf {
 
     typedef mac-member {
         type union {
-            type string {
-                pattern '[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}';
-            }
+            type zt:mac-address;
             type member-token;
         }
         ze:reference "policy-mac-group";
@@ -116,6 +114,18 @@ module ze-policy-conf {
         }
     }
 
+    grouping filter-chain {
+        description "An ordered filter chain and its required final decision.";
+        uses zt:filter-references;
+        leaf final {
+            type zt:filter-decision;
+            mandatory true;
+            description "Set final accept or final deny even when the chain has no filters.
+                         A rule that says continue leaves the decision to the rest of the chain.";
+            ze:help "Decision after every filter passes";
+        }
+    }
+
     grouping rib-import-chain {
         description "The import chain into the Loc-RIB, shared by every filter container that holds one.";
         container import {
@@ -124,23 +134,7 @@ module ze-policy-conf {
                          so relaxing the chain re-admits it without the protocol sending it again. The
                          source's chain runs first, then the rib chain.";
             ze:help "Import policy into the Loc-RIB";
-            leaf-list filters {
-                type string { length "1..max"; }
-                ordered-by user;
-                description "Run these filter instances in order. Each one passes the route on or
-                             rejects it; a filter type with no Loc-RIB route evaluator is refused.";
-                ze:help "Ordered filter instance references";
-                ze:reference "policy-filter";
-            }
-            leaf final {
-                type enumeration {
-                    enum accept { ze:help "Accept a route that passes every filter"; }
-                    enum deny { ze:help "Deny a route that passes every filter"; }
-                }
-                mandatory true;
-                description "Every present import policy must set final accept or final deny, even with no filters.";
-                ze:help "Decision after every filter passes";
-            }
+            uses filter-chain;
         }
     }
 
@@ -171,24 +165,7 @@ module ze-policy-conf {
                              enters the IGP database. A rejected route is not advertised; the sets of an
                              accepting chain (the metric, and on ospf the metric type and tag) shape what is.";
                 ze:help "Export policy over redistributed routes";
-                leaf-list filters {
-                    type string { length "1..max"; }
-                    ordered-by user;
-                    description "Run these filter instances in order. Each one passes the route on or
-                                 rejects it; a filter type with no route evaluator is refused.";
-                    ze:help "Ordered filter instance references";
-                    ze:reference "policy-filter";
-                }
-                leaf final {
-                    type enumeration {
-                        enum accept { ze:help "Advertise a route that passes every filter"; }
-                        enum deny { ze:help "Do not advertise a route that passes every filter"; }
-                    }
-                    mandatory true;
-                    description "Every present export policy must set final accept or final deny, even with no
-                                 filters. A rule's continue only passes the route on, so final decides.";
-                    ze:help "Decision after every filter passes";
-                }
+                uses filter-chain;
             }
         }
     }

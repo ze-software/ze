@@ -49,10 +49,7 @@ module ze-firewall-irr {
                 }
 
                 leaf source-as-set {
-                    type string {
-                        length "1..255";
-                        pattern '[A-Za-z0-9:._-]+';
-                    }
+                    type zt:irr-as-set;
                     mandatory true;
                     description "The prefixes the IRR resolves for this AS-SET form the
                                  allowed source-address set of the interface. The match
@@ -79,10 +76,7 @@ module ze-firewall-irr {
         }
 
         leaf source-as-set {
-            type string {
-                length "1..255";
-                pattern '[A-Za-z0-9:._-]+';
-            }
+            type zt:irr-as-set;
             description "The match needs a prefix list the irr plugin stored, so run
                          'update irr as-set <name>' first. A config commit is refused
                          when nothing is stored.";
@@ -102,10 +96,7 @@ module ze-firewall-irr {
         }
 
         leaf destination-as-set {
-            type string {
-                length "1..255";
-                pattern '[A-Za-z0-9:._-]+';
-            }
+            type zt:irr-as-set;
             description "The stored-list rule is the one source-as-set states. The
                          match needs a prefix list the irr plugin stored, so run
                          'update irr as-set <name>' first. A config commit is refused

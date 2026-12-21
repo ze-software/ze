@@ -4,7 +4,7 @@ stdin=ze-bgp:terminator=EOF_CONF
 bus {
     hub {
         client mgmt {
-            host 10.0.0.1;
+            address 10.0.0.1;
             port 12700;
             secret abcdefghijklmnopqrstuvwxyz012345;
             source-address 192.168.1.1;

@@ -47,6 +47,18 @@ module ze-ospf-cmd {
         description "Initial revision: show ip ospf neighbor/interface/database/route/border-routers/spf (spec-ospf-13).";
     }
 
+    grouping hex-body {
+        leaf body {
+            type string {
+                pattern "[0-9a-fA-F]*";
+            }
+            mandatory true;
+            description "The value is an even number of hex digits with no prefix and no
+        separator. Ze decodes it and appends the octets to the LSA body.";
+            ze:help "Body octets as hex.";
+        }
+    }
+
     typedef ospfv3-address-family-name {
         type enumeration {
             enum ipv6-unicast { ze:help "The IPv6-unicast instance (RFC 5838 Instance ID 0-31)."; }
@@ -423,15 +435,7 @@ the keyword is absent the LSA takes the Private-Use default.";
 body grows in the order the keywords are typed. Ze refuses a body longer than
 the LSA maximum, which is 65535 bytes minus the 20-octet header.";
                             ze:help "Raw body octets, appended in the order supplied.";
-                            leaf body {
-                                type string {
-                                    pattern "[0-9a-fA-F]*";
-                                }
-                                mandatory true;
-                                description "The value is an even number of hex digits with no prefix and no
-separator. Ze decodes it and appends the octets to the LSA body.";
-                                ze:help "Body octets as hex.";
-                            }
+                            uses hex-body;
                         }
                         container tlv {
                             config false;
@@ -551,18 +555,9 @@ the command when the two disagree. The word never sets the scope by itself.";
                             ze:modifier "repeat";
                             description "Repeat the keyword to append more octets, and the body grows in the order
 the keywords are typed. OSPFv3 takes no tlv keyword here, so a structured body
-is written as hex.";
+is written as hex. Ze refuses a body longer than 65515 octets.";
                             ze:help "Raw body octets, appended in the order supplied.";
-                            leaf body {
-                                type string {
-                                    pattern "[0-9a-fA-F]*";
-                                }
-                                mandatory true;
-                                description "The value is an even number of hex digits with no prefix and no
-separator. Ze decodes it and appends the octets to the LSA body, which is refused above
-65515 octets.";
-                                ze:help "Body octets as hex.";
-                            }
+                            uses hex-body;
                         }
                         container withdraw {
                             config false;

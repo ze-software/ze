@@ -173,7 +173,7 @@ set firewall table wan-mss chain mss policy accept
 set firewall table wan-mss chain mss term rule-5 when protocol tcp
 set firewall table wan-mss chain mss term rule-5 when input-interface br0
 set firewall table wan-mss chain mss term rule-5 when tcp-flags syn
-set firewall table wan-mss chain mss term rule-5 then tcp-mss-set 1400
+set firewall table wan-mss chain mss term rule-5 then tcp-mss 1400
 set firewall table nat-source family ip
 set firewall table nat-source chain postrouting type nat
 set firewall table nat-source chain postrouting hook postrouting

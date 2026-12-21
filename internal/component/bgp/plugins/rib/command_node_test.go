@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	ribcmdyang "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/rib/yang"
+	ribyang "github.com/ze-software/ze/internal/component/bgp/plugins/rib/yang"
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/config/yang/compiler"
@@ -26,7 +27,7 @@ import (
 func ribCommandTree(t *testing.T) *command.Node {
 	t.Helper()
 	loader := compiler.NewLoader()
-	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions), "load the embedded modules")
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions, ribyang.ZeRibAPI), "load the embedded modules")
 	require.NoError(t, loader.AddModuleFromText("ze-rib-cmd.yang", ribcmdyang.ZeRibCmd.SourceText()), "load ze-rib-cmd")
 	require.NoError(t, loader.AddModuleFromText("ze-bgp-replay-cmd.yang", ribcmdyang.ZeBGPReplayCmd.SourceText()), "load ze-bgp-replay-cmd")
 	schema, err := loader.Resolve()

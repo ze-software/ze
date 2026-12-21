@@ -65,27 +65,9 @@ module ze-l2tp-conf {
             ze:help "Requested PPP MRU in octets, 68 to 1500, at least 1280 with IPv6CP, default 1500.";
         }
 
-        leaf auth-method {
-            type enumeration {
-                enum none { ze:help "Advertise no Auth-Protocol, so the session opens with no PPP authentication phase."; }
-                enum pap { ze:help "Advertise PAP (RFC 1334), which carries the password in clear text."; }
-                enum chap-md5 { ze:help "Advertise CHAP with the MD5 algorithm (RFC 1994), the default."; }
-                enum ms-chap-v2 { ze:help "Advertise MS-CHAP-V2 (RFC 2759)."; }
-            }
-            default "chap-md5";
-            description "PPP Auth-Protocol method first advertised in LCP Configure-Request. The default requires CHAP-MD5.
-                Set the leaf to none only together with allow-no-auth true.";
-            ze:help "PPP Auth-Protocol method first advertised in LCP Configure-Request.";
-        }
+        uses plcp:auth-method;
 
-        leaf allow-no-auth {
-            type boolean;
-            default false;
-            description "Allow PPP LCP authentication negotiation to proceed without an Auth-Protocol. The default is false,
-                so a peer that rejects all configured authentication methods is disconnected, instead of being
-                accepted as no-auth.";
-            ze:help "Allow PPP LCP to finish with no Auth-Protocol, false by default.";
-        }
+        uses plcp:allow-no-auth;
 
         leaf proxy-lcp {
             type enumeration {
@@ -307,9 +289,7 @@ module ze-l2tp-conf {
             }
 
             leaf port {
-                type uint16 {
-                    range "1..65535";
-                }
+                type zt:port;
                 default 1701;
                 description "Remote UDP port for the control channel. RFC 2661 assigns 1701, and this leaf overrides it for a
                     non-standard peer.";
@@ -426,14 +406,7 @@ module ze-l2tp-conf {
                     the one the host refuses.";
                 ze:help "L2TP server listen endpoints (UDP)";
 
-                leaf name {
-                    type string;
-                    description "The name is the list key and it identifies the endpoint in the config.
-                        It reaches no packet: the ip leaf and the port leaf are what Ze binds. Write
-                        one entry for each address, or for each address family, that L2TP must
-                        answer on.";
-                    ze:help "Server instance name";
-                }
+                uses zt:listener-name;
 
                 uses zt:listener {
                     refine ip {

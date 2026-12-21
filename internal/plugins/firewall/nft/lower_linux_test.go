@@ -903,7 +903,7 @@ func TestLowerClampToPMTU(t *testing.T) {
 		t.Fatalf("lowerSetTCPMSS write = %T, want *expr.Exthdr", fixed[1])
 	}
 	if *exthdr != *want {
-		t.Errorf("Exthdr = %+v, want the tcp-mss-set write %+v", *exthdr, *want)
+		t.Errorf("Exthdr = %+v, want the tcp-mss write %+v", *exthdr, *want)
 	}
 	if exthdr.SourceRegister != 1 || exthdr.Type != 2 || exthdr.Offset != 2 || exthdr.Len != 2 || exthdr.Op != expr.ExthdrOpTcpopt {
 		t.Errorf("Exthdr = %+v, want write of r1 into tcp option 2 at offset 2, len 2", *exthdr)

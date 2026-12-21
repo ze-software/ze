@@ -313,7 +313,7 @@ func TestVerifyRejectsUnsupportedActions(t *testing.T) {
 		{"notrack", firewall.Notrack{}, "notrack action"},
 		{"set-conn-mark", firewall.SetConnMark{Value: 1}, "connection-mark-set"},
 		{"set-dscp", firewall.SetDSCP{Value: 46}, "dscp-set action"},
-		{"set-tcp-mss", firewall.SetTCPMSS{Size: 1400}, "tcp-mss-set"},
+		{"set-tcp-mss", firewall.SetTCPMSS{Size: 1400}, "tcp-mss action"},
 		{"counter", firewall.Counter{}, "counter action"},
 		{"log", firewall.Log{Prefix: "test"}, "log action"},
 	}

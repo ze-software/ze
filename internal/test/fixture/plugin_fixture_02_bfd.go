@@ -72,8 +72,8 @@ bfd {
 	persist-dir %q;
 	profile fast-meticulous {
 		detect-multiplier 3
-		desired-min-tx-us 50000
-		required-min-rx-us 50000
+		desired-min-tx 50000
+		required-min-rx 50000
 		auth {
 			type meticulous-keyed-sha1
 			key-id 1

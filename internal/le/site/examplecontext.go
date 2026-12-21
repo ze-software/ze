@@ -69,8 +69,8 @@ session { asn { local 64500; remote 64501; } }
 }
 `
 	siteGatewayProfile = `profile gateway {
-    desired-min-tx-us 200000;
-    required-min-rx-us 200000;
+    desired-min-tx 200000;
+    required-min-rx 200000;
     detect-multiplier 3;
 }`
 )

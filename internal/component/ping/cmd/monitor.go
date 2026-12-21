@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/probe"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -55,8 +56,8 @@ func handleMonitorPing(ctx *pluginserver.CommandContext, validated command.Valid
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
-			leafMonitorDestination: mp.Dest.String(),
-			fieldReplies:           rows,
+			probe.Destination: mp.Dest.String(),
+			fieldReplies:      rows,
 		},
 	}, nil
 }

@@ -12,14 +12,6 @@ module ze-iface-cmd {
     revision 2026-07-03 { description "Typed name selector on create/delete interface (create interface dummy name <n>, delete interface name <n>) per cli-grammar.md Typed Selectors."; }
     revision 2026-06-04 { description "Verb-first grammar: create/delete/request interface"; }
 
-    typedef ip-prefix {
-        type union {
-            type string { pattern '([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2})?'; }
-            type string { pattern '[0-9a-fA-F:.]+(%[a-zA-Z0-9_.-]+)?(/[0-9]{1,3})?'; }
-        }
-        description "An IPv4 or IPv6 address, with an optional prefix length.";
-    }
-
     container create {
         config false;
         description "The interface commands create a dummy, veth or bridge interface, a VLAN unit,
@@ -48,13 +40,7 @@ the interface is present. It fails when that name holds an interface of another 
                     description "The command is idempotent. When a unit or address command under
 it fails, and this command created the interface, the interface is deleted again.";
                     ze:help "Create a dummy (loopback-style) interface.";
-                    leaf name {
-                        type string;
-                        mandatory true;
-                        description "The name of the dummy to create. A name that holds an
-interface of another type is refused, and the error names both types.";
-                        ze:help "Interface name";
-                    }
+                    uses zt:interface-name-argument;
 
                     container unit {
                         config false;
@@ -65,20 +51,8 @@ interface of another type is refused, and the error names both types.";
 <name>.<vid>. The dummy is created first when it is absent, and deleted again when this step
 fails.";
                         ze:help "Add a VLAN sub-interface to the dummy.";
-                        leaf name {
-                            type string;
-                            mandatory true;
-                            description "The dummy the unit hangs off. The dispatcher creates it
-first when it is absent.";
-                            ze:help "Parent interface name";
-                        }
-                        leaf vid {
-                            type zt:vlan-id;
-                            mandatory true;
-                            description "The 802.1Q tag of the unit. The new device is named
-<name>.<vid>, and a tag outside 1 to 4094 is refused before the backend is called.";
-                            ze:help "VLAN ID";
-                        }
+                        uses zt:interface-name-argument;
+                        uses zt:interface-vid-argument;
                     }
 
                     container address {
@@ -90,20 +64,8 @@ first when it is absent.";
 10.0.0.1/32. The dummy is created first when it is absent, and deleted again when this step
 fails.";
                         ze:help "Add an IP address to the dummy.";
-                        leaf name {
-                            type string;
-                            mandatory true;
-                            description "The dummy that receives the address. The dispatcher
-creates it first when it is absent.";
-                            ze:help "Interface name";
-                        }
-                        leaf prefix {
-                            type ip-prefix;
-                            mandatory true;
-                            description "An IPv4 or IPv6 address with its prefix length, for
-example 10.0.0.1/32. Ze passes the string to the kernel backend.";
-                            ze:help "Address in CIDR form";
-                        }
+                        uses zt:interface-name-argument;
+                        uses zt:interface-prefix-argument;
                     }
                 }
             }
@@ -122,13 +84,7 @@ form, so create the pair first, then add a unit or an address to either end.";
                     description "The peer name is the second value and is required. A second
 create of the same name changes nothing and reports that the pair is present.";
                     ze:help "Create a veth pair (two linked virtual Ethernet interfaces).";
-                    leaf name {
-                        type string;
-                        mandatory true;
-                        description "The name of the first end of the pair. A pair already
-present under that name is reported, and nothing changes.";
-                        ze:help "Interface name";
-                    }
+                    uses zt:interface-name-argument;
                     leaf peer {
                         type string;
                         mandatory true;
@@ -153,13 +109,7 @@ the bridge is present. It fails when that name holds an interface of another typ
                     description "The command is idempotent. When a unit or address command under
 it fails, and this command created the bridge, the bridge is deleted again.";
                     ze:help "Create a Linux bridge for L2 forwarding.";
-                    leaf name {
-                        type string;
-                        mandatory true;
-                        description "The name of the bridge to create. A name that holds an
-interface of another type is refused, and the error names both types.";
-                        ze:help "Interface name";
-                    }
+                    uses zt:interface-name-argument;
 
                     container unit {
                         config false;
@@ -170,20 +120,8 @@ interface of another type is refused, and the error names both types.";
 <name>.<vid>. The bridge is created first when it is absent, and deleted again when this
 step fails.";
                         ze:help "Add a VLAN sub-interface to the bridge.";
-                        leaf name {
-                            type string;
-                            mandatory true;
-                            description "The bridge the unit hangs off. The dispatcher creates
-it first when it is absent.";
-                            ze:help "Parent interface name";
-                        }
-                        leaf vid {
-                            type zt:vlan-id;
-                            mandatory true;
-                            description "The 802.1Q tag of the unit. The new device is named
-<name>.<vid>, and a tag outside 1 to 4094 is refused before the backend is called.";
-                            ze:help "VLAN ID";
-                        }
+                        uses zt:interface-name-argument;
+                        uses zt:interface-vid-argument;
                     }
 
                     container address {
@@ -195,20 +133,8 @@ it first when it is absent.";
 10.0.0.1/32. The bridge is created first when it is absent, and deleted again when this step
 fails.";
                         ze:help "Add an IP address to the bridge.";
-                        leaf name {
-                            type string;
-                            mandatory true;
-                            description "The bridge that receives the address. The dispatcher
-creates it first when it is absent.";
-                            ze:help "Interface name";
-                        }
-                        leaf prefix {
-                            type ip-prefix;
-                            mandatory true;
-                            description "An IPv4 or IPv6 address with its prefix length, for
-example 10.0.0.1/32. Ze passes the string to the kernel backend.";
-                            ze:help "Address in CIDR form";
-                        }
+                        uses zt:interface-name-argument;
+                        uses zt:interface-prefix-argument;
                     }
                 }
             }
@@ -220,14 +146,7 @@ name is typed after the keyword name, as delete interface name types it, so no i
 shares a position with the type keywords dummy, veth and bridge.";
                 ze:help "Add a unit or an address to an existing interface.";
 
-                leaf name {
-                    type string;
-                    mandatory true;
-                    description "The interface that receives the unit or the address. These forms
-create no parent interface, so the name must be present in the kernel before the command
-runs.";
-                    ze:help "Interface name";
-                }
+                uses zt:interface-name-argument;
 
                 container unit {
                     config false;
@@ -235,13 +154,7 @@ runs.";
                     ze:rpc "ze-iface-api:interface-unit-add";
                     description "The parent interface must already exist.";
                     ze:help "Add a VLAN sub-interface (802.1Q tagged).";
-                    leaf vid {
-                        type zt:vlan-id;
-                        mandatory true;
-                        description "The 802.1Q tag of the unit. The new device is named
-<name>.<vid>, and a tag outside 1 to 4094 is refused before the backend is called.";
-                        ze:help "VLAN ID";
-                    }
+                    uses zt:interface-vid-argument;
                 }
 
                 container address {
@@ -250,13 +163,7 @@ runs.";
                     ze:rpc "ze-iface-api:interface-addr-add";
                     description "The interface must already exist.";
                     ze:help "Add an IP address to an interface.";
-                    leaf prefix {
-                        type ip-prefix;
-                        mandatory true;
-                        description "An IPv4 or IPv6 address with its prefix length, for example
-10.0.0.1/24. Ze passes the string to the kernel backend.";
-                        ze:help "Address in CIDR form";
-                    }
+                    uses zt:interface-prefix-argument;
                 }
             }
         }
@@ -278,13 +185,7 @@ its kernel device, so a name bound to hardware by a selector reaches the right p
                 description "The dispatcher calls this same command to undo a compound create.
 An interface it created is deleted when the unit or address step after it fails.";
                 ze:help "Delete an interface from the kernel.";
-                leaf name {
-                    type string;
-                    mandatory true;
-                    description "The interface to delete. The unit and address forms below
-keep this interface and remove one unit or one address of it.";
-                    ze:help "Interface name";
-                }
+                uses zt:interface-name-argument;
 
                 container unit {
                     config false;
@@ -293,20 +194,8 @@ keep this interface and remove one unit or one address of it.";
                     description "The VLAN id is 1 to 4094. The interface deleted is
 <name>.<vid>, so the parent interface stays.";
                     ze:help "Remove a VLAN sub-interface.";
-                    leaf name {
-                        type string;
-                        mandatory true;
-                        description "The parent interface. Ze joins it with the VLAN id into
-<name>.<vid> and deletes that device.";
-                        ze:help "Parent interface name";
-                    }
-                    leaf vid {
-                        type zt:vlan-id;
-                        mandatory true;
-                        description "The 802.1Q tag of the unit to remove. A tag outside 1 to
-4094 is refused before the backend is called.";
-                        ze:help "VLAN ID";
-                    }
+                    uses zt:interface-name-argument;
+                    uses zt:interface-vid-argument;
                 }
 
                 container address {
@@ -316,20 +205,8 @@ keep this interface and remove one unit or one address of it.";
                     description "Give the address in the same CIDR form it was added with. The
 interface stays, and only that address goes.";
                     ze:help "Remove an IP address from an interface.";
-                    leaf name {
-                        type string;
-                        mandatory true;
-                        description "The interface that holds the address. Its other addresses
-stay.";
-                        ze:help "Interface name";
-                    }
-                    leaf prefix {
-                        type ip-prefix;
-                        mandatory true;
-                        description "An IPv4 or IPv6 address with its prefix length. Ze passes
-the string to the kernel backend, so it must match the string the add used.";
-                        ze:help "Address in CIDR form";
-                    }
+                    uses zt:interface-name-argument;
+                    uses zt:interface-prefix-argument;
                 }
             }
         }

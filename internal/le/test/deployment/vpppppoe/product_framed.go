@@ -118,7 +118,7 @@ func framedUsers() string {
 func framedAuth(nas, server string) string {
 	var text textbuf.Buffer
 	return text.Str("auth { radius { source-address ").Str(nas).Str("; nas-identifier ze-vpp-bng; server freeradius { address ").
-		Str(server).Str("; port 1812; shared-key ").Str(radiusSecret).Str("; } } }").String()
+		Str(server).Str("; port 1812; key ").Str(radiusSecret).Str("; } } }").String()
 }
 
 // checkProductFramed proves the RADIUS Framed-Route of one real subscriber

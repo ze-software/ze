@@ -518,9 +518,13 @@ func diagnoseHubReachability(clients []plugin.HubClientConfig) []diagnostic.Diag
 		Code:     CodeDoctorHubUnreachable,
 		Severity: diagnostic.SeverityWarning,
 		Message:  "the configured management hub is not reachable",
-		Fix: "start the hub at " + primary.Address() + ", or correct the host and port of this device's " +
-			"bus hub client block in its configuration on the hub; ze doctor on the hub reports a managed listener that did not bind",
+		Fix: hubConnectionFix(primary.Address()) +
+			" in its configuration on the hub. Run ze doctor on the hub to check whether the managed listener could bind.",
 	}}
+}
+
+func hubConnectionFix(server string) string {
+	return "start the hub at " + server + ", or correct the address and port in this device's bus hub client block"
 }
 
 // hubReachable reports whether a TCP connection to the hub address can be

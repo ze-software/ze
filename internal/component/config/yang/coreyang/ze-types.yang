@@ -5,6 +5,10 @@ module ze-types {
 
     description "Common types for ZeBGP configuration";
 
+    revision 2026-12-21 {
+        description "Share configuration and command types across service and protocol modules.";
+    }
+
     revision 2026-12-19 {
         description "Widen route-distinguisher pattern to match ParseRDString (RFC 4364 Types 0-2, RFC 5396 asdot, and optional explicit type prefix).";
     }
@@ -25,26 +29,386 @@ module ze-types {
         description "Initial revision";
     }
 
-    // Grouping for common route attributes used in announce/static/etc.
-    grouping route-attributes {
-        description "Common BGP route attributes";
-        leaf next-hop {
+    grouping listener-name {
+        leaf name {
             type string;
-            ze:validate "nonzero-ipv4|literal-self";
-            description "An IPv4 or IPv6 address, or the word self. The validator refuses 0.0.0.0.
-                         The NEXT_HOP attribute (RFC 4271 Section 5.1.3) carries an IPv4 value, and
-                         an IPv6 value travels in MP_REACH_NLRI.";
-            ze:help "Next hop address";
+            description "The name identifies this listener in the configuration.
+                Give each entry in the server list a different name.";
+            ze:help "Server instance name.";
         }
-        leaf origin {
-            type enumeration {
-                enum igp { ze:help "Interior Gateway Protocol"; }
-                enum egp { ze:help "Exterior Gateway Protocol"; }
-                enum incomplete { ze:help "Incomplete origin"; }
+    }
+
+    grouping ingress-priority {
+        leaf priority {
+            type uint8 {
+                range "0..7";
             }
-            description "One of igp, egp or incomplete. The value states how the route entered BGP,
-                         and the ORIGIN attribute carries it as 0, 1 or 2.";
-            ze:help "Origin attribute (RFC 4271 Section 4.3)";
+            mandatory true;
+            description "The value runs from 0 to 7.";
+            ze:help "Internal priority Ze gives to a matching frame.";
+        }
+    }
+
+    grouping asn-argument {
+        leaf asn {
+            type asn-notated;
+            mandatory true;
+            description "Ze reads the AS number in plain decimal or dotted notation
+                and converts it to a 32-bit value before the lookup.";
+            ze:help "AS number.";
+        }
+    }
+
+    grouping lcp-restart {
+        leaf restart-timer {
+            type uint16 { range "100..60000"; }
+            units milliseconds;
+            default 3000;
+            description "Wait after each Configure-Request or Terminate-Request, and after zeroing the Restart counter. A shorter interval increases per-session wakeups. Changes apply to new sessions only.";
+            ze:help "LCP Restart timer in milliseconds, 100 to 60000, default 3000.";
+        }
+    }
+
+    grouping lcp-configure-limits {
+        leaf max-configure {
+            type uint8 { range "1..255"; }
+            default 10;
+            description "Maximum Configure-Request transmissions without a valid Configure-Ack, Configure-Nak or Configure-Reject. Changes apply to new sessions only.";
+            ze:help "Unanswered Configure-Request transmission limit, 1 to 255, default 10.";
+        }
+        leaf max-failure {
+            type uint8 { range "1..255"; }
+            default 5;
+            description "Configure-Naks sent without a Configure-Ack before unacceptable options are rejected and desired options are no longer appended. Changes apply to new sessions only.";
+            ze:help "Configure-Nak limit before rejecting unacceptable options, 1 to 255, default 5.";
+        }
+    }
+
+    typedef peer-session-id {
+        type string {
+            pattern '[1-9][0-9]*';
+        }
+    }
+
+    typedef ip-with-zone {
+        type string { pattern '[0-9a-fA-F:.]+(%[a-zA-Z0-9_.-]+)?'; }
+    }
+
+    typedef scoped-route-address {
+        type string {
+            length "3..255";
+            pattern '[0-9a-fA-F:.]+%[^ \t\r\n]+';
+        }
+    }
+
+    typedef echo-count {
+        type uint32 { range "1..100"; }
+    }
+
+    typedef echo-size {
+        type uint32 { range "1..65507"; }
+    }
+
+    grouping echo-size-argument {
+        leaf size {
+            type echo-size;
+            ze:keyword-only;
+            description "Set the number of bytes in each echo payload. The default is the engine's standard payload size.";
+            ze:help "ICMP echo payload size in bytes.";
+        }
+    }
+
+    grouping echo-timeout {
+        leaf timeout {
+            type probe-duration;
+            ze:keyword-only;
+            description "The value is the time Ze waits for each reply, in Go duration syntax, 1s
+        to 30s. Absent, the value is 5s.";
+            ze:help "Timeout duration.";
+        }
+    }
+
+    grouping ping-input {
+        uses probe-destination;
+        leaf count {
+            type echo-count;
+            ze:keyword-only;
+            description "The value is the number of echo requests Ze sends, 1 to 100, paced 10
+        milliseconds apart. Absent, the value is 5.";
+            ze:help "Number of ping packets.";
+        }
+        uses echo-size-argument;
+        uses echo-timeout;
+        uses probe-fragmentation;
+    }
+
+    grouping interface-name-argument {
+        leaf name {
+            type string;
+            mandatory true;
+            description "The name identifies the interface on the local system. For a VLAN unit, give the parent interface name.";
+            ze:help "Interface name.";
+        }
+    }
+
+    grouping interface-vid-argument {
+        leaf vid {
+            type vlan-id;
+            mandatory true;
+            description "The 802.1Q tag identifies the unit named <name>.<vid>. The valid range is 1 to 4094.";
+            ze:help "VLAN ID.";
+        }
+    }
+
+    grouping interface-prefix-argument {
+        leaf prefix {
+            type interface-address;
+            mandatory true;
+            description "Supply the interface address and prefix length, for example 10.0.0.1/24. Use the same value to remove it.";
+            ze:help "Interface address in CIDR form.";
+        }
+    }
+
+    grouping endpoint {
+        leaf address {
+            type string;
+            description "Give the IP address or DNS name of the server to contact.";
+            ze:help "Remote IP address or hostname.";
+        }
+        leaf port {
+            type port;
+            description "Set the destination TCP port for the connection.";
+            ze:help "Remote TCP port.";
+        }
+    }
+
+    grouping incident-observation {
+        leaf incident-ring-size {
+            type uint32 { range "1..100000"; }
+            default 1000;
+            description "When the ring fills, the next incident replaces the oldest closed incident. If all are open, it replaces the oldest open incident.";
+            ze:help "Maximum number of incidents to retain in memory.";
+        }
+        leaf stale-incident-timeout {
+            type uint32 { range "1..86400"; }
+            units seconds;
+            default 3600;
+            description "The worker closes an incident that reaches this age without a clear event. It checks once per second.";
+            ze:help "Seconds before Ze closes an incident without a clear event.";
+        }
+    }
+
+    grouping collector-address {
+        leaf address {
+            type ip-address;
+            mandatory true;
+            description "Set the IP address of the remote collector.";
+            ze:help "Collector IP address.";
+        }
+    }
+
+    grouping collector-source-address {
+        leaf source-address {
+            type ip-address;
+            description "Bind to this local IP address. Omit it to let the kernel choose the source.";
+            ze:help "Local source IP address.";
+        }
+    }
+
+    grouping radius-auth-port {
+        leaf port {
+            type port;
+            default 1812;
+            description "Send Access-Request packets to this UDP port on the RADIUS server.";
+            ze:help "RADIUS authentication port.";
+        }
+    }
+
+    grouping radius-authentication {
+        leaf key {
+            type string {
+                length "1..max";
+            }
+            ze:sensitive;
+            description
+                "RFC 2865 Section 3 states that the secret MUST NOT
+                 be empty (length 0). An empty secret lets an
+                 attacker forge packets.";
+            ze:help
+                "RADIUS shared secret (RFC 2865).";
+        }
+        leaf require-message-authenticator {
+            type boolean;
+            default true;
+            description
+                "When true, Ze silently discards an Access-Accept,
+                 Access-Reject, Access-Challenge or Protocol-Error
+                 from this server that carries no
+                 Message-Authenticator. This closes BlastRADIUS
+                 (CVE-2024-3596), where an attacker forges an
+                 Access-Accept from an Access-Reject.
+                 draft-ietf-radext-deprecating-radius Section 4.1
+                 asks for this per-server flag. Set it false only for
+                 a server that predates 2024 and cannot sign its
+                 answers. Ze signs every Access-Request whatever this
+                 leaf says.";
+            ze:help
+                "Discard answers without Message-Authenticator (default true)";
+        }
+    }
+
+    typedef probe-duration {
+        type string { pattern '([0-9]+(\.[0-9]+)?(ns|us|ms|s|m|h))+'; }
+    }
+
+    grouping probe-destination {
+        leaf destination {
+            type string { pattern '[a-zA-Z0-9.:%_-]+'; length "1..253"; }
+            mandatory true;
+            description "The value is the first bare word of the command, or follows the destination keyword. Give a hostname or IP address.";
+            ze:help "Host or IP address to probe.";
+        }
+    }
+
+    grouping probe-fragmentation {
+        leaf do-not-fragment {
+            type enumeration {
+                enum honor-cache { ze:help "Set the DF bit and refuse a probe larger than the kernel's cached path MTU."; }
+                enum bypass-cache { ze:help "Set the DF bit and ignore the cached path MTU, so the wire answers for itself."; }
+            }
+            ze:keyword-only;
+            description "The keyword takes one of two values. honor-cache sets the Don't Fragment bit
+        and honors the kernel's cached path MTU: a probe larger than the cached value is refused at
+        send time, and a router's Fragmentation Needed answer updates the cache. bypass-cache sets
+        the bit and ignores the cached value, so the probe is put on the wire at its full size.
+        Absent, the kernel fragments a probe larger than the path, which is the behavior of before
+        the keyword existed.";
+            ze:help "Set the Don't Fragment bit; honor-cache obeys the cached path MTU, bypass-cache ignores it.";
+        }
+    }
+
+    grouping probe-source {
+        leaf source {
+            type ip-with-zone;
+            ze:keyword-only;
+            description "Bind the probe socket to this local IP address, with an optional IPv6 zone. Without it the kernel chooses the source.";
+            ze:help "Source IP address to bind.";
+        }
+    }
+
+    typedef irr-as-set {
+        type string {
+            length "1..255";
+            pattern '[A-Za-z0-9_.:\-]+';
+        }
+    }
+
+    grouping irr-set-argument {
+        leaf as-set {
+            type irr-as-set;
+            mandatory true;
+            description "Use an AS-SET name such as AS-EXAMPLE or a qualified name such as AS64500:AS-EXAMPLE.";
+            ze:help "IRR AS-SET name.";
+        }
+    }
+
+    grouping dns-hostname {
+        leaf hostname {
+            type string { length "1..253"; }
+            mandatory true;
+            description "A DNS name of 1 to 253 characters, which the router's own resolver
+        queries. The first word after the command is the name, and a call with no name is refused
+        with a usage line.";
+            ze:help "Hostname to look up.";
+        }
+    }
+
+    grouping reverse-dns-address {
+        leaf ip-address {
+            type ip-with-zone;
+            mandatory true;
+            description "An IPv4 or IPv6 address in its usual text form. The resolver turns it
+        into the reverse name itself, so pass the address and not the in-addr.arpa name.";
+            ze:help "IP address to reverse-look-up.";
+        }
+    }
+
+    typedef filter-decision {
+        type enumeration {
+            enum accept { ze:help "Accept a route that passes every filter"; }
+            enum deny { ze:help "Deny a route that passes every filter"; }
+        }
+    }
+
+    grouping filter-references {
+        leaf-list filters {
+            type string { length "1..max"; }
+            ordered-by user;
+            description "Run the named filters in order. Each filter can reject the route or pass
+                         it to the next filter. Deactivate a member with inactive: filters NAME.";
+            ze:help "Ordered filter instance references";
+            ze:reference "policy-filter";
+        }
+    }
+
+    grouping rate-burst {
+        leaf burst {
+            type uint32;
+            description "The burst counts packets for a packet rate and bytes for a byte rate. It requires a rate and defaults to zero.";
+            ze:help "Burst allowance in packets or bytes.";
+        }
+    }
+
+    typedef interface-mtu {
+        type uint16 { range "68..16000"; }
+        units bytes;
+    }
+
+    typedef interface-address {
+        type union {
+            type string { pattern '([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2})?'; }
+            type string { pattern '[0-9a-fA-F:.]+(%[a-zA-Z0-9_.-]+)?(/[0-9]{1,3})?'; }
+        }
+        description "An IPv4 or IPv6 address, with an optional prefix length.";
+    }
+
+    typedef container-name {
+        type string {
+            length "1..63";
+            pattern '[a-z0-9]([a-z0-9-]*[a-z0-9])?';
+        }
+    }
+
+    typedef positive-deadline {
+        type int64 { range "1..max"; }
+        description "A positive operation deadline in milliseconds.";
+    }
+
+    grouping interface-key-chain {
+        leaf key-chain {
+            type leafref {
+                path "../../../../key-chains/name";
+                require-instance true;
+            }
+            description "Name a key chain in this protocol instance. The chain selects the keys used to sign and verify packets.";
+            ze:help "Key chain for packet authentication.";
+        }
+    }
+
+    typedef bgp-origin {
+        type enumeration {
+            enum igp { ze:help "Interior Gateway Protocol"; }
+            enum egp { ze:help "Exterior Gateway Protocol"; }
+            enum incomplete { ze:help "Incomplete origin"; }
+        }
+    }
+
+    grouping route-preference {
+        leaf med {
+            type uint32;
+            description "The MULTI_EXIT_DISC attribute (RFC 4271 Section 5.1.4), an integer that tells
+                         an eBGP neighbor which entry point is preferred. A lower value wins.";
+            ze:help "Multi-Exit Discriminator";
         }
         leaf local-preference {
             type uint32;
@@ -52,19 +416,14 @@ module ze-types {
                          peers compare first. A higher value is preferred.";
             ze:help "Local preference";
         }
-        leaf med {
-            type uint32;
-            description "The MULTI_EXIT_DISC attribute (RFC 4271 Section 5.1.4), an integer that tells
-                         an eBGP neighbor which entry point is preferred. A lower value wins.";
-            ze:help "Multi-Exit Discriminator";
-        }
-        leaf-list community {
+    }
+
+    grouping route-communities {
+        leaf-list large-community {
             type string;
-            ze:validate "community-range";
-            description "Each value is a standard community (RFC 1997), written as asn:value or as
-                         one of the well-known names. The validator refuses a value outside the
-                         16-bit range of each half.";
-            ze:help "BGP communities";
+            description "Each value is a large community (RFC 8092), written as three 32-bit integers
+                         separated by colons, for example 64500:1:2.";
+            ze:help "Large communities";
         }
         leaf-list extended-community {
             type string;
@@ -72,26 +431,9 @@ module ze-types {
                          followed by the two fields, for example target:64500:100.";
             ze:help "Extended communities";
         }
-        leaf-list large-community {
-            type string;
-            description "Each value is a large community (RFC 8092), written as three 32-bit integers
-                         separated by colons, for example 64500:1:2.";
-            ze:help "Large communities";
-        }
-        leaf-list as-path {
-            type string;
-            ze:ordered;
-            description "The AS_PATH attribute (RFC 4271 Section 5.1.2). Each value is an ASN, and
-                         the order is the order on the wire. The same ASN written twice is sent
-                         twice, because a prepend is a meaningful repeat.";
-            ze:help "AS path (ordered sequence; duplicate ASNs are meaningful prepends, not deduplicated)";
-        }
-        leaf path-information {
-            type string;
-            description "The ADD-PATH path identifier (RFC 7911), a 32-bit integer that tells two
-                         routes to the same prefix apart.";
-            ze:help "Path information";
-        }
+    }
+
+    grouping route-labels {
         leaf label {
             type string;
             description "One MPLS label for a labeled route (RFC 8277), as a decimal integer. Use
@@ -105,18 +447,250 @@ module ze-types {
                          order written. A label written twice is sent twice.";
             ze:help "MPLS labels (RFC 8277; ordered label stack, duplicates preserved)";
         }
-        leaf rd {
+    }
+
+    grouping route-path {
+        leaf-list as-path {
             type string;
-            description "The Route Distinguisher of a VPN route (RFC 4364), written as asn:number or
-                         as ip:number. It is prepended to the prefix in the NLRI.";
-            ze:help "Route Distinguisher";
+            ze:ordered;
+            description "The AS_PATH attribute (RFC 4271 Section 5.1.2). Each value is an ASN, and
+                         the order is the order on the wire. The same ASN written twice is sent
+                         twice, because a prepend is a meaningful repeat.";
+            ze:help "AS path (ordered sequence; duplicate ASNs are meaningful prepends, not deduplicated)";
         }
+    }
+
+    grouping route-path-information {
+        leaf path-information {
+            type string;
+            description "The ADD-PATH path identifier (RFC 7911), a 32-bit integer that tells two
+                         routes to the same prefix apart.";
+            ze:help "Path information";
+        }
+    }
+
+    grouping route-aggregator {
         leaf aggregator {
             type string;
             description "The AGGREGATOR attribute (RFC 4271 Section 5.1.7), written as asn:address.
                          It names the AS and the router that formed the aggregate.";
             ze:help "Aggregator attribute";
         }
+    }
+
+    grouping route-attribute {
+        leaf-list attribute {
+            type string;
+            description "Write [ 0x<code> 0x<flags> 0x<value> ] for an attribute without a named field. Give the type code, flags and value in hexadecimal.";
+            ze:help "Generic attributes";
+        }
+    }
+
+    grouping route-split {
+        leaf split {
+            type string;
+            description "A prefix length, written as /24 or 24. The route is cut into every
+                         prefix of that length that the announced prefix covers, and each one is
+                         announced with the same attributes.";
+            ze:help "Split a prefix into more-specific prefixes for announcement.";
+        }
+    }
+
+    grouping tls-files {
+        leaf cert {
+            type string;
+            description "Path to the PEM file containing the server certificate and any intermediate certificates. Supply the matching private key in key.";
+            ze:help "Path to the PEM certificate chain.";
+        }
+        leaf key {
+            type string;
+            ze:sensitive;
+            description "Path to the private key for cert. Restrict access to the account that runs Ze.";
+            ze:help "Path to the PEM private key.";
+        }
+    }
+
+    grouping dns-transport {
+        leaf enabled {
+            type boolean;
+            default false;
+            description "Enable this transport on the addresses where the service listens.";
+            ze:help "Enable this DNS transport.";
+        }
+    }
+
+    grouping dns-tls {
+        uses dns-transport;
+        leaf listen-port {
+            type port;
+            default 853;
+            description "Use a separate TCP port for each DNS transport.";
+            ze:help "TCP port for DNS over TLS.";
+        }
+        leaf cert-file {
+            type string;
+            description "Path to the PEM server certificate for DNS over TLS and DNS over HTTPS. Set key-file with it.";
+            ze:help "Path to the PEM server certificate.";
+        }
+        leaf key-file {
+            type string;
+            ze:sensitive;
+            description "Path to the PEM private key that matches cert-file. Restrict access to the account that runs Ze.";
+            ze:help "Path to the PEM private key.";
+        }
+        leaf certificate {
+            type pki-certificate;
+            description "Name of a certificate in the PKI store for both encrypted DNS transports. Use this instead of the file pair.";
+            ze:help "PKI certificate to serve over TLS and HTTPS.";
+        }
+    }
+
+    grouping dns-https {
+        uses dns-transport;
+        leaf listen-port {
+            type port;
+            default 443;
+            description "Use a separate TCP port for each DNS transport.";
+            ze:help "TCP port for DNS over HTTPS.";
+        }
+        leaf path {
+            type string;
+            default "/dns-query";
+            description "The HTTP request path where this service answers DNS queries. The default is /dns-query.";
+            ze:help "DNS over HTTPS request path.";
+        }
+    }
+
+    typedef operator-table-id {
+        type uint32 {
+            range "1..252 | 256..999 | 4000..max" {
+                error-message "Table IDs 0, 253 to 255 and 1000 to 3999 are reserved. Choose an ID outside those ranges.";
+            }
+        }
+        description "Operator-assigned kernel table ID. The platform can impose a smaller upper bound.";
+    }
+
+    typedef rate-spec {
+        type string {
+            pattern '[0-9]+(bytes|kbytes|mbytes|gbytes)?/(second|minute|hour|day)';
+        }
+        description "Packets or bytes per time unit. Byte prefixes use powers of 1024.";
+    }
+
+    typedef mpls-label {
+        type uint32 { range "0..1048575"; }
+        description "The 20-bit label value, including special-purpose labels.";
+    }
+
+    typedef key-chain-name {
+        type string { length "1..63"; }
+    }
+
+    grouping key-secret {
+        leaf secret {
+            type string { length "1..255"; }
+            ze:sensitive;
+            description "Both ends use the same secret for a key. The selected algorithm can limit its length.";
+            ze:help "Shared secret for this key.";
+        }
+    }
+
+    typedef key-timestamp {
+        type string { length "1..64"; }
+        description "An RFC 3339 timestamp for a key rotation.";
+    }
+
+    grouping key-window {
+        leaf start {
+            type key-timestamp;
+            description "Give the first time this key can be used, for example 2026-01-01T00:00:00Z. Omit it for no lower bound.";
+            ze:help "Start time in RFC 3339 format.";
+        }
+        leaf end {
+            type key-timestamp;
+            description "Give the end of the window in RFC 3339 format. Omit it for no upper bound.";
+            ze:help "End time in RFC 3339 format.";
+        }
+    }
+
+    grouping key-lifetimes {
+        container send-lifetime {
+            description "The interval during which this key can sign outgoing packets.";
+            ze:help "Set the signing window.";
+            uses key-window;
+        }
+        container accept-lifetime {
+            description "The interval during which this key can verify incoming packets. Allow overlap during key rotation.";
+            ze:help "Set the verification window.";
+            uses key-window;
+        }
+    }
+
+    typedef pki-name {
+        type string {
+            length "1..255";
+            pattern '[A-Za-z0-9._-]+';
+        }
+        description "The name of an entry in the PKI store.";
+    }
+
+    typedef pki-ca {
+        type pki-name;
+        ze:reference "pki-ca";
+    }
+
+    typedef pki-certificate {
+        type pki-name;
+        ze:reference "pki-certificate";
+    }
+
+    typedef configured-interface {
+        type string;
+        ze:reference "configured-interface";
+    }
+
+    typedef mac-address {
+        type string { pattern '[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}'; }
+        description "Six hexadecimal octets separated by colons.";
+    }
+
+    // Grouping for common route attributes used in announce/static/etc.
+    grouping route-attributes {
+        description "Common BGP route attributes";
+        leaf next-hop {
+            type string;
+            ze:validate "nonzero-ipv4|literal-self";
+            description "An IPv4 or IPv6 address, or the word self. The validator refuses 0.0.0.0.
+                         The NEXT_HOP attribute (RFC 4271 Section 5.1.3) carries an IPv4 value, and
+                         an IPv6 value travels in MP_REACH_NLRI.";
+            ze:help "Next hop address";
+        }
+        leaf origin {
+            type bgp-origin;
+            description "One of igp, egp or incomplete. The value states how the route entered BGP,
+                         and the ORIGIN attribute carries it as 0, 1 or 2.";
+            ze:help "Origin attribute (RFC 4271 Section 4.3)";
+        }
+        uses route-preference;
+        leaf-list community {
+            type string;
+            ze:validate "community-range";
+            description "Each value is a standard community (RFC 1997), written as asn:value or as
+                         one of the well-known names. The validator refuses a value outside the
+                         16-bit range of each half.";
+            ze:help "BGP communities";
+        }
+        uses route-communities;
+        uses route-path;
+        uses route-path-information;
+        uses route-labels;
+        leaf rd {
+            type string;
+            description "The Route Distinguisher of a VPN route (RFC 4364), written as asn:number or
+                         as ip:number. It is prepended to the prefix in the NLRI.";
+            ze:help "Route Distinguisher";
+        }
+        uses route-aggregator;
         container atomic-aggregate {
             presence "Atomic aggregate flag";
             description "Present, the route carries the ATOMIC_AGGREGATE attribute (RFC 4271
@@ -141,13 +715,7 @@ module ze-types {
                          the wire.";
             ze:help "Route name";
         }
-        leaf split {
-            type string;
-            description "A prefix length, written as /24 or 24. The route is cut into every
-                         prefix of that length that the announced prefix covers, and each one is
-                         announced with the same attributes.";
-            ze:help "Split horizon";
-        }
+        uses route-split;
         leaf watchdog {
             type string;
             description "The name of a watchdog pool. The route is tagged with that pool, so a
@@ -160,14 +728,7 @@ module ze-types {
                          then only identify the route to withdraw.";
             ze:help "Withdraw flag";
         }
-        leaf-list attribute {
-            type string;
-            description "A raw attribute, [ 0x<code> 0x<flags> 0x<value> ]: the type code, the flags
-                         octet and the value, each written 0x and hex digits. Flags RFC 4271
-                         Section 4.3 forbids a sender are refused. Use it for an attribute Ze has
-                         no keyword for.";
-            ze:help "Generic attributes";
-        }
+        uses route-attribute;
         container bgp-prefix-sid {
             presence "BGP Prefix SID enabled";
             description "Present, the route carries a BGP Prefix-SID attribute (RFC 8669), the
@@ -205,7 +766,7 @@ module ze-types {
                          free port at bind time, so no client can know the port before the
                          listener starts. ze doctor tries to bind each configured endpoint and
                          reports the one the host refuses.";
-            ze:help "Listen TCP port; 0 means OS-assigned";
+            ze:help "Listen port. Set 0 for an OS-assigned port.";
         }
     }
 

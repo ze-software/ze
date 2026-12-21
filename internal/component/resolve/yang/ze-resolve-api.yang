@@ -14,13 +14,7 @@ answer with no record is not cached, so a name that starts to exist is seen at
 once. 'clear dns cache' drops the cached records.";
         ze:help "Resolve DNS A records (IPv4 addresses).";
         input {
-            leaf name {
-                type string;
-                mandatory true;
-                description "The DNS name to query for A records. An empty name fails with
-a usage message before any query is sent.";
-                ze:help "Hostname to resolve";
-            }
+            uses zt:dns-hostname;
         }
     }
     rpc dns-aaaa {
@@ -29,13 +23,7 @@ answers with an empty list, and the command still succeeds. A caller MUST read
 the list length rather than the status.";
         ze:help "Resolve DNS AAAA records (IPv6 addresses).";
         input {
-            leaf name {
-                type string;
-                mandatory true;
-                description "The DNS name to query for AAAA records. An empty name fails with
-a usage message before any query is sent.";
-                ze:help "Hostname to resolve";
-            }
+            uses zt:dns-hostname;
         }
     }
     rpc dns-txt {
@@ -44,13 +32,7 @@ publishes its ASN data over this record type, and 'resolve cymru asn-name'
 reads it through this same resolver.";
         ze:help "Resolve DNS TXT records.";
         input {
-            leaf name {
-                type string;
-                mandatory true;
-                description "The DNS name to query for TXT records. An empty name fails with
-a usage message before any query is sent.";
-                ze:help "Hostname to resolve";
-            }
+            uses zt:dns-hostname;
         }
     }
     rpc dns-ptr {
@@ -59,13 +41,7 @@ address to in-addr.arpa or ip6.arpa itself. An address it cannot convert fails
 with 'reverse addr <value>'.";
         ze:help "Reverse DNS lookup (PTR records).";
         input {
-            leaf address {
-                type string;
-                mandatory true;
-                description "An IPv4 or IPv6 address in its usual text form. Ze builds the
-reverse name from it, so the operator never types the arpa form.";
-                ze:help "IP address for reverse lookup";
-            }
+            uses zt:reverse-dns-address;
         }
     }
     rpc cymru-asn-name {
@@ -75,14 +51,7 @@ cannot parse all answer '(unknown)' rather than an error. Ze caches the name
 it found.";
         ze:help "Look up organization name for an ASN via Team Cymru DNS.";
         input {
-            leaf asn {
-                type zt:asn-notated;
-                mandatory true;
-                description "Ze accepts the plain, asdot and asdot+ notations of RFC 5396
-and parses each field's range. A value that parses in none of them fails
-with invalid ASN.";
-                ze:help "Autonomous System Number";
-            }
+            uses zt:asn-argument;
         }
     }
     rpc peeringdb-max-prefix {
@@ -91,13 +60,7 @@ PeeringDB net record. The answer carries asn, ipv4 and ipv6. Ze caches the
 counts, so a repeated lookup reaches no server.";
         ze:help "Look up maximum prefix counts for an ASN from PeeringDB.";
         input {
-            leaf asn {
-                type zt:asn-notated;
-                mandatory true;
-                description "Ze accepts the plain, asdot and asdot+ notations of RFC 5396
-and parses each field's range. The PeeringDB query uses the plain number.";
-                ze:help "Autonomous System Number";
-            }
+            uses zt:asn-argument;
         }
     }
     rpc peeringdb-as-set {
@@ -106,13 +69,7 @@ That field can name more than one AS-SET, so Ze splits it on spaces, commas
 and newlines. A network that declares none answers with an empty sets list.";
         ze:help "Look up AS-SET names for an ASN from PeeringDB.";
         input {
-            leaf asn {
-                type zt:asn-notated;
-                mandatory true;
-                description "Ze accepts the plain, asdot and asdot+ notations of RFC 5396
-and parses each field's range. The PeeringDB query uses the plain number.";
-                ze:help "Autonomous System Number";
-            }
+            uses zt:asn-argument;
         }
     }
     rpc irr-expand {
@@ -122,14 +79,7 @@ cycle stops, and refuses more than 32 levels. The members list is sorted
 and holds each ASN once.";
         ze:help "Recursively expand AS-SET to member ASNs.";
         input {
-            leaf as-set {
-                type string;
-                mandatory true;
-                description "The RPSL set name, given to the whois server as typed. A member
-that starts with AS- or holds a colon is a nested set and is followed. A set
-already visited is skipped, and letter case does not make a new one.";
-                ze:help "AS-SET name (e.g. AS-CLOUDFLARE)";
-            }
+            uses zt:irr-set-argument;
         }
     }
     rpc irr-prefix {
@@ -139,14 +89,7 @@ irr as-set <name>' is the one command that skips that cache and reaches the
 server.";
         ze:help "Look up prefixes for an AS-SET from IRR.";
         input {
-            leaf as-set {
-                type string;
-                mandatory true;
-                description "The RPSL set name, given to the whois server as typed. The answer
-is cached under that name, so a repeated lookup within the hour reaches no
-server.";
-                ze:help "AS-SET name (e.g. AS-CLOUDFLARE)";
-            }
+            uses zt:irr-set-argument;
         }
     }
 }

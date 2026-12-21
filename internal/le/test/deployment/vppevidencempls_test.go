@@ -227,7 +227,7 @@ func TestMPLSLabelPopConfigLeavesTheWriterToTheEngine(t *testing.T) {
 		if strings.Contains(config, "fib {") {
 			t.Fatalf("%s names a fib block:\n%s", name, config)
 		}
-		if !strings.Contains(config, "ethernet pg0 {\n        unit default { mpls { enable true; } }") {
+		if !strings.Contains(config, "ethernet pg0 {\n        unit default { mpls { enabled true; } }") {
 			t.Fatalf("%s lost the MPLS-enabled VPP interface:\n%s", name, config)
 		}
 	}

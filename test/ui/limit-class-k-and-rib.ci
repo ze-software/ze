@@ -55,13 +55,13 @@ bus {
 bfd {
 	profile fast {
 		detect-multiplier 3
-		desired-min-tx-us 300000
-		required-min-rx-us 300000
+		desired-min-tx 300000
+		required-min-rx 300000
 	}
 	profile slow {
 		detect-multiplier 5
-		desired-min-tx-us 1000000
-		required-min-rx-us 1000000
+		desired-min-tx 1000000
+		required-min-rx 1000000
 	}
 }
 bgp {

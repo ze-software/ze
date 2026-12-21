@@ -4,7 +4,7 @@
 //
 // VALIDATES: a config naming no chain, or a declared one, is accepted, and a
 // circuit whose chain did not resolve is never reported authenticated. A
-// dangling auth-key-chain is refused by the YANG leafref before this plugin
+// dangling key-chain is refused by the YANG leafref before this plugin
 // parses the section: test/parse/reference-isis-key-chain-missing.ci.
 package isis
 
@@ -20,8 +20,8 @@ func TestISISNoKeyChainIsAccepted(t *testing.T) {
 		"no authentication": `{"isis":{"net":"49.0001.0000.0000.0001.00","interfaces":{"interface":{"eth0":{"name":"eth0"}}}}}`,
 		"declared chain": `{"isis":{"net":"49.0001.0000.0000.0001.00",` +
 			`"key-chains":{"area-key":{"name":"area-key","key":{"1":{"key-id":"1","algorithm":"hmac-sha-256","secret":"s3cr3t"}}}},` +
-			`"level-1":{"auth-key-chain":"area-key"},` +
-			`"interfaces":{"interface":{"eth0":{"name":"eth0","level-1":{"auth-key-chain":"area-key"}}}}}}`,
+			`"level-1":{"key-chain":"area-key"},` +
+			`"interfaces":{"interface":{"eth0":{"name":"eth0","level-1":{"key-chain":"area-key"}}}}}}`,
 	}
 	for name, data := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -50,13 +50,13 @@ func TestISISUnresolvedChainIsNotReportedAuthenticated(t *testing.T) {
 		{
 			name: "dangling chain",
 			data: `{"isis":{"net":"49.0001.0000.0000.0001.00",` + chains +
-				`"interfaces":{"interface":{"eth0":{"name":"eth0","circuit-type":"point-to-point","level-1":{"auth-key-chain":"aera-key"}}}}}}`,
+				`"interfaces":{"interface":{"eth0":{"name":"eth0","circuit-type":"point-to-point","level-1":{"key-chain":"aera-key"}}}}}}`,
 			want: false,
 		},
 		{
 			name: "resolved chain",
 			data: `{"isis":{"net":"49.0001.0000.0000.0001.00",` + chains +
-				`"interfaces":{"interface":{"eth0":{"name":"eth0","circuit-type":"point-to-point","level-1":{"auth-key-chain":"area-key"}}}}}}`,
+				`"interfaces":{"interface":{"eth0":{"name":"eth0","circuit-type":"point-to-point","level-1":{"key-chain":"area-key"}}}}}}`,
 			want: true,
 		},
 	}

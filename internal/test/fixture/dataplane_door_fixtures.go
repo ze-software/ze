@@ -503,7 +503,7 @@ func dpDoorManagedPushedDriver(ctx context.Context, args []string) error {
 
 func dpDoorManagedConfig(backend string, hubPort, pluginPort int) string {
 	var tb textbuf.Buffer
-	tb.Str("bus {\n\thub {\n\t\tclient ").Str(managedClientName).Str(" { host 127.0.0.1; port ").
+	tb.Str("bus {\n\thub {\n\t\tclient ").Str(managedClientName).Str(" { address 127.0.0.1; port ").
 		Int(int64(hubPort)).Str("; secret \"").Str(managedToken).Str("\"; }\n\t\tserver local { ip 127.0.0.1; port ").
 		Int(int64(pluginPort)).Str("; secret \"").Str(managedServerSecret).Str("\"; }\n\t}\n}\n").
 		Str("interface {\n\tbackend ").Str(backend).Str(";\n}\n")

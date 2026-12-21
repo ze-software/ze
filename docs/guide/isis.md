@@ -198,7 +198,7 @@ flooding, and link monitoring; no daemon restart is required.
 
 Most parameters are written into the running circuit and cost no adjacency:
 `metric`, `priority`, `hello-interval`, `hold-multiplier`, the same four under
-`level-1` and `level-2`, and the per-level `auth-key-chain`. A new hello
+`level-1` and `level-2`, and the per-level `key-chain`. A new hello
 interval takes effect with one IIH sent at the moment of the commit, before the
 new period starts. That IIH carries the new holding time, so the neighbor re-arms
 its adjacency timer from the new value: raising `hello-interval` from 3 to 30
@@ -314,24 +314,39 @@ isis {
     }
   }
   key-chains domain-key {
-    key 1 { algorithm hmac-sha-256; secret <replace-with-secret>; }
+    key 1 {
+      algorithm hmac-sha-256
+      secret <replace-with-secret>
+    }
   }
   key-chains iih-key {
-    key 1 { algorithm hmac-sha-256; secret <replace-with-secret>; }
+    key 1 {
+      algorithm hmac-sha-256
+      secret <replace-with-secret>
+    }
   }
-  level-1 { auth-key-chain area-key }     # L1 LSP/CSNP/PSNP: the area key
-  level-2 { auth-key-chain domain-key }   # L2 LSP/CSNP/PSNP: the domain key
+  level-1 {
+    key-chain area-key       # L1 LSP/CSNP/PSNP
+  }
+  level-2 {
+    key-chain domain-key     # L2 LSP/CSNP/PSNP
+  }
   interfaces {
     interface eth0 {
-      level-1 { auth-key-chain iih-key }    # IIH (Hellos) on this circuit, per level
-      level-2 { auth-key-chain iih-key }
+      level-1 {
+        key-chain iih-key    # L1 Hellos on this circuit
+      }
+      level-2 {
+        key-chain iih-key    # L2 Hellos on this circuit
+      }
     }
   }
 }
 ```
+<!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- key-chains, circuit-level, instance-level -->
 
 **Per-PDU-class keys.** Hellos (IIH) authenticate with the **per-interface** chain
-referenced under `interfaces/interface/<name>/level-N/auth-key-chain` (the Link Level
+referenced under `interfaces/interface/<name>/level-N/key-chain` (the Link Level
 Authentication string); LSPs and the CSNP/PSNP sequence-number PDUs authenticate
 with the **per-level** chain: the *area* key for Level 1 and the *domain* key for
 Level 2. The two are independent, so an IIH key never accepts an LSP and vice
@@ -343,7 +358,14 @@ the first whose `send-lifetime` is current; on receive, every key whose
 accepted before it becomes the signing key, the old key accepted for a while after)
 lets you roll a key without dropping adjacencies.
 
-**A name that does not resolve is refused.** An `auth-key-chain` leaf naming no
+Set `start` and `end` in RFC 3339 format, for example `2026-01-01T00:00:00Z`.
+Each value must have 1 to 64 characters. IS-IS leaves a bound open when
+you omit it or the timestamp cannot be parsed.
+
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- key-timestamp, key-window -->
+<!-- source: internal/plugins/isis/auth_keystore.go -- parseLifetime -->
+
+**A name that does not resolve is refused.** A `key-chain` leaf naming no
 `key-chains` entry is rejected by commit, a SIGHUP reload and `ze config
 validate`, and the error names the chain and the chains that exist: the leaf is a
 leafref to `isis key-chains`, so the editor also completes the chain names. A
@@ -364,12 +386,14 @@ captured LSP's lifetime and re-flooding it.
 
 IS-IS plugs into Ze's protocol-agnostic redistribution framework in both
 directions, using the same `redistribute { ... }` block as every other protocol.
+Both examples assume you have configured `isis` and `bgp` on the router.
+<!-- source: internal/component/config/loader_redistribute.go -- RefuseRedistributeRules -->
 
 **Export IS-IS into BGP.** IS-IS registers a single redistribution source named
 `isis`. Importing it into BGP advertises the IS-IS SPF routes (both L1 and L2) as
 BGP routes:
 
-```
+```ze-routing-redist-bgp-isis
 redistribute {
   destination bgp {
     import isis
@@ -386,7 +410,7 @@ work.
 and BGP routes into Extended IP Reachability (TLV 135) entries in the node's own
 LSPs, which flood to peers like any other prefix:
 
-```
+```ze-routing-redist-bgp-isis
 redistribute {
   destination isis {
     import connected

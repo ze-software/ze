@@ -13,7 +13,7 @@ ospf {
 	address-family {
 		ipv6 {
 			segment-routing {
-				enable true
+				enabled true
 				srgb {
 					lower-bound 16000
 					upper-bound 23999

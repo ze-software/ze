@@ -51,13 +51,7 @@ module ze-grpc-conf {
                              under it.";
                 ze:help "gRPC API listen endpoints";
 
-                leaf name {
-                    type string;
-                    description "The name is the list key alone. Ze binds the ip and the
-                                 port of each entry and reads no name, so the name only
-                                 keeps two entries of the list apart.";
-                    ze:help "Server instance name";
-                }
+                uses zt:listener-name;
 
                 uses zt:listener {
                     refine ip {

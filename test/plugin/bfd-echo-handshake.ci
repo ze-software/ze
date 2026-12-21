@@ -73,10 +73,10 @@ bfd {
 	enabled true;
 	profile echo-fast {
 		detect-multiplier 3
-		desired-min-tx-us 500000
-		required-min-rx-us 500000
+		desired-min-tx 500000
+		required-min-rx 500000
 		echo {
-			desired-min-echo-tx-us 500000
+			desired-min-echo-tx 500000
 		}
 	}
 	single-hop-session 127.0.0.2 {

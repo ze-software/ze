@@ -3,12 +3,12 @@
     "rid": "RFC8665-3.2-5",
     "polarity": "positive",
     "unit": "internal/plugins/ospf/rfc8665_range_order_test.go::TestRFC8665RangeOrderStableThroughConfigRestart",
-    "unit-sha": "94ee569287116460",
+    "unit-sha": "aeb31c1aac640057",
     "claim-sha": "149f1592d02cbf9f",
     "route": "revert",
     "producer": "internal/plugins/ospf/sr_config.go::parseSegmentRouting",
-    "producer-sha": "927c5f49268d9154",
-    "break": "body of parseSegmentRouting replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "9a747b9a71e12298",
+    "break": "body of parseSegmentRouting replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8665-3.2-5",

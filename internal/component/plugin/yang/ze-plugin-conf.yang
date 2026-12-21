@@ -20,6 +20,71 @@ module ze-plugin-conf {
         description "Initial revision";
     }
 
+    grouping message-tag {
+        list tag {
+            key "name";
+            ze:replace-whole;
+            description "Inbound tag filters for this message. Multiple tag entries must all match.
+                Writing a tag entry replaces an inherited entry for the same tag name whole.";
+            ze:help "Tag filter narrowing inbound delivery of this message.";
+
+            leaf name {
+                type string;
+                description "Tag name declared on this message by its sending participant kinds.";
+                ze:help "Tag name to filter on.";
+            }
+
+            leaf-list value {
+                type string;
+                ze:replace-whole;
+                description "Allowed values for this tag. The participant receives the message only
+                    when the message carries one of the listed values.";
+                ze:help "Allowed tag values.";
+            }
+        }
+    }
+
+    grouping rib-directions {
+        container rib {
+            presence "Configure whether this participant exchanges routes with the RIB.";
+            description "Controls whether routes or received updates from this participant enter the RIB,
+                and whether the RIB sends routes to this participant. Absent leaves both directions enabled.";
+            ze:help "RIB route exchange policy for this participant.";
+
+            leaf to {
+                type enumeration {
+                    enum enable {
+                        ze:help "Allow what this participant sends to enter the RIB (default).";
+                    }
+                    enum disable {
+                        ze:help "Keep what this participant sends out of the RIB.";
+                    }
+                }
+                default "enable";
+                description "Whether what this participant sends enters the RIB. On a route producer,
+                    disable sends announcements directly on the peer wire without RIB election. On a BGP
+                    peer, disable keeps its received routes out of the RIB and learned-route stores.";
+                ze:help "Whether what this participant sends enters the RIB (enable or disable).";
+            }
+
+            leaf from {
+                type enumeration {
+                    enum enable {
+                        ze:help "Allow the RIB to send routes to this participant (default).";
+                    }
+                    enum disable {
+                        ze:help "Prevent the RIB and automatic learned-route replay from sending to this participant.";
+                    }
+                }
+                default "enable";
+                description "Whether the RIB sends this participant anything. disable prevents the RIB
+                    from owning or feeding this participant and stands down automatic learned-route
+                    peer-up replay; route refreshes are answered from configured and direct routes.";
+                ze:help "Whether the RIB sends routes to this participant (enable or disable).";
+            }
+        }
+    }
+
     grouping participant-bus {
         description "Direction-separated message bus delivery and filtering rules shared by bus endpoints,
             central participant overrides, and participant schema nodes augmented with a bus block.";
@@ -74,27 +139,7 @@ module ze-plugin-conf {
                     ze:help "Allowed sender paths for this message, or 'none'.";
                 }
 
-                list tag {
-                    key "name";
-                    ze:replace-whole;
-                    description "Inbound tag filters for this message. Multiple tag entries must all match.
-                        Writing a tag entry replaces an inherited entry for the same tag name whole.";
-                    ze:help "Tag filter narrowing inbound delivery of this message.";
-
-                    leaf name {
-                        type string;
-                        description "Tag name declared on this message by its sending participant kinds.";
-                        ze:help "Tag name to filter on.";
-                    }
-
-                    leaf-list value {
-                        type string;
-                        ze:replace-whole;
-                        description "Allowed values for this tag. The participant receives the message only
-                            when the message carries one of the listed values.";
-                        ze:help "Allowed tag values.";
-                    }
-                }
+                uses message-tag;
             }
         }
 
@@ -149,27 +194,7 @@ module ze-plugin-conf {
                     ze:help "Destination paths for this message, or 'none'.";
                 }
 
-                list tag {
-                    key "name";
-                    ze:replace-whole;
-                    description "Outbound tag filters for this message. Multiple tag entries must all match.
-                        Writing a tag entry replaces an inherited entry for the same tag name whole.";
-                    ze:help "Tag filter narrowing outbound emission of this message.";
-
-                    leaf name {
-                        type string;
-                        description "Tag name declared on this message by this participant kind.";
-                        ze:help "Tag name to filter on.";
-                    }
-
-                    leaf-list value {
-                        type string;
-                        ze:replace-whole;
-                        description "Allowed values for this tag. The bus admits the outbound message only
-                            when the message carries one of the listed values.";
-                        ze:help "Allowed tag values.";
-                    }
-                }
+                uses message-tag;
             }
         }
     }
@@ -309,44 +334,7 @@ module ze-plugin-conf {
                 ze:help "Maximum queued events before lossless delivery backpressure (64..1048576).";
             }
 
-            container rib {
-                presence "Configure whether this participant exchanges routes with the RIB.";
-                description "Controls whether routes or received updates from this participant enter the RIB,
-                    and whether the RIB sends routes to this participant. Absent leaves both directions enabled.";
-                ze:help "RIB route exchange policy for this participant.";
-
-                leaf to {
-                    type enumeration {
-                        enum enable {
-                            ze:help "Allow what this participant sends to enter the RIB (default).";
-                        }
-                        enum disable {
-                            ze:help "Keep what this participant sends out of the RIB.";
-                        }
-                    }
-                    default "enable";
-                    description "Whether what this participant sends enters the RIB. On a route producer,
-                        disable sends announcements directly on the peer wire without RIB election. On a BGP
-                        peer, disable keeps its received routes out of the RIB and learned-route stores.";
-                    ze:help "Whether what this participant sends enters the RIB (enable or disable).";
-                }
-
-                leaf from {
-                    type enumeration {
-                        enum enable {
-                            ze:help "Allow the RIB to send routes to this participant (default).";
-                        }
-                        enum disable {
-                            ze:help "Prevent the RIB and automatic learned-route replay from sending to this participant.";
-                        }
-                    }
-                    default "enable";
-                    description "Whether the RIB sends this participant anything. disable prevents the RIB
-                        from owning or feeding this participant and stands down automatic learned-route
-                        peer-up replay; route refreshes are answered from configured and direct routes.";
-                    ze:help "Whether the RIB sends routes to this participant (enable or disable).";
-                }
-            }
+            uses rib-directions;
 
             uses participant-bus;
         }
@@ -367,44 +355,7 @@ module ze-plugin-conf {
                 ze:help "Short-form participant path.";
             }
 
-            container rib {
-                presence "Configure whether this participant exchanges routes with the RIB.";
-                description "Controls whether routes or received updates from this participant enter the RIB,
-                    and whether the RIB sends routes to this participant. Absent leaves both directions enabled.";
-                ze:help "RIB route exchange policy for this participant.";
-
-                leaf to {
-                    type enumeration {
-                        enum enable {
-                            ze:help "Allow what this participant sends to enter the RIB (default).";
-                        }
-                        enum disable {
-                            ze:help "Keep what this participant sends out of the RIB.";
-                        }
-                    }
-                    default "enable";
-                    description "Whether what this participant sends enters the RIB. On a route producer,
-                        disable sends announcements directly on the peer wire without RIB election. On a BGP
-                        peer, disable keeps its received routes out of the RIB and learned-route stores.";
-                    ze:help "Whether what this participant sends enters the RIB (enable or disable).";
-                }
-
-                leaf from {
-                    type enumeration {
-                        enum enable {
-                            ze:help "Allow the RIB to send routes to this participant (default).";
-                        }
-                        enum disable {
-                            ze:help "Prevent the RIB and automatic learned-route replay from sending to this participant.";
-                        }
-                    }
-                    default "enable";
-                    description "Whether the RIB sends this participant anything. disable prevents the RIB
-                        from owning or feeding this participant and stands down automatic learned-route
-                        peer-up replay; route refreshes are answered from configured and direct routes.";
-                    ze:help "Whether the RIB sends routes to this participant (enable or disable).";
-                }
-            }
+            uses rib-directions;
 
             uses participant-bus;
         }
@@ -455,8 +406,7 @@ module ze-plugin-conf {
                 }
 
                 leaf certificate {
-                    ze:reference "pki-certificate";
-                    type string { length "1..64"; }
+                    type zt:pki-certificate;
                     description "Name of a pki certificate the managed-client listener on this block serves. An empty name serves a
                         certificate this daemon's own certificate authority issues, and reissues as it ages. Export that
                         authority root with 'show pki local-ca pem' and name it in each client's pki ca block, so a client
@@ -529,7 +479,7 @@ module ze-plugin-conf {
                     certificate, sends its name and secret, then fetches its config and commits it. A heartbeat every
                     30 seconds holds the connection open. It reconnects with a delay that grows from 1 second to 60
                     seconds, and it stops when this instance is no longer marked as managed. The daemon dials nothing
-                    here unless it runs as a managed instance with blob-backed config storage.";
+                    here unless it runs as a managed instance with blob-backed config storage. The hub certificate must cover the address and the port must match the server.";
                 ze:help "Outbound hub connections (managed client mode)";
 
                 leaf name {
@@ -541,22 +491,7 @@ module ze-plugin-conf {
                     ze:help "Client identity name";
                 }
 
-                leaf host {
-                    type string;
-                    description "The address of the remote hub, as an IP address or a hostname. It joins the port leaf
-                        into the dial address, and it also sets the TLS server name the client verifies. The value
-                        MUST therefore appear in the hub certificate. A certificate that names a different host is
-                        refused, and the client sends its secret to no such hub.";
-                    ze:help "Remote hub address";
-                }
-
-                leaf port {
-                    type uint16;
-                    description "The TCP port of the remote hub. It MUST equal the port of the hub server block that
-                        carries this client's entry. There is no default: a block with no port dials port 0, and no
-                        hub listens there.";
-                    ze:help "Remote hub port";
-                }
+                uses zt:endpoint;
 
                 leaf secret {
                     type string;
@@ -580,11 +515,7 @@ module ze-plugin-conf {
                 }
 
                 leaf ca {
-                    ze:reference "pki-ca";
-                    type string {
-                        length "1..255";
-                        pattern '[A-Za-z0-9._-]+';
-                    }
+                    type zt:pki-ca;
                     description "Name of a pki ca entry holding the certificate authority root of the hub this client connects to.
                         The client validates the hub certificate chain against that root and refuses any other chain, so it
                         sends no token to a hub it did not authenticate. Export the root from the hub and paste it into a

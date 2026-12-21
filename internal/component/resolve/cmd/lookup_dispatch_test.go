@@ -143,12 +143,25 @@ func TestLookupWordsSkipTheKeyword(t *testing.T) {
 		{"resolve peeringdb max-prefix", "asn", "65001"},
 		{"resolve peeringdb as-set", "asn", "65001"},
 		{"resolve irr expand", "as-set", "AS-TEST"},
+		{"clear irr cache as-set", "as-set", "AS-TEST"},
 		{"resolve irr prefix", "as-set", "AS-TEST"},
 	} {
 		for _, words := range [][]string{{tc.value}, {tc.leaf, tc.value}} {
 			validated, err := command.ValidateModelArgs(tc.path, words, nil)
 			require.NoError(t, err, "%s %q", tc.path, words)
 			assert.Equal(t, []string{tc.value}, lookupWords(validated), "%s %q", tc.path, words)
+		}
+	}
+}
+
+// VALIDATES: the cache and resolver use the same record and type values.
+// PREVENTS: looking up or removing the literal keyword hostname.
+func TestDNSRecordWords(t *testing.T) {
+	for _, path := range []string{"show dns lookup", "clear dns cache record"} {
+		for _, words := range [][]string{{"host.example", "type", "AAAA"}, {"type", "AAAA", "hostname", "host.example"}} {
+			validated, err := command.ValidateModelArgs(path, words, nil)
+			require.NoError(t, err, "%s %q", path, words)
+			assert.Equal(t, []string{"host.example", "type", "AAAA"}, recordWords(validated))
 		}
 	}
 }

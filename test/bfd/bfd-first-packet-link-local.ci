@@ -60,8 +60,8 @@ bfd {
 	bind-v6 true;
 	profile fast {
 		detect-multiplier 3
-		desired-min-tx-us 300000
-		required-min-rx-us 300000
+		desired-min-tx 300000
+		required-min-rx 300000
 	}
 	single-hop-session fe80::b {
 		interface zbl0;

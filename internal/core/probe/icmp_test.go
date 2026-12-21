@@ -6,8 +6,28 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"testing"
 )
+
+// VALIDATES: the same destination and source bind in either argument order.
+// PREVENTS: a resolver looking up an option name or consuming a source as the target.
+func TestDestinationArgs(t *testing.T) {
+	want := []string{"::1", "source", "::1", "count", "2"}
+	for _, tc := range []struct {
+		args       []string
+		positional string
+	}{
+		{want, "::1"},
+		{[]string{"source", "::1", "::1", "count", "2"}, "::1"},
+		{[]string{"source", "::1", "count", "2", "::1"}, "::1"},
+		{[]string{"source", "::1", "destination", "::1", "count", "2"}, ""},
+	} {
+		if got := DestinationArgs(tc.args, tc.positional); !slices.Equal(got, want) {
+			t.Errorf("DestinationArgs(%q, %q) = %q, want %q", tc.args, tc.positional, got, want)
+		}
+	}
+}
 
 // TestBuildICMPEchoChecksum verifies the built packet carries the type, id, and
 // sequence in the right offsets and a checksum that makes the full packet sum to

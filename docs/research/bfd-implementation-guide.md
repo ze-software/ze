@@ -522,6 +522,11 @@ module ze-bfd-conf {
   namespace "http://ze.example/yang/bfd";
   prefix "bfd";
 
+  typedef profile-interval {
+    type uint32;
+    units microseconds;
+  }
+
   container bfd {
     description "BFD control configuration for ze.";
 
@@ -533,10 +538,12 @@ module ze-bfd-conf {
 
       leaf name { type string; }
       leaf detect-multiplier { type uint8 { range "1..255"; } default "3"; }
-      leaf desired-min-tx-us { type uint32; default "300000"; }
-      leaf required-min-rx-us { type uint32; default "300000"; }
-      leaf required-min-echo-rx-us { type uint32; default "0"; }
-      leaf echo-mode { type boolean; default "false"; }
+      leaf desired-min-tx { type profile-interval; default 300000; }
+      leaf required-min-rx { type profile-interval; default 300000; }
+      container echo {
+        presence "Enable BFD Echo mode.";
+        leaf desired-min-echo-tx { type profile-interval { range "1..max"; } default 50000; }
+      }
       leaf passive-mode { type boolean; default "false"; }
 
       container authentication {

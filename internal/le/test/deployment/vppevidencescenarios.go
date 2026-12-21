@@ -151,7 +151,7 @@ func vppStaticFIBConfig(routes []vppStaticRoute) string {
 
 // The mpls-label-pop inputs. The packet-generator interface is the one ze
 // enables MPLS input on, so a frame it injects is accepted only because ze
-// enforced `mpls { enable true; }` in VPP. LDP runs Hello discovery on the
+// enforced `mpls { enabled true; }` in VPP. LDP runs Hello discovery on the
 // container's Linux loopback, which offers no advertisable prefix
 // (advertisablePrefix in internal/plugins/ldp/local.go), so the LSR-ID host
 // route is the only FEC LDP originates and its local label is the only one
@@ -171,7 +171,7 @@ const (
 func vppMPLSLabelPopConfig(withLDP bool) string {
 	var tb textbuf.Buffer
 	tb.Str(vppBase).Byte('\n').Str("interface {\n    backend vpp;\n    ethernet ").Str(VPPMPLSPopInterface).
-		Str(" {\n        unit default { mpls { enable true; } }\n    }\n}\n")
+		Str(" {\n        unit default { mpls { enabled true; } }\n    }\n}\n")
 	if withLDP {
 		tb.Byte('\n').Str("ldp {\n    lsr-id ").Str(VPPMPLSPopLSRID).Str(";\n    transport-address ").
 			Str(VPPMPLSPopLSRID).Str(";\n    interfaces lo;\n}\n")

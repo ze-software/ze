@@ -1191,10 +1191,14 @@ The four attributes above are sent by default, which is what a billing system
 usually wants. An operator whose server or billing pipeline does not want one of
 them writes an `attributes exclude` container beside `server`:
 
-```
+```ze-security-radius
 l2tp {
     auth {
         radius {
+            server main {
+                address 10.0.0.10;
+                key "$9$encrypted-key";
+            }
             attributes {
                 exclude {
                     calling-station-id {
@@ -1266,7 +1270,7 @@ l2tp {
                 address 10.0.0.10;
                 port 1812;
                 accounting-port 1813;
-                shared-key radiussecret;
+                key radiussecret;
             }
         }
     }
@@ -1547,6 +1551,43 @@ re-authentication when non-zero. Values 1-4 are rejected to prevent re-auth stor
 <!-- source: internal/component/l2tp/yang/ze-l2tp-conf.yang -- authentication container -->
 <!-- source: internal/component/l2tp/plugins/authlocal/ -->
 <!-- source: internal/component/l2tp/plugins/authradius/ -->
+
+### RADIUS subscriber attributes
+
+Ze reads these attributes from an Access-Accept, for L2TP and PPPoE subscribers.
+The sections below describe most of them in detail:
+
+| Attribute | RFC | Ze Behavior |
+|-----------|-----|-------------|
+| Framed-IP-Address (8) | RFC 2865 S5.8 | Bypasses pool; assigns address directly to PPP session |
+| Framed-IP-Netmask (9) | RFC 2865 S5.9 | Read and stored. Nothing uses the value yet |
+| Framed-Pool (88) | RFC 2865 | Selects a named pool for IP allocation |
+| Framed-MTU (12) | RFC 2865 S5.12 | Lowers the IP MTU of the subscriber's pppN, never above the limit LCP agreed; 64 to 67 is raised to 68, a malformed value is ignored and logged |
+| Session-Timeout (27) | RFC 2865 S5.27 | Enforces maximum session duration, counted from the session's first activation, on L2TP and PPPoE; the session ends on expiry |
+| Idle-Timeout (28) | RFC 2865 S5.28 | Disconnects after inactivity period (Linux RX byte counters) |
+| Filter-Id (11) | RFC 2865 S5.11 | Multi-valued: "cos:\<name\>" selects a dynamic 802.1p CoS profile for the access VLAN; other values set the initial shaping rate |
+| Vendor-Specific (26) | RFC 2865 S5.26 | Extracts CoS profile names from Cisco-AVPair (`subscriber:sub-qos-policy-{in,out}`), Juniper ERX (Ingress/Egress-Policy-Name), Nokia (Alc-Subscriber-QoS-Override), and Huawei (HW-Subscriber-QoS-Profile) VSAs; extracts shaper rate from MikroTik (Mikrotik-Rate-Limit). Ze "cos:" Filter-Id takes priority over vendor VSAs. Unknown vendor IDs silently ignored. |
+| Acct-Interim-Interval (85) | RFC 2869 S5.16 | Sets the per-session accounting update interval, clamped to [60,3600]s. RFC 2869 S2.1 gives a configured `acct-interval` precedence over it, so the attribute decides only for a deployment that leaves that leaf unset |
+
+<!-- source: internal/component/l2tp/plugins/authradius/extract.go -- extractAuthMetadata -->
+<!-- source: internal/component/l2tp/plugins/authradius/extract_vsa.go -- vendor VSA CoS/rate extraction -->
+<!-- source: internal/component/l2tp/plugins/authradius/extract_mtu.go -- extractFramedMTU -->
+<!-- source: internal/component/l2tp/session_timeout.go -- timeout enforcement -->
+<!-- source: internal/component/traffic/filterid_rate.go -- ParseFilterIDRate -->
+
+Interim-Update and Stop accounting records carry the subscriber's traffic, read
+from the kernel's PPP interface:
+
+| Attribute | RFC | Ze Behavior |
+|-----------|-----|-------------|
+| Acct-Input-Octets (42) | RFC 2866 S5.7 | Bytes received from subscriber (pppN rx_bytes mod 2^32) |
+| Acct-Output-Octets (43) | RFC 2866 S5.8 | Bytes sent to subscriber (pppN tx_bytes mod 2^32) |
+| Acct-Input-Packets (47) | RFC 2866 S5.9 | Packets received from subscriber |
+| Acct-Output-Packets (48) | RFC 2866 S5.10 | Packets sent to subscriber |
+| Acct-Input-Gigawords (52) | RFC 2869 S5.1 | Input octet counter wraps (present when >0) |
+| Acct-Output-Gigawords (53) | RFC 2869 S5.2 | Output octet counter wraps (present when >0) |
+
+<!-- source: internal/component/l2tp/plugins/authradius/acct.go -- buildAcctPacket, splitGigawords -->
 
 ## IP address pool
 
@@ -2201,11 +2242,11 @@ command; it does not reuse another session's token.
 <!-- source: internal/component/l2tp/route_source.go -- routeSourceSequence, next, reportSourceRefusal -->
 <!-- source: internal/component/l2tp/route_observer.go -- routeRecord, assign, reemitAll -->
 
-The redistribute orchestrator discovers L2TP as a producer at startup,
-subscribes to its events, and dispatches the prefixes to registered consumers
-(BGP) when a matching import rule is configured:
+On a router running L2TP and BGP, add this policy and import rule to
+advertise subscriber prefixes. Ze subscribes to L2TP route events at
+startup and passes matching prefixes to BGP.
 
-```
+```ze-routing-redist-bgp
 policy {
     statement redistribute-bgp-l2tp {
         rule allow-ip {

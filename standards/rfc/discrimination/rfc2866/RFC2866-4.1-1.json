@@ -80,11 +80,11 @@
     "rid": "RFC2866-4.1-1",
     "polarity": "positive",
     "unit": "test/l2tp/radius-acct-wire.ci",
-    "unit-sha": "21e8ec901462dd71",
+    "unit-sha": "9ad6c6474de880bc",
     "claim-sha": "8156e80885b14e7e",
     "route": "revert",
     "producer": "internal/component/l2tp/plugins/authradius/acct.go::onSessionIPAssigned",
-    "producer-sha": "a5c2e374529f502a",
+    "producer-sha": "4311d0640f06880c",
     "break": "body of onSessionIPAssigned replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
     "citation": "expect=stdout:contains=OK: Accounting-Start Framed-IP-Address matches the IPCP-negotiated address 10.99.7.10"
   }

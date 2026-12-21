@@ -11,6 +11,10 @@ module ze-firewall-conf {
                  priority, policy, flowtable) with readable keyword names.
                  Table names in config are bare; ze_ prefix added by component.";
 
+    revision 2026-12-21 {
+        description "Share transport matches and the tcp-mss action with policy routing. Use the shared rate type.";
+    }
+
     revision 2026-12-20 {
         description "Remove source-destination-address pair match and external set augment on policy address-pair-group.";
     }
@@ -33,6 +37,13 @@ module ze-firewall-conf {
 
     revision 2026-04-13 {
         description "Initial revision";
+    }
+
+    typedef rule-name {
+        type string {
+            length "1..255";
+            pattern '[a-zA-Z0-9][a-zA-Z0-9_-]*';
+        }
     }
 
     typedef table-family {
@@ -143,18 +154,63 @@ module ze-firewall-conf {
         description "Mark value with optional mask (0x10/0xff or 16/255)";
     }
 
-    typedef rate-spec {
-        type string {
-            pattern '[0-9]+(bytes|kbytes|mbytes|gbytes)?/(second|minute|hour|day)';
-        }
-        description "Rate limit specification: packet-per-unit (10/second)
-                     or byte-per-unit (1mbytes/second, 500kbytes/minute). Byte
-                     prefixes scale: kbytes=1024, mbytes=1024^2, gbytes=1024^3.";
-    }
-
     typedef nat-spec {
         type string;
         description "NAT target: address with optional port (1.2.3.4:80 or 1.2.3.4:1024-2048)";
+    }
+
+    grouping transport-match {
+        description "Packet matches shared by firewall terms and policy routing rules.";
+
+        leaf source-port {
+            type policy:port-member;
+            description "The value is one port, a range such as 80-90, a comma list such as 22,80,443, or @name
+                for a policy port-group. Verify refuses a port of 0, an inverted range, an overlapping or
+                adjacent literal pair, and more than 128 comma entries. Several literal ranges lower to one
+                anonymous interval set in the kernel; a @name reference builds one shared named set in this
+                table.";
+            ze:help "Source port, range, list, or @port-group.";
+        }
+        leaf destination-port {
+            type policy:port-member;
+            description "The value takes the same four forms as source-port: a port, range, comma list, or @name
+                for a policy port-group. The match reads the transport header at a fixed offset and carries
+                no protocol guard of its own. Name the protocol leaf in the same when block, or the term
+                reads those two bytes out of any protocol the chain sees.";
+            ze:help "Destination port, range, list, or @port-group.";
+        }
+        leaf protocol {
+            type protocol-name;
+            description "The names are tcp, udp, icmp, icmpv6, sctp, gre, esp, ah, ospf and vrrp. The match reads
+                the kernel meta field l4proto rather than an IP header byte, so one term serves IPv4 and
+                IPv6 alike.";
+            ze:help "L4 protocol";
+        }
+        leaf tcp-flags {
+            type tcp-flags;
+            description "TCP header flag match written as <flags>, <flags>/<mask>, or none/<mask>
+                (flag names: fin, syn, rst, psh, ack, urg). When /<mask> is omitted, Ze builds
+                the mask from <flags> so omitted flags are ignored. Use none/<mask> to match
+                packets with none of the masked flags set. The kernel backend guards the match
+                with meta l4proto tcp, and the vpp backend maps it to TCP ACL flag masks. Valid
+                in ip, ip6, and inet tables; verify refuses it in arp tables.";
+            ze:help "TCP flags to match (<flags>, <flags>/<mask>, or none/<mask>).";
+        }
+    }
+
+    grouping tcp-mss-action {
+        description "Fixed upper bound on the TCP maximum segment size.";
+
+        leaf tcp-mss {
+            type uint16 {
+                range "1..65535";
+            }
+            description "Match TCP SYN packets with tcp-flags syn. Ze lowers a larger MSS to this value
+                and leaves a smaller MSS unchanged. It does not add a missing MSS option. Choose a
+                value from 1 to 65535 bytes. A firewall table must have family ip, ip6 or inet.
+                A policy route can also specify a terminal action in the same rule.";
+            ze:help "Clamp the TCP MSS to at most this many bytes.";
+        }
     }
 
     grouping when-block {
@@ -288,30 +344,7 @@ module ze-firewall-conf {
                 and the vpp backend refuses it.";
             ze:help "Match packets belonging to a local transparent socket (IP_TRANSPARENT).";
         }
-        leaf source-port {
-            type policy:port-member;
-            description "The value is one port, a range such as 80-90, a comma list such as 22,80,443, or @name
-                for a policy port-group. Verify refuses a port of 0, an inverted range, an overlapping or
-                adjacent literal pair, and more than 128 comma entries. Several literal ranges lower to one
-                anonymous interval set in the kernel; a @name reference builds one shared named set in this
-                table.";
-            ze:help "Source port, range, list, or @port-group.";
-        }
-        leaf destination-port {
-            type policy:port-member;
-            description "The value takes the same four forms as source-port: a port, range, comma list, or @name
-                for a policy port-group. The match reads the transport header at a fixed offset and carries
-                no protocol guard of its own. Name the protocol leaf in the same when block, or the term
-                reads those two bytes out of any protocol the chain sees.";
-            ze:help "Destination port, range, list, or @port-group.";
-        }
-        leaf protocol {
-            type protocol-name;
-            description "The names are tcp, udp, icmp, icmpv6, sctp, gre, esp, ah, ospf and vrrp. The match reads
-                the kernel meta field l4proto rather than an IP header byte, so one term serves IPv4 and
-                IPv6 alike.";
-            ze:help "L4 protocol";
-        }
+        uses transport-match;
         leaf input-interface {
             type policy:interface-member;
             description "Input interface name, trailing '*' prefix wildcard (for example 'l2tp*'), or @name
@@ -365,16 +398,6 @@ module ze-firewall-conf {
             description "ICMPv6 type. It accepts symbolic names from nftables, such as echo-request, nd-neighbor-solicit and
                 packet-too-big. It also accepts a numeric byte value 0..255.";
             ze:help "ICMPv6 type, as an nftables symbolic name or a byte value 0..255.";
-        }
-        leaf tcp-flags {
-            type tcp-flags;
-            description "TCP header flag match written as <flags>, <flags>/<mask>, or none/<mask>
-                (flag names: fin, syn, rst, psh, ack, urg). When /<mask> is omitted, Ze builds
-                the mask from <flags> so omitted flags are ignored. Use none/<mask> to match
-                packets with none of the masked flags set. The kernel backend guards the match
-                with meta l4proto tcp, and the vpp backend maps it to TCP ACL flag masks. Valid
-                in ip, ip6, and inet tables; verify refuses it in arp tables.";
-            ze:help "TCP flags to match (<flags>, <flags>/<mask>, or none/<mask>).";
         }
         leaf hop-limit {
             type uint8;
@@ -627,18 +650,7 @@ module ze-firewall-conf {
                 each family, because the field sits at a different offset in each.";
             ze:help "Set DSCP field value";
         }
-        leaf tcp-mss-set {
-            type uint16 {
-                range "1..65535";
-            }
-            description "The value is an upper bound on the TCP MSS option. A larger MSS is lowered to the
-                value, and an MSS already at or below it is left alone, so the clamp never raises the
-                segment size a host offered. A packet with no MSS option is not changed, and only a SYN
-                carries one. The value is 1 to 65535, and verify refuses 0. The table MUST be of family
-                ip, ip6 or inet, because arp, bridge and netdev carry no TCP header to change. A clamp
-                repairs a path whose smallest link cannot carry the segment size the two ends agreed.";
-            ze:help "Clamp the TCP MSS to at most this value (a smaller MSS is kept)";
-        }
+        uses tcp-mss-action;
         leaf tcp-mss-clamp-to-pmtu {
             type empty;
             ze:backend "kernel";
@@ -649,7 +661,7 @@ module ze-firewall-conf {
                 it. The kernel computes the route MSS only at the forward, output and postrouting hooks,
                 so verify refuses the leaf in a chain of another hook, or in a regular chain such a chain
                 reaches by jump or goto. The table MUST be of family ip, ip6 or inet, and the leaf cannot
-                be combined with tcp-mss-set in one term.";
+                be combined with tcp-mss in one term.";
             ze:help "Clamp the TCP MSS to the route MTU less the IP and TCP headers";
         }
         container counter {
@@ -696,20 +708,14 @@ module ze-firewall-conf {
                          term when that is what you want.";
             ze:help "Match only while the packet rate stays under a stated limit.";
             leaf rate {
-                type rate-spec;
+                type zt:rate-spec;
                 mandatory true;
                 description "The value is a count, a slash, then second, minute, hour or day. A plain count
                     limits packets, and a byte form such as 1mbytes/second limits bytes. The byte
                     prefixes scale as kbytes=1024, mbytes=1024^2 and gbytes=1024^3.";
                 ze:help "Rate limit, as a count and a time unit, such as 10/second.";
             }
-            leaf burst {
-                type uint32;
-                description "The burst is the allowance the term carries over from an idle period. It counts
-                    packets under a packet rate and bytes under a byte rate, which follows the dimension
-                    the rate leaf sets. An absent leaf means 0.";
-                ze:help "Burst size";
-            }
+            uses zt:rate-burst;
         }
         container add-to-group {
             presence "Learn a packet address into a dynamic policy address group.";
@@ -934,10 +940,7 @@ module ze-firewall-conf {
             ze:help "Named firewall table";
 
             leaf name {
-                type string {
-                    length "1..255";
-                    pattern '[a-zA-Z0-9][a-zA-Z0-9_-]*';
-                }
+                type rule-name;
                 description "The name holds 1 to 255 characters and starts with a letter or a digit. The ze_
                     prefix marks the table as owned by Ze, and `show firewall` strips the prefix again
                     before it prints the name.";
@@ -950,7 +953,7 @@ module ze-firewall-conf {
                 description "The value inet carries IPv4 and IPv6 in one table. Ze puts an nfproto guard in front
                     of each address match there, so an IPv4 rule never reads IPv6 header bytes. The
                     values ip and ip6 carry one family each. The values arp, bridge and netdev carry no
-                    IP header, so a dscp match, dscp-set and tcp-mss-set are refused in them.";
+                    IP header, so a dscp match, dscp-set and tcp-mss are refused in them.";
                 ze:help "Address family";
             }
 
@@ -962,10 +965,7 @@ module ze-firewall-conf {
                 ze:help "Named chain within table";
 
                 leaf name {
-                    type string {
-                        length "1..255";
-                        pattern '[a-zA-Z0-9][a-zA-Z0-9_-]*';
-                    }
+                    type rule-name;
                     description "The name holds 1 to 255 characters and starts with a letter or a digit. A jump
                         or a goto of the same table names this chain, and a commit refuses a term whose
                         target chain the table does not hold.";
@@ -1018,10 +1018,7 @@ module ze-firewall-conf {
                     ze:help "Named rule (when/then structure)";
 
                     leaf name {
-                        type string {
-                            length "1..255";
-                            pattern '[a-zA-Z0-9][a-zA-Z0-9_-]*';
-                        }
+                        type rule-name;
                         description "The backend stores the name in the kernel rule's UserData. `show firewall
                             counters` reads it back to label the packet and byte counts of that rule. A
                             rule that Ze did not write carries no name, so it reads back with an empty
@@ -1056,10 +1053,7 @@ module ze-firewall-conf {
                 ze:help "Hardware offload flowtable, which is nftables-specific.";
 
                 leaf name {
-                    type string {
-                        length "1..255";
-                        pattern '[a-zA-Z0-9][a-zA-Z0-9_-]*';
-                    }
+                    type rule-name;
                     description "The name holds 1 to 255 characters and starts with a letter or a digit. A
                         flow-offload term names it without the @ sign, and verify refuses a term that
                         names a flowtable the table does not declare.";
@@ -1093,8 +1087,8 @@ module ze-firewall-conf {
         }
     }
 
-    grouping external-set-leaves {
-        description "Configuration leaves for an externally populated kernel nf_tables set.";
+    grouping set-family {
+        description "Address family for dynamic and external firewall sets.";
 
         leaf family {
             type enumeration {
@@ -1106,10 +1100,16 @@ module ze-firewall-conf {
                 }
             }
             mandatory true;
-            description "Address family stored in this externally populated kernel set (ipv4 or ipv6).
-                Must match the family of the firewall table and terms that reference this group.";
-            ze:help "Address family for externally populated elements (ipv4 or ipv6).";
+            description "Each set holds one address family. Choose the family of the addresses
+                that firewall terms read from the set or add to it.";
+            ze:help "Address family of the set (ipv4 or ipv6).";
         }
+    }
+
+    grouping external-set-leaves {
+        description "Configuration leaves for an externally populated kernel nf_tables set.";
+
+        uses set-family;
 
         leaf interval {
             type boolean;
@@ -1147,21 +1147,7 @@ module ze-firewall-conf {
                 or daemon shutdown.";
             ze:help "Packet-learned bounded timed address group populated by firewall rules.";
 
-            leaf family {
-                type enumeration {
-                    enum ipv4 {
-                        ze:help "Store 32-bit IPv4 host addresses.";
-                    }
-                    enum ipv6 {
-                        ze:help "Store 128-bit IPv6 host addresses.";
-                    }
-                }
-                mandatory true;
-                description "Address family stored by this dynamic address group. Each dynamic
-                    group holds a single family (ipv4 or ipv6) and must match the family of the
-                    firewall table and terms that read or populate it.";
-                ze:help "Address family for learned host addresses (ipv4 or ipv6).";
-            }
+            uses set-family;
 
             leaf timeout {
                 type uint32 {

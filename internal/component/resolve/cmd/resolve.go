@@ -94,6 +94,16 @@ func lookupWords(validated command.ValidatedArgs) []string {
 	return validated.PositionalTokens()
 }
 
+// recordWords puts the record name first even when the operator supplied
+// the type before the name. Both cache removal and lookup accept that order.
+func recordWords(validated command.ValidatedArgs) []string {
+	words := lookupWords(validated)
+	if recordType, ok := validated.Keyed(argType); ok {
+		words = append(words, argType, recordType)
+	}
+	return words
+}
+
 func requireArg(args []string, name string) (string, *plugin.Response) {
 	if len(args) == 0 {
 		return "", &plugin.Response{

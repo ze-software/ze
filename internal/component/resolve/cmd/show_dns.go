@@ -264,7 +264,7 @@ func unknownCacheRecord(name string, held []string) *opererr.Error {
 }
 
 func handleDNSLookup(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	args := recordWords(validated)
 	name := ""
 	qtype := "A"
 

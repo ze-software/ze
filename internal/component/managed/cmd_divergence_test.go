@@ -32,7 +32,7 @@ const (
 // divergenceClientConfig is a managed client's configuration with its hub at
 // host, authenticated with secret.
 func divergenceClientConfig(host, secret string) string {
-	return "bus {\n    hub {\n        client " + divergenceClient + " {\n            host " + host +
+	return "bus {\n    hub {\n        client " + divergenceClient + " {\n            address " + host +
 		";\n            port 1791;\n            secret \"" + secret + "\";\n        }\n    }\n}\n"
 }
 
@@ -144,7 +144,7 @@ func TestShowDivergenceMasksSecrets(t *testing.T) {
 	require.NotNil(t, detail.ChangeCount)
 	assert.Equal(t, len(detail.Changes), *detail.ChangeCount)
 	assert.Equal(t, []divergenceChange{
-		{Path: "bus/hub/client/edge-01/host", Change: changeChanged, Old: "10.0.0.1", New: "10.0.0.2"},
+		{Path: "bus/hub/client/edge-01/address", Change: changeChanged, Old: "10.0.0.1", New: "10.0.0.2"},
 		{Path: "bus/hub/client/edge-01/secret", Change: changeChanged, Old: config.SecretDataPlaceholder, New: config.SecretDataPlaceholder},
 	}, detail.Changes)
 
@@ -152,7 +152,7 @@ func TestShowDivergenceMasksSecrets(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, string(encoded), divergenceServedSecret)
 	assert.NotContains(t, string(encoded), divergenceHeldSecret)
-	assert.NotContains(t, string(encoded), "host 10.0.0.2", "the answer carries configuration text")
+	assert.NotContains(t, string(encoded), "address 10.0.0.2", "the answer carries configuration text")
 }
 
 // TestShowDivergenceListMarksOrphan proves that the list, with no daemon,

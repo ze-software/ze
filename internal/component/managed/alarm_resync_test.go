@@ -38,7 +38,7 @@ func makeResyncTestConfig(host string) []byte {
 	for i := range 12 {
 		tb.Str("# managed resync test padding line ").Int(int64(i)).Str(" for compact diff delivery\n")
 	}
-	tb.Str("bus {\n    hub {\n        client ").Str(resyncTestDeviceEdge1).Str(" {\n            host ").Str(host).
+	tb.Str("bus {\n    hub {\n        client ").Str(resyncTestDeviceEdge1).Str(" {\n            address ").Str(host).
 		Str(";\n            port 1791;\n            secret \"").Str(testHubToken).Str("\";\n        }\n    }\n}\n")
 	return []byte(tb.String())
 }

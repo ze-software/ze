@@ -37,7 +37,7 @@ var errGRInRestart = errors.New("ospf: this OSPF engine is still in a graceful r
 
 // errGRTooSoon is returned by prepareRestart while OSPF may not send a new Grace-LSA and no
 // preparation is in force whose Grace-LSAs could serve.
-var errGRTooSoon = errors.New("ospf: no graceful restart was prepared on this OSPF engine: the Grace-LSAs of the previous one were sent less than `min-ls-interval-ms` ago, so OSPF may not send new ones yet, and without them the neighbors stop forwarding through this router during the restart")
+var errGRTooSoon = errors.New("ospf: no graceful restart was prepared on this OSPF engine: the Grace-LSAs of the previous one were sent less than `min-ls-interval` ago, so OSPF may not send new ones yet, and without them the neighbors stop forwarding through this router during the restart")
 
 // graceOriginationResult is the per-interface outcome of one Grace-LSA origination pass
 // (grOriginateGraceLSAs). Every non-passive named interface walked produces one entry,

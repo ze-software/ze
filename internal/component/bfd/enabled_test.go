@@ -110,7 +110,7 @@ func TestUnconfiguredBFDSaysSoRatherThanAnsweringDisabled(t *testing.T) {
 // profileConfigJSON defines profile "fast" at values no default produces: a
 // detect multiplier of 5 and a 300ms receive interval.
 const profileConfigJSON = `{"bfd":{"enabled":"true","profile":{"fast":{` +
-	`"detect-multiplier":"5","desired-min-tx-us":"300000","required-min-rx-us":"300000"}}}}`
+	`"detect-multiplier":"5","desired-min-tx":"300000","required-min-rx":"300000"}}}}`
 
 // TestProfileNamedByAClientSetsTheSessionTimers covers the path a BGP peer's
 // `connection bfd { profile fast; }` and a static next-hop take: the client
@@ -174,7 +174,7 @@ func TestUndefinedProfileRefusesTheSession(t *testing.T) {
 // client request names a profile its hop mode forbids.
 const modeProfileConfigJSON = `{"bfd":{"enabled":"true","profile":{` +
 	`"quiet":{"passive":"true"},` +
-	`"echoing":{"echo":{"desired-min-echo-tx-us":"50000"}}}}}`
+	`"echoing":{"echo":{"desired-min-echo-tx":"50000"}}}}}`
 
 // ensureProfileSession asks for a session in mode that names profile, the way a
 // BGP peer's `connection bfd { profile ... }` or a static next-hop asks, and

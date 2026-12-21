@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
-	"net"
 	"net/netip"
 	"slices"
 	"time"
@@ -37,12 +36,11 @@ type probeRoundArgs struct {
 
 // roundArgsOf reads `<target> [max-hops <n>] [timeout <dur>]`, the arguments of
 // `show probe-round` and `monitor traceroute`, from the leaves the model
-// validated (ze-traceroute-cmd.yang). targetLeaf is the leaf that holds the
-// target, and maxHops is what the round probes when max-hops is absent. Each
+// validated (ze-traceroute-cmd.yang). maxHops is what the round probes when max-hops is absent. Each
 // value goes through the reader `show traceroute` uses for the same keyword.
-func roundArgsOf(validated command.ValidatedArgs, targetLeaf string, maxHops int) (probeRoundArgs, error) {
+func roundArgsOf(validated command.ValidatedArgs, maxHops int) (probeRoundArgs, error) {
 	req := probeRoundArgs{maxHops: maxHops, wait: defaultProbeWait}
-	target, found := validated.Value(targetLeaf)
+	target, found := validated.Value(probe.Destination)
 	if !found {
 		return req, errTracerouteMissingTarget
 	}
@@ -77,7 +75,7 @@ func handleProbeRound(_ *pluginserver.CommandContext, validated command.Validate
 			return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error in Response
 		}
 	}
-	req, err := roundArgsOf(validated, leafDest, defaultProbeMaxHops)
+	req, err := roundArgsOf(validated, defaultProbeMaxHops)
 	if err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error in Response
 	}
@@ -174,7 +172,7 @@ func doProbeRound(dest netip.Addr, maxHops, probes int, deadline time.Duration) 
 	defer func() { _ = conn.Close() }()
 
 	echoID := conn.Identifier()
-	dst := &net.IPAddr{IP: dest.AsSlice()}
+	dst := probe.SocketAddress(dest)
 	// One result for each probe sent: at most maxTracerouteMaxHops hops of
 	// maxTracerouteProbes probes, so an index always fits a sequence number.
 	results := make([]probeResult, maxHops*probes)

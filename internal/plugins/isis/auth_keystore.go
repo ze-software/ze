@@ -11,10 +11,10 @@
 // on receive give hitless rotation, spec AC-4, A-5), and resolves which chain
 // applies per PDU class and level:
 //
-//   - IIH (per-interface): the circuit's level-1/level-2 auth-key-chain (the
+//   - IIH (per-interface): the circuit's level-1/level-2 key-chain (the
 //     Link Level Authentication string, RFC 5304 sec 2);
 //   - LSP / CSNP / PSNP (per-level): the area key for L1, the domain key for L2
-//     (the per-level auth-key-chain, RFC 5304 sec 2).
+//     (the per-level key-chain, RFC 5304 sec 2).
 //
 // The store is built once per config apply and read on the hot path (sign on TX,
 // verify on RX), so it is immutable after build and safe for concurrent reads.
@@ -125,7 +125,7 @@ type keyStore struct {
 // newKeyStore resolves cfg into a keyStore. It decodes the $9$ secrets to derive
 // the HMAC keys (held only in memory), maps the algorithm enum to the packet
 // algorithm, and wires the per-level and per-interface chain references from the
-// config's auth-key-chain leaves. A config with no key chains yields an empty
+// config's key-chain leaves. A config with no key chains yields an empty
 // store (authentication disabled, the default).
 func newKeyStore(cfg Config) *keyStore {
 	ks := &keyStore{

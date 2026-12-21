@@ -18,7 +18,7 @@ l2tp {
             require-message-authenticator true;
             server main {
                 address 127.0.0.1;
-                shared-key testing123;
+                key testing123;
             }
         }
     }
@@ -33,7 +33,7 @@ l2tp {
             coa-require-message-authenticator true;
             server main {
                 address 127.0.0.1;
-                shared-key testing123;
+                key testing123;
                 require-message-authenticator false;
             }
         }

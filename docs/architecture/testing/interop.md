@@ -940,7 +940,7 @@ and that `ze show mpls forwarding` reads that live table back from VPP.
 
 Before Ze starts, the harness creates the packet-generator interface `pg0`, so
 the VPP interface backend's first interface dump names it. Ze then runs with
-`interface { backend vpp; ethernet pg0 { unit default { mpls { enable true; } } } }`
+`interface { backend vpp; ethernet pg0 { unit default { mpls { enabled true; } } } }`
 and `ldp { lsr-id 10.0.0.1; transport-address 10.0.0.1; interfaces lo; }`, and
 no `fib { }` block. The container's Linux loopback offers LDP no advertisable
 prefix, so the LSR-ID host route is the only FEC LDP originates. Five verdicts
@@ -982,7 +982,7 @@ reserved label prints by name, so only an allocated label matches.
 A table 0 miss forwards through `mpls_fib_drop_dpo_index`, whose node is
 `mpls-drop`. A frame on an interface without MPLS input meets the
 `mpls-not-enabled` feature and never reaches `mpls-lookup`, so `popped` also
-proves that Ze enforced `mpls { enable true; }` in VPP.
+proves that Ze enforced `mpls { enabled true; }` in VPP.
 
 The frames go in through the packet generator from a pcap file in the scratch
 mount, the pattern of `vppSRv6PGPacket`. `show packet-generator` must count one

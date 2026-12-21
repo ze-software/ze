@@ -683,7 +683,7 @@ Prefix/Link Attributes section.
 
 The `segment-routing` container enables OSPF Segment Routing over the MPLS data plane
 (RFC 8665 for the IPv4 family, RFC 8666 for the IPv6 family under `address-family ipv6`).
-It carries an `enable` toggle, an `srgb` and `srlb` range (each `lower-bound`/`upper-bound`
+It carries an `enabled` toggle, an `srgb` and `srlb` range (each `lower-bound`/`upper-bound`
 MPLS labels), a `prefix-sid` list (keyed by prefix, with an `index` into the SRGB plus the
 `node-sid`, `no-php`, and `explicit-null` flags), and an optional `srms-preference`. The
 SRGB and SRLB must be disjoint contiguous ranges within 16..1048575 and must not overlap the
@@ -697,7 +697,7 @@ ospf {
     router-id 10.0.0.1;
     opaque true;
     segment-routing {
-        enable true;
+        enabled true;
         srgb { lower-bound 16000; upper-bound 23999; }
         srlb { lower-bound 40000; upper-bound 40999; }
         prefix-sid 10.0.0.1/32 { index 1; node-sid true; }
@@ -710,7 +710,7 @@ ospf {
 The `fast-reroute` container enables RFC 5286 LFA / TI-LFA IP fast reroute: SPF
 pre-computes a loop-free backup next-hop per primary. The backup is not yet
 programmed into the kernel FIB, so it is not used when the primary link fails
-(see the fast reroute section of the OSPF guide). `enable` (default `false`) turns it on; `mode` selects
+(see the fast reroute section of the OSPF guide). `enabled` (default `false`) turns it on; `mode` selects
 `lfa` (default, base loop-free alternates only) or `ti-lfa` (adds a Segment-Routing
 repair-list fallback, which requires `segment-routing` and carries repair labels on
 IPv4 only); `node-protection` (default `true`) prefers node-protecting alternates.
@@ -720,9 +720,9 @@ It is a router-wide policy that also drives the OSPFv3 family (base-LFA selectio
 ospf {
     router-id 10.0.0.1;
     opaque true;
-    segment-routing { enable true; }
+    segment-routing { enabled true; }
     fast-reroute {
-        enable true
+        enabled true
         mode ti-lfa
         node-protection true
     }
@@ -3061,7 +3061,7 @@ the `net.mpls.platform_labels` sysctl.
 ```ze
 interface ethernet eth0 {
     unit 0 {
-        mpls { enable true }
+        mpls { enabled true }
     }
 }
 ```
@@ -3115,7 +3115,7 @@ Inspect LSP, interface, tunnel, and protection state with the component's
 `show rsvp-te fast-reroute` commands. See [RSVP-TE](rsvp-te.md) for details and
 current status.
 
-<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- unit/mpls/enable -->
+<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- unit/mpls/enabled -->
 <!-- source: internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang -- rsvp-te -->
 
 ## IS-IS
@@ -3156,8 +3156,8 @@ DIS priority per level.
 `384`/`512`), a `secret` (stored `$9$`-encoded, like PPPoE/WireGuard keys), and
 optional `send-lifetime` / `accept-lifetime` windows for hitless rotation. Chains
 are referenced by per-interface (IIH Hellos) and per-level (LSP/CSNP/PSNP)
-`auth-key-chain` leaves: the *area* key for Level 1 and the *domain* key for
-Level 2. Replace both redacted secrets with the keys agreed with your neighbours.
+`key-chain` leaves: the *area* key for Level 1 and the *domain* key for
+Level 2. Replace both redacted secrets with the keys agreed with your neighbors.
 
 ```ze
 isis {
@@ -3169,20 +3169,28 @@ isis {
         }
     }
     key-chains iih-key {
-        key 1 { algorithm hmac-sha-256; secret <replace-with-secret>; }
+        key 1 {
+            algorithm hmac-sha-256
+            secret <replace-with-secret>
+        }
     }
-    level-1 { auth-key-chain area-key }       # L1 LSP/CSNP/PSNP
+    level-1 {
+        key-chain area-key      # L1 LSP/CSNP/PSNP
+    }
     interfaces {
         interface eth0 {
-            level-1 { auth-key-chain iih-key }    # L1 Hellos on this circuit
+            level-1 {
+                key-chain iih-key    # L1 Hellos on this circuit
+            }
         }
     }
 }
 ```
+<!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- key-chains, circuit-level, instance-level -->
 
 Under configured auth, a PDU with no, wrong, or misordered Authentication TLV is
 rejected (no adjacency, not stored) and `ze_isis_auth_failures_total` increments.
-See [`docs/guide/isis.md`](isis.md) for the full authentication behaviour.
+See [`docs/guide/isis.md`](isis.md) for the full authentication behavior.
 Adjacency, LSDB, SPF, and route install are delivered by the runtime IS-IS
 feature set; this release wires the component, config, and circuits.
 
@@ -6005,7 +6013,7 @@ bus {
             client edge-01 { secret "per-client-token-min-32-chars!!!"; }
         }
         client edge-01 {
-            host 10.0.0.1;
+            address 10.0.0.1;
             port 1791;
             secret "per-client-token-min-32-chars!!!";
             source-address 198.51.100.1;  # optional: bind outbound hub TLS to this local IP

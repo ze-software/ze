@@ -1,5 +1,5 @@
 # Test: IS-IS key-chain reference completion offers the configured chains
-# VALIDATES: Tab on an IS-IS interface's level-1 auth-key-chain leaf, a YANG
+# VALIDATES: Tab on an IS-IS interface's level-1 key-chain leaf, a YANG
 #            leafref to "../../../../key-chains/name", offers the chains the
 #            key-chains list declares.
 # PREVENTS: a key-chain leaf completing only a type hint, so the operator
@@ -34,6 +34,6 @@ option=timeout:value=10s
 input=type:text=edit isis interfaces interface eth0
 input=enter
 expect=context:path=isis/interfaces/interface/eth0
-input=type:text=set level-1 auth-key-chain
+input=type:text=set level-1 key-chain
 input=space
 expect=completion:contains=area-key,domain-key

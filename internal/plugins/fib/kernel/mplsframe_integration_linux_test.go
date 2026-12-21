@@ -152,7 +152,7 @@ func addPermanentNeighbor(t *testing.T, h *netlink.Handle, link netlink.Link, ad
 // enableInput sets net.mpls.conf.zempls0.input, the sysctl without which the
 // kernel discards every labeled frame that arrives on the interface.
 //
-// The product sets this key from the interface's `mpls { enable true }` leaf:
+// The product sets this key from the interface's `mpls { enabled true }` leaf:
 // applySysctl in internal/component/iface/config_sysctl.go emits it on the
 // EventBus and the sysctl plugin writes it. Neither is reachable from this
 // package, so the proof writes the same key the same way the plugin does, and

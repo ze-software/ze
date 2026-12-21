@@ -75,7 +75,7 @@ func TestRICapabilityTEBitFromConfig(t *testing.T) {
 	eng, _ := newRedistEngine(t, `{"ospf":{"router-id":"1.1.1.1","opaque":true,"router-address":"9.9.9.9",`+
 		`"router-information":{"enabled":true},`+
 		`"areas":{"area":{"0":{"area-id":"0"}}},`+
-		`"interfaces":{"interface":{"eth0":{"name":"eth0","area":"0","traffic-engineering":{"enable":true}}}}}}`)
+		`"interfaces":{"interface":{"eth0":{"name":"eth0","area":"0","traffic-engineering":{"enabled":true}}}}}}`)
 	// RFC requirement: RFC7770-2.4-2 positive -- a configured capability (an interface
 	// traffic-engineering block) is accurately reflected as the RFC 3630 TE Informational
 	// Capability, deriving from live config rather than a static flag (§2.4).

@@ -3,6 +3,7 @@
 package yang
 
 import (
+	"iter"
 	"slices"
 	"strings"
 
@@ -115,16 +116,40 @@ func ExtractNotifications(schema *Resolved, moduleName string) []NotificationMet
 	return notifications
 }
 
-// operationLeaves retains the RPC metadata contract. Leaves directly
-// declared in this block come first in source order. Leaves brought in by
-// uses or augment follow in name order. Structural children are left to
-// callers that consume the full linked operation schema.
-func operationLeaves(parent *model.Node) []LeafMeta {
-	var leaves, grouped []LeafMeta
-	for _, node := range parent.Children {
-		if node.Kind != model.NodeLeaf && node.Kind != model.NodeLeafList {
-			continue
+// parameterLeaves gives command arguments and RPC metadata the same order.
+// The compiler expands uses in place. Leaves belong to the module that
+// uses the grouping, even when another module declares it. A foreign
+// augment adds its leaves after the block's own parameters, in name order.
+func parameterLeaves(parent *model.Node) iter.Seq[*model.Node] {
+	return func(yield func(*model.Node) bool) {
+		var contributed []*model.Node
+		for _, node := range parent.Children {
+			if !node.IsLeaf() && !node.IsLeafList() {
+				continue
+			}
+			if node.Module != parent.Module {
+				contributed = append(contributed, node)
+				continue
+			}
+			if !yield(node) {
+				return
+			}
 		}
+		slices.SortFunc(contributed, func(left, right *model.Node) int {
+			return strings.Compare(left.Name, right.Name)
+		})
+		for _, node := range contributed {
+			if !yield(node) {
+				return
+			}
+		}
+	}
+}
+
+// operationLeaves describes the parameters of an RPC or notification.
+func operationLeaves(parent *model.Node) []LeafMeta {
+	var leaves []LeafMeta
+	for node := range parameterLeaves(parent) {
 		leaf := LeafMeta{
 			Name:        node.Name,
 			ShortHelp:   GetHelpExtension(node.Extensions),
@@ -134,22 +159,7 @@ func operationLeaves(parent *model.Node) []LeafMeta {
 		if node.Type != nil {
 			leaf.Type = node.Type.Name
 		}
-		if operationDeclaresLeaf(parent.Order, node.Order) {
-			leaves = append(leaves, leaf)
-		} else {
-			grouped = append(grouped, leaf)
-		}
+		leaves = append(leaves, leaf)
 	}
-	slices.SortFunc(grouped, func(left, right LeafMeta) int {
-		return strings.Compare(left.Name, right.Name)
-	})
-	return append(leaves, grouped...)
-}
-
-// operationDeclaresLeaf compares source ancestry, which uses and augments
-// retain even after instantiation.
-func operationDeclaresLeaf(parent, child model.OrderKey) bool {
-	return child.Module == parent.Module && child.Source == parent.Source &&
-		len(child.Position) == len(parent.Position)+1 &&
-		slices.Equal(child.Position[:len(parent.Position)], parent.Position)
+	return leaves
 }

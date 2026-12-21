@@ -14,7 +14,7 @@ l2tp {
             server radius1 {
                 address 127.0.0.1
                 port 11813
-                shared-key testing123
+                key testing123
             }
             timeout 3
             retries 1

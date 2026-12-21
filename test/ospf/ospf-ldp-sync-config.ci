@@ -1,6 +1,6 @@
 # Test: OSPFv2 LDP-IGP sync (RFC 5443/6138) per-interface config surface.
 #
-# VALIDATES: spec-ospf-ext-11 -- the per-interface `ldp-sync { enable; holddown; }`
+# VALIDATES: spec-ospf-ext-11 -- the per-interface `ldp-sync { enabled; holddown; }`
 # container reaches the OSPF YANG schema and in-process verifier: a valid ldp-sync
 # block validates, the holddown boundary (65535) is accepted and out-of-range (65536)
 # is rejected by the YANG uint16 range, and an interface without ldp-sync validates
@@ -23,7 +23,7 @@ ospf {
 			network-type point-to-point
 			cost 100
 			ldp-sync {
-				enable true
+				enabled true
 				holddown 10
 			}
 		}
@@ -46,7 +46,7 @@ ospf {
 		interface eth0 {
 			area 0.0.0.0
 			ldp-sync {
-				enable true
+				enabled true
 				holddown 65535
 			}
 		}
@@ -69,7 +69,7 @@ ospf {
 		interface eth0 {
 			area 0.0.0.0
 			ldp-sync {
-				enable true
+				enabled true
 				holddown 65536
 			}
 		}

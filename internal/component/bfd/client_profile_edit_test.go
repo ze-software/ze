@@ -94,7 +94,7 @@ func TestClientProfileEditMovesFastest(t *testing.T) {
 			before.Refcount, before.Profile, before.DetectMult)
 	}
 
-	slowerQ := `"detect-multiplier":"4","desired-min-tx-us":"300000","required-min-rx-us":"300000"`
+	slowerQ := `"detect-multiplier":"4","desired-min-tx":"300000","required-min-rx":"300000"`
 	applyPinnedEdit(t, svc, clientEditSection(pinnedEditSlow, slowerQ))
 
 	after := onlySession(t, loop)

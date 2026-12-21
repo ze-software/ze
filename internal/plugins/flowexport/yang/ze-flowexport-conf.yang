@@ -26,19 +26,10 @@ module ze-flowexport-conf {
                 ze:help "Collector name";
             }
 
-            leaf address {
-                type zt:ip-address;
-                mandatory true;
-                description "Collector IP address, and the leaf is mandatory. The address and port together are where Ze
-                    sends every datagram of this collector. A commit that gives a value Ze cannot parse as an
-                    address is rejected.";
-                ze:help "Collector IP address";
-            }
+            uses zt:collector-address;
 
             leaf port {
-                type uint16 {
-                    range "1..65535";
-                }
+                type zt:port;
                 default 6343;
                 description "Collector UDP port. The default 6343 is the port sFlow collectors listen on, so a NetFlow v9
                     or an IPFIX collector usually needs its own port written here. The port is per collector, so two
@@ -46,13 +37,7 @@ module ze-flowexport-conf {
                 ze:help "Collector UDP port";
             }
 
-            leaf source-address {
-                type zt:ip-address;
-                description "Source IP address for outbound flow export datagrams. Ze binds the UDP socket of this
-                    collector to the address. Left out, the kernel selects a source from its route to the collector.
-                    The value does not reach the sFlow datagram header, which carries agent-address instead.";
-                ze:help "Source IP address for outbound flow export datagrams";
-            }
+            uses zt:collector-source-address;
 
             leaf max-datagram-size {
                 type uint16 {

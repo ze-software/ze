@@ -23,7 +23,7 @@ const managedClientConfigText = `bus {
             secret "local-plugin-secret-of-32-characters";
         }
         client edge-01 {
-            host 10.0.0.1;
+            address 10.0.0.1;
             port 1791;
             secret "edge-01-secret-of-at-least-32-chars";
         }

@@ -424,7 +424,7 @@ func verifyAction(prefix string, a firewall.Action) error {
 	case firewall.SetDSCP:
 		return fmt.Errorf("%s: dscp-set action not supported by backend vpp", prefix)
 	case firewall.SetTCPMSS:
-		return fmt.Errorf("%s: tcp-mss-set action not supported by backend vpp", prefix)
+		return fmt.Errorf("%s: tcp-mss action not supported by backend vpp", prefix)
 	case firewall.ClampTCPMSSToPMTU:
 		return fmt.Errorf("%s: tcp-mss-clamp-to-pmtu action not supported by backend vpp (VPP ACL cannot rewrite TCP options); use backend kernel", prefix)
 	case firewall.Counter:

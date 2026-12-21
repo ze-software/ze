@@ -85,6 +85,24 @@ module ze-rib {
         description "Initial revision.";
     }
 
+    grouping adj-rib-peer {
+        list peer {
+            key "address";
+            description "One entry per peer with routes in this RIB. The route-counts field of show rib bgp | status reports the corresponding in or out value.";
+            ze:help "Routes per peer.";
+            leaf address {
+                type string;
+                description "The remote address identifies the BGP session.";
+                ze:help "Peer IP address.";
+            }
+            leaf route-count {
+                type uint32;
+                description "The count covers every address family of the peer. A family filter on show rib bgp | status limits the count to that family.";
+                ze:help "Number of routes in this RIB for the peer.";
+            }
+        }
+    }
+
     // RFC 7999 blackhole honoring, augmented at bgp, group and peer levels so a
     // group default can be set once and a peer can override it.
     grouping blackhole-honor-fields {
@@ -274,28 +292,27 @@ module ze-rib {
         }
     }
 
-    augment "/bgp:bgp/bgp:peer" {
+    grouping rib-settings {
+        description "Route handling at BGP, group and peer scope.";
         uses blackhole-honor-fields;
         uses flowspec-redirect-check-fields;
         uses srv6-sid-resolvability-fields;
+    }
+
+    augment "/bgp:bgp/bgp:peer" {
+        uses rib-settings;
     }
 
     augment "/bgp:bgp/bgp:group/bgp:peer" {
-        uses blackhole-honor-fields;
-        uses flowspec-redirect-check-fields;
-        uses srv6-sid-resolvability-fields;
+        uses rib-settings;
     }
 
     augment "/bgp:bgp/bgp:group" {
-        uses blackhole-honor-fields;
-        uses flowspec-redirect-check-fields;
-        uses srv6-sid-resolvability-fields;
+        uses rib-settings;
     }
 
     augment "/bgp:bgp" {
-        uses blackhole-honor-fields;
-        uses flowspec-redirect-check-fields;
-        uses srv6-sid-resolvability-fields;
+        uses rib-settings;
     }
 
     augment "/bgp:bgp" {
@@ -314,28 +331,7 @@ module ze-rib {
                     this subtree.";
                 ze:help "Routes received from peers.";
 
-                list peer {
-                    key "address";
-                    description "One entry for each peer that holds a route, keyed by the peer address.
-                        show rib bgp | status answers the same numbers under route-counts, which carries an in value and an out
-                        value for each peer address.";
-                    ze:help "Per-peer Adj-RIB-In.";
-
-                    leaf address {
-                        type string;
-                        description "The leaf is the list key. It is the remote address of the BGP session, written as
-                            an IP address.";
-                        ze:help "Peer IP address.";
-                    }
-
-                    leaf route-count {
-                        type uint32;
-                        description "The count covers every address family of the peer. show rib bgp | status answers it
-                            as the in value under route-counts, where a family filter scopes the number to
-                            one family.";
-                        ze:help "Number of routes from this peer.";
-                    }
-                }
+                uses adj-rib-peer;
             }
 
             container adj-rib-out {
@@ -344,28 +340,7 @@ module ze-rib {
                     answers a read of this subtree.";
                 ze:help "Routes sent to peers.";
 
-                list peer {
-                    key "address";
-                    description "One entry for each peer that holds a route, keyed by the peer address.
-                        show rib bgp | status answers the same numbers under route-counts, which carries an in value and an out
-                        value for each peer address.";
-                    ze:help "Per-peer Adj-RIB-Out.";
-
-                    leaf address {
-                        type string;
-                        description "The leaf is the list key. It is the remote address of the BGP session, written as
-                            an IP address.";
-                        ze:help "Peer IP address.";
-                    }
-
-                    leaf route-count {
-                        type uint32;
-                        description "The count covers every address family of the peer. show rib bgp | status answers it
-                            as the out value under route-counts, where a family filter scopes the number to
-                            one family.";
-                        ze:help "Number of routes to this peer.";
-                    }
-                }
+                uses adj-rib-peer;
             }
         }
     }

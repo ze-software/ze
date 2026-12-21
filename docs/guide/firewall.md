@@ -364,7 +364,7 @@ Every base chain declares a `type` that tells Linux what kind of work the chain 
 
 | Type | What the kernel does | Hooks and families |
 |------|----------------------|--------------------|
-| `filter` | Evaluates matches and applies verdicts (`accept`, `drop`, `reject`, `jump`, `goto`, `return`) or packet actions (`mark-set`, `dscp-set`, `tcp-mss-clamp`, `tproxy`, `flow-offload`) on every packet that reaches the hook. | Every hook supported by the table family. |
+| `filter` | Evaluates matches and applies verdicts (`accept`, `drop`, `reject`, `jump`, `goto`, `return`) or packet actions (`mark-set`, `dscp-set`, `tcp-mss`, `tcp-mss-clamp-to-pmtu`, `tproxy`, `flow-offload`) on every packet that reaches the hook. | Every hook supported by the table family. |
 | `nat` | Runs address and port translation (`dnat`, `snat`, `masquerade`, `redirect`) on the first packet of each connection tracked by conntrack; subsequent packets in the same flow reuse the stored translation automatically. | `ip`, `ip6`, and `inet` tables at `prerouting`, `input`, `output`, and `postrouting`, with `priority` greater than `-200` so connection tracking runs first. See [NAT rule placement in nftables](#nat-rule-placement-in-nftables). |
 | `route` | Re-runs the kernel routing lookup after the chain finishes whenever a term modified a routing-relevant field (such as a packet mark or destination address) on a locally originated packet. | `output` hook in `ip`, `ip6`, and `inet` tables. |
 
@@ -471,7 +471,7 @@ capability (`CONFIG_NFT_FIB_INET`, modules `nft_fib_ipv4`, `nft_fib_ipv6`, and
 For general kernel FIB route-type matching on either packet address, use
 `when { fib { ... } }`:
 
-```
+```ze
 firewall {
     backend kernel;
     table intercept {
@@ -585,7 +585,7 @@ Both leaves are leaf-lists, so one term can match several prefixes, hosts, and
 `@address-group` references. A packet matches when its address falls in any
 member:
 
-```
+```ze-security-term
 term trusted {
     when { source-address [ @noc 82.219.212.0/24 192.168.1.0/24 10.0.0.1/32 ]; }
     then { accept; }
@@ -761,8 +761,8 @@ client.
 | `mark-set` | Set packet mark | `mark-set { value 0x10; }` |
 | `connection-mark-set` | Set connmark | `connection-mark-set { value 0x20/0xff; }` |
 | `dscp-set` | Set DSCP | `dscp-set 46;` |
-| `tcp-mss-set` | Clamp TCP MSS to at most the value: a larger MSS is lowered, a smaller one is left alone, and only a SYN carries the option | `tcp-mss-set 1400;` |
-| `tcp-mss-clamp-to-pmtu` | Clamp TCP MSS to the MTU of the packet's route less the fixed IP and TCP headers; never raises a smaller MSS. Forward, output and postrouting chains only, and not with `tcp-mss-set` in one term | `tcp-mss-clamp-to-pmtu;` |
+| `tcp-mss` | Clamp TCP MSS to at most the value: a larger MSS is lowered, a smaller one is left alone, and only a SYN carries the option | `tcp-mss 1400;` |
+| `tcp-mss-clamp-to-pmtu` | Clamp TCP MSS to the MTU of the packet's route less the fixed IP and TCP headers; never raises a smaller MSS. Forward, output and postrouting chains only, and not with `tcp-mss` in one term | `tcp-mss-clamp-to-pmtu;` |
 | `counter` | Count packets/bytes | `counter;` |
 | `log` | Log packet | `log { prefix "DROPPED"; }` |
 | `limit-rate` | Rate limit | `limit-rate { rate 10/second; burst 5; }` |
@@ -771,14 +771,15 @@ client.
 
 ### TCP MSS Clamping
 
-`tcp-mss-set` writes a fixed upper bound. `tcp-mss-clamp-to-pmtu` takes the
+`tcp-mss` sets the same fixed upper bound as in a [policy route](policy-routing.md#actions-then-block).
+`tcp-mss-clamp-to-pmtu` takes the
 bound from the route instead: the kernel computes it for each packet as the
 smaller of the MTU of the route the packet takes and the MTU of the route back
 to its source, less the fixed headers (40 bytes for IPv4, 60 for IPv6, as
 RFC 6691 asks). It is the nftables `tcp option maxseg size set rt mtu`, and
 what VyOS writes for `adjust-mss clamp-mss-to-pmtu` on an interface.
 
-The `lan-services` topology scenario proves `tcp-mss-set 1400` and
+The `lan-services` topology scenario proves `tcp-mss 1400` and
 `masquerade` on a CPE converted from VyOS: a SYN offering 1460 arrives at the
 server with 1400, one offering 1300 arrives unchanged, and the server sees the
 CPE's WAN address as the source.
@@ -797,7 +798,7 @@ the table, the chain, the term and the hook it found. The table family must be
 
 A home CPE behind PPPoE clamps every SYN it forwards onto the PPPoE session in
 a single dual-stack `family inet` chain. Both `tcp-mss-clamp-to-pmtu` and
-`tcp-mss-set` clamp IPv4 and IPv6 TCP SYN packets in one `family inet` rule,
+`tcp-mss` clamp IPv4 and IPv6 TCP SYN packets in one `family inet` rule,
 either matching `protocol tcp;` alone (since only a SYN carries the MSS option
 and segments without it pass unchanged) or narrowing explicitly with masked
 `tcp-flags` such as `tcp-flags syn/syn,rst;`. With the session MTU at 1492, a
@@ -878,7 +879,7 @@ Because `tproxy` runs before `mark-set`, a packet that finds no listening
 `IP_TRANSPARENT` socket stops rule evaluation (`NFT_BREAK`) before the mark is
 applied, preventing routing loops into the local policy-routing table.
 
-```
+```ze
 firewall {
     backend kernel;
     table intercept {
@@ -992,7 +993,7 @@ firewall {
 
 SNAT and DNAT accept address ranges for pool-based NAT:
 
-```
+```ze-security-snat
 then {
     snat { to "10.0.0.1-10.0.0.10"; }
 }
@@ -1198,7 +1199,8 @@ recommends:
   updates the list on reload;
 - TCP to a protected port from any other source is counted and dropped.
 
-```
+```ze
+set policy address-group noc cidr 198.51.100.0/24
 set control-plane-protection bgp rate 100/second
 set control-plane-protection bgp trusted-source @noc
 set control-plane-protection bgp trusted-source 203.0.113.10/32
@@ -1580,7 +1582,7 @@ policy {
    group on `source-address` and another on `destination-address` creates two
    distinct sets and requires a packet to match both:
 
-```
+```ze-security-groups
 firewall {
     backend kernel;
     table wan {
@@ -2056,7 +2058,7 @@ term.
 | `snat`, `masquerade` | Yes | IPv4 only | Source-address match is refused at commit naming the table, chain, and term because VPP NAT44 applies to the whole inside interface (fix: delete the source-address match or `set firewall backend kernel`). No destination or protocol match, no port mapping, and no flags on `masquerade`. |
 | `dnat` | Yes | IPv4 only | Requires both a `protocol` match and a `destination-port` match. |
 | `connection-mark`, `notrack`, `connection-mark-set`, `tcp-mss-clamp-to-pmtu`, `flowtable` (`flow-offload`), `tproxy`, `socket-transparent`, `destination-local`, `fib`, `external` groups | Yes | Refused | Refused by `ze:backend "kernel"` at commit, validate, reload, and start (`flow-offload` requires a declared `flowtable`, so refusal names the `flowtable` node). |
-| `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `dynamic` address groups, `add-to-group`, `input-interface`, `output-interface`, `dscp`, `dscp-set`, `tcp-mss-set` | Yes | Refused | Refused by the VPP verifier. |
+| `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `dynamic` address groups, `add-to-group`, `input-interface`, `output-interface`, `dscp`, `dscp-set`, `tcp-mss` | Yes | Refused | Refused by the VPP verifier. |
 | `control-plane-protection`, `firewall irr interface` bindings | Yes | Refused | Verified ahead of plugin start by the `firewall-producer-tables` tree validator at commit, validate, reload, and start. |
 
 <!-- source: internal/plugins/firewall/vpp/verify.go -- Verify, verifyNATSourceMatches, verifyConnState, verifyClassifyConstraints, verifyOnePrefix -->

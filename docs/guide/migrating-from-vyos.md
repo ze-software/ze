@@ -189,7 +189,7 @@ lands, its row changes.
 | `firewall global-options ip-src-route disable` | `sysctl setting net.ipv4.conf.all.accept_source_route value 0` | Ze has no IPv4 source-route leaf | not read | - |
 | `nat source rule <N> outbound-interface name <i>`, `source address <p>`, `translation address masquerade` | `table <t> family ip`, `chain postrouting type nat hook postrouting priority 100 policy accept`, `term rule-<N> when output-interface <i> source-address <p> then masquerade` | `output-interface <i>` matches an ethernet only while its kernel name is the configured name | not read | iface-resolution-across-the-plugin-boundary |
 | `nat destination rule <N> inbound-interface name <i>`, `protocol <p>`, `destination address <a>`, `destination port <d>`, `translation address <t>` (`port <tp>`) | `table <t> family ip`, `chain prerouting type nat hook prerouting priority -100 policy accept`, `term rule-<N> when input-interface <i> protocol <p> destination-address <a> destination-port <d> then dnat to <t>[:<tp>]` | `dnat to` takes `<addr>` or `<addr>:<port>` (or ranges); omit `:<tp>` when the destination port stays unchanged. For `protocol tcp_udp`, write two terms (one `protocol tcp`, one `protocol udp`). `input-interface <i>` matches an ethernet only while its kernel name is the configured name | not read | iface-resolution-across-the-plugin-boundary |
-| `interfaces <kind> <n> ip adjust-mss <N>` | a chain `type filter hook postrouting priority -300 policy accept` with `term when output-interface <n> protocol tcp then tcp-mss-set <N>` | Ze writes no MSS comparison and relies on the kernel, which skips a write that would raise the MSS, so both clamp and neither raises; postrouting keeps the router's own SYNs clamped. On an ethernet, `output-interface <n>` matches only while its kernel name is `<n>` | conditional | iface-resolution-across-the-plugin-boundary |
+| `interfaces <kind> <n> ip adjust-mss <N>` | a chain `type filter hook postrouting priority -300 policy accept` with `term when output-interface <n> protocol tcp then tcp-mss <N>` | Ze writes no MSS comparison and relies on the kernel, which skips a write that would raise the MSS, so both clamp and neither raises; postrouting keeps the router's own SYNs clamped. On an ethernet, `output-interface <n>` matches only while its kernel name is `<n>` | conditional | iface-resolution-across-the-plugin-boundary |
 | `ip adjust-mss clamp-mss-to-pmtu` | the same chain with `then tcp-mss-clamp-to-pmtu` | the same condition as `ip adjust-mss <N>` | conditional | iface-resolution-across-the-plugin-boundary |
 | `ipv6 adjust-mss ...` | the same in a `family ip6` table; one `family inet` table when the IPv4 and IPv6 values are the same | the same condition as `ip adjust-mss <N>` | conditional | iface-resolution-across-the-plugin-boundary |
 | `system conntrack modules ftp\|h323\|pptp\|sip\|tftp` | `system conntrack module <m>`, one line each | Ze builds these helpers into its kernel and assigns only the listed ones, on the same ports as VyOS's `module_map` | equivalent | - |
@@ -228,7 +228,7 @@ A firewall term can match TCP header flags with `tcp-flags` in its `when`
 block, for example `tcp-flags syn;` or `tcp-flags syn,ack;`. An MSS clamp
 needs no `tcp-flags` match: only a SYN carries the MSS option, and a packet
 without the option is not changed.
-<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- leaf tcp-flags, tcp-mss-set, tcp-mss-clamp-to-pmtu -->
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- leaf tcp-flags, tcp-mss, tcp-mss-clamp-to-pmtu -->
 
 ### Services and VPN
 
@@ -280,7 +280,7 @@ without the option is not changed.
 
 VyOS configures DNS forwarding under `service dns forwarding` with flat `listen-address` and `allow-from` leaves. Ze places the LAN resolver under `service dns-resolver`, requires `enabled true`, puts each listen IP inside a named `listener <name>` entry (with default `port 53`), and keeps `allow-from` directly under `service dns-resolver` rather than inside `listener`:
 
-```
+```ze
 service {
     dns-resolver {
         enabled true
@@ -404,7 +404,7 @@ with lab values in place of the placeholders and full certificate bodies, is
 
 ### VyOS input (redacted)
 
-```
+```text
 set interfaces ethernet eth0 hw-id '02:00:5e:10:00:01'
 set interfaces ethernet eth0 offload gro
 set interfaces ethernet eth0 offload gso
@@ -522,8 +522,9 @@ these differences: each secret holds its placeholder, the user has
 `password`, and the gRPC `tls-cert` and `tls-key` paths name files the owner
 installs. The main blocks:
 
-```
+```ze-guide-migration
 interface {
+    ethernet eth0 { }
     pppoe-client pppoe0 {
         source-interface eth0
         mtu 1492

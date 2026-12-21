@@ -20,6 +20,71 @@ module ze-sysrib-api {
         description "Add selected views, candidate scans and forwarding acknowledgments.";
     }
 
+    grouping path-distance {
+        leaf distance { type uint8; mandatory true; }
+    }
+
+    grouping segment-id {
+        leaf srv6-sid { type zt:ipv6-address; }
+    }
+
+    grouping route-prefix {
+        leaf prefix { type zt:ip-prefix; mandatory true; }
+    }
+
+    grouping outgoing-interface {
+        leaf interface { type string { length "1..255"; } }
+    }
+
+    grouping route-protocol {
+        leaf protocol { type protocol-name; mandatory true; }
+    }
+
+    grouping route-instance {
+        leaf instance { type uint32; mandatory true; }
+    }
+
+    grouping path-mtu {
+        leaf path-mtu { type uint32; }
+    }
+
+    grouping path-type {
+        leaf route-type { type uint8; }
+    }
+
+    grouping route-tag {
+        leaf tag { type uint32; }
+    }
+
+    grouping route-level {
+        leaf level { type uint8; }
+    }
+
+    grouping optional-snapshot {
+        leaf snapshot { type token; }
+    }
+
+    grouping page-complete {
+        leaf complete { type boolean; mandatory true; }
+    }
+
+    grouping route-action {
+        leaf action { type action; mandatory true; }
+    }
+
+    grouping family-name {
+        leaf family { type string { length "1..64"; } mandatory true; }
+    }
+
+    grouping path-cost {
+        uses path-distance;
+        leaf metric { type uint32; mandatory true; }
+    }
+
+    grouping next-hop-address {
+        leaf next-hop { type route-address; }
+    }
+
     typedef token {
         type string { length "1..128"; }
         description "An opaque owner-issued identity; never a plugin-selected process name.";
@@ -31,15 +96,12 @@ module ze-sysrib-api {
     typedef route-address {
         type union {
             type zt:ip-address;
-            type string {
-                length "3..255";
-                pattern '[0-9a-fA-F:.]+%[^ \t\r\n]+';
-            }
+            type zt:scoped-route-address;
         }
         description "An IP address, including scoped IPv6; the receiver also validates it with netip.";
     }
     typedef label {
-        type uint32 { range "0..1048575"; }
+        type zt:mpls-label;
         description "A twenty-bit MPLS label.";
     }
     typedef action {
@@ -73,13 +135,13 @@ module ze-sysrib-api {
         leaf safi { type uint8 { range "1..max"; } mandatory true; }
     }
     grouping next-hop-details {
-        leaf interface { type string { length "1..255"; } }
+        uses outgoing-interface;
         leaf on-link { type boolean; }
         leaf weight { type uint8; }
         leaf-list labels { type label; ordered-by user; }
     }
     grouping next-hop {
-        leaf next-hop { type route-address; }
+        uses next-hop-address;
         uses next-hop-details;
     }
     grouping publication-member {
@@ -97,22 +159,21 @@ module ze-sysrib-api {
         uses next-hop-details;
     }
     grouping selected-path {
-        leaf protocol { type protocol-name; mandatory true; }
-        leaf instance { type uint32; mandatory true; }
-        leaf distance { type uint8; mandatory true; }
-        leaf metric { type uint32; mandatory true; }
+        uses route-protocol;
+        uses route-instance;
+        uses path-cost;
         uses next-hop;
-        leaf path-mtu { type uint32; }
-        leaf route-type { type uint8; }
-        leaf srv6-sid { type zt:ipv6-address; }
+        uses path-mtu;
+        uses path-type;
+        uses segment-id;
         leaf is-ebgp { type boolean; }
         leaf is-bgp { type boolean; }
         leaf aigp { type uint64; }
         leaf aigp-present { type boolean; }
         leaf metric-recursive { type boolean; }
-        leaf tag { type uint32; }
+        uses route-tag;
         leaf has-tag { type boolean; }
-        leaf level { type uint8; }
+        uses route-level;
         leaf ospf-route-type { type uint8; }
         list ecmp {
             ordered-by user;
@@ -123,7 +184,7 @@ module ze-sysrib-api {
                 ze:help "Name a different protocol owning this ECMP member.";
                 description "A different registered source owns this member. Omission means the selected primary's protocol owns it.";
             }
-            leaf srv6-sid { type zt:ipv6-address; }
+            uses segment-id;
         }
         leaf backup-next-hop { type route-address; }
         leaf-list backup-repair-labels { type label; ordered-by user; }
@@ -173,13 +234,13 @@ module ze-sysrib-api {
         output {
             uses session;
             uses epoch;
-            leaf snapshot { type token; }
+            uses optional-snapshot;
             uses cursor;
             leaf phase {
                 type enumeration { enum snapshot; enum delta; enum reset; }
                 mandatory true;
             }
-            leaf complete { type boolean; mandatory true; }
+            uses page-complete;
             leaf rejected-publication {
                 type uint64 { range "1..max"; }
                 description
@@ -192,8 +253,8 @@ module ze-sysrib-api {
                 max-elements 4096;
                 ordered-by user;
                 uses family;
-                leaf prefix { type zt:ip-prefix; mandatory true; }
-                leaf action { type action; mandatory true; }
+                uses route-prefix;
+                uses route-action;
                 container path {
                     presence "Carry the selected path for an add or update";
                     uses selected-path;
@@ -211,7 +272,7 @@ module ze-sysrib-api {
              RIB renders each path as the flat rows of show rib.";
         input {
             uses session;
-            leaf snapshot { type token; }
+            uses optional-snapshot;
             uses cursor;
             uses page-limit;
             leaf afi { type uint16 { range "1..max"; } }
@@ -223,28 +284,26 @@ module ze-sysrib-api {
             uses epoch;
             uses snapshot;
             uses cursor;
-            leaf complete { type boolean; mandatory true; }
+            uses page-complete;
             list entries {
                 max-elements 4096;
                 ordered-by user;
-                leaf prefix { type zt:ip-prefix; mandatory true; }
-                leaf family { type string { length "1..64"; } mandatory true; }
+                uses route-prefix;
+                uses family-name;
                 list paths {
                     ordered-by user;
                     leaf source { type protocol-name; mandatory true; }
-                    leaf instance { type uint32; mandatory true; }
-                    leaf next-hop { type route-address; }
-                    leaf interface { type string { length "1..255"; } }
+                    uses route-instance;
+                    uses next-hop-address;
+                    uses outgoing-interface;
                     list ecmp {
                         ordered-by user;
                         description "The path's own equal-cost next hops, for a producer whose one path names a whole next-hop set.";
-                        leaf next-hop { type route-address; }
-                        uses next-hop-details;
+                        uses next-hop;
                     }
-                    leaf distance { type uint8; mandatory true; }
-                    leaf metric { type uint32; mandatory true; }
-                    leaf tag { type uint32; }
-                    leaf level { type uint8; }
+                    uses path-cost;
+                    uses route-tag;
+                    uses route-level;
                     leaf route-type { type string { length "1..64"; } }
                     leaf selected { type boolean; mandatory true; }
                     leaf hidden { type boolean; mandatory true; }
@@ -267,8 +326,8 @@ module ze-sysrib-api {
             list distances {
                 max-elements 4096;
                 ordered-by user;
-                leaf protocol { type protocol-name; mandatory true; }
-                leaf distance { type uint8; mandatory true; }
+                uses route-protocol;
+                uses path-distance;
             }
         }
         output { uses session; uses operation; uses cursor; }
@@ -287,13 +346,13 @@ module ze-sysrib-api {
             uses operation;
             container batch {
                 presence "Carry one system best-change batch";
-                leaf family { type string { length "1..64"; } mandatory true; }
+                uses family-name;
                 leaf replay { type boolean; }
                 list changes {
                     max-elements 4096;
                     ordered-by user;
-                    leaf action { type action; mandatory true; }
-                    leaf prefix { type zt:ip-prefix; mandatory true; }
+                    uses route-action;
+                    uses route-prefix;
                     uses next-hop;
                     leaf protocol {
                         type union {
@@ -310,12 +369,12 @@ module ze-sysrib-api {
                              Withdrawals retain the historical event's explicit
                              empty protocol field.";
                     }
-                    leaf route-type { type uint8; }
-                    leaf path-mtu { type uint32; }
+                    uses path-type;
+                    uses path-mtu;
                     leaf distance { type uint8; }
                     leaf metric { type uint32; }
                     leaf table-id { type uint32; }
-                    leaf srv6-sid { type zt:ipv6-address; }
+                    uses segment-id;
                     list ecmp-paths {
                         max-elements 128;
                         ordered-by user;

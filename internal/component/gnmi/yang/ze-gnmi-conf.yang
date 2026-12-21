@@ -64,18 +64,7 @@ leaf is true.";
 that the gRPC transport presents to a client.";
                 ze:help "TLS certificate of the gNMI gRPC transport.";
 
-                leaf cert {
-                    type string;
-                    description "The file CAN hold one certificate or a chain of them.";
-                    ze:help "Path to the PEM-encoded certificate file.";
-                }
-
-                leaf key {
-                    type string;
-                    ze:sensitive;
-                    description "The key belongs to the certificate that the cert leaf names.";
-                    ze:help "Path to the PEM-encoded private-key file.";
-                }
+                uses zt:tls-files;
             }
 
             list server {
@@ -85,12 +74,7 @@ that the gRPC transport presents to a client.";
 to 0.0.0.0 and the port defaults to 9339.";
                 ze:help "Listen endpoints of the gNMI server.";
 
-                leaf name {
-                    type string;
-                    description "The name is the list key, and it identifies the entry in the
-configuration and in the log.";
-                    ze:help "Name of this server instance.";
-                }
+                uses zt:listener-name;
 
                 uses zt:listener {
                     refine ip {

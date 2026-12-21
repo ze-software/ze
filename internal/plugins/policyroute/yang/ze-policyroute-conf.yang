@@ -3,6 +3,7 @@ module ze-policyroute-conf {
     prefix policyroute;
 
     import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
     import ze-firewall-conf { prefix fw; }
     import ze-policy-conf { prefix policy; }
 
@@ -11,6 +12,10 @@ module ze-policyroute-conf {
          Steers packets to alternate routing tables or next-hops
          based on L3/L4 match criteria. Implemented via nftables
          packet marking and ip rule table selection.";
+
+    revision 2026-12-21 {
+        description "Share transport matches and tcp-mss with the firewall and table IDs with named routing tables.";
+    }
 
     revision 2026-12-14 {
         description "Switch source-address and destination-address to ordered leaf-lists of policy:address-member and switch port matches to policy:port-member.";
@@ -144,52 +149,7 @@ module ze-policyroute-conf {
                             "Destination prefixes, hosts, @address-group references, or none.";
                     }
 
-                    leaf source-port {
-                        type policy:port-member;
-                        description "One port, a range such as 80-90, a comma-separated list such as
-                                     22,80,443 (up to 128 entries), or @name referencing a policy
-                                     port-group. Verify refuses port 0, inverted ranges, and overlapping
-                                     or adjacent literal entries. Several literal entries compile into an
-                                     anonymous nftables interval set; a @name reference builds one shared
-                                     named set in ze_pr.";
-                        ze:help
-                            "Source port, port range, list, or @port-group.";
-                    }
-
-                    leaf destination-port {
-                        type policy:port-member;
-                        description "The syntax matches source-port: one port, a range written with a
-                                     hyphen, a comma-separated list of up to 128 entries, or @name
-                                     referencing a policy port-group. Ze reads the destination port at
-                                     offset 2 of the transport header, so write the protocol leaf beside
-                                     it.";
-                        ze:help
-                            "Destination port, port range, list, or @port-group.";
-                    }
-
-                    leaf protocol {
-                        type fw:protocol-name;
-                        description "The value set is the one every firewall backend can
-                                     lower, so a spelling outside it is refused at commit
-                                     rather than at the next firewall reconcile.";
-                        ze:help
-                            "L4 protocol to match.";
-
-                    }
-
-                    leaf tcp-flags {
-                        type string;
-                        description
-                            "Every flag you list MUST be set in the packet. Ze
-                             builds the nftables mask from the same list, so a
-                             flag you do not list is not read and its value does
-                             not matter. Write syn,ack to match a packet that
-                             carries both. A name outside the six is refused at
-                             commit, and an empty list is refused too.";
-                        ze:help
-                            "Comma-separated TCP flags to match
-                             (fin, syn, rst, psh, ack, urg).";
-                    }
+                    uses fw:transport-match;
                 }
 
                 container then {
@@ -226,13 +186,9 @@ module ze-policyroute-conf {
                     }
 
                     leaf table {
-                        type uint32 {
-                            range "1..999|3000..max";
-                        }
-                        description "Ze routes each matching packet through the kernel
-                                     routing table with this number. Range 1000-2999 is
-                                     reserved for ze internal use, which covers the VRF
-                                     tables and the policy-routing tables Ze allocates.";
+                        type zt:operator-table-id;
+                        description "Ze routes matching packets through this kernel routing table.
+                                     Select a table outside the kernel and Ze reserved ranges.";
                         ze:help
                             "Route matching packets through this kernel routing table.";
                     }
@@ -249,23 +205,7 @@ module ze-policyroute-conf {
 
                     }
 
-                    leaf tcp-mss {
-                        type uint16 {
-                            range "1..65535";
-                        }
-                        description "The value is an upper bound on the TCP MSS option,
-                                     kind 2, of every matching packet. A larger MSS is
-                                     lowered to the value, and an MSS already at or
-                                     below it is left alone, so the clamp never raises
-                                     the segment size a host offered. A packet that
-                                     carries no MSS option is not changed, and only a
-                                     SYN carries one, so match tcp-flags syn. The range
-                                     is 1 to 65535, and 0 is refused at commit. This
-                                     action is not terminal, so it combines with accept,
-                                     drop, table, or next-hop in the same rule.";
-                        ze:help
-                            "Clamp the TCP MSS to at most this many bytes (a smaller MSS is kept).";
-                    }
+                    uses fw:tcp-mss-action;
                 }
             }
         }

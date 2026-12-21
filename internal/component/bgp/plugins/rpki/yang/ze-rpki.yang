@@ -113,19 +113,9 @@ can name a cache server, because the RTR transport is global.";
         ordered-by user;
         description "The list key is an IP address or a hostname. Ze tries entries in increasing preference order,
 publishes only a completed cache response, and replaces the selected cache's records atomically.
-An empty list leaves validation off.";
+An empty list leaves validation off. When port is absent, TCP uses 323 and TLS uses 324.";
         ze:help "RTR cache servers Ze reads the validated ROA and ASPA records from.";
-        leaf address {
-          type string;
-          description "The address is the list key, so one entry exists for each cache
-server.";
-          ze:help "IP address or hostname of the RTR cache server.";
-        }
-        leaf port {
-          type zt:port;
-          description "The cache transport port. When omitted, unprotected TCP uses 323 and TLS uses 324.";
-          ze:help "TCP port of the RTR cache server.";
-        }
+        uses zt:endpoint;
         leaf preference {
           type uint8;
           default "100";
@@ -159,21 +149,13 @@ certificate and its intermediate chain. The cache must request client authentica
 DNS-ID certificate; CN-ID is never used. Authentication failure never falls back to unprotected TCP.";
           ze:help "Authenticate the RTR cache and router with TLS.";
           leaf ca-certificate {
-              ze:reference "pki-ca";
-            type string {
-              length "1..255";
-              pattern '[A-Za-z0-9._-]+';
-            }
+            type zt:pki-ca;
             mandatory true;
             description "Named PKI CA used to authenticate this cache. System roots are not used.";
             ze:help "PKI CA certificate trusted for the cache.";
           }
           leaf certificate {
-              ze:reference "pki-certificate";
-            type string {
-              length "1..255";
-              pattern '[A-Za-z0-9._-]+';
-            }
+            type zt:pki-certificate;
             mandatory true;
             description "Named PKI router certificate with its private key and a subjectAltName iPAddress identity
 matching the connection's source IP address. The certificate must permit TLS client authentication.";

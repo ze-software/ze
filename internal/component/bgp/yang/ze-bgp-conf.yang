@@ -246,7 +246,6 @@ module ze-bgp-conf {
             }
         }
 
-
         container session {
             description "A group value overrides this global value, and a peer value overrides the group value. The
                 container holds the local ASN and the shared-router-id switch.";
@@ -327,24 +326,7 @@ module ze-bgp-conf {
             }
         }
 
-        // Global filter chains (apply to all peers as base chain)
-        container filter {
-            description "The group level and the peer level append to this base chain. A name references a filter instance
-                defined under the top-level policy root.";
-            ze:help "Global route filter chains for import and export.";
-            container import {
-                presence "Configure the global import policy.";
-                description "Global filters run before group and peer filters. Every configured policy needs a final decision.";
-                ze:help "Global import policy";
-                uses filter-policy;
-            }
-            container export {
-                presence "Configure the global export policy.";
-                description "Global filters run before group and peer filters. The most specific policy supplies the final decision.";
-                ze:help "Global export policy";
-                uses filter-policy;
-            }
-        }
+        uses filter-policy;
 
         // Global update blocks - default routes applied to all peers.
         // Group and peer levels accumulate additional routes.
@@ -448,22 +430,72 @@ module ze-bgp-conf {
 
     // Policy fields are shared by the global, group and peer directions.
     grouping filter-policy {
-        description "An ordered filter chain and its required final disposition.";
-        leaf-list filters {
-            type string { length "1..max"; }
-            ordered-by user;
-            description "Run these filter references in order after inherited filters. Deactivate a member with inactive: filters NAME.";
-            ze:help "Ordered filter instance references";
-            ze:reference "policy-filter";
-        }
-        leaf final {
-            type enumeration {
-                enum accept { ze:help "Accept a route that passes every filter"; }
-                enum deny { ze:help "Deny a route that passes every filter"; }
+        description "Import and export policy at the BGP, group and peer levels.";
+        container filter {
+            description "A name references a filter instance under the top-level policy root.
+                         Ze runs global filters first, then group filters and then peer filters.
+                         The most specific policy supplies the final decision.";
+            ze:help "Route filter chains for import and export.";
+            container import {
+                presence "Configure an import policy.";
+                description "Append these filters to inherited filters and use this policy's explicit final decision.";
+                ze:help "Import policy";
+                uses policy:filter-chain;
             }
-            mandatory true;
-            description "Every present import or export policy must set final accept or final deny, even with no filters.";
-            ze:help "Decision after every filter passes";
+            container export {
+                presence "Configure an export policy.";
+                description "Append these filters to inherited filters and use this policy's explicit final decision.";
+                ze:help "Export policy";
+                uses policy:filter-chain;
+            }
+        }
+    }
+
+    grouping add-path-settings {
+        description "Defaults for every negotiated family or overrides for one family.";
+        leaf direction {
+            type add-path-direction;
+            description "Send offers multiple paths to the peer. Receive accepts them.
+                         A direction set for one family overrides the ADD-PATH default.";
+            ze:help "ADD-PATH direction.";
+        }
+        container limit {
+            description "A per-family limit overrides the default path count for that family.";
+            ze:help "PATHS-LIMIT path counts per prefix, by direction.";
+            leaf receive {
+                type uint16 { range "1..65535"; }
+                description "Ze advertises the limit for each enabled ADD-PATH family whose direction
+                             includes receive. It drops excess paths for a prefix on arrival and
+                             installs the rest of the UPDATE.";
+                ze:help "Maximum paths per prefix requested from the peer (PATHS-LIMIT).";
+            }
+        }
+    }
+
+    typedef attribute-delta {
+        type uint32 { range "1..4294967295"; }
+        description "The positive amount to add to or subtract from a path attribute.";
+    }
+
+    grouping attribute-operands {
+        description "Operands for increment and decrement in a policy rule.";
+        leaf local-preference {
+            type attribute-delta;
+            description "If the route carries no LOCAL_PREF, Ze starts from bgp defaults
+                         attribute local-preference (default 100).";
+            ze:help "Amount to change LOCAL_PREF.";
+        }
+        leaf med {
+            type attribute-delta;
+            description "If the route carries no MULTI_EXIT_DISC, Ze starts from bgp defaults
+                         attribute med (default 0). Use del med to remove the attribute.";
+            ze:help "Amount to change MED.";
+        }
+        leaf aigp {
+            type attribute-delta;
+            description "Ze changes the metric only if the route already carries an AIGP TLV
+                         (RFC 7311 Sections 3.4.1 and 4.1).";
+            ze:help "Amount to change the AIGP metric.";
         }
     }
 
@@ -490,11 +522,7 @@ module ze-bgp-conf {
                     different attributes, write two update blocks.";
                 ze:help "Path attributes for routes in this block";
                 leaf origin {
-                    type enumeration {
-                        enum igp { ze:help "Interior Gateway Protocol"; }
-                        enum egp { ze:help "Exterior Gateway Protocol"; }
-                        enum incomplete { ze:help "Incomplete origin"; }
-                    }
+                    type zt:bgp-origin;
                     description "RFC 4271 Section 4.3 gives three values. igp is reachability interior to the
                         originating AS. egp is reachability learned through the EGP protocol. incomplete is
                         reachability learned by some other means, for example a redistributed static route.";
@@ -512,34 +540,17 @@ module ze-bgp-conf {
                         link-local address here, because RFC 2545 Section 3 puts the global address in that field.";
                     ze:help "Next hop address or 'self'";
                 }
-                leaf med { type uint32; description "MED influences the inbound path selection that an external peer makes (RFC 4271 Section 5.1.4).";
- ze:help "Multi-Exit Discriminator (MED). The lower value is preferred."; }
-                leaf local-preference { type uint32; description "LOCAL_PREF has a meaning inside a single AS alone (RFC 4271 Section 5.1.5). The default is 100.";
- ze:help "LOCAL_PREF value for iBGP best-path selection. The higher value wins."; }
-                leaf-list as-path { type string; ze:ordered; description "The list is an ordered sequence. A repeated ASN is a prepend that counts, so Ze does not deduplicate
-     it (RFC 4271 Section 5.1.2). AS_PATH decides loop detection, and it decides path selection, where
-     the shorter path is preferred.";
- ze:help "AS_PATH segments prepended to the route, as space-separated ASNs."; }
+                uses zt:route-preference;
+                uses zt:route-path;
                 leaf-list community { type string; description "The format is AS:value, for example 65000:100. A well-known name is also accepted, such as no-export
      or no-advertise.";
  ze:help "Standard BGP communities (RFC 1997)."; }
-                leaf-list large-community { type string; description "Each value is three 32-bit numbers separated by colons, which is 12 octets on the wire. The global part
-     holds a 4-byte ASN, which a standard community of RFC 1997 cannot hold.";
- ze:help "Large BGP communities (RFC 8092). Format: global:local1:local2. Supports 4-byte ASNs natively."; }
-                leaf-list extended-community { type string; description "An extended community carries a route target, a site-of-origin, or VPN semantics.";
- ze:help "Extended communities (RFC 4360). The format is type:admin:value."; }
-                leaf label { type string; description "Ze accepts a decimal number from 0 to 1048575, which is the 20-bit label field. It accepts no keyword.
-     Write the labels leaf-list for a stack of more than one label.";
- ze:help "MPLS label value for a labeled unicast route (RFC 3107). The value is a number."; }
-                leaf-list labels { type string; ze:ordered; description "The list is an ordered sequence from bottom to top. Ze keeps a repeated label, and it does not
-     deduplicate the stack.";
- ze:help "MPLS label stack for a multi-label route (RFC 8277)."; }
-                leaf path-information { type string; description "The identifier separates the several paths that one peer sends for the same prefix.";
- ze:help "ADD-PATH path identifier (RFC 7911)."; }
+                uses zt:route-communities;
+                uses zt:route-labels;
+                uses zt:route-path-information;
                 leaf rd { type zt:route-distinguisher; description "Ze prepends the Route Distinguisher to the prefix, which makes a unique VPN route.";
  ze:help "Route Distinguisher (RFC 4364). The format is ASN:nn or IP:nn."; }
-                leaf aggregator { type string; description "The attribute identifies the AS and the router that formed the aggregate.";
- ze:help "AGGREGATOR attribute (RFC 4271 Section 5.1.7). The format is AS:IP."; }
+                uses zt:route-aggregator;
                 leaf atomic-aggregate { type boolean; description "The flag signals that aggregation formed the route, and that AS_PATH information was lost.";
  ze:help "ATOMIC_AGGREGATE flag (RFC 4271 Section 5.1.6)."; }
                 leaf originator-id { type zt:ipv4-address; description "The reflector sets the attribute to the router ID of the originating router. The attribute prevents
@@ -547,16 +558,14 @@ module ze-bgp-conf {
  ze:help "ORIGINATOR_ID for route reflection (RFC 4456)."; }
                 leaf-list cluster-list { type zt:ipv4-address; description "Each reflector prepends its cluster ID. The list detects a loop between reflectors.";
  ze:help "CLUSTER_LIST for route reflection (RFC 4456)."; }
-                leaf-list attribute { type string; description "The list carries an attribute that no named field covers.";
- ze:help "Raw BGP attribute: [ 0x<code> 0x<flags> 0x<value> ]."; }
+                uses zt:route-attribute;
                 container bgp-prefix-sid { presence "Prefix-SID enabled"; description "The attribute carries an MPLS label index for Segment Routing. A node can therefore advertise its
      SID without a per-prefix label allocation.";
  ze:help "Prefix-SID attribute (RFC 8669)."; }
                 container bgp-prefix-sid-srv6 { presence "SRv6 Prefix-SID enabled"; description "The attribute carries SRv6 SID information for IPv6 Segment Routing, and it includes the SRv6 L3
      Service TLVs.";
  ze:help "SRv6 Prefix-SID attribute (RFC 9252)."; }
-                leaf split { type string; description "The format is /length. For example, /24 splits a /16 into 256 prefixes of /24.";
- ze:help "Split one prefix into more-specific prefixes for the announcement."; }
+                uses zt:route-split;
             }
 
             list nlri {
@@ -589,7 +598,7 @@ module ze-bgp-conf {
                     ze:help "Route distinguisher for a VPN prefix";
                 }
                 leaf label {
-                    type uint32 { range "0..1048575"; }
+                    type zt:mpls-label;
                     description "This MPLS label applies to every prefix on the row.";
                     ze:help "MPLS label for these prefixes";
                 }
@@ -818,8 +827,8 @@ module ze-bgp-conf {
                 leaf profile {
                     type string;
                     ze:reference "bfd-profile";
-                    description "The referenced profile supplies the session's detect-multiplier, desired-min-tx-us,
-                        required-min-rx-us, passive role, authentication and echo interval, and replaces whatever the peer
+                    description "The referenced profile supplies the session's detect-multiplier, desired-min-tx,
+                        required-min-rx, passive role, authentication and echo interval, and replaces whatever the peer
                         would otherwise use. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile
                         defines, naming the profiles that exist; the editor completes those names. The leaf names a list
                         of another module that a build without BFD leaves out, so it is a ze:reference, not a leafref.
@@ -1276,25 +1285,7 @@ module ze-bgp-conf {
                     description "PATHS-LIMIT is draft-abraitis-idr-addpath-paths-limit. The default direction applies to every
                         negotiated multiprotocol family. A per-family entry overrides the default direction.";
                     ze:help "ADD-PATH capability (RFC 7911), with an optional PATHS-LIMIT.";
-                    leaf direction {
-                        type add-path-direction;
-                        description "send offers more than one path to the peer. receive accepts more than one path
-                            from the peer. send/receive does both. Ze applies the value to every negotiated family
-                            that carries no family entry of its own.";
-                        ze:help "Default ADD-PATH direction for all negotiated families.";
-                    }
-                    container limit {
-                        description "Holds the path counts per prefix for each ADD-PATH direction. A per-family limit
-                            container overrides a value set here. Only the receive direction exists today.";
-                        ze:help "Default PATHS-LIMIT path counts per prefix, by direction.";
-                        leaf receive {
-                            type uint16 { range "1..65535"; }
-                            description "Ze advertises this receive request in PATHS-LIMIT for each enabled ADD-PATH
-                                family whose direction includes receive. A per-family receive overrides it. Ze also
-                                enforces it: a path over the limit for one prefix is dropped on arrival.";
-                            ze:help "Default maximum paths per prefix requested from the peer (PATHS-LIMIT).";
-                        }
-                    }
+                    uses add-path-settings;
                     list family {
                         key "name";
                         description "The list key is the family name. An entry with no direction takes the container
@@ -1303,25 +1294,7 @@ module ze-bgp-conf {
                         leaf name { type zt:address-family; description "The name is the list key. Ze looks it up in the family registry, and it skips the whole entry when the
      lookup fails.";
  ze:help "Address family (e.g. ipv4/unicast)"; }
-                        leaf direction {
-                            type add-path-direction;
-                            description "The value replaces the container direction for this family. An absent value
-                                keeps the container direction.";
-                            ze:help "ADD-PATH direction override for this family.";
-                        }
-                        container limit {
-                            description "Holds this family's path counts per prefix for each ADD-PATH direction. A
-                                value set here replaces the container limit for this family alone.";
-                            ze:help "PATHS-LIMIT path counts per prefix for this family, by direction.";
-                            leaf receive {
-                                type uint16 { range "1..65535"; }
-                                description "Use a value from 1 through 65535. Omit this leaf to inherit the container
-                                    receive limit. Ze advertises no limit for a disabled or refused ADD-PATH family, or
-                                    for one whose direction excludes receive. Ze also enforces it on arrival: a path over
-                                    the limit for one prefix is dropped, and the rest of its UPDATE installs.";
-                                ze:help "Maximum paths per prefix requested from the peer (PATHS-LIMIT capability).";
-                            }
-                        }
+                        uses add-path-settings;
                         leaf mode {
                             type capability-mode;
                             description "enable and disable act on this family alone. require refuses the session when
@@ -1525,22 +1498,7 @@ module ze-bgp-conf {
         uses update-block;
 
         // Filter chains
-        container filter {
-            description "A name references a filter instance defined under the top-level policy root.";
-            ze:help "Route filter chains for import and export.";
-            container import {
-                presence "Configure an import policy.";
-                description "Append these filters to inherited filters and use this policy's explicit final decision.";
-                ze:help "Import policy";
-                uses filter-policy;
-            }
-            container export {
-                presence "Configure an export policy.";
-                description "Append these filters to inherited filters and use this policy's explicit final decision.";
-                ze:help "Export policy";
-                uses filter-policy;
-            }
-        }
+        uses filter-policy;
 
         // RIB configuration
         container rib {
@@ -1705,17 +1663,7 @@ module ze-bgp-conf {
         }
 
         leaf origin {
-            type enumeration {
-                enum igp {
-                    ze:help "The route started inside the local AS.";
-                }
-                enum egp {
-                    ze:help "The route came from the retired EGP protocol.";
-                }
-                enum incomplete {
-                    ze:help "The route came from another source, such as redistribution.";
-                }
-            }
+            type zt:bgp-origin;
             description "The decision process reads the attribute at step 3, after LOCAL_PREF and the AS_PATH
                 length. igp wins over egp, and egp wins over incomplete. Ze replaces whatever the route carried.";
             ze:help "Set ORIGIN attribute (RFC 4271 type 1).";
@@ -1822,66 +1770,14 @@ module ze-bgp-conf {
             description "Ze adds the stated value to the current value of the attribute, saturating at the
                 uint32 maximum (4294967295). Mutually exclusive with set for the same attribute in the same rule.";
             ze:help "Attributes to increment on a matching route.";
-
-            leaf local-preference {
-                type uint32 {
-                    range "1..4294967295";
-                }
-                description "A route that carries no LOCAL_PREF starts from bgp defaults attribute
-                    local-preference (default 100) before adding this value.";
-                ze:help "Increment LOCAL_PREF by this value.";
-            }
-
-            leaf med {
-                type uint32 {
-                    range "1..4294967295";
-                }
-                description "A route that carries no MULTI_EXIT_DISC starts from bgp defaults attribute med
-                    (default 0, RFC 4271 Section 9.1.2.2) before adding this value.";
-                ze:help "Increment MED by this value.";
-            }
-
-            leaf aigp {
-                type uint32 {
-                    range "1..4294967295";
-                }
-                description "Ze runs the operation only on a route that already carries an AIGP TLV, and creates
-                    none (RFC 7311 Section 3.4.1 and Section 4.1).";
-                ze:help "Increment AIGP metric by this value.";
-            }
+            uses attribute-operands;
         }
 
         container decrement {
             description "Ze subtracts the stated value from the current value of the attribute, flooring at 0
                 so it never underflows. Mutually exclusive with set for the same attribute in the same rule.";
             ze:help "Attributes to decrement on a matching route.";
-
-            leaf local-preference {
-                type uint32 {
-                    range "1..4294967295";
-                }
-                description "A route that carries no LOCAL_PREF starts from bgp defaults attribute
-                    local-preference (default 100) before subtraction, flooring at 0.";
-                ze:help "Decrement LOCAL_PREF by this value.";
-            }
-
-            leaf med {
-                type uint32 {
-                    range "1..4294967295";
-                }
-                description "A route that carries no MULTI_EXIT_DISC starts from bgp defaults attribute med
-                    (default 0) and floors at 0. Use del med to remove the attribute instead.";
-                ze:help "Decrement MED by this value.";
-            }
-
-            leaf aigp {
-                type uint32 {
-                    range "1..4294967295";
-                }
-                description "Ze runs the operation only on a route that already carries an AIGP TLV. A route with
-                    none is left alone (RFC 7311 Section 3.4.1).";
-                ze:help "Decrement AIGP metric by this value.";
-            }
+            uses attribute-operands;
         }
     }
 }

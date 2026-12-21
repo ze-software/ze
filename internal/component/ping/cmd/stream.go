@@ -194,7 +194,10 @@ func runPingSession(
 			if from != nil {
 				if ipAddr, ok := from.(*net.IPAddr); ok {
 					fromAddr, _ := netip.AddrFromSlice(ipAddr.IP)
-					if fromAddr.IsValid() && fromAddr != dest {
+					if fromAddr.IsValid() && fromAddr.Unmap() != dest.WithZone("") {
+						continue
+					}
+					if dest.Zone() != "" && ipAddr.Zone != "" && ipAddr.Zone != dest.Zone() {
 						continue
 					}
 				}
@@ -259,7 +262,7 @@ func runPingSession(
 		})
 		inflight[wire] = &inflightProbe{num: num, sentAt: sentAt, timer: t}
 		pkt := probe.BuildICMPEcho(icmpEcho, echoID, wire, payload)
-		if _, writeErr := conn.WriteTo(pkt, &net.IPAddr{IP: dest.AsSlice()}); writeErr != nil {
+		if _, writeErr := conn.WriteTo(pkt, probe.SocketAddress(dest)); writeErr != nil {
 			if errors.Is(writeErr, syscall.EMSGSIZE) {
 				// The kernel refused the send against its cached path MTU,
 				// which is what honor-cache asks for. sendAndReport drains

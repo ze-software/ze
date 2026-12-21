@@ -48,7 +48,7 @@ bus {
 			secret "hub-dropped-test-secret-00000001";
 		}
 		client test-remote {
-			host 127.0.0.1;
+			address 127.0.0.1;
 			port $PORT2;
 			secret "hub-client-test-secret-000000001";
 		}

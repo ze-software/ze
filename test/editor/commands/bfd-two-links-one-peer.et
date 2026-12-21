@@ -5,7 +5,7 @@
 tmpfs=test.conf:terminator=EOF_CONF
 bfd {
   profile fast {
-    desired-min-tx-us 100000
+    desired-min-tx 100000
   }
 }
 EOF_CONF

@@ -31,7 +31,7 @@ func TestOSPFv3ProgramsNoLabelBeforeStart(t *testing.T) {
 		e := ownSIDEngineV6(t, bus)
 		fec := netip.MustParsePrefix("2001:db8:cafe::2/128")
 		sections := ospfSec(`{"ospf":{"router-id":"10.0.0.1","address-family":{"ipv6":{"instance-id":0,` +
-			`"segment-routing":{"enable":true,"srgb":{"lower-bound":16000,"upper-bound":16999},` +
+			`"segment-routing":{"enabled":true,"srgb":{"lower-bound":16000,"upper-bound":16999},` +
 			`"prefix-sid":{"` + fec.String() + `":{"index":200,"no-php":true}}},` +
 			`"areas":{"area":{"0":{"area-id":"0"}}}}}}}`)
 		cfg, err := parseOSPFConfig(sections, nil)
@@ -70,10 +70,10 @@ func TestOSPFv3ProgramsNoLabelBeforeStart(t *testing.T) {
 // SPF: the start of a configured plugin, and the reload that configures OSPF after the
 // plugin started without it. Method: record the time of each completed run. Stage the first
 // configuration, let every timer pass and require no run. Then go live, and require the first
-// run spf-delay-ms later, as the configuration the engine went live with sets it.
+// run spf-delay later, as the configuration the engine went live with sets it.
 func TestOSPFv2RunsSPFOnlyOnceStarted(t *testing.T) {
 	const delay = 2 * time.Second // the default is 50 ms
-	cfg, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"10.0.0.1","timers":{"spf-delay-ms":"2000"},"areas":{"area":{"0":{"area-id":"0"}}}}}`), nil)
+	cfg, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"10.0.0.1","timers":{"spf-delay":"2000"},"areas":{"area":{"0":{"area-id":"0"}}}}}`), nil)
 	if err != nil {
 		t.Fatalf("parseOSPFConfig: %v", err)
 	}
@@ -124,7 +124,7 @@ func TestOSPFv2RunsSPFOnlyOnceStarted(t *testing.T) {
 					t.Fatal("SPF never ran on the started engine")
 				}
 				if waited := runs[0].Sub(live); waited != delay {
-					t.Errorf("the first run came %s after the engine went live, want its spf-delay-ms, %s", waited, delay)
+					t.Errorf("the first run came %s after the engine went live, want its spf-delay, %s", waited, delay)
 				}
 			})
 		})

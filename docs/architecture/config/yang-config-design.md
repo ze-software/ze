@@ -2313,7 +2313,7 @@ Use the shared typedef. Do not re-express the same constraint a second way.
 | An address, `none` or an address group | `policy:address-member` from `ze-policy-conf.yang` | a local copy of the union or a check tied to one plugin |
 | ASN, port | `zt:asn`, `zt:asn2`, `zt:port`, `zt:listener-port` | an inline `uint32` or `uint16` with a copied range |
 | Community, route distinguisher, address family | `zt:community`, `zt:route-distinguisher`, `zt:address-family` | a per-module pattern for the same shape |
-| MAC address | `zt:mac-address`, which `ze-types.yang` does not declare yet and which is added there | a per-plugin `ze:validate "mac-address"` |
+| MAC address | `zt:mac-address` | a per-plugin `ze:validate "mac-address"` |
 | Duration or other dimensioned value | an unsigned integer leaf with a `units` statement | `type string` for a duration; the unit implied only in the description |
 
 Three leaves that take either family are still strings with a `ze:validate`: the
@@ -2374,7 +2374,7 @@ from a shared grouping. A combined `"host:port"` string is never used.
 | Endpoint kind | Grouping | Fields | Port type |
 |---------------|----------|--------|-----------|
 | Inbound bind (the service listens) | `uses zt:listener` plus the `ze:listener` extension | `ip` (local literal), `port` | `zt:listener-port` (0 means OS-assigned) |
-| Outbound target (the service connects out) | `uses zt:endpoint`, added to `ze-types.yang`, which does not declare it yet | `address` (IP or hostname), `port` | `zt:port` (1..65535) |
+| Outbound target (the service connects out) | `uses zt:endpoint` | `address` (IP or hostname), `port` | `zt:port` (1..65535) |
 
 `ip` is a local literal address (`zt:ip-address`); `address` is a remote host
 that may be a name. The two field names encode that difference on purpose.
@@ -2411,6 +2411,133 @@ See [Service source access lists](../../guide/source-access-lists.md).
 |---------|-----|
 | `grouping` plus `uses` | Shared structure within or across components |
 | `augment` | Only when a plugin extends another component's YANG |
+
+A grouping can use other groupings. For example, `zt:key-lifetimes`
+uses `key-window` for both send and accept times. Keep imports acyclic.
+When two features can be built separately, put the shared declaration
+in a module available to both. Test the resulting schema at each consumer.
+Ze does not apply `refine` defaults when compiling a grouping, so the
+`dns-tls` and `dns-https` groupings declare their own `listen-port`
+defaults and share the transport switch.
+
+<!-- source: internal/component/api/grpc/yang/ze-grpc-conf.yang -- zt:listener-name -->
+<!-- source: internal/component/api/rest/yang/ze-rest-conf.yang -- zt:listener-name -->
+<!-- source: internal/component/authz/yang/ze-authz-conf.yang -- access-rules, enumeration, uint32 -->
+<!-- source: internal/component/bfd/config.go -- parseProfile -->
+<!-- source: internal/component/bfd/yang/ze-bfd-conf.yang -- profile-interval, uint32, session-addresses -->
+<!-- source: internal/component/bgp/cli/yang/ze-bgp-tools-cmd.yang -- family-name, string, zt:asn -->
+<!-- source: internal/component/bgp/plugins/bmp/yang/ze-bmp-conf.yang -- zt:listener-name, zt:collector-address, zt:collector-source-address -->
+<!-- source: internal/component/bgp/plugins/cmd/announce/yang/ze-cli-announce-cmd.yang -- prefix-text, string, tag-part -->
+<!-- source: internal/component/bgp/plugins/cmd/cache/yang/ze-cli-cache-cmd.yang -- cache-entry-ids, string -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-bgp-reset-cmd.yang -- reset-group, group-name -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- bgpapi:peer-session-settings, bgpapi:peer-restart-time, bgpapi:peer-endpoints -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- route-path-id, decimal-id, withdraw-protocol -->
+<!-- source: internal/component/bgp/plugins/filter_community/yang/ze-filter-community.yang -- community-set-name, string -->
+<!-- source: internal/component/bgp/plugins/filter_irr/yang/ze-filter-irr.yang -- zt:irr-as-set -->
+<!-- source: internal/component/bgp/plugins/hostname/yang/ze-hostname.yang -- hostname-field, string, hostname-config -->
+<!-- source: internal/component/bgp/plugins/nlri/evpn/yang/ze-evpn-conf.yang -- zt:mpls-label -->
+<!-- source: internal/component/bgp/plugins/nlri/flowspec/yang/ze-flowspec-cmd.yang -- protocol-value, string, numeric-comparison -->
+<!-- source: internal/component/bgp/plugins/nlri/flowspec/yang/ze-flowspec-conf.yang -- ipv6-prefix-offset, string, match-term -->
+<!-- source: internal/component/bgp/plugins/nlri/srpolicy/yang/ze-sr-policy-conf.yang -- zt:mpls-label -->
+<!-- source: internal/component/bgp/plugins/nlri/vpls/yang/ze-vpls-conf.yang -- zt:mpls-label -->
+<!-- source: internal/component/bgp/plugins/rib/yang/ze-rib-api.yang -- scoped-peer-address, union, zt:ip-address -->
+<!-- source: internal/component/bgp/plugins/rib/yang/ze-rib.yang -- adj-rib-peer, string, uint32 -->
+<!-- source: internal/component/bgp/plugins/role/yang/ze-role-asn-set.yang -- zt:asn -->
+<!-- source: internal/component/bgp/plugins/rpki/yang/ze-rpki.yang -- 323, zt:endpoint, zt:pki-ca -->
+<!-- source: internal/component/cmd/show/yang/ze-cli-show-api.yang -- zt:ping-input -->
+<!-- source: internal/component/config/infra/diff.go -- NewDiffSide -->
+<!-- source: internal/component/config/loader_extract.go -- extractAPIServerList -->
+<!-- source: internal/component/config/redistribute/yang/ze-redistribute-conf.yang -- zt:filter-references, zt:filter-decision -->
+<!-- source: internal/component/config/system/yang/ze-system-conf.yang -- device-interface, string, conntrack-timeout -->
+<!-- source: internal/component/firewall/config.go -- parseThenBlockForTable -->
+<!-- source: internal/component/firewall/plugins/irr/yang/ze-firewall-irr.yang -- zt:irr-as-set -->
+<!-- source: internal/component/firewall/validate.go -- validateAction, validateClampTCPMSSToPMTU -->
+<!-- source: internal/component/firewall/yang/ze-firewall-cmd.yang -- for, zt:port -->
+<!-- source: internal/component/gnmi/yang/ze-gnmi-conf.yang -- zt:tls-files, zt:listener-name -->
+<!-- source: internal/component/iface/backend.go -- Backend -->
+<!-- source: internal/component/iface/mplsinput.go -- desiredMPLSInput -->
+<!-- source: internal/component/iface/yang/ze-iface-api.yang -- zt:interface-name-argument, zt:interface-prefix-argument, zt:interface-vid-argument -->
+<!-- source: internal/component/iface/yang/ze-iface-cmd.yang -- zt:interface-name-argument, zt:interface-vid-argument, zt:interface-prefix-argument -->
+<!-- source: internal/component/iface/yang/ze-iface-show-cmd.yang -- zt:ip-with-zone -->
+<!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- selector-endpoint, policy:address-member, union -->
+<!-- source: internal/component/kernelcap/predicate.go -- mplsConfigured -->
+<!-- source: internal/component/l2tp/cmd/yang/ze-l2tp-cmd.yang -- tunnel-id-text, string, l2tpapi:listener-name -->
+<!-- source: internal/component/l2tp/plugins/authradius/config.go -- parseConfigFromTreeWithGroups -->
+<!-- source: internal/component/l2tp/plugins/authradius/doctor.go -- checkRADIUSServers -->
+<!-- source: internal/component/l2tp/plugins/authradius/yang/ze-l2tp-auth-radius-conf.yang -- accounting-packet-types, enumeration, zt:port -->
+<!-- source: internal/component/l2tp/plugins/pool/yang/ze-l2tp-pool-conf.yang -- pool-dns, zt:ipv4-address -->
+<!-- source: internal/component/l2tp/ppp/yang/ze-ppp-lcp.yang -- auth-method, enumeration, allow-no-auth -->
+<!-- source: internal/component/l2tp/pppoe/yang/ze-pppoe-conf.yang -- plcp:auth-method, plcp:allow-no-auth, zt:configured-interface -->
+<!-- source: internal/component/l2tp/yang/ze-l2tp-api.yang -- state-history, string, assigned-id -->
+<!-- source: internal/component/l2tp/yang/ze-l2tp-conf.yang -- plcp:auth-method, plcp:allow-no-auth, zt:port -->
+<!-- source: internal/component/lg/yang/ze-lg-conf.yang -- zt:listener-name, zt:pki-certificate -->
+<!-- source: internal/component/managed/doctor.go -- diagnoseHubReachability -->
+<!-- source: internal/component/managed/session_failure.go -- Diagnostic, ReconnectMeta -->
+<!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- managed-client-name, string, held-client -->
+<!-- source: internal/component/mcp/yang/ze-mcp-conf.yang -- zt:tls-files, zt:listener-name -->
+<!-- source: internal/component/ping/cmd/monitor.go -- handleMonitorPing -->
+<!-- source: internal/component/ping/cmd/ping.go -- monitorPingArgsOf, parsePingArgs, summarizePingReplies -->
+<!-- source: internal/component/ping/cmd/register.go -- init -->
+<!-- source: internal/component/ping/cmd/resolve.go -- handleResolvePing -->
+<!-- source: internal/component/ping/cmd/stream.go -- runPingSession -->
+<!-- source: internal/component/ping/yang/ze-ping-cmd.yang -- zt:ping-input, zt:probe-destination, zt:probe-duration -->
+<!-- source: internal/component/pki/yang/ze-pki-conf.yang -- zt:pki-name -->
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- message-tag, string, rib-directions -->
+<!-- source: internal/component/radius/yang/ze-radius-conf.yang -- zt:radius-auth-port, zt:radius-authentication -->
+<!-- source: internal/component/resolve/cmd/clear_caches.go -- handleClearIRRCacheAll -->
+<!-- source: internal/component/resolve/cmd/dns.go -- handleClearDNSCacheStats -->
+<!-- source: internal/component/resolve/cmd/resolve.go -- lookupWords -->
+<!-- source: internal/component/resolve/cmd/show_dns.go -- unknownCacheRecord -->
+<!-- source: internal/component/resolve/yang/ze-resolve-api.yang -- zt:dns-hostname, zt:reverse-dns-address, zt:asn-argument -->
+<!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- zt:listener-name -->
+<!-- source: internal/component/storage/yang/ze-storage-conf.yang -- self-test-interval, string, self-test-time -->
+<!-- source: internal/component/sysrib/yang/ze-sysrib-api.yang -- path-distance, uint8, segment-id -->
+<!-- source: internal/component/tacacs/yang/ze-tacacs-conf.yang -- zt:port -->
+<!-- source: internal/component/telemetry/exporter/yang/ze-telemetry-conf.yang -- zt:listener-name -->
+<!-- source: internal/component/traceroute/cmd/monitor.go -- handleMonitorTraceroute -->
+<!-- source: internal/component/traceroute/cmd/probe_round.go -- handleProbeRound, doProbeRound -->
+<!-- source: internal/component/traceroute/cmd/resolve.go -- parseResolveTracerouteArgs -->
+<!-- source: internal/component/traceroute/cmd/stream.go -- streamProbeRound -->
+<!-- source: internal/component/traceroute/cmd/traceroute.go -- parseTracerouteArgs, doTracerouteCtx -->
+<!-- source: internal/component/traceroute/yang/ze-traceroute-cmd.yang -- trace-options, hop-limit, zt:probe-duration -->
+<!-- source: internal/component/web/fleetui/handler_admin.go -- deviceNameRefused -->
+<!-- source: internal/component/web/yang/ze-web-conf.yang -- zt:listener-name, zt:pki-certificate -->
+<!-- source: internal/core/ipc/yang/ze-plugin-api.yang -- zt:peer-session-id -->
+<!-- source: internal/core/ipc/yang/ze-plugin-callback.yang -- active-session, string, zt:positive-deadline -->
+<!-- source: internal/core/probe/icmp.go -- DestinationArgs -->
+<!-- source: internal/plugins/addressgroup/yang/ze-address-group-cmd.yang -- address-group-name, string -->
+<!-- source: internal/plugins/anomaly/observe/yang/ze-anomaly-observe-conf.yang -- zt:incident-observation -->
+<!-- source: internal/plugins/as112/yang/ze-as112-conf.yang -- anycast-listener-name, string, zt:dns-tls -->
+<!-- source: internal/plugins/config-cli/yang/ze-config-artifact-cmd.yang -- transfer-total, uint64, artifact-digest -->
+<!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- container-argument, zt:container-name -->
+<!-- source: internal/plugins/container/yang/ze-container-conf.yang -- absolute-path, string, zt:container-name -->
+<!-- source: internal/plugins/copp/yang/ze-copp-conf.yang -- zt:rate-spec, zt:rate-burst, zt:port -->
+<!-- source: internal/plugins/ddos/observe/yang/ze-ddos-observe-conf.yang -- zt:incident-observation -->
+<!-- source: internal/plugins/debug/yang/ze-debug-cmd.yang -- debug-profile-name, string, scope-fields -->
+<!-- source: internal/plugins/diag/yang/ze-diag-cmd.yang -- zt:port -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- errTcpMssSetValueMustBe -->
+<!-- source: internal/plugins/firewall/vpp/verify.go -- verifyAction -->
+<!-- source: internal/plugins/flowexport/yang/ze-flowexport-conf.yang -- zt:collector-address, zt:port, zt:collector-source-address -->
+<!-- source: internal/plugins/geodns/yang/ze-geodns-conf.yang -- zt:dns-tls, zt:dns-https -->
+<!-- source: internal/plugins/imageserver/yang/ze-image-server-conf.yang -- zt:port -->
+<!-- source: internal/plugins/irr/yang/ze-irr-cmd.yang -- zt:asn-argument, zt:irr-set-argument -->
+<!-- source: internal/plugins/isis/auth_keystore.go -- keyStore -->
+<!-- source: internal/plugins/isis/config.go -- applyTree, parseLevelInterface, validateConfig -->
+<!-- source: internal/plugins/isis/server.go -- circuitParamsEqual -->
+<!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- routing-level, enumeration, circuit-metric -->
+<!-- source: internal/plugins/mrt/yang/ze-mrt-conf.yang -- geopriv-rules, boolean, uint32 -->
+<!-- source: internal/plugins/ospf/config.go -- parseGracefulRestart, parseRouterInformation, parseInterface -->
+<!-- source: internal/plugins/ospf/gr_restarter.go -- errGRTooSoon -->
+<!-- source: internal/plugins/ospf/sr_config.go -- parseSegmentRouting -->
+<!-- source: internal/plugins/ospf/te_config.go -- parseTE -->
+<!-- source: internal/plugins/ospf/yang/ze-ospf-cmd.yang -- hex-body, string -->
+<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- ospf-id, string, dotted-router-id -->
+<!-- source: internal/plugins/policyroute/yang/ze-policyroute-conf.yang -- fw:transport-match, zt:operator-table-id, fw:tcp-mss-action -->
+<!-- source: internal/plugins/resolve-cmd/yang/ze-resolve-cmd.yang -- dns-record-type, enumeration, zt:dns-hostname -->
+<!-- source: internal/plugins/routingtable/yang/ze-routing-table-conf.yang -- zt:operator-table-id -->
+<!-- source: internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang -- explicit-hop, uint16, string -->
+<!-- source: internal/plugins/static/yang/ze-static-conf.yang -- next-hop-weight, uint16 -->
+<!-- source: internal/plugins/vrrp/yang/ze-vrrp-conf.yang -- group-identity, zt:node-name, uint8 -->
 
 An on/off setting has one shape:
 `leaf enabled { type boolean; default false; }`.
@@ -2610,5 +2737,7 @@ Always register the key beside its consumer or in
 | Add `policy { address-pair-group <name> { pair <id> { source <cidr\|host>; destination <cidr\|host>; } } }` beside `address-group`, `port-group`, `interface-group`, `mark-group` and `mac-group`, referenced as `when { source-destination-address @<name>; }` through `policy-address-pair-group`. Correlated `(source, destination)` 2-tuples stay separate from unary `address-group` so BGP prefix-lists and service ACLs never encounter pairs. | Adding a pair source inside unary `policy address-group`, or adding firewall-local pair sets outside `policy`. | plan/records/ruling-policy-address-group-everywhere.md | 2026-12-18 |
 | Add `external` as a 6th mutually exclusive firewall-augmented membership source (`external { family ipv4\|ipv6; interval true\|false; size <n>; timeout <sec>; }`) on `policy address-group` and `policy address-pair-group` for sets populated out-of-band via netlink. Follow Linux `nf_tables` limits matching `dynamic`: single-table scoped, `invert yes` refused at commit, prefix-only readers refused, and live elements preserved in place across unrelated reloads and rollbacks. | Combining `external` with any other source or `invert yes`, referencing one `external` group from two firewall tables, defining `external` outside `ze-firewall-conf.yang`, or wiping externally populated elements on unrelated reloads. | plan/records/ruling-policy-address-group-everywhere.md | 2026-12-18 |
 | The two 2026-12-18 rows above are superseded where they add `policy address-pair-group`, `source-destination-address`, and `external` on `address-pair-group`: remove `address-pair-group`, `source-destination-address`, PIPAPO concatenated pair lowering/readback, `MatchInSet.Invert`, and `firewall-concat-interval`; firewall rules match unary `policy address-group` definitions via separate `source-address` and `destination-address` terms. Keep `external` unchanged on unary `policy address-group` (`pg4_`/`pg6_`, single-table scoped, `invert yes` refused, in-place reload/rollback preservation). | Keeping `address-pair-group`, `source-destination-address`, `address-pair-member`, `pg2v4_`/`pg2v6_` pair sets, or `firewall-concat-interval` | plan/records/ruling-policy-address-group-everywhere.md | 2026-12-20 |
+| When the same YANG structure or type is needed in two places, factor it into a reusable grouping or typedef and reach it through YANG import (uses / type) rather than defining the same YANG twice. Thomas wrote (typed): "make sure we use import if we have to define the same yang in two places"; applying this to shared groupings (such as protocol config reused under top-level and network/instance augments) and shared typedefs (such as network-instance-name) is the main session's reading, not his words. | Duplicating the same YANG container, list, leaf, or typedef definition in two places instead of factoring a shared grouping or typedef and importing it with import / uses. | plan/post-release/features/spec-vrf-1-config-delivery.md | 2026-12-21 |
+| Use `tcp-mss` for the fixed MSS in firewall and policy routing rules, and `key-chain` for IS-IS and OSPF key references. Thomas wrote “Use TCP-MSS.” and “use key-chain”. | Alternative spellings for the same operation or reference. | plan/records/ruling-yang-reuse.md | 2026-12-21 |
 
 End-to-end composition of dual-stack unary `address-group` and `external` sets with TPROXY and policy routing is verified by `TestTProxyInterceptUmbrellaEndToEndNetNS` and `test/firewall/tproxy-intercept-e2e.ci`.

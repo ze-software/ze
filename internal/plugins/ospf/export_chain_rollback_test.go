@@ -153,8 +153,8 @@ func TestOSPFConfigRollbackRestoresExportChain(t *testing.T) {
 		// MinLSInterval, so the rollback's re-origination of the LSA config B
 		// purged would wait the default five seconds. One millisecond, waited
 		// out before the rollback, lets it originate at once.
-		cfgA          = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval-ms":1},"filter":{"export":{"final":"accept"}}}}`
-		cfgB          = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval-ms":1},"filter":{"export":{"final":"deny"}}}}`
+		cfgA          = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval":1},"filter":{"export":{"final":"accept"}}}}`
+		cfgB          = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval":1},"filter":{"export":{"final":"deny"}}}}`
 		minLSInterval = time.Millisecond
 	)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

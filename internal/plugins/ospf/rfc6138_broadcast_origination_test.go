@@ -37,7 +37,7 @@ func rfc6138Engine(t *testing.T) (*engine, *fakeTimers) {
 	t.Helper()
 	cfg, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"1.1.1.1","areas":{"area":{"0":{"area-id":"0"}}},`+
 		`"interfaces":{"interface":{"eth1":{"name":"eth1","area":"0","network-type":"broadcast","cost":"10",`+
-		`"ldp-sync":{"enable":true,"holddown":"30"}}}}}}`), nil)
+		`"ldp-sync":{"enabled":true,"holddown":"30"}}}}}}`), nil)
 	if err != nil {
 		t.Fatalf("parseOSPFConfig: %v", err)
 	}

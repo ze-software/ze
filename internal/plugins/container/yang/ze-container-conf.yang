@@ -32,6 +32,13 @@ module ze-container-conf {
                      and stop-signal leaves.";
     }
 
+    typedef absolute-path {
+        type string {
+            length "1..4096";
+            pattern "/.*";
+        }
+    }
+
     container container {
         description "A container is a workload Ze starts from an image and confines: its own
                      namespaces, a limited control group, a reduced capability set and a
@@ -48,10 +55,7 @@ module ze-container-conf {
             ze:help "A container Ze runs from an image.";
 
             leaf name {
-                type string {
-                    length "1..63";
-                    pattern "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
-                }
+                type zt:container-name;
                 description "The name selects the container in every command and is its host name
                              unless one is configured. It holds lowercase letters, digits and
                              hyphens, and it neither starts nor ends with a hyphen.";
@@ -392,10 +396,7 @@ module ze-container-conf {
                 ze:help "Host device node the container opens.";
 
                 leaf name {
-                    type string {
-                        length "1..63";
-                        pattern "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
-                    }
+                    type zt:container-name;
                     description "Identifier of this device grant within the container.";
                     ze:help "Name of the device grant.";
                 }
@@ -411,10 +412,7 @@ module ze-container-conf {
                 }
 
                 leaf container-path {
-                    type string {
-                        length "1..4096";
-                        pattern "/.*";
-                    }
+                    type absolute-path;
                     description "Absolute path of the device node inside the container. When
                                  absent, host-path is used.";
                     ze:help "Device path inside the container.";
@@ -429,19 +427,13 @@ module ze-container-conf {
                 ze:help "Memory-backed mount inside the container.";
 
                 leaf name {
-                    type string {
-                        length "1..63";
-                        pattern "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
-                    }
+                    type zt:container-name;
                     description "Identifier of this tmpfs mount within the container.";
                     ze:help "Name of the tmpfs mount.";
                 }
 
                 leaf destination {
-                    type string {
-                        length "1..4096";
-                        pattern "/.*";
-                    }
+                    type absolute-path;
                     mandatory true;
                     description "Absolute mount path inside the container.";
                     ze:help "Mount path inside the container.";
@@ -466,19 +458,13 @@ module ze-container-conf {
                 ze:help "Storage that survives image updates.";
 
                 leaf name {
-                    type string {
-                        length "1..63";
-                        pattern "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
-                    }
+                    type zt:container-name;
                     description "Identifier of the volume within the container.";
                     ze:help "Name of the volume.";
                 }
 
                 leaf destination {
-                    type string {
-                        length "1..4096";
-                        pattern "/.*";
-                    }
+                    type absolute-path;
                     mandatory true;
                     description "Absolute mount path of the volume inside the container.";
                     ze:help "Mount path of the volume inside the container.";
@@ -513,10 +499,7 @@ module ze-container-conf {
                 ze:help "Attachment to a container network.";
 
                 leaf name {
-                    type string {
-                        length "1..11";
-                        pattern "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
-                    }
+                    type zt:container-name { length "1..11"; }
                     description "The name of a network of the container network list. The
                                  plugin refuses a name the list does not hold.";
                     ze:help "Container network to attach to.";
@@ -532,9 +515,7 @@ module ze-container-conf {
                 }
 
                 leaf mac-address {
-                    type string {
-                        pattern "[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}";
-                    }
+                    type zt:mac-address;
                     description "When absent, a locally administered address is derived from the
                                  network and container names, so it is the same at every start.";
                     ze:help "Hardware address of the container's end of the link.";
@@ -552,10 +533,7 @@ module ze-container-conf {
                 ze:help "Port of the router that reaches a port of the container.";
 
                 leaf name {
-                    type string {
-                        length "1..63";
-                        pattern "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
-                    }
+                    type zt:container-name;
                     description "The name of the published port, which names its translation
                                  terms in the ruleset listing.";
                     ze:help "Name of the published port.";
@@ -676,10 +654,7 @@ module ze-container-conf {
             ze:help "A network that containers attach to.";
 
             leaf name {
-                type string {
-                    length "1..11";
-                    pattern "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
-                }
+                type zt:container-name { length "1..11"; }
                 description "The bridge device is named zcn- plus the name, and a kernel device
                              name holds 15 characters, so the name holds at most 11. A longer
                              name is refused, never shortened.";
@@ -703,9 +678,7 @@ module ze-container-conf {
             }
 
             leaf mtu {
-                type uint16 {
-                    range "68..16000";
-                }
+                type zt:interface-mtu;
                 default 1500;
                 description "Set on the bridge and on both ends of every link. A network with an
                              IPv6 prefix needs at least 1280.";
@@ -765,11 +738,7 @@ module ze-container-conf {
             }
 
             leaf trust-anchor {
-                ze:reference "pki-ca";
-                type string {
-                    length "1..255";
-                    pattern '[A-Za-z0-9._-]+';
-                }
+                type zt:pki-ca;
                 description "Names a pki ca entry trusted exclusively in place of the
                              system roots when verifying the registry's TLS certificate.
                              When absent, the system root certificates are used.";

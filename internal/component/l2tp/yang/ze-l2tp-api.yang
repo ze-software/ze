@@ -28,16 +28,42 @@ module ze-l2tp-api {
     // carrying the JSON payload; the CLI handler renders it directly.
     // -----------------------------------------------------------------
 
+    grouping state-history {
+        leaf history {
+            type string;
+            description "The object carries transitions and count. Each transition carries from and
+        to, plus timestamp in UTC RFC 3339 form and trigger when they were recorded.";
+            ze:help "JSON object with FSM transitions.";
+        }
+    }
+
+    typedef assigned-id {
+        type uint16 { range "1..65535"; }
+        description "A nonzero local tunnel or session ID. RFC 2661 Section 5.3 reserves zero.";
+    }
+
+    typedef session-reference {
+        type string { length "37"; pattern 'l2tp-[0-9a-f]{32}'; }
+    }
+
+    typedef listener-name {
+        type string { length "1..253"; }
+    }
+
+    typedef audit-text {
+        type string { length "1..256"; }
+    }
+
     grouping session-read-common-qualifiers {
         description "Optional string qualifiers shared by L2TP session read RPCs and CLI commands.";
         leaf listener {
-            type string { length "1..253"; }
+            type listener-name;
             description "Configured listener name or bound IP:port from the listener inventory.
 Equal session and tunnel IDs on different listeners require this qualifier.";
             ze:help "Configured listener name or bound IP:port.";
         }
         leaf expected-id {
-            type string { length "37"; pattern 'l2tp-[0-9a-f]{32}'; }
+            type session-reference;
             description "Require the displayed immutable original reference. An ended
 original refuses instead of selecting a replacement with the same numeric IDs.";
             ze:help "Require the displayed immutable session reference.";
@@ -48,7 +74,7 @@ original refuses instead of selecting a replacement with the same numeric IDs.";
         description "Optional filters select one original session before its snapshot,
 history or counters are read. They never authorize a second numeric lookup.";
         leaf tunnel-id {
-            type uint16 { range "1..65535"; }
+            type assigned-id;
             description "Restrict selection to the local tunnel carrying the original session.
 A session ID shared by several tunnels requires this qualifier.";
             ze:help "Original local tunnel ID.";
@@ -83,7 +109,7 @@ tunnel with local-tid'.";
         ze:help "List every live tunnel, or return one by local tunnel ID.";
         input {
             leaf tunnel-id {
-                type uint16;
+                type assigned-id;
                 description "The ID Ze assigned to the tunnel, as a decimal number. It is the local-tid
 value of a row of the bare listing. Zero is refused because RFC 2661 reserves it.
 Omitted, every tunnel is listed.";
@@ -113,7 +139,7 @@ listener qualifiers; an ended original refuses.";
         ze:help "List every live session, or return one original session selected by its readable coordinates.";
         input {
             leaf session-id {
-                type uint16 { range "1..65535"; }
+                type assigned-id;
                 description "The ID Ze assigned to the session, as a decimal number. It is the local-sid
 value of a row of the bare listing. Zero is refused because RFC 2661 reserves
 it. Omitted, every session is listed; the qualifiers select within one session
@@ -175,7 +201,7 @@ one original and returns its full event list. Omit the ID for the ring summary."
         ze:help "Return per-session event ring snapshot.";
         input {
             leaf session-id {
-                type uint16 { range "1..65535"; }
+                type assigned-id;
                 description "A decimal local session ID selects the event ring of that one session.
 'all' or no argument selects the summary of every ring. A session with no ring
 is refused with 'no observer data'.";
@@ -255,7 +281,7 @@ retransmit count, cwnd, ssthresh, and the peer receive window size.";
         ze:help "Return the reliable transport window state of one tunnel.";
         input {
             leaf tunnel-id {
-                type uint16;
+                type assigned-id;
                 mandatory true;
                 description "The ID Ze assigned to the tunnel whose control channel window is wanted, as
 a decimal number. Zero is refused because RFC 2661 reserves it. An unknown ID
@@ -282,7 +308,7 @@ tunnel with local-tid'.";
         ze:help "Return FSM transition history for a tunnel.";
         input {
             leaf tunnel-id {
-                type uint16;
+                type assigned-id;
                 mandatory true;
                 description "The ID Ze assigned to the tunnel whose transitions are wanted, as a decimal
 number. Zero is refused because RFC 2661 reserves it.";
@@ -290,12 +316,7 @@ number. Zero is refused because RFC 2661 reserves it.";
             }
         }
         output {
-            leaf history {
-                type string;
-                description "The object carries transitions and count. Each transition carries from and
-to, plus timestamp in UTC RFC 3339 form and trigger when they were recorded.";
-                ze:help "JSON object with FSM transitions.";
-            }
+            uses state-history;
         }
     }
 
@@ -307,7 +328,7 @@ session with local-sid'.";
         ze:help "Return FSM transition history for a session.";
         input {
             leaf session-id {
-                type uint16 { range "1..65535"; }
+                type assigned-id;
                 mandatory true;
                 description "The ID Ze assigned to the session whose transitions are wanted, as a
 decimal number. Zero is refused because RFC 2661 reserves it.";
@@ -316,12 +337,7 @@ decimal number. Zero is refused because RFC 2661 reserves it.";
             uses session-read-qualifiers;
         }
         output {
-            leaf history {
-                type string;
-                description "The object carries transitions and count. Each transition carries from and
-to, plus timestamp in UTC RFC 3339 form and trigger when they were recorded.";
-                ze:help "JSON object with FSM transitions.";
-            }
+            uses state-history;
         }
     }
 
@@ -338,7 +354,7 @@ one session and leave the tunnel up.";
         ze:help "Send StopCCN Result Code 6 (administrative) for the tunnel with the given local tunnel ID.";
         input {
             leaf tunnel-id {
-                type uint16;
+                type assigned-id;
                 mandatory true;
                 description "The ID Ze assigned to the tunnel to stop, as a decimal number. It is the
 local-tid value of a 'tunnels' row. Zero is refused because RFC 2661 reserves
@@ -381,7 +397,7 @@ the captured original before teardown. The tunnel stays up.";
         ze:help "Send CDN Result Code 3 (administrative) for the session with the given local session ID.";
         input {
             leaf session-id {
-                type uint16 { range "1..65535"; }
+                type assigned-id;
                 mandatory true;
                 description "The ID Ze assigned to the session to stop, as a decimal number. It is the
 local-sid value of a 'sessions' row. Zero is refused because RFC 2661 reserves
@@ -389,23 +405,20 @@ it. Qualifiers and audit keywords after the ID are optional.";
                 ze:help "Local session ID (1..65535).";
             }
             leaf expected-id {
-                type string {
-                    length "37";
-                    pattern 'l2tp-[0-9a-f]{32}';
-                }
+                type session-reference;
                 description "The complete canonical immutable Birth from the original session
 snapshot. Zero and malformed references are refused; a valid stale reference
 cannot select a replacement that reused the numeric session ID.";
                 ze:help "Require the displayed original session reference.";
             }
             leaf tunnel-id {
-                type uint16 { range "1..65535"; }
+                type assigned-id;
                 description "Restricts selection to the original local tunnel ID. Reusable numeric
 labels locate candidates but do not grant mutation authority.";
                 ze:help "Original local tunnel ID.";
             }
             leaf listener {
-                type string { length "1..253"; }
+                type listener-name;
                 description "A configured listener name or bound IP:port endpoint. Names resolve
 through the original reactor inventory, including retained cleanup roots.
 Unknown and ambiguous names are refused.";
@@ -429,13 +442,13 @@ request carried them.";
         description "The optional audit every session clear records against the captured
 original before its teardown.";
         leaf actor {
-            type string { length "1..256"; }
+            type audit-text;
             description "The optional actor label recorded with the disconnect request on the
 captured original. Authorization continues to use the authenticated caller.";
             ze:help "Audit actor label for this disconnect request.";
         }
         leaf reason {
-            type string { length "1..256"; }
+            type audit-text;
             description "The free-text disconnect reason. Quote text that contains another
 keyword. The command records it only against the captured original row.";
             ze:help "Audit reason for clearing this session.";
@@ -529,7 +542,7 @@ can substitute a replacement's measurements.";
         ze:help "Return captured-original traffic counters for one session or all sessions.";
         input {
             leaf session-id {
-                type uint16 { range "1..65535"; }
+                type assigned-id;
                 description "The local session ID whose original counters are wanted.
 Omit it for the current session inventory, preserving per-row read failures.";
                 ze:help "Local session ID, or omit for the current inventory.";

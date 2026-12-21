@@ -282,16 +282,16 @@ func TestReferenceBandwidthReloadKeepsNeighborAndReprices(t *testing.T) {
 	installOSPFAddressBackend(t)
 	stubLinkSpeed(t, map[string]uint64{"eth0": 1000})
 	synctest.Test(t, func(t *testing.T) {
-		// min-ls-interval-ms 1 lets the reload's origination install inside one test. RFC 2328
+		// min-ls-interval 1 lets the reload's origination install inside one test. RFC 2328
 		// Appendix B sets MinLSInterval to 5 seconds, which defers a second origination of one
 		// LSA whatever produced it, so the default would hide the reconcile pass rather than the
 		// rate limit.
-		cfg, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"10.0.0.1","reference-bandwidth":"100000","timers":{"min-ls-interval-ms":"1"},"areas":{"area":{"0":{"area-id":"0"}}},"interfaces":{"interface":{"eth0":{"area":"0"}}}}}`), nil)
+		cfg, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"10.0.0.1","reference-bandwidth":"100000","timers":{"min-ls-interval":"1"},"areas":{"area":{"0":{"area-id":"0"}}},"interfaces":{"interface":{"eth0":{"area":"0"}}}}}`), nil)
 		if err != nil {
 			t.Fatalf("parseOSPFConfig: %v", err)
 		}
 		if cfg.Timers.MinLSIntervalMS != 1 {
-			t.Fatalf("min-ls-interval-ms = %d, want 1: the reload origination would be rate-limited", cfg.Timers.MinLSIntervalMS)
+			t.Fatalf("min-ls-interval = %d, want 1: the reload origination would be rate-limited", cfg.Timers.MinLSIntervalMS)
 		}
 		eng := newEngine(transport.New(&fakeBackend{}))
 		eng.setConfig(cfg)
@@ -331,7 +331,7 @@ func TestReferenceBandwidthReloadKeepsNeighborAndReprices(t *testing.T) {
 			t.Fatalf("Router-LSA link metric = %d, want 100 before the reload", got)
 		}
 
-		lowered, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"10.0.0.1","reference-bandwidth":"10000","timers":{"min-ls-interval-ms":"1"},"areas":{"area":{"0":{"area-id":"0"}}},"interfaces":{"interface":{"eth0":{"area":"0"}}}}}`), nil)
+		lowered, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"10.0.0.1","reference-bandwidth":"10000","timers":{"min-ls-interval":"1"},"areas":{"area":{"0":{"area-id":"0"}}},"interfaces":{"interface":{"eth0":{"area":"0"}}}}}`), nil)
 		if err != nil {
 			t.Fatalf("parseOSPFConfig(lowered): %v", err)
 		}
@@ -368,7 +368,7 @@ func TestReferenceBandwidthReloadKeepsNeighborAndReprices(t *testing.T) {
 		// A Router ID change is stamped into every Hello the interface sends, so it still
 		// recreates the runtime and drops the neighbor. Without this arm the assertions above
 		// would also pass against a reconcile that never restarts anything.
-		renamed, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"10.0.0.9","reference-bandwidth":"10000","timers":{"min-ls-interval-ms":"1"},"areas":{"area":{"0":{"area-id":"0"}}},"interfaces":{"interface":{"eth0":{"area":"0"}}}}}`), nil)
+		renamed, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"10.0.0.9","reference-bandwidth":"10000","timers":{"min-ls-interval":"1"},"areas":{"area":{"0":{"area-id":"0"}}},"interfaces":{"interface":{"eth0":{"area":"0"}}}}}`), nil)
 		if err != nil {
 			t.Fatalf("parseOSPFConfig(renamed): %v", err)
 		}
@@ -698,7 +698,7 @@ func topologyCost(t *testing.T, eng *engine, name string) uint16 {
 // publish a TE metric that disagrees with the link's own cost.
 func TestDerivedCostReachesLDPSyncAndTEMetric(t *testing.T) {
 	stubLinkSpeed(t, map[string]uint64{"eth0": 1000, "eth1": 10000})
-	cfg, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"1.1.1.1","router-address":"9.9.9.9","opaque":true,"reference-bandwidth":"100000","areas":{"area":{"0":{"area-id":"0"}}},"interfaces":{"interface":{"eth0":{"name":"eth0","area":"0","network-type":"broadcast","ldp-sync":{"enable":true},"traffic-engineering":{"enable":true}},"eth1":{"name":"eth1","area":"0","network-type":"point-to-point","traffic-engineering":{"enable":true}}}}}}`), nil)
+	cfg, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"1.1.1.1","router-address":"9.9.9.9","opaque":true,"reference-bandwidth":"100000","areas":{"area":{"0":{"area-id":"0"}}},"interfaces":{"interface":{"eth0":{"name":"eth0","area":"0","network-type":"broadcast","ldp-sync":{"enabled":true},"traffic-engineering":{"enabled":true}},"eth1":{"name":"eth1","area":"0","network-type":"point-to-point","traffic-engineering":{"enabled":true}}}}}}`), nil)
 	if err != nil {
 		t.Fatalf("parseOSPFConfig: %v", err)
 	}

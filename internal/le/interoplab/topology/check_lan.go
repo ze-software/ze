@@ -17,7 +17,7 @@ import (
 
 // The LAN probes of lan-services: the MSS lan-host offers on each SYN, the
 // port that tells them apart at the web server, and what the server must
-// receive. tcp-mss-set 1400 lowers 1460 and leaves 1300 alone: the kernel
+// receive. tcp-mss 1400 lowers 1460 and leaves 1300 alone: the kernel
 // skips a write that would raise the MSS (spec-home-cpe-21).
 var lanMSSProbes = []mssProbe{
 	{offered: 1460, port: 9101, want: 1400},

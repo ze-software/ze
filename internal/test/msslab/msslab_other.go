@@ -1,4 +1,4 @@
-// Design: docs/guide/firewall.md -- tcp-mss-set, the clamp a forwarded SYN meets
+// Design: docs/guide/firewall.md -- tcp-mss, the clamp a forwarded SYN meets
 // Related: msslab_linux.go -- the router this host cannot build
 
 //go:build !linux

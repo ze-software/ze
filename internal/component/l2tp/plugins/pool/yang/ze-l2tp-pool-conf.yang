@@ -10,6 +10,25 @@ module ze-l2tp-pool-conf {
          Allocates addresses/prefixes from configured ranges using
          bitmap-backed pools. Releases on session-down.";
 
+    grouping pool-dns {
+        leaf dns-primary {
+            type zt:ipv4-address;
+            description "The configured source's first server for the IPCP Primary DNS option (see
+                dns-source, which decides whether RADIUS or the learned resolvers come first). A
+                subscriber that asks for another address gets a Configure-Nak carrying the selected
+                one. Ze drops the option from its later requests when the subscriber rejects it.";
+            ze:help "Primary DNS server pushed to subscribers.";
+        }
+        leaf dns-secondary {
+            type zt:ipv4-address;
+            description "The configured source's second server, offered in the IPCP Secondary DNS
+                option when dns-source selects the configured source. The leaf is independent of
+                dns-primary, so a pool can name one, both, or neither; with only this one set it
+                fills the primary slot.";
+            ze:help "Secondary DNS server pushed to subscribers.";
+        }
+    }
+
     augment "/l2tp:l2tp" {
         container pool {
             description "A pool is bitmap-backed, so an address is released when the session
@@ -47,22 +66,7 @@ module ze-l2tp-pool-conf {
                         exhausted.";
                     ze:help "Last address in the pool range (inclusive).";
                 }
-                leaf dns-primary {
-                    type zt:ipv4-address;
-                    description "The configured source's first server for the IPCP Primary DNS option (see
-                        dns-source, which decides whether RADIUS or the learned resolvers come first). A
-                        subscriber that asks for another address gets a Configure-Nak carrying the selected
-                        one. Ze drops the option from its later requests when the subscriber rejects it.";
-                    ze:help "Primary DNS server pushed to subscribers.";
-                }
-                leaf dns-secondary {
-                    type zt:ipv4-address;
-                    description "The configured source's second server, offered in the IPCP Secondary DNS
-                        option when dns-source selects the configured source. The leaf is independent of
-                        dns-primary, so a pool can name one, both, or neither; with only this one set it
-                        fills the primary slot.";
-                    ze:help "Secondary DNS server pushed to subscribers.";
-                }
+                uses pool-dns;
                 uses zt:dns-source {
                     refine dns-source {
                         description "The sources of a subscriber's IPCP Primary and Secondary DNS, in order, for a
@@ -119,18 +123,7 @@ module ze-l2tp-pool-conf {
                         pool exhausted. Ze does not move that session to another pool.";
                     ze:help "Last address in the pool range (inclusive).";
                 }
-                leaf dns-primary {
-                    type zt:ipv4-address;
-                    description "The configured source of a session RADIUS sends to this pool: this address,
-                        and never the one the ipv4 pool holds, even while this leaf is absent.";
-                    ze:help "Primary DNS server pushed to subscribers.";
-                }
-                leaf dns-secondary {
-                    type zt:ipv4-address;
-                    description "The second server of this pool's configured source, and never the ipv4
-                        pool's, even while this leaf is absent.";
-                    ze:help "Secondary DNS server pushed to subscribers.";
-                }
+                uses pool-dns;
                 uses zt:dns-source {
                     refine dns-source {
                         description "The sources of the IPCP DNS a session RADIUS sends to this pool receives, in

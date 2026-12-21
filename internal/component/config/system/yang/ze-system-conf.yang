@@ -11,6 +11,37 @@ module ze-system-conf {
         description "Initial revision";
     }
 
+    grouping device-interface {
+        leaf interface {
+            type string {
+                length "1..15";
+            }
+            description "The name is the list key, and it is the kernel interface
+                         name. The kernel bounds it at 15 characters, which is
+                         IFNAMSIZ-1.";
+            ze:help "Network interface name (max 15 chars, kernel IFNAMSIZ-1).";
+        }
+    }
+
+    typedef conntrack-timeout {
+        type uint32 { range "1..604800"; }
+        units seconds;
+        description "Time before an idle connection tracking entry expires.";
+    }
+
+    grouping stream-timeouts {
+        leaf timeout {
+            type conntrack-timeout;
+            description "Time in seconds to keep an entry that has seen packets in one direction only.";
+            ze:help "Timeout for one-way traffic in seconds.";
+        }
+        leaf stream {
+            type conntrack-timeout;
+            description "Time in seconds to keep an entry after packets have passed in both directions.";
+            ze:help "Timeout for two-way traffic in seconds.";
+        }
+    }
+
     // System block - global identity and archive settings
     container system {
         description "The container holds the host and domain names, authentication and
@@ -236,15 +267,7 @@ module ze-system-conf {
                              interface to the CPUs the entry lists.";
                 ze:help "Pin NIC IRQs to specific CPUs.";
 
-                leaf interface {
-                    type string {
-                        length "1..15";
-                    }
-                    description "The name is the list key, and it is the kernel interface
-                                 name. The kernel bounds it at 15 characters, which is
-                                 IFNAMSIZ-1.";
-                    ze:help "Network interface name (max 15 chars, kernel IFNAMSIZ-1).";
-                }
+                uses device-interface;
                 leaf cpus {
                     type string {
                         length "1..256";
@@ -261,15 +284,7 @@ module ze-system-conf {
                              settings Ze applies to it.";
                 ze:help "Per-interface ethtool settings.";
 
-                leaf interface {
-                    type string {
-                        length "1..15";
-                    }
-                    description "The name is the list key, and it is the kernel interface
-                                 name. The kernel bounds it at 15 characters, which is
-                                 IFNAMSIZ-1.";
-                    ze:help "Network interface name (max 15 chars, kernel IFNAMSIZ-1).";
-                }
+                uses device-interface;
                 container ring {
                     description "The container holds the receive ring size and the
                                  transmit ring size of the interface.";
@@ -508,9 +523,7 @@ module ze-system-conf {
                 ze:help "Connection tracking timeouts per protocol.";
 
                 leaf generic {
-                    type uint32 {
-                        range "1..604800";
-                    }
+                    type conntrack-timeout;
                     description "Ze writes the value to
                                  net.netfilter.nf_conntrack_generic_timeout. The kernel
                                  uses it for a protocol that has no timeout of its own.";
@@ -523,7 +536,7 @@ module ze-system-conf {
                                  net.netfilter.nf_conntrack_tcp_timeout_* key.";
                     ze:help "TCP connection tracking timeouts.";
                     leaf established {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_tcp_timeout_established.
                                      An idle established flow leaves the table after this
@@ -531,14 +544,14 @@ module ze-system-conf {
                         ze:help "Established timeout (seconds).";
                     }
                     leaf syn-sent {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_tcp_timeout_syn_sent. It
                                      bounds a flow whose SYN got no answer.";
                         ze:help "SYN-sent timeout (seconds).";
                     }
                     leaf syn-recv {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_tcp_timeout_syn_recv. It
                                      bounds a half-open flow that got a SYN and no final
@@ -546,28 +559,28 @@ module ze-system-conf {
                         ze:help "SYN-received timeout (seconds).";
                     }
                     leaf fin-wait {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_tcp_timeout_fin_wait. It
                                      bounds a flow this end has closed.";
                         ze:help "FIN-wait timeout (seconds).";
                     }
                     leaf close-wait {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_tcp_timeout_close_wait.
                                      It bounds a flow the far end has closed.";
                         ze:help "Close-wait timeout (seconds).";
                     }
                     leaf last-ack {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_tcp_timeout_last_ack. It
                                      bounds a flow that waits for the last ACK.";
                         ze:help "Last-ACK timeout (seconds).";
                     }
                     leaf time-wait {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_tcp_timeout_time_wait. It
                                      bounds a closed flow the kernel holds against a late
@@ -575,21 +588,21 @@ module ze-system-conf {
                         ze:help "Time-wait timeout (seconds).";
                     }
                     leaf close {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_tcp_timeout_close. It
                                      bounds a flow that a RST closed.";
                         ze:help "Close timeout (seconds).";
                     }
                     leaf unacknowledged {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to net.netfilter.nf_conntrack_tc
                                      p_timeout_unacknowledged. It bounds a flow whose
                                      data no ACK covers.";
                         ze:help "Unacknowledged timeout (seconds).";
                     }
                     leaf max-retrans {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_tcp_timeout_max_retrans.
                                      It bounds a flow that passed the retransmission
@@ -602,21 +615,7 @@ module ze-system-conf {
                     description "The container holds the two UDP timeouts, and Ze writes
                                  each one to its net.netfilter key.";
                     ze:help "UDP connection tracking timeouts.";
-                    leaf timeout {
-                        type uint32 { range "1..604800"; }
-                        description "Ze writes the value to
-                                     net.netfilter.nf_conntrack_udp_timeout. It bounds a
-                                     UDP flow that has seen traffic in one direction.";
-                        ze:help "Default timeout (seconds).";
-                    }
-                    leaf stream {
-                        type uint32 { range "1..604800"; }
-                        description "Ze writes the value to
-                                     net.netfilter.nf_conntrack_udp_timeout_stream. It
-                                     bounds a UDP flow that has seen traffic in both
-                                     directions.";
-                        ze:help "Stream timeout (seconds).";
-                    }
+                    uses stream-timeouts;
                 }
 
                 container icmp {
@@ -624,7 +623,7 @@ module ze-system-conf {
                                  to its net.netfilter key.";
                     ze:help "ICMP connection tracking timeouts.";
                     leaf timeout {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_icmp_timeout. It bounds
                                      an ICMP flow, such as an echo request that waits for
@@ -638,7 +637,7 @@ module ze-system-conf {
                                  to its net.netfilter key.";
                     ze:help "ICMPv6 connection tracking timeouts.";
                     leaf timeout {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_icmpv6_timeout. It bounds
                                      an ICMPv6 flow, such as an echo request that waits
@@ -651,21 +650,7 @@ module ze-system-conf {
                     description "The container holds the two GRE timeouts, and Ze writes
                                  each one to its net.netfilter key.";
                     ze:help "GRE connection tracking timeouts.";
-                    leaf timeout {
-                        type uint32 { range "1..604800"; }
-                        description "Ze writes the value to
-                                     net.netfilter.nf_conntrack_gre_timeout. It bounds a
-                                     GRE flow that has seen traffic in one direction.";
-                        ze:help "Default timeout (seconds).";
-                    }
-                    leaf stream {
-                        type uint32 { range "1..604800"; }
-                        description "Ze writes the value to
-                                     net.netfilter.nf_conntrack_gre_timeout_stream. It
-                                     bounds a GRE flow that has seen traffic in both
-                                     directions.";
-                        ze:help "Stream timeout (seconds).";
-                    }
+                    uses stream-timeouts;
                 }
 
                 container sctp {
@@ -674,28 +659,28 @@ module ze-system-conf {
                                  net.netfilter.nf_conntrack_sctp_timeout_* key.";
                     ze:help "SCTP connection tracking timeouts.";
                     leaf closed {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_sctp_timeout_closed. It
                                      bounds an association in the CLOSED state.";
                         ze:help "Closed timeout (seconds).";
                     }
                     leaf cookie-wait {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_sctp_timeout_cookie_wait.
                                      It bounds an association that waits for the cookie.";
                         ze:help "Cookie-wait timeout (seconds).";
                     }
                     leaf cookie-echoed {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to net.netfilter.nf_conntrack_sc
                                      tp_timeout_cookie_echoed. It bounds an association
                                      that echoed the cookie.";
                         ze:help "Cookie-echoed timeout (seconds).";
                     }
                     leaf established {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_sctp_timeout_established.
                                      An idle established association leaves the table
@@ -703,28 +688,28 @@ module ze-system-conf {
                         ze:help "Established timeout (seconds).";
                     }
                     leaf shutdown-sent {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to net.netfilter.nf_conntrack_sc
                                      tp_timeout_shutdown_sent. It bounds an association
                                      this end is closing.";
                         ze:help "Shutdown-sent timeout (seconds).";
                     }
                     leaf shutdown-recd {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to net.netfilter.nf_conntrack_sc
                                      tp_timeout_shutdown_recd. It bounds an association
                                      the far end is closing.";
                         ze:help "Shutdown-received timeout (seconds).";
                     }
                     leaf shutdown-ack-sent {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to net.netfilter.nf_conntrack_sc
                                      tp_timeout_shutdown_ack_sent. It bounds an
                                      association that waits for the shutdown ACK.";
                         ze:help "Shutdown-ACK-sent timeout (seconds).";
                     }
                     leaf heartbeat-sent {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to net.netfilter.nf_conntrack_sc
                                      tp_timeout_heartbeat_sent. It bounds an association
                                      that waits for the heartbeat answer.";
@@ -738,28 +723,28 @@ module ze-system-conf {
                                  net.netfilter.nf_conntrack_dccp_timeout_* key.";
                     ze:help "DCCP connection tracking timeouts.";
                     leaf request {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_dccp_timeout_request. It
                                      bounds a connection whose request got no answer.";
                         ze:help "Request timeout (seconds).";
                     }
                     leaf respond {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_dccp_timeout_respond. It
                                      bounds a connection that answered the request.";
                         ze:help "Respond timeout (seconds).";
                     }
                     leaf partopen {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_dccp_timeout_partopen. It
                                      bounds a connection that is half open.";
                         ze:help "Partopen timeout (seconds).";
                     }
                     leaf open {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_dccp_timeout_open. An
                                      idle open connection leaves the table after this
@@ -767,21 +752,21 @@ module ze-system-conf {
                         ze:help "Open timeout (seconds).";
                     }
                     leaf closereq {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_dccp_timeout_closereq. It
                                      bounds a connection the server is closing.";
                         ze:help "Close-request timeout (seconds).";
                     }
                     leaf closing {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_dccp_timeout_closing. It
                                      bounds a connection that is closing.";
                         ze:help "Closing timeout (seconds).";
                     }
                     leaf timewait {
-                        type uint32 { range "1..604800"; }
+                        type conntrack-timeout;
                         description "Ze writes the value to
                                      net.netfilter.nf_conntrack_dccp_timeout_timewait. It
                                      bounds a closed connection the kernel holds against

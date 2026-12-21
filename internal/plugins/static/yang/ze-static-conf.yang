@@ -31,6 +31,15 @@ module ze-static-conf {
         description "Initial revision.";
     }
 
+    grouping next-hop-weight {
+        leaf weight {
+            type uint16 { range "1..65535"; }
+            default 1;
+            description "A larger weight gives this next hop a larger share of traffic among equal-cost paths.";
+            ze:help "Relative weight of the next hop.";
+        }
+    }
+
     grouping static-routes {
         description "Reusable list of static route entries shared by the main static table and named routing table static blocks.";
 
@@ -149,13 +158,7 @@ module ze-static-conf {
                                          next-hop is a link-local IPv6 address.";
                             }
 
-                            leaf weight {
-                                type uint16 { range "1..65535"; }
-                                default 1;
-                                description "ECMP weight. A higher value receives proportionally more traffic. The default of 1 gives equal
-                                    distribution.";
-                                ze:help "ECMP weight of this next-hop, 1 by default.";
-                            }
+                            uses next-hop-weight;
 
                             leaf bfd-profile {
                                 type string;
@@ -187,16 +190,7 @@ module ze-static-conf {
                                 ze:help "Outgoing interface name.";
                             }
 
-                            leaf weight {
-                                type uint16 { range "1..65535"; }
-                                default 1;
-                                description
-                                    "The range is 1 to 65535, and Ze reads 0 as 1. The weight
-                                    counts only against the other next hops of the same route. A
-                                    route with one next hop ignores it.";
-                                ze:help "ECMP weight. Higher values receive
-                                         proportionally more traffic.";
-                            }
+                            uses next-hop-weight;
                         }
                     }
                 }

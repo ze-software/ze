@@ -14,13 +14,7 @@ present answers with created false and changes nothing. A name that holds an
 interface of another type fails, and the error names both types.";
         ze:help "Create a dummy (loopback-like) interface.";
         input {
-            leaf name {
-                type string;
-                mandatory true;
-                description "The name of the dummy. The caller fills it, and a name in use
-by an interface of another type is refused.";
-                ze:help "Interface name";
-            }
+            uses zt:interface-name-argument;
         }
     }
     rpc interface-create-veth {
@@ -29,13 +23,7 @@ appear in the kernel. The command is idempotent, and a veth of that name
 already present answers with created false.";
         ze:help "Create a veth pair.";
         input {
-            leaf name {
-                type string;
-                mandatory true;
-                description "The name of the first end of the pair. The exists check and
-the created flag in the answer are about this end.";
-                ze:help "Interface name";
-            }
+            uses zt:interface-name-argument;
             leaf peer {
                 type string;
                 mandatory true;
@@ -52,13 +40,7 @@ this same RPC to undo a compound create. An interface the dispatcher created
 is deleted when the unit or address step after it fails.";
         ze:help "Delete an interface.";
         input {
-            leaf name {
-                type string;
-                mandatory true;
-                description "The interface to delete. The caller fills it with the Ze name,
-and the device that name resolves to is the one that goes.";
-                ze:help "Interface name";
-            }
+            uses zt:interface-name-argument;
         }
     }
     rpc interface-addr-add {
@@ -68,20 +50,8 @@ kernel backend. The answer carries a message key that names the prefix and
 the interface.";
         ze:help "Add an IP address to an interface.";
         input {
-            leaf name {
-                type string;
-                mandatory true;
-                description "The interface that receives the address. It must be present in
-the kernel before the call.";
-                ze:help "Interface name";
-            }
-            leaf prefix {
-                type string;
-                mandatory true;
-                description "An IPv4 or IPv6 address with its prefix length. The string
-goes to the kernel backend unchanged.";
-                ze:help "IP address in CIDR notation (e.g. 10.0.0.1/24)";
-            }
+            uses zt:interface-name-argument;
+            uses zt:interface-prefix-argument;
         }
     }
     rpc interface-addr-del {
@@ -90,20 +60,8 @@ string to the kernel backend unchanged. Only that one address goes, and the
 other addresses on the interface stay.";
         ze:help "Remove an IP address from an interface.";
         input {
-            leaf name {
-                type string;
-                mandatory true;
-                description "The interface that holds the address. Its other addresses
-stay.";
-                ze:help "Interface name";
-            }
-            leaf prefix {
-                type string;
-                mandatory true;
-                description "An IPv4 or IPv6 address with its prefix length, in the string
-form the add used.";
-                ze:help "IP address in CIDR notation";
-            }
+            uses zt:interface-name-argument;
+            uses zt:interface-prefix-argument;
         }
     }
     rpc interface-unit-add {
@@ -113,20 +71,8 @@ outside that range before the handler runs. Ze names the new device
 deleted again when this step fails.";
         ze:help "Add a VLAN logical unit to an interface.";
         input {
-            leaf name {
-                type string;
-                mandatory true;
-                description "The parent interface. The new device is named after it, as
-<name>.<vid>.";
-                ze:help "Parent interface name";
-            }
-            leaf vid {
-                type zt:vlan-id;
-                mandatory true;
-                description "The 802.1Q tag of the unit. A value outside 1 to 4094 is
-refused before the handler runs.";
-                ze:help "VLAN ID (1-4094)";
-            }
+            uses zt:interface-name-argument;
+            uses zt:interface-vid-argument;
         }
     }
     rpc interface-unit-del {
@@ -136,20 +82,8 @@ dispatcher refuses a value outside that range before the handler runs. The
 parent interface stays.";
         ze:help "Delete a logical unit from an interface.";
         input {
-            leaf name {
-                type string;
-                mandatory true;
-                description "The parent interface. The handler joins it with the VLAN ID
-into <name>.<vid> and deletes that device.";
-                ze:help "Parent interface name";
-            }
-            leaf vid {
-                type zt:vlan-id;
-                mandatory true;
-                description "The 802.1Q tag of the unit to remove. The device deleted is
-<name>.<vid>. A tag outside 1 to 4094 is refused before the handler runs.";
-                ze:help "VLAN ID (1-4094)";
-            }
+            uses zt:interface-name-argument;
+            uses zt:interface-vid-argument;
         }
     }
 }

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/firewall"
-	fwyang "github.com/ze-software/ze/internal/component/firewall/yang"
 )
 
 // TestRateSpecPatternNamesTheRateUnits ties the time units an operator can
@@ -26,9 +26,9 @@ import (
 // PREVENTS: a unit an operator commits that ParseRateSpec then refuses, and a
 // unit Ze accepts that the schema rejects before it is ever parsed.
 func TestRateSpecPatternNamesTheRateUnits(t *testing.T) {
-	body, ok := typedefBody(fwyang.ZeFirewallConf.SourceText(), "rate-spec")
+	body, ok := typedefBody(coreyang.ZeTypes.SourceText(), "rate-spec")
 	if !ok {
-		t.Fatal("ze-firewall-conf.yang no longer declares typedef rate-spec")
+		t.Fatal("ze-types.yang no longer declares typedef rate-spec")
 	}
 
 	inPattern, ok := unitAlternation(body)

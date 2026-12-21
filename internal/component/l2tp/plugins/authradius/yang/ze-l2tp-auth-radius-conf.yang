@@ -13,6 +13,24 @@ module ze-l2tp-auth-radius-conf {
         description "Add source access lists for the RADIUS CoA and Disconnect listener.";
     }
 
+    grouping accounting-packet-types {
+        leaf-list packet-type {
+            type enumeration {
+                enum accounting-start {
+                    ze:help "Hold the attribute back from the Accounting-Request whose Acct-Status-Type is Start.";
+                }
+                enum accounting-interim {
+                    ze:help "Hold the attribute back from the Accounting-Request whose Acct-Status-Type is Interim-Update.";
+                }
+                enum accounting-stop {
+                    ze:help "Hold the attribute back from the Accounting-Request whose Acct-Status-Type is Stop.";
+                }
+            }
+            description "Select the accounting records that omit this attribute. With no selection, all three record types omit it.";
+            ze:help "Record types to hold the attribute back from. Name none for all of them.";
+        }
+    }
+
     augment "/l2tp:l2tp/l2tp:auth" {
         container radius {
             description "Authentication and accounting are separate exchanges to the same
@@ -72,7 +90,7 @@ attribute.";
                              Accounting-Request gets a new identifier and a new
                              Acct-Delay-Time on each attempt, which RFC 2866 Section 4.1
                              requires.";
-                ze:help "Number of retransmit attempts per server.";
+                ze:help "Total transmit attempts per server, including the first request.";
             }
             leaf acct-interval {
                 type uint16 { range "60..3600"; }
@@ -85,7 +103,7 @@ runs at 300 seconds when neither side states an interval.";
                 ze:help "Accounting interim-update interval in seconds.";
             }
             leaf coa-port {
-                type uint16 { range "1..65535"; }
+                type zt:port;
                 description "The listener implements RFC 5176. This leaf has no default on
 purpose. An unset leaf keeps the listener off, so an existing deployment does not start
 to accept CoA on upgrade. Ze accepts a request only from a configured RADIUS server
@@ -143,23 +161,7 @@ the PPPoE relay path. Some operators do not store it. Check the server first: Fr
 matches its IP pool queries on this attribute with no fallback value, so a pool it serves
 keeps leases that never expire once the attribute stops arriving.";
                         ze:help "Do not send Calling-Station-Id (attribute 31).";
-                        leaf-list packet-type {
-                            type enumeration {
-                                enum accounting-start {
-                                    ze:help "Hold the attribute back from the Accounting-Request whose Acct-Status-Type is Start.";
-                                }
-                                enum accounting-interim {
-                                    ze:help "Hold the attribute back from the Accounting-Request whose Acct-Status-Type is Interim-Update.";
-                                }
-                                enum accounting-stop {
-                                    ze:help "Hold the attribute back from the Accounting-Request whose Acct-Status-Type is Stop.";
-                                }
-                            }
-                            description "Ze puts Calling-Station-Id in the three accounting
-records and in no other packet, so those three are what this leaf accepts. An empty leaf
-holds the attribute back from all three.";
-                            ze:help "Record types to hold the attribute back from. Name none for all of them.";
-                        }
+                        uses accounting-packet-types;
                     }
 
                     container event-timestamp {
@@ -169,23 +171,7 @@ event happened on the NAS. A server that stamps its own receive time does not ne
 FreeRADIUS falls back to the server clock in its default accounting queries, so a record
 without the attribute is still stored with a time.";
                         ze:help "Do not send Event-Timestamp (attribute 55).";
-                        leaf-list packet-type {
-                            type enumeration {
-                                enum accounting-start {
-                                    ze:help "Hold the attribute back from the Accounting-Request whose Acct-Status-Type is Start.";
-                                }
-                                enum accounting-interim {
-                                    ze:help "Hold the attribute back from the Accounting-Request whose Acct-Status-Type is Interim-Update.";
-                                }
-                                enum accounting-stop {
-                                    ze:help "Hold the attribute back from the Accounting-Request whose Acct-Status-Type is Stop.";
-                                }
-                            }
-                            description "Ze puts Event-Timestamp in the three accounting
-records and in no other packet, so those three are what this leaf accepts. An empty leaf
-holds the attribute back from all three.";
-                            ze:help "Record types to hold the attribute back from. Name none for all of them.";
-                        }
+                        uses accounting-packet-types;
                     }
 
                     container acct-delay-time {
@@ -196,23 +182,7 @@ retransmission. A record that carries no Acct-Delay-Time is replayed byte for by
 instead, under the same Identifier, which is what an Access-Request does. accel-ppp ships
 this attribute off by default.";
                         ze:help "Do not send Acct-Delay-Time (attribute 41).";
-                        leaf-list packet-type {
-                            type enumeration {
-                                enum accounting-start {
-                                    ze:help "Hold the attribute back from the Accounting-Request whose Acct-Status-Type is Start.";
-                                }
-                                enum accounting-interim {
-                                    ze:help "Hold the attribute back from the Accounting-Request whose Acct-Status-Type is Interim-Update.";
-                                }
-                                enum accounting-stop {
-                                    ze:help "Hold the attribute back from the Accounting-Request whose Acct-Status-Type is Stop.";
-                                }
-                            }
-                            description "Ze puts Acct-Delay-Time in the three accounting
-records and in no other packet, so those three are what this leaf accepts. An empty leaf
-holds the attribute back from all three.";
-                            ze:help "Record types to hold the attribute back from. Name none for all of them.";
-                        }
+                        uses accounting-packet-types;
                     }
 
                     container acct-terminate-cause {
@@ -275,23 +245,7 @@ attribute carries the real address. An operator whose addressing is reported by 
 system can hold it back. A session with no IPv4 address sends no attribute either way,
 which is a different case and is not configurable.";
                         ze:help "Do not send Framed-IP-Address (attribute 8).";
-                        leaf-list packet-type {
-                            type enumeration {
-                                enum accounting-start {
-                                    ze:help "Hold the attribute back from the Accounting-Request whose Acct-Status-Type is Start.";
-                                }
-                                enum accounting-interim {
-                                    ze:help "Hold the attribute back from the Accounting-Request whose Acct-Status-Type is Interim-Update.";
-                                }
-                                enum accounting-stop {
-                                    ze:help "Hold the attribute back from the Accounting-Request whose Acct-Status-Type is Stop.";
-                                }
-                            }
-                            description "Ze puts Framed-IP-Address in the three accounting
-records and in no other packet, so those three are what this leaf accepts. An empty leaf
-holds the attribute back from all three.";
-                            ze:help "Record types to hold the attribute back from. Name none for all of them.";
-                        }
+                        uses accounting-packet-types;
                     }
                 }
             }
@@ -323,15 +277,7 @@ holds the attribute back from all three.";
                                  write the closest server first.";
                     ze:help "RADIUS server IP address or hostname.";
                 }
-                leaf port {
-                    type uint16 { range "1..65535"; }
-                    default 1812;
-                    description "The default is 1812 and the range is 1 to 65535. Ze sends
-                                 the Access-Request packets of this server to this port.
-                                 The Accounting-Request packets go to accounting-port
-                                 instead.";
-                    ze:help "RADIUS server UDP port for Access-Request packets.";
-                }
+                uses zt:radius-auth-port;
                 leaf accounting-port {
                     type zt:port;
                     default 1813;
@@ -342,28 +288,7 @@ holds the attribute back from all three.";
                                  needs this leaf set to the same value as port.";
                     ze:help "RADIUS server UDP port for Accounting-Request packets.";
                 }
-                leaf shared-key {
-                    type string {
-                        length "1..max";
-                    }
-                    ze:sensitive;
-                    description "RFC 2865 Section 3 states that the secret MUST NOT be
-empty, that is length 0, because an empty secret makes a forged packet easy to
-build.";
-                    ze:help "RADIUS shared secret.";
-                }
-                leaf require-message-authenticator {
-                    type boolean;
-                    default true;
-                    description "When true, Ze silently discards an Access-Accept,
-Access-Reject, Access-Challenge or Protocol-Error from this server that carries no
-Message-Authenticator. This closes BlastRADIUS (CVE-2024-3596), where an attacker
-forges an Access-Accept from an Access-Reject. draft-ietf-radext-deprecating-radius
-Section 4.1 asks for this per-server flag. Set it false only for a server that
-predates 2024 and cannot sign its answers. Ze signs every Access-Request whatever
-this leaf says, and the leaf never applies to accounting.";
-                    ze:help "Discard answers without Message-Authenticator (default true).";
-                }
+                uses zt:radius-authentication;
             }
         }
     }

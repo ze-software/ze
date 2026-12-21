@@ -30,7 +30,7 @@ func TestDiffAfterDeletingTheFirstOfTwoMultiLeafKeyEntries(t *testing.T) {
 	schema, err := config.YANGSchema()
 	require.NoError(t, err)
 	const original = `bfd {
-	profile fast { desired-min-tx-us 100000; }
+	profile fast { desired-min-tx 100000; }
 	single-hop-session fe80::b { interface zbl0; local fe80::a; }
 	single-hop-session fe80::b { interface zbl1; local fe80::a; profile fast; }
 }

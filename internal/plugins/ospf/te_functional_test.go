@@ -20,7 +20,7 @@ import (
 const teFnOriginCfg = `{"ospf":{"router-id":"1.1.1.1","router-address":"9.9.9.9","opaque":true,
   "areas":{"area":{"0":{"area-id":"0"}}},
   "interfaces":{"interface":{"eth0":{"name":"eth0","area":"0","network-type":"point-to-point",
-    "traffic-engineering":{"enable":true,"max-bandwidth":"1250000000","admin-group":"3"}}}}}}`
+    "traffic-engineering":{"enabled":true,"max-bandwidth":"1250000000","admin-group":"3"}}}}}}`
 
 func teFnRegister(t *testing.T, cfgJSON string) *engine {
 	t.Helper()
@@ -115,7 +115,7 @@ func TestOSPFTEInterASFunctional(t *testing.T) {
 	const cfg = `{"ospf":{"router-id":"1.1.1.1","router-address":"9.9.9.9","opaque":true,
 	  "areas":{"area":{"0":{"area-id":"0"}}},
 	  "interfaces":{"interface":{"eth0":{"name":"eth0","area":"0","network-type":"point-to-point",
-	    "traffic-engineering":{"enable":true,"inter-as":{"remote-as":"65001","remote-asbr-ipv4":"203.0.113.9","scope":"as"}}}}}}}`
+	    "traffic-engineering":{"enabled":true,"inter-as":{"remote-as":"65001","remote-asbr-ipv4":"203.0.113.9","scope":"as"}}}}}}}`
 	eng := teFnRegister(t, cfg)
 	eng.originateOpaqueLSAs(types.RouterID{1, 1, 1, 1})
 	// scope=as -> Type 11 (AS-wide) opaque LSA (RFC 5392 sec 3.1.1).

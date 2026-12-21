@@ -57,7 +57,7 @@ var (
 	errMultiPrefixAddressMatchRequiresA             = errors.New("multi-prefix address match requires a table context")
 	errInterfaceNameMustNotBeEmpty                  = errors.New("interface name must not be empty")
 	errLimitRateDimensionUnsetParseratespecBypassed = errors.New("limit-rate dimension unset (parseRateSpec bypassed?)")
-	errTcpMssSetValueMustBe                         = errors.New("tcp-mss-set: value must be 1-65535, got 0")
+	errTcpMssSetValueMustBe                         = errors.New("tcp-mss: value must be 1-65535, got 0")
 	errNatAddressRangeMixedIpv4Ipv6                 = errors.New("NAT address range: mixed IPv4/IPv6 bounds")
 	errNatPortRangeRequiresALower                   = errors.New("NAT port range requires a lower bound")
 	errInvalidNatAddress                            = errors.New("invalid NAT address")

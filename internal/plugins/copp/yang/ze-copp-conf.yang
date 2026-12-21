@@ -3,6 +3,7 @@ module ze-copp-conf {
     prefix copp;
 
     import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
     import ze-policy-conf { prefix policy; }
 
     description
@@ -11,6 +12,10 @@ module ze-copp-conf {
          (TCP/179): an access list admits configured BGP neighbors
          and trusted sources and drops every other source, and an
          optional rate limits new connections from the neighbors.";
+
+    revision 2026-12-21 {
+        description "Use the shared rate and port types.";
+    }
 
     revision 2026-12-14 {
         description "Switch trusted-source to policy:address-member for policy address-group references, bare host addresses, and none.";
@@ -22,13 +27,6 @@ module ze-copp-conf {
 
     revision 2026-06-26 {
         description "Initial revision.";
-    }
-
-    typedef rate-spec {
-        type string {
-            pattern '[0-9]+(bytes|kbytes|mbytes|gbytes)?/(second|minute|hour|day)';
-        }
-        description "Rate limit: packet-per-unit (10/second) or byte-per-unit (1mbytes/second).";
     }
 
     container control-plane-protection {
@@ -52,7 +50,7 @@ module ze-copp-conf {
             ze:help "Accept BGP connections from configured neighbors only, and drop the rest.";
 
             leaf rate {
-                type rate-spec;
+                type zt:rate-spec;
                 description "The leaf is optional. Without it Ze builds the access list and no
                              limit. The value is a count, an optional byte unit, and a time unit,
                              as in 100/second or 1mbytes/second. The limit applies to new TCP
@@ -62,19 +60,10 @@ module ze-copp-conf {
                 ze:help "Limit for new connections from BGP neighbors (e.g., 100/second).";
             }
 
-            leaf burst {
-                type uint32;
-                description "The unit follows the unit of rate: a packet count where rate counts
-                             packets, and a byte count where rate names a byte unit. The leaf
-                             has no default, and Ze gives the kernel a burst of 0 when it is
-                             absent. Ze refuses a burst without a rate.";
-                ze:help "Burst size (packets or bytes matching the rate unit).";
-            }
+            uses zt:rate-burst;
 
             leaf-list protected-port {
-                type uint16 {
-                    range "1..65535";
-                }
+                type zt:port;
                 description "TCP port(s) to protect. Ze uses 179, the BGP port, when this leaf is omitted. Set a different value
                     when the BGP listener uses another port.";
                 ze:help "TCP port(s) the control-plane policing rules protect, 179 (BGP) by default.";

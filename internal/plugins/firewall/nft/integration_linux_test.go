@@ -675,13 +675,13 @@ func nftIntegrationJumpTarget(t *testing.T, tableName, chainName string) string 
 // tcpMSSClampConfig is the operator's config for the clamp proof: a forward
 // base chain whose one term clamps TCP SYNs to 1400. It goes through
 // firewall.ParseFirewallConfig, the parse the daemon runs, so the rule under
-// test is the one `tcp-mss-set 1400;` produces, not a hand-built action.
+// test is the one `tcp-mss 1400;` produces, not a hand-built action.
 const tcpMSSClampConfig = `{"firewall":{"table":{"mss":{"family":"inet","chain":{"forward":{` +
 	`"type":"filter","hook":"forward","priority":"0","policy":"accept",` +
-	`"term":{"clamp":{"when":{"protocol":"tcp","tcp-flags":"syn"},"then":{"tcp-mss-set":"1400"}}}}}}}}}`
+	`"term":{"clamp":{"when":{"protocol":"tcp","tcp-flags":"syn"},"then":{"tcp-mss":"1400"}}}}}}}}}`
 
 // VALIDATES: spec-home-cpe-21 AC-1..AC-3 -- a SYN forwarded through the rule
-// Ze installs for `tcp-mss-set 1400` leaves with MSS 1400 when it arrived with
+// Ze installs for `tcp-mss 1400` leaves with MSS 1400 when it arrived with
 // 1460, keeps 1300 when it arrived with 1300, and gains no option when it
 // carried none, for IPv4 and for IPv6.
 // PREVENTS: an MSS clamp that raises a smaller MSS. RFC 9293 Section 3.7.2:
@@ -734,11 +734,11 @@ func TestTCPMSSSetClampsNeverRaises(t *testing.T) {
 
 		tables, err := firewall.ParseFirewallConfig(tcpMSSClampConfig, policygroup.FromSection(map[string]any{}))
 		if err != nil {
-			t.Fatalf("parse the tcp-mss-set config: %v", err)
+			t.Fatalf("parse the tcp-mss config: %v", err)
 		}
 		b := newNftIntegrationBackend(t)
 		if err := b.Apply(tables); err != nil {
-			t.Fatalf("apply the tcp-mss-set table: %v", err)
+			t.Fatalf("apply the tcp-mss table: %v", err)
 		}
 
 		cases := []struct {

@@ -1,6 +1,6 @@
 # Test: OSPF fast-reroute (LFA / TI-LFA) configuration acceptance and wiring.
 #
-# VALIDATES: spec-ospf-ext-6 -- the `fast-reroute { enable; mode; node-protection }`
+# VALIDATES: spec-ospf-ext-6 -- the `fast-reroute { enabled; mode; node-protection }`
 # YANG container is accepted, resolved into the engine config, inherited into the
 # OSPFv3 address family, and threaded into the SPF Computer so enabling it runs the
 # LFA pass in Run.

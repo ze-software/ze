@@ -28,12 +28,12 @@ l2tp {
 			server radius1 {
 				address 127.0.0.1;
 				port 11812;
-				shared-key testing123;
+				key testing123;
 			}
 			server radius2 {
 				address 127.0.0.2;
 				port 11812;
-				shared-key testing123;
+				key testing123;
 			}
 		}
 	}

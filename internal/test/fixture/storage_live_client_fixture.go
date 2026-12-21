@@ -203,7 +203,7 @@ func restoreClientSSHListener(sshPort string) string {
 func restoreClientConfig(managedPort, routerID string) string {
 	var b textbuf.Buffer
 	b.Str("bus {\n    hub {\n")
-	b.Str("        client ").Str(caTrustClientName).Str(" { host 127.0.0.1; port ").Str(managedPort).
+	b.Str("        client ").Str(caTrustClientName).Str(" { address 127.0.0.1; port ").Str(managedPort).
 		Str("; secret \"").Str(caTrustClientSecret).Str("\"; }\n")
 	b.Str("    }\n}\n")
 	b.Str("bgp {\n    router-id ").Str(routerID).Str("\n    session { asn { local 65000; } }\n}\n")

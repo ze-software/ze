@@ -47,14 +47,7 @@ of each one.";
                 description "Asks PeeringDB for the AS-SET of the AS number, stores that
 binding, then fetches and stores the AS-SET's prefixes.";
                 ze:help "Fetch the IRR dataset of an AS number now.";
-                leaf asn {
-                    type zt:asn-notated;
-                    mandatory true;
-                    description "The AS number in plain decimal or in asdot notation, which Ze parses to
-one 32-bit value: 0 to 4294967295 in plain decimal, 0.0 to 65535.65535 in asdot.
-A spelling that parses to no AS number is refused.";
-                    ze:help "AS number.";
-                }
+                uses zt:asn-argument;
             }
 
             container as-set {
@@ -63,16 +56,7 @@ A spelling that parses to no AS number is refused.";
                 description "Fetches and stores the prefixes of one AS-SET. A firewall commit
 naming an AS-SET with nothing stored is refused until this has run.";
                 ze:help "Fetch the IRR dataset of an AS-SET now.";
-                leaf as-set {
-                    type string {
-                        length "1..255";
-                        pattern '[A-Za-z0-9_.:\-]+';
-                    }
-                    mandatory true;
-                    description "The RPSL set name, for example AS-EXAMPLE or RIPE::AS-EXAMPLE.
-Letters, digits, hyphen, underscore, colon and period are accepted.";
-                    ze:help "AS-SET name.";
-                }
+                uses zt:irr-set-argument;
             }
         }
     }
@@ -98,14 +82,7 @@ AS-SET it names. The answer names every consumer still referencing it; those
 consumers stop enforcing it, and it is not fetched again until update irr or a
 commit that newly names it.";
                 ze:help "Remove the stored IRR dataset of an AS number.";
-                leaf asn {
-                    type zt:asn-notated;
-                    mandatory true;
-                    description "The AS number in plain decimal or in asdot notation, which Ze parses to
-one 32-bit value: 0 to 4294967295 in plain decimal, 0.0 to 65535.65535 in asdot.
-A spelling that parses to no AS number is refused.";
-                    ze:help "AS number.";
-                }
+                uses zt:asn-argument;
             }
 
             container as-set {
@@ -115,15 +92,7 @@ A spelling that parses to no AS number is refused.";
 names every consumer still referencing it; those consumers stop enforcing it, and
 it is not fetched again until update irr or a commit that newly names it.";
                 ze:help "Remove the stored IRR dataset of an AS-SET.";
-                leaf as-set {
-                    type string {
-                        length "1..255";
-                        pattern '[A-Za-z0-9_.:\-]+';
-                    }
-                    mandatory true;
-                    description "The RPSL set name the update stored, for example AS-EXAMPLE.";
-                    ze:help "AS-SET name.";
-                }
+                uses zt:irr-set-argument;
             }
         }
     }

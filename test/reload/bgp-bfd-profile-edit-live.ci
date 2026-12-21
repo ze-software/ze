@@ -57,13 +57,13 @@ bfd {
     enabled true
     profile fast {
         detect-multiplier 3
-        desired-min-tx-us 50000
-        required-min-rx-us 50000
+        desired-min-tx 50000
+        required-min-rx 50000
     }
     profile slow {
         detect-multiplier 5
-        desired-min-tx-us 300000
-        required-min-rx-us 300000
+        desired-min-tx 300000
+        required-min-rx 300000
     }
 }
 

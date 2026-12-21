@@ -251,8 +251,8 @@ bfd {
 	enabled true;
 	profile fast {
 		detect-multiplier 3
-		desired-min-tx-us 50000
-		required-min-rx-us 50000
+		desired-min-tx 50000
+		required-min-rx 50000
 	}
 }
 `
@@ -264,10 +264,10 @@ bfd {
 	enabled true;
 	profile echo-profile {
 		detect-multiplier 3
-		desired-min-tx-us 100000
-		required-min-rx-us 100000
+		desired-min-tx 100000
+		required-min-rx 100000
 		echo {
-			desired-min-echo-tx-us 50000
+			desired-min-echo-tx 50000
 		}
 	}
 	multi-hop-session 198.51.100.9 {
@@ -285,8 +285,8 @@ bfd {
 	bind-v6 true;
 	profile fast {
 		detect-multiplier 3
-		desired-min-tx-us 100000
-		required-min-rx-us 100000
+		desired-min-tx 100000
+		required-min-rx 100000
 	}
 	single-hop-session 2001:db8::9 {
 		profile fast
@@ -301,8 +301,8 @@ bfd {
 	enabled true;
 	profile fast {
 		detect-multiplier 3
-		desired-min-tx-us 50000
-		required-min-rx-us 50000
+		desired-min-tx 50000
+		required-min-rx 50000
 	}
 	single-hop-session 203.0.113.9 {
 		profile fast

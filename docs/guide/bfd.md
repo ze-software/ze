@@ -8,6 +8,56 @@ a plugin whose session service is used by BGP, OSPF, and static-route monitors.
 <!-- source: internal/plugins/ospf/bfd_client.go -- bfdNeighborFull, startBFDSession, runBFDSubscriber -->
 <!-- source: internal/plugins/static/inject.go -- setupBFDLocked -->
 
+## Check a link between two routers
+
+Start with a standalone session on a lab link. You can check that both
+ends exchange BFD packets before you let a routing protocol act on a
+failure. Use two directly connected routers with BFD enabled. The example
+uses `192.0.2.1` and `192.0.2.2` on the same subnet.
+<!-- source: internal/component/bfd/yang/ze-bfd-conf.yang -- enabled, single-hop-session -->
+
+1. Add this block to the configuration on `192.0.2.1` and commit it.
+   If a `bfd` block exists, add just the session inside it.
+
+   ```ze
+   bfd {
+       single-hop-session 192.0.2.2 {
+           local 192.0.2.1;
+       }
+   }
+   ```
+
+2. On the other router, configure a single-hop session to `192.0.2.1`
+   with `192.0.2.2` as its local address. Commit the change.
+3. Run this command twice on the first router, a few seconds apart.
+
+   ```text
+   show bfd | limit address 192.0.2.2 | raw
+   ```
+
+   Look for `state` equal to `up` and increasing `tx-packets` and
+   `rx-packets`. To monitor a BGP peer, follow
+   [Enabling BFD on a BGP peer](#enabling-bfd-on-a-bgp-peer).
+   To end the lab, remove the two standalone sessions and commit on each router.
+<!-- source: internal/component/bfd/yang/ze-bfd-conf.yang -- single-hop-session, local -->
+<!-- source: internal/component/bfd/cmd/bfd.go -- handleShowBFD -->
+<!-- source: internal/component/bfd/engine/engine.go -- EnsureSession -->
+
+## Troubleshoot a session
+
+| Symptom | What to check |
+|---|---|
+| `no session for peer` | Run `show bfd` to list the active sessions. Check the peer address, committed configuration and the global `bfd enabled` setting. |
+| The session stays down and `rx-packets` stays at zero | Check that each peer targets the other's source address. Allow UDP destination port 3784 in both directions. A single-hop control packet must arrive with TTL 255. |
+| The session is administratively down | Check `shutdown` on both ends. Remove `shutdown true` where appropriate and commit. |
+| The session repeatedly goes up and down | Inspect `diag` and `transitions` in the detail output. If detection expires, check packet loss and compare the negotiated intervals with the jitter on the link. |
+<!-- source: internal/component/bfd/cmd/bfd.go -- handleShowBFD -->
+<!-- source: internal/component/bfd/yang/ze-bfd-conf.yang -- shutdown, single-hop-session -->
+<!-- source: internal/component/bfd/engine/loop.go -- passesTTLGate -->
+<!-- source: internal/component/bfd/session/timers.go -- DetectionInterval, CheckDetection -->
+
+## How routing protocols use BFD
+
 The transport uses GTSM, outbound IP_TTL=255, SO_BINDTODEVICE for single-hop
 and multi-VRF sockets, and RFC 5880 §6.8.7 transmit jitter. You can inspect
 sessions with `show bfd` and `show bfd | limit address <peer>`, view
@@ -21,10 +71,10 @@ Adding `bfd { ... }` inside a
 `bgp peer connection` block opens a per-peer BFD session on
 Established and tears the BGP session down with RFC 9384 Cease
 subcode 10 ("BFD Down") when BFD reports the forwarding path lost.
-Adding `strict true` to that block runs
-`draft-ietf-idr-bgp-bfd-strict-mode` instead: capability 74 is
-negotiated, the BFD session opens before the BGP FSM starts, and the
-BGP session is held out of Established until BFD is Up.
+With `strict true`, Ze starts BFD before the BGP state machine. When both
+peers negotiate capability 74, BGP waits for BFD as described in
+[Strict mode](#strict-mode). A peer that lacks the capability can still
+establish BGP.
 <!-- source: internal/component/bfd/bfd.go — runtimeState, loopFor, newUDPTransport, pluginService -->
 <!-- source: internal/component/bfd/api/registry.go — SetService, GetService -->
 <!-- source: internal/component/bfd/engine/loop.go — passesTTLGate, tick jitter -->
@@ -41,8 +91,9 @@ BGP session is held out of Established until BFD is Up.
 | Static route to a gateway | Withdraw the route when the gateway stops forwarding, even if the physical link is up |
 | OSPF adjacency | Detect a forwarding failure before the OSPF dead timer expires |
 
-Do not use BFD between two routers where the IGP already runs fast BFD;
-the redundant sessions double the packet rate and can amplify instability.
+If an IGP already monitors the same path, check [Session sharing](#session-sharing)
+before choosing timers and authentication for another client.
+<!-- source: internal/component/bfd/engine/engine.go -- EnsureSession, joinSessionLocked -->
 
 ## Basic configuration
 
@@ -50,45 +101,49 @@ the redundant sessions double the packet rate and can amplify instability.
 
 Profiles are named bundles of timer and feature parameters. Sessions
 reference a profile by name and inherit every leaf from it. Profiles are
-optional: sessions can carry their parameters inline.
+optional. A standalone session without a profile uses the engine defaults.
+<!-- source: internal/component/bfd/yang/ze-bfd-conf.yang -- single-hop-session, profile -->
 
 ```ze
 bfd {
     profile fast-link {
-        desired-min-tx-us   50000;    # 50 ms
-        required-min-rx-us  50000;    # 50 ms
+        desired-min-tx      50000;    # 50 ms
+        required-min-rx     50000;    # 50 ms
         detect-multiplier   3;        # 150 ms detection time
     }
 
     profile lan-default {
-        desired-min-tx-us   300000;   # 300 ms
-        required-min-rx-us  300000;
+        desired-min-tx      300000;   # 300 ms
+        required-min-rx     300000;
         detect-multiplier   3;
     }
 
     profile ibgp-loopback {
-        desired-min-tx-us   300000;
-        required-min-rx-us  300000;
+        desired-min-tx      300000;
+        required-min-rx     300000;
         detect-multiplier   5;
     }
 }
 ```
 
-All interval fields are in **microseconds** because RFC 5880 expresses
-every interval in microseconds. A future release may add `-ms` aliases.
+Enter profile intervals in **microseconds**. For example, enter `50000`
+for 50 ms. Omitting either Control interval selects 300 ms. An explicit
+zero selects one second for that interval.
+<!-- source: internal/component/bfd/config.go -- parseProfile, profileConfig.applyTo -->
+<!-- source: internal/component/bfd/session/session.go -- RequestTimers, SlowStartIntervalUs -->
 
 | Leaf | Range | Default | Meaning |
 |------|-------|---------|---------|
-| `desired-min-tx-us` | 1 – 4 294 967 295 | 300 000 | Local target transmit rate. RFC §6.8.3 enforces a 1 000 000 µs floor while the session is not Up. |
-| `required-min-rx-us` | 0 – 4 294 967 295 | 300 000 | Minimum inter-packet gap the local end can handle. Zero means "do not send me periodic control packets." |
+| `desired-min-tx` | 0 – 4 294 967 295 | 300 000 | Target interval between outgoing Control packets. RFC 5880 §6.8.3 sets a one-second minimum until the session reaches Up. |
+| `required-min-rx` | 0 – 4 294 967 295 | 300 000 | Minimum interval Ze asks the peer to leave between Control packets. |
 | `detect-multiplier` | 1 – 255 | 3 | Number of consecutive missed packets that trigger a Down transition. |
 | `passive` | boolean | false | Active sessions transmit from creation. Passive waits for the peer's first packet. See RFC 5883 §4.3 for the unidirectional-link use case. A single-hop session that uses a passive profile is refused: a configured session at load, and a BGP peer or static next-hop that names the profile at commit. RFC 5881 §3 requires both ends of a single-hop session to be Active. |
 | `auth { type key-id secret \| secret-hex }` | see below | none | RFC 5880 §6.7 cryptographic authentication (Stage 5). |
-| `echo { desired-min-echo-tx-us }` | see below | none | RFC 5880 §6.4 Echo mode (single-hop only). |
+| `echo { desired-min-echo-tx }` | 1 – 4 294 967 295 | 50 000 when enabled | Target interval between Echo packets. The `echo` block enables Echo mode on single-hop sessions (RFC 5880 §6.4). |
 
 ### Echo mode
 
-Profiles may carry an `echo { desired-min-echo-tx-us N }` block
+Profiles may carry an `echo { desired-min-echo-tx N }` block
 that opts sessions into RFC 5880 §6.4 Echo mode. The block is
 valid only on single-hop sessions -- RFC 5883 §3 prohibits
 multi-hop echo. A configured multi-hop session that uses an echo
@@ -101,10 +156,10 @@ is refused at commit, each with a descriptive error.
 ```ze
 bfd {
     profile fast-echo {
-        desired-min-tx-us   100000;
-        required-min-rx-us  100000;
+        desired-min-tx   100000;
+        required-min-rx  100000;
         echo {
-            desired-min-echo-tx-us 50000;   # 50 ms
+            desired-min-echo-tx 50000;   # 50 ms
         }
     }
 
@@ -167,8 +222,8 @@ bfd {
     persist-dir "/var/lib/ze/bfd";
 
     profile authenticated-fast {
-        desired-min-tx-us   50000;
-        required-min-rx-us  50000;
+        desired-min-tx      50000;
+        required-min-rx     50000;
         detect-multiplier   3;
         auth {
             type                meticulous-keyed-sha1;
@@ -190,11 +245,18 @@ or neither. Both forms are redacted from `ze config show` output.
 <!-- source: internal/component/bfd/config.go — parseAuthSecret decodes secret or secret-hex -->
 <!-- source: internal/component/bfd/yang/ze-bfd-conf.yang — choice secret-form -->
 
-```
-auth {
-    type                keyed-sha1;
-    key-id              7;
-    secret-hex          "00ff4142434445464748494a4b4c4d4e4f5051ff";
+```ze
+bfd {
+    profile authenticated-hex {
+        desired-min-tx      50000;
+        required-min-rx     50000;
+        detect-multiplier   3;
+        auth {
+            type                keyed-sha1;
+            key-id              7;
+            secret-hex          "00ff4142434445464748494a4b4c4d4e4f5051ff";
+        }
+    }
 }
 ```
 
@@ -314,7 +376,14 @@ single command attaches it.
 <!-- source: internal/component/bfd/config.go — resolveProfile, profileConfig.applyTo copies the profile's auth into the request -->
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang — peer connection bfd container -->
 
-```
+```ze
+bfd {
+    profile fast-link {
+        desired-min-tx 50000
+        required-min-rx 50000
+        detect-multiplier 3
+    }
+}
 bgp {
     peer peer1 {
         connection {
@@ -337,7 +406,7 @@ bgp {
             }
             router-id 192.0.2.1
             family {
-                ipv4/unicast
+                ipv4/unicast { prefix { maximum 1000 } }
             }
         }
     }
@@ -394,7 +463,14 @@ where it stays down.
 For iBGP between loopbacks or any peering that crosses more than one IP
 hop:
 
-```
+```ze
+bfd {
+    profile ibgp-loopback {
+        desired-min-tx 300000
+        required-min-rx 300000
+        detect-multiplier 5
+    }
+}
 bgp {
     peer loop4 {
         connection {
@@ -418,7 +494,7 @@ bgp {
             }
             router-id 10.255.255.1
             family {
-                ipv4/unicast
+                ipv4/unicast { prefix { maximum 1000 } }
             }
         }
     }
@@ -442,7 +518,14 @@ Strict mode closes that window. It is
 `draft-ietf-idr-bgp-bfd-strict-mode`, and it holds the BGP session out of
 Established until the BFD session to that neighbour is Up.
 
-```
+```ze
+bfd {
+    profile fast-link {
+        desired-min-tx 50000
+        required-min-rx 50000
+        detect-multiplier 3
+    }
+}
 bgp {
     router-id 192.0.2.254
     session {
@@ -461,6 +544,10 @@ bgp {
                 strict    true
                 hold-time 30
             }
+        }
+        session {
+            asn { remote 65001 }
+            family { ipv4/unicast { prefix { maximum 1000 } } }
         }
     }
 }
@@ -537,8 +624,8 @@ in the top-level `bfd` block. It exists for the lifetime of the config.
 ```ze
 bfd {
     profile gateway {
-        desired-min-tx-us   200000;
-        required-min-rx-us  200000;
+        desired-min-tx      200000;
+        required-min-rx     200000;
         detect-multiplier   3;
     }
 
@@ -670,11 +757,11 @@ BFD configuration is reachable through the standard `ze config edit` CLI:
 ```
 operator@router> configure
 operator@router# edit bfd profile fast-link
-operator@router# set desired-min-tx-us 100000
+operator@router# set desired-min-tx 100000
 operator@router# show
 profile fast-link {
-    desired-min-tx-us  100000;
-    required-min-rx-us 50000;
+    desired-min-tx     100000;
+    required-min-rx    50000;
     detect-multiplier  3;
 }
 operator@router# commit
@@ -831,9 +918,10 @@ operator@router> show bfd | limit address 192.0.2.2 | raw
 
 ### List profiles
 
-`show bfd profile` returns every resolved (post-default) profile
-stored by the plugin, under a `profiles` list. `| limit name <name>` narrows the answer to that one profile object; an unknown
-name returns an error:
+`show bfd profile` lists the profiles after Ze applies defaults.
+Use `| limit name <name>` to show one profile. An unknown name returns an
+error. The JSON fields retain the `-us` suffix for clients that read them.
+<!-- source: internal/component/bfd/api/snapshot.go -- ProfileState -->
 
 ```
 operator@router> show bfd profile | limit name fast-link | raw
@@ -1021,9 +1109,10 @@ so the correlation is visible in Prometheus.
 
 ### Interop
 
-ze's wire format matches FRR `bfdd`, BIRD 3.x, and Junos. Interop tests
-against FRR are the primary validation; `test/plugin/bfd/` will carry a
-namespace-based scenario once the functional tests land.
+The [BFD interop scenarios](../../features/bfd-liveness-detection.md)
+cover individual configurations with FRR and BIRD. Check the scenario for
+the particular combination of protocol, authentication and timers you need.
+<!-- source: features/bfd-liveness-detection.md -- Interop -->
 
 ## What is not yet supported
 
@@ -1035,8 +1124,8 @@ namespace-based scenario once the functional tests land.
 | Multipoint BFD | 8562 | Not implemented. |
 | Data-plane offload | FRR `bfddp_packet.h` | Future work. |
 
-The skeleton is intentionally minimum-viable. See the architecture
-document for the full gap list and the intended follow-up order.
+The [BFD architecture](../architecture/bfd.md) describes the engine and
+how protocol clients share sessions.
 
 ## Reference
 

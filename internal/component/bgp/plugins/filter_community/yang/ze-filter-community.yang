@@ -19,6 +19,15 @@ module ze-filter-community {
         description "Initial revision";
     }
 
+    grouping community-set-name {
+        leaf name {
+            type string;
+            description "The name is the list key, and a filter rule names this
+                         set by it.";
+            ze:help "Community set name.";
+        }
+    }
+
     // Named community definitions under bgp { community { } }
     augment "/bgp:bgp" {
         container community {
@@ -37,12 +46,7 @@ module ze-filter-community {
                              refuses a tag or a strip list that names a set no
                              entry declares.";
                 ze:help "Named sets of standard communities a tag or a strip list names.";
-                leaf name {
-                    type string;
-                    description "The name is the list key, and a filter rule names this
-                                 set by it.";
-                    ze:help "Community set name.";
-                }
+                uses community-set-name;
 
                 leaf-list value {
                     type string;
@@ -62,12 +66,7 @@ module ze-filter-community {
                              refuses a tag or a strip list that names a set no
                              entry declares.";
                 ze:help "Named sets of large communities a tag or a strip list names.";
-                leaf name {
-                    type string;
-                    description "The name is the list key, and a filter rule names this
-                                 set by it.";
-                    ze:help "Community set name.";
-                }
+                uses community-set-name;
 
                 leaf-list value {
                     type string;
@@ -87,12 +86,7 @@ module ze-filter-community {
                              refuses a tag or a strip list that names a set no
                              entry declares.";
                 ze:help "Named sets of extended communities a tag or a strip list names.";
-                leaf name {
-                    type string;
-                    description "The name is the list key, and a filter rule names this
-                                 set by it.";
-                    ze:help "Community set name.";
-                }
+                uses community-set-name;
 
                 leaf-list value {
                     type string;

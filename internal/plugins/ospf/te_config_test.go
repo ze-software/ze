@@ -24,7 +24,7 @@ func TestTEConfigParsesInterfaceBlock(t *testing.T) {
 	const j = `{"ospf":{"router-id":"1.1.1.1","router-address":"9.9.9.9","opaque":true,
 	  "areas":{"area":{"0":{"area-id":"0"}}},
 	  "interfaces":{"interface":{"eth0":{"name":"eth0","area":"0","cost":"10",
-	    "traffic-engineering":{"enable":true,"te-metric":"50","max-bandwidth":"1250000000",
+	    "traffic-engineering":{"enabled":true,"te-metric":"50","max-bandwidth":"1250000000",
 	      "max-reservable-bandwidth":"1000000000","admin-group":"5"}}}}}}`
 	cfg := parseTECfg(t, j)
 	if !cfg.HasTERouterAddress || cfg.TERouterAddress != [4]byte{9, 9, 9, 9} {
@@ -60,7 +60,7 @@ func TestTEConfigParsesInterAS(t *testing.T) {
 	const j = `{"ospf":{"router-id":"1.1.1.1","opaque":true,
 	  "areas":{"area":{"0":{"area-id":"0"}}},
 	  "interfaces":{"interface":{"eth0":{"name":"eth0","area":"0",
-	    "traffic-engineering":{"enable":true,"inter-as":{"remote-as":"65001",
+	    "traffic-engineering":{"enabled":true,"inter-as":{"remote-as":"65001",
 	      "remote-asbr-ipv4":"203.0.113.9","remote-asbr-ipv6":"2001:db8::1","scope":"as"}}}}}}}`
 	cfg := parseTECfg(t, j)
 	ia := cfg.Interfaces[0].TE.InterAS

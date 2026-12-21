@@ -229,12 +229,14 @@ that disagrees with the NET is rejected.
 Every numeric, enum and identifier leaf carries `range`, `pattern`,
 `enumeration`, or `length`, so out-of-range metric, priority and lifetime values
 and a bad level enum are rejected at schema validation before the engine sees
-them. The custom validators handle the NET, the system ID, and every
-`auth-key-chain` reference, which are the checks native YANG cannot carry. A
-reference is checked against the `key-chains` list of the same config, so a name
-that resolves to no chain is refused at commit with the name in the error:
-`newKeyStore` cannot tell a dangling name from an unset one, and both would leave
-the circuit signing and accepting nothing.
+them. The custom validators handle the NET and the system ID. A YANG
+`leafref` checks each `key-chain` against the `key-chains` list of the same
+instance. Commit refuses an unknown name because `newKeyStore` cannot
+distinguish it from an absent reference. Each level has a separate chain
+for LSPs and SNPs. Each circuit can select a separate Hello chain per level.
+
+<!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- circuit-level, instance-level -->
+<!-- source: internal/plugins/isis/auth_keystore.go -- newKeyStore -->
 
 One cross-leaf bound sits in Go too: under `metric-style narrow` or `transition`
 a circuit `metric`, or its `level-1` / `level-2` override, above 63 is refused

@@ -13,6 +13,18 @@ module ze-cli-cache-cmd {
     revision 2026-03-16 { description "Initial revision"; }
     revision 2026-06-04 { description "Verb-first grammar: show cache (read), request cache (actions)."; }
 
+    grouping cache-entry-ids {
+        leaf id {
+            type string;
+            mandatory true;
+            description "One decimal cache entry ID, as show cache lists it, or several joined
+        by commas. A comma-separated value runs the action once for each ID and reports a
+        failure for each ID that is not in the cache. A value that is not a decimal
+        number is refused as an invalid cache id.";
+            ze:help "Cache entry ID, or a comma-separated list of IDs.";
+        }
+    }
+
     container show {
         config false;
 
@@ -49,15 +61,7 @@ lists the IDs.";
 comma-separated list, and each ID is acted on in turn with a failure reported
 per ID.";
                 ze:help "Prevent eviction of a cached message.";
-                leaf id {
-                    type string;
-                    mandatory true;
-                    description "One decimal cache entry ID, as show cache lists it, or several joined
-by commas. A comma-separated value runs the action once for each ID and reports a
-failure for each ID that is not in the cache. A value that is not a decimal
-number is refused as an invalid cache id.";
-                    ze:help "Cache entry ID, or a comma-separated list of IDs.";
-                }
+                uses cache-entry-ids;
             }
 
             container release {
@@ -67,15 +71,7 @@ number is refused as an invalid cache id.";
 does not forward it. An API caller undoes an earlier retain. The ID leaf
 accepts a comma-separated list, and each ID is acted on in turn.";
                 ze:help "Ack without forwarding (cache consumer) or undo retain (API).";
-                leaf id {
-                    type string;
-                    mandatory true;
-                    description "One decimal cache entry ID, as show cache lists it, or several joined
-by commas. A comma-separated value runs the action once for each ID and reports a
-failure for each ID that is not in the cache. A value that is not a decimal
-number is refused as an invalid cache id.";
-                    ze:help "Cache entry ID, or a comma-separated list of IDs.";
-                }
+                uses cache-entry-ids;
             }
 
             container expire {
@@ -85,15 +81,7 @@ number is refused as an invalid cache id.";
 accepts a comma-separated list, and each ID is acted on in turn with a failure
 reported per ID.";
                 ze:help "Remove a cached message immediately.";
-                leaf id {
-                    type string;
-                    mandatory true;
-                    description "One decimal cache entry ID, as show cache lists it, or several joined
-by commas. A comma-separated value runs the action once for each ID and reports a
-failure for each ID that is not in the cache. A value that is not a decimal
-number is refused as an invalid cache id.";
-                    ze:help "Cache entry ID, or a comma-separated list of IDs.";
-                }
+                uses cache-entry-ids;
             }
 
         }
@@ -117,15 +105,7 @@ number is refused as an invalid cache id.";
 ID in that list. The command sends a message the cache already holds, so it names what
 goes on the wire and not the act of sending it.";
                 ze:help "Send a cached UPDATE to the peers the selector matches.";
-                leaf id {
-                    type string;
-                    mandatory true;
-                    description "One decimal cache entry ID, as show cache lists it, or several joined
-by commas. A comma-separated value runs the action once for each ID and reports a
-failure for each ID that is not in the cache. A value that is not a decimal
-number is refused as an invalid cache id.";
-                    ze:help "Cache entry ID, or a comma-separated list of IDs.";
-                }
+                uses cache-entry-ids;
             }
         }
     }

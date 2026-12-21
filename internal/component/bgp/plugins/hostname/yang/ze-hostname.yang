@@ -17,90 +17,44 @@ module ze-hostname {
         description "Initial revision.";
     }
 
-    // Standalone peers: augment capability container
+    typedef hostname-field {
+        type string { length "0..255"; }
+        description "The host or domain field of the FQDN capability.";
+    }
+
+    grouping hostname-config {
+        container hostname {
+            description "Ze sends the FQDN capability, code 73 of draft-walton-bgp-hostname, in the OPEN message. Ze
+                sends no capability when host and domain are both empty. A container on the peer replaces the
+                container on the group rather than adding to it.";
+            ze:help "FQDN capability configuration.";
+
+            leaf host {
+                type hostname-field;
+                description "Ze writes the value with a 1-byte length in front of it, which is why 255 bytes is the
+                    limit. Ze does not read the hostname of the box, so an empty leaf sends an empty string.";
+                ze:help "System hostname (max 255 bytes).";
+            }
+
+            leaf domain {
+                type hostname-field;
+                description "The capability carries host and domain as two separate strings, and Ze joins neither. Ze
+                    writes the domain after the host, with its own 1-byte length, which is why 255 bytes is the
+                    limit.";
+                ze:help "Domain name (max 255 bytes).";
+            }
+        }
+    }
+
     augment "/bgp:bgp/bgp:peer/bgp:session/bgp:capability" {
-        container hostname {
-            description "Ze sends the FQDN capability, code 73 of draft-walton-bgp-hostname, in the OPEN message. Ze
-                sends no capability when host and domain are both empty. A container on the peer replaces the
-                container on the group rather than adding to it.";
-            ze:help "FQDN capability configuration.";
-
-            leaf host {
-                type string {
-                    length "0..255";
-                }
-                description "Ze writes the value with a 1-byte length in front of it, which is why 255 bytes is the
-                    limit. Ze does not read the hostname of the box, so an empty leaf sends an empty string.";
-                ze:help "System hostname (max 255 bytes).";
-            }
-
-            leaf domain {
-                type string {
-                    length "0..255";
-                }
-                description "The capability carries host and domain as two separate strings, and Ze joins neither. Ze
-                    writes the domain after the host, with its own 1-byte length, which is why 255 bytes is the
-                    limit.";
-                ze:help "Domain name (max 255 bytes).";
-            }
-        }
+        uses hostname-config;
     }
 
-    // Group-level capability
     augment "/bgp:bgp/bgp:group/bgp:session/bgp:capability" {
-        container hostname {
-            description "Ze sends the FQDN capability, code 73 of draft-walton-bgp-hostname, in the OPEN message. Ze
-                sends no capability when host and domain are both empty. A container on the peer replaces the
-                container on the group rather than adding to it.";
-            ze:help "FQDN capability configuration.";
-
-            leaf host {
-                type string {
-                    length "0..255";
-                }
-                description "Ze writes the value with a 1-byte length in front of it, which is why 255 bytes is the
-                    limit. Ze does not read the hostname of the box, so an empty leaf sends an empty string.";
-                ze:help "System hostname (max 255 bytes).";
-            }
-
-            leaf domain {
-                type string {
-                    length "0..255";
-                }
-                description "The capability carries host and domain as two separate strings, and Ze joins neither. Ze
-                    writes the domain after the host, with its own 1-byte length, which is why 255 bytes is the
-                    limit.";
-                ze:help "Domain name (max 255 bytes).";
-            }
-        }
+        uses hostname-config;
     }
 
-    // Grouped peers: augment capability container
     augment "/bgp:bgp/bgp:group/bgp:peer/bgp:session/bgp:capability" {
-        container hostname {
-            description "Ze sends the FQDN capability, code 73 of draft-walton-bgp-hostname, in the OPEN message. Ze
-                sends no capability when host and domain are both empty. A container on the peer replaces the
-                container on the group rather than adding to it.";
-            ze:help "FQDN capability configuration.";
-
-            leaf host {
-                type string {
-                    length "0..255";
-                }
-                description "Ze writes the value with a 1-byte length in front of it, which is why 255 bytes is the
-                    limit. Ze does not read the hostname of the box, so an empty leaf sends an empty string.";
-                ze:help "System hostname (max 255 bytes).";
-            }
-
-            leaf domain {
-                type string {
-                    length "0..255";
-                }
-                description "The capability carries host and domain as two separate strings, and Ze joins neither. Ze
-                    writes the domain after the host, with its own 1-byte length, which is why 255 bytes is the
-                    limit.";
-                ze:help "Domain name (max 255 bytes).";
-            }
-        }
+        uses hostname-config;
     }
 }

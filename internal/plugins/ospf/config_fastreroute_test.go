@@ -1,5 +1,5 @@
 // VALIDATES: spec-ospf-ext-6 -- the `fast-reroute` config container parses into
-// the resolved policy (enable, mode lfa|ti-lfa, node-protection) and is inherited
+// the resolved policy (enabled, mode lfa|ti-lfa, node-protection) and is inherited
 // into the OSPFv3 address family as a router-wide policy.
 // PREVENTS: fast-reroute config being silently dropped, or the v6 engine not
 // getting the base-LFA policy.
@@ -9,7 +9,7 @@ import "testing"
 
 func TestFastRerouteConfigParse(t *testing.T) {
 	cfg, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"10.0.0.1",`+
-		`"fast-reroute":{"enable":true,"mode":"ti-lfa","node-protection":false},`+
+		`"fast-reroute":{"enabled":true,"mode":"ti-lfa","node-protection":false},`+
 		`"address-family":{"ipv6":{"instance-id":0,"areas":{"area":{"0":{"area-id":"0"}}}}}`+
 		`}}`), nil)
 	if err != nil {
@@ -38,7 +38,7 @@ func TestFastRerouteDisabledByDefault(t *testing.T) {
 }
 
 func TestFastRerouteModeDefaultsToLFA(t *testing.T) {
-	cfg, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"10.0.0.1","fast-reroute":{"enable":true}}}`), nil)
+	cfg, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"10.0.0.1","fast-reroute":{"enabled":true}}}`), nil)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}

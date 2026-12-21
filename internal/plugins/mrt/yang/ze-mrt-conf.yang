@@ -15,6 +15,37 @@ module ze-mrt-conf {
         description "Initial revision";
     }
 
+    grouping geopriv-rules {
+        leaf retransmission-allowed {
+            type boolean;
+            default true;
+            description "GEOPRIV retransmission-allowed rule (RFC 6397 Section 6 default: true).";
+            ze:help "Whether location retransmission is allowed (default true).";
+        }
+        leaf retention-years {
+            type uint32;
+            default 100;
+            description "GEOPRIV retention horizon in years (RFC 6397 Section 6 default: 100).";
+            ze:help "Location retention horizon in years (default 100).";
+        }
+        leaf ruleset-reference {
+            type string;
+            description "GEOPRIV ruleset-reference URI (RFC 6397 Section 6 default: empty).";
+            ze:help "Optional GEOPRIV ruleset-reference URI.";
+        }
+        leaf note-well {
+            type string;
+            description "GEOPRIV note-well privacy constraint (RFC 6397 Section 6 default: empty).";
+            ze:help "Optional GEOPRIV note-well constraint.";
+        }
+        leaf non-technical-measures {
+            type boolean;
+            default false;
+            description "Confirm non-technical measures (e.g., contractual agreements) enforce more restrictive privacy rules.";
+            ze:help "Acknowledge non-technical measures enforcing restrictive privacy rules.";
+        }
+    }
+
     grouping dump-stream-settings {
         description "Common settings for an MRT dump stream";
 
@@ -173,38 +204,11 @@ module ze-mrt-conf {
                         ze:help "Collector WGS84 longitude or NaN.";
                     }
 
-                    leaf retransmission-allowed {
-                        type boolean;
-                        default true;
-                        description "GEOPRIV retransmission-allowed rule (RFC 6397 Section 6 default: true).";
-                        ze:help "Whether location retransmission is allowed (default true).";
-                    }
+                    uses geopriv-rules;
 
-                    leaf retention-years {
-                        type uint32;
-                        default 100;
-                        description "GEOPRIV retention horizon in years (RFC 6397 Section 6 default: 100).";
-                        ze:help "Location retention horizon in years (default 100).";
-                    }
 
-                    leaf ruleset-reference {
-                        type string;
-                        description "GEOPRIV ruleset-reference URI (RFC 6397 Section 6 default: empty).";
-                        ze:help "Optional GEOPRIV ruleset-reference URI.";
-                    }
 
-                    leaf note-well {
-                        type string;
-                        description "GEOPRIV note-well privacy constraint (RFC 6397 Section 6 default: empty).";
-                        ze:help "Optional GEOPRIV note-well constraint.";
-                    }
 
-                    leaf non-technical-measures {
-                        type boolean;
-                        default false;
-                        description "Confirm non-technical measures (e.g., contractual agreements) enforce more restrictive privacy rules.";
-                        ze:help "Acknowledge non-technical measures enforcing restrictive privacy rules.";
-                    }
                 }
 
                 list peer {
@@ -230,38 +234,11 @@ module ze-mrt-conf {
                         ze:help "Peer WGS84 longitude or NaN.";
                     }
 
-                    leaf retransmission-allowed {
-                        type boolean;
-                        default true;
-                        description "GEOPRIV retransmission-allowed rule (RFC 6397 Section 6 default: true).";
-                        ze:help "Whether location retransmission is allowed (default true).";
-                    }
+                    uses geopriv-rules;
 
-                    leaf retention-years {
-                        type uint32;
-                        default 100;
-                        description "GEOPRIV retention horizon in years (RFC 6397 Section 6 default: 100).";
-                        ze:help "Location retention horizon in years (default 100).";
-                    }
 
-                    leaf ruleset-reference {
-                        type string;
-                        description "GEOPRIV ruleset-reference URI (RFC 6397 Section 6 default: empty).";
-                        ze:help "Optional GEOPRIV ruleset-reference URI.";
-                    }
 
-                    leaf note-well {
-                        type string;
-                        description "GEOPRIV note-well privacy constraint (RFC 6397 Section 6 default: empty).";
-                        ze:help "Optional GEOPRIV note-well constraint.";
-                    }
 
-                    leaf non-technical-measures {
-                        type boolean;
-                        default false;
-                        description "Confirm non-technical measures (e.g., contractual agreements) enforce more restrictive privacy rules.";
-                        ze:help "Acknowledge non-technical measures enforcing restrictive privacy rules.";
-                    }
                 }
             }
         }

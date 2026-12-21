@@ -484,10 +484,10 @@ func applyTree(cfg *Config, tree map[string]any) error {
 		cfg.KeyChains = append(cfg.KeyChains, parseKeyChain(entry))
 	}
 	if l1, ok := tree["level-1"].(map[string]any); ok {
-		cfg.Level1AuthKeyChain = configString(l1["auth-key-chain"])
+		cfg.Level1AuthKeyChain = configString(l1["key-chain"])
 	}
 	if l2, ok := tree["level-2"].(map[string]any); ok {
-		cfg.Level2AuthKeyChain = configString(l2["auth-key-chain"])
+		cfg.Level2AuthKeyChain = configString(l2["key-chain"])
 	}
 	return nil
 }
@@ -556,7 +556,7 @@ func parseLevelInterface(m map[string]any) LevelInterfaceConfig {
 	if v, ok := configUint8(m["priority"]); ok {
 		lc.Priority = v
 	}
-	lc.AuthKeyChain = configString(m["auth-key-chain"])
+	lc.AuthKeyChain = configString(m["key-chain"])
 	return lc
 }
 
@@ -614,7 +614,7 @@ func validateConfig(cfg Config) error {
 	if err := validateDrainOnShutdown(cfg); err != nil {
 		return err
 	}
-	// An auth-key-chain leaf naming no key-chains entry needs no check here: the
+	// A key-chain leaf naming no key-chains entry needs no check here: the
 	// leaf is a YANG leafref (ze-isis-conf.yang), so config validation refuses
 	// the dangling name before this plugin is handed the section.
 	return validateMetricStyle(cfg)

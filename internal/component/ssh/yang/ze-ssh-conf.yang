@@ -85,12 +85,7 @@ module ze-ssh-conf {
                              is 0.0.0.0 on port 2222.";
                 ze:help "SSH server listen endpoints.";
 
-                leaf name {
-                    type string;
-                    description "The name is the list key, so each server entry carries a
-                                 different one.";
-                    ze:help "Server instance name.";
-                }
+                uses zt:listener-name;
 
                 uses zt:listener {
                     refine ip {

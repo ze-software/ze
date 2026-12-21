@@ -19,6 +19,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/probe"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -38,13 +39,13 @@ func init() {
 	command.RegisterShape([]string{showPingPath}, command.ShapeDoc)
 	command.RegisterColumns([]string{showPingPath},
 		command.ColumnOrder{
-			leafMonitorDestination, fieldSent, fieldReceived, fieldLossPercent,
+			probe.Destination, fieldSent, fieldReceived, fieldLossPercent,
 			"min-rtt-ms", "avg-rtt-ms", "max-rtt-ms",
 			fieldPathMTU, fieldNextHopMTU, fieldNextHopMTUReported, fieldReplies,
 		},
 		command.ColumnOrder{"seq", fieldStatus, fieldRTTMs, fieldNextHopMTU},
 	)
-	command.RegisterAddressFields([]string{showPingPath}, leafMonitorDestination)
+	command.RegisterAddressFields([]string{showPingPath}, probe.Destination)
 	command.RegisterColumns([]string{"monitor ping"}, command.ColumnOrder{
 		"seq", fieldStatus, fieldRTTMs, "target", fieldNextHopMTU,
 	})

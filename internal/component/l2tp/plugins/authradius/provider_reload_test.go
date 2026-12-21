@@ -276,7 +276,7 @@ func TestRegisteredProviderReloadTransitions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	radiusConfig := fmt.Sprintf(`{"l2tp":{"auth":{"radius":{"server":[{"name":"test","address":"127.0.0.1","port":%s,"shared-key":"reload-key"}]}}}}`, port)
+	radiusConfig := fmt.Sprintf(`{"l2tp":{"auth":{"radius":{"server":[{"name":"test","address":"127.0.0.1","port":%s,"key":"reload-key"}]}}}}`, port)
 	assertProviderPAP(t, "before", true, false)
 	verifyAuthConfig(t, ctx, remote, `{"l2tp":{"auth":{"radius":{"timeout":0}}}}`, rpc.StatusError)
 	rollbackAuthConfig(t, ctx, remote)
@@ -297,7 +297,7 @@ func TestRegisteredProviderReloadTransitions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rotatedConfig := fmt.Sprintf(`{"l2tp":{"auth":{"radius":{"server":[{"name":"rotated","address":"127.0.0.1","port":%s,"shared-key":"rotated-key"}]}}}}`, acceptPort)
+	rotatedConfig := fmt.Sprintf(`{"l2tp":{"auth":{"radius":{"server":[{"name":"rotated","address":"127.0.0.1","port":%s,"key":"rotated-key"}]}}}}`, acceptPort)
 	verifyAuthConfig(t, ctx, remote, rotatedConfig, rpc.StatusOK)
 	assertProviderPAP(t, "after", false, true)
 	applyAuthConfig(t, ctx, remote)
@@ -349,7 +349,7 @@ func TestRegisteredRadiusBeatsLateLocalRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	radiusConfig := fmt.Sprintf(`{"l2tp":{"auth":{"radius":{"server":[{"name":"test","address":"127.0.0.1","port":%s,"shared-key":"order-key"}]}}}}`, port)
+	radiusConfig := fmt.Sprintf(`{"l2tp":{"auth":{"radius":{"server":[{"name":"test","address":"127.0.0.1","port":%s,"key":"order-key"}]}}}}`, port)
 
 	// Start and configure RADIUS before any local handler is registered.
 	l2tp.UnregisterAuthHandler(l2tp.AuthPriorityLocal)

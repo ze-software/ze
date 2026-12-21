@@ -342,7 +342,7 @@ type Backend interface {
 	// accept labeled frames, under the same whole-set contract as
 	// ReplaceIPv6RPF: every interface not in the slice stops accepting them,
 	// so an empty slice disables MPLS input everywhere. The same leaf
-	// (`mpls { enable }`) also reaches net.mpls.conf.<dev>.input through
+	// (`mpls { enabled }`) also reaches net.mpls.conf.<dev>.input through
 	// applySysctl, so a backend whose traffic the Linux kernel forwards is
 	// already enforced there and MUST say so where it accepts the set. A
 	// backend that forwards outside the kernel MUST enforce the set itself

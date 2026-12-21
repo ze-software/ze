@@ -38,7 +38,7 @@ const teOrigCfg = `{"ospf":{"router-id":"1.1.1.1","router-address":"9.9.9.9","op
   "areas":{"area":{"0":{"area-id":"0"}}},
   "interfaces":{"interface":{
     "eth0":{"name":"eth0","area":"0","network-type":"point-to-point","cost":"7",
-      "traffic-engineering":{"enable":true,"max-bandwidth":"1250000000","admin-group":"3"}}}}}}`
+      "traffic-engineering":{"enabled":true,"max-bandwidth":"1250000000","admin-group":"3"}}}}}}`
 
 func p2pTopo(name string, local [4]byte, nbr types.RouterID, nbrAddr string) ospflsdb.InterfaceInfo {
 	return ospflsdb.InterfaceInfo{
@@ -108,8 +108,8 @@ func TestTEMultipleLinksDistinctInstance(t *testing.T) {
 	const cfg = `{"ospf":{"router-id":"1.1.1.1","router-address":"9.9.9.9","opaque":true,
 	  "areas":{"area":{"0":{"area-id":"0"}}},
 	  "interfaces":{"interface":{
-	    "eth0":{"name":"eth0","area":"0","network-type":"point-to-point","traffic-engineering":{"enable":true}},
-	    "eth1":{"name":"eth1","area":"0","network-type":"point-to-point","traffic-engineering":{"enable":true}}}}}}`
+	    "eth0":{"name":"eth0","area":"0","network-type":"point-to-point","traffic-engineering":{"enabled":true}},
+	    "eth1":{"name":"eth1","area":"0","network-type":"point-to-point","traffic-engineering":{"enabled":true}}}}}}`
 	eng := teEngineWithTopology(t, cfg, []ospflsdb.InterfaceInfo{
 		p2pTopo("eth0", [4]byte{10, 0, 0, 1}, types.RouterID{2, 2, 2, 2}, "10.0.0.2"),
 		p2pTopo("eth1", [4]byte{10, 0, 1, 1}, types.RouterID{3, 3, 3, 3}, "10.0.1.3"),
@@ -140,8 +140,8 @@ func TestTEMetricIndependentOfCost(t *testing.T) {
 	const cfg = `{"ospf":{"router-id":"1.1.1.1","router-address":"9.9.9.9","opaque":true,
 	  "areas":{"area":{"0":{"area-id":"0"}}},
 	  "interfaces":{"interface":{
-	    "eth0":{"name":"eth0","area":"0","network-type":"point-to-point","cost":"7","traffic-engineering":{"enable":true}},
-	    "eth1":{"name":"eth1","area":"0","network-type":"point-to-point","cost":"7","traffic-engineering":{"enable":true,"te-metric":"500"}}}}}}`
+	    "eth0":{"name":"eth0","area":"0","network-type":"point-to-point","cost":"7","traffic-engineering":{"enabled":true}},
+	    "eth1":{"name":"eth1","area":"0","network-type":"point-to-point","cost":"7","traffic-engineering":{"enabled":true,"te-metric":"500"}}}}}}`
 	eng := teEngineWithTopology(t, cfg, []ospflsdb.InterfaceInfo{
 		p2pTopo("eth0", [4]byte{10, 0, 0, 1}, types.RouterID{2, 2, 2, 2}, "10.0.0.2"),
 		p2pTopo("eth1", [4]byte{10, 0, 1, 1}, types.RouterID{3, 3, 3, 3}, "10.0.1.3"),
@@ -226,7 +226,7 @@ func TestInterAsTEOriginateScopePolicy(t *testing.T) {
 			cfg := `{"ospf":{"router-id":"1.1.1.1","router-address":"9.9.9.9","opaque":true,
 			  "areas":{"area":{"0":{"area-id":"0"}}},
 			  "interfaces":{"interface":{"eth0":{"name":"eth0","area":"0","network-type":"point-to-point",
-			    "traffic-engineering":{"enable":true,"inter-as":{"remote-as":"65001","remote-asbr-ipv4":"203.0.113.9","scope":"` + tc.scope + `"}}}}}}}`
+			    "traffic-engineering":{"enabled":true,"inter-as":{"remote-as":"65001","remote-asbr-ipv4":"203.0.113.9","scope":"` + tc.scope + `"}}}}}}}`
 			eng, _ := newRedistEngine(t, cfg)
 			out := eng.teOriginateType6(types.RouterID{1, 1, 1, 1})
 			var link *opaqueOrigination
@@ -268,7 +268,7 @@ func TestInterASTEOriginatesWithoutNeighbor(t *testing.T) {
 	const cfg = `{"ospf":{"router-id":"1.1.1.1","router-address":"9.9.9.9","opaque":true,
 	  "areas":{"area":{"0":{"area-id":"0"}}},
 	  "interfaces":{"interface":{"eth0":{"name":"eth0","area":"0","network-type":"point-to-point",
-	    "traffic-engineering":{"enable":true,"inter-as":{"remote-as":"65001","remote-asbr-ipv4":"203.0.113.9"}}}}}}}`
+	    "traffic-engineering":{"enabled":true,"inter-as":{"remote-as":"65001","remote-asbr-ipv4":"203.0.113.9"}}}}}}}`
 	eng := teEngineWithTopology(t, cfg, nil)
 	out := eng.teOriginateType6(types.RouterID{1, 1, 1, 1})
 	var link *opaqueOrigination

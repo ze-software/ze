@@ -95,7 +95,7 @@ func TestSRReloadReconcilesAdjSIDs(t *testing.T) {
 		{`{"lower-bound":15000,"upper-bound":15009}`, 15000},
 		{`{"lower-bound":17000,"upper-bound":17009}`, 17000},
 	} {
-		l.reload(t, `"segment-routing":{"enable":true,"srgb":{"lower-bound":16000,"upper-bound":16999},"srlb":`+step.srlb+`},`)
+		l.reload(t, `"segment-routing":{"enabled":true,"srgb":{"lower-bound":16000,"upper-bound":16999},"srlb":`+step.srlb+`},`)
 
 		adj, ok := l.srAdj.adjFor(bfdTestIface, ownSIDPeer)
 		if !ok || adj.Label != step.label {
@@ -148,6 +148,6 @@ func TestSRAdjSIDNotKeptForALostNeighbor(t *testing.T) {
 
 // srLiveConfig has an SRLB at 15000 and a no-php Prefix-SID whose label is 16200 for the
 // subnet of eth0.
-const srLiveConfig = `"segment-routing":{"enable":true,"srgb":{"lower-bound":16000,"upper-bound":16999},` +
+const srLiveConfig = `"segment-routing":{"enabled":true,"srgb":{"lower-bound":16000,"upper-bound":16999},` +
 	`"srlb":{"lower-bound":15000,"upper-bound":15009},` +
 	`"prefix-sid":{"192.0.2.0/24":{"index":200,"no-php":true}}},`

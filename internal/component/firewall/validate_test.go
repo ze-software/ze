@@ -515,9 +515,9 @@ func TestValidateSetTCPMSSFamily(t *testing.T) {
 		{"ip accepts", FamilyIP, ""},
 		{"ip6 accepts", FamilyIP6, ""},
 		{"inet accepts", FamilyInet, ""},
-		{"arp rejects", FamilyARP, "tcp-mss-set requires family ip, ip6, or inet"},
-		{"bridge rejects", FamilyBridge, "tcp-mss-set requires family ip, ip6, or inet"},
-		{"netdev rejects", FamilyNetdev, "tcp-mss-set requires family ip, ip6, or inet"},
+		{"arp rejects", FamilyARP, "tcp-mss requires family ip, ip6, or inet"},
+		{"bridge rejects", FamilyBridge, "tcp-mss requires family ip, ip6, or inet"},
+		{"netdev rejects", FamilyNetdev, "tcp-mss requires family ip, ip6, or inet"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -821,9 +821,9 @@ func TestValidateClampToPMTUHook(t *testing.T) {
 			[]string{"tcp-mss-clamp-to-pmtu requires family ip, ip6, or inet"}},
 		{"netdev refuses", FamilyNetdev, []Chain{base("fwd", HookForward, clamp)},
 			[]string{"tcp-mss-clamp-to-pmtu requires family ip, ip6, or inet"}},
-		{"with tcp-mss-set refuses", FamilyInet,
+		{"with tcp-mss refuses", FamilyInet,
 			[]Chain{base("fwd", HookForward, Term{Name: "clamp", Actions: []Action{SetTCPMSS{Size: 1400}, ClampTCPMSSToPMTU{}}})},
-			[]string{"tcp-mss-set", "tcp-mss-clamp-to-pmtu", "cannot be combined"}},
+			[]string{"tcp-mss and tcp-mss-clamp-to-pmtu cannot be combined"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

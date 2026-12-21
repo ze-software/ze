@@ -10,6 +10,11 @@ module ze-rib-api {
          RPCs for querying and clearing RIB state.
          Notifications for RIB changes.";
 
+    revision 2026-12-21 {
+        description "Share inputs with the RIB commands. Require the selector on both clears,
+                     restrict the family to replay, and preserve link-local peer zones.";
+    }
+
     // Neither rpc reached a RIB command: the table in rib_commands.go holds
     // help, commands and events, and no entry answers either name. The live
     // pair is declared in ze-plugin-api.yang and ze-system-api.yang.
@@ -41,25 +46,146 @@ module ze-rib-api {
         description "Initial revision";
     }
 
+    typedef scoped-peer-address {
+        type union {
+            type zt:ip-address;
+            type string {
+                // A full address or one run of compressed groups, in fe80::/10.
+                pattern '[fF][eE][89aAbB][0-9a-fA-F]'
+                      + '((:[0-9a-fA-F]{1,4}){7}|(:[0-9a-fA-F]{1,4})*::'
+                      + '([0-9a-fA-F]{1,4}(:[0-9a-fA-F]{1,4})*)?)'
+                      + '%[a-zA-Z0-9_.-]{1,15}';
+                // At most seven separators. A trailing :: can add one more colon.
+                pattern '([^:%]*:){2,7}([^:%]*|:)%.*';
+            }
+        }
+        description "A peer address. An IPv6 link-local address can carry its interface zone, which tells apart the peers that hold it on different links.";
+    }
+
+    grouping clear-selector {
+        description "Select the peers whose routes to clear or replay.";
+        leaf selector {
+            type zt:peer-selector;
+            mandatory true;
+            description "Give an address, a peer name, an AS pattern such as as65001, a glob,
+                         a comma-separated list of these, or * for every peer.";
+            ze:help "* for every peer, or an address, a peer name or an AS pattern";
+        }
+    }
+
+    grouping replay-family {
+        description "An optional family for an Adj-RIB-Out replay.";
+        leaf family {
+            type zt:address-family;
+            ze:keyword-only;
+            description "Write the family after its keyword, as family ipv4/unicast.
+                         Omit it to replay every family the session negotiated.";
+            ze:help "Address family to replay, such as ipv4/unicast";
+        }
+    }
+
+    grouping clear-out-input {
+        description "The peers and optional family to replay.";
+        uses clear-selector;
+        uses replay-family;
+    }
+
+    grouping clear-excluding-owner-input {
+        description "Replay to every destination except the original owner.";
+        leaf owner {
+            type uint64 { range "1..max"; }
+            mandatory true;
+            ze:keyword-only;
+            description "Original configured Peer owner excluded from replay.";
+            ze:help "Original destination owner to exclude";
+        }
+        uses replay-family;
+    }
+
+    grouping route-key {
+        description "Identify a route in the Adj-RIB-In.";
+        leaf peer {
+            type scoped-peer-address;
+            mandatory true;
+            description "The address the route is filed under. A link-local IPv6 address can include its interface zone.";
+            ze:help "Peer address label";
+        }
+        leaf family {
+            type zt:address-family;
+            mandatory true;
+            description "The family of the route, such as ipv4/unicast.";
+            ze:help "Address family, such as ipv4/unicast";
+        }
+        leaf prefix {
+            type string;
+            mandatory true;
+            description "The prefix in CIDR form, encoded as the route's NLRI.";
+            ze:help "CIDR prefix, such as 10.0.0.0/24";
+        }
+    }
+
+    grouping inject-input {
+        description "Identify a route and supply its optional path attributes.";
+        uses route-key;
+        leaf origin {
+            type string;
+            ze:keyword-only;
+            description "igp, egp or incomplete. Absent, the route carries igp.";
+            ze:help "Origin: igp, egp or incomplete";
+        }
+        leaf nhop {
+            type zt:ip-address;
+            ze:keyword-only;
+            description "The next hop. An IPv6 value for an IPv4 prefix needs extended-nexthop.";
+            ze:help "Next-hop IP address";
+        }
+        leaf nexthop {
+            type zt:ip-address;
+            ze:keyword-only;
+            description "The next hop under its long spelling. Give nhop or nexthop, not both.";
+            ze:help "Next-hop IP address";
+        }
+        leaf aspath {
+            type string;
+            ze:keyword-only;
+            description "The ASNs of the AS_PATH in order, separated by commas.";
+            ze:help "AS path, such as 64500,64501";
+        }
+        leaf localpref {
+            type uint32;
+            ze:keyword-only;
+            description "The LOCAL_PREF value. Absent, the route carries none.";
+            ze:help "LOCAL_PREF value";
+        }
+        leaf med {
+            type uint32;
+            ze:keyword-only;
+            description "The MULTI_EXIT_DISC value. Absent, the route carries none.";
+            ze:help "MULTI_EXIT_DISC value";
+        }
+    }
+
+    grouping route-table-output {
+        description "The Adj-RIB-In table for the route.";
+        leaf peer {
+            type scoped-peer-address;
+            description "The peer address the route was filed under, echoed as given.";
+            ze:help "Peer address label";
+        }
+        leaf family {
+            type zt:address-family;
+            description "The afi/safi pair the route was filed under, echoed as given.";
+            ze:help "Address family";
+        }
+    }
+
     rpc clear-out-excluding-owner {
         description "Replay to captured live destinations except this exact original Peer owner.
                      The owner narrows replay and grants no send authority. Completion joins
                      the captured destination writers, never a replacement by address.";
         ze:help "Replay all other live destination owners.";
         input {
-            leaf owner {
-                type uint64 { range "1..max"; }
-                mandatory true;
-                ze:keyword-only;
-                description "Original configured Peer owner excluded from replay.";
-                ze:help "Original destination owner to exclude";
-            }
-            leaf family {
-                type zt:address-family;
-                ze:keyword-only;
-                description "Registered native address family";
-                ze:help "Registered native address family";
-            }
+            uses clear-excluding-owner-input;
         }
     }
 
@@ -100,39 +226,17 @@ matching peer loses its Adj-RIB-In and its entry in the peer table, and the best
 then computed again.";
         ze:help "Clear Adj-RIB-In entries.";
         input {
-            leaf peer {
-                type zt:ip-address;
-                description "A peer selector, one address or * for every peer. Each matching peer
-                             loses its Adj-RIB-In. The selector is required.";
-                ze:help "Filter by peer";
-            }
-            leaf family {
-                type zt:address-family;
-                description "An afi/safi pair, for example ipv4/unicast. The handler does not read
-                             it: the Adj-RIB-In of a matching peer is cleared for every family.";
-                ze:help "Filter by address family";
-            }
+            uses clear-selector;
         }
     }
 
     rpc clear-out {
         description "The routes are replayed and nothing is deleted. A peer selector is
-required, and only a peer that is up is resent to. A second argument holding a slash scopes
-the replay to one family.";
+required, and only a peer that is up is resent to. The optional family limits
+the replay to that family.";
         ze:help "Resend the Adj-RIB-Out routes to the matching peers.";
         input {
-            leaf peer {
-                type zt:ip-address;
-                description "A peer selector, one address or * for every peer. Each matching peer
-                             that is up has its Adj-RIB-Out resent. The selector is required.";
-                ze:help "Filter by peer";
-            }
-            leaf family {
-                type zt:address-family;
-                description "An afi/safi pair, for example ipv4/unicast. Given, only the routes of
-                             that family are resent. Absent, every family is resent.";
-                ze:help "Filter by address family";
-            }
+            uses clear-out-input;
         }
     }
 
@@ -140,64 +244,7 @@ the replay to one family.";
         description "The peer address is a label; no live BGP session required.";
         ze:help "Insert route into Adj-RIB-In as if received from a peer.";
         input {
-            leaf peer {
-                type zt:ip-address;
-                mandatory true;
-                description "The address the route is filed under in the Adj-RIB-In. A peer table
-                             that does not exist yet is created, so no session is needed.";
-                ze:help "Peer address label";
-            }
-            leaf family {
-                type zt:address-family;
-                mandatory true;
-                description "An afi/safi pair. It selects the Adj-RIB-In table and the NLRI
-                             encoding of the prefix.";
-                ze:help "Address family (e.g. ipv4/unicast)";
-            }
-            leaf prefix {
-                type string;
-                mandatory true;
-                description "The prefix in CIDR form, address and length. It is encoded as the
-                             NLRI of the injected route.";
-                ze:help "CIDR prefix (e.g. 10.0.0.0/24)";
-            }
-            leaf origin {
-                type string;
-                description "One of igp, egp and incomplete. Absent, the route carries igp. Any
-                             other word is refused with the three names.";
-                ze:help "Origin: igp, egp, incomplete (default: igp)";
-            }
-            leaf nhop {
-                type zt:ip-address;
-                description "An IPv4 value fills the NEXT_HOP attribute. An IPv6 value travels in
-                             MP_REACH_NLRI, and for an IPv4 prefix the peer must have negotiated
-                             extended-nexthop.";
-                ze:help "Next-hop IP address";
-            }
-            leaf nexthop {
-                type zt:ip-address;
-                description "The same argument as nhop under its long spelling. Give one of the
-                             two.";
-                ze:help "Alias for nhop next-hop IP address";
-            }
-            leaf aspath {
-                type string;
-                description "The ASNs of the AS_PATH in order, separated by commas. Absent, the
-                             path is empty.";
-                ze:help "AS path as comma-separated ASNs (e.g. 64500,64501)";
-            }
-            leaf localpref {
-                type uint32;
-                description "An integer that fills the LOCAL_PREF attribute. Absent, the route
-                             carries no LOCAL_PREF.";
-                ze:help "LOCAL_PREF value";
-            }
-            leaf med {
-                type uint32;
-                description "An integer that fills the MULTI_EXIT_DISC attribute. Absent, the
-                             route carries no MED.";
-                ze:help "MULTI_EXIT_DISC value";
-            }
+            uses inject-input;
         }
         output {
             leaf injected {
@@ -206,16 +253,7 @@ the replay to one family.";
                              Adj-RIB-In and the best path is computed again.";
                 ze:help "Prefix that was injected";
             }
-            leaf peer {
-                type zt:ip-address;
-                description "The peer address the route was filed under, echoed as given.";
-                ze:help "Peer the route was injected for";
-            }
-            leaf family {
-                type zt:address-family;
-                description "The afi/safi pair the route was filed under, echoed as given.";
-                ze:help "Address family";
-            }
+            uses route-table-output;
         }
     }
 
@@ -224,27 +262,7 @@ the replay to one family.";
 whether the route existed, and the best path for that prefix is computed again.";
         ze:help "Remove route from Adj-RIB-In.";
         input {
-            leaf peer {
-                type zt:ip-address;
-                mandatory true;
-                description "The address the route is filed under in the Adj-RIB-In. A value that
-                             is not an IP address is refused.";
-                ze:help "Peer address label";
-            }
-            leaf family {
-                type zt:address-family;
-                mandatory true;
-                description "An afi/safi pair. It selects the Adj-RIB-In table and the NLRI
-                             encoding of the prefix.";
-                ze:help "Address family";
-            }
-            leaf prefix {
-                type string;
-                mandatory true;
-                description "The prefix in CIDR form, address and length. It is encoded as NLRI
-                             and removed from the table when the encoding matches.";
-                ze:help "CIDR prefix to withdraw";
-            }
+            uses route-key;
         }
         output {
             leaf withdrawn {
@@ -253,16 +271,7 @@ whether the route existed, and the best path for that prefix is computed again."
                              is computed again.";
                 ze:help "Prefix that was withdrawn";
             }
-            leaf peer {
-                type zt:ip-address;
-                description "The peer address the route was filed under, echoed as given.";
-                ze:help "Peer the route was withdrawn from";
-            }
-            leaf family {
-                type zt:address-family;
-                description "The afi/safi pair the route was filed under, echoed as given.";
-                ze:help "Address family";
-            }
+            uses route-table-output;
             leaf existed {
                 type boolean;
                 description "True when the table held the route and the withdraw removed it.

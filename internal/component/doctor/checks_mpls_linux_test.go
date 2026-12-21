@@ -242,7 +242,7 @@ func TestMPLSInUseNamesRealFamilies(t *testing.T) {
 }
 
 // VALIDATES: a per-interface MPLS enable, written where the YANG puts it
-// (`interface <kind> <name> unit <n> mpls enable true`), counts as MPLS
+// (`interface <kind> <name> unit <n> mpls enabled true`), counts as MPLS
 // forwarding, driven from a PARSED config.
 // PREVENTS: the predicate reading `interface` as a top-level list. It is a
 // container of per-kind lists, and the enable lives on a unit, so the branch
@@ -255,7 +255,7 @@ func TestMPLSInUseCountsInterfaceUnitEnable(t *testing.T) {
 interface {
 	ethernet eth0 {
 		unit 0 {
-			mpls { enable ` + enable + `; }
+			mpls { enabled ` + enable + `; }
 		}
 	}
 }
@@ -274,7 +274,7 @@ interface {
 	})
 	t.Run("disabled-unit-does-not-count", func(t *testing.T) {
 		assert.False(t, kernelcap.MPLSInUse(parse(t, "false", kernelFIB)),
-			"`mpls { enable false; }` asks the kernel for nothing")
+			"`mpls { enabled false; }` asks the kernel for nothing")
 	})
 	t.Run("another-fib-backend-is-never-gated", func(t *testing.T) {
 		assert.False(t, kernelcap.MPLSInUse(parse(t, "true", "")),

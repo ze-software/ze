@@ -40,7 +40,7 @@ func TestRFC8665RangeOrderStableThroughConfigRestart(t *testing.T) {
 	// Goal: the SRGB order survives a restart on the real config path. Method: resolve the
 	// configuration text, advertise, clear the process-global SR store, resolve again.
 	srTestReset(t)
-	const document = `{"ospf":{"router-id":"10.0.0.1","segment-routing":{"enable":true,` +
+	const document = `{"ospf":{"router-id":"10.0.0.1","segment-routing":{"enabled":true,` +
 		`"srgb":{"lower-bound":16000,"upper-bound":23999},"srlb":{"lower-bound":40000,"upper-bound":40999}}}}`
 	before := rfc8665RangeOrderAdvertised(t, document)
 
@@ -51,7 +51,7 @@ func TestRFC8665RangeOrderStableThroughConfigRestart(t *testing.T) {
 	}
 
 	const reordered = `{"ospf":{"segment-routing":{"srlb":{"upper-bound":40999,"lower-bound":40000},` +
-		`"srgb":{"upper-bound":23999,"lower-bound":16000},"enable":true},"router-id":"10.0.0.1"}}`
+		`"srgb":{"upper-bound":23999,"lower-bound":16000},"enabled":true},"router-id":"10.0.0.1"}}`
 	srWire.clear()
 	if other := rfc8665RangeOrderAdvertised(t, reordered); !bytes.Equal(before, other) {
 		t.Fatalf("SID/Label Range TLVs depend on the document key order:\nwant %x\ngot  %x", before, other)

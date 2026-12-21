@@ -70,7 +70,7 @@ type interASConfig struct {
 // Ranges are also enforced natively in YANG; the guards here defend the non-YANG doctor
 // and verifier parse paths against a value that would silently truncate.
 func parseTE(m map[string]any, ifaceName string) (teConfig, error) {
-	te := teConfig{Enabled: configBool(m["enable"], false)}
+	te := teConfig{Enabled: configBool(m["enabled"], false)}
 	if v, ok := configNumber(m["te-metric"]); ok {
 		// RFC 3630 sec 2.5.5: the TE metric is a uint32 independent of the OSPF cost.
 		if v > 0xFFFFFFFF {

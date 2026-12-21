@@ -1,4 +1,4 @@
-// Design: docs/guide/firewall.md -- tcp-mss-set, the clamp a forwarded SYN meets
+// Design: docs/guide/firewall.md -- tcp-mss, the clamp a forwarded SYN meets
 // Related: frame.go -- the SYN this lab sends and the parse of the one it reads
 // Related: msslab_other.go -- the refusal on a host with no veth or AF_PACKET
 

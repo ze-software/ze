@@ -10,6 +10,32 @@ module ze-managed-cmd {
     revision 2026-11-26 { description "Added show fleet device inventory name, show fleet device health name, show fleet health, and show fleet sample latest, series, and storage commands for managed device inventory, component health, and hub metric history."; }
     revision 2026-11-19 { description "Added show fleet status, which the caller's own process answers from the store and the daemon serves under the same path, and request fleet disable and enable, which take the device out of the fleet and put it back. Added the hub's fleet divergence commands: show fleet divergence list and name, update fleet divergence name adopt and request fleet divergence name revert, which show and resolve a managed client that holds."; }
 
+    grouping managed-client-name {
+        leaf name {
+            type string { length "1..64"; }
+            mandatory true;
+            description "The name of a managed client, as the client entry of a hub server
+                         block names it. The hub keeps one held copy for each client.";
+            ze:help "Managed client name";
+        }
+    }
+
+    grouping held-client {
+        uses managed-client-name;
+        leaf version {
+            type config-version;
+            mandatory true;
+            description "The version hash of the client's configuration, as show fleet
+                         divergence | limit name <client> answers it. A held copy with another hash is
+                         refused, so a decision is made only on the copy the operator saw.";
+            ze:help "Device configuration hash";
+        }
+    }
+
+    typedef config-version {
+        type string { length "16"; pattern "[0-9a-f]{16}"; }
+    }
+
     container request {
         config false;
 
@@ -57,13 +83,7 @@ module ze-managed-cmd {
                     config false;
                     description "The managed client the revert below acts on, named before the action.";
                     ze:help "The managed client to resolve.";
-                    leaf name {
-                        type string { length "1..64"; }
-                        mandatory true;
-                        description "The name of a managed client, as the client entry of a hub server
-                                     block names it. The hub keeps one held copy for each client.";
-                        ze:help "Managed client name";
-                    }
+                    uses managed-client-name;
 
                     container revert {
                         config false;
@@ -77,23 +97,9 @@ module ze-managed-cmd {
                                      voids a stored decision. A client that is not connected takes it at
                                      its next connection.";
                         ze:help "Make a client that holds take the hub's configuration.";
-                        leaf name {
-                            type string { length "1..64"; }
-                            mandatory true;
-                            description "The name of a managed client, as the client entry of a hub server
-                                         block names it. The hub keeps one held copy for each client.";
-                            ze:help "Managed client name";
-                        }
-                        leaf version {
-                            type string { length "16"; pattern "[0-9a-f]{16}"; }
-                            mandatory true;
-                            description "The version hash of the client's configuration, as show fleet
-                                         divergence | limit name <client> answers it. A held copy with another hash is
-                                         refused, so a decision is made only on the copy the operator saw.";
-                            ze:help "Device configuration hash";
-                        }
+                        uses held-client;
                         leaf hub-version {
-                            type string { length "16"; pattern "[0-9a-f]{16}"; }
+                            type config-version;
                             mandatory true;
                             description "The version hash of the configuration this hub serves the client,
                                          as show fleet divergence | limit name <client> answers it. A hub configuration
@@ -127,13 +133,7 @@ module ze-managed-cmd {
                     config false;
                     description "The managed client the adopt below acts on, named before the action.";
                     ze:help "The managed client to resolve.";
-                    leaf name {
-                        type string { length "1..64"; }
-                        mandatory true;
-                        description "The name of a managed client, as the client entry of a hub server
-                                     block names it. The hub keeps one held copy for each client.";
-                        ze:help "Managed client name";
-                    }
+                    uses managed-client-name;
 
                     container adopt {
                         config false;
@@ -144,21 +144,7 @@ module ze-managed-cmd {
                                      fetch is answered current and its hold ends. The hash given here
                                      must be the held copy's.";
                         ze:help "Make the configuration a client holds the hub's configuration for it.";
-                        leaf name {
-                            type string { length "1..64"; }
-                            mandatory true;
-                            description "The name of a managed client, as the client entry of a hub server
-                                         block names it. The hub keeps one held copy for each client.";
-                            ze:help "Managed client name";
-                        }
-                        leaf version {
-                            type string { length "16"; pattern "[0-9a-f]{16}"; }
-                            mandatory true;
-                            description "The version hash of the client's configuration, as show fleet
-                                         divergence | limit name <client> answers it. A held copy with another hash is
-                                         refused, so a decision is made only on the copy the operator saw.";
-                            ze:help "Device configuration hash";
-                        }
+                        uses held-client;
                     }
                 }
             }

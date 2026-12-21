@@ -18,6 +18,60 @@ module ze-cli-announce-cmd {
     revision 2026-08-29 { description "withdraw is three commands, one per form: tag, id and all. Each states its own arguments, so the grammar is in the model rather than in a handler's switch and in a description."; }
     revision 2026-06-27 { description "Initial revision"; }
 
+    typedef prefix-text {
+        type string { length "1..49"; }
+        description "A CIDR prefix for an announcement or a FlowSpec match.";
+    }
+
+    typedef tag-part {
+        type string { length "1..64"; }
+        description "A tag key or value.";
+    }
+
+    grouping announcement-tracking {
+        description "Track an announcement by tag, lifetime or both.";
+        container tag {
+            config false;
+            ze:modifier "once";
+            description "A tag lets you list and withdraw this announcement by key and value.
+                         An announcement with neither a tag nor a lifetime has no registry entry.";
+            ze:help "A key and a value carried with the announcement, so a later withdraw can name it.";
+            leaf key {
+                type tag-part;
+                mandatory true;
+                description "The value is free text of 64 characters at most. show announcements filters
+on it, and withdraw tag names it to withdraw every announcement that carries it.";
+                ze:help "Tag key";
+            }
+            leaf value {
+                type tag-part;
+                mandatory true;
+                description "The value is free text of 64 characters at most. withdraw tag names the
+key and this value together to withdraw one group of announcements under a key.";
+                ze:help "Tag value";
+            }
+        }
+
+        container for {
+            config false;
+            ze:modifier "once";
+            description "The value is a Go duration such as 300s, or a whole number of
+seconds. It needs no tag: an announcement given a lifetime enters the registry either way,
+because that is where the timer lives, and the answer carries the id that withdraws it. An
+announcement with a lifetime and no tag is reached by that id or by withdraw all, never by
+a tag.";
+            ze:help "How long the announcement lives before ze withdraws it.";
+            leaf duration {
+                type string { pattern '([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+|[0-9]+'; }
+                mandatory true;
+                description "The value is a Go duration such as 300s or 5m, or a whole number of seconds.
+It MUST be more than zero. When it elapses Ze withdraws the announcement and removes it
+from the registry.";
+                ze:help "Lifetime, in Go duration syntax or in whole seconds";
+            }
+        }
+    }
+
     grouping announce-forms {
         description "The three announce forms. Each answers at one path, send bgp <selector>, with no announce keyword in front of it. The grouping stays because ze-flowspec-cmd augments the flowspec form and a grouping is what that augment resolves against.";
 
@@ -29,7 +83,7 @@ module ze-cli-announce-cmd {
 unicast. The ORIGIN is IGP, and the next hop is this router unless next-hop names one.";
             ze:help "Originate a unicast route on demand.";
             leaf prefix {
-                type string { length "1..49"; }
+                type prefix-text;
                 mandatory true;
                 description "The value is an IPv4 or IPv6 prefix with its length, such as 192.0.2.0/24.
 The address family of the route follows from the prefix. A value that is not a prefix is
@@ -69,47 +123,7 @@ of the route, and a value it cannot parse is refused.";
                 }
             }
 
-            container tag {
-                config false;
-                ze:modifier "once";
-                description "The tag is what puts the announcement in the registry. Without a
-tag the announcement is not tracked, so show announcements never lists it and withdraw id
-cannot reach it. Each half is 64 characters at most.";
-                ze:help "A key and a value carried with the announcement, so a later withdraw can name it.";
-                leaf key {
-                    type string { length "1..64"; }
-                    mandatory true;
-                    description "The value is free text of 64 characters at most. show announcements filters
-on it, and withdraw tag names it to withdraw every announcement that carries it.";
-                    ze:help "Tag key";
-                }
-                leaf value {
-                    type string { length "1..64"; }
-                    mandatory true;
-                    description "The value is free text of 64 characters at most. withdraw tag names the
-key and this value together to withdraw one group of announcements under a key.";
-                    ze:help "Tag value";
-                }
-            }
-
-            container for {
-                config false;
-                ze:modifier "once";
-                description "The value is a Go duration such as 300s, or a whole number of
-seconds. It needs no tag: an announcement given a lifetime enters the registry either way,
-because that is where the timer lives, and the answer carries the id that withdraws it. An
-announcement with a lifetime and no tag is reached by that id or by withdraw all, never by
-a tag.";
-                ze:help "How long the announcement lives before ze withdraws it.";
-                leaf duration {
-                    type string { pattern '([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+|[0-9]+'; }
-                    mandatory true;
-                    description "The value is a Go duration such as 300s or 5m, or a whole number of seconds.
-It MUST be more than zero. When it elapses Ze withdraws the announcement and removes it
-from the registry.";
-                    ze:help "Lifetime, in Go duration syntax or in whole seconds";
-                }
-            }
+            uses announcement-tracking;
         }
 
         container blackhole {
@@ -121,7 +135,7 @@ RFC 7999 Section 3.1 narrows the fan-out to the sessions that recorded the
 agreement.";
             ze:help "Originate a blackhole route on demand.";
             leaf prefix {
-                type string { length "1..49"; }
+                type prefix-text;
                 mandatory true;
                 description "The value is an IPv4 or IPv6 prefix with its length, such as 192.0.2.1/32.
 The address family of the route follows from the prefix. A value that is not a prefix is
@@ -129,47 +143,7 @@ refused.";
                 ze:help "Prefix to blackhole, in CIDR form";
             }
 
-            container tag {
-                config false;
-                ze:modifier "once";
-                description "The tag is what puts the announcement in the registry. Without a
-tag the announcement is not tracked, so show announcements never lists it and withdraw id
-cannot reach it. Each half is 64 characters at most.";
-                ze:help "A key and a value carried with the announcement, so a later withdraw can name it.";
-                leaf key {
-                    type string { length "1..64"; }
-                    mandatory true;
-                    description "The value is free text of 64 characters at most. show announcements filters
-on it, and withdraw tag names it to withdraw every announcement that carries it.";
-                    ze:help "Tag key";
-                }
-                leaf value {
-                    type string { length "1..64"; }
-                    mandatory true;
-                    description "The value is free text of 64 characters at most. withdraw tag names the
-key and this value together to withdraw one group of announcements under a key.";
-                    ze:help "Tag value";
-                }
-            }
-
-            container for {
-                config false;
-                ze:modifier "once";
-                description "The value is a Go duration such as 300s, or a whole number of
-seconds. It needs no tag: an announcement given a lifetime enters the registry either way,
-because that is where the timer lives, and the answer carries the id that withdraws it. An
-announcement with a lifetime and no tag is reached by that id or by withdraw all, never by
-a tag.";
-                ze:help "How long the announcement lives before ze withdraws it.";
-                leaf duration {
-                    type string { pattern '([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+|[0-9]+'; }
-                    mandatory true;
-                    description "The value is a Go duration such as 300s or 5m, or a whole number of seconds.
-It MUST be more than zero. When it elapses Ze withdraws the announcement and removes it
-from the registry.";
-                    ze:help "Lifetime, in Go duration syntax or in whole seconds";
-                }
-            }
+            uses announcement-tracking;
         }
 
         container flowspec {
@@ -232,47 +206,7 @@ traffic-rate extended community with AS 0 and this rate.";
                 }
             }
 
-            container tag {
-                config false;
-                ze:modifier "once";
-                description "The tag is what puts the announcement in the registry. Without a
-tag the announcement is not tracked, so show announcements never lists it and withdraw id
-cannot reach it. Each half is 64 characters at most.";
-                ze:help "A key and a value carried with the announcement, so a later withdraw can name it.";
-                leaf key {
-                    type string { length "1..64"; }
-                    mandatory true;
-                    description "The value is free text of 64 characters at most. show announcements filters
-on it, and withdraw tag names it to withdraw every announcement that carries it.";
-                    ze:help "Tag key";
-                }
-                leaf value {
-                    type string { length "1..64"; }
-                    mandatory true;
-                    description "The value is free text of 64 characters at most. withdraw tag names the
-key and this value together to withdraw one group of announcements under a key.";
-                    ze:help "Tag value";
-                }
-            }
-
-            container for {
-                config false;
-                ze:modifier "once";
-                description "The value is a Go duration such as 300s, or a whole number of
-seconds. It needs no tag: an announcement given a lifetime enters the registry either way,
-because that is where the timer lives, and the answer carries the id that withdraws it. An
-announcement with a lifetime and no tag is reached by that id or by withdraw all, never by
-a tag.";
-                ze:help "How long the announcement lives before ze withdraws it.";
-                leaf duration {
-                    type string { pattern '([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+|[0-9]+'; }
-                    mandatory true;
-                    description "The value is a Go duration such as 300s or 5m, or a whole number of seconds.
-It MUST be more than zero. When it elapses Ze withdraws the announcement and removes it
-from the registry.";
-                    ze:help "Lifetime, in Go duration syntax or in whole seconds";
-                }
-            }
+            uses announcement-tracking;
         }
     }
 
@@ -307,7 +241,7 @@ or *, every value of the key is withdrawn.";
             config false;
             ze:command "ze-bgp:withdraw-id";
             ze:rpc "ze-bgp-cmd-announce-api:withdraw";
-            description "Only a tagged announcement carries an id. The withdraw acts
+            description "An announcement with a tag or lifetime carries an ID. The withdraw acts
 only when the selector typed after bgp is the one the announcement was made with, compared as
 text.";
             ze:help "Withdraw one announcement by the id that show announcements reports.";
@@ -351,10 +285,8 @@ peer to withdraw only the announcements made to it, or * for every one.";
 
             container withdraw {
                 config false;
-                description "Only a tagged announcement can be withdrawn by these forms, because an
-announcement made without a tag leaves no registry entry. The three forms are tag, id and
-all. The word stays where announce went, because a withdraw is the opposite act rather
-than the same act named twice, and it is the word RFC 4271 and ExaBGP both use.";
+                description "Withdraw tracked announcements by tag, by ID or with all.
+                             Use ID or all for an announcement tracked by lifetime alone.";
                 ze:help "Withdraw on-demand announcements.";
                 uses withdraw-forms;
             }
@@ -373,7 +305,7 @@ source and the creation time. An expiry time is present only when the announceme
 with for.";
             ze:help "List active on-demand announcements.";
             leaf tag {
-                type string { length "1..64"; }
+                type tag-part;
                 description "The value is a tag key, compared as text with the key each announcement was
 made with. Absent, announcements of every key are listed.";
                 ze:help "Show only announcements carrying this tag key";

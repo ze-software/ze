@@ -16,7 +16,7 @@ form or dropped reason. Every value is invented.
 | 5 | `set interfaces bridge br0 member interface eth2` | `interface bridge br0 member eth2` | equivalent | |
 | 6 | `set interfaces pppoe pppoe0 authentication password '<<SECRET:pppoe-pppoe0-password>>'` | `interface pppoe-client pppoe0 authentication password "<<SECRET:pppoe-pppoe0-password>>"` | equivalent | placeholder kept |
 | 7 | `set interfaces pppoe pppoe0 authentication username 'cpe@lab.example.net'` | `interface pppoe-client pppoe0 authentication username cpe@lab.example.net` | equivalent | |
-| 8 | `set interfaces pppoe pppoe0 ip adjust-mss '1400'` | `firewall table wan-mss family ip chain mss term pppoe0-mss then tcp-mss-set 1400` | equivalent | postrouting chain, priority -300 |
+| 8 | `set interfaces pppoe pppoe0 ip adjust-mss '1400'` | `firewall table wan-mss family ip chain mss term pppoe0-mss then tcp-mss 1400` | equivalent | postrouting chain, priority -300 |
 | 9 | `set interfaces pppoe pppoe0 mtu '1492'` | `interface pppoe-client pppoe0 mtu 1492` | equivalent | |
 | 10 | `set interfaces pppoe pppoe0 no-default-route` | `interface pppoe-client pppoe0 no-default-route` | equivalent | |
 | 11 | `set interfaces pppoe pppoe0 source-interface 'eth1'` | `interface pppoe-client pppoe0 source-interface eth1` | equivalent | |

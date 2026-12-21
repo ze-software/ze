@@ -928,7 +928,7 @@ block is compared resolved, after group and bgp-level values are inherited
 into each peer, at the paths the resolved block gives (`router-id`,
 `peer/<name>/session/asn/remote`), so a value a peer inherits shows on that
 peer. Every other root is compared as written, under its root name (for
-example, `plugin/hub/client/edge-01/host`), one entry per leaf: an added or
+example, `bus/hub/client/edge-01/address`), one entry per leaf: an added or
 removed list entry or container lists each leaf it holds. An added or removed
 `bgp` peer is still one entry holding the peer. A root whose name is also a setting
 of the resolved `bgp` block would give two values one path, so the comparison

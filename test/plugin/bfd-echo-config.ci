@@ -1,4 +1,4 @@
-# Test: BFD plugin accepts `profile { echo { desired-min-echo-tx-us } }`
+# Test: BFD plugin accepts `profile { echo { desired-min-echo-tx } }`
 # on a single-hop session and surfaces the configured rate.
 #
 # VALIDATES: spec-bfd-6 AC-1 -- echo config parses, the session
@@ -47,10 +47,10 @@ bfd {
 	enabled true;
 	profile fast-echo {
 		detect-multiplier 3
-		desired-min-tx-us 100000
-		required-min-rx-us 100000
+		desired-min-tx 100000
+		required-min-rx 100000
 		echo {
-			desired-min-echo-tx-us 50000
+			desired-min-echo-tx 50000
 		}
 	}
 	single-hop-session 203.0.113.9 {

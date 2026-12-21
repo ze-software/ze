@@ -202,7 +202,7 @@ func nasPortIDConfigTreeWithNASID(nasID, format string) map[string]any {
 	radiusBlock := map[string]any{
 		"nas-identifier": nasID,
 		"server": []any{
-			map[string]any{"name": "radius1", "address": "10.0.0.1", "shared-key": "secret123"},
+			map[string]any{"name": "radius1", "address": "10.0.0.1", "key": "secret123"},
 		},
 	}
 	if format != "" {

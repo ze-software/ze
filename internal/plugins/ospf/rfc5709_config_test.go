@@ -357,7 +357,7 @@ func TestOSPFConfigResolve(t *testing.T) {
 		`"reference-bandwidth":"200000",` +
 		`"maximum-paths":"16",` +
 		`"default-information":{"originate":"true","always":"true","metric":"7","metric-type":"type-1"},` +
-		`"timers":{"spf-delay-ms":"10","spf-hold-ms":"20","spf-max-hold-ms":"30","min-ls-interval-ms":"40","min-ls-arrival-ms":"50"},` +
+		`"timers":{"spf-delay":"10","spf-hold":"20","spf-max-hold":"30","min-ls-interval":"40","min-ls-arrival":"50"},` +
 		`"redistribute":{"static":{"source":"static"}},` +
 		`"areas":{"area":{"0.0.0.0":{"area-id":"0.0.0.0","area-type":"stub","no-summary":"true","default-cost":"3","authentication":{"key-chain":"area-key"},"ranges":{"range":{"10.0.0.0/16":{"prefix":"10.0.0.0/16","advertise":"not-advertise","cost":"11"}}}}}},` +
 		`"interfaces":{"interface":{"eth0":{"name":"eth0","area":"0.0.0.0","network-type":"point-to-point","cost":"100","hello-interval":"5","dead-interval":"20","priority":"0","passive":"false","mtu-ignore":"true","retransmit-interval":"6","transmit-delay":"2","authentication":{"mode":"md5","key-chain":"area-key"}}}},` +

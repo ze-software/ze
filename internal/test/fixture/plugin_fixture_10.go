@@ -786,6 +786,29 @@ func fixture10PingShow(ctx context.Context, plugin *sdk.Plugin) error {
 		return err
 	}
 
+	named := fixture10Call(ctx, plugin, "show ping count 1 destination 127.0.0.1 timeout 1500ms")
+	if named.status == statusDone && named.err == nil {
+		data, err := fixture10Object(named, "ping destination")
+		if err != nil {
+			return err
+		}
+		if data["destination"] != addrLoopback {
+			return fmt.Errorf("ping destination: expected loopback, got %v", data)
+		}
+		if fixture10Number(data["sent"]) != 1 {
+			return fmt.Errorf("ping destination: expected one request, got %v", data)
+		}
+	} else if err := fixture10PingCAPError(named, "ping destination"); err != nil {
+		return err
+	}
+	over := fixture10Call(ctx, plugin, "show ping destination 127.0.0.1 count 101")
+	if over.err == nil {
+		return fmt.Errorf("ping count: accepted 101 requests")
+	}
+	if !strings.Contains(over.err.Error(), "100") {
+		return fmt.Errorf("ping count: expected bound naming 100, got %v", over.err)
+	}
+
 	sized := fixture10Call(ctx, plugin, "show ping 127.0.0.1 count 1 size 1400 timeout 2s")
 	if sized.status != statusDone || sized.err != nil {
 		if err := fixture10PingCAPError(sized, "ping size 1400"); err != nil {

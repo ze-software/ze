@@ -206,7 +206,7 @@ func TestISISReconcileAdoptsTheWholeConfig(t *testing.T) {
 		`"interfaces":{"interface":{"eth0":{"level":"l1-l2","circuit-type":"broadcast"}}}}}`
 	const after = `{"isis":{"net":"49.0001.0000.0000.0001.00","level":"l1-l2",` + chains +
 		`"interfaces":{"interface":{"eth0":{"level":"l1-l2","circuit-type":"broadcast",` +
-		`"level-1":{"auth-key-chain":"iih-key"}}}}}}`
+		`"level-1":{"key-chain":"iih-key"}}}}}}`
 
 	eng, _ := runningEngine(t, before)
 	eng.ksMu.RLock()
@@ -228,6 +228,6 @@ func TestISISReconcileAdoptsTheWholeConfig(t *testing.T) {
 		t.Error("the reloaded key chain never reached the key store: reconcile did not adopt the whole config")
 	}
 	if !chain {
-		t.Error("the reloaded level-1 auth-key-chain resolved to no IIH chain for eth0")
+		t.Error("the reloaded level-1 key-chain resolved to no IIH chain for eth0")
 	}
 }

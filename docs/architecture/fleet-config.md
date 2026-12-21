@@ -23,7 +23,7 @@ These decisions describe the approved designs for managed listener reload and po
 
 ## Vision
 
-A managed client's config contains everything: BGP sessions, plugin settings, AND the hub connection info. The `bus { hub { client <name> { host; port; secret } } }` block declares who the client is and where its hub lives (client blocks use `host` for the remote address). After the first boot (provisioned via `ze init`), the cached config is self-describing -- `ze start` reads it and knows everything.
+A managed client's config contains everything: BGP sessions, plugin settings, AND the hub connection info. The `bus { hub { client <name> { address; port; secret } } }` block declares who the client is and where its hub lives (client blocks use `address` for the remote address). After the first boot (provisioned via `ze init`), the cached config is self-describing -- `ze start` reads it and knows everything.
 
 Every ze instance has at least one `server` block for local plugins and SSH. The hub infrastructure is universal -- managed config is just one more use of it.
 
@@ -35,11 +35,11 @@ Every ze instance has at least one `server` block for local plugins and SSH. The
 
 All hub configuration uses explicit `server` and `client` keywords under `bus { hub { } }`:
 
-| Keyword | Direction | Has `ip`/`host`+`port` | Purpose |
+| Keyword | Direction | Has `ip`/`address`+`port` | Purpose |
 |---------|-----------|------------------------|---------|
 | `server <name>` | Accepts connections | `ip`+`port` (listen address) | Local plugins, SSH editor, remote managed clients |
 | `client <name>` (under `server`) | N/A | N/A | Declares an accepted remote client with its secret |
-| `client <name>` (at hub level) | Connects outbound | `host`+`port` (remote address) | Fetch config from a remote hub |
+| `client <name>` (at hub level) | Connects outbound | `address`+`port` (remote address) | Fetch config from a remote hub |
 
 ### Examples
 
@@ -89,7 +89,7 @@ bus {
             secret "local-secret-...";
         }
         client edge-01 {
-            host 10.0.0.1;
+            address 10.0.0.1;
             port 1791;
             secret "...";
         }
@@ -103,7 +103,7 @@ bus {
 - A `server` block listens; a hub-level `client` block connects outbound
 - `client` blocks nested under `server` declare accepted remote clients (with per-client secrets)
 - Hub-level `client` blocks declare outbound connections to remote hubs
-- A `server` block uses `ip`+`port` for listening; a `client` block uses `host`+`port` for connecting
+- A `server` block uses `ip`+`port` for listening; a `client` block uses `address`+`port` for connecting
 - Multiple `server` blocks allowed (different secrets for different plugin groups)
 - The plugin acceptor binds the FIRST `server` block and nothing else. The managed listener binds every block that declares `client` entries. One address cannot carry both, so the block that serves managed clients needs its own port. The acceptor takes the address first. The managed listener is then skipped with an Error log. Every managed client that dials it is refused by an acceptor which routes only to a plugin waiter. `ze doctor` reports the collision under `doctor-hub-managed-collision`
 - The client name in `client edge-01 { }` IS the client's identity
@@ -198,7 +198,7 @@ false, and lists degraded or down devices in name order.
 |------|--------|-------------|
 | Hub (serves config) | `server central { client edge-01 { secret } }` | Accepts managed clients, serves their configs |
 | Managed client (provisioning) | `ze init --managed` with the hub address, the client's secret and how to trust the hub | One-time setup, stored in the tree |
-| Managed client (running) | `client edge-01 { host; port; secret }` in cached config | Connects to hub, fetches config |
+| Managed client (running) | `client edge-01 { address; port; secret }` in cached config | Connects to hub, fetches config |
 | Standalone | Only `server local { }` blocks, no hub-level `client` | Local plugins, no remote hub |
 
 `ze init --managed` provisions identity and hub connection information in the
@@ -443,7 +443,7 @@ The managed client's local tree caches the config received from the hub. The con
 | What | Where |
 |------|-------|
 | Client name | Block name in `client <name> { }` at hub level |
-| Hub address | `host` + `port` in the same block |
+| Hub address | `address` + `port` in the same block |
 | Auth token | `secret` in the same block |
 | BGP config | `bgp { }` block |
 | Local plugins | `server local { }` block |
@@ -514,7 +514,7 @@ so it reports `frozen` false even while `managed` is true.
 
 The running client follows the hub block of each config it applies. After a
 pushed or fetched config is committed and acknowledged, the client reads that
-config's hub-level `client` block again. When the name, `host`, `port`,
+config's hub-level `client` block again. When the name, `address`, `port`,
 `secret`, `ca` or source address differ from the connection in use, it closes
 that connection and reconnects at once with the new values, with no restart. A
 config that leaves the block alone keeps the connection, and a config the
@@ -1029,8 +1029,8 @@ component health snapshots (`health-report`) over the authenticated `MuxConn`
 session. Both payloads are compact JSON capped at 64 KiB (`fleet.ReportBodyMax`)
 before sending and before decoding, carry no client identity (the hub scopes
 each report to the authenticated connection), and use separate producer and
-receiver registries so `plugin/server` imports neither `host` nor `managed`.
-`host` registers the hardware summary producer (`FleetInventoryInterval`, 24
+receiver registries so `plugin/server` imports neither `address` nor `managed`.
+`address` registers the hardware summary producer (`FleetInventoryInterval`, 24
 hours) excluding raw SMART readings and block-device serials while marking
 per-section availability and optional ECC counters; `managed` registers the
 health producer (`FleetHealthInterval`, 5 minutes) matching `/health`'s JSON
@@ -1088,13 +1088,13 @@ domains, owning producer names, and cross-device aggregation rules:
 
 | Figure | Unit | Owner | Aggregation |
 |--------|------|-------|-------------|
-| `cpu-used` | `percent` (`0..100`) | `host` | mean |
-| `memory-used` | `bytes` | `host` | sum (paired capacity ratio with `memory-total`) |
-| `memory-total` | `bytes` | `host` | sum |
-| `storage-used` | `bytes` | `host` | sum (paired capacity ratio with `storage-total`) |
-| `storage-total` | `bytes` | `host` | sum |
-| `load-1m` | `number` | `host` | mean |
-| `uptime` | `seconds` | `host` | mean |
+| `cpu-used` | `percent` (`0..100`) | `address` | mean |
+| `memory-used` | `bytes` | `address` | sum (paired capacity ratio with `memory-total`) |
+| `memory-total` | `bytes` | `address` | sum |
+| `storage-used` | `bytes` | `address` | sum (paired capacity ratio with `storage-total`) |
+| `storage-total` | `bytes` | `address` | sum |
+| `load-1m` | `number` | `address` | mean |
+| `uptime` | `seconds` | `address` | mean |
 | `interfaces-up` | `count` | `iface` | sum |
 | `interfaces-configured` | `count` | `iface` | sum |
 | `traffic-in` | `bps` | `iface` | sum |
@@ -1121,7 +1121,7 @@ interrupting configuration sync when an older hub answers
 disconnect.
 
 Each feature that supplies readings registers a hidden read-only command under
-`show fleet source <owner>` (`host`, `iface`, `bgp-peer`, `bgp-rib`, `l2tp`,
+`show fleet source <owner>` (`address`, `iface`, `bgp-peer`, `bgp-rib`, `l2tp`,
 `pppoe`) in its own YANG schema, hidden by the `ze:hidden` of its YANG node
 alone, a forkable plugin's (`iface`, `bgp-rib`) included: its Stage 1
 `CommandDecl` is no source of the flag. `FleetSampleCollector`
@@ -1496,7 +1496,7 @@ values are judged by their value kinds before the command runs.
 ### Connection Lifecycle
 
 1. Client reads cached config from the local tree (or bootstrap metadata from `ze init` on first boot)
-2. Client extracts name, host, port, secret from hub-level `client <name> { }` block
+2. Client extracts name, address, port, secret from hub-level `client <name> { }` block
 3. Client connects via TLS to hub address
 4. Client sends `#0 auth` with token and name
 5. Hub validates token against `client` entry nested under the relevant `server` block
@@ -1621,7 +1621,7 @@ The store now has the cached config. On subsequent boots, the config itself prov
 | 1 | `ze start` (no flags) |
 | 2 | Read cached config from the local tree |
 | 3 | Start local hub server (from `server local { }` block) |
-| 4 | Extract name, host, port, secret from hub-level `client <name> { }` block |
+| 4 | Extract name, address, port, secret from hub-level `client <name> { }` block |
 | 5a | **Connection succeeds:** fetch latest config, persist it if newer, reload BGP if changed |
 | 5b | **Connection fails:** start BGP from cached config, reconnect in background |
 
@@ -1660,7 +1660,7 @@ The store now has the cached config. On subsequent boots, the config itself prov
 | `bus/hub/server/<name>/client/<name>/secret` | string (min 32 chars) | Per-client auth token |
 | `bus/hub/server/<name>/client/<name>/label` | list, keyed by key | Operator labels (`key` + `value`, max 32 per client) |
 | `bus/hub/client` | list, keyed by name | Outbound hub connections |
-| `bus/hub/client/<name>/host` | string | Remote hub address |
+| `bus/hub/client/<name>/address` | string | Remote hub address |
 | `bus/hub/client/<name>/port` | uint16 | Remote hub port |
 | `bus/hub/client/<name>/secret` | string (min 32 chars) | Auth token |
 | `bus/hub/client/<name>/source-address` | ip-address | Optional local source IP for outbound hub connections |
@@ -1691,7 +1691,7 @@ Two sources of hub connection info, used at different stages:
 | Stage | Source | Contains |
 |-------|--------|----------|
 | First boot (after `ze init --managed`) | Store metadata | `meta/instance/name`, `meta/managed/hub/address`, `meta/managed/hub/token` |
-| Subsequent boots | Cached config | `client <name> { host; port; secret }` block |
+| Subsequent boots | Cached config | `client <name> { address; port; secret }` block |
 
 The cached config takes over once fetched. Metadata from `ze init` bootstraps the first fetch.
 
@@ -1838,7 +1838,7 @@ pki {
 bus {
     hub {
         client edge-01 {
-            host 10.0.0.1;
+            address 10.0.0.1;
             port 1791;
             secret "...";
             ca fleet-hub-root;

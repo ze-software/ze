@@ -1,6 +1,6 @@
-# Test: an IS-IS auth-key-chain naming no key-chains entry is refused
+# Test: an IS-IS key-chain naming no key-chains entry is refused
 #
-# VALIDATES: all four auth-key-chain leaves (instance level-1 and level-2,
+# VALIDATES: all four key-chain leaves (instance level-1 and level-2,
 #            interface level-1 and level-2) are YANG leafrefs
 #            to "../../key-chains/name" and "../../../../key-chains/name"
 #            (ze-isis-conf.yang), so `ze config validate` refuses a name no
@@ -26,13 +26,13 @@ isis {
 		}
 	}
 	level-1 {
-		auth-key-chain aera-key
+		key-chain aera-key
 	}
 	interfaces {
 		interface eth0 {
 			circuit-type point-to-point
 			level-2 {
-				auth-key-chain domain-key
+				key-chain domain-key
 			}
 		}
 	}
@@ -56,13 +56,13 @@ isis {
 		}
 	}
 	level-1 {
-		auth-key-chain area-key
+		key-chain area-key
 	}
 	interfaces {
 		interface eth0 {
 			circuit-type point-to-point
 			level-2 {
-				auth-key-chain no-such-chain
+				key-chain no-such-chain
 			}
 		}
 	}
@@ -86,13 +86,13 @@ isis {
 		}
 	}
 	level-1 {
-		auth-key-chain area-key
+		key-chain area-key
 	}
 	interfaces {
 		interface eth0 {
 			circuit-type point-to-point
 			level-1 {
-				auth-key-chain missing-l1-chain
+				key-chain missing-l1-chain
 			}
 		}
 	}
@@ -116,13 +116,13 @@ isis {
 		}
 	}
 	level-2 {
-		auth-key-chain domian-key
+		key-chain domian-key
 	}
 	interfaces {
 		interface eth0 {
 			circuit-type point-to-point
 			level-2 {
-				auth-key-chain domain-key
+				key-chain domain-key
 			}
 		}
 	}
@@ -146,13 +146,13 @@ isis {
 		}
 	}
 	level-1 {
-		auth-key-chain area-key
+		key-chain area-key
 	}
 	interfaces {
 		interface eth0 {
 			circuit-type point-to-point
 			level-2 {
-				auth-key-chain domain-key
+				key-chain domain-key
 			}
 		}
 	}
@@ -163,22 +163,22 @@ cmd=foreground:seq=1:exec=ze config validate -:stdin=level
 expect=exit:code=1
 expect=stdout:contains=no name "aera-key" exists at "../../key-chains/name"
 expect=stdout:contains=name one of "area-key domain-key"
-expect=stdout:contains=isis/level-1/auth-key-chain
+expect=stdout:contains=isis/level-1/key-chain
 cmd=foreground:seq=2:exec=ze config validate -:stdin=interface
 expect=exit:code=1
 expect=stdout:contains=no name "no-such-chain" exists at "../../../../key-chains/name"
 expect=stdout:contains=name one of "area-key domain-key"
-expect=stdout:contains=isis/interfaces/interface[eth0]/level-2/auth-key-chain
+expect=stdout:contains=isis/interfaces/interface[eth0]/level-2/key-chain
 cmd=foreground:seq=3:exec=ze config validate -:stdin=interface-level-1
 expect=exit:code=1
 expect=stdout:contains=no name "missing-l1-chain" exists at "../../../../key-chains/name"
 expect=stdout:contains=name one of "area-key domain-key"
-expect=stdout:contains=isis/interfaces/interface[eth0]/level-1/auth-key-chain
+expect=stdout:contains=isis/interfaces/interface[eth0]/level-1/key-chain
 cmd=foreground:seq=4:exec=ze config validate -:stdin=level-2
 expect=exit:code=1
 expect=stdout:contains=no name "domian-key" exists at "../../key-chains/name"
 expect=stdout:contains=name one of "area-key domain-key"
-expect=stdout:contains=isis/level-2/auth-key-chain
+expect=stdout:contains=isis/level-2/key-chain
 cmd=foreground:seq=5:exec=ze config validate -:stdin=present
 expect=exit:code=0
 expect=stdout:contains=configuration valid

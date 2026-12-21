@@ -9,6 +9,16 @@ module ze-bgp-reset-cmd {
 
     revision 2026-12-01 { description "Add operator-scoped bulk resets."; }
 
+    grouping reset-group {
+        leaf group {
+            type group-name;
+            mandatory true;
+            ze:positional-only;
+            description "The exact name of the configured peer group to refresh.";
+            ze:help "Configured peer group name.";
+        }
+    }
+
     typedef group-name {
         type string { length "1..255"; }
         description "The exact name of a configured BGP peer group.";
@@ -66,13 +76,7 @@ module ze-bgp-reset-cmd {
                             ze:task-support forbidden;
                             description "Request Route Refresh from each eligible member of the group.";
                             ze:help "Ask group members to re-advertise to Ze.";
-                            leaf group {
-                                type group-name;
-                                mandatory true;
-                                ze:positional-only;
-                                description "The exact name of the configured peer group to refresh.";
-                                ze:help "Configured peer group name.";
-                            }
+                            uses reset-group;
                             uses bgpapi:overview-family-input;
                         }
                         container out {
@@ -81,13 +85,7 @@ module ze-bgp-reset-cmd {
                             ze:task-support forbidden;
                             description "Replay the outbound routes of each eligible group member.";
                             ze:help "Re-advertise Ze routes to group members.";
-                            leaf group {
-                                type group-name;
-                                mandatory true;
-                                ze:positional-only;
-                                description "The exact name of the configured peer group to refresh.";
-                                ze:help "Configured peer group name.";
-                            }
+                            uses reset-group;
                             uses bgpapi:overview-family-input;
                         }
                         container both {
@@ -96,13 +94,7 @@ module ze-bgp-reset-cmd {
                             ze:task-support forbidden;
                             description "Request inbound refresh and outbound replay independently for each member.";
                             ze:help "Refresh routes in both directions for group members.";
-                            leaf group {
-                                type group-name;
-                                mandatory true;
-                                ze:positional-only;
-                                description "The exact name of the configured peer group to refresh.";
-                                ze:help "Configured peer group name.";
-                            }
+                            uses reset-group;
                             uses bgpapi:overview-family-input;
                         }
                     }

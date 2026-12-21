@@ -195,7 +195,8 @@ func TestMonitorPingParseArgsErrors(t *testing.T) {
 
 	_, err = monitorPingOf(t, "127.0.0.1", "8.8.8.8")
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "unexpected argument")
+	assert.EqualError(t, err, "\"monitor ping 127.0.0.1 8.8.8.8\" holds the word 8.8.8.8, which monitor ping does not take\n"+
+		"monitor ping declares no argument or view that takes them\nfix: monitor ping 127.0.0.1")
 }
 
 // TestPingPayload verifies the bytes both ping engines put on the wire.
@@ -587,4 +588,13 @@ func TestRunPingBatchSendErrorFailsClosed(t *testing.T) {
 	default:
 		t.Fatal("runPingBatch must close the socket even when every send fails")
 	}
+}
+
+// TestPingDestinationKeyword checks that the explicit destination consumes
+// exactly its address, leaving the following duration for the timeout.
+func TestPingDestinationKeyword(t *testing.T) {
+	dest, _, timeout, _, err := parsePingArgs([]string{"count", "1", "destination", "fe80::1%eth0", "timeout", "1500ms"})
+	require.NoError(t, err)
+	assert.Equal(t, "fe80::1%eth0", dest.String())
+	assert.Equal(t, 1500*time.Millisecond, timeout)
 }

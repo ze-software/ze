@@ -185,7 +185,7 @@ func TestProbeRoundWaitsForTheTypedTimeout(t *testing.T) {
 	}{
 		{"show probe-round 192.0.2.1", time.Second, 16},
 		{"show probe-round 192.0.2.1 timeout 5s", 5 * time.Second, 16},
-		{"show probe-round dest 192.0.2.1 timeout 30s max-hops 30", 30 * time.Second, 30},
+		{"show probe-round destination 192.0.2.1 timeout 30s max-hops 30", 30 * time.Second, 30},
 		{"monitor traceroute 192.0.2.1", time.Second, 16},
 		{"monitor traceroute 192.0.2.1 max-hops 4 timeout 5s", 5 * time.Second, 4},
 	} {
@@ -225,7 +225,7 @@ func TestProbeRoundSendsTheTypedProbes(t *testing.T) {
 	}{
 		{"show probe-round 192.0.2.1 max-hops 4", 4, 1},
 		{"show probe-round 192.0.2.1 max-hops 4 probes 3", 4, 3},
-		{"show probe-round probes 10 dest 192.0.2.1 max-hops 64", 64, 10},
+		{"show probe-round probes 10 destination 192.0.2.1 max-hops 64", 64, 10},
 		{"monitor traceroute 192.0.2.1 max-hops 4", 4, 1},
 	} {
 		t.Run(tc.line, func(t *testing.T) {
@@ -468,16 +468,16 @@ func TestCanceledRoundEndsAtOnce(t *testing.T) {
 // TestTracerouteDestKeywordIsNotTheTarget reads show traceroute's target in
 // both spellings.
 //
-// VALIDATES: `show traceroute dest <address>` traces the address.
+// VALIDATES: `show traceroute destination <address>` traces the address.
 // PREVENTS: the keyword being resolved as a host name.
 func TestTracerouteDestKeywordIsNotTheTarget(t *testing.T) {
-	for _, words := range [][]string{{roundTarget}, {leafDest, roundTarget}} {
+	for _, words := range [][]string{{roundTarget}, {probe.Destination, roundTarget}} {
 		req, err := parseTracerouteArgs(words)
 		var tb textbuf.Buffer
 		line := tb.Join(words, " ").String()
 		require.NoError(t, err, line)
 		assert.Equal(t, roundTarget, req.target.String(), line)
 	}
-	_, err := parseTracerouteArgs([]string{leafDest})
+	_, err := parseTracerouteArgs([]string{probe.Destination})
 	require.ErrorIs(t, err, errTracerouteMissingTarget)
 }

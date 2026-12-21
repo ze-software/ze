@@ -10,6 +10,18 @@ module ze-storage-conf {
         description "Initial revision";
     }
 
+    typedef self-test-interval {
+        type string {
+            pattern '[1-9][0-9]*[hdms]?';
+        }
+    }
+
+    typedef self-test-time {
+        type string {
+            pattern '(([01][0-9])|(2[0-3])):[0-5][0-9]';
+        }
+    }
+
     container storage {
         description "The container holds the smart block alone. Ze reads it at config load and at each
             reload, and starts or stops the health manager to match.";
@@ -99,9 +111,7 @@ module ze-storage-conf {
                     ze:help "Short self-test schedule";
 
                     leaf interval {
-                        type string {
-                            pattern '[1-9][0-9]*[hdms]?';
-                        }
+                        type self-test-interval;
                         default "24h";
                         description "The last letter names the unit: h for hours, d for days, m for minutes
                             and s for seconds. A bare number is read as seconds. 24h is the default, and
@@ -110,9 +120,7 @@ module ze-storage-conf {
                     }
 
                     leaf time {
-                        type string {
-                            pattern '(([01][0-9])|(2[0-3])):[0-5][0-9]';
-                        }
+                        type self-test-time;
                         default "02:00";
                         description "Ze starts the test at the first poll of the day at or after this time,
                             and only when the interval has also passed. The clock is the local time of
@@ -129,9 +137,7 @@ module ze-storage-conf {
                     ze:help "Extended self-test schedule";
 
                     leaf interval {
-                        type string {
-                            pattern '[1-9][0-9]*[hdms]?';
-                        }
+                        type self-test-interval;
                         default "7d";
                         description "The last letter names the unit: h for hours, d for days, m for minutes
                             and s for seconds. A bare number is read as seconds. 7d is the default. A
@@ -141,9 +147,7 @@ module ze-storage-conf {
                     }
 
                     leaf time {
-                        type string {
-                            pattern '(([01][0-9])|(2[0-3])):[0-5][0-9]';
-                        }
+                        type self-test-time;
                         default "03:00";
                         description "Ze starts the test at the first poll at or after this time on the named
                             day. The clock is the local time of the appliance. 03:00 is the default. Ze

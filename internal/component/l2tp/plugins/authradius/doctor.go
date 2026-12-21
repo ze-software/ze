@@ -67,7 +67,7 @@ func checkRADIUSServers(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagno
 		}
 		srv := radius.Server{
 			Address:   net.JoinHostPort(address, doctorValueOrDefault(s.Value, "port", "1812")),
-			SharedKey: []byte(doctorValueOrDefault(s.Value, "shared-key", "")),
+			SharedKey: []byte(doctorValueOrDefault(s.Value, "key", "")),
 
 			AllowUnsignedResponse: !require,
 			ConfigPath:            "l2tp auth radius server " + s.Key,

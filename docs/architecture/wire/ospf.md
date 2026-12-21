@@ -198,7 +198,7 @@ families configure Segment Routing, the shared configuration is the IPv4 block, 
 supplies the SRGB that both families advertise and none of the IPv6 prefixes. An IPv6
 Prefix-SID whose index does not fit that SRGB, or is the index of an IPv4 Prefix-SID, is
 refused at verify. A block with
-`enable false` supplies nothing.
+`enabled false` supplies nothing.
 <!-- source: internal/plugins/ospf/sr_config.go -- sharedSRConfig, validateSharedSRGB -->
 <!-- source: internal/plugins/ospf/sr_install.go -- installRoutes, ownLabels, srOwnPrefixSIDs -->
 <!-- source: internal/plugins/ospf/sr_fib.go -- programOwnPop, programSwap, programPop, installAdjSID -->

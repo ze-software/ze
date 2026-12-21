@@ -58,55 +58,9 @@ module ze-radius-conf {
                         "Server IPv4 address.";
                 }
 
-                leaf port {
-                    type uint16 {
-                        range "1..65535";
-                    }
-                    default 1812;
-                    description "1812 is the port officially assigned to RADIUS.
-                                 RFC 2865 Section 3 states that 'Exactly one RADIUS
-                                 packet is encapsulated in the UDP Data field, where
-                                 the UDP Destination Port field indicates 1812
-                                 (decimal).' The range is 1 to 65535. Ze joins this
-                                 port to the server address and resolves the pair as
-                                 udp4. This block sends Access-Requests only, so it
-                                 addresses the authentication port, and no
-                                 accounting port is configured here.";
-                    ze:help
-                        "UDP authentication port (default 1812)";
-                }
+                uses zt:radius-auth-port;
 
-                leaf key {
-                    type string {
-                        length "1..max";
-                    }
-                    ze:sensitive;
-                    description
-                        "RFC 2865 Section 3 states that the secret MUST NOT
-                         be empty (length 0). An empty secret lets an
-                         attacker forge packets.";
-                    ze:help
-                        "RADIUS shared secret (RFC 2865).";
-                }
-
-                leaf require-message-authenticator {
-                    type boolean;
-                    default true;
-                    description
-                        "When true, Ze silently discards an Access-Accept,
-                         Access-Reject, Access-Challenge or Protocol-Error
-                         from this server that carries no
-                         Message-Authenticator. This closes BlastRADIUS
-                         (CVE-2024-3596), where an attacker forges an
-                         Access-Accept from an Access-Reject.
-                         draft-ietf-radext-deprecating-radius Section 4.1
-                         asks for this per-server flag. Set it false only for
-                         a server that predates 2024 and cannot sign its
-                         answers. Ze signs every Access-Request whatever this
-                         leaf says.";
-                    ze:help
-                        "Discard answers without Message-Authenticator (default true)";
-                }
+                uses zt:radius-authentication;
             }
 
             leaf timeout {

@@ -63,8 +63,8 @@ bfd {
 	enabled true
 	profile p {
 		detect-multiplier 3
-		desired-min-tx-us 300000
-		required-min-rx-us 300000
+		desired-min-tx 300000
+		required-min-rx 300000
 	}
 
 	single-hop-session 127.0.0.1 {
@@ -121,8 +121,8 @@ bfd {
 	enabled true
 	profile p {
 		detect-multiplier 5
-		desired-min-tx-us 100000
-		required-min-rx-us 100000
+		desired-min-tx 100000
+		required-min-rx 100000
 	}
 
 	single-hop-session 127.0.0.1 {

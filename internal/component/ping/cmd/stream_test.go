@@ -47,8 +47,9 @@ const (
 func testPID() uint16 { return uint16(os.Getpid() & 0xffff) }
 
 type writeRec struct {
-	seq uint16
-	at  time.Time
+	dest net.Addr
+	seq  uint16
+	at   time.Time
 }
 
 type injectedPkt struct {
@@ -129,7 +130,7 @@ func (fc *fakePingConn) setWriteErr(err error) {
 	fc.mu.Unlock()
 }
 
-func (fc *fakePingConn) WriteTo(p []byte, _ net.Addr) (int, error) {
+func (fc *fakePingConn) WriteTo(p []byte, dest net.Addr) (int, error) {
 	fc.mu.Lock()
 	werr := fc.writeErr
 	fc.mu.Unlock()
@@ -138,7 +139,7 @@ func (fc *fakePingConn) WriteTo(p []byte, _ net.Addr) (int, error) {
 	}
 	seq := binary.BigEndian.Uint16(p[6:8])
 	select {
-	case fc.wrote <- writeRec{seq: seq, at: fc.clk.Now()}:
+	case fc.wrote <- writeRec{dest: dest, seq: seq, at: fc.clk.Now()}:
 	case <-fc.closed:
 	}
 	return len(p), nil
@@ -677,5 +678,27 @@ func waitGoroutines(t *testing.T, base int) {
 		default:
 			time.Sleep(time.Millisecond)
 		}
+	}
+}
+
+// VALIDATES: the socket sees the requested scope and the reply matches it.
+// PREVENTS: dropping the zone while converting an IPv6 destination to bytes.
+func TestStreamPingScopedTarget(t *testing.T) {
+	dest := netip.MustParseAddr("fe80::1%eth0")
+	echo, reply := probe.EchoTypes(dest)
+	fc, out, cancel := startSessionOn(sim.NewFakeClock(testEpoch), dest, echo, reply, time.Second, time.Second, 1)
+	defer cancel()
+	sent := <-fc.wrote
+	if got := sent.dest.String(); got != dest.String() {
+		t.Fatalf("sent to %s, want %s", got, dest)
+	}
+	fc.inject(reply, testPID(), sent.seq, sent.dest)
+	select {
+	case row := <-out:
+		if row["status"] != "ok" {
+			t.Fatalf("scoped reply: %v", row)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("scoped reply did not reach the stream")
 	}
 }

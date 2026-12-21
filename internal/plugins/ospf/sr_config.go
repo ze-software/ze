@@ -24,7 +24,7 @@ func parseSegmentRouting(m map[string]any) (sr.SRConfig, bool, error) {
 	if len(m) == 0 {
 		return sr.SRConfig{}, false, nil
 	}
-	cfg := sr.SRConfig{Enabled: configBool(m["enable"], false)}
+	cfg := sr.SRConfig{Enabled: configBool(m["enabled"], false)}
 	if g, ok := m["srgb"].(map[string]any); ok {
 		if r, ok := parseLabelRange(g); ok {
 			cfg.SRGB = append(cfg.SRGB, r)

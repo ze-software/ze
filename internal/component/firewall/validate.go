@@ -731,7 +731,7 @@ func validateAction(tbl *Table, ch *Chain, term *Term, a Action, chains map[stri
 		}
 	case SetTCPMSS:
 		if tbl.Family != FamilyIP && tbl.Family != FamilyIP6 && tbl.Family != FamilyInet {
-			return fmt.Errorf("table %q chain %q term %q: tcp-mss-set requires family ip, ip6, or inet (got %s)",
+			return fmt.Errorf("table %q chain %q term %q: tcp-mss requires family ip, ip6, or inet (got %s)",
 				tbl.OperatorName(), ch.Name, term.Name, tbl.Family)
 		}
 	case ClampTCPMSSToPMTU:
@@ -999,7 +999,7 @@ func validateClampTCPMSSToPMTU(tbl *Table, ch *Chain, term *Term) error {
 	}
 	for _, other := range term.Actions {
 		if _, ok := other.(SetTCPMSS); ok {
-			return fmt.Errorf("table %q chain %q term %q: tcp-mss-set and tcp-mss-clamp-to-pmtu cannot be combined in one term; keep one of them",
+			return fmt.Errorf("table %q chain %q term %q: tcp-mss and tcp-mss-clamp-to-pmtu cannot be combined in one term; keep one of them",
 				tbl.OperatorName(), ch.Name, term.Name)
 		}
 	}

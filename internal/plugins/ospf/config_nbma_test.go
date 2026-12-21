@@ -8,7 +8,7 @@ package ospf
 import (
 	"errors"
 	"net/netip"
-	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -129,54 +129,41 @@ func TestOSPFNBMARequiresNeighbor(t *testing.T) {
 	}
 }
 
-// TestOSPFNetworkTypeV4V6Isolation: both family leaves gain nbma + point-to-multipoint,
-// and the v4-only loopback stays per leaf. The YANG enums are the authoritative
-// per-family gate (AC-17, R-9, A-12).
+// VALIDATES: the resolved interface model keeps the OSPFv2 and OSPFv3 network
+// types and NBMA list keys distinct after the common groupings expand.
+// PREVENTS: offering loopback in an OSPFv3 family or losing NBMA in either version.
 func TestOSPFNetworkTypeV4V6Isolation(t *testing.T) {
-	src, err := os.ReadFile("yang/ze-ospf-conf.yang")
-	if err != nil {
-		t.Fatalf("read yang: %v", err)
-	}
-	yangText := string(src)
-	// The two interface leaf blocks are isolated by their container description marker up
-	// to the first `leaf passive` (which follows the network-type enum, poll-interval, and
-	// nbma-neighbor list in each block). This is independent of the order the two family
-	// blocks appear in the module. Each enum opens a ze:help block, so the needle is
-	// the enum name followed by its opening brace.
-	ipv4 := yangSection(yangText, "OSPF-enabled interfaces.", "leaf passive")
-	ipv6 := yangSection(yangText, "OSPFv3-enabled interfaces", "leaf passive")
-	if ipv4 == "" || ipv6 == "" {
-		t.Fatalf("could not isolate the two interface sections")
-	}
-	for _, v := range []string{"enum nbma {", "enum point-to-multipoint {"} {
-		if !strings.Contains(ipv4, v) {
-			t.Errorf("IPv4 interface leaf missing %q", v)
+	loader := loadOSPFModel(t)
+	for _, family := range []string{"", "ipv6", "ipv6-unicast", "ipv6-multicast", "ipv4-unicast", "ipv4-multicast"} {
+		path := []string{"ospf"}
+		key := "address"
+		if family != "" {
+			path = append(path, "address-family", family)
+			key = "router-id"
 		}
-		if !strings.Contains(ipv6, v) {
-			t.Errorf("IPv6 interface leaf missing %q", v)
+		path = append(path, "interfaces", "interface")
+		networks := modelEnum(t, loader, append(slices.Clone(path), "network-type"))
+		for _, network := range []string{"nbma", "point-to-multipoint"} {
+			if !slices.Contains(networks, network) {
+				t.Errorf("%v network-type is missing %q", path, network)
+			}
+		}
+		if got := slices.Contains(networks, "loopback"); got != (family == "") {
+			t.Errorf("%v offers loopback = %t, want loopback only on OSPFv2", path, got)
+		}
+		iface := loader.ModuleRoot(ospfModule)
+		for _, name := range path {
+			iface = iface.Child(name)
+		}
+		neighbors := iface.Child("nbma-neighbor").Node()
+		if !neighbors.IsList() {
+			t.Fatalf("%v has no nbma-neighbor list", path)
+		}
+		if neighbors.List == nil {
+			t.Fatalf("%v nbma-neighbor has no key", path)
+		}
+		if neighbors.List.Key != key {
+			t.Errorf("%v nbma-neighbor key = %q, want %q", path, neighbors.List.Key, key)
 		}
 	}
-	if !strings.Contains(ipv4, "enum loopback {") {
-		t.Errorf("IPv4 interface leaf lost enum loopback")
-	}
-	if strings.Contains(ipv6, "enum loopback {") {
-		t.Errorf("IPv6 interface leaf gained enum loopback (must stay IPv4-only)")
-	}
-	if !strings.Contains(ipv4, "list nbma-neighbor") || !strings.Contains(ipv6, "list nbma-neighbor") {
-		t.Errorf("nbma-neighbor list missing from a family leaf")
-	}
-}
-
-// yangSection returns the substring of text from the first occurrence of start up to
-// the first occurrence of end after it (or to the end when end is "").
-func yangSection(text, start, end string) string {
-	_, after, ok := strings.Cut(text, start)
-	if !ok {
-		return ""
-	}
-	if end == "" {
-		return after
-	}
-	section, _, _ := strings.Cut(after, end)
-	return section
 }

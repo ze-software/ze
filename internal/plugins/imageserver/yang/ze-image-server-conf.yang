@@ -5,6 +5,7 @@ module ze-image-server-conf {
     import ze-policy-conf { prefix policy; }
     import ze-service-conf { prefix svc; }
     import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
 
     description "Image server configuration for Ze provisioning";
 
@@ -52,9 +53,7 @@ module ze-image-server-conf {
             }
 
             leaf listen-port {
-                type uint16 {
-                    range "1..65535";
-                }
+                type zt:port;
                 default 80;
                 description "The default is 80 and the range is 1 to 65535. Ze binds this port
                              on the IPv4 address of each listen-interface. With no interface

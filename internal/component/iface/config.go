@@ -1269,7 +1269,7 @@ func parseUnits(m map[string]any, parentCoS, ifacePath string) ([]unitEntry, err
 			}
 
 			if mplsMap, ok := um["mpls"].(map[string]any); ok {
-				if v, ok := mplsMap["enable"].(string); ok {
+				if v, ok := mplsMap["enabled"].(string); ok {
 					b := v == yangTrue
 					u.MPLSEnable = &b
 				}

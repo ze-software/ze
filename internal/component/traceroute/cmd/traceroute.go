@@ -143,7 +143,7 @@ func parseTracerouteArgs(args []string) (tracerouteArgs, error) {
 	for i := 0; i < len(args); i++ {
 		var err error
 		switch args[i] {
-		case leafDest:
+		case probe.Destination:
 			if i+1 >= len(args) {
 				return req, errTracerouteMissingTarget
 			}
@@ -189,24 +189,21 @@ func parseTracerouteArgs(args []string) (tracerouteArgs, error) {
 }
 
 // Leaf names of the traceroute commands, as ze-traceroute-cmd.yang declares
-// them. The target leaf is dest on `show traceroute` and `show probe-round`,
-// and destination on `monitor traceroute`; either is also typed bare.
+// them. Each command also accepts a bare destination.
 const (
-	leafDest               = "dest"
-	leafMonitorDestination = "destination"
-	leafMaxHops            = "max-hops"
-	leafProbes             = "probes"
+	leafMaxHops = "max-hops"
+	leafProbes  = "probes"
 )
 
 // monitorTracerouteArgsOf reads `monitor traceroute <destination>
 // [max-hops <n>] [timeout <dur>]` for the routes that stream rounds.
 func monitorTracerouteArgsOf(validated command.ValidatedArgs) (probeRoundArgs, error) {
-	return roundArgsOf(validated, leafMonitorDestination, defaultTracerouteMaxHops)
+	return roundArgsOf(validated, defaultTracerouteMaxHops)
 }
 
 // tracerouteTargetOf resolves a traceroute target in either address family.
 func tracerouteTargetOf(value string) (netip.Addr, error) {
-	if err := validateResolveTarget(value); err != nil {
+	if err := probe.ValidateTarget(value); err != nil {
 		return netip.Addr{}, fmt.Errorf("traceroute: invalid target %q: %w", value, err)
 	}
 	addr, err := probe.ResolveTarget(value, probe.FamilyAny)
@@ -508,7 +505,7 @@ func doTracerouteCtx(ctx context.Context, dest netip.Addr, maxHops int, timeout 
 	echoID := conn.Identifier()
 	rb := make([]byte, 1500)
 	hops := make([]map[string]any, 0, maxHops)
-	dst := &net.IPAddr{IP: dest.AsSlice()}
+	dst := probe.SocketAddress(dest)
 
 	for ttl := 1; ttl <= maxHops; ttl++ {
 		if setErr := conn.setTTL(ttl); setErr != nil {

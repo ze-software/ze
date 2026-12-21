@@ -61,41 +61,41 @@ Every piped command lists its accepted operators by availability qualifier (`alw
 
 | Command | Mode | Description |
 |---------|------|-------------|
-| `clear bgp healthcheck` | daemon | Reset a healthcheck probe to INIT. |
-| `clear bgp rib advertised` | daemon | Withdraw every route advertised to a peer. |
-| `clear bgp rib in` | daemon | Remove all routes received from a peer. |
-| `clear bgp rib out` | daemon | Re-advertise all routes to a peer. |
-| `clear bgp rib out-excluding-owner` | daemon | Replay while excluding one original destination owner. |
-| `clear container layer name` | daemon | Empty the named container's writable layer. |
-| `clear cymru cache address` | daemon | Remove the cached Cymru origin of one IP address. |
+| `clear bgp healthcheck <name>` | daemon | Reset a healthcheck probe to INIT. |
+| `clear bgp rib advertised <selector>` | daemon | Withdraw every route advertised to a peer. |
+| `clear bgp rib in <selector>` | daemon | Remove all routes received from a peer. |
+| `clear bgp rib out <selector>` | daemon | Re-advertise all routes to a peer. |
+| `clear bgp rib out-excluding-owner owner <owner>` | daemon | Replay while excluding one original destination owner. |
+| `clear container layer name <name>` | daemon | Empty the named container's writable layer. |
+| `clear cymru cache address <ip-address>` | daemon | Remove the cached Cymru origin of one IP address. |
 | `clear cymru cache all` | daemon | Remove every cached Cymru answer. |
 | `clear debug` | daemon, offline | Clear the default debug profile. |
 | `clear dns cache all` | daemon | Flush all DNS cache entries and reset all DNS cache counters. |
-| `clear dns cache record` | daemon | Evict DNS cache entries for one record name, or one name and type when a type is provided. |
+| `clear dns cache record <hostname>` | daemon | Evict DNS cache entries for one record name, or one name and type when a type is provided. |
 | `clear dns cache stats` | daemon | Reset DNS cache hit, miss, eviction, and expiry counters without removing cached entries. |
 | `clear dns resolver cache all` | daemon | Empty every LAN DNS resolver cache. |
 | `clear interface counters all` | daemon | Zero the Rx/Tx counters for every managed interface. |
-| `clear interface name counters` | daemon | Zero the Rx/Tx counters for one interface. |
-| `clear irr as-set` | daemon | Remove the stored IRR dataset of an AS-SET. |
-| `clear irr asn` | daemon | Remove the stored IRR dataset of an AS number. |
+| `clear interface name <name> counters` | daemon | Zero the Rx/Tx counters for one interface. |
+| `clear irr as-set <as-set>` | daemon | Remove the stored IRR dataset of an AS-SET. |
+| `clear irr asn <asn>` | daemon | Remove the stored IRR dataset of an AS number. |
 | `clear irr cache all` | daemon | Remove every cached IRR answer. |
-| `clear irr cache as-set` | daemon | Remove the cached IRR answers of one AS-SET. |
+| `clear irr cache as-set <as-set>` | daemon | Remove the cached IRR answers of one AS-SET. |
 | `clear isis adjacency all` | daemon | Tear down every IS-IS adjacency so neighbors re-form. |
 | `clear isis counters` | daemon | Reset IS-IS observational counters and the SPF log. |
-| `clear l2tp session address` | daemon | Disconnect the subscriber session holding one IPv4 address. |
+| `clear l2tp session address <assigned-address>` | daemon | Disconnect the subscriber session holding one IPv4 address. |
 | `clear l2tp session all` | daemon | Disconnect every L2TP session on this box. |
-| `clear l2tp session id` | daemon | Disconnect one subscriber session. |
-| `clear l2tp session user` | daemon | Disconnect the subscriber session of one user name. |
+| `clear l2tp session id <session-id>` | daemon | Disconnect one subscriber session. |
+| `clear l2tp session user <username>` | daemon | Disconnect the subscriber session of one user name. |
 | `clear l2tp tunnel all` | daemon | Tear down every L2TP tunnel on this box. |
-| `clear l2tp tunnel id` | daemon | Gracefully tear down one L2TP tunnel. |
+| `clear l2tp tunnel id <tunnel-id>` | daemon | Gracefully tear down one L2TP tunnel. |
 | `clear ospf counters` | daemon | Reset the OSPF SPF-run history. |
 | `clear ospf neighbor all` | daemon | Tear down every OSPF adjacency so neighbors re-form. |
 | `clear ospf process all` | daemon | Full OSPF reset: tear down every adjacency and re-run SPF. |
 | `clear peeringdb cache all` | daemon | Remove every cached PeeringDB answer. |
-| `clear peeringdb cache asn` | daemon | Remove the cached PeeringDB answers of one AS number. |
-| `clear policy address-group` | daemon | Clear stored members of a sourced policy address group. |
+| `clear peeringdb cache asn <as-number>` | daemon | Remove the cached PeeringDB answers of one AS number. |
+| `clear policy address-group <name>` | daemon | Clear stored members of a sourced policy address group. |
 | `clear vpn ipsec sa all` | daemon | Tear down every IKE Security Association. |
-| `clear vpn ipsec sa peer` | daemon | Tear down one peer's IKE Security Associations. |
+| `clear vpn ipsec sa peer <name>` | daemon | Tear down one peer's IKE Security Associations. |
 | `clear vrrp statistics all` | daemon | Reset every VRRP virtual router's counters to zero. |
 
 ### `clear bgp healthcheck`
@@ -151,7 +151,7 @@ Usage: `clear bgp rib in <selector>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | \* for every peer, or an address, a peer name or an AS pattern | The value is an IP address, a peer name, an AS pattern such as as65001, a glob, a comma-separated list of those, or \* for every peer. The Adj-RIB-In of each peer it matches is wiped. |
+| `selector` | `string` | yes |  | \* for every peer, or an address, a peer name or an AS pattern | Give an address, a peer name, an AS pattern such as as65001, a glob, a comma-separated list of these, or \* for every peer. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -171,8 +171,8 @@ Usage: `clear bgp rib out <selector> [family <family>]`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `selector` | `string` | yes |  | \* for every peer, or an address, a peer name or an AS pattern | The value is an IP address, a peer name, an AS pattern such as as65001, a glob, a comma-separated list of those, or \* for every peer. The Adj-RIB-Out of each peer it matches is replayed. |
-| `family` | `string` |  |  | Address family to replay, such as ipv4/unicast | An address family such as ipv4/unicast, typed after its keyword as family ipv4/unicast; a bare family after the selector is refused. Absent, every family the session negotiated is replayed. |
+| `selector` | `string` | yes |  | \* for every peer, or an address, a peer name or an AS pattern | Give an address, a peer name, an AS pattern such as as65001, a glob, a comma-separated list of these, or \* for every peer. |
+| `family` | `string` |  |  | Address family to replay, such as ipv4/unicast | Write the family after its keyword, as family ipv4/unicast. Omit it to replay every family the session negotiated. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -191,8 +191,8 @@ Answer shape: `map`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `owner` | `uint` | yes |  | Original destination owner to exclude | The configured Peer owner whose original destination is left out of the replay, typed after its keyword as owner 12. It narrows the replay and grants no send permission. |
-| `family` | `string` |  |  | Address family to replay, such as ipv4/unicast | An address family such as ipv4/unicast, typed after its keyword. Absent, every family the session negotiated is replayed. |
+| `owner` | `uint` | yes |  | Original destination owner to exclude | Original configured Peer owner excluded from replay. |
+| `family` | `string` |  |  | Address family to replay, such as ipv4/unicast | Write the family after its keyword, as family ipv4/unicast. Omit it to replay every family the session negotiated. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -296,13 +296,13 @@ Add type \<record-type\> after the name to evict one type, and
 give no other tail. An unknown type is reported inside the answer rather than as an error.
 
 Mode: daemon | Wire: `ze-resolve:clear-dns-cache-record`
-Usage: `clear dns cache record <name> [type <A|AAAA|MX|NS|TXT|CNAME|PTR>]`
+Usage: `clear dns cache record <hostname> [type <A|AAAA|MX|NS|TXT|CNAME|PTR>]`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Record name to evict. | The cache key, compared as an exact string. Alone, it evicts every type cached under the name and the answer counts the entries removed. |
+| `hostname` | `string` | yes |  | Hostname to look up. | A DNS name of 1 to 253 characters, which the router's own resolver queries. The first word after the command is the name, and a call with no name is refused with a usage line. |
 | `type` | `enum` |  | `A`, `AAAA`, `MX`, `NS`, `TXT`, `CNAME`, `PTR` | Optional DNS record type to evict for the named record. | Written after the type keyword, it evicts that one type and leaves the other types of the name in place. The answer reports found true or false. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -366,7 +366,7 @@ Usage: `clear irr as-set <as-set>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `as-set` | `string` | yes |  | AS-SET name. | The RPSL set name the update stored, for example AS-EXAMPLE. |
+| `as-set` | `string` | yes |  | IRR AS-SET name. | Use an AS-SET name such as AS-EXAMPLE or a qualified name such as AS64500:AS-EXAMPLE. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -407,13 +407,13 @@ the other entries, at every owner. The answer reports found true when any owner 
 removed, and the owners rows.
 
 Mode: daemon | Wire: `ze-resolve:clear-irr-cache-as-set`
-Usage: `clear irr cache as-set <name>`
+Usage: `clear irr cache as-set <as-set>`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | AS-SET name to clear. | The AS-SET name, compared as an exact string: give it as it was looked up, for example AS-EXAMPLE. A name with a control character is refused. |
+| `as-set` | `string` | yes |  | IRR AS-SET name. | Use an AS-SET name such as AS-EXAMPLE or a qualified name such as AS64500:AS-EXAMPLE. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -479,19 +479,19 @@ resolves to its original bound endpoint. Unknown names and ambiguous selections
 are refused. Quote reasons that contain another keyword.
 
 Mode: daemon | Wire: `ze-l2tp:session-teardown`
-Usage: `clear l2tp session id <session-id> [actor <actor>] [cause <cause>] [expected-id <expected-id>] [listener <listener>] [reason <reason>] [tunnel-id <tunnel-id>]`
+Usage: `clear l2tp session id <session-id> [tunnel-id <tunnel-id>] [listener <listener>] [expected-id <expected-id>] [actor <actor>] [cause <cause>] [reason <reason>]`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `session-id` | `string` | yes |  | Local session ID (1..65535). | The ID Ze assigned to the session. Zero is refused because RFC 2661 reserves it. |
+| `tunnel-id` | `string` |  |  | Original local tunnel ID. | Restrict selection to the local tunnel carrying the original session. A session ID shared by several tunnels requires this qualifier. |
+| `listener` | `string` |  |  | Configured listener name or bound IP:port. | Configured listener name or bound IP:port from the listener inventory. Equal session and tunnel IDs on different listeners require this qualifier. |
+| `expected-id` | `string` |  |  | Require the displayed immutable session reference. | Require the displayed immutable original reference. An ended original refuses instead of selecting a replacement with the same numeric IDs. |
 | `actor` | `string` |  |  | Audit actor label for this disconnect request. | The actor label recorded with the disconnect request. Authorization continues to use the authenticated caller. |
 | `cause` | `uint` |  |  | RADIUS Disconnect-Cause audit value. | The RADIUS Disconnect-Cause audit value. |
-| `expected-id` | `string` |  |  | Require the displayed immutable session reference. | Require the displayed immutable original reference. An ended original refuses instead of selecting a replacement with the same numeric IDs. |
-| `listener` | `string` |  |  | Configured listener name or bound IP:port. | Configured listener name or bound IP:port from the listener inventory. Equal session and tunnel IDs on different listeners require this qualifier. |
 | `reason` | `string` |  |  | Audit reason for clearing this session. | The free-text disconnect reason. The handler reads it up to the next audit keyword, so quote text that contains one. |
-| `tunnel-id` | `string` |  |  | Original local tunnel ID. | Restrict selection to the local tunnel carrying the original session. A session ID shared by several tunnels requires this qualifier. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -660,18 +660,18 @@ Usage: `clear vrrp statistics all`
 
 | Command | Mode | Description |
 |---------|------|-------------|
-| `create agent skill` | daemon, offline | Install the ze skill for the operator's agent harnesses. |
-| `create bgp peer` | daemon | Add a peer to the running daemon. |
-| `create container image reference` | daemon | Fetch the named image into the store. |
-| `create interface bridge name` | daemon | Create a Linux bridge for L2 forwarding. |
-| `create interface bridge name address` | daemon | Add an IP address to the bridge. |
-| `create interface bridge name unit` | daemon | Add a VLAN sub-interface to the bridge. |
-| `create interface dummy name` | daemon | Create a dummy (loopback-style) interface. |
-| `create interface dummy name address` | daemon | Add an IP address to the dummy. |
-| `create interface dummy name unit` | daemon | Add a VLAN sub-interface to the dummy. |
-| `create interface name address` | daemon | Add an IP address to an interface. |
-| `create interface name unit` | daemon | Add a VLAN sub-interface (802.1Q tagged). |
-| `create interface veth name` | daemon | Create a veth pair (two linked virtual Ethernet interfaces). |
+| `create agent <claude\|codex\|opencode\|pi> skill` | daemon, offline | Install the ze skill for the operator's agent harnesses. |
+| `create bgp peer <selector> <asn>` | daemon | Add a peer to the running daemon. |
+| `create container image reference <reference>` | daemon | Fetch the named image into the store. |
+| `create interface bridge name <name>` | daemon | Create a Linux bridge for L2 forwarding. |
+| `create interface bridge name <name> address <prefix>` | daemon | Add an IP address to the bridge. |
+| `create interface bridge name <name> unit <vid>` | daemon | Add a VLAN sub-interface to the bridge. |
+| `create interface dummy name <name>` | daemon | Create a dummy (loopback-style) interface. |
+| `create interface dummy name <name> address <prefix>` | daemon | Add an IP address to the dummy. |
+| `create interface dummy name <name> unit <vid>` | daemon | Add a VLAN sub-interface to the dummy. |
+| `create interface name <name> address <prefix>` | daemon | Add an IP address to an interface. |
+| `create interface name <name> unit <vid>` | daemon | Add a VLAN sub-interface (802.1Q tagged). |
+| `create interface veth name <name> <peer>` | daemon | Create a veth pair (two linked virtual Ethernet interfaces). |
 
 ### `create agent skill`
 
@@ -763,7 +763,7 @@ Usage: `create interface bridge name <name>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name | The name of the bridge to create. A name that holds an interface of another type is refused, and the error names both types. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -784,8 +784,8 @@ Usage: `create interface bridge name <name> address <prefix>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name | The bridge that receives the address. The dispatcher creates it first when it is absent. |
-| `prefix` | `union` | yes |  | Address in CIDR form | An IPv4 or IPv6 address with its prefix length, for example 10.0.0.1/32. Ze passes the string to the kernel backend. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
+| `prefix` | `union` | yes |  | Interface address in CIDR form. | Supply the interface address and prefix length, for example 10.0.0.1/24. Use the same value to remove it. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -804,8 +804,8 @@ Usage: `create interface bridge name <name> unit <vid>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Parent interface name | The bridge the unit hangs off. The dispatcher creates it first when it is absent. |
-| `vid` | `uint` | yes |  | VLAN ID | The 802.1Q tag of the unit. The new device is named \<name\>.\<vid\>, and a tag outside 1 to 4094 is refused before the backend is called. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
+| `vid` | `uint` | yes |  | VLAN ID. | The 802.1Q tag identifies the unit named \<name\>.\<vid\>. The valid range is 1 to 4094. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -823,7 +823,7 @@ Usage: `create interface dummy name <name>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name | The name of the dummy to create. A name that holds an interface of another type is refused, and the error names both types. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -844,8 +844,8 @@ Usage: `create interface dummy name <name> address <prefix>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name | The dummy that receives the address. The dispatcher creates it first when it is absent. |
-| `prefix` | `union` | yes |  | Address in CIDR form | An IPv4 or IPv6 address with its prefix length, for example 10.0.0.1/32. Ze passes the string to the kernel backend. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
+| `prefix` | `union` | yes |  | Interface address in CIDR form. | Supply the interface address and prefix length, for example 10.0.0.1/24. Use the same value to remove it. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -864,8 +864,8 @@ Usage: `create interface dummy name <name> unit <vid>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Parent interface name | The dummy the unit hangs off. The dispatcher creates it first when it is absent. |
-| `vid` | `uint` | yes |  | VLAN ID | The 802.1Q tag of the unit. The new device is named \<name\>.\<vid\>, and a tag outside 1 to 4094 is refused before the backend is called. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
+| `vid` | `uint` | yes |  | VLAN ID. | The 802.1Q tag identifies the unit named \<name\>.\<vid\>. The valid range is 1 to 4094. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -880,8 +880,8 @@ Usage: `create interface name <name> address <prefix>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name | The interface that receives the unit or the address. These forms create no parent interface, so the name must be present in the kernel before the command runs. |
-| `prefix` | `union` | yes |  | Address in CIDR form | An IPv4 or IPv6 address with its prefix length, for example 10.0.0.1/24. Ze passes the string to the kernel backend. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
+| `prefix` | `union` | yes |  | Interface address in CIDR form. | Supply the interface address and prefix length, for example 10.0.0.1/24. Use the same value to remove it. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -896,8 +896,8 @@ Usage: `create interface name <name> unit <vid>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name | The interface that receives the unit or the address. These forms create no parent interface, so the name must be present in the kernel before the command runs. |
-| `vid` | `uint` | yes |  | VLAN ID | The 802.1Q tag of the unit. The new device is named \<name\>.\<vid\>, and a tag outside 1 to 4094 is refused before the backend is called. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
+| `vid` | `uint` | yes |  | VLAN ID. | The 802.1Q tag identifies the unit named \<name\>.\<vid\>. The valid range is 1 to 4094. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -915,7 +915,7 @@ Usage: `create interface veth name <name> <peer>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name | The name of the first end of the pair. A pair already present under that name is reported, and nothing changes. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
 | `peer` | `string` | yes |  | Peer interface name | The name of the second end. Both ends appear in the kernel after the one command. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -924,8 +924,8 @@ Usage: `create interface veth name <name> <peer>`
 
 | Command | Mode | Description |
 |---------|------|-------------|
-| `debug ip ospf inject opaque` | daemon | Inject a crafted IPv4 opaque LSA into the local LSDB (RFC 5250). |
-| `debug ipv6 ospf inject lsa` | daemon | Inject a crafted OSPFv3 LSA into the local LSDB (RFC 5340). |
+| `debug ip ospf inject opaque scope <link\|area\|as> id <opaque-id>` | daemon | Inject a crafted IPv4 opaque LSA into the local LSDB (RFC 5250). |
+| `debug ipv6 ospf inject lsa type <ls-type> id <link-state-id>` | daemon | Inject a crafted OSPFv3 LSA into the local LSDB (RFC 5340). |
 | `debug ospf inject disable` | daemon | Disable OSPF debug LSA injection. |
 | `debug ospf inject enable` | daemon | Enable OSPF debug LSA injection (shared across both address families). |
 
@@ -980,19 +980,19 @@ Usage: `debug ospf inject enable`
 
 | Command | Mode | Description |
 |---------|------|-------------|
-| `delete agent skill` | daemon, offline | Remove the ze skill from the operator's agent harnesses. |
-| `delete bgp peer` | daemon | Remove a peer from the running config. |
-| `delete config artifact` | daemon | Remove one private artifact workspace. |
+| `delete agent <claude\|codex\|opencode\|pi\|all> skill` | daemon, offline | Remove the ze skill from the operator's agent harnesses. |
+| `delete bgp peer <selector>` | daemon | Remove a peer from the running config. |
+| `delete config artifact <artifact>` | daemon | Remove one private artifact workspace. |
 | `delete container image all` | daemon | Delete every stored image no configured container holds. |
-| `delete container image digest` | daemon | Delete the stored image a digest names. |
-| `delete container session id` | daemon | Close the shell session with the given id. |
-| `delete container volume name` | daemon | Delete a stored volume the configuration no longer declares. |
-| `delete data key` | daemon | Remove one runtime-state key from the daemon's store. |
-| `delete debug module` | daemon, offline | Disable debug for a subsystem, or remove one of its flags or scopes. |
-| `delete debug profile name` | daemon, offline | Delete a named debug profile. |
-| `delete interface name` | daemon | Delete an interface from the kernel. |
-| `delete interface name address` | daemon | Remove an IP address from an interface. |
-| `delete interface name unit` | daemon | Remove a VLAN sub-interface. |
+| `delete container image digest <digest>` | daemon | Delete the stored image a digest names. |
+| `delete container session id <id>` | daemon | Close the shell session with the given id. |
+| `delete container volume name <name> instance <instance>` | daemon | Delete a stored volume the configuration no longer declares. |
+| `delete data key <key>` | daemon | Remove one runtime-state key from the daemon's store. |
+| `delete debug module <module-name>` | daemon, offline | Disable debug for a subsystem, or remove one of its flags or scopes. |
+| `delete debug profile name <profile-name>` | daemon, offline | Delete a named debug profile. |
+| `delete interface name <name>` | daemon | Delete an interface from the kernel. |
+| `delete interface name <name> address <prefix>` | daemon | Remove an IP address from an interface. |
+| `delete interface name <name> unit <vid>` | daemon | Remove a VLAN sub-interface. |
 
 ### `delete agent skill`
 
@@ -1181,7 +1181,7 @@ Usage: `delete interface name <name>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name | The interface to delete. The unit and address forms below keep this interface and remove one unit or one address of it. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -1199,8 +1199,8 @@ Usage: `delete interface name <name> address <prefix>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name | The interface that holds the address. Its other addresses stay. |
-| `prefix` | `union` | yes |  | Address in CIDR form | An IPv4 or IPv6 address with its prefix length. Ze passes the string to the kernel backend, so it must match the string the add used. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
+| `prefix` | `union` | yes |  | Interface address in CIDR form. | Supply the interface address and prefix length, for example 10.0.0.1/24. Use the same value to remove it. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -1216,8 +1216,8 @@ Usage: `delete interface name <name> unit <vid>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Parent interface name | The parent interface. Ze joins it with the VLAN id into \<name\>.\<vid\> and deletes that device. |
-| `vid` | `uint` | yes |  | VLAN ID | The 802.1Q tag of the unit to remove. A tag outside 1 to 4094 is refused before the backend is called. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
+| `vid` | `uint` | yes |  | VLAN ID. | The 802.1Q tag identifies the unit named \<name\>.\<vid\>. The valid range is 1 to 4094. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -1290,9 +1290,9 @@ This command runs offline.
 | `monitor container log` | read-only | Stream live stdout and stderr rows from a container. |
 | `monitor event` | read-only | Stream live events as they happen. |
 | `monitor interface rate` | read-only | Stream per-second traffic rates for your interfaces. |
-| `monitor ping` | read-only, offline | Continuous ping with live loss and RTT statistics. |
+| `monitor ping <destination>` | read-only, offline | Continuous ping with live loss and RTT statistics. |
 | `monitor system netlink` | read-only | Watch kernel networking changes in real time. |
-| `monitor traceroute` | read-only, offline | Live mtr-style traceroute that updates continuously. |
+| `monitor traceroute <destination>` | read-only, offline | Live mtr-style traceroute that updates continuously. |
 | `monitor traffic stat` | read-only | Start streaming traffic monitor (per-second snapshots). |
 | `monitor vpn ipsec` | read-only | Watch IPsec SA events as they happen. |
 
@@ -1384,11 +1384,11 @@ Column orders: `seq`, `status`, `rtt-ms`, `target`, `next-hop-mtu`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `destination` | `string` | yes |  | Host or IP address to ping. | The value is the first bare word of the command, or follows the destination keyword. A host name is resolved in either address family, and the family of the answer selects ICMPv4 or ICMPv6. |
+| `destination` | `string` | yes |  | Host or IP address to probe. | The value is the first bare word of the command, or follows the destination keyword. Give a hostname or IP address. |
 | `interval` | `string` |  |  | Time between two echo requests. | The value is the time between two echo requests, in Go duration syntax, 100ms to 30s. Absent, the value is 1s. |
-| `timeout` | `string` |  |  | Time to wait for each reply. | The value is the time Ze waits for each reply, in Go duration syntax, 1s to 30s. Absent, the value is 5s. |
+| `timeout` | `string` |  |  | Timeout duration. | The value is the time Ze waits for each reply, in Go duration syntax, 1s to 30s. Absent, the value is 5s. |
 | `count` | `uint` |  |  | Number of echo requests before the stream stops. | Ze sends this many echo requests and stops. Absent, the stream runs until you stop it, and the one-shot answer of the API surfaces sends 5. |
-| `size` | `uint` |  |  | ICMP echo payload size in bytes. | Ze fills the payload to exactly this many bytes, with its marker copied into the front. Absent, Ze sends the small default payload. |
+| `size` | `uint` |  |  | ICMP echo payload size in bytes. | Set the number of bytes in each echo payload. The default is the engine's standard payload size. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -1423,7 +1423,7 @@ Column orders: `ttl`, `addr`, `rtt-ms`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `destination` | `string` | yes |  | Host or IP address to trace. | The value is the first bare word of the command, or follows the destination keyword. A host name is resolved in either address family, and the family of the answer selects ICMPv4 or ICMPv6. |
+| `destination` | `string` | yes |  | Host or IP address to probe. | The value is the first bare word of the command, or follows the destination keyword. Give a hostname or IP address. |
 | `max-hops` | `uint` |  |  | Maximum number of hops. | The value is the largest time-to-live the stream probes. Absent, the stream probes 30 hops, and the live view and the one-shot round of the API surfaces probe 16. |
 | `timeout` | `string` |  |  | Longest wait of each round, 1s to 30s. | The value is the longest time each round waits for its answers, in Go duration syntax, 1s to 30s. A hop that has not answered by then reads \*. A round ends sooner once every hop up to the target has answered. A streamed round lasts at least one second. Absent, the value is 1s. |
 
@@ -1462,8 +1462,8 @@ Column orders: `timestamp`, `type`, `peer-name`, `initiator-spi`, `responder-spi
 | Command | Mode | Description |
 |---------|------|-------------|
 | `plugin ack` | read-only | Choose sync or async event delivery. |
-| `plugin command complete` | read-only | List the completion candidates for a partial plugin command. |
-| `plugin command help` | read-only | Show one plugin command's summary, explanation, arguments, and source plugin. |
+| `plugin command complete <partial>` | read-only | List the completion candidates for a partial plugin command. |
+| `plugin command help <name>` | read-only | Show one plugin command's summary, explanation, arguments, and source plugin. |
 | `plugin encoding` | read-only | Choose json or text encoding for plugin events. |
 | `plugin format` | read-only | Choose how BGP message bytes appear in events. |
 | `plugin help` | read-only | List the subcommands the plugin verb accepts. |
@@ -1582,119 +1582,119 @@ Usage: `plugin session ready`
 | Command | Mode | Description |
 |---------|------|-------------|
 | `request ai chat` | daemon | Open the multi-turn interactive AI chat overlay. |
-| `request ai prompt` | daemon | Run a prompt against the SSH-forwarded AI assistant. |
+| `request ai prompt <text>` | daemon | Run a prompt against the SSH-forwarded AI assistant. |
 | `request as112 healthcheck` | daemon | Send one authoritative query and check the AS112 answer. |
-| `request bgp adj-rib-in accept-routes` | daemon | Install one pending route under a validation state. |
+| `request bgp adj-rib-in accept-routes <peer> <family> <prefix> <path-id> <state>` | daemon | Install one pending route under a validation state. |
 | `request bgp adj-rib-in batch-validate` | daemon | Apply a batch of validation decisions. |
 | `request bgp adj-rib-in disable-validation` | daemon | Remove RPKI gating without changing independent route authorization. |
 | `request bgp adj-rib-in enable-validation` | daemon | Turn the validation gate on. |
-| `request bgp adj-rib-in reject-routes` | daemon | Discard one pending route. |
-| `request bgp adj-rib-in replay peer` | daemon | Replay stored routes to one peer. |
-| `request bgp adj-rib-in revalidate` | daemon | List the installed routes of one prefix for revalidation. |
+| `request bgp adj-rib-in reject-routes <peer> <family> <prefix> <path-id>` | daemon | Discard one pending route. |
+| `request bgp adj-rib-in replay peer <peer>` | daemon | Replay stored routes to one peer. |
+| `request bgp adj-rib-in revalidate <family> <prefix>` | daemon | List the installed routes of one prefix for revalidation. |
 | `request bgp reset all` | daemon | Hard reset all BGP sessions. |
-| `request bgp reset external` | daemon | Hard reset external peers for one family. |
-| `request bgp reset peer-group hard` | daemon | Hard reset group members for one family. |
-| `request bgp reset peer-group soft both` | daemon | Refresh routes in both directions for group members. |
-| `request bgp reset peer-group soft in` | daemon | Ask group members to re-advertise to Ze. |
-| `request bgp reset peer-group soft out` | daemon | Re-advertise Ze routes to group members. |
-| `request bgp rib attach-community` | daemon | Attach a community to a peer's stale routes. |
-| `request bgp rib delete-with-community` | daemon | Delete a peer's stale routes that carry a community. |
-| `request bgp rib fastpath` | daemon | Switch or report the zero-copy forward-handle fast path. |
-| `request bgp rib inject` | daemon | Inject a synthetic route into the Adj-RIB-In. |
-| `request bgp rib mark-stale` | daemon | Mark a peer's routes stale. |
-| `request bgp rib purge-stale` | daemon | Purge a peer's stale routes. |
-| `request bgp rib release-routes` | daemon | Release a peer's retained routes. |
-| `request bgp rib retain-routes` | daemon | Retain the routes of a peer across its restart. |
-| `request bgp rib withdraw peer` | daemon | Withdraw a route from the Adj-RIB-In. |
-| `request bgp rib withdraw protocol` | daemon | Withdraw all routes of a peer under a protocol. |
-| `request bgp rib withdraw router` | daemon | Withdraw all routes of a router under a protocol. |
-| `request bgp rpki validate` | daemon | Validate a prefix and its origin AS against the ROA cache. |
-| `request bgp watchdog announce` | daemon | Announce the routes of a watchdog. |
-| `request bgp watchdog forget` | daemon | Withdraw and forget the routes an owner gave watchdogs. |
-| `request bgp watchdog give` | daemon | Give a route to a watchdog, sent now or held. |
-| `request bgp watchdog withdraw` | daemon | Withdraw the routes of a watchdog. |
-| `request cache expire` | daemon | Remove a cached message immediately. |
-| `request cache release` | daemon | Ack without forwarding (cache consumer) or undo retain (API). |
-| `request cache retain` | daemon | Prevent eviction of a cached message. |
+| `request bgp reset external <afi> <safi>` | daemon | Hard reset external peers for one family. |
+| `request bgp reset peer-group hard <group> <afi> <safi>` | daemon | Hard reset group members for one family. |
+| `request bgp reset peer-group soft both <group> <afi> <safi>` | daemon | Refresh routes in both directions for group members. |
+| `request bgp reset peer-group soft in <group> <afi> <safi>` | daemon | Ask group members to re-advertise to Ze. |
+| `request bgp reset peer-group soft out <group> <afi> <safi>` | daemon | Re-advertise Ze routes to group members. |
+| `request bgp rib attach-community <peer> <family> <community>` | daemon | Attach a community to a peer's stale routes. |
+| `request bgp rib delete-with-community <peer> <family> <community>` | daemon | Delete a peer's stale routes that carry a community. |
+| `request bgp rib fastpath <enable\|disable\|status>` | daemon | Switch or report the zero-copy forward-handle fast path. |
+| `request bgp rib inject <peer> <family> <prefix>` | daemon | Inject a synthetic route into the Adj-RIB-In. |
+| `request bgp rib mark-stale <peer> <restart-time>` | daemon | Mark a peer's routes stale. |
+| `request bgp rib purge-stale <peer>` | daemon | Purge a peer's stale routes. |
+| `request bgp rib release-routes <selector>` | daemon | Release a peer's retained routes. |
+| `request bgp rib retain-routes <selector>` | daemon | Retain the routes of a peer across its restart. |
+| `request bgp rib withdraw peer <peer> <family> <prefix>` | daemon | Withdraw a route from the Adj-RIB-In. |
+| `request bgp rib withdraw protocol <protocol> <peer-key>` | daemon | Withdraw all routes of a peer under a protocol. |
+| `request bgp rib withdraw router <protocol> <router-prefix>` | daemon | Withdraw all routes of a router under a protocol. |
+| `request bgp rpki validate <prefix> <origin-asn>` | daemon | Validate a prefix and its origin AS against the ROA cache. |
+| `request bgp watchdog announce <name>` | daemon | Announce the routes of a watchdog. |
+| `request bgp watchdog forget <owner>` | daemon | Withdraw and forget the routes an owner gave watchdogs. |
+| `request bgp watchdog give <name> <owner>` | daemon | Give a route to a watchdog, sent now or held. |
+| `request bgp watchdog withdraw <name>` | daemon | Withdraw the routes of a watchdog. |
+| `request cache expire <id>` | daemon | Remove a cached message immediately. |
+| `request cache release <id>` | daemon | Ack without forwarding (cache consumer) or undo retain (API). |
+| `request cache retain <id>` | daemon | Prevent eviction of a cached message. |
 | `request class-of-service cleanup` | daemon | Retry failed cleanup with the original access owners. |
-| `request commit` | daemon | Group route changes into named atomic commits. |
-| `request config archive` | daemon | Copy the daemon's configuration to a named archive block. |
-| `request config artifact activate` | daemon | Activate an artifact configuration path. |
-| `request config artifact bytes begin` | daemon | Begin a private binary source transfer. |
-| `request config artifact deactivate` | daemon | Deactivate an artifact configuration path. |
-| `request config artifact download begin` | daemon | Snapshot a complete private artifact. |
-| `request config artifact import` | daemon | Import private bytes into an artifact configuration. |
-| `request config artifact key delete` | daemon | Remove one raw artifact key. |
-| `request config artifact key read` | daemon | Snapshot one raw artifact key. |
-| `request config artifact key write` | daemon | Write one raw artifact key. |
-| `request config artifact repair` | daemon | Salvage a source into a new private artifact. |
-| `request config artifact replace` | daemon | Replace an artifact configuration. |
-| `request config artifact restore config` | daemon | Restore one selected artifact configuration. |
-| `request config artifact restore full` | daemon | Restore the whole store after clean shutdown. |
-| `request config artifact review` | daemon | Review a masked offline configuration difference. |
-| `request config artifact rollback` | daemon | Roll back an artifact configuration. |
-| `request config artifact save` | daemon | Save reviewed text into its private artifact. |
-| `request config artifact session activate` | daemon | Activate a saved artifact candidate path. |
-| `request config artifact session changes` | daemon | Inspect this account's pending changes. |
-| `request config artifact session commit` | daemon | Commit this account's artifact session. |
-| `request config artifact session deactivate` | daemon | Deactivate a saved artifact candidate path. |
-| `request config artifact session delete` | daemon | Delete a saved artifact candidate path. |
-| `request config artifact session diff` | daemon | Inspect this account's saved difference. |
-| `request config artifact session discard` | daemon | Discard this account's artifact edits. |
-| `request config artifact session history` | daemon | Inspect native artifact session history. |
-| `request config artifact session merge` | daemon | Merge into this account's artifact candidate. |
-| `request config artifact session replace` | daemon | Replace this account's artifact candidate. |
-| `request config artifact session resume` | daemon | Resume this account's saved artifact edits. |
-| `request config artifact session save` | daemon | Save this account's artifact draft changes. |
-| `request config artifact session set` | daemon | Set this account's artifact candidate value. |
-| `request config artifact set` | daemon | Set a value in an artifact configuration. |
-| `request config artifact source begin` | daemon | Snapshot raw committed configuration text. |
+| `request commit <list\|start\|end\|eor\|rollback\|show\|withdraw>` | daemon | Group route changes into named atomic commits. |
+| `request config archive <name>` | daemon | Copy the daemon's configuration to a named archive block. |
+| `request config artifact <artifact> activate name <name> text <text>` | daemon | Activate an artifact configuration path. |
+| `request config artifact bytes begin name <name>` | daemon | Begin a private binary source transfer. |
+| `request config artifact <artifact> deactivate name <name> text <text>` | daemon | Deactivate an artifact configuration path. |
+| `request config artifact <artifact> download begin` | daemon | Snapshot a complete private artifact. |
+| `request config artifact <artifact> import name <name> transfer <transfer>` | daemon | Import private bytes into an artifact configuration. |
+| `request config artifact <artifact> key <key> delete` | daemon | Remove one raw artifact key. |
+| `request config artifact <artifact> key <key> read` | daemon | Snapshot one raw artifact key. |
+| `request config artifact <artifact> key <key> write transfer <transfer>` | daemon | Write one raw artifact key. |
+| `request config artifact repair transfer <transfer>` | daemon | Salvage a source into a new private artifact. |
+| `request config artifact <artifact> replace name <name> text <text>` | daemon | Replace an artifact configuration. |
+| `request config artifact <artifact> restore config` | daemon | Restore one selected artifact configuration. |
+| `request config artifact <artifact> restore full` | daemon | Restore the whole store after clean shutdown. |
+| `request config artifact <artifact> review name <name> text <text> base <base>` | daemon | Review a masked offline configuration difference. |
+| `request config artifact <artifact> rollback name <name> revision <revision>` | daemon | Roll back an artifact configuration. |
+| `request config artifact <artifact> save name <name> text <text> base <base> review <review>` | daemon | Save reviewed text into its private artifact. |
+| `request config artifact <artifact> session activate name <name> text <text>` | daemon | Activate a saved artifact candidate path. |
+| `request config artifact <artifact> session changes name <name>` | daemon | Inspect this account's pending changes. |
+| `request config artifact <artifact> session commit name <name>` | daemon | Commit this account's artifact session. |
+| `request config artifact <artifact> session deactivate name <name> text <text>` | daemon | Deactivate a saved artifact candidate path. |
+| `request config artifact <artifact> session delete name <name> text <text>` | daemon | Delete a saved artifact candidate path. |
+| `request config artifact <artifact> session diff name <name>` | daemon | Inspect this account's saved difference. |
+| `request config artifact <artifact> session discard name <name>` | daemon | Discard this account's artifact edits. |
+| `request config artifact <artifact> session history name <name>` | daemon | Inspect native artifact session history. |
+| `request config artifact <artifact> session merge name <name> text <text>` | daemon | Merge into this account's artifact candidate. |
+| `request config artifact <artifact> session replace name <name> text <text>` | daemon | Replace this account's artifact candidate. |
+| `request config artifact <artifact> session resume name <name>` | daemon | Resume this account's saved artifact edits. |
+| `request config artifact <artifact> session save name <name>` | daemon | Save this account's artifact draft changes. |
+| `request config artifact <artifact> session set name <name> text <text>` | daemon | Set this account's artifact candidate value. |
+| `request config artifact <artifact> set name <name> text <text>` | daemon | Set a value in an artifact configuration. |
+| `request config artifact <artifact> source begin name <name>` | daemon | Snapshot raw committed configuration text. |
 | `request config artifact system snapshot` | daemon | Create a complete private system backup transfer. |
 | `request config artifact text begin` | daemon | Begin bounded configuration text upload. |
-| `request config artifact upload abort` | daemon | Remove a private transfer and its retained bytes. |
-| `request config artifact upload append` | daemon | Append bytes at the expected upload offset. |
-| `request config artifact upload begin` | daemon | Begin a private artifact upload. |
-| `request config artifact upload finish` | daemon | Verify and retain a completed upload. |
-| `request config artifact validate` | daemon | Validate supplied offline configuration text. |
-| `request container restart name` | daemon | Stop the named container, then start it again. |
-| `request container shell name` | daemon | Run a shell or command inside the named running container. |
-| `request data backup` | daemon | Write a backup of the whole store to a file on the daemon's host. |
-| `request data config rename` | daemon | Rename a stored configuration and preserve all its saved state. |
-| `request data config rollback` | daemon | Restore one stored revision through the configuration owner. |
-| `request data repair` | daemon | Write a salvage copy of the store to a new path on the daemon's host. |
-| `request data restore` | daemon | Restore a configuration now or accept full-store recovery after shutdown. |
+| `request config artifact upload abort transfer <transfer>` | daemon | Remove a private transfer and its retained bytes. |
+| `request config artifact upload append transfer <transfer> offset <offset> content <content>` | daemon | Append bytes at the expected upload offset. |
+| `request config artifact upload begin name <name>` | daemon | Begin a private artifact upload. |
+| `request config artifact upload finish transfer <transfer>` | daemon | Verify and retain a completed upload. |
+| `request config artifact <artifact> validate name <name> text <text> base <base>` | daemon | Validate supplied offline configuration text. |
+| `request container restart name <name>` | daemon | Stop the named container, then start it again. |
+| `request container shell name <name>` | daemon | Run a shell or command inside the named running container. |
+| `request data backup <path>` | daemon | Write a backup of the whole store to a file on the daemon's host. |
+| `request data config rename <old> <new>` | daemon | Rename a stored configuration and preserve all its saved state. |
+| `request data config rollback <name> <revision>` | daemon | Restore one stored revision through the configuration owner. |
+| `request data repair <path>` | daemon | Write a salvage copy of the store to a new path on the daemon's host. |
+| `request data restore <path>` | daemon | Restore a configuration now or accept full-store recovery after shutdown. |
 | `request fleet disable` | daemon, offline | Leave the fleet: end the hub connection and stop following the hub. |
-| `request fleet divergence name revert` | daemon, offline | Make a client that holds take the hub's configuration. |
+| `request fleet divergence name <name> revert <version> <hub-version>` | daemon, offline | Make a client that holds take the hub's configuration. |
 | `request fleet enable` | daemon, offline | Rejoin the fleet: follow the hub again. |
 | `request halt` | daemon | Dump goroutine stacks to stderr, then shut down as 'request shutdown' does. |
-| `request l2tp outgoing-call remote called` | daemon | Place an LNS-side outgoing call (RFC 2661 S10.4). |
-| `request log level` | daemon | Change a subsystem's log level without restarting. |
+| `request l2tp outgoing-call remote <remote> called <called>` | daemon | Place an LNS-side outgoing call (RFC 2661 S10.4). |
+| `request log level <logger> <disabled\|debug\|info\|warn\|err>` | daemon | Change a subsystem's log level without restarting. |
 | `request mrt dump-rib` | daemon | Write the current RIB to the MRT table dump file. |
 | `request ospf graceful-restart` | daemon | Trigger a planned OSPFv2 graceful restart (RFC 3623 section 2.1). |
-| `request peer borr` | daemon | Start an Enhanced Route Refresh cycle (RFC 7313). |
-| `request peer clear soft` | daemon | Soft-clear a peer without dropping the session. |
-| `request peer disable` | daemon | Hold a peer administratively down. |
-| `request peer enable` | daemon | Release a peer's administrative hold. |
-| `request peer eorr` | daemon | Finish an Enhanced Route Refresh cycle (RFC 7313). |
-| `request peer flush` | daemon | Wait until all queued updates for a peer are sent. |
-| `request peer notify` | daemon | Close a peer session with a NOTIFICATION of any code and subcode. |
-| `request peer pause` | daemon | Pause reading from a peer's TCP socket. |
-| `request peer plugin session ready` | daemon | Signal that per-peer plugin setup is complete. |
-| `request peer refresh` | daemon | Ask a peer to re-send all routes (RFC 2918). |
-| `request peer resume` | daemon | Resume reading from a previously paused peer. |
-| `request peer teardown` | daemon | Tear down a peer session. |
-| `request plugin conformance` | daemon | Check a configured external plugin against the plugin protocol. |
-| `request plugin restart` | daemon | Restart a plugin, stopping it first if it runs. |
+| `request peer <selector> borr <family>` | daemon | Start an Enhanced Route Refresh cycle (RFC 7313). |
+| `request peer <selector> clear soft` | daemon | Soft-clear a peer without dropping the session. |
+| `request peer <selector> disable` | daemon | Hold a peer administratively down. |
+| `request peer <selector> enable` | daemon | Release a peer's administrative hold. |
+| `request peer <selector> eorr <family>` | daemon | Finish an Enhanced Route Refresh cycle (RFC 7313). |
+| `request peer <selector> flush` | daemon | Wait until all queued updates for a peer are sent. |
+| `request peer <selector> notify <code> <subcode>` | daemon | Close a peer session with a NOTIFICATION of any code and subcode. |
+| `request peer <selector> pause` | daemon | Pause reading from a peer's TCP socket. |
+| `request peer <selector> plugin session <session> ready` | daemon | Signal that per-peer plugin setup is complete. |
+| `request peer <selector> refresh <family>` | daemon | Ask a peer to re-send all routes (RFC 2918). |
+| `request peer <selector> resume` | daemon | Resume reading from a previously paused peer. |
+| `request peer <selector> teardown <cease-subcode>` | daemon | Tear down a peer session. |
+| `request plugin conformance <name>` | daemon | Check a configured external plugin against the plugin protocol. |
+| `request plugin restart <name>` | daemon | Restart a plugin, stopping it first if it runs. |
 | `request quiesce` | daemon | Block until every subsystem has drained pending async work, then reply. |
 | `request reboot` | daemon | Gracefully shutdown then reboot the system. |
 | `request reload` | daemon | Reload the configuration without restarting. |
 | `request restart` | daemon | Restart the daemon with graceful-restart state while keeping the host running. |
 | `request shutdown` | daemon | Gracefully shutdown: drain routing protocols (when configured), close peers, exit. |
-| `request subscribe` | daemon | Start receiving events of one or more types. |
+| `request subscribe event <event>` | daemon | Start receiving events of one or more types. |
 | `request support archive` | daemon, offline | Collect logs, config, state and diagnostics into one archive. |
 | `request system storage grow` | daemon | Grow the persistent storage to the size of its disk. |
 | `request system trace snapshot` | daemon | Capture an execution trace snapshot from the flight recorder now. |
-| `request unsubscribe` | daemon | Stop receiving events you previously subscribed to. |
+| `request unsubscribe event <event>` | daemon | Stop receiving events you previously subscribed to. |
 | `request wireguard keypair` | daemon, offline | Generate a WireGuard keypair. |
 
 ### `request ai chat`
@@ -2055,8 +2055,8 @@ Usage: `request bgp rib inject <peer> <family> <prefix> [origin <origin>] [nhop 
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `peer` | `union` | yes |  | Peer address label | The address the route is filed under. No session is needed. |
-| `family` | `string` | yes |  | Address family, such as ipv4/unicast | A simple prefix family: IPv4 or IPv6, unicast or multicast. |
+| `peer` | `union` | yes |  | Peer address label | The address the route is filed under. A link-local IPv6 address can include its interface zone. |
+| `family` | `string` | yes |  | Address family, such as ipv4/unicast | The family of the route, such as ipv4/unicast. |
 | `prefix` | `string` | yes |  | CIDR prefix, such as 10.0.0.0/24 | The prefix in CIDR form, encoded as the route's NLRI. |
 | `origin` | `string` |  |  | Origin: igp, egp or incomplete | igp, egp or incomplete. Absent, the route carries igp. |
 | `nhop` | `union` |  |  | Next-hop IP address | The next hop. An IPv6 value for an IPv4 prefix needs extended-nexthop. |
@@ -2158,9 +2158,9 @@ Usage: `request bgp rib withdraw peer <peer> <family> <prefix>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `peer` | `union` | yes |  | Peer address label | The address the route is filed under. |
+| `peer` | `union` | yes |  | Peer address label | The address the route is filed under. A link-local IPv6 address can include its interface zone. |
 | `family` | `string` | yes |  | Address family, such as ipv4/unicast | The family of the route, such as ipv4/unicast. |
-| `prefix` | `string` | yes |  | CIDR prefix to withdraw | The prefix in CIDR form. |
+| `prefix` | `string` | yes |  | CIDR prefix, such as 10.0.0.0/24 | The prefix in CIDR form, encoded as the route's NLRI. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2415,9 +2415,9 @@ Answer shape: `doc`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
-| `dry-run` | `flag` |  |  | Preview without publishing. | Return the native masked difference without changing the retained artifact. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
 | `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer containing one editing statement, or replacement configuration for replace. The transfer belongs to the authenticated account. |
+| `dry-run` | `flag` |  |  | Preview without publishing. | Return the native masked difference without changing the retained artifact. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2451,9 +2451,9 @@ Answer shape: `doc`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
-| `dry-run` | `flag` |  |  | Preview without publishing. | Return the native masked difference without changing the retained artifact. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
 | `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer containing one editing statement, or replacement configuration for replace. The transfer belongs to the authenticated account. |
+| `dry-run` | `flag` |  |  | Preview without publishing. | Return the native masked difference without changing the retained artifact. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2572,9 +2572,9 @@ Answer shape: `doc`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
-| `dry-run` | `flag` |  |  | Preview without publishing. | Return the native masked difference without changing the retained artifact. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
 | `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer containing one editing statement, or replacement configuration for replace. The transfer belongs to the authenticated account. |
+| `dry-run` | `flag` |  |  | Preview without publishing. | Return the native masked difference without changing the retained artifact. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2590,9 +2590,9 @@ Answer shape: `doc`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
+| `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
 | `name` | `string` |  |  | Configuration name inside the artifact. | Optional source configuration basename. Omission uses native restore selection: only configuration, then the current target's name, otherwise refusal. |
 | `client` | `string` |  |  | Configured managed client to restore. | Optional managed client this hub is configured to serve. Its configuration is published without reloading the hub. |
-| `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2617,7 +2617,7 @@ Answer shape: `doc`
 Review a masked offline configuration difference. The private owner checks the authenticated account, cancellation and resource allowance.
 
 Mode: daemon | Wire: `ze-config:artifact-review`
-Usage: `request config artifact <artifact> review base <base> name <name> text <text>`
+Usage: `request config artifact <artifact> review name <name> text <text> base <base>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -2625,9 +2625,9 @@ Answer shape: `doc`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
-| `base` | `string` | yes |  | Base. | Base for this private operation; ownership comes only from authentication. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
 | `text` | `string` | yes |  | Text. | Text for this private operation; ownership comes only from authentication. |
+| `base` | `string` | yes |  | Base. | Base for this private operation; ownership comes only from authentication. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2654,18 +2654,18 @@ Answer shape: `doc`
 Save reviewed text into its private artifact. The private owner checks the authenticated account, cancellation and resource allowance.
 
 Mode: daemon | Wire: `ze-config:artifact-save`
-Usage: `request config artifact <artifact> save review <review> base <base> name <name> text <text>`
+Usage: `request config artifact <artifact> save name <name> text <text> base <base> review <review>`
 Answer shape: `doc`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `review` | `string` | yes |  | Review. | Review for this private operation; ownership comes only from authentication. |
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
-| `base` | `string` | yes |  | Base. | Base for this private operation; ownership comes only from authentication. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
 | `text` | `string` | yes |  | Text. | Text for this private operation; ownership comes only from authentication. |
+| `base` | `string` | yes |  | Base. | Base for this private operation; ownership comes only from authentication. |
+| `review` | `string` | yes |  | Review. | Review for this private operation; ownership comes only from authentication. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2716,9 +2716,9 @@ Answer shape: `doc`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `force` | `flag` |  |  | Accept native advisories and conflict overrides. | Explicitly accept native validation advisories and native saved-session conflict override behavior. |
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
+| `force` | `flag` |  |  | Accept native advisories and conflict overrides. | Explicitly accept native validation advisories and native saved-session conflict override behavior. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2910,9 +2910,9 @@ Answer shape: `doc`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
-| `dry-run` | `flag` |  |  | Preview without publishing. | Return the native masked difference without changing the retained artifact. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
 | `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer containing one editing statement, or replacement configuration for replace. The transfer belongs to the authenticated account. |
+| `dry-run` | `flag` |  |  | Preview without publishing. | Return the native masked difference without changing the retained artifact. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2980,16 +2980,16 @@ Answer shape: `doc`
 Append bytes at the expected upload offset. The private owner checks the authenticated account, cancellation and resource allowance.
 
 Mode: daemon | Wire: `ze-config:artifact-upload-append`
-Usage: `request config artifact upload append content <content> offset <offset> transfer <transfer>`
+Usage: `request config artifact upload append transfer <transfer> offset <offset> content <content>`
 Answer shape: `doc`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `content` | `string` | yes |  | Padded base64 bytes, at most 195,840 decoded bytes. | Padded base64 content, at most 195,840 decoded bytes. Content is masked from history and accounting. Empty content is a valid empty append. |
-| `offset` | `uint` | yes |  | Offset. | Offset for this private operation; ownership comes only from authentication. |
 | `transfer` | `string` | yes |  | Transfer. | Transfer for this private operation; ownership comes only from authentication. |
+| `offset` | `uint` | yes |  | Offset. | Offset for this private operation; ownership comes only from authentication. |
+| `content` | `string` | yes |  | Padded base64 bytes, at most 195,840 decoded bytes. | Padded base64 content, at most 195,840 decoded bytes. Content is masked from history and accounting. Empty content is a valid empty append. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3031,7 +3031,7 @@ Answer shape: `doc`
 Validate supplied offline configuration text. The private owner checks the authenticated account, cancellation and resource allowance.
 
 Mode: daemon | Wire: `ze-config:artifact-validate`
-Usage: `request config artifact <artifact> validate base <base> name <name> text <text>`
+Usage: `request config artifact <artifact> validate name <name> text <text> base <base>`
 Answer shape: `doc`
 
 **Arguments:**
@@ -3039,9 +3039,9 @@ Answer shape: `doc`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
-| `base` | `string` | yes |  | Base. | Base for this private operation; ownership comes only from authentication. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
 | `text` | `string` | yes |  | Text. | Text for this private operation; ownership comes only from authentication. |
+| `base` | `string` | yes |  | Base. | Base for this private operation; ownership comes only from authentication. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3364,7 +3364,7 @@ Usage: `request peer <selector> disable [message <message>]`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `selector` | `string` | yes |  | An address or peer name; \* or a pattern for refresh, borr, eorr and flush | The value is an IP address, a peer name, an AS pattern such as as65001, a glob, or \* for every peer. 'refresh', 'borr', 'eorr' and 'flush' act on every peer it matches. 'teardown', 'notify', 'disable', 'enable', 'pause', 'resume' and 'clear soft' act on one session: they refuse \*, an exclusion such as !edge1, and a selector that matches more than one peer, and they accept a pattern or glob that matches exactly one peer. |
-| `message` | `string` |  |  | Shutdown communication | Every word after disable, or after the keyword message, joined by one space. No word in it is read as a keyword. Absent, the Cease carries Administrative Shutdown as its communication. |
+| `message` | `string` |  |  | Shutdown communication | Ze joins the remaining words with one space, including words that match a keyword. A Shutdown Communication must fit in 128 UTF-8 octets. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3541,7 +3541,7 @@ Usage: `request peer <selector> teardown <cease-subcode> [message <message>]`
 |------|------|----------|--------|---------|-------------|
 | `selector` | `string` | yes |  | An address or peer name; \* or a pattern for refresh, borr, eorr and flush | The value is an IP address, a peer name, an AS pattern such as as65001, a glob, or \* for every peer. 'refresh', 'borr', 'eorr' and 'flush' act on every peer it matches. 'teardown', 'notify', 'disable', 'enable', 'pause', 'resume' and 'clear soft' act on one session: they refuse \*, an exclusion such as !edge1, and a selector that matches more than one peer, and they accept a pattern or glob that matches exactly one peer. |
 | `cease-subcode` | `uint` | yes |  | BGP cease NOTIFICATION subcode | The value is a whole number from 0 to 255, and a value outside that range is refused. Ze puts it in the Cease NOTIFICATION it sends before it closes the session. |
-| `message` | `string` |  |  | Shutdown Communication | Every word after the subcode, or after the keyword message, joined by one space. No word in it is read as a keyword, so a message can hold the words cease-subcode or message. Absent, Ze sends the subcode's name as the communication. |
+| `message` | `string` |  |  | Shutdown communication | Ze joins the remaining words with one space, including words that match a keyword. A Shutdown Communication must fit in 128 UTF-8 octets. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3660,18 +3660,18 @@ Events are delivered asynchronously to your plugin session until
 you unsubscribe. Use 'show event list' to see available event types.
 
 Mode: daemon | Wire: `ze-cmd:bgp-subscribe`
-Usage: `request subscribe event <event> [direction <received|sent|both>] [namespace <namespace>] [peer <peer>] [plugin <plugin>]`
+Usage: `request subscribe event <event> [peer <peer>] [plugin <plugin>] [namespace <namespace>] [direction <received|sent|both>]`
 **Task support:** required
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `direction` | `enum` |  | `received`, `sent`, `both` | Message direction. | Which messages of the event type are delivered. Absent, both directions are. |
-| `event` | `string` | yes |  | Event type. | The event type within the namespace, as show event list names it. A type the namespace does not register is refused with the valid types. |
-| `namespace` | `string` |  |  | Event namespace. | The event namespace, as show event list names it, such as bgp or bgp-rib. It is required unless peer is given, which implies bgp. |
 | `peer` | `string` |  |  | Peer selector. | Restricts the subscription to the peers the selector names: \* for every peer, an address or a peer name, or ! before either to exclude it. With a peer the namespace may be left out and is bgp. It cannot be combined with plugin. |
 | `plugin` | `string` |  |  | Plugin name. | Restricts the subscription to the events the named plugin emits. It cannot be combined with peer. |
+| `namespace` | `string` |  |  | Event namespace. | The event namespace, as show event list names it, such as bgp or bgp-rib. It is required unless peer is given, which implies bgp. |
+| `event` | `string` | yes |  | Event type. | The event type within the namespace, as show event list names it. A type the namespace does not register is refused with the valid types. |
+| `direction` | `enum` |  | `received`, `sent`, `both` | Message direction. | Which messages of the event type are delivered. Absent, both directions are. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3724,17 +3724,17 @@ Removes the subscription for the specified event type from your
 current plugin session. Name it with the same words it was subscribed with.
 
 Mode: daemon | Wire: `ze-cmd:bgp-unsubscribe`
-Usage: `request unsubscribe event <event> [direction <received|sent|both>] [namespace <namespace>] [peer <peer>] [plugin <plugin>]`
+Usage: `request unsubscribe event <event> [peer <peer>] [plugin <plugin>] [namespace <namespace>] [direction <received|sent|both>]`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `direction` | `enum` |  | `received`, `sent`, `both` | Message direction. | Which messages of the event type are delivered. Absent, both directions are. |
-| `event` | `string` | yes |  | Event type. | The event type within the namespace, as show event list names it. A type the namespace does not register is refused with the valid types. |
-| `namespace` | `string` |  |  | Event namespace. | The event namespace, as show event list names it, such as bgp or bgp-rib. It is required unless peer is given, which implies bgp. |
 | `peer` | `string` |  |  | Peer selector. | Restricts the subscription to the peers the selector names: \* for every peer, an address or a peer name, or ! before either to exclude it. With a peer the namespace may be left out and is bgp. It cannot be combined with plugin. |
 | `plugin` | `string` |  |  | Plugin name. | Restricts the subscription to the events the named plugin emits. It cannot be combined with peer. |
+| `namespace` | `string` |  |  | Event namespace. | The event namespace, as show event list names it, such as bgp or bgp-rib. It is required unless peer is given, which implies bgp. |
+| `event` | `string` | yes |  | Event type. | The event type within the namespace, as show event list names it. A type the namespace does not register is refused with the valid types. |
+| `direction` | `enum` |  | `received`, `sent`, `both` | Message direction. | Which messages of the event type are delivered. Absent, both directions are. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3752,17 +3752,17 @@ Usage: `request wireguard keypair`
 
 | Command | Mode | Description |
 |---------|------|-------------|
-| `resolve cymru asn-name` | read-only | Find out who owns an AS number. |
-| `resolve dns a` | read-only | Look up IPv4 addresses (A records) for a hostname. |
-| `resolve dns aaaa` | read-only | Look up IPv6 addresses (AAAA records) for a hostname. |
-| `resolve dns ptr` | read-only | Reverse-lookup an IP address to its hostname (PTR). |
-| `resolve dns txt` | read-only | Look up TXT records for a hostname. |
-| `resolve irr expand` | read-only | Expand an AS-SET into its member AS numbers. |
-| `resolve irr prefix` | read-only | Get all prefixes announced by an AS-SET's members. |
-| `resolve peeringdb as-set` | read-only | Find the IRR AS-SET registered for an ASN in PeeringDB. |
-| `resolve peeringdb max-prefix` | read-only | Get max-prefix limits for an ASN from PeeringDB. |
-| `resolve ping` | read-only | Ping from the router with optional source binding. |
-| `resolve traceroute` | read-only | Traceroute from the router with optional source binding. |
+| `resolve cymru asn-name <asn>` | read-only | Find out who owns an AS number. |
+| `resolve dns a <hostname>` | read-only | Look up IPv4 addresses (A records) for a hostname. |
+| `resolve dns aaaa <hostname>` | read-only | Look up IPv6 addresses (AAAA records) for a hostname. |
+| `resolve dns ptr <ip-address>` | read-only | Reverse-lookup an IP address to its hostname (PTR). |
+| `resolve dns txt <hostname>` | read-only | Look up TXT records for a hostname. |
+| `resolve irr expand <as-set>` | read-only | Expand an AS-SET into its member AS numbers. |
+| `resolve irr prefix <as-set>` | read-only | Get all prefixes announced by an AS-SET's members. |
+| `resolve peeringdb as-set <asn>` | read-only | Find the IRR AS-SET registered for an ASN in PeeringDB. |
+| `resolve peeringdb max-prefix <asn>` | read-only | Get max-prefix limits for an ASN from PeeringDB. |
+| `resolve ping <destination>` | read-only | Ping from the router with optional source binding. |
+| `resolve traceroute <destination>` | read-only | Traceroute from the router with optional source binding. |
 
 ### `resolve cymru asn-name`
 
@@ -3855,7 +3855,7 @@ Usage: `resolve irr expand <as-set>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `as-set` | `string` | yes |  | AS-SET name. | The name of an AS-SET object in the Internet Routing Registry, such as AS-EXAMPLE. The IRR server Ze queries must hold the object. |
+| `as-set` | `string` | yes |  | IRR AS-SET name. | Use an AS-SET name such as AS-EXAMPLE or a qualified name such as AS64500:AS-EXAMPLE. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3871,7 +3871,7 @@ Usage: `resolve irr prefix <as-set>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `as-set` | `string` | yes |  | AS-SET name. | The name of an AS-SET object in the Internet Routing Registry, such as AS-EXAMPLE. The IRR server Ze queries must hold the object. |
+| `as-set` | `string` | yes |  | IRR AS-SET name. | Use an AS-SET name such as AS-EXAMPLE or a qualified name such as AS64500:AS-EXAMPLE. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3907,23 +3907,19 @@ Usage: `resolve peeringdb max-prefix <asn>`
 
 ### `resolve ping`
 
-The target takes a hostname or an address, and it accepts a zone suffix such as
-fe80::1%eth0. The source binds a local address and takes the same zone suffix.
-The count runs from 1 to 100 and the payload size from 1 to 65507 bytes. 'show
-ping' declares no source leaf and puts no upper bound on its count. The
-do-not-fragment keyword is the same word, with the same two values, on both.
+Send ICMP echo requests from an optional local address. A link-local IPv6 address can include its zone, for example fe80::1%eth0.
 
 Mode: read-only | Wire: `ze-ping:resolve-ping`
-Usage: `resolve ping <target> [source <source>] [count <count>] [size <size>] [do-not-fragment <honor-cache|bypass-cache>]`
+Usage: `resolve ping <destination> [source <source>] [count <count>] [size <size>] [do-not-fragment <honor-cache|bypass-cache>]`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `target` | `string` | yes |  | Host or IP address to ping. | The value follows the target keyword. A host name is resolved in either address family, and the family of the answer selects ICMPv4 or ICMPv6. |
-| `source` | `string` |  |  | Source IP address to bind. | The value is a local IPv4 or IPv6 address, with an optional %zone, that Ze binds the echo socket to. Absent, the kernel picks the source. |
+| `destination` | `string` | yes |  | Host or IP address to probe. | The value is the first bare word of the command, or follows the destination keyword. Give a hostname or IP address. |
+| `source` | `string` |  |  | Source IP address to bind. | Bind the probe socket to this local IP address, with an optional IPv6 zone. Without it the kernel chooses the source. |
 | `count` | `uint` |  |  | Number of echo requests. | Ze sends this many echo requests and waits 5 seconds for each reply. Absent, the value is 4. |
-| `size` | `uint` |  |  | ICMP echo payload size in bytes. | Ze fills the payload to exactly this many bytes, with its marker copied into the front. Absent, Ze sends the small default payload. |
+| `size` | `uint` |  |  | ICMP echo payload size in bytes. | Set the number of bytes in each echo payload. The default is the engine's standard payload size. |
 | `do-not-fragment` | `enum` |  | `honor-cache`, `bypass-cache` | Set the Don't Fragment bit; honor-cache obeys the cached path MTU, bypass-cache ignores it. | The keyword takes one of two values. honor-cache sets the Don't Fragment bit and honors the kernel's cached path MTU: a probe larger than the cached value is refused at send time, and a router's Fragmentation Needed answer updates the cache. bypass-cache sets the bit and ignores the cached value, so the probe is put on the wire at its full size. Absent, the kernel fragments a probe larger than the path, which is the behavior of before the keyword existed. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -3937,17 +3933,17 @@ family: a target name is resolved in the family of the source, and a target with
 address in that family is refused.
 
 Mode: read-only | Wire: `ze-traceroute:resolve-traceroute`
-Usage: `resolve traceroute <target> [source <source>] [max-hops <max-hops>] [timeout <timeout>] [probes <probes>] [do-not-fragment <honor-cache|bypass-cache>]`
+Usage: `resolve traceroute <destination> [source <source>] [max-hops <max-hops>] [timeout <timeout>] [probes <probes>] [do-not-fragment <honor-cache|bypass-cache>]`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `target` | `string` | yes |  | Host or IP address to trace to. | The value follows the target keyword. A host name is resolved in the family of the source, or in either family when no source is given, and a name with no address in that family is refused. |
-| `source` | `string` |  |  | Source IP address to bind, whose family also selects the family the target is resolved in. | The value is a local IPv4 or IPv6 address, with an optional %zone, that Ze binds the probe socket to. Absent, the kernel picks the source. |
-| `max-hops` | `uint` |  |  | Largest time-to-live to probe. | The trace stops early when the target answers. Absent, the value is 30. |
-| `timeout` | `string` |  |  | Per-probe timeout, 1s to 30s, in Go duration syntax. | The value is the time Ze waits for one probe before it records a missing answer. Absent, the value is 3s. |
-| `probes` | `uint` |  |  | Number of probes per hop. | A hop reports the round-trip time of the last probe it answered. Absent, the value is 3. |
+| `destination` | `string` | yes |  | Host or IP address to probe. | The value is the first bare word of the command, or follows the destination keyword. Give a hostname or IP address. |
+| `source` | `string` |  |  | Source IP address to bind. | Bind the probe socket to this local IP address, with an optional IPv6 zone. Without it the kernel chooses the source. |
+| `max-hops` | `uint` |  |  | Maximum number of hops. | The value is the largest time-to-live Ze probes, 1 to 64. The trace stops early when the target answers. Absent, the value is 30. |
+| `timeout` | `string` |  |  | Timeout duration. | The value is the time Ze waits for one probe, in Go duration syntax, 1s to 30s. Absent, the value is 3s. |
+| `probes` | `uint` |  |  | Number of probes per hop. | The value is the number of probes Ze sends at each time-to-live, 1 to 10. A hop reports the round-trip time of the last probe it answered. Absent, the value is 3. |
 | `do-not-fragment` | `enum` |  | `honor-cache`, `bypass-cache` | Set the Don't Fragment bit; honor-cache obeys the cached path MTU, bypass-cache ignores it. | The keyword takes one of two values. honor-cache sets the Don't Fragment bit and honors the kernel's cached path MTU: a probe larger than the cached value is refused at send time, and a router's Fragmentation Needed answer updates the cache. bypass-cache sets the bit and ignores the cached value, so the probe is put on the wire at its full size. Absent, the kernel fragments a probe larger than the path, which is the behavior of before the keyword existed. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -3956,15 +3952,15 @@ Usage: `resolve traceroute <target> [source <source>] [max-hops <max-hops>] [tim
 
 | Command | Mode | Description |
 |---------|------|-------------|
-| `send bgp blackhole` | daemon | Originate a blackhole route on demand. |
-| `send bgp cached` | daemon | Send a cached UPDATE to the peers the selector matches. |
-| `send bgp flowspec` | daemon | Originate a FlowSpec rule on demand (RFC 8955). |
-| `send bgp raw` | daemon | Send raw bytes into a peer's TCP stream (dangerous). |
-| `send bgp unicast` | daemon | Originate a unicast route on demand. |
-| `send bgp update` | daemon | Send a pre-built BGP UPDATE to a peer. |
-| `send bgp withdraw all` | daemon | Withdraw every on-demand announcement. |
-| `send bgp withdraw id` | daemon | Withdraw one announcement by the id that show announcements reports. |
-| `send bgp withdraw tag` | daemon | Withdraw the announcements carrying a tag. |
+| `send bgp <selector> blackhole <prefix>` | daemon | Originate a blackhole route on demand. |
+| `send bgp <selector> cached <id>` | daemon | Send a cached UPDATE to the peers the selector matches. |
+| `send bgp <selector> flowspec (community <value>\|rate-limit <bytes-per-second>\|discard)` | daemon | Originate a FlowSpec rule on demand (RFC 8955). |
+| `send bgp <selector> raw <hex\|b64> <data>` | daemon | Send raw bytes into a peer's TCP stream (dangerous). |
+| `send bgp <selector> unicast <prefix>` | daemon | Originate a unicast route on demand. |
+| `send bgp <selector> update <text\|hex\|b64\|cursor>` | daemon | Send a pre-built BGP UPDATE to a peer. |
+| `send bgp <selector> withdraw all` | daemon | Withdraw every on-demand announcement. |
+| `send bgp <selector> withdraw id <id>` | daemon | Withdraw one announcement by the id that show announcements reports. |
+| `send bgp <selector> withdraw tag <key>` | daemon | Withdraw the announcements carrying a tag. |
 
 ### `send bgp blackhole`
 
@@ -4106,7 +4102,7 @@ Usage: `send bgp <selector> withdraw all`
 
 ### `send bgp withdraw id`
 
-Only a tagged announcement carries an id. The withdraw acts
+An announcement with a tag or lifetime carries an ID. The withdraw acts
 only when the selector typed after bgp is the one the announcement was made with, compared as
 text.
 
@@ -4144,11 +4140,11 @@ Usage: `send bgp <selector> withdraw tag <key> [value <value>]`
 
 | Command | Mode | Description |
 |---------|------|-------------|
-| `set debug active name` | daemon, offline | Load a named debug profile and apply it to the running daemon. |
-| `set debug module` | daemon, offline | Enable debug output for one subsystem. |
-| `set debug profile name` | daemon, offline | Save the current debug state as a named profile. |
-| `set debug timeout` | daemon, offline | Set how long debug output stays enabled. |
-| `set sysctl` | daemon | Set a transient sysctl value. |
+| `set debug active name <profile-name>` | daemon, offline | Load a named debug profile and apply it to the running daemon. |
+| `set debug module <module-name>` | daemon, offline | Enable debug output for one subsystem. |
+| `set debug profile name <profile-name>` | daemon, offline | Save the current debug state as a named profile. |
+| `set debug timeout <duration>` | daemon, offline | Set how long debug output stays enabled. |
+| `set sysctl <key> <value>` | daemon | Set a transient sysctl value. |
 | `set system file-descriptors` | daemon | Raise the file descriptor limit for the daemon process. |
 
 ### `set debug active name`
@@ -4261,7 +4257,7 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 |---------|------|-------------|
 | `show aaa accounting` | read-only | Show AAA accounting counters and any dropped records. |
 | `show agent context` | read-only, offline | Show what an agent session is told about this Ze. |
-| `show agent skill` | read-only, offline | Show whether the ze skill is set up for each agent harness. |
+| `show agent <claude\|codex\|opencode\|pi> skill` | read-only, offline | Show whether the ze skill is set up for each agent harness. |
 | `show announcements` | read-only | List active on-demand announcements. |
 | `show anomaly detect` | read-only | Show the recent behavioral anomaly incidents. |
 | `show anomaly observe` | read-only | Show the behavioral anomaly incident lifecycle, newest first. |
@@ -4276,7 +4272,7 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show bgp encode` | read-only, offline | Turn a route announcement into wire-format hex. |
 | `show bgp healthcheck` | read-only | Show healthcheck probe status. |
 | `show bgp irr` | read-only | Show IRR filter status and prefix lists. |
-| `show bgp irr check` | read-only | Check if a prefix is accepted by the IRR filter. |
+| `show bgp irr check <peer> <prefix>` | read-only | Check if a prefix is accepted by the IRR filter. |
 | `show bgp peer` | read-only | Show the BGP peers and their sessions. |
 | `show bgp reject-asn` | read-only | Show reject-asn lists. |
 | `show bgp reject-asn known transit-free` | read-only | Print the curated transit-free ASNs as a config block. |
@@ -4290,48 +4286,48 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show capture raw` | read-only | Control raw byte capture for protocol debugging. |
 | `show class-of-service` | read-only | Show each class-of-service profile with its marking maps. |
 | `show command catalog` | read-only | List every command this binary carries with its summary. |
-| `show command complete` | read-only | Get tab-completion candidates for a partial command. |
-| `show command help` | read-only | Show usage and arguments for a specific command. |
+| `show command complete <partial>` | read-only | Get tab-completion candidates for a partial command. |
+| `show command help <path>` | read-only | Show usage and arguments for a specific command. |
 | `show command reference` | read-only | Print the agent reference this binary builds from its own registries. |
-| `show config activate` | read-only, offline | Return a detached file transformed by one activate command. |
-| `show config artifact check` | read-only | Check a private artifact or binary source. |
-| `show config artifact config list` | read-only | List artifact configuration records. |
-| `show config artifact diff` | read-only | Compare artifact configurations or a revision. |
-| `show config artifact history` | read-only | List artifact configuration history. |
-| `show config artifact info` | read-only | Inspect one private artifact inventory. |
-| `show config artifact key list` | read-only | List raw artifact keys. |
+| `show config activate <file> <content>` | read-only, offline | Return a detached file transformed by one activate command. |
+| `show config artifact <artifact> check` | read-only | Check a private artifact or binary source. |
+| `show config artifact <artifact> config list` | read-only | List artifact configuration records. |
+| `show config artifact <artifact> diff name <name>` | read-only | Compare artifact configurations or a revision. |
+| `show config artifact <artifact> history name <name>` | read-only | List artifact configuration history. |
+| `show config artifact <artifact> info` | read-only | Inspect one private artifact inventory. |
+| `show config artifact <artifact> key list` | read-only | List raw artifact keys. |
 | `show config artifact list` | read-only | List private uploaded artifacts. |
-| `show config artifact source` | read-only | Inspect masked committed configuration source. |
-| `show config artifact transfer read` | read-only | Read one bounded immutable snapshot chunk. |
+| `show config artifact <artifact> source name <name>` | read-only | Inspect masked committed configuration source. |
+| `show config artifact transfer <transfer> read offset <offset>` | read-only | Read one bounded immutable snapshot chunk. |
 | `show config cat` | read-only, offline | Print the full text of one stored configuration snapshot. |
-| `show config deactivate` | read-only, offline | Return a detached file transformed by one deactivate command. |
-| `show config diff` | read-only, offline | Compare two configuration versions side by side. |
+| `show config deactivate <file> <content>` | read-only, offline | Return a detached file transformed by one deactivate command. |
+| `show config diff <from> <to>` | read-only, offline | Compare two configuration versions side by side. |
 | `show config dump` | read-only, offline | Show the fully resolved configuration tree of a file. |
 | `show config environment-validation` | read-only, offline | Check environment values the answering process cannot use. |
-| `show config fix-plan` | read-only, offline | Plan configuration repairs without applying them. |
+| `show config fix-plan <file>` | read-only, offline | Plan configuration repairs without applying them. |
 | `show config fmt` | read-only, offline | Pretty-print the configuration with consistent formatting. |
-| `show config graph` | read-only, offline | Show how components and peers depend on each other, as JSON. |
-| `show config history` | read-only, offline | List available configuration rollback points. |
+| `show config graph <file>` | read-only, offline | Show how components and peers depend on each other, as JSON. |
+| `show config history <file>` | read-only, offline | List available configuration rollback points. |
 | `show config list` | read-only, offline | List all configuration files stored in the database. |
-| `show config migrate` | read-only, offline | Convert a configuration file between its two written forms. |
-| `show config replace` | read-only, offline | Return a validated detached replacement of a file. |
+| `show config migrate <file>` | read-only, offline | Convert a configuration file between its two written forms. |
+| `show config replace <file> <content>` | read-only, offline | Return a validated detached replacement of a file. |
 | `show config running` | read-only | Show the configuration the running daemon applied. |
-| `show config set` | read-only, offline | Return a detached file transformed by one set command. |
-| `show config source` | read-only, offline | Display a file's masked source tree at an optional path. |
-| `show config supplied activate` | read-only, offline | Transform detached configuration with one activate command. |
-| `show config supplied completion` | read-only, offline | Complete literal editing input against supplied configuration. |
-| `show config supplied deactivate` | read-only, offline | Transform detached configuration with one deactivate command. |
-| `show config supplied diff` | read-only, offline | Compare two supplied configurations with secrets masked. |
-| `show config supplied dump` | read-only, offline | Show the resolved tree from supplied configuration bytes. |
-| `show config supplied fix-plan` | read-only, offline | Plan repairs for supplied configuration without applying them. |
-| `show config supplied fmt` | read-only, offline | Format supplied configuration without writing a file. |
-| `show config supplied graph` | read-only, offline | Show dependencies from supplied configuration bytes. |
-| `show config supplied migrate` | read-only, offline | Convert supplied configuration between its two written forms. |
-| `show config supplied replace` | read-only, offline | Validate and serialize a detached configuration replacement. |
-| `show config supplied set` | read-only, offline | Transform detached configuration with one set command. |
-| `show config supplied source` | read-only, offline | Read the masked source tree at an optional path. |
-| `show config supplied validation` | read-only, offline | Validate supplied configuration without applying it. |
-| `show config validation` | read-only, offline | Check a config for errors without applying it. |
+| `show config set <file> <content>` | read-only, offline | Return a detached file transformed by one set command. |
+| `show config source <file>` | read-only, offline | Display a file's masked source tree at an optional path. |
+| `show config supplied activate <content>` | read-only, offline | Transform detached configuration with one activate command. |
+| `show config supplied completion content <content>` | read-only, offline | Complete literal editing input against supplied configuration. |
+| `show config supplied deactivate <content>` | read-only, offline | Transform detached configuration with one deactivate command. |
+| `show config supplied diff <content>` | read-only, offline | Compare two supplied configurations with secrets masked. |
+| `show config supplied dump <content>` | read-only, offline | Show the resolved tree from supplied configuration bytes. |
+| `show config supplied fix-plan <content>` | read-only, offline | Plan repairs for supplied configuration without applying them. |
+| `show config supplied fmt <content>` | read-only, offline | Format supplied configuration without writing a file. |
+| `show config supplied graph <content>` | read-only, offline | Show dependencies from supplied configuration bytes. |
+| `show config supplied migrate <content>` | read-only, offline | Convert supplied configuration between its two written forms. |
+| `show config supplied replace <content>` | read-only, offline | Validate and serialize a detached configuration replacement. |
+| `show config supplied set <content>` | read-only, offline | Transform detached configuration with one set command. |
+| `show config supplied source <content>` | read-only, offline | Read the masked source tree at an optional path. |
+| `show config supplied validation <content>` | read-only, offline | Validate supplied configuration without applying it. |
+| `show config validation <file>` | read-only, offline | Check a config for errors without applying it. |
 | `show container image list` | read-only | Show the images in the store and the fetches in flight. |
 | `show container interface list` | read-only | Show every container attachment, its address and its link state. |
 | `show container list` | read-only | Show every configured container, its state and the image it runs. |
@@ -4343,7 +4339,7 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show crashes` | read-only | View saved crash reports, and whether kernel capture is armed. |
 | `show data cat` | read-only, offline | Print the value of one storage key. |
 | `show data check` | read-only, offline | Check the integrity of the store's entries and config history. |
-| `show data encode` | read-only, offline | Encode supplied bytes as a ZeFS frame, header or checksum. |
+| `show data encode <content>` | read-only, offline | Encode supplied bytes as a ZeFS frame, header or checksum. |
 | `show data list` | read-only, offline | List the keys in the selected store. |
 | `show data registered` | read-only, offline | List the key patterns registered by all subsystems. |
 | `show ddos` | read-only | Show DDoS observation status and recent incidents. |
@@ -4351,10 +4347,10 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show ddos local` | read-only | Show the on-host DDoS mitigation status. |
 | `show debug` | read-only | Show live debug state from the running daemon. |
 | `show debug profile` | read-only, offline | Show stored debug profiles, one by name (\| limit name \<name\>), or filtered by module subtree. |
-| `show diagnostic` | read-only, offline | Explain one diagnostic code Ze printed. |
+| `show diagnostic <code>` | read-only, offline | Explain one diagnostic code Ze printed. |
 | `show dns cache list` | read-only | List all non-expired DNS cache entries, sorted by shortest TTL first. |
 | `show dns cache record` | read-only | Show DNS cache entries for one record name. |
-| `show dns lookup` | read-only | Look up a DNS name from the router. |
+| `show dns lookup <hostname>` | read-only | Look up a DNS name from the router. |
 | `show dns resolver` | read-only | LAN DNS resolver status, cache and counters. |
 | `show doctor` | read-only | Check if this box is ready to run Ze. |
 | `show env get` | read-only, offline | Show one environment variable in detail. |
@@ -4365,8 +4361,8 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show event list` | read-only | List every event type you can subscribe to. |
 | `show event namespaces` | read-only | Count the recent events Ze still holds, by namespace. |
 | `show event recent` | read-only | Show recent events, newest first. |
-| `show exabgp migration config` | read-only, offline | Convert supplied ExaBGP configuration to Ze configuration. |
-| `show exabgp migration environment` | read-only, offline | Convert supplied ExaBGP INI environment to Ze configuration. |
+| `show exabgp migration config <content>` | read-only, offline | Convert supplied ExaBGP configuration to Ze configuration. |
+| `show exabgp migration environment <content>` | read-only, offline | Convert supplied ExaBGP INI environment to Ze configuration. |
 | `show fib dummy` | read-only | Show the routes fib-dummy holds and programs nowhere. |
 | `show fib kernel` | read-only | Show the routes this backend programmed into the Linux forwarding table. |
 | `show fib p4` | read-only | Show the routes the P4 backend installed. |
@@ -4375,7 +4371,7 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show firewall irr` | read-only | Show the IRR lists the firewall enforces. |
 | `show firewall irr prefix` | read-only | Show the prefixes the firewall enforces for configured references. |
 | `show firewall ruleset` | read-only | Show live firewall rulesets with per-term counters. |
-| `show firewall trace` | read-only | Trace a synthetic packet through applied firewall rules. |
+| `show firewall trace <table>` | read-only | Trace a synthetic packet through applied firewall rules. |
 | `show fleet` | read-only, offline | Whether this device follows a hub and matches its last configuration. |
 | `show fleet alarm` | read-only | Show open hub-derived fleet alarms. |
 | `show fleet alarm history` | read-only | Show retained alarm history for one managed device (use \| limit name \<name\>). |
@@ -4457,32 +4453,32 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show ospf spf` | read-only | Show recent OSPF SPF runs. |
 | `show ospf te-database` | read-only | Show the OSPF Traffic Engineering Database (RFC 3630 / RFC 5392). |
 | `show ospf virtual-links` | read-only | Show OSPF virtual links (RFC 2328 section 15). |
-| `show ping` | read-only, offline | Ping a target from the router itself. |
+| `show ping <destination>` | read-only, offline | Ping a target from the router itself. |
 | `show pki certificate` | read-only | Inspect a specific certificate in detail or export forms (narrow with \| limit name \<name\>). |
-| `show pki certificate bundle pem` | read-only | Export certificate, intermediates and private key as PEM (use \| limit name \<name\>). |
+| `show pki certificate bundle pem confirm` | read-only | Export certificate, intermediates and private key as PEM (use \| limit name \<name\>). |
 | `show pki certificate fingerprint` | read-only | Show a certificate's hash to verify its identity (use \| limit name \<name\>). |
 | `show pki certificate pem` | read-only | Export a certificate and its intermediates as PEM (use \| limit name \<name\>). |
 | `show pki certificates` | read-only | List all loaded certificates with expiry dates. |
 | `show pki local-ca pem` | read-only | Export the root certificate of the local certificate authority as PEM. |
-| `show plugin conformance run` | read-only, offline | Start a program in declare mode and check it behaves as a plugin. |
+| `show plugin conformance run <command>` | read-only, offline | Start a program in declare mode and check it behaves as a plugin. |
 | `show plugin declarations` | read-only, offline | Show what each plugin declares about its command surface. |
-| `show plugin declarations config` | read-only, offline | Read the plugin blocks of a config file as well. |
+| `show plugin declarations config <path>` | read-only, offline | Read the plugin blocks of a config file as well. |
 | `show plugin list` | read-only, offline | List the plugins compiled into this binary. |
 | `show policy address-group` | read-only | Show sourced policy address-group status, members, and history. |
 | `show policy chain` | read-only | Show the effective filter chain for peers. |
 | `show policy list` | read-only | List all available filter types and named instances. |
 | `show policy routes` | read-only | Show policy-based routing rules. |
-| `show policy test` | read-only | Dry-run a BGP UPDATE through a policy chain (read-only, safe). |
+| `show policy test <import\|export> update <hex>` | read-only | Dry-run a BGP UPDATE through a policy chain (read-only, safe). |
 | `show pppoe` | read-only | PPPoE session and protocol state. |
 | `show pppoe interfaces` | read-only | Show which interfaces are accepting PPPoE sessions. |
 | `show pppoe session` | read-only | List PPPoE sessions, or show one (narrow with \| limit id \<id\>). |
-| `show probe-round` | read-only | Run a parallel traceroute probe round to a target. |
-| `show resolve rir` | read-only | Show which Regional Internet Registry holds an AS number. |
+| `show probe-round <destination>` | read-only | Run a parallel traceroute probe round to a target. |
+| `show resolve rir <asn>` | read-only | Show which Regional Internet Registry holds an AS number. |
 | `show rib` | read-only | Show every path each protocol offered the Loc-RIB. |
 | `show rib nexthop` | read-only | Show each tracked next hop and how it resolves. |
-| `show rib rpf` | read-only | Reverse-path forwarding lookup in the Loc-RIB. |
+| `show rib rpf family <family> address <address>` | read-only | Reverse-path forwarding lookup in the Loc-RIB. |
 | `show route` | read-only | Show the kernel routing table. |
-| `show route lookup` | read-only | Look up which route the kernel would use for a given IP. |
+| `show route lookup <ip>` | read-only | Look up which route the kernel would use for a given IP. |
 | `show routing rule` | read-only | Show active standalone fwmark routing rules. |
 | `show rr` | read-only | Route reflector status and client peers. |
 | `show rr peers` | read-only | Show route reflector client peers. |
@@ -4496,8 +4492,8 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show schema list` | read-only, offline | List all YANG schemas loaded by the daemon. |
 | `show schema methods` | read-only, offline | List all RPC methods defined in YANG API modules. |
 | `show schema protocol` | read-only, offline | Show the wire protocol version and format details. |
-| `show secret decode` | read-only, offline | Decode a supplied $9$ value to its plaintext. |
-| `show secret encode` | read-only, offline | Encode a supplied private value in the reversible $9$ form. |
+| `show secret decode content <content>` | read-only, offline | Decode a supplied $9$ value to its plaintext. |
+| `show secret encode content <content>` | read-only, offline | Encode a supplied private value in the reversible $9$ form. |
 | `show skill` | read-only, offline | Fetch one bundled agent skill narrowed with \| limit name \<name\>. |
 | `show skills` | read-only, offline | List the agent skills this binary carries. |
 | `show status` | read-only | Show process status, uptime, and resource usage. |
@@ -4527,10 +4523,10 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show system update` | read-only | Show firmware update status or package-manager ownership. |
 | `show system update history` | read-only | Show recent firmware update activity. |
 | `show system watchdog` | read-only | Show daemon liveness watchdog status, probes, and stall records. |
-| `show tcp-check` | read-only | Test TCP connectivity to a remote host and port. |
+| `show tcp-check <host> <port>` | read-only | Test TCP connectivity to a remote host and port. |
 | `show thanks licence` | read-only | Print the licence texts of the third-party works this binary carries. |
 | `show thanks list` | read-only | List the third-party works this binary carries, with version, licence and copyright. |
-| `show traceroute` | read-only, offline | Trace the network path from this router to a target. |
+| `show traceroute <destination>` | read-only, offline | Trace the network path from this router to a target. |
 | `show traffic control` | read-only | Show traffic control (QoS) configuration per interface. |
 | `show traffic feature` | read-only | Show neutral per-source traffic feature signals. |
 | `show traffic stat` | read-only | Show aggregated traffic snapshot (interface rates, top talkers, top ports, severity). |
@@ -5272,16 +5268,16 @@ Read a confined source file and apply one base64-encoded activate command.
 The transformed text is returned without changing the source or live candidate.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-activate`
-Usage: `show config activate <content> <file> [dry-run]`
+Usage: `show config activate <file> <content> [dry-run]`
 Answer shape: `blob`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
+| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. The local route also accepts - for stdin. Daemon routes confine the path to configured directories. |
 | `content` | `string` | yes |  | Input bytes in padded base64, at most 195,840 bytes. | Caller-held bytes encoded as padded base64. The whole input is bounded to 195,840 decoded bytes and never recorded in command history or accounting. |
 | `dry-run` | `flag` |  |  | Return only the masked change preview. | Return the masked difference without serializing a changed configuration. Every form remains detached and never publishes into a file or live candidate. |
-| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. The local route also accepts - for stdin. Daemon routes confine the path to configured directories. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -5331,10 +5327,10 @@ Answer shape: `doc`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `other` | `string` |  |  | Other artifact configuration. | Another configuration in the same artifact. Select this or revision, never both. |
-| `revision` | `uint` |  |  | History revision to compare. | One-based native history revision of name. Select this or other, never both. |
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
+| `other` | `string` |  |  | Other artifact configuration. | Another configuration in the same artifact. Select this or revision, never both. |
+| `revision` | `uint` |  |  | History revision to compare. | One-based native history revision of name. Select this or other, never both. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -5385,8 +5381,8 @@ Column orders: `key`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `prefix` | `string` |  |  | Literal raw-key prefix. | Optional literal raw-key prefix. Omission lists the entire selected artifact. |
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
+| `prefix` | `string` |  |  | Literal raw-key prefix. | Optional literal raw-key prefix. Omission lists the entire selected artifact. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -5413,9 +5409,9 @@ Answer shape: `blob`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `path` | `string` |  |  | Path. | Path for this private operation; ownership comes only from authentication. |
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
+| `path` | `string` |  |  | Path. | Path for this private operation; ownership comes only from authentication. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -5431,8 +5427,8 @@ Answer shape: `doc`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `offset` | `uint` | yes |  | Offset. | Offset for this private operation; ownership comes only from authentication. |
 | `transfer` | `string` | yes |  | Transfer. | Transfer for this private operation; ownership comes only from authentication. |
+| `offset` | `uint` | yes |  | Offset. | Offset for this private operation; ownership comes only from authentication. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -5456,16 +5452,16 @@ Read a confined source file and apply one base64-encoded deactivate command.
 The transformed text is returned without changing the source or live candidate.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-deactivate`
-Usage: `show config deactivate <content> <file> [dry-run]`
+Usage: `show config deactivate <file> <content> [dry-run]`
 Answer shape: `blob`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
+| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. The local route also accepts - for stdin. Daemon routes confine the path to configured directories. |
 | `content` | `string` | yes |  | Input bytes in padded base64, at most 195,840 bytes. | Caller-held bytes encoded as padded base64. The whole input is bounded to 195,840 decoded bytes and never recorded in command history or accounting. |
 | `dry-run` | `flag` |  |  | Return only the masked change preview. | Return the masked difference without serializing a changed configuration. Every form remains detached and never publishes into a file or live candidate. |
-| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. The local route also accepts - for stdin. Daemon routes confine the path to configured directories. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -5628,16 +5624,16 @@ Read a confined source file and validate base64-encoded replacement bytes
 against it. Return shared-editor serialization without publishing the replacement.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-replace`
-Usage: `show config replace <content> <file> [dry-run]`
+Usage: `show config replace <file> <content> [dry-run]`
 Answer shape: `blob`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
+| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. The local route also accepts - for stdin. Daemon routes confine the path to configured directories. |
 | `content` | `string` | yes |  | Input bytes in padded base64, at most 195,840 bytes. | Caller-held bytes encoded as padded base64. The whole input is bounded to 195,840 decoded bytes and never recorded in command history or accounting. |
 | `dry-run` | `flag` |  |  | Return only the masked change preview. | Return the masked difference without serializing a changed configuration. Every form remains detached and never publishes into a file or live candidate. |
-| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. The local route also accepts - for stdin. Daemon routes confine the path to configured directories. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -5663,16 +5659,16 @@ Read a confined source file and apply one base64-encoded set command.
 The transformed text is returned without changing the source or live candidate.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-set`
-Usage: `show config set <content> <file> [dry-run]`
+Usage: `show config set <file> <content> [dry-run]`
 Answer shape: `blob`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
+| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. The local route also accepts - for stdin. Daemon routes confine the path to configured directories. |
 | `content` | `string` | yes |  | Input bytes in padded base64, at most 195,840 bytes. | Caller-held bytes encoded as padded base64. The whole input is bounded to 195,840 decoded bytes and never recorded in command history or accounting. |
 | `dry-run` | `flag` |  |  | Return only the masked change preview. | Return the masked difference without serializing a changed configuration. Every form remains detached and never publishes into a file or live candidate. |
-| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. The local route also accepts - for stdin. Daemon routes confine the path to configured directories. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -5782,16 +5778,16 @@ Parse and resolve supplied configuration bytes with the same producer
 as show config dump. Sensitive values retain its encoded or stripped display.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-supplied-dump`
-Usage: `show config supplied dump <content> [strip-private] [name <name>]`
+Usage: `show config supplied dump <content> [name <name>] [strip-private]`
 Answer shape: `doc`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `strip-private` | `flag` |  |  | Replace sensitive values with a marker. | Replace sensitive values with the same placeholder as the file-based dump, so the resolved tree can be shared without its secrets. |
 | `content` | `string` | yes |  | Input bytes in padded base64, at most 195,840 bytes. | Caller-held bytes encoded as padded base64. The whole input is bounded to 195,840 decoded bytes and never recorded in command history or accounting. |
 | `name` | `string` |  |  | Filename label for diagnostics; no file is opened. | An optional filename label for diagnostics, without a directory or control characters. The default is supplied.conf. No file is opened or written. |
+| `strip-private` | `flag` |  |  | Replace sensitive values with a marker. | Replace sensitive values with the same placeholder as the file-based dump, so the resolved tree can be shared without its secrets. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -5820,17 +5816,17 @@ answer is formatted configuration text, or the selected check or diff diagnostic
 This command has no file-write option.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-supplied-fmt`
-Usage: `show config supplied fmt <content> [check] [diff] [name <name>]`
+Usage: `show config supplied fmt <content> [name <name>] [check] [diff]`
 Answer shape: `blob`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `check` | `flag` |  |  | Report whether formatting is needed. | Report whether formatting would change the supplied bytes, with the same verdict as show config fmt check. |
-| `diff` | `flag` |  |  | Show what formatting would change. | Show the formatting changes as the same diagnostic hunks as show config fmt diff, using the supplied name as a label. |
 | `content` | `string` | yes |  | Input bytes in padded base64, at most 195,840 bytes. | Caller-held bytes encoded as padded base64. The whole input is bounded to 195,840 decoded bytes and never recorded in command history or accounting. |
 | `name` | `string` |  |  | Filename label for diagnostics; no file is opened. | An optional filename label for diagnostics, without a directory or control characters. The default is supplied.conf. No file is opened or written. |
+| `check` | `flag` |  |  | Report whether formatting is needed. | Report whether formatting would change the supplied bytes, with the same verdict as show config fmt check. |
+| `diff` | `flag` |  |  | Show what formatting would change. | Show the formatting changes as the same diagnostic hunks as show config fmt diff, using the supplied name as a label. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -5858,7 +5854,7 @@ Convert current configuration bytes between set commands and nested
 blocks through the local converter. No file or candidate is written.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-supplied-migrate`
-Usage: `show config supplied migrate <content> [format <set|hierarchical>] [name <name>]`
+Usage: `show config supplied migrate <content> [name <name>] [format <set|hierarchical>]`
 Answer shape: `blob`
 
 **Arguments:**
@@ -5866,8 +5862,8 @@ Answer shape: `blob`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `content` | `string` | yes |  | Input bytes in padded base64, at most 195,840 bytes. | Caller-held bytes encoded as padded base64. The whole input is bounded to 195,840 decoded bytes and never recorded in command history or accounting. |
-| `format` | `enum` |  | `set`, `hierarchical` | Output form: set or hierarchical. | The output form. Both forms preserve values and hash plaintext passwords through the same producer used by ze config migrate. |
 | `name` | `string` |  |  | Filename label for diagnostics; no file is opened. | An optional filename label for diagnostics, without a directory or control characters. The default is supplied.conf. No file is opened or written. |
+| `format` | `enum` |  | `set`, `hierarchical` | Output form: set or hierarchical. | The output form. Both forms preserve values and hash plaintext passwords through the same producer used by ze config migrate. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -6343,7 +6339,7 @@ Answer shape: `doc`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `hostname` | `string` | yes |  | Hostname to resolve. | A DNS name of at most 253 characters. The first word that is not the type keyword is taken as the name, and a call with no name is refused. |
+| `hostname` | `string` | yes |  | Hostname to look up. | A DNS name of 1 to 253 characters, which the router's own resolver queries. The first word after the command is the name, and a call with no name is refused with a usage line. |
 | `type` | `enum` |  | `A`, `AAAA`, `MX`, `NS`, `TXT`, `CNAME`, `PTR` | DNS record type. | The record type to query, written after the type keyword. The default is A. Ze upper-cases the value, and a type outside this list is refused with the list of accepted ones. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -6502,16 +6498,16 @@ Convert an ExaBGP configuration with the existing ExaBGP parser,
 migration and serializer. The default diagnostic name is supplied.conf.
 
 Mode: read-only, offline | Wire: `ze-exabgp:show-exabgp-migration-config`
-Usage: `show exabgp migration config <content> [dry-run] [name <name>]`
+Usage: `show exabgp migration config <content> [name <name>] [dry-run]`
 Answer shape: `blob`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `dry-run` | `flag` |  |  | Preview conversion diagnostics without returning converted bytes. | Run the conversion and retain its warnings and process information, but answer no converted bytes, matching a standalone configuration conversion preview. |
 | `content` | `string` | yes |  | ExaBGP input bytes in padded base64, at most 195,840 bytes. | ExaBGP source bytes in padded base64, bounded to 195,840 decoded bytes. Content is withheld from command history and accounting. No file is opened or written. |
 | `name` | `string` |  |  | Filename label for diagnostics; no file is opened. | Optional filename label without a directory or control characters. Used only in diagnostics; it never selects a daemon file. |
+| `dry-run` | `flag` |  |  | Preview conversion diagnostics without returning converted bytes. | Run the conversion and retain its warnings and process information, but answer no converted bytes, matching a standalone configuration conversion preview. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -6522,16 +6518,16 @@ configuration. Values are returned, never installed in the daemon environment.
 The default diagnostic name is supplied.env.
 
 Mode: read-only, offline | Wire: `ze-exabgp:show-exabgp-migration-environment`
-Usage: `show exabgp migration environment <content> [dry-run] [name <name>]`
+Usage: `show exabgp migration environment <content> [name <name>] [dry-run]`
 Answer shape: `blob`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `dry-run` | `flag` |  |  | Report the unsupported dry-run choice and return the conversion. | Retain the standalone environment conversion behavior: report that dry-run is not supported for environment conversion and still return the converted bytes. |
 | `content` | `string` | yes |  | ExaBGP input bytes in padded base64, at most 195,840 bytes. | ExaBGP source bytes in padded base64, bounded to 195,840 decoded bytes. Content is withheld from command history and accounting. No file is opened or written. |
 | `name` | `string` |  |  | Filename label for diagnostics; no file is opened. | Optional filename label without a directory or control characters. Used only in diagnostics; it never selects a daemon file. |
+| `dry-run` | `flag` |  |  | Report the unsupported dry-run choice and return the conversion. | Retain the standalone environment conversion behavior: report that dry-run is not supported for environment conversion and still return the converted bytes. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -7378,7 +7374,7 @@ the bounded event ring of one captured original when narrowed with '\| limit id 
 and optional tunnel-id/listener qualifiers.
 
 Mode: read-only | Wire: `ze-l2tp:observer`
-Usage: `show l2tp observer [expected-id <expected-id>] [listener <listener>] [tunnel-id <tunnel-id>]`
+Usage: `show l2tp observer [tunnel-id <tunnel-id>] [listener <listener>] [expected-id <expected-id>]`
 Answer shape: `tab`
 Column orders: `session-id`, `tunnel-id`, `subscriber-id`, `event-count`, `last-event-type`, `last-event-time`, `timestamp`, `type`, `rtt-ms`, `actor`, `reason`, `cause`
 
@@ -7386,9 +7382,9 @@ Column orders: `session-id`, `tunnel-id`, `subscriber-id`, `event-count`, `last-
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `expected-id` | `string` |  |  | Require the displayed immutable session reference. | Require the displayed immutable original reference. An ended original refuses instead of selecting a replacement with the same numeric IDs. |
-| `listener` | `string` |  |  | Configured listener name or bound IP:port. | Configured listener name or bound IP:port from the listener inventory. Equal session and tunnel IDs on different listeners require this qualifier. |
 | `tunnel-id` | `string` |  |  | Original local tunnel ID. | Restrict selection to the local tunnel carrying the original session. A session ID shared by several tunnels requires this qualifier. |
+| `listener` | `string` |  |  | Configured listener name or bound IP:port. | Configured listener name or bound IP:port from the listener inventory. Equal session and tunnel IDs on different listeners require this qualifier. |
+| `expected-id` | `string` |  |  | Require the displayed immutable session reference. | Require the displayed immutable original reference. An ended original refuses instead of selecting a replacement with the same numeric IDs. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -7433,7 +7429,7 @@ expected-id qualifiers when the ID is shared, for its PPP state and assigned
 addresses.
 
 Mode: read-only | Wire: `ze-l2tp:session`
-Usage: `show l2tp session [expected-id <expected-id>] [listener <listener>] [tunnel-id <tunnel-id>]`
+Usage: `show l2tp session [tunnel-id <tunnel-id>] [listener <listener>] [expected-id <expected-id>]`
 Answer shape: `tab`
 Address fields: `assigned-addr`, `listener`
 Column orders: `local-sid`, `remote-sid`, `tunnel-local-tid`, `state`, `username`, `assigned-addr`, `family`, `mru`, `mtu`, `auth-method`, `proxy-lcp`, `listener`, `subscriber-id`, `created-at`
@@ -7442,9 +7438,9 @@ Column orders: `local-sid`, `remote-sid`, `tunnel-local-tid`, `state`, `username
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `expected-id` | `string` |  |  | Require the displayed immutable session reference. | Require the displayed immutable original reference. An ended original refuses instead of selecting a replacement with the same numeric IDs. |
-| `listener` | `string` |  |  | Configured listener name or bound IP:port. | Configured listener name or bound IP:port from the listener inventory. Equal session and tunnel IDs on different listeners require this qualifier. |
 | `tunnel-id` | `string` |  |  | Original local tunnel ID. | Restrict selection to the local tunnel carrying the original session. A session ID shared by several tunnels requires this qualifier. |
+| `listener` | `string` |  |  | Configured listener name or bound IP:port. | Configured listener name or bound IP:port from the listener inventory. Equal session and tunnel IDs on different listeners require this qualifier. |
+| `expected-id` | `string` |  |  | Require the displayed immutable session reference. | Require the displayed immutable original reference. An ended original refuses instead of selecting a replacement with the same numeric IDs. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -7460,7 +7456,7 @@ original selected with '\| limit id \<id\>'. Qualify an ambiguous session ID wit
 tunnel-id and listener.
 
 Mode: read-only | Wire: `ze-l2tp:session-history`
-Usage: `show l2tp session history [expected-id <expected-id>] [listener <listener>] [tunnel-id <tunnel-id>]`
+Usage: `show l2tp session history [tunnel-id <tunnel-id>] [listener <listener>] [expected-id <expected-id>]`
 Answer shape: `tab`
 Address fields: `assigned-addr`, `listener`
 Column orders: `timestamp`, `from`, `to`, `trigger`
@@ -7469,9 +7465,9 @@ Column orders: `timestamp`, `from`, `to`, `trigger`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `expected-id` | `string` |  |  | Require the displayed immutable session reference. | Require the displayed immutable original reference. An ended original refuses instead of selecting a replacement with the same numeric IDs. |
-| `listener` | `string` |  |  | Configured listener name or bound IP:port. | Configured listener name or bound IP:port from the listener inventory. Equal session and tunnel IDs on different listeners require this qualifier. |
 | `tunnel-id` | `string` |  |  | Original local tunnel ID. | Restrict selection to the local tunnel carrying the original session. A session ID shared by several tunnels requires this qualifier. |
+| `listener` | `string` |  |  | Configured listener name or bound IP:port. | Configured listener name or bound IP:port from the listener inventory. Equal session and tunnel IDs on different listeners require this qualifier. |
+| `expected-id` | `string` |  |  | Require the displayed immutable session reference. | Require the displayed immutable original reference. An ended original refuses instead of selecting a replacement with the same numeric IDs. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -7485,7 +7481,7 @@ rates for all current sessions, or for one captured original PPP control when
 narrowed with '\| limit id \<id\>' and optional tunnel-id/listener qualifiers.
 
 Mode: read-only | Wire: `ze-l2tp:session-traffic`
-Usage: `show l2tp session traffic [expected-id <expected-id>] [listener <listener>] [tunnel-id <tunnel-id>]`
+Usage: `show l2tp session traffic [tunnel-id <tunnel-id>] [listener <listener>] [expected-id <expected-id>]`
 Answer shape: `tab`
 Address fields: `listener`
 Column orders: `session-id`, `tunnel-id`, `ppp-interface`, `rx-bytes`, `tx-bytes`, `rx-packets`, `tx-packets`, `rx-errors`, `tx-errors`, `rx-dropped`, `tx-dropped`, `subscriber-id`, `listener`
@@ -7494,9 +7490,9 @@ Column orders: `session-id`, `tunnel-id`, `ppp-interface`, `rx-bytes`, `tx-bytes
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `expected-id` | `string` |  |  | Require the displayed immutable session reference. | Require the displayed immutable original reference. An ended original refuses instead of selecting a replacement with the same numeric IDs. |
-| `listener` | `string` |  |  | Configured listener name or bound IP:port. | Configured listener name or bound IP:port from the listener inventory. Equal session and tunnel IDs on different listeners require this qualifier. |
 | `tunnel-id` | `string` |  |  | Original local tunnel ID. | Restrict selection to the local tunnel carrying the original session. A session ID shared by several tunnels requires this qualifier. |
+| `listener` | `string` |  |  | Configured listener name or bound IP:port. | Configured listener name or bound IP:port from the listener inventory. Equal session and tunnel IDs on different listeners require this qualifier. |
+| `expected-id` | `string` |  |  | Require the displayed immutable session reference. | Require the displayed immutable original reference. An ended original refuses instead of selecting a replacement with the same numeric IDs. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -8080,12 +8076,10 @@ Column orders: `remote-router-id`, `transit-area`, `state`, `cost`
 
 ### `show ping`
 
-Sends ICMP echo requests to \<dest\> (IP or hostname). Default count is 5.
-Timeout uses Go duration syntax (e.g. 3s, 500ms). Confirms reachability from
-this box, not from your workstation.
+Send ICMP echo requests from this router. The default count is 5. Give a timeout from 1s to 30s, for example 1500ms.
 
 Mode: read-only, offline | Wire: `ze-ping:show-ping`
-Usage: `show ping <dest> [count <count>] [size <size>] [timeout <timeout>] [do-not-fragment <honor-cache|bypass-cache>]`
+Usage: `show ping <destination> [count <count>] [size <size>] [timeout <timeout>] [do-not-fragment <honor-cache|bypass-cache>]`
 Answer shape: `doc`
 Address fields: `destination`
 Column orders: `destination`, `sent`, `received`, `loss-percent`, `min-rtt-ms`, `avg-rtt-ms`, `max-rtt-ms`, `path-mtu`, `next-hop-mtu`, `next-hop-mtu-reported`, `replies`; `seq`, `status`, `rtt-ms`, `next-hop-mtu`
@@ -8094,9 +8088,9 @@ Column orders: `destination`, `sent`, `received`, `loss-percent`, `min-rtt-ms`, 
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `dest` | `string` | yes |  | Target host or IP address. | The value is the first bare word of the command. A host name is resolved in either address family, and the family of the answer selects ICMPv4 or ICMPv6. |
+| `destination` | `string` | yes |  | Host or IP address to probe. | The value is the first bare word of the command, or follows the destination keyword. Give a hostname or IP address. |
 | `count` | `uint` |  |  | Number of ping packets. | The value is the number of echo requests Ze sends, 1 to 100, paced 10 milliseconds apart. Absent, the value is 5. |
-| `size` | `uint` |  |  | ICMP echo payload size in bytes (1-65507). Omit for the engine default. | Ze fills the payload to exactly this many bytes, with its marker copied into the front so a capture still identifies the sender. |
+| `size` | `uint` |  |  | ICMP echo payload size in bytes. | Set the number of bytes in each echo payload. The default is the engine's standard payload size. |
 | `timeout` | `string` |  |  | Timeout duration. | The value is the time Ze waits for each reply, in Go duration syntax, 1s to 30s. Absent, the value is 5s. |
 | `do-not-fragment` | `enum` |  | `honor-cache`, `bypass-cache` | Set the Don't Fragment bit; honor-cache obeys the cached path MTU, bypass-cache ignores it. | The keyword takes one of two values. honor-cache sets the Don't Fragment bit and honors the kernel's cached path MTU: a probe larger than the cached value is refused at send time, and a router's Fragmentation Needed answer updates the cache. bypass-cache sets the bit and ignores the cached value, so the probe is put on the wire at its full size. Absent, the kernel fragments a probe larger than the path, which is the behavior of before the keyword existed. |
 
@@ -8424,7 +8418,7 @@ sooner than the sequential traceroute. Returns per-hop RTT and IP as soon as eve
 to the target has answered all its probes, or when the timeout ends.
 
 Mode: read-only | Wire: `ze-traceroute:show-probe-round`
-Usage: `show probe-round <dest> [probes <probes>] [max-hops <max-hops>] [timeout <timeout>]`
+Usage: `show probe-round <destination> [probes <probes>] [max-hops <max-hops>] [timeout <timeout>]`
 Answer shape: `tab`
 Address fields: `addr`
 Column orders: `ttl`, `addr`, `rtt-ms`
@@ -8433,7 +8427,7 @@ Column orders: `ttl`, `addr`, `rtt-ms`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `dest` | `string` | yes |  | Target host or IP address. | The value is the first bare word of the command. A host name is resolved in either address family, and the family of the answer selects ICMPv4 or ICMPv6. |
+| `destination` | `string` | yes |  | Host or IP address to probe. | The value is the first bare word of the command, or follows the destination keyword. Give a hostname or IP address. |
 | `probes` | `uint` |  |  | Number of probes per hop. | The value is the number of probes Ze sends at each time-to-live. A hop reports the round-trip time of the last probe it answered. A lost probe makes the round last the whole timeout. Absent, the round sends 1. |
 | `max-hops` | `uint` |  |  | Maximum number of hops. | The value is the largest time-to-live Ze probes. Absent, the round probes 16 hops. |
 | `timeout` | `string` |  |  | Longest wait for the answers, 1s to 30s. | The value is the longest time the round waits for its answers, in Go duration syntax, 1s to 30s. A hop that has not answered by then reads \*. Absent, the value is 1s. |
@@ -9340,7 +9334,7 @@ Defaults: 30 max hops, 3 probes per hop. Increase probes for more reliable RTT
 measurements.
 
 Mode: read-only, offline | Wire: `ze-traceroute:show-traceroute`
-Usage: `show traceroute [dest <dest>] [max-hops <max-hops>] [timeout <timeout>] [probes <probes>] [do-not-fragment <honor-cache|bypass-cache>]`
+Usage: `show traceroute <destination> [max-hops <max-hops>] [timeout <timeout>] [probes <probes>] [do-not-fragment <honor-cache|bypass-cache>]`
 Answer shape: `tab`
 Address fields: `addr`
 Column orders: `ttl`, `addr`, `rtt-ms`, `status`, `next-hop-mtu`, `next-hop-mtu-reported`
@@ -9349,7 +9343,7 @@ Column orders: `ttl`, `addr`, `rtt-ms`, `status`, `next-hop-mtu`, `next-hop-mtu-
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `dest` | `string` |  |  | Target host or IP address. | The value is the first bare word of the command. A host name is resolved in either address family, and the family of the answer selects ICMPv4 or ICMPv6. |
+| `destination` | `string` | yes |  | Host or IP address to probe. | The value is the first bare word of the command, or follows the destination keyword. Give a hostname or IP address. |
 | `max-hops` | `uint` |  |  | Maximum number of hops. | The value is the largest time-to-live Ze probes, 1 to 64. The trace stops early when the target answers. Absent, the value is 30. |
 | `timeout` | `string` |  |  | Timeout duration. | The value is the time Ze waits for one probe, in Go duration syntax, 1s to 30s. Absent, the value is 3s. |
 | `probes` | `uint` |  |  | Number of probes per hop. | The value is the number of probes Ze sends at each time-to-live, 1 to 10. A hop reports the round-trip time of the last probe it answered. Absent, the value is 3. |
@@ -9507,7 +9501,8 @@ that holds it (spd: node for if\_id 0, the bound XFRM interface, or if-id and th
 number) and the job Ze installed it for (role), which reads unknown for a policy
 Ze did not install. A per-socket policy, which overrides every SPD entry for its one
 socket, reads spd socket, its direction in, out or fwd, and role esp-form-socket for
-Ze's own ESP form reader or socket-override for any other process's. A policy with no matching SA is the failure
+Ze's own ESP form reader, ike-bypass for its IKE sockets, ospf for an OSPFv3 socket
+that requires IPsec, or socket-override for any other process's. A policy with no matching SA is the failure
 this command exists to show. RFC 4301 Section 4.4 keeps the SPD and the SAD
 separate, and so does this tree.
 
@@ -9692,8 +9687,8 @@ Column orders: `name`, `kind`, `source`, `description`
 
 | Command | Mode | Description |
 |---------|------|-------------|
-| `system command complete` | read-only | List the completion candidates for a partial command. |
-| `system command help` | read-only | Show the detailed help for one command. |
+| `system command complete <partial>` | read-only | List the completion candidates for a partial command. |
+| `system command help <name>` | read-only | Show the detailed help for one command. |
 | `system command list` | read-only | List every command the daemon knows. |
 | `system dispatch` | read-only | Dispatch a text command through the command dispatcher. |
 | `system help` | read-only | List the subcommands the system verb accepts. |
@@ -9840,16 +9835,16 @@ This command runs offline.
 | Command | Mode | Description |
 |---------|------|-------------|
 | `update bgp config` | daemon | Write the running peer set to the configuration file. |
-| `update bgp peer prefix` | daemon | Refresh max-prefix limits from PeeringDB. |
-| `update container image name` | daemon | Fetch the named container's image again and move it to a new digest. |
-| `update container image rollback name` | daemon | Return the named container to its previous image and its writes. |
-| `update data config` | daemon | Import one config into the daemon's store as a new version. |
-| `update data key` | daemon | Write one runtime-state key into the daemon's store. |
-| `update fleet divergence name adopt` | daemon, offline | Make the configuration a client holds the hub's configuration for it. |
+| `update bgp peer <selector> prefix` | daemon | Refresh max-prefix limits from PeeringDB. |
+| `update container image name <name>` | daemon | Fetch the named container's image again and move it to a new digest. |
+| `update container image rollback name <name>` | daemon | Return the named container to its previous image and its writes. |
+| `update data config <name> content <content>` | daemon | Import one config into the daemon's store as a new version. |
+| `update data key <key> content <content>` | daemon | Write one runtime-state key into the daemon's store. |
+| `update fleet divergence name <name> adopt <version>` | daemon, offline | Make the configuration a client holds the hub's configuration for it. |
 | `update irr all` | daemon | Fetch every referenced IRR dataset now. |
-| `update irr as-set` | daemon | Fetch the IRR dataset of an AS-SET now. |
-| `update irr asn` | daemon | Fetch the IRR dataset of an AS number now. |
-| `update policy address-group` | daemon | Fetch or resolve a sourced policy address group now. |
+| `update irr as-set <as-set>` | daemon | Fetch the IRR dataset of an AS-SET now. |
+| `update irr asn <asn>` | daemon | Fetch the IRR dataset of an AS number now. |
+| `update policy address-group <name>` | daemon | Fetch or resolve a sourced policy address group now. |
 | `update resolve rir` | daemon | Refresh the RIR delegation table from the five registry delegation files. |
 | `update serve` | daemon, offline | Show the update server's status, or start, stop and pause it. |
 | `update serve pause` | daemon | Toggle the update server's pause. |
@@ -10031,7 +10026,7 @@ Usage: `update irr as-set <as-set>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `as-set` | `string` | yes |  | AS-SET name. | The RPSL set name, for example AS-EXAMPLE or RIPE::AS-EXAMPLE. Letters, digits, hyphen, underscore, colon and period are accepted. |
+| `as-set` | `string` | yes |  | IRR AS-SET name. | Use an AS-SET name such as AS-EXAMPLE or a qualified name such as AS64500:AS-EXAMPLE. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 

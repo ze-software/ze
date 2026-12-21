@@ -108,7 +108,7 @@ func managedLegacyScenario(ctx context.Context, scenario string, args []string) 
 		}
 		config := managedCachedBase + `bus { hub { server local { ip 127.0.0.1; port 1790; secret "local-secret-that-is-at-least-32ch"; }`
 		if scenario != scenarioClientCachedBoot {
-			config += ` client edge-01 { host 10.0.0.1; port 1791; secret "client-token-that-is-at-least-32ch"; }`
+			config += ` client edge-01 { address 10.0.0.1; port 1791; secret "client-token-that-is-at-least-32ch"; }`
 		}
 		config += " } }\n"
 		path := filepath.Join(dir, "edge-01.conf")

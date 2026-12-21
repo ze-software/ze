@@ -34,7 +34,7 @@ var hubTrustConfig = `bus {
             }
         }
         client edge-01 {
-            host 10.0.0.1
+            address 10.0.0.1
             port 1790
             secret edge01-secret-that-is-at-least-32ch
             ca fleet-hub-root
@@ -80,7 +80,7 @@ func TestHubTrustLeavesReachTheStructs(t *testing.T) {
 // the test asserts the pattern's own refusal, and that the reference message is
 // not the one that answered, or it would pass with the pattern deleted.
 //
-// MUTATION: drop the pattern from the ca leaf in ze-plugin-conf.yang and this
+// MUTATION: drop the pattern from pki-name in ze-types.yang and this
 // fails on the message: the config is still refused, but by the reference check.
 func TestHubCARejectsAnUnusableName(t *testing.T) {
 	bad := strings.Replace(hubTrustConfig, "ca fleet-hub-root", `ca "fleet hub/root"`, 1)
@@ -89,8 +89,8 @@ func TestHubCARejectsAnUnusableName(t *testing.T) {
 	msg := err.Error()
 	assert.Contains(t, msg, "bus hub client edge-01 ca: \"fleet hub/root\" is not in the accepted format\n")
 	assert.Contains(t, msg, "\nca accepts Name of the pki ca entry holding the hub certificate authority root.\n")
-	// An inline pattern has no typedef name, so the placeholder is <value>.
-	assert.Contains(t, msg, "\nfix: ca <value>;")
+	// The placeholder names the CA subtype the client uses.
+	assert.Contains(t, msg, "\nfix: ca <pki-ca>;")
 	assert.NotContains(t, msg, "[A-Za-z0-9._-]+", "the refusal shows the format in words, not the pattern")
 	assert.NotContains(t, msg, "is configured")
 }

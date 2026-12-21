@@ -15,7 +15,7 @@ func mplsUnit(enable bool) unitEntry {
 }
 
 // VALIDATES: AC-27 -- desiredMPLSInput names every device whose enabled unit
-// sets `mpls { enable true; }`, once each: enable false, no leaf, a disabled
+// sets `mpls { enabled true; }`, once each: enable false, no leaf, a disabled
 // unit and an unbound selector name none, and a VLAN unit names its VLAN
 // device. METHOD: one config holding each case, compared with the exact set.
 func TestDesiredMPLSInput(t *testing.T) {

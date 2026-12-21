@@ -33,7 +33,7 @@ func exclusionText(excludeBody string) string {
             server radius1 {
                 address 127.0.0.1
                 port 1812
-                shared-key testing123
+                key testing123
             }
 ` + attributes + `        }
     }

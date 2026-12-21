@@ -376,62 +376,7 @@ module ze-geodns-conf {
                     validate.";
                 ze:help "DNS-over-TLS listener and the certificate material shared with DoH.";
 
-                leaf enabled {
-                    type boolean;
-                    default false;
-                    description "The default is false, so geodns binds no DNS-over-TLS listener. A true value binds every
-                        `listener` IP on `listen-port`, beside the cleartext endpoints. When the certificate material
-                        does not load, Ze logs the error and starts no secure listener. The cleartext listeners stay
-                        bound.";
-                    ze:help "Enable the DNS-over-TLS listener (RFC 7858).";
-                }
-
-                leaf listen-port {
-                    type zt:port;
-                    default 853;
-                    description
-                        "The DoT listener binds this TCP port on every `listener` IP, and it uses no UDP. A
-                        commit with the value 0 is refused. Move the port off 853 only when a client can be told the
-                        new one, because a DoT client uses 853 by default. A commit with the value 53 is refused,
-                        because RFC 7858 Section 3.1 forbids DNS over TLS on the cleartext DNS port. While DoT is
-                        enabled, a commit that puts a `listener` on this port is refused, because that listener
-                        would answer cleartext DNS on the DoT port.";
-                    ze:help "TCP port for the DoT listener; the RFC 7858 well-known
-                             'domain-s' port is 853.";
-                }
-
-                leaf cert-file {
-                    type string;
-                    description "Path to the PEM server certificate presented on DoT and DoH. Leave this leaf and key-file unset to
-                        select an ephemeral self-signed certificate.";
-                    ze:help "Path to the PEM server certificate presented on DoT and DoH.";
-                }
-
-                leaf key-file {
-                    type string;
-                    ze:sensitive;
-                    description
-                        "The value is the path to the PEM private key of `cert-file`, and the two go together.
-                        Ze re-reads the pair on each commit, so a rotated key is picked up with no restart. This
-                        leaf and `certificate` are mutually exclusive, and a commit that sets both is refused. Leave
-                        both this leaf and `cert-file` unset to select an ephemeral self-signed certificate.";
-                    ze:help "Path to the PEM private key matching cert-file. Must be
-                             set together with cert-file.";
-                }
-
-                leaf certificate {
-                    ze:reference "pki-certificate";
-                    type string {
-                        length "1..255";
-                        pattern '[A-Za-z0-9._-]+';
-                    }
-                    description "Name of the certificate in the PKI store to serve on DoT and DoH. The listeners send the leaf
-                        certificate and every intermediate certificate the store entry holds. This leaf and
-                        cert-file/key-file are mutually exclusive, and setting both is a configuration error. The PKI store
-                        lives in the hub process, so a geodns plugin started as an external process cannot resolve the name.
-                        The secure listeners then do not start, and Ze logs the error. Cleartext DNS is unaffected.";
-                    ze:help "Name of the PKI store certificate to serve on DoT and DoH.";
-                }
+                uses zt:dns-tls;
             }
 
             container doh {
@@ -439,35 +384,7 @@ module ze-geodns-conf {
                     binds the configured listener IPs on 'listen-port' at 'path'.";
                 ze:help "DNS-over-HTTPS listener (DoH, RFC 8484).";
 
-                leaf enabled {
-                    type boolean;
-                    default false;
-                    description "The default is false, so geodns binds no DNS-over-HTTPS listener. A true value binds
-                        every `listener` IP on `listen-port` at `path`. DoH takes the certificate material of the
-                        `tls` container, so it needs no `tls/enabled`. A certificate that does not load starts no
-                        secure listener, and the cleartext listeners stay bound.";
-                    ze:help "Enable the DNS-over-HTTPS listener (RFC 8484).";
-                }
-
-                leaf listen-port {
-                    type zt:port;
-                    default 443;
-                    description "The DoH listener binds this TCP port on every `listener` IP. A commit with the value 0
-                        is refused. Move the port when a web server already holds 443 on the same address, because
-                        the second bind of one address and port fails.";
-                    ze:help "TCP port for the DoH HTTPS listener (RFC 8484).";
-                }
-
-                leaf path {
-                    type string;
-                    default "/dns-query";
-                    description
-                        "The DoH endpoint answers this path alone. An empty value keeps the default /dns-query.
-                        RFC 8484 section 3 states that 'The DoH client is configured with a URI Template [RFC6570]'.
-                        A client MUST therefore be told a path that is not the default.";
-                    ze:help "HTTP request path the DoH endpoint answers on (RFC 8484
-                             URI Template); defaults to /dns-query.";
-                }
+                uses zt:dns-https;
             }
         }
     }

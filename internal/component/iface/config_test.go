@@ -1516,7 +1516,7 @@ func TestParseUnitDHCPv4Enabled(t *testing.T) {
 	}
 }
 
-// TestParseUnitMPLSEnable verifies `unit { mpls { enable } }` drives the
+// TestParseUnitMPLSEnable verifies `unit { mpls { enabled } }` drives the
 // per-interface MPLS input setting.
 //
 // VALIDATES: mpls-1 AC-4 -- interface mpls enable parsed for sysctl emission.
@@ -1528,7 +1528,7 @@ func TestParseUnitMPLSEnable(t *testing.T) {
 					"unit": {
 						"0": {
 							"mpls": {
-								"enable": "true"
+								"enabled": "true"
 							}
 						}
 					}

@@ -99,8 +99,8 @@ bfd {
 	enabled true;
 	profile netlab {
 		detect-multiplier {{ bfd.multiplier }};
-		desired-min-tx-us {{ bfd.min_tx * 1000 }};
-		required-min-rx-us {{ bfd.min_rx * 1000 }};
+		desired-min-tx {{ bfd.min_tx * 1000 }};
+		required-min-rx {{ bfd.min_rx * 1000 }};
 	}
 }
 {% endif %}

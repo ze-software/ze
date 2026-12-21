@@ -211,9 +211,9 @@ func parseConfigFromTreeWithGroups(tree map[string]any, groups policygroup.Looku
 		if err != nil {
 			return nil, err
 		}
-		sharedKey, _ := m["shared-key"].(string)
+		sharedKey, _ := m["key"].(string)
 		if sharedKey == "" {
-			return nil, fmt.Errorf("%s: server %s missing shared-key", Name, address)
+			return nil, fmt.Errorf("%s: server %s missing key", Name, address)
 		}
 		// draft-ietf-radext-deprecating-radius-10 Section 4.1: "Clients MUST
 		// have a per-server boolean configuration flag, which we call “require

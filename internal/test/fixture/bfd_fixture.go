@@ -23,7 +23,7 @@ import (
 // The session test/bfd/bfd-detection-interval.ci configures, and the durations
 // RFC 5880 fixes for it before any Control packet arrives.
 //
-// detect-multiplier 5 and required-min-rx-us 120000 are deliberately not the
+// detect-multiplier 5 and required-min-rx 120000 are deliberately not the
 // YANG defaults (3 and 300000). A test that configures the default cannot tell
 // the value it asked for from the fallback the code applies when it reads
 // nothing.

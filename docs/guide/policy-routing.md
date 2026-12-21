@@ -182,15 +182,29 @@ firewall ruleset from being applied.
 <!-- source: internal/plugins/policyroute/config.go -- parseIfaceSpec -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerIfaceMatch -->
 
-```
+```ze
 policy {
     route example {
         interface "ppp*";
         interface eth1;
-        ...
+        rule bypass-dns {
+            when {
+                protocol udp;
+                destination-port 53;
+            }
+            then { accept; }
+        }
+        rule steer-web {
+            when {
+                protocol tcp;
+                destination-port 80,443;
+            }
+            then { table 100; }
+        }
     }
 }
 ```
+<!-- source: internal/plugins/policyroute/yang/ze-policyroute-conf.yang -- route interface, rule when and then -->
 
 Ze installs one nftables rule for each named interface, for each rule of
 the policy, with the interface match first. Two interfaces and two rules
@@ -228,7 +242,7 @@ listed.
 | `source-port` | Source port, range, comma-list, or `@name` referencing a `policy port-group` | `1024-65535`, `@ephemeral` |
 | `destination-port` | Destination port, range, comma-list, or `@name` referencing a `policy port-group` | `80,443`, `@web` |
 | `protocol` | L4 protocol name | `tcp`, `udp`, `icmp`, `icmpv6`, `gre`, `esp`, `ah`, `ospf`, `vrrp`, `sctp` |
-| `tcp-flags` | Comma-separated TCP flags | `syn`, `syn,ack` |
+| `tcp-flags` | TCP flags with an optional mask | `syn`, `syn,ack`, `syn/syn,rst`, `none/syn,rst` |
 
 `protocol` takes one of the ten names the firewall backends can program, listed
 with their IANA numbers in the firewall guide. A different spelling is refused
@@ -245,8 +259,13 @@ configuration and do not follow live refreshes, so referencing a `url`- or
 the fix (name a group with `cidr` members or remove the reference).
 <!-- source: internal/component/policy/address_group.go -- addressGroupReference -->
 
-TCP flag names: `fin`, `syn`, `rst`, `psh`, `ack`, `urg`.
-<!-- source: internal/plugins/policyroute/yang/ze-policyroute-conf.yang -- leaf-list source-address, destination-address, leaf source-port, destination-port -->
+Use the same TCP flags as in a firewall rule. For example, `syn` requires SYN
+and ignores the other flags. `syn/syn,rst` also requires RST to be clear.
+`none/syn,rst` requires both SYN and RST to be clear. The available flags are
+`fin`, `syn`, `rst`, `psh`, `ack` and `urg`.
+<!-- source: internal/plugins/policyroute/yang/ze-policyroute-conf.yang -- leaf-list source-address, destination-address, uses fw:transport-match -->
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- grouping transport-match, typedef tcp-flags -->
+<!-- source: internal/component/firewall/config.go -- ParseTCPFlags, parseMaskedTCPFlags -->
 <!-- source: internal/plugins/policyroute/config.go -- parsePolicyMatch -->
 <!-- source: test/firewall/policy-route-address-group.ci -- policy route source-address and destination-port policy group sets and packet routing -->
 <!-- source: test/firewall/policy-route-mixed-group.ci -- policy route mixed address-group and literal leaf-list routing -->
@@ -299,11 +318,29 @@ Rules are evaluated in `order` value order (lower first). Rules with
 equal order are sorted alphabetically by name. If `order` is omitted,
 it defaults to 0.
 
+```ze
+policy {
+    route example {
+        interface eth1;
+        rule first {
+            order 10;
+            when { destination-address 192.0.2.10; }
+            then { accept; }
+        }
+        rule second {
+            order 20;
+            when { destination-address 192.0.2.0/24; }
+            then { table 100; }
+        }
+        rule third {
+            order 30;
+            when { destination-address 0.0.0.0/0; }
+            then { accept; }
+        }
+    }
+}
 ```
-rule first  { order 10; ... }
-rule second { order 20; ... }
-rule third  { order 30; ... }
-```
+<!-- source: internal/plugins/policyroute/yang/ze-policyroute-conf.yang -- rule order -->
 
 ## Reserved ranges
 
@@ -311,9 +348,9 @@ Ze reserves these ranges to prevent collisions:
 
 | Range | Owner | Purpose |
 |-------|-------|---------|
-| Tables 1-999 | user | Explicit table IDs in config |
+| Tables 1-252 and 256-999 | user | Explicit table IDs in config |
 | Tables 253-255 | kernel | default (253), main (254), local (255) |
-| Tables 1000-1999 | ze VRF | Auto-allocated VRF tables |
+| Tables 1000-1999 | ze VRF | Reserved for VRFs |
 | Tables 2000-2999 | ze policy-routing | Auto-allocated next-hop tables |
 | Tables 3000-3999 | ze IPsec | IPv6 tunnel-source guard tables |
 | Tables 4000 and above | user | Explicit table IDs in config |
@@ -321,11 +358,13 @@ Ze reserves these ranges to prevent collisions:
 | fwmarks 0x50000-0x5FFFF | ze policy-routing | Packet marks for table steering |
 
 <!-- source: internal/core/iprule/iprule.go -- ZeTableRanges, IPsecSourceGuardPriority, PolicyRouteMarkFirst, PolicyRouteMarkLast -->
-<!-- source: internal/plugins/policyroute/yang/ze-policyroute-conf.yang — leaf table range "1..999|3000..max" -->
+<!-- source: internal/plugins/policyroute/yang/ze-policyroute-conf.yang -- leaf table -->
 <!-- source: internal/plugins/policyroute/marks.go — autoTableBase/autoTableMax 2000-2999 -->
 
-User-specified table IDs in the 1000-2999 range are rejected at config
-validation time, as are 0 and the kernel tables 253-255.
+Ze rejects table ID 0, the kernel tables 253-255 and the reserved tables
+1000-3999 in both `policy route` rules and named `routing table` entries.
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- typedef operator-table-id -->
+<!-- source: internal/plugins/routingtable/yang/ze-routing-table-conf.yang -- leaf id -->
 
 The upper bound is the kernel's own: table IDs run to 4294967295. A 32-bit
 build cannot program an ID above 2147483647 (the netlink library bindings carry a

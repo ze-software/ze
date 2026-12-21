@@ -195,7 +195,8 @@ func runManagedScenario(ctx context.Context, name string, hubPort, pluginPort in
 func managedConfig(routerID string, hubPort, pluginPort int, reject bool) string {
 	var builder textbuf.Buffer
 	builder.Str("bus {\n  hub {\n")
-	fmt.Fprintf(&builder, "    client %s { host 127.0.0.1; port %d; secret %q; }\n", managedClientName, hubPort, managedToken)
+	builder.Str("    client ").Str(managedClientName).Str(" { address 127.0.0.1; port ")
+	builder.Int(int64(hubPort)).Str("; secret ").Quoted(managedToken).Str("; }\n")
 	if reject {
 		fmt.Fprintf(&builder, "    server local { ip 127.0.0.1; port %d; secret %q; }\n", pluginPort, managedServerSecret)
 	}

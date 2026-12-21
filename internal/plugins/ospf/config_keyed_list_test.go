@@ -153,7 +153,7 @@ func TestParseOSPFKeyedListRefusesMalformedEntries(t *testing.T) {
 // VALIDATES: Non-map prefix-sid entries fail validateSRConfig.
 // PREVENTS: Silently dropping malformed SR prefix-SID configuration.
 func TestValidateSRConfigRefusesMalformedPrefixSID(t *testing.T) {
-	sections := ospfSec(`{"ospf":{"segment-routing":{"enable":true,"srgb":{"lower-bound":16000,"upper-bound":23999},"prefix-sid":{"10.0.0.1/32":"bad"}}}}`)
+	sections := ospfSec(`{"ospf":{"segment-routing":{"enabled":true,"srgb":{"lower-bound":16000,"upper-bound":23999},"prefix-sid":{"10.0.0.1/32":"bad"}}}}`)
 	if err := validateSRConfig(sections); err == nil {
 		t.Fatalf("validateSRConfig accepted malformed prefix-sid entry; want error")
 	}

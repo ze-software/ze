@@ -431,7 +431,7 @@ func fleetStatusConfig(pluginPort, hubPort, sshPort int) string {
 	b.Str("bus {\n    hub {\n")
 	b.Str("        server local { ip 127.0.0.1; port ").Str(strconv.Itoa(pluginPort)).
 		Str("; secret \"").Str(fleetStatusPluginSecret).Str("\"; }\n")
-	b.Str("        client ").Str(fleetStatusClientName).Str(" { host 127.0.0.1; port ").
+	b.Str("        client ").Str(fleetStatusClientName).Str(" { address 127.0.0.1; port ").
 		Str(strconv.Itoa(hubPort)).Str("; secret \"").Str(fleetStatusClientSecret).Str("\"; }\n")
 	b.Str("    }\n}\n")
 	b.Str("bgp {\n    router-id 1.1.1.1\n    session { asn { local 65000; } }\n}\n")

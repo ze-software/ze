@@ -52,7 +52,7 @@ l2tp {
 			server mock {
 				address 127.0.0.1
 				port 18120
-				shared-key testing123
+				key testing123
 			}
 		}
 	}

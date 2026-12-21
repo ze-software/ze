@@ -38,7 +38,7 @@ func TestParseConfigProductionTreeShape(t *testing.T) {
             server radius1 {
                 address 127.0.0.1
                 port 1812
-                shared-key testing123
+                key testing123
             }
             timeout 1
             retries 1
@@ -61,7 +61,7 @@ func TestParseConfigProductionTreeShape(t *testing.T) {
 		t.Errorf("server address: got %q, want %q", parsed.Servers[0].Address, "127.0.0.1:1812")
 	}
 	if string(parsed.Servers[0].SharedKey) != "testing123" {
-		t.Errorf("shared-key: got %q, want %q", parsed.Servers[0].SharedKey, "testing123")
+		t.Errorf("key: got %q, want %q", parsed.Servers[0].SharedKey, "testing123")
 	}
 	if parsed.Timeout.Seconds() != 1 {
 		t.Errorf("timeout: got %v, want 1s", parsed.Timeout)
@@ -88,7 +88,7 @@ func TestParseConfigCoAPortProductionPath(t *testing.T) {
         radius {
             server radius1 {
                 address 127.0.0.1
-                shared-key testing123
+                key testing123
             }
             coa-port 3799
         }
@@ -123,7 +123,7 @@ func TestParseConfigCoAPortAbsentDisablesListener(t *testing.T) {
         radius {
             server radius1 {
                 address 127.0.0.1
-                shared-key testing123
+                key testing123
             }
         }
     }
@@ -171,7 +171,7 @@ func TestParseConfigAcctIntervalThroughTheRealPipeline(t *testing.T) {
         radius {
             server radius1 {
                 address 127.0.0.1
-                shared-key testing123
+                key testing123
             }
 ` + tc.leaf + `        }
     }
@@ -218,7 +218,7 @@ func TestParseConfigCoAPortBounds(t *testing.T) {
         radius {
             server radius1 {
                 address 127.0.0.1
-                shared-key testing123
+                key testing123
             }
             coa-port ` + tt.port + `
         }
@@ -253,13 +253,13 @@ func TestParseConfigKeyedServerMap(t *testing.T) {
 					"timeout": "5",
 					"server": map[string]any{
 						"radius2": map[string]any{
-							"address":    "10.0.0.2",
-							"port":       "1813",
-							"shared-key": "s2",
+							"address": "10.0.0.2",
+							"port":    "1813",
+							"key":     "s2",
 						},
 						"radius1": map[string]any{
-							"address":    "10.0.0.1",
-							"shared-key": "s1",
+							"address": "10.0.0.1",
+							"key":     "s1",
 						},
 					},
 					configorder.OrderKey("server"): []string{"radius2", "radius1"},
@@ -302,11 +302,11 @@ func TestParseConfigProductionTwoServersKeepsTheOperatorOrder(t *testing.T) {
         radius {
             server zurich {
                 address 10.0.0.2
-                shared-key testing123
+                key testing123
             }
             server amsterdam {
                 address 10.0.0.1
-                shared-key testing123
+                key testing123
             }
         }
     }

@@ -23,7 +23,7 @@ func interASConfigText(remoteAS string) string {
         interface eth0 {
             area 0.0.0.0
             traffic-engineering {
-                enable true
+                enabled true
                 inter-as {
                     remote-as ` + remoteAS + `
                     remote-asbr-ipv4 203.0.113.9

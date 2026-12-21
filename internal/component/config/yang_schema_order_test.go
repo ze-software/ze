@@ -320,11 +320,44 @@ var positionalMeaningChangesReviewed = map[string]string{
 		"config writes a positional server line under environment/looking-glass",
 }
 
+// These lists now reuse declarations at their original positions. The old
+// converter would have moved the grouped fields behind all direct children.
+// Check the actual slots as well as the census, so moving a uses statement
+// cannot silently change the meaning of an existing positional entry.
+var sharedListSlots = map[string]string{
+	"bfd/single-hop-session":                            "peer local interface vrf profile last:shutdown",
+	"bfd/multi-hop-session":                             "peer local vrf min-ttl profile last:shutdown",
+	"bgp/peer/session/capability/add-path/family":       addPathSlots,
+	"bgp/group/session/capability/add-path/family":      addPathSlots,
+	"bgp/group/peer/session/capability/add-path/family": addPathSlots,
+	"bgp/rpki/cache-server":                             "port preference source-address trusted-network last:tls",
+	"bus/endpoint":                                      "internal process external encoding delivery-queue-max rib receive last:send",
+	"bus/participant":                                   "rib receive last:send",
+	"bus/hub/client":                                    "address port secret source-address last:ca",
+	"interface/bond/unit":                               interfaceUnitSlots,
+	"interface/bridge/unit":                             interfaceUnitSlots,
+	"interface/dummy/unit":                              interfaceUnitSlots,
+	"interface/ethernet/unit":                           interfaceUnitSlots,
+	"interface/loopback/unit":                           interfaceUnitSlots,
+	"interface/tunnel/unit":                             interfaceUnitSlots,
+	"interface/veth/unit":                               interfaceUnitSlots,
+	"interface/wireguard/unit":                          interfaceUnitSlots,
+	"interface/xfrm/unit":                               interfaceUnitSlots,
+	"isis/key-chains/key":                               "algorithm secret",
+	"redistribute/destination/import":                   "filters last:final",
+	"system/authentication/radius/server":               "port key last:require-message-authenticator",
+}
+
+const (
+	addPathSlots       = "direction last:mode"
+	interfaceUnitSlots = "vlan-id description disable route-priority vrf sysctl-profile"
+)
+
 // TestPositionalListOrderChangesInShippedLists: every shipped keyed list,
 // all of which accept the positional one-line entry (parseListInlineEntry),
 // sends each value of such a line to the same child under the definition
 // order as under the rule it replaced, or is named, with its reason, in
-// positionalMeaningChangesReviewed. Method: walk the full registered schema
+// positionalMeaningChangesReviewed or pinned in sharedListSlots. Method: walk the full registered schema
 // beside the goyang entries that define it, rebuild each list's previous
 // order from that rule (previousListOrder), and compare the slots a
 // positional line reaches in each order (positionalSlots).
@@ -361,6 +394,16 @@ func TestPositionalListOrderChangesInShippedLists(t *testing.T) {
 		}
 		reviewed = append(reviewed, path)
 	}
+	for path, slots := range sharedListSlots {
+		if prunedForThisSystem(schema, path) {
+			continue
+		}
+		reviewed = append(reviewed, path)
+		_, got, found := strings.Cut(changed[path], " -> ")
+		require.True(t, found, "missing comparison for %s", path)
+		assert.Equal(t, slots, got, path)
+	}
+	slices.Sort(reviewed)
 	require.NotEmpty(t, reviewed, "no reviewed list is in this schema, so the comparison would prove nothing")
 	assert.Equal(t, reviewed, slices.Sorted(maps.Keys(changed)),
 		"lists whose positional meaning changes (slots before -> after): %v", changed)

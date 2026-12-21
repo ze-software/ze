@@ -19,7 +19,7 @@ import (
 //
 // VALIDATES: typedef tcp-flags in ze-firewall-conf.yang accepts exactly the
 // flag names firewall.TCPFlagNames returns in both the first and repeated
-// pattern alternations, and grouping when-block declares leaf tcp-flags without
+// pattern alternations, and grouping when-block includes leaf tcp-flags without
 // a ze:backend restriction so both kernel and vpp accept it.
 // PREVENTS: a TCP flag name drifting between the YANG pattern and
 // ParseTCPFlags, or leaf tcp-flags disappearing from grouping when-block.
@@ -42,20 +42,35 @@ func TestTCPFlagsYANGPatternMatchesGo(t *testing.T) {
 		t.Errorf("typedef tcp-flags repeated alternation accepts %v, and firewall accepts %v", repeated, declared)
 	}
 
-	whenBlock, ok := blockBody(fwyang.ZeFirewallConf.SourceText(), "grouping when-block")
-	if !ok {
-		t.Fatal("ze-firewall-conf.yang no longer declares grouping when-block")
-	}
-	leafBody, ok := blockBody(whenBlock, "leaf tcp-flags")
-	if !ok {
-		t.Fatal("grouping when-block no longer declares leaf tcp-flags")
-	}
+	leafBody := tcpFlagsLeaf(t)
 	if !strings.Contains(leafBody, "type tcp-flags;") {
 		t.Errorf("leaf tcp-flags does not reference typedef tcp-flags: %s", leafBody)
 	}
 	if strings.Contains(leafBody, "ze:backend") {
 		t.Errorf("leaf tcp-flags must not carry ze:backend because both kernel and vpp support MatchTCPFlags: %s", leafBody)
 	}
+}
+
+// tcpFlagsLeaf follows the grouping used by the firewall's when block.
+func tcpFlagsLeaf(t *testing.T) string {
+	t.Helper()
+	source := fwyang.ZeFirewallConf.SourceText()
+	whenBlock, ok := blockBody(source, "grouping when-block")
+	if !ok {
+		t.Fatal("ze-firewall-conf.yang no longer declares grouping when-block")
+	}
+	if !strings.Contains(whenBlock, "uses transport-match;") {
+		t.Fatal("grouping when-block no longer uses transport-match")
+	}
+	transport, ok := blockBody(source, "grouping transport-match")
+	if !ok {
+		t.Fatal("ze-firewall-conf.yang no longer declares grouping transport-match")
+	}
+	leaf, ok := blockBody(transport, "leaf tcp-flags")
+	if !ok {
+		t.Fatal("grouping transport-match no longer declares leaf tcp-flags")
+	}
+	return leaf
 }
 
 // tcpFlagAlternations extracts the sorted flag-name lists from the leading
@@ -184,14 +199,7 @@ func TestTCPFlagsYANGMaskGrammar(t *testing.T) {
 		}
 	}
 
-	whenBlock, ok := blockBody(fwyang.ZeFirewallConf.SourceText(), "grouping when-block")
-	if !ok {
-		t.Fatal("ze-firewall-conf.yang no longer declares grouping when-block")
-	}
-	leafBody, ok := blockBody(whenBlock, "leaf tcp-flags")
-	if !ok {
-		t.Fatal("grouping when-block no longer declares leaf tcp-flags")
-	}
+	leafBody := tcpFlagsLeaf(t)
 	if strings.Contains(leafBody, "ze:backend") {
 		t.Errorf("leaf tcp-flags must not carry ze:backend because both kernel and vpp support MatchTCPFlags: %s", leafBody)
 	}

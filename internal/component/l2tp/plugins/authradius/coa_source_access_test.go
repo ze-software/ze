@@ -182,7 +182,7 @@ func TestCoASectionsAndServiceChildrenRegistration(t *testing.T) {
 		},
 		{
 			Root: configRootL2TP,
-			Data: `{"l2tp":{"auth":{"radius":{"coa-port":"3799","allow-from":["@radius-coa"],"server":{"primary":{"address":"127.0.0.1","shared-key":"secret"}}}}}}`,
+			Data: `{"l2tp":{"auth":{"radius":{"coa-port":"3799","allow-from":["@radius-coa"],"server":{"primary":{"address":"127.0.0.1","key":"secret"}}}}}}`,
 		},
 	}
 

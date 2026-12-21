@@ -16,6 +16,61 @@ import (
 	"net/netip"
 )
 
+// Destination is the common argument name in the probe command schemas.
+const Destination = "destination"
+
+var errTargetEmpty = errors.New("target must not be empty")
+
+// DestinationArgs puts the destination before the option pairs the probe
+// parsers consume. A bound positional destination can follow any pair, even
+// a source with the same address. Only examine keyword positions.
+func DestinationArgs(args []string, positional string) []string {
+	for i := 0; i < len(args); i += 2 {
+		value := i
+		switch {
+		case args[i] == Destination:
+			value++
+		case positional == "" || args[i] != positional:
+			continue
+		}
+		if value == len(args) {
+			return nil
+		}
+		if i == 0 {
+			return args[value:]
+		}
+		ordered := make([]string, 0, len(args))
+		ordered = append(ordered, args[value])
+		ordered = append(ordered, args[:i]...)
+		return append(ordered, args[value+1:]...)
+	}
+	return args
+}
+
+// SocketAddress preserves the outgoing interface of a link-local address.
+func SocketAddress(dest netip.Addr) *net.IPAddr {
+	return &net.IPAddr{IP: dest.AsSlice(), Zone: dest.Zone()}
+}
+
+// ValidateTarget checks the input before a command asks the resolver.
+func ValidateTarget(s string) error {
+	if s == "" {
+		return errTargetEmpty
+	}
+	if len(s) > 253 {
+		return fmt.Errorf("target %q: exceeds 253-character hostname limit", s)
+	}
+	if _, err := netip.ParseAddr(s); err == nil {
+		return nil
+	}
+	for _, c := range s {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' && c != '.' {
+			return fmt.Errorf("target %q: invalid character %q", s, c)
+		}
+	}
+	return nil
+}
+
 // ICMP raw-socket network identifiers for net.ListenConfig.ListenPacket.
 const (
 	NetworkICMPv4 = "ip4:icmp"

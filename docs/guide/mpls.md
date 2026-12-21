@@ -14,7 +14,7 @@ interface {
     ethernet eth0 {
         unit 0 {
             mpls {
-                enable true
+                enabled true
             }
         }
     }
@@ -60,7 +60,7 @@ LDP and RSVP-TE load it under `interface { backend kernel; }` with no
 `fib { }` block, and a `fib { kernel { } }` block loads it too.
 
 On `interface { backend vpp; }`, fib-vpp programs the same LDP and RSVP-TE
-swap and pop entries into VPP's MPLS table 0, and `mpls { enable true; }`
+swap and pop entries into VPP's MPLS table 0, and `mpls { enabled true; }`
 enables MPLS input on the VPP interface instead of only writing the sysctl.
 `show mpls fib` in `vppctl` lists each label twice, as `eos` and `neos`. VPP
 has no per-route MTU, so labeled frames are bounded by the interface MTU, and

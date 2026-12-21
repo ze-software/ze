@@ -43,7 +43,7 @@ func parseRADIUSConfigText(t *testing.T, server string) *radiusConfig {
 // sent to authentication port", FreeRADIUS 3.2.7, 2026-10-20).
 func TestAccountingPortDefaultsTo1813(t *testing.T) {
 	cfg := parseRADIUSConfigText(t, "                address 192.0.2.1\n"+
-		"                port 1645\n                shared-key testing123\n")
+		"                port 1645\n                key testing123\n")
 	if got := cfg.Servers[0].Address; got != "192.0.2.1:1645" {
 		t.Errorf("Access-Request destination = %q, want 192.0.2.1:1645", got)
 	}
@@ -63,7 +63,7 @@ func TestAccountingPortDefaultsTo1813(t *testing.T) {
 func TestAccountingPortDefaultWithoutSchemaDefaults(t *testing.T) {
 	cfg, err := parseConfigFromTree(map[string]any{
 		"l2tp": map[string]any{"auth": map[string]any{"radius": map[string]any{
-			"server": []any{map[string]any{"name": "a", "address": "10.0.0.1", "shared-key": "k"}},
+			"server": []any{map[string]any{"name": "a", "address": "10.0.0.1", "key": "k"}},
 		}}},
 	})
 	if err != nil {
@@ -87,7 +87,7 @@ func TestAccountingPortBoundaries(t *testing.T) {
 		_, err := parseConfigFromTree(map[string]any{
 			"l2tp": map[string]any{"auth": map[string]any{"radius": map[string]any{
 				"server": []any{map[string]any{
-					"name": "a", "address": "10.0.0.1", "shared-key": "k", "accounting-port": tc.port,
+					"name": "a", "address": "10.0.0.1", "key": "k", "accounting-port": tc.port,
 				}},
 			}}},
 		})
@@ -145,7 +145,7 @@ func TestAccountingRequestGoesToTheAccountingPort(t *testing.T) {
 	cfg := parseRADIUSConfigText(t, "                address 127.0.0.1\n"+
 		"                port "+authPort+"\n"+
 		"                accounting-port "+acctPort+"\n"+
-		"                shared-key testing123\n")
+		"                key testing123\n")
 
 	if err := activateRadiusConfig(cfg, nil); err != nil {
 		t.Fatal(err)

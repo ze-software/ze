@@ -56,7 +56,7 @@ func NewDiffSide(tree *config.Tree) (*DiffSide, error) {
 // The bgp block is compared resolved, at the paths ResolveBGPTree gives it
 // (`router-id`, `peer/<name>/...`, with group and bgp-level values inherited
 // into each peer), so a value a peer inherits shows on that peer. Every other
-// root is compared as written, under its root name (`plugin/hub/client/<name>/host`),
+// root is compared as written, under its root name (`bus/hub/client/<name>/address`),
 // one entry per leaf: an added list entry or container answers each leaf it
 // holds, never one entry carrying the subtree.
 // The order of each schema-declared ordered list is compared at its full

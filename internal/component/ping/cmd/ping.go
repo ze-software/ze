@@ -93,11 +93,10 @@ type monitorPingArgs struct {
 
 // Leaf names of `monitor ping`, as ze-ping-cmd.yang declares them.
 const (
-	leafMonitorDestination = "destination"
-	leafMonitorInterval    = "interval"
-	leafMonitorTimeout     = "timeout"
-	leafMonitorCount       = "count"
-	leafMonitorSize        = "size"
+	leafMonitorInterval = "interval"
+	leafMonitorTimeout  = "timeout"
+	leafMonitorCount    = "count"
+	leafMonitorSize     = "size"
 )
 
 // monitorPingArgsOf reads `monitor ping <dest> [interval <dur>] [timeout <dur>]
@@ -116,11 +115,11 @@ func monitorPingArgsOf(validated command.ValidatedArgs) (monitorPingArgs, error)
 		Interval: defaultPingMonitorInterval,
 		Timeout:  defaultPingTimeout,
 	}
-	target, found := validated.Value(leafMonitorDestination)
+	target, found := validated.Value(probe.Destination)
 	if !found {
 		return out, errPingMissingDestinationAddress
 	}
-	if err := validateResolveTarget(target); err != nil {
+	if err := probe.ValidateTarget(target); err != nil {
 		return out, fmt.Errorf("monitor ping: invalid destination %q: %w", target, err)
 	}
 	addr, err := probe.ResolveTarget(target, probe.FamilyAny)
@@ -220,6 +219,7 @@ func parsePingArgs(args []string) (netip.Addr, int, time.Duration, pingOpts, err
 	opts := pingOpts{df: probe.DFOff}
 	count := defaultPingCount
 	timeout := defaultPingTimeout
+	args = probe.DestinationArgs(args, "")
 
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -265,7 +265,7 @@ func parsePingArgs(args []string) (netip.Addr, int, time.Duration, pingOpts, err
 			i++
 		default:
 			if !dest.IsValid() {
-				if err := validateResolveTarget(args[i]); err != nil {
+				if err := probe.ValidateTarget(args[i]); err != nil {
 					return dest, 0, 0, opts, fmt.Errorf("ping: invalid destination %q: %w", args[i], err)
 				}
 				addr, err := probe.ResolveTarget(args[i], probe.FamilyAny)
@@ -495,11 +495,11 @@ func summarizePingReplies(dest netip.Addr, replies []map[string]any) map[string]
 	}
 
 	result := map[string]any{
-		leafMonitorDestination: dest.String(),
-		fieldSent:              sent,
-		fieldReceived:          received,
-		fieldLossPercent:       lossPercent,
-		fieldReplies:           replies,
+		probe.Destination: dest.String(),
+		fieldSent:         sent,
+		fieldReceived:     received,
+		fieldLossPercent:  lossPercent,
+		fieldReplies:      replies,
 	}
 	if received > 0 {
 		result["min-rtt-ms"] = minMs
@@ -520,10 +520,10 @@ func summarizePingReplies(dest netip.Addr, replies []map[string]any) map[string]
 // (offline.go) holds.
 func emptyPingResult(dest netip.Addr) map[string]any {
 	return map[string]any{
-		leafMonitorDestination: dest.String(),
-		fieldSent:              0,
-		fieldReceived:          0,
-		fieldLossPercent:       0.0,
-		fieldReplies:           make([]map[string]any, 0),
+		probe.Destination: dest.String(),
+		fieldSent:         0,
+		fieldReceived:     0,
+		fieldLossPercent:  0.0,
+		fieldReplies:      make([]map[string]any, 0),
 	}
 }

@@ -1236,9 +1236,9 @@ func TestParseNamedSet(t *testing.T) {
 	}
 }
 
-// VALIDATES: tcp-mss-set parses to SetTCPMSS with the given size.
+// VALIDATES: tcp-mss parses to SetTCPMSS with the given size.
 func TestParseThenTCPMSSSet(t *testing.T) {
-	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"fwd":{"term":{"clamp":{"then":{"tcp-mss-set":"1400"}}}}}}}}}`
+	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"fwd":{"term":{"clamp":{"then":{"tcp-mss":"1400"}}}}}}}}}`
 	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
@@ -1253,24 +1253,24 @@ func TestParseThenTCPMSSSet(t *testing.T) {
 	}
 }
 
-// VALIDATES: tcp-mss-set rejects zero.
+// VALIDATES: tcp-mss rejects zero.
 func TestParseThenTCPMSSSetZeroRejects(t *testing.T) {
-	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"fwd":{"term":{"clamp":{"then":{"tcp-mss-set":"0"}}}}}}}}}`
+	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"fwd":{"term":{"clamp":{"then":{"tcp-mss":"0"}}}}}}}}}`
 	if _, err := ParseFirewallConfig(data, emptyPolicyGroups()); err == nil {
-		t.Fatal("tcp-mss-set 0 must reject")
+		t.Fatal("tcp-mss 0 must reject")
 	}
 }
 
-// VALIDATES: tcp-mss-set rejects non-numeric values.
+// VALIDATES: tcp-mss rejects non-numeric values.
 func TestParseThenTCPMSSSetInvalidRejects(t *testing.T) {
-	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"fwd":{"term":{"clamp":{"then":{"tcp-mss-set":"abc"}}}}}}}}}`
+	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"fwd":{"term":{"clamp":{"then":{"tcp-mss":"abc"}}}}}}}}}`
 	if _, err := ParseFirewallConfig(data, emptyPolicyGroups()); err == nil {
-		t.Fatal("tcp-mss-set abc must reject")
+		t.Fatal("tcp-mss abc must reject")
 	}
 }
 
 // VALIDATES: the empty leaf tcp-mss-clamp-to-pmtu parses to
-// ClampTCPMSSToPMTU, and a term that also sets tcp-mss-set parses to both
+// ClampTCPMSSToPMTU, and a term that also sets tcp-mss parses to both
 // actions so that verify (TestValidateClampToPMTUHook, AC-5 of
 // spec-home-cpe-9) can refuse the pair naming both leaves.
 // PREVENTS: the leaf being dropped in parsing, which would leave a term with
@@ -1285,7 +1285,7 @@ func TestParseTCPMSSClampToPMTU(t *testing.T) {
 		t.Fatalf("action type = %T, want ClampTCPMSSToPMTU", firstAction(t, tables))
 	}
 
-	both := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"fwd":{"term":{"clamp":{"then":{"tcp-mss-set":"1400","tcp-mss-clamp-to-pmtu":""}}}}}}}}}`
+	both := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"fwd":{"term":{"clamp":{"then":{"tcp-mss":"1400","tcp-mss-clamp-to-pmtu":""}}}}}}}}}`
 	tables, err = ParseFirewallConfig(both, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig both: %v", err)
@@ -1312,9 +1312,9 @@ func TestParseTCPMSSClampToPMTU(t *testing.T) {
 	tables[0].Chains[0].Policy = PolicyAccept
 	err = ValidateTables(tables)
 	if err == nil {
-		t.Fatal("a term with tcp-mss-set and tcp-mss-clamp-to-pmtu must be refused")
+		t.Fatal("a term with tcp-mss and tcp-mss-clamp-to-pmtu must be refused")
 	}
-	for _, want := range []string{"tcp-mss-set", "tcp-mss-clamp-to-pmtu", `term "clamp"`} {
+	for _, want := range []string{"tcp-mss and tcp-mss-clamp-to-pmtu", `term "clamp"`} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not name %q", err, want)
 		}

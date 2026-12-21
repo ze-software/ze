@@ -674,7 +674,7 @@ type pppoeRadiusArgs struct {
 
 func parsePPPoERadiusArgs(args []string, wantCoA bool) (pppoeRadiusArgs, error) {
 	want := 3
-	usage := "<veth> <radius-port> <shared-key>"
+	usage := "<veth> <radius-port> <key>"
 	if wantCoA {
 		want = 4
 		usage += " <coa-port>"

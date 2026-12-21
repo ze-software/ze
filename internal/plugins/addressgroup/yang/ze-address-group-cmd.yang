@@ -13,6 +13,17 @@ module ze-address-group-cmd {
         description "Initial revision: show, update, and clear policy address-group.";
     }
 
+    grouping address-group-name {
+        leaf name {
+            type string {
+                length "1..255";
+            }
+            mandatory true;
+            description "Name of a configured URL- or DNS-sourced policy address group. Static cidr-only groups and unknown names are refused.";
+            ze:help "Sourced policy address-group name.";
+        }
+    }
+
     container show {
         config false;
 
@@ -51,14 +62,7 @@ module ze-address-group-cmd {
                              scheduled polling if the group was previously cleared.";
                 ze:help "Fetch or resolve a sourced policy address group now.";
 
-                leaf name {
-                    type string {
-                        length "1..255";
-                    }
-                    mandatory true;
-                    description "Name of a configured URL- or DNS-sourced policy address group. Static cidr-only groups and unknown names are refused.";
-                    ze:help "Sourced policy address-group name.";
-                }
+                uses address-group-name;
             }
         }
     }
@@ -82,14 +86,7 @@ module ze-address-group-cmd {
                              resumes only on an explicit 'update policy address-group <name>'.";
                 ze:help "Clear stored members of a sourced policy address group.";
 
-                leaf name {
-                    type string {
-                        length "1..255";
-                    }
-                    mandatory true;
-                    description "Name of a configured URL- or DNS-sourced policy address group. Static cidr-only groups and unknown names are refused.";
-                    ze:help "Sourced policy address-group name.";
-                }
+                uses address-group-name;
             }
         }
     }

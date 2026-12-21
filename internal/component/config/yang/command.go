@@ -466,39 +466,14 @@ func mergeHelpText(existing *string, incoming string, declaresCommand bool, node
 // their type metadata into ArgDef entries. Leaves have Config == TSUnset
 // (inherited, not explicit), so the main mergeYANGEntry filter skips them.
 //
-// The order is the one the MODULE declares, because it is the order an operator
-// reads in a usage line and a machine reads in the published grammar. goyang
-// keeps each entry's parsed statement, and the parser appends substatements in
-// lexer order, so the declaration order survives the parse.
-//
-// A leaf that reaches this entry from a grouping or an augment is named by no
-// substatement of this container. Those follow, in name order, so the result is
-// deterministic whatever order the entry directory's map yields.
-//
-// Required positional-only definitions use this order at dispatch. Other
+// Required positional-only definitions use parameterLeaves order at dispatch. Other
 // definitions use the existing constraint-based choice (positionalDef).
 func (schema *Resolved) extractArgDefs(entry *model.Node) []command.ArgDef {
 	if entry == nil {
 		return nil
 	}
 	var defs []command.ArgDef
-	var contributed []*model.Node
-	for _, child := range entry.Children {
-		if child.Type == nil {
-			continue
-		}
-		if !isDirectCommandChild(entry, child) {
-			contributed = append(contributed, child)
-			continue
-		}
-		if def, ok := schema.argDefFor(child, child.Name); ok {
-			defs = append(defs, def)
-		}
-	}
-	slices.SortFunc(contributed, func(left, right *model.Node) int {
-		return strings.Compare(left.Name, right.Name)
-	})
-	for _, child := range contributed {
+	for child := range parameterLeaves(entry) {
 		if def, ok := schema.argDefFor(child, child.Name); ok {
 			defs = append(defs, def)
 		}
@@ -555,30 +530,21 @@ func getInheritExtension(entry *model.Node) (command.ArgInherit, bool) {
 	return command.ArgInheritAncestors, false
 }
 
-// declaredContainerOrder answers the position the module declares the named
-// container in, counting from 1 among its parent's substatements, and 0 for a
-// container the parent's statement does not name.
-//
-// Node.Children is a map, so a modifier group's declared order is carried on
-// the node or it is lost, and two groups would then render in whichever order
-// the map yielded.
-//
-// The loop is bounded by the substatement count of one container in a module
-// this binary carries.
+// declaredContainerOrder counts containers in definition order, including
+// those from uses. A modifier added by another module keeps order zero so it
+// sorts before the command's own modifiers.
 func declaredContainerOrder(parent Cursor, name string) int {
+	owner := parent.Module().Name
+	if node := parent.Node(); node != nil {
+		owner = node.Module
+	}
 	position := 0
 	for child := range parent.Children() {
 		entry := child.Node()
 		if entry.Kind != model.NodeContainer {
 			continue
 		}
-		if parent.Node() == nil {
-			key := entry.Order
-			switch {
-			case key.Module != parent.Module().Name, key.Source != parent.Module().Name, len(key.Position) != 1:
-				continue
-			}
-		} else if !isDirectCommandChild(parent.Node(), entry) {
+		if entry.Module != owner {
 			continue
 		}
 		position++
@@ -587,21 +553,6 @@ func declaredContainerOrder(parent Cursor, name string) int {
 		}
 	}
 	return 0
-}
-
-// isDirectCommandChild distinguishes the block's own statement from children
-// coming from groupings and augments. The emitter has already preserved the
-// lexical position of each statement.
-func isDirectCommandChild(parent, child *model.Node) bool {
-	key, position := parent.Order, child.Order
-	switch {
-	case key.Module != position.Module, key.Source != position.Source:
-		return false
-	}
-	if len(position.Position) != len(key.Position)+1 {
-		return false
-	}
-	return slices.Equal(position.Position[:len(key.Position)], key.Position)
 }
 
 // argDefFor converts one leaf entry into an argument definition. It answers

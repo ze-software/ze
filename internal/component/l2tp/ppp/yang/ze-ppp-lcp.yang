@@ -3,11 +3,38 @@ module ze-ppp-lcp {
     prefix plcp;
 
     import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
 
     description "Shared PPP LCP retransmission settings for L2TP and PPPoE servers.";
 
     revision 2026-11-14 {
         description "Configure the RFC 1661 Section 4.6 timer and counters.";
+    }
+
+    grouping auth-method {
+        leaf auth-method {
+            type enumeration {
+                enum none { ze:help "Advertise no Auth-Protocol, so the session opens with no PPP authentication phase."; }
+                enum pap { ze:help "Advertise PAP (RFC 1334), which carries the password in clear text."; }
+                enum chap-md5 { ze:help "Advertise CHAP with the MD5 algorithm (RFC 1994), the default."; }
+                enum ms-chap-v2 { ze:help "Advertise MS-CHAP-V2 (RFC 2759)."; }
+            }
+            default "chap-md5";
+            description "PPP Auth-Protocol method first advertised in LCP Configure-Request. The default requires CHAP-MD5.
+                Set the leaf to none only together with allow-no-auth true.";
+            ze:help "PPP Auth-Protocol method first advertised in LCP Configure-Request.";
+        }
+    }
+
+    grouping allow-no-auth {
+        leaf allow-no-auth {
+            type boolean;
+            default false;
+            description "Allow PPP LCP authentication negotiation to proceed without an Auth-Protocol. The default is false,
+                so a peer that rejects all configured authentication methods is disconnected, instead of being
+                accepted as no-auth.";
+            ze:help "Allow PPP LCP to finish with no Auth-Protocol, false by default.";
+        }
     }
 
     grouping lcp {
@@ -16,31 +43,14 @@ module ze-ppp-lcp {
             description "LCP retransmission settings for new sessions. Established sessions retain their admitted values.";
             ze:help "LCP retransmission timer and limits for new sessions.";
 
-            leaf restart-timer {
-                type uint16 { range "100..60000"; }
-                units milliseconds;
-                default 3000;
-                description "Wait after each Configure-Request or Terminate-Request, and after zeroing the Restart counter. A shorter interval increases per-session wakeups. Changes apply to new sessions only.";
-                ze:help "LCP Restart timer in milliseconds, 100 to 60000, default 3000.";
-            }
+            uses zt:lcp-restart;
             leaf max-terminate {
                 type uint8 { range "1..255"; }
                 default 2;
                 description "Maximum Terminate-Request transmissions without a Terminate-Ack, including the first request. Changes apply to new sessions only.";
                 ze:help "Unanswered Terminate-Request transmission limit, 1 to 255, default 2.";
             }
-            leaf max-configure {
-                type uint8 { range "1..255"; }
-                default 10;
-                description "Maximum Configure-Request transmissions without a valid Configure-Ack, Configure-Nak or Configure-Reject. Changes apply to new sessions only.";
-                ze:help "Unanswered Configure-Request transmission limit, 1 to 255, default 10.";
-            }
-            leaf max-failure {
-                type uint8 { range "1..255"; }
-                default 5;
-                description "Configure-Naks sent without a Configure-Ack before unacceptable options are rejected and desired options are no longer appended. Changes apply to new sessions only.";
-                ze:help "Configure-Nak limit before rejecting unacceptable options, 1 to 255, default 5.";
-            }
+            uses zt:lcp-configure-limits;
         }
     }
 }

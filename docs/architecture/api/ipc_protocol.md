@@ -1111,7 +1111,9 @@ Selector patterns: `*` (all), `<ip>` (specific), `!<ip>` (all except)
 |---------|-------------|
 | `bgp peer <sel> list` | List matching peers (brief) |
 | `bgp peer <sel> show` | Show matching peers (detailed) |
-| `bgp peer <sel> teardown [subcode]` | Graceful close (NOTIFICATION) |
+| `request peer <sel> teardown <cease-subcode> [<message>]` | Send a Cease NOTIFICATION and close one session |
+| `request peer <sel> notify <code> <subcode> [<text>]` | Send a NOTIFICATION with text or use `hex <octets>` for raw data |
+| `request peer <sel> disable [<message>]` | Hold one peer administratively down |
 | `send bgp <sel> update text\|hex\|base64 ...` | Announce/withdraw routes |
 | `bgp peer <sel> borr <family>` | Begin-of-Route-Refresh (RFC 7313) |
 | `bgp peer <sel> eorr <family>` | End-of-Route-Refresh (RFC 7313) |

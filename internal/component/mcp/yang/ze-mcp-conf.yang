@@ -158,27 +158,7 @@ Use 'ze config validate <file>' to check the settings. Ze loads the certificate
 and private key when the server starts.";
                 ze:help "TLS certificate that serves the MCP endpoint over HTTPS.";
 
-                leaf cert {
-                    type string;
-                    description "Ze serves the endpoint over HTTPS when cert and key are
-                                 both set, and over HTTP when both are absent. A partial pair
-                                 is rejected. Ze reads the pair at start and accepts TLS 1.2
-                                 as its lowest version. Changing the pair requires a restart. A
-                                 pair that fails to load stops the MCP server, and Ze prints the
-                                 reason. ze doctor reads the file and reports it missing, or
-                                 near its expiry date.";
-                    ze:help "Path to PEM-encoded certificate file (or a chain).";
-                }
-
-                leaf key {
-                    type string;
-                    ze:sensitive;
-                    description "Ze refuses a key file that grants any permission to group or
-                                 other, and refuses a symbolic link or non-regular file, for
-                                 every user including root. The MCP server does not start in
-                                 that case.";
-                    ze:help "Path to PEM-encoded private-key file.";
-                }
+                uses zt:tls-files;
             }
 
             list server {
@@ -189,12 +169,7 @@ to 127.0.0.1 and the port defaults to 8080. The bind-remote leaf decides whether
 address other than loopback is kept.";
                 ze:help "Listen endpoints of the MCP server.";
 
-                leaf name {
-                    type string;
-                    description "The name is the list key, and it identifies the entry in the
-configuration and in the log.";
-                    ze:help "Name of this server instance.";
-                }
+                uses zt:listener-name;
 
                 uses zt:listener {
                     refine ip {

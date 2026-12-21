@@ -14,6 +14,10 @@ module ze-bfd-conf {
          OSPF, static routes) are created at runtime via the plugin
          Service interface and do not appear here.";
 
+    revision 2026-12-21 {
+        description "Profile intervals use unit-free leaf names and keep their values in microseconds.";
+    }
+
     revision 2026-10-18 {
         description "auth gains secret-hex, a hexadecimal form of the shared secret, in a choice with secret.";
     }
@@ -24,6 +28,51 @@ module ze-bfd-conf {
 
     revision 2026-04-11 {
         description "Initial BFD config skeleton.";
+    }
+
+    typedef profile-interval {
+        type uint32;
+        units microseconds;
+        description "Interval between BFD packets in the units of RFC 5880 Section 4.1.";
+    }
+
+    grouping session-addresses {
+        leaf peer {
+            type string;
+            description "The remote address identifies this BFD session. Supply a literal IP address.";
+            ze:help "Remote BFD address.";
+        }
+        leaf local {
+            type string;
+            description "The local address to use for control packets. Use the address family of the peer.";
+            ze:help "Local BFD address.";
+        }
+    }
+
+    grouping session-settings {
+        leaf profile {
+            type leafref {
+                path "../../profile/name";
+                require-instance true;
+            }
+            description "Choose an existing BFD profile. A multi-hop session cannot use a profile with echo enabled.";
+            ze:help "BFD timer and feature profile.";
+        }
+        leaf shutdown {
+            type boolean;
+            default false;
+            description "Hold the session in AdminDown while retaining its configuration.";
+            ze:help "Administratively disable this session.";
+        }
+    }
+
+    grouping session-vrf {
+        leaf vrf {
+            type string;
+            default "default";
+            description "Name of the routing instance that owns the session. Omit this leaf for the default instance.";
+            ze:help "Routing instance of this BFD session.";
+        }
     }
 
     container bfd {
@@ -89,19 +138,21 @@ module ze-bfd-conf {
                 ze:help "Consecutive missed Control packets that trigger a Down transition.";
             }
 
-            leaf desired-min-tx-us {
-                type uint32;
+            leaf desired-min-tx {
+                type profile-interval;
                 default 300000;
-                description "Local target transmit rate in microseconds. The slow-start floor of 1 000 000 us applies while the
-                    session is not Up, per RFC 5880 Section 6.8.3.";
-                ze:help "Local target transmit rate in microseconds.";
+                description "Target interval between outgoing Control packets. Zero selects the one-second
+                    slow-start interval. Until the session reaches Up, the interval is at least one second
+                    (RFC 5880 Section 6.8.3).";
+                ze:help "Target Control transmit interval in microseconds.";
             }
 
-            leaf required-min-rx-us {
-                type uint32;
+            leaf required-min-rx {
+                type profile-interval;
                 default 300000;
                 description
-                    "Ze advertises the value as Required Min RX Interval, and a peer that obeys it
+                    "Zero selects the one-second slow-start interval. Ze advertises the resulting
+                    value as Required Min RX Interval, and a peer that obeys it
                     does not transmit faster. The detection time is the peer's Detect Multiplier times
                     the larger of this value and the peer's Desired Min TX Interval. While echo mode
                     runs, Ze raises the advertised value to 1000000 microseconds and starts a Poll
@@ -128,12 +179,11 @@ module ze-bfd-conf {
                     RequiredMinRxInterval.";
                 ze:help "BFD Echo mode (RFC 5880 Section 6.4, RFC 5881 Section 5).";
 
-                leaf desired-min-echo-tx-us {
-                    type uint32;
+                leaf desired-min-echo-tx {
+                    type profile-interval { range "1..max"; }
                     default 50000;
-                    description "Local target echo transmit rate in microseconds. The effective echo rate is max(local desired, peer
-                        RequiredMinEchoRx).";
-                    ze:help "Local target echo transmit rate in microseconds.";
+                    description "Ze uses the larger of this interval and the peer's Required Min Echo RX Interval.";
+                    ze:help "Target Echo transmit interval in microseconds.";
                 }
             }
 
@@ -225,27 +275,7 @@ module ze-bfd-conf {
                 protocol client calls the plugin Service interface at runtime.";
             ze:help "Per-link BFD session on port 3784 with TTL 255 (RFC 5881).";
 
-            leaf peer {
-                type string;
-                description "The value is the first word after the list name, so single-hop-session
-                    203.0.113.9 names this peer. Ze refuses an address it cannot parse, and IPv4 and IPv6
-                    are both accepted. RFC 5881 Section 5 requires a received TTL of 255, so Ze discards
-                    a Control packet from this peer that crossed a router. An IPv6 link-local peer
-                    (fe80::/10) is refused unless the entry names its link in interface, and an address
-                    written with a zone (fe80::b%eth0) is refused: the link is written in interface.";
-                ze:help "Peer IPv4 or IPv6 address.";
-            }
-            leaf local {
-                type string;
-                description "While the leaf is absent, Ze uses the address the link holds in the subnet of
-                    the peer, and the kernel selects one when no single link holds such an address. A
-                    protocol that shares the session and names an address replaces that choice for as
-                    long as it uses the session. The address is part of the session key. A change to
-                    it therefore releases the running session, and creates a new one at the next
-                    config load. An address written with a zone is refused: the link is written in
-                    interface.";
-                ze:help "Local source address (optional).";
-            }
+            uses session-addresses;
             leaf interface {
                 type string;
                 description "Ze binds the socket of the loop to this interface with SO_BINDTODEVICE. One
@@ -256,36 +286,8 @@ module ze-bfd-conf {
                     session's link. An IPv6 link-local peer needs this leaf in every VRF.";
                 ze:help "Egress interface name.";
             }
-            leaf vrf {
-                type string;
-                default "default";
-                description "A name other than default binds the socket to the VRF device of that name. The
-                    interface leaf of every session in that VRF is then dropped, and Ze logs the names it
-                    dropped once for each loop. An empty value is refused: the leaf is part of the key.";
-                ze:help "Routing instance the session runs in. The default instance is named default.";
-            }
-            leaf profile {
-                type leafref {
-                    path "../../profile/name";
-                    require-instance true;
-                }
-                description "Commit refuses a name that no profile declares, and names the profiles that
-                    exist. Without this leaf the session takes
-                    the engine values: a detect multiplier of 3, and 1000000 microseconds for both the
-                    transmit target and the receive floor.";
-                ze:help "Named profile to inherit timer parameters from.";
-            }
-            leaf shutdown {
-                type boolean;
-                default false;
-                description
-                    "The session keeps its configuration and its place in the list, and Ze holds it
-                    in AdminDown. Ze applies the value again at each reload, so a change from true to
-                    false brings the session back with no restart. Delete the list entry to remove the
-                    session instead.";
-                ze:help "When true, the session stays in AdminDown state.
-                         RFC 5880 Section 6.8.16.";
-            }
+            uses session-vrf;
+            uses session-settings;
         }
 
         list multi-hop-session {
@@ -298,31 +300,8 @@ module ze-bfd-conf {
                 is optional on a single-hop session.";
             ze:help "Multi-hop BFD session (RFC 5883). Port 4784, no GTSM.";
 
-            leaf peer {
-                type string;
-                description "The value is the first word after the list name, so multi-hop-session
-                    203.0.113.9 names this peer. Ze refuses an address it cannot parse, and IPv4 and
-                    IPv6 are both accepted. The peer, the local address and the VRF together identify
-                    the session.";
-                ze:help "Address of the remote system this session runs to.";
-            }
-            leaf local {
-                type string;
-                description "Ze refuses an entry that omits this leaf. The address is the source of every
-                    Control packet Ze sends, and it is part of the session key. RFC 5883 Section 4.1
-                    states that two sessions between the same pair of systems must differ in at least
-                    one endpoint address. The reason is that the first packet carries a Your
-                    Discriminator of 0.";
-                ze:help "Local source address. Required for multi-hop.";
-            }
-            leaf vrf {
-                type string;
-                default "default";
-                description "A name other than default binds the socket to the VRF device of that name. Ze
-                    runs one socket for each pair of VRF and hop mode, so every multi-hop session in one
-                    VRF shares it. An empty value is refused: the leaf is part of the key.";
-                ze:help "Routing instance the session runs in. The default instance is named default.";
-            }
+            uses session-addresses;
+            uses session-vrf;
             leaf min-ttl {
                 type uint8;
                 default 254;
@@ -334,24 +313,7 @@ module ze-bfd-conf {
                 ze:help "Minimum acceptable TTL on receive. Weak replacement
                          for GTSM on multi-hop paths.";
             }
-            leaf profile {
-                type leafref {
-                    path "../../profile/name";
-                    require-instance true;
-                }
-                description "Commit refuses a name that no profile declares, and names the profiles that
-                    exist. Ze also refuses a profile that enables echo. Without this leaf the session takes the engine values: a detect
-                    multiplier of 3, and 1000000 microseconds for both the transmit target and the
-                    receive floor.";
-                ze:help "Name of the timer profile this session takes its intervals from.";
-            }
-            leaf shutdown {
-                type boolean;
-                default false;
-                description "The session stays configured and stops sending control packets, so a
-                             peer sees it go down. Delete the list entry to remove it instead.";
-                ze:help "Hold the session administratively down and keep its configuration.";
-            }
+            uses session-settings;
         }
     }
 }

@@ -11,7 +11,7 @@ l2tp {
             server main {
                 address 127.0.0.1;
                 accounting-port 0;
-                shared-key testing123;
+                key testing123;
             }
         }
     }

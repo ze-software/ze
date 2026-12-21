@@ -20,10 +20,10 @@ func TestParseConfigValid(t *testing.T) {
 					"acct-interval":  float64(120),
 					"server": []any{
 						map[string]any{
-							"name":       "radius1",
-							"address":    "10.0.0.1",
-							"port":       float64(1812),
-							"shared-key": "secret123",
+							"name":    "radius1",
+							"address": "10.0.0.1",
+							"port":    float64(1812),
+							"key":     "secret123",
 						},
 					},
 				},
@@ -62,9 +62,9 @@ func TestParseConfigDefaults(t *testing.T) {
 				"radius": map[string]any{
 					"server": []any{
 						map[string]any{
-							"name":       "radius2",
-							"address":    "10.0.0.1",
-							"shared-key": "secret",
+							"name":    "radius2",
+							"address": "10.0.0.1",
+							"key":     "secret",
 						},
 					},
 				},
@@ -123,7 +123,7 @@ func TestParseConfigMissingAddress(t *testing.T) {
 				"radius": map[string]any{
 					"server": []any{
 						map[string]any{
-							"shared-key": "secret",
+							"key": "secret",
 						},
 					},
 				},
@@ -153,7 +153,7 @@ func TestParseConfigMissingSharedKey(t *testing.T) {
 	}
 	_, err := parseConfigFromTree(tree)
 	if err == nil {
-		t.Fatal("expected error for missing shared-key")
+		t.Fatal("expected error for missing key")
 	}
 }
 
@@ -164,7 +164,7 @@ func TestParseConfigBadTimeout(t *testing.T) {
 				"radius": map[string]any{
 					"timeout": float64(0),
 					"server": []any{
-						map[string]any{"name": "radius1", "address": "10.0.0.1", "shared-key": "s"},
+						map[string]any{"name": "radius1", "address": "10.0.0.1", "key": "s"},
 					},
 				},
 			},
@@ -183,7 +183,7 @@ func TestParseConfigBadRetries(t *testing.T) {
 				"radius": map[string]any{
 					"retries": float64(11),
 					"server": []any{
-						map[string]any{"name": "radius2", "address": "10.0.0.1", "shared-key": "s"},
+						map[string]any{"name": "radius2", "address": "10.0.0.1", "key": "s"},
 					},
 				},
 			},
@@ -202,10 +202,10 @@ func TestParseConfigBadPort(t *testing.T) {
 				"radius": map[string]any{
 					"server": []any{
 						map[string]any{
-							"name":       "radius4",
-							"address":    "10.0.0.1",
-							"port":       float64(0),
-							"shared-key": "s",
+							"name":    "radius4",
+							"address": "10.0.0.1",
+							"port":    float64(0),
+							"key":     "s",
 						},
 					},
 				},
@@ -225,7 +225,7 @@ func TestParseConfigBadAcctInterval(t *testing.T) {
 				"radius": map[string]any{
 					"acct-interval": float64(59),
 					"server": []any{
-						map[string]any{"name": "radius3", "address": "10.0.0.1", "shared-key": "s"},
+						map[string]any{"name": "radius3", "address": "10.0.0.1", "key": "s"},
 					},
 				},
 			},
@@ -244,7 +244,7 @@ func TestParseConfigSourceAddress(t *testing.T) {
 				"radius": map[string]any{
 					"source-address": "192.168.1.100",
 					"server": []any{
-						map[string]any{"name": "radius4", "address": "10.0.0.1", "shared-key": "s"},
+						map[string]any{"name": "radius4", "address": "10.0.0.1", "key": "s"},
 					},
 				},
 			},
@@ -270,7 +270,7 @@ func TestParseConfigBadSourceAddress(t *testing.T) {
 				"radius": map[string]any{
 					"source-address": "not-an-ip",
 					"server": []any{
-						map[string]any{"name": "radius5", "address": "10.0.0.1", "shared-key": "s"},
+						map[string]any{"name": "radius5", "address": "10.0.0.1", "key": "s"},
 					},
 				},
 			},
@@ -290,7 +290,7 @@ func TestParseConfigIPv6SourceAddress(t *testing.T) {
 				"radius": map[string]any{
 					"source-address": "::1",
 					"server": []any{
-						map[string]any{"name": "radius6", "address": "10.0.0.1", "shared-key": "s"},
+						map[string]any{"name": "radius6", "address": "10.0.0.1", "key": "s"},
 					},
 				},
 			},
@@ -309,7 +309,7 @@ func TestParseConfigNoSourceAddress(t *testing.T) {
 			"auth": map[string]any{
 				"radius": map[string]any{
 					"server": []any{
-						map[string]any{"name": "radius7", "address": "10.0.0.1", "shared-key": "s"},
+						map[string]any{"name": "radius7", "address": "10.0.0.1", "key": "s"},
 					},
 				},
 			},
@@ -331,8 +331,8 @@ func TestParseConfigMultipleServers(t *testing.T) {
 			"auth": map[string]any{
 				"radius": map[string]any{
 					"server": []any{
-						map[string]any{"name": "radius8", "address": "10.0.0.1", "shared-key": "s1"},
-						map[string]any{"name": "radius9", "address": "10.0.0.2", "port": float64(1813), "shared-key": "s2"},
+						map[string]any{"name": "radius8", "address": "10.0.0.1", "key": "s1"},
+						map[string]any{"name": "radius9", "address": "10.0.0.2", "port": float64(1813), "key": "s2"},
 					},
 				},
 			},
@@ -373,8 +373,8 @@ func TestServerEntriesFollowTheOperatorNotTheAlphabet(t *testing.T) {
 				"auth": map[string]any{
 					"radius": map[string]any{
 						"server": map[string]any{
-							"zurich":    map[string]any{"address": "10.0.0.2", "shared-key": "secret123"},
-							"amsterdam": map[string]any{"address": "10.0.0.1", "shared-key": "secret123"},
+							"zurich":    map[string]any{"address": "10.0.0.2", "key": "secret123"},
+							"amsterdam": map[string]any{"address": "10.0.0.1", "key": "secret123"},
 						},
 						configorder.OrderKey("server"): order,
 					},
@@ -419,8 +419,8 @@ func TestServerEntriesRefuseTwoServersWithNoOrder(t *testing.T) {
 			"auth": map[string]any{
 				"radius": map[string]any{
 					"server": map[string]any{
-						"zurich":    map[string]any{"address": "10.0.0.2", "shared-key": "secret123"},
-						"amsterdam": map[string]any{"address": "10.0.0.1", "shared-key": "secret123"},
+						"zurich":    map[string]any{"address": "10.0.0.2", "key": "secret123"},
+						"amsterdam": map[string]any{"address": "10.0.0.1", "key": "secret123"},
 					},
 				},
 			},
@@ -443,8 +443,8 @@ func TestServerEntriesRefuseTwoServersWithNoOrder(t *testing.T) {
 func TestL2TPRadiusConfigRequireMessageAuthenticator(t *testing.T) {
 	tree := map[string]any{"l2tp": map[string]any{"auth": map[string]any{"radius": map[string]any{
 		"server": []any{
-			map[string]any{"name": "secure", "address": "10.0.0.1", "shared-key": "k"},
-			map[string]any{"name": "legacy", "address": "10.0.0.2", "shared-key": "k", "require-message-authenticator": false},
+			map[string]any{"name": "secure", "address": "10.0.0.1", "key": "k"},
+			map[string]any{"name": "legacy", "address": "10.0.0.2", "key": "k", "require-message-authenticator": false},
 		},
 	}}}}
 	cfg, err := parseConfigFromTree(tree)
@@ -477,7 +477,7 @@ func TestCoARequireMessageAuthenticatorLeafRenamed(t *testing.T) {
 	block := func(key string) map[string]any {
 		return map[string]any{"l2tp": map[string]any{"auth": map[string]any{"radius": map[string]any{
 			key:      true,
-			"server": []any{map[string]any{"name": "s", "address": "10.0.0.1", "shared-key": "k"}},
+			"server": []any{map[string]any{"name": "s", "address": "10.0.0.1", "key": "k"}},
 		}}}}
 	}
 	cfg, err := parseConfigFromTree(block("coa-require-message-authenticator"))

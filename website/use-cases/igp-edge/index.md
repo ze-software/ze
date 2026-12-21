@@ -51,7 +51,7 @@ ospf {
 }
 ```
 
-Note the unit difference: inline `ospf ... bfd { min-tx; min-rx; }` timers are in **milliseconds**, while named profiles under `bfd { profile <name> { desired-min-tx-us; required-min-rx-us; } }` are in **microseconds**.
+Note the unit difference: inline `ospf ... bfd { min-tx; min-rx; }` timers are in **milliseconds**, while named profiles under `bfd { profile <name> { desired-min-tx; required-min-rx; } }` are in **microseconds**.
 
 ## Ze configuration: dual-stack IS-IS alternative
 

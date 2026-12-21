@@ -24,9 +24,9 @@ const ishScopeConfig = `{"isis":{"net":"49.0001.0000.0000.0001.00",
 "key-chains":{"link":{"key":{"1":{"algorithm":"cleartext","secret":"link-password"}}},
 "area":{"key":{"1":{"algorithm":"cleartext","secret":"area-password"}}},
 "domain":{"key":{"1":{"algorithm":"cleartext","secret":"domain-password"}}}},
-"level-1":{"auth-key-chain":"area"},"level-2":{"auth-key-chain":"domain"},
+"level-1":{"key-chain":"area"},"level-2":{"key-chain":"domain"},
 "interfaces":{"interface":{"eth0":{"level":"l1","hello-interval":"3600","circuit-type":"point-to-point",
-"level-1":{"auth-key-chain":"link"}}}}}}`
+"level-1":{"key-chain":"link"}}}}}}`
 
 // cleartextKey is the cleartext key carrying password.
 func cleartextKey(password string) []packet.Key {

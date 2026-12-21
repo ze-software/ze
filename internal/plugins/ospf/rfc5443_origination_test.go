@@ -32,13 +32,13 @@ var rfc5443LocalAddr = [4]byte{10, 0, 1, 1}
 // leaf. The LDP-sync machine runs on fake timers so the test controls the hold-down.
 func rfc5443Engine(t *testing.T, cost, teMetric string) (*engine, *fakeTimers) {
 	t.Helper()
-	te := `"traffic-engineering":{"enable":true}`
+	te := `"traffic-engineering":{"enabled":true}`
 	if teMetric != "" {
-		te = `"traffic-engineering":{"enable":true,"te-metric":"` + teMetric + `"}`
+		te = `"traffic-engineering":{"enabled":true,"te-metric":"` + teMetric + `"}`
 	}
 	cfg, err := parseOSPFConfig(ospfSec(`{"ospf":{"router-id":"1.1.1.1","router-address":"9.9.9.9","opaque":true,`+
 		`"areas":{"area":{"0":{"area-id":"0"}}},"interfaces":{"interface":{"eth1":{"name":"eth1","area":"0",`+
-		`"network-type":"point-to-point","cost":"`+cost+`","ldp-sync":{"enable":true,"holddown":"30"},`+te+`}}}}}`), nil)
+		`"network-type":"point-to-point","cost":"`+cost+`","ldp-sync":{"enabled":true,"holddown":"30"},`+te+`}}}}}`), nil)
 	if err != nil {
 		t.Fatalf("parseOSPFConfig: %v", err)
 	}

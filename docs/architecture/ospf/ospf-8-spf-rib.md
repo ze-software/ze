@@ -119,7 +119,7 @@
   be starting, so an entry applied then is logged as refused. `Computer.Hold` therefore
   makes every trigger wait, whether it comes from the configuration or from an LSDB
   change such as a redistributed route. `Release` arms one run for all of them, after
-  `spf-delay-ms`. The two engine sets hold SPF until they start. `openInterfaces` and
+  `spf-delay`. The two engine sets hold SPF until they start. `openInterfaces` and
   `reconcile` release it: a plugin that started without OSPF configuration goes live
   through a reload. `reconcile` sets the new configuration first, so the run waits the
   delay of that configuration. An engine that such a reload creates is never held.

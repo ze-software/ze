@@ -58,8 +58,8 @@ bfd {
 	enabled true
 	profile fast {
 		detect-multiplier 3
-		desired-min-tx-us 300000
-		required-min-rx-us 300000
+		desired-min-tx 300000
+		required-min-rx 300000
 	}
 }
 
@@ -114,8 +114,8 @@ bfd {
 	enabled false
 	profile fast {
 		detect-multiplier 3
-		desired-min-tx-us 300000
-		required-min-rx-us 300000
+		desired-min-tx 300000
+		required-min-rx 300000
 	}
 }
 

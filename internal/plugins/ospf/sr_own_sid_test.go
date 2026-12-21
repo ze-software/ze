@@ -418,7 +418,7 @@ func TestSRConfigReloadReachesOwnPop(t *testing.T) {
 		return parseOwnSIDReload(t, segmentRouting, 1)
 	}
 	without := parse("")
-	with := parse(`"segment-routing":{"enable":true,"srgb":{"lower-bound":16000,"upper-bound":16999},` +
+	with := parse(`"segment-routing":{"enabled":true,"srgb":{"lower-bound":16000,"upper-bound":16999},` +
 		`"prefix-sid":{"192.0.2.0/24":{"index":200,"no-php":true}}},`)
 
 	e := newEngine(transport.New(&fakeBackend{}))
@@ -472,7 +472,7 @@ func TestSRConfigTransactionReplacesStore(t *testing.T) {
 	})
 	delivery := func(router, base string) []sdk.ConfigSection {
 		return []sdk.ConfigSection{{Root: Namespace, Data: `{"ospf":{"router-id":"` + router +
-			`","segment-routing":{"enable":true,"srgb":{"lower-bound":` + base + `,"upper-bound":29999}}}}`}}
+			`","segment-routing":{"enabled":true,"srgb":{"lower-bound":` + base + `,"upper-bound":29999}}}}`}}
 	}
 	requireBase := func(when string, router types.RouterID, base uint32) {
 		t.Helper()

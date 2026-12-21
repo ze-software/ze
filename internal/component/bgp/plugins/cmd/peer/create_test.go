@@ -8,7 +8,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	peeryang "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/peer/yang"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
+	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 )
 
@@ -240,7 +242,8 @@ func TestCreateBgpPeerDispatchNamesTheFaultNotTheSelector(t *testing.T) {
 // completion offers it and the dispatcher types its value. A keyword the model
 // does not carry reaches the handler only as an unplaced token, and the
 // dispatcher then refuses the whole line.
-// METHOD: read the leaf names out of the command module's own text.
+// METHOD: compare the expanded command, including imported groupings,
+// with the handler's keywords and the selector consumed by the dispatcher.
 //
 // VALIDATES: peerCreateKeywords and the YANG leaves under `create bgp peer` name
 // the same set.
@@ -253,9 +256,14 @@ func TestCreateBgpPeerKeywordsAreDeclaredInYANG(t *testing.T) {
 	create := module[start:]
 	end := strings.Index(create, "container delete {")
 	require.NotEqual(t, -1, end, "delete follows create in the module")
-	create = create[:end]
-
-	for _, keyword := range peerCreateKeywordNames() {
-		assert.Contains(t, create, "leaf "+keyword+" ", "the model declares every keyword the handler reads")
+	schema, err := yang.DefaultLoader()
+	require.NoError(t, err)
+	node := command.FindNode(yang.BuildCommandTree(schema), []string{"create", "bgp", "peer"})
+	require.NotNil(t, node)
+	require.Equal(t, "ze-bgp:peer-create", node.WireMethod)
+	var declared []string
+	for i := range node.ArgDefs {
+		declared = append(declared, node.ArgDefs[i].Name())
 	}
+	assert.ElementsMatch(t, append(peerCreateKeywordNames(), "selector"), declared)
 }

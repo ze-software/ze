@@ -235,7 +235,7 @@ func deviceNameRefused(name, reason string) error {
 func joinLines(name string) string {
 	return textbuf.New().
 		Str("bus {\n    hub {\n        client ").Str(name).Str(" {\n").
-		Str("            host HUB-ADDRESS;\n").
+		Str("            address HUB-ADDRESS;\n").
 		Str("            port HUB-CLIENT-PORT;\n").
 		Str("            secret \"the secret set for ").Str(name).Str(" on the hub\";\n").
 		Str("        }\n    }\n}\n").String()

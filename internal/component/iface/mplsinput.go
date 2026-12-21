@@ -5,7 +5,7 @@
 
 package iface
 
-// desiredMPLSInput returns every device whose unit sets `mpls { enable true; }`,
+// desiredMPLSInput returns every device whose unit sets `mpls { enabled true; }`,
 // once each, in config order. The same leaf also reaches
 // net.mpls.conf.<dev>.input through applySysctl, which is the whole of it on a
 // backend the Linux kernel forwards for. A backend with its own dataplane

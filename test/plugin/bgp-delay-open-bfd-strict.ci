@@ -21,8 +21,8 @@ bfd {
     enabled true
     profile strict-delay {
         detect-multiplier 3
-        desired-min-tx-us 1000000
-        required-min-rx-us 1000000
+        desired-min-tx 1000000
+        required-min-rx 1000000
     }
 }
 bgp {

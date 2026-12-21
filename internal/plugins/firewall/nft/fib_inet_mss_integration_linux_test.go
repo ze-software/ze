@@ -67,7 +67,7 @@ const (
 //     tcp-flags none/syn,rst (SYN matches syn/syn,rst only; SYN+RST and RST
 //     match neither; ACK-only matches none/syn,rst only).
 //  4. Dual-stack family inet forward chains with tcp-flags syn/syn,rst clamp
-//     both IPv4 and IPv6 TCP SYN MSS options via tcp-mss-set 1360 and
+//     both IPv4 and IPv6 TCP SYN MSS options via tcp-mss 1360 and
 //     tcp-mss-clamp-to-pmtu.
 //  5. firewallFIBInetProbe reports StatePresent on Ze's runtime kernel.
 //
@@ -421,13 +421,13 @@ func testMSSClampInetParity(t *testing.T) {
 	b := newNftIntegrationBackend(t)
 	t.Cleanup(func() { _ = b.Apply(nil) })
 
-	// 1. Explicit tcp-mss-set 1360 in family inet forward mangle with tcp-flags syn/syn,rst.
+	// 1. Explicit tcp-mss 1360 in family inet forward mangle with tcp-flags syn/syn,rst.
 	const setCfg = `{"firewall":{"table":{"mss_set":{"family":"inet","chain":{"forward":{` +
 		`"type":"filter","hook":"forward","priority":"-150","policy":"accept",` +
-		`"term":{"clamp":{"when":{"protocol":"tcp","tcp-flags":"syn/syn,rst"},"then":{"tcp-mss-set":"1360"}}}}}}}}}`
+		`"term":{"clamp":{"when":{"protocol":"tcp","tcp-flags":"syn/syn,rst"},"then":{"tcp-mss":"1360"}}}}}}}}}`
 	setTables := parseAndValidateDynamic(t, setCfg, policygroup.FromSection(map[string]any{}))
 	if err := b.Apply(setTables); err != nil {
-		t.Fatalf("Apply tcp-mss-set table: %v", err)
+		t.Fatalf("Apply tcp-mss table: %v", err)
 	}
 
 	setCases := []struct {
@@ -443,11 +443,11 @@ func testMSSClampInetParity(t *testing.T) {
 	for _, tc := range setCases {
 		seen, fwdErr := lab.Forward(tc.family, msslab.Option{Present: true, Value: tc.sent}, fibMSSForwardTimeout)
 		if fwdErr != nil {
-			t.Fatalf("tcp-mss-set %s (sent %d): %v", tc.family, tc.sent, fwdErr)
+			t.Fatalf("tcp-mss %s (sent %d): %v", tc.family, tc.sent, fwdErr)
 		}
 		wantOpt := msslab.Option{Present: true, Value: tc.want}
 		if seen.MSS != wantOpt {
-			t.Errorf("tcp-mss-set %s (sent %d): egress MSS = %+v, want %+v", tc.family, tc.sent, seen.MSS, wantOpt)
+			t.Errorf("tcp-mss %s (sent %d): egress MSS = %+v, want %+v", tc.family, tc.sent, seen.MSS, wantOpt)
 		}
 	}
 

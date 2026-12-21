@@ -139,9 +139,12 @@ tables would double the state for no behavioral difference.
 
 <!-- source: internal/component/firewall/config.go -- ParseRateSpec -->
 
-copp needs the same rate-spec parsing the firewall config implements. Exporting
-it beat duplicating the parser. It is now public API of the firewall package and
-any plugin with a rate-spec leaf can use it.
+CoPP and the firewall use the same YANG type, `zt:rate-spec`, and the same
+parser, `firewall.ParseRateSpec`. The rate is optional for CoPP and required
+inside a firewall `limit-rate` action.
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- typedef rate-spec -->
+<!-- source: internal/plugins/copp/yang/ze-copp-conf.yang -- leaf rate -->
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- container limit-rate, leaf rate -->
 
 ## Consequences
 

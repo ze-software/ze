@@ -349,7 +349,7 @@ func caTrustClientConfig(managedPort int, routerID, anchorPEM string) string {
 	b.Str("pki {\n    ca ").Str(caTrustAnchorName).Str(" {\n        certificate \"").
 		Str(anchorPEM).Str("\";\n    }\n}\n")
 	b.Str("bus {\n    hub {\n")
-	b.Str("        client ").Str(caTrustClientName).Str(" { host 127.0.0.1; port ").
+	b.Str("        client ").Str(caTrustClientName).Str(" { address 127.0.0.1; port ").
 		Str(strconv.Itoa(managedPort)).Str("; secret \"").Str(caTrustClientSecret).
 		Str("\"; ca ").Str(caTrustAnchorName).Str("; }\n")
 	b.Str("    }\n}\n")

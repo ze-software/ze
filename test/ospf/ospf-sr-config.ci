@@ -9,7 +9,7 @@ stdin=ospf-sr-valid:terminator=EOF_V4SR
 ospf {
 	router-id 10.0.0.1
 	segment-routing {
-		enable true
+		enabled true
 		srgb {
 			lower-bound 16000
 			upper-bound 23999

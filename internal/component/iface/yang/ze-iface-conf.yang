@@ -16,6 +16,138 @@ module ze-iface-conf {
         description "Initial revision";
     }
 
+    grouping virtual-interface-name {
+        leaf name {
+            type string;
+            description "Ze creates the kernel netdev under this name. The length is 1 to 15
+                         characters. A slash, a space and the sequence '..' are refused, because
+                         the name reaches a /proc/sys/net/ipv4/conf/<name>/ path.";
+            ze:help "Interface name (free-form, validated by iface naming rules)";
+        }
+    }
+
+    grouping ipv4-tunnel-options {
+        leaf tos {
+            type uint8;
+            default 0;
+            description "Ze writes the value into the outer IPv4 Type of Service
+                         field, through the netlink field Tos. 0 makes the kernel
+                         copy the inner packet's own value, which carries a DSCP
+                         marking across the tunnel.";
+            ze:help "Outer-header Type of Service. 0 = inherit";
+        }
+        leaf no-pmtu-discovery {
+            type empty;
+            description "Path MTU Discovery is on by default, and the outer header
+                         then carries the Don't Fragment bit. This leaf clears the
+                         bit, so an underlay router can fragment the packet. Set it
+                         where the underlay path drops the ICMP Fragmentation Needed
+                         message that discovery needs.
+                         An inner IPv4 packet that has the bit set still sets it on
+                         the outer header.";
+            ze:help "Disable Path MTU Discovery on the outer header";
+        }
+    }
+
+    grouping kernel-tunnel-ttl {
+        leaf ttl {
+            // kernel only: GreTunnelV2 and IpipTunnel
+            // (vendor/go.fd.io/govpp/binapi) carry no hop-limit value, and only
+            // tunnel_types.Tunnel does, which the gre and ipip APIs do not take.
+            // Inherit alone would be reachable through the encap flag
+            // TUNNEL_API_ENCAP_DECAP_FLAG_ENCAP_COPY_HOP_LIMIT, which ze does
+            // not set. So kernel implements this leaf and vpp does not.
+            ze:backend "kernel";
+            type uint8;
+            default 64;
+            description "Ze writes the value into the outer IPv4 TTL field,
+                         through the netlink field Ttl. The default 64 gives the
+                         encapsulated packet its own budget of underlay hops, and
+                         it matches the hoplimit default of the IPv6-underlay
+                         kinds. 0 makes the kernel take the value from the inner
+                         packet instead, which drops the packet early when the
+                         inner TTL is small or the underlay is more than one hop.
+                         Only the kernel backend implements the leaf. The vpp
+                         tunnel API carries no outer TTL, so a commit that names
+                         a ttl on the vpp backend is refused by path.";
+            ze:help "Outer-header TTL. 0 = inherit from the inner packet";
+        }
+    }
+
+    grouping gre-key {
+        leaf key {
+            type uint32;
+            description "Ze writes the value into the rtnetlink IKey field and the
+                         rtnetlink OKey field, so one key covers the input direction
+                         and the output direction. 0 is a key like any other: the
+                         packet carries the Key field, and a packet with no key does
+                         not match the tunnel.";
+            ze:help "32-bit GRE key (RFC 2890). Symmetric: same
+                     value used for input and output";
+        }
+    }
+
+    grouping ipv6-tunnel-options {
+        leaf hoplimit {
+            type uint8;
+            default 64;
+            description "Ze writes the value into the outer IPv6 Hop Limit field,
+                         through the netlink field Ttl. The field limits how many
+                         underlay routers the encapsulated packet can cross before
+                         one of them drops it.";
+            ze:help "Outer IPv6 hop limit (RFC 2473 Section 6.3)";
+        }
+        leaf tclass {
+            type uint8;
+            default 0;
+            description "Ze writes the value into the outer IPv6 Traffic Class
+                         field, through the netlink field Tos. The field carries
+                         the DSCP marking of the encapsulated packet across the
+                         underlay.";
+            ze:help "Outer IPv6 traffic class (RFC 2473 Section 6.4)";
+        }
+    }
+
+    grouping encapsulation-limit {
+        leaf encaplimit {
+            type uint8;
+            default 4;
+            description "RFC 2473 Section 4.1.1 defines the value as how many
+                         further levels of encapsulation are permitted for the
+                         packet. Ze writes it into the netlink field EncapLimit,
+                         and the kernel sends it as an IPv6 destination option.";
+            ze:help "Tunnel encapsulation limit (RFC 2473 Section 4.1.1)";
+        }
+    }
+
+    grouping tap-address {
+        container mac {
+            description "An L2 tunnel kind carries its MAC leaf here rather than
+                         in the shared interface-l2 grouping, because an L3 kind
+                         has no MAC at all. Ze reads the container for the gretap
+                         kind and the ip6gretap kind only.";
+            ze:help "Hardware MAC settings (L2 tunnel kinds only)";
+            leaf address {
+                type zt:mac-address;
+                ze:validate "mac-address";
+                description "Ze applies the value after it creates the netdev,
+                             with the netlink call LinkSetHardwareAddr. When the
+                             leaf is omitted, ze makes no MAC call, and the device
+                             keeps the address the kernel gave it.";
+                ze:help "Hardware MAC address (L2 tunnel kinds only)";
+            }
+        }
+    }
+
+    grouping learned-route-priority {
+        leaf route-priority {
+            type uint32 { range "0..4294966271"; }
+            default 254;
+            description "A lower metric wins. The default ranks the learned default route below static and protocol routes. Leave room for a penalty of 1024 when the link goes down.";
+            ze:help "Metric for the default route learned on this interface.";
+        }
+    }
+
     grouping interface-common {
         description "Interface properties common to all kinds (L2 and L3)";
 
@@ -30,9 +162,7 @@ module ze-iface-conf {
         }
 
         leaf mtu {
-            type uint16 {
-                range "68..16000";
-            }
+            type zt:interface-mtu;
             description "The range is 68 to 16000 bytes. Ze applies the value with the netlink call
                          LinkSetMTU after it creates the interface. Ze restores the previous value
                          when a later step of the same apply fails. When the leaf is omitted, ze makes
@@ -82,9 +212,7 @@ module ze-iface-conf {
                          permanent factory MAC and override its operational MAC at the same time.";
             ze:help "Hardware MAC settings for this interface.";
             leaf address {
-                type string {
-                    pattern '[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}';
-                }
+                type zt:mac-address;
                 ze:validate "mac-address";
                 description "An example value is 02:42:ac:11:00:02. Ze applies the value when it creates
                              the interface. When the leaf is omitted, the kernel assigns a MAC by
@@ -92,9 +220,7 @@ module ze-iface-conf {
                 ze:help "Override the kernel-assigned MAC with a colon-separated hex value.";
             }
             leaf match {
-                type string {
-                    pattern '[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}';
-                }
+                type zt:mac-address;
                 ze:validate "mac-address";
                 description "The binding is by MAC rather than by name. The resolver matches the
                              device's permanent factory address (IFLA_PERM_ADDRESS) when the device
@@ -307,14 +433,7 @@ priority 0.";
                 ze:help "PCP value in the 802.1Q header of the received frame.";
             }
 
-            leaf priority {
-                type uint8 {
-                    range "0..7";
-                }
-                mandatory true;
-                description "The value runs from 0 to 7.";
-                ze:help "Internal priority Ze gives to a matching frame.";
-            }
+            uses zt:ingress-priority;
         }
 
         list egress-qos-map {
@@ -409,21 +528,7 @@ Ze sends a priority with no entry as PCP 0.";
                 ze:help "Administratively disable this unit";
             }
 
-            leaf route-priority {
-                type uint32 {
-                    range "0..4294966271";
-                }
-                default 254;
-                description "A lower value is preferred. On link-down, ze increases the metric by 1024,
-                             which deprioritizes the interface. The default 254 ranks a learned default
-                             below a static default and below a protocol-learned one, the way rib
-                             distance ranks connected 5, static 10 and ebgp 20. Write 0 to put a learned
-                             default on the kernel metric that an operator's static default also uses.
-                             The two then share one kernel route, and the last writer owns it. A value
-                             above 0 also makes ze own the IPv6 default routes of the interface: ze sets
-                             accept_ra_defrtr=0 and installs the ::/0 routes itself.";
-                ze:help "Route metric for default routes learned on this unit through DHCP or router advertisement.";
-            }
+            uses learned-route-priority;
 
             leaf vrf {
                 type string;
@@ -876,8 +981,7 @@ Ze sends a priority with no entry as PCP 0.";
                 ze:help "Traffic mirroring for this interface.";
 
                 leaf ingress {
-                    type string;
-                    ze:reference "configured-interface";
+                    type zt:configured-interface;
                     description "Ze installs a tc mirred filter that copies each received frame toward
                                  the named interface. The name must be an interface this config
                                  declares, or a VLAN unit written <interface>.<vlan-id>, and the commit
@@ -889,8 +993,7 @@ Ze sends a priority with no entry as PCP 0.";
                 }
 
                 leaf egress {
-                    type string;
-                    ze:reference "configured-interface";
+                    type zt:configured-interface;
                     description "Ze installs a tc mirred filter that copies each transmitted frame
                                  toward the named interface. The name must be an interface this config
                                  declares, or a VLAN unit written <interface>.<vlan-id>, and the commit
@@ -904,12 +1007,12 @@ Ze sends a priority with no entry as PCP 0.";
 
             container mpls {
                 ze:os "linux";
-                description "Ze turns the enable leaf below into a net.mpls.conf.<iface>.input sysctl
+                description "Ze turns the enabled leaf below into a net.mpls.conf.<iface>.input sysctl
                              write. The size of the global label table is a separate sysctl,
                              net.mpls.platform_labels, which the sysctl config block sets.";
                 ze:help "MPLS forwarding on this interface (RFC 3031 LSR).";
 
-                leaf enable {
+                leaf enabled {
                     type boolean;
                     default false;
                     description "The leaf sets net.mpls.conf.<iface>.input. net.mpls.platform_labels
@@ -938,8 +1041,7 @@ Ze sends a priority with no entry as PCP 0.";
             }
 
             leaf interface {
-                type string;
-                ze:reference "configured-interface";
+                type zt:configured-interface;
                 description "The name must be an interface this config declares, or a VLAN unit
                              written <interface>.<vlan-id>, and the commit refuses any other name.
                              Ze resolves it through the selector map, so an uplink bound by mac/match
@@ -986,8 +1088,7 @@ Ze sends a priority with no entry as PCP 0.";
             }
 
             leaf interface {
-                type string;
-                ze:reference "configured-interface";
+                type zt:configured-interface;
                 description "The name must be an interface this config declares, or a VLAN unit
                              written <interface>.<vlan-id>, and the commit refuses any other name.
                              Ze resolves it through the selector map, so an uplink bound by mac/match
@@ -1140,9 +1241,8 @@ Ze sends a priority with no entry as PCP 0.";
 
             leaf-list member {
                 ze:os "linux";
-                type string;
+                type zt:configured-interface;
                 ze:syntax "bracket";
-                ze:reference "configured-interface";
                 description "Ze enslaves each named port with the netlink call LinkSetMaster. A port
                              that leaves the list is released with LinkSetNoMaster on the next apply.
                              Each name must be an interface this config declares, or a VLAN unit
@@ -1177,9 +1277,8 @@ Ze sends a priority with no entry as PCP 0.";
             }
 
             leaf-list member {
-                type string;
+                type zt:configured-interface;
                 ze:syntax "bracket";
-                ze:reference "configured-interface";
                 description "Ze enslaves each named Ethernet port to this bond. Each name must be
                              an interface this config declares, and may belong to at most one bond
                              or bridge. A member removed from the list is released with
@@ -1253,8 +1352,7 @@ Ze sends a priority with no entry as PCP 0.";
 
             leaf primary {
                 ze:backend "kernel";
-                type string;
-                ze:reference "configured-interface";
+                type zt:configured-interface;
                 description "Preferred active member in active-backup mode. Must also be listed in
                              this bond's member leaf-list.";
                 ze:help "Preferred active member for active-backup mode.";
@@ -1404,13 +1502,7 @@ Ze sends a priority with no entry as PCP 0.";
                          pattern matches bgp peer connection { local { ip ... } remote { ip ... } }.";
             ze:help "Tunnel interface, in the GRE, GRETAP, IPIP, SIT or IP6TNL family.";
 
-            leaf name {
-                type string;
-                description "Ze creates the kernel netdev under this name. The length is 1 to 15
-                             characters. A slash, a space and the sequence '..' are refused, because
-                             the name reaches a /proc/sys/net/ipv4/conf/<name>/ path.";
-                ze:help "Interface name (free-form, validated by iface naming rules)";
-            }
+            uses virtual-interface-name;
 
             container encapsulation {
                 description "The container holds exactly one case of the kind choice below, and that
@@ -1439,61 +1531,11 @@ Ze sends a priority with no entry as PCP 0.";
                             ze:help "GRE-over-IPv4 parameters";
                             uses tunnel-v4-endpoints;
 
-                            leaf key {
-                                type uint32;
-                                description "Ze writes the value into the rtnetlink IKey field and the
-                                             rtnetlink OKey field, so one key covers the input direction
-                                             and the output direction. 0 is a key like any other: the
-                                             packet carries the Key field, and a packet with no key does
-                                             not match the tunnel.";
-                                ze:help "32-bit GRE key (RFC 2890). Symmetric: same
-                                         value used for input and output";
-                            }
+                            uses gre-key;
 
-                            leaf ttl {
-                                // kernel only: GreTunnelV2 and IpipTunnel
-                                // (vendor/go.fd.io/govpp/binapi) carry no hop-limit value, and only
-                                // tunnel_types.Tunnel does, which the gre and ipip APIs do not take.
-                                // Inherit alone would be reachable through the encap flag
-                                // TUNNEL_API_ENCAP_DECAP_FLAG_ENCAP_COPY_HOP_LIMIT, which ze does
-                                // not set. So kernel implements this leaf and vpp does not.
-                                ze:backend "kernel";
-                                type uint8;
-                                default 64;
-                                description "Ze writes the value into the outer IPv4 TTL field,
-                                             through the netlink field Ttl. The default 64 gives the
-                                             encapsulated packet its own budget of underlay hops, and
-                                             it matches the hoplimit default of the IPv6-underlay
-                                             kinds. 0 makes the kernel take the value from the inner
-                                             packet instead, which drops the packet early when the
-                                             inner TTL is small or the underlay is more than one hop.
-                                             Only the kernel backend implements the leaf. The vpp
-                                             tunnel API carries no outer TTL, so a commit that names
-                                             a ttl on the vpp backend is refused by path.";
-                                ze:help "Outer-header TTL. 0 = inherit from the inner packet";
-                            }
+                            uses kernel-tunnel-ttl;
 
-                            leaf tos {
-                                type uint8;
-                                default 0;
-                                description "Ze writes the value into the outer IPv4 Type of Service
-                                             field, through the netlink field Tos. 0 makes the kernel
-                                             copy the inner packet's own value, which carries a DSCP
-                                             marking across the tunnel.";
-                                ze:help "Outer-header Type of Service. 0 = inherit";
-                            }
-
-                            leaf no-pmtu-discovery {
-                                type empty;
-                                description "Path MTU Discovery is on by default, and the outer header
-                                             then carries the Don't Fragment bit. This leaf clears the
-                                             bit, so an underlay router can fragment the packet. Set it
-                                             where the underlay path drops the ICMP Fragmentation Needed
-                                             message that discovery needs.
-                                             An inner IPv4 packet that has the bit set still sets it on
-                                             the outer header.";
-                                ze:help "Disable Path MTU Discovery on the outer header";
-                            }
+                            uses ipv4-tunnel-options;
                         }
                     }
 
@@ -1512,79 +1554,13 @@ Ze sends a priority with no entry as PCP 0.";
                             ze:help "GRETAP-over-IPv4 parameters";
                             uses tunnel-v4-endpoints;
 
-                            leaf key {
-                                type uint32;
-                                description "Ze writes the value into the rtnetlink IKey field and the
-                                             rtnetlink OKey field, so one key covers the input direction
-                                             and the output direction. 0 is a key like any other: the
-                                             packet carries the Key field, and a packet with no key does
-                                             not match the tunnel.";
-                                ze:help "32-bit GRE key (RFC 2890)";
-                            }
+                            uses gre-key;
 
-                            leaf ttl {
-                                // kernel only: GreTunnelV2 and IpipTunnel
-                                // (vendor/go.fd.io/govpp/binapi) carry no hop-limit value, and only
-                                // tunnel_types.Tunnel does, which the gre and ipip APIs do not take.
-                                // Inherit alone would be reachable through the encap flag
-                                // TUNNEL_API_ENCAP_DECAP_FLAG_ENCAP_COPY_HOP_LIMIT, which ze does
-                                // not set. So kernel implements this leaf and vpp does not.
-                                ze:backend "kernel";
-                                type uint8;
-                                default 64;
-                                description "Ze writes the value into the outer IPv4 TTL field,
-                                             through the netlink field Ttl. The default 64 gives the
-                                             encapsulated packet its own budget of underlay hops, and
-                                             it matches the hoplimit default of the IPv6-underlay
-                                             kinds. 0 makes the kernel take the value from the inner
-                                             packet instead, which drops the packet early when the
-                                             inner TTL is small or the underlay is more than one hop.
-                                             Only the kernel backend implements the leaf. The vpp
-                                             tunnel API carries no outer TTL, so a commit that names
-                                             a ttl on the vpp backend is refused by path.";
-                                ze:help "Outer-header TTL. 0 = inherit from the inner packet";
-                            }
+                            uses kernel-tunnel-ttl;
 
-                            leaf tos {
-                                type uint8;
-                                default 0;
-                                description "Ze writes the value into the outer IPv4 Type of Service
-                                             field, through the netlink field Tos. 0 makes the kernel
-                                             copy the inner packet's own value, which carries a DSCP
-                                             marking across the tunnel.";
-                                ze:help "Outer-header Type of Service. 0 = inherit";
-                            }
+                            uses ipv4-tunnel-options;
 
-                            leaf no-pmtu-discovery {
-                                type empty;
-                                description "Path MTU Discovery is on by default, and the outer header
-                                             then carries the Don't Fragment bit. This leaf clears the
-                                             bit, so an underlay router can fragment the packet. Set it
-                                             where the underlay path drops the ICMP Fragmentation Needed
-                                             message that discovery needs.
-                                             An inner IPv4 packet that has the bit set still sets it on
-                                             the outer header.";
-                                ze:help "Disable Path MTU Discovery on the outer header";
-                            }
-
-                            container mac {
-                                description "An L2 tunnel kind carries its MAC leaf here rather than
-                                             in the shared interface-l2 grouping, because an L3 kind
-                                             has no MAC at all. Ze reads the container for the gretap
-                                             kind and the ip6gretap kind only.";
-                                ze:help "Hardware MAC settings (L2 tunnel kinds only)";
-                                leaf address {
-                                    type string {
-                                        pattern '[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}';
-                                    }
-                                    ze:validate "mac-address";
-                                    description "Ze applies the value after it creates the netdev,
-                                                 with the netlink call LinkSetHardwareAddr. When the
-                                                 leaf is omitted, ze makes no MAC call, and the device
-                                                 keeps the address the kernel gave it.";
-                                    ze:help "Hardware MAC address (L2 tunnel kinds only)";
-                                }
-                            }
+                            uses tap-address;
                         }
                     }
 
@@ -1602,35 +1578,9 @@ Ze sends a priority with no entry as PCP 0.";
                             ze:help "GRE-over-IPv6 parameters";
                             uses tunnel-v6-endpoints;
 
-                            leaf key {
-                                type uint32;
-                                description "Ze writes the value into the rtnetlink IKey field and the
-                                             rtnetlink OKey field, so one key covers the input direction
-                                             and the output direction. 0 is a key like any other, and
-                                             the packet carries the Key field. On receive, Linux takes a
-                                             packet with no key as key 0 on this kind.";
-                                ze:help "32-bit GRE key (RFC 2890)";
-                            }
+                            uses gre-key;
 
-                            leaf hoplimit {
-                                type uint8;
-                                default 64;
-                                description "Ze writes the value into the outer IPv6 Hop Limit field,
-                                             through the netlink field Ttl. The field limits how many
-                                             underlay routers the encapsulated packet can cross before
-                                             one of them drops it.";
-                                ze:help "Outer IPv6 hop limit (RFC 2473 Section 6.3)";
-                            }
-
-                            leaf tclass {
-                                type uint8;
-                                default 0;
-                                description "Ze writes the value into the outer IPv6 Traffic Class
-                                             field, through the netlink field Tos. The field carries
-                                             the DSCP marking of the encapsulated packet across the
-                                             underlay.";
-                                ze:help "Outer IPv6 traffic class (RFC 2473 Section 6.4)";
-                            }
+                            uses ipv6-tunnel-options;
                         }
                     }
 
@@ -1646,54 +1596,11 @@ Ze sends a priority with no entry as PCP 0.";
                             ze:help "GRETAP-over-IPv6 parameters";
                             uses tunnel-v6-endpoints;
 
-                            leaf key {
-                                type uint32;
-                                description "Ze writes the value into the rtnetlink IKey field and the
-                                             rtnetlink OKey field, so one key covers the input direction
-                                             and the output direction. 0 is a key like any other, and
-                                             the packet carries the Key field. On receive, Linux takes a
-                                             packet with no key as key 0 on this kind.";
-                                ze:help "32-bit GRE key (RFC 2890)";
-                            }
+                            uses gre-key;
 
-                            leaf hoplimit {
-                                type uint8;
-                                default 64;
-                                description "Ze writes the value into the outer IPv6 Hop Limit field,
-                                             through the netlink field Ttl. The field limits how many
-                                             underlay routers the encapsulated packet can cross before
-                                             one of them drops it.";
-                                ze:help "Outer IPv6 hop limit";
-                            }
+                            uses ipv6-tunnel-options;
 
-                            leaf tclass {
-                                type uint8;
-                                default 0;
-                                description "Ze writes the value into the outer IPv6 Traffic Class
-                                             field, through the netlink field Tos. The field carries
-                                             the DSCP marking of the encapsulated packet across the
-                                             underlay.";
-                                ze:help "Outer IPv6 traffic class";
-                            }
-
-                            container mac {
-                                description "An L2 tunnel kind carries its MAC leaf here rather than
-                                             in the shared interface-l2 grouping, because an L3 kind
-                                             has no MAC at all. Ze reads the container for the gretap
-                                             kind and the ip6gretap kind only.";
-                                ze:help "Hardware MAC settings (L2 tunnel kinds only)";
-                                leaf address {
-                                    type string {
-                                        pattern '[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}';
-                                    }
-                                    ze:validate "mac-address";
-                                    description "Ze applies the value after it creates the netdev,
-                                                 with the netlink call LinkSetHardwareAddr. When the
-                                                 leaf is omitted, ze makes no MAC call, and the device
-                                                 keeps the address the kernel gave it.";
-                                    ze:help "Hardware MAC address (L2 tunnel kinds only)";
-                                }
-                            }
+                            uses tap-address;
                         }
                     }
 
@@ -1711,53 +1618,9 @@ Ze sends a priority with no entry as PCP 0.";
                             ze:help "IPv4-in-IPv4 tunnel parameters (RFC 2003). Minimal overhead, no key support.";
                             uses tunnel-v4-endpoints;
 
-                            leaf ttl {
-                                // kernel only: GreTunnelV2 and IpipTunnel
-                                // (vendor/go.fd.io/govpp/binapi) carry no hop-limit value, and only
-                                // tunnel_types.Tunnel does, which the gre and ipip APIs do not take.
-                                // Inherit alone would be reachable through the encap flag
-                                // TUNNEL_API_ENCAP_DECAP_FLAG_ENCAP_COPY_HOP_LIMIT, which ze does
-                                // not set. So kernel implements this leaf and vpp does not.
-                                ze:backend "kernel";
-                                type uint8;
-                                default 64;
-                                description "Ze writes the value into the outer IPv4 TTL field,
-                                             through the netlink field Ttl. The default 64 gives the
-                                             encapsulated packet its own budget of underlay hops, and
-                                             it matches the hoplimit default of the IPv6-underlay
-                                             kinds. 0 makes the kernel take the value from the inner
-                                             packet instead, which drops the packet early when the
-                                             inner TTL is small or the underlay is more than one hop.
-                                             Only the kernel backend implements the leaf. The vpp
-                                             tunnel API carries no outer TTL, so a commit that names
-                                             a ttl on the vpp backend is refused by path.";
-                                ze:help "Outer-header TTL. 0 = inherit from the inner packet";
-                            }
+                            uses kernel-tunnel-ttl;
 
-                            leaf tos {
-                                type uint8;
-                                default 0;
-                                description "Ze writes the value into the outer IPv4 Type of Service
-                                             field, through the netlink field Tos. 0 makes the kernel
-                                             copy the inner packet's own value, which carries a DSCP
-                                             marking across the tunnel.";
-                                ze:help "Outer-header Type of Service. 0 = inherit";
-                            }
-
-                            leaf no-pmtu-discovery {
-                                type empty;
-                                description "Path MTU Discovery is on by default, and the outer header
-                                             then carries the Don't Fragment bit. This leaf clears the
-                                             bit, so an underlay router can fragment the packet. Set it
-                                             where the underlay path drops the ICMP Fragmentation Needed
-                                             message that discovery needs.
-                                             An inner IPv4 packet that has the bit set still sets it on
-                                             the outer header.
-                                             Linux clears the bit on an ipip tunnel only with ttl 0, so
-                                             a commit with any other ttl, the default 64 included, is
-                                             refused.";
-                                ze:help "Disable Path MTU Discovery on the outer header";
-                            }
+                            uses ipv4-tunnel-options;
                         }
                     }
 
@@ -1788,28 +1651,7 @@ Ze sends a priority with no entry as PCP 0.";
                                 ze:help "Outer-header TTL. 0 = inherit from the inner packet";
                             }
 
-                            leaf tos {
-                                type uint8;
-                                default 0;
-                                description "Ze writes the value into the outer IPv4 Type of Service
-                                             field, through the netlink field Tos. 0 makes the kernel
-                                             copy the inner packet's own value, which carries a DSCP
-                                             marking across the tunnel.";
-                                ze:help "Outer-header Type of Service. 0 = inherit";
-                            }
-
-                            leaf no-pmtu-discovery {
-                                type empty;
-                                description "Path MTU Discovery is on by default, and the outer header
-                                             then carries the Don't Fragment bit. This leaf clears the
-                                             bit, so an underlay router can fragment the packet. Set it
-                                             where the underlay path drops the ICMP Fragmentation Needed
-                                             message that discovery needs.
-                                             Linux clears the bit on a sit tunnel only with ttl 64,
-                                             which is the default, or ttl 0, so a commit with another
-                                             ttl is refused.";
-                                ze:help "Disable Path MTU Discovery on the outer header";
-                            }
+                            uses ipv4-tunnel-options;
                         }
                     }
 
@@ -1828,35 +1670,9 @@ Ze sends a priority with no entry as PCP 0.";
                             ze:help "IPv6-in-IPv6 tunnel parameters (RFC 2473). Also handles ip6ip6 encapsulation.";
                             uses tunnel-v6-endpoints;
 
-                            leaf hoplimit {
-                                type uint8;
-                                default 64;
-                                description "Ze writes the value into the outer IPv6 Hop Limit field,
-                                             through the netlink field Ttl. The field limits how many
-                                             underlay routers the encapsulated packet can cross before
-                                             one of them drops it.";
-                                ze:help "Outer IPv6 hop limit (RFC 2473 Section 6.3)";
-                            }
+                            uses ipv6-tunnel-options;
 
-                            leaf tclass {
-                                type uint8;
-                                default 0;
-                                description "Ze writes the value into the outer IPv6 Traffic Class
-                                             field, through the netlink field Tos. The field carries
-                                             the DSCP marking of the encapsulated packet across the
-                                             underlay.";
-                                ze:help "Outer IPv6 traffic class (RFC 2473 Section 6.4)";
-                            }
-
-                            leaf encaplimit {
-                                type uint8;
-                                default 4;
-                                description "RFC 2473 Section 4.1.1 defines the value as how many
-                                             further levels of encapsulation are permitted for the
-                                             packet. Ze writes it into the netlink field EncapLimit,
-                                             and the kernel sends it as an IPv6 destination option.";
-                                ze:help "Tunnel encapsulation limit (RFC 2473 Section 4.1.1)";
-                            }
+                            uses encapsulation-limit;
                         }
                     }
 
@@ -1872,35 +1688,9 @@ Ze sends a priority with no entry as PCP 0.";
                             ze:help "IPv4-in-IPv6 tunnel parameters (RFC 2473, Next Header = 4). Uses the ip6tnl kernel kind.";
                             uses tunnel-v6-endpoints;
 
-                            leaf hoplimit {
-                                type uint8;
-                                default 64;
-                                description "Ze writes the value into the outer IPv6 Hop Limit field,
-                                             through the netlink field Ttl. The field limits how many
-                                             underlay routers the encapsulated packet can cross before
-                                             one of them drops it.";
-                                ze:help "Outer IPv6 hop limit";
-                            }
+                            uses ipv6-tunnel-options;
 
-                            leaf tclass {
-                                type uint8;
-                                default 0;
-                                description "Ze writes the value into the outer IPv6 Traffic Class
-                                             field, through the netlink field Tos. The field carries
-                                             the DSCP marking of the encapsulated packet across the
-                                             underlay.";
-                                ze:help "Outer IPv6 traffic class";
-                            }
-
-                            leaf encaplimit {
-                                type uint8;
-                                default 4;
-                                description "RFC 2473 Section 4.1.1 defines the value as how many
-                                             further levels of encapsulation are permitted for the
-                                             packet. Ze writes it into the netlink field EncapLimit,
-                                             and the kernel sends it as an IPv6 destination option.";
-                                ze:help "Tunnel encapsulation limit";
-                            }
+                            uses encapsulation-limit;
                         }
                     }
 
@@ -1964,13 +1754,7 @@ Ze sends a priority with no entry as PCP 0.";
                          rekeying one does not disturb the netdev or any other peer.";
             ze:help "WireGuard interface, configured declaratively.";
 
-            leaf name {
-                type string;
-                description "Ze creates the kernel netdev under this name. The length is 1 to 15
-                             characters. A slash, a space and the sequence '..' are refused, because
-                             the name reaches a /proc/sys/net/ipv4/conf/<name>/ path.";
-                ze:help "Interface name (free-form, validated by iface naming rules)";
-            }
+            uses virtual-interface-name;
 
             leaf listen-port {
                 type zt:port;
@@ -2163,8 +1947,7 @@ Ze sends a priority with no entry as PCP 0.";
 
             leaf source-interface {
                 mandatory true;
-                type string;
-                ze:reference "configured-interface";
+                type zt:configured-interface;
                 description "The name must be an interface this config declares, usually an ethernet
                              entry, or a VLAN unit written <interface>.<vlan-id>, and the commit
                              refuses any other name. Ze opens a raw discovery socket bound to this
@@ -2235,18 +2018,7 @@ Ze sends a priority with no entry as PCP 0.";
                 ze:help "Do not install a default route through the PPP interface.";
             }
 
-            leaf route-priority {
-                type uint32 {
-                    range "0..4294966271";
-                }
-                default 254;
-                description "A lower value is preferred. The default 254 ranks this learned default
-                             below a static default and below a protocol-learned one, and it matches the
-                             route-priority default on a unit. Write 0 to put the route on the kernel
-                             metric that an operator's static default also uses. The two then share one
-                             kernel route, and the last writer owns it.";
-                ze:help "Route metric of the default route installed after IPCP completes.";
-            }
+            uses learned-route-priority;
 
             container lcp {
                 description "LCP retransmits an unanswered Configure-Request after restart-timer
@@ -2258,40 +2030,9 @@ Ze sends a priority with no entry as PCP 0.";
                              next session, including its later LCP renegotiations.";
                 ze:help "LCP retransmission timer and negotiation limits.";
 
-                leaf restart-timer {
-                    type uint16 {
-                        range "100..60000";
-                    }
-                    units milliseconds;
-                    default 3000;
-                    description "The timer starts after each LCP Configure-Request. Expiry sends
-                                 another request while the request budget remains. The default is
-                                 three seconds, as RFC 1661 Section 4.6 recommends.";
-                    ze:help "Milliseconds to wait before retransmitting an unanswered LCP request.";
-                }
+                uses zt:lcp-restart;
 
-                leaf max-configure {
-                    type uint8 {
-                        range "1..255";
-                    }
-                    default 10;
-                    description "The number of unanswered LCP Configure-Requests allowed before
-                                 negotiation ends. The first request counts toward this limit.
-                                 RFC 1661 Section 4.6 recommends the default of ten requests.";
-                    ze:help "Maximum LCP Configure-Requests without a valid negotiation reply.";
-                }
-
-                leaf max-failure {
-                    type uint8 {
-                        range "1..255";
-                    }
-                    default 5;
-                    description "After this many consecutive Configure-Naks, further unacceptable
-                                 peer options receive Configure-Reject with their original bytes.
-                                 A sent Configure-Ack renews the limit. RFC 1661 Section 4.6
-                                 recommends the default of five Configure-Naks.";
-                    ze:help "Consecutive LCP Configure-Naks before rejecting unacceptable peer options.";
-                }
+                uses zt:lcp-configure-limits;
             }
 
             container ipv6cp {

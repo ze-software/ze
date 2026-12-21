@@ -37,7 +37,7 @@ ospf {
 			passive true
 			cost 100
 			ldp-sync {
-				enable true
+				enabled true
 				holddown 1
 			}
 		}

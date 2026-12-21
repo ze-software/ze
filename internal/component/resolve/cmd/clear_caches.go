@@ -230,7 +230,7 @@ func handleClearIRRCacheAll(ctx *pluginserver.CommandContext, validated command.
 }
 
 func handleClearIRRCacheASSet(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	args := lookupWords(validated)
 	if len(args) != 1 {
 		return clearRefusal("clear irr cache as-set takes one AS-SET name.",
 			"clear irr cache as-set AS-EXAMPLE"), nil

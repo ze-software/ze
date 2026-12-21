@@ -1,5 +1,5 @@
 // VPP backend MPLS input: the table creation, enables and disables a whole
-// `mpls { enable }` set turns into.
+// `mpls { enabled }` set turns into.
 package ifacevpp
 
 import (

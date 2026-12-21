@@ -13,6 +13,269 @@ module ze-ospf-conf {
     revision 2026-06-24 { description "RFC 5838 multiple address families (spec-ospf-ext-15)."; }
     revision 2026-06-20 { description "Initial revision (spec-ospf-4)."; }
 
+    typedef ospf-id {
+        type string {
+            pattern "([0-9]{1,10}|([0-9]{1,3}\\.){3}[0-9]{1,3})";
+        }
+    }
+
+    typedef dotted-router-id {
+        type string {
+            pattern "([0-9]{1,3}\\.){3}[0-9]{1,3}";
+        }
+    }
+
+    typedef throttle-interval {
+        type uint32 { range "0..600000"; }
+    }
+
+    typedef link-interval {
+        type uint16 { range "1..65535"; }
+    }
+
+    typedef bfd-interval {
+        type uint32 { range "1..10000"; }
+    }
+
+    typedef sr-label {
+        type zt:mpls-label { range "16..max"; }
+    }
+
+    grouping ospf-hello-timers {
+        leaf hello-interval {
+            type link-interval;
+            default 10;
+            units seconds;
+            description "RFC 2328 Section 10.5 drops a received Hello whose
+HelloInterval does not match the configured value, so every router on the link MUST hold
+the same value. A smaller value detects a failure faster and sends more protocol
+traffic.";
+            ze:help "Hello interval.";
+        }
+        leaf dead-interval {
+            type link-interval;
+            default 40;
+            units seconds;
+            description "Ze declares the neighbor dead after this long with no Hello.
+RFC 2328 Section 10.5 drops a received Hello whose RouterDeadInterval does not match.
+Appendix C.3 gives 4 times the hello-interval as the sample value.";
+            ze:help "Router-dead interval.";
+        }
+    }
+
+    grouping ospf-lsa-timers {
+        leaf retransmit-interval {
+            type link-interval;
+            default 5;
+            units seconds;
+            description "RFC 2328 Appendix C.3 names the value RxmtInterval, and it also
+paces the retransmission of a Database Description packet and a Link State Request. Set it
+well over the round-trip delay on the link, or needless retransmissions result.";
+            ze:help "LSA retransmit interval.";
+        }
+        leaf transmit-delay {
+            type uint16 { range "1..3600"; }
+            default 1;
+            units seconds;
+            description "RFC 2328 Appendix C.3 defines InfTransDelay. Ze adds this value
+to the age of every LSA in a Link State Update before it sends the packet on this link.";
+            ze:help "Estimated LSA transmission delay (RFC 2328 InfTransDelay must be > 0).";
+        }
+    }
+
+    grouping ospf-area {
+        leaf area-id {
+            type ospf-id;
+            ze:validate "ospf-area-id";
+            description "The value is a uint32 or a dotted quad. The value 0.0.0.0
+names the backbone area.";
+            ze:help "Identifier of this area.";
+        }
+        leaf area-type {
+            type enumeration {
+                enum normal { ze:help "Flood AS-external-LSAs into this area."; }
+                enum stub { ze:help "Keep AS-external-LSAs out and reach external destinations through the default route."; }
+                enum nssa { ze:help "Keep AS-external-LSAs out and import external routes as Type 7 LSAs."; }
+            }
+            default "normal";
+            description "A stub area and an NSSA both exclude AS-external LSAs. The backbone
+must be a normal area. A virtual link must cross a normal area outside the backbone.";
+            ze:help "Area type.";
+        }
+        list virtual-link {
+            key "remote-router-id";
+            description "The virtual link belongs to the backbone. Ze computes its cost
+from the SPF path across this transit area (RFC 2328 section 15 and RFC 5340 section 4.2).
+Set retransmit-interval above the round-trip delay across the area.";
+            ze:help "Virtual link across this transit area to a backbone area-border router.";
+            leaf remote-router-id {
+                type dotted-router-id;
+                ze:validate "ospf-router-id";
+                description "RFC 2328 Appendix C.4 defines a virtual link by the Router
+ID of the other endpoint and by the transit area it crosses. The far router MUST configure
+the matching link back to this router, or the link stays down.";
+                ze:help "Router ID of the far virtual-link endpoint (the other area-border router).";
+            }
+            uses ospf-hello-timers;
+            uses ospf-lsa-timers;
+        }
+    }
+
+    grouping nbma-priority {
+        leaf priority {
+            type uint8 { range "0..255"; }
+            default 0;
+            description "The value 0 makes the neighbor ineligible, so Ze polls it
+and never elects it.";
+            ze:help "Eligibility of this neighbor in the DR election and the BDR election.";
+        }
+    }
+
+    grouping ospf-interface {
+        leaf name {
+            type string { length "1..255"; }
+            description "The value MUST be the system interface name, for example eth0.
+Ze binds the OSPF socket to that interface, and it maps a received packet back to the
+interface by its ifindex.";
+            ze:help "Interface name.";
+        }
+        leaf area {
+            type ospf-id;
+            ze:validate "ospf-area-id";
+            description "Ze enrolls the interface only when the areas container declares
+this area-id. An interface belongs to one area, which RFC 2328 Appendix C.3 names Area
+ID.";
+            ze:help "Declared area this interface belongs to.";
+        }
+        leaf enabled {
+            type boolean;
+            default true;
+            description "A false value drops the interface from the OSPF instance. Ze
+then sends no Hello on the link, and this router advertises no link for it.";
+            ze:help "OSPF enabled on this interface.";
+        }
+        leaf cost {
+            type uint16 { range "1..65535"; }
+            description "An explicit cost overrides the cost that Ze derives from reference-bandwidth
+and the link speed. Without a configured cost or a known speed, the cost is 1.";
+            ze:help "Interface output cost.";
+        }
+        uses ospf-hello-timers;
+        leaf poll-interval {
+            type link-interval;
+            default 120;
+            units seconds;
+            description "Ze sends a Hello at this slower rate to a configured neighbor
+that stays silent (RFC 2328 Appendix C.5).";
+            ze:help "NBMA poll interval.";
+        }
+        leaf priority {
+            type uint8 { range "0..255"; }
+            default 1;
+            description "The value 0 makes the interface ineligible.";
+            ze:help "Priority of this interface in the DR election and the BDR election.";
+        }
+        leaf passive {
+            type boolean;
+            default false;
+            description "Ze gives a passive interface no sender, so it sends no Hello
+and forms no adjacency. The interface stays enrolled in its area, so this router keeps
+advertising the link.";
+            ze:help "Advertise the interface but form no adjacency.";
+        }
+        container ldp-sync {
+            description "RFC 5443 and RFC 6138 define LDP-IGP synchronization. Ze holds
+a point-to-point link at maximum cost, and withholds the transit link of a broadcast link
+that is not a cut edge, until LDP is synchronized. Transit traffic is then not
+black-holed before the label bindings exist.";
+            ze:help "LDP-IGP synchronization of this interface.";
+            leaf enabled {
+                type boolean;
+                default false;
+                description "RFC 5443 section 1 states that a blackhole exists when one
+link on the shortest path carries no LDP session. A false value leaves the cost of the
+link unchanged while LDP converges. Traffic can then be lost on a link whose label
+bindings do not exist yet.";
+                ze:help "Enable LDP-IGP synchronization on this interface.";
+            }
+            leaf holddown {
+                type uint16 { range "0..65535"; }
+                default 0;
+                units seconds;
+                description "The wait starts when the LDP session is established.
+RFC 5443 section 2 estimates that every label binding is exchanged by then, and it defines
+no universal default. The value 0 restores the cost as soon as the session is up, which is
+permitted and not advised.";
+                ze:help "Seconds Ze waits before it declares the link synchronized.";
+            }
+        }
+        container bfd {
+            description "RFC 5880 and RFC 5881 define single-hop BFD. When this
+container enables it, a Full adjacency opens a single-hop BFD session. OSPFv3 uses the
+link-local addresses on the link. BFD can detect a failure before the router-dead
+interval expires.";
+            ze:help "Single-hop BFD failure detection for this OSPF interface.";
+            leaf enabled {
+                type boolean;
+                default false;
+                description "A BFD session that goes Down or AdminDown declares the OSPF
+neighbor down at once. Without BFD, Ze waits for the router-dead interval, which is 40
+seconds by default.";
+                ze:help "Enable single-hop BFD failure detection on this interface.";
+            }
+            leaf min-tx {
+                type bfd-interval;
+                default 50;
+                units milliseconds;
+                description "RFC 5880 section 6.8.4 takes the agreed transmit interval
+as the greater of this value and the Required Min RX Interval of the far system.";
+                ze:help "Desired minimum BFD transmit interval (RFC 5880 Desired Min TX Interval).";
+            }
+            leaf min-rx {
+                type bfd-interval;
+                default 50;
+                units milliseconds;
+                description "The far system sends no faster than this value. RFC 5880
+section 6.8.4 takes the agreed interval as the greater of this value and the Desired Min
+TX Interval of the far system.";
+                ze:help "Required minimum BFD receive interval (RFC 5880 Required Min RX Interval).";
+            }
+            leaf multiplier {
+                type uint8 { range "1..255"; }
+                default 3;
+                description "RFC 5880 section 6.8.4 states that Detect Mult is the
+number of packets that have to be missed in a row to declare the session down. The
+detection time is this value multiplied by the agreed transmit interval.";
+                ze:help "BFD detection multiplier (RFC 5880 Detect Mult).";
+            }
+        }
+    }
+
+    grouping sr-label-block {
+        leaf lower-bound {
+            type sr-label;
+            description "Ze uses the block when both bounds are set and upper-bound is
+at least lower-bound. The size is upper-bound minus lower-bound plus one.";
+            ze:help "First MPLS label of this block, inclusive.";
+        }
+        leaf upper-bound {
+            type sr-label;
+            description "The value must be at least lower-bound.";
+            ze:help "Last MPLS label of this block, inclusive.";
+        }
+    }
+
+    grouping ospfv3-ipv6-unicast {
+        leaf instance-id {
+            type uint8 { range "0..31"; }
+            default 0;
+            description "RFC 5340 §2.5 defines the Instance ID. RFC 5838 §2.1 gives the
+IPv6-unicast range as 0 to 31.";
+            ze:help "OSPFv3 Instance ID of this address family.";
+        }
+        uses ospf-af-topology;
+    }
+
     // ospf-af-topology is the per-address-family areas + interfaces shape (RFC 5838): every
     // OSPFv3 address family reuses the same area/interface model, distinguished only by its
     // Instance-ID range. The Instance-ID leaf is declared per AF container (its native range
@@ -29,81 +292,7 @@ An area declared here belongs to that instance alone.";
 the configuration of that area. RFC 2328 Appendix C.2 states that a disagreement stops an
 adjacency from forming between two routers.";
                 ze:help "Per-area OSPFv3 configuration.";
-                leaf area-id {
-                    type string {
-                        pattern "([0-9]{1,10}|([0-9]{1,3}\\.){3}[0-9]{1,3})";
-                    }
-                    ze:validate "ospf-area-id";
-                    description "The value is a uint32 or a dotted quad. The value 0.0.0.0
-names the backbone area.";
-                    ze:help "Identifier of this area.";
-                }
-                leaf area-type {
-                    type enumeration {
-                        enum normal { ze:help "Flood AS-external-LSAs into this area."; }
-                        enum stub { ze:help "Keep AS-external-LSAs out and reach external destinations through the default route."; }
-                        enum nssa { ze:help "Keep AS-external-LSAs out and import external routes as Type 7 LSAs."; }
-                    }
-                    default "normal";
-                    description "RFC 5340 Appendix C.2 excludes every AS-external-LSA from a
-stub area and from an NSSA. A router inside a stub area reaches an external destination
-through the default inter-area route alone. The backbone MUST NOT be a stub area or an
-NSSA, and a virtual link MUST NOT cross either one.";
-                    ze:help "Area type.";
-                }
-                list virtual-link {
-                    key "remote-router-id";
-                    description "RFC 5340 section 4.2 defines the virtual link. The link
-belongs to the backbone area. Its cost is the SPF path cost across the transit area, and
-it is never configured. The transit area MUST NOT be the backbone, a stub area, or an
-NSSA.";
-                    ze:help "Virtual link across this transit area to a backbone area-border router.";
-                    leaf remote-router-id {
-                        type string {
-                            pattern "([0-9]{1,3}\\.){3}[0-9]{1,3}";
-                        }
-                        ze:validate "ospf-router-id";
-                        description "RFC 2328 Appendix C.4 defines a virtual link by the Router
-ID of the other endpoint and by the transit area it crosses. The far router MUST configure
-the matching link back to this router, or the link stays down.";
-                        ze:help "Router ID of the far virtual-link endpoint (a 32-bit OSPFv3 Router ID, RFC 5340 section 2.11).";
-                    }
-                    leaf hello-interval {
-                        type uint16 { range "1..65535"; }
-                        default 10;
-                        units seconds;
-                        description "RFC 2328 Section 10.5 drops a received Hello whose
-HelloInterval does not match the value configured on the receiving interface. The two
-endpoints of the virtual link MUST hold the same value.";
-                        ze:help "Hello interval on the virtual link.";
-                    }
-                    leaf dead-interval {
-                        type uint16 { range "1..65535"; }
-                        default 40;
-                        units seconds;
-                        description "Ze declares the far endpoint dead after this long with no
-Hello. RFC 2328 Section 10.5 drops a received Hello whose RouterDeadInterval does not
-match, so the two endpoints MUST hold the same value.";
-                        ze:help "Router-dead interval on the virtual link.";
-                    }
-                    leaf retransmit-interval {
-                        type uint16 { range "1..65535"; }
-                        default 5;
-                        units seconds;
-                        description "RFC 2328 Appendix C.4 requires RxmtInterval on a virtual
-link. Set it well over the round-trip delay between the two routers. That delay is hard to
-estimate across a transit area, so a value that is too large is the safer error.";
-                        ze:help "LSA retransmit interval on the virtual link.";
-                    }
-                    leaf transmit-delay {
-                        type uint16 { range "1..3600"; }
-                        default 1;
-                        units seconds;
-                        description "RFC 2328 Appendix C.3 defines InfTransDelay. Ze adds this
-value to the age of every LSA in a Link State Update before it sends the packet.";
-                        ze:help "Estimated LSA transmission delay (RFC 5340 / RFC 2328 InfTransDelay must be > 0).";
-                    }
-                }
+                uses ospf-area;
             }
         }
         container interfaces {
@@ -117,30 +306,7 @@ exception. An interface listed here takes part in this family only.";
 appear in the list of another address family, with its own cost and its own
 adjacencies.";
                 ze:help "Per-interface OSPFv3 configuration.";
-                leaf name {
-                    type string { length "1..255"; }
-                    description "The value MUST be the system interface name, for example eth0.
-Ze binds the OSPFv3 socket to that interface, and it maps a received packet back to the
-interface by its ifindex.";
-                    ze:help "Interface name.";
-                }
-                leaf area {
-                    type string {
-                        pattern "([0-9]{1,10}|([0-9]{1,3}\\.){3}[0-9]{1,3})";
-                    }
-                    ze:validate "ospf-area-id";
-                    description "Ze enrolls the interface only when the areas container declares
-this area-id. An interface belongs to one area, which RFC 2328 Appendix C.3 names Area
-ID.";
-                    ze:help "Declared area this interface belongs to.";
-                }
-                leaf enabled {
-                    type boolean;
-                    default true;
-                    description "A false value drops the interface from the OSPFv3 instance. Ze
-then sends no Hello on the link, and this router advertises no link for it.";
-                    ze:help "OSPFv3 enabled on this interface.";
-                }
+                uses ospf-interface;
                 leaf network-type {
                     type enumeration {
                         enum broadcast { ze:help "Multi-access link that elects a DR and a BDR with multicast Hellos."; }
@@ -155,46 +321,6 @@ Hellos (RFC 5340). point-to-multipoint treats the link as a set of point-to-poin
 with one /128 host route for each neighbor and no DR.";
                     ze:help "Network type of this interface.";
                 }
-                leaf cost {
-                    type uint16 { range "1..65535"; }
-                    description "RFC 2328 Appendix C.3 requires an interface output cost of more
-than 0, and Ze advertises the value as the cost of this link. An absent leaf takes cost 1,
-whatever the speed of the link is.";
-                    ze:help "Interface output cost.";
-                }
-                leaf hello-interval {
-                    type uint16 { range "1..65535"; }
-                    default 10;
-                    units seconds;
-                    description "RFC 2328 Section 10.5 drops a received Hello whose
-HelloInterval does not match the configured value, so every router on the link MUST hold
-the same value. A smaller value detects a failure faster and sends more protocol
-traffic.";
-                    ze:help "Hello interval.";
-                }
-                leaf dead-interval {
-                    type uint16 { range "1..65535"; }
-                    default 40;
-                    units seconds;
-                    description "Ze declares the neighbor dead after this long with no Hello.
-RFC 2328 Section 10.5 drops a received Hello whose RouterDeadInterval does not match.
-Appendix C.3 gives 4 times the hello-interval as the sample value.";
-                    ze:help "Router-dead interval.";
-                }
-                leaf poll-interval {
-                    type uint16 { range "1..65535"; }
-                    default 120;
-                    units seconds;
-                    description "Ze sends a Hello at this slower rate to a configured neighbor
-that stays silent (RFC 2328 Appendix C.5).";
-                    ze:help "NBMA poll interval.";
-                }
-                leaf priority {
-                    type uint8 { range "0..255"; }
-                    default 1;
-                    description "The value 0 makes the interface ineligible.";
-                    ze:help "Priority of this interface in the DR election and the BDR election.";
-                }
                 list nbma-neighbor {
                     key "router-id";
                     description "RFC 2328 Appendix C.6 defines the neighbor list. The list is
@@ -202,7 +328,7 @@ required for network-type nbma and for the non-broadcast point-to-multipoint var
 keys an IPv6 neighbor by Router ID.";
                     ze:help "A statically configured NBMA neighbor.";
                     leaf router-id {
-                        type string { pattern "([0-9]{1,10}|([0-9]{1,3}\\.){3}[0-9]{1,3})"; }
+                        type ospf-id;
                         ze:validate "ospf-router-id";
                         description "RFC 5340 section 2.11 states that neighbors on a link are
 always identified by their OSPF Router ID in OSPF for IPv6. The IPv4 model keys a neighbor
@@ -216,44 +342,7 @@ on an NBMA link by its address instead.";
 it from the first Hello of the neighbor when this leaf is absent.";
                         ze:help "IPv6 link-local address of the neighbor.";
                     }
-                    leaf priority {
-                        type uint8 { range "0..255"; }
-                        default 0;
-                        description "The value 0 makes the neighbor ineligible, so Ze polls it
-and never elects it.";
-                        ze:help "Eligibility of this neighbor in the DR election and the BDR election.";
-                    }
-                }
-                leaf passive {
-                    type boolean;
-                    default false;
-                    description "Ze gives a passive interface no sender, so it sends no Hello
-and forms no adjacency. The interface stays enrolled in its area, so this router keeps
-advertising the link.";
-                    ze:help "Advertise the interface but form no adjacency.";
-                }
-                container ldp-sync {
-                    description "RFC 5443 and RFC 6138 define LDP-IGP synchronization. The
-IPv6 family reuses the address-family-neutral state machine on the shared interface
-model.";
-                    ze:help "LDP-IGP synchronization of the IPv6 family.";
-                    leaf enable {
-                        type boolean;
-                        default false;
-                        description "RFC 5443 section 1 states that a blackhole exists when one
-link on the shortest path carries no LDP session. A false value leaves the cost of the
-link unchanged while LDP converges. Traffic can then be lost on a link whose label
-bindings do not exist yet.";
-                        ze:help "Enable LDP-IGP synchronization on this interface.";
-                    }
-                    leaf holddown {
-                        type uint16 { range "0..65535"; }
-                        default 0;
-                        units seconds;
-                        description "The wait starts when the LDP session is established
-(RFC 5443 section 2).";
-                        ze:help "Seconds Ze waits before it declares the link synchronized.";
-                    }
+                    uses nbma-priority;
                 }
                 container ipsec {
                     description "RFC 4552 defines manual IPsec, with AH or with ESP, for an
@@ -346,46 +435,6 @@ takes 32 hex characters, and aes256 takes 64.";
                         ze:help "ESP encryption key, written in hex characters.";
                     }
                 }
-                container bfd {
-                    description "RFC 5880 and RFC 5881 define single-hop BFD. When this
-container enables it, a Full adjacency opens an IPv6 single-hop BFD session over the
-link-local pair. A failure that BFD detects declares the neighbor down much faster than
-the router-dead interval does.";
-                    ze:help "Single-hop BFD failure detection for this OSPFv3 interface.";
-                    leaf enabled {
-                        type boolean;
-                        default false;
-                        description "A BFD session that goes Down or AdminDown declares the
-OSPFv3 neighbor down at once. Without BFD, Ze waits for the router-dead interval, which is
-40 seconds by default.";
-                        ze:help "Enable single-hop BFD failure detection on this interface.";
-                    }
-                    leaf min-tx {
-                        type uint32 { range "1..10000"; }
-                        default 50;
-                        units milliseconds;
-                        description "RFC 5880 section 6.8.4 takes the agreed transmit interval
-as the greater of this value and the Required Min RX Interval of the far system.";
-                        ze:help "Desired minimum BFD transmit interval (RFC 5880 Desired Min TX Interval).";
-                    }
-                    leaf min-rx {
-                        type uint32 { range "1..10000"; }
-                        default 50;
-                        units milliseconds;
-                        description "The far system sends no faster than this value. RFC 5880
-section 6.8.4 takes the agreed interval as the greater of this value and the Desired Min
-TX Interval of the far system.";
-                        ze:help "Required minimum BFD receive interval (RFC 5880 Required Min RX Interval).";
-                    }
-                    leaf multiplier {
-                        type uint8 { range "1..255"; }
-                        default 3;
-                        description "RFC 5880 section 6.8.4 states that Detect Mult is the
-number of packets that have to be missed in a row to declare the session down. The
-detection time is this value multiplied by the agreed transmit interval.";
-                        ze:help "BFD detection multiplier (RFC 5880 Detect Mult).";
-                    }
-                }
             }
         }
         uses ospf-segment-routing;
@@ -402,7 +451,7 @@ Ze advertises SR-Algorithm 0, the SRGB label range, the SRLB label range, and on
 Prefix-SID for each configured prefix. Ze installs label-switched forwarding through the
 shared mpls-fib. Segment Routing is off by default.";
             ze:help "Segment Routing over the MPLS dataplane.";
-            leaf enable {
+            leaf enabled {
                 type boolean;
                 default false;
                 description "When this leaf is true, the RI LSA advertises SR-Algorithm 0, the
@@ -414,36 +463,14 @@ configured SRGB and the configured SRLB.";
 which a Prefix-SID index maps into (RFC 8665 section 3.2). The SRGB MUST NOT overlap the
 SRLB, the LDP label space, or the RSVP-TE label space.";
                 ze:help "Segment Routing Global Block of this node.";
-                leaf lower-bound {
-                    type uint32 { range "16..1048575"; }
-                    description "Ze reads the SRGB only when lower-bound and upper-bound are
-both set, and it drops the range when upper-bound is less than lower-bound. The size of
-the block is upper-bound minus lower-bound plus one.";
-                    ze:help "First MPLS label of the SRGB (inclusive).";
-                }
-                leaf upper-bound {
-                    type uint32 { range "16..1048575"; }
-                    description "The value MUST be equal to or more than lower-bound.";
-                    ze:help "Last MPLS label of the SRGB, inclusive.";
-                }
+                uses sr-label-block;
             }
             container srlb {
                 description "The SRLB is the local MPLS label range that Ze allocates an
 Adjacency-SID from (RFC 8665 section 3.3). The SRLB MUST NOT overlap the SRGB, the LDP
 label space, or the RSVP-TE label space.";
                 ze:help "Segment Routing Local Block of this node.";
-                leaf lower-bound {
-                    type uint32 { range "16..1048575"; }
-                    description "Ze reads the SRLB only when lower-bound and upper-bound are
-both set, and it drops the range when upper-bound is less than lower-bound. The size of
-the block is upper-bound minus lower-bound plus one.";
-                    ze:help "First MPLS label of the SRLB (inclusive).";
-                }
-                leaf upper-bound {
-                    type uint32 { range "16..1048575"; }
-                    description "The value MUST be equal to or more than lower-bound.";
-                    ze:help "Last MPLS label of the SRLB, inclusive.";
-                }
+                uses sr-label-block;
             }
             list prefix-sid {
                 key "prefix";
@@ -505,9 +532,7 @@ runs as a separate engine instance.";
         // When unset, Ze derives it from the highest loopback IPv4 address, then
         // the highest interface IPv4 address.
         leaf router-id {
-            type string {
-                pattern "([0-9]{1,3}\\.){3}[0-9]{1,3}";
-            }
+            type dotted-router-id;
             ze:validate "ospf-router-id";
             description "Ze derives the Router ID when this leaf is absent. It reads the
 highest loopback IPv4 address first, then the highest interface IPv4 address.";
@@ -615,7 +640,7 @@ TI-LFA mode adds a Segment-Routing repair-list fallback where no directly connec
 exists, and it needs segment-routing. The container applies to OSPFv2 and to OSPFv3.
 OSPFv3 gets base-LFA next-hop selection only, because an SR repair label is IPv4 only.";
             ze:help "Loop-Free Alternate and TI-LFA IP fast reroute.";
-            leaf enable {
+            leaf enabled {
                 type boolean;
                 default false;
                 description "RFC 5286 section 3.6 selects at most one alternate next-hop for
@@ -690,42 +715,42 @@ metric. A Type 2 metric is compared alone, and the internal distance only breaks
 costs one run. The three spf leaves shape that backoff. The two ls leaves bound how often
 one LSA is originated and accepted.";
             ze:help "SPF and LSA throttle timers.";
-            leaf spf-delay-ms {
-                type uint32 { range "0..600000"; }
+            leaf spf-delay {
+                type throttle-interval;
                 default 50;
-                units ms;
+                units milliseconds;
                 description "Ze waits this long after the first change before it runs SPF. The
-delay returns to this value when no change arrived for spf-max-hold-ms.";
+delay returns to this value when no change arrived for spf-max-hold.";
                 ze:help "Initial SPF delay.";
             }
-            leaf spf-hold-ms {
-                type uint32 { range "0..600000"; }
+            leaf spf-hold {
+                type throttle-interval;
                 default 200;
-                units ms;
+                units milliseconds;
                 description "A second change inside the backoff window raises the delay to this
-floor. Each further change doubles the delay, up to spf-max-hold-ms.";
+floor. Each further change doubles the delay, up to spf-max-hold.";
                 ze:help "SPF hold floor.";
             }
-            leaf spf-max-hold-ms {
-                type uint32 { range "0..600000"; }
+            leaf spf-max-hold {
+                type throttle-interval;
                 default 5000;
-                units ms;
+                units milliseconds;
                 description "The doubling stops at this value. A gap longer than this value
-between two changes resets the delay to spf-delay-ms.";
+between two changes resets the delay to spf-delay.";
                 ze:help "SPF max hold.";
             }
-            leaf min-ls-interval-ms {
-                type uint32 { range "0..600000"; }
+            leaf min-ls-interval {
+                type throttle-interval;
                 default 5000;
-                units ms;
+                units milliseconds;
                 description "RFC 2328 Appendix B names the value MinLSInterval and sets it to 5
 seconds. It is the minimum time between two distinct originations of one LSA.";
                 ze:help "Minimum interval between LSA reoriginations.";
             }
-            leaf min-ls-arrival-ms {
-                type uint32 { range "0..600000"; }
+            leaf min-ls-arrival {
+                type throttle-interval;
                 default 1000;
-                units ms;
+                units milliseconds;
                 description "RFC 2328 Appendix B names the value MinLSArrival and sets it to 1
 second. Ze discards a new instance of one LSA that arrives sooner than this after the last
 accepted instance.";
@@ -891,26 +916,7 @@ to two or more areas is an area border router.";
                 description "The list is keyed by area-id. Ze holds one link-state database for
 each area this router joins. An interface joins the area that its area leaf names.";
                 ze:help "Per-area configuration.";
-                leaf area-id {
-                    type string {
-                        pattern "([0-9]{1,10}|([0-9]{1,3}\\.){3}[0-9]{1,3})";
-                    }
-                    ze:validate "ospf-area-id";
-                    description "The value is a uint32 or a dotted quad. The value 0.0.0.0
-names the backbone area.";
-                    ze:help "Identifier of this area.";
-                }
-                leaf area-type {
-                    type enumeration {
-                        enum normal { ze:help "Flood AS-external-LSAs into this area."; }
-                        enum stub { ze:help "Keep AS-external-LSAs out and reach external destinations through the default route."; }
-                        enum nssa { ze:help "Keep AS-external-LSAs out and import external routes as Type 7 LSAs."; }
-                    }
-                    default "normal";
-                    description "The types are normal, stub and nssa. The stub specification
-and the NSSA specification state what each type does.";
-                    ze:help "Type of this area.";
-                }
+                uses ospf-area;
                 leaf no-summary {
                     type boolean;
                     default false;
@@ -965,20 +971,10 @@ default and the no-summary option mutually exclusive.";
                     }
                 }
                 container authentication {
-                    description "An interface whose authentication mode is inherit takes the key
-chain of its area. An interface that names its own key chain overrides this default.";
+                    description "An interface in inherit mode takes the key chain of its area.
+The chain must exist in key-chains. Commit refuses an unknown name and lists the available chains.";
                     ze:help "Area-level authentication defaults.";
-                    leaf key-chain {
-                        type leafref {
-                            path "../../../../key-chains/name";
-                            require-instance true;
-                        }
-                        description "The value MUST name an entry of the key-chains list. Commit
-refuses the configuration when the name matches no entry, and names the chains that exist,
-because an interface that inherits a chain which does not resolve would accept every packet
-unsigned.";
-                        ze:help "Default key chain inherited by interfaces.";
-                    }
+                    uses zt:interface-key-chain;
                 }
                 container ranges {
                     description "RFC 2328 Appendix C.2 advertises at most one summary-LSA for
@@ -1016,59 +1012,6 @@ cost of any component network. This leaf replaces that cost with a fixed value."
                         }
                     }
                 }
-                list virtual-link {
-                    key "remote-router-id";
-                    description "RFC 2328 section 15 defines the virtual link. The link belongs
-to the backbone area. Ze computes its output cost from the SPF over the transit area, and
-it is never configured. The transit area MUST NOT be the backbone, a stub area, or an
-NSSA.";
-                    ze:help "Virtual link across this transit area to a backbone area-border router.";
-                    leaf remote-router-id {
-                        type string {
-                            pattern "([0-9]{1,3}\\.){3}[0-9]{1,3}";
-                        }
-                        ze:validate "ospf-router-id";
-                        description "RFC 2328 Appendix C.4 defines a virtual link by the Router
-ID of the other endpoint and by the transit area it crosses. The far router MUST configure
-the matching link back to this router, or the link stays down.";
-                        ze:help "Router ID of the far virtual-link endpoint (the other area-border router).";
-                    }
-                    leaf hello-interval {
-                        type uint16 { range "1..65535"; }
-                        default 10;
-                        units seconds;
-                        description "RFC 2328 Section 10.5 drops a received Hello whose
-HelloInterval does not match the value configured on the receiving interface. The two
-endpoints of the virtual link MUST hold the same value.";
-                        ze:help "Hello interval on the virtual link.";
-                    }
-                    leaf dead-interval {
-                        type uint16 { range "1..65535"; }
-                        default 40;
-                        units seconds;
-                        description "Ze declares the far endpoint dead after this long with no
-Hello. RFC 2328 Section 10.5 drops a received Hello whose RouterDeadInterval does not
-match, so the two endpoints MUST hold the same value.";
-                        ze:help "Router-dead interval on the virtual link.";
-                    }
-                    leaf retransmit-interval {
-                        type uint16 { range "1..65535"; }
-                        default 5;
-                        units seconds;
-                        description "RFC 2328 Appendix C.4 requires RxmtInterval on a virtual
-link. Set it well over the round-trip delay between the two routers. That delay is hard to
-estimate across a transit area, so a value that is too large is the safer error.";
-                        ze:help "LSA retransmit interval on the virtual link.";
-                    }
-                    leaf transmit-delay {
-                        type uint16 { range "1..3600"; }
-                        default 1;
-                        units seconds;
-                        description "RFC 2328 Appendix C.3 defines InfTransDelay. Ze adds this
-value to the age of every LSA in a Link State Update before it sends the packet.";
-                        ze:help "Estimated LSA transmission delay (RFC 2328 InfTransDelay must be > 0).";
-                    }
-                }
             }
         }
 
@@ -1083,30 +1026,7 @@ adjacency when they differ.";
                 description "The list is keyed by the interface name. Ze enrolls an entry only
 when its enabled leaf is true and the areas container declares its area.";
                 ze:help "Per-interface OSPF configuration.";
-                leaf name {
-                    type string { length "1..255"; }
-                    description "The value MUST be the system interface name, for example eth0.
-Ze binds the OSPF socket to that interface, and it maps a received packet back to the
-interface by its ifindex.";
-                    ze:help "Interface name.";
-                }
-                leaf area {
-                    type string {
-                        pattern "([0-9]{1,10}|([0-9]{1,3}\\.){3}[0-9]{1,3})";
-                    }
-                    ze:validate "ospf-area-id";
-                    description "Ze enrolls the interface only when the areas container declares
-this area-id. An interface belongs to one area, which RFC 2328 Appendix C.3 names Area
-ID.";
-                    ze:help "Declared area this interface belongs to.";
-                }
-                leaf enabled {
-                    type boolean;
-                    default true;
-                    description "A false value drops the interface from the OSPF instance. Ze
-then sends no Hello on the link, and this router advertises no link for it.";
-                    ze:help "OSPF enabled on this interface.";
-                }
+                uses ospf-interface;
                 leaf network-type {
                     type enumeration {
                         enum broadcast { ze:help "Multi-access link that elects a DR and a BDR with multicast Hellos."; }
@@ -1122,46 +1042,6 @@ Hellos (RFC 2328). point-to-multipoint treats the link as a set of point-to-poin
 with one host route for each neighbor and no DR.";
                     ze:help "Network type of this interface.";
                 }
-                leaf cost {
-                    type uint16 { range "1..65535"; }
-                    description "RFC 2328 Appendix C.3 requires an interface output cost of
-more than 0. Ze advertises the value as the cost of this link in its Router-LSA. An absent
-leaf takes cost 1, whatever the speed of the link is.";
-                    ze:help "Interface output cost.";
-                }
-                leaf hello-interval {
-                    type uint16 { range "1..65535"; }
-                    default 10;
-                    units seconds;
-                    description "RFC 2328 Section 10.5 drops a received Hello whose
-HelloInterval does not match the configured value, so every router on the link MUST hold
-the same value. A smaller value detects a failure faster and sends more protocol
-traffic.";
-                    ze:help "Hello interval.";
-                }
-                leaf dead-interval {
-                    type uint16 { range "1..65535"; }
-                    default 40;
-                    units seconds;
-                    description "Ze declares the neighbor dead after this long with no Hello.
-RFC 2328 Section 10.5 drops a received Hello whose RouterDeadInterval does not match.
-Appendix C.3 gives 4 times the hello-interval as the sample value.";
-                    ze:help "Router-dead interval.";
-                }
-                leaf poll-interval {
-                    type uint16 { range "1..65535"; }
-                    default 120;
-                    units seconds;
-                    description "Ze sends a Hello at this slower rate to a configured neighbor
-that stays silent (RFC 2328 Appendix C.5).";
-                    ze:help "NBMA poll interval.";
-                }
-                leaf priority {
-                    type uint8 { range "0..255"; }
-                    default 1;
-                    description "The value 0 makes the interface ineligible.";
-                    ze:help "Priority of this interface in the DR election and the BDR election.";
-                }
                 list nbma-neighbor {
                     key "address";
                     description "RFC 2328 Appendix C.6 defines the neighbor list. The list is
@@ -1175,21 +1055,7 @@ interface address on the network. The address is the key of this list, and Ze se
 unicast Hello to it.";
                         ze:help "Neighbor IPv4 interface address (the unicast Hello destination).";
                     }
-                    leaf priority {
-                        type uint8 { range "0..255"; }
-                        default 0;
-                        description "The value 0 makes the neighbor ineligible, so Ze polls it
-and never elects it.";
-                        ze:help "Eligibility of this neighbor in the DR election and the BDR election.";
-                    }
-                }
-                leaf passive {
-                    type boolean;
-                    default false;
-                    description "Ze gives a passive interface no sender, so it sends no Hello
-and forms no adjacency. The interface stays enrolled in its area, so this router keeps
-advertising the link.";
-                    ze:help "Advertise the interface but form no adjacency.";
+                    uses nbma-priority;
                 }
                 leaf mtu-ignore {
                     type boolean;
@@ -1199,23 +1065,7 @@ whose Interface MTU is larger than the receiving interface accepts without fragm
 A true value skips that check, so the adjacency reaches Full across an MTU mismatch.";
                     ze:help "Skip DD MTU mismatch rejection.";
                 }
-                leaf retransmit-interval {
-                    type uint16 { range "1..65535"; }
-                    default 5;
-                    units seconds;
-                    description "RFC 2328 Appendix C.3 names the value RxmtInterval, and it also
-paces the retransmission of a Database Description packet and a Link State Request. Set it
-well over the round-trip delay on the link, or needless retransmissions result.";
-                    ze:help "LSA retransmit interval.";
-                }
-                leaf transmit-delay {
-                    type uint16 { range "1..3600"; }
-                    default 1;
-                    units seconds;
-                    description "RFC 2328 Appendix C.3 defines InfTransDelay. Ze adds this value
-to the age of every LSA in a Link State Update before it sends the packet on this link.";
-                    ze:help "Estimated LSA transmission delay (RFC 2328 InfTransDelay must be > 0).";
-                }
+                uses ospf-lsa-timers;
                 leaf-list instance-id {
                     type uint8 { range "0..255"; }
                     description "RFC 6549 section 3 defines OSPFv2 Multi-Instance. An absent
@@ -1230,7 +1080,8 @@ Ze discards a received packet whose Instance ID matches none of the listed value
                 container authentication {
                     description "RFC 2328 Appendix C.3 states that the AuType MUST be the same
 for all routers attached to the network. Ze takes the AuType from the algorithm of the
-keys in the resolved chain.";
+keys in the resolved chain. A key-chain reference must resolve even in inherit mode,
+when the area chain takes precedence.";
                     ze:help "Per-interface authentication settings.";
                     leaf mode {
                         type enumeration {
@@ -1247,43 +1098,7 @@ keys in the resolved chain.";
                         description "The value inherit takes the area default.";
                         ze:help "Authentication mode of this interface.";
                     }
-                    leaf key-chain {
-                        type leafref {
-                            path "../../../../key-chains/name";
-                            require-instance true;
-                        }
-                        description "The value MUST name an entry of the key-chains list, and commit
-refuses the configuration when it names no entry, naming the chains that exist. The check
-holds whatever the mode: Ze takes the area chain instead when the mode leaf is inherit, but
-a name written here still has to resolve.";
-                        ze:help "Key chain reference.";
-                    }
-                }
-                container ldp-sync {
-                    description "RFC 5443 and RFC 6138 define LDP-IGP synchronization. Ze holds
-a point-to-point link at maximum cost, and withholds the transit link of a broadcast link
-that is not a cut edge, until LDP is synchronized. Transit traffic is then not
-black-holed before the label bindings exist.";
-                    ze:help "LDP-IGP synchronization of this interface.";
-                    leaf enable {
-                        type boolean;
-                        default false;
-                        description "RFC 5443 section 1 states that a blackhole exists when one
-link on the shortest path carries no LDP session. A false value leaves the cost of the
-link unchanged while LDP converges. Traffic can then be lost on a link whose label
-bindings do not exist yet.";
-                        ze:help "Enable LDP-IGP synchronization on this interface.";
-                    }
-                    leaf holddown {
-                        type uint16 { range "0..65535"; }
-                        default 0;
-                        units seconds;
-                        description "The wait starts when the LDP session is established.
-RFC 5443 section 2 estimates that every label binding is exchanged by then, and it defines
-no universal default. The value 0 restores the cost as soon as the session is up, which is
-permitted and not advised.";
-                        ze:help "Seconds Ze waits before it declares the link synchronized.";
-                    }
+                    uses zt:interface-key-chain;
                 }
                 container traffic-engineering {
                     description "RFC 3630 and RFC 5392 define the attributes. Ze advertises
@@ -1291,7 +1106,7 @@ them in a Type 10 opaque TE LSA, and in a Type 10 or a Type 11 LSA for an inter-
 The container needs the top-level opaque leaf. The TE metric is independent of the
 cost.";
                     ze:help "Traffic Engineering link attributes of this interface.";
-                    leaf enable {
+                    leaf enabled {
                         type boolean;
                         default false;
                         description "Ze originates one Type 10 opaque LSA for each active TE
@@ -1366,45 +1181,6 @@ AS.";
                         }
                     }
                 }
-                container bfd {
-                    description "RFC 5880 and RFC 5881 define single-hop BFD. When this
-container enables it, a Full adjacency opens a single-hop BFD session. A failure that BFD
-detects declares the neighbor down much faster than the router-dead interval does.";
-                    ze:help "Single-hop BFD failure detection for this OSPF interface.";
-                    leaf enabled {
-                        type boolean;
-                        default false;
-                        description "A BFD session that goes Down or AdminDown declares the OSPF
-neighbor down at once. Without BFD, Ze waits for the router-dead interval, which is 40
-seconds by default.";
-                        ze:help "Enable single-hop BFD failure detection on this interface.";
-                    }
-                    leaf min-tx {
-                        type uint32 { range "1..10000"; }
-                        default 50;
-                        units milliseconds;
-                        description "RFC 5880 section 6.8.4 takes the agreed transmit interval
-as the greater of this value and the Required Min RX Interval of the far system.";
-                        ze:help "Desired minimum BFD transmit interval (RFC 5880 Desired Min TX Interval).";
-                    }
-                    leaf min-rx {
-                        type uint32 { range "1..10000"; }
-                        default 50;
-                        units milliseconds;
-                        description "The far system sends no faster than this value. RFC 5880
-section 6.8.4 takes the agreed interval as the greater of this value and the Desired Min
-TX Interval of the far system.";
-                        ze:help "Required minimum BFD receive interval (RFC 5880 Required Min RX Interval).";
-                    }
-                    leaf multiplier {
-                        type uint8 { range "1..255"; }
-                        default 3;
-                        description "RFC 5880 section 6.8.4 states that Detect Mult is the
-number of packets that have to be missed in a row to declare the session down. The
-detection time is this value multiplied by the agreed transmit interval.";
-                        ze:help "BFD detection multiplier (RFC 5880 Detect Mult).";
-                    }
-                }
             }
         }
 
@@ -1415,7 +1191,7 @@ a chain whose send-lifetime windows leave a gap, because the signing coverage wo
 lapse.";
             ze:help "Named authentication key chains for hitless rotation.";
             leaf name {
-                type string { length "1..63"; }
+                type zt:key-chain-name;
                 description "The value is the key of the list. An interface key-chain leaf, or
 an area one, names this chain to use its keys.";
                 ze:help "Key-chain name.";
@@ -1429,8 +1205,13 @@ sequence number of 64 bits. The leaf applies to the HMAC-SHA algorithms.";
             }
             list key {
                 key "key-id";
-                description "The list is keyed by key-id. Ze picks the key that signs from the
-send-lifetime windows, and it verifies a received packet against every key of the chain.";
+                description "Ze signs with the active key whose send-lifetime started most recently.
+Ze checks received packets against keys whose accept-lifetime includes the current time.
+An omitted bound is open. Ze refuses a timestamp that is not in RFC 3339 format.
+Keep the accept window open past the send window (RFC 5709 section 3.2). When all
+windows in one direction have expired, Ze keeps using the last key in that direction
+and reports the expiration. Ze masks the secret and stores it in $9$ form. A simple
+password can have at most 8 octets (RFC 2328 Appendix D).";
                 ze:help "Keys in this chain.";
                 leaf key-id {
                     type uint32;
@@ -1454,63 +1235,8 @@ value and the hmac-sha values are AuType 2, which sends a digest. The extended-s
 leaf turns AuType 2 into AuType 3.";
                     ze:help "Authentication algorithm.";
                 }
-                leaf secret {
-                    type string { length "1..255"; }
-                    ze:sensitive;
-                    description "Ze masks the value in every output, and it stores the $9$ form
-at rest. A simple-password secret is at most 8 octets, which RFC 2328 Appendix D sets as
-the width of the authentication field.";
-                    ze:help "Shared secret, masked and $9$-encoded at rest.";
-                }
-                container send-lifetime {
-                    description "Ze signs with the key whose window covers the current time.
-When two windows cover it, the latest-starting key wins. When every window has expired, Ze
-keeps the most-recently-starting key rather than sending an unauthenticated packet.";
-                    ze:help "Window in which Ze can use this key to sign a packet.";
-                    leaf start {
-                        type string { length "1..64"; }
-                        description "The value is an RFC 3339 timestamp, for example
-2026-01-01T00:00:00Z. An absent leaf leaves the window open with no start bound.";
-                        ze:help "RFC3339 start timestamp.";
-                    }
-                    leaf end {
-                        type string { length "1..64"; }
-                        description "The value is an RFC 3339 timestamp. An absent leaf leaves
-the window open with no end bound, so this key signs until a later key starts.";
-                        ze:help "RFC3339 end timestamp.";
-                    }
-                }
-                container accept-lifetime {
-                    description "RFC 5709 section 3.2 names the two bounds Key Start Accept and
-Key Stop Accept. RFC 7474 section 4 requires that, for packet reception, 'the key validity
-interval as defined by AcceptLifetimeStart and AcceptLifetimeEnd must include the current
-time'. Ze checks that both timestamps parse as RFC 3339 and refuses the configuration when
-one does not. On receive Ze tries only the keys whose window covers the current time, so a
-packet made with a key outside its window is dropped and counted under the accept-lifetime
-reason. A key with no accept-lifetime is accepted at every time. When no key of the chain is
-in its window, every packet on the interface is dropped, except once every window has
-closed: then RFC 5709 section 3.2 keeps the chain's last key (the latest-starting send key)
-accepted as if its lifetime were infinite, and Ze logs a last-key-expiration warning. Use
-`send-lifetime` to control which key signs.";
-                    ze:help "When this key is accepted on receive.";
-                    leaf start {
-                        type string { length "1..64"; }
-                        description "The value is an RFC 3339 timestamp, for example
-2026-01-01T00:00:00Z. RFC 5709 section 3.2 calls this bound Key Start Accept, the time from
-which this router accepts a packet made with this key. An absent leaf leaves the window open
-with no start bound.";
-                        ze:help "RFC3339 start timestamp.";
-                    }
-                    leaf end {
-                        type string { length "1..64"; }
-                        description "The value is an RFC 3339 timestamp. RFC 5709 section 3.2
-calls this bound Key Stop Accept, the time at which this router stops accepting a packet made
-with this key. Keep it later than the `send-lifetime` end, because RFC 5709 section 3.2
-states that 'KeyStopGenerate SHOULD be less than KeyStopAccept'. An absent leaf leaves the
-window open with no end bound.";
-                        ze:help "RFC3339 end timestamp.";
-                    }
-                }
+                uses zt:key-secret;
+                uses zt:key-lifetimes;
             }
         }
 
@@ -1523,26 +1249,13 @@ the flooding and the SPF machinery with the IPv4 family.";
                 description "RFC 5340 defines OSPFv3. The bare ipv6 spelling names the
 IPv6-unicast address family. The presence of this container starts the IPv6 instance.";
                 ze:help "The default IPv6-unicast OSPFv3 address family.";
-                leaf instance-id {
-                    type uint8 { range "0..31"; }
-                    default 0;
-                    description "RFC 5340 §2.5 defines the Instance ID. RFC 5838 §2.1 gives the
-IPv6-unicast range as 0 to 31.";
-                    ze:help "OSPFv3 Instance ID of this address family.";
-                }
-                uses ospf-af-topology;
+                uses ospfv3-ipv6-unicast;
             }
             container ipv6-unicast {
                 description "The ipv6 container is the bare spelling of this same family. Ze
 maps both names to the IPv6-unicast family, so configure one of the two.";
                 ze:help "IPv6-unicast OSPFv3 address family (RFC 5838 §2.1: Instance ID 0-31).";
-                leaf instance-id {
-                    type uint8 { range "0..31"; }
-                    default 0;
-                    description "RFC 5838 §2.1 gives the IPv6-unicast range as 0 to 31.";
-                    ze:help "OSPFv3 Instance ID of this address family.";
-                }
-                uses ospf-af-topology;
+                uses ospfv3-ipv6-unicast;
             }
             container ipv6-multicast {
                 description "RFC 5838 §2.1 gives the Instance ID range as 32 to 63. Ze computes

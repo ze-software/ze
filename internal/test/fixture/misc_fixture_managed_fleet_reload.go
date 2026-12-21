@@ -191,7 +191,7 @@ func verifyingClientConfig(extra, name, secret, hubHost, managedPort, routerID, 
 	b.Str(strings.TrimSpace(anchorPEM)).Str("\";\n    }\n}\n")
 	b.Str("bus {\n    hub {\n")
 	b.Str("        client ").Str(name).Str(" {\n")
-	b.Str("            host ").Str(hubHost).Str(";\n")
+	b.Str("            address ").Str(hubHost).Str(";\n")
 	b.Str("            port ").Str(managedPort).Str(";\n")
 	b.Str("            secret \"").Str(secret).Str("\";\n")
 	b.Str("            ca ").Str(caTrustAnchorName).Str(";\n")

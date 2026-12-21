@@ -150,7 +150,7 @@ bus {
             secret "local-secret-of-at-least-32-characters";
         }
         client edge-01 {
-            host 10.0.0.1;
+            address 10.0.0.1;
             port 1791;
             secret "edge-01-secret-of-at-least-32-chars";
         }
@@ -1096,10 +1096,13 @@ for a first start and for troubleshooting.
 
 | Leaf | Meaning |
 |------|---------|
-| `host`, `port` | The hub's address |
+| `address`, `port` | The hub's IP address or DNS name and TCP port |
 | `secret` | The client's secret on the hub |
 | `ca <name>` | Optional. A `pki ca` entry that holds the hub's root. It replaces the root the client's store keeps |
 | `source-address <ip>` | Optional. The local address the client connects from |
+
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- bus hub client uses zt:endpoint -->
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping endpoint, address and port -->
 
 A client that was provisioned with `--hub-ca` or `--hub-trust-first-use` needs
 no `ca`. Use `ca` to put the hub's root in the configuration instead: paste

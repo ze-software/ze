@@ -38,8 +38,8 @@ func pinnedEditSection(pTimers, pAuth string) string {
 }
 
 const (
-	pinnedEditSlow = `"detect-multiplier":"3","desired-min-tx-us":"300000","required-min-rx-us":"300000"`
-	pinnedEditFast = `"detect-multiplier":"5","desired-min-tx-us":"100000","required-min-rx-us":"100000"`
+	pinnedEditSlow = `"detect-multiplier":"3","desired-min-tx":"300000","required-min-rx":"300000"`
+	pinnedEditFast = `"detect-multiplier":"5","desired-min-tx":"100000","required-min-rx":"100000"`
 	pinnedEditAuth = `,"auth":{"type":"keyed-sha1","key-id":"7","secret":"EDIT-SECRET"}`
 )
 

@@ -15,7 +15,7 @@ import (
 
 func TestParseSegmentRoutingResolves(t *testing.T) {
 	m := map[string]any{
-		"enable":          true,
+		"enabled":         true,
 		"srgb":            map[string]any{"lower-bound": float64(16000), "upper-bound": float64(23999)},
 		"srlb":            map[string]any{"lower-bound": float64(40000), "upper-bound": float64(40999)},
 		"srms-preference": float64(128),
@@ -81,7 +81,7 @@ func TestValidateSRConfigRejectsOverlap(t *testing.T) {
 func TestApplySRConfigPopulatesStore(t *testing.T) {
 	srTestReset(t)
 	router := types.RouterID{10, 0, 0, 1}
-	sections := []configSection{{Root: "ospf", Data: `{"ospf":{"segment-routing":{"enable":true,"srgb":{"lower-bound":16000,"upper-bound":23999}}}}`}}
+	sections := []configSection{{Root: "ospf", Data: `{"ospf":{"segment-routing":{"enabled":true,"srgb":{"lower-bound":16000,"upper-bound":23999}}}}`}}
 	cfg := ospfConfig{RouterID: router}
 	applySRConfig(sections, cfg)
 	got, ok := srWire.get(router)
@@ -100,7 +100,7 @@ func TestApplySRConfigIPv6Block(t *testing.T) {
 	srTestReset(t)
 	router := types.RouterID{10, 0, 0, 2}
 	// Only the IPv6 address-family enables SR; the shared RI capabilities use it.
-	sections := []configSection{{Root: "ospf", Data: `{"ospf":{"address-family":{"ipv6":{"segment-routing":{"enable":true,"srgb":{"lower-bound":18000,"upper-bound":18099}}}}}}`}}
+	sections := []configSection{{Root: "ospf", Data: `{"ospf":{"address-family":{"ipv6":{"segment-routing":{"enabled":true,"srgb":{"lower-bound":18000,"upper-bound":18099}}}}}}`}}
 	cfg := ospfConfig{RouterID: router}
 	applySRConfig(sections, cfg)
 	got, ok := srWire.get(router)
@@ -119,9 +119,9 @@ func TestApplySRConfigDualStackOriginatesBothPrefixSIDs(t *testing.T) {
 	v4loop := netip.MustParsePrefix("10.0.0.7/32")
 	v6loop := netip.MustParsePrefix("2001:db8::7/128")
 	sections := []configSection{{Root: "ospf", Data: `{"ospf":{` +
-		`"segment-routing":{"enable":true,"srgb":{"lower-bound":16000,"upper-bound":23999},` +
+		`"segment-routing":{"enabled":true,"srgb":{"lower-bound":16000,"upper-bound":23999},` +
 		`"prefix-sid":{"10.0.0.7/32":{"index":1,"node-sid":true}}},` +
-		`"address-family":{"ipv6":{"segment-routing":{"enable":true,"srgb":{"lower-bound":18000,"upper-bound":18099},` +
+		`"address-family":{"ipv6":{"segment-routing":{"enabled":true,"srgb":{"lower-bound":18000,"upper-bound":18099},` +
 		`"prefix-sid":{"2001:db8::7/128":{"index":2,"node-sid":true}}}}}}}`}}
 	applySRConfig(sections, ospfConfig{RouterID: router})
 
@@ -171,9 +171,9 @@ func TestApplySRConfigClearsStaleV6OverrideOnReconfigure(t *testing.T) {
 	v6loop := netip.MustParsePrefix("2001:db8::7/128")
 
 	dualStack := []configSection{{Root: "ospf", Data: `{"ospf":{` +
-		`"segment-routing":{"enable":true,"srgb":{"lower-bound":16000,"upper-bound":23999},` +
+		`"segment-routing":{"enabled":true,"srgb":{"lower-bound":16000,"upper-bound":23999},` +
 		`"prefix-sid":{"10.0.0.7/32":{"index":1,"node-sid":true}}},` +
-		`"address-family":{"ipv6":{"segment-routing":{"enable":true,"srgb":{"lower-bound":18000,"upper-bound":18099},` +
+		`"address-family":{"ipv6":{"segment-routing":{"enabled":true,"srgb":{"lower-bound":18000,"upper-bound":18099},` +
 		`"prefix-sid":{"2001:db8::7/128":{"index":2,"node-sid":true}}}}}}}`}}
 	applySRConfig(dualStack, ospfConfig{RouterID: router})
 
@@ -184,7 +184,7 @@ func TestApplySRConfigClearsStaleV6OverrideOnReconfigure(t *testing.T) {
 
 	// Reconfigure IN PLACE: IPv4 SR stays, the IPv6 SR block is removed.
 	v4only := []configSection{{Root: "ospf", Data: `{"ospf":{` +
-		`"segment-routing":{"enable":true,"srgb":{"lower-bound":16000,"upper-bound":23999},` +
+		`"segment-routing":{"enabled":true,"srgb":{"lower-bound":16000,"upper-bound":23999},` +
 		`"prefix-sid":{"10.0.0.7/32":{"index":1,"node-sid":true}}}}}`}}
 	applySRConfig(v4only, ospfConfig{RouterID: router})
 
@@ -214,7 +214,7 @@ func TestApplySRConfigClearsStaleV6OverrideOnReconfigure(t *testing.T) {
 // VALIDATES: an IPv6 Prefix-SID index is judged against the SRGB this router advertises and
 // the IPv4 Prefix-SIDs that share it.
 // PREVENTS: an accepted IPv6 Prefix-SID whose index no router can map to a label, or whose
-// label an IPv4 Prefix-SID already has, and an IPv4 block with `enable false` that turns the
+// label an IPv4 Prefix-SID already has, and an IPv4 block with `enabled false` that turns the
 // IPv6 family's Segment Routing off.
 func TestSRConfigIPv6IndexWithinTheAdvertisedSRGB(t *testing.T) {
 	router := types.RouterID{10, 0, 0, 7}
@@ -234,9 +234,9 @@ func TestSRConfigIPv6IndexWithinTheAdvertisedSRGB(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srTestReset(t)
 			sections := []configSection{{Root: "ospf", Data: `{"ospf":{` +
-				`"segment-routing":{"enable":` + tc.v4Enable + `,"srgb":{"lower-bound":16000,"upper-bound":16009},` +
+				`"segment-routing":{"enabled":` + tc.v4Enable + `,"srgb":{"lower-bound":16000,"upper-bound":16009},` +
 				`"prefix-sid":{"10.0.0.7/32":{"index":4}}},` +
-				`"address-family":{"ipv6":{"segment-routing":{"enable":true,"srgb":{"lower-bound":18000,"upper-bound":18099},` +
+				`"address-family":{"ipv6":{"segment-routing":{"enabled":true,"srgb":{"lower-bound":18000,"upper-bound":18099},` +
 				`"prefix-sid":{"2001:db8::7/128":{"index":` + tc.index + `}}}}}}}`}}
 
 			err := validateSRConfig(sections)
@@ -260,7 +260,7 @@ func TestSRConfigIPv6IndexWithinTheAdvertisedSRGB(t *testing.T) {
 }
 
 func TestValidateSRConfigSectionsRejectsBadRange(t *testing.T) {
-	sections := []configSection{{Root: "ospf", Data: `{"ospf":{"segment-routing":{"enable":true,"srgb":{"lower-bound":16000,"upper-bound":23999},"srlb":{"lower-bound":20000,"upper-bound":20999}}}}`}}
+	sections := []configSection{{Root: "ospf", Data: `{"ospf":{"segment-routing":{"enabled":true,"srgb":{"lower-bound":16000,"upper-bound":23999},"srlb":{"lower-bound":20000,"upper-bound":20999}}}}`}}
 	if err := validateSRConfig(sections); err == nil {
 		t.Fatalf("overlapping SRGB/SRLB in config must be rejected")
 	}

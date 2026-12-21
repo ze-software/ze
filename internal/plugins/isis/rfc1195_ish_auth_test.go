@@ -17,7 +17,7 @@ import (
 const ishPasswordConfig = `{"isis":{"net":"49.0001.0000.0000.0001.00",
 "key-chains":{"link":{"key":{"1":{"algorithm":"cleartext","secret":"link-password"}}}},
 "interfaces":{"interface":{"eth0":{"level":"l1","hello-interval":"3600","circuit-type":"point-to-point",
-"level-1":{"auth-key-chain":"link"}}}}}}`
+"level-1":{"key-chain":"link"}}}}}}`
 
 // RFC requirement: RFC1195-4.4-2 positive -- the configured P2P ISO 9542
 // exchange transmits a per-link password and accepts a peer ISH carrying it.
@@ -84,7 +84,7 @@ func TestRFC1195ISHUnusablePasswordDoesNotDowngrade(t *testing.T) {
 		`"algorithm":"cleartext","secret":"link-password","send-lifetime":{"end":"2000-01-01T00:00:00Z"},"accept-lifetime":{"end":"2000-01-01T00:00:00Z"}`,
 	} {
 		data := `{"isis":{"net":"49.0001.0000.0000.0001.00","key-chains":{"link":{"key":{"1":{` + key + `}}}},` +
-			`"interfaces":{"interface":{"eth0":{"level":"l1","circuit-type":"point-to-point","level-1":{"auth-key-chain":"link"}}}}}}`
+			`"interfaces":{"interface":{"eth0":{"level":"l1","circuit-type":"point-to-point","level-1":{"key-chain":"link"}}}}}}`
 		eng, _ := protocolEngine(t, data)
 		c := protocolLiveCircuit(t, eng, "eth0")
 		if err := c.SendHello(adjacency.Level1); err == nil {
@@ -101,7 +101,7 @@ func TestRFC1195ISHUnusablePasswordDoesNotDowngrade(t *testing.T) {
 // adjacency. ISO 9542 has no RFC 5304/5310 HMAC encoding to invent here.
 func TestRFC1195ISHCannotBypassIIHAuthentication(t *testing.T) {
 	data := `{"isis":{"net":"49.0001.0000.0000.0001.00","key-chains":{"link":{"key":{"1":{"algorithm":"hmac-sha-256","secret":"crypto-key"}}}},` +
-		`"interfaces":{"interface":{"eth0":{"level":"l1","circuit-type":"point-to-point","level-1":{"auth-key-chain":"link"}}}}}}`
+		`"interfaces":{"interface":{"eth0":{"level":"l1","circuit-type":"point-to-point","level-1":{"key-chain":"link"}}}}}}`
 	eng, _ := protocolEngine(t, data)
 	c := protocolLiveCircuit(t, eng, "eth0")
 	dispatch := func(pdu []byte) {

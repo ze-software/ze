@@ -7,6 +7,33 @@ module ze-rsvp-te-conf {
     revision 2026-12-15 { description "Switch reservation-policy sender-prefix and endpoint-prefix to policy:address-member for @group references, bare IPv4 hosts, and none."; }
     revision 2026-05-28 { description "Initial revision"; }
 
+    grouping explicit-hop {
+        leaf index {
+            type uint16;
+            description "Hop index, and the key of this list. Ze sorts the hops by this number. The index decides
+                the order of the path rather than the order of the statements in the config file.";
+            ze:help "Hop index";
+        }
+        leaf address {
+            type string;
+            description "Hop address, given as an IPv4 prefix such as 10.0.0.4/30. A commit that gives a bare
+                address with no prefix length is rejected. The address and the prefix length both go into
+                the ERO IPv4 prefix subobject.";
+            ze:help "Hop address (IPv4 prefix)";
+        }
+        leaf type {
+            type enumeration {
+                enum strict { ze:help "The previous hop must reach this one directly, with no hop between them."; }
+                enum loose { ze:help "Set the L bit of the ERO subobject and permit other hops between them."; }
+            }
+            default strict;
+            description "Hop type. strict is the default and asks that the previous hop reaches this one directly.
+                loose sets the L bit of the ERO subobject and permits other hops between them. Ze reads any
+                value other than loose as strict.";
+            ze:help "Hop type (strict or loose)";
+        }
+    }
+
     container rsvp-te {
         description "RSVP-TE traffic engineering configuration. Signaling is IPv4 only. Without a router-id the engine stays
             idle, and no tunnel and no bypass signals. RSVP-TE does not consume a traffic-engineering database
@@ -130,6 +157,7 @@ module ze-rsvp-te-conf {
 
             leaf max-bandwidth {
                 type string;
+                units bits/second;
                 description "Maximum link bandwidth. The value is reported by 'show rsvp-te interface' and it is not an
                     admission limit. Only max-reservable-bandwidth bounds what admission control accepts.";
                 ze:help "Maximum link bandwidth (bps)";
@@ -137,6 +165,7 @@ module ze-rsvp-te-conf {
 
             leaf max-reservable-bandwidth {
                 type string;
+                units bits/second;
                 description "Maximum reservable bandwidth. Admission control denies a reservation when the accounted total
                     plus the new request is more than this value. A shared-explicit session counts its largest LSP
                     once rather than the sum, so a make-before-break reroute is not double-counted. Left unset, the
@@ -276,32 +305,7 @@ module ze-rsvp-te-conf {
                     with no ERO object. A commit that changes the list starts a make-before-break reroute.";
                 ze:help "Explicit route hops";
 
-                leaf index {
-                    type uint16;
-                    description "Hop index, and the key of this list. Ze sorts the hops by this number. The index decides
-                        the order of the path rather than the order of the statements in the config file.";
-                    ze:help "Hop index";
-                }
-
-                leaf address {
-                    type string;
-                    description "Hop address, given as an IPv4 prefix such as 10.0.0.4/30. A commit that gives a bare
-                        address with no prefix length is rejected. The address and the prefix length both go into
-                        the ERO IPv4 prefix subobject.";
-                    ze:help "Hop address (IPv4 prefix)";
-                }
-
-                leaf type {
-                    type enumeration {
-                        enum strict { ze:help "The previous hop must reach this one directly, with no hop between them."; }
-                        enum loose { ze:help "Set the L bit of the ERO subobject and permit other hops between them."; }
-                    }
-                    default strict;
-                    description "Hop type. strict is the default and asks that the previous hop reaches this one directly.
-                        loose sets the L bit of the ERO subobject and permits other hops between them. Ze reads any
-                        value other than loose as strict.";
-                    ze:help "Hop type (strict or loose)";
-                }
+                uses explicit-hop;
             }
         }
 
@@ -346,32 +350,7 @@ module ze-rsvp-te-conf {
                     operator supplies the hops. The hops are ordered by the numeric index key.";
                 ze:help "Bypass path hops (must avoid the protected resource)";
 
-                leaf index {
-                    type uint16;
-                    description "Hop index, and the key of this list. Ze sorts the bypass hops by this number. The index
-                        decides the order of the path rather than the order of the statements in the config file.";
-                    ze:help "Hop index";
-                }
-
-                leaf address {
-                    type string;
-                    description "Hop address, given as an IPv4 prefix such as 10.0.0.8/30. A commit that gives a bare
-                        address with no prefix length is rejected. The address and the prefix length both go into
-                        the ERO IPv4 prefix subobject of the bypass PATH.";
-                    ze:help "Hop address (IPv4 prefix)";
-                }
-
-                leaf type {
-                    type enumeration {
-                        enum strict { ze:help "The previous hop must reach this one directly, with no hop between them."; }
-                        enum loose { ze:help "Set the L bit of the ERO subobject and permit other hops between them."; }
-                    }
-                    default strict;
-                    description "Hop type. strict is the default and asks that the previous hop reaches this one directly.
-                        loose sets the L bit of the ERO subobject and permits other hops between them. Ze reads any
-                        value other than loose as strict.";
-                    ze:help "Hop type (strict or loose)";
-                }
+                uses explicit-hop;
             }
         }
     }

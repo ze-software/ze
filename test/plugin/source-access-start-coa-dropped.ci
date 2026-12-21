@@ -50,7 +50,7 @@ l2tp {
 			server radius1 {
 				address 127.0.0.1;
 				port 11812;
-				shared-key testing123;
+				key testing123;
 			}
 		}
 	}

@@ -119,7 +119,7 @@ func mplsConfigured(tree *config.Tree) bool {
 // ...), each entry carries a `unit` list, and the enable lives on the unit
 // (internal/component/iface/yang/ze-iface-conf.yang, `container mpls`). The
 // kinds are read from the tree, so a new interface kind needs no edit here.
-// `mpls { enable false; }` asks the kernel for nothing and does not count.
+// `mpls { enabled false; }` asks the kernel for nothing and does not count.
 func interfaceMPLSEnabled(iface *config.Tree) bool {
 	if iface == nil {
 		return false

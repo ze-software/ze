@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/probe"
 	"github.com/ze-software/ze/internal/test/userns"
 )
 
@@ -129,7 +130,7 @@ func TestHandleResolveTraceroute_ProbesBoundary(t *testing.T) {
 	}
 }
 
-// --- validateResolveTarget ---
+// --- probe.ValidateTarget ---
 
 func TestValidateResolveTarget_Valid(t *testing.T) {
 	tests := []struct {
@@ -144,7 +145,7 @@ func TestValidateResolveTarget_Valid(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.NoError(t, validateResolveTarget(tt.input))
+			assert.NoError(t, probe.ValidateTarget(tt.input))
 		})
 	}
 }
@@ -163,7 +164,7 @@ func TestValidateResolveTarget_Invalid(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validateResolveTarget(tt.input)
+			err := probe.ValidateTarget(tt.input)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tt.errContains)
 		})

@@ -29,9 +29,9 @@ import (
 // bgpAuthSection defines two profiles a BGP peer can name: "secure" carries a
 // Keyed SHA1 auth block, "open" carries none.
 const bgpAuthSection = `{"bfd":{"profile":{` +
-	`"secure":{"desired-min-tx-us":"100000","required-min-rx-us":"100000",` +
+	`"secure":{"desired-min-tx":"100000","required-min-rx":"100000",` +
 	`"auth":{"type":"keyed-sha1","key-id":"7","secret":"EBGP-SECRET"}},` +
-	`"open":{"desired-min-tx-us":"100000","required-min-rx-us":"100000"}}}}`
+	`"open":{"desired-min-tx":"100000","required-min-rx":"100000"}}}}`
 
 var (
 	bgpPeerAddr  = netip.MustParseAddr("192.0.2.1")

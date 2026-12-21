@@ -53,7 +53,7 @@ func handleClearDNSCacheStats(_ *pluginserver.CommandContext, validated command.
 }
 
 func handleClearDNSCacheRecord(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	args := recordWords(validated)
 	if resp := dnsCacheUnavailableResponse(); resp != nil {
 		return resp, nil
 	}

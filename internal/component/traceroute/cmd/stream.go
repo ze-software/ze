@@ -10,7 +10,6 @@ package cmd
 import (
 	"context"
 	"encoding/binary"
-	"net"
 	"net/netip"
 	"strconv"
 	"time"
@@ -95,7 +94,7 @@ func streamProbeRound(ctx context.Context, dest netip.Addr, maxHops int, deadlin
 	// answer to different identifiers.
 	echoID := conn.Identifier()
 	identifierBytes := identifierHex(echoID)
-	dst := &net.IPAddr{IP: dest.AsSlice()}
+	dst := probe.SocketAddress(dest)
 	sendTimes := make([]time.Time, maxHops)
 
 	if trace {

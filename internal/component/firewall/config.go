@@ -26,7 +26,7 @@ import (
 )
 
 var (
-	errTcpMssSetValueMustBe = errors.New("tcp-mss-set: value must be 1-65535, got 0")
+	errTcpMssSetValueMustBe = errors.New("tcp-mss: value must be 1-65535, got 0")
 	errEmptyPortSpec        = errors.New("empty port spec")
 	errPortMustBe165535Got  = errors.New("port must be 1-65535, got 0")
 	errEmptyNatTarget       = errors.New("empty NAT target")
@@ -718,10 +718,10 @@ func parseThenBlockForTable(m map[string]any, tableName string, tableFamily Tabl
 		actions = append(actions, SetDSCP{Value: dscpVal})
 	}
 
-	if v, ok := m["tcp-mss-set"].(string); ok {
+	if v, ok := m["tcp-mss"].(string); ok {
 		mss, err := strconv.ParseUint(v, 10, 16)
 		if err != nil {
-			return nil, fmt.Errorf("tcp-mss-set: invalid value %q: %w", v, err)
+			return nil, fmt.Errorf("tcp-mss: invalid value %q: %w", v, err)
 		}
 		if mss == 0 {
 			return nil, errTcpMssSetValueMustBe
@@ -730,7 +730,7 @@ func parseThenBlockForTable(m map[string]any, tableName string, tableFamily Tabl
 	}
 
 	// An empty leaf: its presence is the whole value. validateAction refuses
-	// it beside tcp-mss-set, so a term never carries two MSS writes.
+	// it beside tcp-mss, so a term never carries two MSS writes.
 	if _, ok := m["tcp-mss-clamp-to-pmtu"]; ok {
 		actions = append(actions, ClampTCPMSSToPMTU{})
 	}
@@ -1275,10 +1275,8 @@ var byteRateMultiplier = map[string]uint64{
 // nftables LimitTime, and the VPP backend divides by them to reach a per-second
 // policer rate.
 //
-// The pattern of the rate-spec typedef in ze-firewall-conf.yang lists the same
-// four words, because a pattern is the only way YANG can constrain half of a
-// string. That is the copy this table is checked against
-// (config_rate_test.go).
+// YANG needs these words in the rate-spec pattern in ze-types.yang.
+// TestRateSpecPatternNamesTheRateUnits checks that pattern against this table.
 // enumeration: gated by internal/plugins/anomaly/shape:TestLimitUnitsMatchTheModel
 var rateUnitSeconds = map[string]uint64{
 	"second": 1,

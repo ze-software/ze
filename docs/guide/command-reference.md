@@ -384,7 +384,7 @@ ze config diff --backup <artifact> <N> <name>        # Diff inside a backup
 `ze config diff` and `show config diff` compare every part of the two
 configurations: the `bgp` block as resolved values (a value a peer inherits
 from its group shows on the peer, at `peer/<name>/...`), every other root as
-written (`~ plugin/hub/client/edge-01/host: 10.0.0.1 -> 10.0.0.2`), and the
+written (`~ bus/hub/client/edge-01/address: 10.0.0.1 -> 10.0.0.2`), and the
 order of every `ordered-by user` list. A changed secret is listed with
 `/* SECRET-DATA */` on both sides.
 <!-- source: internal/component/config/infra/diff.go -- DiffConfigs -->

@@ -28,7 +28,7 @@ func TestRFC7770AreaRICapabilitiesFollowTheArea(t *testing.T) {
 	eng, _ := newRedistEngine(t, `{"ospf":{"router-id":"1.1.1.1","opaque":true,`+
 		`"router-information":{"enabled":true,"scope":["area"]},`+
 		`"areas":{"area":{"0.0.0.0":{"area-id":"0.0.0.0"},"0.0.0.5":{"area-id":"0.0.0.5"}}},`+
-		`"interfaces":{"interface":{"eth0":{"area":"0.0.0.0","network-type":"point-to-point","traffic-engineering":{"enable":true}},`+
+		`"interfaces":{"interface":{"eth0":{"area":"0.0.0.0","network-type":"point-to-point","traffic-engineering":{"enabled":true}},`+
 		`"eth1":{"area":"0.0.0.5","network-type":"point-to-point"}}}}}`)
 	te := packet.RIInfoBitMask(packet.RIInfoBitTrafficEngineering)
 	claims := map[types.AreaID]bool{}
@@ -99,7 +99,7 @@ func TestRFC7770LinkRICapabilitiesFollowTheInterface(t *testing.T) {
 	eng, _ := newRedistEngine(t, `{"ospf":{"router-id":"1.1.1.1","opaque":true,`+
 		`"router-information":{"enabled":true,"scope":["link"]},`+
 		`"areas":{"area":{"0.0.0.0":{"area-id":"0.0.0.0"}}},`+
-		`"interfaces":{"interface":{"eth0":{"area":"0.0.0.0","network-type":"point-to-point","traffic-engineering":{"enable":true}},`+
+		`"interfaces":{"interface":{"eth0":{"area":"0.0.0.0","network-type":"point-to-point","traffic-engineering":{"enabled":true}},`+
 		`"eth1":{"area":"0.0.0.0","network-type":"point-to-point"}}}}}`)
 	claims := riTEClaims(t, eng, router, OpaqueScopeLink)
 	if len(claims) != 2 {
@@ -143,7 +143,7 @@ func TestRFC7770ASRICapabilitiesClaimTEOnlyWhenTERuns(t *testing.T) {
 	interfaceOnly, _ := newRedistEngine(t, `{"ospf":{"router-id":"1.1.1.1","opaque":true,`+
 		`"router-information":{"enabled":true,"scope":["as"]},`+
 		`"areas":{"area":{"0.0.0.0":{"area-id":"0.0.0.0"}}},`+
-		`"interfaces":{"interface":{"eth0":{"area":"0.0.0.0","network-type":"point-to-point","traffic-engineering":{"enable":true}}}}}}`)
+		`"interfaces":{"interface":{"eth0":{"area":"0.0.0.0","network-type":"point-to-point","traffic-engineering":{"enabled":true}}}}}}`)
 	// RFC requirement: RFC7770-2.4-2 positive -- a TE interface alone, with no configured
 	// router address, sets the AS-scope TE bit (§2.4).
 	if claims := riTEClaims(t, interfaceOnly, router, OpaqueScopeAS); len(claims) != 1 || !claims["as"] {

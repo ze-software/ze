@@ -7,7 +7,7 @@
 #            engine.Snapshot -> handleShowBFD -> the CLI answer. The two
 #            numbers are derived from THIS FILE's configuration, so the
 #            expectation does not come from the code under test:
-#            detect-multiplier 5 times required-min-rx-us 120000 is 600ms
+#            detect-multiplier 5 times required-min-rx 120000 is 600ms
 #            (RFC 5880 Section 6.8.4), and DesiredMinTxInterval is held at one
 #            second until the session is Up (RFC 5880 Section 6.8.3).
 # PREVENTS:  a regression where the detection time is computed from the
@@ -16,7 +16,7 @@
 #            session that has heard nothing.
 #
 # The profile deliberately configures neither default: detect-multiplier
-# defaults to 3 and required-min-rx-us to 300000 (ze-bfd-conf.yang), so a test
+# defaults to 3 and required-min-rx to 300000 (ze-bfd-conf.yang), so a test
 # that used them could not tell a read value from a fallback.
 #
 # There is deliberately NO bgp block and no ze-peer. This file carried both until
@@ -60,8 +60,8 @@ bfd {
 	enabled true;
 	profile slow-five {
 		detect-multiplier 5
-		desired-min-tx-us 90000
-		required-min-rx-us 120000
+		desired-min-tx 90000
+		required-min-rx 120000
 	}
 	single-hop-session 203.0.113.9 {
 		profile slow-five

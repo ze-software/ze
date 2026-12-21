@@ -7,10 +7,7 @@ package iface
 import (
 	"errors"
 	"net/netip"
-	"os"
-	"regexp"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/rtproto"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -714,21 +712,16 @@ func TestPPPoEDefaultRouteTakesTheLearnedMetric(t *testing.T) {
 // the operator wrote, so the YANG default is documentation the code has to
 // repeat, and nothing but this test makes the two agree.
 func TestRoutePriorityYANGDefaultMatchesTheConstant(t *testing.T) {
-	source, err := os.ReadFile("yang/ze-iface-conf.yang")
+	schema, err := config.YANGSchema()
 	require.NoError(t, err)
-
-	// One level of nesting: the leaf body holds a `type uint32 { range ... }`.
-	leaf := regexp.MustCompile(`(?s)leaf route-priority \{(?:[^{}]|\{[^{}]*\})*\}`)
-	blocks := leaf.FindAllString(string(source), -1)
-	require.Len(t, blocks, 2, "one route-priority leaf on a unit, one on a pppoe-client")
-
-	value := regexp.MustCompile(`default (\d+);`)
-	for _, block := range blocks {
-		m := value.FindStringSubmatch(block)
-		require.NotNil(t, m, "leaf declares no default: %s", strings.TrimSpace(block))
-		got, err := strconv.Atoi(m[1])
-		require.NoError(t, err)
-		assert.Equal(t, defaultLearnedRouteMetric, got)
+	for _, path := range []string{"interface/ethernet/unit/route-priority", "interface/pppoe-client/route-priority"} {
+		n, err := schema.LookupDeclared(path)
+		require.NoError(t, err, path)
+		leaf, ok := n.(*config.LeafNode)
+		require.True(t, ok, path)
+		got, err := strconv.Atoi(leaf.Default)
+		require.NoError(t, err, path)
+		assert.Equal(t, defaultLearnedRouteMetric, got, path)
 	}
 }
 

@@ -12,6 +12,83 @@ module ze-ipsec-conf {
         description "Initial IPsec data model: ESP/IKE groups, site-to-site peers.";
     }
 
+    grouping selector-endpoint {
+        leaf prefix {
+            type policy:address-member;
+            mandatory true;
+            description "Select a prefix, host, static policy address group or none for this side of the traffic selector.";
+            ze:help "Addresses on this side of the traffic selector.";
+        }
+        leaf port {
+            type union {
+                type zt:port;
+                type enumeration {
+                    enum any { ze:help "Every port."; }
+                }
+            }
+            default any;
+            description "Use any for all ports or select one port and specify the protocol. The kernel selector cannot represent arbitrary ranges.";
+            ze:help "Port number or any.";
+        }
+    }
+
+    grouping x509-credentials {
+        leaf ca-certificate {
+            type zt:pki-ca;
+            description "Name a CA in the PKI store. The enclosing authentication block determines when to use this reference.";
+            ze:help "Name of the CA certificate in the PKI store.";
+        }
+        leaf certificate {
+            type zt:pki-certificate;
+            description "Name a device certificate in the PKI store. The enclosing authentication block determines when to use this reference.";
+            ze:help "Name of the device certificate in the PKI store.";
+        }
+    }
+
+    grouping second-round-credentials {
+        leaf mode {
+            type enumeration {
+                enum pre-shared-secret {
+                    ze:help "Prove the secret taken from the pre-shared-secret leaf of this round.";
+                }
+                enum x509 {
+                    ze:help "Sign AUTH with the certificate named in this round.";
+                }
+            }
+            mandatory true;
+            description "Choose the proof for this direction. X.509 uses the local certificate or the CA that verifies the remote certificate. EAP is unavailable in this round.";
+            ze:help "Authentication method for the second round.";
+        }
+        leaf pre-shared-secret {
+            type string;
+            ze:sensitive;
+            description "Ze reads the leaf when the mode of this round is pre-shared-secret. The $9$
+                wrapper is removed first, and pre-shared-secret-encoding then decides whether the
+                result is ASCII text or hexadecimal digit pairs.";
+            ze:help "Pre-shared key of the second round ($9$-encoded).";
+        }
+        leaf pre-shared-secret-encoding {
+            type enumeration {
+                enum ascii {
+                    ze:help "Read the secret as ASCII text, one octet for each character.";
+                }
+                enum hex {
+                    ze:help "Read the secret as hexadecimal digit pairs, two digits for each octet.";
+                }
+            }
+            default ascii;
+            description "The encoding is stated here and never guessed from the value, as for the
+                first round. A hex value with an odd length or a non-hexadecimal character is
+                refused at commit rather than read as ASCII.";
+            ze:help "How to read the pre-shared-secret value of the second round.";
+        }
+        leaf id {
+            type string;
+            description "The local endpoint sends this identity. On the remote side this value restricts the accepted identities, as for remote-id.";
+            ze:help "Identity for this direction of the second round.";
+        }
+    }
+
     typedef encryption-algo {
         type enumeration {
             enum aes128 { ze:help "AES-CBC-128 (RFC 3602)."; }
@@ -399,36 +476,7 @@ module ze-ipsec-conf {
                         direction both performs.";
                     ze:help "The local side of the selector.";
 
-                    leaf prefix {
-                        type policy:address-member;
-                        mandatory true;
-                        description "Canonical IPv4 or IPv6 CIDR prefix, bare host address (normalized to /32 or
-                            /128), @group referencing a static policy address-group, or none (which makes
-                            the named SPD entry inert). Use 0.0.0.0/0 or ::/0 for every address. Prefixes
-                            with host bits set are refused. When a group holds multiple prefixes, Ze
-                            projects each same-family local/remote pair up to 256 pairs per entry; the two
-                            nonempty sides MUST share at least one address family.";
-                        ze:help "Local IPv4/IPv6 prefix, host, @group, or none the SPD entry matches.";
-                    }
-
-                    leaf port {
-                        type union {
-                            type uint16 { range "1..65535"; }
-                            type enumeration {
-                                enum any {
-                                    ze:help "Every port.";
-                                }
-                            }
-                        }
-                        default any;
-                        description "One exact port, or any for every port. RFC 4301 Section 4.4.1.1 defines
-                            the selector as a list of ranges; the kernel selector Ze programs carries a
-                            port and a mask, which expresses every port or one exact port and no
-                            range between them. A range is refused rather than widened to any,
-                            because widening would bypass or discard traffic the operator did not
-                            name.";
-                        ze:help "Local port of the selector.";
-                    }
+                    uses selector-endpoint;
                 }
 
                 container remote {
@@ -436,30 +484,7 @@ module ze-ipsec-conf {
                         outbound packet and the source of an inbound one.";
                     ze:help "The remote side of the selector.";
 
-                    leaf prefix {
-                        type policy:address-member;
-                        mandatory true;
-                        description "Canonical IPv4 or IPv6 CIDR prefix, bare host address (normalized to /32 or
-                            /128), @group referencing a static policy address-group, or none (which makes
-                            the named SPD entry inert). It follows the same rules as local prefix,
-                            including the shared address family and the 256-pair per-entry ceiling.";
-                        ze:help "Remote IPv4/IPv6 prefix, host, @group, or none the SPD entry matches.";
-                    }
-
-                    leaf port {
-                        type union {
-                            type uint16 { range "1..65535"; }
-                            type enumeration {
-                                enum any {
-                                    ze:help "Every port.";
-                                }
-                            }
-                        }
-                        default any;
-                        description "It follows the rule the local port states: one exact port or any, and a
-                            value other than any needs the protocol leaf.";
-                        ze:help "Remote port of the selector.";
-                    }
+                    uses selector-endpoint;
                 }
             }
 
@@ -841,25 +866,7 @@ module ze-ipsec-conf {
                             leaves a handshake reads are the site-to-site peer ones.";
                         ze:help "Server certificate references for EAP.";
 
-                        leaf ca-certificate {
-                            ze:reference "pki-ca";
-                            type string;
-                            description "A commit refuses a name that is not a ca entry of the PKI store. The trust
-                                anchor of a handshake comes from the ca-certificate leaf of the site-to-site
-                                peer.";
-                            ze:help "Name of the CA certificate in the PKI store.
-                                It has no effect today.";
-                        }
-
-                        leaf certificate {
-                            ze:reference "pki-certificate";
-                            type string;
-                            description "A commit refuses a name that is not a certificate entry of the PKI store.
-                                The certificate a handshake presents comes from the certificate leaf of the
-                                site-to-site peer.";
-                            ze:help "Name of the server certificate in the PKI store.
-                                It has no effect today.";
-                        }
+                        uses x509-credentials;
                     }
                 }
 
@@ -947,8 +954,7 @@ module ze-ipsec-conf {
                     }
 
                     leaf certificate {
-                        ze:reference "pki-certificate";
-                        type string;
+                        type zt:pki-certificate;
                         description "Ze reads the leaf when the mode of the authentication block is eap-tls,
                             and ignores it under every other mode. Commit refuses an empty value under
                             eap-tls, and a name that is not a certificate entry of the PKI store under any
@@ -1322,48 +1328,7 @@ module ze-ipsec-conf {
                             ze:help "The local side of the selector pair (TSi when Ze
                                 initiates, TSr when Ze responds).";
 
-                            leaf prefix {
-                                type policy:address-member;
-                                mandatory true;
-                                description "Canonical IPv4 or IPv6 CIDR prefix, bare host address (normalized to /32
-                                    or /128), @group referencing a static policy address-group, or none. Prefixes
-                                    with host bits set are refused. Ze expands each entry into its same-family
-                                    local/remote pairs up to 64 distinct pairs per peer; an explicitly written
-                                    traffic-selector list resolving to zero total pairs is refused. Under mode
-                                    transport the entry MUST resolve to one host pair (/32 or /128) per RFC 7296
-                                    Section 2.23.1.";
-                                ze:help "Local IPv4/IPv6 prefix, host, @group, or none the Child SA carries.";
-                            }
-
-                            leaf port {
-                                type union {
-                                    type uint16 { range "1..65535"; }
-                                    type enumeration {
-                                        enum any {
-                                            ze:help "Every port. RFC 7296 Section 3.13.1
-                                                encodes it as start 0, end 65535.";
-                                        }
-                                    }
-                                }
-                                default any;
-                                description "Local port of the selector.
-
-                                             RFC 7296 Section 3.13.1 requires the port fields to be 0 and
-                                             65535 whenever the protocol is 0 or defines no port, so a
-                                             value other than any needs the protocol leaf to name a
-                                             protocol that has ports. Linux accepts specific TCP, UDP,
-                                             SCTP and UDP-Lite ports. A DCCP-specific port is refused
-                                             because XFRM cannot select it. For ICMP the number is
-                                             type times 256 plus code; for Mobility Header protocol
-                                             135 it is Type times 256, with a zero low octet, so MH
-                                             Type 5 has wire value 1280. Ze refuses every specific MH
-                                             Type because the Linux receive-flow decoder does not
-                                             extract it for exact classification; port any remains
-                                             usable. VPP also refuses constrained MH and UDP-Lite
-                                             selectors because its SPD ignores those fields.";
-                                ze:help
-                                    "Local port of the selector.";
-                            }
+                            uses selector-endpoint;
                         }
 
                         container remote {
@@ -1373,35 +1338,7 @@ module ze-ipsec-conf {
                             ze:help "The remote side of the selector pair (TSr when Ze
                                 initiates, TSi when Ze responds).";
 
-                            leaf prefix {
-                                type policy:address-member;
-                                mandatory true;
-                                description "Canonical IPv4 or IPv6 CIDR prefix, bare host address (normalized to /32
-                                    or /128), @group referencing a static policy address-group, or none. Prefixes
-                                    with host bits set are refused. It follows the same rules as local prefix,
-                                    including shared address family, the 64-pair per-peer limit, and the
-                                    single-host rule under mode transport.";
-                                ze:help "Remote IPv4/IPv6 prefix, host, @group, or none the Child SA carries.";
-                            }
-
-                            leaf port {
-                                type union {
-                                    type uint16 { range "1..65535"; }
-                                    type enumeration {
-                                        enum any {
-                                            ze:help "Every port. RFC 7296 Section 3.13.1
-                                                encodes it as start 0, end 65535.";
-                                        }
-                                    }
-                                }
-                                default any;
-                                description "It follows the same rule as the local port: a value other
-                                             than any needs the protocol leaf. The ICMP type/code,
-                                             MH high-octet Type encoding and backend limits stated
-                                             on the local port apply here too.";
-                                ze:help
-                                    "Remote port of the selector.";
-                            }
+                            uses selector-endpoint;
                         }
 
                         leaf protocol {
@@ -1691,8 +1628,7 @@ module ze-ipsec-conf {
                         }
 
                         leaf ca-certificate {
-                            ze:reference "pki-ca";
-                            type string;
+                            type zt:pki-ca;
                             description "Name of the CA certificate in the PKI store. Required for
                                 every EAP mode and for X.509. It is the trust anchor the remote
                                 certificate must chain to, through any intermediate certificates the
@@ -1704,8 +1640,7 @@ module ze-ipsec-conf {
                         }
 
                         leaf-list intermediate-certificate {
-                            ze:reference "pki-ca";
-                            type string;
+                            type zt:pki-ca;
                             description "Names of intermediate CA certificates held as ca entries in the
                                 PKI store. Read in eap-tls mode only. When ze is the EAP-TLS
                                 authenticator, it adds these certificates to path validation of the
@@ -1762,8 +1697,7 @@ module ze-ipsec-conf {
                         }
 
                         leaf certificate {
-                            ze:reference "pki-certificate";
-                            type string;
+                            type zt:pki-certificate;
                             description "Name of the device certificate in the PKI store. Required for
                                 every EAP mode, because RFC 7296 Section 2.16 makes the responder sign
                                 its AUTH with a public key. Also used by X.509 mode. Ze sends this
@@ -1781,24 +1715,7 @@ module ze-ipsec-conf {
                                 way.";
                             ze:help "X.509 certificate references, deprecated in favor of the direct leaves.";
 
-                            leaf ca-certificate {
-                                ze:reference "pki-ca";
-                                type string;
-                                description "Ze reads it only when the direct ca-certificate
-                                    leaf is empty. It then satisfies the trust anchor that
-                                    every EAP mode and X.509 require.";
-                                ze:help "Name of the CA certificate in the PKI store.";
-                            }
-
-                            leaf certificate {
-                                ze:reference "pki-certificate";
-                                type string;
-                                description "Ze reads it only when the direct certificate
-                                    leaf is empty. It then satisfies the certificate that
-                                    every EAP mode and X.509 require.";
-                                ze:help "Name of the device certificate in the PKI store.";
-
-                            }
+                            uses x509-credentials;
                         }
 
                         container second-round {
@@ -1823,60 +1740,10 @@ module ze-ipsec-conf {
                                     pre-shared-secret with no pre-shared-secret.";
                                 ze:help "The credential Ze proves to this peer in its second round.";
 
-                                leaf mode {
-                                    type enumeration {
-                                        enum pre-shared-secret {
-                                            ze:help "Prove the secret taken from the pre-shared-secret leaf of this round.";
-                                        }
-                                        enum x509 {
-                                            ze:help "Sign AUTH with the certificate named in this round.";
-                                        }
-                                    }
-                                    mandatory true;
-                                    description "Ze reads pre-shared-secret for mode pre-shared-secret and certificate for
-                                        mode x509. An EAP method cannot run in a second round.";
-                                    ze:help "How Ze authenticates in its second round.";
-                                }
-
-                                leaf pre-shared-secret {
-                                    type string;
-                                    ze:sensitive;
-                                    description "Ze reads the leaf when the mode of this round is pre-shared-secret. The $9$
-                                        wrapper is removed first, and pre-shared-secret-encoding then decides whether the
-                                        result is ASCII text or hexadecimal digit pairs.";
-                                    ze:help "Pre-shared key of the second round ($9$-encoded).";
-                                }
-
-                                leaf pre-shared-secret-encoding {
-                                    type enumeration {
-                                        enum ascii {
-                                            ze:help "Read the secret as ASCII text, one octet for each character.";
-                                        }
-                                        enum hex {
-                                            ze:help "Read the secret as hexadecimal digit pairs, two digits for each octet.";
-                                        }
-                                    }
-                                    default ascii;
-                                    description "The encoding is stated here and never guessed from the value, as for the
-                                        first round. A hex value with an odd length or a non-hexadecimal character is
-                                        refused at commit rather than read as ASCII.";
-                                    ze:help "How to read the pre-shared-secret value of the second round.";
-                                }
-
-                                leaf id {
-                                    type string;
-                                    description "The identity Ze asserts in its second round, under the rules of local-id:
-                                        an IP address literal goes out as ID_IPV4_ADDR or ID_IPV6_ADDR and every other
-                                        value as ID_FQDN. Commit refuses a distinguished name, a subtree and an address
-                                        range, and refuses the round when this leaf is not set: the round asserts an
-                                        identity of its own, and a peer such as strongSwan selects the round's
-                                        pre-shared key by that identity.";
-                                    ze:help "Local identity asserted in the second round (required).";
-                                }
+                                uses second-round-credentials;
 
                                 leaf certificate {
-                                    ze:reference "pki-certificate";
-                                    type string;
+                                    type zt:pki-certificate;
                                     description "Name of the device certificate in the PKI store that signs the AUTH of
                                         this round. Required when the mode is x509. Ze sends this certificate first,
                                         then the intermediate certificate the PKI entry carries.";
@@ -1891,54 +1758,7 @@ module ze-ipsec-conf {
                                     pre-shared-secret with no pre-shared-secret.";
                                 ze:help "The credential this peer must prove in its second round.";
 
-                                leaf mode {
-                                    type enumeration {
-                                        enum pre-shared-secret {
-                                            ze:help "The peer proves the secret taken from the pre-shared-secret leaf of this round.";
-                                        }
-                                        enum x509 {
-                                            ze:help "The peer signs AUTH with a certificate that chains to ca-certificate.";
-                                        }
-                                    }
-                                    mandatory true;
-                                    description "Ze reads pre-shared-secret for mode pre-shared-secret and ca-certificate for
-                                        mode x509. An EAP method cannot run in a second round.";
-                                    ze:help "How the peer authenticates in its second round.";
-                                }
-
-                                leaf pre-shared-secret {
-                                    type string;
-                                    ze:sensitive;
-                                    description "Ze reads the leaf when the mode of this round is pre-shared-secret. The $9$
-                                        wrapper is removed first, and pre-shared-secret-encoding then decides whether the
-                                        result is ASCII text or hexadecimal digit pairs.";
-                                    ze:help "Pre-shared key the peer proves in the second round ($9$-encoded).";
-                                }
-
-                                leaf pre-shared-secret-encoding {
-                                    type enumeration {
-                                        enum ascii {
-                                            ze:help "Read the secret as ASCII text, one octet for each character.";
-                                        }
-                                        enum hex {
-                                            ze:help "Read the secret as hexadecimal digit pairs, two digits for each octet.";
-                                        }
-                                    }
-                                    default ascii;
-                                    description "The encoding is stated here and never guessed from the value, as for the
-                                        first round. A hex value with an odd length or a non-hexadecimal character is
-                                        refused at commit rather than read as ASCII.";
-                                    ze:help "How to read the pre-shared-secret value of the second round.";
-                                }
-
-                                leaf id {
-                                    type string;
-                                    description "The identity the peer must assert in its second round, under the rules of
-                                        remote-id: one identity, or a set written with the hierarchy separator in front,
-                                        such as '.example.com' or an address prefix. When it is empty Ze checks no
-                                        identity in this round.";
-                                    ze:help "Identity the remote endpoint must assert in the second round.";
-                                }
+                                uses second-round-credentials;
 
                                 leaf id-type {
                                     type enumeration {
@@ -1967,8 +1787,7 @@ module ze-ipsec-conf {
                                 }
 
                                 leaf ca-certificate {
-                                    ze:reference "pki-ca";
-                                    type string;
+                                    type zt:pki-ca;
                                     description "Name of the CA certificate in the PKI store that the peer's second-round
                                         certificate must chain to. Required when the mode is x509. The certificate must
                                         also carry the id of this round in a subject alternative name.";

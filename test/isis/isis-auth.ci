@@ -4,7 +4,7 @@
 #            IS-IS YANG schema and validates: named key chains with key-id,
 #            algorithm enum (cleartext / hmac-md5 / hmac-sha-256), $9$-encoded
 #            secret, and the per-level (area/domain) and per-interface (circuit)
-#            auth-key-chain references all validate through the real schema
+#            key-chain references all validate through the real schema
 #            (AC-5/AC-6/AC-7/AC-10/AC-11, User Story 5). A bad algorithm enum is
 #            rejected before the engine builds the key store.
 # PREVENTS:  regression where the key-chain schema is not wired (auth config
@@ -50,6 +50,14 @@ isis {
 		key 1 {
 			algorithm hmac-sha-256
 			secret $9$QI1cF39tpBEhrAtM87Nbw
+			send-lifetime {
+				start 2026-01-01T00:00:00Z
+				end 2027-01-01T00:00:00Z
+			}
+			accept-lifetime {
+				start invalid-time
+				end 2027-02-01T00:00:00Z
+			}
 		}
 	}
 	key-chains domain-key {
@@ -65,19 +73,19 @@ isis {
 		}
 	}
 	level-1 {
-		auth-key-chain area-key
+		key-chain area-key
 	}
 	level-2 {
-		auth-key-chain domain-key
+		key-chain domain-key
 	}
 	interfaces {
 		interface eth0 {
 			circuit-type point-to-point
 			level-1 {
-				auth-key-chain iih-key
+				key-chain iih-key
 			}
 			level-2 {
-				auth-key-chain iih-key
+				key-chain iih-key
 			}
 		}
 	}

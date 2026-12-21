@@ -61,12 +61,7 @@ module ze-lg-conf {
                              default endpoint is 0.0.0.0 on port 8443, over HTTPS.";
                 ze:help "Looking glass listen endpoints.";
 
-                leaf name {
-                    type string;
-                    description "The name is the list key, so each server entry carries a
-                                 different one.";
-                    ze:help "Server instance name.";
-                }
+                uses zt:listener-name;
 
                 uses zt:listener {
                     refine ip {
@@ -103,11 +98,7 @@ module ze-lg-conf {
             uses policy:source-access;
 
             leaf certificate {
-                ze:reference "pki-certificate";
-                type string {
-                    length "1..255";
-                    pattern '[A-Za-z0-9._-]+';
-                }
+                type zt:pki-certificate;
                 description
                     "The listener sends the leaf certificate and every
                      intermediate certificate the store entry holds, so a client

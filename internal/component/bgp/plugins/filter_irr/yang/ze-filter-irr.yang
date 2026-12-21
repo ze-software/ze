@@ -4,6 +4,7 @@ module ze-filter-irr {
 
     import ze-bgp-conf { prefix bgp; }
     import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
 
     description "IRR-based prefix-list filter for eBGP peers.
                  Enforces the AS-SET prefix lists the irr plugin fetched and
@@ -25,7 +26,7 @@ module ze-filter-irr {
             ze:help "Per-peer IRR filter settings.";
 
             leaf as-set {
-                type string;
+                type zt:irr-as-set;
                 description "The AS-SET whose prefixes the filter bgp-filter-irr accepts on the session. On a
 group it applies to each peer and listen-range member that states none of its own. The irr plugin
 fetches and stores the prefix list, and the filter reads the stored copy. With no as-set, the irr

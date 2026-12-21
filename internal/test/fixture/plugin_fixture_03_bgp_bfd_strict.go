@@ -25,8 +25,8 @@ bfd {
 	enabled true;
 	profile fast {
 		detect-multiplier 3
-		desired-min-tx-us 50000
-		required-min-rx-us 50000
+		desired-min-tx 50000
+		required-min-rx 50000
 	}
 }
 
@@ -98,8 +98,8 @@ bfd {
 	enabled true;
 	profile fast {
 		detect-multiplier 3
-		desired-min-tx-us 50000
-		required-min-rx-us 50000
+		desired-min-tx 50000
+		required-min-rx 50000
 	}
 	single-hop-session 127.0.0.254 {
 		local 127.0.0.1
@@ -153,8 +153,8 @@ bfd {
 	enabled true;
 	profile fast {
 		detect-multiplier 3
-		desired-min-tx-us 50000
-		required-min-rx-us 50000
+		desired-min-tx 50000
+		required-min-rx 50000
 	}
 	multi-hop-session 127.0.0.254 {
 		local 127.0.0.1

@@ -324,7 +324,7 @@ func (f HubSessionFailure) Diagnostic(now time.Time) (diagnostic.Diagnostic, boo
 			Message: "this device refused the certificate its hub at " + server + " presents because it does not carry the dialed host " +
 				host + " (certificate names: " + carried + "), " + sessionImpactClause,
 			Fix: "on the hub, give the serving block the ip devices dial (a block on 0.0.0.0 puts no host in the leaf ze issues) " +
-				"or name a certificate that carries " + host + ", or correct host in this device's bus hub client block",
+				"or name a certificate that carries " + host + ", or correct the address in this device's bus hub client block",
 		}, true
 
 	case HubSessionCauseValidity:
@@ -356,7 +356,7 @@ func (f HubSessionFailure) Diagnostic(now time.Time) (diagnostic.Diagnostic, boo
 			Severity: diagnostic.SeverityWarning,
 			Message:  "the TLS handshake with the hub at " + server + " failed (" + f.Error + "), " + sessionImpactClause,
 			Fix: "ze show doctor on the hub at " + server + " (check for a saturated handshake cap or a listener that did not bind); " +
-				"correct host and port when that address is not a managed listener",
+				"correct the address and port if they point to a different service",
 		}, true
 
 	case HubSessionCauseAuthRejected:
@@ -381,7 +381,7 @@ func (f HubSessionFailure) ReconnectMeta(now time.Time) (code, fix string) {
 	}
 	if f.Step == HubSessionStepConnect {
 		server := placeholderOr(f.Server, "<host:port>")
-		return CodeDoctorHubUnreachable, "start the hub at " + server + ", or correct the host and port of this device's bus hub client block"
+		return CodeDoctorHubUnreachable, hubConnectionFix(server)
 	}
 	return CodeDoctorHubUnreachable, "ze doctor"
 }

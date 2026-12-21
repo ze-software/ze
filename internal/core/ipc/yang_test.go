@@ -440,7 +440,7 @@ func TestExtractRPCInputOutput(t *testing.T) {
 
 	rpcs := yang.ExtractRPCs(loader, "ze-bgp-api")
 
-	// Find peer-teardown - it has input params (selector, subcode)
+	// The RPC must expose the arguments in the order the command takes them.
 	var teardown *yang.RPCMeta
 	for i := range rpcs {
 		if rpcs[i].Name == "peer-teardown" {
@@ -453,14 +453,15 @@ func TestExtractRPCInputOutput(t *testing.T) {
 	// peer-teardown should have input leaves
 	assert.NotEmpty(t, teardown.Input, "peer-teardown should have input params")
 
-	// Check that known input leaf exists with type
-	inputNames := make(map[string]bool)
+	var inputNames []string
 	for _, leaf := range teardown.Input {
-		inputNames[leaf.Name] = true
+		inputNames = append(inputNames, leaf.Name)
 		assert.NotEmpty(t, leaf.Type, "leaf %s should have type", leaf.Name)
 	}
-	assert.True(t, inputNames["selector"] || inputNames["subcode"],
-		"peer-teardown should have selector or subcode input, got: %v", inputNames)
+	require.Equal(t, []string{"selector", "cease-subcode", "message"}, inputNames)
+	assert.True(t, teardown.Input[0].Mandatory)
+	assert.True(t, teardown.Input[1].Mandatory)
+	assert.False(t, teardown.Input[2].Mandatory)
 }
 
 // TestExtractRPCOutputLeaves verifies output leaves are extracted from RPCs.

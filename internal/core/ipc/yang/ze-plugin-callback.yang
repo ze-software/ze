@@ -19,6 +19,14 @@ module ze-plugin-callback {
         description "Initial revision";
     }
 
+    grouping active-session {
+        leaf session-id {
+            type string { length "1..128"; }
+            mandatory true;
+            ze:help "Active interactive session identifier.";
+        }
+    }
+
     rpc runtime-ready {
         ze:method "ze-plugin-callback:runtime-ready";
         ze:help "Join the plugin's declared initialization.";
@@ -283,7 +291,7 @@ module ze-plugin-callback {
         input {
             uses origin-admission-identity;
             leaf deadline-ms {
-                type int64 { range "1..max"; }
+                type zt:positive-deadline;
                 mandatory true;
                 ze:help "Absolute bounded read deadline";
                 description "Unix milliseconds, no later than thirty seconds from admission.";
@@ -336,7 +344,7 @@ module ze-plugin-callback {
                 description "The existing SelectedRoute.OriginReceipt binds producer, original source, native key, concrete Peer and deciding process incarnation.";
             }
             leaf deadline-ms {
-                type int64 { range "1..max"; }
+                type zt:positive-deadline;
                 mandatory true;
                 ze:help "Absolute mutation deadline in Unix milliseconds";
                 description "No later than thirty seconds; queued and active mutation must honor cancellation and join before acknowledgment.";
@@ -409,7 +417,7 @@ module ze-plugin-callback {
         input {
             uses current-selection-scope;
             leaf deadline-ms {
-                type int64 { range "1..max"; }
+                type zt:positive-deadline;
                 mandatory true;
                 ze:help "Absolute lookup deadline";
                 description "Unix milliseconds, bounded to thirty seconds. Expired requests do not invoke the handler.";
@@ -453,12 +461,7 @@ module ze-plugin-callback {
 
     grouping current-export-offer-scope {
         description "Exact destination, transaction, cut and native key echoed between current-export-offer input and output.";
-        leaf destination {
-            type zt:ip-address;
-            mandatory true;
-            ze:help "Destination peer address";
-            description "Concrete destination peer address of the captured session.";
-        }
+        uses engine:route-destination;
         leaf destination-owner {
             type uint64 { range "1..max"; }
             mandatory true;
@@ -515,7 +518,7 @@ module ze-plugin-callback {
                 description "Nonempty when renewing authority for an owner-excluded auxiliary refresh.";
             }
             leaf deadline-ms {
-                type int64 { range "1..max"; }
+                type zt:positive-deadline;
                 mandatory true;
                 ze:help "Absolute offer deadline";
                 description "Unix milliseconds, bounded to thirty seconds. Expired requests do not invoke the handler.";
@@ -543,14 +546,7 @@ module ze-plugin-callback {
                 presence "Present if and only if status is offered.";
                 ze:help "Self-contained renewed route offer";
                 description "Descriptive source receipt, issuance facts and stored wire route. The engine separately verifies actual peer grants, source receipts and destination cuts.";
-                leaf source-receipt {
-                    type uint64 { range "1..max"; }
-                    ze:help "Engine-issued original source-session receipt";
-                }
-                leaf origin-receipt {
-                    type uint64 { range "1..max"; }
-                    ze:help "Engine-issued scoped origin receipt";
-                }
+                uses engine:selection-receipts;
                 leaf source-add-path {
                     type boolean;
                     default false;
@@ -576,48 +572,9 @@ module ze-plugin-callback {
                         type engine:route-install-address;
                         ze:help "Original received peer, absent for origins";
                     }
-                    leaf source-owner {
-                        type uint64;
-                        ze:help "Original configured source Peer owner";
-                    }
-                    leaf source-receipt {
-                        type uint64;
-                        ze:help "Original engine-issued source Session receipt";
-                    }
-                    leaf source-connection-id {
-                        type uint64;
-                        ze:help "Original physical source connection";
-                    }
-                    leaf family {
-                        type string;
-                        mandatory true;
-                        ze:help "Stored address family";
-                    }
-                    leaf attr-hex {
-                        type string;
-                        ze:help "Original path attributes as hex";
-                    }
-                    leaf next-hop-hex {
-                        type string;
-                        ze:help "Stored next hop as hex";
-                    }
-                    leaf nlri-hex {
-                        type string { length "2..max"; }
-                        mandatory true;
-                        ze:help "Stored native NLRI as hex";
-                    }
-                    leaf msg-id {
-                        type uint64;
-                        ze:help "Original received message generation";
-                    }
-                    leaf source-policy-epoch {
-                        type uint64;
-                        ze:help "Original policy admission, never replay epoch";
-                    }
-                    leaf path-id {
-                        type uint32;
-                        ze:help "Source path identifier, including zero";
-                    }
+                    uses engine:stored-route-source;
+                    uses engine:stored-route-attributes;
+                    uses engine:stored-path-id;
                     leaf nlri-framing {
                         type enumeration {
                             enum prefix-only;
@@ -636,7 +593,7 @@ module ze-plugin-callback {
         description "The engine first awaits its applied event FIFO. The callback then acknowledges downstream work on an independent worker, while ordinary callbacks remain live.";
         input {
             leaf deadline-ms {
-                type int64 { range "1..max"; }
+                type zt:positive-deadline;
                 mandatory true;
                 ze:help "Absolute settlement deadline in Unix milliseconds";
                 description "The handler and queue waiting honor this bound. Expired requests do not invoke the handler.";
@@ -644,7 +601,7 @@ module ze-plugin-callback {
         }
         output {
             leaf deadline-ms {
-                type int64 { range "1..max"; }
+                type zt:positive-deadline;
                 mandatory true;
                 ze:help "Exact request deadline";
                 description "Echoes the request deadline so the caller can verify the completed receipt.";
@@ -673,7 +630,7 @@ module ze-plugin-callback {
         input {
             uses source-policy-receipt;
             leaf deadline-ms {
-                type int64 { range "1..max"; }
+                type zt:positive-deadline;
                 mandatory true;
                 ze:help "Absolute operation deadline in Unix milliseconds";
                 description "Expired requests never invoke the handler; all owner work must honor this bound.";
@@ -716,7 +673,7 @@ module ze-plugin-callback {
                 description "True releases undo without rollback; false completes a restored transaction.";
             }
             leaf deadline-ms {
-                type int64 { range "1..max"; }
+                type zt:positive-deadline;
                 mandatory true;
                 ze:help "Absolute completion deadline in Unix milliseconds";
                 description "The handler must finish cleanup within this deadline.";
@@ -1020,23 +977,7 @@ the NLRI body. A plugin that registers no OnEncodeNLRI handler cannot answer,
 so the family it claims stays unencodable and the engine has nothing to send.";
         ze:help "Engine requests NLRI encoding from the plugin.";
         input {
-            leaf family {
-                type string;
-                mandatory true;
-                description
-                    "The form is afi/safi, and it is one of the families the plugin declared
-                     with mode encode or both. The engine calls the plugin that registered
-                     that family.";
-                ze:help "Address family (e.g., ipv4/flow, l2vpn/evpn)";
-            }
-            leaf-list args {
-                type string;
-                description
-                    "The words are the operator's text after the family name, in order. The
-                     plugin defines their form, and the engine passes them without reading
-                     them.";
-                ze:help "Encoding arguments";
-            }
+            uses engine:encode-nlri-params;
         }
         output {
             leaf hex {
@@ -1057,39 +998,7 @@ receive direction of encode-nlri, and a plugin that claims a family declares
 both or the family works in one direction only.";
         ze:help "Engine requests NLRI decoding from the plugin.";
         input {
-            leaf family {
-                type string;
-                mandatory true;
-                description
-                    "The form is afi/safi, and it is one of the families the plugin declared
-                     with mode decode or both.";
-                ze:help "Address family";
-            }
-            leaf hex {
-                type string;
-                mandatory true;
-                description
-                    "The text is the NLRI field alone, as hex with no separator. The
-                     MP_REACH_NLRI header is already removed.";
-                ze:help "Hex-encoded NLRI wire bytes";
-            }
-            leaf add-path {
-                type boolean;
-                default false;
-                description
-                    "The session negotiated a four-octet Path Identifier before each NLRI,
-                     including identifiers of zero. The bytes alone do not specify framing.";
-                ze:help "NLRI carries negotiated ADD-PATH identifiers";
-            }
-            leaf withdraw {
-                type boolean;
-                default false;
-                description
-                    "True selects MP_UNREACH withdrawal semantics. False or absent selects
-                     announcement semantics. The caller supplies the enclosing message's
-                     action; a decoder must not infer it from the NLRI bytes.";
-                ze:help "Decode NLRI with withdrawal semantics";
-            }
+            uses engine:decode-nlri-params;
         }
         output {
             leaf json {
@@ -1343,7 +1252,7 @@ to the single document the record path would have carried.";
                 description "Selects which bounded read-only runtime snapshot to capture.";
             }
             leaf deadline-ms {
-                type int64 { range "1..max"; }
+                type zt:positive-deadline;
                 mandatory true;
                 ze:help "Absolute inspection deadline in Unix milliseconds";
                 description "Bounded to 65 seconds from admission. Expired requests are refused without invoking collectors.";
@@ -1649,11 +1558,7 @@ to the single document the record path would have carried.";
         ze:help "Deliver one ordered input chunk to an active interactive session.";
         description "Carries 1 to 16384 raw bytes encoded as standard base64, or empty data only when eof is true. The engine waits for acknowledgment before sending the next chunk.";
         input {
-            leaf session-id {
-                type string { length "1..128"; }
-                mandatory true;
-                ze:help "Active interactive session identifier.";
-            }
+            uses active-session;
             leaf data {
                 type string { length "0..21848"; }
                 ze:help "Base64-encoded input bytes.";
@@ -1673,11 +1578,7 @@ to the single document the record path would have carried.";
         ze:help "Update terminal dimensions for an active interactive session.";
         description "Sent when the caller terminal window changes size.";
         input {
-            leaf session-id {
-                type string { length "1..128"; }
-                mandatory true;
-                ze:help "Active interactive session identifier.";
-            }
+            uses active-session;
             leaf cols {
                 type uint16 { range "1..1000"; }
                 mandatory true;
@@ -1696,11 +1597,7 @@ to the single document the record path would have carried.";
         ze:help "Deliver one signal from the closed set to an active interactive session.";
         description "Forwards the named signal to the session process.";
         input {
-            leaf session-id {
-                type string { length "1..128"; }
-                mandatory true;
-                ze:help "Active interactive session identifier.";
-            }
+            uses active-session;
             leaf signal {
                 type engine:interactive-signal;
                 mandatory true;
@@ -1714,11 +1611,7 @@ to the single document the record path would have carried.";
         ze:help "Close an active interactive session and end its process.";
         description "Instructs the plugin to stop the session for the stated reason and release its resources.";
         input {
-            leaf session-id {
-                type string { length "1..128"; }
-                mandatory true;
-                ze:help "Active interactive session identifier.";
-            }
+            uses active-session;
             leaf reason {
                 type engine:interactive-end-reason;
                 mandatory true;

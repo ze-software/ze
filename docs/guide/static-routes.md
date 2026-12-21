@@ -65,12 +65,13 @@ main-table route when it must participate in Loc-RIB policy or compete with
 another protocol.
 <!-- source: internal/plugins/static/locrib.go -- inMainTable, applyProgrammed -->
 
-Reserved table IDs (0, 253-255) are rejected. A 32-bit build additionally
+Ze rejects reserved table IDs (0, 253-255 and 1000-3999). A 32-bit build also
 rejects a table ID or route metric above 2147483647, because the netlink library
 bindings carry both in a machine int and would otherwise install the route in
 the main table at the kernel's default metric without reporting anything.
 Ze's released targets are 64-bit, where the full uint32 range is available.
 
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- typedef operator-table-id -->
 <!-- source: internal/core/routingtable/registry.go — validateTableID, maxEncodableTableID -->
 <!-- source: internal/plugins/static/config.go — validateRouteMetric, maxNetlinkInt -->
 
@@ -219,8 +220,8 @@ recovers, the next-hop is re-added.
 bfd {
     profile wan-fast {
         detect-multiplier 3
-        desired-min-tx-us 100000
-        required-min-rx-us 100000
+        desired-min-tx 100000
+        required-min-rx 100000
     }
 }
 
@@ -493,10 +494,10 @@ own number.
 
 ## Redistribute
 
-Static routes register as protocol "static" in the redistribute
-framework. BGP redistribute can import static routes:
+On a router with BGP configured, add this rule to import static routes
+into BGP.
 
-```
+```ze-routing-redist-bgp
 redistribute {
     destination bgp {
         import static

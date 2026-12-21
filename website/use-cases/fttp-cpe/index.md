@@ -88,7 +88,7 @@ firewall {
             policy accept;
             term pppoe0-mss {
                 when { output-interface pppoe0; protocol tcp; }
-                then { tcp-mss-set 1400; }
+                then { tcp-mss 1400; }
             }
         }
     }

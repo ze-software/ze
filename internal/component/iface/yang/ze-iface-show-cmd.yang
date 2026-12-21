@@ -2,6 +2,7 @@ module ze-iface-show-cmd {
     namespace "urn:ze:iface:show:cmd";
     prefix ifaceshowcmd;
     import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
     description "show route / show neighbor / show arp command tree. Owned by the iface component because these handlers read the kernel neighbor and routing tables through the iface backend. Commands are object-rooted (no shared 'ip' container); see ai/rules/plugin-self-containment.md and docs/architecture/cli/command-namespacing.md.";
     revision 2026-12-09 { description "Moved show route prefix and limit leaves onto | limit prefix and | first pipes, and show neighbor family leaf onto | limit family."; }
     revision 2026-11-26 { description "Added hidden read-only show fleet source iface command for fleet metric history sampling."; }
@@ -29,7 +30,7 @@ and cap the number of routes with '| first <n>'.";
 matching route with gateway, interface, protocol, and metric.";
                 ze:help "Look up which route the kernel would use for a given IP.";
                 leaf ip {
-                    type string { pattern '[0-9a-fA-F:.]+(%[a-zA-Z0-9_.-]+)?'; }
+                    type zt:ip-with-zone;
                     mandatory true;
                     description "One IPv4 or IPv6 address without a prefix length. The
 kernel answers with the route it selects for a packet to that address.";

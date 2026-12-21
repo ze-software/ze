@@ -32,7 +32,7 @@ func TestCheckRADIUSServers(t *testing.T) {
 	server := config.NewTree()
 	server.Set("address", "radius.example.invalid")
 	server.Set("port", "1812")
-	server.Set("shared-key", "testing123")
+	server.Set("key", "testing123")
 	radiusBlock.AddListEntry("server", "primary", server)
 
 	diags := checkRADIUSServers(registry.DoctorCheckContext{Tree: tree})
@@ -129,7 +129,7 @@ func TestDoctorRadiusUnsignedResponse(t *testing.T) {
 	radiusBlock := tree.GetOrCreateContainer("l2tp").GetOrCreateContainer("auth").GetOrCreateContainer("radius")
 	server := config.NewTree()
 	server.Set("address", "192.0.2.1")
-	server.Set("shared-key", "testing123")
+	server.Set("key", "testing123")
 	radiusBlock.AddListEntry("server", "primary", server)
 
 	diags := checkRADIUSServers(registry.DoctorCheckContext{Tree: tree})
@@ -157,7 +157,7 @@ func TestDoctorRadiusInvalidLeaf(t *testing.T) {
 	radiusBlock := tree.GetOrCreateContainer("l2tp").GetOrCreateContainer("auth").GetOrCreateContainer("radius")
 	server := config.NewTree()
 	server.Set("address", "192.0.2.1")
-	server.Set("shared-key", "testing123")
+	server.Set("key", "testing123")
 	server.Set("require-message-authenticator", "maybe")
 	radiusBlock.AddListEntry("server", "primary", server)
 

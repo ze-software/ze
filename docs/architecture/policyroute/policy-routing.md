@@ -10,6 +10,12 @@ and destination ports (or `@port-group` references), protocol, and TCP flags.
 The `then` block carries at most one terminal action: accept, drop, `table N`,
 or a next-hop IP. `tcp-mss N` may accompany a terminal action or stand alone;
 alone it adjusts MSS without adding a terminal action.
+The firewall module supplies both the `transport-match` grouping (ports,
+protocol and TCP flags) and the `tcp-mss-action` grouping. The firewall
+uses them inside its `when-block` and `then-block` groupings. Policy routing
+imports them directly. Address matches differ because only firewall terms
+can read sourced and packet sets.
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- grouping transport-match, tcp-mss-action, when-block, then-block -->
 <!-- source: internal/plugins/policyroute/yang/ze-policyroute-conf.yang -- list route, list rule, container when, container then -->
 <!-- source: internal/plugins/policyroute/config.go -- parsePolicyMatch, parsePolicyAction -->
 
@@ -181,14 +187,18 @@ producer yet), policy-routing auto tables (2000 to 2999) and the IKE engine's
 IPv6 tunnel-source guard tables (3000 to 3999). Each is declared once in
 `internal/core/iprule` (`VRFTables`, `PolicyRouteAutoTables`,
 `IPsecSourceGuardTables`), `TestTableRangesAreDisjoint` checks them against each
-other, and `iprule.Reserved` answers the range that holds a table ID. An
-operator-supplied table ID inside any of them is refused at PARSE time, not at
-apply time: a policy route `then table` (`validateActionTable`) and a
-`routing table` id (`routingtable.ValidateTableID`) both ask `iprule.Reserved`.
-Table IDs 253 to 255 (kernel system) are refused too. The
-`ip rule` encoder lives there too (`iprule.Mark.Rule`): the IKE engine builds
-source-prefix rules with the same encoder (`iprule.Source.Rule`), and a gated
-component cannot import this gated plugin.
+other, and `iprule.Reserved` answers the range that holds a table ID.
+The shared YANG type `zt:operator-table-id` excludes these ranges, table 0
+and kernel tables 253 to 255 from both `then table` and `routing table` IDs.
+The two plugin checks (`validateActionTable` and `routingtable.ValidateTableID`)
+also ask `iprule.Reserved` and enforce the platform limit.
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- typedef operator-table-id -->
+<!-- source: internal/plugins/policyroute/config.go -- validateActionTable -->
+<!-- test: internal/plugins/policyroute/yang/shared_test.go TestOperatorTableID -->
+
+The `ip rule` encoder also lives in `internal/core/iprule`. Policy routing
+uses `iprule.Mark.Rule` and the IKE engine uses `iprule.Source.Rule` to build
+source-prefix rules. Neither gated component needs to import the other.
 
 <!-- source: internal/core/iprule/iprule.go -- TableRange, PolicyRouteAutoTables, IPsecSourceGuardTables, Reserved, Mark -->
 <!-- source: internal/core/routingtable/registry.go -- validateTableID -->

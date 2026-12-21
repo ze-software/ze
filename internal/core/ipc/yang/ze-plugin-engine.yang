@@ -14,14 +14,192 @@ module ze-plugin-engine {
         description "Initial revision";
     }
 
+    grouping registered-kind {
+        leaf kind {
+            type registration-key;
+            mandatory true;
+            description "The name of a registered value kind, such as ip-prefix.";
+            ze:help "Value kind name.";
+        }
+    }
+
+    grouping decoded-family {
+        leaf family {
+            type string;
+            description
+                "The name is derived from the AFI and SAFI fields in the form afi/safi.";
+            ze:help "Decoded address family (e.g., ipv4/unicast)";
+        }
+    }
+
+    grouping metric-series {
+        leaf name { type string { length "4..128"; } ze:help "Metric name"; }
+        leaf-list values { type string { length "0..256"; } max-elements 16; ze:help "Label values in declared order"; }
+    }
+
+    grouping word-redirect {
+        leaf key {
+            type registration-key;
+            description
+                "The | limit key the word is the value of. Absent, a word the kind takes is
+                 a mistyped form of the command's own selector.";
+            ze:help "Key of | limit the word belongs to.";
+        }
+        leaf kind {
+            type registration-key;
+            description
+                "The registered value kind that recognizes the word. Absent, the key's own
+                 kind recognizes it.";
+            ze:help "Value kind that recognizes the word.";
+        }
+        leaf why {
+            type string {
+                length "1..512";
+            }
+            mandatory true;
+            description
+                "The sentence the refusal's why gives. One line with no control
+                 character.";
+            ze:help "Why the word belongs to this key.";
+        }
+    }
+
+    grouping route-destination {
+        leaf destination { type zt:ip-address; mandatory true; ze:help "Destination peer address"; }
+    }
+
+    grouping selection-receipts {
+        leaf source-receipt {
+            type uint64 { range "1..max"; }
+            ze:help "Engine-issued original source-session receipt";
+        }
+        leaf origin-receipt {
+            type uint64 { range "1..max"; }
+            ze:help "Engine-issued scoped origin receipt";
+        }
+    }
+
+    grouping stored-route-source {
+        leaf source-owner {
+            type uint64;
+            ze:help "Original configured source Peer owner";
+        }
+        leaf source-receipt {
+            type uint64;
+            ze:help "Original engine-issued source Session receipt";
+        }
+        leaf source-connection-id {
+            type uint64;
+            ze:help "Original physical source connection";
+        }
+    }
+
+    grouping stored-route-attributes {
+        leaf family {
+            type string;
+            mandatory true;
+            ze:help "Stored address family";
+        }
+        leaf attr-hex {
+            type string;
+            ze:help "Original path attributes as hex";
+        }
+        leaf next-hop-hex {
+            type string;
+            ze:help "Stored next hop as hex";
+        }
+        leaf nlri-hex {
+            type string { length "2..max"; }
+            mandatory true;
+            ze:help "Stored native NLRI as hex";
+        }
+        leaf msg-id {
+            type uint64;
+            ze:help "Original received message generation";
+        }
+        leaf source-policy-epoch {
+            type uint64;
+            ze:help "Original policy admission, never replay epoch";
+        }
+    }
+
+    grouping stored-path-id {
+        leaf path-id {
+            type uint32;
+            ze:help "Source path identifier, including zero";
+        }
+    }
+
+    typedef registration-key {
+        type string {
+            length "1..64";
+            pattern '[a-z][a-z0-9-]*';
+        }
+    }
+
+    typedef grant-token {
+        type string { length "1..max"; pattern '[^ \t\r\n]+'; }
+    }
+
+    grouping encode-nlri-params {
+        leaf family {
+            type string;
+            mandatory true;
+            description
+                "The form is afi/safi. The engine looks the name up in the family registry
+                 to find the encoder, and a family with no registered encoder fails.";
+            ze:help "Address family (e.g., ipv4/flow, l2vpn/evpn)";
+        }
+        leaf-list args {
+            type string;
+            description
+                "The words are given to the family encoder in order. Each family defines
+                 its own argument form, and the engine does not read them.";
+            ze:help "Encoding arguments (family-specific)";
+        }
+    }
+
+    grouping decode-nlri-params {
+        leaf family {
+            type string;
+            mandatory true;
+            description
+                "The form is afi/safi. The engine looks the name up in the family registry
+                 to find the decoder, and a family with no registered decoder fails.";
+            ze:help "Address family (e.g., ipv4/unicast, l2vpn/evpn)";
+        }
+        leaf hex {
+            type string;
+            mandatory true;
+            description
+                "The bytes are the NLRI field alone, without the MP_REACH_NLRI header.
+                 Text that is not valid hex fails before the decoder runs.";
+            ze:help "Hex-encoded NLRI wire bytes";
+        }
+        leaf add-path {
+            type boolean;
+            default false;
+            description
+                "The session negotiated a four-octet Path Identifier before each NLRI,
+                 including identifiers of zero. The bytes alone do not specify framing.";
+            ze:help "NLRI carries negotiated ADD-PATH identifiers";
+        }
+        leaf withdraw {
+            type boolean;
+            default false;
+            description
+                "True selects MP_UNREACH withdrawal semantics. False or absent selects
+                 announcement semantics. The caller supplies the enclosing message's
+                 action; a decoder must not infer it from the NLRI bytes.";
+            ze:help "Decode NLRI with withdrawal semantics";
+        }
+    }
+
     typedef route-install-address {
         type union {
             type zt:ip-address;
             type string { length "0"; }
-            type string {
-                length "3..255";
-                pattern '[0-9a-fA-F:.]+%[^ \t\r\n]+';
-            }
+            type zt:scoped-route-address;
         }
         description "An IP address, including scoped IPv6, or an empty value stating no gateway.";
     }
@@ -295,14 +473,12 @@ module ze-plugin-engine {
             list delete {
                 max-elements 4096;
                 ze:help "A labeled series to remove";
-                leaf name { type string { length "4..128"; } ze:help "Metric name"; }
-                leaf-list values { type string { length "0..256"; } max-elements 16; ze:help "Label values in declared order"; }
+                uses metric-series;
             }
             list update {
                 max-elements 4608;
                 ze:help "The change of one series since the last publish";
-                leaf name { type string { length "4..128"; } ze:help "Metric name"; }
-                leaf-list values { type string { length "0..256"; } max-elements 16; ze:help "Label values in declared order"; }
+                uses metric-series;
                 leaf value { type decimal64 { fraction-digits 6; } ze:help "Counter: amount added. Gauge: current value"; }
                 leaf-list counts { type uint64 { range "0..1048576"; } max-elements 65; ze:help "Histogram: observations gained per bucket, +Inf last"; }
                 leaf-list sums { type decimal64 { fraction-digits 6; } max-elements 65; ze:help "Histogram: sum of those observations per bucket"; }
@@ -451,10 +627,7 @@ module ze-plugin-engine {
                 description "Derived from SDK OnEventSettlement registration. After event application, the engine can await asynchronous downstream work on a separate bounded worker.";
             }
             leaf routing-distance-key {
-                type string {
-                    length "1..64";
-                    pattern '[a-z][a-z0-9-]*';
-                }
+                type registration-key;
                 ze:help "Configured rib/distance leaf ordering this routing protocol.";
                 description "Optional leaf name under rib/distance used to order this plugin's routing configuration apply relative to other routing protocols.";
             }
@@ -472,29 +645,29 @@ module ze-plugin-engine {
                 ze:help "Declare peer output roles and required grants";
                 description "Each role names the grants one configured process needs on its source and destination peers. A declaration creates no attachment or permission. An eligible process that claims the role takes precedence over ordinary owners.";
                 leaf namespace {
-                    type string { length "1..max"; pattern '[^ \t\r\n]+'; }
+                    type grant-token;
                     ze:help "Event namespace of the required grants";
                     description "The namespace must exist in the event registry. Required receive tokens are resolved in this namespace without adding names to that registry.";
                 }
                 leaf role {
-                    type string { length "1..max"; pattern '[^ \t\r\n]+'; }
+                    type grant-token;
                     ze:help "Opaque output role shared by participating plugins";
                     description "A role is a nonempty token without whitespace or control characters. Claiming this same token identifies an explicit owner; declaring it alone identifies an ordinary owner.";
                 }
                 leaf-list source-receive {
-                    type string { length "1..max"; pattern '[^ \t\r\n]+'; }
+                    type grant-token;
                     min-elements 1;
                     ze:help "Receive grants needed on a source peer";
                     description "Every token must name a registered event and direction in this namespace. At least one source peer must explicitly grant the complete set to this same configured process.";
                 }
                 leaf-list destination-receive {
-                    type string { length "1..max"; pattern '[^ \t\r\n]+'; }
+                    type grant-token;
                     min-elements 1;
                     ze:help "Receive grants needed on a destination peer";
                     description "The destination must explicitly grant this complete event set to the process. A derived binding or an implicit receive addition does not complete the declaration.";
                 }
                 leaf-list destination-send {
-                    type string { length "1..max"; pattern '[^ \t\r\n]+'; }
+                    type grant-token;
                     min-elements 1;
                     ze:help "Send grants needed on a destination peer";
                     description "The destination must explicitly grant each named send type to the process. A declaration lists specific required types rather than a wildcard, and raw permission does not imply update permission.";
@@ -641,10 +814,7 @@ module ze-plugin-engine {
                     ze:help "The command's own answer bound, in seconds";
                 }
                 leaf default-selector {
-                    type string {
-                        length "1..64";
-                        pattern '[a-z][a-z0-9-]*';
-                    }
+                    type registration-key;
                     description
                         "What one word typed after the command stands for: one key of the
                          command's | limit operation, whose value the word becomes, or first,
@@ -667,18 +837,12 @@ module ze-plugin-engine {
                          this plugin's name and removes it when the plugin stops.";
                     ze:help "Keys one word after the command may fill, tried in order.";
                     leaf key {
-                        type string {
-                            length "1..64";
-                            pattern '[a-z][a-z0-9-]*';
-                        }
+                        type registration-key;
                         description "A key of the command's | limit operation, typed in key-values.";
                         ze:help "Key of | limit.";
                     }
                     leaf kind {
-                        type string {
-                            length "1..64";
-                            pattern '[a-z][a-z0-9-]*';
-                        }
+                        type registration-key;
                         description
                             "A registered value kind, narrower than the key's own, that judges whether
                              the word is meant for this key. Absent, the key's own kind judges it.";
@@ -699,36 +863,7 @@ module ze-plugin-engine {
                          engine registers the redirect under this plugin's name and removes it when
                          the plugin stops.";
                     ze:help "Where a word left over after the command is redirected.";
-                    leaf key {
-                        type string {
-                            length "1..64";
-                            pattern '[a-z][a-z0-9-]*';
-                        }
-                        description
-                            "The | limit key the word is the value of. Absent, a word the kind takes is
-                             a mistyped form of the command's own selector.";
-                        ze:help "Key of | limit the word belongs to.";
-                    }
-                    leaf kind {
-                        type string {
-                            length "1..64";
-                            pattern '[a-z][a-z0-9-]*';
-                        }
-                        description
-                            "The registered value kind that recognizes the word. Absent, the key's own
-                             kind recognizes it.";
-                        ze:help "Value kind that recognizes the word.";
-                    }
-                    leaf why {
-                        type string {
-                            length "1..512";
-                        }
-                        mandatory true;
-                        description
-                            "The sentence the refusal's why gives. One line with no control
-                             character.";
-                        ze:help "Why the word belongs to this key.";
-                    }
+                    uses word-redirect;
                 }
             }
             leaf-list wants-config {
@@ -1055,10 +1190,7 @@ module ze-plugin-engine {
                     ze:help "Argument kind for a command-owned pipe operation.";
                 }
                 leaf-list keys {
-                    type string {
-                        length "1..64";
-                        pattern '[a-z][a-z0-9-]*';
-                    }
+                    type registration-key;
                     max-elements 16;
                     ordered-by user;
                     description
@@ -1079,22 +1211,11 @@ module ze-plugin-engine {
                          registers is refused.";
                     ze:help "Value kind of each declared key.";
                     leaf key {
-                        type string {
-                            length "1..64";
-                            pattern '[a-z][a-z0-9-]*';
-                        }
+                        type registration-key;
                         description "One of the entry's declared keys.";
                         ze:help "Declared key.";
                     }
-                    leaf kind {
-                        type string {
-                            length "1..64";
-                            pattern '[a-z][a-z0-9-]*';
-                        }
-                        mandatory true;
-                        description "The name of a registered value kind, such as ip-prefix.";
-                        ze:help "Value kind name.";
-                    }
+                    uses registered-kind;
                 }
                 leaf replaces-answer {
                     type boolean;
@@ -1129,10 +1250,7 @@ module ze-plugin-engine {
                     ze:help "Command the provider answers for.";
                 }
                 leaf protocol {
-                    type string {
-                        length "1..64";
-                        pattern '[a-z][a-z0-9-]*';
-                    }
+                    type registration-key;
                     description
                         "A protocol name the engine registered. A plugin cannot add a protocol name,
                          so the engine refuses a name it did not register, and a second provider of
@@ -1160,22 +1278,11 @@ module ze-plugin-engine {
                          like a child, a view or a key of the command.";
                     ze:help "| limit keys the provider adds.";
                     leaf key {
-                        type string {
-                            length "1..64";
-                            pattern '[a-z][a-z0-9-]*';
-                        }
+                        type registration-key;
                         description "The key token, typed after | limit.";
                         ze:help "Key of | limit.";
                     }
-                    leaf kind {
-                        type string {
-                            length "1..64";
-                            pattern '[a-z][a-z0-9-]*';
-                        }
-                        mandatory true;
-                        description "The name of a registered value kind, such as ip-prefix.";
-                        ze:help "Value kind name.";
-                    }
+                    uses registered-kind;
                 }
                 list views {
                     key "name";
@@ -1188,10 +1295,7 @@ module ze-plugin-engine {
                          command.";
                     ze:help "Views the provider adds.";
                     leaf name {
-                        type string {
-                            length "1..64";
-                            pattern '[a-z][a-z0-9-]*';
-                        }
+                        type registration-key;
                         description "The word an operator types after the pipe character.";
                         ze:help "View name.";
                     }
@@ -1247,36 +1351,7 @@ module ze-plugin-engine {
                          registers, and a why that is empty, longer than 512 bytes or holds a
                          control character.";
                     ze:help "Where a word left over after the command and protocol is redirected.";
-                    leaf key {
-                        type string {
-                            length "1..64";
-                            pattern '[a-z][a-z0-9-]*';
-                        }
-                        description
-                            "The | limit key the word is the value of. Absent, a word the kind takes is
-                             a mistyped form of the command's own selector.";
-                        ze:help "Key of | limit the word belongs to.";
-                    }
-                    leaf kind {
-                        type string {
-                            length "1..64";
-                            pattern '[a-z][a-z0-9-]*';
-                        }
-                        description
-                            "The registered value kind that recognizes the word. Absent, the key's own
-                             kind recognizes it.";
-                        ze:help "Value kind that recognizes the word.";
-                    }
-                    leaf why {
-                        type string {
-                            length "1..512";
-                        }
-                        mandatory true;
-                        description
-                            "The sentence the refusal's why gives. One line with no control
-                             character.";
-                        ze:help "Why the word belongs to this key.";
-                    }
+                    uses word-redirect;
                 }
             }
             list participant-nodes {
@@ -1538,12 +1613,7 @@ module ze-plugin-engine {
                 ze:help "Replay transaction identifier";
                 description "Monotonic transaction identifier scoped to the original process connection and destination session.";
             }
-            leaf destination {
-                type zt:ip-address;
-                mandatory true;
-                ze:help "Destination peer address";
-                description "Concrete destination peer address of the captured session.";
-            }
+            uses route-destination;
             leaf destination-session {
                 type uint64 { range "1..max"; }
                 mandatory true;
@@ -1786,7 +1856,7 @@ is not forwarding authority. The peer selector defaults to every peer.";
             ze:help "Original destination UP token";
         }
         leaf deadline-ms {
-            type int64 { range "1..max"; }
+            type zt:positive-deadline;
             must "../destination-owner and ../destination-session" { error-message "A cached write deadline needs its original destination tuple."; }
             ze:help "Absolute bound-write deadline in Unix milliseconds";
         }
@@ -1802,7 +1872,7 @@ is not forwarding authority. The peer selector defaults to every peer.";
         description "Forward retained engine UPDATE identifiers through the shared forwarding writer.";
         ze:help "Forward cached UPDATEs to explicitly selected peers.";
         input {
-            leaf deadline-ms { type int64 { range "1..max"; } must "../targets"; ze:help "Absolute bound-write deadline"; }
+            leaf deadline-ms { type zt:positive-deadline; must "../targets"; ze:help "Absolute bound-write deadline"; }
             list targets {
                 key "destination-owner";
                 max-elements 4096;
@@ -1822,13 +1892,11 @@ is not forwarding authority. The peer selector defaults to every peer.";
         ze:help "Relay stored wire routes to one explicit destination.";
         input {
             uses cached-write-destination;
-            leaf destination { type zt:ip-address; mandatory true; ze:help "Destination peer address"; }
+            uses route-destination;
             list routes {
                 description "Original stored route facts; copied scalars grant no authority.";
                 leaf source-peer { type zt:ip-address; mandatory true; ze:help "Original source display address"; }
-                leaf source-owner { type uint64; ze:help "Original configured source Peer owner"; }
-                leaf source-receipt { type uint64; ze:help "Original engine-issued source Session receipt"; }
-                leaf source-connection-id { type uint64; ze:help "Original physical source connection"; }
+                uses stored-route-source;
                 leaf family { type string; mandatory true; ze:help "Registered address family"; }
                 leaf attr-hex { type string; ze:help "Original path attribute bytes"; }
                 leaf next-hop-hex { type string; ze:help "Original next hop bytes"; }
@@ -1978,39 +2046,7 @@ unsubscribes and subscribes again with the set it wants.";
         description "Engine routes to the compile-time plugin registry for decoding.";
         ze:help "Decode NLRI hex for a specific address family.";
         input {
-            leaf family {
-                type string;
-                mandatory true;
-                description
-                    "The form is afi/safi. The engine looks the name up in the family registry
-                     to find the decoder, and a family with no registered decoder fails.";
-                ze:help "Address family (e.g., ipv4/unicast, l2vpn/evpn)";
-            }
-            leaf hex {
-                type string;
-                mandatory true;
-                description
-                    "The bytes are the NLRI field alone, without the MP_REACH_NLRI header.
-                     Text that is not valid hex fails before the decoder runs.";
-                ze:help "Hex-encoded NLRI wire bytes";
-            }
-            leaf add-path {
-                type boolean;
-                default false;
-                description
-                    "The session negotiated a four-octet Path Identifier before each NLRI,
-                     including identifiers of zero. The bytes alone do not specify framing.";
-                ze:help "NLRI carries negotiated ADD-PATH identifiers";
-            }
-            leaf withdraw {
-                type boolean;
-                default false;
-                description
-                    "True selects MP_UNREACH withdrawal semantics. False or absent selects
-                     announcement semantics. The caller supplies the enclosing message's
-                     action; a decoder must not infer it from the NLRI bytes.";
-                ze:help "Decode NLRI with withdrawal semantics";
-            }
+            uses decode-nlri-params;
         }
         output {
             leaf json {
@@ -2028,21 +2064,7 @@ unsubscribes and subscribes again with the set it wants.";
         description "Engine routes to the compile-time plugin registry for encoding.";
         ze:help "Encode NLRI from text arguments for a specific address family.";
         input {
-            leaf family {
-                type string;
-                mandatory true;
-                description
-                    "The form is afi/safi. The engine looks the name up in the family registry
-                     to find the encoder, and a family with no registered encoder fails.";
-                ze:help "Address family (e.g., ipv4/flow, l2vpn/evpn)";
-            }
-            leaf-list args {
-                type string;
-                description
-                    "The words are given to the family encoder in order. Each family defines
-                     its own argument form, and the engine does not read them.";
-                ze:help "Encoding arguments (family-specific)";
-            }
+            uses encode-nlri-params;
         }
         output {
             leaf hex {
@@ -2079,12 +2101,7 @@ unsubscribes and subscribes again with the set it wants.";
             }
         }
         output {
-            leaf family {
-                type string;
-                description
-                    "The name is derived from the AFI and SAFI fields in the form afi/safi.";
-                ze:help "Decoded address family (e.g., ipv4/unicast)";
-            }
+            uses decoded-family;
             leaf next-hop {
                 type string;
                 description
@@ -2125,12 +2142,7 @@ unsubscribes and subscribes again with the set it wants.";
             }
         }
         output {
-            leaf family {
-                type string;
-                description
-                    "The name is derived from the AFI and SAFI fields in the form afi/safi.";
-                ze:help "Decoded address family (e.g., ipv4/unicast)";
-            }
+            uses decoded-family;
             leaf nlri {
                 type string;
                 description
@@ -2262,7 +2274,7 @@ matching namespace and event-type.";
                 ze:help "Captured subscribers completed their work.";
             }
             leaf deadline-ms {
-                type int64 { range "1..max"; }
+                type zt:positive-deadline;
                 description
                     "Applied completion echoes the request deadline exactly.
                      A missing or different deadline cannot acknowledge that request.";
@@ -2328,7 +2340,7 @@ matching namespace and event-type.";
             leaf destination-session { type uint64 { range "1..max"; } mandatory true; ze:help "Captured UP session token"; }
             leaf family { type string { length "1..64"; } mandatory true; ze:help "Registered negotiated family"; }
             leaf action { type uint8 { range "1..2"; } mandatory true; description "1 begins, 2 ends the refresh."; ze:help "Marker action"; }
-            leaf deadline-ms { type int64 { range "1..max"; } mandatory true; ze:help "Absolute bounded deadline"; }
+            leaf deadline-ms { type zt:positive-deadline; mandatory true; ze:help "Absolute bounded deadline"; }
         }
         output {
             leaf destination { type zt:ip-address; mandatory true; ze:help "Settled destination address"; }
@@ -2357,11 +2369,7 @@ matching namespace and event-type.";
              propagates through cancel-request and joins the admitted writer.";
         ze:help "Settle selected routes at one destination writer.";
         input {
-            leaf destination {
-                type zt:ip-address;
-                mandatory true;
-                ze:help "Destination peer address";
-            }
+            uses route-destination;
             leaf destination-session {
                 type uint64 { range "1..max"; }
                 mandatory true;
@@ -2369,7 +2377,7 @@ matching namespace and event-type.";
                 ze:help "Captured destination session receipt";
             }
             leaf deadline-ms {
-                type int64 { range "1..max"; }
+                type zt:positive-deadline;
                 mandatory true;
                 description
                     "Absolute Unix-millisecond work deadline. The SDK derives it from the
@@ -2422,14 +2430,7 @@ matching namespace and event-type.";
                     description "Monotonic per-key/scoped revision within the selecting incarnation.";
                     ze:help "Selected revision";
                 }
-                leaf source-receipt {
-                    type uint64 { range "1..max"; }
-                    ze:help "Engine-issued original source-session receipt";
-                }
-                leaf origin-receipt {
-                    type uint64 { range "1..max"; }
-                    ze:help "Engine-issued scoped origin receipt";
-                }
+                uses selection-receipts;
                 leaf source-add-path {
                     type boolean;
                     default false;
@@ -2464,41 +2465,13 @@ matching namespace and event-type.";
                         type route-install-address;
                         ze:help "Original received peer, absent for origins";
                     }
-                    leaf family {
-                        type string;
-                        mandatory true;
-                        ze:help "Stored address family";
-                    }
-                    leaf attr-hex {
-                        type string;
-                        ze:help "Original path attributes as hex";
-                    }
-                    leaf next-hop-hex {
-                        type string;
-                        ze:help "Stored next hop as hex";
-                    }
-                    leaf nlri-hex {
-                        type string { length "2..max"; }
-                        mandatory true;
-                        ze:help "Stored native NLRI as hex";
-                    }
-                    leaf msg-id {
-                        type uint64;
-                        ze:help "Original received message generation";
-                    }
-                    leaf source-policy-epoch {
-                        type uint64;
-                        ze:help "Original policy admission, never replay epoch";
-                    }
+                    uses stored-route-attributes;
                     leaf initial-update {
                         type boolean;
                         default false;
                         ze:help "Part of the captured session initial update";
                     }
-                    leaf path-id {
-                        type uint32;
-                        ze:help "Source path identifier, including zero";
-                    }
+                    uses stored-path-id;
                     leaf nlri-framing {
                         type enumeration {
                             enum prefix-only;

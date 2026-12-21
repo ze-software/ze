@@ -1742,7 +1742,7 @@ func extractAPIServerList(transport *Tree, defaultHost, defaultPort string) []AP
 func extractHubClientConfig(name string, tree *Tree) (plugin.HubClientConfig, error) {
 	cli := plugin.HubClientConfig{Name: name}
 
-	if host, ok := tree.Get("host"); ok {
+	if host, ok := tree.Get("address"); ok {
 		cli.Host = host
 	}
 

@@ -99,12 +99,7 @@ module ze-telemetry-conf {
                              is 127.0.0.1 on port 9273.";
                 ze:help "Prometheus listen endpoints.";
 
-                leaf name {
-                    type string;
-                    description "The name is the list key, so each server entry carries a
-                                 different one.";
-                    ze:help "Server instance name.";
-                }
+                uses zt:listener-name;
 
                 uses zt:listener {
                     refine ip {

@@ -3,12 +3,80 @@ module ze-isis-conf {
     prefix isisconf;
     import ze-extensions { prefix ze; }
     import ze-policy-conf { prefix policy; }
+    import ze-types { prefix zt; }
     description
         "Native IS-IS link-state IGP configuration (ISO/IEC 10589, RFC 1195,
          RFC 5305 wide metrics, RFC 5301 dynamic hostname, RFC 5304/5310
          authentication). Presence of the isis container enables the component.";
     revision 2026-06-18 { description "Initial revision (spec-isis-4)."; }
     revision 2026-08-10 { description "hostname: enforce RFC 5301 section 3 7-bit ASCII and the RFC 2181 section 11 label lengths (spec-fixit-isis-hostname-ascii)."; }
+
+    typedef routing-level {
+        type enumeration {
+            enum l1 { ze:help "Level-1 (intra-area) only."; }
+            enum l2 { ze:help "Level-2 (backbone) only."; }
+            enum l1-l2 { ze:help "Both Level-1 and Level-2."; }
+        }
+        default "l1-l2";
+    }
+
+    typedef circuit-metric {
+        type uint32 { range "1..16777215"; }
+    }
+
+    typedef hello-period {
+        type uint16 { range "1..65535"; }
+    }
+
+    typedef holding-time-multiplier {
+        type uint8 { range "1..255"; }
+    }
+
+    typedef dis-priority {
+        type uint8 { range "0..127"; }
+    }
+
+    grouping circuit-level {
+        leaf metric {
+            type circuit-metric;
+            description "This cost replaces the circuit metric for this level in the LSP and for
+                connected prefixes. In narrow or transition mode, the maximum is 63.";
+            ze:help "Circuit metric for this level.";
+        }
+        leaf hello-interval {
+            type hello-period;
+            units seconds;
+            description "A broadcast circuit sends a separate Hello at each level. A point-to-point
+                circuit sends one Hello for both levels. It uses the Level-1 interval and multiplier
+                if it forms Level-1, otherwise it uses Level-2. Omit this leaf to keep the circuit interval.";
+            ze:help "Hello interval for this level.";
+        }
+        leaf hold-multiplier {
+            type holding-time-multiplier;
+            description "Ze multiplies the Hello interval for this level by this value and limits
+                the advertised holding time to 65535 seconds. Omit it to keep the circuit multiplier.";
+            ze:help "Holding time multiplier for this level.";
+        }
+        leaf priority {
+            type dis-priority;
+            description "A positive value replaces the circuit priority in the DIS election for this
+                level. Zero keeps the circuit priority. Set the circuit priority to 0 for the lowest preference.";
+            ze:help "DIS election priority for this level.";
+        }
+        uses zt:interface-key-chain;
+    }
+
+    grouping instance-level {
+        leaf key-chain {
+            type leafref {
+                path "../../key-chains/name";
+            }
+            description "Ze signs and verifies LSPs, CSNPs and PSNPs with this chain. RFC 5304 section 2
+                uses the area key for Level-1 and the domain key for Level-2. Each circuit selects
+                its own Hello chain.";
+            ze:help "Key chain for link state and sequence number PDUs at this level.";
+        }
+    }
 
     container isis {
         uses policy:igp-filter;
@@ -51,12 +119,7 @@ module ze-isis-conf {
         }
 
         leaf level {
-            type enumeration {
-                enum l1 { ze:help "Level-1 (intra-area) only."; }
-                enum l2 { ze:help "Level-2 (backbone) only."; }
-                enum l1-l2 { ze:help "Both Level-1 and Level-2."; }
-            }
-            default "l1-l2";
+            type routing-level;
             description "l1 holds only the Level-1 database and keeps this IS inside its own area. l2 holds only the
                 Level-2 database and makes this IS a backbone router. l1-l2, the default, holds both databases and
                 originates one LSP set at each level. A circuit forms an adjacency only at a level this leaf keeps.";
@@ -199,12 +262,7 @@ module ze-isis-conf {
                     ze:help "Circuit type.";
                 }
                 leaf level {
-                    type enumeration {
-                        enum l1 { ze:help "Form only a Level-1 adjacency on this circuit."; }
-                        enum l2 { ze:help "Form only a Level-2 adjacency on this circuit."; }
-                        enum l1-l2 { ze:help "Form both adjacencies on this circuit, the default."; }
-                    }
-                    default "l1-l2";
+                    type routing-level;
                     description "This narrows the instance `level` for one circuit. l1 forms only a Level-1 adjacency on
                         the circuit, l2 only a Level-2 adjacency, and l1-l2 forms both. The circuit floods LSPs and
                         advertises its reachability only at the levels it forms. A level the instance `level` does
@@ -216,7 +274,7 @@ module ze-isis-conf {
                 // under a narrow or transition metric-style validateMetricStyle
                 // bounds it to the 6-bit narrow range (1..63).
                 leaf metric {
-                    type uint32 { range "1..16777215"; }
+                    type circuit-metric;
                     default 10;
                     description "The circuit advertises this cost in TLV 22, and its connected prefixes advertise it in
                         TLV 135 and TLV 236. RFC 5305 section 3 states that 'The metric octets are encoded as a
@@ -227,7 +285,7 @@ module ze-isis-conf {
                     ze:help "Circuit metric (RFC 5305 wide, 1 to 63 when narrow).";
                 }
                 leaf hello-interval {
-                    type uint16 { range "1..65535"; }
+                    type hello-period;
                     default 10;
                     units seconds;
                     description "Ze sends an IIH on this circuit at this period. The IIH carries a holding time of this
@@ -238,7 +296,7 @@ module ze-isis-conf {
                     ze:help "Hello interval.";
                 }
                 leaf hold-multiplier {
-                    type uint8 { range "1..255"; }
+                    type holding-time-multiplier;
                     default 3;
                     description "Ze advertises `hello-interval` multiplied by this value as the holding time in each IIH,
                         clamped into 1 to 65535 seconds. The default of 3 lets two hellos be lost before a neighbor
@@ -248,7 +306,7 @@ module ze-isis-conf {
                     ze:help "Hold time = hello-interval * hold-multiplier.";
                 }
                 leaf priority {
-                    type uint8 { range "0..127"; }
+                    type dis-priority;
                     default 64;
                     description "The value rides in each LAN hello and decides the DIS election on a broadcast circuit.
                         The highest priority wins, and the highest SNPA MAC address breaks a tie. A priority of 0 is
@@ -263,50 +321,7 @@ module ze-isis-conf {
                         holding time at each level. A leaf that is not set keeps the circuit-wide value. A circuit
                         that does not form Level-1 ignores the whole container.";
                     ze:help "Level-1 per-interface overrides.";
-                    leaf metric {
-                        type uint32 { range "1..16777215"; }
-                        description "Ze advertises this cost for the circuit in the Level-1 LSP, in place of `metric`. An
-                            unset leaf keeps the circuit-wide metric. The value also becomes the metric of the
-                            connected prefixes the circuit contributes at Level-1. Under the narrow and
-                            transition `metric-style` a value above 63 is refused.";
-                        ze:help "L1 metric override.";
-                    }
-                    leaf hello-interval {
-                        type uint16 { range "1..65535"; }
-                        units seconds;
-                        description "Ze sends the Level-1 IIH at this period, in place of the circuit-wide
-                            `hello-interval`. A broadcast circuit runs one Hello timer for each level it forms,
-                            because the Level-1 and the Level-2 LAN IIH are separate PDUs sent to separate multicast
-                            groups. A point-to-point circuit sends one IIH that serves both levels, so it runs one
-                            Hello timer, and that timer takes this pair whenever the circuit forms Level-1. An unset
-                            leaf keeps the circuit-wide value.";
-                        ze:help "L1 hello-interval override.";
-                    }
-                    leaf hold-multiplier {
-                        type uint8 { range "1..255"; }
-                        description "Ze multiplies the Level-1 hello interval by this value and advertises the product as
-                            the holding time in each Level-1 IIH, clamped into 1 to 65535 seconds. It replaces the
-                            circuit-wide `hold-multiplier` for Level-1. An unset leaf keeps the circuit-wide value.";
-                        ze:help "L1 hold-multiplier override.";
-                    }
-                    leaf priority {
-                        type uint8 { range "0..127"; }
-                        description "Ze uses this priority in the Level-1 DIS election, in place of `priority`. An unset
-                            leaf keeps the circuit-wide priority, and so does the value 0: Ze reads an override only
-                            when it is more than 0. To ask for the lowest preference, set the circuit-wide `priority`
-                            to 0.";
-                        ze:help "L1 DIS priority override.";
-                    }
-                    leaf auth-key-chain {
-                        type leafref {
-                            path "../../../../key-chains/name";
-                        }
-                        description "The value names a `key-chains` entry. Ze then signs and verifies the Level-1 IIH on
-                            this circuit with that chain. RFC 5304 section 2 states that 'IS-IS Hello PDUs SHALL use
-                            the Link Level Authentication String'. This leaf covers the hello only. The LSP, CSNP and
-                            PSNP take the chain that `isis/level-1/auth-key-chain` names.";
-                        ze:help "L1 per-interface (IIH) key-chain reference.";
-                    }
+                    uses circuit-level;
                 }
                 container level-2 {
                     description "The leaves here replace the circuit-wide value for Level-2 only. One circuit can then
@@ -314,50 +329,7 @@ module ze-isis-conf {
                         holding time at each level. A leaf that is not set keeps the circuit-wide value. A circuit
                         that does not form Level-2 ignores the whole container.";
                     ze:help "Level-2 per-interface overrides.";
-                    leaf metric {
-                        type uint32 { range "1..16777215"; }
-                        description "Ze advertises this cost for the circuit in the Level-2 LSP, in place of `metric`. An
-                            unset leaf keeps the circuit-wide metric. The value also becomes the metric of the
-                            connected prefixes the circuit contributes at Level-2. Under the narrow and
-                            transition `metric-style` a value above 63 is refused.";
-                        ze:help "L2 metric override.";
-                    }
-                    leaf hello-interval {
-                        type uint16 { range "1..65535"; }
-                        units seconds;
-                        description "Ze sends the Level-2 IIH at this period, in place of the circuit-wide
-                            `hello-interval`. A broadcast circuit runs one Hello timer for each level it forms,
-                            because the Level-1 and the Level-2 LAN IIH are separate PDUs sent to separate multicast
-                            groups. A point-to-point circuit sends one IIH that serves both levels, so it runs one
-                            Hello timer, and that timer takes this pair only on a circuit that forms Level-2 alone.
-                            An unset leaf keeps the circuit-wide value.";
-                        ze:help "L2 hello-interval override.";
-                    }
-                    leaf hold-multiplier {
-                        type uint8 { range "1..255"; }
-                        description "Ze multiplies the Level-2 hello interval by this value and advertises the product as
-                            the holding time in each Level-2 IIH, clamped into 1 to 65535 seconds. It replaces the
-                            circuit-wide `hold-multiplier` for Level-2. An unset leaf keeps the circuit-wide value.";
-                        ze:help "L2 hold-multiplier override.";
-                    }
-                    leaf priority {
-                        type uint8 { range "0..127"; }
-                        description "Ze uses this priority in the Level-2 DIS election, in place of `priority`. An unset
-                            leaf keeps the circuit-wide priority, and so does the value 0: Ze reads an override only
-                            when it is more than 0. To ask for the lowest preference, set the circuit-wide `priority`
-                            to 0.";
-                        ze:help "L2 DIS priority override.";
-                    }
-                    leaf auth-key-chain {
-                        type leafref {
-                            path "../../../../key-chains/name";
-                        }
-                        description "The value names a `key-chains` entry. Ze then signs and verifies the Level-2 IIH on
-                            this circuit with that chain. RFC 5304 section 2 states that 'IS-IS Hello PDUs SHALL use
-                            the Link Level Authentication String'. This leaf covers the hello only. The LSP, CSNP and
-                            PSNP take the chain that `isis/level-2/auth-key-chain` names.";
-                        ze:help "L2 per-interface (IIH) key-chain reference.";
-                    }
+                    uses circuit-level;
                 }
 
                 list address-family {
@@ -386,23 +358,25 @@ module ze-isis-conf {
 
         list key-chains {
             key "name";
-            description "A chain holds the keys that sign and verify IS-IS PDUs. Ze authenticates nothing until an
-                `auth-key-chain` leaf names the chain. Commit refuses an `auth-key-chain` leaf that
-                names no entry of this list, naming the chains that exist, because a circuit whose chain does not resolve sends and accepts every
-                PDU unsigned. A key whose algorithm token Ze does not know, or whose secret does not decode, is
-                dropped from the chain and signs nothing.";
+            description "Ze starts authentication when a key-chain leaf names this chain. At the circuit
+                level the chain signs and verifies Hellos (RFC 5304 section 2). At the instance level
+                it signs and verifies LSPs, CSNPs and PSNPs. Commit refuses a name that does not exist
+                and lists the available chains. Ze drops a key if its secret cannot be decoded.";
             ze:help "Named authentication key chains for hitless key rotation.";
             leaf name {
-                type string { length "1..63"; }
-                description "The name is the value an `auth-key-chain` leaf carries, at the instance level and on each
+                type zt:key-chain-name;
+                description "The name is the value a `key-chain` leaf carries, at the instance level and on each
                     circuit. One chain CAN serve both levels and every circuit at the same time.";
                 ze:help "Key-chain name; referenced by per-interface and per-level auth leaves.";
             }
             list key {
                 key "key-id";
-                description "Ze reads the keys in configuration order, which is key-id order. The first key whose send
-                    lifetime holds the current time signs a PDU. Every key whose accept lifetime holds that time is
-                    accepted on receive, up to 16 keys, which is what makes a rotation lose no adjacency.";
+                description "Ze signs with the first key whose send-lifetime includes the current time.
+                    If no key qualifies, Ze sends the PDU unsigned. On receive, Ze tries up to 16 keys
+                    whose accept-lifetime includes the current time. An omitted or invalid RFC 3339
+                    timestamp leaves that bound open. Open the new accept window before the send
+                    window so all neighbors can verify the new key before it signs. Use the same
+                    secret and key-id at both ends. Ze masks the secret and stores it in $9$ form.";
                 ze:help "Keys in this chain.";
                 leaf key-id {
                     type uint16 { range "0..65535"; }
@@ -430,55 +404,8 @@ module ze-isis-conf {
                         whose token it does not know, so a typo here leaves that key out of the chain.";
                     ze:help "Authentication algorithm.";
                 }
-                leaf secret {
-                    type string { length "1..255"; }
-                    ze:sensitive;
-                    description "The commit encodes the value with the reversible $9$ encoding, the same one PPPoE and
-                        WireGuard use, and the configuration output masks it. Ze decodes it in memory to derive the
-                        HMAC key. A value that does not decode drops the key from the chain. Both ends of an
-                        adjacency MUST hold the same plaintext secret under the same key-id.";
-                    ze:help "Shared secret, masked and $9$-encoded at rest.";
-                }
-                container send-lifetime {
-                    description "Ze signs with the first key in the chain whose send window holds the current time. A key
-                        with no send-lifetime signs from the moment it is committed. When no key in the chain has an
-                        open send window, Ze sends the PDU unsigned, and a neighbor under authentication rejects it.";
-                    ze:help "When this key may be used to sign (hitless rotation).";
-                    leaf start {
-                        type string;
-                        description "The format is RFC 3339, for example 2026-01-01T00:00:00Z. An empty value leaves the
-                            start open. A value Ze cannot parse also leaves the start open, and it does not drop the
-                            key.";
-                        ze:help "RFC3339 start timestamp.";
-                    }
-                    leaf end {
-                        type string;
-                        description "The format is RFC 3339, for example 2026-06-01T00:00:00Z. An empty value leaves the
-                            end open, so the key signs forever. Set the end of the old key after the start of the new
-                            one, so the two windows overlap and the rotation loses no adjacency.";
-                        ze:help "RFC3339 end timestamp.";
-                    }
-                }
-                container accept-lifetime {
-                    description "Ze accepts a received PDU signed with any key whose accept window holds the current
-                        time, up to 16 keys in one chain. Open the accept window of the new key before its send
-                        window. Every neighbor then accepts the new key before any of them signs with it.";
-                    ze:help "When this key is accepted on receive (hitless rotation).";
-                    leaf start {
-                        type string;
-                        description "The format is RFC 3339, for example 2026-01-01T00:00:00Z. An empty value leaves the
-                            start open, so the key is accepted from the moment it is committed. A value Ze cannot
-                            parse also leaves the start open.";
-                        ze:help "RFC3339 start timestamp.";
-                    }
-                    leaf end {
-                        type string;
-                        description "The format is RFC 3339, for example 2026-06-01T00:00:00Z. An empty value leaves the
-                            end open. Keep the accept window of the old key open until every neighbor signs with the
-                            new key.";
-                        ze:help "RFC3339 end timestamp.";
-                    }
-                }
+                uses zt:key-secret;
+                uses zt:key-lifetimes;
             }
         }
 
@@ -486,31 +413,13 @@ module ze-isis-conf {
             description "The leaves here apply to Level-1 across the whole instance, and not to one circuit. RFC 5304
                 section 2 calls the key they select the Area Authentication string.";
             ze:help "Level-1 (area) per-level configuration.";
-            leaf auth-key-chain {
-                type leafref {
-                    path "../../key-chains/name";
-                }
-                description "The value names a `key-chains` entry. Ze then signs and verifies every Level-1 LSP, CSNP and
-                    PSNP with that chain. RFC 5304 section 2 states that 'Level 1 Sequence Number PDUs SHALL use the
-                    Area Authentication string as in Level 1 Link State PDUs'. The IIH is separate and takes the
-                    per-interface chain.";
-                ze:help "L1 per-level (LSP/SNP, area key) key-chain reference.";
-            }
+            uses instance-level;
         }
         container level-2 {
             description "The leaves here apply to Level-2 across the whole instance, and not to one circuit. RFC 5304
                 section 2 calls the key they select the domain authentication string.";
             ze:help "Level-2 (domain) per-level configuration.";
-            leaf auth-key-chain {
-                type leafref {
-                    path "../../key-chains/name";
-                }
-                description "The value names a `key-chains` entry. Ze then signs and verifies every Level-2 LSP, CSNP and
-                    PSNP with that chain. RFC 5304 section 2 states that 'Level 2 Sequence Number PDUs SHALL use the
-                    domain authentication string as in Level 2 Link State PDUs'. The IIH is separate and takes the
-                    per-interface chain.";
-                ze:help "L2 per-level (LSP/SNP, domain key) key-chain reference.";
-            }
+            uses instance-level;
         }
     }
 }

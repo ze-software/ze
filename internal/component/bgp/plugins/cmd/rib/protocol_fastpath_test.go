@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/cmd/rib/yang"
+	ribyang "github.com/ze-software/ze/internal/component/bgp/plugins/rib/yang"
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/config/yang/compiler"
@@ -31,7 +32,7 @@ import (
 func ribLoader(t *testing.T) *configyang.Resolved {
 	t.Helper()
 	loader := compiler.NewLoader()
-	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions), "load the embedded modules")
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions, ribyang.ZeRibAPI), "load the embedded modules")
 	require.NoError(t, loader.AddModuleFromText("ze-rib-cmd", yang.ZeRibCmd.SourceText()), "load the rib module")
 	schema, err := loader.Resolve()
 	require.NoError(t, err, "resolve the rib module")

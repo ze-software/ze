@@ -84,11 +84,11 @@ func (e *ospfRollbackEngine) serveFailingBootCount(ctx context.Context, failBoot
 // to restore.
 func TestOSPFFailedApplyRestoresExportChain(t *testing.T) {
 	const (
-		cfgA = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval-ms":1},` +
-			`"segment-routing":{"enable":true,"srgb":{"lower-bound":16000,"upper-bound":16999}},` +
+		cfgA = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval":1},` +
+			`"segment-routing":{"enabled":true,"srgb":{"lower-bound":16000,"upper-bound":16999}},` +
 			`"filter":{"export":{"final":"accept"}}}}`
-		cfgB = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval-ms":1},` +
-			`"segment-routing":{"enable":true,"srgb":{"lower-bound":20000,"upper-bound":20999}},` +
+		cfgB = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval":1},` +
+			`"segment-routing":{"enabled":true,"srgb":{"lower-bound":20000,"upper-bound":20999}},` +
 			signedAreas + `"interfaces":{"interface":{"eth0":{"area":"0","instance-id":"5"}}},` +
 			`"filter":{"export":{"final":"deny"}}}}`
 	)

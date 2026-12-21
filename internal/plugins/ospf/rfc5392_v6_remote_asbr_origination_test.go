@@ -24,7 +24,7 @@ func TestRFC5392OriginatedV6OnlyLinkCarriesIPv6RemoteASBRID(t *testing.T) {
 	const cfg = `{"ospf":{"router-id":"1.1.1.1","router-address":"9.9.9.9","opaque":true,
 	  "areas":{"area":{"0":{"area-id":"0"}}},
 	  "interfaces":{"interface":{"eth0":{"name":"eth0","area":"0","network-type":"point-to-point",
-	    "traffic-engineering":{"enable":true,"inter-as":{"remote-as":"65001","remote-asbr-ipv6":"2001:db8::9"}}}}}}}`
+	    "traffic-engineering":{"enabled":true,"inter-as":{"remote-as":"65001","remote-asbr-ipv6":"2001:db8::9"}}}}}}}`
 	eng := teEngineWithTopology(t, cfg, nil)
 	out := eng.teOriginateType6(types.RouterID{1, 1, 1, 1})
 	var link *opaqueOrigination

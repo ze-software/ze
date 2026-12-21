@@ -19,13 +19,13 @@ import (
 )
 
 const (
-	runtimeRollbackConfigA = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval-ms":1},` +
-		`"segment-routing":{"enable":true,"srgb":{"lower-bound":16000,"upper-bound":16999}},` +
+	runtimeRollbackConfigA = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval":1},` +
+		`"segment-routing":{"enabled":true,"srgb":{"lower-bound":16000,"upper-bound":16999}},` +
 		`"areas":{"area":{"0":{"area-id":"0"}}},"interfaces":{"interface":{` +
 		`"eth0":{"area":"0","passive":"true","cost":"17"},` +
 		`"eth1":{"area":"0","passive":"true","instance-id":"5"}}}}}`
-	runtimeRollbackConfigB = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval-ms":1},` +
-		`"segment-routing":{"enable":true,"srgb":{"lower-bound":20000,"upper-bound":20999}},` +
+	runtimeRollbackConfigB = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval":1},` +
+		`"segment-routing":{"enabled":true,"srgb":{"lower-bound":20000,"upper-bound":20999}},` +
 		`"areas":{"area":{"0":{"area-id":"0"}}},"interfaces":{"interface":{` +
 		`"eth0":{"area":"0","passive":"true","cost":"29"},` +
 		`"eth2":{"area":"0","passive":"true","instance-id":"6"}}}}}`

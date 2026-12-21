@@ -8,6 +8,30 @@ module ze-debug-cmd {
     revision 2026-10-08 { description "Declare the debug profile commands the debug plugin already served: set debug, delete debug, clear debug and show debug profile."; }
     revision 2026-06-13 { description "Initial: show debug returns live slogutil levels, flags, and scopes."; }
 
+    grouping debug-profile-name {
+        leaf profile-name {
+            type string;
+            mandatory true;
+            description "A stored profile, as show debug profile lists it.";
+            ze:help "Profile name.";
+        }
+    }
+
+    grouping scope-fields {
+        leaf kind {
+            type string;
+            mandatory true;
+            description "A scope kind the subsystem declares. An undeclared kind is refused.";
+            ze:help "Scope kind.";
+        }
+        leaf value {
+            type string;
+            mandatory true;
+            description "The value the output is restricted to, read as written.";
+            ze:help "Scope value.";
+        }
+    }
+
     container show {
         config false;
         ze:help "Read-only commands to inspect system, protocol, and network state.";
@@ -73,18 +97,7 @@ the valid flags are listed.";
                     description "Restricts the subsystem's output to one value of one scope kind, such as
 one peer.";
                     ze:help "Scope filter to add.";
-                    leaf kind {
-                        type string;
-                        mandatory true;
-                        description "A scope kind the subsystem declares. An undeclared kind is refused.";
-                        ze:help "Scope kind.";
-                    }
-                    leaf value {
-                        type string;
-                        mandatory true;
-                        description "The value the output is restricted to, read as written.";
-                        ze:help "Scope value.";
-                    }
+                    uses scope-fields;
                 }
             }
 
@@ -133,12 +146,7 @@ slot is left as it is, so saving a profile does not change what the running daem
                     description "The named profile becomes the live state and the default slot is not
 overwritten, so a restart returns the daemon to the default profile rather than to this one.";
                     ze:help "Load a named debug profile and apply it to the running daemon.";
-                    leaf profile-name {
-                        type string;
-                        mandatory true;
-                        description "A stored profile, as show debug profile lists it.";
-                        ze:help "Profile name.";
-                    }
+                    uses debug-profile-name;
                 }
             }
         }
@@ -176,18 +184,7 @@ hold succeeds and changes nothing, so a repeated command is safe.";
                     ze:modifier "once";
                     description "The scope filter to remove. The module stays enabled.";
                     ze:help "Scope filter to remove.";
-                    leaf kind {
-                        type string;
-                        mandatory true;
-                        description "The scope kind of the filter.";
-                        ze:help "Scope kind.";
-                    }
-                    leaf value {
-                        type string;
-                        mandatory true;
-                        description "The value of the filter.";
-                        ze:help "Scope value.";
-                    }
+                    uses scope-fields;
                 }
             }
 
@@ -202,12 +199,7 @@ hold succeeds and changes nothing, so a repeated command is safe.";
                     description "It removes the stored slot and nothing else. The running daemon keeps
 whatever it is writing, so deleting the profile that is live does not turn its output off.";
                     ze:help "Delete a named debug profile.";
-                    leaf profile-name {
-                        type string;
-                        mandatory true;
-                        description "A stored profile, as show debug profile lists it.";
-                        ze:help "Profile name.";
-                    }
+                    uses debug-profile-name;
                 }
             }
         }

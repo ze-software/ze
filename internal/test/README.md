@@ -59,7 +59,7 @@ No root Go package; all runner, mock, fixture, and test-plugin packages live in 
 - `mock/rpki` — Deterministic RPKI/RTR mock server for functional tests.
 - `mock/rtr` — File-driven mock RTR cache server for RPKI snapshot tests.
 - `mock/tacacs` — Deterministic mock TACACS+ server for AAA tests.
-- `msslab` — Crafts and forwards TCP SYNs through a real Linux router to test `tcp-mss-set` clamping.
+- `msslab` — Crafts and forwards TCP SYNs through a real Linux router to test `tcp-mss` clamping.
 - `ociregistry` — In-process OCI container registry serving layout directories for image-store tests.
 - `peer` — BGP test peer implementation, `.ci` option parsing, and wire expectation matching.
 - `perfrunner` — Containerized multi-DUT benchmark runner built on `internal/perf` and `interoplab`.

@@ -456,7 +456,7 @@ func TestExtractHubClients(t *testing.T) {
 	busContainer.SetContainer("hub", hubContainer)
 
 	clientTree := config.NewTree()
-	clientTree.Set("host", "10.0.0.1")
+	clientTree.Set("address", "10.0.0.1")
 	clientTree.Set("port", "1791")
 	clientTree.Set("secret", "client-token-that-is-at-least-32c")
 	hubContainer.AddListEntry("client", "edge-01", clientTree)

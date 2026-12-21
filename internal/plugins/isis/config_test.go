@@ -33,10 +33,10 @@ func TestISISConfigResolve(t *testing.T) {
 		`"overload":"true",` +
 		`"drain-on-shutdown":"15",` +
 		`"hostname":"r1",` +
-		`"interfaces":{"interface":{"eth0":{"name":"eth0","metric":"100","hello-interval":"3","hold-multiplier":"4","priority":"7","circuit-type":"point-to-point","level":"l1","passive":"false","enabled":"true","address-family":{"ipv4-unicast":{"af":"ipv4-unicast"},"ipv6-unicast":{"af":"ipv6-unicast"}},"level-1":{"metric":"50","priority":"5","auth-key-chain":"area-key"}}}},` +
+		`"interfaces":{"interface":{"eth0":{"name":"eth0","metric":"100","hello-interval":"3","hold-multiplier":"4","priority":"7","circuit-type":"point-to-point","level":"l1","passive":"false","enabled":"true","address-family":{"ipv4-unicast":{"af":"ipv4-unicast"},"ipv6-unicast":{"af":"ipv6-unicast"}},"level-1":{"metric":"50","priority":"5","key-chain":"area-key"}}}},` +
 		`"key-chains":{"area-key":{"name":"area-key","key":{"1":{"key-id":"1","algorithm":"hmac-sha-256","secret":"s3cr3t"}}}},` +
-		`"level-1":{"auth-key-chain":"area-key"},` +
-		`"level-2":{"auth-key-chain":"domain-key"}}}`
+		`"level-1":{"key-chain":"area-key"},` +
+		`"level-2":{"key-chain":"domain-key"}}}`
 
 	cfg, err := parseISISConfig(sec(data))
 	if err != nil {

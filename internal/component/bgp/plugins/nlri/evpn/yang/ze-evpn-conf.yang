@@ -70,16 +70,12 @@ module ze-evpn-conf {
                 ze:help "Gateway address";
             }
             leaf label {
-                type uint32 {
-                    range "0..1048575";
-                }
+                type zt:mpls-label;
                 description "Specify the label or virtual network identifier for this advertisement.";
                 ze:help "First forwarding label";
             }
             leaf label2 {
-                type uint32 {
-                    range "0..1048575";
-                }
+                type zt:mpls-label;
                 description "Supply the second label when a MAC/IP advertisement carries one.";
                 ze:help "Second forwarding label";
             }

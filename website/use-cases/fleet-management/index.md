@@ -42,7 +42,7 @@ bus {
 
 Save each device's full configuration on the hub as `client-<name>.conf` (for example `client-edge-01.conf`). Keep the `client edge-01` block inside the pushed config so the device stays bound to the hub after applying updates:
 
-```text
+```ze
 bus {
     hub {
         server local {
@@ -51,15 +51,11 @@ bus {
             secret "local-secret-of-at-least-32-characters";
         }
         client edge-01 {
-            host 10.0.0.1;
+            address 10.0.0.1;
             port 1791;
             secret "edge-01-secret-of-at-least-32-chars";
         }
     }
-}
-
-bgp {
-    ...
 }
 ```
 

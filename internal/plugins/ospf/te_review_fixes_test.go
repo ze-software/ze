@@ -20,8 +20,8 @@ func TestTEMultiAreaRouterAddress(t *testing.T) {
 	const cfg = `{"ospf":{"router-id":"1.1.1.1","router-address":"9.9.9.9","opaque":true,
 	  "areas":{"area":{"0":{"area-id":"0"},"1":{"area-id":"0.0.0.1"}}},
 	  "interfaces":{"interface":{
-	    "eth0":{"name":"eth0","area":"0","network-type":"point-to-point","traffic-engineering":{"enable":true}},
-	    "eth1":{"name":"eth1","area":"0.0.0.1","network-type":"point-to-point","traffic-engineering":{"enable":true}}}}}}`
+	    "eth0":{"name":"eth0","area":"0","network-type":"point-to-point","traffic-engineering":{"enabled":true}},
+	    "eth1":{"name":"eth1","area":"0.0.0.1","network-type":"point-to-point","traffic-engineering":{"enabled":true}}}}}}`
 	eng := teEngineWithTopology(t, cfg, []ospflsdb.InterfaceInfo{
 		p2pTopo("eth0", [4]byte{10, 0, 0, 1}, types.RouterID{2, 2, 2, 2}, "10.0.0.2"),
 		p2pTopo("eth1", [4]byte{10, 0, 1, 1}, types.RouterID{3, 3, 3, 3}, "10.0.1.3"),
