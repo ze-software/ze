@@ -171,12 +171,12 @@ Website sources live in `website/`; the publishable artifact is generated into
    Never take headline percentages from `./le rfc tree`, `ai/RFC-REQUIREMENTS.md`,
    or `./le weekly report`.
 
-   - When preparing a full publication, run `./le site rfc-data` and
-     `./le site facts update` before `./le site build` so the recording is
+   - When preparing a full publication, run `./le site facts update`
+     before `./le site build` so the recording is
      fresh even if it is slightly under seven days old.
    - On a draft-only request, do not mutate published pages under `../gh-pages`.
-     Refresh the recorded data files if authorized (`./le site rfc-data` and
-     `./le site facts update`), or read the existing
+     Refresh the recorded data files if authorized
+     (`./le site facts update`), or read the existing
      `../gh-pages/data/site-facts.json` and note its date prominently with the
      draft so Thomas knows it will be refreshed on publication.
 
@@ -305,7 +305,6 @@ matches the update (regardless of each recording's age):
 ```sh
 ./le site facts update
 ./le site history update
-./le site rfc-data
 ./le site build
 ./le site check
 ```
@@ -332,7 +331,7 @@ Report grounded facts concisely:
 - Milestones review result (added titles and linked dates, or why none
   qualified) and generated card/mirror verification;
 - results of `./le site facts update`, `./le site history update`,
-  `./le site rfc-data`, `./le site build`, and `./le site check`.
+  `./le site build`, and `./le site check`.
 
 ## Done when
 
