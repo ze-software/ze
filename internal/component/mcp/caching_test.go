@@ -427,7 +427,7 @@ func TestCacheHintsLiveStateVsEmbedded(t *testing.T) {
 	}{
 		{
 			name:   "ze live-state read",
-			req:    &request{Method: methodResourcesRead, Params: json.RawMessage(`{"uri":"ze://triage"}`)},
+			req:    &request{Method: methodResourcesRead, Params: json.RawMessage(`{"uri":"ze://diagnostics"}`)},
 			wantMs: ttlLiveStateMs,
 		},
 		{
@@ -476,7 +476,7 @@ func TestCacheHintsLiveStateVsEmbedded(t *testing.T) {
 			JSONRPC: "2.0",
 			Error:   &rpcError{Code: rpcInternalError, Message: "failed"},
 		}
-		stampCacheHints(&request{Method: methodResourcesRead, Params: json.RawMessage(`{"uri":"ze://triage"}`)}, resp)
+		stampCacheHints(&request{Method: methodResourcesRead, Params: json.RawMessage(`{"uri":"ze://diagnostics"}`)}, resp)
 		if resp.Result != nil {
 			t.Errorf("error response unexpectedly gained result: %v", resp.Result)
 		}

@@ -1,8 +1,8 @@
-# Question: Does a live ze daemon dispatch `show system triage` end-to-end through
-# the YANG command registry and plugin dispatcher, returning all 10 bounded triage
+# Question: Does a live ze daemon dispatch `show system diagnostics` end-to-end through
+# the YANG command registry and plugin dispatcher, returning all 10 bounded diagnostics
 # sections (version, health, doctor, errors, warnings, crashes, plugins, reload,
 # recent-logs, runtime)?
-# Why a unit test cannot decide it: Unit tests call handleShowSystemTriage directly
+# Why a unit test cannot decide it: Unit tests call handleShowSystemDiagnostics directly
 # without a running daemon, external plugin transport, or live nested `show doctor`
 # dispatch; only a live daemon proves YANG routing, wire JSON framing, and nested
 # doctor execution without deadlocking the calling plugin.
@@ -18,9 +18,9 @@ EOF_PEER
 
 stdin=ze-bgp:terminator=EOF_CONF
 bus {
-	endpoint system-triage-show-test {
+	endpoint system-diagnostics-show-test {
 		external {
-			run "le test fixture plugin/system-triage-show";
+			run "le test fixture plugin/system-diagnostics-show";
 		}
 		encoding json;
 	}

@@ -43,7 +43,7 @@ func handleShowAudit(_ *pluginserver.CommandContext, validated command.Validated
 		}
 		entries = fn(filter)
 	}
-	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{triageKeyEntries: entries, keyCount: len(entries)}}, nil
+	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{diagnosticsKeyEntries: entries, keyCount: len(entries)}}, nil
 }
 
 func parseAuditPipeFilter(validated command.ValidatedArgs) (zeaudit.Filter, *plugin.Response) {

@@ -13,7 +13,7 @@
 // snapshot when flight recording is enabled; it records any attached offending
 // wire frame in internal/core/badpacket; it writes a crash record through
 // crashlog; and it raises a bounded error event on internal/core/report under
-// doctor-internal-defect so show errors, show doctor and show system triage
+// doctor-internal-defect so show errors, show doctor and show system diagnostics
 // surface the defect. It then hands control to the caller's end function,
 // which tears the unit down through its existing path. The guard starts no
 // goroutine and restarts nothing: the component's own backoff does.

@@ -99,14 +99,14 @@ different timezone than you are.";
                 ze:help "Show the daemon's current wall-clock time and timezone.";
             }
 
-            container triage {
+            container diagnostics {
                 config false;
-                ze:command "ze-cmd:show-system-triage";
+                ze:command "ze-cmd:show-system-diagnostics";
                 description "Returns a single bounded JSON snapshot combining build identity, component
 health, daemon doctor findings, recent errors, active warnings, crash records,
 unhealthy plugins, reload status, recent warning/error logs, and runtime vitals.
 Start here when investigating a runtime bug.";
-                ze:help "Show a single-call live runtime triage snapshot of the daemon.";
+                ze:help "Show daemon health, recent errors, crashes, and runtime statistics.";
             }
 
             container subsystem {

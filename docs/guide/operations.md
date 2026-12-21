@@ -995,11 +995,11 @@ They leave Ze running.
 
 ```bash
 ze version
-ze cli -c "show system triage"
+ze cli -c "show system diagnostics"
 ```
 <!-- source: cmd/ze/ze_core_dispatch.go -- dispatchVersionRoot -->
 <!-- source: internal/component/cli/client/main.go -- runBGP -->
-<!-- source: internal/component/cmd/show/triage.go -- handleShowSystemTriage -->
+<!-- source: internal/component/cmd/show/diagnostics.go -- handleShowSystemDiagnostics -->
 
 For BGP problems, add `ze cli -c "show bgp peer"`. If you need goroutine
 stacks from a running daemon, use

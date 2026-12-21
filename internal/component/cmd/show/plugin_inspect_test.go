@@ -200,7 +200,7 @@ func TestShowSystemGoroutinesPluginPipe(t *testing.T) {
 		assert.Equal(t, "my-ddos", data[keyPlugin])
 		assert.Equal(t, "external", data[keyProcessMode])
 		assert.Equal(t, 9123, data[keyPID])
-		assert.Equal(t, true, data[triageKeyTruncated])
+		assert.Equal(t, true, data[diagnosticsKeyTruncated])
 	})
 
 	t.Run("blocked", func(t *testing.T) {
@@ -375,7 +375,7 @@ func TestShowSystemProfilePluginPipe(t *testing.T) {
 		require.Equal(t, plugin.StatusDone, resp.Status)
 		data, ok := resp.Data.(plugin.Map)
 		require.True(t, ok)
-		assert.Equal(t, true, data[triageKeyTruncated])
+		assert.Equal(t, true, data[diagnosticsKeyTruncated])
 	})
 
 	t.Run("fallback", func(t *testing.T) {

@@ -4510,6 +4510,7 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show system conntrack` | read-only | Show the kernel connection tracking table. |
 | `show system cpu` | read-only | Show CPU utilization context for the daemon. |
 | `show system date` | read-only | Show the daemon's current wall-clock time and timezone. |
+| `show system diagnostics` | read-only | Show daemon health, recent errors, crashes, and runtime statistics. |
 | `show system dns` | read-only | Learned DNS resolvers and each consumer's dns-source selection. |
 | `show system drift` | read-only | Check intended state against live dataplane state for drift. |
 | `show system file-descriptors` | read-only | Show how many file descriptors the daemon has open. |
@@ -4523,7 +4524,6 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show system sockets` | read-only | Show open TCP and UDP sockets on this box. |
 | `show system subsystem list` | read-only | List every registered subsystem and whether it is running. |
 | `show system trace` | read-only | Inspect flight-recorder status or fetch a trace snapshot. |
-| `show system triage` | read-only | Show a single-call live runtime triage snapshot of the daemon. |
 | `show system update` | read-only | Show firmware update status or package-manager ownership. |
 | `show system update history` | read-only | Show recent firmware update activity. |
 | `show system watchdog` | read-only | Show daemon liveness watchdog status, probes, and stall records. |
@@ -8997,6 +8997,20 @@ Column orders: `time`, `timezone`, `utc-offset-secs`, `unix`, `unix-nano`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
+### `show system diagnostics`
+
+Returns a single bounded JSON snapshot combining build identity, component
+health, daemon doctor findings, recent errors, active warnings, crash records,
+unhealthy plugins, reload status, recent warning/error logs, and runtime vitals.
+Start here when investigating a runtime bug.
+
+Mode: read-only | Wire: `ze-cmd:show-system-diagnostics`
+Usage: `show system diagnostics`
+Answer shape: `doc`
+Column orders: `version`, `health`, `doctor`, `errors`, `warnings`, `crashes`, `plugins`, `reload`, `recent-logs`, `runtime`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
 ### `show system dns`
 
 The answer lists every learned resolver record (its origin, interface,
@@ -9228,20 +9242,6 @@ Column orders: `enabled`, `min-age`, `max-bytes`, `snapshot-count`, `max-snapsho
 
 Command-specific:
 - `limit` `id` `<value>` -- Fetch one flight-recorder trace snapshot by ID
-
-### `show system triage`
-
-Returns a single bounded JSON snapshot combining build identity, component
-health, daemon doctor findings, recent errors, active warnings, crash records,
-unhealthy plugins, reload status, recent warning/error logs, and runtime vitals.
-Start here when investigating a runtime bug.
-
-Mode: read-only | Wire: `ze-cmd:show-system-triage`
-Usage: `show system triage`
-Answer shape: `doc`
-Column orders: `version`, `health`, `doctor`, `errors`, `warnings`, `crashes`, `plugins`, `reload`, `recent-logs`, `runtime`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show system update`
 

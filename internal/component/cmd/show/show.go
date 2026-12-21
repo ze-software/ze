@@ -91,8 +91,8 @@ func init() {
 			Handler:    handleShowSystemSubsystemList,
 		},
 		pluginserver.RPCRegistration{
-			WireMethod: "ze-cmd:show-system-triage",
-			Handler:    handleShowSystemTriage,
+			WireMethod: "ze-cmd:show-system-diagnostics",
+			Handler:    handleShowSystemDiagnostics,
 		},
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-cmd:show-system-trace",
@@ -166,7 +166,7 @@ func registerShowMetadata() {
 	command.RegisterShape([]string{"show uptime"}, command.ShapeDoc)
 	command.RegisterColumns([]string{"show uptime"}, command.ColumnOrder{"uptime", "start-time", "hardware"})
 	command.RegisterShape([]string{"show health"}, command.ShapeTab)
-	command.RegisterColumns([]string{"show health"}, command.ColumnOrder{limitKeyName, triageKeyStatus, "reason"})
+	command.RegisterColumns([]string{"show health"}, command.ColumnOrder{limitKeyName, diagnosticsKeyStatus, "reason"})
 
 	// Warnings, errors, audit.
 	command.RegisterShape([]string{cmdShowWarnings}, command.ShapeTab)
@@ -290,25 +290,25 @@ func registerShowMetadata() {
 	})
 	command.RegisterShape([]string{"show system subsystem list"}, command.ShapeTab)
 	command.RegisterColumns([]string{"show system subsystem list"}, command.ColumnOrder{
-		limitKeyName, "stage", triageKeyRunning, "command-count", keyProcessMode, keyPID,
+		limitKeyName, "stage", diagnosticsKeyRunning, "command-count", keyProcessMode, keyPID,
 	})
-	command.RegisterShape([]string{"show system triage"}, command.ShapeDoc)
-	command.RegisterColumns([]string{"show system triage"}, command.ColumnOrder{
-		keyVersion, "health", "doctor", triageKeyErrors, triageKeyWarnings, triageKeyCrashes, "plugins", "reload", "recent-logs", "runtime",
+	command.RegisterShape([]string{"show system diagnostics"}, command.ShapeDoc)
+	command.RegisterColumns([]string{"show system diagnostics"}, command.ColumnOrder{
+		keyVersion, "health", "doctor", diagnosticsKeyErrors, diagnosticsKeyWarnings, diagnosticsKeyCrashes, "plugins", "reload", "recent-logs", "runtime",
 	})
 	command.RegisterShape([]string{"show system watchdog"}, command.ShapeDoc)
 	command.RegisterColumns([]string{"show system watchdog"}, command.ColumnOrder{
-		triageKeyRunning, "ticks", keyStallCount, "interval-ms", "stall-threshold-ms", "last-tick-at", "probes", "hung-handlers", "recent-stalls",
+		diagnosticsKeyRunning, "ticks", keyStallCount, "interval-ms", "stall-threshold-ms", "last-tick-at", "probes", "hung-handlers", "recent-stalls",
 	})
 	command.RegisterShape([]string{cmdShowSystemDrift}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowSystemDrift}, command.ColumnOrder{
-		"subsystem", triageKeyStatus, "checked", "drifted", triageKeyTruncated, "findings", triageKeyError,
+		"subsystem", diagnosticsKeyStatus, "checked", "drifted", diagnosticsKeyTruncated, "findings", diagnosticsKeyError,
 	})
 	command.RegisterPipeFilters([]string{cmdShowSystemDrift}, subsystemLimitPipeFilter)
 
 	command.RegisterShape([]string{cmdShowSystemBadPackets}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowSystemBadPackets}, command.ColumnOrder{
-		"id", "captured-at", limitKeyProtocol, "peer", "message-type", "action", "reason", "length", triageKeyTruncated, "hex",
+		"id", "captured-at", limitKeyProtocol, "peer", "message-type", "action", "reason", "length", diagnosticsKeyTruncated, "hex",
 	})
 	command.RegisterAddressFields([]string{cmdShowSystemBadPackets}, "peer")
 	command.RegisterPipeFilters([]string{cmdShowSystemBadPackets},
@@ -328,7 +328,7 @@ func registerShowMetadata() {
 
 	command.RegisterShape([]string{cmdShowSystemFileDescriptors}, command.ShapeDoc)
 	command.RegisterColumns([]string{cmdShowSystemFileDescriptors}, command.ColumnOrder{
-		triageKeyTotal, "by-type", "soft-limit", "hard-limit", "fds",
+		diagnosticsKeyTotal, "by-type", "soft-limit", "hard-limit", "fds",
 	})
 	command.RegisterPipeFilters([]string{cmdShowSystemFileDescriptors},
 		command.PipeFilter{
@@ -752,7 +752,7 @@ func handleShowEventRecent(ctx *pluginserver.CommandContext, validated command.V
 		return plugin.OperatorErrorResponse(opererr.New(
 			msgEventRingUnavailable,
 			"the daemon event history ring has not been initialized",
-			"ze show system triage",
+			"ze show system diagnostics",
 		)), nil
 	}
 	if hasOp {
@@ -826,8 +826,8 @@ func handleShowHealth(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (
 	for i := range report.Components {
 		c := &report.Components[i]
 		m := map[string]any{
-			limitKeyName:    c.Name,
-			triageKeyStatus: string(c.Status),
+			limitKeyName:         c.Name,
+			diagnosticsKeyStatus: string(c.Status),
 		}
 		if c.Reason != "" {
 			m["reason"] = c.Reason
@@ -837,10 +837,10 @@ func handleShowHealth(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
-			triageKeyStatus: string(report.Status),
-			"components":    components,
-			keyCount:        len(components),
-			"checked-at":    report.CheckedAt,
+			diagnosticsKeyStatus: string(report.Status),
+			"components":         components,
+			keyCount:             len(components),
+			"checked-at":         report.CheckedAt,
 		},
 	}, nil
 }

@@ -324,16 +324,16 @@ func TestMimeType_Sniffing(t *testing.T) {
 	}
 }
 
-// TestResources_TriageOverHTTP verifies discovery, reading, and live-state
-// caching hints for the read-only ze://triage resource over Streamable HTTP.
+// TestResources_DiagnosticsOverHTTP verifies discovery, reading, and live-state
+// caching hints for the read-only ze://diagnostics resource over Streamable HTTP.
 //
-// VALIDATES: resources/list advertises ze://triage only when Dispatch is wired;
-// resources/read with Mcp-Name: ze://triage dispatches "show system triage",
+// VALIDATES: resources/list advertises ze://diagnostics only when Dispatch is wired;
+// resources/read with Mcp-Name: ze://diagnostics dispatches "show system diagnostics",
 // returns application/json text with ttlMs 5000 and cacheScope "private", while
 // ui:// assets retain ttlMs 3600000.
-// PREVENTS: advertising an unreadable triage resource without a dispatcher,
+// PREVENTS: advertising an unreadable diagnostics resource without a dispatcher,
 // dropping live-state TTL separation, or breaking Mcp-Name validation on ze://.
-func TestResources_TriageOverHTTP(t *testing.T) {
+func TestResources_DiagnosticsOverHTTP(t *testing.T) {
 	t.Run("omitted when Dispatch is nil", func(t *testing.T) {
 		srv, err := NewStreamable(StreamableConfig{})
 		if err != nil {
@@ -352,12 +352,12 @@ func TestResources_TriageOverHTTP(t *testing.T) {
 		resources, _ := resultOf(t, parsed)["resources"].([]any)
 		for _, item := range resources {
 			entry, _ := item.(map[string]any)
-			if entry[schemaFormatURI] == triageResourceURI {
-				t.Fatalf("resources/list unexpectedly advertised %s when Dispatch is nil", triageResourceURI)
+			if entry[schemaFormatURI] == diagnosticsResourceURI {
+				t.Fatalf("resources/list unexpectedly advertised %s when Dispatch is nil", diagnosticsResourceURI)
 			}
 		}
 
-		status, parsed = postMCP(t, hs, methodResourcesRead, capsNone, `{"uri":"ze://triage"}`)
+		status, parsed = postMCP(t, hs, methodResourcesRead, capsNone, `{"uri":"ze://diagnostics"}`)
 		if status != http.StatusOK {
 			t.Fatalf("resources/read status = %d, want 200 (body %v)", status, parsed)
 		}
@@ -397,34 +397,34 @@ func TestResources_TriageOverHTTP(t *testing.T) {
 			t.Fatalf("resources/list %s = %v, want %d", resultKeyTTLMs, listRes[resultKeyTTLMs], ttlEmbeddedAssetMs)
 		}
 		resources, _ := listRes["resources"].([]any)
-		var foundTriage map[string]any
+		var foundDiagnostics map[string]any
 		for _, item := range resources {
 			entry, _ := item.(map[string]any)
-			if entry[schemaFormatURI] == triageResourceURI {
-				foundTriage = entry
+			if entry[schemaFormatURI] == diagnosticsResourceURI {
+				foundDiagnostics = entry
 				break
 			}
 		}
-		if foundTriage == nil {
-			t.Fatalf("resources/list missing %s", triageResourceURI)
+		if foundDiagnostics == nil {
+			t.Fatalf("resources/list missing %s", diagnosticsResourceURI)
 		}
-		if foundTriage[toolKeyName] != "triage" {
-			t.Errorf("name = %v, want triage", foundTriage[toolKeyName])
+		if foundDiagnostics[toolKeyName] != "diagnostics" {
+			t.Errorf("name = %v, want diagnostics", foundDiagnostics[toolKeyName])
 		}
-		if foundTriage[resourceKeyMIMEType] != mediaTypeJSON {
-			t.Errorf("mimeType = %v, want %q", foundTriage[resourceKeyMIMEType], mediaTypeJSON)
+		if foundDiagnostics[resourceKeyMIMEType] != mediaTypeJSON {
+			t.Errorf("mimeType = %v, want %q", foundDiagnostics[resourceKeyMIMEType], mediaTypeJSON)
 		}
-		if desc, _ := foundTriage[schemaKeyDescription].(string); desc == "" {
+		if desc, _ := foundDiagnostics[schemaKeyDescription].(string); desc == "" {
 			t.Error("description is empty")
 		}
 
-		// Explicitly send Mcp-Name: ze://triage over the wire to prove header
+		// Explicitly send Mcp-Name: ze://diagnostics over the wire to prove header
 		// cross-checking accepts ze:// URIs verbatim.
-		body, _ := buildMCPBody(t, 1, methodResourcesRead, capsNone, `{"uri":"ze://triage"}`)
+		body, _ := buildMCPBody(t, 1, methodResourcesRead, capsNone, `{"uri":"ze://diagnostics"}`)
 		status, parsed = postRaw(t, hs, body, map[string]string{
 			headerProtocolVersion: ProtocolVersion,
 			headerMethod:          methodResourcesRead,
-			headerName:            triageResourceURI,
+			headerName:            diagnosticsResourceURI,
 		})
 		if status != http.StatusOK {
 			t.Fatalf("resources/read status = %d, want 200 (body %v)", status, parsed)
@@ -435,8 +435,8 @@ func TestResources_TriageOverHTTP(t *testing.T) {
 		mu.Lock()
 		gotCmd := dispatchedCmd
 		mu.Unlock()
-		if gotCmd != triageCommandLine {
-			t.Fatalf("dispatched command = %q, want %q", gotCmd, triageCommandLine)
+		if want := "show system diagnostics"; gotCmd != want {
+			t.Fatalf("dispatched command = %q, want %q", gotCmd, want)
 		}
 		res := resultOf(t, parsed)
 		if res[resultTypeKey] != resultTypeComplete {
@@ -453,8 +453,8 @@ func TestResources_TriageOverHTTP(t *testing.T) {
 			t.Fatalf("contents len = %d, want 1", len(contents))
 		}
 		first, _ := contents[0].(map[string]any)
-		if first[schemaFormatURI] != triageResourceURI {
-			t.Errorf("content uri = %v, want %q", first[schemaFormatURI], triageResourceURI)
+		if first[schemaFormatURI] != diagnosticsResourceURI {
+			t.Errorf("content uri = %v, want %q", first[schemaFormatURI], diagnosticsResourceURI)
 		}
 		if first[resourceKeyMIMEType] != mediaTypeJSON {
 			t.Errorf("content mimeType = %v, want %q", first[resourceKeyMIMEType], mediaTypeJSON)
@@ -462,10 +462,10 @@ func TestResources_TriageOverHTTP(t *testing.T) {
 		text, _ := first[contentTypeText].(string)
 		var snapshot map[string]any
 		if err := json.Unmarshal([]byte(text), &snapshot); err != nil {
-			t.Fatalf("triage text is not valid JSON: %v (text=%q)", err, text)
+			t.Fatalf("diagnostics text is not valid JSON: %v (text=%q)", err, text)
 		}
 		if snapshot["status"] != "healthy" {
-			t.Errorf("triage status = %v, want healthy", snapshot["status"])
+			t.Errorf("diagnostics status = %v, want healthy", snapshot["status"])
 		}
 
 		// Embedded ui:// resource on the same server still gets 1h TTL.
@@ -485,12 +485,12 @@ func TestResources_TriageOverHTTP(t *testing.T) {
 	t.Run("dispatch error returns internal error with no cache hints", func(t *testing.T) {
 		hs, cleanup := newTestStreamable(t, StreamableConfig{
 			Dispatch: func(_ context.Context, _ plugin.CallerIdentity, _ string) (*plugin.Response, error) {
-				return nil, errors.New("triage collector failed")
+				return nil, errors.New("diagnostics collector failed")
 			},
 		})
 		defer cleanup()
 
-		status, parsed := postMCP(t, hs, methodResourcesRead, capsNone, `{"uri":"ze://triage"}`)
+		status, parsed := postMCP(t, hs, methodResourcesRead, capsNone, `{"uri":"ze://diagnostics"}`)
 		if status != http.StatusOK {
 			t.Fatalf("status = %d, want 200 (body %v)", status, parsed)
 		}
@@ -504,15 +504,15 @@ func TestResources_TriageOverHTTP(t *testing.T) {
 	})
 }
 
-// TestResources_TriageScopeDenied verifies that reading ze://triage enforces
+// TestResources_DiagnosticsScopeDenied verifies that reading ze://diagnostics enforces
 // caller command scopes before invoking the dispatcher.
 //
 // VALIDATES: a BearerList identity lacking mcp.read receives HTTP 403
 // insufficient_scope without invoking Dispatch, while a read-scoped identity
 // succeeds with its authenticated username forwarded to Dispatch.
-// PREVENTS: unauthorized principals reading live daemon triage state through
+// PREVENTS: unauthorized principals reading live daemon diagnostics through
 // the ungated ui:// resources/read path.
-func TestResources_TriageScopeDenied(t *testing.T) {
+func TestResources_DiagnosticsScopeDenied(t *testing.T) {
 	var mu sync.Mutex
 	var calls atomic.Int32
 	var lastCaller plugin.CallerIdentity
@@ -524,7 +524,7 @@ func TestResources_TriageScopeDenied(t *testing.T) {
 		},
 		Commands: func() ([]CommandInfo, error) {
 			return []CommandInfo{
-				{Name: triageCommandLine, ReadOnly: true},
+				{Name: diagnosticsCommandLine, ReadOnly: true},
 			}, nil
 		},
 		Dispatch: func(_ context.Context, caller plugin.CallerIdentity, _ string) (*plugin.Response, error) {
@@ -537,7 +537,7 @@ func TestResources_TriageScopeDenied(t *testing.T) {
 	})
 	defer cleanup()
 
-	body, params := buildMCPBody(t, 1, methodResourcesRead, capsNone, `{"uri":"ze://triage"}`)
+	body, params := buildMCPBody(t, 1, methodResourcesRead, capsNone, `{"uri":"ze://diagnostics"}`)
 	headers := mcpHeaders(methodResourcesRead, params)
 	headers["Authorization"] = "Bearer writer-token"
 
@@ -566,7 +566,7 @@ func TestResources_TriageScopeDenied(t *testing.T) {
 		t.Fatalf("dispatcher called %d times on scope denial, want 0", calls.Load())
 	}
 
-	status, parsed := postMCPAuth(t, hs, "reader-token", methodResourcesRead, capsNone, `{"uri":"ze://triage"}`)
+	status, parsed := postMCPAuth(t, hs, "reader-token", methodResourcesRead, capsNone, `{"uri":"ze://diagnostics"}`)
 	if status != http.StatusOK {
 		t.Fatalf("reader status = %d, want 200 (body %v)", status, parsed)
 	}

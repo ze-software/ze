@@ -337,14 +337,14 @@ func TestShowSystemReloadHistoryAndStatus(t *testing.T) {
 	assert.Equal(t, "op-rel-3", statusData["last-operation-id"])
 }
 
-// TestShowSystemWatchdogAndTriageSummary verifies show system watchdog's JSON
-// contract and show system triage's runtime watchdog/hung-handler summary keys.
+// TestShowSystemWatchdogAndDiagnosticsSummary verifies show system watchdog's JSON
+// contract and the watchdog and hung-handler counts in show system diagnostics.
 //
 // VALIDATES: AC-6 -- show system watchdog emits kebab-case status, probes,
-// hung-handlers, and recent-stalls as non-nil JSON arrays, and show system
-// triage surfaces watchdog-running, stall-count, and hung-handler-count.
-// PREVENTS: null JSON arrays or missing triage summary fields.
-func TestShowSystemWatchdogAndTriageSummary(t *testing.T) {
+// hung-handlers, and recent-stalls as non-nil JSON arrays.
+// The show system diagnostics command reports watchdog-running, stall-count, and hung-handler-count.
+// PREVENTS: null JSON arrays or missing diagnostics summary fields.
+func TestShowSystemWatchdogAndDiagnosticsSummary(t *testing.T) {
 	srv, err := pluginserver.NewServer(nil, nil)
 	require.NoError(t, err)
 	ctx := &pluginserver.CommandContext{Server: srv}
@@ -379,25 +379,25 @@ func TestShowSystemWatchdogAndTriageSummary(t *testing.T) {
 	assert.True(t, stallsIsSlice, "recent-stalls must serialize as JSON array")
 
 	srv.MarkReloadProcessedWithRecord(pluginserver.ReloadRecord{
-		OpID:    "op-triage-7",
+		OpID:    "op-diagnostics-7",
 		Trigger: "commit",
 		Outcome: pluginserver.ReloadOutcomeApplied,
 	})
 
-	triageResp, err := handleShowSystemTriage(ctx, commandtest.Args())
+	diagnosticsResp, err := handleShowSystemDiagnostics(ctx, commandtest.Args())
 	require.NoError(t, err)
-	require.Equal(t, plugin.StatusDone, triageResp.Status)
-	triageData, ok := triageResp.Data.(plugin.Map)
+	require.Equal(t, plugin.StatusDone, diagnosticsResp.Status)
+	diagnosticsData, ok := diagnosticsResp.Data.(plugin.Map)
 	require.True(t, ok)
-	reloadSec := requireTriageMap(t, triageData, "reload")
-	assert.Equal(t, "op-triage-7", reloadSec["last-operation-id"])
-	runtimeSec := requireTriageMap(t, triageData, "runtime")
+	reloadSec := requireDiagnosticsMap(t, diagnosticsData, "reload")
+	assert.Equal(t, "op-diagnostics-7", reloadSec["last-operation-id"])
+	runtimeSec := requireDiagnosticsMap(t, diagnosticsData, "runtime")
 	_, hasWatchdogRunning := runtimeSec["watchdog-running"].(bool)
 	_, hasStallCount := runtimeSec["stall-count"].(uint64)
 	_, hasHungCount := runtimeSec["hung-handler-count"].(int)
-	assert.True(t, hasWatchdogRunning, "triage runtime missing bool watchdog-running")
-	assert.True(t, hasStallCount, "triage runtime missing uint64 stall-count")
-	assert.True(t, hasHungCount, "triage runtime missing int hung-handler-count")
+	assert.True(t, hasWatchdogRunning, "diagnostics runtime missing bool watchdog-running")
+	assert.True(t, hasStallCount, "diagnostics runtime missing uint64 stall-count")
+	assert.True(t, hasHungCount, "diagnostics runtime missing int hung-handler-count")
 }
 
 // TestProfileHandlerTimeout verifies show system profile declares an explicit
@@ -489,7 +489,7 @@ func TestDiagnosticsSurviveHeldTxLock(t *testing.T) {
 		handler func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
 		args    command.ValidatedArgs
 	}{
-		{name: "show system triage", handler: handleShowSystemTriage, args: commandtest.Args()},
+		{name: "show system diagnostics", handler: handleShowSystemDiagnostics, args: commandtest.Args()},
 		{name: "show system goroutines", handler: handleShowSystemGoroutines, args: commandtest.Args()},
 		{name: "show system profile", handler: handleShowSystemProfile, args: commandtest.Args("type", "heap")},
 		{name: "show system trace", handler: handleShowSystemTrace, args: commandtest.Args()},

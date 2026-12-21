@@ -128,9 +128,9 @@ const cacheScopePrivate = "private"
 // exists to prevent.
 const (
 	// ttlLiveStateMs is the freshness of a read-only ze:// state resource
-	// (such as ze://triage) answered from live daemon state. Five seconds
+	// (such as ze://diagnostics) answered from live daemon state. Five seconds
 	// prevents tight poll loops inside one diagnostic turn from re-running
-	// triage on every tool call while bounding staleness during an active
+	// diagnostics on every tool call while bounding staleness during an active
 	// incident.
 	ttlLiveStateMs = 5000
 

@@ -154,14 +154,14 @@ func assertProfileSummaryShape(t *testing.T, summary map[string]any, wantType st
 	sampleUnit, ok := summary["sample-unit"].(string)
 	require.True(t, ok, "sample-unit is %T, want string", summary["sample-unit"])
 	assert.NotEmpty(t, sampleUnit)
-	_, hasTotal := summary[triageKeyTotal]
+	_, hasTotal := summary[diagnosticsKeyTotal]
 	assert.True(t, hasTotal, "missing total field")
 	top, ok := summary["top-functions"].([]map[string]any)
 	require.True(t, ok, "top-functions is %T, want []map[string]any", summary["top-functions"])
 	assert.NotNil(t, top)
 	assert.LessOrEqual(t, len(top), maxProfileSummaryEntries)
-	_, ok = summary[triageKeyTruncated].(bool)
-	assert.True(t, ok, "truncated is %T, want bool", summary[triageKeyTruncated])
+	_, ok = summary[diagnosticsKeyTruncated].(bool)
+	assert.True(t, ok, "truncated is %T, want bool", summary[diagnosticsKeyTruncated])
 
 	var prevCum, prevFlat int64
 	for i, row := range top {
@@ -295,8 +295,8 @@ func TestProfileSummaryBoundaryAndUnpackedVarints(t *testing.T) {
 			require.True(t, ok)
 			assert.Len(t, top, tc.wantCount)
 			assert.Equal(t, tc.wantCount, summary[keyCount])
-			assert.Equal(t, tc.wantTotalCount, summary[triageKeyTotalCount])
-			assert.Equal(t, tc.wantTruncated, summary[triageKeyTruncated])
+			assert.Equal(t, tc.wantTotalCount, summary[diagnosticsKeyTotalCount])
+			assert.Equal(t, tc.wantTruncated, summary[diagnosticsKeyTruncated])
 			if tc.funcCount > 0 {
 				wantTopName := "pkg.fn" + strconv.Itoa(tc.funcCount)
 				assert.Equal(t, wantTopName, top[0]["function"])

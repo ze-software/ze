@@ -47,7 +47,7 @@ func TestAnalyzeReadabilitySimpleVsDense(t *testing.T) {
 		"The router starts fast ([docs](https://example.com/a)). It keeps every peer up. You read one clean screen.",
 		"",
 		"```sh",
-		"ze cli -c \"show system triage | json\" --very-long-flag-that-is-not-prose",
+		"ze cli -c \"show system diagnostics | json\" --very-long-flag-that-is-not-prose",
 		"```",
 	}, "\n")
 

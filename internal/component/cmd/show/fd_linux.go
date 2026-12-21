@@ -57,10 +57,10 @@ func handleShowSystemFD(_ *pluginserver.CommandContext, validated command.Valida
 	softLimit, hardLimit := readFDLimits()
 
 	result := map[string]any{
-		triageKeyTotal: len(fds),
-		"by-type":      counts,
-		"soft-limit":   softLimit,
-		"hard-limit":   hardLimit,
+		diagnosticsKeyTotal: len(fds),
+		"by-type":           counts,
+		"soft-limit":        softLimit,
+		"hard-limit":        hardLimit,
 	}
 
 	if perDescriptor {

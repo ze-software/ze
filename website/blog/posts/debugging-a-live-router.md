@@ -10,7 +10,7 @@ deck: Three short commands for a tired engineer, and structured drill-down tools
 
 image: assets/blog/debugging-a-live-router.svg
 image-dark: assets/blog/debugging-a-live-router-dark.svg
-image-alt: Three-stage live debugging flow showing three human entry commands (show system triage, show doctor, request support archive), a read-only AI elimination pass over CLI or MCP, and deterministic diagnosis or redacted support archiving without guessing on missing data.
+image-alt: Three-stage live debugging flow showing three human entry commands (show system diagnostics, show doctor, request support archive), a read-only AI elimination pass over CLI or MCP, and deterministic diagnosis or redacted support archiving without guessing on missing data.
 
 ---
 
@@ -25,20 +25,20 @@ Once you have debugged a router that stays up and tells you what broke, going ba
 Nobody wants to memorise fifteen debugging commands during an outage. On Ze, you only need to know three.
 
 ```sh
-show system triage
+show system diagnostics
 show doctor
 request support archive
 ```
 
-`show system triage` prints one summary of what is wrong right now: health, errors, crashes, unhealthy plugins, recent reloads, watchdog alerts and bad packets. Every finding includes a `fix` line naming the next command to run. `show doctor` checks configuration, runtime health and kernel drift, then prints clear next steps. `request support archive` is Ze's structured equivalent of `show tech-support`, gathering host details, configuration, logs and live runtime state into one archive with no flags needed.
+`show system diagnostics` prints one summary of what is wrong right now: health, errors, crashes, unhealthy plugins, recent reloads, watchdog alerts and bad packets. Every finding includes a `fix` line naming the next command to run. `show doctor` checks configuration, runtime health and kernel drift, then prints clear next steps. `request support archive` is Ze's structured equivalent of `show tech-support`, gathering host details, configuration, logs and live runtime state into one archive with no flags needed.
 
 Behind those three commands sit deeper tools for crash traces, bad wire packets, plugin goroutines, reload timelines, kernel drift and firewall decisions. You never have to memorise them. Tab completion and `fix` hints lead you there if you dig in by hand, and an AI assistant uses them automatically on your behalf.
 
-The `ze create agent skill` command installs a short entry guide (called a skill in tools such as Claude Code or Codex) that points the assistant at `ze show skill ze` and `ze show skill ze-diagnostics`. When an assistant connects over the Model Context Protocol (MCP), Ze steers it straight to the same two places: read `ze://triage` (the live MCP resource for `show system triage`) and load `show skill ze-diagnostics`. Every CLI command below prints readable text in a terminal and returns the same data as JSON when you add `| json` or call it over MCP.
+The `ze create agent skill` command installs a short entry guide (called a skill in tools such as Claude Code or Codex) that points the assistant at `ze cli -c 'show skill | limit name ze'` and `ze cli -c 'show skill | limit name ze-diagnostics'`. When an assistant connects over the Model Context Protocol (MCP), Ze tells it to read `ze://diagnostics` and run `show skill | limit name ze-diagnostics`. The resource returns the same snapshot as `show system diagnostics`. Every CLI command below prints readable text in a terminal and returns the same data as JSON when you add `| json` or call it over MCP.
 
-## Starting with one triage screen
+## Start with a diagnostic snapshot
 
-Say a peer (`198.51.100.7`) keeps bouncing, or an alert fires after a change. Instead of opening six terminals, you or your AI assistant start with `show system triage` (abridged JSON below).
+Say a peer (`198.51.100.7`) keeps bouncing, or an alert fires after a change. Instead of opening six terminals, you or your AI assistant start with `show system diagnostics` (abridged JSON below).
 
 ```json
 {
@@ -174,7 +174,7 @@ When you cannot spot the cause, the default move is to dump everything the route
 
 What you wanted in that moment was a senior colleague with experience sitting beside you. Someone to narrow the problem down by dichotomy, halving the search space step by step until you find the cause. First rule out config versus kernel, then the core daemon versus one plugin, then a missing table versus a shadowed rule.
 
-Ze's diagnostic commands and built-in `ze-diagnostics` skill let an AI assistant run that read-only elimination pass. It starts from `show system triage`, rules out healthy subsystems and drills down only along the branch that failed. When the cause is a silly misconfiguration, `show firewall trace`, `show rib bgp | best | reason`, `show policy test` or `show config validation` with `ze config fix --plan` points straight at the shadowed rule, inverted prefix or bad config line. The deterministic commands prove what went wrong, and you review and apply the fix in minutes with no TAC ticket opened.
+Ze's diagnostic commands and built-in `ze-diagnostics` skill let an AI assistant run that read-only elimination pass. It starts from `show system diagnostics`, rules out healthy subsystems and drills down only along the branch that failed. When the cause is a silly misconfiguration, `show firewall trace`, `show rib bgp | best | reason`, `show policy test` or `show config validation` with `ze config fix --plan` points straight at the shadowed rule, inverted prefix or bad config line. The deterministic commands prove what went wrong, and you review and apply the fix in minutes with no TAC ticket opened.
 
 Sometimes that elimination shows a real bug in Ze or a failure nobody recognises. In that case, the router keeps enough evidence so you can restore service first and help us fix the bug afterwards. Once service is stable, `request support archive` ([`internal/core/supportreg`](https://github.com/ze-software/ze/blob/main/internal/core/supportreg/registry.go)) packages everything we need in one command with no arguments.
 

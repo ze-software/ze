@@ -1,6 +1,6 @@
 // Design: docs/architecture/diagnostics/production-diagnostics.md -- show system watchdog handler
 // Related: show.go -- ze-cmd:show-system-watchdog registration
-// Related: triage.go -- watchdog summary counts in show system triage
+// Related: diagnostics.go -- watchdog summary counts in show system diagnostics
 
 package show
 
@@ -37,14 +37,14 @@ func handleShowSystemWatchdog(ctx *pluginserver.CommandContext, _ command.Valida
 	}
 
 	data := plugin.Map{
-		triageKeyRunning:     st.Running,
-		"interval-ms":        st.IntervalMS,
-		"stall-threshold-ms": st.StallThresholdMS,
-		"ticks":              st.Ticks,
-		keyStallCount:        st.StallCount,
-		"probes":             probes,
-		"hung-handlers":      hung,
-		"recent-stalls":      stalls,
+		diagnosticsKeyRunning: st.Running,
+		"interval-ms":         st.IntervalMS,
+		"stall-threshold-ms":  st.StallThresholdMS,
+		"ticks":               st.Ticks,
+		keyStallCount:         st.StallCount,
+		"probes":              probes,
+		"hung-handlers":       hung,
+		"recent-stalls":       stalls,
 	}
 	if !st.LastTickAt.IsZero() {
 		data["last-tick-at"] = st.LastTickAt.UTC().Format(time.RFC3339)

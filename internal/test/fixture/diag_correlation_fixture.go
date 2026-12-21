@@ -48,7 +48,7 @@ func (w *diagWatchdog) healthy(name string) bool {
 	return false
 }
 
-type diagTriage struct {
+type diagSnapshot struct {
 	Runtime struct {
 		WatchdogRunning  bool `json:"watchdog-running"`
 		StallCount       *int `json:"stall-count"`
@@ -129,7 +129,7 @@ func awaitLiveJSON[T any](ctx context.Context, command, what string, settled fun
 	return answer, value, nil
 }
 
-// diagCheckWatchdog checks the liveness watchdog and the triage summary of it,
+// diagCheckWatchdog checks the liveness watchdog and the diagnostics summary of it,
 // and answers the ticks it had counted.
 func diagCheckWatchdog(ctx context.Context) (uint64, error) {
 	answer, watchdog, err := awaitLiveJSON(ctx, "show system watchdog", "a running watchdog that has ticked",
@@ -144,15 +144,15 @@ func diagCheckWatchdog(ctx context.Context) (uint64, error) {
 	); err != nil {
 		return 0, err
 	}
-	var triage diagTriage
-	answer, err = askLiveJSON(ctx, "show system triage", &triage)
+	var snapshot diagSnapshot
+	answer, err = askLiveJSON(ctx, "show system diagnostics", &snapshot)
 	if err != nil {
 		return 0, err
 	}
 	if err := answer.require(
-		liveClaim{"runtime watchdog-running is true", triage.Runtime.WatchdogRunning},
-		liveClaim{"runtime stall-count is 0", isValue(triage.Runtime.StallCount, 0)},
-		liveClaim{"runtime hung-handler-count is 0", isValue(triage.Runtime.HungHandlerCount, 0)},
+		liveClaim{"runtime watchdog-running is true", snapshot.Runtime.WatchdogRunning},
+		liveClaim{"runtime stall-count is 0", isValue(snapshot.Runtime.StallCount, 0)},
+		liveClaim{"runtime hung-handler-count is 0", isValue(snapshot.Runtime.HungHandlerCount, 0)},
 	); err != nil {
 		return 0, err
 	}

@@ -107,7 +107,7 @@ func TestHTTPHeaderHidden(t *testing.T) {
 //
 // VALIDATES: AC-4 -- BuildIdentity() exposes release, build-date, go, os, arch,
 // and optional image manifest fields as a structured Identity value.
-// PREVENTS: show system triage falling back to parsing multi-line version text
+// PREVENTS: show system diagnostics falling back to parsing multi-line version text
 // or omitting stamped build and appliance provenance.
 func TestBuildIdentityFields(t *testing.T) {
 	prevRelease, prevDate := Release(), BuildDate()

@@ -1,6 +1,6 @@
-// Design: docs/architecture/diagnostics/production-diagnostics.md -- single-call live runtime triage snapshot
+// Design: docs/architecture/diagnostics/production-diagnostics.md -- live daemon health and runtime snapshot
 // Related: system.go -- querySystemMap and sibling show system handlers
-// Related: show.go -- ze-cmd:show-system-triage registration and shared response keys
+// Related: show.go -- ze-cmd:show-system-diagnostics registration and shared response keys
 
 package show
 
@@ -23,56 +23,56 @@ import (
 	"github.com/ze-software/ze/internal/core/watchdog"
 )
 
-// Stated bounds for each list section in a single triage snapshot.
+// Stated bounds for each list section in a diagnostic snapshot.
 const (
-	triageMaxErrors   = 32
-	triageMaxWarnings = 64
-	triageMaxCrashes  = 16
-	triageMaxLogs     = 32
+	diagnosticsMaxErrors   = 32
+	diagnosticsMaxWarnings = 64
+	diagnosticsMaxCrashes  = 16
+	diagnosticsMaxLogs     = 32
 )
 
-// Repeated JSON keys shared across triage sections.
+// Repeated JSON keys shared across diagnostics sections.
 const (
-	triageKeyAvailable  = "available"
-	triageKeyReason     = "reason"
-	triageKeyTotalCount = "total-count"
-	triageKeyTruncated  = "truncated"
-	triageKeyStatus     = "status"
-	triageKeyName       = "name"
-	triageKeyError      = "error"
-	triageKeyErrors     = "errors"
-	triageKeyCrashes    = "crashes"
-	triageKeyWarnings   = "warnings"
-	triageKeyEntries    = "entries"
-	triageKeyTotal      = "total"
-	triageKeyRunning    = "running"
+	diagnosticsKeyAvailable  = "available"
+	diagnosticsKeyReason     = "reason"
+	diagnosticsKeyTotalCount = "total-count"
+	diagnosticsKeyTruncated  = "truncated"
+	diagnosticsKeyStatus     = "status"
+	diagnosticsKeyName       = "name"
+	diagnosticsKeyError      = "error"
+	diagnosticsKeyErrors     = "errors"
+	diagnosticsKeyCrashes    = "crashes"
+	diagnosticsKeyWarnings   = "warnings"
+	diagnosticsKeyEntries    = "entries"
+	diagnosticsKeyTotal      = "total"
+	diagnosticsKeyRunning    = "running"
 )
 
-// handleShowSystemTriage returns a single bounded live runtime triage snapshot
+// handleShowSystemDiagnostics returns a bounded snapshot of the daemon
 // combining build provenance, component health, daemon doctor findings,
 // operational report-bus issues, recent crashes, plugin health summary, reload
 // state, recent warning/error logs, and process runtime vitals.
-func handleShowSystemTriage(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemDiagnostics(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
-			keyVersion:        triageVersion(),
-			"health":          triageHealth(),
-			"doctor":          triageDoctor(ctx),
-			triageKeyErrors:   triageErrors(),
-			triageKeyWarnings: triageWarnings(),
-			triageKeyCrashes:  triageCrashes(),
-			"plugins":         triagePlugins(),
-			"reload":          triageReload(ctx),
-			"recent-logs":     triageRecentLogs(),
-			"runtime":         triageRuntime(ctx),
+			keyVersion:             diagnosticsVersion(),
+			"health":               diagnosticsHealth(),
+			"doctor":               diagnosticsDoctor(ctx),
+			diagnosticsKeyErrors:   diagnosticsErrors(),
+			diagnosticsKeyWarnings: diagnosticsWarnings(),
+			diagnosticsKeyCrashes:  diagnosticsCrashes(),
+			"plugins":              diagnosticsPlugins(),
+			"reload":               diagnosticsReload(ctx),
+			"recent-logs":          diagnosticsRecentLogs(),
+			"runtime":              diagnosticsRuntime(ctx),
 		},
 	}, nil
 }
 
-// triageVersion returns structured build and appliance provenance from
+// diagnosticsVersion returns structured build and appliance provenance from
 // version.BuildIdentity.
-func triageVersion() map[string]any {
+func diagnosticsVersion() map[string]any {
 	id := zeversion.BuildIdentity()
 	out := map[string]any{
 		"release":    id.Release,
@@ -99,108 +99,108 @@ func triageVersion() map[string]any {
 	return out
 }
 
-// triageHealth returns the live component health registry snapshot.
-func triageHealth() map[string]any {
+// diagnosticsHealth returns the live component health registry snapshot.
+func diagnosticsHealth() map[string]any {
 	rep := health.Check()
 	components := make([]map[string]any, 0, len(rep.Components))
 	for i := range rep.Components {
 		c := &rep.Components[i]
 		entry := map[string]any{
-			triageKeyName:   c.Name,
-			triageKeyStatus: string(c.Status),
+			diagnosticsKeyName:   c.Name,
+			diagnosticsKeyStatus: string(c.Status),
 		}
 		if c.Reason != "" {
-			entry[triageKeyReason] = c.Reason
+			entry[diagnosticsKeyReason] = c.Reason
 		}
 		components = append(components, entry)
 	}
 	return map[string]any{
-		triageKeyStatus: string(rep.Status),
-		"checked-at":    rep.CheckedAt,
-		keyCount:        len(components),
-		"components":    components,
+		diagnosticsKeyStatus: string(rep.Status),
+		"checked-at":         rep.CheckedAt,
+		keyCount:             len(components),
+		"components":         components,
 	}
 }
 
-// triageDoctor queries `show doctor` over the caller's dispatcher without
-// failing the enclosing triage call if the dispatcher or check is unavailable.
-func triageDoctor(ctx *pluginserver.CommandContext) map[string]any {
+// diagnosticsDoctor queries `show doctor` over the caller's dispatcher without
+// failing the enclosing diagnostics call if the dispatcher or check is unavailable.
+func diagnosticsDoctor(ctx *pluginserver.CommandContext) map[string]any {
 	doc, err := querySystemMap(ctx, "show doctor")
 	if err != nil {
 		return map[string]any{
-			triageKeyAvailable: false,
-			triageKeyError:     err.Error(),
+			diagnosticsKeyAvailable: false,
+			diagnosticsKeyError:     err.Error(),
 		}
 	}
 	out := maps.Clone(doc)
 	if out == nil {
 		out = map[string]any{}
 	}
-	out[triageKeyAvailable] = true
+	out[diagnosticsKeyAvailable] = true
 	return out
 }
 
-// triageErrors returns the newest triageMaxErrors error events from the report
+// diagnosticsErrors returns the newest diagnosticsMaxErrors error events from the report
 // bus alongside total count, truncation flag, and ring overwrite count.
-func triageErrors() map[string]any {
+func diagnosticsErrors() map[string]any {
 	all := report.Errors(0)
 	losses := report.Losses()
 	total := len(all)
 	capped := all
-	if len(capped) > triageMaxErrors {
-		capped = capped[:triageMaxErrors]
+	if len(capped) > diagnosticsMaxErrors {
+		capped = capped[:diagnosticsMaxErrors]
 	}
 	if capped == nil {
 		capped = []report.Issue{}
 	}
 	return map[string]any{
-		triageKeyErrors:     capped,
-		keyCount:            len(capped),
-		triageKeyTotalCount: total,
-		triageKeyTruncated:  total > len(capped),
-		"overwritten":       losses.ErrorsOverwritten,
+		diagnosticsKeyErrors:     capped,
+		keyCount:                 len(capped),
+		diagnosticsKeyTotalCount: total,
+		diagnosticsKeyTruncated:  total > len(capped),
+		"overwritten":            losses.ErrorsOverwritten,
 	}
 }
 
-// triageWarnings returns the newest triageMaxWarnings active warnings from the
+// diagnosticsWarnings returns the newest diagnosticsMaxWarnings active warnings from the
 // report bus alongside total count, truncation flag, and eviction count.
-func triageWarnings() map[string]any {
+func diagnosticsWarnings() map[string]any {
 	all := report.Warnings()
 	losses := report.Losses()
 	total := len(all)
 	capped := all
-	if len(capped) > triageMaxWarnings {
-		capped = capped[:triageMaxWarnings]
+	if len(capped) > diagnosticsMaxWarnings {
+		capped = capped[:diagnosticsMaxWarnings]
 	}
 	if capped == nil {
 		capped = []report.Issue{}
 	}
 	return map[string]any{
-		triageKeyWarnings:   capped,
-		keyCount:            len(capped),
-		triageKeyTotalCount: total,
-		triageKeyTruncated:  total > len(capped),
-		"evicted":           losses.WarningsEvicted,
+		diagnosticsKeyWarnings:   capped,
+		keyCount:                 len(capped),
+		diagnosticsKeyTotalCount: total,
+		diagnosticsKeyTruncated:  total > len(capped),
+		"evicted":                losses.WarningsEvicted,
 	}
 }
 
-// triageCrashes returns up to triageMaxCrashes crash artifacts newest-first.
-func triageCrashes() map[string]any {
+// diagnosticsCrashes returns up to diagnosticsMaxCrashes crash artifacts newest-first.
+func diagnosticsCrashes() map[string]any {
 	all := crashlog.CrashListFields()
 	dir := crashlog.CrashDir()
 	total := len(all)
 	capped := all
-	if len(capped) > triageMaxCrashes {
-		capped = capped[:triageMaxCrashes]
+	if len(capped) > diagnosticsMaxCrashes {
+		capped = capped[:diagnosticsMaxCrashes]
 	}
 	if capped == nil {
 		capped = []map[string]any{}
 	}
 	out := map[string]any{
-		triageKeyCrashes:    capped,
-		keyCount:            len(capped),
-		triageKeyTotalCount: total,
-		triageKeyTruncated:  total > len(capped),
+		diagnosticsKeyCrashes:    capped,
+		keyCount:                 len(capped),
+		diagnosticsKeyTotalCount: total,
+		diagnosticsKeyTruncated:  total > len(capped),
 	}
 	if dir != "" {
 		out["dir"] = dir
@@ -208,14 +208,14 @@ func triageCrashes() map[string]any {
 	return out
 }
 
-// triagePlugins summarizes published plugin lifecycle and delivery state,
+// diagnosticsPlugins summarizes published plugin lifecycle and delivery state,
 // expanding only unhealthy or noteworthy plugins to keep payloads bounded.
-func triagePlugins() map[string]any {
+func diagnosticsPlugins() map[string]any {
 	snap, err := pluginserver.PluginDoctorSnapshot()
 	if err != nil {
 		return map[string]any{
-			triageKeyAvailable: false,
-			triageKeyReason:    err.Error(),
+			diagnosticsKeyAvailable: false,
+			diagnosticsKeyReason:    err.Error(),
 		}
 	}
 
@@ -240,15 +240,15 @@ func triagePlugins() map[string]any {
 			disabled++
 		}
 		if pluginIsUnhealthy(p) {
-			unhealthy = append(unhealthy, triageUnhealthyPluginRow(p))
+			unhealthy = append(unhealthy, diagnosticsUnhealthyPluginRow(p))
 		}
 	}
 
 	out := map[string]any{
-		triageKeyAvailable:         true,
-		triageKeyTotal:             len(snap.Plugins),
+		diagnosticsKeyAvailable:    true,
+		diagnosticsKeyTotal:        len(snap.Plugins),
 		"configured":               configured,
-		triageKeyRunning:           running,
+		diagnosticsKeyRunning:      running,
 		"down":                     down,
 		"disabled":                 disabled,
 		"unhealthy":                unhealthy,
@@ -265,7 +265,7 @@ func triagePlugins() map[string]any {
 }
 
 // pluginIsUnhealthy reports whether p carries any lifecycle, startup, cleanup,
-// enricher, registration, or delivery fault worth surfacing in triage.
+// enricher, registration, or delivery fault worth surfacing in diagnostics.
 func pluginIsUnhealthy(p *pluginserver.PluginDoctorState) bool {
 	if !p.Running {
 		return true
@@ -328,15 +328,15 @@ func doctorRecordHasProblems(r *process.DoctorRecord) bool {
 	return r.ConfigCommit.Error != ""
 }
 
-// triageUnhealthyPluginRow builds one compact triage entry for an unhealthy
+// diagnosticsUnhealthyPluginRow builds one compact diagnostic entry for an unhealthy
 // plugin without copying unbounded per-process lists.
-func triageUnhealthyPluginRow(p *pluginserver.PluginDoctorState) map[string]any {
+func diagnosticsUnhealthyPluginRow(p *pluginserver.PluginDoctorState) map[string]any {
 	row := map[string]any{
-		triageKeyName:    p.Name,
-		"configured":     p.Configured,
-		triageKeyRunning: p.Running,
-		"down":           p.Down,
-		"disabled":       p.Disabled,
+		diagnosticsKeyName:    p.Name,
+		"configured":          p.Configured,
+		diagnosticsKeyRunning: p.Running,
+		"down":                p.Down,
+		"disabled":            p.Disabled,
 	}
 	if p.HasProcess {
 		row["stage"] = p.Stage.String()
@@ -377,19 +377,19 @@ func triageUnhealthyPluginRow(p *pluginserver.PluginDoctorState) map[string]any 
 	return row
 }
 
-// triageReload returns the daemon's reload fence status when a server is wired,
+// diagnosticsReload returns the daemon's reload fence status when a server is wired,
 // or an explicit unavailable marker offline.
-func triageReload(ctx *pluginserver.CommandContext) map[string]any {
+func diagnosticsReload(ctx *pluginserver.CommandContext) map[string]any {
 	if ctx == nil {
 		return map[string]any{
-			triageKeyAvailable: false,
-			triageKeyReason:    msgDaemonNotRunning,
+			diagnosticsKeyAvailable: false,
+			diagnosticsKeyReason:    msgDaemonNotRunning,
 		}
 	}
 	if ctx.Server == nil {
 		return map[string]any{
-			triageKeyAvailable: false,
-			triageKeyReason:    msgDaemonNotRunning,
+			diagnosticsKeyAvailable: false,
+			diagnosticsKeyReason:    msgDaemonNotRunning,
 		}
 	}
 	generation, outcome, at, opID := ctx.Server.ReloadStatusWithOp()
@@ -398,10 +398,10 @@ func triageReload(ctx *pluginserver.CommandContext) map[string]any {
 		lastReloadAt = at.UTC().Format(time.RFC3339)
 	}
 	out := map[string]any{
-		triageKeyAvailable: true,
-		"generation":       generation,
-		"last-outcome":     outcome,
-		"last-reload-at":   lastReloadAt,
+		diagnosticsKeyAvailable: true,
+		"generation":            generation,
+		"last-outcome":          outcome,
+		"last-reload-at":        lastReloadAt,
 	}
 	if opID != "" {
 		out["last-operation-id"] = opID
@@ -409,31 +409,31 @@ func triageReload(ctx *pluginserver.CommandContext) map[string]any {
 	return out
 }
 
-// triageRecentLogs returns up to triageMaxLogs newest warn and error entries
+// diagnosticsRecentLogs returns up to diagnosticsMaxLogs newest warn and error entries
 // from the global log ring. Info and debug records are excluded.
-func triageRecentLogs() map[string]any {
+func diagnosticsRecentLogs() map[string]any {
 	ring := slogutil.GlobalLogRing()
 	if ring == nil {
 		return map[string]any{
-			triageKeyAvailable:  false,
-			triageKeyReason:     "log ring unavailable",
-			triageKeyEntries:    []map[string]any{},
-			keyCount:            0,
-			triageKeyTotalCount: 0,
-			triageKeyTruncated:  false,
+			diagnosticsKeyAvailable:  false,
+			diagnosticsKeyReason:     "log ring unavailable",
+			diagnosticsKeyEntries:    []map[string]any{},
+			keyCount:                 0,
+			diagnosticsKeyTotalCount: 0,
+			diagnosticsKeyTruncated:  false,
 		}
 	}
 
 	all := ring.Recent(0)
-	entries := make([]map[string]any, 0, min(len(all), triageMaxLogs))
+	entries := make([]map[string]any, 0, min(len(all), diagnosticsMaxLogs))
 	total := 0
 	for i := range all {
 		rec := &all[i]
-		if !isTriageLogLevel(rec.Level) {
+		if !isDiagnosticsLogLevel(rec.Level) {
 			continue
 		}
 		total++
-		if len(entries) >= triageMaxLogs {
+		if len(entries) >= diagnosticsMaxLogs {
 			continue
 		}
 		row := map[string]any{
@@ -451,24 +451,24 @@ func triageRecentLogs() map[string]any {
 		entries = append(entries, row)
 	}
 	return map[string]any{
-		triageKeyEntries:    entries,
-		keyCount:            len(entries),
-		triageKeyTotalCount: total,
-		triageKeyTruncated:  total > len(entries),
+		diagnosticsKeyEntries:    entries,
+		keyCount:                 len(entries),
+		diagnosticsKeyTotalCount: total,
+		diagnosticsKeyTruncated:  total > len(entries),
 	}
 }
 
-// isTriageLogLevel reports whether level is warn or error.
-func isTriageLogLevel(level string) bool {
+// isDiagnosticsLogLevel reports whether level is warn or error.
+func isDiagnosticsLogLevel(level string) bool {
 	if strings.EqualFold(level, "warn") {
 		return true
 	}
-	return strings.EqualFold(level, triageKeyError)
+	return strings.EqualFold(level, diagnosticsKeyError)
 }
 
-// triageRuntime returns compact Go runtime memory, CPU, goroutine, watchdog,
+// diagnosticsRuntime returns compact Go runtime memory, CPU, goroutine, watchdog,
 // and optional reactor uptime statistics.
-func triageRuntime(ctx *pluginserver.CommandContext) map[string]any {
+func diagnosticsRuntime(ctx *pluginserver.CommandContext) map[string]any {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
 	st := watchdog.Status()

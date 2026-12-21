@@ -119,7 +119,7 @@ func pluginInspectFallbackResponse(res *pluginserver.PluginInspectResult, extra 
 	data[keyFallbackReason] = res.FallbackReason
 	data[keyRPCError] = res.RPCError
 	if res.Host != nil {
-		data[triageKeyRunning] = res.Host.Running
+		data[diagnosticsKeyRunning] = res.Host.Running
 		data["stage"] = res.Host.Stage
 		stderrTail := res.Host.StderrTail
 		if stderrTail == nil {
@@ -155,7 +155,7 @@ func inspectPluginGoroutines(ctx *pluginserver.CommandContext, pluginName, mode 
 	data[keyProcessMode] = res.ProcessMode
 	data[keyPID] = res.PID
 	if res.Output.Truncated {
-		data[triageKeyTruncated] = true
+		data[diagnosticsKeyTruncated] = true
 	}
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(data)}, nil
 }
@@ -217,7 +217,7 @@ func inspectPluginProfile(
 		summary[keyProcessMode] = res.ProcessMode
 		summary[keyPID] = res.PID
 		if res.Output.Truncated {
-			summary[triageKeyTruncated] = true
+			summary[diagnosticsKeyTruncated] = true
 		}
 		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(summary)}, nil
 	}
@@ -239,7 +239,7 @@ func inspectPluginProfile(
 		data[keySamplingRate] = *res.Output.SamplingRate
 	}
 	if res.Output.Truncated {
-		data[triageKeyTruncated] = true
+		data[diagnosticsKeyTruncated] = true
 	}
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(data)}, nil
 }

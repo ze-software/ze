@@ -185,15 +185,15 @@ func summarizePprof(profileType string, raw []byte) (map[string]any, error) {
 	}
 
 	return map[string]any{
-		keyType:             profileType,
-		keyFormat:           pipeOpSummary,
-		"sample-type":       selected.typeName,
-		"sample-unit":       selected.unitName,
-		triageKeyTotal:      total,
-		"top-functions":     rows,
-		keyCount:            len(rows),
-		triageKeyTotalCount: totalFuncs,
-		triageKeyTruncated:  totalFuncs > limit,
+		keyType:                  profileType,
+		keyFormat:                pipeOpSummary,
+		"sample-type":            selected.typeName,
+		"sample-unit":            selected.unitName,
+		diagnosticsKeyTotal:      total,
+		"top-functions":          rows,
+		keyCount:                 len(rows),
+		diagnosticsKeyTotalCount: totalFuncs,
+		diagnosticsKeyTruncated:  totalFuncs > limit,
 	}, nil
 }
 

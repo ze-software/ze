@@ -1,7 +1,7 @@
-// Design: docs/architecture/diagnostics/production-diagnostics.md -- show system drift, bad-packets, and triage bad-packet-count tests
+// Design: docs/architecture/diagnostics/production-diagnostics.md -- show system drift, bad-packets, and diagnostics bad-packet-count tests
 // Related: drift.go -- show system drift handler
 // Related: bad_packets.go -- show system bad-packets handler
-// Related: triage.go -- bad-packet-count in show system triage runtime
+// Related: diagnostics.go -- bad-packet-count in show system diagnostics runtime
 
 package show
 
@@ -92,7 +92,7 @@ func TestShowSystemDrift(t *testing.T) {
 
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
-	assert.Equal(t, string(drift.StatusClean), data[triageKeyStatus])
+	assert.Equal(t, string(drift.StatusClean), data[diagnosticsKeyStatus])
 	assert.Equal(t, 0, data[keyDriftedCount])
 	reports, ok := data[keySubsystems].([]drift.Report)
 	require.True(t, ok)
@@ -125,7 +125,7 @@ func TestShowSystemDrift(t *testing.T) {
 	require.Equal(t, plugin.StatusDone, driftedResp.Status)
 	driftedData, ok := driftedResp.Data.(plugin.Map)
 	require.True(t, ok)
-	assert.Equal(t, string(drift.StatusDrifted), driftedData[triageKeyStatus])
+	assert.Equal(t, string(drift.StatusDrifted), driftedData[diagnosticsKeyStatus])
 	assert.Equal(t, 1, driftedData[keyDriftedCount])
 
 	// One error subsystem beside drifted -> aggregate status error, drifted-count 1.
@@ -143,7 +143,7 @@ func TestShowSystemDrift(t *testing.T) {
 	require.Equal(t, plugin.StatusDone, errAggResp.Status)
 	errAggData, ok := errAggResp.Data.(plugin.Map)
 	require.True(t, ok)
-	assert.Equal(t, string(drift.StatusError), errAggData[triageKeyStatus])
+	assert.Equal(t, string(drift.StatusError), errAggData[diagnosticsKeyStatus])
 	assert.Equal(t, 1, errAggData[keyDriftedCount])
 
 	// Narrow to clean subsystem with | limit subsystem test-drift-a.
@@ -155,7 +155,7 @@ func TestShowSystemDrift(t *testing.T) {
 	require.Equal(t, plugin.StatusDone, subRespA.Status)
 	subDataA, ok := subRespA.Data.(plugin.Map)
 	require.True(t, ok)
-	assert.Equal(t, string(drift.StatusClean), subDataA[triageKeyStatus])
+	assert.Equal(t, string(drift.StatusClean), subDataA[diagnosticsKeyStatus])
 	assert.Equal(t, 1, subDataA[keyCount])
 	assert.Equal(t, 0, subDataA[keyDriftedCount])
 	subReportsA, ok := subDataA[keySubsystems].([]drift.Report)
@@ -172,7 +172,7 @@ func TestShowSystemDrift(t *testing.T) {
 	require.Equal(t, plugin.StatusDone, subRespB.Status)
 	subDataB, ok := subRespB.Data.(plugin.Map)
 	require.True(t, ok)
-	assert.Equal(t, string(drift.StatusDrifted), subDataB[triageKeyStatus])
+	assert.Equal(t, string(drift.StatusDrifted), subDataB[diagnosticsKeyStatus])
 	assert.Equal(t, 1, subDataB[keyCount])
 	assert.Equal(t, 1, subDataB[keyDriftedCount])
 
@@ -323,25 +323,25 @@ func TestShowSystemBadPackets(t *testing.T) {
 	})
 }
 
-// TestShowSystemTriageBadPacketCount verifies show system triage surfaces the
+// TestShowSystemDiagnosticsBadPacketCount verifies show system diagnostics reports the
 // atomic bad-packet-count under runtime.
 //
-// VALIDATES: show system triage runtime section includes uint64
+// VALIDATES: show system diagnostics runtime section includes uint64
 // bad-packet-count matching badpacket.Count().
-// PREVENTS: triage runtime dropping bad-packet-count or using a wrong key spelling.
-func TestShowSystemTriageBadPacketCount(t *testing.T) {
+// PREVENTS: diagnostics runtime dropping bad-packet-count or using a wrong key spelling.
+func TestShowSystemDiagnosticsBadPacketCount(t *testing.T) {
 	before := badpacket.Count()
-	badpacket.Record("bgp", "192.0.2.9", "UPDATE", "attribute-discard", "triage count check", []byte{0xde, 0xad})
+	badpacket.Record("bgp", "192.0.2.9", "UPDATE", "attribute-discard", "diagnostics count check", []byte{0xde, 0xad})
 
-	resp, err := handleShowSystemTriage(nil, commandtest.Args())
+	resp, err := handleShowSystemDiagnostics(nil, commandtest.Args())
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
-	runtimeSec := requireTriageMap(t, data, "runtime")
+	runtimeSec := requireDiagnosticsMap(t, data, "runtime")
 	got, ok := runtimeSec["bad-packet-count"].(uint64)
-	require.True(t, ok, "triage runtime missing uint64 bad-packet-count")
+	require.True(t, ok, "diagnostics runtime missing uint64 bad-packet-count")
 	assert.GreaterOrEqual(t, got, before+1)
 	assert.Equal(t, badpacket.Count(), got)
 }

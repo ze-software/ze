@@ -1270,7 +1270,7 @@ text says why.
 | `plugin/runtime-inspect-check` | `\| limit plugin <name>` for `in-hostname`, `my-ddos` and `ext-norpc` |
 | `plugin/subsystem-list-check` | the process mode and pid of `in-hostname` and `my-ddos` |
 | `plugin/diag-correlation` | the watchdog, then one applied and one refused reload by operation ID. It copies `applied.conf` and `rejected.conf` over `running.conf` |
-| `plugin/diag-drift <bgp-port> <mcp-port> <mcp-secret>` | dataplane drift, a bad BGP header it sends, the MCP triage resource and both support archive routes |
+| `plugin/diag-drift <bgp-port> <mcp-port> <mcp-secret>` | dataplane drift, a bad BGP header it sends, the MCP diagnostics resource and both support archive routes |
 
 <!-- source: internal/test/fixture/plugin_fixture_restart_generation_start.go -- parseRestartGeneration, restartGenerationStall -->
 <!-- source: internal/test/fixture/crash_loop_fixture.go -- crashLoopDriver -->

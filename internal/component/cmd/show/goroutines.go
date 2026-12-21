@@ -176,8 +176,8 @@ func buildGoroutinesMap(mode, stacks string) map[string]any {
 	}
 
 	result := map[string]any{
-		triageKeyTotal: len(goroutines),
-		"by-state":     counts,
+		diagnosticsKeyTotal: len(goroutines),
+		"by-state":          counts,
 	}
 	if onlyBlocked {
 		result[keyMode] = goroutineModeBlocked

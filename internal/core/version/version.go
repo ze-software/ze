@@ -233,9 +233,8 @@ type ImageInfo struct {
 	SHA256    string `json:"image-sha256"`
 }
 
-// Identity holds structured build and appliance provenance for machine-readable
-// diagnostics such as `show system triage`, and is the build details of `show
-// version | extensive`, which DrawExtended draws as text.
+// Identity holds the build and appliance details that `show system diagnostics`
+// and `show version | extensive` report. DrawExtended renders them as text.
 type Identity struct {
 	Release   string     `json:"release"`
 	BuildDate string     `json:"build-date"`

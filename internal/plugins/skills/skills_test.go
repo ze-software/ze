@@ -394,20 +394,20 @@ func TestSkillsHelpIsReturned(t *testing.T) {
 	}
 }
 
-// TestSkillsDiagnosticsIncludesLiveTriagePlaybook proves the bundled
-// ze-diagnostics, ze, and ze full skills teach live runtime bug triage via
-// show system triage while keeping existing config-validation and setup text.
+// TestSkillsIncludeLiveDiagnosticsPlaybook proves the bundled
+// ze-diagnostics, ze, and ze full skills teach live runtime diagnostics via
+// show system diagnostics while keeping existing config-validation and setup text.
 //
 // VALIDATES: AC-6 -- show skill ze-diagnostics, show skill ze, and show skill
-// ze full contain show system triage and live runtime triage guidance while
+// ze full contain show system diagnostics and live runtime diagnostics guidance while
 // preserving show config validation, Diagnostic Shape, and ze create agent skill.
-// PREVENTS: bundled agent skills omitting live runtime triage entry points or
+// PREVENTS: bundled agent skills omitting live runtime diagnostics entry points or
 // dropping existing config validation and agent setup instructions.
-func TestSkillsDiagnosticsIncludesLiveTriagePlaybook(t *testing.T) {
+func TestSkillsIncludeLiveDiagnosticsPlaybook(t *testing.T) {
 	const (
-		cmdShowSystemTriage     = "show system triage"
-		cmdShowConfigValidation = "show config validation"
-		cmdCreateAgentSkill     = "ze create agent skill"
+		cmdShowSystemDiagnostics = "show system diagnostics"
+		cmdShowConfigValidation  = "show config validation"
+		cmdCreateAgentSkill      = "ze create agent skill"
 	)
 
 	cases := []struct {
@@ -420,8 +420,8 @@ func TestSkillsDiagnosticsIncludesLiveTriagePlaybook(t *testing.T) {
 			name:  "ze-diagnostics",
 			skill: "ze-diagnostics",
 			required: []string{
-				cmdShowSystemTriage,
-				"## Live Runtime Triage",
+				cmdShowSystemDiagnostics,
+				"## Live Runtime Diagnostics",
 				"doctor-internal-defect",
 				"show crashes | limit name",
 				"show errors",
@@ -449,7 +449,7 @@ func TestSkillsDiagnosticsIncludesLiveTriagePlaybook(t *testing.T) {
 			skill: "ze",
 			required: []string{
 				"## Agent Entry Points",
-				cmdShowSystemTriage,
+				cmdShowSystemDiagnostics,
 				"ze cli -c 'show skill | limit name ze-diagnostics'",
 				cmdShowConfigValidation,
 				"show diagnostic",
@@ -463,8 +463,8 @@ func TestSkillsDiagnosticsIncludesLiveTriagePlaybook(t *testing.T) {
 			recursive: true,
 			required: []string{
 				"## Diagnostic Loop",
-				"## Live Runtime Triage Loop",
-				cmdShowSystemTriage,
+				"## Live Runtime Diagnostics Loop",
+				cmdShowSystemDiagnostics,
 				"show crashes | limit name",
 				"show log recent",
 				"show event recent",
@@ -496,7 +496,7 @@ func TestSkillsDiagnosticsIncludesLiveTriagePlaybook(t *testing.T) {
 				assert.Contains(t, answer.Skill.Content, want)
 			}
 			lower := strings.ToLower(answer.Skill.Content)
-			assert.Contains(t, lower, "triage")
+			assert.Contains(t, answer.Skill.Content, "`ze_show_system` with `{\"action\":\"diagnostics\"}`")
 			assert.Contains(t, lower, "runtime")
 		})
 	}
@@ -509,7 +509,7 @@ func TestSkillsDiagnosticsIncludesLiveTriagePlaybook(t *testing.T) {
 //
 // VALIDATES: AC-7 -- show skill | limit name ze-diagnostics documents | summary,
 // mutex, block, show system trace, and request system trace snapshot.
-// PREVENTS: bundled runtime triage skill omitting Part 2 diagnostic commands.
+// PREVENTS: bundled runtime diagnostics skill omitting Part 2 diagnostic commands.
 func TestSkillsDiagnosticsIncludesPart2Commands(t *testing.T) {
 	validated, err := command.ValidateModelArgs(cmdShowSkill, nil, nil)
 	require.NoError(t, err)
@@ -547,9 +547,9 @@ func TestSkillsDiagnosticsIncludesPart2Commands(t *testing.T) {
 // capabilities, the symptom-to-command routing table, and MCP pipe rules.
 //
 // VALIDATES: show skills advertises live runtime debugging on ze-diagnostics,
-// ze and ze full steer to ze://triage and Part 5 drill-down commands, and
+// ze and ze full steer to ze://diagnostics and Part 5 drill-down commands, and
 // ze-diagnostics teaches routing, MCP structured pipe syntax, and honesty flags.
-// PREVENTS: an AI configured via ze create agent skill missing runtime triage
+// PREVENTS: an AI configured via ze create agent skill missing runtime diagnostics
 // features or misusing CLI pipe strings inside MCP tool parameters.
 func TestSkillsDiagnosticsIncludesParts3To5AndRouting(t *testing.T) {
 	listOut := local(t, showSkills, "show skills")
@@ -567,7 +567,7 @@ func TestSkillsDiagnosticsIncludesParts3To5AndRouting(t *testing.T) {
 		require.Equal(t, 0, result.Code, "diagnostic: %s", result.Diagnostic)
 		answer, ok := result.Payload.(skillAnswer)
 		require.True(t, ok)
-		assert.Contains(t, answer.Skill.Content, "ze://triage")
+		assert.Contains(t, answer.Skill.Content, "ze://diagnostics")
 		assert.Contains(t, answer.Skill.Content, "ze-diagnostics")
 		_ = validated
 	}
@@ -599,7 +599,7 @@ func TestSkillsDiagnosticsIncludesParts3To5AndRouting(t *testing.T) {
 	for _, want := range []string{
 		"### Symptom-to-Command Routing",
 		"### Agent Rules (CLI and MCP)",
-		"ze://triage",
+		"ze://diagnostics",
 		"| limit plugin <name>",
 		"fallback-reason",
 		"stderr-tail",

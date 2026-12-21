@@ -4,7 +4,7 @@
 package fixture
 
 // The step that reads dataplane drift, the packets a listener refused, the
-// triage resource over MCP, and a support archive on both of its routes.
+// diagnostics resource over MCP, and a support archive on both of its routes.
 func init() {
 	Register("plugin/diag-drift", diagDrift)
 }

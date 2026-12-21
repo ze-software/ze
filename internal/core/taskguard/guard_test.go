@@ -248,7 +248,7 @@ func TestGuardNoCrashDirSaysSo(t *testing.T) {
 //
 // VALIDATES: AC-5 -- Task.Contain logs "code": report.CodeInternalDefect and
 // raises an error event on internal/core/report with source, code, fix, and
-// detail fields so show errors, show doctor, and show system triage surface it.
+// detail fields so show errors, show doctor, and show system diagnostics surface it.
 // PREVENTS: recovered network-input panics staying invisible to show errors
 // and show doctor's recent-events check.
 func TestGuardRaisesReportErrorAndLogsDoctorCode(t *testing.T) {

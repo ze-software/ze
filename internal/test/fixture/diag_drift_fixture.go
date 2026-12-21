@@ -1,7 +1,7 @@
 // Design: docs/guide/command-reference.md -- show system, request support archive
 // Overview: register_diag_drift.go -- the fixture name this file serves
 // Related: live_answer_fixture.go -- askLiveJSON and the claims
-// Related: diag_correlation_fixture.go -- diagTriage, the triage answer
+// Related: diag_correlation_fixture.go -- diagSnapshot, the diagnostics answer
 // Related: login_service_helpers.go -- the MCP endpoint, revision and header names
 
 package fixture
@@ -30,8 +30,8 @@ const (
 	diagDriftUsage      = "usage: plugin/diag-drift <bgp-port> <mcp-port> <mcp-secret>"
 	diagBadPackets      = "show system bad-packets"
 	diagBadPacketsLimit = 16
-	diagTriageURI       = "ze://triage"
-	diagTriageTTL       = 5000
+	diagnosticsURI      = "ze://diagnostics"
+	diagnosticsTTL      = 5000
 	diagResourcesTTL    = 3600000
 	diagMCPTimeout      = 15 * time.Second
 	diagToolExecute     = "ze_execute"
@@ -217,12 +217,12 @@ func diagCheckBadPackets(ctx context.Context, port string) (int, error) {
 		return 0, err
 	}
 
-	var triage diagTriage
-	answer, err = askLiveJSON(ctx, "show system triage", &triage)
+	var snapshot diagSnapshot
+	answer, err = askLiveJSON(ctx, "show system diagnostics", &snapshot)
 	if err != nil {
 		return 0, err
 	}
-	if err := answer.require(liveClaim{"runtime bad-packet-count is at least 1", triage.Runtime.BadPacketCount >= 1}); err != nil {
+	if err := answer.require(liveClaim{"runtime bad-packet-count is at least 1", snapshot.Runtime.BadPacketCount >= 1}); err != nil {
 		return 0, err
 	}
 	return all.TotalRecorded, nil
@@ -288,9 +288,9 @@ func (m diagMCP) call(ctx context.Context, method, name string, params map[strin
 	return nil
 }
 
-// diagCheckMCPTriage checks that the triage resource is listed, then that it
+// diagCheckMCPDiagnostics checks that the diagnostics resource is listed, then that it
 // reads the daemon's live state.
-func diagCheckMCPTriage(ctx context.Context, mcp diagMCP) error {
+func diagCheckMCPDiagnostics(ctx context.Context, mcp diagMCP) error {
 	var listed struct {
 		TTL       int `json:"ttlMs"`
 		Resources []struct {
@@ -305,12 +305,12 @@ func diagCheckMCPTriage(ctx context.Context, mcp diagMCP) error {
 	}
 	held := false
 	for _, resource := range listed.Resources {
-		if resource.URI == diagTriageURI {
+		if resource.URI == diagnosticsURI {
 			held = true
 		}
 	}
 	if !held {
-		return fmt.Errorf("MCP resources/list does not list %s: %v", diagTriageURI, listed.Resources)
+		return fmt.Errorf("MCP resources/list does not list %s: %v", diagnosticsURI, listed.Resources)
 	}
 
 	var read struct {
@@ -322,30 +322,30 @@ func diagCheckMCPTriage(ctx context.Context, mcp diagMCP) error {
 			Text string `json:"text"`
 		} `json:"contents"`
 	}
-	if err := mcp.call(ctx, "resources/read", diagTriageURI, map[string]any{"uri": diagTriageURI}, &read); err != nil {
+	if err := mcp.call(ctx, "resources/read", diagnosticsURI, map[string]any{"uri": diagnosticsURI}, &read); err != nil {
 		return err
 	}
 	if read.ResultType != "complete" {
-		return fmt.Errorf("%s has resultType %q, want complete", diagTriageURI, read.ResultType)
+		return fmt.Errorf("%s has resultType %q, want complete", diagnosticsURI, read.ResultType)
 	}
-	if read.TTL != diagTriageTTL {
-		return fmt.Errorf("%s has ttlMs %d, want %d", diagTriageURI, read.TTL, diagTriageTTL)
+	if read.TTL != diagnosticsTTL {
+		return fmt.Errorf("%s has ttlMs %d, want %d", diagnosticsURI, read.TTL, diagnosticsTTL)
 	}
 	if read.CacheScope != "private" {
-		return fmt.Errorf("%s has cacheScope %q, want private", diagTriageURI, read.CacheScope)
+		return fmt.Errorf("%s has cacheScope %q, want private", diagnosticsURI, read.CacheScope)
 	}
 	if len(read.Contents) != 1 {
-		return fmt.Errorf("%s has %d contents, want 1", diagTriageURI, len(read.Contents))
+		return fmt.Errorf("%s has %d contents, want 1", diagnosticsURI, len(read.Contents))
 	}
-	if read.Contents[0].URI != diagTriageURI {
-		return fmt.Errorf("%s answered the content of %q", diagTriageURI, read.Contents[0].URI)
+	if read.Contents[0].URI != diagnosticsURI {
+		return fmt.Errorf("%s answered the content of %q", diagnosticsURI, read.Contents[0].URI)
 	}
-	var triage diagTriage
-	if err := json.Unmarshal([]byte(read.Contents[0].Text), &triage); err != nil {
-		return fmt.Errorf("decode the text of %s: %w", diagTriageURI, err)
+	var snapshot diagSnapshot
+	if err := json.Unmarshal([]byte(read.Contents[0].Text), &snapshot); err != nil {
+		return fmt.Errorf("decode the text of %s: %w", diagnosticsURI, err)
 	}
-	if triage.Runtime.BadPacketCount < 1 {
-		return fmt.Errorf("%s has runtime bad-packet-count %d, want at least 1", diagTriageURI, triage.Runtime.BadPacketCount)
+	if snapshot.Runtime.BadPacketCount < 1 {
+		return fmt.Errorf("%s has runtime bad-packet-count %d, want at least 1", diagnosticsURI, snapshot.Runtime.BadPacketCount)
 	}
 	return nil
 }
@@ -434,7 +434,7 @@ func diagDrift(ctx context.Context, args []string) error {
 		" destination-address 198.51.100.1 destination-port 443", "not found"); err != nil {
 		return err
 	}
-	if err := diagCheckMCPTriage(ctx, mcp); err != nil {
+	if err := diagCheckMCPDiagnostics(ctx, mcp); err != nil {
 		return err
 	}
 	if err := diagCheckDaemonArchive(ctx, mcp); err != nil {
@@ -448,6 +448,6 @@ func diagDrift(ctx context.Context, args []string) error {
 	}
 	var tb textbuf.Buffer
 	return tb.Str("OK: verified drift count=").Int(int64(subsystems)).Str(" bad_packets=").Int(int64(recorded)).
-		Str(" mcp_triage_ttl=").Int(diagTriageTTL).Str(" daemon_support_modules=").Int(int64(len(diagCoreModules) + len(diagDaemonModules))).
+		Str(" mcp_diagnostics_ttl=").Int(diagnosticsTTL).Str(" daemon_support_modules=").Int(int64(len(diagCoreModules) + len(diagDaemonModules))).
 		Str(" local_support_modules=").Int(int64(len(diagCoreModules))).Byte('\n').StdOut()
 }

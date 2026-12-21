@@ -1084,7 +1084,7 @@ ze show system date                # wall-clock time: RFC3339, Unix, timezone
 ze show host | platform            # runtime platform type and capabilities
 ze show system subsystem list      # running subsystems with stage, running, command-count, process-mode, and pid (when forked)
 ze show system dns                 # learned resolver records and each dns-source consumer's selection
-ze show system triage              # single-call bounded live triage snapshot (10 sections)
+ze show system diagnostics         # daemon health, recent errors, crashes, and runtime statistics
 ze show system reload | status       # reload generation fence, last outcome, and last-operation-id
 ze show system reload | history      # bounded 32-entry reload transaction journal (optional | first <N> and | limit operation <id>)
 ze show system watchdog            # daemon liveness watchdog status, probes, hung handlers, and recent stalls
@@ -1103,7 +1103,7 @@ Each response is a flat JSON map with kebab-case keys:
 | `show host \| platform` | `type` (gokrazy, systemd, container, plain-linux, darwin), `read-only-root`, `perm-available`, `systemd-available`, `gokrazy-update-socket`, `gokrazy-ui-available`, `reboot-allowed`, `persistent-storage-writable`, `fd-limit-soft-current`, `fd-limit-hard-max`, `fd-limit-raisable` |
 | `show system subsystem list` | `subsystems` (one row per registered subsystem: `name`, `stage`, `running`, `command-count`, `process-mode` (`internal` or `external`), and `pid` for forked processes with a live OS PID, omitted for in-daemon rows), `count`, built by `SystemSubsystemListResponse` |
 | `show system conntrack` | `count`, `max`, `buckets`, `expect-max`, `accounting`, `timestamp`, `checksum`, `log-invalid`, `modules` (loaded nf_conntrack_* list), `helpers` (one row per assigned kernel helper: `module`, `kernel-helper`, `protocol`, `ports`, `families`), `timeouts` (per-protocol), `tcp-behavior` (be-liberal, loose, max-retrans, ignore-invalid-rst) |
-| `show system triage` | `version`, `health`, `doctor`, `errors`, `warnings`, `crashes`, `plugins`, `reload`, `recent-logs`, `runtime` (includes `watchdog-running`, `stall-count`, `hung-handler-count`, and `bad-packet-count`; bounded newest-first lists with `total-count` and `truncated`; unavailable sources return `available: false`) |
+| `show system diagnostics` | `version`, `health`, `doctor`, `errors`, `warnings`, `crashes`, `plugins`, `reload`, `recent-logs`, `runtime` (includes `watchdog-running`, `stall-count`, `hung-handler-count`, and `bad-packet-count`; bounded newest-first lists with `total-count` and `truncated`; unavailable sources return `available: false`) |
 | `show system reload \| status` | `generation`, `last-outcome`, `last-reload-at`, `last-operation-id` (optional) |
 | `show system reload \| history` | `entries` (newest-first, up to 32: `generation`, `operation-id`, `trigger`, `outcome`, `started-at`, `finished-at`, `duration-ms`, `changed-roots`, `tx-state`, `plugins`, `error`), `count`; accepts `\| first <N>` and `\| limit operation <id>` |
 | `show system watchdog` | `running`, `interval-ms`, `stall-threshold-ms`, `ticks`, `stall-count`, `last-tick-at`, `probes`, `hung-handlers`, `recent-stalls` |
@@ -1143,7 +1143,7 @@ as context, `show host` when you want hardware-first.
 
 <!-- source: internal/component/cmd/show/system.go -- handleShowSystemMemory, handleShowSystemCPU, handleShowSystemDate, handleShowSystemSubsystemList -->
 <!-- source: internal/component/plugin/server/system.go -- SystemSubsystemListResponse -->
-<!-- source: internal/component/cmd/show/triage.go -- handleShowSystemTriage, triageRuntime -->
+<!-- source: internal/component/cmd/show/diagnostics.go -- handleShowSystemDiagnostics, diagnosticsRuntime -->
 <!-- source: internal/component/cmd/show/drift.go -- handleShowSystemDrift, subsystemLimitPipeFilter -->
 <!-- source: internal/component/cmd/show/bad_packets.go -- handleShowSystemBadPackets, protocolLimitPipeFilter -->
 

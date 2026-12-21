@@ -63,10 +63,10 @@ func handleShowSystemDrift(ctx *pluginserver.CommandContext, validated command.V
 		return &plugin.Response{
 			Status: plugin.StatusDone,
 			Data: plugin.Map{
-				triageKeyStatus: string(rep.Status),
-				keySubsystems:   []drift.Report{rep},
-				keyCount:        1,
-				keyDriftedCount: driftedCount,
+				diagnosticsKeyStatus: string(rep.Status),
+				keySubsystems:        []drift.Report{rep},
+				keyCount:             1,
+				keyDriftedCount:      driftedCount,
 			},
 		}, nil
 	}
@@ -94,10 +94,10 @@ func handleShowSystemDrift(ctx *pluginserver.CommandContext, validated command.V
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
-			triageKeyStatus: string(status),
-			keySubsystems:   reports,
-			keyCount:        len(reports),
-			keyDriftedCount: driftedCount,
+			diagnosticsKeyStatus: string(status),
+			keySubsystems:        reports,
+			keyCount:             len(reports),
+			keyDriftedCount:      driftedCount,
 		},
 	}, nil
 }

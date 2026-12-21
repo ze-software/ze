@@ -19,10 +19,11 @@ import (
 )
 
 const (
-	uiScheme          = "ui://"
-	zeScheme          = "ze://"
-	triageResourceURI = "ze://triage"
-	triageCommandLine = "show system triage"
+	uiScheme               = "ui://"
+	zeScheme               = "ze://"
+	diagnosticsName        = "diagnostics"
+	diagnosticsResourceURI = zeScheme + diagnosticsName
+	diagnosticsCommandLine = "show system " + diagnosticsName
 )
 
 const (
@@ -30,7 +31,7 @@ const (
 	msgInvalidURI         = "invalid uri"
 	msgResourceNotFound   = "resource not found"
 	whyInvalidResourceURI = "resources/read requires a non-empty ui:// or ze:// resource URI in params.uri."
-	whyResourceNotFound   = "Only registered ui:// assets and ze://triage (when command dispatch is active) are readable MCP resources."
+	whyResourceNotFound   = "Only registered ui:// assets and " + diagnosticsResourceURI + " (when command dispatch is active) are readable MCP resources."
 	fixListMCPResources   = "call resources/list to inspect available resource URIs"
 )
 
@@ -186,8 +187,8 @@ func (s *Streamable) resourcesRead(ctx context.Context, scope requestScope, req 
 	if params.URI == "" {
 		return s.fail(req.ID, rpcInvalidParams, opererr.New(msgInvalidURI, whyInvalidResourceURI, fixListMCPResources).Error())
 	}
-	if params.URI == triageResourceURI {
-		return s.readTriageResource(ctx, scope, req, remoteAddr)
+	if params.URI == diagnosticsResourceURI {
+		return s.readDiagnosticsResource(ctx, scope, req, remoteAddr)
 	}
 	if strings.HasPrefix(params.URI, zeScheme) {
 		return s.fail(req.ID, rpcInvalidParams, opererr.New(msgResourceNotFound+": "+params.URI, whyResourceNotFound, fixListMCPResources).Error())
@@ -203,26 +204,26 @@ func (s *Streamable) resourcesRead(ctx context.Context, scope requestScope, req 
 	return s.ok(req.ID, map[string]any{"contents": []map[string]any{content}})
 }
 
-// readTriageResource serves the read-only ze://triage snapshot through the
+// readDiagnosticsResource serves the read-only ze://diagnostics snapshot through the
 // command dispatcher after enforcing the caller's command scope.
-func (s *Streamable) readTriageResource(ctx context.Context, scope requestScope, req *request, remoteAddr string) *response {
+func (s *Streamable) readDiagnosticsResource(ctx context.Context, scope requestScope, req *request, remoteAddr string) *response {
 	if s.cfg.Dispatch == nil {
-		return s.fail(req.ID, rpcInvalidParams, opererr.New(msgResourceNotFound+": "+triageResourceURI, whyResourceNotFound, fixListMCPResources).Error())
+		return s.fail(req.ID, rpcInvalidParams, opererr.New(msgResourceNotFound+": "+diagnosticsResourceURI, whyResourceNotFound, fixListMCPResources).Error())
 	}
-	if denied := s.checkCommandScope(req.ID, scope.Identity, triageCommandLine); denied != nil {
+	if denied := s.checkCommandScope(req.ID, scope.Identity, diagnosticsCommandLine); denied != nil {
 		return denied
 	}
 	caller := plugin.CallerIdentity{
 		Username:   scope.Identity.Name,
 		RemoteAddr: remoteAddr,
 	}
-	rendered, err := s.cfg.Dispatch.JSON(ctx, caller, triageCommandLine)
+	rendered, err := s.cfg.Dispatch.JSON(ctx, caller, diagnosticsCommandLine)
 	if err != nil {
 		opErr := opererr.Wrap(
 			err,
-			"failed to read "+triageResourceURI,
-			"The daemon could not complete 'show system triage' for this resource read.",
-			"run 'ze show system triage' or check daemon health with 'ze show doctor'",
+			"failed to read "+diagnosticsResourceURI,
+			"The daemon could not complete '"+diagnosticsCommandLine+"' for this resource read. Check daemon health with 'ze show doctor'.",
+			"ze "+diagnosticsCommandLine,
 		)
 		resp := s.fail(req.ID, rpcInternalError, opErr.Error())
 		resp.completion = rendered
@@ -231,7 +232,7 @@ func (s *Streamable) readTriageResource(ctx context.Context, scope requestScope,
 	resp := s.ok(req.ID, map[string]any{
 		"contents": []map[string]any{
 			{
-				schemaFormatURI:     triageResourceURI,
+				schemaFormatURI:     diagnosticsResourceURI,
 				resourceKeyMIMEType: mediaTypeJSON,
 				contentTypeText:     rendered.Output,
 			},

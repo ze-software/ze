@@ -177,9 +177,9 @@ func NewStreamable(cfg StreamableConfig) (*Streamable, error) {
 	resources := listResources()
 	if cfg.Dispatch != nil {
 		resources = append(resources, map[string]any{
-			schemaFormatURI:      triageResourceURI,
-			toolKeyName:          "triage",
-			schemaKeyDescription: "Live bounded system triage snapshot (read-only)",
+			schemaFormatURI:      diagnosticsResourceURI,
+			toolKeyName:          diagnosticsName,
+			schemaKeyDescription: "Live system diagnostics (read-only)",
 			resourceKeyMIMEType:  mediaTypeJSON,
 		})
 	}

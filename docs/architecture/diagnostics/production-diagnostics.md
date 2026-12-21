@@ -25,7 +25,7 @@ is the reason none of them needed a bespoke transport.
 | Active probes | ping, traceroute, route lookup (`active-probes.md`) |
 | Health | component health registry, HTTP `/health` returning 200 or 503 |
 | Log query | slog ring handler split into `general` (512 `debug`/`info`) and `faults` (256 `warn`/`error`) buffers filtered by level, component and count |
-| Live triage | single-call bounded daemon snapshot (`show system triage`) across version, health, doctor, reports, crashes, plugins, reload, recent logs and runtime (including watchdog, hung-handler, and bad-packet counts) |
+| Live diagnostics | single-call bounded daemon snapshot (`show system diagnostics`) across version, health, doctor, reports, crashes, plugins, reload, recent logs and runtime (including watchdog, hung-handler, and bad-packet counts) |
 | Execution trace | Go flight recorder (on by default; disable via `environment { flight-recorder false; }`), on-demand snapshot capture, and snapshot retrieval (`show system trace`, `request system trace snapshot`) |
 | Plugin runtime | cross-process `\| limit plugin <name>` inspection on goroutines, profiles (`\| summary`), Go memory, OS `/proc/<pid>` memory, and plugin log rings with non-destructive host fallback |
 | Operation correlation | process-scoped `op-<N>` IDs (`internal/core/opid`) propagated across commands, reloads, logs, events, report-bus issues, and audit records, queried with `\| limit operation <id>` |
@@ -35,16 +35,16 @@ is the reason none of them needed a bespoke transport.
 | Decision trace | read-only offline firewall packet evaluation over `firewall.LastApplied()` (`show firewall trace`), alongside existing BGP best-path (`show rib bgp \| best \| reason`) and policy dry-run (`show policy test`) |
 | Bad-packet ring | always-on 16-slot x 4 KiB circular ring (`internal/core/badpacket`) of malformed wire and panic-unwind frames queried via `show system bad-packets [\| limit protocol <name>] [\| first <N>]` |
 | Support bundle modules | registrable `internal/core/supportreg` leaf combining 20 static modules with 7 core and 3 daemon-registered bounded live runtime modules in `request support archive` |
-| MCP state resources | read-only `ze://triage` live snapshot over MCP `resources/list` and `resources/read` with command-scope authorization and a 5s live-state cache TTL |
+| MCP state resources | read-only `ze://diagnostics` live snapshot over MCP `resources/list` and `resources/read` with command-scope authorization and a 5s live-state cache TTL |
 
-### Single-call live triage (`show system triage`)
+### Live diagnostics (`show system diagnostics`)
 
-`show system triage` aggregates ten bounded sections in one read-only YANG RPC
-(`ze-cmd:show-system-triage`): `version`, `health`, `doctor`, `errors`,
+`show system diagnostics` aggregates ten bounded sections in one read-only YANG RPC
+(`ze-cmd:show-system-diagnostics`): `version`, `health`, `doctor`, `errors`,
 `warnings`, `crashes`, `plugins`, `reload`, `recent-logs`, and `runtime`.
 Because it registers under the shared `show system` YANG tree, CLI, SSH, web,
 REST, gRPC, and MCP all expose it automatically with no MCP-specific code.
-MCP also publishes the same read-only snapshot as `ze://triage` (see below).
+MCP also publishes the same read-only snapshot as `ze://diagnostics` (see below).
 
 List sections cap their payloads newest-first (`32` errors, `64` warnings, `16`
 crashes, `32` warn/error log entries) and report `total-count` and `truncated`
@@ -58,7 +58,7 @@ answer, that section returns `"available": false` with its `reason` or `error`
 while every other section still succeeds. `version` reads structured build and
 appliance provenance from `version.BuildIdentity`.
 
-<!-- source: internal/component/cmd/show/triage.go -- handleShowSystemTriage, triageRuntime -->
+<!-- source: internal/component/cmd/show/diagnostics.go -- handleShowSystemDiagnostics, diagnosticsRuntime -->
 <!-- source: internal/core/version/version.go -- BuildIdentity -->
 <!-- source: internal/core/badpacket/badpacket.go -- Count -->
 
@@ -157,7 +157,7 @@ optional `last-operation-id`.
 
 ### Bounded handler timeouts and daemon liveness watchdog (`show system watchdog`)
 
-Core diagnostic commands (`show system triage`, `show system goroutines`,
+Core diagnostic commands (`show system diagnostics`, `show system goroutines`,
 `show system profile`, `show system trace`, `show runtime memory`,
 `show system memory`, `show log recent`, `show event recent`, `show errors`,
 `show warnings`, `show system reload | status`, `show system reload | history`, and
@@ -286,7 +286,7 @@ paths.
 
 `show system bad-packets [| first <N>]` (`ze-cmd:show-system-bad-packets`,
 `<N>` `1..16`) returns captured records newest-first with command-owned pipe
-filter `| limit protocol <name>`, and `show system triage` reports `bad-packet-count`
+filter `| limit protocol <name>`, and `show system diagnostics` reports `bad-packet-count`
 in `runtime`.
 
 <!-- source: internal/core/badpacket/badpacket.go -- Record, Snapshot, Count, CopyBounded, MaxRecords, MaxPayloadBytes -->
@@ -312,18 +312,18 @@ importing `internal/component/support`.
 <!-- source: internal/component/support/runtime_collectors.go -- collectLogRing, collectReport, collectHealth, collectWatchdog, collectBadPackets, collectDrift, collectGoroutines -->
 <!-- source: internal/component/plugin/server/support_modules.go -- registerSupportModules, unregisterSupportModules -->
 
-### MCP live triage resource (`ze://triage`)
+### MCP live diagnostics resource (`ze://diagnostics`)
 
 When constructed with a non-nil command dispatcher (`cfg.Dispatch != nil`), the
-MCP Streamable HTTP server appends read-only `ze://triage` to `cachedResources`
-for `resources/list`. `resources/read` on `ze://triage` enforces caller command
-authorization via `checkCommandScope("show system triage")` and dispatches
-`"show system triage"` through `cfg.Dispatch`. Single-site `stampCacheHints`
+MCP Streamable HTTP server appends read-only `ze://diagnostics` to `cachedResources`
+for `resources/list`. `resources/read` on `ze://diagnostics` enforces caller command
+authorization via `checkCommandScope("show system diagnostics")` and dispatches
+`"show system diagnostics"` through `cfg.Dispatch`. Single-site `stampCacheHints`
 stamps `ttlLiveStateMs` (`5000` ms) and `cacheScope: "private"` on `ze://`
 reads while keeping `3600000` ms (1 h) on embedded `ui://` assets and
 `resources/list` (`docs/architecture/mcp/overview.md`).
 
-<!-- source: internal/component/mcp/resources.go -- triageResourceURI, resourcesList, resourcesRead, readTriageResource -->
+<!-- source: internal/component/mcp/resources.go -- diagnosticsResourceURI, resourcesList, resourcesRead, readDiagnosticsResource -->
 <!-- source: internal/component/mcp/caching.go -- ttlLiveStateMs, stampCacheHints, resourceReadURI -->
 
 ### Structured log fields

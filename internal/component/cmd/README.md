@@ -14,7 +14,7 @@ Owns the generic, unowned top-level CLI verb shells and engine-level built-in RP
 | `docs/architecture/api/commands.md` | Dispatch keys, handler answer shapes, pipe support, and help texts |
 | `docs/architecture/cli/command-verbs.md` | Operator contract for each top-level CLI verb |
 | `docs/architecture/cli/command-namespacing.md` | Keyword path rooting and prohibition of daemon `--flags` |
-| `docs/architecture/diagnostics/production-diagnostics.md` | Engine-owned diagnostic show handlers (`triage`, `trace`, `drift`, `watchdog`, `bad-packets`, `reload`) |
+| `docs/architecture/diagnostics/production-diagnostics.md` | Engine-owned diagnostic show handlers (`diagnostics`, `trace`, `drift`, `watchdog`, `bad-packets`, `reload`) |
 | `docs/architecture/diagnostics/procfs-diagnostics.md` | Process-level show handlers (`fd`, `goroutines`, `memory-map`, `profile`, `sockets`) |
 | `ai/patterns/cli-command.md` | Files and registrations required when adding a command |
 | `ai/rules/cli.md` | CLI grammar rules R1–R9, structured `ResponseData`, and output rules |
@@ -36,7 +36,7 @@ Owns the generic, unowned top-level CLI verb shells and engine-level built-in RP
 | `monitor/yang` | Compiled YANG schema for the generic `monitor` command root |
 | `set` | Top-level `set` verb RPC registration |
 | `set/yang` | Compiled YANG command and API schemas for `set` |
-| `show` | Engine-side `show` verb handlers (version, system, audit, reload status/history, triage, trace, drift, watchdog, bad-packets, and procfs/runtime inspection) |
+| `show` | Engine-side `show` verb handlers (version, system, audit, reload status/history, diagnostics, trace, drift, watchdog, bad-packets, and procfs/runtime inspection) |
 | `show/yang` | Compiled YANG command and API schemas for `show` |
 | `subscribe` | Event subscription command RPC handlers |
 | `subscribe/yang` | Compiled YANG command and API schemas for `subscribe` |

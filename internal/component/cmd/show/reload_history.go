@@ -33,14 +33,14 @@ func reloadHistoryData(ctx *pluginserver.CommandContext, limit int, opID string)
 		entries = []pluginserver.ReloadRecord{}
 	}
 	return plugin.Map{
-		triageKeyEntries: entries,
-		keyCount:         len(entries),
+		diagnosticsKeyEntries: entries,
+		keyCount:              len(entries),
 	}
 }
 
 func emptyReloadHistoryData() plugin.Map {
 	return plugin.Map{
-		triageKeyEntries: []pluginserver.ReloadRecord{},
-		keyCount:         0,
+		diagnosticsKeyEntries: []pluginserver.ReloadRecord{},
+		keyCount:              0,
 	}
 }

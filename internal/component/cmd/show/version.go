@@ -37,7 +37,7 @@ const (
 	pipeOpVersionExtensive = "extensive"
 
 	// keyVersionBuild holds the build details `| extensive` adds: the fields
-	// of zeversion.Identity, under the keys `show system triage` uses too.
+	// of zeversion.Identity, under the keys `show system diagnostics` uses too.
 	keyVersionBuild = "build"
 )
 

@@ -11,7 +11,7 @@ SSH-accessible CLI, HTMX web UI, and agent-facing tooling.
 ## Agent Entry Points
 
 ```sh
-ze cli -c "show system triage | json"
+ze cli -c "show system diagnostics | json"
 ze cli -c "show config validation <file> | json"
 ze show diagnostic <diagnostic-code> [| json]
 ze config fix --plan <file>
@@ -28,11 +28,11 @@ ze cli -c "show skill | limit name <name> [| recursive]"
 4. Run `ze config fix --plan <file>` for repair candidates.
 5. Apply the smallest fix, then re-validate.
 
-## Live Runtime Triage Loop
+## Live Runtime Diagnostics Loop
 
-1. Run `ze cli -c "show system triage | json"` (or MCP `ze_show_system` action `triage`, or MCP resource `ze://triage`) to capture build provenance, `health`, `doctor`, `errors`, `warnings`, `crashes`, `plugins`, `reload`, `recent-logs`, and `runtime` in one call.
+1. Run `ze cli -c "show system diagnostics | json"` (or MCP `ze_show_system` with `{"action":"diagnostics"}`, or MCP resource `ze://diagnostics`) to capture build provenance, `health`, `doctor`, `errors`, `warnings`, `crashes`, `plugins`, `reload`, `recent-logs`, and `runtime` in one call.
 2. Inspect `doctor`, `errors`, `crashes`, and `recent-logs` first (including `doctor-internal-defect` from recovered panics and `doctor-dataplane-drift` from dataplane divergence).
-3. Drill down only into the sections triage flags: `show crashes | limit name <file>`, `show log recent | limit level err`, `show event recent`, `show system goroutines | limit mode blocked`, `show system profile type heap | summary`, `show system trace`, `show system reload | status`, `show system reload | history`, `show system watchdog`, `show system drift`, `show system bad-packets`, `show firewall trace`, `show rib bgp | best | reason`, `show plugin list`, or scope runtime queries to one plugin with `| limit plugin <name>` and correlate incidents with `| limit operation <id>`.
+3. Investigate only the problems in the snapshot. Use `show crashes | limit name <file>`, `show log recent | limit level err`, `show event recent`, `show system goroutines | limit mode blocked`, `show system profile type heap | summary`, `show system trace`, `show system reload | status`, `show system reload | history`, `show system watchdog`, `show system drift`, `show system bad-packets`, `show firewall trace`, `show rib bgp | best | reason`, `show plugin list`, or scope runtime queries to one plugin with `| limit plugin <name>` and correlate incidents with `| limit operation <id>`.
 4. Load `ze cli -c 'show skill | limit name ze-diagnostics'` for the full symptom-to-command routing table, MCP pipe rules, live `request support archive` modules, and bug report checklist.
 
 ## Skills

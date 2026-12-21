@@ -40,7 +40,7 @@ caller.
 | `headers.go` | Standard request header validation: `validateStandardHeaders`, `mcpNameSource`, the `=?base64?...?=` sentinel decoder, `Mcp-Param-*` field-value checks |
 | `discover.go` | `server/discover`: `serverCapabilities`, `instructions`, `serverInfo` |
 | `streamable_tools.go` | `runMethod` dispatch switch, `requestScope`, `callTool` (the server-directed task decision), `createTask`, the `tasks/get`, `tasks/update` and `tasks/cancel` handlers, the `ok()`/`fail()` response builders and the MCP error codes |
-| `resources.go` | MCP resources capability: `resources/list` (embedded FS + read-only `ze://triage` when `Dispatch != nil`), `resources/read` (serves `ui://` assets and scope-checked `ze://triage`), MIME sniffer, URI validator |
+| `resources.go` | MCP resources capability: `resources/list` (embedded FS + read-only `ze://diagnostics` when `Dispatch != nil`), `resources/read` (serves `ui://` assets and scope-checked `ze://diagnostics`), MIME sniffer, URI validator |
 | `caching.go` | Cacheable-result hints: the per-method `ttlMs` table, live-state `ze://` TTL override (`ttlLiveStateMs`), the unconditional `"private"` cache scope, and the single stamp site |
 | `mrtr.go` | Multi Round-Trip Requests: the `InputRequiredResult` builder, the `inputRequests`/`inputResponses` keys, the form-mode capability gate, the unsolicited-`requestState` rejection, and `ze_execute`'s re-entrant command resolution |
 | `elicit.go` | Form-mode elicitation: the flat-primitive `requestedSchema` validator, the action sentinels, and the `ElicitRequest` builder whose value goes into `inputRequests` |
@@ -214,7 +214,7 @@ own concurrency, retention, and TTL caps.
 | `tools/list` | The tool inventory, derived at call time | <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
 | `tools/call` | Run a tool. Answers `resultType: "task"` when the command is annotated `ze:task-support required` and the request declared the tasks extension | <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
 | `tasks/get`, `tasks/update`, `tasks/cancel` | Task lifecycle, scoped to the authenticated principal. `tasks/list` and `tasks/result` were removed this revision and now answer `-32601` |
-| `resources/list`, `resources/read` | Embedded UI assets under `ui://` and read-only live triage state at `ze://triage` (when `Dispatch != nil`) |
+| `resources/list`, `resources/read` | Embedded UI assets under `ui://` and read-only live diagnostics at `ze://diagnostics` (when `Dispatch != nil`) |
 
 `server/discover`, `tools/list`, `resources/list` and `resources/read` carry <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
 caching hints. `tools/call` and every `tasks/*` method carry none (see Cacheable <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
@@ -243,7 +243,7 @@ what the server speaks. The result carries:
 |-------|-------|
 | `supportedVersions` | A clone of `supportedProtocolVersions`, so it cannot drift from what the version check accepts |
 | `capabilities` | `tools`, `resources`, and an `extensions` map naming BOTH `io.modelcontextprotocol/ui` and `io.modelcontextprotocol/tasks`, each with an empty settings object. Advertising tasks is what makes `resultType: "task"` interpretable: a client's legal ResultType set is the core set plus the values of extensions advertised via capabilities |
-| `instructions` | Natural-language guidance. In Provider mode it names the provider. Otherwise it points an LLM at `ze_reference` first, then `ze_execute`, and steers live runtime debugging to `ze://triage` (`show system triage`) and `show skill ze-diagnostics` |
+| `instructions` | Natural-language guidance. In Provider mode it names the provider. Otherwise it points an LLM at `ze_reference` first, then `ze_execute`, and steers live runtime debugging to `ze://diagnostics` (`show system diagnostics`) and `show skill \| limit name ze-diagnostics` |
 | `resultType`, `_meta` | Stamped by the shared `ok()` helper, like every other result |
 | `ttlMs`, `cacheScope` | `DiscoverResult` extends `CacheableResult`, where both are non-optional. Stamped from the method table, not by this handler (see Cacheable Results) |
 
@@ -269,9 +269,9 @@ breaches nothing.
 
 | Surface | `ttlMs` | Mutability class |
 |---------|---------|------------------|
-| `resources/read` (`ze://` URIs) | `5000` (5 s) | Live state (`ttlLiveStateMs`): answered from live daemon state (`ze://triage`); prevents tight poll loops inside one diagnostic turn while bounding staleness during an active incident |
+| `resources/read` (`ze://` URIs) | `5000` (5 s) | Live state (`ttlLiveStateMs`): answered from live daemon state (`ze://diagnostics`); prevents tight poll loops inside one diagnostic turn while bounding staleness during an active incident |
 | `tools/list`, `server/discover` | `60000` (60 s) | Registry-derived (`ttlRegistryDerivedMs`): the command list is re-read from the dispatcher on every call, so it changes when a plugin registers or a config reload lands | <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
-| `resources/list`, `resources/read` (`ui://` URIs) | `3600000` (1 h) | Embedded asset (`ttlEmbeddedAssetMs`): `cachedResources` is built once at construction (including the static `ze://triage` listing when `Dispatch != nil`) and `ui://` bytes come from `//go:embed`, so they are fixed for the binary's lifetime |
+| `resources/list`, `resources/read` (`ui://` URIs) | `3600000` (1 h) | Embedded asset (`ttlEmbeddedAssetMs`): `cachedResources` is built once at construction (including the static `ze://diagnostics` listing when `Dispatch != nil`) and `ui://` bytes come from `//go:embed`, so they are fixed for the binary's lifetime |
 
 All three are compile-time constants with no YANG leaf and no env var. The right
 lifetime is a function of how the underlying data changes. The code knows that,
@@ -711,7 +711,7 @@ because a wedged dispatch can miss the cancellation.
 
 ## Resources Capability and the MCP Apps Extension
 
-<!-- source: internal/component/mcp/resources.go -- listResources, readResource, resourcesList, resourcesRead, readTriageResource, triageResourceURI -->
+<!-- source: internal/component/mcp/resources.go -- listResources, readResource, resourcesList, resourcesRead, readDiagnosticsResource, diagnosticsResourceURI -->
 <!-- source: internal/component/mcp/streamable.go -- NewStreamable -->
 <!-- source: internal/component/mcp/ui/embed.go -- embedded UI assets -->
 <!-- source: internal/component/mcp/apps.go -- clientSupportsUIApps, gateUIMeta -->
@@ -732,13 +732,13 @@ types) or base64-encoded `blob` (for binary).
 
 When `NewStreamable` receives a non-nil command dispatcher (`cfg.Dispatch != nil`),
 it builds `s.cachedResources` once at construction by appending the read-only
-`ze://triage` (`application/json`) entry to `listResources()` so `resources/list`
-stays immutable for the server's lifetime. `resources/read` for `ze://triage`
-(`readTriageResource`) enforces the caller's command authorization via
-`checkCommandScope("show system triage")` before dispatching `"show system triage"`
+`ze://diagnostics` (`application/json`) entry to `listResources()` so `resources/list`
+stays immutable for the server's lifetime. `resources/read` for `ze://diagnostics`
+(`readDiagnosticsResource`) enforces the caller's command authorization via
+`checkCommandScope("show system diagnostics")` before dispatching `"show system diagnostics"`
 through `s.cfg.Dispatch` and returns the JSON payload without stamping cache
 hints itself (`stampCacheHints` stamps `ttlLiveStateMs = 5000` ms and
-`cacheScope: "private"`). Any other `ze://` URI (or `ze://triage` when
+`cacheScope: "private"`). Any other `ze://` URI (or `ze://diagnostics` when
 `cfg.Dispatch == nil`) returns `resource not found`.
 
 Tool descriptors carry `_meta.ui.resourceUri` (plus optional `permissions`

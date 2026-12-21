@@ -5,13 +5,13 @@
 Record the time, affected peer or interface, and last change. Choose the
 first check according to what you can reach.
 
-- **Ze answers.** Run `show system triage` at the Ze prompt for a
-  [snapshot](#live-runtime-triage) before you make changes.
+- **Ze answers.** Run `show system diagnostics` at the Ze prompt for a
+  [snapshot](#live-system-diagnostics) before you make changes.
 - **You cannot log in.** [Check SSH and the listener](#15-cli-ssh-unresponsive)
   from another session or the host console.
 - **Ze won't start.** Read the [startup log](operations.md#daemon-wont-start).
 - **Ze stopped.** [Check the exit status and kernel log](#9-process-killed-oom-signal).
-<!-- source: internal/component/cmd/show/triage.go -- handleShowSystemTriage -->
+<!-- source: internal/component/cmd/show/diagnostics.go -- handleShowSystemDiagnostics -->
 <!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- SSH listeners -->
 
 Run commands that start with `ze` in a host shell. Replace values in
@@ -21,7 +21,7 @@ angle brackets with your own. If you need help, [prepare a report](#get-help).
 
 | Symptom | First Command |
 |---------|--------------|
-| [Full incident snapshot](#live-runtime-triage) | `show system triage` |
+| [Full incident snapshot](#live-system-diagnostics) | `show system diagnostics` |
 | [BGP peer down](#1-bgp-session-wont-establish) | `show bgp peer` |
 | [BGP established but no routes](#3-bgp-routes-not-received) | `show policy chain import \| limit peer <name> \| json` |
 | [Peer missing our routes](#4-bgp-routes-not-advertised) | `show policy chain export \| limit peer <name> \| json` |
@@ -656,7 +656,7 @@ selector, or a VPP interface, when comparing it with the runtime result.
 ### 14. Plugin Crash / Restart Loop
 
 ```
-show system triage
+show system diagnostics
 show errors | first 20
 show warnings
 show system goroutines | limit mode summary
@@ -667,7 +667,7 @@ In the `plugins` section, identify the unhealthy plugin. Compare the first
 error with the last configuration change or upgrade. If a required file,
 dependency or permission is missing, restore it and check the plugin state
 again. For repeated crashes, preserve the first error and [get help](#get-help).
-<!-- source: internal/component/cmd/show/triage.go -- handleShowSystemTriage -->
+<!-- source: internal/component/cmd/show/diagnostics.go -- handleShowSystemDiagnostics -->
 
 ### 15. CLI / SSH Unresponsive
 
@@ -790,12 +790,12 @@ the repair.
 
 <!-- terminal-demo: traceroute -->
 
-## Live Runtime Triage
+## Live System Diagnostics
 
-`show system triage` returns one bounded JSON snapshot of live daemon state. It gets only leaf locks, so it continues to answer during a configuration reload wedge.
+`show system diagnostics` returns one bounded JSON snapshot of live daemon state. It gets only leaf locks, so it continues to answer during a configuration reload wedge.
 
 ```
-show system triage
+show system diagnostics
 ```
 
 The snapshot contains ten top-level sections:
@@ -814,7 +814,7 @@ The snapshot contains ten top-level sections:
 | `runtime` | Goroutines, CPU, Go heap stats, `watchdog-running`, `stall-count`, `hung-handler-count`, and `bad-packet-count` |
 
 Unavailable sections return `available: false` with a reason instead of failing the call. Capped lists return `total-count` and `truncated` so callers know when older entries were omitted.
-<!-- source: internal/component/cmd/show/triage.go -- handleShowSystemTriage, triageMaxErrors, triageMaxWarnings, triageMaxCrashes, triageMaxLogs, triageRuntime -->
+<!-- source: internal/component/cmd/show/diagnostics.go -- handleShowSystemDiagnostics, diagnosticsMaxErrors, diagnosticsMaxWarnings, diagnosticsMaxCrashes, diagnosticsMaxLogs, diagnosticsRuntime -->
 
 ## Flight Recorder
 
@@ -935,7 +935,7 @@ show system bad-packets | limit protocol bgp
 
 ## Recovered Task Panics
 
-Network-input task boundaries use `taskguard` so a Ze defect ends only the affected session, peer, or request while the daemon keeps running. Each recovered panic logs an error, writes a crash file, and triggers an automatic flight-recorder snapshot. It also saves any attached wire frame in the bad-packet ring and raises `doctor-internal-defect` on the report bus so `show errors`, `show doctor`, and `show system triage` report it.
+Network-input task boundaries use `taskguard` so a Ze defect ends only the affected session, peer, or request while the daemon keeps running. Each recovered panic logs an error, writes a crash file, and triggers an automatic flight-recorder snapshot. It also saves any attached wire frame in the bad-packet ring and raises `doctor-internal-defect` on the report bus so `show errors`, `show doctor`, and `show system diagnostics` report it.
 <!-- source: internal/core/taskguard/guard.go -- Task.Contain, Guard.record -->
 
 ## Support Archive
@@ -1044,4 +1044,4 @@ Platform information is also included in `ze doctor` checks (for example, gokraz
 
 ## Platform Notes
 
-Commands that read `/proc` (`sockets`, `kernel-log`, `file-descriptors`, `memory`) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (`tcp-check`, `traceroute`, `goroutines`, `dns`, `profile`, `triage`, `trace`, `watchdog`, `bad-packets`, `drift`, `firewall trace`) work on all platforms, though `traceroute` requires `CAP_NET_RAW` and Linux dataplane drift checkers require Linux.
+Commands that read `/proc` (`sockets`, `kernel-log`, `file-descriptors`, `memory`) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (`tcp-check`, `traceroute`, `goroutines`, `dns`, `profile`, `diagnostics`, `trace`, `watchdog`, `bad-packets`, `drift`, `firewall trace`) work on all platforms, though `traceroute` requires `CAP_NET_RAW` and Linux dataplane drift checkers require Linux.
