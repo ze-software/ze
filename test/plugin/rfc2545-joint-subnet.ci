@@ -8,11 +8,17 @@
 # identified by the global IPv6 address carried in the Network Address of Next
 # Hop field and the peer the route is being advertised to."
 # MUTATION: retain received pairs with independent union-membership checks,
-# bypass either shared-prefix condition, or strip all received pairs.
+# bypass either shared-prefix condition, or strip all received pairs. Return the
+# zero address from linkScope.thirdPartyLinkLocal: same-link seq=2 goes red.
 # S owns a::1 on A, b::1 on B, or both in the split case. P owns a::2.
 # N owns a::9 on the common link, otherwise b::9, and advertised fe80::9 on n0.
 # Routed negatives use P or N as the intermediate router. Kernel ownership and
 # veth/bridge attachment are read back before traffic, without ND/liveness claims.
+# On the common link N's second route names its global alone. S, N and P share
+# that subnet, so Section 3 has S add N's link-local, which S reads from the
+# kernel neighbor table. The fixture seeds permanent entries for a::9 and fe80::9
+# before S starts, and n0 generates no link-local of its own, so the table names
+# fe80::9 and nothing else whenever S reads it.
 # Source and receiver linger until the receiver has checked the subject and the
 # following different-MED control. The fixture joins output copiers at teardown
 # and refuses late rejection markers. Setup/deadline failures are not RFC reds.
@@ -39,7 +45,8 @@ option=bind:value=2001:db8:a::2
 option=linger:value=true
 option=established-file:path=same-link/ready
 expect=bgp:conn=1:seq=1:contains=800E2C0002012020010DB8000A00000000000000000009FE800000000000000000000000000009003020010DB85701
-expect=bgp:conn=1:seq=2:contains=800E1C0002011020010DB8000A00000000000000000009003020010DB85702
+# N announced this one with its global alone; S adds the link-local the table names.
+expect=bgp:conn=1:seq=2:contains=800E2C0002012020010DB8000A00000000000000000009FE800000000000000000000000000009003020010DB85702
 reject=bgp:conn=1:scope=withdrawn:pattern=3020010DB85701
 reject=bgp:conn=1:scope=withdrawn:pattern=3020010DB85702
 EOF_RECEIVE

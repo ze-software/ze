@@ -138,7 +138,7 @@
     "polarity": "negative",
     "unit": "test/plugin/rfc2545-joint-subnet.ci",
     "unit-sha": "b6e92f25385a35f6",
-    "claim-sha": "d01522b3f8393f09",
+    "claim-sha": "f9830f1b313f9fbc",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet",
     "producer-sha": "ba97f961c58ff969",

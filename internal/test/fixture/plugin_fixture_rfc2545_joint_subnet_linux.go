@@ -8,16 +8,21 @@ package fixture
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/netip"
 	"runtime"
 	"time"
 
 	"github.com/vishvananda/netlink"
+	"github.com/vishvananda/netlink/nl"
 	"github.com/vishvananda/netns"
 )
 
 // linkTypeVeth is the netlink link type of a veth device, as Link.Type answers it.
 const linkTypeVeth = "veth"
+
+// jointSubnetAnnouncerLink is announcer N's end of its veth, in every case.
+const jointSubnetAnnouncerLink = "n0"
 
 // jointSubnetLink declares both ends of one real veth. The owning namespaces
 // remain separate even when the speaker bridges its two ports in the positive.
@@ -56,7 +61,8 @@ const (
 // jointSubnetDriver builds one RFC 2545 Section 3 scenario before using the
 // established peer/process lifecycle. The caller MUST provide case <name> then
 // the existing netns/peer/peer-after/run arguments. No kernel fact is injected
-// into the daemon: its ordinary session setup reads the namespace interfaces.
+// into the daemon: its ordinary session setup reads the namespace interfaces and
+// the neighbor table, where same-link seeds the announcer's two addresses.
 func jointSubnetDriver(ctx context.Context, args []string) error {
 	// Leave ten seconds below each carrier's hard command deadline for
 	// child joins and namespace cleanup, including stalled completion fences.
@@ -97,8 +103,59 @@ func jointSubnetDriver(ctx context.Context, args []string) error {
 	if err := topology.assertOwnership(); err != nil {
 		return fmt.Errorf("joint-subnet topology %s: %w", scenario, err)
 	}
+	if scenario == jointSubnetCaseSameLink {
+		if err := topology.seedAnnouncerNeighbor(); err != nil {
+			return fmt.Errorf("joint-subnet setup %s: %w", scenario, err)
+		}
+	}
 	netnsSay("TOPOLOGY-PASSED: ", scenario, " distinct S/P/N address owners and veth attachments")
 	return runJointSubnetPeers(ctx, plan, &topology.path, orig)
+}
+
+// seedAnnouncerNeighbor gives S's neighbor table a permanent entry for each
+// address N holds on the common link, both on n0's own link-layer address. The
+// announcer's second route names its global alone, and RFC 2545 Section 3 has S
+// add N's link-local to it: "The link-local address shall be included in the
+// Next Hop field if and only if the BGP speaker shares a common subnet with the
+// entity identified by the global IPv6 address carried in the Network Address
+// of Next Hop field and the peer the route is being advertised to." S learns
+// that address from this table alone, and Neighbor Discovery fills the table at
+// a time no step controls. The caller MUST call it after configure.
+func (p *jointSubnetTopology) seedAnnouncerNeighbor() error {
+	announcer, err := p.path.far.handle.LinkByName(jointSubnetAnnouncerLink)
+	if err != nil {
+		return fmt.Errorf("find %s in %s: %w", jointSubnetAnnouncerLink, p.path.far.name, err)
+	}
+	for _, entry := range p.addresses {
+		if entry.owner != p.path.far {
+			continue
+		}
+		if err := p.path.sender.addPermanentNeighbor("br0", entry.address.Addr(), announcer.Attrs().HardwareAddr); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addPermanentNeighbor binds an IPv6 address to a link-layer address on a link.
+// The kernel neither probes nor expires a permanent entry, so what the table
+// answers for the address does not depend on when Neighbor Discovery ran.
+func (n *testNetns) addPermanentNeighbor(name string, address netip.Addr, hardware net.HardwareAddr) error {
+	link, err := n.handle.LinkByName(name)
+	if err != nil {
+		return fmt.Errorf("find %s in %s: %w", name, n.name, err)
+	}
+	neighbor := &netlink.Neigh{
+		LinkIndex:    link.Attrs().Index,
+		Family:       netlink.FAMILY_V6,
+		State:        netlink.NUD_PERMANENT,
+		IP:           net.IP(address.AsSlice()),
+		HardwareAddr: hardware,
+	}
+	if err := n.handle.NeighSet(neighbor); err != nil {
+		return fmt.Errorf("neighbor %s on %s in %s: %w", address, name, n.name, err)
+	}
+	return nil
 }
 
 // create allocates the fixed role namespaces. The caller MUST call path.remove
@@ -142,6 +199,18 @@ func (p *jointSubnetTopology) configure(scenario string, orig netns.NsHandle) er
 		}
 		if err := pair.left.configureLink(pair.leftName, 1500); err != nil {
 			return err
+		}
+		if pair.rightName == jointSubnetAnnouncerLink {
+			// The kernel would generate a second link-local on n0 when it comes
+			// up. S's neighbor table then names two for one router, or the
+			// generated one alone, and never says which one N advertises.
+			link, err := pair.right.handle.LinkByName(pair.rightName)
+			if err != nil {
+				return fmt.Errorf("find %s in %s: %w", pair.rightName, pair.right.name, err)
+			}
+			if err := pair.right.handle.LinkSetIP6AddrGenMode(link, nl.IN6_ADDR_GEN_MODE_NONE); err != nil {
+				return fmt.Errorf("stop %s generating a link-local in %s: %w", pair.rightName, pair.right.name, err)
+			}
 		}
 		if err := pair.right.configureLink(pair.rightName, 1500); err != nil {
 			return err
@@ -236,8 +305,9 @@ func (p *jointSubnetTopology) addAddress(owner *testNetns, link, address string)
 
 // assertOwnership reads all IPv6 addresses in all three namespaces, refusing
 // unexpected global addresses and any duplicate ownership of a declared address.
-// Auto-generated link-local addresses are harmless; the advertised fe80::9 must
-// still exist exactly once, on N's n0, never on S or P.
+// The advertised fe80::9 must exist exactly once, on N's n0, never on S or P,
+// and n0 must hold no other link-local: S pairs N's global with the link-local
+// its neighbor table names for n0. Generated ones elsewhere are harmless.
 func (p *jointSubnetTopology) assertOwnership() error {
 	counts := make([]int, len(p.addresses))
 	for _, owner := range []*testNetns{p.path.sender, p.path.router, p.path.far} {
@@ -269,6 +339,9 @@ func (p *jointSubnetTopology) assertOwnership() error {
 				}
 				if actual.IsGlobalUnicast() && !matched {
 					return fmt.Errorf("unexpected global address %s on %s/%s", actual, owner.name, link.Attrs().Name)
+				}
+				if link.Attrs().Name == jointSubnetAnnouncerLink && !matched {
+					return fmt.Errorf("unexpected address %s on %s/%s", actual, owner.name, link.Attrs().Name)
 				}
 			}
 		}
