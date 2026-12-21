@@ -250,7 +250,7 @@ func TestIfaceLimitValuesJudgedByKind(t *testing.T) {
 // knownInterfaceTypesListed is how a refusal lists the types Ze knows on a host
 // that adds none of its own. It is written out, not derived, so a type that
 // leaves the list is seen here.
-const knownInterfaceTypesListed = "bridge, dummy, ethernet, gre, gretap, ip6gre, ip6gretap, ip6tnl, " +
+const knownInterfaceTypesListed = "bond, bridge, dummy, ethernet, gre, gretap, ip6gre, ip6gretap, ip6tnl, " +
 	"ipip, loopback, macvlan, ppp, sit, tunnel, veth, vlan, vxlan, wireguard, xfrm"
 
 // TestIfaceInterfaceTypeJudgedWithNoInterfacePresent asks how `| limit type` is

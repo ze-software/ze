@@ -2,6 +2,8 @@ ze-aaa:show-accounting
 ze-addressgroup:clear
 ze-addressgroup:show
 ze-addressgroup:update
+ze-ai:chat
+ze-ai:request
 ze-anomaly:show-anomaly
 ze-anomaly:show-observe
 ze-anomaly:show-shape
