@@ -9,7 +9,7 @@
 | Release reason | Post-release opt-in capability (`ze_ai` compile-out gate) adding an SSH-forwarded AI assistant without changing any first-release default path. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 4/5 |
+| Phase | 5/5 |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
@@ -335,10 +335,10 @@ providers, and full RBAC kill-switch/audit polish live in the follow-up spec
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Laptop `ze cli` ↔ Router SSH server | RFC 4254 `Setenv` (non-secret metadata) and `ze-ai-forward@ze-software.com` reverse SSH channel carrying HTTP/1.1 + SSE | No |
-| Laptop relay ↔ Upstream LLM | Standard Go `http.Client` using laptop DNS, TLS roots, and `api-key-env` credential | No |
-| Router SSH session ↔ `ze_ai` runner | Nil-able seam in always-on `internal/component/ai` filled by `internal/component/ai/runner` `init()` via `cmd/ze/hub/register_ai.go` (`//go:build ze_ssh && ze_ai`) | No |
-| `ze_ai` tool bridge ↔ Command dispatcher / candidate editor | In-process calls under the authenticated SSH operator's identity and RBAC profile | No |
+| Laptop `ze cli` ↔ Router SSH server | RFC 4254 `Setenv` (non-secret metadata) and `ze-ai-forward@ze-software.com` reverse SSH channel carrying HTTP/1.1 + SSE | Yes (`TestZeCLIAISessionHandshakeAndRelay`, `TestReverseAIChannelDialerRoundTripAndCancel`) |
+| Laptop relay ↔ Upstream LLM | Standard Go `http.Client` using laptop DNS, TLS roots, and `api-key-env` credential | Yes (`TestRelayStripsAuthAndPreventsSSRF`, `TestRelayStreamsSSEChunks`) |
+| Router SSH session ↔ `ze_ai` runner | Nil-able seam in always-on `internal/component/ai` filled by `internal/component/ai/runner` `init()` via `cmd/ze/hub/register_ai.go` (`//go:build ze_ssh && ze_ai`) | Yes (`TestBuildTag_AI_PresentLinksAgent`, `TestBuildTag_AI_AbsentBinaryDropsFantasySymbols`) |
+| `ze_ai` tool bridge ↔ Command dispatcher / candidate editor | In-process calls under the authenticated SSH operator's identity and RBAC profile, with strict read-only `ze_execute` allowlist | Yes (`TestSSHAIEndToEndStagesCandidateWithoutCommit`, `TestHubAIToolBridgeExecuteReadOnlyAllowlist`) |
 
 ### Changed-Wire Census
 
@@ -366,12 +366,12 @@ providers, and full RBAC kill-switch/audit polish live in the follow-up spec
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | Pending implementation |
-| No unintended coupling (components stay isolated) | No | Pending implementation: `ze_ai` seam keeps always-on packages free of `charm.land/fantasy` |
-| No duplicated functionality (extends existing, does not recreate) | No | Pending implementation: reuses `aihelp.Build`, `skills`, command dispatcher, candidate editor, `ContextKeyConn` |
-| Zero-copy preserved where applicable (refs, not copies) | No | Pending implementation: streaming HTTP/SSE uses `io.Copy` with bounded buffers, not full-body buffering |
-| Registration over hardcoding, outbound | No | Pending implementation: `internal/component/ai/runner` registers into the always-on `ai` seam from `init()`, `internal/component/ai` registers its `request ai` handler from `init()`, and `cli/register_view_ai.go` calls `RegisterView` |
-| Registration over hardcoding, inbound | No | Pending implementation: `grep` found zero existing AI channel/env enumerations; `internal/component/ai/runner` follows the non-discovered opt-in `ze_fleet_ui` pattern outside `feature-gates.txt` |
+| No bypassed layers (data flows through the intended path) | Yes | `TestZeCLIAISessionHandshakeAndRelay`, `TestSSHAIEndToEndStagesCandidateWithoutCommit` |
+| No unintended coupling (components stay isolated) | Yes | `./le arch tier check` clean; `internal/component/cli` imports zero `ai`/`fantasy`; `all.go` omits `ai/runner`; `TestBuildTag_AI_AbsentBinaryDropsFantasySymbols` |
+| No duplicated functionality (extends existing, does not recreate) | Yes | Reuses `aihelp.Build`, `show skill`/`skills`, `command.Verbs`/`PipeOperatorCatalog`, candidate `Editor`, and `ssh.ContextKeyConn` |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | Streaming HTTP/SSE relay (`ai_relay.go`) uses bounded chunk buffer without buffering whole responses |
+| Registration over hardcoding, outbound | Yes | `ai/runner` registers into `ai` seam from `init()`; `ai` registers `ze-ai:request` from `init()`; `cli/register_view_ai.go` calls `RegisterView` |
+| Registration over hardcoding, inbound | Yes | Zero existing AI channel/env enumerations; `ai/runner` follows opt-in `ze_fleet_ui` pattern outside `feature-gates.txt` |
 
 ### Laptop Configuration Schema (`$XDG_CONFIG_HOME/ze/ai.conf`)
 

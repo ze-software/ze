@@ -145,6 +145,20 @@ over the connection it already uses. There is no hook, because the hook needs
 a local `ze`. To connect an agent over MCP, see [MCP Integration](mcp/overview.md).
 <!-- source: internal/plugins/skills/agent_skill.go -- remoteAnswer, remoteNote, stubText -->
 
+## Built-in SSH-forwarded AI assistant (`ze_ai`)
+
+The setup commands on this page configure an external coding agent (Claude
+Code, Codex, OpenCode, or Pi) that invokes `ze` locally or dials the router
+inbound over MCP (`ze_mcp`). If you instead manage an air-gapped router with no
+internet access, no API keys, and no extra listening TCP ports, build `ze` with
+`-tags "... ze_ai"` and use `request ai <prompt>` inside an interactive
+`ze cli` SSH session. The router opens a reverse SSH channel
+(`ze-ai-forward@ze-software.com`) back to your laptop's `ze cli` process, which
+injects your local credentials and calls your chosen OpenAI-compatible LLM. See
+[SSH-Forwarded AI Assistant](ssh-ai-assistant.md).
+<!-- source: internal/component/cli/sshclient/ai_relay.go -- ChannelTypeAIForward, RegisterAIRelay -->
+<!-- source: cmd/ze/hub/register_ai.go -- build tag ze_ssh && ze_ai -->
+
 ## Details
 
 The full behavior of each command (every state a row can answer, how Ze edits

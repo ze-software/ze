@@ -324,6 +324,22 @@ an event subscription.
 
 Start with `ze start --mcp <port>` or configure via YANG (`environment/mcp`).
 
+## SSH-Forwarded AI Assistant (Opt-In `ze_ai`)
+
+Alongside inbound MCP and the shared command reference, Ze offers an opt-in
+outbound assistant (`-tags "... ze_ai"`) for air-gapped routers. Inside an
+interactive `ze cli` SSH session, `request ai <prompt>` runs a router-side
+`charm.land/fantasy` agent over a per-session reverse SSH channel
+(`ze-ai-forward@ze-software.com`) back to the engineer's laptop, keeping API
+keys, outbound internet access, and `ai {}` configuration off the router. The
+agent uses a compact seven-tool bridge (`ze_reference`, `show_skill`, strict
+read-only `ze_execute`, and candidate staging tools) and never commits
+automatically. See [SSH-Forwarded AI Assistant](../guide/ssh-ai-assistant.md)
+and [SSH-Forwarded AI Assistant Architecture](../architecture/ai-assistant.md).
+<!-- source: internal/component/ai/seam.go -- RegisterRunner, RegisteredRunner -->
+<!-- source: internal/component/ai/runner/tools.go -- buildTools -->
+<!-- source: cmd/ze/hub/register_ai.go -- build tag ze_ssh && ze_ai -->
+
 ## What Makes This Different
 
 Other software adds an API endpoint and expects operators to build separate

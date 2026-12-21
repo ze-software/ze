@@ -1,0 +1,313 @@
+# SSH-Forwarded AI Assistant
+
+The SSH-forwarded AI assistant lets you run `request ai <prompt>` inside an
+interactive `ze cli` SSH session against an air-gapped Ze router. The router
+needs zero `ai {}` configuration, zero API keys, zero internet access, zero
+external DNS, zero private CA trust stores, and zero extra listening TCP ports.
+When you invoke `request ai`, the router opens a reverse SSH channel
+(`ze-ai-forward@ze-software.com`) back to your laptop's `ze cli` process, which
+attaches your local credentials and forwards the request to your chosen LLM
+endpoint.
+<!-- source: internal/component/cli/sshclient/ai_relay.go -- ChannelTypeAIForward, RegisterAIRelay -->
+<!-- source: internal/component/ssh/ai_forward.go -- newReverseAIChannelDialer -->
+
+The assistant is opt-in behind the `ze_ai` build tag. Default shipped `ze` and
+appliance builds omit `charm.land/fantasy` and the agent runner completely. For
+design internals and the Spec 2 roadmap, see
+[SSH-Forwarded AI Assistant Architecture](../architecture/ai-assistant.md).
+<!-- source: cmd/ze/hub/register_ai.go -- build tag ze_ssh && ze_ai -->
+
+## Architecture
+
+```text
+  ENGINEER'S LAPTOP                         AIR-GAPPED ZE ROUTER
+  (has keys, DNS, TLS roots, LLM access)    (no internet, no ai{} config, no keys)
+  ---------------------------------------   -------------------------------------------
+
+  ~/.config/ze/ai.conf
+  (profiles: local / corporate / cloud)
+         |
+         v
+  +-------------------------------------+   +-----------------------------------------+
+  | ze cli --remote router.mgmt:2222    |   | Ze Daemon                               |
+  |                                     |   |                                         |
+  |  +---------------+                  |   |  +-----------------------------------+  |
+  |  | Terminal PTY  |<===== SSH PTY ====== |->| SSH Server (charm.land/ssh)       |  |
+  |  +---------------+   (port 22/2222) |   |  |  - SSH auth + operator RBAC       |  |
+  |                                     |   |  +-----------------+-----------------+  |
+  |                                     |   |                    |                    |
+  |                                     |   |                    v                    |
+  |                                     |   |  +-----------------------------------+  |
+  |                                     |   |  | Session CLI & Config Editor       |  |
+  |                                     |   |  |  - per-session candidate config   |  |
+  |                                     |   |  |  - diff, validate, commit confirm |  |
+  |                                     |   |  +--------+-----------------+--------+  |
+  |                                     |   |           |                 |           |
+  |                                     |   |           v                 v           |
+  |  +---------------+                  |   |  +---------------+  +---------------+   |
+  |  | AI Relay      |<== SSH reverse ======|==| Fantasy Agent |  | Ze Command    |   |
+  |  | Handler       |    channel       |   |  | (ze_ai tag)   |->| Dispatcher &  |   |
+  |  | - sets real   |  (ze-ai-forward) |   |  | - tool loop   |  | Candidate API |   |
+  |  |   auth header |  (no TCP port    |   |  | - custom HTTP |  | - RBAC check  |   |
+  |  | - dials LLM   |   on router)     |   |  |   DialContext |  | - Audit log   |   |
+  |  +-------+-------+                  |   |  +---------------+  +---------------+   |
+  +----------|--------------------------+   |                                         |
+             |                              +-----------------------------------------+
+             | HTTP / HTTPS (from laptop)
+             v
+  +-------------------------------------+
+  | LLM Backend (chosen by laptop)      |
+  | - Local Ollama / llama.cpp          |
+  | - Internal OOB corporate LLM        |
+  | - Cloud API (Anthropic / OpenAI)    |
+  +-------------------------------------+
+```
+
+## Building with `ze_ai`
+
+`ze_ai` stays outside `feature-gates.txt` so default builds never link
+`charm.land/fantasy` or `internal/component/ai/runner`. The always-on
+`internal/component/ai` seam, its command-only `ze-ai-cmd.yang` schema, and the
+`ze-ai:request` RPC stub stay linked with zero Fantasy imports.
+<!-- source: internal/component/ai/seam.go -- RegisterRunner, RegisteredRunner -->
+<!-- source: internal/component/ai/register.go -- handleAIRequest -->
+<!-- source: cmd/ze/hub/build_tag_ai_absent_test.go -- TestBuildTag_AI_AbsentBinaryDropsFantasySymbols -->
+
+To enable the router-side agent runner, include both `ze_ssh` and `ze_ai` in
+`-tags` when building `ze`:
+
+```bash
+go build -tags "ze_core ze_ssh ze_ai" ./cmd/ze
+```
+<!-- source: cmd/ze/hub/register_ai.go -- build tag ze_ssh && ze_ai -->
+<!-- source: cmd/ze/hub/build_tag_ai_present_test.go -- TestBuildTag_AI_PresentLinksAgent -->
+
+On a default `!ze_ai` build, `ze cli` connects normally and `request ai`
+refuses cleanly with:
+
+```text
+request ai is unavailable in this build of ze
+  why: the opt-in ze_ai agent runner is not compiled into this binary
+  fix: rebuild ze with ze_ai added to -tags (for example: go build -tags "... ze_ai" ./cmd/ze)
+```
+<!-- source: internal/component/ai/seam.go -- AbsentFeatureError -->
+
+## Laptop Configuration
+
+`ze cli` reads AI profiles from `$XDG_CONFIG_HOME/ze/ai.conf` (default
+`~/.config/ze/ai.conf`). Create the file with owner-only permissions; `ze cli`
+refuses group- or world-readable files (`perm & 0o077 != 0`), non-regular files,
+and files larger than 1 MiB or 8192 tokens.
+<!-- source: internal/component/cli/client/ai_config.go -- loadAIConfigFile, aiConfigMaxBytes, aiTokenMaxCount -->
+<!-- source: internal/component/config/environment.go -- ResolveConfigPath -->
+
+```bash
+chmod 0600 ~/.config/ze/ai.conf
+```
+
+Example `~/.config/ze/ai.conf`:
+
+```text
+ai {
+    forward-by-default true;
+    default-profile local;
+
+    profile local {
+        type openai-compatible;
+        base-url "http://127.0.0.1:11434/v1";
+        model "qwen2.5:32b";
+    }
+
+    profile corporate {
+        type openai-compatible;
+        base-url "https://llm.oob.example/v1";
+        model "gpt-4o-mini";
+        api-key-env "OOB_LLM_API_KEY";
+    }
+}
+```
+
+Spec 1 supports `type openai-compatible;` only (which covers local Ollama,
+llama.cpp, vLLM, and OpenAI-compatible corporate gateways). Native `anthropic`
+and `openai` providers are planned in Spec 2. Comments use `#` or `//`,
+semicolons are optional, and values may be unquoted or single-/double-quoted.
+<!-- source: internal/component/cli/client/ai_config.go -- parseProfileBlock, tokenizeAIConfig -->
+
+| Key | Required | Rules and behavior |
+|-----|----------|--------------------|
+| `forward-by-default` | No | Strict boolean (`true` / `false`). When `true`, `default-profile` must also be set. |
+| `default-profile` | When `forward-by-default true` | Name of a defined `profile` block activated when no `--ai-profile` flag is passed. |
+| `profile <name> type` | Yes | Must be `openai-compatible` in Spec 1. |
+| `profile <name> base-url` | Yes | `http` or `https` URL with a hostname or IP address; URL fragments and control characters are rejected. |
+| `profile <name> model` | Yes | Model identifier of `1..128` bytes with no ASCII control characters (`< 0x20` or `0x7f`). |
+| `profile <name> api-key-env` | No | Valid POSIX environment variable name (`[A-Za-z_][A-Za-z0-9_]*`). Read only on the laptop and sent as `Authorization: Bearer <value>`. |
+<!-- source: internal/component/cli/client/ai_config.go -- parseAIBlock, parseProfileBlock, validateAIConfigCrossRefs, validateAPIKeyEnv, validateAIModel, parseAndValidateAIBaseURL -->
+
+## `ze cli` Flags
+
+Use these GNU-style client flags on interactive `ze cli` sessions (typically
+with `--remote <host:port>`). They are parsed only by the local `ze cli`
+process when `-c` is not set and are never sent to the daemon as CLI flags.
+<!-- source: internal/component/cli/client/main.go -- runBGP -->
+
+| Flag | Effect |
+|------|--------|
+| `--ai-profile <name>` | Select a named profile from `ai.conf` for this session. |
+| `--no-ai` | Disable AI forwarding for this session, even when `forward-by-default true`. |
+| `--ai-endpoint <url>` | Override the active profile's `base-url` for this session. |
+| `--ai-model <model>` | Override the active profile's `model` for this session. |
+<!-- source: internal/component/cli/client/main.go -- usage, runBGP -->
+<!-- source: internal/component/cli/client/ai_config.go -- resolveAIConfig -->
+
+Examples:
+
+```bash
+ze cli --remote router.mgmt:2222
+ze cli --remote router.mgmt:2222 --ai-profile corporate
+ze cli --remote router.mgmt:2222 --no-ai
+ze cli --remote router.mgmt:2222 --ai-endpoint http://127.0.0.1:11434/v1 --ai-model qwen2.5:32b
+```
+
+When no `ai.conf` exists, passing both `--ai-endpoint` and `--ai-model` starts
+forwarding with `openai-compatible` and no API key. Passing only one of the
+two flags fails with the missing flag named in the fix.
+<!-- source: internal/component/cli/client/ai_config.go -- resolveAIWithoutFile -->
+
+If the router receives malformed or unsupported `ZE_AI_*` session metadata, it
+disables AI forwarding and displays a login warning banner instead of blocking
+ordinary SSH login.
+<!-- source: internal/component/ssh/ai_forward.go -- parseSessionAIForward, aiDisabledWarning -->
+<!-- source: internal/component/ssh/ssh.go -- teaHandler -->
+
+## Using `request ai <prompt>`
+
+Inside an interactive `ze cli` SSH session with AI forwarding active:
+
+```text
+request ai explain why BGP peer 198.51.100.1 is not established
+request ai stage an interface description "uplink to core" on eth0
+```
+
+`request ai` accepts a free-text prompt of `1..16384` bytes via
+`ze:rest-of-line`, so words in the prompt are never parsed as command keywords.
+Non-interactive surfaces (REST, gRPC, MCP, `ze cli -c`, or plain SSH without
+`ZE_AI_FORWARD=1`) refuse the command with `request ai requires an interactive
+ze cli SSH session with AI forwarding` and print the exact connect command.
+<!-- source: internal/component/ai/yang/ze-ai-cmd.yang -- container ai, leaf prompt -->
+<!-- source: internal/component/ai/seam.go -- InteractiveRequiredError -->
+<!-- source: internal/component/ai/register.go -- handleAIRequest -->
+
+During a turn:
+
+- Assistant text streams incrementally into the session view while the status
+  line shows `AI thinking (Ctrl+C to cancel)`.
+- Each tool invocation prints a `[tool: <name>]` marker before the tool runs.
+- Pressing `Ctrl+C` cancels the active AI turn without quitting the editor,
+  prints `[canceled]`, and sets status `AI turn canceled`.
+- All configuration changes stay strictly in your session's candidate tree.
+  The agent never commits automatically. When a turn ends with pending edits,
+  the view appends `--- show config diff (uncommitted) ---` followed by the
+  masked diff and the reminder:
+  `Review the diff above and run 'commit' or 'commit confirmed' to apply.`
+<!-- source: internal/component/cli/model_ai.go -- startAIView, aiView.update, aiView.applyEvent, aiView.key -->
+
+See [Config Editor](config-editor.md) for reviewing, validating, and
+committing candidate changes.
+
+## Compact Tool Set
+
+The router exposes a fixed seven-tool set to the forwarded model instead of
+sending the entire command catalog on every prompt:
+
+| Tool | Backing Ze mechanism | Effect |
+|------|----------------------|--------|
+| `ze_reference` | `internal/component/aihelp` (`aihelp.Build`) | Read-only command, RPC, plugin, family, and config reference (optional keyword filter). |
+| `show_skill` | `internal/plugins/skills` (`show skills` / `show skill \| limit name <name>`) | Read-only bundled guides (`ze`, `ze-config`, `ze-diagnostics`, `ze-commands`, `ze-agent`). |
+| `ze_execute` | Shared command dispatcher (`internal/component/command`) | Runs finite read-only queries under the authenticated operator's RBAC profile. |
+| `candidate_set` | Session candidate config editor (`internal/component/cli`) | Stages one `set` statement in the session candidate tree (masked echo, no commit). |
+| `candidate_delete` | Session candidate config editor (`internal/component/cli`) | Stages one `delete` statement in the session candidate tree (masked echo, no commit). |
+| `candidate_diff` | Session candidate config editor (`internal/component/cli`) | Returns the masked candidate configuration diff. |
+| `candidate_validate` | Session config validator (`internal/component/cli`) | Validates the staged candidate tree against YANG without committing. |
+<!-- source: internal/component/ai/runner/tools.go -- buildTools -->
+<!-- source: cmd/ze/hub/view_ai.go -- hubAIToolBridge -->
+
+### Strict Read-Only `ze_execute` Allowlist
+
+Before dispatching any `ze_execute` command, the hub checks its base verb and
+every pipe stage:
+
+- Only finite read-only verbs from `command.Verbs` (`command.IsReadOnlyVerb`
+  excluding `command.VerbMonitor`) are permitted: `show` and `resolve`.
+- Mutating, operational action, streaming, and unknown verbs (`request`,
+  `clear`, `create`, `delete`, `set`, `commit`, `send`, `update`, `cache`,
+  `debug`, `monitor`) are refused before dispatch. Operational actions are
+  proposed to the human operator instead.
+- `LocalOnly` pipe operators from `command.PipeOperatorCatalog()` (such as
+  `| save`), continuous streaming `| log`, empty pipe stages, and commands with
+  more than `16` pipe stages are refused before dispatch.
+<!-- source: cmd/ze/hub/view_ai.go -- checkAIExecuteReadOnly, isAllowedAIReadVerb, checkAIPipeStages, localOnlyPipeOperators, maxAIPipeStages -->
+<!-- source: internal/component/command/verbs.go -- Verbs, IsReadOnlyVerb, VerbMonitor -->
+
+`candidate_set` and `candidate_delete` independently refuse empty statements,
+control characters, pipe operators, and disallowed verbs (`commit`, `rollback`,
+`discard`, `save`, `load`, `exit`, `quit`, `help`, `?`, `top`, `up`, `edit`,
+`show`, `option`, `resume`, `rename`, `copy`, `insert`, `activate`,
+`deactivate`, `run`, `request`, or the opposite mutation verb).
+<!-- source: internal/component/cli/model_ai.go -- applyAICandidateMutation, isDisallowedCandidateVerb -->
+
+## Resource Caps
+
+| Limit | Default | Allowed range / note |
+|-------|---------|----------------------|
+| Agent steps per turn | `12` | `1..50` |
+| Tool output size | `32768` bytes | `1024..262144` bytes (UTF-8 rune-safe truncation with notice) |
+| Turn wall-clock deadline | `120s` | `5s..600s` |
+| Model identifier length | - | `1..128` bytes (printable ASCII / UTF-8, no control chars) |
+| Concurrent reverse SSH channels per session | `4` | Excess channels rejected with SSH `ResourceShortage` |
+| Pipe stages in `ze_execute` | - | At most `16` pipe stages |
+| Laptop `ai.conf` size | - | At most `1 MiB` (`1048576` bytes) and `8192` tokens |
+| Upstream relay response header timeout | `60s` | Streaming SSE bodies bounded by turn context |
+| Upstream relay redirects | - | At most `10` same-origin redirects |
+<!-- source: internal/component/ai/seam.go -- DefaultMaxSteps, MinMaxSteps, MaxMaxSteps, DefaultToolOutputMaxBytes, MinToolOutputMaxBytes, MaxToolOutputMaxBytes, DefaultTurnDeadline, MinTurnDeadline, MaxTurnDeadline, MaxModelBytes -->
+<!-- source: internal/component/cli/sshclient/ai_relay.go -- MaxAIConcurrentChannels, aiMaxRedirects, aiResponseHeaderTimeout -->
+<!-- source: internal/component/cli/client/ai_config.go -- aiConfigMaxBytes, aiTokenMaxCount -->
+<!-- source: internal/component/ai/runner/tools.go -- truncateToolOutput -->
+<!-- source: cmd/ze/hub/view_ai.go -- maxAIPipeStages -->
+
+## Security Boundaries
+
+- **Minimal SSH handshake:** Only `ZE_AI_FORWARD` (`1`), `ZE_AI_PROVIDER`
+  (`openai-compatible`), and `ZE_AI_MODEL` cross RFC 4254 Section 6.4 `Setenv`
+  before shell startup. Base URLs and API keys are never sent to the router.
+- **Header stripping and local credential injection:** The laptop relay strips
+  router-supplied `Authorization`, `X-Api-Key`, `Proxy-Authorization`, `Host`,
+  and hop-by-hop headers (`Connection`, `Keep-Alive`, `Proxy-Authenticate`,
+  `Te`, `Trailers`, `Transfer-Encoding`, `Upgrade`, plus any header listed in
+  `Connection`), then injects `Authorization: Bearer <token>` from the local
+  `api-key-env` variable.
+- **SSRF and redirect protection:** Absolute URLs, scheme-relative URLs,
+  backslashes, NUL bytes, `..` traversal, encoded slashes or backslashes
+  (`%2f`, `%5c`), and encoded traversal (`%2e%2e`, `.%2e`, `%2e.`) are refused
+  with HTTP `400`. Redirects targeting a different scheme, hostname, or
+  effective port than `base-url` are refused with HTTP `403`. Upstream request
+  failures return HTTP `502`.
+- **Secret masking:** Tool outputs and errors redact `Bearer` tokens and
+  credential-like assignments (`password`, `secret`, `auth-key`/`auth_key`,
+  `api-key`/`api_key`, `token`, `md5`/`md5-password`, `key`) before returning
+  to the model or transcript. Candidate staging responses echo masked commands,
+  and candidate diffs keep secret leaves masked.
+- **Session isolation:** Each reverse channel belongs strictly to one
+  authenticated `gossh.Conn`; no TCP port is opened on the router.
+<!-- source: internal/component/cli/sshclient/terminal.go -- sendAISessionEnv -->
+<!-- source: internal/component/cli/sshclient/ai_relay.go -- aiStrippedRequestHeaders, aiHopByHopHeaders, rewriteAIRelayURL, validateAIRawPath, injectAIAPIKey, buildAIRelayHTTPClient, handleAIChannel -->
+<!-- source: internal/component/ai/runner/tools.go -- maskToolSecrets -->
+<!-- source: internal/component/cli/model_ai.go -- applyAICandidateMutation, handleAICandidateReq -->
+<!-- source: internal/component/ssh/ai_forward.go -- newReverseAIChannelDialer -->
+
+## Related Documentation
+
+- [SSH-Forwarded AI Assistant Architecture](../architecture/ai-assistant.md)
+- [Use Ze with an AI agent](ai-agent.md)
+- [Command Reference](command-reference.md#request-ai)
+- [Config Editor](config-editor.md)
+- [AI-First Design](../features/ai-first.md)

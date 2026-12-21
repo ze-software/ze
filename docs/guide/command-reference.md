@@ -592,6 +592,35 @@ plaintext is deliberately returned to the requesting caller.
 <!-- source: cmd/ze/hub/drain.go -- runStopDrain, requestRestartStop, requestRebootStop -->
 <!-- source: cmd/ze/hub/infra_setup.go -- infraSetup -->
 
+### request ai
+
+Runs one prompt against the LLM forwarded over an interactive `ze cli` SSH
+session using a reverse SSH channel (`ze-ai-forward@ze-software.com`). The
+prompt leaf uses `ze:rest-of-line` (`1..16384` bytes), so words in the prompt
+are never interpreted as command keywords.
+
+- **Opt-in build gate:** `ze_ai` is outside `feature-gates.txt`. Default builds
+  omit `charm.land/fantasy` and `internal/component/ai/runner`, and answer
+  `request ai is unavailable in this build of ze` with the rebuild command
+  (`go build -tags "... ze_ai" ./cmd/ze`).
+- **Interactive session required:** REST, gRPC, MCP, `ze cli -c`, and plain SSH
+  sessions without `ZE_AI_FORWARD=1` refuse `request ai` and explain how to
+  connect with `ze cli --remote <host:port>` and `~/.config/ze/ai.conf`.
+- **Staging-only invariant:** Configuration edits land only in the session
+  candidate tree. The agent never commits automatically; the view prints
+  `show config diff` with a reminder to run `commit` or `commit confirmed`.
+- **Strict read-only `ze_execute`:** The agent's `ze_execute` tool allows only
+  finite read-only verbs from `command.Verbs` (`show`, `resolve`, excluding
+  `monitor`) and refuses `LocalOnly` pipe operators (such as `| save`) and
+  continuous `| log` before dispatch.
+
+See [SSH-Forwarded AI Assistant](ssh-ai-assistant.md) for laptop
+configuration, tool descriptions, resource caps, and security boundaries.
+<!-- source: internal/component/ai/yang/ze-ai-cmd.yang -- container ai, leaf prompt -->
+<!-- source: internal/component/ai/register.go -- handleAIRequest -->
+<!-- source: internal/component/ai/seam.go -- AbsentFeatureError, InteractiveRequiredError -->
+<!-- source: cmd/ze/hub/view_ai.go -- checkAIExecuteReadOnly, isAllowedAIReadVerb, checkAIPipeStages -->
+
 ### ze signal
 
 Send commands to the running daemon via SSH.
@@ -4217,6 +4246,25 @@ defect to fix, not a lack of access.
 See [authentication.md](authentication.md) for the full multi-user workflow.
 <!-- source: internal/component/cli/sshclient/client.go -- ReadCredentialsWithFlags -->
 <!-- source: docs/guide/authentication.md -- Logging in as a YANG user -->
+
+### ze cli AI forwarding flags
+
+For interactive SSH sessions (when `-c` is not set), `ze cli` accepts four
+GNU-style client flags to control reverse SSH AI forwarding. These flags are
+parsed locally by `ze cli` and are never sent to the daemon.
+
+| Flag | Effect |
+|------|--------|
+| `--ai-profile <name>` | Select a named profile from `$XDG_CONFIG_HOME/ze/ai.conf` (default `~/.config/ze/ai.conf`) for this session |
+| `--no-ai` | Disable AI forwarding for this session even when `forward-by-default true` |
+| `--ai-endpoint <url>` | Override the active profile's `base-url` for this session |
+| `--ai-model <model>` | Override the active profile's `model` for this session |
+
+Use them alongside `--remote <host:port>`. See
+[SSH-Forwarded AI Assistant](ssh-ai-assistant.md) for `ai.conf` syntax,
+owner-only (`0600`) permission checks, and the `ze_ai` build tag.
+<!-- source: internal/component/cli/client/main.go -- usage, runBGP -->
+<!-- source: internal/component/cli/client/ai_config.go -- loadAndResolveAI, resolveAIConfig -->
 
 ### ze start --web
 
