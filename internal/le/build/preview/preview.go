@@ -13,6 +13,7 @@ import (
 
 	zeversion "github.com/ze-software/ze/internal/core/version"
 	buildcompile "github.com/ze-software/ze/internal/le/build/compile"
+	buildrelease "github.com/ze-software/ze/internal/le/build/release"
 )
 
 // A preview targets Linux only, on the two architectures Ze ships. The values
@@ -44,15 +45,19 @@ type Manifest struct {
 }
 
 type dependencies struct {
-	now     func() time.Time
-	source  func(context.Context, string) (Source, error)
-	build   func(context.Context, string, string, string, string, string, string) error
-	inspect func(string, string, Source, string) error
-	images  func(context.Context, string, string, string, Source) ([]Artifact, []Image, error)
+	now         func() time.Time
+	source      func(context.Context, string) (Source, error)
+	build       func(context.Context, string, string, string, string, string, string) error
+	inspect     func(string, string, Source, string) error
+	completions func(context.Context, string, string, string, Source) (buildrelease.PackageCompletions, error)
+	images      func(context.Context, string, string, string, Source) ([]Artifact, []Image, error)
 }
 
 func realDependencies() dependencies {
-	return dependencies{now: time.Now, source: captureSource, build: buildcompile.BuildDaemon, inspect: inspectBinary, images: prepareImages}
+	return dependencies{
+		now: time.Now, source: captureSource, build: buildcompile.BuildDaemon,
+		inspect: inspectBinary, completions: previewCompletions, images: prepareImages,
+	}
 }
 
 // nightlyPrefix opens every version the producer names.
@@ -142,7 +147,7 @@ func prepare(ctx context.Context, root, output string, images bool, index int, d
 	}()
 	manifest = Manifest{Schema: 1, Channel: "preview", Published: false, Version: version, Source: source}
 	for _, arch := range []string{archAMD64, archARM64} {
-		name := "ze-" + version + "-linux-" + arch
+		name := binaryName(version, arch)
 		binary := filepath.Join(output, name)
 		if err := deps.build(ctx, root, arch, binary, version, source.Commit, source.BuildDate); err != nil {
 			return manifest, err
@@ -162,13 +167,20 @@ func prepare(ctx context.Context, root, output string, images bool, index int, d
 			manifest.Artifacts = append(manifest.Artifacts, Artifact{File: entry.name, Kind: entry.kind, OS: targetOS, Arch: arch, SHA256: sum})
 		}
 	}
+	completions, err := deps.completions(ctx, root, output, version, source)
+	if err != nil {
+		return manifest, err
+	}
+	if err := writeDebPackages(root, output, &manifest, completions, start); err != nil {
+		return manifest, err
+	}
 	after, err := deps.source(ctx, root)
 	if err != nil {
 		return manifest, err
 	}
 	// Provenance records the starting checkout. A concurrent commit or our
 	// output may move HEAD/status without changing any selected input.
-	// Validate after the last compiler/archive source read. Later image work
+	// Validate after the last compiler and packaging source read. Later image work
 	// consumes completed outputs and checks its own staged runtime recipe.
 	// Content identity, population, tags and toolchain MUST remain identical
 	// here; the version and build date stay pinned to the original capture.
@@ -194,7 +206,7 @@ func prepare(ctx context.Context, root, output string, images bool, index int, d
 				break
 			}
 		}
-		return manifest, fmt.Errorf("preview source inputs changed while preparing binaries and archives (%s); resolve this change before preparing another bundle", changed)
+		return manifest, fmt.Errorf("preview source inputs changed while preparing binaries, archives and packages (%s); resolve this change before preparing another bundle", changed)
 	}
 	if images {
 		artifacts, records, err := deps.images(ctx, root, output, version, source)

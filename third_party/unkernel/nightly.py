@@ -138,11 +138,13 @@ CHECKSUMS = "SHA256SUMS"
 INDEX_HTML = "index.html"
 INDEX_JSON = "index.json"
 
-# The Ze project: the preview bundle's archives under fixed names, the router
-# lab's stripped copy of the arm64 archive, the lab configs and the preview
-# manifest.
+# The preview's downloads under fixed names, in the order shown on each card.
 ZE_PROJECT = "ze"
 ZE_ARCHIVES = (("amd64", "ze-linux-amd64.tar.gz"), ("arm64", "ze-linux-arm64.tar.gz"))
+ZE_DOWNLOADS = {
+    arch: {"archive": name, "deb": name.removesuffix(".tar.gz") + ".deb"}
+    for arch, name in ZE_ARCHIVES
+}
 # The router lab's Ze: the arm64 archive with its ze stripped of the debug
 # sections, .symtab and .strtab, which no segment maps (it keeps .shstrtab).
 # Only the guest launcher downloads it.
@@ -571,8 +573,8 @@ def checked_artifact(bundle, sums, artifact, label):
 
 
 def read_bundle(bundle):
-    """Answer the manifest's bytes, its parsed value, the archive per
-    architecture and the checked arm64 binary the lab's copy is stripped from."""
+    """Answer the manifest's bytes, its parsed value, the checked downloads
+    by published name and the arm64 binary the lab's copy is stripped from."""
     manifest_path = os.path.join(bundle, "manifest.json")
     try:
         with open(manifest_path, "rb") as stream:
@@ -608,7 +610,7 @@ def read_bundle(bundle):
         unchecked_bundle(bundle, f"SHA256SUMS cannot be read ({error.strerror})")
     if sums.get("manifest.json") != hashlib.sha256(body).hexdigest():
         unchecked_bundle(bundle, "SHA256SUMS does not match manifest.json")
-    archives = {}
+    downloads = {}
     lab_binary = None
     for artifact in manifest.get("artifacts") or ():
         if not isinstance(artifact, dict) or artifact.get("os") != "linux":
@@ -620,20 +622,32 @@ def read_bundle(bundle):
             lab_binary = artifact
             checked_artifact(bundle, sums, artifact, f"{arch} binary")
             continue
-        if artifact.get("kind") != "archive":
+        kind = artifact.get("kind")
+        if kind not in ("archive", "deb"):
             continue
-        if arch not in dict(ZE_ARCHIVES):
-            unchecked_bundle(bundle, f"manifest.json lists an archive for the architecture {arch!r}")
-        if arch in archives:
-            unchecked_bundle(bundle, f"manifest.json lists two {arch} archives")
-        checked_artifact(bundle, sums, artifact, f"{arch} archive")
-        archives[arch] = artifact
-    for arch, _ in ZE_ARCHIVES:
-        if arch not in archives:
-            unchecked_bundle(bundle, f"manifest.json lists no Linux {arch} archive")
+        if not isinstance(arch, str) or arch not in ZE_DOWNLOADS:
+            unchecked_bundle(bundle, f"manifest.json lists a {kind} for the architecture {arch!r}")
+        name = ZE_DOWNLOADS[arch][kind]
+        if name in downloads:
+            unchecked_bundle(bundle, f"manifest.json lists two {arch} {kind} files")
+        source_name = checked_artifact(bundle, sums, artifact, f"{arch} {kind}")
+        if kind == "deb" and source_name != f"ze-{manifest['version']}-linux-{arch}.deb":
+            unchecked_bundle(bundle, f"manifest.json names {source_name} for the Linux {arch} package")
+        downloads[name] = artifact
+    # Previews built before Debian support have only the two archives.
+    # A preview with packages must carry a checked pair.
+    has_debs = any(names["deb"] in downloads for names in ZE_DOWNLOADS.values())
+    ordered = {}
+    for arch, names in ZE_DOWNLOADS.items():
+        for kind, name in names.items():
+            if kind == "deb" and not has_debs:
+                continue
+            if name not in downloads:
+                unchecked_bundle(bundle, f"manifest.json lists no Linux {arch} {kind}")
+            ordered[name] = downloads[name]
     if lab_binary is None:
         unchecked_bundle(bundle, f"manifest.json lists no Linux {ZE_LAB_ARCH} binary")
-    return body, manifest, archives, lab_binary
+    return body, manifest, ordered, lab_binary
 
 
 # The lab's stripped Ze. llvm-strip --strip-all removes the sections no
@@ -894,27 +908,34 @@ ZE_PLATFORMS = {
 }
 
 
+def ze_download_link(prefix, name, entry):
+    link = f'<a class="button primary" href="{prefix}{name}" download>Download {name}</a>\n'
+    if entry is None:
+        return link
+    return (
+        link
+        + '<dl class="nightly-facts">\n'
+        f"<dt>Size</dt><dd>{megabytes(entry['bytes'])} ({entry['bytes']:,} bytes)</dd>\n"
+        f'<dt>SHA-256</dt><dd><code class="nightly-hash">{html.escape(entry["sha256"])}</code></dd>\n'
+        "</dl>\n"
+    )
+
+
 def ze_download_cards(files, prefix=""):
-    """Side-by-side download cards for every Ze archive in ZE_ARCHIVES."""
-    sizes = {entry["name"]: entry for entry in files if isinstance(entry, dict) and isinstance(entry.get("name"), str)}
+    """Both archives are always published. Only link packages the build lists."""
+    entries = {entry["name"]: entry for entry in files if isinstance(entry, dict) and isinstance(entry.get("name"), str)}
     cards = []
-    for arch, name in ZE_ARCHIVES:
+    for arch, names in ZE_DOWNLOADS.items():
         platform, processors = ZE_PLATFORMS[arch]
-        entry = sizes.get(name)
-        facts = ""
-        if entry is not None:
-            facts = (
-                '<dl class="nightly-facts">\n'
-                f"<dt>Size</dt><dd>{megabytes(entry['bytes'])} ({entry['bytes']:,} bytes)</dd>\n"
-                f'<dt>SHA-256</dt><dd><code class="nightly-hash">{html.escape(entry["sha256"])}</code></dd>\n'
-                "</dl>\n"
-            )
+        archive, deb = names["archive"], names["deb"]
+        links = ze_download_link(prefix, archive, entries.get(archive))
+        if deb in entries:
+            links += "<h4>Debian and Ubuntu</h4>\n" + ze_download_link(prefix, deb, entries[deb])
         cards.append(
             f'<article class="nightly-download" id="download-{arch}">\n'
             f"<h3>{html.escape(platform)}</h3>\n"
             f"<p>{html.escape(processors)}</p>\n"
-            f'<a class="button primary" href="{prefix}{name}" download>Download {name}</a>\n'
-            f"{facts}"
+            f"{links}"
             "</article>\n"
         )
     return '<div class="nightly-downloads">\n' + "".join(cards) + "</div>\n"
@@ -922,11 +943,35 @@ def ze_download_cards(files, prefix=""):
 
 def ze_index(build):
     files = build["files"]
+    published = {entry["name"] for entry in files}
     installs = []
-    for arch, name in ZE_ARCHIVES:
+    purposes = {
+        ZE_LAB_ARCHIVE: "The router lab's stripped arm64 Ze, not for installing",
+        ZE_LAB_CONFIGS: "The router lab's two configs",
+        PREVIEW_MANIFEST: "The preview producer's record of this build",
+    }
+    if any(names["deb"] in published for names in ZE_DOWNLOADS.values()):
+        choice = "For Debian and Ubuntu, choose the <code>.deb</code> package. For other Linux systems, choose the archive."
+    else:
+        choice = f"Ze runs on Linux, and these {len(ZE_ARCHIVES)} archives are its only builds."
+    for arch, names in ZE_DOWNLOADS.items():
         platform, _ = ZE_PLATFORMS[arch]
+        name, deb = names["archive"], names["deb"]
+        purposes[name] = f"Ze for {platform}"
+        installs.append(f"<h3>{html.escape(platform)}</h3>\n")
+        if deb in published:
+            purposes[deb] = f"Debian and Ubuntu package for {platform}"
+            installs.append(
+                "<h4>Debian and Ubuntu</h4>\n"
+                "<pre><code>"
+                f"curl -fLO {DEFAULT_BASE_URL}{ZE_PROJECT}/{CHECKSUMS} &amp;&amp;\n"
+                f"curl -fLO {DEFAULT_BASE_URL}{ZE_PROJECT}/{deb} &amp;&amp;\n"
+                f"awk -v file=\"{deb}\" '$2 == file' {CHECKSUMS} | sha256sum --check - &amp;&amp;\n"
+                f"sudo apt install ./{deb}"
+                "</code></pre>\n"
+                "<h4>Linux archive</h4>\n"
+            )
         installs.append(
-            f"<h3>{html.escape(platform)}</h3>\n"
             "<pre><code>"
             f"curl -fLO {DEFAULT_BASE_URL}{ZE_PROJECT}/{CHECKSUMS}\n"
             f"curl -fLO {DEFAULT_BASE_URL}{ZE_PROJECT}/{name}\n"
@@ -938,13 +983,6 @@ def ze_index(build):
             f"<p>Downloaded on another computer? Copy both files to the Linux machine first, for example"
             f" <code>scp {CHECKSUMS} {name} server:</code>, then run the last four commands there.</p>\n"
         )
-    purposes = {
-        ZE_ARCHIVES[0][1]: f"Ze for {ZE_PLATFORMS[ZE_ARCHIVES[0][0]][0]}",
-        ZE_ARCHIVES[1][1]: f"Ze for {ZE_PLATFORMS[ZE_ARCHIVES[1][0]][0]}",
-        ZE_LAB_ARCHIVE: "The router lab's stripped arm64 Ze, not for installing",
-        ZE_LAB_CONFIGS: "The router lab's two configs",
-        PREVIEW_MANIFEST: "The preview producer's record of this build",
-    }
     hero = page_hero(
         "Nightly development build",
         f"Ze {build['version']}",
@@ -958,13 +996,11 @@ def ze_index(build):
         '<p class="nightly-note">An unsigned development build of the <code>main</code> branch of Ze, rebuilt each night.'
         " It is not a release: nothing here is signed, and the next night's build replaces it.</p>\n"
         '<h2 id="download">Download Ze</h2>\n'
-        f"<p>Ze runs on Linux, and these {len(ZE_ARCHIVES)} archives are its only builds. Choose the one for the"
-        " machine Ze will run on, which need not be the computer you are reading this on: from a Mac or a desktop,"
-        " download the build of your Linux server and copy it there.</p>\n"
+        f"<p>{choice} Match the architecture to the machine Ze will run on.</p>\n"
         + ze_download_cards(files)
         + '<h2 id="verify-and-install">Verify and install</h2>\n'
-        f'<p>On the Linux machine, put <a href="{CHECKSUMS}">{CHECKSUMS}</a> beside the archive, check the archive'
-        " against it, then unpack and install it. Each archive holds <code>ze</code>, its licence and a README with"
+        f'<p>Choose one set of commands below. Check your download against <a href="{CHECKSUMS}">{CHECKSUMS}</a>'
+        " before installing. Each archive holds <code>ze</code>, its licence and a README with"
         " the installation steps. Review the initial configuration and set up authentication before you open"
         " management access.</p>\n"
         + "".join(installs)
@@ -985,7 +1021,7 @@ def ze_index(build):
 def publish_ze(bundle, site):
     bundle = os.path.abspath(bundle)
     site = os.path.abspath(site)
-    body, manifest, archives, lab_binary = read_bundle(bundle)
+    body, manifest, downloads, lab_binary = read_bundle(bundle)
     strip = find_llvm_strip()
     source = manifest["source"]
     commit = source["commit"]
@@ -999,14 +1035,13 @@ def publish_ze(bundle, site):
         "The Ze publication writes a new project directory and never replaces files already in it.",
         f"Publish into a new site directory: python3 {SCRIPT} publish-ze {bundle} <new site directory>",
     ) as stage:
-        for arch, name in ZE_ARCHIVES:
-            artifact = archives[arch]
+        for name, artifact in downloads.items():
             target = os.path.join(stage, name)
             copy_file(os.path.join(bundle, artifact["file"]), target)
             if sha256_file(target) != artifact["sha256"]:
                 refuse(
                     f"{artifact['file']} changed while it was copied to {name}.",
-                    "The fixed-name archive must be byte for byte the archive the preview manifest lists.",
+                    "The fixed-name download must be byte for byte the file the preview manifest lists.",
                     f"./le build preview check path {bundle}",
                 )
         binary = os.path.join(bundle, lab_binary["file"])
@@ -1016,8 +1051,9 @@ def publish_ze(bundle, site):
             stripped = os.path.join(scratch, ZE_MEMBER)
             strip_lab_binary(strip, binary, stripped)
             check_lab_strip(bundle, binary, stripped)
+            lab_archive = ZE_DOWNLOADS[ZE_LAB_ARCH]["archive"]
             write_lab_archive(
-                os.path.join(bundle, archives[ZE_LAB_ARCH]["file"]),
+                os.path.join(bundle, downloads[lab_archive]["file"]),
                 lab_binary["sha256"],
                 stripped,
                 os.path.join(stage, ZE_LAB_ARCHIVE),
@@ -1025,7 +1061,7 @@ def publish_ze(bundle, site):
             lab_binary_bytes = os.path.getsize(stripped)
         write_lab_configs(os.path.join(stage, ZE_LAB_CONFIGS), configs)
         write_bytes(os.path.join(stage, PREVIEW_MANIFEST), body)
-        published = (*(name for _, name in ZE_ARCHIVES), ZE_LAB_ARCHIVE, ZE_LAB_CONFIGS, PREVIEW_MANIFEST)
+        published = (*downloads, ZE_LAB_ARCHIVE, ZE_LAB_CONFIGS, PREVIEW_MANIFEST)
         build = {
             "project": ZE_PROJECT,
             "version": manifest["version"],
@@ -1466,7 +1502,7 @@ def site_index(site):
     download = (
         f'<h2 id="download">Download Ze {html.escape(ze_build["version"])}</h2>\n'
         "<p>Ze runs on Linux, cross-compiled for x86-64 (<code>amd64</code>) and 64-bit ARM (<code>arm64</code>)."
-        " Choose the archive for the machine Ze will run on. See the"
+        " Choose the download for the machine Ze will run on. See the"
         f' <a href="{ZE_PROJECT}/#verify-and-install">verify and install steps</a> and'
         f' <a href="{ZE_PROJECT}/{CHECKSUMS}">{CHECKSUMS}</a> on the <a href="{ZE_PROJECT}/">Ze nightly page</a>.</p>\n'
         + ze_download_cards(ze_build.get("files") or (), prefix=f"{ZE_PROJECT}/")

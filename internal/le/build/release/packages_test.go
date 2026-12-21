@@ -223,6 +223,22 @@ func makePackageTestOptions(t *testing.T, target Target) PackageOptions {
 	}
 }
 
+// VALIDATES: Debian's copyright file identifies the licence named in NOTICE.
+// PREVENTS: a package declaring a different licence from the text it ships.
+func TestDebCopyrightNamesZeLicense(t *testing.T) {
+	const heading = "GNU AFFERO GENERAL PUBLIC LICENSE"
+	copyright := string(RenderPackageCopyright([]byte(heading), nil))
+	if !strings.Contains(copyright, "\nCopyright: 2025-2026 Thomas Mangin\n") {
+		t.Errorf("wrong copyright holder in Debian copyright:\n%s", copyright)
+	}
+	if !strings.Contains(copyright, "\nLicense: AGPL-3.0-only\n") {
+		t.Errorf("wrong licence declaration in Debian copyright:\n%s", copyright)
+	}
+	if !strings.Contains(copyright, "\n "+heading+"\n") {
+		t.Error("Debian copyright omitted the supplied licence text")
+	}
+}
+
 func TestPackagePayload(t *testing.T) {
 	// Verify all 4 Linux architectures derive DebArch/RPMArch from targets.go (AC-14, AC-34).
 	wantLinuxArches := map[string][2]string{

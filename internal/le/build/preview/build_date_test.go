@@ -45,6 +45,7 @@ func TestPreviewUsesUTCStartAcrossMidnight(t *testing.T) {
 			return os.WriteFile(output, []byte("binary "+arch), 0o755)
 		}
 		deps.inspect = inputs.inspect
+		deps.completions = inputs.completions
 		output := filepath.Join(t.TempDir(), "preview")
 		if _, err := prepare(t.Context(), root, output, false, 0, deps); err != nil {
 			t.Fatal(err)

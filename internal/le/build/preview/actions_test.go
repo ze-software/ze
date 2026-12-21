@@ -32,7 +32,7 @@ func TestPreviewCommandAnswersSummarizeInsteadOfDumpingInputs(t *testing.T) {
 	for index := range initial.Inputs {
 		initial.Inputs[index] = Input{Path: fmt.Sprintf("runtime-population/file-%05d.go", index), SHA256: strings.Repeat("a", 64)}
 	}
-	initial.Inputs = append(initial.Inputs, fixtureLicense(t, root))
+	initial.Inputs = append(initial.Inputs, fixtureModuleInput(t, root), fixtureLicense(t, root))
 	initial.Digest = sourceDigest(inputDigest(initial.Inputs), initial.Toolchain, initial.Tags)
 	deps.source = func(context.Context, string) (Source, error) { return initial, nil }
 	output := filepath.Join(t.TempDir(), "preview")
@@ -75,8 +75,31 @@ func TestPreviewCommandAnswersSummarizeInsteadOfDumpingInputs(t *testing.T) {
 				t.Fatalf("command omitted bounded source identity: %s", body)
 			}
 			artifacts, ok := data["artifacts"].([]any)
-			if !ok || len(artifacts) != 4 {
+			if !ok {
 				t.Fatalf("command omitted artifact inventory: %s", body)
+			}
+			if len(artifacts) != 6 {
+				t.Fatalf("command returned %d artifacts, want 6", len(artifacts))
+			}
+			names := make(map[string]bool)
+			for _, raw := range artifacts {
+				artifact, ok := raw.(map[string]any)
+				if !ok {
+					t.Fatalf("invalid command artifact %v", raw)
+				}
+				name, ok := artifact["file"].(string)
+				if !ok {
+					t.Fatalf("command artifact omitted file name: %v", raw)
+				}
+				names[name] = true
+			}
+			for _, arch := range []string{"amd64", "arm64"} {
+				for _, extension := range []string{"", ".tar.gz", ".deb"} {
+					name := "ze-" + versionOf(t, initial) + "-linux-" + arch + extension
+					if !names[name] {
+						t.Errorf("command omitted %s from its inventory", name)
+					}
+				}
 			}
 			line, message := command.ReadLocalLine(leroot.CommandPath(area)+" "+action.name, "table")
 			if message != "" {

@@ -132,20 +132,12 @@ func check(output string, inspect func(string, string, Source, string) error) (M
 	if sourceDigest(inputDigest(manifest.Source.Inputs), manifest.Source.Toolchain, manifest.Source.Tags) != manifest.Source.Digest {
 		return manifest, errors.New("preview selected-input inventory differs from source digest")
 	}
-	var licenseSum string
-	for _, input := range manifest.Source.Inputs {
-		if input.Path == licenseName {
-			if licenseSum != "" {
-				return manifest, errors.New("repeated LICENSE in preview source inputs")
-			}
-			if len(input.SHA256) != 64 {
-				return manifest, errors.New("invalid LICENSE hash in preview source inputs")
-			}
-			licenseSum = input.SHA256
-		}
+	licenseSum, err := inputSum(manifest.Source, licenseName)
+	if err != nil {
+		return manifest, err
 	}
-	if licenseSum == "" {
-		return manifest, errors.New("missing LICENSE in preview source inputs")
+	if _, err := inputSum(manifest.Source, modulesName); err != nil {
+		return manifest, err
 	}
 	checksums, err := regularFile(output, "SHA256SUMS", bundleMetadataLimit)
 	if err != nil {
@@ -162,6 +154,7 @@ func check(output string, inspect func(string, string, Source, string) error) (M
 	allowed := map[string]bool{"manifest.json": true, "SHA256SUMS": true}
 	binaries := map[string]string{}
 	archives := map[string]string{}
+	packages := map[string]string{}
 	dockerArtifacts := map[string]Artifact{}
 	for _, artifact := range manifest.Artifacts {
 		if !safeName(artifact.File) || allowed[artifact.File] || artifact.OS != targetOS || (artifact.Arch != archAMD64 && artifact.Arch != archARM64) {
@@ -188,6 +181,11 @@ func check(output string, inspect func(string, string, Source, string) error) (M
 				return manifest, errors.New("repeated archive target")
 			}
 			archives[artifact.Arch] = artifact.File
+		case "deb":
+			if artifact.File != binaryName(version, artifact.Arch)+".deb" {
+				return manifest, fmt.Errorf("unexpected Debian package name %s", artifact.File)
+			}
+			packages[artifact.Arch] = artifact.File
 		case "docker":
 			dockerArtifacts[artifact.File] = artifact
 		default:
@@ -206,6 +204,12 @@ func check(output string, inspect func(string, string, Source, string) error) (M
 		}
 		if err := checkArchive(filepath.Join(output, archives[arch]), filepath.Join(output, binaries[arch]), licenseSum); err != nil {
 			return manifest, fmt.Errorf("%s: %w", archives[arch], err)
+		}
+		if packages[arch] == "" {
+			return manifest, fmt.Errorf("missing Linux %s Debian package", arch)
+		}
+		if err := checkDeb(filepath.Join(output, packages[arch]), packageVersion(version), arch, expected[binaries[arch]], licenseSum); err != nil {
+			return manifest, fmt.Errorf("%s: %w", packages[arch], err)
 		}
 	}
 	if len(manifest.Images) != len(dockerArtifacts) || (len(manifest.Images) != 0 && len(manifest.Images) != 2) {
@@ -258,6 +262,26 @@ func check(output string, inspect func(string, string, Source, string) error) (M
 		}
 	}
 	return manifest, nil
+}
+
+func inputSum(source Source, name string) (string, error) {
+	var sum string
+	for _, input := range source.Inputs {
+		if input.Path != name {
+			continue
+		}
+		if sum != "" {
+			return "", fmt.Errorf("repeated %s in preview source inputs", name)
+		}
+		if len(input.SHA256) != 64 {
+			return "", fmt.Errorf("invalid %s hash in preview source inputs", name)
+		}
+		sum = input.SHA256
+	}
+	if sum == "" {
+		return "", fmt.Errorf("missing %s in preview source inputs", name)
+	}
+	return sum, nil
 }
 
 func safeName(name string) bool {

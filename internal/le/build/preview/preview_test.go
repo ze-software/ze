@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	buildrelease "github.com/ze-software/ze/internal/le/build/release"
 )
 
 func put(t *testing.T, root, name, body string) {
@@ -77,9 +79,10 @@ func fixture(t *testing.T) (string, dependencies) {
 	t.Helper()
 	root := t.TempDir()
 	put(t, root, "LICENSE", "GPL source license")
+	put(t, root, "vendor/modules.txt", fixtureModules)
 	start := time.Date(2026, time.November, 11, 0, 0, 0, 0, time.UTC)
 	source := Source{Commit: strings.Repeat("a", 40), Dirty: true, BuildDate: start.Format(time.RFC3339), Toolchain: "go1.27.2", Tags: []string{"ze_core", "ze_distro", "ze_bgp"}, Inputs: []Input{{Path: "cmd/ze/main.go", SHA256: strings.Repeat("b", 64)}}}
-	source.Inputs = append(source.Inputs, fixtureLicense(t, root))
+	source.Inputs = append(source.Inputs, fixtureModuleInput(t, root), fixtureLicense(t, root))
 	source.Digest = sourceDigest(inputDigest(source.Inputs), source.Toolchain, source.Tags)
 	deps := dependencies{
 		now:    func() time.Time { return start },
@@ -92,6 +95,9 @@ func fixture(t *testing.T) (string, dependencies) {
 			return os.WriteFile(output, []byte("binary "+arch), 0o755)
 		},
 		inspect: func(string, string, Source, string) error { return nil },
+		completions: func(context.Context, string, string, string, Source) (buildrelease.PackageCompletions, error) {
+			return fixtureCompletions(), nil
+		},
 	}
 	return root, deps
 }
@@ -167,8 +173,14 @@ func TestPrepareAndCheckBindBothTargetsAndRejectTampering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if manifest.Channel != "preview" || manifest.Published || len(manifest.Artifacts) != 4 {
-		t.Fatalf("manifest = %#v", manifest)
+	if manifest.Channel != "preview" {
+		t.Fatalf("manifest channel = %q, want preview", manifest.Channel)
+	}
+	if manifest.Published {
+		t.Fatal("preview marked as published")
+	}
+	if len(manifest.Artifacts) != 6 {
+		t.Fatalf("manifest contains %d artifacts, want 6", len(manifest.Artifacts))
 	}
 	if _, err := check(out, deps.inspect); err != nil {
 		t.Fatal(err)
@@ -224,7 +236,7 @@ func TestPreviewRequiresOneLicenseInput(t *testing.T) {
 	}
 	for _, count := range []int{0, 2} {
 		source := &manifest.Source
-		source.Inputs = source.Inputs[:1]
+		source.Inputs = source.Inputs[:2] // main.go and vendor/modules.txt
 		for range count {
 			source.Inputs = append(source.Inputs, fixtureLicense(t, root))
 		}

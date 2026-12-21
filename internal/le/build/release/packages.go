@@ -38,7 +38,7 @@ const (
 	pkgHomepage    = "https://ze-software.net"
 	pkgSummary     = "Ze Network OS"
 	pkgDescription = "Ze is a Network OS written in Go with BGP, interface, and routing daemon support."
-	pkgLicenseName = "Apache-2.0"
+	pkgLicenseName = "AGPL-3.0-only"
 	pkgRPMGroup    = "System Environment/Daemons"
 	rpmBuildHost   = "ze-release-builder"
 
@@ -129,6 +129,17 @@ func PackageUnitContent() []byte {
 	}))
 }
 
+// PackageServiceFiles returns a fresh copy of the systemd files keyed by
+// absolute install path. The preview checker verifies these same bytes.
+func PackageServiceFiles() map[string][]byte {
+	return map[string][]byte{
+		pkgSystemdUnitPath: PackageUnitContent(),
+		pkgSysusersPath:    []byte(pkgSysusersContent),
+		pkgTmpfilesZePath:  []byte(pkgTmpfilesZeContent),
+		pkgTmpfilesPkgPath: []byte(pkgTmpfilesPkgContent),
+	}
+}
+
 // RenderPackageCopyright renders /usr/share/doc/ze/copyright deterministically
 // from the repository LICENSE and vendored Go module list in vendor/modules.txt
 // with zero VPP components (AC-14, AC-56).
@@ -138,7 +149,7 @@ func RenderPackageCopyright(license, modulesTxt []byte) []byte {
 	tb.Str("Upstream-Name: ze\n")
 	tb.Str("Source: https://github.com/ze-software/ze\n\n")
 	tb.Str("Files: *\n")
-	tb.Str("Copyright: Ze Software\n")
+	tb.Str("Copyright: 2025-2026 Thomas Mangin\n")
 	tb.Str("License: ").Str(pkgLicenseName).Str("\n\n")
 
 	licText := strings.TrimSpace(string(license))
@@ -278,16 +289,16 @@ func buildPackagePayload(opts *PackageOptions, method string) ([]packageFile, er
 	versionDir := pkgPrefix + "/" + installlayout.HomeRelPath + "/" + opts.Tag
 	files := []packageFile{
 		{absPath: pkgLauncherPath, mode: archiveExecMode, body: opts.Launcher},
-		{absPath: pkgSystemdUnitPath, mode: archiveFileMode, body: PackageUnitContent()},
-		{absPath: pkgSysusersPath, mode: archiveFileMode, body: []byte(pkgSysusersContent)},
-		{absPath: pkgTmpfilesZePath, mode: archiveFileMode, body: []byte(pkgTmpfilesZeContent)},
-		{absPath: pkgTmpfilesPkgPath, mode: archiveFileMode, body: []byte(pkgTmpfilesPkgContent)},
 		{absPath: versionDir + "/LICENSE", mode: archiveFileMode, body: opts.License},
 		{absPath: versionDir + "/README.md", mode: archiveFileMode, body: opts.Readme},
 		{absPath: versionDir + "/" + installlayout.BinaryName, mode: archiveExecMode, body: binaryBytes},
 		{absPath: pkgBashCompPath, mode: archiveFileMode, body: opts.Completions.Bash},
 		{absPath: pkgFishCompPath, mode: archiveFileMode, body: opts.Completions.Fish},
 		{absPath: pkgInstallMethod, mode: archiveFileMode, body: []byte(method + "\n")},
+	}
+	// The final sort by absolute path fixes the order for both package formats.
+	for name, body := range PackageServiceFiles() {
+		files = append(files, packageFile{absPath: name, mode: archiveFileMode, body: body})
 	}
 	switch method {
 	case installlayout.InstallMethodDeb:

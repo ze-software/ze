@@ -13,7 +13,7 @@ import (
 const area = "build preview"
 
 var actions = leaction.New(area,
-	leaction.Action{Verb: "run", Heavy: true, Summary: "prepare identified Linux previews and optional images", Why: "Build both Linux architectures and optionally export local Docker images. The checksummed bundle remains unpublished.", Writes: true,
+	leaction.Action{Verb: "run", Heavy: true, Summary: "build Linux binaries, archives, .debs and optional images", Why: "Build unsigned previews for Linux amd64 and arm64 and optionally export local Docker images. The checksummed bundle remains unpublished.", Writes: true,
 		Parameters: []leaction.Parameter{
 			{Keyword: "output", Kind: leaction.KindPath, Value: "directory", Help: "new directory for the preview bundle", Requirement: leaction.Required},
 			{Keyword: "images", Kind: leaction.KindSwitch, Help: "also build and export native Docker images"},
@@ -32,7 +32,7 @@ var actions = leaction.New(area,
 			}
 			return runPreview(context.Background(), root, args.One("output"), args.Has("images"), index, realDependencies())
 		}},
-	leaction.Action{Verb: "check", Summary: "check a prepared preview bundle", Why: "Check file hashes, both binary targets, feature inventory and archive contents without executing foreign binaries.",
+	leaction.Action{Verb: "check", Summary: "check a prepared preview bundle", Why: "Check file hashes, both Linux targets, feature inventory, archives and .deb packages without running the binaries.",
 		Parameters: []leaction.Parameter{{Keyword: "path", Kind: leaction.KindPath, Value: "directory", Help: "directory containing the prepared bundle", Requirement: leaction.Required}},
 		AnswerArgs: func(args leaction.Arguments) (any, int) {
 			return checkPreview(args.One("path"), inspectBinary)

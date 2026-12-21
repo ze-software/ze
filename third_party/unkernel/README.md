@@ -357,23 +357,27 @@ directory behind. A command refuses a site that already holds its project.
 
 | Path | Holds |
 |------|-------|
-| `index.html`, `index.json` | Direct Linux `amd64` and `arm64` Ze download cards (linking to `ze/ze-linux-amd64.tar.gz`, `ze/ze-linux-arm64.tar.gz`, and `ze/#verify-and-install`) plus one Projects row per project from each project's `build.json`; `index.html` shows a day-based `nightly-YY.WW.D` display version for `router-lab` and 10-character short commit links, while `index.json` keeps the raw `build.json` `version` and full 40-character `commit` |
+| `index.html`, `index.json` | One Projects row per project from its `build.json`. The HTML page links to each Linux archive and Debian package and to `ze/#verify-and-install`. It shows a day-based `nightly-YY.WW.D` version for `router-lab` and 10-character short commit links. The JSON keeps the raw `build.json` `version` and full 40-character `commit` |
 | `ze/ze-linux-amd64.tar.gz`, `ze/ze-linux-arm64.tar.gz` | The preview bundle's archives, byte for byte, under fixed names |
+| `ze/ze-linux-amd64.deb`, `ze/ze-linux-arm64.deb` | The preview bundle's unsigned Debian and Ubuntu packages, byte for byte, under fixed names |
 | `ze/ze-linux-arm64-lab.tar.gz` | The router lab's Ze: the arm64 archive's members with the same names and in the same order, each byte for byte but `ze`, which is the bundle's checked arm64 binary stripped by `llvm-strip --strip-all`. Only the router lab downloads it; it is not the download to install |
 | `ze/ze-lab-configs.tar.gz` | The two lab configs, `etc/ze-lab/Ze1/ze.conf` and `etc/ze-lab/Ze2/ze.conf` (mode 600, owner root), for the launcher to unpack at the guest's root |
 | `ze/preview-manifest.json` | The bundle's `manifest.json`, byte for byte, `"published": false` included |
 | `router-lab/<build12>/` | The SDK (`web.mjs`, `web/`, `core/`), `unkernel-base.wasm`, `LICENSE`, `LICENSE-MIT`, `THIRD-PARTY.md`, `LICENSE-BusyBox`, `LICENSE-strace`, `NOTICE-strace` and `SOURCE.md`. `<build12>` is the first twelve digits of the lab build identity |
 | `<project>/build.json`, `<project>/index.html`, `<project>/SHA256SUMS` | The descriptor, a page generated from it, and the checksums of every other file under the project, in `sha256sum`'s format |
 
-`ze/index.html` names the build (its version, build date and commit)
-and opens with the download: both Linux builds, "Linux x86-64 (amd64)" and
-"Linux 64-bit ARM (arm64)", each a plain link to its archive with its size
-and SHA-256, so a reader on any computer can fetch the build of the Linux
-machine Ze will run on. It says that Ze runs on Linux and that these are its
-only builds, then gives each archive's commands to fetch it with
-`SHA256SUMS`, check it with `sha256sum --check --ignore-missing`, unpack it
-and install it. The router lab's archive and configs stay out of the
-download choice; the list of every file names them as the router lab's.
+`ze/index.html` names the version, build date and commit. Both the site
+index and the Ze page group the downloads by the machine Ze will run on,
+"Linux x86-64 (amd64)" or "Linux 64-bit ARM (arm64)". Each card links to
+the archive and the Debian package with a size and SHA-256 for each.
+When a lab-only update carries forward an older Ze build, the cards show
+packages only if its `build.json` lists them.
+
+The Ze page gives commands to fetch and check each download against
+`SHA256SUMS` before installing it. Debian and Ubuntu users can install the
+local package with `sudo apt install ./ze-linux-amd64.deb` or
+`sudo apt install ./ze-linux-arm64.deb`. The full list of files identifies
+the archive and configs reserved for the router lab.
 
 Every page `nightly.py` writes wears the Ze website's design. It links the
 website's own stylesheet, fonts, logo and Zeledon mascot at
@@ -416,9 +420,11 @@ python3 third_party/unkernel/nightly.py publish-router-lab tmp/browser-router-la
 python3 third_party/unkernel/nightly.py index ../gh-pages/tmp/nightly
 ```
 
-`publish-ze` checks the bundle's `manifest.json` and `SHA256SUMS` against its
-archives and refuses a bundle that does not match. It derives the lab
-configs from `examples/quickstart/r1.conf` and `r2.conf` at the bundle's
+`publish-ze` checks the bundle's archives and packages against both
+`manifest.json` and `SHA256SUMS`. It refuses a mismatch or a package for
+only one architecture. It can still publish older archive-only previews.
+It derives the lab configs from `examples/quickstart/r1.conf` and
+`r2.conf` at the bundle's
 commit, which it reads with `git show`, so that commit must be in this
 checkout. A bundle prepared from uncommitted changes takes the working
 tree's configs instead, while the checkout is at the bundle's commit or
