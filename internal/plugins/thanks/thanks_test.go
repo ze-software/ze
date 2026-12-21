@@ -53,12 +53,12 @@ func withLimitName(args ...[]string) command.ValidatedArgs {
 }
 
 // TestThanksListColumns: the list declares its columns in the order the spec
-// names (group, name, version, licence, copyright, why, source) on both of its
+// names (name, version, licence, copyright, why, category, source) on both of its
 // paths, and every row's JSON keys are exactly those columns, kebab-case.
 // Method: read the column registry for both paths, then encode one row the
 // handler answers and compare its key set to the declared order.
 func TestThanksListColumns(t *testing.T) {
-	want := []string{"group", "name", "version", "licence", "copyright", "why", "source"}
+	want := []string{"name", "version", "licence", "copyright", "why", "category", "source"}
 	for _, path := range []string{"thanks", "show thanks list"} {
 		orders := command.ColumnsForCommand(path)
 		if len(orders) != 1 || !slices.Equal([]string(orders[0]), want) {
@@ -296,6 +296,10 @@ func TestListMarksAModuleWithNoRecordAndExitsNonZero(t *testing.T) {
 	}
 	if rows[1].Name != missing || rows[1].Version != "v9.0.0" || rows[1].Licence != "not recorded" {
 		t.Fatalf("unrecorded row = %+v, want %s v9.0.0 with licence %q", rows[1], missing, "not recorded")
+	}
+	if rows[1].Copyright != "not recorded" || rows[0].Copyright != "no copyright holder stated" {
+		t.Fatalf("copyright cells = %q and %q, want an unrecorded holder told from an unstated one",
+			rows[1].Copyright, rows[0].Copyright)
 	}
 }
 

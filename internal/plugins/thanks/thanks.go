@@ -23,13 +23,23 @@ import (
 // The JSON keys of one row, which are also the declared columns, in the order
 // the list prints them.
 const (
-	keyGroup     = "group"
 	keyName      = "name"
 	keyVersion   = "version"
 	keyLicence   = "licence"
 	keyCopyright = "copyright"
 	keyWhy       = "why"
+	keyCategory  = "category"
 	keySource    = "source"
+)
+
+// What a cell says when a recorded work states no value, so no cell is empty:
+// an empty one reads as an answer that was lost. The website's Dependencies
+// page states the same two cases (internal/le/site/dependencies.go).
+const (
+	// holderUnstated is a work whose own files name no copyright holder.
+	holderUnstated = "no copyright holder stated"
+	// versionUnstated is a work copied from a project that tags no release.
+	versionUnstated = "not versioned"
 )
 
 // keyWorks is the payload key the list carries its rows under.
@@ -88,12 +98,12 @@ func (compiledCredits) LicenceOf(name string) ([]byte, error) { return credits.L
 
 // workRow is one credited work as the list answers it.
 type workRow struct {
-	Group     string `json:"group"`
 	Name      string `json:"name"`
 	Version   string `json:"version"`
 	Licence   string `json:"licence"`
 	Copyright string `json:"copyright"`
 	Why       string `json:"why"`
+	Category  string `json:"category"`
 	Source    string `json:"source"`
 }
 
@@ -117,20 +127,33 @@ func listHandler(source creditsSource) command.LocalDataHandler {
 				"./le deps credits check"))
 		}
 		rows := make([]workRow, 0, len(works))
-		for _, work := range works {
+		for index := range works {
+			work := &works[index]
 			rows = append(rows, workRow{
-				Group:     work.Group,
 				Name:      work.Name,
-				Version:   work.Version,
+				Version:   stated(work, work.Version, versionUnstated),
 				Licence:   work.Licence,
-				Copyright: work.Copyright,
-				Why:       work.Why,
-				Source:    work.Source,
+				Copyright: stated(work, work.Copyright, holderUnstated),
+				Why:       stated(work, work.Why, credits.NotRecorded),
+				Category:  work.Group,
+				Source:    stated(work, work.Source, credits.NotRecorded),
 			})
 		}
 		answer := command.LocalAnswer{Payload: map[string]any{keyWorks: rows}}
 		return withUnrecorded(answer, unrecorded)
 	}
+}
+
+// stated answers value, or what its cell says when work has none: unstated for
+// a recorded work, "not recorded" for a linked module with no record.
+func stated(work *credits.Work, value, unstated string) string {
+	if value != "" {
+		return value
+	}
+	if work.Unrecorded {
+		return credits.NotRecorded
+	}
+	return unstated
 }
 
 // licenceHandler answers `ze thanks licence` and `show thanks licence` from

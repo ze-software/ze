@@ -156,7 +156,7 @@ func TestGateAcceptsANewModuleOnceDeclaredAndRegenerated(t *testing.T) {
 	files := fixtureFiles()
 	files[webFile] = importing(gadget)
 	files[DeclarationRel] = strings.Replace(files[DeclarationRel], `"linked": []`,
-		`"linked": [{"module": "github.com/acme/gadget", "licence": "MIT", "copyright": "Acme Widgets", "source": "https://github.com/acme/gadget"}]`, 1)
+		`"linked": [{"module": "github.com/acme/gadget", "group": "Widgets", "why": "Gadgets.", "licence": "MIT", "copyright": "Acme Widgets", "source": "https://github.com/acme/gadget"}]`, 1)
 	after := headOf(t, files, fixtureInputs(flavorLinks{Flavor: "distro/linux", Modules: []string{gadget, widget}}))
 	carried := map[string]string{webFile: after[webFile], DeclarationRel: after[DeclarationRel]}
 	for rel, content := range after {

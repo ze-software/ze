@@ -83,24 +83,24 @@
 <h2 id="shipped-title">Also in the shipped binary</h2>
 <p>The shipped <code>ze</code> binary also carries these works: the Go modules the direct dependencies bring in, Go itself, the web interface assets, and code copied or ported into Ze. None of them is a direct dependency, so the count above leaves them out. Module versions come from <code>go.mod</code>; the others are the versions of the copies Ze carries. <code>ze thanks</code> lists the works one binary carries, and <code>ze thanks licence</code> prints their licence texts.</p>
 <details class="dep-group" open>
-<summary>Indirect Go Modules <span class="dep-group-count">1</span></summary>
-<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th></tr></thead><tbody>
-<tr><td><a href="https://github.com/antihax/optional"><code class="concept-software">github.com/antihax/optional</code></a></td><td><code>v1.0.0</code></td><td><code>MIT</code></td><td>Adam Hintz</td></tr>
+<summary>Testing &amp; Build Tooling <span class="dep-group-count">1</span></summary>
+<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why it is there</th></tr></thead><tbody>
+<tr><td><a href="https://github.com/antihax/optional"><code class="concept-software">github.com/antihax/optional</code></a></td><td><code>v1.0.0</code></td><td><code>MIT</code></td><td>Adam Hintz</td><td>Optional-parameter types for gokapi&#39;s gokrazy on-device API client.</td></tr>
 </tbody></table></details>
 <details class="dep-group" open>
 <summary>Go Toolchain <span class="dep-group-count">1</span></summary>
-<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th></tr></thead><tbody>
-<tr><td><a href="https://github.com/golang/go"><code class="concept-software">Go standard library and runtime</code></a></td><td><code>go1.27</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors</td></tr>
+<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why it is there</th></tr></thead><tbody>
+<tr><td><a href="https://github.com/golang/go"><code class="concept-software">Go standard library and runtime</code></a></td><td><code>go1.27</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors</td><td>The language runtime and standard library that every Ze binary is compiled with and links.</td></tr>
 </tbody></table></details>
 <details class="dep-group" open>
 <summary>Web Interface Assets <span class="dep-group-count">1</span></summary>
-<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th></tr></thead><tbody>
-<tr><td><a href="https://unpkg.com/htmx.org@4.0.0/"><code class="concept-software">htmx</code></a></td><td><code>4.0.0</code></td><td><code>0BSD</code></td><td>No copyright holder stated</td></tr>
+<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why it is there</th></tr></thead><tbody>
+<tr><td><a href="https://unpkg.com/htmx.org@4.0.0/"><code class="concept-software">htmx</code></a></td><td><code>4.0.0</code></td><td><code>0BSD</code></td><td>No copyright holder stated</td><td>Drives the partial page updates of the web interface and the looking glass, including the live views fed by server-sent events.</td></tr>
 </tbody></table></details>
 <details class="dep-group" open>
 <summary>Copied and Ported Source <span class="dep-group-count">1</span></summary>
-<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th></tr></thead><tbody>
-<tr><td><a href="https://github.com/gokrazy/internal"><code class="concept-software">gokrazy FAT writer</code></a></td><td>not versioned</td><td><code>BSD-3-Clause</code></td><td>the gokrazy authors</td></tr>
+<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why it is there</th></tr></thead><tbody>
+<tr><td><a href="https://github.com/gokrazy/internal"><code class="concept-software">gokrazy FAT writer</code></a></td><td>not versioned</td><td><code>BSD-3-Clause</code></td><td>the gokrazy authors</td><td>Writes the FAT16B file system images of the appliance ISO installer, copied from gokrazy&#39;s internal package because Go does not allow importing it.</td></tr>
 </tbody></table></details>
             </section>
             <aside class="page-sidebar" aria-label="Related page links">

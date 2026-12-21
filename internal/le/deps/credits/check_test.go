@@ -19,6 +19,37 @@ func TestCheckRefusesALinkedModuleWithNoCredit(t *testing.T) {
 	requireRefusal(t, check(t, root, links), gadget, "linked into the shipped binary by appliance/linux and has no entry")
 }
 
+// TestCheckRefusesALinkedModuleWithNoGroupOrWhy asks whether a linked module
+// that names no category, or one the declaration does not hold, or no reason is
+// refused, so `ze thanks` never prints a meaningless category or an empty why.
+// Method: gadget ships from the linked list, complete and then with each fault.
+func TestCheckRefusesALinkedModuleWithNoGroupOrWhy(t *testing.T) {
+	in := fixtureInputs(flavorLinks{Flavor: "distro/linux", Modules: []string{gadget, widget}})
+	for _, tc := range []struct{ name, fields, problem string }{
+		{"complete", `"group": "Widgets", "why": "Gadgets.",`, ""},
+		{"no group", `"why": "Gadgets.",`, "leaves group empty"},
+		{"unknown group", `"group": "Other", "why": "Gadgets.",`, `names the group "Other"`},
+		{"no why", `"group": "Widgets",`, "leaves why empty"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := fixtureFiles()
+			files[DeclarationRel] = strings.Replace(files[DeclarationRel], `"linked": []`,
+				`"linked": [{"module": "github.com/acme/gadget", `+tc.fields+
+					` "licence": "MIT", "copyright": "Acme Widgets", "source": "https://github.com/acme/gadget"}]`, 1)
+			root := writeTree(t, files)
+			generate(t, root, in)
+			report := check(t, root, in)
+			if tc.problem != "" {
+				requireRefusal(t, report, gadget, tc.problem)
+				return
+			}
+			if len(report.Refusals) != 0 {
+				t.Fatalf("a complete entry was refused: %+v", report.Refusals)
+			}
+		})
+	}
+}
+
 // TestCheckRefusesAStaleLicenceCopy asks whether a vendored licence file that
 // changed after the data was generated is refused, naming the work and the
 // file (AC-11). Method: generate, then append a line to widget's LICENSE.

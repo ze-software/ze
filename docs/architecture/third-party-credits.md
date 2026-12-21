@@ -14,7 +14,7 @@ Dependencies page reads it, and so does the generator. It holds three lists:
 | List | Holds | Each entry carries |
 |------|-------|--------------------|
 | `categories[].modules[]` | The curated direct modules, grouped as the page shows them. The category name is the group | `module`, `why`, `licence`, `copyright`, `source`, and where needed `licence-files` and `licence-note` |
-| `linked` | Every other module a shipped build links. Their group is "Also in the shipped binary" | `module`, `licence`, `copyright`, `source`, and where needed `licence-files` and `licence-note` |
+| `linked` | Every other module a shipped build links | `module`, `group` (the name of one of the `categories`), `why`, `licence`, `copyright`, `source`, and where needed `licence-files` and `licence-note` |
 | `works` | Works that are not vendored Go modules: Go itself, the web assets, code copied or ported into Ze | `name`, `version`, `licence`, `copyright`, `source`, `why`, `group`, `files`, and `carried-by` on every work but Go itself, which carries `toolchain: true` instead |
 
 The work marked `toolchain` is the Go toolchain: every binary is built by it,
@@ -77,9 +77,9 @@ site build as it stops the check.
 The page at `/reference/dependencies/` renders the declaration. Each curated
 module is a row of its group with its version from `go.mod`, its licence, its
 copyright holders and its why sentence. A section "Also in the shipped binary"
-follows: the `linked` modules under one group, at the version `go.mod`
-requires them, then the `works` under their own groups, each name linked to
-its `source`. The Go toolchain work shows the release `go.mod`'s `go`
+follows: the `linked` modules under the category each names, at the version
+`go.mod` requires them, then the `works` under their own groups, each name
+linked to its `source` and each row ending with its why sentence. The Go toolchain work shows the release `go.mod`'s `go`
 directive pins, and a copied work the declaration gives no version says so.
 A `licence-note` follows its identifier in the licence cell. A
 `copyright-unstated` entry says that no copyright holder is stated, and an
@@ -181,7 +181,10 @@ drift apart in silence and no binary answers an empty list. A binary lists:
   replaced. The record's version is never used for a module;
 - Go itself, in every binary, at the build information's Go version;
 - each other work some package declared present, at its declared version;
-- ordered by the record's `groups`, then by name.
+- ordered by the record's `groups`, then by name. The answer calls the group
+  `category`. No cell is empty: a work whose files name no holder reads
+  `no copyright holder stated`, and a copied work with no version reads
+  `not versioned`.
 
 A linked module with no record is still a row, with its version and the
 licence `not recorded`, and the answer carries the names of every such module:
@@ -224,7 +227,8 @@ regeneration. It refuses:
 | A linked module with no entry | A module a shipped flavor links that the declaration does not name, with the flavors that link it |
 | A `linked` entry no flavor links | An entry for a module the shipped binary does not carry |
 | A module declared twice | A module in both the curated list and `linked`, or a name twice in one list |
-| An entry with no licence, holder or source | A field the record needs left empty |
+| An entry with no licence, holder, source, why or group | A field the record needs left empty |
+| A `linked` entry in an unknown group | A `group` that names no curated category, and would start a category of its own |
 | A work with no licence file | A module with no licence file at its vendored root, or a work whose `files` is empty or names a missing file |
 | Generated data that differs | A record or a text that is not what `update` would write, a text no work references, a record made from another declaration, and so a vendored licence file that changed |
 | A holder not in the work's files | A `copyright` holder found verbatim in none of the work's licence, notice or `copyright-file` files. The refusal quotes the holder and names the files it read |

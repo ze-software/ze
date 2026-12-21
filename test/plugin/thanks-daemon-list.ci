@@ -56,7 +56,7 @@ cmd=foreground:seq=3:exec=ze cli -c "show thanks list | json":exit=0
 expect=stdout:contains="name": "github.com/miekg/dns"
 expect=stdout:pattern="version": "v[0-9]+\.[0-9]+\.[0-9]+"
 expect=stdout:contains="licence": "BSD-3-Clause"
-expect=stdout:contains="group":
+expect=stdout:contains="category":
 expect=stdout:contains="copyright":
 expect=stdout:contains="why":
 expect=stdout:contains="source":

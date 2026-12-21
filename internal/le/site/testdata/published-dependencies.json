@@ -339,6 +339,8 @@
     "linked": [
         {
             "module": "github.com/antihax/optional",
+            "group": "Testing & Build Tooling",
+            "why": "Optional-parameter types for gokapi's gokrazy on-device API client.",
             "licence": "MIT",
             "copyright": "Adam Hintz",
             "source": "https://github.com/antihax/optional"

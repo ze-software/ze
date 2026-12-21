@@ -341,7 +341,7 @@ const creditedDeclaration = `{
 			"source":"https://example.com/alpha"},
 		{"module":"example.com/gpl","why":"Lints.","licence":"GPL-3.0","copyright":"","copyright-unstated":true,
 			"source":"https://example.com/gpl","licence-note":"states neither only nor or-later"}]}],
-	"linked":[{"module":"example.com/indirect","licence":"BSD-3-Clause","copyright":"Indirect Ltd",
+	"linked":[{"module":"example.com/indirect","group":"Group","why":"Serves alpha.","licence":"BSD-3-Clause","copyright":"Indirect Ltd",
 		"source":"https://example.com/indirect"}],
 	"works":[
 		{"name":"Go standard library and runtime","version":"","toolchain":true,"licence":"BSD-3-Clause",
@@ -381,10 +381,9 @@ func TestDependenciesPageShowsLicenceAndShippedSection(t *testing.T) {
 			`<td><code>MIT</code></td><td>Alpha &lt;a@example.com&gt;</td><td>Alpha.</td>`,
 		`<td><code>GPL-3.0</code> (states neither only nor or-later)</td><td>No copyright holder stated</td>`,
 		`<h2 id="shipped-title">Also in the shipped binary</h2>`,
-		"<th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th></tr>",
-		"<summary>Indirect Go Modules",
+		"<th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why it is there</th></tr>",
 		`<a href="https://example.com/indirect"><code class="concept-software">example.com/indirect</code></a>` +
-			`</td><td><code>v0.4.0</code></td><td><code>BSD-3-Clause</code></td><td>Indirect Ltd</td>`,
+			`</td><td><code>v0.4.0</code></td><td><code>BSD-3-Clause</code></td><td>Indirect Ltd</td><td>Serves alpha.</td>`,
 		"<summary>Go Toolchain",
 		`<code class="concept-software">Go standard library and runtime</code></a></td><td><code>go1.27.4</code></td>`,
 		"<summary>Copied and Ported Source",
@@ -400,6 +399,10 @@ func TestDependenciesPageShowsLicenceAndShippedSection(t *testing.T) {
 	if strings.Index(page, `id="shipped-title"`) < strings.Index(page, "example.com/gpl") {
 		t.Error("the shipped section sits above the curated groups")
 	}
+	_, shipped, _ := strings.Cut(page, `id="shipped-title"`)
+	if !strings.Contains(shipped, "<summary>Group <") {
+		t.Error("the shipped section does not list the linked module under the category it names")
+	}
 
 	mirror := readArtifact(t, paths.Output, "reference/dependencies/"+pageMirrorFile)
 	for _, want := range []string{
@@ -407,10 +410,10 @@ func TestDependenciesPageShowsLicenceAndShippedSection(t *testing.T) {
 		"| `example.com/alpha` | `v1.0.0` | `MIT` | Alpha <a@example.com> | Alpha. |",
 		"| `example.com/gpl` | `v2.0.0` | `GPL-3.0` (states neither only nor or-later) | No copyright holder stated | Lints. |",
 		"## Also in the shipped binary",
-		"### Indirect Go Modules (1)",
-		"| [`example.com/indirect`](https://example.com/indirect) | `v0.4.0` | `BSD-3-Clause` | Indirect Ltd |",
-		"| [`Go standard library and runtime`](https://github.com/golang/go) | `go1.27.4` | `BSD-3-Clause` | The Go Authors |",
-		"| [`Copied writer`](https://example.com/writer) | not versioned | `BSD-3-Clause` | the writer authors |",
+		"### Group (1)",
+		"| [`example.com/indirect`](https://example.com/indirect) | `v0.4.0` | `BSD-3-Clause` | Indirect Ltd | Serves alpha. |",
+		"| [`Go standard library and runtime`](https://github.com/golang/go) | `go1.27.4` | `BSD-3-Clause` | The Go Authors | Go. |",
+		"| [`Copied writer`](https://example.com/writer) | not versioned | `BSD-3-Clause` | the writer authors | Writes. |",
 	} {
 		if !strings.Contains(mirror, want) {
 			t.Errorf("the mirror does not carry\n  %s\nthe mirror reads\n%s", want, mirror)
@@ -457,6 +460,23 @@ func TestALinkedModuleGoModDoesNotRequireIsRefused(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "example.com/indirect") {
 		t.Errorf("the refusal is %q, which does not name the linked module", err)
+	}
+}
+
+// VALIDATES: a linked module whose group is no curated category is refused,
+// rather than left off the page in silence.
+func TestALinkedModuleInNoCategoryIsRefused(t *testing.T) {
+	paths := dependenciesPaths(t)
+	writeSourceData(t, paths, dependenciesDataFile,
+		strings.Replace(creditedDeclaration, `"group":"Group"`, `"group":"Elsewhere"`, 1))
+	writeGoMod(t, paths, creditedGoMod)
+
+	_, err := renderDependencies(paths)
+	if err == nil {
+		t.Fatal("a page that leaves a linked module out was published")
+	}
+	if !strings.Contains(err.Error(), "1 linked modules whose group is no category") {
+		t.Errorf("the refusal is %q, which does not state the fault", err)
 	}
 }
 

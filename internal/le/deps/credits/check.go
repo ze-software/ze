@@ -86,6 +86,7 @@ func Check(root string, in inputs) (Report, error) {
 		report.Flavors = append(report.Flavors, flavor.Flavor)
 	}
 	refusals = append(refusals, unlinkedEntries(decl, byModule)...)
+	refusals = append(refusals, unknownGroups(decl)...)
 	refusals = append(refusals, toolchainRefusals(decl)...)
 	all := decl.entries()
 	for index := range all {
@@ -141,8 +142,9 @@ func undeclaredModules(decl Declaration, byModule map[string][]string) []Refusal
 			Work:    module,
 			Problem: "is linked into the shipped binary by " + strings.Join(byModule[module], ", ") + " and has no entry in " + DeclarationRel,
 			Why:     "the binary carries its code, so it must carry its licence and copyright holder, which ze thanks prints",
-			Edit: "add {\"module\": \"" + module + "\", \"licence\": ..., \"copyright\": ..., \"source\": ...} to the linked list " +
-				"of " + DeclarationRel + ", or to its curated category when Ze imports it directly, reading the licence and holder from " +
+			Edit: "add {\"module\": \"" + module + "\", \"group\": ..., \"why\": ..., \"licence\": ..., \"copyright\": ..., " +
+				"\"source\": ...} to the linked list of " + DeclarationRel + ", or, without the group, to its curated category " +
+				"when Ze imports it directly, reading the licence and holder from " +
 				path.Join(vendorRoot, module),
 			Fix: updateCommand,
 		})
@@ -163,6 +165,33 @@ func unlinkedEntries(decl Declaration, byModule map[string][]string) []Refusal {
 			Problem: "is in the linked list of " + DeclarationRel + " but no shipped flavor links it",
 			Why:     "the linked list credits what the shipped binary carries, and an entry for a module it does not carry is a false credit",
 			Edit:    "remove the entry from the linked list",
+			Fix:     updateCommand,
+		})
+	}
+	return refusals
+}
+
+// unknownGroups refuses each `linked` entry whose group is no curated
+// category. An empty group is missingFields' refusal.
+func unknownGroups(decl Declaration) []Refusal {
+	names := make([]string, 0, len(decl.Categories))
+	for index := range decl.Categories {
+		names = append(names, decl.Categories[index].Name)
+	}
+	var refusals []Refusal
+	for index := range decl.Linked {
+		module := &decl.Linked[index]
+		if module.Group == "" {
+			continue
+		}
+		if slices.Contains(names, module.Group) {
+			continue
+		}
+		refusals = append(refusals, Refusal{
+			Work:    module.Module,
+			Problem: "names the group \"" + module.Group + "\" in the linked list of " + DeclarationRel + ", which is no category there",
+			Why:     "a linked module is listed under a curated category, so a misspelled one would start a category of its own",
+			Edit:    "set its group to one of: " + strings.Join(names, "; "),
 			Fix:     updateCommand,
 		})
 	}
@@ -301,7 +330,10 @@ func missingFields(item entry) []Refusal {
 	if item.copyright == "" && !item.unstated {
 		missing = append(missing, "copyright")
 	}
-	if item.kind == kindWork && item.group == "" {
+	if item.why == "" {
+		missing = append(missing, "why")
+	}
+	if item.group == "" {
 		missing = append(missing, "group")
 	}
 	// The toolchain work is listed by every binary without a carrier, so it
@@ -316,7 +348,7 @@ func missingFields(item entry) []Refusal {
 		Work:    item.name,
 		Problem: "leaves " + strings.Join(missing, ", ") + " empty in the " + item.list + " list of " + DeclarationRel,
 		Why:     "ze thanks prints each of them for every work the binary carries",
-		Edit:    "fill each from the work's own files and upstream",
+		Edit:    "fill each from the work's own files and upstream, and why from the code that uses the work",
 		Fix:     updateCommand,
 	}}
 }

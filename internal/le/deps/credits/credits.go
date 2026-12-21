@@ -41,10 +41,6 @@ const (
 	creditsPackage = "internal/core/credits"
 	// vendorRoot is where the go command keeps each vendored module.
 	vendorRoot = "vendor"
-	// linkedGroup is the group of a module the `linked` list declares: the
-	// heading of the website section that lists the shipped works the curated
-	// groups do not.
-	linkedGroup = "Also in the shipped binary"
 	// updateCommand is the fix every refusal ends with: the declaration is the
 	// only input a person edits, and update derives the rest from it.
 	updateCommand = "./le deps credits update"
@@ -62,9 +58,9 @@ const (
 // Dependencies page and llms.txt, so the page and the record cannot read one
 // key under two spellings.
 type Declaration struct {
-	Categories []Category       `json:"categories"`
-	Linked     []DeclaredModule `json:"linked"`
-	Works      []DeclaredWork   `json:"works"`
+	Categories []Category     `json:"categories"`
+	Linked     []LinkedModule `json:"linked"`
+	Works      []DeclaredWork `json:"works"`
 }
 
 // Category is one curated group of direct modules.
@@ -89,6 +85,14 @@ type DeclaredModule struct {
 	// LicenceNote says what the licence identifier alone cannot, such as a
 	// GPL version whose only or or-later variant upstream does not state.
 	LicenceNote string `json:"licence-note"`
+}
+
+// LinkedModule is a module a shipped build links that Ze does not import
+// itself. It names its group, because no curated category holds it.
+type LinkedModule struct {
+	// Group is the name of the curated category the module is listed under.
+	Group string `json:"group"`
+	DeclaredModule
 }
 
 // DeclaredWork is a credited work that is not a vendored Go module: Go
@@ -170,7 +174,8 @@ func (d Declaration) entries() []entry {
 		}
 	}
 	for index := range d.Linked {
-		all = append(all, moduleEntry(&d.Linked[index], listLinked, linkedGroup))
+		linked := &d.Linked[index]
+		all = append(all, moduleEntry(&linked.DeclaredModule, listLinked, linked.Group))
 	}
 	for index := range d.Works {
 		work := &d.Works[index]

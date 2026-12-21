@@ -55,11 +55,10 @@ const (
 )
 
 // The section that lists what the shipped binary carries beyond the curated
-// direct modules, and the group its indirect modules sit under.
+// direct modules.
 const (
 	shippedSectionTitle = "Also in the shipped binary"
 	shippedSectionID    = "shipped-title"
-	shippedLinkedGroup  = "Indirect Go Modules"
 )
 
 // The declaration is website/data/dependencies.json, read through the credits
@@ -275,6 +274,7 @@ type shippedWork struct {
 	note        string
 	copyright   string
 	unstated    bool
+	why         string
 	source      string
 }
 
@@ -285,18 +285,24 @@ type shippedGroup struct {
 }
 
 // shippedGroups answers the shipped section: the declaration's linked modules
-// under one group, then its works under their own groups, each in the order
-// the declaration first names it.
+// under the curated categories they name, in the categories' order, then its
+// works under their own groups, in the order the declaration first names each.
+// A linked module in no curated category is refused, because the page would
+// leave it out.
 //
 // A version the page cannot state is refused rather than printed empty: a
 // linked module go.mod requires at no version, and a toolchain work while
 // go.mod states no go directive.
 func shippedGroups(decl credits.Declaration, module goModule) ([]shippedGroup, error) {
 	var groups []shippedGroup
-	if len(decl.Linked) != 0 {
-		linked := shippedGroup{name: shippedLinkedGroup}
+	listed := 0
+	for _, category := range decl.Categories {
+		linked := shippedGroup{name: category.Name}
 		for index := range decl.Linked {
 			entry := &decl.Linked[index]
+			if entry.Group != category.Name {
+				continue
+			}
 			version := module.required[entry.Module]
 			if version == "" {
 				return nil, fmt.Errorf("data/%s lists %s under linked, which go.mod does not require, "+
@@ -305,10 +311,19 @@ func shippedGroups(decl credits.Declaration, module goModule) ([]shippedGroup, e
 			}
 			linked.works = append(linked.works, shippedWork{
 				name: entry.Module, version: version, licence: entry.Licence, note: entry.LicenceNote,
-				copyright: entry.Copyright, unstated: entry.CopyrightUnstated, source: entry.Source,
+				copyright: entry.Copyright, unstated: entry.CopyrightUnstated, why: entry.Why, source: entry.Source,
 			})
 		}
+		if len(linked.works) == 0 {
+			continue
+		}
+		listed += len(linked.works)
 		groups = append(groups, linked)
+	}
+	if listed != len(decl.Linked) {
+		return nil, fmt.Errorf("data/%s holds %d linked modules whose group is no category there, "+
+			"so the page would leave them out: run ./le deps credits check, which names each",
+			dependenciesDataFile, len(decl.Linked)-listed)
 	}
 	for index := range decl.Works {
 		work := &decl.Works[index]
@@ -318,7 +333,7 @@ func shippedGroups(decl credits.Declaration, module goModule) ([]shippedGroup, e
 		}
 		row := shippedWork{
 			name: work.Name, version: version, unversioned: version == "", licence: work.Licence,
-			copyright: work.Copyright, unstated: work.CopyrightUnstated, source: work.Source,
+			copyright: work.Copyright, unstated: work.CopyrightUnstated, why: work.Why, source: work.Source,
 		}
 		at := slices.IndexFunc(groups, func(group shippedGroup) bool { return group.name == work.Group })
 		if at < 0 {
@@ -419,14 +434,15 @@ func shippedGroupHTML(group shippedGroup) string {
 	out.Str("<summary>").Str(html.EscapeString(group.name)).
 		Str(" <span class=\"dep-group-count\">").Int(int64(len(group.works))).Str("</span></summary>\n")
 	out.Str("<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th>").
-		Str("</tr></thead><tbody>\n")
+		Str("<th>Why it is there</th></tr></thead><tbody>\n")
 	for index := range group.works {
 		work := &group.works[index]
 		out.Str(`<tr><td><a href="`).Str(html.EscapeString(work.source)).Str(`"><code class="concept-software">`).
 			Str(html.EscapeString(work.name)).Str("</code></a></td><td>").
 			Str(versionCellHTML(work)).Str("</td><td>").
 			Str(licenceCellHTML(work.licence, work.note)).Str("</td><td>").
-			Str(html.EscapeString(holderCell(work.copyright, work.unstated))).Str("</td></tr>\n")
+			Str(html.EscapeString(holderCell(work.copyright, work.unstated))).Str("</td><td>").
+			Str(inlineMarkup(work.why)).Str("</td></tr>\n")
 	}
 	out.Str("</tbody></table></details>\n")
 	return out.String()
@@ -495,12 +511,13 @@ func dependenciesMirror(decl credits.Declaration, versions map[string]string, sh
 		mirror.Str(shippedLead(func(name string) string { return "`" + name + "`" })).Str("\n\n")
 		for _, group := range shipped {
 			mirror.Str("### ").Str(group.name).Str(" (").Int(int64(len(group.works))).Str(")\n\n")
-			mirror.Str("| Name | Version | Licence | Copyright |\n| --- | --- | --- | --- |\n")
+			mirror.Str("| Name | Version | Licence | Copyright | Why it is there |\n| --- | --- | --- | --- | --- |\n")
 			for index := range group.works {
 				work := &group.works[index]
 				mirror.Str("| [`").Str(markdownCell(work.name)).Str("`](").Str(work.source).Str(") | ").
 					Str(versionCellMarkdown(work)).Str(" | ").Str(licenceCellMarkdown(work.licence, work.note)).Str(" | ").
-					Str(markdownCell(holderCell(work.copyright, work.unstated))).Str(" |\n")
+					Str(markdownCell(holderCell(work.copyright, work.unstated))).Str(" | ").
+					Str(strings.ReplaceAll(work.why, "|", `\|`)).Str(" |\n")
 			}
 			mirror.Byte('\n')
 		}

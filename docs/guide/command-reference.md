@@ -2152,7 +2152,7 @@ ze cli -c "show data cat | limit key support/archive/ze-support-router1-20261102
 ### ze thanks / ze thanks licence
 
 Ze is built on other people's work. `ze thanks` lists every third-party work
-compiled into this binary: one row per work, under the group headings of the
+compiled into this binary: one row per work, ordered by the categories of the
 website's Dependencies page, with the version this binary carries, its licence,
 its copyright holder, why Ze uses it and where its source is. `ze thanks
 licence` prints the licence texts the binary carries as one document: for each
@@ -2176,8 +2176,9 @@ ze cli -c "show thanks list | json"
 ze cli -c "show thanks licence | limit name github.com/miekg/dns"
 ```
 
-The list's columns, and its JSON keys, are `group`, `name`, `version`,
-`licence`, `copyright`, `why` and `source`. A name no carried work has is
+The list's columns, and its JSON keys, are `name`, `version`, `licence`,
+`copyright`, `why`, `category` and `source`. A work whose own files name no
+copyright holder reads `no copyright holder stated`. A name no carried work has is
 refused, and the refusal names `show thanks list` as the way to see the names.
 
 What a binary lists is what it carries. A Go module is listed when the
@@ -2188,8 +2189,8 @@ build that compiles in the feature carrying it, so a build without the
 looking glass, the web interface and the REST server lists no web asset.
 
 ```
-group         name                             version   licence       copyright        why  source
-Go Toolchain  Go standard library and runtime  go1.27.4  BSD-3-Clause  The Go Authors   ...  https://github.com/golang/go
+name                             version   licence       copyright       why  category      source
+Go standard library and runtime  go1.27.4  BSD-3-Clause  The Go Authors  ...  Go Toolchain  https://github.com/golang/go
 ...
 ```
 

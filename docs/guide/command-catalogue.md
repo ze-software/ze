@@ -9323,14 +9323,13 @@ Command-specific:
 
 ### `show thanks list`
 
-Prints one row per third-party work this binary carries, under the group
-headings of the curated list, with its version, licence, copyright holder and
-the reason Ze uses it.
+Prints one row per third-party work this binary carries, with its version, licence, copyright
+holder, the reason Ze uses it, its category and its source. Rows are ordered by category.
 
 Mode: read-only | Wire: `ze-thanks:show-list`
 Usage: `show thanks list`
 Answer shape: `tab`
-Column orders: `group`, `name`, `version`, `licence`, `copyright`, `why`, `source`
+Column orders: `name`, `version`, `licence`, `copyright`, `why`, `category`, `source`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 

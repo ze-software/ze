@@ -12,8 +12,8 @@
 # PREVENTS: a command that answers an empty list, or a list that omits the
 #   modules the binary links.
 #
-# The table prints the declared columns in order (group, name, version,
-# licence, copyright, why, source), so a work's name, version and licence sit
+# The table prints the declared columns in order (name, version,
+# licence, copyright, why, category, source), so a work's name, version and licence sit
 # on one line in that order. Go's row carries the build information's Go
 # version (internal/core/credits carried, the toolchain work). htmx and ExaBGP
 # are works declared present by the web interface, the looking glass and the

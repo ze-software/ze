@@ -162,7 +162,7 @@ func TestUpdateStoresASharedTextOnce(t *testing.T) {
 	files := fixtureFiles()
 	files[DeclarationRel] = `{"categories": [{"name": "Widgets", "modules": [
   {"module": "github.com/acme/widget", "why": "Widgets.", "licence": "MIT", "copyright": "Acme Widgets", "source": "https://github.com/acme/widget"}]}],
- "linked": [{"module": "github.com/acme/gadget", "licence": "MIT", "copyright": "Acme Widgets", "source": "https://github.com/acme/gadget"}],
+ "linked": [{"module": "github.com/acme/gadget", "group": "Widgets", "why": "Gadgets.", "licence": "MIT", "copyright": "Acme Widgets", "source": "https://github.com/acme/gadget"}],
  "works": []}
 `
 	root := writeTree(t, files)

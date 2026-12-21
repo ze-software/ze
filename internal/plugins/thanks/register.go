@@ -52,7 +52,7 @@ func init() {
 	// on both paths that return it: the local root and the daemon path.
 	command.RegisterShape([]string{"thanks", commandList}, command.ShapeTab)
 	command.RegisterColumns([]string{"thanks", commandList}, command.ColumnOrder{
-		keyGroup, keyName, keyVersion, keyLicence, keyCopyright, keyWhy, keySource,
+		keyName, keyVersion, keyLicence, keyCopyright, keyWhy, keyCategory, keySource,
 	})
 	command.RegisterShape([]string{pathLicence, commandLicence}, command.ShapeBlob)
 	// Column lookup takes the longest registered prefix, so without this empty

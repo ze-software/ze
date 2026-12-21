@@ -88,26 +88,26 @@ Ze uses 42 direct Go dependencies. The list and versions come from `go.mod`, and
 
 The shipped `ze` binary also carries these works: the Go modules the direct dependencies bring in, Go itself, the web interface assets, and code copied or ported into Ze. None of them is a direct dependency, so the count above leaves them out. Module versions come from `go.mod`; the others are the versions of the copies Ze carries. `ze thanks` lists the works one binary carries, and `ze thanks licence` prints their licence texts.
 
-### Indirect Go Modules (1)
+### Testing & Build Tooling (1)
 
-| Name | Version | Licence | Copyright |
-| --- | --- | --- | --- |
-| [`github.com/antihax/optional`](https://github.com/antihax/optional) | `v1.0.0` | `MIT` | Adam Hintz |
+| Name | Version | Licence | Copyright | Why it is there |
+| --- | --- | --- | --- | --- |
+| [`github.com/antihax/optional`](https://github.com/antihax/optional) | `v1.0.0` | `MIT` | Adam Hintz | Optional-parameter types for gokapi's gokrazy on-device API client. |
 
 ### Go Toolchain (1)
 
-| Name | Version | Licence | Copyright |
-| --- | --- | --- | --- |
-| [`Go standard library and runtime`](https://github.com/golang/go) | `go1.27` | `BSD-3-Clause` | The Go Authors |
+| Name | Version | Licence | Copyright | Why it is there |
+| --- | --- | --- | --- | --- |
+| [`Go standard library and runtime`](https://github.com/golang/go) | `go1.27` | `BSD-3-Clause` | The Go Authors | The language runtime and standard library that every Ze binary is compiled with and links. |
 
 ### Web Interface Assets (1)
 
-| Name | Version | Licence | Copyright |
-| --- | --- | --- | --- |
-| [`htmx`](https://unpkg.com/htmx.org@4.0.0/) | `4.0.0` | `0BSD` | No copyright holder stated |
+| Name | Version | Licence | Copyright | Why it is there |
+| --- | --- | --- | --- | --- |
+| [`htmx`](https://unpkg.com/htmx.org@4.0.0/) | `4.0.0` | `0BSD` | No copyright holder stated | Drives the partial page updates of the web interface and the looking glass, including the live views fed by server-sent events. |
 
 ### Copied and Ported Source (1)
 
-| Name | Version | Licence | Copyright |
-| --- | --- | --- | --- |
-| [`gokrazy FAT writer`](https://github.com/gokrazy/internal) | not versioned | `BSD-3-Clause` | the gokrazy authors |
+| Name | Version | Licence | Copyright | Why it is there |
+| --- | --- | --- | --- | --- |
+| [`gokrazy FAT writer`](https://github.com/gokrazy/internal) | not versioned | `BSD-3-Clause` | the gokrazy authors | Writes the FAT16B file system images of the appliance ISO installer, copied from gokrazy's internal package because Go does not allow importing it. |

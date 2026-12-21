@@ -124,7 +124,8 @@ imports it:
 
 1. its entry in `website/data/dependencies.json`: in its curated category,
    with the sentence saying why Ze uses it, when Ze imports it directly, or
-   in the `linked` list otherwise, with its `licence` (an SPDX expression),
+   in the `linked` list otherwise, with the curated category it belongs to
+   (`group`) and what it does there (`why`), and with its `licence` (an SPDX expression),
    its `copyright` holders spelled as its own files spell them, and its
    `source`;
 2. `./le deps credits update`, which copies its licence and notice files into
