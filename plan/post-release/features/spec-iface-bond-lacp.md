@@ -9,7 +9,7 @@
 | Release reason | Adds a capability absent from the supported release (link aggregation). No shipped behavior depends on it. VPP support is phased post-release under Phase 6 in this spec |
 | RFC gaps | - |
 | Depends | `plan/release/fixes/spec-iface-restore-permanent-mac.md` (skeleton: released member gets its permanent MAC back); `plan/post-release/features/spec-vpp-interface-in-use.md` (design: Phase 6 registers the VPP bond-member role) |
-| Phase | 1/6 |
+| Phase | 6/6 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
@@ -137,8 +137,8 @@ primary member. Ze has no aggregation at all.
 | docs/architecture/iface/management.md | Facts | Step 2 fact | "Ze's runtime kernel profile (`deploy/kernel/runtime/runtime.config` and `deploy/kernel/runtime/runtime.require`) currently omits `CONFIG_BONDING` (built kernel `7.3.0-ze` records `# CONFIG_BONDING is not set`), whereas `CONFIG_BRIDGE`, `CONFIG_VETH`, `CONFIG_DUMMY`, `CONFIG_VLAN_8021Q`, `CONFIG_WIREGUARD`, and `CONFIG_XFRM_INTERFACE` are built in (`=y`)." | agrees | Phase 3 adds `CONFIG_BONDING=y` to `runtime.config`, requires it in `runtime.require`, and probes it in `kernelcap_linux.go` |
 | docs/architecture/iface/management.md | Facts | Step 2 fact | "Linux 7.3 UAPI (`include/uapi/linux/if_link.h`) defines `IFLA_BOND_AD_LACP_ACTIVE` (29, `u8`: `0`=passive, `1`=active), `IFLA_BOND_AD_INFO_*` (aggregator, num_ports, actor_key, partner_key, partner_mac), and `IFLA_BOND_SLAVE_*` (state, mii_status, link_failure_count, perm_hwaddr, queue_id, ad_aggregator_id, ad_actor_oper_port_state `u8`, ad_partner_oper_port_state `u16`, prio, actor_port_prio, ad_churn_actor_state, ad_churn_partner_state), and defines no netlink attribute for per-member LACPDU packet counters." | agrees | `show interface` omits optional LACPDU packet counters (`omitempty`) on kernel rather than scraping `/proc` or fabricating zeros |
 | docs/architecture/iface/management.md | Facts | Step 2 fact | "In Linux bonding (`drivers/net/bonding/`), `bond_enslave` copies the first slave's MAC onto a bond whose address type is `NET_ADDR_RANDOM` (`bond_set_dev_addr` -> `NET_ADDR_STOLEN`), preserves the bond MAC when subsequent slaves are appended or an explicit MAC is set (`NET_ADDR_SET`), and sets `IFF_NO_ADDRCONF` after `dev_close` so enslaved slaves carry no active IPv6 link-local; `bond_3ad_set_carrier` checks `__agg_active_ports(active) < bond->params.min_links` so carrier-up non-collecting slaves do not satisfy `min_links`; `bond_options.c` permits live updates to `xmit_hash_policy`, `min_links`, `ad_actor_sys_prio`, `primary`, `primary_reselect`, and `miimon`, requires `BOND_OPTFLAG_IFDOWN` for `lacp_rate`, `lacp_active`, and `ad_select`, and requires `BOND_OPTFLAG_NOSLAVES` for `mode` and `fail_over_mac`." | agrees | Phase 3 reload matrix, MAC handling, IPv6 link-local suppression, and `min-links` crossed-strand test follow these exact Linux bonding semantics; unverified status is tracked in Choices for Thomas |
-| docs/research/vpp-deployment-reference.md | Facts | Step 2 fact | "`vendor/go.fd.io/govpp/binapi/` currently carries neither `bond` nor `lacp` generated binary-API packages." | agrees | Phase 6 begins with a standalone third-party vendoring commit generating VPP v26.06 `bond` and `lacp` binapi packages |
-| docs/research/vpp-deployment-reference.md | Facts | Step 2 fact | "VPP v26.06 `src/vnet/bonding/bond.api` defines `bond_create2` (`id`, `use_custom_mac`, `mac_address`, `mode` in round-robin/active-backup/xor/broadcast/lacp, `lb` in L2/L34/L23/RR/BC/AB, `numa_only`, `gso`), `bond_delete`, `bond_add_member` (`sw_if_index`, `bond_sw_if_index`, `is_passive`, `is_long_timeout`), `bond_detach_member`, `sw_bond_interface_dump`, and `sw_member_interface_dump`, with no API fields for `min_links`, active-backup `primary`, `ad_actor_sys_prio`, `ad_select`, `fail_over_mac`, `miimon`, or `encap2+3`/`encap3+4`/`vlan+srcmac` hash policies; `src/plugins/lacp/lacp.api` (`lacp_plugin.so`) defines `sw_interface_lacp_dump`/`sw_interface_lacp_details` exposing actor/partner system priority, system ID, key, port priority, port number, and state bitmasks." | agrees | Phase 6 exact-or-reject matrix matches these APIs; unverified status is tracked in Choices for Thomas |
+| docs/research/vpp-deployment-reference.md | Facts | Step 2 fact | "`vendor/go.fd.io/govpp/binapi/` carries the `bond` and `lacp` generated binary-API packages from `go.fd.io/govpp v0.13.0` (commit `d5d2eb17a2`), with CRCs matching VPP v26.06-release (`bond.api` v2.1.0 `0xa03f5330`, `lacp.api` v2.0.0 `0xe1609dab`)." | agrees | Phase 6 vendored VPP v26.06 `bond` and `lacp` binapi packages in standalone commit `d5d2eb17a2` |
+| docs/research/vpp-deployment-reference.md | Facts | Step 2 fact | "VPP v26.06 `src/vnet/bonding/bond.api` defines `bond_create2` (`id`, `use_custom_mac`, `mac_address`, `mode` in round-robin/active-backup/xor/broadcast/lacp, `lb` in L2/L34/L23/RR/BC/AB, `numa_only`, `gso`), `bond_delete`, `bond_add_member` (`sw_if_index`, `bond_sw_if_index`, `is_passive`, `is_long_timeout`), `bond_detach_member`, `sw_bond_interface_dump`, and `sw_member_interface_dump`, with no API fields for `min_links`, active-backup `primary`, `ad_actor_sys_prio`, `ad_select`, `fail_over_mac`, `miimon`, or `encap2+3`/`encap3+4`/`vlan+srcmac` hash policies; `src/plugins/lacp/lacp.api` (`lacp_plugin.so`) defines `sw_interface_lacp_dump`/`sw_interface_lacp_details` exposing actor/partner system priority, system ID, key, port priority, port number, and state bitmasks (and no LACPDU packet counters)." | agrees | Phase 6 exact-or-reject matrix matches these verified APIs; proven by `TestVPPBondLACPDeployment` |
 | docs/architecture/config/yang-config-design.md | Design decisions | `internal/component/iface`, `internal/component/config` | "hash of the yang we pre-compiled" | agrees | Adding `bond` YANG nodes and augments regenerates the YANG cache hash cleanly |
 | docs/architecture/config/yang-config-design.md | Design decisions | `internal/component/iface`, `internal/component/config` | "generates the built-in YANG cache on its first build" | agrees | No generated YANG Go files or cache manifest are committed |
 | docs/architecture/config/yang-config-design.md | Design decisions | `internal/component/iface`, `internal/component/config` | "follow shell key conventions: Ctrl+C cancels active overlays" | agrees | Unchanged interactive editor key behavior |
@@ -442,10 +442,10 @@ primary member. Ze has no aggregation at all.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Using vendored `vishvananda/netlink` bond link type needs no further approval | Owner standing rule for `vishvananda/netlink` | - | Owner rule | validated |
-| A-2 | VPP v26.06 `bond.api` and `lacp.api` (`lacp_plugin.so`) support `802.3ad`, `active-backup`, `balance-xor`, `broadcast`, `balance-rr`, `layer2`/`layer2+3`/`layer3+4`, `lacp_rate`, and `lacp_mode` | `docs/research/vpp-deployment-reference.md` `## Facts` (unverified until Phase 6 binapi gen) | VPP refuses unsupported leaves or the whole kind via `ze:backend` / verifier | Phase 6 binapi generation + VPP deployment test | unvalidated |
-| A-3 | Linux `bond_enslave` still copies the first slave's MAC onto a bond in `NET_ADDR_RANDOM` (`NET_ADDR_STOLEN`), preserves it on subsequent appends, and preserves explicit MAC (`NET_ADDR_SET`) | `docs/architecture/iface/management.md` `## Facts` (`bond_main.c`) | Bond MAC logic and selector exclusion tests differ | Phase 3 QEMU test `iface-bond-member-mtu-mac` on rebuilt kernel with `CONFIG_BONDING=y` | unvalidated |
-| A-4 | Linux 7.3 UAPI defines `IFLA_BOND_AD_LACP_ACTIVE` (`0`=passive, `1`=active) over rtnetlink; a host kernel that does not support it returns `EINVAL`/`EOPNOTSUPP` | `docs/architecture/iface/management.md` `## Facts` | Exact-or-reject refuses `lacp mode passive` on host kernels that reject `IFLA_BOND_AD_LACP_ACTIVE` | Phase 3 QEMU test on `7.3.0-ze` with `CONFIG_BONDING=y` | unvalidated |
+| A-1 | Using vendored `vishvananda/netlink` bond link type needs no further approval | Owner standing rule for `vishvananda/netlink` | - | Owner rule and commits `9a0f99601e`, `0fa5e42b5a` | confirmed |
+| A-2 | VPP v26.06 `bond.api` and `lacp.api` (`lacp_plugin.so`) support `802.3ad`, `active-backup`, `balance-xor`, `broadcast`, `balance-rr`, `layer2`/`layer2+3`/`layer3+4`, `lacp_rate`, and `lacp_mode` | `docs/research/vpp-deployment-reference.md` `## Facts` | VPP refuses unsupported leaves or the whole kind via `ze:backend` / verifier | Commit `d5d2eb17a2` (matching CRCs: `bond.api` `0xa03f5330`, `lacp.api` `0xe1609dab`) and `TestVPPBondLACPDeployment` PASS (3.73s) on `ze-vpp-deployment:latest` | confirmed |
+| A-3 | Linux `bond_enslave` still copies the first slave's MAC onto a bond in `NET_ADDR_RANDOM` (`NET_ADDR_STOLEN`), preserves it on subsequent appends, and preserves explicit MAC (`NET_ADDR_SET`) | `docs/architecture/iface/management.md` `## Facts` (`bond_main.c`) | Bond MAC logic and selector exclusion tests differ | `TestBondMACAndLinkLocalIntegration` and `test/plugin/iface-bond-member-mtu-mac.ci` PASS in QEMU on `7.3.0-ze` (`CONFIG_BONDING=y`, commits `0fa5e42b5a`, `d6dafbca96`) | confirmed |
+| A-4 | Linux 7.3 UAPI defines `IFLA_BOND_AD_LACP_ACTIVE` (`0`=passive, `1`=active) over rtnetlink; a host kernel that does not support it returns `EINVAL`/`EOPNOTSUPP` | `docs/architecture/iface/management.md` `## Facts` | Exact-or-reject refuses `lacp mode passive` on host kernels that reject `IFLA_BOND_AD_LACP_ACTIVE` | `TestBondLACPPeerAndMinLinksIntegration`, `TestBondStaticModesAndReloadFlagsIntegration`, and `TestBondLACPPassiveAndSlowRatePeerIntegration` PASS in QEMU on `7.3.0-ze` (`CONFIG_BONDING=y`, commits `0fa5e42b5a`, `9298ff35ec`) | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -647,10 +647,10 @@ none
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
 | C-1 | Interface list keyword for link aggregation | (a) `interface bond <name>` (matches Linux and matches concise `bridge`/`tunnel` naming) (recommended); (b) `interface bonding <name>` (matches VyOS literally) | Approved (a): `interface bond <name>` (2026-12-21, Thomas: "I agree with the 3 recommendations") |
-| C-2 | Placement of VPP bond/LACP support | (a) Keep as Phase 6 inside this post-release spec (recommended); (b) Split Phase 6 into a separate child spec `plan/post-release/features/spec-iface-bond-lacp-vpp.md` | Approved (a): keep VPP as Phase 6 inside this post-release spec (2026-12-21, Thomas: "I agree with the 3 recommendations") |
+| C-2 | Placement of VPP bond/LACP support | (a) Keep as Phase 6 inside this post-release spec (recommended); (b) Split Phase 6 into a separate child spec `spec-iface-bond-lacp-vpp` | Approved (a): keep VPP as Phase 6 inside this post-release spec (2026-12-21, Thomas: "I agree with the 3 recommendations") |
 | C-3 | Live reload for `mode` / `fail-over-mac` (`BOND_OPTFLAG_NOSLAVES`) and VPP `mode` / `hash-policy` | (a) Perform controlled journaled member release + recreate (recommended — never a silent no-op); (b) Refuse in-place changes to `mode`/`fail-over-mac` and require delete + re-add | Approved (a): controlled journaled member release + recreate (2026-12-21, Thomas: "I agree with the 3 recommendations") |
-| F-1 | Unverified fact in `docs/architecture/iface/management.md`: "In Linux bonding (`drivers/net/bonding/`), `bond_enslave` copies the first slave's MAC onto a bond whose address type is `NET_ADDR_RANDOM` (`bond_set_dev_addr` -> `NET_ADDR_STOLEN`), preserves the bond MAC when subsequent slaves are appended or an explicit MAC is set (`NET_ADDR_SET`), and sets `IFF_NO_ADDRCONF` after `dev_close` so enslaved slaves carry no active IPv6 link-local; `bond_3ad_set_carrier` checks `__agg_active_ports(active) < bond->params.min_links` so carrier-up non-collecting slaves do not satisfy `min_links`; `bond_options.c` permits live updates to `xmit_hash_policy`, `min_links`, `ad_actor_sys_prio`, `primary`, `primary_reselect`, and `miimon`, requires `BOND_OPTFLAG_IFDOWN` for `lacp_rate`, `lacp_active`, and `ad_select`, and requires `BOND_OPTFLAG_NOSLAVES` for `mode` and `fail_over_mac`." | Settled by Phase 3 QEMU integration tests on the rebuilt Ze runtime kernel carrying `CONFIG_BONDING=y` | Pending verification in Phase 3 |
-| F-2 | Unverified fact in `docs/research/vpp-deployment-reference.md`: "VPP v26.06 `src/vnet/bonding/bond.api` defines `bond_create2` (`id`, `use_custom_mac`, `mac_address`, `mode` in round-robin/active-backup/xor/broadcast/lacp, `lb` in L2/L34/L23/RR/BC/AB, `numa_only`, `gso`), `bond_delete`, `bond_add_member` (`sw_if_index`, `bond_sw_if_index`, `is_passive`, `is_long_timeout`), `bond_detach_member`, `sw_bond_interface_dump`, and `sw_member_interface_dump`, with no API fields for `min_links`, active-backup `primary`, `ad_actor_sys_prio`, `ad_select`, `fail_over_mac`, `miimon`, or `encap2+3`/`encap3+4`/`vlan+srcmac` hash policies; `src/plugins/lacp/lacp.api` (`lacp_plugin.so`) defines `sw_interface_lacp_dump`/`sw_interface_lacp_details` exposing actor/partner system priority, system ID, key, port priority, port number, and state bitmasks." | Settled by Phase 6 binapi generation from pinned VPP v26.06 `.api.json` files and `TestVPPBondLACPDeployment` | Pending verification in Phase 6 |
+| F-1 | Fact in `docs/architecture/iface/management.md` on Linux bonding `bond_enslave`, `bond_3ad_set_carrier`, and `bond_options.c` flags | Settled by Phase 3 QEMU integration tests on the rebuilt Ze runtime kernel carrying `CONFIG_BONDING=y` | Verified in Phase 3 (`0fa5e42b5a`, 2026-12-21) |
+| F-2 | Fact in `docs/research/vpp-deployment-reference.md` on VPP v26.06 `bond.api` and `lacp.api` | Settled by Phase 6 binapi generation (`d5d2eb17a2`) and `TestVPPBondLACPDeployment` | Verified in Phase 6 (`2cbb0d6058`, 2026-12-21) |
 
 ## Implementation Steps
 
@@ -768,8 +768,225 @@ none
 - [ ] Interop tests for protocol features
 
 ### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
-- [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
-- [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+- [x] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [x] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
+- [x] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
+- [x] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
+- [x] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 (`5c854b9d1b`):** Added `interface bond <name>` YANG list (`internal/component/iface/yang/ze-iface-conf.yang`), `cos`/`vrrp` augments (`internal/plugins/cos/yang/ze-cos-conf.yang`, `internal/plugins/vrrp/yang/ze-vrrp-conf.yang`), package-level interface-kind registry (`internal/component/iface/kind_registry.go`, `register_kind_*.go`) migrating `parseIfaceConfigWithOptions`, `SupportedTypes`, `infoToZeType`, `internal/component/config/graph.go`, and `internal/plugins/iface/ra/doctor.go`, plus `bond` nav link in `internal/component/web/workbench_sections.go` and golden fixtures.
+- **Phase 2 (`e1c20513d8`):** Added bond verification (`internal/component/iface/config_bond_verify.go`) enforcing member uniqueness across bonds/bridges, CLI-spelled member option refusals, `mac/match` refusal on bonds, mode-specific leaves, numeric bounds, and VPP hash-policy exact-or-reject, plus `test/plugin/iface-bond-member-refused.ci`.
+- **Phase 3 (`9a0f99601e`, `0fa5e42b5a`, `d6dafbca96`, `9298ff35ec`):** Enabled `CONFIG_BONDING=y` in `deploy/kernel/runtime/runtime.config` and `runtime.require`; added `bond` kernelcap probe (`internal/plugins/iface/netlink/kernelcap_linux.go`) and doctor codes (`doctor-bond-unavailable`, `doctor-bond-unknown`); implemented kernel bond CRUD (`bond_linux.go`), raw rtnetlink encode/decode (`bond_rtnetlink_linux.go`) for `IFLA_BOND_AD_LACP_ACTIVE`, `IFLA_BOND_AD_INFO`, and extra slave attrs with zero `/proc` reads; implemented unified two-step Phase 2a release-before-enslave, reload matrix (live / `ifdown` / `noslaves`), hitless adoption, and enslaved-member Phase 2/2c/3 skips (`config_bond_apply.go`); added 5 QEMU kernel integration tests (`bond_integration_linux_test.go`) and 6 QEMU `.ci` functional tests (`test/plugin/iface-bond-*.ci`).
+- **Phase 4 (`cca4260e0f`):** Registered `doctor-iface-bond-degraded` and runtime `iface-bond` check (`doctor_bond.go`), exported `ze_interface_bond_members_active` and `ze_interface_bond_members_configured` gauges (`rate.go`), and added `TestShowInterfaceBondJSON`.
+- **Phase 5 (`2c03cd9c60` + Commit A):** Updated `features/interfaces.md`, `docs/features/interfaces.md`, `docs/guide/configuration.md`, `docs/guide/migrating-from-vyos.md`, `docs/config-reference.md`, `docs/architecture/api/commands.md`, `docs/plugin-development/metrics.md`, `docs/guide/vpp.md`, `docs/architecture/iface/management.md`, `docs/research/vpp-deployment-reference.md`, `docs/comparison.md`, `website/compare/nos.md`, and `website/changes/fragments/iface-bond-lacp.md`.
+- **Phase 6 (`d5d2eb17a2`, `2cbb0d6058`, `9298ff35ec`):** Vendored GoVPP v0.13.0 `bond` and `lacp` binapi packages matching VPP v26.06 CRCs (`bond.api` `0xa03f5330`, `lacp.api` `0xe1609dab`); added `vpp.plugins.lacp` (`ze-vpp-conf.yang`, `config.go`, `startupconf.go`) and `GetActiveVPPExternal()`; implemented VPP bond CRUD, `verifyLACPPluginTree`, `doctor-vpp-lacp`, enslaved-member role guards (`refuseIfBondMember` in `lcp.go`, `ifacevpp.go`, `mirror.go`), `fillBondInfos` LACP readback, VPP reattach/recreate reload, `OnDrain` (`DrainBudget: 5s`, 200ms context-aware settle wait, managed VPP only), and `TestVPPBondLACPDeployment` PASS (3.73s) on real VPP v26.06.
+
+### Bugs Found/Fixed
+- **VLAN-over-bond `ENETDOWN` (`d6dafbca96`):** `CreateVLAN` failed when a bond parent was not yet admin-up; fixed in `internal/component/iface/config_apply.go` via shared `ensureDeviceAdminUp` helper, covered by `TestBondVLANUnitBringsParentUpBeforeCreateVLAN`.
+- **VPP `tap_plugin.so` dependency (`2cbb0d6058`):** With `plugin default { disable }`, `linux_cp_plugin.so` requires `tap_plugin.so` enabled (otherwise `lcp_itf_pair_add_del` returns `-30`); recorded in `docs/research/vpp-deployment-reference.md` `## Facts` and enabled in `TestVPPBondLACPDeployment`.
+- **Linux 7.3.0-ze `bond_fill_info` omission (`0fa5e42b5a`):** `bond_fill_info` omits attrs 24-26 (`IFLA_BOND_AD_ACTOR_SYS_PRIO`, `IFLA_BOND_AD_USER_PORT_KEY`, `IFLA_BOND_AD_ACTOR_SYSTEM`) from `RTM_NEWLINK` dumps while `bond_changelink` accepts live attr 24 updates with ACK 0; recorded in `docs/architecture/iface/management.md` `## Facts`.
+
+### Documentation Updates
+- `features/interfaces.md` (`2c03cd9c60`, `d6dafbca96`, `2cbb0d6058`) — bond/LACP description, all 7 `test/plugin/iface-bond-*.ci` tests, `Doc review: 2026-12-21` (`<!-- source: internal/component/iface/config_bond_verify.go -- verifyBonds -->`, `config_bond_apply.go`, `bond_linux.go`, `bond_rtnetlink_linux.go`).
+- `docs/features/interfaces.md` (`2c03cd9c60`, `d6dafbca96`, `2cbb0d6058`) — `Bonding / LACP` rows and `### Bond interface management` section.
+- `docs/guide/configuration.md` (`2c03cd9c60`) — `interface bond` configuration guide and examples.
+- `docs/guide/migrating-from-vyos.md` (`2c03cd9c60`) — VyOS `interfaces bonding` mapping.
+- `docs/config-reference.md` (`2c03cd9c60`) — bond leaves and verifier rules.
+- `docs/architecture/api/commands.md` (`2c03cd9c60`) — optional `bond` object in `show interface` JSON.
+- `docs/plugin-development/metrics.md` (`2c03cd9c60`) — `ze_interface_bond_members_active`, `ze_interface_bond_members_configured`.
+- `docs/guide/vpp.md` (`2cbb0d6058`) — `vpp-4` row updated with VPP bond/LACP, `vpp.plugins.lacp`, `doctor-vpp-lacp`, and `OnDrain`.
+- `docs/architecture/iface/management.md` (`0fa5e42b5a`) — `## Facts` updated to `verified` on `7.3.0-ze` plus attrs 24-26 note.
+- `docs/research/vpp-deployment-reference.md` (`2cbb0d6058`) — `## Facts` updated to `verified` on VPP v26.06 plus `tap_plugin.so` note.
+- `docs/comparison.md` (Commit A) — updated netlab integration and Positioning sections to reflect proven kernel (`7.3.0-ze` QEMU) and post-release VPP (v26.06) bond/LACP, with `internal/plugins/iface/vpp/bond.go` source anchor.
+- `website/compare/nos.md` (Commit A) — updated `Bonding / LAG` row, Scope FAQ, Product model snapshot, Ze summary, and Architecture summary accurately.
+- `website/changes/fragments/iface-bond-lacp.md` (Commit A) — operator news fragment covering all 6 headings.
+- `./le doc check all`: all checks passed except pre-existing unrelated `Rules gate map` issue in `internal/le/feature/register.go` (change-set check registration).
+
+### Deviations from Plan
+- **`bond-lacp-linux-peer` (`Changed`):** Instead of adding a separate scenario under `test/interop/scenarios/`, Linux kernel `802.3ad` peer negotiation (fast/slow rate, active/passive mode, failover, and `min-links` partner-refused hold-down) is proven against a real Linux kernel `802.3ad` peer bond in a separate peer netns inside QEMU (`7.3.0-ze` with `CONFIG_BONDING=y`, since the host kernel lacks `bonding.ko`) via `TestBondLACPPeerAndMinLinksIntegration`, `TestBondLACPPassiveAndSlowRatePeerIntegration`, `test/plugin/iface-bond-lacp-apply.ci`, and `test/plugin/iface-bond-min-links-partner-refused.ci`.
+- **`vpp.RegisterInterfaceRoleProvider` (Phase 6 partial):** Awaits `plan/post-release/features/spec-vpp-interface-in-use.md` (currently `Status: design`); `ifacevpp` enforces bond-member LCP, bridge, and mirror exclusions directly via `refuseIfBondMember` in the meantime.
+- **AC-9 permanent MAC restoration:** Member release (`LinkSetNoMaster`) and remaining-member continuity are implemented and verified; restoring the released member's permanent MAC awaits `plan/release/fixes/spec-iface-restore-permanent-mac.md` (currently `Status: skeleton`, listed in `Depends`).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `docs/comparison.md` and `website/compare/nos.md` still described bonding as "in development" / "pending QEMU" / "VPP refuses a bond" after implementation commits landed | Both kernel (`7.3.0-ze` QEMU) and post-release VPP (v26.06) bond/LACP are implemented and proven | `/ze-close` step 4 documentation review | Updated both files in Commit A |
+| approach | `spec-iface-bond-lacp.md` design table quoted superseded pre-Phase-6 `Facts` cells from `docs/research/vpp-deployment-reference.md` and Choices `C-2` carried a dangling path to the uncreated `spec-iface-bond-lacp-vpp` child spec | `2cbb0d6058` updated those Fact cells to `verified`, and VPP stayed inside this spec rather than splitting to a child spec | `./le spec design check` and `./le spec citation` during `/ze-close` | Updated Fact rows to exact verified cells and changed `C-2` to bare `spec-iface-bond-lacp-vpp` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| 1. `interface bond <name>` 802.3ad LACP & hash policies | Done | `internal/component/iface/yang/ze-iface-conf.yang`, `internal/component/iface/bond.go` | Modes, rates, active/passive, 6 kernel / 3 VPP hash policies |
+| 2. Static modes (`active-backup`, `balance-xor`, `broadcast`, `balance-rr`) | Done | `internal/plugins/iface/netlink/bond_linux.go`, `internal/plugins/iface/vpp/bond.go` | Includes `primary` and `primary-reselect` on kernel |
+| 3. Kernel-only `min-links` | Done | `internal/component/iface/config_bond_verify.go`, `internal/plugins/iface/netlink/bond_integration_linux_test.go` | Carrier stays down on silent/mismatched partner |
+| 4. L3/units/MTU/MAC/CoS/VRRP/DHCP on bond, none on enslaved members | Done | `internal/component/iface/config_bond_verify.go`, `internal/plugins/cos/yang/ze-cos-conf.yang`, `internal/plugins/vrrp/yang/ze-vrrp-conf.yang` | Enslaved members carry no IPv6 link-local |
+| 5. `show interface bond0` and `ze doctor` checks | Done | `internal/component/iface/bond.go`, `internal/component/iface/doctor_bond.go`, `internal/plugins/iface/netlink/register_doctor_codes.go`, `internal/plugins/iface/vpp/register_doctor_codes.go` | Optional LACPDU counters omitted when backend exposes none |
+| 6. Add/remove member, cross-aggregator move, reload matrix | Done | `internal/component/iface/config_bond_apply.go` | Two-step Phase 2a release-before-enslave; live/`ifdown`/`noslaves`/VPP reload |
+| 7. VPP `BondEthernet` + `lacp_plugin.so` (Phase 6, post-release) | Done | `internal/plugins/iface/vpp/bond.go`, `verify_lacp.go`, `internal/component/vpp/startupconf.go` | Role registry wiring awaits `spec-vpp-interface-in-use.md` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestBondLACPPeerAndMinLinksIntegration`, `test/plugin/iface-bond-lacp-apply.ci`, `TestShowInterfaceBondJSON` | Real kernel peer netns in QEMU (`7.3.0-ze`) |
+| AC-2 | Done | `TestBondStaticModesAndReloadFlagsIntegration`, `test/plugin/iface-bond-lacp-apply.ci` | Exact netlink readback |
+| AC-3 | Done | `TestBondLACPPeerAndMinLinksIntegration`, `test/plugin/iface-bond-lacp-apply.ci` | Carrier drops and recovers |
+| AC-4 | Done | `TestBondMemberOptionsRefused`, `test/plugin/iface-bond-member-refused.ci` | CLI-spelled refusals |
+| AC-5 | Done | `TestBondMACAndLinkLocalIntegration`, `test/plugin/iface-bond-member-mtu-mac.ci` | Member keeps bond MTU until released |
+| AC-6 | Done | `TestBondMACAndLinkLocalIntegration`, `test/plugin/iface-bond-member-mtu-mac.ci` | Bond MAC unchanged on third member append |
+| AC-7 | Done | `TestBondMACAndLinkLocalIntegration`, `test/plugin/iface-bond-member-mtu-mac.ci` | Explicit MAC applied |
+| AC-8 | Done | `TestBondSelectorExclusion`, `test/plugin/iface-bond-member-mtu-mac.ci` | `IFLA_MASTER` excludes bond from `mac match` |
+| AC-9 | Changed | `test/plugin/iface-bond-member-mtu-mac.ci` | Release & continuity verified; permanent MAC restore owned by `spec-iface-restore-permanent-mac.md` |
+| AC-10 | Done | `TestBondMemberOptionsRefused`, `test/plugin/iface-bond-member-refused.ci` | Refuses cross-aggregator duplicates naming both |
+| AC-11 | Done | `test/plugin/iface-bond-member-mtu-mac.ci` | Bond deleted and members released |
+| AC-12 | Done | `TestVPPBondExactOrReject`, `TestVPPBondLACPDeployment` | Refuses unsupported leaves and missing `vpp.plugins.lacp` |
+| AC-13 | Done | `TestBondAdoptionNoFlap`, `test/plugin/iface-bond-member-mtu-mac.ci` | Hitless adoption on kernel and external VPP |
+| AC-14 | Done | `TestBondLACPPeerAndMinLinksIntegration`, `test/plugin/iface-bond-min-links-partner-refused.ci` | Carrier stays down on silent partner |
+| AC-15 | Done | `TestBondPhase2aReleaseBeforeEnslave`, `test/plugin/iface-bond-member-move.ci` | Zero `EBUSY` on single-commit moves |
+| AC-16 | Done | `TestBondReloadActionSelection`, `TestBondStaticModesAndReloadFlagsIntegration`, `TestVPPBondReloadReattachAndRecreate`, `test/plugin/iface-bond-reload.ci` | Live, `ifdown`, `noslaves`, VPP reattach/recreate |
+| AC-17 | Done | `TestBondVLANUnitBringsParentUpBeforeCreateVLAN`, `test/plugin/iface-bond-composition.ci` | VLAN unit + QoS/CoS |
+| AC-18 | Done | `test/plugin/iface-bond-composition.ci` | Bond created before bridge, enslaved cleanly |
+| AC-19 | Done | `test/plugin/iface-bond-composition.ci` | VRRP on bond |
+| AC-20 | Done | `test/plugin/iface-bond-composition.ci` | DHCP client on bond |
+| AC-21 | Done | `TestBondAddMemberFlushesLinkLocal`, `TestBondMACAndLinkLocalIntegration`, `test/plugin/iface-bond-member-mtu-mac.ci` | Admin-down before `LinkSetMaster` flushes `fe80::/64` |
+| AC-22 | Done | `TestVPPBondOnDrain`, `TestVPPBondLACPDeployment` | `OnDrain` (`DrainBudget: 5s`, 200ms wait) on managed VPP only |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestBondMemberOptionsRefused` | Done | `internal/component/iface/config_bond_test.go`, `TestBondMemberOptionsRefused` | |
+| `TestBondModeAndLeafValidation` | Done | `internal/component/iface/config_bond_test.go`, `TestBondModeAndLeafValidation` | |
+| `TestBondKindRegistryDerivation` | Done | `internal/component/iface/kind_registry_test.go`, `TestBondKindRegistryDerivation` | |
+| `TestBondPhase2aReleaseBeforeEnslave` | Done | `internal/component/iface/config_bond_apply_test.go`, `TestBondPhase2aReleaseBeforeEnslave` | |
+| `TestBondReloadActionSelection` | Done | `internal/component/iface/config_bond_apply_test.go`, `TestBondReloadActionSelection` | |
+| `TestBondAddMemberFlushesLinkLocal` | Done | `internal/component/iface/config_bond_apply_test.go`, `TestBondAddMemberFlushesLinkLocal` | |
+| `TestBondRawRtnetlinkDecode` | Done | `internal/plugins/iface/netlink/bond_rtnetlink_linux_test.go`, `TestBondRawRtnetlinkDecode` | |
+| `TestBondSelectorExclusion` | Done | `internal/component/iface/config_bond_apply_test.go`, `TestBondSelectorExclusion` | |
+| `TestVPPBondExactOrReject` | Done | `internal/plugins/iface/vpp/bond_test.go`, `TestVPPBondExactOrReject` | |
+| `TestVPPBondOnDrain` | Done | `internal/component/iface/config_bond_apply_test.go`, `TestVPPBondOnDrain` | |
+| `TestBondKernelCapProbeAndDoctor` | Changed | `internal/plugins/iface/netlink/bond_rtnetlink_linux_test.go` (`TestBondKernelCapProbe`), `internal/component/iface/doctor_bond_test.go` (`TestBondDoctorDegraded`) | Split into two focused tests |
+| `iface-bond-lacp-apply` | Done | `test/plugin/iface-bond-lacp-apply.ci` | `option=needs-linux` |
+| `iface-bond-member-refused` | Done | `test/plugin/iface-bond-member-refused.ci` | |
+| `iface-bond-member-mtu-mac` | Done | `test/plugin/iface-bond-member-mtu-mac.ci` | `option=needs-linux` |
+| `iface-bond-min-links-partner-refused` | Done | `test/plugin/iface-bond-min-links-partner-refused.ci` | `option=needs-linux` |
+| `iface-bond-member-move` | Done | `test/plugin/iface-bond-member-move.ci` | `option=needs-linux` |
+| `iface-bond-reload` | Done | `test/plugin/iface-bond-reload.ci` | `option=needs-linux` |
+| `iface-bond-composition` | Done | `test/plugin/iface-bond-composition.ci` | `option=needs-linux` |
+| `bond-lacp-linux-peer` | Changed | `internal/plugins/iface/netlink/bond_integration_linux_test.go` (`TestBondLACPPeerAndMinLinksIntegration`, `TestBondLACPPassiveAndSlowRatePeerIntegration`), `test/plugin/iface-bond-lacp-apply.ci`, `test/plugin/iface-bond-min-links-partner-refused.ci` | Proven in QEMU peer netns on `7.3.0-ze` (see Deviations) |
+| `TestVPPBondLACPDeployment` | Done | `internal/plugins/iface/vpp/bond_deployment_integration_linux_test.go`, `TestVPPBondLACPDeployment` | PASS (3.73s) on `ze-vpp-deployment:latest` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/iface/*` | Done | Schema, kind registry, verifier, apply, doctor, metrics, `OnDrain` |
+| `internal/plugins/iface/netlink/*` | Done | Kernel bond CRUD, raw rtnetlink, `kernelcap` probe, doctor codes, QEMU integration tests |
+| `internal/plugins/iface/vpp/*` | Done | VPP bond/LACP CRUD, `verifyLACPPluginTree`, `doctor-vpp-lacp`, role guards, deployment test |
+| `internal/component/vpp/*` | Done | `vpp.plugins.lacp`, `startupconf.go`, `GetActiveVPPExternal` |
+| `internal/component/config/graph.go`, `internal/plugins/iface/ra/doctor.go` | Done | Derived from interface-kind registry |
+| `internal/plugins/cos/yang/ze-cos-conf.yang`, `internal/plugins/vrrp/yang/ze-vrrp-conf.yang` | Done | Bond augments |
+| `internal/component/web/workbench_sections.go` | Done | Bond nav link + golden fixtures |
+| `deploy/kernel/runtime/runtime.config`, `runtime.require` | Done | `CONFIG_BONDING=y` |
+| `vendor/go.fd.io/govpp/binapi/{bond,lacp}/*` | Done | Standalone vendoring commit `d5d2eb17a2` |
+
+### Audit Summary
+- **Total items:** 58 (7 Task reqs, 22 ACs, 20 TDD tests, 9 subsystem/area rows)
+- **Done:** 55
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 3 (`AC-9` permanent MAC restore owned by `spec-iface-restore-permanent-mac.md`; `TestBondKernelCapProbeAndDoctor` split into two focused tests; `bond-lacp-linux-peer` proven in QEMU peer netns instead of `test/interop/scenarios/`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| 802.3ad LACP negotiation, fast/slow rate, active/passive mode | QEMU integration + functional `.ci` | `TestBondLACPPeerAndMinLinksIntegration`, `TestBondLACPPassiveAndSlowRatePeerIntegration`, `test/plugin/iface-bond-lacp-apply.ci` (commits `0fa5e42b5a`, `d6dafbca96`, `9298ff35ec`) |
+| Static bond modes with netlink readback | QEMU integration + functional `.ci` | `TestBondStaticModesAndReloadFlagsIntegration`, `test/plugin/iface-bond-lacp-apply.ci` |
+| `min-links` holds carrier down on silent/mismatched partner | QEMU integration + functional `.ci` | `TestBondLACPPeerAndMinLinksIntegration`, `test/plugin/iface-bond-min-links-partner-refused.ci` |
+| Member option refusals, MTU/MAC/link-local isolation | Unit + QEMU integration + `.ci` | `TestBondMemberOptionsRefused`, `TestBondMACAndLinkLocalIntegration`, `test/plugin/iface-bond-member-refused.ci`, `test/plugin/iface-bond-member-mtu-mac.ci` |
+| `show interface` JSON, `ze doctor`, Prometheus gauges | Unit + functional `.ci` | `TestShowInterfaceBondJSON`, `TestBondDoctorDegraded`, `TestBondMetricsGauges`, `TestBondKernelCapProbe` |
+| Single-commit cross-aggregator moves & reload matrix | Unit + QEMU integration + `.ci` | `TestBondPhase2aReleaseBeforeEnslave`, `TestBondReloadActionSelection`, `test/plugin/iface-bond-member-move.ci`, `test/plugin/iface-bond-reload.ci` |
+| VPP `BondEthernet` + `lacp_plugin.so` + `OnDrain` (post-release) | Unit + real VPP v26.06 deployment test | `TestVPPBondExactOrReject`, `TestVPPBondOnDrain`, `TestVPPBondLACPDeployment` PASS (3.73s, commit `2cbb0d6058`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Register VPP bond members via `vpp.RegisterInterfaceRoleProvider` | That registry does not exist yet (`Status: design`); `ifacevpp` enforces bond-member LCP, bridge, and mirror exclusions directly via `refuseIfBondMember` in the meantime | `plan/post-release/features/spec-vpp-interface-in-use.md` |
+| Restore a released bond member's permanent MAC address on `BondDelMember` (part of AC-9) | Shared permanent MAC restoration on removal is tracked separately across ethernet and bond releases (`Status: skeleton`) | `plan/release/fixes/spec-iface-restore-permanent-mac.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/iface-bond-lacp-b1b28ac0-9f55-498f-ae2d-25814673e757.md` |
+| `./le spec review check` | `review_gate: OK (84 code files, clean, hashes match tmp/review/iface-bond-lacp-b1b28ac0-9f55-498f-ae2d-25814673e757.md)` |
+| Rounds | 1 (0 BLOCKER, 0 ISSUE, 4 NOTE) |
+| Reviewer lenses used | wiring, functional-test coverage, doc-drift + design-documents, logic/guards/edge-cases, security, allocation, altitude/simplicity, `docs/contributing/ze-go-style.md` 7-question pass (`panic()` reachability verified on closed typed enums only) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | NOTE | `docs/comparison.md` and `website/compare/nos.md` described bonding as pending/in development | `docs/comparison.md`, `website/compare/nos.md` | Updated in Commit A |
+| doc-2 | NOTE | `spec-iface-bond-lacp.md` design table quoted old pre-Phase-6 Fact cells and Choices `C-2` cited nonexistent `spec-iface-bond-lacp-vpp.md` | `plan/post-release/features/spec-iface-bond-lacp.md` | Updated in Commit A |
+| code-1 | NOTE | `drainActiveBonds` passes configured `e.Members` names directly rather than resolving selectors via `interfaceTargets` (safe for direct VPP names) | `internal/component/iface/config_bond_apply.go`, `drainActiveBonds` | Acknowledged (non-blocking) |
+| code-2 | NOTE | `fillBondInfos` overwrites `bi.LACPRate`/`bi.LACPMode` per member (safe for homogeneous bonds) | `internal/plugins/iface/vpp/bond.go`, `fillBondInfos` | Acknowledged (non-blocking) |
+| code-3 | NOTE | AC-9 permanent MAC restoration on release awaits `spec-iface-restore-permanent-mac.md` | `plan/release/fixes/spec-iface-restore-permanent-mac.md` | Documented in Work Not Done |
+| code-4 | NOTE | `vpp.RegisterInterfaceRoleProvider` wiring awaits `spec-vpp-interface-in-use.md`; `refuseIfBondMember` enforces exclusions directly | `internal/plugins/iface/vpp/bond.go`, `refuseIfBondMember` | Documented in Work Not Done |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/iface/register_kind_bond.go` | Yes | `ls -la`: present (2598 bytes) |
+| `internal/plugins/iface/netlink/bond_integration_linux_test.go` | Yes | `ls -la`: present (31378 bytes) |
+| `internal/plugins/iface/vpp/bond_deployment_integration_linux_test.go` | Yes | `ls -la`: present (7852 bytes) |
+| `test/plugin/iface-bond-composition.ci` | Yes | `ls -la`: present (1505 bytes) |
+| `test/plugin/iface-bond-lacp-apply.ci` | Yes | `ls -la`: present (1763 bytes) |
+| `test/plugin/iface-bond-member-move.ci` | Yes | `ls -la`: present (1140 bytes) |
+| `test/plugin/iface-bond-member-mtu-mac.ci` | Yes | `ls -la`: present (1759 bytes) |
+| `test/plugin/iface-bond-member-refused.ci` | Yes | `ls -la`: present (3637 bytes) |
+| `test/plugin/iface-bond-min-links-partner-refused.ci` | Yes | `ls -la`: present (1220 bytes) |
+| `test/plugin/iface-bond-reload.ci` | Yes | `ls -la`: present (1495 bytes) |
+| `website/changes/fragments/iface-bond-lacp.md` | Yes | Written in Commit A |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-3 | 802.3ad LACP, static modes, `min-links` | `test/plugin/iface-bond-lacp-apply.ci` (`BOND-LACP-UP zbab0`, `BOND-LACP-CARRIER-DOWN zbab0`, `BOND-LACP-CARRIER-RECOVERED zbab0`) + `TestBondLACPPeerAndMinLinksIntegration` |
+| AC-4, AC-10 | Member option & duplicate refusals | `internal/component/iface/config_bond_verify.go` (`verifyBonds`, `verifyBondMemberOptions`), `test/plugin/iface-bond-member-refused.ci` |
+| AC-5..AC-9, AC-11, AC-13, AC-21 | MTU/MAC/link-local flush, adoption, release | `internal/plugins/iface/netlink/bond_linux.go` (`BondAddMember` calls `LinkSetDown` before `LinkSetMaster`), `internal/component/iface/config_apply.go` (`bondMembers` skips), `test/plugin/iface-bond-member-mtu-mac.ci` |
+| AC-12, AC-22 | VPP exact-or-reject, `OnDrain` withdrawal | `internal/plugins/iface/vpp/bond.go` (`CreateBond`, `ShouldDrainBonds`, `refuseIfBondMember`), `internal/component/iface/register.go` (`OnDrain`), `TestVPPBondLACPDeployment` |
+| AC-14 | Silent partner keeps `min-links` down | `test/plugin/iface-bond-min-links-partner-refused.ci` (`BOND-MIN-LINKS-HELD-DOWN zbpb0`, `BOND-MIN-LINKS-UP zbpb0`) |
+| AC-15, AC-16 | Two-step Phase 2a move & reload matrix | `internal/component/iface/config_bond_apply.go` (`releaseRemovedAggregatorMembers`, `applyBondReload`, `runBondIfDownReload`, `runBondNoSlavesReload`), `test/plugin/iface-bond-member-move.ci`, `test/plugin/iface-bond-reload.ci` |
+| AC-17..AC-20 | VLAN+QoS+CoS, bond-in-bridge, VRRP, DHCP | `test/plugin/iface-bond-composition.ci` + `ensureDeviceAdminUp` (`d6dafbca96`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `interface bond bond0` (802.3ad + static modes + `min-links`) | `test/plugin/iface-bond-lacp-apply.ci` | Yes: read file; `option=needs-linux`, runs `le test fixture plugin/iface-bond-lacp-apply`, asserts `BOND-LACP-UP`, `BOND-LACP-CARRIER-DOWN`, `BOND-LACP-CARRIER-RECOVERED` |
+| `interface bond` silent partner `min-links` | `test/plugin/iface-bond-min-links-partner-refused.ci` | Yes: read file; `option=needs-linux`, asserts `BOND-MIN-LINKS-HELD-DOWN`, `BOND-MIN-LINKS-UP` |
+| `interface bond` on `backend vpp` + `vpp plugins lacp true` | `TestVPPBondLACPDeployment` (Go integration test) | Yes: read file; runs real `ze-vpp-deployment:latest` (`vpp v26.06-release`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Owner standing rule for vendored `vishvananda/netlink` (`9a0f99601e`, `0fa5e42b5a`) |
+| A-2 | confirmed | GoVPP v0.13.0 binapi CRCs match VPP v26.06 (`d5d2eb17a2`) and `TestVPPBondLACPDeployment` PASS (3.73s, `2cbb0d6058`) |
+| A-3 | confirmed | `TestBondMACAndLinkLocalIntegration` and `iface-bond-member-mtu-mac.ci` PASS in QEMU on `7.3.0-ze` |
+| A-4 | confirmed | `TestBondLACPPeerAndMinLinksIntegration`, `TestBondStaticModesAndReloadFlagsIntegration`, `TestBondLACPPassiveAndSlowRatePeerIntegration` PASS in QEMU on `7.3.0-ze` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature list & interfaces guide (`features/interfaces.md`, `docs/features/interfaces.md`) | Source anchors for `config_bond_verify.go`, `config_bond_apply.go`, `bond_linux.go`, `bond_rtnetlink_linux.go`, `vpp/bond.go`; `./le doc check all` source anchors valid (7424 paths) | Yes |
+| User guides & API/metrics (`docs/guide/configuration.md`, `migrating-from-vyos.md`, `vpp.md`, `docs/architecture/api/commands.md`, `docs/plugin-development/metrics.md`) | All 6 pages listed in `internal/le/site/docsmanifest.go` and touched by `Spec-work: iface-bond-lacp` commits; doctor codes and gauges verified by `git grep` | Yes |
+| Comparison pages (`docs/comparison.md`, `website/compare/nos.md`) | Updated in Commit A with `internal/plugins/iface/vpp/bond.go` anchor | Yes |
+| News fragment (`website/changes/fragments/iface-bond-lacp.md`) | Written in Commit A with `topic: Interfaces`, `feature: interfaces`, all 6 headings | Yes |
