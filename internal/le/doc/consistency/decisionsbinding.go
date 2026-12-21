@@ -40,20 +40,34 @@ const (
 // notDesignPages in internal/le/spec/design/documents.go).
 var notDecisionPages = []string{"docs/guide/", "docs/features/"}
 
-// shippedSourceRoots are the product trees whose non-test, non-fixture Go and
-// YANG files must bind to a newly added decision page when changed in the same
-// commit.
+// shippedSourceRoots are the product trees: the code of the shipped programs
+// and every tree of this repository they import. It is the one declaration,
+// read by two checks. A decision page added in a commit must bind the
+// non-test, non-fixture Go and YANG files the commit changes in them, and the
+// RFC citation check of internal/le/rfc judges the Go in them.
+//
+// TestShippedTreesHoldWhatShippedCodeImports compares it with the imports, so
+// a tree the product starts to import cannot be left out.
 var shippedSourceRoots = []string{
+	"api/proto/",
 	"cmd/ze/",
 	"cmd/ze-installer/",
 	"cmd/ze-serial-shell/",
 	"internal/appliance/",
 	"internal/component/",
 	"internal/core/",
+	"internal/exabgp/",
+	"internal/graph/",
 	"internal/install/",
+	"internal/mrt/",
 	"internal/plugins/",
+	"internal/thirdparty/",
 	"pkg/",
 }
+
+// ShippedSourceRoots answers the product trees, each a root-relative path that
+// ends in a slash. The caller owns the slice it returns.
+func ShippedSourceRoots() []string { return slices.Clone(shippedSourceRoots) }
 
 // anchorPathRoots are the repository path prefixes recognized as full paths in
 // `<!-- source: -->` comments. It is the one declaration: the anchor index of
@@ -98,19 +112,31 @@ func isNotDecisionPage(page string) bool {
 // shipped Go or YANG source file that must be bound to a decision page added
 // in the same commit.
 func isShippedDecisionTarget(filePath string) bool {
-	if !hasShippedSourceRoot(filePath) {
-		return false
-	}
-	if strings.Contains("/"+filePath, "/testdata/") {
-		return false
-	}
-	if strings.HasSuffix(filePath, yangFileSuffix) {
+	if IsShippedGo(filePath) {
 		return true
 	}
+	return strings.HasSuffix(filePath, yangFileSuffix) && isShippedNonFixture(filePath)
+}
+
+// IsShippedGo reports whether filePath, root-relative and slash-separated, is
+// a Go file of a product tree that is neither a test nor a fixture.
+func IsShippedGo(filePath string) bool {
 	if !strings.HasSuffix(filePath, goFileSuffix) {
 		return false
 	}
-	return !strings.HasSuffix(filePath, "_test.go")
+	if strings.HasSuffix(filePath, "_test.go") {
+		return false
+	}
+	return isShippedNonFixture(filePath)
+}
+
+// isShippedNonFixture reports whether filePath lies in a product tree and
+// outside every testdata directory.
+func isShippedNonFixture(filePath string) bool {
+	if strings.Contains("/"+filePath, "/testdata/") {
+		return false
+	}
+	return hasShippedSourceRoot(filePath)
 }
 
 // hasShippedSourceRoot reports whether filePath lives under one of
