@@ -292,6 +292,18 @@ var retiredSelectorLiterals = [...]retiredSelectorException{
 		why:   "injected kernel-query error returned by the fake drift handler",
 	},
 	{
+		file:  "internal/plugins/container/network/export_test.go",
+		old:   selectorValNetlink,
+		lines: []string{`listHostInterfaces = func() ([]hostInterface, error) { return nil, errors.New("netlink failed") }`},
+		why:   "injected host-interface listing error for the address-overlap doctor probe",
+	},
+	{
+		file:  "internal/plugins/container/network/export_test.go",
+		old:   selectorValNFT,
+		lines: []string{`m.tablesApplyErr = "nft rejected table"`},
+		why:   "injected nftables apply error for the translation-not-applied doctor check",
+	},
+	{
 		file: "internal/component/firewall/drift_test.go",
 		old:  selectorValNetlink,
 		lines: []string{
