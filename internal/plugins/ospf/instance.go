@@ -297,6 +297,7 @@ func newEngineWithCodecAF(t Transport, codec Codec, af addressFamily) *engine {
 	// changes for the helper's sec 3.2 strict-LSA-checking exit.
 	db.SetSelfFlushSuppress(e.gr.suppressSelfFlush)
 	db.SetContentChangeObserver(e.gr.onContentChange)
+	db.SetInjectedObserver(e.countInjectedLSA)
 	e.initSPF()
 	e.dispatch.areaOK = e.acceptsArea
 	e.dispatch.onInstanceMismatch = e.recordInstanceMismatch
@@ -899,9 +900,23 @@ type reconcileResult struct {
 
 func (e *engine) reconcile(newCfg ospfConfig) reconcileResult {
 	res := reconcileResult{changed: make(map[string]bool)}
-	if !newCfg.Present() {
-		// The reload removed OSPF, and the base engine outlives its configuration.
+	e.mu.Lock()
+	oldRouter := e.cfg.RouterID
+	e.mu.Unlock()
+	// An engine that had no Router ID yet has nothing to give up, and can be in a restart that it
+	// resumed for the configuration it gets now.
+	renamed := oldRouter != (types.RouterID{}) && oldRouter != newCfg.RouterID
+	if !newCfg.Present() || renamed {
+		// The reload removed OSPF, and the base engine outlives its configuration. Or it changed
+		// the Router ID: the neighbors help the old one restart, and none of them can end the
+		// restart of a router they do not know.
 		e.gr.discardRestart()
+	}
+	if renamed && e.lsdb != nil {
+		// RFC 2328 Appendix C.1, RFC 5340 Appendix C.1. The flush leaves under the old Router
+		// ID, so it comes before e.cfg changes, and outside mu because it reads the topology. It
+		// comes after the end of a restart, during which this router flushes nothing.
+		e.lsdb.RetireRouterID(oldRouter)
 	}
 	e.mu.Lock()
 	oldCfg := e.cfg
@@ -1560,6 +1575,9 @@ func (e *engine) shutdown() {
 		e.transport.Close()
 	}
 	e.wg.Wait()
+	if e.lsdb != nil {
+		e.lsdb.EndInjections()
+	}
 	e.releaseSRLabels()
 	e.clearInterfaceAddressWarnings()
 }

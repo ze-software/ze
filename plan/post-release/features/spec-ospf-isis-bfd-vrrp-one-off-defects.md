@@ -144,6 +144,7 @@ BFD `api.Service`, BGP-LS export, the durable store (boot count).
 | AC-28 | OSPF neighbor with two interfaces on one LAN (added 2026-12-18) | RFC 2328 Section 16.1.1: "For each link in the router-LSA that points back to the parent network, the link's Link Data field provides the IP address of a next hop router." Both addresses are next hops of the routes through that neighbor, for OSPFv2 and OSPFv3 |
 | AC-29 | OSPF graceful restart help over a change Ze does not receive (added 2026-12-18) | RFC 3623 Section 3.2 counts "the flushing of LSAs from the database" and any new LSA "router Y installs". The help ends when Ze originates a changed LSA of its own after losing another neighbor, and when another router's LSA ages out of Ze's database. The LSAs the helper entry itself causes do not end it |
 | AC-30 | TI-LFA over a costed-out link (added 2026-12-18) | RFC 5286 Section 3.5, as quoted in AC-27: when the only link to the P-node costs 0xffff, or its far end does, the route has no TI-LFA backup |
+| AC-31 | OSPF Router ID change that loses an update of the flush (added 2026-12-21) | RFC 2328 Appendix C.1: "the router should flush its self-originated LSAs from the routing domain (see Section 14.1), or they will persist for up to MaxAge minutes." When a Full neighbor does not acknowledge an LSA of the flush, `reconcile` (`internal/plugins/ospf/instance.go`) sends it again under the old Router ID before it restarts the interfaces. The wait ends when every Full neighbor has acknowledged the flush, or when its budget ends. The budget allows one retransmission and fits the apply budget OSPF declares. A WARN then names each neighbor that did not acknowledge, and the LSAs it can keep until MaxAge. Unit: `TestRouterIDChangeResendsALostFlush`, for OSPFv2 and OSPFv3 |
 
 ## 🧪 TDD Test Plan
 
@@ -152,6 +153,7 @@ BFD `api.Service`, BGP-LS export, the durable store (boot count).
 | Test | File | AC |
 |------|------|----|
 | one red-first unit per AC | package of the producer | AC-1 to AC-10, AC-26 to AC-30 |
+| `TestRouterIDChangeResendsALostFlush` | `internal/plugins/ospf/rfc2328_router_id_change_test.go` | AC-31 |
 
 ### Interop Tests (Scope: protocol)
 
@@ -210,6 +212,7 @@ BFD `api.Service`, BGP-LS export, the durable store (boot count).
 | `guard-added-to-one-half-of-a-pair` | 2026-12-18 | AC-23: OSPF graceful restart exit leaves a stale external LSA in place |
 | `two-owners-share-one-name` | 2026-12-18 | AC-24: the OSPFv2 and OSPFv3 engines give the same SRLB label to two neighbors |
 | `guard-added-to-one-half-of-a-pair` | 2026-12-18 | AC-25: OSPF graceful restart exit, kept routes, next hops and labels nothing wants |
+| `component-rebuilt-during-reload` | 2026-12-21 | AC-31: an OSPF Router ID change sends its flush once |
 
 ## Rows found already fixed
 

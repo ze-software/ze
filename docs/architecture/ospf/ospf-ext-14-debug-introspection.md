@@ -55,6 +55,40 @@ change to the computation.
   unknown or idle one included, so the keyword adds no path around the gate.
   <!-- source: internal/plugins/ospf/inject_v3.go -- debugInjectIntoAF, splitInjectAddressFamily -->
   <!-- source: internal/plugins/ospf/doctor_debug.go -- checkOSPFDebugEnabled -->
+- **A link-scope injection chooses its link, and a withdrawal finds it.** An
+  injection goes out on the first configured interface, in name order, whose state
+  is neither Down nor Loopback, in both versions. A link that is down keeps its
+  stopped runtime in the engine's interface map, so the state decides and not the
+  map. The LSA leaves in the area of that interface. With no such interface the command is
+  refused, also when a reload removes the interface during the command. A withdrawal never repeats
+  that choice, because a link can come up or go down in between: it flushes the
+  LSA by its key on every link where it was injected.
+  <!-- source: internal/plugins/ospf/inject.go -- injectionLink, keepsInjectionLink, noInjectionLinkError -->
+  <!-- source: internal/plugins/ospf/lsdb/injected.go -- WithdrawInjected -->
+  <!-- test: internal/plugins/ospf/inject_link_scope_test.go TestLinkScopeInjectionUsesTheFirstRunningInterface, TestLinkScopeWithdrawalFindsTheLink -->
+- **The LSDB records each injected LSA, and no pass touches a recorded one.** It is
+  neither flushed as stale nor replaced by the LSA Ze builds under the same key.
+  The record ends when the operator withdraws the LSA, when its link is released,
+  when the Router ID changes, when the engine stops, and when the LSA leaves the database by
+  itself, at MaxSequenceNumber or at MaxAge. After a withdrawal the next
+  pass originates Ze's own LSA again, if it has one. The LSDB holds the record, and
+  not each pass's set of keys to keep, because several passes sweep and one that
+  forgets the injections flushes them.
+  <!-- source: internal/plugins/ospf/lsdb/injected.go -- InjectSelf, InjectLinkSelf, WithdrawInjected, EndInjections, endInjectionLocked -->
+  <!-- source: internal/plugins/ospf/lsdb/origination.go -- OriginateSelf, nextOwnSequenceForce -->
+  <!-- test: internal/plugins/ospf/inject_lifetime_test.go TestInjectedLSAStaysUntilItIsWithdrawn, TestWithdrawnInjectionGivesTheKeyBack -->
+- **A withdrawal takes recorded LSAs only.** Any other key is refused, because the
+  command would otherwise flush an LSA of Ze's own, its Router-LSA included.
+  <!-- source: internal/plugins/ospf/inject.go -- notInjectedError -->
+  <!-- test: internal/plugins/ospf/inject_lifetime_test.go TestWithdrawalRefusesAnLSANobodyInjected -->
+- **The injected-LSA gauge follows the record.** The LSDB reports each LSA that enters
+  or leaves the record, so a second injection under one key counts once. The gauge is
+  moved and never set, because the OSPFv3 address-family engines share it.
+  <!-- source: internal/plugins/ospf/inject.go -- countInjectedLSA -->
+  <!-- test: internal/plugins/ospf/inject_lifetime_test.go TestInjectedGaugeCountsTheRecord -->
+- **A Grace-LSA is not injectable.** An injected one can hold the key of Ze's own on
+  that link (RFC 5187 Section 2.1), and Ze's graceful restart would then fail there.
+  <!-- source: internal/plugins/ospf/inject_v3.go -- errGraceInjection -->
 - **The compute explanation is READ-ONLY.** The computer retains its last
   candidate set and a run counter, both set only in the compute path. The
   snapshot copies under the lock, never recomputes, and leaves the route table
@@ -85,6 +119,13 @@ change to the computation.
   enablement gate and the edit default each deny independently. A test that only
   exercises the read path stays green while a change to the edit default opens
   the write path. Assert both.
+- **An OSPFv3 origination pass sees an injected LSA as a stale one of its own.**
+  The self-origination pass runs every second and flushes every own link-scope LSA
+  it did not regenerate, except a Grace-LSA. It, the summary pass and the external
+  passes do the same for the area and AS types each one manages. Code that flushes or replaces an
+  own LSA MUST go through the LSDB functions that read the injected record.
+  <!-- source: internal/plugins/ospf/origination_v6.go -- v6OriginateSelf, v6ManagedSelfTypes -->
+  <!-- source: internal/plugins/ospf/lsdb/injected.go -- isInjected, isInjectedLocked -->
 - **A hand-listed set of handlers does not stay complete.** The assertion that
   no web handler dispatches injection lists handlers by hand, so a new handler
   is not caught. Reflect over the handler methods instead.

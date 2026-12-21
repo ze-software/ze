@@ -472,8 +472,17 @@ type SelfLSAEncoder func(seq types.LSSequenceNumber, purge bool) packet.LSA
 // last origination" comparison, so an idempotent re-run with the same topology floods
 // nothing. It exists so the OSPFv3 engine can originate the address-free Router-LSA and
 // the Intra-Area-Prefix-LSA (built with ospfv3/packet) without the LSDB depending on
-// the OSPFv3 wire codec.
+// the OSPFv3 wire codec. An LSA the operator injected under key stays as it is.
 func (d *LSDB) OriginateSelf(area types.AreaID, key types.LSAKey, body []byte, enc SelfLSAEncoder) (packet.LSAHeader, bool) {
+	if d.isInjected(refInArea(area, key)) {
+		h, _ := d.Lookup(area, key)
+		return h, false
+	}
+	return d.originateSelf(area, key, body, enc)
+}
+
+// originateSelf is OriginateSelf for an LSA that may be an injected one.
+func (d *LSDB) originateSelf(area types.AreaID, key types.LSAKey, body []byte, enc SelfLSAEncoder) (packet.LSAHeader, bool) {
 	if enc == nil || key.AdvertisingRouter == (types.RouterID{}) {
 		return packet.LSAHeader{}, false
 	}
@@ -500,7 +509,8 @@ type SelfLSARef struct {
 // as manage, so a Router-LSA or Intra-Area-Prefix-LSA for an area or prefix set that
 // disappeared is withdrawn from the domain instead of lingering until it ages out. manage
 // scopes the sweep to the caller's own LS types, leaving self LSAs originated by other
-// paths (e.g. summaries) untouched. It returns the number of LSAs flushed.
+// paths (e.g. summaries) untouched. An LSA the operator injected is not flushed, and needs no
+// place in keep (injected.go). It returns the number of LSAs flushed.
 func (d *LSDB) FlushStaleSelfLSAs(router types.RouterID, manage map[types.LSType]struct{}, keep map[SelfLSARef]struct{}) int {
 	d.mu.RLock()
 	areas := make([]types.AreaID, 0, len(d.areas))
@@ -797,8 +807,8 @@ func (d *LSDB) flushReceivedSelfLSA(area types.AreaID, lsa packet.LSA) bool {
 }
 
 // WithdrawSelf MaxAge-flushes a self-originated area/AS-scope LSA identified by key and
-// returns its flushed header. It is the ext-14 debug-inject withdraw path for OSPFv3 native
-// LSAs (RFC 2328 Section 14 purge), mirroring OriginateOpaque's opaque withdraw.
+// returns its flushed header (RFC 2328 Section 14 purge), mirroring OriginateOpaque's opaque
+// withdraw. It does not flush an LSA the operator injected: WithdrawInjected does.
 func (d *LSDB) WithdrawSelf(area types.AreaID, key types.LSAKey) (packet.LSAHeader, bool) {
 	ok := d.flushSelfLSA(area, key)
 	h, _ := d.Lookup(area, key)
@@ -812,6 +822,8 @@ func (d *LSDB) WithdrawLinkSelf(iface string, key types.LSAKey) (packet.LSAHeade
 	return d.flushSelfLinkOpaque(iface, key)
 }
 
+// flushSelfLSA MaxAge-flushes the self-originated area- or AS-scope LSA under key, and reports
+// whether it did. It leaves an LSA the operator injected alone, and answers false for it.
 func (d *LSDB) flushSelfLSA(area types.AreaID, key types.LSAKey) bool {
 	lsa, ok := d.LookupLSA(area, key)
 	if !ok || lsa.Header.Age.IsMaxAge() || len(lsa.RawBytes) == 0 {
@@ -889,11 +901,20 @@ func (d *LSDB) nextOwnSequence(area types.AreaID, key types.LSAKey) (types.LSSeq
 // flushing a no-longer-reachable LSA (premature MaxAge aging, Section 14.1) must
 // not be delayed -- a withdrawn route would otherwise stay advertised for up to
 // MinLSInterval (R-4). Purge callers pass force=true; normal origination does not.
+// It refuses a purge of an LSA the operator injected, and an origination under a retired
+// Router ID.
 func (d *LSDB) nextOwnSequenceForce(area types.AreaID, key types.LSAKey, force bool) (types.LSSequenceNumber, bool, bool) {
 	now := d.now()
 	restarting := d.selfFlushSuppressed()
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if force {
+		if d.isInjectedLocked(refInArea(area, key)) {
+			return 0, false, false
+		}
+	} else if key.AdvertisingRouter == d.retiredRouter {
+		return 0, false, false
+	}
 	own := d.own[area]
 	if own == nil {
 		own = make(map[types.LSAKey]ownRecord)

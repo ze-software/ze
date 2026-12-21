@@ -85,6 +85,9 @@ type OpaqueOriginateInput struct {
 	Body      []byte
 	// Withdraw MaxAge-flushes a previously originated instance through the purge path.
 	Withdraw bool
+	// Inject marks an origination the operator typed, which no pass may flush or replace
+	// (injected.go). WithdrawInjected ends it, not Withdraw.
+	Inject bool
 }
 
 // OriginateOpaque installs and floods one self-originated opaque LSA, reusing the
@@ -107,6 +110,9 @@ func (d *LSDB) OriginateOpaque(in OpaqueOriginateInput) (packet.LSAHeader, bool)
 			return d.flushSelfLinkOpaque(in.Interface, key)
 		}
 		enc := opaqueEncoder(key, in.Options, in.Body)
+		if in.Inject {
+			return d.InjectLinkSelf(in.Interface, in.Area, key, in.Body, enc)
+		}
 		return d.OriginateLinkSelf(in.Interface, in.Area, key, in.Body, enc)
 	}
 
@@ -129,6 +135,9 @@ func (d *LSDB) OriginateOpaque(in OpaqueOriginateInput) (packet.LSAHeader, bool)
 		return h, ok
 	}
 	enc := opaqueEncoder(key, options, in.Body)
+	if in.Inject {
+		return d.InjectSelf(seqArea, key, in.Body, enc)
+	}
 	return d.OriginateSelf(seqArea, key, in.Body, enc)
 }
 
@@ -154,7 +163,8 @@ func opaqueEncoder(key types.LSAKey, opts types.Options, body []byte) SelfLSAEnc
 // flushSelfLinkOpaque MaxAge-flushes a self-originated link-scope LSA of any type on iface: it
 // re-stamps the stored bytes to MaxAge with the next sequence, floods the purge out the
 // link, and deletes the entry once acknowledged (RFC 2328 §14.1, link-scope variant). The stored
-// copy can be the one a neighbor returned after this router restarted.
+// copy can be the one a neighbor returned after this router restarted. It leaves an LSA the
+// operator injected on iface alone, and answers false for it.
 func (d *LSDB) flushSelfLinkOpaque(iface string, key types.LSAKey) (packet.LSAHeader, bool) {
 	lsa, ok := d.LookupLinkLSA(iface, key)
 	if !ok || lsa.Header.Age.IsMaxAge() || len(lsa.RawBytes) == 0 {

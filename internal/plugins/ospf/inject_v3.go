@@ -6,10 +6,11 @@
 // [hex <body> ...] [withdraw] [address-family <af>]` originates a crafted OSPFv3 LSA into
 // the LSDB of one of THIS router's OSPFv3 address-family instances (RFC 5838; ipv6-unicast
 // when the keyword is absent) through the base OriginateSelf (area/AS) / OriginateLinkSelf
-// (link-local) seam. The flooding scope is DERIVED from the LS Type S2/S1 bits (a reserved
-// scope, S2/S1 = 11, is rejected: AC-18); the optional scope keyword is cross-checked
+// (link-local) seam, whose InjectSelf / InjectLinkSelf form keeps the LSA from the origination
+// passes until it is withdrawn. The flooding scope is DERIVED from the LS Type S2/S1 bits (a
+// reserved scope, S2/S1 = 11, is rejected: AC-18); the optional scope keyword is cross-checked
 // against it. Same double gate as IPv4 (AC-16/AC-17), checked before the address family is
-// read. Withdraw MaxAge-flushes via WithdrawSelf/WithdrawLinkSelf (AC-15).
+// read. Withdraw MaxAge-flushes via WithdrawInjected, and only an LSA that was injected (AC-15).
 
 package ospf
 
@@ -25,6 +26,13 @@ import (
 	ospfv3packet "github.com/ze-software/ze/internal/plugins/ospf/v3/packet"
 	ospfv3types "github.com/ze-software/ze/internal/plugins/ospf/v3/types"
 )
+
+// errGraceInjection refuses the one LS type whose injection would change what Ze itself does.
+// RFC 5187 Section 2.1 gives the Grace-LSA the interface ID as its Link State ID, so an injected
+// one can hold the key Ze needs for its own.
+var errGraceInjection = opererr.New("a Grace-LSA (LS Type 0x000b) cannot be injected",
+	"Ze sends its own Grace-LSA on each link before a graceful restart, and an injected one could take its place, so the neighbors would drop the adjacency. Inject another LS Type. The command below shows the graceful restart state",
+	cmdShowIPv6GracefulRestart)
 
 // v3InjectResult is the typed JSON payload of a v6 inject/withdraw action.
 type v3InjectResult struct {
@@ -155,7 +163,9 @@ func (e *engine) debugInjectV3(args []string) (v3InjectResult, error) {
 	if err != nil {
 		return v3InjectResult{}, err
 	}
-	if e.cfg.RouterID == (types.RouterID{}) {
+	// One read serves the whole command, because a reload can change the Router ID meanwhile.
+	router := e.currentRouterID()
+	if router == (types.RouterID{}) {
 		return v3InjectResult{}, errNoRouterID
 	}
 	wire := ospfv3types.LSType(p.lsType)
@@ -167,8 +177,10 @@ func (e *engine) debugInjectV3(args []string) (v3InjectResult, error) {
 	if err := crossCheckV3Scope(p.scopeKw, scope); err != nil {
 		return v3InjectResult{}, err
 	}
+	if neutral == types.LSTypeGraceV6 {
+		return v3InjectResult{}, errGraceInjection
+	}
 	lsid := lsidBytes(p.linkStateID)
-	router := e.cfg.RouterID
 	key := types.LSAKey{Type: neutral, LinkStateID: types.LinkStateID(lsid), AdvertisingRouter: router}
 	body := p.body
 	enc := func(seq types.LSSequenceNumber, purge bool) packet.LSA {
@@ -177,37 +189,31 @@ func (e *engine) debugInjectV3(args []string) (v3InjectResult, error) {
 			Body:   body,
 		})
 	}
-	res := v3InjectResult{Scope: scope, LSType: neutral.String(), LSTypeHex: v3LSTypeHex(neutral)}
-	var h packet.LSAHeader
-	var ok bool
+	res := v3InjectResult{
+		Action: actionOriginate, Scope: scope, LSType: neutral.String(), LSTypeHex: v3LSTypeHex(neutral),
+		LinkStateID: key.LinkStateID.String(),
+	}
 	switch {
-	case p.withdraw && scope == scopeLinkLocal:
-		res.Action = actionWithdraw
-		h, ok = e.lsdb.WithdrawLinkSelf(e.firstInterfaceName(), key)
 	case p.withdraw:
 		res.Action = actionWithdraw
-		h, ok = e.lsdb.WithdrawSelf(types.BackboneArea, key)
+		// RFC 2328 Section 14.1
+		if e.lsdb.WithdrawInjected(key) == 0 {
+			return v3InjectResult{}, notInjectedError(cmdShowIPv6Database)
+		}
+		res.Installed = true
 	case scope == scopeLinkLocal:
-		res.Action = actionOriginate
-		iface := e.firstInterfaceName()
-		if iface == "" {
-			return res, errors.New("no interface available for a link-local injection")
+		link, running := e.injectionLink()
+		if !running {
+			return v3InjectResult{}, noInjectionLinkError(cmdShowIPv6Interface)
 		}
-		h, ok = e.lsdb.OriginateLinkSelf(iface, types.BackboneArea, key, body, enc)
+		_, res.Installed = e.lsdb.InjectLinkSelf(link.name, link.area, key, body, enc)
+		if !e.keepsInjectionLink(link.name) {
+			return v3InjectResult{}, noInjectionLinkError(cmdShowIPv6Interface)
+		}
 	default:
-		res.Action = actionOriginate
-		h, ok = e.lsdb.OriginateSelf(types.BackboneArea, key, body, enc)
+		_, res.Installed = e.lsdb.InjectSelf(types.BackboneArea, key, body, enc)
 	}
-	res.Installed = ok
-	res.LinkStateID = h.LinkStateID.String()
 	debugMetrics.Load().v6Inject.With(scope, res.Action).Inc()
-	if ok {
-		if p.withdraw {
-			debugMetrics.Load().v6Injected.With(scope).Dec()
-		} else {
-			debugMetrics.Load().v6Injected.With(scope).Inc()
-		}
-	}
 	return res, nil
 }
 

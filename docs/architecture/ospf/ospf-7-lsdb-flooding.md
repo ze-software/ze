@@ -109,6 +109,21 @@ LSRefresh and MaxSequenceNumber restart (RFC 2328 Sections 12 to 14).
   (RFC 2328 Section 14.1).
   <!-- source: internal/plugins/ospf/lsdb/link_scope.go -- FlushStaleLinkSelfLSAs -->
   <!-- test: internal/plugins/ospf/lsdb/link_scope_view_test.go TestFlushStaleLinkSelfLSAsRemovesDropped -->
+- **A change of the Router ID flushes every LSA of the old one first** (RFC 2328 Appendix
+  C.1, RFC 5340 Appendix C.1). `reconcile` calls `RetireRouterID` before it adopts the new
+  configuration, because the neighbors discard an update sent under a Router ID they do not
+  know. From then on the LSDB gives no sequence number for an origination under the old
+  Router ID, so a pass that still reads the old configuration brings none back. The Router-
+  and Network-LSAs leave last, those of the backbone first, so that a virtual link stays up
+  while the other LSAs cross it. The Intra-Area-Prefix-LSAs of a non-backbone area leave with
+  its topology, because the one of a transit area holds the address of an OSPFv3 virtual link
+  (RFC 5340 Section 4.8.1). A graceful restart of the old Router ID ends before the
+  flush ([ospf-ext-9-graceful-restart.md](ospf-ext-9-graceful-restart.md)).
+  <!-- source: internal/plugins/ospf/lsdb/router_id.go -- RetireRouterID, flushTurn -->
+  <!-- source: internal/plugins/ospf/instance.go -- reconcile -->
+  <!-- test: internal/plugins/ospf/rfc2328_router_id_change_test.go TestRouterIDChangeFlushReachesTheNeighbor, TestRouterIDRollbackOriginatesUnderTheOldOneAgain -->
+  <!-- test: internal/plugins/ospf/inject_lifetime_test.go TestRouterIDChangeFlushesTheLSAsOfTheOldOne -->
+  <!-- test: internal/plugins/ospf/lsdb/router_id_test.go TestRetireRouterIDFlushesTheTopologyLast -->
 - **An LSA from before a restart is replaced at once, or flushed.** When Ze still
   originates it, it sends the contents it holds one sequence number past the received
   instance. When it holds none, it floods the received instance at MaxAge. Either way
@@ -219,6 +234,16 @@ LSRefresh and MaxSequenceNumber restart (RFC 2328 Sections 12 to 14).
   path never calls `Install`. A neighbor-side install reinserts LSAs that
   flooding rejected for checksum, MinLSArrival, unknown MaxAge or stub and NSSA
   Type 5 policy.
+- **The flush of a Router ID change is sent once.** `reconcile` restarts every interface
+  right after `RetireRouterID`, and that drops the neighbors and their retransmission lists.
+  When an update of the flush is lost, the neighbor keeps the old LSA until the LSA reaches
+  MaxAge by itself, up to one hour later, and Ze logs nothing. Ze does not wait for the
+  acknowledgments. OSPF declares an apply budget of one second for all its instances and
+  address families together, and a lost update is sent again only after RxmtInterval, 5
+  seconds by default. A wait inside the budget would end before the first retransmission.
+  <!-- source: internal/plugins/ospf/instance.go -- reconcile, startInterfaceLocked -->
+  <!-- source: internal/plugins/ospf/register.go -- registerOSPF -->
+  <!-- source: internal/plugins/ospf/lsdb/flooding.go -- RetransmitTick -->
 - MaxSequenceNumber wrap completes only when the acknowledged MaxAge purge
   deletes the entry and resets the own-sequence record to
   `InitialSequenceNumber`.

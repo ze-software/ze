@@ -97,6 +97,18 @@ type LSDB struct {
 	own         map[types.AreaID]map[types.LSAKey]ownRecord
 	linkOwn     map[string]map[types.LSAKey]ownRecord
 
+	// injected records the LSAs an operator injected, which no origination pass may touch
+	// (injected.go), and onInjected hears of each change to it. Both are guarded by mu.
+	// injectMu serializes the injections and withdrawals themselves, and is taken before mu.
+	injected   map[lsaRef]struct{}
+	onInjected func(key types.LSAKey, delta float64)
+	// injectClosed, guarded by injectMu, refuses every injection after EndInjections.
+	injectMu     sync.Mutex
+	injectClosed bool
+	// retiredRouter is the Router ID this router gave up last (router_id.go). Nothing is
+	// originated under it. Zero when there is none, and when the router took it back.
+	retiredRouter types.RouterID
+
 	mLSAs            metrics.GaugeVec
 	mOriginations    metrics.CounterVec
 	mRefreshes       metrics.CounterVec
@@ -144,6 +156,7 @@ func New(now func() time.Time) *LSDB {
 		delayedAck:       make(map[string]map[types.LSAKey]packet.LSAHeader),
 		own:              make(map[types.AreaID]map[types.LSAKey]ownRecord),
 		linkOwn:          make(map[string]map[types.LSAKey]ownRecord),
+		injected:         make(map[lsaRef]struct{}),
 		mLSAs:            nop.GaugeVec("", "", nil),
 		mOriginations:    nop.CounterVec("", "", nil),
 		mRefreshes:       nop.CounterVec("", "", nil),
@@ -155,10 +168,14 @@ func New(now func() time.Time) *LSDB {
 	}
 }
 
-// SetSelfRouterID records the local Router ID for self-originated LSA handling.
+// SetSelfRouterID records the local Router ID for self-originated LSA handling. A caller that
+// replaces another Router ID MUST call RetireRouterID with that one first.
 func (d *LSDB) SetSelfRouterID(id types.RouterID) {
 	d.mu.Lock()
 	d.selfRouter = id
+	if d.retiredRouter == id {
+		d.retiredRouter = types.RouterID{}
+	}
 	d.mu.Unlock()
 }
 

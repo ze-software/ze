@@ -830,7 +830,12 @@ show ospf te-database
 show rib ospf
 show ospf spf
 show ospf border-routers
+show ospf ldp-sync
 ```
+
+The [command reference](command-reference.md#show-ospf-ldp-sync) describes the
+`show ospf ldp-sync` columns, and the `debug ospf inject` commands for a lab.
+<!-- source: internal/plugins/ospf/cmd_show.go -- cmdShowLDPSync, cmdDebugInjectEnable -->
 
 Use a router ID to find all adjacencies with that router across links.
 To see all neighbors on a link,

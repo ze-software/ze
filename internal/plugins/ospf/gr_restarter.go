@@ -631,10 +631,12 @@ func (m *grManager) clearRestartLocked() restartExit {
 }
 
 // discardRestart ends the graceful state, in force or prepared, of an engine whose
-// configuration a reload removes. The forwarding table is kept for a restart, and a removal is
-// none: the teardown that follows then withdraws the routes and labels, the neighbors stop
-// helping, and the same engine configured again later starts cold. It MUST run while the
-// engine still has its interfaces and its context. A stopped manager discards too.
+// configuration a reload removes, or whose Router ID it changes. The forwarding table is kept for
+// a restart, and a removal is none: the teardown that follows then withdraws the routes and
+// labels, the neighbors stop helping, and the same engine configured again later starts cold.
+// Under another Router ID the engine starts over the same way, and the SPF run that its new LSAs
+// arm brings the forwarding table up to date. It MUST run while the engine still has its
+// interfaces, its Router ID and its context. A stopped manager discards too.
 func (m *grManager) discardRestart() {
 	if m == nil {
 		return

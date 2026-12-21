@@ -1271,6 +1271,7 @@ func (d *LSDB) deletePurged(topology []InterfaceInfo, area types.AreaID, key typ
 		delete(d.own[area], key)
 	}
 	delete(store.entries, key)
+	d.endInjectionLocked(refInArea(area, key))
 	store.rebuildSortedLocked()
 	d.publishSizeMetricLocked(area, key.Type)
 	d.mu.Unlock()

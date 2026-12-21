@@ -105,6 +105,20 @@ func (t LSType) InterAreaRouter() bool {
 	return t == LSTypeSummaryASBR || t == areaScope|LSTypeSummaryASBR
 }
 
+// Topology reports whether the LSA describes the graph the shortest path runs over: a Router-LSA
+// or a Network-LSA, of OSPFv2 (RFC 2328) or of OSPFv3 (0x2001 and 0x2002, RFC 5340 sec A.4.2.1).
+func (t LSType) Topology() bool {
+	native := t &^ areaScope
+	return native == LSTypeRouter || native == LSTypeNetwork
+}
+
+// IntraAreaPrefix reports whether the LSA is an OSPFv3 Intra-Area-Prefix-LSA: area scope and
+// function code 9 (0x2009, RFC 5340 sec A.4.2.1). The OSPFv2 Type 9 has no scope bits, so it is
+// never one.
+func (t LSType) IntraAreaPrefix() bool {
+	return t == areaScope|LSTypeOpaqueLink
+}
+
 // Known reports whether t is a known OSPFv2 LSA type value.
 func (t LSType) Known() bool { return t.inScope() || t.IsOpaque() }
 

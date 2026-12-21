@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC2328-C.1-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc2328_router_id_change_test.go::TestRouterIDChangeFlushReachesTheNeighbor",
+    "unit-sha": "33ae9fe8f5f030d1",
+    "claim-sha": "7fa5ac6260846382",
+    "route": "revert",
+    "producer": "internal/plugins/ospf/lsdb/router_id.go::RetireRouterID",
+    "producer-sha": "0ab1ff0282ceee77",
+    "break": "body of RetireRouterID replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC2328-C.1-2",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/rfc2328_router_id_change_test.go::TestSameRouterIDReloadFlushesNothing",
+    "unit-sha": "2d9ef4c7a5ee18e2",
+    "claim-sha": "130983ec95bcb3c4",
+    "route": "revert",
+    "producer": "internal/plugins/ospf/instance.go::reconcile",
+    "producer-sha": "ec853c8a7344529d",
+    "break": "body of reconcile replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

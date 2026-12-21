@@ -132,6 +132,7 @@ func (d *LSDB) ReleaseLink(iface string) int {
 	delete(d.links, iface)
 	delete(d.linkAreas, iface)
 	delete(d.linkOwn, iface)
+	d.forgetInjectedLocked(func(ref lsaRef) bool { return ref.iface == iface })
 	delete(d.delayedAck, iface)
 	for nbr := range d.retransmit {
 		if nbr.Interface == iface {
@@ -145,8 +146,18 @@ func (d *LSDB) ReleaseLink(iface string) int {
 	return count
 }
 
-// OriginateLinkSelf installs and floods one self-originated OSPFv3 Link-LSA on iface only.
+// OriginateLinkSelf installs and floods one self-originated OSPFv3 Link-LSA on iface only. An
+// LSA the operator injected on iface under key stays as it is.
 func (d *LSDB) OriginateLinkSelf(iface string, area types.AreaID, key types.LSAKey, body []byte, enc SelfLSAEncoder) (packet.LSAHeader, bool) {
+	if d.isInjected(refOnLink(iface, key)) {
+		h, _ := d.LookupLink(iface, key)
+		return h, false
+	}
+	return d.originateLinkSelf(iface, area, key, body, enc)
+}
+
+// originateLinkSelf is OriginateLinkSelf for an LSA that may be an injected one.
+func (d *LSDB) originateLinkSelf(iface string, area types.AreaID, key types.LSAKey, body []byte, enc SelfLSAEncoder) (packet.LSAHeader, bool) {
 	if enc == nil || iface == "" || key.AdvertisingRouter == (types.RouterID{}) || !key.Type.LinkLocal() {
 		return packet.LSAHeader{}, false
 	}
@@ -233,11 +244,19 @@ func (d *LSDB) existingLinkSelfBodyUnchanged(iface string, key types.LSAKey, bod
 // (RFC 2328 sec 12.1.6).
 //
 // flush is set by a caller that flushes the LSA. A flush is no origination: MinLSInterval does
-// not delay it (as in nextOwnSequenceForce), and it does not delay the next origination.
+// not delay it (as in nextOwnSequenceForce), and it does not delay the next origination. It
+// refuses a flush of an LSA the operator injected, and an origination under a retired Router ID.
 func (d *LSDB) nextLinkOwnSequence(iface string, key types.LSAKey, flush bool) (types.LSSequenceNumber, bool, bool) {
 	now := d.now()
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if flush {
+		if d.isInjectedLocked(refOnLink(iface, key)) {
+			return 0, false, false
+		}
+	} else if key.AdvertisingRouter == d.retiredRouter {
+		return 0, false, false
+	}
 	own := d.linkOwn[iface]
 	if own == nil {
 		own = make(map[types.LSAKey]ownRecord)
@@ -410,6 +429,7 @@ func (d *LSDB) deletePurgedLinkIfAcked(topology []InterfaceInfo, iface string, a
 		}
 	}
 	delete(store.entries, key)
+	d.endInjectionLocked(refOnLink(iface, key))
 	changed = true
 	store.rebuildSortedLocked()
 	if own := d.linkOwn[iface]; own != nil {
@@ -547,6 +567,7 @@ func (d *LSDB) originatesElsewhereLocked(iface string, key types.LSAKey) bool {
 // Grace-LSAs (OSPFv2 Opaque Type 3 and OSPFv3 LSTypeGraceV6) are excluded: their lifecycle is
 // owned by the Graceful Restart restarter (prepareRestart / exitRestart), not by link-LSA
 // self-origination, so a maintenance origination pass must not flush an in-flight Grace-LSA.
+// An LSA the operator injected is not flushed either (injected.go).
 func (d *LSDB) FlushStaleLinkSelfLSAs(router types.RouterID, keep map[LinkLSARef]struct{}) int {
 	d.mu.RLock()
 	var stale []LinkLSARef

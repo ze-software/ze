@@ -109,6 +109,12 @@ the adjacency at Full for the grace period.
   <!-- source: internal/plugins/ospf/gr_restarter.go -- discardRestart -->
   <!-- test: internal/plugins/ospf/gr_prepared_test.go TestRemovedInstanceDropsPreparedRestart -->
   <!-- test: internal/plugins/ospf/gr_prepared_test.go TestRemovedOSPFDropsPreparedRestart -->
+- **A reload that changes the Router ID ends the restart too**, in force or prepared, before
+  anything else. The neighbors help the old Router ID, and a restart in force flushes nothing,
+  so the LSAs of the old one would stay and the FIB would stay frozen until the grace period
+  ends. An engine that gets its first Router ID keeps the restart it resumed.
+  <!-- source: internal/plugins/ospf/instance.go -- reconcile -->
+  <!-- test: internal/plugins/ospf/rfc2328_router_id_change_test.go TestRouterIDChangeEndsTheRestart, TestFirstRouterIDKeepsTheRestart -->
 - **The restarter exits on two triggers**: every pre-restart adjacency is Full
   again, or the grace period expires. The re-Full trigger is wired through the
   production neighbour Full sink, and the grace timer is the always-armed

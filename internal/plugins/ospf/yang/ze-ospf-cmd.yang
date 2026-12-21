@@ -11,6 +11,10 @@ module ze-ospf-cmd {
          object-rooted (no shared `ip` container); see
          docs/architecture/cli/command-namespacing.md and
          ai/rules/plugin-self-containment.md.";
+    revision 2026-12-21 {
+        description "State which interface a link-scope injection uses, and that a link-scope withdrawal
+             finds the LSA on every link that originates it. The commands take the same words.";
+    }
     revision 2026-12-17 {
         description "Remove the route child of show ospf, with its fast-reroute child, and the route
              child of show ospf ipv6, together with their handlers. Add the hidden rib child, the
@@ -364,7 +368,8 @@ standards-track consumer. Requires `debug ospf inject enable`.";
                             config false;
                             ze:modifier "required";
                             description "The keyword is required and takes link, area or as. Any other word is
-refused. For link scope Ze uses the first configured interface.";
+refused. For link scope Ze injects on the first OSPF interface, in name order, that is up and
+neither passive nor a loopback, and refuses the command when there is none.";
                             ze:help "Flooding scope of the injected LSA.";
                             leaf scope {
                                 type enumeration {
@@ -457,8 +462,9 @@ of 4.";
                             config false;
                             ze:modifier "once";
                             description "Ze reoriginates the LSA at MaxAge, which is what tells the neighbors to
-remove it. The scope and the id still select which LSA goes, so pass the same
-pair the origination used.";
+remove it. The scope, the id and the type still select which LSA goes, so pass the
+same ones the origination used. A link-scope LSA is flushed on every link that
+originates it, whichever interfaces are up now.";
                             ze:help "MaxAge-flush the LSA instead of originating it.";
                         }
                     }
@@ -486,7 +492,9 @@ pair the origination used.";
                         config false;
                         ze:command "ze-ospf:debug-ospfv3-inject";
                         description "The flooding scope is derived from the LS Type S2/S1 bits (a reserved scope is
-rejected). Requires `debug ospf inject enable`.";
+rejected). For link scope Ze injects on the first OSPFv3 interface, in name order, that is up
+and neither passive nor a loopback, and refuses the command when there is none. Requires
+`debug ospf inject enable`.";
                         ze:help "Inject a crafted OSPFv3 LSA into the local LSDB (RFC 5340).";
 
                         container type {
@@ -560,8 +568,8 @@ separator. Ze decodes it and appends the octets to the LSA body, which is refuse
                             config false;
                             ze:modifier "once";
                             description "Ze reoriginates the LSA at MaxAge, which is what tells the neighbors to
-remove it. A link-local LSA is withdrawn from the per-interface store, and any
-other scope is withdrawn from the backbone area store.";
+remove it. A link-local LSA is flushed on every link that originates it, whichever
+interfaces are up now, and any other scope is withdrawn from the backbone area store.";
                             ze:help "MaxAge-flush the LSA instead of originating it.";
                         }
                         container address-family {
