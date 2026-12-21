@@ -1,13 +1,13 @@
 {
-  "note": "Origination now driven: v6-only inter-as config (remote-as 65001, remote-asbr-ipv6 2001:db8::9) through teOriginateType6/buildInterASTELink; originated body holds the literal sub-TLV 00 18 00 10 + address, decode shows v6 ID present, no v4 ID, Remote AS 65001. Judge overlay dropping HasRemoteASBRv6 in buildInterASTELink turns it red. {single-polarity: positive} on the row; record observed red on buildInterASTELink.",
+  "note": "Re-judged 2026-12-21. The origination test changed only its config leaf (enable became enabled). RFC 5392 Section 3.3.2: \"If the neighboring ASBR does not have an IPv4 address (not even an IPv4 TE Router ID), the IPv6 Remote ASBR ID sub-TLV MUST be included instead.\" A config with remote-asbr-ipv6 alone originates a body holding the literal octets 00 18 00 10 and 2001:db8::9, and the decode shows no IPv4 ASBR ID. The packet test pins type 24, length 16, and no type 22 or 23. The single-polarity argument holds: which address exists is operator config.",
   "requirement_sha": "dc0a43c190e81962",
   "tests": {
     "internal/plugins/ospf/packet/rfc5392_te_interas_test.go::TestInterAsTEIPv6AsbrIdType24": "df389507e0340ff5",
-    "internal/plugins/ospf/rfc5392_v6_remote_asbr_origination_test.go::TestRFC5392OriginatedV6OnlyLinkCarriesIPv6RemoteASBRID": "bd6b04c1ae6dd838"
+    "internal/plugins/ospf/rfc5392_v6_remote_asbr_origination_test.go::TestRFC5392OriginatedV6OnlyLinkCarriesIPv6RemoteASBRID": "552d1cd9efb96a3c"
   },
   "units": {
     "internal/plugins/ospf/packet/rfc5392_te_interas_test.go::TestInterAsTEIPv6AsbrIdType24": "0aa1a7c77d41c748",
-    "internal/plugins/ospf/rfc5392_v6_remote_asbr_origination_test.go::TestRFC5392OriginatedV6OnlyLinkCarriesIPv6RemoteASBRID": "1414358db2798e32"
+    "internal/plugins/ospf/rfc5392_v6_remote_asbr_origination_test.go::TestRFC5392OriginatedV6OnlyLinkCarriesIPv6RemoteASBRID": "8dd8767ef1f18e9b"
   },
   "verdict": "enforced"
 }

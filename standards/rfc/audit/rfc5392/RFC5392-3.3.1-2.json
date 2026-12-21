@@ -1,12 +1,12 @@
 {
-  "note": "Judged 2026-10-21 over current tags, units and records. Quote verified in RFC 5392 Section 3.3.1 ('The Remote AS Number sub-TLV is REQUIRED in a Link TLV that advertises an inter-AS TE link'). The positive checks that every originated inter-AS Link TLV carries sub-TLV 21 (record on buildInterASTELink). The negative checks that a received one without it is skipped and leaves no TED entry (record on validateReceivedTELink).",
+  "note": "Re-judged 2026-12-21. The origination test changed only its config leaf (enable became enabled). RFC 5392 Section 3.3.1: \"The Remote AS Number sub-TLV is REQUIRED in a Link TLV that advertises an inter-AS TE link.\" Positive: the decoded originated link carries Remote AS 65001 for both scopes. Negative: a received type-6 Link TLV lacking only that sub-TLV is skipped with no TED entry (validateReceivedTELink).",
   "requirement_sha": "16a1a5e1ffc30c7d",
   "tests": {
-    "internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterAsTEOriginateScopePolicy": "db1397ebe20dcae7",
+    "internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterAsTEOriginateScopePolicy": "bd592466d96f8b32",
     "internal/plugins/ospf/rfc5392_te_test.go::TestTEReceiveType6MissingRemoteASSkipped": "4bb75eea7a38dce7"
   },
   "units": {
-    "internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterAsTEOriginateScopePolicy": "39b9b15ba1317cde",
+    "internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterAsTEOriginateScopePolicy": "6c4c91d52497dc74",
     "internal/plugins/ospf/rfc5392_te_test.go::TestTEReceiveType6MissingRemoteASSkipped": "ddb86636630eaf40"
   },
   "verdict": "enforced"

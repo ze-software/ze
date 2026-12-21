@@ -1,13 +1,13 @@
 {
-  "note": "Re-judged 2026-09-27 by QF-2 after the row's trailing implementation note lost its parenthesis, so the quote ends at the \u00a74 sub-span 'Hellos MUST NOT be exchanged over the inter-AS link'. Forbidden: an inter-AS interface that runs Hellos. TestRFC5392InterASInterfaceIsPassive asserts `!ic.Passive || active` fails the test when parseInterface leaves an inter-as interface active, with an intra-AS TE control. Enforced stands.",
+  "note": "Re-judged 2026-12-21: lowered from enforced. The recent edit (enable became enabled) weakened nothing; the weakness was there before it. RFC 5392 Section 4: \"Hellos MUST NOT be exchanged over the inter-AS link, and consequently, an OSPF adjacency MUST NOT be formed.\" The negative is sound at the config seam: TestRFC5392InterASInterfaceIsPassive shows an inter-as block makes the interface passive and absent from activeInterfaces, with an intra-AS control that stays active. The positive, TestInterASTEOriginatesWithoutNeighbor, claims the link \"exchanges no Hello\" but asserts only that teOriginateType6 emits an LSA with Remote AS 65001 from an empty topology. It starts no interface and observes no Hello, so it stays green if Hellos are sent on the link, and its recorded break is in buildInterASTELink, which sends none. No tagged unit observes a Hello. No code defect found: startInterfaceLocked gives a passive interface no sender, and the untagged TestOSPFPassiveInterfaceNoHello and TestOSPFPassiveAndLoopbackRecordsDoNotOpenTransport show it silent. To raise it: start an engine with an inter-as interface beside an active one and assert the first opens no transport and sends no Hello.",
   "requirement_sha": "20168becb3d64f38",
   "tests": {
-    "internal/plugins/ospf/rfc5392_interas_passive_test.go::TestRFC5392InterASInterfaceIsPassive": "255440a277e9ad5e",
-    "internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterASTEOriginatesWithoutNeighbor": "db1397ebe20dcae7"
+    "internal/plugins/ospf/rfc5392_interas_passive_test.go::TestRFC5392InterASInterfaceIsPassive": "28653b11594b0c04",
+    "internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterASTEOriginatesWithoutNeighbor": "bd592466d96f8b32"
   },
   "units": {
-    "internal/plugins/ospf/rfc5392_interas_passive_test.go::TestRFC5392InterASInterfaceIsPassive": "2b1983544a4d2c9e",
-    "internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterASTEOriginatesWithoutNeighbor": "fd7c7388a3cc2a9f"
+    "internal/plugins/ospf/rfc5392_interas_passive_test.go::TestRFC5392InterASInterfaceIsPassive": "d48a9447c1540f6d",
+    "internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterASTEOriginatesWithoutNeighbor": "8cb84d5e9ec6f023"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

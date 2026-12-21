@@ -1,12 +1,12 @@
 {
-  "note": "Re-judged 2026-09-29 (independent judge). TestRFC8665RangeOrderStableThroughConfigRestart now drives the configuration text through parseOSPFConfig, applySRConfig (parseSegmentRouting) and srBuildSRGB, clears the process SR store (restart) and re-applies: byte-identical SID/Label Range TLVs, identical under a different key order of the document, and exactly one SRGB range 16000/8000 (revert record on parseSegmentRouting, observed red). Single polarity is valid and the corrected annotation matches the producer: sr_config.go reads the one YANG srgb container into a one-element slice, so there is no reorderable input to reject.",
+  "note": "Re-judged 2026-12-21. The config test changed only its leaf (segment-routing enable became enabled). RFC 8665 Section 3.2: \"The originating router MUST ensure the order is the same after a graceful restart (using checkpointing, nonvolatile storage, or any other mechanism) in order to ensure the SID/Label range and SID index correspondence is preserved across graceful restarts.\" TestRFC8665RangeOrderStableThroughConfigRestart resolves config text, clears the SR store, resolves it again and gets byte-identical SID/Label Range TLVs, also with the keys in another order; it then pins one SRGB range 16000/8000, so two empty results cannot pass. TestRFC8665RangeOrderStableAcrossRestart gives srBuildSRGB three ranges, the case where order matters, and compares the bytes across a store rebuild and ten repeated builds. The single-polarity argument holds: parseSegmentRouting resolves one srgb container, so config offers no reordered input. Limit: the restart is a cleared store, not a process restart.",
   "requirement_sha": "b2e55f70bb2d49c5",
   "tests": {
-    "internal/plugins/ospf/rfc8665_range_order_test.go::TestRFC8665RangeOrderStableThroughConfigRestart": "ff2ad4dd3deb0343",
+    "internal/plugins/ospf/rfc8665_range_order_test.go::TestRFC8665RangeOrderStableThroughConfigRestart": "2e50ef1480d80b46",
     "internal/plugins/ospf/rfc8665_test.go::TestRFC8665RangeOrderStableAcrossRestart": "b8c68d7e84841c0d"
   },
   "units": {
-    "internal/plugins/ospf/rfc8665_range_order_test.go::TestRFC8665RangeOrderStableThroughConfigRestart": "a07106b17e254da7",
+    "internal/plugins/ospf/rfc8665_range_order_test.go::TestRFC8665RangeOrderStableThroughConfigRestart": "2917df24958d149c",
     "internal/plugins/ospf/rfc8665_test.go::TestRFC8665RangeOrderStableAcrossRestart": "b0bd598535b8eb58"
   },
   "verdict": "enforced"
