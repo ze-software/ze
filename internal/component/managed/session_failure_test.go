@@ -485,7 +485,7 @@ func TestCheckHubSessionCertificateUnverified(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			rows := diagnoseHubSessionState(ClientState{Running: true, LastFailure: tc.failure}, now)
+			rows := diagnoseHubSessionState(&ClientState{Running: true, LastFailure: tc.failure}, now)
 			require.Len(t, rows, 1)
 			require.Equal(t, CodeDoctorHubCertificateUnverified, rows[0].Code)
 			require.Equal(t, diagnostic.SeverityWarning, rows[0].Severity)
@@ -503,7 +503,7 @@ func TestCheckHubSessionCertificateUnverified(t *testing.T) {
 // own code and fix, while a TCP connect failure is silent here.
 func TestCheckHubSessionHandshakeAndAuth(t *testing.T) {
 	now := time.Now()
-	hsRows := diagnoseHubSessionState(ClientState{
+	hsRows := diagnoseHubSessionState(&ClientState{
 		Running: true,
 		LastFailure: HubSessionFailure{
 			Server: "10.0.0.1:1791", Step: HubSessionStepHandshake, Cause: HubSessionCauseHandshakeOther,
@@ -516,7 +516,7 @@ func TestCheckHubSessionHandshakeAndAuth(t *testing.T) {
 	require.Contains(t, hsRows[0].Message, "EOF")
 	require.Contains(t, hsRows[0].Fix, "ze show doctor")
 
-	authRows := diagnoseHubSessionState(ClientState{
+	authRows := diagnoseHubSessionState(&ClientState{
 		Running: true,
 		LastFailure: HubSessionFailure{
 			Server: "10.0.0.1:1791", Step: HubSessionStepAuth, Cause: HubSessionCauseAuthRejected,
@@ -528,7 +528,7 @@ func TestCheckHubSessionHandshakeAndAuth(t *testing.T) {
 	require.Equal(t, diagnostic.SeverityWarning, authRows[0].Severity)
 	require.Contains(t, authRows[0].Fix, "doctor-managed-client-rejected")
 
-	connRows := diagnoseHubSessionState(ClientState{
+	connRows := diagnoseHubSessionState(&ClientState{
 		Running: true,
 		LastFailure: HubSessionFailure{
 			Server: "10.0.0.1:1791", Step: HubSessionStepConnect, Error: "connect: connection refused",

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/certpath"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -93,7 +94,12 @@ func (r *Root) verifyLocalCALeaf(der []byte, hosts []string, now time.Time) erro
 	}
 	pool := x509.NewCertPool()
 	pool.AddCert(r.cert)
-	if _, err := leaf.Verify(x509.VerifyOptions{Roots: pool, CurrentTime: now}); err != nil {
+	chains, err := leaf.Verify(x509.VerifyOptions{Roots: pool, CurrentTime: now})
+	if err != nil {
+		return localCALeafError(err)
+	}
+	// RFC 5280 Sections 4.2.1.3, 4.2.1.10 and 6.1
+	if _, err := certpath.Conforming(chains); err != nil {
 		return localCALeafError(err)
 	}
 	for _, host := range hosts {

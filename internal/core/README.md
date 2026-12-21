@@ -39,6 +39,7 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 - `callsite` — Caller-package inspection so registries stamp entries with the actual registering package.
 - `capture` — On-disk JSONL stream format for Ze protocol event captures.
 - `ccm` — Counter with CBC-MAC (RFC 3610 / NIST SP 800-38C) AEAD cipher mode.
+- `certpath` — RFC 5280 certification path rules that `crypto/x509` leaves out, applied to the chains it verified and to outgoing TLS connections (`Enforce`, `EnforceDefaultTransport`). `certpath/certpathtest` serves chains for the tests of a TLS client.
 - `cliio` — Resolves the `-` CLI filename token to stdin or stdout through one shared helper.
 - `clock` — Injectable time abstractions for production and deterministic tests.
 - `configorder` — Reads YANG `ordered-by user` lists in operator-written order.

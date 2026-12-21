@@ -60,6 +60,11 @@ func webTLSDiagnostic(tree *zeconfig.Tree, now time.Time) []diagnostic.Diagnosti
 			tb.Str(". ").Str(webReferenceEffect)
 			fix = webReferenceFix(cfg.Certificate)
 		}
+		// The pki component names the repair when it knows it, such as which CA
+		// certificate to reissue.
+		if p.Fix != "" {
+			fix = p.Fix
+		}
 		diag := diagnostic.Diagnostic{Code: p.Code, Severity: diagnostic.Severity(p.Severity), Message: tb.String(), Fix: fix}
 		out = append(out, diag)
 	}

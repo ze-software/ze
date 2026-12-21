@@ -17,6 +17,7 @@ import (
 	"golang.org/x/net/idna"
 
 	"github.com/ze-software/ze/internal/component/pki"
+	"github.com/ze-software/ze/internal/core/certpath"
 )
 
 type rtrTLSSettings struct {
@@ -54,6 +55,8 @@ func rtrServerName(name string) (string, error) {
 // buildRTRTLSConfig resolves the named trust anchor and router identity against
 // one immutable PKI snapshot. It neither changes that store nor falls back to
 // system roots, another certificate, CN-ID authentication, or unverified TLS.
+// The cache's chain must also meet the RFC 5280 path rules crypto/x509 leaves
+// out (certpath.Enforce).
 func buildRTRTLSConfig(settings *rtrTLSSettings, store *pki.PKIConfig) (*tls.Config, error) {
 	if settings == nil || settings.Certificate == "" || settings.CACertificate == "" {
 		return nil, errors.New("rtr: TLS requires a named PKI certificate and ca-certificate")
@@ -109,12 +112,12 @@ func buildRTRTLSConfig(settings *rtrTLSSettings, store *pki.PKIConfig) (*tls.Con
 	chain = append(chain, entry.RawIntermediates...)
 	roots := x509.NewCertPool()
 	roots.AddCert(ca.Certificate)
-	return &tls.Config{
+	return certpath.Enforce(&tls.Config{
 		MinVersion:   tls.VersionTLS12,
 		ServerName:   name,
 		RootCAs:      roots,
 		Certificates: []tls.Certificate{{Certificate: chain, PrivateKey: entry.PrivateKey, Leaf: leaf}},
-	}, nil
+	}), nil
 }
 
 // startTLS authenticates both roles before connectAndSync writes its RTR query.

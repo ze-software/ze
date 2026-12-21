@@ -58,6 +58,12 @@ the URL in a progress line and in each error they wrap, and an image server
 reached as `user:password@host` would otherwise put that credential on the
 console of a machine being installed in front of whoever is installing it.
 
+`main` puts the [RFC 5280 path rules](../pki/pki-store.md#certification-path-rules)
+that `crypto/x509` leaves out on the default HTTP transport, which every download
+uses, before `RunInitrd` starts. An `https` image server whose chain breaks one
+is refused.
+
+<!-- source: cmd/ze-installer/main.go -- main -->
 <!-- source: internal/install/disk/network.go -- waitForCarrier, fallbackDHCP, probeServer, waitForServer -->
 <!-- source: internal/install/disk/netlink_linux.go -- netlinkOps, realNetlinkOps -->
 <!-- source: internal/install/disk/rescue_linux.go -- the sysfs interface report and unix.Reboot -->

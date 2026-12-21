@@ -19,6 +19,7 @@ import (
 	mdns "github.com/miekg/dns"
 
 	"github.com/ze-software/ze/internal/component/resolve/dns"
+	"github.com/ze-software/ze/internal/core/certpath"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -90,6 +91,12 @@ type urlFetcher struct {
 	tlsConfig *tls.Config
 	transport *http.Transport
 	client    *http.Client
+}
+
+// listServerTLS is the TLS configuration of the production fetcher: the system
+// roots, and the RFC 5280 path rules crypto/x509 leaves out.
+func listServerTLS() *tls.Config {
+	return certpath.Enforce(&tls.Config{MinVersion: tls.VersionTLS12})
 }
 
 // newURLFetcher builds a urlFetcher whose HTTP transport disables environment

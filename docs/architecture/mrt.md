@@ -367,7 +367,10 @@ The record-walking helpers in `internal/analyze/mrt.go` (`forEachRIBEntry`,
 - `serve` -- passive BGP server serving MRT file contents to connecting peers
 
 HTTP/HTTPS URL input is supported anywhere a file path is accepted.
-Compression (gz/bz2) is auto-detected from the URL suffix.
+Compression (gz/bz2) is auto-detected from the URL suffix. An HTTPS server is
+verified against the system roots and the RFC 5280 path rules
+([pki/pki-store.md](pki/pki-store.md), "Certification path rules").
+<!-- source: internal/mrt/reader.go -- newDumpClient, openHTTPReader -->
 
 ## RFCs
 

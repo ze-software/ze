@@ -26,6 +26,8 @@ import (
 
 // lease advertises ndPrefixOne for autoconfiguration with the given lifetimes
 // in seconds and answers the address the kernel formed.
+//
+//nolint:unparam // every caller prefers the address for one second, and the parameter keeps both lifetimes visible in the RFC-tagged tests that call this.
 func (b *ndBench) lease(valid, preferred uint32) netip.Addr {
 	b.t.Helper()
 	b.advertise(ndRouterOne, ndRouterFields{lifetime: 1800}, ndLinkLayer(ndOptSourceLLA, ndRouterOne.mac),

@@ -51,6 +51,7 @@ import (
 	"os"
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/certpath"
 )
 
 var (
@@ -76,6 +77,11 @@ func main() {
 	// registering call is refused (registry.Seal), so the binary carries
 	// exactly what the source declares.
 	registry.Seal()
+
+	// Every HTTPS client with no transport of its own uses the default one. It
+	// is changed here because net/http reads it without a lock: no goroutine
+	// that sends a request exists yet.
+	certpath.EnforceDefaultTransport()
 
 	code := dispatchMain(os.Args[1:])
 	flushCrashlog()

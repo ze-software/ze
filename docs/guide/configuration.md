@@ -360,7 +360,7 @@ and does not persist across reboot or daemon shutdown (see
 On the Linux `kernel` firewall backend, `address-group` also accepts an
 `external` container for kernel sets populated out-of-band over netlink:
 
-```text
+```ze
 policy {
     address-group bypass-targets {
         external {
@@ -471,32 +471,6 @@ static CIDR `policy address-group` definitions through `policy:address-member`:
 | `vpn ipsec policy <name> local prefix` / `remote prefix` | single leaves | Projects distinct same-family `(local, remote)` pairs into flat XFRM SPD entries up to 256 pairs per entry (`MaxSPDPolicyPairs`), keeping direction, ports, ICMP masks, and transit projections. Checks family compatibility ahead of empty-complement inertness. Explicit nobody or a family-compatible empty complement makes the entry inert (even for `discard`). See [Native IKEv2 and IPsec](ipsec.md#security-policy-database-entries) |
 | `vpn ipsec site-to-site peer <name> traffic-selector <n> local prefix` / `remote prefix` | single leaves | Expands distinct same-family pairs up to 64 pairs per peer (`MaxPeerTrafficSelectorPairs`) in one TSi/TSr set. Keeps transport mode at one entry and one host pair, checks family compatibility ahead of empty complements, and refuses an explicitly written list yielding zero total pairs. See [Native IKEv2 and IPsec](ipsec.md#traffic-selectors-and-narrowing) |
 
-GeoDNS `source` uses `@group` keys directly with the existing `host-set`
-reference and longest-prefix matching:
-
-```ze
-policy {
-    address-group eu {
-        cidr [ 192.0.2.0/24 2001:db8:e::/48 ];
-    }
-    address-group standby { }
-}
-service {
-    geodns {
-        zone geodns.example.;
-        host-set eu {
-            host app.geodns.example. { address 198.51.100.10; }
-        }
-        source @eu {
-            host-set eu;
-        }
-        source @standby {
-            host-set eu;
-        }
-    }
-}
-```
-
 All seven consumers require static commit-only `cidr` groups (refusing `dns`,
 `url`, `country`, and `dynamic` groups), normalize bare hosts to `/32` or
 `/128`, refuse explicit prefixes with host bits set (`rename` repair for keyed
@@ -513,6 +487,88 @@ services start.
 <!-- source: internal/component/ike/ipsec/config_auth_policy.go -- parseCertificatePolicy -->
 <!-- source: internal/component/ike/ipsec/spd_policy.go -- parseSPDPolicy, SPDPolicy.EffectivePairs -->
 <!-- source: internal/component/ike/ipsec/traffic_selector.go -- parseTrafficSelectors -->
+
+## Serve different DNS answers by client address
+
+Use GeoDNS to return a different address for the same host to clients
+in a particular network. The most specific matching source prefix selects
+the host set. By default, Ze uses the EDNS Client Subnet (ECS) in the
+query when present and otherwise uses the packet source address.
+<!-- source: internal/core/dnsserver/client.go -- ClientIP -->
+<!-- source: internal/core/dnsserver/matcher.go -- Matcher.Lookup -->
+<!-- source: internal/plugins/geodns/config.go -- defaultClientIPSource -->
+<!-- source: internal/plugins/geodns/server.go -- answerQuery, resolveHost -->
+
+In this lab, use a host with port 5300 free on loopback for UDP and
+TCP. The `eu` group selects the regional answer. The empty `standby`
+group reserves a place for more prefixes. The IPv4 default covers the
+other IPv4 clients, including the loopback client.
+
+```ze
+policy {
+    address-group eu {
+        cidr [ 192.0.2.0/24 2001:db8:e::/48 ]
+    }
+    address-group standby {
+    }
+}
+service {
+    geodns {
+        enabled true
+        listener loopback {
+            ip 127.0.0.1
+            port 5300
+        }
+        zone geodns.example.
+        nameserver 127.0.0.1
+        host-set eu {
+            host app.geodns.example. {
+                address 198.51.100.10
+            }
+        }
+        host-set global {
+            host app.geodns.example. {
+                address 198.51.100.20
+            }
+        }
+        source @eu {
+            host-set eu
+        }
+        source @standby {
+            host-set eu
+        }
+        source 0.0.0.0/0 {
+            host-set global
+        }
+    }
+}
+```
+<!-- source: internal/plugins/geodns/config.go -- parseGeoDNS, parseListeners, parseHostSet -->
+<!-- source: internal/plugins/geodns/source.go -- expandGeoDNSSources, buildMatcher -->
+<!-- source: internal/plugins/geodns/register.go -- init -->
+
+Validate and [apply the configuration](config-reload.md). On the router,
+check the listener and the two host sets. Use `dig` to ask for the same
+name twice. The second query supplies the regional subnet.
+
+```bash
+ze cli -c "show geodns | json"
+dig @127.0.0.1 -p 5300 app.geodns.example. A +short
+dig @127.0.0.1 -p 5300 app.geodns.example. A +subnet=192.0.2.0/24 +short
+```
+<!-- source: internal/plugins/geodns/show.go -- handleShowGeoDNS -->
+<!-- source: internal/plugins/geodns/server.go -- answerQuery, answerQuestions -->
+
+Look for `enabled` set to true, `127.0.0.1:5300` in `listeners` and
+`host-sets` equal to 2. Expect `198.51.100.20` first and `198.51.100.10`
+second. If both answers use the default, check `client-ip-source`.
+The `packet` setting ignores ECS. If you see no answer, omit `+short`
+to see the response code. For `REFUSED`, check the zone and the
+[source access lists](source-access-lists.md). Ze checks access
+against the packet source before selecting a host set.
+<!-- source: internal/plugins/geodns/show.go -- handleShowGeoDNS -->
+<!-- source: internal/plugins/geodns/server.go -- answerQuery, answerQuestions -->
+<!-- source: internal/core/dnsserver/client.go -- ClientIP -->
 
 ## Loc-RIB Import Filters
 
@@ -758,7 +814,7 @@ is one of `simple`, `md5`, or `hmac-sha-1/256/384/512`; secrets are masked and
 name would otherwise leave the interface accepting every packet unsigned. Naming no
 chain at all stays legitimate, and is how an interface runs unauthenticated.
 
-```
+```ze-guide-ospf
 ospf {
     router-id 10.0.0.1
     key-chains core {
@@ -1536,9 +1592,8 @@ session is up closes it with Cease subcode 2 (Administrative Shutdown)
 carrying `message` as the RFC 9003 Shutdown Communication. A commit that
 removes it lets the peer connect.
 
-```
-peer edge1 {
-    ...
+```ze-peer
+peer transit-a {
     shutdown {
         message "planned maintenance"
     }
@@ -1584,7 +1639,7 @@ Error NOTIFICATION and the session never comes up. `legacy` sends the form FRR
 expects, and is a deviation from the draft kept for those peers. Ze reads
 either form it receives.
 
-```
+```ze-routing-capability
 capability {
     software-version {
         encoding legacy;
@@ -1604,7 +1659,7 @@ Configure families under `session { family { } }` on a peer or group.
 Each family requires a `prefix { maximum N; }` block.
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- peer-fields, session family -->
 
-```
+```ze-routing-family
 family {
     ipv4/unicast { prefix { maximum 1000000; } }
     ipv6/unicast { prefix { maximum 200000; } }
@@ -1639,7 +1694,7 @@ to implicit `ipv4/unicast`.
 Declare the block for any other family. The block replaces the implicit family,
 so it must name IPv4 unicast too when the peer carries it:
 
-```
+```ze-peer
 peer transit-a {
     session {
         family {
@@ -1685,7 +1740,7 @@ family name is unavailable.
 <!-- source: internal/component/bgp/reactor/session_prefix.go -- prefixFamilyKey, prefixFamilyName -->
 <!-- test: internal/component/bgp/reactor/config_test.go TestPrefixLimitUnknownFamilyRefusedAtParse -->
 
-```
+```ze-routing-family
 family {
     ipv4/unicast {
         prefix {
@@ -1865,7 +1920,7 @@ machine with `le test replay <file>` to drive the same state machine over the
 same input. Capture is off by default. Turn it on for one peer when you need to
 reproduce a session bug, and turn it off again.
 
-```
+```ze-peer
 peer transit-a {
     capture {
         enabled true
@@ -2084,9 +2139,10 @@ On a route-server client, a `send > to` list that names `bgp-rs` has to name
 holds for a list that names `bgp-rr` on any peer that feeds a route reflector,
 iBGP or eBGP. A new client is sent the routes `bgp-adj-rib-in` holds, so Ze
 refuses the commit when a peer's routes reach the route server or the reflector
-and not that store. The refusal prints the lines to enter, in order:
+and not that store. For example, the refusal can suggest this editor command
+for a peer named `transit-a` when the endpoint already exists.
 
-```
+```console
 set bgp peer transit-a bus send to /bus/endpoint/bgp-adj-rib-in
 ```
 <!-- source: internal/component/bgp/config/bus_requirement_replay.go -- checkReplayStoreRequirements -->
@@ -2953,7 +3009,7 @@ always `none`).
 
 Routes can be configured directly per peer:
 
-```
+```ze-peer
 peer transit-a {
     filter {
         export {
@@ -3146,7 +3202,7 @@ drain ceiling; values above the IS-IS drain budget are refused at commit).
 The `pki {}` top-level container holds CA and device certificates for IPsec,
 TLS, and other certificate-based features.
 
-```
+```ze-guide-pki
 pki {
     ca <name> {
         certificate "<PEM or base64-DER>"
@@ -3182,7 +3238,7 @@ time and negotiates IKEv2 directly. This example assumes interfaces `pppoe0` and
 `vti0`, a `pki ca exa-vpn-ca` entry and a `pki certificate EXAFO000000400`
 entry with its private key. See [Native IKEv2 and IPsec](ipsec.md).
 
-```
+```ze-guide-ipsec
 vpn {
     ipsec {
         interface pppoe0
@@ -3301,24 +3357,70 @@ This validation runs at commit and at reload. It does not run under
 
 ## Interface Configuration
 
-Ze manages network interfaces with a descriptive-name model. Each interface type is a
-YANG list keyed by a user-chosen name. The MAC address serves as the binding between the
-config entry and the physical (or virtual) hardware.
+Use an existing Ethernet device for a physical link. To give a service
+an address independent of a physical link, create a dummy interface.
+Ze can select an Ethernet device by name or hardware MAC address. It
+creates a dummy device under its configured name.
+<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- ethernet, dummy, interface-l2 -->
+<!-- source: internal/component/iface/config_apply.go -- bindDevices, applyConfig -->
 
-<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- interface container, list definitions -->
+### Add a service address
+
+Use a Linux lab host where Ze has permission to manage network devices
+(`CAP_NET_ADMIN`). Check `ze show interface` first. Choose an unused
+name and address. Avoid changing the interface that carries your
+management connection. Ze can remove addresses from a managed interface
+when they are absent from its configuration.
+<!-- source: test/plugin/iface-verbs.ci -- Linux netlink permissions -->
+<!-- source: internal/component/iface/config_apply.go -- desiredState, applyConfig -->
+
+Merge this entry into the router's configuration. A unit without
+`vlan-id` places the address directly on the device.
+
+```ze
+interface {
+    dummy service0 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.10/32 ]
+            }
+        }
+    }
+}
+```
+<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- dummy, unit, ipv4 address -->
+<!-- source: internal/component/iface/config_apply.go -- unitOSName -->
+
+For a daemon started from `ze.conf`, validate the file and
+[reload it](config-reload.md) if validation succeeds. Then inspect the
+device on the router.
+
+```bash
+ze config validate ze.conf && ze signal reload
+ze show interface service0
+```
+<!-- source: cmd/ze/hub/main_reload.go -- signalReload -->
+<!-- source: internal/component/iface/cmd/show_interface.go -- handleShowInterface -->
+
+Look for type `dummy` and address `192.0.2.10/32`. If creation fails
+with `operation not permitted`, check the daemon's network privileges.
+To remove this lab device, remove the `dummy service0` entry, validate
+and reload. Confirm that `service0` is absent from `ze show interface`.
+<!-- source: internal/component/iface/config_apply.go -- applyConfig, removedManagedNames -->
+<!-- source: test/plugin/iface-verbs.ci -- dummy creation, address and removal -->
 
 ### Interface Types
 
-| Type | Description | MAC required |
-|------|-------------|--------------|
-| `ethernet` | Physical ethernet interface | Yes |
-| `veth` | Virtual ethernet pair | Yes |
-| `bridge` | Bridge interface | Yes |
-| `bond` | Link aggregation / LACP bond interface (kernel backend implemented, QEMU proof and VPP pending) | No |
-| `dummy` | Virtual dummy interface | No |
-| `loopback` | Loopback (container, no key) | No |
+| Type | Use |
+|------|-----|
+| `ethernet` | Manage an existing Ethernet device by name, `os-name` or hardware MAC. |
+| `veth` | Create a virtual Ethernet pair. |
+| `bridge` | Connect member ports at layer 2. |
+| `bond` | Aggregate links, optionally with [LACP](#bond-interfaces-link-aggregation-and-lacp). |
+| `dummy` | Host service addresses on a virtual device. |
+| `loopback` | Configure the loopback interface without a list key. |
 
-<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- ethernet, veth, bridge, dummy, loopback definitions -->
+<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- ethernet, veth, bridge, bond, dummy, loopback definitions -->
 
 ### Logical Name and the `os-name` Selector
 
@@ -4359,7 +4461,7 @@ generation only after the candidate succeeds.
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig boot publication -->
 <!-- source: cmd/ze/hub/main_reload.go -- runReloadContext reload publication -->
 
-```
+```ze-guide-password
 system {
     authentication {
         user alice {
@@ -4429,7 +4531,7 @@ the local audit log. See [audit.md](audit.md) for storage and query details.
 
 Named `login-service` sets under `system authorization` restrict which doors (`ssh`, `web`, `looking-glass`, `rest`, `grpc`, `gnmi`, `mcp`) an account can log in through. Local users (`system authentication user`), TACACS+ privilege mappings (`system authentication tacacs-profile`), and RADIUS admin config (`system authentication radius`) each take an optional `login-service` leafref pointing at a declared set.
 
-```
+```ze-guide-password
 system {
     authorization {
         login-service api-only {
@@ -4459,7 +4561,7 @@ declaration order on connection failure. Explicit FAIL replies stop the
 chain (no fallthrough to local). See [tacacs.md](tacacs.md) for the full
 flow and operational notes.
 
-```
+```ze-guide-tacacs
 system {
     authentication {
         tacacs {
@@ -4830,7 +4932,7 @@ neither is set, `show mtu` refuses to run and names both leaves; `show mtu host
 Ze normally keeps its local CA in the daemon store. To choose an existing
 pair or preserve the CA outside the store, set an absolute directory path.
 
-```
+```ze
 pki {
     local-ca {
         type location;
@@ -4871,7 +4973,7 @@ leaf that names a `pki { certificate <name> }` entry. The web listener and the
 looking glass have one leaf each, so each serves the certificate that matches
 its own hostname.
 
-```
+```ze-guide-tls
 pki {
     ca corp-ca {
         certificate "<PEM or base64-DER>";
@@ -4922,7 +5024,7 @@ no intermediate serves the leaf alone.
 | Removal | Removing the web or looking-glass `certificate` leaf and reloading makes the listener serve its self-signed certificate from the next handshake, without rebinding, as a restart would. A looking glass running without the `database/` store has no self-signed certificate: an entry that left `tls` unset then serves plain HTTP from its next connection, with a warning, and an entry that says `tls true` refuses that reload. |
 | Env override | `ze.web.certificate` and `ze.looking-glass.certificate` set their listener's certificate and take precedence over the config file. |
 | Store | A named certificate comes from the `pki {}` container, so the looking glass serves one on a deployment that never ran `ze init`. The `database/` store holds the self-signed certificate only. The web server needs the store whatever it serves, because its credentials and config live there. |
-| Pre-flight | `ze doctor` reports a reference that is missing, keyless, expired, or whose intermediate does not reach a configured CA, as `doctor-tls-reference` or `doctor-tls-expired`. Run it before deploying. |
+| Pre-flight | `ze doctor` reports a reference that is missing, keyless, expired, whose intermediate does not reach a configured CA, or whose chain holds a CA certificate that may not issue it, as `doctor-tls-reference` or `doctor-tls-expired`. Run it before deploying. |
 
 An external geodns plugin process cannot read the in-process store: a
 `certificate` reference there fails loudly and the secure listeners stay down.
@@ -4985,7 +5087,7 @@ gNMI, the looking glass, and MCP each declare an explicit `auth-mode` enumeratio
 The example uses PEM files on disk for gNMI. For the looking glass, configure
 `pki certificate lan` with its private key before referring to it here.
 
-```
+```ze-guide-lan
 environment {
     gnmi {
         enabled true;
@@ -5888,7 +5990,7 @@ The bus hub provides TLS transport for plugin communication and fleet management
 Named `server` blocks declare listeners; hub-level `client` blocks declare outbound
 connections to a remote hub (managed mode).
 
-```
+```ze-guide-hub
 bus {
     hub {
         server local {
@@ -6293,9 +6395,65 @@ match criteria, actions, reserved ranges, and CLI usage.
 
 ## ExaBGP Migration
 
-`ze exabgp migrate` converts an ExaBGP configuration file to Ze syntax:
+Use a Ze binary that includes `ze_exabgp`. Work in a private directory
+with copies of the original files. Keep the original configuration
+available for rollback. Start with a preview. It reports warnings and
+process commands without printing the converted configuration.
 
+```bash
+ze exabgp migrate --dry-run exabgp.conf
 ```
-ze exabgp migrate exabgp.conf > ze.conf
+<!-- source: feature-gates.txt -- ze_exabgp -->
+<!-- source: internal/plugins/exabgp/main.go -- cmdMigrate -->
+<!-- source: internal/plugins/exabgp/migration_bytes.go -- formatMigrationConfig -->
+
+Resolve any conversion errors before you continue. Write the result to
+a new file. Keep the diagnostics on standard error separate from the
+configuration on standard output.
+
+```bash
+ze exabgp migrate exabgp.conf > migrated.conf
 ```
-<!-- source: internal/plugins/exabgp/main.go -- cmdMigrate; internal/exabgp/migration/ -- ExaBGP config conversion -->
+<!-- source: internal/plugins/exabgp/migration_bytes.go -- printMigrationFile, migrationConfigBytes, formatMigrationConfig -->
+
+If you have an ExaBGP INI environment file, convert it separately and
+merge the settings you need into `migrated.conf`. The `--env` option
+prints its output even if you also pass `--dry-run`. See
+[environment variables](environment-variables.md).
+
+```bash
+ze exabgp migrate --env exabgp.env > migrated-env.conf
+```
+<!-- source: internal/plugins/exabgp/main.go -- cmdMigrate, cmdMigrateEnv -->
+<!-- source: internal/plugins/exabgp/migration_bytes.go -- migrationEnvironmentBytes -->
+
+Before applying the file, review the following settings.
+
+| Check | What to expect |
+|-------|----------------|
+| Peers | Each neighbor becomes a peer. Check the local and remote addresses, AS numbers and router ID against the original. |
+| Families | An omitted or empty family block selects every family registered in this binary. Restrict the list to the intended families and review each [prefix limit](bgp-peering.md#prefix-limits-are-per-family). |
+| Scripts | A process can become an external bus endpoint running `ze exabgp plugin`. Check the program path, permissions and event filters before starting it. |
+| Route exchange | Review the [import and export policies](bgp-peering.md#minimal-peer) for each EBGP peer. A session can establish without exchanging routes. |
+<!-- source: internal/exabgp/migration/migrate.go -- MigrateFromExaBGPWithOptions, migrateProcesses -->
+<!-- source: internal/exabgp/migration/migrate_family.go -- effectiveNeighborFamilies -->
+<!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsAtEnd -->
+
+Validate the merged file. In an isolated lab with a test peer, start Ze
+from the file if validation succeeds. Keep the lab separate from the
+live ExaBGP sessions.
+
+```bash
+ze config validate migrated.conf && ze start ./migrated.conf
+```
+<!-- source: test/parse/cli-exabgp-migrate-md5-ip.ci -- converted peer validation -->
+<!-- source: cmd/ze/ze_core_start.go -- cmdStart -->
+
+In another terminal, [verify the session](bgp-peering.md#verify-the-session).
+Check the negotiated families, then compare the received and advertised
+prefixes with the expected routes. If a script supplies routes, check
+that the test peer receives an announcement and its withdrawal. Review
+[ExaBGP compatibility](../features/exabgp-compatibility.md) before
+switching the live sessions.
+<!-- source: internal/plugins/help/help_ai.go -- printRIBPipeline -->
+<!-- source: test/plugin/exabgp-bridge-bare-form-reaches-the-wire.ci -- script announcements -->

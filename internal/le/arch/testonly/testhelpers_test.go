@@ -4,14 +4,21 @@ package testonly
 
 import "testing"
 
-// TestTheProcessAndEngineHelpersAreDeclaredTestOnly checks the two helper
-// packages Go tests use to judge a process and to play the engine.
+// TestTheProcessAndEngineHelpersAreDeclaredTestOnly checks the helper packages
+// Go tests use to judge a process, to play the engine, to write a disk image
+// and to serve a certificate chain.
 // VALIDATES: each path, and a file under it, names the helper as its owner,
 // while a neighbor whose name only starts the same way names none.
 // PREVENTS: the added-symbol wiring check asking for a production caller of
-// Bye, ExecutableForAnyUser or ProcessExited, which only a test may call.
+// Bye, ExecutableForAnyUser, ProcessExited or RequireConfigEnforces, which
+// only a test may call.
 func TestTheProcessAndEngineHelpersAreDeclaredTestOnly(t *testing.T) {
-	for _, helper := range []string{"internal/test/gptfixture", "internal/test/pluginengine", "internal/test/testcond"} {
+	for _, helper := range []string{
+		"internal/core/certpath/certpathtest",
+		"internal/test/gptfixture",
+		"internal/test/pluginengine",
+		"internal/test/testcond",
+	} {
 		for _, held := range []string{helper, helper + "/file.go"} {
 			if owner, _ := Owner(held); owner != helper {
 				t.Errorf("Owner(%q) = %q, want %q", held, owner, helper)

@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/certpath"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/taskguard"
@@ -368,7 +369,8 @@ func authenticateWithName(ctx context.Context, conn net.Conn, expectedToken, exp
 // whatever answered on the address.
 //
 // The returned config sets no ServerName: crypto/tls takes it from the dial
-// address, so the leaf's SANs are what the peer is checked against.
+// address, so the leaf's SANs are what the peer is checked against. It also
+// applies the RFC 5280 path rules crypto/x509 leaves out (certpath.Enforce).
 func TLSConfigWithRoot(rootPEM []byte) (*tls.Config, error) {
 	if len(bytes.TrimSpace(rootPEM)) == 0 {
 		return nil, errNoTrustAnchor
@@ -379,11 +381,11 @@ func TLSConfigWithRoot(rootPEM []byte) (*tls.Config, error) {
 		return nil, errTrustAnchorNotPEM
 	}
 
-	return &tls.Config{
+	return certpath.Enforce(&tls.Config{
 		RootCAs:          pool,
 		MinVersion:       tls.VersionTLS13,
 		CurvePreferences: selfcert.DefaultCurvePreferences(),
-	}, nil
+	}), nil
 }
 
 // StartListeners creates TLS listeners on each of the given addresses.

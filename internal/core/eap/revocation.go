@@ -2,7 +2,7 @@
 // Detail: eap_tls.go -- the authenticator's tls.Config; peer.go -- the peer's
 // Related: ../../component/ike/engine/remote_cert_checks.go -- the IKE peer chain check that calls VerifyChainsNotRevoked
 // RFC: standards/rfc/short/rfc9190.md -- Section 5.4; standards/rfc/short/rfc5216.md -- Section 5.4
-// RFC: standards/rfc/short/rfc5280.md -- Sections 5.2, 5.2.5, 5.3 and 6.1.3
+// RFC: standards/rfc/short/rfc5280.md -- Sections 4.2.1.3, 5.2, 5.2.5, 5.3 and 6.1.3
 
 package eap
 
@@ -14,6 +14,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/certpath"
 )
 
 // pemBlockCRL is the PEM label of a certificate revocation list. RFC 7468
@@ -135,8 +137,9 @@ func checkChainRevocation(crls crlSet, chains [][]*x509.Certificate, version uin
 		if err := crls.checkChain(chain, now); err != nil {
 			// checkChain speaks for no protocol, because IKE reaches it too
 			// (VerifyChainsNotRevoked). The role and the obligation it
-			// discharges are this caller's to name.
-			return fmt.Errorf("eap-tls: %w (RFC 9190 Section 5.4)", err)
+			// discharges are this caller's to name. They go in front, because the
+			// last line of a certpath refusal is its fix.
+			return fmt.Errorf("eap-tls: the revocation check of RFC 9190 Section 5.4 refused the chain: %w", err)
 		}
 	}
 	return nil
@@ -227,9 +230,10 @@ var errNoListNamesIssuer = errors.New(
 // that still speaks for now, and that Ze can read in full. When no list does,
 // it answers why, so the refusal names what the operator must change.
 //
-// Four properties are required together, and any one of them alone would let an
+// Five properties are required together, and any one of them alone would let an
 // unrelated or partly read document answer for this issuer. The list names the
-// issuer as its own issuer. The issuer's key signed it, so a list an attacker
+// issuer as its own issuer. The issuer's key usage lets that key sign a list
+// (certpath.CheckCRLIssuer). The issuer's key signed it, so a list an attacker
 // substituted is not read. Its nextUpdate has not passed: RFC 5280 Section
 // 5.1.2.5 defines that field as "the date by which the next CRL will be
 // issued", so a list past it says nothing about the present. nextUpdate is
@@ -245,6 +249,14 @@ func (s crlSet) currentListFrom(issuer *x509.Certificate, now time.Time) (*x509.
 	closest := 0
 	for _, list := range s.lists {
 		if !bytes.Equal(list.RawIssuer, issuer.RawSubject) {
+			continue
+		}
+		// RFC 5280 Section 4.2.1.3
+		if err := certpath.CheckCRLIssuer(issuer); err != nil {
+			if closest < 1 {
+				closest = 1
+				unusable = err
+			}
 			continue
 		}
 		if err := list.CheckSignatureFrom(issuer); err != nil {

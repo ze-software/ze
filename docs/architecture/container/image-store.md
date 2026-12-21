@@ -229,8 +229,10 @@ request to the registry; a path with no leading slash, with a query or a
 fragment, or set with no mirror, is refused by `New`.
 
 **Trust.** The HTTPS transport verifies the certificate against the system
-roots, or against the trust anchor alone when the registry names one. There
-is no transport without certificate checks.
+roots, or against the trust anchor alone when the registry names one, then
+applies the RFC 5280 path rules `crypto/x509` leaves out (`certpath.Enforce`,
+`docs/architecture/pki/pki-store.md`, "Certification path rules"). There is no
+transport without certificate checks.
 
 **Errors.** Each failure is an `Error` of one class, `Failure`: unreachable,
 auth-refused, not-found, digest-mismatch or refused. The classes are the
@@ -255,7 +257,7 @@ writes no log line.
 <!-- test: internal/plugins/container/registry/verify_test.go TestManifestDigestMismatchRefused, TestBlobDigestMismatchRefused, TestBlobSizeMismatchRefused, TestDigestMismatchNotRetried, TestManifestSizeBound, TestNonSHA256DigestRefused -->
 <!-- test: internal/plugins/container/registry/platform_test.go TestIndexSelectsRunningPlatform, TestIndexWithoutPlatformNamesOffered, TestUnacceptedManifestTypesRefused -->
 <!-- test: internal/plugins/container/registry/mirror_test.go TestMirrorTriedFirstThenRegistry, TestMirrorGetsNoRegistryCredentials, TestMirrorPathPrefixesEveryMirrorRequest, TestMirrorPathRule -->
-<!-- test: internal/plugins/container/registry/tls_test.go TestHTTPTransportFetchesOverPlainHTTP, TestHTTPSTransportRefusesPlainHTTP, TestTrustAnchorReplacesSystemRoots -->
+<!-- test: internal/plugins/container/registry/tls_test.go TestHTTPTransportFetchesOverPlainHTTP, TestHTTPSTransportRefusesPlainHTTP, TestTrustAnchorReplacesSystemRoots, TestInvalidChainIsNotCalledUntrusted, TestRefusedCertificateIsNotCalledUnreachable -->
 <!-- test: internal/plugins/container/registry/secret_test.go TestCredentialsNeverInErrorOrLog -->
 <!-- test: internal/plugins/container/registry/interop_docker_test.go TestRegistryInteropDistribution, TestRegistryInteropRedis -->
 <!-- test: internal/plugins/container/registry/interop_live_test.go TestRegistryLivePublicPull -->
@@ -437,6 +439,7 @@ reference that ends removes its row.
 | Failure | Code | Fix |
 |---------|------|-----|
 | The registry or its realm could not be reached | `doctor-container-registry-unreachable` | The fetch again |
+| The registry, its realm or a redirect answered with a certificate Ze refuses | `doctor-container-registry-unreachable` | The registry's `trust-anchor` statement for an unknown authority, otherwise the fetch again |
 | The registry refused the credentials or the access | `doctor-container-registry-auth-refused` | The registry's credentials statement |
 | No such repository, tag or digest | `doctor-container-image-not-found` | The fetch with the right reference |
 | A digest or size mismatch | `doctor-container-image-digest-mismatch` | The fetch again |
@@ -468,9 +471,15 @@ is deleted. When a report-bus IPC call fails, the store logs a WARN under
 `diagnostic.CodeDoctorInternalDefect` with the event code in `issue` so it does
 not recurse into doctor diagnostics.
 
-When a registry fetch fails because the server certificate does not chain to a
-trusted authority, `registryFailed` replaces the retry fix with
-`set container registry <host> trust-anchor CA`.
+A server that answers with a certificate Ze refuses was reached, so neither the
+client nor the store says that it could not be reached: the client's problem is
+`the certificate of <host> was refused`, and the store's reason says that a
+server the fetch asked presented a certificate that was refused. When no trusted
+authority issued it (`Error.AuthorityUntrusted`), `registryFailed` replaces the
+retry fix with `set container registry <host> trust-anchor CA`. Any other
+refusal keeps the retry fix: a path rule, another host name or a date outside
+the certificate's validity. The text says what is wrong with the certificate,
+and only the server's operator can replace it.
 
 <!-- source: internal/plugins/container/imagestore/fetch.go -- FetchImage, enqueueFetch, runFetches, fetchQueue, fetchError, failedRow, fetchingRow, isFetchEventCode, reportFetchOutcome, forgetFailureForRef -->
 <!-- source: internal/plugins/container/imagestore/fetch_steps.go -- fetchInto, download, checkSpace, readSpace, storeReserve, downloadBlob, countedBlobFile, diffIDs, defaultClientConfig, warnMirrorFailure, registryFailed -->
@@ -480,6 +489,7 @@ trusted authority, `registryFailed` replaces the retry fix with
 <!-- source: internal/plugins/container/sibling_engine.go -- EngineClient, startedEngine, RaiseIssue, ClearIssue -->
 <!-- source: test/container/container-image-fetch-external-plugin.ci -- image fetch and listing across a separate forked container plugin process -->
 <!-- test: internal/plugins/container/imagestore/fetch_test.go TestFetchCommandAnswersResultAtEnd, TestFetchOfPresentDigestDownloadsNothing, TestFetchReusesCheckedBlob, TestFetchOfAnotherImageRemovesLeftoverBlobs, TestFreeSpaceRefusalBeforeAnyBlob, TestListingShowsFetchingWithBytesReceived, TestFetchQueueBound, TestFetchFailureClassesNameTheirCode, TestFetchShortNameRecordsResolvedDigest -->
+<!-- test: internal/plugins/container/imagestore/fetch_certificate_test.go TestFetchSaysTheRegistryCertificateWasRefused -->
 
 ### The registry list and store settings
 
@@ -693,7 +703,7 @@ storage-cap codes are registered on every platform alongside the store codes.
 | `doctor-container-storage-quota-unavailable` | The data directory filesystem does not enforce ext4 project quotas | The post-config host check `container-storage-quota` (order `792`), from `checkStorageQuotaDir(storageQuotaDataDir(), storageQuotaProbe)` when `projquota.StateNotEnforced` or `StateNoFeature` is returned with an enabled container in config. Error naming `export ZE_DATA_DIR=<ext4-with-prjquota>` |
 | `doctor-container-storage-quota-unknown` | Ze cannot determine whether the data directory enforces ext4 project quotas | The same `container-storage-quota` check when `dataDir` is empty (without probing `"."`), ancestor `os.Stat` fails, or `projquota.Probe` returns `StateUnknown` or `StateUnspecified` (warning naming `export ZE_DATA_DIR=<ext4-with-prjquota>`) |
 | `doctor-container-storage-full` | A container writable layer or persistent volume reached its hard project-quota cap | The runtime check `container-storage-usage` (order `812`), from `StoreUsageChecker.CheckStorageUsage`, as a warning naming the instance (and volume), used bytes, limit bytes, and `ze clear container layer name <inst>` or `set container instance <inst> volume <vol> size <SIZE>` |
-| `doctor-container-registry-unreachable` | A fetch could not reach the registry | Raised on the report bus at warning severity by `reportFetchOutcome` (`fetch.go`), cleared on code change, success, or image deletion (`delete.go`) |
+| `doctor-container-registry-unreachable` | A fetch got no usable answer from the registry: it could not be reached, or its certificate was refused | Raised on the report bus at warning severity by `reportFetchOutcome` (`fetch.go`), cleared on code change, success, or image deletion (`delete.go`) |
 | `doctor-container-registry-auth-refused` | The registry refused the credentials or the access | Same report-bus lifecycle |
 | `doctor-container-image-not-found` | The registry holds no such image or tag | Same report-bus lifecycle |
 | `doctor-container-image-digest-mismatch` | A manifest, a configuration or a layer did not match its digest or size | Same report-bus lifecycle |

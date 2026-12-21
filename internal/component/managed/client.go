@@ -458,7 +458,10 @@ func RunManagedClient(ctx context.Context, config *ClientConfig) {
 }
 
 // logReconnectWarning logs the reconnect backoff warning with a static doctor
-// code constant matching the failed session attempt's class.
+// code constant matching the failed session attempt's class. It logs the
+// classified error text and not err, whose text ends with a fix of its own when
+// a certification path rule refused the hub's chain: the line has one fix, the
+// "fix" attribute.
 func logReconnectWarning(delay time.Duration, err error) {
 	rounded := delay.Round(time.Millisecond)
 	attempt, ok := errors.AsType[sessionAttemptError](err)
@@ -467,15 +470,16 @@ func logReconnectWarning(delay time.Duration, err error) {
 		return
 	}
 	code, fix := attempt.failure.ReconnectMeta(time.Now())
+	cause := attempt.failure.Error
 	switch code {
 	case CodeDoctorHubCertificateUnverified:
-		logger().Warn("connection lost, reconnecting", "code", CodeDoctorHubCertificateUnverified, "fix", fix, "delay", rounded, "error", err)
+		logger().Warn("connection lost, reconnecting", "code", CodeDoctorHubCertificateUnverified, "fix", fix, "delay", rounded, "error", cause)
 	case CodeDoctorHubHandshakeFailed:
-		logger().Warn("connection lost, reconnecting", "code", CodeDoctorHubHandshakeFailed, "fix", fix, "delay", rounded, "error", err)
+		logger().Warn("connection lost, reconnecting", "code", CodeDoctorHubHandshakeFailed, "fix", fix, "delay", rounded, "error", cause)
 	case CodeDoctorHubAuthRejected:
-		logger().Warn("connection lost, reconnecting", "code", CodeDoctorHubAuthRejected, "fix", fix, "delay", rounded, "error", err)
+		logger().Warn("connection lost, reconnecting", "code", CodeDoctorHubAuthRejected, "fix", fix, "delay", rounded, "error", cause)
 	default:
-		logger().Warn("connection lost, reconnecting", "code", CodeDoctorHubUnreachable, "fix", fix, "delay", rounded, "error", err)
+		logger().Warn("connection lost, reconnecting", "code", CodeDoctorHubUnreachable, "fix", fix, "delay", rounded, "error", cause)
 	}
 }
 

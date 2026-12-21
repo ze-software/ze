@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/certpath"
 	"github.com/ze-software/ze/internal/core/fetch"
 	"github.com/ze-software/ze/internal/core/redact"
 )
@@ -217,7 +218,7 @@ func New(config Config) (*Client, error) {
 		// variable is not a Ze setting.
 		Proxy:                 nil,
 		DialContext:           (&net.Dialer{Timeout: dialTimeout}).DialContext,
-		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: config.TrustAnchor},
+		TLSClientConfig:       certpath.Enforce(&tls.Config{MinVersion: tls.VersionTLS12, RootCAs: config.TrustAnchor}),
 		TLSHandshakeTimeout:   tlsHandshakeTimeout,
 		ResponseHeaderTimeout: responseHeaderTimeout,
 		IdleConnTimeout:       idleConnTimeout,
@@ -459,14 +460,17 @@ func transportFailure(ctx context.Context, target *url.URL, err error) error {
 		return stopped(ctx)
 	}
 	cause := redact.URLError(err)
+	if certificateRefused(err) {
+		// Naming a trust anchor helps with an unknown authority alone. A chain
+		// that breaks a certification path rule (certpath.Enforce), names another
+		// host or is outside its dates stays refused under any anchor.
+		why := "a certificate the server presents is not valid, and only the server's operator can replace it"
+		if authorityUntrusted(err) {
+			why = "the server's certificate does not chain to a trusted authority"
+		}
+		return &Error{failure: FailureUnreachable, problem: "the certificate of " + target.Host + " was refused", why: why, cause: cause}
+	}
 	problem := target.Host + " could not be reached"
-	untrusted := &Error{failure: FailureUnreachable, problem: problem, why: "the registry's certificate does not chain to a trusted authority", cause: cause}
-	if _, ok := errors.AsType[x509.UnknownAuthorityError](err); ok {
-		return untrusted
-	}
-	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
-		return untrusted
-	}
 	// net/http answers ErrSchemeMismatch when a TLS handshake read the start
 	// of an HTTP answer, and a RecordHeaderError for other plain bytes.
 	plain := &Error{failure: FailureUnreachable, problem: problem, why: "the server answered without TLS, and the registry's transport is HTTPS", cause: cause}

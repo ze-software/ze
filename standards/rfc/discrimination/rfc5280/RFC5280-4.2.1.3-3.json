@@ -1,0 +1,68 @@
+[
+  {
+    "rid": "RFC5280-4.2.1.3-3",
+    "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc5280_path_constraints_test.go::TestRFC5280IssuerKeyUsageMustAllowCertificateSigning",
+    "unit-sha": "e0b3c631cbc1ca87",
+    "claim-sha": "70fadd768d546982",
+    "route": "mutant",
+    "producer": "internal/core/certpath/certpath.go::checkCertificateSigner",
+    "producer-sha": "a17b283b1641e8e1",
+    "break": "line 136: \"issuer.KeyUsage\u0026x509.KeyUsageCertSign == 0\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC5280-4.2.1.3-3",
+    "polarity": "negative",
+    "unit": "internal/component/ike/engine/rfc5280_path_constraints_test.go::TestRFC5280IssuerKeyUsageMustAllowCertificateSigning",
+    "unit-sha": "e0b3c631cbc1ca87",
+    "claim-sha": "c1ecede3b5e2c8db",
+    "route": "mutant",
+    "producer": "internal/core/certpath/certpath.go::checkCertificateSigner",
+    "producer-sha": "a17b283b1641e8e1",
+    "break": "line 136: \"issuer.KeyUsage\u0026x509.KeyUsageCertSign == 0\" -\u003e \"issuer.KeyUsage\u0026x509.KeyUsageCRLSign == 0\""
+  },
+  {
+    "rid": "RFC5280-4.2.1.3-3",
+    "polarity": "positive",
+    "unit": "internal/component/pki/rfc5280_path_rules_test.go::TestRFC5280RevocationListNeedsAnIssuerThatMaySignIt",
+    "unit-sha": "a402906a57804c4f",
+    "claim-sha": "f659e066b63c2cff",
+    "route": "mutant",
+    "producer": "internal/core/certpath/certpath.go::hasKeyUsage",
+    "producer-sha": "82b7df97a0f36a5a",
+    "break": "line 630: \"extension.Id.Equal(oidKeyUsage)\" -\u003e \"extension.Id.Equal(oidKeyUsage) \u0026\u0026 cert.KeyUsage != 0\""
+  },
+  {
+    "rid": "RFC5280-4.2.1.3-3",
+    "polarity": "negative",
+    "unit": "internal/component/pki/rfc5280_path_rules_test.go::TestRFC5280RevocationListNeedsAnIssuerThatMaySignIt",
+    "unit-sha": "a402906a57804c4f",
+    "claim-sha": "cc9e06af51067c79",
+    "route": "mutant",
+    "producer": "internal/core/certpath/certpath.go::CheckCRLIssuer",
+    "producer-sha": "4e40ae2000e4eae8",
+    "break": "line 159: \"issuer.KeyUsage\u0026x509.KeyUsageCRLSign == 0\" -\u003e \"issuer.KeyUsage != x509.KeyUsageCRLSign\""
+  },
+  {
+    "rid": "RFC5280-4.2.1.3-3",
+    "polarity": "positive",
+    "unit": "internal/core/eap/rfc5280_path_rules_test.go::TestRevocationListNeedsAnIssuerThatMaySignIt",
+    "unit-sha": "d3b52b9022bc7b6d",
+    "claim-sha": "9418d900fbaf2916",
+    "route": "mutant",
+    "producer": "internal/core/certpath/certpath.go::CheckCRLIssuer",
+    "producer-sha": "4e40ae2000e4eae8",
+    "break": "line 159: \"issuer.KeyUsage\u0026x509.KeyUsageCRLSign == 0\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC5280-4.2.1.3-3",
+    "polarity": "negative",
+    "unit": "internal/core/eap/rfc5280_path_rules_test.go::TestRevocationListNeedsAnIssuerThatMaySignIt",
+    "unit-sha": "d3b52b9022bc7b6d",
+    "claim-sha": "fd161c285084dc61",
+    "route": "mutant",
+    "producer": "internal/core/certpath/certpath.go::CheckCRLIssuer",
+    "producer-sha": "4e40ae2000e4eae8",
+    "break": "line 159: \"issuer.KeyUsage\u0026x509.KeyUsageCRLSign == 0\" -\u003e \"issuer.KeyUsage != x509.KeyUsageCRLSign\""
+  }
+]

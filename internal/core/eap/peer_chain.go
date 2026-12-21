@@ -1,6 +1,7 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- the peer's certificate checks
 // Detail: peer.go -- startTLSClient, which installs both callbacks below
 // RFC: standards/rfc/short/rfc9190.md -- Section 5.4 (revocation), Section 5.7 (resumption)
+// RFC: standards/rfc/short/rfc5280.md -- Sections 4.2.1.3, 4.2.1.10 and 6.1
 
 package eap
 
@@ -11,6 +12,8 @@ import (
 	"slices"
 	"sync/atomic"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/certpath"
 )
 
 // serverChainCheck holds the checks a ze EAP-TLS peer runs on the
@@ -133,6 +136,11 @@ func (c *serverChainCheck) verifyPeerCertificate(rawCerts [][]byte, _ [][]*x509.
 	if err != nil {
 		return fmt.Errorf("eap-tls: authenticator certificate chain verification failed: %w", err)
 	}
+	// RFC 5280 Sections 4.2.1.3, 4.2.1.10 and 6.1
+	chains, err = certpath.Conforming(chains)
+	if err != nil {
+		return fmt.Errorf("eap-tls: authenticator certificate chain refused: %w", err)
+	}
 	c.chains = chains
 	return nil
 }
@@ -241,11 +249,11 @@ func (c *serverChainCheck) rebuildResumedChains(cs tls.ConnectionState, now time
 	if err != nil {
 		return nil, fmt.Errorf("eap-tls: the resumed session's cached authenticator chain no longer verifies: %w", err)
 	}
-	if len(chains) == 0 {
-		// Verify answers an error rather than an empty result, so this is
-		// unreachable. It is written because an empty chain set is what the
-		// caller would read as "nothing to check" (ai/rules/principles.md).
-		return nil, fmt.Errorf("eap-tls: the resumed session's cached authenticator chain built no path to a trust anchor")
+	// RFC 5280 Sections 4.2.1.3, 4.2.1.10 and 6.1. An empty chain set, which the
+	// caller would read as "nothing to check", is an error from here too.
+	chains, err = certpath.Conforming(chains)
+	if err != nil {
+		return nil, fmt.Errorf("eap-tls: the resumed session's cached authenticator chain is refused: %w", err)
 	}
 	return chains, nil
 }

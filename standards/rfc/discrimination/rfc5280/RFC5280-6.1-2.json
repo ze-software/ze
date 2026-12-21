@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC5280-6.1-2",
+    "polarity": "positive",
+    "unit": "internal/core/eap/rfc5280_path_rules_test.go::TestRFC5280NoCertificateRepeatsInAPath",
+    "unit-sha": "bcd3ac80a583f6d7",
+    "claim-sha": "641382713e5bceb1",
+    "route": "mutant",
+    "producer": "internal/core/certpath/certpath.go::checkNoRepeat",
+    "producer-sha": "f3d865d423b30f04",
+    "break": "line 112: \"slices.ContainsFunc(chain[:i], cert.Equal)\" -\u003e \"slices.ContainsFunc(chain[:i], cert.Equal) \u0026\u0026 false\""
+  },
+  {
+    "rid": "RFC5280-6.1-2",
+    "polarity": "negative",
+    "unit": "internal/core/eap/rfc5280_path_rules_test.go::TestRFC5280NoCertificateRepeatsInAPath",
+    "unit-sha": "bcd3ac80a583f6d7",
+    "claim-sha": "e9d8ca1704056680",
+    "route": "mutant",
+    "producer": "internal/core/certpath/certpath.go::checkNoRepeat",
+    "producer-sha": "f3d865d423b30f04",
+    "break": "line 112: \"slices.ContainsFunc(chain[:i], cert.Equal)\" -\u003e \"slices.ContainsFunc(chain[:i], func(earlier *x509.Certificate) bool { return bytes.Equal(cert.RawSubject, earlier.RawSubject) })\""
+  }
+]

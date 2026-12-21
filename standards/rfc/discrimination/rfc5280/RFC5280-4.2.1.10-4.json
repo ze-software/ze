@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC5280-4.2.1.10-4",
+    "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc5280_path_constraints_test.go::TestRFC5280ConstrainedURINeedsAQualifiedHost",
+    "unit-sha": "8e6b3e1428053098",
+    "claim-sha": "cea7e2dadb0f7c53",
+    "route": "mutant",
+    "producer": "internal/core/certpath/certpath.go::qualifiedHost",
+    "producer-sha": "b927c8812382619e",
+    "break": "line 589: \"labels \u003c 2\" -\u003e \"labels \u003c 0\""
+  },
+  {
+    "rid": "RFC5280-4.2.1.10-4",
+    "polarity": "negative",
+    "unit": "internal/component/ike/engine/rfc5280_path_constraints_test.go::TestRFC5280ConstrainedURINeedsAQualifiedHost",
+    "unit-sha": "8e6b3e1428053098",
+    "claim-sha": "0daa97a6db6e7f11",
+    "route": "mutant",
+    "producer": "internal/core/certpath/certpath.go::checkURIHosts",
+    "producer-sha": "84d74bb010744cd3",
+    "break": "line 546: \"!qualifiedHost(uri.Host, uri.Hostname())\" -\u003e \"!qualifiedHost(uri.Host, uri.Host)\""
+  }
+]

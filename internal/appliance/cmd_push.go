@@ -26,6 +26,7 @@ import (
 	"github.com/gokrazy/updater"
 
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
+	"github.com/ze-software/ze/internal/core/certpath"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -171,6 +172,10 @@ func pushOne(name, imageFile string, opts pushOpts) int {
 	opts.signature = sigArmor
 
 	if err := doPushFn(baseURL, imgFile, string(updateToken), tlsConfig, opts); err != nil {
+		if refusal, refused := certificateRefusal(dir, name, hostPort, err); refused {
+			textbuf.New().Str("error: ").Err(refusal).Byte('\n').StdErr() //nolint:errcheck // CLI error
+			return exitError
+		}
 		if isProtocolError(err) {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		} else {
@@ -315,10 +320,10 @@ func loadDeviceTLS(baseDir, name string) (*tls.Config, error) {
 		return nil, fmt.Errorf("no certificates found in %s", certPath)
 	}
 
-	return &tls.Config{
+	return certpath.Enforce(&tls.Config{
 		RootCAs:    pool,
 		MinVersion: tls.VersionTLS13,
-	}, nil
+	}), nil
 }
 
 type protocolError struct{ msg string }
@@ -328,6 +333,83 @@ func (e *protocolError) Error() string { return e.msg }
 func isProtocolError(err error) bool {
 	var pe *protocolError
 	return errors.As(err, &pe)
+}
+
+// certificateRefusal answers what to print when a push ended because the
+// device's certificate was refused, and false when it ended for another reason.
+// The device answered, so calling it unreachable would hide the cause.
+func certificateRefusal(baseDir, name, hostPort string, err error) (refusal *opererr.Error, refused bool) {
+	if _, unverified := errors.AsType[*tls.CertificateVerificationError](err); !unverified {
+		return nil, false
+	}
+	problem := "device " + name + " at " + hostPort + " presented a certificate that was refused"
+	// A certification path rule (certpath.Enforce) says which certificate is at
+	// fault and how to repair it.
+	if rule, ok := errors.AsType[*opererr.Error](err); ok {
+		return opererr.Wrap(rule.Unwrap(), problem+": "+rule.Problem(), rule.Why(), rule.Fix()), true
+	}
+	// The certificate is a file of the device's root filesystem (writeGokUpdate),
+	// so only an image replaces it, and a push needs it to verify first.
+	reinstall := "install the device again from an image built after `" + kernelbuilder.HostDriver + " appliance replace-cert " + name + "`"
+	if invalid, ok := errors.AsType[x509.CertificateInvalidError](err); ok && invalid.Reason == x509.Expired {
+		// crypto/x509 answers Expired for a certificate that is not valid yet too.
+		if invalid.Cert != nil && time.Now().Before(invalid.Cert.NotBefore) {
+			return opererr.Wrap(err, problem,
+				"the update token is sent only to a device whose certificate is valid now, and the clock of this host reads earlier than the date the certificate starts",
+				"set the clock of this host to the current date and time"), true
+		}
+		return opererr.Wrap(err, problem,
+			"the update token is sent only to a device whose certificate is valid now, and a new certificate reaches the device only in its image",
+			reinstall), true
+	}
+	if mismatch, ok := errors.AsType[x509.HostnameError](err); ok {
+		// The device chose these names and nothing has verified them, so they are
+		// printed quoted, and the error of crypto/x509, which holds them raw, is not.
+		if names := certificateNames(mismatch.Certificate); names != "" {
+			return opererr.New(problem,
+				"the update token is sent only to a device whose certificate names the address in device.address, and this one names "+names,
+				"set device.address in "+ConfigPath(baseDir, name)+" to an address the device's certificate names"), true
+		}
+	}
+	// crypto/x509 checks the name before the authority, so this certificate does
+	// name device.address, and changing that address would not help.
+	if _, ok := errors.AsType[x509.UnknownAuthorityError](err); ok {
+		certPath := filepath.Join(tLSDir(baseDir, name), "cert.pem")
+		return opererr.Wrap(err, problem,
+			"the update token is sent only to a device whose certificate was issued by an authority in "+certPath+
+				", and the device's image was built with a certificate from another one",
+			"add the CA certificate that issued the device's certificate to "+certPath), true
+	}
+	return opererr.Wrap(err, problem,
+		"the update token is sent only to a device whose certificate verifies, and a new certificate reaches the device only in its image",
+		reinstall), true
+}
+
+// certificateNamesMax bounds the names one refusal prints.
+const certificateNamesMax = 8
+
+// certificateNames lists the host names and addresses cert was issued for, each
+// quoted, and answers "" for a certificate that names none.
+func certificateNames(cert *x509.Certificate) string {
+	if cert == nil {
+		return ""
+	}
+	names := slices.Clone(cert.DNSNames)
+	for _, address := range cert.IPAddresses {
+		names = append(names, address.String())
+	}
+	var list textbuf.Buffer
+	for i, name := range names {
+		if i == certificateNamesMax {
+			list.Str(" and others")
+			break
+		}
+		if i > 0 {
+			list.Str(", ")
+		}
+		list.Quoted(name)
+	}
+	return list.String()
 }
 
 // authTransport injects HTTP basic auth on every request so that the updater

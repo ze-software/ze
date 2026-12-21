@@ -86,7 +86,7 @@ func TestFleetStatusDaemonRouteAsksTheDaemonsHandle(t *testing.T) {
 // is reported.
 // PREVENTS: a status that calls a client still connected "stopped".
 func TestFleetStatusReportsStopping(t *testing.T) {
-	report := reportOf(ClientState{Stopping: true, Connected: true})
+	report := reportOf(&ClientState{Stopping: true, Connected: true})
 
 	assert.Equal(t, clientReport{
 		client: clientStopping, connection: connectionUp, holding: holdNo,

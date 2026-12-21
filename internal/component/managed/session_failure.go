@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // sessionFailureErrorMax bounds the error text kept on one HubSessionFailure.
@@ -78,13 +79,17 @@ const (
 // HubSessionFailure is the last attempt of the running hub client that failed
 // before its session opened. Live only, never persisted, copied by value.
 type HubSessionFailure struct {
-	Time          time.Time
-	Server        string
-	Step          HubSessionStep
-	Cause         HubSessionCause
-	Anchor        HubTrustAnchor
-	CAName        string
-	Error         string
+	Time   time.Time
+	Server string
+	Step   HubSessionStep
+	Cause  HubSessionCause
+	Anchor HubTrustAnchor
+	CAName string
+	Error  string
+	// Fix is the fix the refusal itself names, such as reissuing a CA
+	// certificate of the hub's chain (certpath.Enforce), and Error leaves it
+	// out. It is empty when Diagnostic chooses the fix by cause and anchor.
+	Fix           string
 	CertNames     []string
 	CertNotBefore time.Time
 	CertNotAfter  time.Time
@@ -157,6 +162,12 @@ func classifySessionFailure(cfg *ClientConfig, step HubSessionStep, err error, n
 		}
 	case HubSessionStepHandshake:
 		failure.Cause, failure.CertNames, failure.CertNotBefore, failure.CertNotAfter = classifyHandshakeError(err)
+		// A certification path rule (certpath.Enforce) says which certificate is
+		// at fault and how to repair it. ze init cannot repair it.
+		if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+			failure.Error = boundSessionError(refusal.Problem() + ": " + refusal.Why())
+			failure.Fix = refusal.Fix()
+		}
 	case HubSessionStepAuth:
 		if errors.Is(err, errAuthRejected) {
 			failure.Cause = HubSessionCauseAuthRejected
@@ -327,12 +338,16 @@ func (f HubSessionFailure) Diagnostic(now time.Time) (diagnostic.Diagnostic, boo
 		}, true
 
 	case HubSessionCauseCertOther:
+		fix := f.Fix
+		if fix == "" {
+			fix = f.unknownIssuerFix()
+		}
 		return diagnostic.Diagnostic{
 			Code:     CodeDoctorHubCertificateUnverified,
 			Severity: diagnostic.SeverityWarning,
 			Message: "this device refused the certificate its hub at " + server + " presents against " + f.anchorDescription() +
 				" (" + f.Error + "), " + sessionImpactClause,
-			Fix: f.unknownIssuerFix(),
+			Fix: fix,
 		}, true
 
 	case HubSessionCauseHandshakeOther:

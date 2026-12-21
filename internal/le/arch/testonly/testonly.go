@@ -9,11 +9,12 @@ package testonly
 
 // Packages are module-relative helpers reserved for tests and development
 // tooling. They may import testing and manage containers, guest fixtures, test
-// processes or the engine side of a plugin connection.
+// processes, TLS servers or the engine side of a plugin connection.
 // A _test.go file imports them, and so may tooling under internal/le; a
 // shipped file elsewhere never does.
 var Packages = [...]string{
 	"internal/component/command/commandtest",
+	"internal/core/certpath/certpathtest",
 	"internal/le/interoplab/labtest",
 	"internal/test/ext4fixture",
 	"internal/test/gptfixture",

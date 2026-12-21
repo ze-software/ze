@@ -7,6 +7,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 
 	"golang.org/x/crypto/ocsp"
 
+	"github.com/ze-software/ze/internal/core/certpath"
 	"github.com/ze-software/ze/internal/core/eap"
 )
 
@@ -370,6 +372,10 @@ func ocspClient() *http.Client {
 	return &http.Client{
 		Timeout: ocspFetchTimeout,
 		Transport: &http.Transport{
+			TLSClientConfig: certpath.Enforce(&tls.Config{MinVersion: tls.VersionTLS12}),
+			// net/http turns HTTP/2 off for a transport with a TLS configuration of
+			// its own unless it is asked for.
+			ForceAttemptHTTP2:      true,
 			DisableKeepAlives:      true,
 			MaxIdleConns:           1,
 			ResponseHeaderTimeout:  ocspFetchTimeout,

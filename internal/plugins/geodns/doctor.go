@@ -148,7 +148,7 @@ func geodnsTLSDiagnostic(dotEnabled, dohEnabled bool, certFile, keyFile, certNam
 		refProblems := pki.CheckCertReference(pkiCfg, certName, now)
 		out := make([]rpc.DoctorCheckDiagnostic, 0, len(refProblems))
 		for _, p := range refProblems {
-			out = append(out, rpc.DoctorCheckDiagnostic{Code: p.Code, Severity: p.Severity, Message: p.Message})
+			out = append(out, rpc.DoctorCheckDiagnostic{Code: p.Code, Severity: p.Severity, Message: p.Message, Fix: p.Fix})
 		}
 		return out
 	}

@@ -44,7 +44,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:  CodeDoctorHubCertificateUnverified,
 		Title: "Hub certificate refused by managed client",
-		Description: "The running hub client refused the certificate its hub presented (unknown issuer, wrong host name, outside its validity dates, or another verification failure) or its configuration names a pki ca entry that pki does not define. " +
+		Description: "The running hub client refused the certificate its hub presented (unknown issuer, wrong host name, outside its validity dates, a certificate on the hub's chain that breaks a rule of RFC 5280, or another verification failure) or its configuration names a pki ca entry that pki does not define. " +
 			"The device holds no hub session, receives no configuration change and keeps retrying while it keeps running the configuration it has.",
 		Examples:     []string{exampleShowDoctor, "ze show diagnostic doctor-hub-certificate-unverified"},
 		RelatedCodes: []string{CodeDoctorHubHandshakeFailed, CodeDoctorHubAuthRejected, CodeDoctorHubUnreachable},

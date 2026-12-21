@@ -1168,8 +1168,8 @@ Push a built image to a running gokrazy device via its HTTPS update endpoint:
     ./bin/ze-host appliance push --all
     ./bin/ze-host appliance push --all --parallel 4
 
-Push uses the update token (from `secrets/update.token`) for HTTP basic auth, and verifies the device TLS certificate against the stored `cert.pem`. That file holds the device certificate and the appliance CA root that issued it, so the anchor is the ISSUER: a certificate reissued with `./bin/ze-host appliance replace-cert` still verifies, and the device does not have to be pushed again first. No system CA pool is consulted.
-<!-- source: internal/appliance/cmd_push.go -- loadDeviceTLS, authTransport -->
+Push uses the update token (from `secrets/update.token`) for HTTP basic auth, and verifies the device TLS certificate against the stored `cert.pem`. That file holds the device certificate and the appliance CA root that issued it, so the anchor is the ISSUER: a certificate reissued with `./bin/ze-host appliance replace-cert` still verifies, and the device does not have to be pushed again first. No system CA pool is consulted. When push refuses the certificate, it prints the reason and the fix.
+<!-- source: internal/appliance/cmd_push.go -- loadDeviceTLS, authTransport, certificateRefusal -->
 
 When `--image` is set, the file name must resolve to a regular file inside the
 appliance directory. Path traversal and symlinks escaping that directory are

@@ -277,12 +277,31 @@ indicator itself and refuses a list with any other critical extension it does
 not handle (an issuing distribution point among them) while
 `x509.enforce_critical` is on, its default.
 
+**Both roles filter the chains Verify built before they read one.**
+`certpath.Conforming` drops the chains that break the RFC 5280 path rules
+crypto/x509 leaves out. It runs in `verifyPeerCertificate` and
+`rebuildResumedChains` on the peer, and on the authenticator in
+`clientChainVerifier.verify` or, with no configured intermediates, in
+`VerifyConnection` over the chains crypto/tls verified. The revocation, stapling
+and identity checks see only what is left. `currentListFrom` also asks
+`certpath.CheckCRLIssuer`, so a list is not read when the key usage of its issuer
+does not set cRLSign (`docs/architecture/pki/pki-store.md`, "Certification path
+rules"). An authenticator whose `intermediate-certificate` list holds a CA with a
+key usage extension that sets no bit is refused before any exchange
+(`parseIntermediateCAs`), and each refusal of that list ends with its fix. The https request of the later status check applies the
+same path rules to the responder's chain (`ocspClient`).
+
+<!-- source: internal/core/certpath/certpath.go -- Conforming, CheckCRLIssuer, EmptyKeyUsage -->
+<!-- source: internal/component/ike/engine/postauth_revocation.go -- ocspClient -->
+<!-- test: internal/core/eap/rfc5280_path_rules_test.go -->
+
 **IKE certificate authentication uses the same judge.**
 `VerifyChainsNotRevoked` is the entry point the IKE engine calls for a peer
 chain, over the lists of every `pki ca` entry on that chain
 (`ipsec-6-ikev2-crypto.md`, "Peer certificate validation"). `checkChain` speaks
 for no protocol, and the EAP-TLS caller adds its own `eap-tls:` prefix and its
-RFC 9190 Section 5.4 reference.
+RFC 9190 Section 5.4 reference. Both go in front, because the refusal can end
+with the line of its fix.
 
 <!-- source: internal/core/eap/revocation.go -- crlSet, parseCRLs, checkChainRevocation, VerifyChainsNotRevoked, crlSet.checkChain, crlSet.currentListFrom, revocationEntry -->
 <!-- source: internal/component/ike/engine/responder_eap.go -- eapTLSServerConfig -->

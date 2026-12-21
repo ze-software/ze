@@ -734,14 +734,14 @@ func TestFleetStatusHeldFields(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			report := reportOf(ClientState{Running: true, Holding: true, HubAnswer: hubAnswerOf(tc.resp, active)})
+			report := reportOf(&ClientState{Running: true, Holding: true, HubAnswer: hubAnswerOf(tc.resp, active)})
 			assert.Equal(t, tc.heldByHub, report.heldByHub)
 			assert.Equal(t, tc.revertOffered, report.revertOffered)
 		})
 	}
 
 	t.Run("no fetch answered", func(t *testing.T) {
-		report := reportOf(ClientState{Running: true})
+		report := reportOf(&ClientState{Running: true})
 		assert.Equal(t, hubAnswerNotFetched, report.heldByHub)
 		assert.Equal(t, hubAnswerNotFetched, report.revertOffered)
 		unmanaged := daemonClientReport(nil)

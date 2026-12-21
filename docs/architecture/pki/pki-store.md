@@ -75,7 +75,11 @@ refused it made the operator strip the armor and rejoin the lines by hand.
 belongs to the CA that signed it, so it lives in the `ca` block rather than in a
 store of its own, and `parseCACert` refuses one another CA signed: a list pasted
 under the wrong `ca` would otherwise read as a working revocation source while
-answering nothing. It is a leaf-list because one CA can publish several, a
+answering nothing. It also refuses a list when the CA certificate has a key usage
+extension without cRLSign (`certpath.CheckCRLIssuer`). With or without a list, it
+refuses a CA certificate whose key usage extension sets no bit
+(`certpath.EmptyKeyUsage`): that key may sign nothing, so every certificate below
+the CA would be refused later. The `crl` is a leaf-list because one CA can publish several, a
 segmented CRL or a fresh one beside the outgoing one during a rollover. The
 values take the same two forms every other certificate leaf takes, PEM or
 base64-encoded DER.
@@ -89,8 +93,9 @@ says nothing about. RFC 9190 Section 5.4 is what makes the check mandatory, and
 
 **IKE certificate authentication reads the same lists.** For each CA
 certificate on a peer chain it verified, the IKE engine asks `CAEntriesFor` for
-every `ca` entry holding that certificate, compared on the DER and never on the
-subject, and checks the chain against all their lists (RFC 5280 Section 6.1.3).
+every `ca` entry with the same subject and public key, so a reissued CA
+certificate still finds its entry, and checks the chain against all their lists
+(RFC 5280 Section 6.1.3).
 An intermediate CA the peer sends in its CERT payloads is a revocation source
 only when it is also configured as a `ca` entry with its own `crl`. When no `ca`
 on the chain holds a list, the peer authenticates and Ze logs that its status
@@ -249,6 +254,118 @@ reason, and `cmd/ze/hub/main.go` is where the two halves meet. A nil issuer is
 an error at construction: there is no self-signed fallback, because a
 certificate nothing issued is one no peer can validate and no operator can
 rotate.
+
+## Certification path rules
+
+`x509.Certificate.Verify` leaves some rules of RFC 5280 out.
+`internal/core/certpath` applies these, for every part of Ze that verifies the
+chain of a peer:
+
+| Rule | RFC 5280 | What crypto/x509 does |
+|------|----------|-----------------------|
+| An issuer whose key usage extension is present must set keyCertSign to issue a certificate, and cRLSign to sign a revocation list | 4.2.1.3 | Reads an extension that sets no bit as an absent one, and accepts the issuer |
+| An emailAddress in the subject must meet the mail address constraints of every CA above it, with or without a subject alternative name | 4.2.1.10 | Applies the constraints to the subject alternative name alone |
+| A mail address or a URI in the subject alternative name is permitted by a constraint of `example.net` on that host alone, and by `.example.net` on the hosts below it alone | 4.2.1.10 | Reads the first form as it reads a dNSName, so it also permits the hosts below |
+| Below a CA that constrains URIs, each URI must name its host by a fully qualified domain name | 4.2.1.10 | Refuses a URI with no host or with an IP address, and accepts a single label when the CA only excludes names |
+| No certificate appears twice in a path | 6.1 | Misses the repeat when the CA also has a certificate that differs in having a subject alternative name |
+
+**These are not every rule Verify leaves out.** `standards/rfc/short/rfc5280.md`
+records the others as gaps: RFC5280-4.2-1, RFC5280-4.2.1.4-2,
+RFC5280-4.2.1.10-1, RFC5280-4.2.1.10-3 and RFC5280-6.1-1.
+
+**The rules filter chains, they do not verify one.** `certpath.Conforming` drops
+the chains that break a rule and answers the rest. The certificate is refused
+when none is left, with the reason the first was dropped. One valid path is
+enough, which is how Verify treats its own checks. The package builds no path and
+checks no signature, so there is one verifier, the one in the standard library.
+The reason is an operator error, whose last line is its fix. A caller that adds
+context puts it in front.
+
+**A filter cannot accept what Verify refused.** An excluded constraint of
+`example.org` covers that host alone, but crypto/x509 also refuses a mail address
+or a URI on `mail.example.org`. Ze then refuses a certificate RFC 5280 allows.
+Nothing in this package can repair that.
+
+**It is a core package because core/eap needs it.** EAP-TLS lives in
+`internal/core`, which imports no component, so the rules cannot live in the PKI
+component beside `verifyEntryChain`.
+
+Where Ze calls Verify itself, the caller filters what it answered:
+
+| Caller | Chains it filters |
+|--------|-------------------|
+| `getRemoteCert` (IKE) | the peer's, before the purpose and revocation checks |
+| `serverChainCheck`, `clientChainVerifier` and the authenticator's `VerifyConnection` (EAP-TLS) | both roles, on full and resumed sessions |
+| `verifyEntryChain` (PKI store) | a stored certificate's, for commit, `ze doctor` and `show pki certificate` |
+| `verifyLocalCALeaf` (local CA) | the leaf it has just issued |
+| `presentedAuthority` (managed client) | the hub's, on the first connection that keeps the authority the hub presents |
+
+Where crypto/tls verifies a server, `certpath.Enforce` installs the same check as
+the `VerifyConnection` of the client's `tls.Config`, which crypto/tls runs on full
+and resumed sessions:
+
+| Configuration | Connection |
+|---------------|------------|
+| `buildRTRTLSConfig` | the RPKI cache |
+| `clientTLSConfig` | the managed client to its hub, for a named CA, a kept root and the system roots |
+| `TLSConfigWithRoot` | a plugin process to the daemon, for the SDK and `ze plugin` |
+| `loadDeviceTLS` | `ze appliance push` to the device |
+| `registry.New` | the container registry and its mirror |
+| `ocspClient` | the OCSP responder of an EAP-TLS authenticator's certificate |
+| `listServerTLS` | the list and registry-statistics servers of the address-group plugin |
+| `newDumpClient` | an MRT file named by URL |
+| `EnforceDefaultTransport` | every HTTPS client that uses or clones the default transport of `net/http`, unless it replaces the TLS configuration. `cmd/ze` and `cmd/ze-installer` call it in `main`, before any request |
+
+A client that builds an `http.Transport` or a `tls.Config` of its own does not get
+the check from the default transport. It MUST wrap its configuration in
+`certpath.Enforce`. These verify no chain, so they have nothing to check:
+
+- the managed client's `insecure` form, and the PeeringDB client for a server on
+  `127.0.0.1`, which verify no certificate
+- the IKE certificate lookup by hash and URL, which allows `http` alone and checks
+  the hash of what it fetched
+- the gokrazy requests on a Unix socket, and the AI runner, whose requests are
+  plain HTTP inside the SSH connection
+- Ze's TLS listeners, which ask no client for a certificate
+
+`le` starts through the same `main` as `ze`, so its clients on the default
+transport apply the rules. The transports `internal/le` builds itself do not.
+
+**A mail address is compared by the mailbox it names.** RFC 2821 lets a local part
+be written with quotes or backslashes, so `"root"@example.org` and
+`r\oot@example.org` meet a constraint on `root@example.org`. The local part of a
+subject alternative name is case-sensitive.
+
+**An address in brackets is no named host.** RFC 2821 lets a mailbox stand at an
+address literal, such as `ops@[192.0.2.1]` or `ops@[IPv6:2001:db8::1]`. No
+constraint on a host or a domain covers it. So a CA that only excludes
+`example.org` accepts it, and a CA that permits `example.net` alone refuses it.
+Two constraints do cover it: one on that mailbox, whichever way its IPv6 address
+is written, and the empty one, which covers every host. Brackets that hold
+anything else are refused, as a value that is not a mail address is.
+
+**A single label is not a fully qualified domain name.** RFC 5280 uses the term
+and does not define it, and RFC 9499 calls it ambiguous. RFC 1983 settles it:
+"The FQDN is the full name of a system, rather than just its hostname. For
+example, "venera" is a hostname and "venera.isi.edu" is an FQDN." The two
+examples RFC 5280 gives, `host.example.com` and `.example.com`, agree. A last
+label of digits is refused too, because `192.168.001.001` is an address.
+
+**An emailAddress in a subject is compared without regard to case.** RFC 5280
+Section 4.1.2.6 says these values are not case-sensitive. A value that is not a mail address
+cannot be compared, so it is refused below a CA that constrains mail addresses.
+
+**A self-issued CA certificate is exempt from the name rules,** as Section
+4.2.1.10 says, unless it is the certificate being judged.
+
+<!-- source: internal/core/certpath/certpath.go -- Conforming, CheckCRLIssuer, EmptyKeyUsage, checkNameConstraints, readMailbox, addressLiteral, coversHost, qualifiedHost -->
+<!-- source: internal/core/certpath/connection.go -- Enforce, EnforceDefaultTransport -->
+<!-- source: internal/component/pki/tls.go -- verifyEntryChain -->
+<!-- source: internal/component/managed/tls.go -- clientTLSConfig, presentedAuthority -->
+<!-- test: internal/core/certpath/certpath_test.go -->
+<!-- test: internal/component/ike/engine/rfc5280_path_constraints_test.go -->
+<!-- test: internal/core/eap/rfc5280_path_rules_test.go -->
+<!-- test: internal/component/pki/rfc5280_path_rules_test.go -->
 
 ## Consequences worth knowing
 

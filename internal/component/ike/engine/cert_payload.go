@@ -5,6 +5,7 @@
 // Related: certbundle.go -- the X.509 bundle codec the encoding-13 form carries
 // Related: remote_id.go -- the identity binding applied to the certificate this returns
 // Related: remote_cert_checks.go -- the RFC 4945 purpose check and the RFC 5280 revocation check getRemoteCert runs
+// Related: ../../../core/certpath/certpath.go -- the RFC 5280 path rules getRemoteCert adds to Verify
 
 package engine
 
@@ -16,6 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/ike/wire"
 	"github.com/ze-software/ze/internal/component/pki"
+	"github.com/ze-software/ze/internal/core/certpath"
 )
 
 // hashAndURLNotify returns the HTTP_CERT_LOOKUP_SUPPORTED notification when the operator
@@ -287,13 +289,20 @@ func getRemoteCert(sa *SA) (*x509.Certificate, error) {
 			sa.remoteLeafName(remoteLeafCACertificate), caName, supplied, sa.PeerName, err)
 	}
 
+	// RFC 5280 Sections 4.2.1.3, 4.2.1.10 and 6.1. The path rules Verify leaves
+	// out. The checks below read only the chains that meet them.
+	chains, err = certpath.Conforming(chains)
+	if err != nil {
+		return nil, fmt.Errorf("ike auth: peer %q certificate chain refused: %w", sa.PeerName, err)
+	}
+
 	// RFC 5280 Section 4.2.1.12
 	if err := checkIKEPurpose(cert); err != nil {
 		return nil, fmt.Errorf("ike auth: peer %q presented certificate %q (serial %s), and %w",
 			sa.PeerName, cert.Subject.String(), cert.SerialNumber, err)
 	}
 
-	// RFC 5280 Section 6.1.3. Every chain Verify built is checked, because the
+	// RFC 5280 Section 6.1.3. Every chain that is left is checked, because the
 	// peer chooses which intermediates it sends and so which paths exist.
 	if err := checkPeerChainRevocation(sa, caName, chains); err != nil {
 		return nil, err

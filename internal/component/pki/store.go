@@ -64,29 +64,13 @@ func Validate(cfg *PKIConfig) error {
 		}
 	}
 
-	caPool := x509.NewCertPool()
-	for _, ca := range cfg.CACerts {
-		caPool.AddCert(ca.Certificate)
-	}
-
 	for name, entry := range cfg.Certificates {
 		if now.After(entry.Certificate.NotAfter) {
 			return fmt.Errorf("%w: certificate %q expired at %s",
 				errPKICertExpired, name, entry.Certificate.NotAfter.UTC().Format(time.RFC3339))
 		}
 
-		intermediatePool := x509.NewCertPool()
-		for _, inter := range entry.Intermediates {
-			intermediatePool.AddCert(inter)
-		}
-
-		_, err := entry.Certificate.Verify(x509.VerifyOptions{
-			Roots:         caPool,
-			Intermediates: intermediatePool,
-			CurrentTime:   now,
-			KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
-		})
-		if err != nil {
+		if err := verifyEntryChain(cfg, entry, now); err != nil {
 			return fmt.Errorf("%w: certificate %q: %w", errPKIChainValidation, name, err)
 		}
 	}

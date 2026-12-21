@@ -17,7 +17,7 @@ the previous image.
 | Decision | Reason |
 |----------|--------|
 | Authentication is injected as an `http.RoundTripper` wrapper | the updater makes its own requests, a feature probe among them. Credentials on the stream call alone would fail the probe |
-| TLS verifies against the stored `cert.pem` only | no public authority signed the device certificate, so the system CA pool cannot help. The file holds the device certificate and the appliance root that issued it, and the pool trusts the ISSUER, so a certificate reissued by `ze appliance replace-cert` still verifies |
+| TLS verifies against the stored `cert.pem` only | no public authority signed the device certificate, so the system CA pool cannot help. The file holds the device certificate and the appliance root that issued it, and the pool trusts the ISSUER, so a certificate reissued by `ze appliance replace-cert` still verifies. The chain must also meet the RFC 5280 path rules (`loadDeviceTLS`, `docs/architecture/pki/pki-store.md`, "Certification path rules") |
 | HTTP basic auth with user `gokrazy` and the stored token as the password | the pinned gokrazy authentication handler requires that username |
 | Validate GPT checksums, partition bounds, FAT and SquashFS lengths before contacting the device | a full disk image is not a root filesystem; malformed or truncated input must not start an update |
 | Verify `<img>.statement` and `<img>.statement.sig` locally against `secrets/image-signing.pub` and the open image handle before contacting the device | replaces the old optional `.sha256` check on push; unsigned, untrusted, or modified images are refused with zero network requests |
@@ -27,7 +27,7 @@ the previous image.
 | Refuse HTTP redirects and bound the update to 30 minutes | update credentials must not travel to a redirected destination, and an unreachable target must not wait forever |
 | `--testboot` uses the updater's testboot path rather than switch | the device reverts on its own when the new root fails to boot |
 | `--no-reboot` streams and switches without rebooting | batch updates decide their own reboot order |
-| Updater errors are mapped back onto the existing protocol-error type | the "unreachable versus protocol error" distinction survives the library change |
+| Updater errors are mapped back onto the existing protocol-error type | the "unreachable versus protocol error" distinction survives the library change. A refused device certificate is neither, and prints its own cause (`remote-operations.md`) |
 | The push itself is an injectable function variable | tests drive the full protocol against a mock, with no device |
 
 The A/B guarantee applies to the root filesystem. The boot filesystem is shared

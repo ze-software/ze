@@ -93,7 +93,7 @@ For native mutual TLS, configure the CA `rtr-ca` and client identity
 `rtr-router` in the [PKI certificate store](configuration.md#pki-certificate-store)
 before adding this BGP block.
 
-```
+```ze-routing-rtr
 bgp {
     router-id 192.0.2.254
     session {
@@ -119,7 +119,10 @@ or more `iPAddress` subjectAltNames. The cache checks those against the client's
 address as the cache sees it, including any NAT translation, and must request
 and authenticate this identity. Ze validates the cache
 against the named CA and the DNS name in `server-name`, using a `dNSName`
-subjectAltName, never the Common Name. A DNS cache address supplies the reference
+subjectAltName, never the Common Name. It also refuses a chain that breaks one
+of the [path rules](../architecture/pki/pki-store.md#certification-path-rules)
+of RFC 5280, for example when a CA certificate in the chain has a key usage that
+does not allow it to sign certificates. A DNS cache address supplies the reference
 name when `server-name` is omitted; an IP cache address requires an explicit
 DNS name. TLS defaults to port 324, unprotected TCP to port 323.
 An authentication failure sends no RTR query. Ze never downgrades that cache
@@ -628,9 +631,11 @@ When the ROA cache is empty: `"rpki": {"status": "unavailable"}`.
 
 ## Merged Events (bgp-rpki-decorator)
 
-Instead of receiving separate UPDATE and rpki events, you can use the `bgp-rpki-decorator` plugin to get a single `update-rpki` event containing both the UPDATE data and the RPKI validation state:
+The `bgp-rpki-decorator` plugin combines the UPDATE and its RPKI validation
+state in one `update-rpki` event. Replace `./my-consumer` with the path to
+your consumer.
 
-```
+```ze-bus-external
 bus {
     endpoint rpki {
         internal bgp-rpki;
@@ -642,7 +647,7 @@ bus {
         internal bgp-adj-rib-in;
     }
     endpoint my-consumer {
-        external { run "/usr/local/bin/my-consumer"; }
+        external { run "./my-consumer"; }
         encoding json;
         receive {
             allow [ bgp:update-rpki ];

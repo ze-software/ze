@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"compress/bzip2"
 	"compress/gzip"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/certpath"
 	"github.com/ze-software/ze/internal/core/cliio"
 )
 
@@ -149,12 +151,21 @@ func (d *decompressCloser) Close() error {
 	return firstErr
 }
 
-func openHTTPReader(url string) (io.ReadCloser, error) {
-	transport := &http.Transport{
+// newDumpClient builds the client that downloads an MRT file. It verifies an
+// HTTPS server against the system roots and applies the RFC 5280 path rules
+// crypto/x509 leaves out.
+func newDumpClient() *http.Client {
+	return &http.Client{Transport: &http.Transport{
+		TLSClientConfig: certpath.Enforce(&tls.Config{MinVersion: tls.VersionTLS12}),
+		// net/http turns HTTP/2 off for a transport with a TLS configuration of
+		// its own unless it is asked for.
+		ForceAttemptHTTP2:     true,
 		ResponseHeaderTimeout: 60 * time.Second,
-	}
-	client := &http.Client{Transport: transport}
-	resp, err := client.Get(url) //nolint:gosec,noctx // CLI tool, URL from user args
+	}}
+}
+
+func openHTTPReader(url string) (io.ReadCloser, error) {
+	resp, err := newDumpClient().Get(url) //nolint:gosec,noctx // CLI tool, URL from user args
 	if err != nil {
 		return nil, err
 	}

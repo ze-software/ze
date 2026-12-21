@@ -1,6 +1,7 @@
 // Design: docs/architecture/pki/pki-store.md -- PKI config parser
 // RFC: standards/rfc/short/rfc7296.md -- the certificate payloads a peer entry supplies (Section 3.6)
 // RFC: standards/rfc/short/rfc9190.md -- Section 5.4, the crl leaf-list this parser reads
+// RFC: standards/rfc/short/rfc5280.md -- Section 4.2.1.3, the key that may sign a crl
 
 package pki
 
@@ -19,7 +20,10 @@ import (
 	"golang.org/x/crypto/ocsp"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/certpath"
 	"github.com/ze-software/ze/internal/core/ed448"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const maxNameLen = 255
@@ -234,6 +238,10 @@ func parseCACert(name string, tree *config.Tree) (*CACertEntry, error) {
 		if cErr != nil {
 			return nil, fmt.Errorf("pki: crl x509 parse: %w", cErr)
 		}
+		// RFC 5280 Section 4.2.1.3
+		if kErr := certpath.CheckCRLIssuer(cert); kErr != nil {
+			return nil, fmt.Errorf("pki: crl: %w", kErr)
+		}
 		// The list must be one this CA signed. A list from another CA cannot
 		// answer for the certificates this one issued, and storing it here would
 		// let a paste into the wrong ca block read as a working revocation
@@ -245,6 +253,18 @@ func parseCACert(name string, tree *config.Tree) (*CACertEntry, error) {
 		// consumer hands the list on as PEM, so re-encoding the parsed structure
 		// would not reproduce the bytes this CA signed (CACertEntry, types.go).
 		entry.RawCRLs = append(entry.RawCRLs, crlDER)
+	}
+
+	// A list is judged first, because its own refusal says more. Without this a
+	// CA with no list and no issued certificate loads, and every peer below it is
+	// then refused.
+	// RFC 5280 Section 4.2.1.3
+	if certpath.EmptyKeyUsage(cert) {
+		var fix textbuf.Buffer
+		return nil, opererr.New(
+			"the CA certificate has a key usage extension that sets no bit",
+			"its key may sign nothing, so every certificate below that CA would be refused (RFC 5280 Section 4.2.1.3)",
+			fix.Str("set pki ca ").Str(name).Str(" certificate <certificate reissued with keyCertSign>").String())
 	}
 
 	return entry, nil

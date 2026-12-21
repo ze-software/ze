@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/certpath/certpathtest"
 	"github.com/ze-software/ze/internal/test/ociregistry"
 )
 
@@ -69,6 +70,71 @@ func TestTrustAnchorReplacesSystemRoots(t *testing.T) {
 		if !strings.Contains(failure.Why(), "trusted authority") {
 			t.Errorf("%s: why = %q, want the untrusted certificate named", name, failure.Why())
 		}
+	}
+}
+
+// TestInvalidChainIsNotCalledUntrusted proves that a registry whose chain reaches the trust
+// anchor through a CA that may not sign certificates is refused for that CA, in one line,
+// and never as an untrusted certificate: the image store answers that one with the
+// statement that sets a trust anchor, which would not help here.
+func TestInvalidChainIsNotCalledUntrusted(t *testing.T) {
+	chain := certpathtest.NewChain(t, certpathtest.LoopbackHost, certpathtest.KeyUsageNoBit)
+	server := chain.Serve(t, 0)
+	c := newClient(t, Config{Registry: server.Address, Transport: TransportHTTPS, TrustAnchor: chain.Roots()})
+	_, err := c.Resolve(t.Context(), mustReference(t, server.Address+"/app:1"))
+	certpathtest.RequireRefusal(t, err)
+	text := requireFailure(t, err, FailureUnreachable).Error()
+	if strings.Contains(text, "trusted authority") {
+		t.Errorf("the refusal says the certificate is not trusted: %s", text)
+	}
+	if strings.Contains(text, "\n") {
+		t.Errorf("the refusal carries more than its problem line: %q", text)
+	}
+	if n := server.Requests(); n != 0 {
+		t.Errorf("the refused registry received %d requests", n)
+	}
+}
+
+// TestRefusedCertificateIsNotCalledUnreachable proves that a registry which answers with a
+// certificate Ze refuses is reported as that, and that the one refusal a trust anchor cures,
+// an unknown authority, is told from the others.
+func TestRefusedCertificateIsNotCalledUnreachable(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		host      string
+		usage     certpathtest.IntermediateKeyUsage
+		trusted   bool
+		untrusted bool
+		why       string
+	}{
+		{"a CA on the chain may not sign", certpathtest.LoopbackHost, certpathtest.KeyUsageNoBit, true, false, "is not valid"},
+		{"another host", "192.0.2.1", certpathtest.KeyUsageCertSign, true, false, "is not valid"},
+		{"another authority", certpathtest.LoopbackHost, certpathtest.KeyUsageCertSign, false, true, "does not chain to a trusted authority"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			chain := certpathtest.NewChain(t, tc.host, tc.usage)
+			server := chain.Serve(t, 0)
+			anchor := chain.Roots()
+			if !tc.trusted {
+				anchor = x509.NewCertPool()
+				anchor.AddCert(otherAuthority(t))
+			}
+			c := newClient(t, Config{Registry: server.Address, Transport: TransportHTTPS, TrustAnchor: anchor})
+			_, err := c.Resolve(t.Context(), mustReference(t, server.Address+"/app:1"))
+			failure := requireFailure(t, err, FailureUnreachable)
+			if want := "the certificate of " + server.Address + " was refused"; failure.Problem() != want {
+				t.Errorf("problem = %q, want %q", failure.Problem(), want)
+			}
+			if !strings.Contains(failure.Why(), tc.why) {
+				t.Errorf("why = %q, want it to say %q", failure.Why(), tc.why)
+			}
+			if !failure.CertificateRefused() {
+				t.Error("the failure does not say that a certificate was refused")
+			}
+			if failure.AuthorityUntrusted() != tc.untrusted {
+				t.Errorf("authority untrusted = %v, want %v", failure.AuthorityUntrusted(), tc.untrusted)
+			}
+		})
 	}
 }
 

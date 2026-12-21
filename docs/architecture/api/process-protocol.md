@@ -6117,7 +6117,10 @@ The plugin CLI keeps `go-plugin` as its fallback when no name is assigned.
 **The trust anchor is the issuer, not one certificate.** `TLSConfigWithRoot`
 builds the client config from `ZE_PLUGIN_CA_PEM` alone. It fails closed: an
 empty root and an unparsable root each return an error and no config, so no
-child holds a config it cannot verify a peer with. A certificate the engine
+child holds a config it cannot verify a peer with. The config also applies the
+[RFC 5280 path rules](../pki/pki-store.md#certification-path-rules) that
+`crypto/x509` leaves out. The engine's local CA checks each leaf it issues against
+the same rules, so a leaf it could issue is one the child accepts. A certificate the engine
 reissues still validates, because the anchor outlives it. The engine reissues on
 its next start, and also while it runs: the acceptor serves through
 `plugin.ServingLeaf`, which answers `tls.Config.GetCertificate` and mints a

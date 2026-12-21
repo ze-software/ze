@@ -1753,7 +1753,7 @@ is read for the hub address, name and secret only while no config is cached.
 |---------|-----------|
 | Token per client | Each client has its own secret; token bound to name at auth |
 | Token in config | Tree frame files are 0600 and directories 0700; token not logged |
-| TLS MITM | TLS 1.3 minimum. The client authenticates the hub before it sends its token, against the certificate authority its `ca` leaf names, the root its store holds, or the system CA pool. See "Hub certificate and client trust" below and "First start trust" above. Trust on first use believes the first answerer once, by the operator's explicit choice at `ze init`. `ze.managed.tls.insecure` turns verification off and is for development only. |
+| TLS MITM | TLS 1.3 minimum. The client authenticates the hub before it sends its token, against the certificate authority its `ca` leaf names, the root its store holds, or the system CA pool. It also refuses a chain that breaks one of the [path rules](pki/pki-store.md#certification-path-rules) of RFC 5280 Go leaves out, on first use too. See "Hub certificate and client trust" below and "First start trust" above. Trust on first use believes the first answerer once, by the operator's explicit choice at `ze init`. `ze.managed.tls.insecure` turns verification off and is for development only. |
 | Client impersonation | Per-client secret + name binding; one connection per name |
 | Config isolation | Client can only fetch its own config (name implicit from auth session) |
 | Multiple servers | Different secrets for different trust levels (local vs. remote) |
@@ -1866,8 +1866,12 @@ running client fails before authentication succeeds, it classifies the failure
 by step and x509/TLS error type, attaches the doctor code and fix to its
 reconnect warning, and reports the failure to its daemon owner so `ze doctor`
 (the runtime `hub-session` check) surfaces `doctor-hub-certificate-unverified`
-(unknown issuer, hostname mismatch, validity dates, or undefined `pki ca`),
-`doctor-hub-handshake-failed`, or `doctor-hub-auth-rejected`. On the hub, a
+(unknown issuer, hostname mismatch, validity dates, a chain that breaks a
+certification path rule, or undefined `pki ca`),
+`doctor-hub-handshake-failed`, or `doctor-hub-auth-rejected`. A
+[path rule](pki/pki-store.md#certification-path-rules) refusal keeps the fix the
+rule names, such as reissuing a CA certificate, in both the doctor row and the
+warning, because `ze init` cannot repair the hub's chain. On the hub, a
 connection that terminates with a certificate-rejection TLS alert is recorded
 under `doctor-managed-certificate-refused` per remote address alongside any
 devices last seen from that address; any other pre-identification handshake
@@ -1876,6 +1880,8 @@ their failure state as soon as a session authenticates.
 <!-- source: internal/component/plugin/server/managed_serve.go -- managedCertificate, managedLeafHosts -->
 <!-- source: internal/component/managed/tls.go -- clientTLSConfig, ClientTLSConfig -->
 <!-- source: internal/component/managed/session_failure.go -- classifySessionFailure, HubSessionFailure -->
+<!-- source: internal/component/managed/client.go -- logReconnectWarning -->
+<!-- test: internal/component/managed/session_failure_path_rules_test.go TestPathRuleRefusalGivesItsOwnFix -->
 <!-- source: internal/component/plugin/server/managed_doctor.go -- isCertRejectionAlert, recordCertRefused, recordUnidentified -->
 <!-- source: internal/component/pki/show.go -- handleShowPKILocalCAPEM -->
 <!-- source: internal/component/config/retired.go -- retiredKeywords, RetiredKeywordHint -->

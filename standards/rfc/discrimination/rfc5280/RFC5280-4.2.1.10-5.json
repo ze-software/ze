@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC5280-4.2.1.10-5",
+    "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc5280_path_constraints_test.go::TestRFC5280SubjectAddressStandsInForAMissingAlternativeName",
+    "unit-sha": "7ce59c9b124c80fc",
+    "claim-sha": "29da889f389db447",
+    "route": "mutant",
+    "producer": "internal/core/certpath/certpath.go::checkAddresses",
+    "producer-sha": "a7d6240285b3adfc",
+    "break": "line 287: \"!attribute.Type.Equal(oidEmailAddress)\" -\u003e \"len(cert.DNSNames) == 0 || !attribute.Type.Equal(oidEmailAddress)\""
+  },
+  {
+    "rid": "RFC5280-4.2.1.10-5",
+    "polarity": "negative",
+    "unit": "internal/component/ike/engine/rfc5280_path_constraints_test.go::TestRFC5280SubjectAddressStandsInForAMissingAlternativeName",
+    "unit-sha": "7ce59c9b124c80fc",
+    "claim-sha": "5fdd83b1df710279",
+    "route": "mutant",
+    "producer": "internal/core/certpath/certpath.go::checkAddress",
+    "producer-sha": "539917a8fdfc96cf",
+    "break": "line 326: \"len(rules.permitted) == 0\" -\u003e \"false\""
+  }
+]

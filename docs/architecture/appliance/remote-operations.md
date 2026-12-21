@@ -82,9 +82,29 @@ health-window rollback. The pushed-file boot monitor is a separate operation.
 **Error messages differentiate an unreachable device from a protocol error.** A
 `protocolError` type carries the second case, so a 401 does not report as
 "unreachable". The first version labelled every failure "unreachable", and an
-authentication failure read as a network problem.
+authentication failure read as a network problem. A refused device certificate is
+a third case: `certificateRefusal` prints why it was refused, with one fix for
+each cause:
 
-<!-- source: internal/appliance/cmd_push.go -- protocolError, isProtocolError, mapUpdaterError -->
+| Cause | Fix |
+|-------|-----|
+| A certificate on the chain breaks a certification path rule | The repair the rule names |
+| The certificate is not valid yet, by the clock of the build host | Set the clock of the build host |
+| The certificate expired | Install the device again from an image built after `ze appliance replace-cert <name>` |
+| The certificate names another address | Set `device.address` to an address the certificate names |
+| An authority `cert.pem` does not hold issued the certificate | Add that authority's CA certificate to `cert.pem` |
+
+An expired certificate cannot be replaced by a push, because the push needs it
+to verify first. The certificate is a file of the device's root filesystem, which
+an installer rewrites even when it keeps the persistent partition. `crypto/x509`
+gives one reason to an expired certificate and to one that is not valid yet, so
+Ze compares the start date with the clock. It checks the name before the
+authority, so a certificate from an unknown authority does name
+`device.address`, and changing that address would not help.
+
+<!-- source: internal/appliance/cmd_push.go -- protocolError, isProtocolError, mapUpdaterError, certificateRefusal -->
+<!-- source: internal/appliance/build_update.go -- writeGokUpdate -->
+<!-- test: internal/appliance/cmd_push_certificate_test.go TestPushSaysWhyTheCertificateWasRefused, TestUnknownAuthorityFixWorks, TestCertificateRefusalSeparatesItsCauses -->
 
 ## Related
 

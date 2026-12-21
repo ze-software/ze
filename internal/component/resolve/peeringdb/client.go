@@ -76,6 +76,10 @@ func NewPeeringDB(baseURL string) *PeeringDB {
 			host = parsed.Host
 		}
 		if host == "127.0.0.1" {
+			// A new configuration, never the cloned one with one field changed:
+			// the clone carries the certification path check of the default
+			// transport (certpath.EnforceDefaultTransport), which refuses every
+			// connection that has no verified chain.
 			transport.TLSClientConfig = &tls.Config{
 				InsecureSkipVerify: true, //nolint:gosec // localhost only, for testing with fake PeeringDB
 			}

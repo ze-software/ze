@@ -16,6 +16,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/certpath"
 )
 
 // EAP-TLS flags byte (RFC 5216 Section 3).
@@ -557,7 +559,12 @@ func newTLSMethod(config MethodConfig) (*tlsMethod, error) {
 		// non-nil return (serverHandshakeStateTLS13.readClientCertificate,
 		// crypto/tls/handshake_server_tls13.go).
 		VerifyConnection: func(cs tls.ConnectionState) error {
-			if err := checkChainRevocation(crls, cs.VerifiedChains, cs.Version, time.Now()); err != nil {
+			// RFC 5280 Sections 4.2.1.3, 4.2.1.10 and 6.1
+			chains, err := certpath.Conforming(cs.VerifiedChains)
+			if err != nil {
+				return fmt.Errorf("eap-tls: client certificate chain refused: %w", err)
+			}
+			if err := checkChainRevocation(crls, chains, cs.Version, time.Now()); err != nil {
 				return err
 			}
 			// RFC 5216 Section 5.3 / RFC 9190 Section 5.7: authorize the client

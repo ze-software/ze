@@ -141,7 +141,7 @@ The hub stores one full configuration for each client, under the name
 `client-<name>.conf`. Write it as you write any Ze configuration, and add the
 `client` block that tells the client where its hub is:
 
-```
+```ze
 bus {
     hub {
         server local {
@@ -155,10 +155,6 @@ bus {
             secret "edge-01-secret-of-at-least-32-chars";
         }
     }
-}
-
-bgp {
-    ...
 }
 ```
 
@@ -1017,7 +1013,8 @@ Start with `show doctor` on the hub, and `ze doctor` on the client.
 |--------------|-------|-----|
 | The first start stops and names a missing value | `ze init` did not get the hub address, the name or the token | Give it with `--server`, `--name` or `--token` |
 | The first start fails on the hub's certificate (`doctor-hub-certificate-unverified` once running) | The client has no root for this hub | Run `ze init --managed --force` with `--hub-ca` or `--hub-trust-first-use` |
-| `doctor-hub-certificate-unverified` on the client (unknown issuer, wrong host name, expired/not-yet-valid, or undefined `pki ca`) | The running client refused the hub's certificate or its configured `pki ca` is not defined | Follow the cause- and anchor-specific fix in the doctor row (update `pki ca <name>`, run `ze init --managed --force --hub-ca <file>`, renew `pki certificate <name>`, or configure `bus hub server <block> certificate` on the hub) |
+| The first start fails and names a CA certificate of the hub's chain | That certificate breaks a rule of RFC 5280, such as a CA that may not sign certificates | Follow the `fix:` line, which repairs the certificate. `ze init` does not help |
+| `doctor-hub-certificate-unverified` on the client (unknown issuer, wrong host name, expired/not-yet-valid, a certificate on the hub's chain that breaks a rule of RFC 5280, or undefined `pki ca`) | The running client refused the hub's certificate or its configured `pki ca` is not defined | Follow the fix in the doctor row, which depends on the cause and the trust anchor (reissue the certificate the row names, update `pki ca <name>`, run `ze init --managed --force --hub-ca <file>`, renew `pki certificate <name>`, or configure `bus hub server <block> certificate` on the hub) |
 | `doctor-hub-handshake-failed` on the client | The client reached the hub's TCP port, and the TLS handshake failed without a certificate verification error | Run `ze show doctor` on the hub (check for a saturated handshake cap or unbound listener), or correct `host` and `port` |
 | `doctor-hub-auth-rejected` on the client | TLS succeeded and the hub refused the device's name or secret | Run `ze show doctor` on the hub (`doctor-managed-client-rejected`), then correct the `client` entry on the hub or the device's secret |
 | `doctor-managed-certificate-refused` on the hub | A remote device rejected the hub's managed TLS certificate during handshake | Run `ze doctor` on the named device to see the verification cause, or have the hub present a certificate its devices verify (`bus hub server <block> certificate`); `show fleet devices` lists every disconnected device |
@@ -1109,7 +1106,7 @@ no `ca`. Use `ca` to put the hub's root in the configuration instead: paste
 what `ze show pki local-ca pem` prints into a `pki ca` block, and name that
 block.
 
-```
+```ze-guide-fleet-ca
 pki {
     ca fleet-hub-root {
         certificate "-----BEGIN CERTIFICATE-----

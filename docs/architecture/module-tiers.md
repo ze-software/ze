@@ -125,6 +125,8 @@ policy roots rather than maintaining another list.
 packages reserved for tests and development tooling.
 `internal/component/command/commandtest` builds validated test arguments
 and checks command payloads and declared answer shapes.
+`internal/core/certpath/certpathtest` serves certificate chains that `crypto/x509`
+accepts and Ze refuses, for the tests of a TLS client.
 `internal/le/interoplab/labtest` runs container labs;
 `internal/test/ext4fixture` prepares filesystem images on the host and attaches
 them in guest tests;

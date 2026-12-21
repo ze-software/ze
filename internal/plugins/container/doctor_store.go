@@ -291,8 +291,8 @@ var storeDiagnosticCodes = []diagnostic.CodeMeta{
 	},
 	{
 		Code:        codeRegistryUnreachable,
-		Title:       "A fetch could not reach the image registry",
-		Description: "A fetch failed before the registry answered: the name did not resolve, the connection failed, TLS was refused, the registry answered a server error, or no byte arrived for 60 seconds. Checked blobs stay for the next attempt. Run the fetch again. For a registry signed by a private authority, set the registry's trust-anchor to its pki ca entry.",
+		Title:       "A fetch got no usable answer from the image registry",
+		Description: "A fetch failed before the registry served the image: the name did not resolve, the connection failed, the server answered without TLS, Ze refused the server's certificate, the registry answered a server error, or no byte arrived for 60 seconds. Checked blobs stay for the next attempt. Run the fetch again. For a registry signed by a private authority, set the registry's trust-anchor to its pki ca entry.",
 		Examples:    []string{exampleFetchImage, "ze show diagnostic " + codeRegistryUnreachable},
 	},
 	{

@@ -260,9 +260,10 @@ var builtinCodes = append([]CodeMeta{
 		Title: "TLS certificate reference cannot serve",
 		Description: "A listener names a certificate in the PKI store that cannot serve TLS. " +
 			"The pki block defines no certificate with that name, or the entry has no private key, " +
-			"or its stored intermediate does not build a chain to a configured ca certificate. " +
+			"or its stored intermediate does not build a chain to a configured ca certificate, " +
+			"or a certificate on that chain breaks a certification path rule of RFC 5280. " +
 			"The listener does not start; ze never substitutes a self-signed certificate for a name the operator configured. " +
-			"Fix the name, add private-key to the pki entry, or correct the intermediate.",
+			"Fix the name, add private-key to the pki entry, correct the intermediate, or reissue the certificate the finding names.",
 		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-tls-reference", "show pki certificate | limit name <name>"},
 	},
 	{

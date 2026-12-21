@@ -1,9 +1,9 @@
 {
   "code": {
-    "internal/core/eap/client_chain.go::verify": "55efe4f2325e5b5b",
-    "internal/core/eap/eap_tls.go::newTLSMethod": "fe904fa8959af77f"
+    "internal/core/eap/client_chain.go::verify": "e2b9f9526305df35",
+    "internal/core/eap/eap_tls.go::newTLSMethod": "6e59345926ab2e3d"
   },
-  "note": "Re-judged 2026-11-27 independently against RFC 5216 Section 5.3 (rfc/full/rfc5216.txt). eap_tls.go::newTLSMethod changed only to validate AllowedIdentities and invoke m.authorizeClient inside both VerifyConnection callbacks; client_chain.go::verify is unchanged. Neither boundary performs AIA caIssuers retrieval over the network; Ze still implements only the Section 5.3 pre-configured intermediate fallback. Gap annotation remains accurate; retain unimplemented.",
+  "note": "Re-judged 2026-12-21 (independent judge) against RFC 5216 Section 5.3 in standards/rfc/full/rfc5216.txt: the server 'SHOULD support validating the peer certificate using RFC 3280 [RFC3280] compliant path validation, including the ability to retrieve intermediate certificates that may be necessary to validate the peer certificate.' Ze retrieves none. internal/core/eap/client_chain.go::verify builds the path from the configured intermediates and the ones the client sent, and nothing else; internal/core/eap/eap_tls.go::newTLSMethod installs it when intermediates are configured and leaves the chain to crypto/tls otherwise. No Go file under internal, cmd or pkg reads an Authority Information Access caIssuers address, and the IKE hash-and-URL fetch does not feed the EAP chain. What changed under this verdict is that both callbacks now pass the verified chains through certpath.Conforming, which drops chains that break an RFC 5280 path rule. It fetches nothing and builds no path, so it neither meets nor worsens this row. The section's fallback for a server unable to retrieve (pre-configuration, or the peer's handshake) is what Ze does. No test carries this id, and the intermediate-pool tests say they prove no retrieval. The gap annotation is accurate.",
   "requirement_sha": "e6898f11ea820b2c",
   "verdict": "unimplemented"
 }

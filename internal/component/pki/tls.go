@@ -1,6 +1,8 @@
 // Design: docs/architecture/pki/tls-listeners.md -- server TLS material from the PKI store
 // Related: show.go -- certBundlePEM produces the same leaf+intermediate shape for display
-// Related: store.go -- Validate applies the same chain verification at commit time
+// Related: store.go -- Validate runs verifyEntryChain at commit time
+// Related: ../../core/certpath/certpath.go -- the RFC 5280 path rules verifyEntryChain adds to Verify
+// RFC: standards/rfc/short/rfc5280.md -- Sections 4.2.1.3, 4.2.1.10 and 6.1
 
 package pki
 
@@ -12,7 +14,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/certpath"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -144,10 +148,15 @@ const (
 // reference. Code is one of the registered doctor-tls-* codes; Severity is
 // severityError or severityWarning. Shaped like dnsserver.CertProblem so a consumer maps
 // both sources into its diagnostics the same way.
+//
+// Fix is the one step that repairs the certificate, set only when this package
+// knows it. A consumer MUST then give it in place of a fix of its own, which can
+// say no more than to define the certificate again.
 type CertProblem struct {
 	Code     string
 	Severity string
 	Message  string
+	Fix      string
 }
 
 // CheckCertReference validates that a configured certificate name can actually
@@ -213,22 +222,33 @@ func CheckCertReference(cfg *PKIConfig, name string, now time.Time) []CertProble
 	}
 
 	if err := verifyEntryChain(cfg, entry, now); err != nil {
-		var tb textbuf.Buffer
-		problems = append(problems, CertProblem{
-			Code:     diagnostic.CodeDoctorTLSReference,
-			Severity: severityError,
-			Message: tb.Str("certificate ").Str(name).
-				Str(" does not build a chain to a configured ca certificate: ").Err(err).
-				Str(" (check the intermediate matches the leaf's issuer)").String(),
-		})
+		problems = append(problems, chainProblem(name, err))
 	}
 
 	return problems
 }
 
-// verifyEntryChain runs the same verification pki.Validate applies at commit
-// time (store.go), so doctor and commit agree on what a serveable chain is. A
-// leaf issued directly by a stored root and carrying no intermediate verifies
+// chainProblem reports what verifyEntryChain refused. A path rule judges a chain
+// that was built, and its refusal is an operator error with a fix of its own. Any
+// other error says that no chain was built.
+func chainProblem(name string, err error) CertProblem {
+	problem := CertProblem{Code: diagnostic.CodeDoctorTLSReference, Severity: severityError}
+	var tb textbuf.Buffer
+	tb.Str("certificate ").Str(name)
+	if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+		problem.Message = tb.Str(" cannot be used: ").Str(refusal.Problem()).Str(": ").Str(refusal.Why()).String()
+		problem.Fix = refusal.Fix()
+		return problem
+	}
+	problem.Message = tb.Str(" does not build a chain to a configured ca certificate").
+		Str(" (check the intermediate matches the leaf's issuer): ").Err(err).String()
+	return problem
+}
+
+// verifyEntryChain is the one judge of a stored certificate's chain. Commit
+// (Validate, store.go), doctor (CheckCertReference) and show (certDetailMap,
+// show.go) all call it, so they agree on what a serveable chain is. A leaf
+// issued directly by a stored root and carrying no intermediate verifies
 // cleanly, which is why AC-11 raises no diagnostic.
 func verifyEntryChain(cfg *PKIConfig, entry *CertificateEntry, now time.Time) error {
 	caPool := x509.NewCertPool()
@@ -241,11 +261,16 @@ func verifyEntryChain(cfg *PKIConfig, entry *CertificateEntry, now time.Time) er
 	for _, inter := range entry.Intermediates {
 		intermediatePool.AddCert(inter)
 	}
-	_, err := entry.Certificate.Verify(x509.VerifyOptions{
+	chains, err := entry.Certificate.Verify(x509.VerifyOptions{
 		Roots:         caPool,
 		Intermediates: intermediatePool,
 		CurrentTime:   now,
 		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
 	})
+	if err != nil {
+		return err
+	}
+	// RFC 5280 Sections 4.2.1.3, 4.2.1.10 and 6.1
+	_, err = certpath.Conforming(chains)
 	return err
 }

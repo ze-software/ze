@@ -1,6 +1,7 @@
 // Design: docs/architecture/ike/ipsec-11-interop-eap.md -- EAP-TLS configured intermediate certificates
 // Detail: eap_tls.go -- the authenticator's tls.Config; revocation.go -- the chain check that follows
 // RFC: standards/rfc/short/rfc5216.md -- Section 5.3
+// RFC: standards/rfc/short/rfc5280.md -- Sections 4.2.1.3, 4.2.1.10 and 6.1
 
 package eap
 
@@ -10,6 +11,20 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/certpath"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
+)
+
+const (
+	// whyIntermediateIssues is why each refusal of a configured intermediate
+	// certificate matters.
+	whyIntermediateIssues = "an intermediate certificate completes the path of a client only when it is a CA certificate that may issue one"
+	// fixIntermediateName corrects a list that names the wrong certificate.
+	fixIntermediateName = "name the pki ca entry of the CA that issued the client certificate in intermediate-certificate"
+	// fixIntermediateMaterial corrects an entry that does not hold one certificate.
+	fixIntermediateMaterial = "set one CA certificate, as its CA published it, in the pki ca entry that intermediate-certificate names"
 )
 
 // clientChainVerifier path-validates the client chain on the authenticator
@@ -35,7 +50,8 @@ type clientChainVerifier struct {
 // A certificate that cannot sign another has no place on a path, and accepting
 // one would read as a working configuration while completing nothing. The
 // commit-time check refuses the same config (ValidateIntermediateRefs,
-// ipsec/validate.go); this is the second check of the pair.
+// ipsec/validate.go); this is the second check of the pair. The EAP core is not
+// given the name of the pki ca entry, so its refusals name the certificate.
 func parseIntermediateCAs(intermediatePEM []byte) ([]*x509.Certificate, error) {
 	var certs []*x509.Certificate
 	rest := intermediatePEM
@@ -46,24 +62,41 @@ func parseIntermediateCAs(intermediatePEM []byte) ([]*x509.Certificate, error) {
 			break
 		}
 		if block.Type != "CERTIFICATE" {
-			return nil, fmt.Errorf("eap-tls: intermediate certificate list holds a %s PEM block, not a CERTIFICATE", block.Type)
+			var problem textbuf.Buffer
+			return nil, opererr.New(
+				problem.Str("eap-tls: the intermediate certificate list holds a PEM block of type ").Quoted(block.Type).Str(", not a CERTIFICATE").String(),
+				whyIntermediateIssues, fixIntermediateMaterial)
 		}
 		cert, err := x509.ParseCertificate(block.Bytes)
 		if err != nil {
-			return nil, fmt.Errorf("eap-tls: parse intermediate certificate: %w", err)
+			return nil, opererr.Wrap(err, "eap-tls: a configured intermediate certificate cannot be read", whyIntermediateIssues, fixIntermediateMaterial)
 		}
 		if !cert.BasicConstraintsValid {
-			return nil, fmt.Errorf("eap-tls: intermediate certificate %q is not a CA certificate (no basic constraints)", cert.Subject.String())
+			return nil, intermediateError(cert, " is not a CA certificate (no basic constraints)", fixIntermediateName)
 		}
 		if !cert.IsCA {
-			return nil, fmt.Errorf("eap-tls: intermediate certificate %q is not a CA certificate (basic constraints cA is false)", cert.Subject.String())
+			return nil, intermediateError(cert, " is not a CA certificate (basic constraints cA is false)", fixIntermediateName)
+		}
+		// RFC 5280 Section 4.2.1.3
+		if certpath.EmptyKeyUsage(cert) {
+			return nil, intermediateError(cert, " may not issue a certificate (its key usage extension sets no bit)",
+				"reissue that CA certificate with keyCertSign in its key usage, and set it in the pki ca entry that intermediate-certificate names")
 		}
 		certs = append(certs, cert)
 	}
 	if len(certs) == 0 && len(intermediatePEM) > 0 {
-		return nil, errors.New("eap-tls: the intermediate certificate list holds no PEM CERTIFICATE block")
+		return nil, opererr.New("eap-tls: the intermediate certificate list holds no PEM CERTIFICATE block", whyIntermediateIssues, fixIntermediateMaterial)
 	}
 	return certs, nil
+}
+
+// intermediateError refuses a configured intermediate certificate, named by its
+// subject and serial number. fault reads on from that name.
+func intermediateError(cert *x509.Certificate, fault, fix string) error {
+	var problem textbuf.Buffer
+	problem.Str("eap-tls: intermediate certificate ").Quoted(cert.Subject.String()).
+		Str(" (serial ").Str(cert.SerialNumber.String()).Byte(')').Str(fault)
+	return opererr.New(problem.String(), whyIntermediateIssues, fix)
 }
 
 // verify path-validates the client chain and answers every path it built, for
@@ -101,6 +134,11 @@ func (v *clientChainVerifier) verify(peerCerts []*x509.Certificate, now time.Tim
 	if err != nil {
 		return nil, fmt.Errorf("eap-tls: client certificate %q has no path to the ca-certificate through the intermediates it sent or the configured intermediate-certificate list: %w",
 			peerCerts[0].Subject.String(), err)
+	}
+	// RFC 5280 Sections 4.2.1.3, 4.2.1.10 and 6.1
+	chains, err = certpath.Conforming(chains)
+	if err != nil {
+		return nil, fmt.Errorf("eap-tls: client certificate chain refused: %w", err)
 	}
 	return chains, nil
 }

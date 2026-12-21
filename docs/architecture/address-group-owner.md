@@ -21,7 +21,7 @@ consumers keep enforcing the last good stored copy while the owner is stopped.
 <!-- source: internal/plugins/addressgroup/rir_fetch.go -- fetchRIRSource, fetchRIRHTTP, fetchRIRLocal, readRootRegularFile -->
 <!-- source: internal/plugins/addressgroup/rir_store.go -- rirStore, loadAll, reconcileRegistry, gcRegistryChunks, storeFile, gcUnusedAll, allReady, mergeCountries, showRows, findings, syncIssues -->
 <!-- source: internal/plugins/addressgroup/owner.go -- owner, run, refreshRIRRegistry, rebuildCountryGroup, refreshCountryGroupNow -->
-<!-- source: internal/plugins/addressgroup/fetch.go -- fetchURL -->
+<!-- source: internal/plugins/addressgroup/fetch.go -- fetchURL, listServerTLS -->
 <!-- source: internal/plugins/addressgroup/parse_list.go -- parseAddressList -->
 <!-- source: internal/plugins/addressgroup/dns_cache.go -- dnsStore -->
 <!-- source: internal/plugins/addressgroup/dns_schedule.go -- dnsSchedule -->
@@ -115,7 +115,10 @@ a DNS outage never empties a live firewall rule.
   environment proxies, unexpected `Content-Encoding`, and bodies reaching the
   64 MiB decompressed cap). Uses a custom `DialContext` that dials IP literals
   directly and resolves non-IP hostnames exclusively through the hub's
-  `resolve:dns` RPC while preserving HTTP `Host` and TLS `ServerName`. Sends
+  `resolve:dns` RPC while preserving HTTP `Host` and TLS `ServerName`. An HTTPS
+  server is verified against the system roots and the RFC 5280 path rules
+  (`listServerTLS`, `docs/architecture/pki/pki-store.md`, "Certification path
+  rules"). Sends
   stored `ETag` in `If-None-Match` and stored `Last-Modified` in
   `If-Modified-Since` (RFC 9110 §13.1.2, RFC 9111 §4.3.1, §4.3.4); a mismatched
   304 preserves the stored copy, records `revalidate-mismatch`, and runs one

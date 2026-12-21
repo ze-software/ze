@@ -394,7 +394,7 @@ func TestChildFailureLeadsWithTheSetupStep(t *testing.T) {
 func TestChildFailureNamesTheFailedTestsNotTheNamespace(t *testing.T) {
 	out := []byte("=== RUN   TestPathMTU\n" +
 		"=== RUN   TestPathMTU/push/local-link\n" +
-		"    rfc3209_mplsmtu_integration_linux_test.go:164: \n" +
+		"    mplsmtu_integration_linux_test.go:164: \n" +
 		"        \tError:      \t\"0\" is not greater than \"1\"\n" +
 		"=== RUN   TestPathMTU/transit/local-link\n" +
 		"--- FAIL: TestPathMTU (7.26s)\n" +

@@ -130,7 +130,7 @@ func newOwner(state stateIO, notices noticeSink, resolve resolveFunc, barrier ba
 		state:      state,
 		notices:    notices,
 		resolve:    resolve,
-		fetcher:    newURLFetcher(resolve, nil),
+		fetcher:    newURLFetcher(resolve, listServerTLS()),
 		barrier:    barrier,
 		issues:     issues,
 		clock:      time.Now,

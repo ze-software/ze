@@ -285,11 +285,13 @@ func daemonClientReport(target *FleetTarget) clientReport {
 			chainState: ChainStateUninitialized, lastResync: LastResyncNone,
 		}
 	}
-	return reportOf(target.ClientState())
+	state := target.ClientState()
+	return reportOf(&state)
 }
 
-// reportOf words one state of a hub client.
-func reportOf(state ClientState) clientReport {
+// reportOf words one state of a hub client. state is the caller's own copy: it
+// is read here and not kept.
+func reportOf(state *ClientState) clientReport {
 	chainState := state.Chain.ChainState
 	if chainState == "" {
 		chainState = ChainStateUninitialized
@@ -782,7 +784,8 @@ func enableOnDaemonWithAudit(read, store storage.Storage, write keyWrite, target
 	if err != nil {
 		return fleetChange{}, clientStartRefusal(err)
 	}
-	report := reportOf(target.ClientState())
+	state := target.ClientState()
+	report := reportOf(&state)
 	joined := fleetChange{Managed: true, Client: report.client, Connection: report.connection, Note: noteJoinedRunning}
 	if started {
 		joined.Note = noteJoinedStarted

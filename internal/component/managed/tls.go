@@ -12,6 +12,7 @@ import (
 	"fmt"
 
 	"github.com/ze-software/ze/internal/component/pki"
+	"github.com/ze-software/ze/internal/core/certpath"
 	"github.com/ze-software/ze/internal/core/selfcert"
 )
 
@@ -41,6 +42,9 @@ var errCANotConfigured = errors.New("managed client: pki ca is not configured")
 //  4. The system CA pool, with the server name taken from the hub address.
 //     This is the default, and it fails closed. An unverifiable certificate
 //     ends the handshake before the token is written.
+//
+// Every way but the third also applies the RFC 5280 path rules crypto/x509
+// leaves out (certpath.Enforce). The third verifies no chain to apply them to.
 func clientTLSConfig(cfg *ClientConfig) (*tls.Config, error) {
 	if cfg.CA != "" {
 		entry := pki.GetCA(cfg.CA)
@@ -49,23 +53,23 @@ func clientTLSConfig(cfg *ClientConfig) (*tls.Config, error) {
 		}
 		pool := x509.NewCertPool()
 		pool.AddCert(entry.Certificate)
-		return &tls.Config{
+		return certpath.Enforce(&tls.Config{
 			ServerName:       serverNameFromAddr(cfg.Server),
 			RootCAs:          pool,
 			MinVersion:       tls.VersionTLS13,
 			CurvePreferences: selfcert.DefaultCurvePreferences(),
-		}, nil
+		}), nil
 	}
 
 	if cfg.HubRoot != nil {
 		pool := x509.NewCertPool()
 		pool.AddCert(cfg.HubRoot)
-		return &tls.Config{
+		return certpath.Enforce(&tls.Config{
 			ServerName:       serverNameFromAddr(cfg.Server),
 			RootCAs:          pool,
 			MinVersion:       tls.VersionTLS13,
 			CurvePreferences: selfcert.DefaultCurvePreferences(),
-		}, nil
+		}), nil
 	}
 
 	if cfg.TLSInsecure {
@@ -78,11 +82,11 @@ func clientTLSConfig(cfg *ClientConfig) (*tls.Config, error) {
 		}, nil
 	}
 
-	return &tls.Config{
+	return certpath.Enforce(&tls.Config{
 		ServerName:       serverNameFromAddr(cfg.Server),
 		MinVersion:       tls.VersionTLS13,
 		CurvePreferences: selfcert.DefaultCurvePreferences(),
-	}, nil
+	}), nil
 }
 
 // ClientTLSConfig answers the same rules for a caller outside this package.
@@ -158,11 +162,16 @@ func presentedAuthority(chain []*x509.Certificate, serverName string) (*x509.Cer
 	for _, cert := range chain[1 : len(chain)-1] {
 		intermediates.AddCert(cert)
 	}
-	if _, err := chain[0].Verify(x509.VerifyOptions{
+	verified, err := chain[0].Verify(x509.VerifyOptions{
 		Roots:         roots,
 		Intermediates: intermediates,
 		DNSName:       serverName,
-	}); err != nil {
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrHubPresentedNoAuthority, err)
+	}
+	// RFC 5280 Sections 4.2.1.3, 4.2.1.10 and 6.1
+	if _, err := certpath.Conforming(verified); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrHubPresentedNoAuthority, err)
 	}
 	return authority, nil

@@ -120,13 +120,15 @@ func checkHubSession(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	if target == nil {
 		return nil
 	}
-	return diagnoseHubSessionState(target.ClientState(), time.Now())
+	state := target.ClientState()
+	return diagnoseHubSessionState(&state, time.Now())
 }
 
 // diagnoseHubSessionState answers one warning row when state describes a
 // running, unconnected hub client whose last attempt failed at a reportable
-// step (anchor, handshake or authentication).
-func diagnoseHubSessionState(state ClientState, now time.Time) []diagnostic.Diagnostic {
+// step (anchor, handshake or authentication). state is the caller's own copy: it
+// is read here and not kept.
+func diagnoseHubSessionState(state *ClientState, now time.Time) []diagnostic.Diagnostic {
 	if !state.Running {
 		return nil
 	}
@@ -612,14 +614,16 @@ func checkManagedChainDrift(_ diagnostic.DoctorCheckContext) []diagnostic.Diagno
 	if target == nil {
 		return nil
 	}
-	return diagnoseManagedChainDrift(target.ClientState())
+	state := target.ClientState()
+	return diagnoseManagedChainDrift(&state)
 }
 
 // diagnoseManagedChainDrift returns runtime warning diagnostics when a running
 // managed client has an active chain mismatch/failed resync or a runtime
 // chain-state write failure. On-disk read/decode errors are reported by the
-// post-config managed-chain check and are not duplicated here.
-func diagnoseManagedChainDrift(state ClientState) []diagnostic.Diagnostic {
+// post-config managed-chain check and are not duplicated here. state is the
+// caller's own copy: it is read here and not kept.
+func diagnoseManagedChainDrift(state *ClientState) []diagnostic.Diagnostic {
 	if !state.Running {
 		return nil
 	}

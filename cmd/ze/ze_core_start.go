@@ -591,7 +591,15 @@ func firstStartRefused(refusal error) int {
 // certificate the client could not verify is fixed at ze init, where the
 // client is told how to authenticate its hub; any other failure is a hub the
 // client could not reach or that refused it.
+//
+// A cause that is an operator error already names its own fix, and that fix
+// ends the refusal. A hub whose chain breaks a certification path rule is one:
+// ze init cannot repair a certificate of the hub.
 func fetchRefusal(boot managedBootstrap, cause error) error {
+	if refusal, ok := errors.AsType[*opererr.Error](cause); ok {
+		return opererr.Wrap(refusal.Unwrap(), "fetch config from hub "+boot.server+" as "+boot.name+" failed: "+refusal.Problem(),
+			refusal.Why(), refusal.Fix())
+	}
 	if _, unverified := errors.AsType[*tls.CertificateVerificationError](cause); unverified {
 		return opererr.Wrap(cause, "fetch config from hub "+boot.server+": the hub's certificate could not be verified",
 			"the client sends its secret only to a hub it has authenticated",

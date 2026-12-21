@@ -520,23 +520,11 @@ func certDetailMap(name, typ string, cert *x509.Certificate, hasKey bool, now ti
 	chainValid := true
 	chainError := ""
 	if typ == "device" {
-		caPool := x509.NewCertPool()
-		for _, ca := range s.caCerts {
-			caPool.AddCert(ca.Certificate)
-		}
-		intermediatePool := x509.NewCertPool()
+		judged := &CertificateEntry{Certificate: cert}
 		if entry, ok := s.certificates[name]; ok {
-			for _, inter := range entry.Intermediates {
-				intermediatePool.AddCert(inter)
-			}
+			judged.Intermediates = entry.Intermediates
 		}
-		_, err := cert.Verify(x509.VerifyOptions{
-			Roots:         caPool,
-			Intermediates: intermediatePool,
-			CurrentTime:   now,
-			KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
-		})
-		if err != nil {
+		if err := verifyEntryChain(&PKIConfig{CACerts: s.caCerts}, judged, now); err != nil {
 			chainValid = false
 			chainError = err.Error()
 		}

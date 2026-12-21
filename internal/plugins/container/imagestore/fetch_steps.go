@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -532,7 +531,10 @@ func registryFailed(reference registry.Reference, err error) error {
 	switch failure.Failure() {
 	case registry.FailureUnreachable:
 		code, why, fix = container.CodeRegistryUnreachable, "registry "+host+" could not be reached, and the blobs checked so far stay for the next attempt", container.FixFetch(text)
-		if strings.Contains(failure.Error(), "does not chain to a trusted authority") {
+		if failure.CertificateRefused() {
+			why = "a server the fetch asked presented a certificate that was refused, and the blobs checked so far stay for the next attempt"
+		}
+		if failure.AuthorityUntrusted() {
 			fix = setRegistryStatement(host, leafTrustAnchor+" CA")
 		}
 	case registry.FailureAuthRefused:

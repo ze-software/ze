@@ -399,8 +399,11 @@ source of TLS material per endpoint.
 `CheckCertReference` validates a configured name against a config parsed
 offline, so `ze doctor` reports a broken reference before the config is
 committed. It emits `doctor-tls-reference` for a name the pki block does not
-define and `doctor-tls-expired` for an expired certificate, and it warns 30 days
-ahead of `NotAfter`. That window and the expired code match the file-based DoT
+define, for an entry with no private key and for a chain that cannot serve, and
+`doctor-tls-expired` for an expired certificate, and it warns 30 days ahead of
+`NotAfter`. A chain that was not built and a chain that a path rule refused
+([pki-store.md](pki-store.md), "Certification path rules") are two messages. The
+second gives the fault that rule found, and its fix in `CertProblem.Fix`. That window and the expired code match the file-based DoT
 and DoH check, because the operator fix is the same whatever the source of the
 certificate. Candidate validation and reload preflight likewise resolve named
 certificate material from the explicit parsed candidate `PKIConfig` via
@@ -411,7 +414,9 @@ store).
 Each consumer registers its own check, and each prefixes its messages with the
 leaf it read, so `ze doctor` names the listener the operator must fix. The web
 and looking-glass findings of `doctor-tls-reference` also say what ze does with
-the name, which is to start without that listener, and carry the fix.
+the name, which is to start without that listener, and carry the fix. When
+`CertProblem.Fix` is set, every consumer gives that one and not its own, because
+the certificate is defined and defining it again repairs nothing.
 
 The looking glass has a second check, `lg-listener-protocol`, registered in
 `DoctorPhaseParsedConfig` ahead of strict `ReadConfig` so auth-mode and
@@ -432,7 +437,7 @@ certificate fault is reported twice.
 | `config-lg-invalid` | error | an invalid or missing looking-glass `auth-mode` / companion `secret`, or credential exposure on a non-loopback listener in `auth-mode secret` or `user` (explicit `tls false`, or `tls` left unset with no named certificate and no store). At start an exposed address stays down under this code while safe siblings serve; validate, commit, and reload refuse it |
 | `doctor-lg-listen-unreadable` | error | `ze.looking-glass.listen` does not parse: ze starts without the looking glass, and a reload is refused |
 
-<!-- source: internal/component/pki/tls.go -- ServerTLSMaterialFrom, CheckCertReference -->
+<!-- source: internal/component/pki/tls.go -- ServerTLSMaterialFrom, CheckCertReference, CertProblem, chainProblem -->
 <!-- source: internal/component/config/lg_transport.go -- PlanLGEndpoints, LGTargetCapability -->
 <!-- source: internal/component/web/doctor.go -- the web certificate reference check -->
 <!-- source: internal/component/lg/doctor.go -- checkLGTLSCertificate, resolveCandidateLGCertificate, validateLGAuthConfig -->
