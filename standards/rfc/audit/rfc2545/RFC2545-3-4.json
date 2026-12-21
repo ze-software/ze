@@ -1,8 +1,8 @@
 {
-  "note": "Independent re-judgment against RFC 2545 Section 3 ('In all other cases a BGP speaker shall advertise to its peer in the Network Address field only the global IPv6 address of the next hop (the value of the Length of Network Address of Next Hop field shall be set to 16).'). Audited test/encode/new-v6.ci: only the unrelated RFC2545-3-2 negative comment lines were removed; the RFC2545-3-4 positive tag, config (no link-local), and exact wire hex assertions (length octet 0x10 followed by global-only 2a02:b80:0:2::1) are untouched. peer_initial_sync_test.go changed only outside TestDefaultOriginateOmitsLinkLocalWhenPeerOffLink, and all other tagged positive and negative units (including same-link 0x20 negative controls in rfc2545_joint_subnet_test.go, rfc2545_forward_owned_policy_test.go, rfc2545_ordinary_joint_subnet_test.go, conf-llnh-update.ci, and rfc2545-joint-subnet.ci) are unchanged. Q1-Q4 satisfied; polarity pairs intact. Source-level judgment only.",
+  "note": "Re-judged 2026-12-21 against RFC 2545 Section 3 ('In all other cases a BGP speaker shall advertise to its peer in the Network Address field only the global IPv6 address of the next hop (the value of the Length of Network Address of Next Hop field shall be set to 16).'). The only changed tagged unit since 4eb3ba7683 is test/plugin/rfc2545-joint-subnet.ci, which gained needs-linux daemon=root and a comment saying its fixture creates named namespaces; its off-link scenarios still require exactly 800E1C 0002 01 10 global NLRI for both prefixes, reject the link-local FE80..09 anywhere and reject any withdrawal, and its common-link control still requires the 800E2C pair (the negative: an implementation that always trims fails it). peer_initial_sync_test.go changed outside TestDefaultOriginateOmitsLinkLocalWhenPeerOffLink. Re-read the producer: applyEgressNextHopScope trims a pair to its global octets unless the destination is on-link and holds the common subnet with the global, on every rail that calls it (forward, rs, inject, stale re-advertise, and the relay/replay rail through forwardUpdateCore). Unchanged units re-read: TestSendAnnounceOmitsLinkLocalWhenPeerOffLink asserts the 16-octet global-only MP_REACH and the absence of the pair; test/encode/new-v6.ci pins 800E26 0002 01 10 2a02:b80:0:2::1 byte for byte. Q1-Q4 hold; polarity pairs intact. Source-level judgment only.",
   "requirement_sha": "f1313c30d8980ada",
   "tests": {
-    "internal/component/bgp/reactor/peer_initial_sync_test.go::TestDefaultOriginateOmitsLinkLocalWhenPeerOffLink": "ea966303694dd8ae",
+    "internal/component/bgp/reactor/peer_initial_sync_test.go::TestDefaultOriginateOmitsLinkLocalWhenPeerOffLink": "ce06ce5aa8a36c50",
     "internal/component/bgp/reactor/rfc2545_forward_owned_policy_test.go::TestRFC2545ForwardPolicyOwnGlobalJointSubnet": "39ff3221ff3d3236",
     "internal/component/bgp/reactor/rfc2545_joint_subnet_test.go::TestRFC2545JointSubnetWriter": "437a75752d0c8b9b",
     "internal/component/bgp/reactor/rfc2545_joint_subnet_test.go::TestRFC2545JointSubnetWriter#2": "437a75752d0c8b9b",
@@ -11,8 +11,8 @@
     "internal/component/bgp/reactor/rfc2545_peer_send_test.go::TestSendAnnounceOmitsLinkLocalWhenPeerOffLink": "fb2943a5b9cfe752",
     "test/encode/new-v6.ci": "a3a30437127669e2",
     "test/exabgp-compat/encoding/conf-llnh-update.ci": "7f4eea9ed22f6382",
-    "test/plugin/rfc2545-joint-subnet.ci": "94210d3d86e44b23",
-    "test/plugin/rfc2545-joint-subnet.ci#2": "94210d3d86e44b23"
+    "test/plugin/rfc2545-joint-subnet.ci": "ac9be160b98ccace",
+    "test/plugin/rfc2545-joint-subnet.ci#2": "ac9be160b98ccace"
   },
   "units": {
     "internal/component/bgp/reactor/peer_initial_sync_test.go::TestDefaultOriginateOmitsLinkLocalWhenPeerOffLink": "a4ba2dccaa169154",
@@ -24,8 +24,8 @@
     "internal/component/bgp/reactor/rfc2545_peer_send_test.go::TestSendAnnounceOmitsLinkLocalWhenPeerOffLink": "0695e1af83bc47f2",
     "test/encode/new-v6.ci": "a3a30437127669e2",
     "test/exabgp-compat/encoding/conf-llnh-update.ci": "7f4eea9ed22f6382",
-    "test/plugin/rfc2545-joint-subnet.ci": "94210d3d86e44b23",
-    "test/plugin/rfc2545-joint-subnet.ci#2": "94210d3d86e44b23"
+    "test/plugin/rfc2545-joint-subnet.ci": "ac9be160b98ccace",
+    "test/plugin/rfc2545-joint-subnet.ci#2": "ac9be160b98ccace"
   },
   "verdict": "enforced"
 }

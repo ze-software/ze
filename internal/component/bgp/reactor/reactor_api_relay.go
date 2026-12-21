@@ -295,7 +295,7 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 		// The routes this one reconstruction MAY coalesce: every leading route
 		// that shares the source, family, attribute block, next hop and NLRI
 		// framing, which is exactly the set the source could have sent in one
-		// UPDATE. buildRelayUpdate consumes as many of them as the message
+		// UPDATE. buildRelayUpdateWithScratch consumes as many of them as the message
 		// ceiling allows and reports how many, so a run longer than one message
 		// simply becomes the next iteration's run.
 		run := relayRunLen(routes[i:])
@@ -396,7 +396,7 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 		}
 		if buildErr != nil {
 			// The whole run is dropped, not just its first route. Every reason
-			// buildRelayUpdate refuses is read off the fields the run shares --
+			// buildRelayUpdateWithScratch refuses is read off the fields the run shares --
 			// the family, the attribute block, the next hop, the framing -- so
 			// the routes behind this one would each fail the same way. The one
 			// size-derived refusal cannot fire for a run, because the fill loop
@@ -521,21 +521,6 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 	return nil
 }
 
-// buildRelayUpdate reconstructs the received-shape update that forwardUpdateCore
-// consumes from a route stored as raw wire bytes, and registers it in the recent
-// UPDATE cache so its backing buffers have the SAME single owner a genuinely
-// received UPDATE has.
-//
-// Returns the update and the cache id holding one build-time retain. The caller
-// MUST Release that id after forwardUpdateCore returns, whatever the outcome.
-//
-// Buffer ownership is the reason this goes through the cache rather than owning a
-// buffer directly: forwardUpdateCore hands the reconstructed wire to per-peer
-// worker goroutines that write asynchronously, and may adopt further pool handles
-// onto the entry for per-destination variants (adoptFwdHandle). recent_cache's
-// evictLocked is the one place that returns all of them, exactly once. Inventing
-// a second refcount here would duplicate that contract and risk returning a
-// buffer still aliased by an in-flight write.
 // relayRunLen reports how many leading routes share everything a single UPDATE
 // must state once: the source, the family, the attribute block, the next hop and
 // the NLRI framing. Those are precisely the fields writeRelayPayload emits
@@ -708,6 +693,21 @@ func (a *reactorAPIAdapter) buildRelayUpdate(routes []rpc.StoredRoute, src *rela
 	return update, id, consumed, err
 }
 
+// buildRelayUpdateWithScratch reconstructs the received-shape update that forwardUpdateCore
+// consumes from a route stored as raw wire bytes, and registers it in the recent
+// UPDATE cache so its backing buffers have the SAME single owner a genuinely
+// received UPDATE has.
+//
+// Returns the update and the cache id holding one build-time retain. The caller
+// MUST Release that id after forwardUpdateCore returns, whatever the outcome.
+//
+// Buffer ownership is the reason this goes through the cache rather than owning a
+// buffer directly: forwardUpdateCore hands the reconstructed wire to per-peer
+// worker goroutines that write asynchronously, and may adopt further pool handles
+// onto the entry for per-destination variants (adoptFwdHandle). recent_cache's
+// evictLocked is the one place that returns all of them, exactly once. Inventing
+// a second refcount here would duplicate that contract and risk returning a
+// buffer still aliased by an in-flight write.
 func (a *reactorAPIAdapter) buildRelayUpdateWithScratch(routes []rpc.StoredRoute, src *relaySource, spans *[]relayAttrSpan, scratch *relayBuildScratch) (*ReceivedUpdate, uint64, int, bool, error) {
 	// Every field read here outside the NLRI section is shared by the whole run,
 	// which is what relayRunLen guarantees, so the first route states them all.

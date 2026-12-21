@@ -1,5 +1,5 @@
 {
-  "note": "Independent re-judgment against RFC 2545 Section 3 ('The value of the Length of Next Hop Network Address field on a MP_REACH_NLRI attribute shall be set to 16, when only a global address is present, or 32 if a link-local address is also included in the Next Hop field.'). Removed the unprovable RFC2545-3-2 negative tag from test/encode/new-v6.ci and audited the two new unit tests in internal/core/bgp/attribute/rfc2545_mpnlri_test.go against mpnlri.go and mpnexthop.go. TestRFC2545WriteToNextHopLengthOctet (positive) checks MPNextHopProfile(AFIIPv6, SAFIUnicast).AdmitsNextHopOctets for 16 and 32 and exercises MPReachNLRI.WriteTo at offsets 0 and 7 for both global-only (2001:db8::1) and global+link-local (2001:db8::1, fe80::1), asserting exact length octets 0x10 and 0x20, exact next-hop bytes, Reserved 0x00, NLRI boundary, and ParseMPReachNLRI round-trip. TestRFC2545RejectsInvalidIPv6NextHopLengths (negative) proves CheckedWriteTo/ValidateNextHops rejects unset IPv6 next hops with ErrUnencodableNextHop (preventing a 0-length octet) and short buffers with ErrBufferTooSmall, AdmitsNextHopOctets rejects widths outside {16, 32} (0, 4, 8, 12, 15, 17, 24, 31, 33, 48), and ParseMPReachNLRI rejects well-formed AFI 2 SAFI 1 buffers with lengths 4, 8, 12, 24, and 48 with ErrInvalidNextHopLen without tripping ErrShortData. All 23 existing tagged units (reactor, srpolicy, FRR interop, conf-llnh-update.ci, adj-rib-in-replay-rfc2545-next-hop.ci) remain unchanged in body. Q1-Q4 satisfied; both 16 and 32 widths and negative rejections are enforced. Source-level judgment only.",
+  "note": "Re-judged 2026-12-21 against RFC 2545 Section 3 ('The value of the Length of Next Hop Network Address field on a MP_REACH_NLRI attribute shall be set to 16, when only a global address is present, or 32 if a link-local address is also included in the Next Hop field.'). Changed tagged unit since 4eb3ba7683: test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci (needs-linux daemon=root credential option; comments naming buildRelayUpdateWithScratch, writeRelayPayload, writeMPReach and `request bgp adj-rib-in replay peer`). writeMPReach writes byte(len(nextHop)) from the stored field, and the replay expectation pins 0x20 before the 32-octet pair as exact hex on seq=2 beside an identical live-forward control, so a replay that stored or wrote 16 goes red. check_rfc.go changed only in checkLocalPrefStrip, outside the tagged checkRFC2545NextHops. Unchanged units re-read: TestRFC2545WriteToNextHopLengthOctet pins exact 0x10 and 0x20 octets, the next-hop bytes, Reserved and the NLRI boundary at offsets 0 and 7 with a parse round trip; TestRFC2545RejectsInvalidIPv6NextHopLengths refuses unset next hops (no zero-length octet), every width outside {16, 32} in the profile, and lengths 4/8/12/24/48 on parse with ErrInvalidNextHopLen; TestSendAnnounceAppendsLinkLocalWhenSection3Holds pins 0x20 on the announce rail and TestSendAnnounceOmitsLinkLocalWhenPeerOffLink 0x10. Q1-Q4 hold; both widths and the refusals are enforced. Source-level judgment only; the replay test's discrimination record is being re-taken on buildRelayUpdateWithScratch.",
   "requirement_sha": "b5d1c52dd182fc35",
   "tests": {
     "internal/component/bgp/plugins/nlri/srpolicy/rfc2545_next_hop_wire_test.go::TestSRPolicyConfigNextHopWire": "1fa0cd26be41c23d",
@@ -8,7 +8,7 @@
     "internal/component/bgp/reactor/next_hop_family_admission_test.go::TestFamilyNextHopForwardAdmission#2": "ff037f1ca3532147",
     "internal/component/bgp/reactor/next_hop_family_admission_test.go::TestFamilyNextHopOriginationAdmission": "ff037f1ca3532147",
     "internal/component/bgp/reactor/next_hop_family_admission_test.go::TestFamilyNextHopOriginationAdmission#2": "ff037f1ca3532147",
-    "internal/component/bgp/reactor/peer_initial_sync_test.go::TestDefaultOriginateAppendsLinkLocalWhenSection3Holds": "ea966303694dd8ae",
+    "internal/component/bgp/reactor/peer_initial_sync_test.go::TestDefaultOriginateAppendsLinkLocalWhenSection3Holds": "ce06ce5aa8a36c50",
     "internal/component/bgp/reactor/peer_static_group_next_hop_test.go::TestStaticGroupedResolvedNextHopWire": "7f66054031f69cb3",
     "internal/component/bgp/reactor/rfc2545_announce_nexthop_guard_test.go::TestSessionSendAnnounceAcceptsLinkLocalSecondAddress": "5700baae06017030",
     "internal/component/bgp/reactor/rfc2545_announce_nexthop_guard_test.go::TestSessionSendAnnounceRefusesNonLinkLocalSecondAddress": "5700baae06017030",
@@ -25,9 +25,9 @@
     "internal/component/bgp/reactor/rfc2545_peer_send_test.go::TestSendAnnounceAppendsLinkLocalWhenSection3Holds": "fb2943a5b9cfe752",
     "internal/core/bgp/attribute/rfc2545_mpnlri_test.go::TestRFC2545RejectsInvalidIPv6NextHopLengths": "25f81a4c03c4c3c2",
     "internal/core/bgp/attribute/rfc2545_mpnlri_test.go::TestRFC2545WriteToNextHopLengthOctet": "25f81a4c03c4c3c2",
-    "internal/le/interoplab/bgp/check_rfc.go::checkRFC2545NextHops": "7aa0ef34755a56dc",
+    "internal/le/interoplab/bgp/check_rfc.go::checkRFC2545NextHops": "f011d1886f914560",
     "test/exabgp-compat/encoding/conf-llnh-update.ci": "7f4eea9ed22f6382",
-    "test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci": "f594b4c4bbb7c420"
+    "test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci": "b9b5ac90ba15452d"
   },
   "units": {
     "internal/component/bgp/plugins/nlri/srpolicy/rfc2545_next_hop_wire_test.go::TestSRPolicyConfigNextHopWire": "33cded9aa04c5a25",
@@ -55,7 +55,7 @@
     "internal/core/bgp/attribute/rfc2545_mpnlri_test.go::TestRFC2545WriteToNextHopLengthOctet": "9d76edc7babf80b8",
     "internal/le/interoplab/bgp/check_rfc.go::checkRFC2545NextHops": "11f3a3013cc0fe9c",
     "test/exabgp-compat/encoding/conf-llnh-update.ci": "7f4eea9ed22f6382",
-    "test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci": "f594b4c4bbb7c420"
+    "test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci": "b9b5ac90ba15452d"
   },
   "verdict": "enforced"
 }

@@ -1,7 +1,7 @@
 # S=2001:db8::254, N=2001:db8::1 plus fe80::1, P=2001:db8::2.
 # Separate namespaces share one real bridge/veth link. The fixture reads back
 # address ownership and attachment before starting Ze or either peer.
-option=needs-linux:caps=net-admin
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
 option=env:var=ze_test_bgp_port:value=$PORT
 option=timeout:value=90s
 
@@ -11,7 +11,8 @@ option=timeout:value=90s
 #            the Network Address of Next Hop field the global IPv6 address of the
 #            next hop, potentially followed by the link-local IPv6 address of the
 #            next hop", with the Length octet set to 32 when both are present.
-#            The store keeps the WHOLE field and buildRelayUpdate writes it back.
+#            The store keeps the WHOLE field and buildRelayUpdateWithScratch
+#            writes it back (writeRelayPayload, writeMPReach).
 # PREVENTS: the truncation this replaces. MPReachWire.NextHop returns one
 #           netip.Addr and keeps the first 16 octets, so the Adj-RIB-In stored the
 #           global address alone. RFC 2545's own pitfall list names the

@@ -478,12 +478,12 @@
     "rid": "RFC2545-3-1",
     "polarity": "positive",
     "unit": "test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci",
-    "unit-sha": "54780499ed207f25",
+    "unit-sha": "c7ec41a18884c865",
     "claim-sha": "f6c11fc5c79b191e",
     "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_api_relay.go::buildRelayUpdate",
-    "producer-sha": "a93583ff3a84f748",
-    "break": "body of buildRelayUpdate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "producer": "internal/component/bgp/reactor/reactor_api_relay.go::buildRelayUpdateWithScratch",
+    "producer-sha": "064fe6f93115decf",
+    "break": "body of buildRelayUpdateWithScratch replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
     "citation": "expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0053020000003C800E2C0002012020010DB8000000000000000000000001FE800000000000000000000000000001003020010DB800014001010040020602010000FDE9"
   }
 ]
