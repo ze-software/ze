@@ -64,6 +64,12 @@ Ze checks `configure` as `config enter` and `commit` as `config commit`.
 [Authorization](authorization.md), "Configuration mode", lists the strings.
 <!-- source: internal/component/cli/config_permission.go -- ConfigPermission -->
 
+On opt-in `ze_ai` builds, `request ai` and `request ai chat` also evaluate
+under `edit` (so built-in `read-only` denies them before any reverse SSH
+channel opens). See [SSH-Forwarded AI Assistant](ssh-ai-assistant.md) for the
+reverse channel forwarding mechanics and threat model.
+<!-- source: cmd/ze/hub/ssh_monitor_session.go -- admitSSHAILiveView -->
+
 ## 3. Build and load a set-format update
 
 Use this block on a fresh lab instance. If these users or profiles already

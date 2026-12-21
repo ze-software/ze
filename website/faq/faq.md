@@ -102,6 +102,7 @@ These answers cover what Ze does, its release status, and what adopting it invol
         <summary>Does Ze need an LLM to run?</summary>
         <div>
           <p>No. Ze runs without an AI service. MCP is an optional operator interface generated from the same schemas and command catalog as the CLI and web interface. It lets an authorized assistant discover and operate the capabilities compiled into a running daemon.</p>
+          <p>Opt-in <code>ze_ai</code> builds also offer an <a href="../guides/ssh-ai-assistant/">SSH-forwarded AI assistant</a> that keeps API keys and LLM access on the engineer's laptop with no router TCP port, RBAC <code>edit</code> controls, and human-reviewed commits.</p>
         </div>
       </details>
     </div>
