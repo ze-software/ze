@@ -145,7 +145,7 @@ func validateRequest(req ai.Request) (providerSpec, ai.TurnLimits, error) {
 	if err := validateModel(req.Model); err != nil {
 		return providerSpec{}, ai.TurnLimits{}, err
 	}
-	if err := validateHistoryRoles(req.History); err != nil {
+	if err := validateHistory(req.History); err != nil {
 		return providerSpec{}, ai.TurnLimits{}, err
 	}
 	limits := ai.DefaultTurnLimits()
@@ -158,8 +158,24 @@ func validateRequest(req ai.Request) (providerSpec, ai.TurnLimits, error) {
 	return spec, limits, nil
 }
 
-func validateHistoryRoles(history []ai.Message) error {
+func validateHistory(history []ai.Message) error {
+	if len(history) > ai.MaxChatMaxMessages {
+		var problem, why, fix textbuf.Buffer
+		problem.Str("request ai history exceeds ").Int(ai.MaxChatMaxMessages).Str(" messages")
+		why.Str("conversation history contains ").Int(int64(len(history))).Str(" messages, above the maximum of ").Int(ai.MaxChatMaxMessages)
+		fix.Str("trim oldest turns so history has at most ").Int(ai.MaxChatMaxMessages).Str(" messages")
+		return opererr.New(problem.String(), why.String(), fix.String())
+	}
+	totalBytes := 0
 	for _, msg := range history {
+		if len(msg.Content) > ai.MaxChatMaxBytes-totalBytes {
+			var problem, why, fix textbuf.Buffer
+			problem.Str("request ai history exceeds ").Int(ai.MaxChatMaxBytes).Str(" bytes")
+			why.Str("conversation history content exceeds the maximum budget of ").Int(ai.MaxChatMaxBytes).Str(" bytes")
+			fix.Str("trim oldest turns so total history content is at most ").Int(ai.MaxChatMaxBytes).Str(" bytes")
+			return opererr.New(problem.String(), why.String(), fix.String())
+		}
+		totalBytes += len(msg.Content)
 		switch msg.Role {
 		case ai.RoleUser, ai.RoleAssistant:
 		default:

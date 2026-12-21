@@ -204,12 +204,6 @@ func (b *hubAIToolBridge) CandidateValidate(ctx context.Context) (string, error)
 }
 
 func (b *hubAIToolBridge) authorizeCandidateMutation(prefix, stmt string) error {
-	if b.aiSess == nil {
-		return nil
-	}
-	if b.aiSess.Authorizer == nil {
-		return nil
-	}
 	trimmed := strings.TrimSpace(stmt)
 	cmd := prefix
 	if trimmed != "" {

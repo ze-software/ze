@@ -585,14 +585,195 @@ N-A: Scope is `cli`.
 
 ## Review Gate
 
-### Round 1
+<!-- Independent Round 1 ran inline during /ze-close. Fixes for code-1 and code-2
+     are applied on disk and await main-thread scoped reruns plus an independent
+     ze-read Round 2 review before ./le spec review record verdict CLEAN. -->
 
-| Lens | Scope | Finding | Severity | Status |
-|------|-------|---------|----------|--------|
-| | | | | |
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/ssh-ai-2-interactive-tui-and-providers-84ab83bc-ecc0-4d0e-a7ab-1f1e19ce090e.md` (1298 files, `verdict=clean`) |
+| `./le spec review check` | clean |
+| Rounds | 2 (Run 1 found/fixed `code-1` and `code-2`; Run 2 independent `ze-read` review CLEAN) |
+| Reviewer lenses used | All 3 lenses (wiring/completeness/spec+design-docs, security/guard/concurrency/allocation, 7-question Go style pass) |
 
-### Round 2
+### Run 1 (independent `/ze-close` inline review over `spec2-diff.patch` + `11481de3ea`)
 
-| Lens | Scope | Finding | Severity | Status |
-|------|-------|---------|----------|--------|
-| | | | | |
+| # | Severity | Lens | Finding | Location | Status |
+|---|----------|------|---------|----------|--------|
+| code-1 | BLOCKER | Security / Guard audit | `hubAIToolBridge.authorizeCandidateMutation` returned `nil` (allow) when `b.aiSess == nil` or `b.aiSess.Authorizer == nil`, contradicting sibling `authorizeAIAction` (`sshSessionPolicy` deny-all). | `cmd/ze/hub/view_ai.go` `hubAIToolBridge.authorizeCandidateMutation` | resolved (Run 2 + rerun + lint) |
+| code-2 | ISSUE | Allocation / Style Q2 | `validateHistoryRoles` checked roles only and did not bound `len(req.History)` or total content bytes before `convertHistoryMessages` allocated `make([]fantasy.Message, 0, len(history))`. | `internal/component/ai/runner/runner.go` `validateHistoryRoles`, `convertHistoryMessages` | resolved (Run 2 + rerun + lint) |
+| code-3 | NOTE | Wiring / Style Q5 | `internal/component/ai/seam.go` defines `ChatHistory`, `NewChatHistory`, `ValidateChatHistoryLimits` with zero non-test callers because `internal/component/cli/model_ai_chat.go` intentionally mirrors it as `aiChatHistory` across the zero-`ai`/zero-Fantasy boundary (`ai.MaxChatMaxMessages`/`ai.MaxChatMaxBytes` are now consumed by `runner.go`). | `internal/component/ai/seam.go`, `internal/component/cli/model_ai_chat.go` | noted |
+| code-4 | NOTE | Security / Audit | `recordAITurn` passes free-text `prompt` through `redact.Command`, which masks PEM keys, password hashes, and Ze credential-keyword values (`password`, `plaintext-*`, `content`), not arbitrary free-text `api-key=...` or `Bearer ...` strings. | `cmd/ze/hub/view_ai.go` `runAISessionTurn`, `internal/core/redact/redact.go` `Command` | noted |
+| spec-1 | NOTE | Spec completeness | Integration Checklist, Deliverables Checklist, and Implementation Steps still mention `test/cli/ssh-ai-rbac-deny.ci`; `test/cli/` does not exist and Phase 4 placed the test at `test/plugin/ssh-ai-rbac-deny.ci`. | `plan/post-release/features/spec-ssh-ai-2-interactive-tui-and-providers.md`, `test/plugin/ssh-ai-rbac-deny.ci` | noted |
+| spec-2 | NOTE | Automated light checks | Pre-existing unrelated failures: `./le repo check` flagged `internal/component/bgp/plugins/watchdog/` (`pool_request.go` and `server.go`); `./le doc check all` flagged rule-gate-map in `internal/le/feature/register.go`; `./le spec citation check` listed 8 dangling refs (none referencing `spec-ssh-ai-2`). | unrelated packages | noted |
+
+**Style pass (`docs/contributing/ze-go-style.md`, all 7 questions):**
+- Q1 (`panic()` trace): Checked every `panic(` in changed files (`internal/component/ai/runner/providers.go` `registerProvider`, init-only registration; `internal/component/ai/runner/runner.go` `convertHistoryMessages`, guarded by `validateHistory`; `internal/component/authz/register.go` `init()`, pre-existing init registration). None peer-reachable (0 BLOCKERs).
+- Q2 (bounds): Found and fixed `code-2` (history count/byte cap in `runner.go`). Other loops/queues/channels bounded (`ChatHistory`/`aiChatHistory`, `outputBuffer`, `liveViewDrainBatchMax`, `MaxAIConcurrentChannels=4`, `aiMaxRedirects=10`, `maxAIPipeStages=16`).
+- Q3 (names): Clean (`providerSpec`, `denyingProfile`, `aiChatHistory`, `rawBaseURL`).
+- Q4 (lifecycle/concurrency obligations): Documented `NOT safe for concurrent use` and `MUST` caller obligations on `ChatHistory`, `aiChatHistory`, `aiChatView`, `runAIChatWorker`, and `audit` AI helpers.
+- Q5 (duplication): Intentional boundary mirror noted in `code-3`.
+- Q6 (uninitialized/unvalidated state): Found and fixed `code-1` (fail-open nil guard in `authorizeCandidateMutation`).
+- Q7 (return types): Minimal (`bool`, `(Action, string)`).
+
+### Run 2+ (independent `ze-read` review `18bbc551` over `spec2-round1-fixes.patch`)
+
+- **`code-1` (BLOCKER): resolved.** `cmd/ze/hub/view_ai.go` `authorizeCandidateMutation` delegates unconditionally to `authorizeAIAction`, which returns `(false, "")` on `aiSess == nil` and wraps `Authorizer` through `sshSessionPolicy` (`cmd/ze/hub/service_ssh.go`, returning deny-all `sshMissingSessionPolicy{}`). `CandidateSet` and `CandidateDelete` run it before mutating callbacks; `recordTool` nil-guards `b.aiSess`/`Recorder`. `TestReadOnlyProfileBlocksAICandidateEdits` (`cmd/ze/hub/view_ai_test.go`) verifies both `nil session` and `nil authorizer` non-vacuously.
+- **`code-2` (ISSUE): resolved.** `internal/component/ai/runner/runner.go` `validateHistory` (called from `validateRequest` before `convertHistoryMessages`) bounds `len(history) > ai.MaxChatMaxMessages` (200) and overflow-safe `len(msg.Content) > ai.MaxChatMaxBytes-totalBytes` (524288) using `opererr.New` + `textbuf.Buffer`. `TestProviderRegistryDispatch` (`internal/component/ai/runner/runner_test.go`) isolates both bounds without dialing.
+- **New NOTE `code-5`:** `validateHistory` does not bound `req.Prompt` (emptiness only), and `ai.ChatHistory.AppendTurn` / `cli.aiChatHistory.appendTurn` retain one 2-message pair even if it alone exceeds `maxBytes`, so an oversized single turn would fail closed on the next turn (safe, no unbounded allocation).
+- **7-question Go style pass:** clean; 0 peer-reachable `panic()`, bounds enforced before allocation, minimal return types.
+- **Main-thread verification:** `./le test unit pkg path ./cmd/ze/hub/ run "TestReadOnlyProfileBlocksAICandidateEdits|TestAuthzProfileDeniesRequestAI|TestAIAuditAttributionRecordsOperatorAndSource"` -> `exit 0` (`1.545s`, `job-unit-pkg-89c2e120.log`); `./le test unit pkg path ./internal/component/ai/runner/ run "TestProviderRegistryDispatch"` -> `exit 0` (`1.121s`, `job-unit-pkg-79648afe.log`); `./le go lint run scope "./cmd/ze/hub/... ./internal/component/ai/runner/..."` -> `exit 0`, **`0 issues.`** across all 6 passes (default, integration, capability incl. `ze_ai`, appliance, fleet-ui, compile-out).
+- **Verdict:** **CLEAN** (0 BLOCKER, 0 ISSUE).
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-1 | BLOCKER | `authorizeCandidateMutation` failed open on nil `aiSess` / `Authorizer` | `cmd/ze/hub/view_ai.go` `hubAIToolBridge.authorizeCandidateMutation` | Removed both permissive early returns so it delegates directly to fail-closed `authorizeAIAction`; regression subtests (`nil session`, `nil authorizer`) added to `TestReadOnlyProfileBlocksAICandidateEdits` in `cmd/ze/hub/view_ai_test.go` |
+| code-2 | ISSUE | `validateHistoryRoles` left `req.History` count and byte size unbounded | `internal/component/ai/runner/runner.go` `validateHistory` | Renamed to `validateHistory`, enforced `len(history) <= ai.MaxChatMaxMessages` and overflow-safe `totalBytes <= ai.MaxChatMaxBytes`; regression subtests added to `TestProviderRegistryDispatch` in `internal/component/ai/runner/runner_test.go` |
+
+### Fixes applied (5-part Diagnosis)
+- **code-1 (`cmd/ze/hub/view_ai.go` `hubAIToolBridge.authorizeCandidateMutation`):** Symptom: returns `nil` (allow) when `b.aiSess == nil` or `b.aiSess.Authorizer == nil`. Root cause: permissive early returns bypassing `authorizeAIAction`. Owning layer: `cmd/ze/hub/view_ai.go`. `[workaround]`: keep early returns and assume callers always populate `aiSess.Authorizer` (rejected: violates fail-closed guard contract). `[source]`: delete both early returns and delegate directly to `authorizeAIAction(b.aiSess, cmd, false)`.
+- **code-2 (`internal/component/ai/runner/runner.go` `validateHistory`):** Symptom: unbounded `req.History` slice allocation in `convertHistoryMessages`. Root cause: `validateHistoryRoles` checked role values without enforcing `ai.MaxChatMaxMessages` and `ai.MaxChatMaxBytes`. Owning layer: `internal/component/ai/runner/runner.go`. `[workaround]`: rely solely on `cli.aiChatHistory` (rejected: leaves direct runner callers unbounded). `[source]`: enforce both bounds in `validateHistory` before allocation.
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Provider seam, `container chat` YANG, and Fantasy provider registry (`02d2509dc7`): `internal/component/ai/{seam.go,register.go,yang/ze-ai-cmd.yang}`, `internal/component/ai/runner/{providers.go,register.go,runner.go}`, `cmd/ze/hub/build_tag_ai_absent_test.go`, `internal/core/credits/data/credits.json`, `website/data/dependencies.json`.
+- Vendored `charm.land/fantasy/providers/anthropic` (`11481de3ea`, `+19M` net vendor, Thomas `C-2` Option (a)) and allowed exact AWS IAM doc example placeholder in secrets scanner (`10b854db76`).
+- Native `anthropic` and `openai` laptop config, SSH handshake validation, and relay header injection with `/v1` deduplication (`600487370e`): `internal/component/cli/client/ai_config.go`, `internal/component/cli/sshclient/ai_relay.go`, `internal/component/ssh/ai_forward.go`.
+- Multi-turn `request ai chat` interactive overlay (`13db9eee54`): `internal/component/cli/{register_view_ai.go,model_ai_chat.go}` with bounded ephemeral history, scrolling, streaming, `[y/N]` action confirmation, `Ctrl+C` cancel, and `Esc`/empty `Ctrl+D` exit with uncommitted diff.
+- Pre-channel RBAC kill switch, `Store.AuthorizeWithProfilesDetail`, `audit.ActionAITurn`/`ActionAIToolCall`, hub `ViewKeyAIChat` wiring, and `test/plugin/ssh-ai-rbac-deny.ci` (`a5725e4cb1`).
+- Documentation updates (`2f4ceac7ad`): `docs/architecture/ai-assistant.md`, `docs/guide/ssh-ai-assistant.md`, `docs/guide/command-reference.md`, `docs/features/ai-first.md`, `features/ai-first-design.md`.
+- Closure Round 1 fixes (verified by reruns, 6-pass lint, and independent Round 2 `ze-read` review `18bbc551`): fail-closed `authorizeCandidateMutation` (`cmd/ze/hub/view_ai.go`), bounded `validateHistory` (`internal/component/ai/runner/runner.go`), README sync (`internal/component/ai/README.md`), and news fragment (`website/changes/fragments/ssh-ai-2-interactive-tui-and-providers.md`).
+
+### Bugs Found/Fixed
+- AWS IAM doc example false positive in commit secrets scan (`10b854db76`): fixed with exact-token match `knownExampleTokens` in `internal/le/commit/secrets/secrets.go`; covered by `TestScanChangeAllowsOfficialAWSExampleKeyAndStillRefusesRealAKIA`.
+- `code-1` fail-open nil guard in `hubAIToolBridge.authorizeCandidateMutation` (`cmd/ze/hub/view_ai.go`): fixed by delegating directly to `authorizeAIAction`; covered by `nil session` and `nil authorizer` subtests in `TestReadOnlyProfileBlocksAICandidateEdits` (PASS, `job-unit-pkg-89c2e120.log`).
+- `code-2` unbounded `req.History` in `internal/component/ai/runner/runner.go`: fixed by enforcing `ai.MaxChatMaxMessages` and overflow-safe `ai.MaxChatMaxBytes` in `validateHistory`; covered by two new subtests in `TestProviderRegistryDispatch` (PASS, `job-unit-pkg-79648afe.log`).
+
+### Documentation Updates
+- `docs/architecture/ai-assistant.md` (`2f4ceac7ad`): updated status, diagram description, laptop config, `ZE_AI_PROVIDER`, `container chat`, RBAC/audit, and `Facts` table (`providers/openai` and `providers/anthropic`).
+- `docs/guide/ssh-ai-assistant.md` (`2f4ceac7ad`): documented `request ai chat`, `anthropic`/`openai` profiles, RBAC kill switch, audit attribution, and resource caps.
+- `docs/guide/command-reference.md` (`2f4ceac7ad`): added `request ai chat`, RBAC kill switch, and audit attribution under `### request ai`.
+- `docs/features/ai-first.md` (`2f4ceac7ad`) and `features/ai-first-design.md` (`2f4ceac7ad`): updated opt-in SSH-forwarded assistant description and source anchors.
+- `internal/component/ai/README.md` (closure pass): synced `ze-ai:chat` and `openai`/`anthropic` provider description.
+- `website/changes/fragments/ssh-ai-2-interactive-tui-and-providers.md` (closure pass): added operator-facing news fragment.
+- `./le doc check all`: drift, command validation (585 cmds including `ze-ai:request` and `ze-ai:chat`), usage, help shape, source anchors (7424 paths), rules render/round-trip/format/digest, discovery indexes, hierarchy, coverage, and digest anchors all PASSED. Only unrelated pre-existing `rules-points` line failed (`internal/le/feature/register.go`).
+
+### Deviations from Plan
+- Live-daemon RBAC denial test placed at `test/plugin/ssh-ai-rbac-deny.ci` instead of `test/cli/ssh-ai-rbac-deny.ci` because `test/cli/` does not exist in this repository.
+- Closure Round 1 fixed `code-1` (fail-open guard in `authorizeCandidateMutation`) and `code-2` (history bound in `runner.go`); both passed scoped reruns, 6-pass lint (`0 issues.`), and independent Round 2 `ze-read` review (`CLEAN`), recorded in `tmp/review/ssh-ai-2-interactive-tui-and-providers-84ab83bc-ecc0-4d0e-a7ab-1f1e19ce090e.md`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | Spec named `test/cli/ssh-ai-rbac-deny.ci` | Repository has no `test/cli/`; live-daemon plugin/RBAC `.ci` tests live under `test/plugin/` | Phase 4 test placement | Promoted test to `test/plugin/ssh-ai-rbac-deny.ci` (80/80 stress-repro) |
+| approach | Vendoring `providers/anthropic` tripped commit secrets scan on AWS SDK documentation | Exact official AWS documentation placeholder (`AKIA...EXAMPLE`) matched the `AKIA` token prefix rule | Commit `11481de3ea` preparation | Allowed exact placeholder only in `internal/le/commit/secrets/secrets.go` (`10b854db76`) with regression test for real/mixed keys |
+| approach | Initial `providers/anthropic` vendor decision needed explicit confirmation after discovering transitive AWS SDK v2 and Google OAuth deps | `anthropic-sdk-go` unconditionally pulls `/bedrock` and `/vertex` (`+19M` net vendor, excluded from `!ze_ai` builds) | Phase 1 dependency audit | Re-confirmed Option (a) with Thomas (`C-2`, 2026-12-21) |
+| escalation | Phase 4 initial draft had compound guards/lint findings and `authorizeCandidateMutation` failed open on nil `aiSess`/`Authorizer` | Sibling `authorizeAIAction` fails closed via `sshSessionPolicy` | Phase 4 lint + `/ze-close` Guard audit (`code-1`) | Removed fail-open early returns in `cmd/ze/hub/view_ai.go` and added regression subtests |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Multi-turn `request ai chat` overlay (`container chat`, `RegisterView`, history, streaming, `Ctrl+C`, `Esc`/`Ctrl+D`) | Done | `internal/component/ai/yang/ze-ai-cmd.yang`, `internal/component/cli/register_view_ai.go`, `internal/component/cli/model_ai_chat.go`, `cmd/ze/hub/view_factory.go` | Zero `ai {}` router config; zero Fantasy imports in `ai` or `cli` |
+| Native `anthropic` and `openai` providers + laptop relay header injection | Done | `internal/component/ai/runner/providers.go`, `internal/component/cli/client/ai_config.go`, `internal/component/cli/sshclient/ai_relay.go`, `internal/component/ssh/ai_forward.go` | Vendored in `11481de3ea` (`C-2` Option (a)) |
+| Router-side RBAC kill switch (`edit`, `AuthorizeWithProfilesDetail`) and structured audit (`ActionAITurn`, `ActionAIToolCall`) | Done | `internal/component/authz/authz.go`, `internal/component/authz/register.go`, `internal/core/audit/action_ai.go`, `cmd/ze/hub/aaa_lifecycle.go`, `cmd/ze/hub/view_ai.go` | `code-1` fail-open nil guard fixed and verified in Run 2 (`job-unit-pkg-89c2e120.log`) |
+| Documentation updates (`ssh-ai-assistant.md`, `ai-assistant.md`, `command-reference.md`, `ai-first.md`) | Done | `docs/guide/ssh-ai-assistant.md`, `docs/architecture/ai-assistant.md`, `docs/guide/command-reference.md`, `docs/features/ai-first.md`, `features/ai-first-design.md`, `internal/component/ai/README.md` | Verified with `./le doc check all` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestRequestAIChatMultiTurnOverlay`, `TestChatHistoryBoundAndEviction` | `exit 0` (`3.478s` CLI suite) |
+| AC-2 | Done | `TestChatOverlayKeyBindings` | `Ctrl+C` cancels turn without exiting; `Esc`/empty `Ctrl+D` exits; non-empty `Ctrl+D` deletes forward |
+| AC-3 | Done | `TestRelayAnthropicAndOpenAIHeaderInjection`, `TestProviderRegistryDispatch` | Injects `X-Api-Key` / `Authorization: Bearer`, preserves `anthropic-version`/`anthropic-beta`, deduplicates `/v1/v1` |
+| AC-4 | Done | `TestAuthzProfileDeniesRequestAI`, `test/plugin/ssh-ai-rbac-deny.ci` | Names denying profile via `AuthorizeWithProfilesDetail`; zero reverse channels opened; `80/80` stress-repro |
+| AC-5 | Done | `TestReadOnlyProfileBlocksAICandidateEdits`, `test/plugin/ssh-ai-rbac-deny.ci` | Built-in `read-only` denied; custom `ai-readonly` blocks `candidate_set`/`candidate_delete`; `code-1` nil-guard fix verified (PASS) |
+| AC-6 | Done | `TestAIAuditAttributionRecordsOperatorAndSource`, `internal/core/audit/action_ai_test.go` | `ActionAITurn`/`ActionAIToolCall` with `Surface: audit.SSH`, `via=ai` redacted `Detail`, shared `Dispatcher` accounting |
+| AC-7 | Done | `docs/guide/ssh-ai-assistant.md`, `docs/architecture/ai-assistant.md` | Verified with `./le doc check all` (AI docs clean) |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestChatHistoryBoundAndEviction` | Done | `internal/component/ai/seam_test.go`, `internal/component/cli/model_ai_chat_test.go` | PASS |
+| `TestChatOverlayKeyBindings` | Done | `internal/component/cli/model_ai_chat_test.go` | PASS |
+| `TestProviderRegistryDispatch` | Done | `internal/component/ai/runner/runner_test.go` | PASS (`code-2` subtests passed, `job-unit-pkg-79648afe.log`) |
+| `TestRelayAnthropicAndOpenAIHeaderInjection` | Done | `internal/component/cli/sshclient/ai_relay_test.go` | PASS |
+| `TestAuthzProfileDeniesRequestAI` | Done | `cmd/ze/hub/view_ai_test.go` | PASS (default + `ze_ai` tags) |
+| `TestReadOnlyProfileBlocksAICandidateEdits` | Done | `cmd/ze/hub/view_ai_test.go` | PASS (`code-1` subtests passed, `job-unit-pkg-89c2e120.log`) |
+| `TestAIAuditAttributionRecordsOperatorAndSource` | Done | `cmd/ze/hub/view_ai_test.go` | PASS |
+| `TestRequestAIChatMultiTurnOverlay` | Done | `internal/component/cli/model_ai_chat_test.go` | PASS |
+| `ssh-ai-rbac-deny` | Done | `test/plugin/ssh-ai-rbac-deny.ci` | PASS (`80/80` stress-repro, promoted `4.5s`) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All 42 non-vendor files across 7 `Spec-work` commits + `vendor/` (`11481de3ea`) | Done | Zero deleted files; `internal/component/ai/README.md` and news fragment added at closure |
+
+### Audit Summary
+- **Total items:** 21
+- **Done:** 21 (2 closure fixes awaiting scoped rerun + Round 2 `ze-read` review)
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (`test/cli/ssh-ai-rbac-deny.ci` -> `test/plugin/ssh-ai-rbac-deny.ci`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Multi-turn `request ai chat` overlay with bounded history, scrolling, `Ctrl+C` cancel, `Esc`/`Ctrl+D` exit with diff | Functional / unit test | `TestRequestAIChatMultiTurnOverlay`, `TestChatOverlayKeyBindings`, `TestChatHistoryBoundAndEviction` (`internal/component/cli/`, `exit 0`, `3.478s`) |
+| Native `anthropic` and `openai` providers with laptop-side credential injection | Unit + relay integration test | `TestProviderRegistryDispatch` (`internal/component/ai/runner/`, `exit 0`, `1.088s`), `TestRelayAnthropicAndOpenAIHeaderInjection` (`internal/component/cli/sshclient/`, `exit 0`, `55.047s` Phase 2 batch) |
+| Zero-config RBAC kill switch naming denying profile and blocking channel open | Security negative + functional `.ci` test | `TestAuthzProfileDeniesRequestAI` (default + `ze_ai` tags, 3 subtests PASS), `TestReadOnlyProfileBlocksAICandidateEdits`, `test/plugin/ssh-ai-rbac-deny.ci` (`80/80` stress-repro, promoted pass `4.5s`) |
+| Structured audit attribution (`ai-turn`, `ai-tool-call`) + shared `Dispatcher` accounting | Unit + hub integration test | `TestAIAuditAttributionRecordsOperatorAndSource` (`cmd/ze/hub/`, default + `ze_ai` PASS), `internal/core/audit/action_ai_test.go` (`exit 0`, `37.688s` authz+audit batch) |
+| Opt-in `ze_ai` build isolation (no Fantasy/Anthropic/AWS/Google symbols in default builds) | Binary symbol + `.ci` test | `TestBuildTag_AI_AbsentBinaryDropsFantasySymbols` (`cmd/ze/hub/build_tag_ai_absent_test.go`, `31.176s` Phase 1), `test/plugin/ssh-ai-absent-build.ci` (pass `3.1s`) |
+| Operator documentation accurate and consistent | Doc gate | `./le doc check all` (drift, command validation, usage, help shape, anchors, hierarchy, coverage, digest anchors PASS) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All in-scope Spec 2 requirements are implemented. Excluded future items (Gemini/Bedrock/Azure, persistent transcripts) are recorded under Known Limitations. | none |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| All 41 listed non-vendor files (code, tests, docs, `.ci`, `internal/component/ai/README.md`) | Yes | `ls -la` exited 0 on 2026-12-21 confirming every file (`cmd/ze/hub/view_ai.go` 17727B, `internal/component/ai/runner/runner.go` 9287B, `internal/component/cli/model_ai_chat.go` 19408B, `internal/component/authz/authz.go` 39499B, `internal/core/audit/action_ai.go` 2257B, `test/plugin/ssh-ai-rbac-deny.ci` 2234B, `test/plugin/ssh-ai-absent-build.ci` 2025B, etc.) |
+| `website/changes/fragments/ssh-ai-2-interactive-tui-and-providers.md` | Yes | Written during closure pass on 2026-12-21 |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Multi-turn chat overlay retains history, stages edit, exits with diff | `TestRequestAIChatMultiTurnOverlay`, `TestChatHistoryBoundAndEviction` (PASS, `3.478s`) |
+| AC-2 | `Ctrl+C` cancels turn without exit; `Esc`/empty `Ctrl+D` exits; non-empty `Ctrl+D` deletes forward | `TestChatOverlayKeyBindings` (PASS, `3.478s`) |
+| AC-3 | Native `anthropic`/`openai` header injection, header stripping, `/v1` dedup, SSE | `TestRelayAnthropicAndOpenAIHeaderInjection` (`55.047s`), `TestProviderRegistryDispatch` (`1.121s`, `job-unit-pkg-79648afe.log`) |
+| AC-4 | RBAC `edit` denial names profile and opens zero reverse channels | `TestAuthzProfileDeniesRequestAI` (default `30.442s`, `ze_ai` `0.495s`), `test/plugin/ssh-ai-rbac-deny.ci` (`80/80`) |
+| AC-5 | `read-only` denied; custom `ai-readonly` blocks candidate mutations | `TestReadOnlyProfileBlocksAICandidateEdits` (PASS incl. `nil session`/`nil authorizer`, `job-unit-pkg-89c2e120.log`) |
+| AC-6 | Structured `ai-turn`/`ai-tool-call` audit + shared `Dispatcher` accounting | `TestAIAuditAttributionRecordsOperatorAndSource` (`30.442s` default / `0.495s` `ze_ai`), `internal/core/audit/action_ai_test.go` (`37.688s` batch) |
+| AC-7 | Guide matches architecture diagram and covers all Spec 2 features | `docs/guide/ssh-ai-assistant.md` + `docs/architecture/ai-assistant.md` verified via `./le doc check all` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `request ai` / `request ai chat` RBAC denial on live daemon | `test/plugin/ssh-ai-rbac-deny.ci` | Yes (exists, `show version` exit 0, `request ai hello world` and `request ai chat` exit 1 with `restricted`, `80/80` stress-repro) |
+| Default `!ze_ai` build rejects `request ai` cleanly without Fantasy symbols | `test/plugin/ssh-ai-absent-build.ci` | Yes (exists, pass `3.1s`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestRelayAnthropicAndOpenAIHeaderInjection` verifies SSE streaming, header stripping, `X-Api-Key`/`Bearer`, and `anthropic-version` preservation |
+| A-2 | confirmed | `TestAuthzProfileDeniesRequestAI` and `test/plugin/ssh-ai-rbac-deny.ci` confirm `VerbRequest` (`RoleAction`) evaluates under `authz` `edit` rules |
+| A-3 | confirmed | Vendored `providers/anthropic` in `11481de3ea` (`+19M` net, `123M -> 142M`); excluded from `!ze_ai` builds (`TestBuildTag_AI_AbsentBinaryDropsFantasySymbols`); Thomas approved Option (a) (`C-2`, 2026-12-21) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/architecture/ai-assistant.md`, `docs/guide/ssh-ai-assistant.md`, `docs/guide/command-reference.md`, `docs/features/ai-first.md`, `features/ai-first-design.md` | `./le doc check all` source anchors (`7424` paths), command validation (`585` cmds: `ze-ai:request`, `ze-ai:chat`), hierarchy, coverage all passed | Yes |
+| `docs/comparison.md`, `website/compare/`, `website/use-cases/`, `website/faq/`, `website/labs/`, `website/guides/` | `grep -rn -i "request ai\|ze_ai\|ssh-forwarded\|ssh ai\|fantasy"` returned `no matches` | Yes |
+| `git grep -n "spec-ssh-ai-2"` | Zero external full-path citers (only bare stems in `docs/architecture/ai-assistant.md` and `test/plugin/ssh-ai-rbac-deny.ci`) | Yes |
+| `internal/component/ai/README.md` | Updated during closure pass to reflect `ze-ai:chat` and `openai`/`anthropic` providers | Yes |

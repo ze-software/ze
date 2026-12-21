@@ -581,6 +581,68 @@ func TestProviderRegistryDispatch(t *testing.T) {
 			t.Errorf("unknown role error = %q, want mention of 'system'", err.Error())
 		}
 	})
+
+	t.Run("refuses history exceeding message count bound", func(t *testing.T) {
+		var dialed atomic.Bool
+		tooMany := make([]ai.Message, ai.MaxChatMaxMessages+1)
+		for i := range tooMany {
+			role := ai.RoleUser
+			if i%2 == 1 {
+				role = ai.RoleAssistant
+			}
+			tooMany[i] = ai.Message{Role: role, Content: "x"}
+		}
+		r := &fantasyRunner{}
+		err := r.Run(t.Context(), ai.Request{
+			Prompt:   "hello",
+			Provider: ai.ProviderOpenAICompat,
+			Model:    "qwen2.5:32b",
+			History:  tooMany,
+			DialContext: func(context.Context, string, string) (net.Conn, error) {
+				dialed.Store(true)
+				return nil, errors.New("should not dial")
+			},
+			Tools: &fakeToolBridge{},
+		}, nil)
+		if err == nil {
+			t.Fatal("Run with oversized history count = nil, want error")
+		}
+		if dialed.Load() {
+			t.Fatal("unexpected dial attempt for oversized history count")
+		}
+		if !strings.Contains(err.Error(), "200") {
+			t.Errorf("oversized history count error = %q, want mention of max 200", err.Error())
+		}
+	})
+
+	t.Run("refuses history exceeding byte bound", func(t *testing.T) {
+		var dialed atomic.Bool
+		oversized := []ai.Message{
+			{Role: ai.RoleUser, Content: strings.Repeat("a", ai.MaxChatMaxBytes)},
+			{Role: ai.RoleAssistant, Content: "b"},
+		}
+		r := &fantasyRunner{}
+		err := r.Run(t.Context(), ai.Request{
+			Prompt:   "hello",
+			Provider: ai.ProviderOpenAICompat,
+			Model:    "qwen2.5:32b",
+			History:  oversized,
+			DialContext: func(context.Context, string, string) (net.Conn, error) {
+				dialed.Store(true)
+				return nil, errors.New("should not dial")
+			},
+			Tools: &fakeToolBridge{},
+		}, nil)
+		if err == nil {
+			t.Fatal("Run with oversized history bytes = nil, want error")
+		}
+		if dialed.Load() {
+			t.Fatal("unexpected dial attempt for oversized history bytes")
+		}
+		if !strings.Contains(err.Error(), "524288") {
+			t.Errorf("oversized history bytes error = %q, want mention of max 524288", err.Error())
+		}
+	})
 }
 
 func writeAnthropicSSEText(w http.ResponseWriter, text string) {

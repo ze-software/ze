@@ -28,6 +28,6 @@ the tool loop; those live in the opt-in `ze_ai` sub-package `runner/` outside
 
 | Package | Build gate | Responsibility |
 |---------|------------|----------------|
-| `.` | always-on | Zero-Fantasy `Runner` / `ToolBridge` / `Event` seam, `RegisterRunner` / `RegisteredRunner`, operator errors, and `ze-ai:request` RPC stub |
-| `yang` | always-on | Command-only (`config false`) `ze-ai-cmd.yang` declaring `request ai` with a `ze:rest-of-line` prompt leaf |
-| `runner` | `ze_ai` (via `cmd/ze/hub/register_ai.go`) | Opt-in `charm.land/fantasy` `openaicompat` runner; declares no `yang/`, RPC, plugin, or command registration |
+| `.` | always-on | Zero-Fantasy `Runner` / `ToolBridge` / `Event` seam, `RegisterRunner` / `RegisteredRunner`, operator errors, and `ze-ai:request` / `ze-ai:chat` RPC stubs |
+| `yang` | always-on | Command-only (`config false`) `ze-ai-cmd.yang` declaring `request ai` (with a `ze:rest-of-line` prompt leaf) and `request ai chat` |
+| `runner` | `ze_ai` (via `cmd/ze/hub/register_ai.go`) | Opt-in `charm.land/fantasy` runner (`openaicompat`, `openai`, `anthropic`); declares no `yang/`, RPC, plugin, or command registration |

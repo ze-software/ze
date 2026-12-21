@@ -364,6 +364,39 @@ func TestReadOnlyProfileBlocksAICandidateEdits(t *testing.T) {
 	assert.Equal(t, audit.OutcomeSuccess, entries[0].Outcome)
 	assert.Equal(t, audit.OutcomeDenied, entries[1].Outcome)
 	assert.Equal(t, audit.OutcomeDenied, entries[2].Outcome)
+
+	// Fail closed when session context or authorizer is nil.
+	for _, tc := range []struct {
+		name   string
+		aiSess *aiSessionContext
+	}{
+		{name: "nil session", aiSess: nil},
+		{name: "nil authorizer", aiSess: &aiSessionContext{Enabled: true, Username: "bob"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var nilMutated atomic.Int32
+			nilBridge := &hubAIToolBridge{
+				aiSess: tc.aiSess,
+				candidate: cli.AICandidateOps{
+					Set: func(context.Context, string) (string, error) {
+						nilMutated.Add(1)
+						return "mutated", nil
+					},
+					Delete: func(context.Context, string) (string, error) {
+						nilMutated.Add(1)
+						return "deleted", nil
+					},
+				},
+			}
+			_, errSet := nilBridge.CandidateSet(t.Context(), "bgp router-id 1.2.3.4")
+			require.Error(t, errSet)
+			assert.Contains(t, errSet.Error(), "no applicable authorization profile")
+			_, errDel := nilBridge.CandidateDelete(t.Context(), "bgp peer edge1")
+			require.Error(t, errDel)
+			assert.Contains(t, errDel.Error(), "no applicable authorization profile")
+			assert.Zero(t, nilMutated.Load(), "candidate callbacks must not run when session or authorizer is nil")
+		})
+	}
 }
 
 // TestAIAuditAttributionRecordsOperatorAndSource verifies that AI turns and
