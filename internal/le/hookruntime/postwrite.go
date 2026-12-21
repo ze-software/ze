@@ -17,6 +17,7 @@ import (
 	leexec "github.com/ze-software/ze/internal/le/exec"
 	"github.com/ze-software/ze/internal/le/gitenv"
 	"github.com/ze-software/ze/internal/le/go/lintversion"
+	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
 	"github.com/ze-software/ze/internal/le/heavytool"
 	"github.com/ze-software/ze/internal/le/job"
 	specjournal "github.com/ze-software/ze/internal/le/spec/journal"
@@ -50,10 +51,9 @@ var generatedMarkerRE = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDI
 
 // postLintCommand builds the golangci-lint run over the edited file's package.
 //
-// --allow-serial-runners waits for golangci-lint's machine-wide lock inside the
-// caller's 60s budget. The default gives up after five seconds and prints
-// "parallel golangci-lint is running", which the issue count then reported to
-// the author as a lint failure in the file they just edited.
+// --allow-parallel-runners skips golangci-lint's machine-wide lock so an edit
+// hook never blocks behind or dies against a sibling linter inside its 60s
+// budget. -j caps workers to one job's core share (gotoolchain.CoresPerJob).
 //
 // --new-from-rev makes golangci-lint's revgrep run `git status` and `git diff`
 // on lint's own context, and its 30s timeout SIGKILLs them. Killed while
@@ -65,7 +65,7 @@ var generatedMarkerRE = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDI
 // (postLinter), never the shim, so the run is this hook's own child and its
 // budget's SIGKILL ends the linter itself.
 func postLintCommand(timeout stdcontext.Context, linter job.Tool, module, relative string) *exec.Cmd {
-	command := exec.CommandContext(timeout, linter.Path, "run", "--allow-serial-runners", "--new-from-rev=HEAD", "--timeout=30s", "./"+filepath.ToSlash(filepath.Dir(relative))+"/...") //nolint:gosec // the real golangci-lint from PATH, run on the package the developer just edited
+	command := exec.CommandContext(timeout, linter.Path, "run", "-j", strconv.Itoa(gotoolchain.CoresPerJob()), "--allow-parallel-runners", "--new-from-rev=HEAD", "--timeout=30s", "./"+filepath.ToSlash(filepath.Dir(relative))+"/...") //nolint:gosec // the real golangci-lint from PATH, run on the package the developer just edited
 	command.Dir = module
 	command.Env = gitenv.ReadOnlyPatch(linter.Environ)
 	return command
@@ -76,8 +76,8 @@ func postLintCommand(timeout stdcontext.Context, linter job.Tool, module, relati
 // and the shim starts `le exec golangci-lint`, which waits for a job slot and
 // runs the linter inside it (job.HoldTool). The post-edit lint stays outside
 // job admission: it is the main thread's own check of the file it just wrote,
-// bounded by postLintBudget and serialized by golangci-lint's machine-wide lock
-// (--allow-serial-runners), and a wait for a slot on every Go edit would spend
+// bounded by postLintBudget and -j (gotoolchain.CoresPerJob) with
+// --allow-parallel-runners, and a wait for a slot on every Go edit would spend
 // that budget behind a test run. So it resolves the tool the way `le exec`
 // does (leexec.Program: the tool the first shim on PATH records, so this lint
 // runs the binary the shim runs, or else PATH with the shims skipped; the

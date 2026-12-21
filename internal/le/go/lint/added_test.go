@@ -232,11 +232,11 @@ func TestLintAddedAnswersWithoutALinterWhenItCannotLint(t *testing.T) {
 // per-linter cap, or an unbounded run.
 func TestAddedArgvKeepsTheHostPassAndUncapsTheFindings(t *testing.T) {
 	pass := PassPlan{
-		Command:  []string{lintProgram, "run", "-j", "4", allowSerial, "./pkg", "./pkg/sub"},
+		Command:  []string{lintProgram, "run", "-j", "4", allowParallel, "./pkg", "./pkg/sub"},
 		Packages: []string{"./pkg", "./pkg/sub"},
 	}
 	got := addedArgv("/bin/golangci-lint", &pass, "/tmp/report.json", 90*time.Second)
-	want := []string{"/bin/golangci-lint", "run", "-j", "4", allowSerial,
+	want := []string{"/bin/golangci-lint", "run", "-j", "4", allowParallel,
 		"--max-issues-per-linter=0", "--max-same-issues=0", "--output.json.path=/tmp/report.json", "--timeout=1m30s",
 		"./pkg", "./pkg/sub"}
 	if !slices.Equal(got, want) {

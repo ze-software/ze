@@ -692,20 +692,21 @@ fix: cd /home/you/ze && CGO_ENABLED=0 go install -mod=vendor github.com/golangci
 installed and builds the pinned one with the same `-mod=vendor` install
 (`docs/guide/developer-setup.md`, "What It Installs").
 
-### Waiting for the linter's own lock
+### Parallel golangci-lint runners
 
-<!-- source: internal/le/go/lint/verifylint.go -- passPlan, allowSerial -->
+<!-- source: internal/le/go/lint/verifylint.go -- passPlan, allowParallel -->
 
-golangci-lint takes one lock for the whole machine, at
-`$TMPDIR/golangci-lint.lock`. Several sessions share this checkout, so a second
-linter is normal here. Every command line Ze builds therefore carries
-`--allow-serial-runners`, which makes the child WAIT for that lock. Without it
-the child gives up after five seconds and exits `parallel golangci-lint is
-running`, and the stage turns that into a red that names no file.
+By default, golangci-lint takes one lock for the whole machine at
+`$TMPDIR/golangci-lint.lock`. Serializing behind that lock caused multiple
+admitted `./le go lint run` jobs to hold every `./le job` slot while sitting
+idle behind one holder, starving tests, site builds, commit-time lint, and
+post-edit hooks.
 
-A pass that waits prints nothing while it waits. A whole-tree pass holds the
-lock for about ten minutes on this workstation, so a pass behind one can stay
-silent for that long. That is the linter in a queue, not a hang.
+Every command line Ze builds therefore carries `--allow-parallel-runners`.
+`internal/le/job` bounds concurrent heavy jobs on the machine, and
+`gotoolchain` caps each run's `-j` worker count and `GOMEMLIMIT` soft heap
+ceiling. golangci-lint v2's cache (`GOLANGCI_LINT_CACHE`) uses Go's
+content-addressed cache format, which is safe for concurrent processes.
 
 ### The post-edit lint takes no index lock
 

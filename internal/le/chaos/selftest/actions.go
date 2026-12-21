@@ -55,10 +55,10 @@ type Action struct {
 func (g Action) Argv(tc gotoolchain.Toolchain) []string {
 	switch g.kind {
 	case commandLint:
-		// --allow-serial-runners waits for golangci-lint's machine-wide lock. The
-		// default gives up after five seconds, so a sibling session's lint turned
-		// this run into a red that linted nothing.
-		return []string{"golangci-lint", "run", "-j", strconv.Itoa(tc.Procs), "--allow-serial-runners", chaosPackages}
+		// --allow-parallel-runners skips golangci-lint's machine-wide lock. The
+		// area is registered Heavy so internal/le/job bounds concurrent runs, and
+		// -j caps workers per run.
+		return []string{"golangci-lint", "run", "-j", strconv.Itoa(tc.Procs), "--allow-parallel-runners", chaosPackages}
 	case commandUnit:
 		return tc.GoTest(gotoolchain.TestOptions{Race: true}, chaosPackages)
 	case commandCLI:

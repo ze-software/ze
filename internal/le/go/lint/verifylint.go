@@ -8,6 +8,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,12 +39,13 @@ const (
 	// configuration it loaded. A derived copy loads from somewhere else, so
 	// deriveTaglessConfig expands it before the copy is written.
 	configPathPlaceholder = "${config-path}"
-	// allowSerial makes golangci-lint WAIT for its machine-wide lock. Without
-	// it the child gives up after five seconds and exits "parallel golangci-lint
-	// is running". Several sessions share this checkout, so a sibling lint made
-	// every pass here exit that way with nothing linted, and the stage reported
-	// findings it never collected.
-	allowSerial    = "--allow-serial-runners"
+	// allowParallel lets golangci-lint skip its machine-wide flock. Without it,
+	// admitted lint jobs hold every internal/le/job slot while queuing behind
+	// one $TMPDIR/golangci-lint.lock, starving tests, site builds, and hooks.
+	// internal/le/job bounds concurrent runs and gotoolchain caps each run's
+	// -j workers and GOMEMLIMIT; GOLANGCI_LINT_CACHE uses Go's atomic
+	// content-addressed cache format, which is safe for concurrent processes.
+	allowParallel  = "--allow-parallel-runners"
 	listProgram    = "go"
 	trackedProgram = "git"
 	taglessDir     = "tmp/lint-flavors"
@@ -550,7 +553,7 @@ func (r *Runner) plan(patterns []string, reportCoverage bool) (LintPlan, error) 
 	plan := LintPlan{
 		Passes:         passes,
 		Coverage:       coverage,
-		TaglessConfig:  filepath.Join(r.root, filepath.FromSlash(taglessDir), taglessName+strconv.Itoa(os.Getpid())+".yml"),
+		TaglessConfig:  filepath.Join(r.root, filepath.FromSlash(taglessDir), taglessName+taglessSuffix()+".yml"),
 		reportCoverage: reportCoverage,
 		configContents: slices.Clone(r.config),
 		inputs:         inputs,
@@ -563,6 +566,25 @@ func (r *Runner) plan(patterns []string, reportCoverage bool) (LintPlan, error) 
 		plan.Passes[index].Command = replaceConfigPath(plan.Passes[index].Command, plan.TaglessConfig)
 	}
 	return plan, nil
+}
+
+// taglessSuffix returns a per-process suffix for derived tagless config paths.
+// It is computed once so repeated plans inside one process stay identical, and
+// carries random bytes so two sandboxed processes sharing a PID do not collide.
+var (
+	taglessSuffixOnce sync.Once
+	taglessSuffixVal  string
+)
+
+func taglessSuffix() string {
+	taglessSuffixOnce.Do(func() {
+		var b [4]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			panic("BUG: golint: read random bytes for tagless config suffix: " + err.Error())
+		}
+		taglessSuffixVal = strconv.Itoa(os.Getpid()) + "-" + hex.EncodeToString(b[:])
+	})
+	return taglessSuffixVal
 }
 
 // checkPlanningInputs refuses when a path the plan's population reaches has
@@ -828,7 +850,7 @@ func (r *Runner) passPlan(flavor Flavor, scope []string, skipped bool) PassPlan 
 			plan.Packages[index] = packageText.Reset().Str("./").Str(name).String()
 		}
 	}
-	plan.Command = []string{lintProgram, "run", "-j", strconv.Itoa(r.toolchain.LintJobs), allowSerial}
+	plan.Command = []string{lintProgram, "run", "-j", strconv.Itoa(r.toolchain.LintJobs), allowParallel}
 	if len(flavor.Without) != 0 {
 		plan.Command = append(plan.Command, "-c", "")
 	}

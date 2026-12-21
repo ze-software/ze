@@ -362,6 +362,15 @@ func TestPostLintCommandTakesNoIndexLock(t *testing.T) {
 	if !slices.Contains(command.Args, "--new-from-rev=HEAD") || !slices.Contains(command.Args, "./internal/le/x/...") {
 		t.Errorf("lint argv lost its revision or package: %v", command.Args)
 	}
+	if !slices.Contains(command.Args, "--allow-parallel-runners") {
+		t.Errorf("lint argv lacks --allow-parallel-runners: %v", command.Args)
+	}
+	if slices.Contains(command.Args, "--allow-serial-runners") {
+		t.Errorf("lint argv still carries --allow-serial-runners: %v", command.Args)
+	}
+	if !slices.Contains(command.Args, "-j") {
+		t.Errorf("lint argv lacks -j worker bound: %v", command.Args)
+	}
 	if command.Dir != "/repo" {
 		t.Errorf("lint runs in %q, want the module root", command.Dir)
 	}

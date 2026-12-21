@@ -280,23 +280,23 @@ func TestPlanPinsEveryArgvEnvironmentScopeAndOrder(t *testing.T) {
 	}
 
 	wantCommands := [][]string{
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "./..."},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "integration", "./..."},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "./pkg/p02"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "./pkg/p03"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "./pkg/p04"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "debug,race,live,stress,maprib,fleetperf,zetest,gokrazy,ze_le,ze_fleet_ui,ze_fleet_ui_sample,ze_ai,integration,docker,routerlab", "./pkg/p05"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "ze_distro", "./pkg/p06"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "ze_appliance", "./pkg/p07"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "ze_setup", "./pkg/p08"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "ze_distro,ze_appliance,ze_setup", "./pkg/p09"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "ze_installer,ze_installer_fault", "./pkg/p10"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "ze_installer", "./pkg/p11"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "ze_fleet_ui", "./pkg/p12"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "ze_ai", "./pkg/p13"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "tinygo", "./pkg/p14"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "-c", plan.TaglessConfig, "--build-tags", "ze_a,ze_b,ze_setup", "./pkg/p15"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "-c", plan.TaglessConfig, "--build-tags", "ze_core", "./pkg/p16"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "./..."},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "integration", "./..."},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "./pkg/p02"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "./pkg/p03"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "./pkg/p04"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "debug,race,live,stress,maprib,fleetperf,zetest,gokrazy,ze_le,ze_fleet_ui,ze_fleet_ui_sample,ze_ai,integration,docker,routerlab", "./pkg/p05"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "ze_distro", "./pkg/p06"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "ze_appliance", "./pkg/p07"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "ze_setup", "./pkg/p08"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "ze_distro,ze_appliance,ze_setup", "./pkg/p09"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "ze_installer,ze_installer_fault", "./pkg/p10"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "ze_installer", "./pkg/p11"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "ze_fleet_ui", "./pkg/p12"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "ze_ai", "./pkg/p13"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "tinygo", "./pkg/p14"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "-c", plan.TaglessConfig, "--build-tags", "ze_a,ze_b,ze_setup", "./pkg/p15"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "-c", plan.TaglessConfig, "--build-tags", "ze_core", "./pkg/p16"},
 	}
 	for index := range plan.Passes {
 		pass := &plan.Passes[index]
@@ -1001,7 +1001,7 @@ func TestScopedRunParsesPackagesAndNeverBroadensToTheTree(t *testing.T) {
 		if pass.Skipped {
 			continue
 		}
-		if len(pass.Command) < 5 || !reflect.DeepEqual(pass.Command[:5], []string{lintProgram, "run", "-j", "8", allowSerial}) {
+		if len(pass.Command) < 5 || !reflect.DeepEqual(pass.Command[:5], []string{lintProgram, "run", "-j", "8", allowParallel}) {
 			t.Errorf("%s lost the native concurrency argv: %q", pass.Name, pass.Command)
 		}
 		if !slices.Contains(pass.Environment, "GOMEMLIMIT=9GiB") ||
