@@ -215,6 +215,23 @@ func renderPing(path string, payload any) int {
 	return 0
 }
 
+// boundedPingArg reads the whole number of the argument called name, from 1 to
+// limit. Text that is no number gets the same refusal as one out of range.
+func boundedPingArg(name, value string, limit int) (int, error) {
+	refusal := fmt.Errorf("ping: %s must be 1-%d", name, limit)
+	n, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, refusal
+	}
+	if n < 1 {
+		return 0, refusal
+	}
+	if n > limit {
+		return 0, refusal
+	}
+	return n, nil
+}
+
 // parsePingArgs reads `show ping <destination> [count <n>] [size <bytes>]
 // [timeout <dur>] [do-not-fragment honor-cache|bypass-cache]` from the leaves
 // the model validated, as monitorPingArgsOf does. It never reads the typed
@@ -230,23 +247,30 @@ func parsePingArgs(validated command.ValidatedArgs) (netip.Addr, int, time.Durat
 	timeout := defaultPingTimeout
 
 	if value, typed := validated.Keyed(argCount); typed {
-		n, err := strconv.Atoi(value)
-		if err != nil || n < 1 || n > maxPingCount {
-			return dest, 0, 0, opts, fmt.Errorf("ping: count must be 1-%d", maxPingCount)
+		n, err := boundedPingArg(argCount, value, maxPingCount)
+		if err != nil {
+			return dest, 0, 0, opts, err
 		}
 		count = n
 	}
 	if value, typed := validated.Keyed(argSize); typed {
-		n, err := strconv.Atoi(value)
-		if err != nil || n < 1 || n > maxPingSize {
-			return dest, 0, 0, opts, fmt.Errorf("ping: size must be 1-%d", maxPingSize)
+		n, err := boundedPingArg(argSize, value, maxPingSize)
+		if err != nil {
+			return dest, 0, 0, opts, err
 		}
 		opts.size = n
 	}
 	if value, typed := validated.Keyed(argTimeout); typed {
+		refusal := fmt.Errorf("ping: timeout must be 1s-%s", maxPingTimeout)
 		d, err := time.ParseDuration(value)
-		if err != nil || d < time.Second || d > maxPingTimeout {
-			return dest, 0, 0, opts, fmt.Errorf("ping: timeout must be 1s-%s", maxPingTimeout)
+		if err != nil {
+			return dest, 0, 0, opts, refusal
+		}
+		if d < time.Second {
+			return dest, 0, 0, opts, refusal
+		}
+		if d > maxPingTimeout {
+			return dest, 0, 0, opts, refusal
 		}
 		timeout = d
 	}

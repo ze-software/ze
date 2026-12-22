@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -67,12 +68,7 @@ func handleResolvePing(ctx *pluginserver.CommandContext, validated command.Valid
 	// family it resolves in.
 	dest, err := probe.ResolveTargetFrom(target, opts.source)
 	if err != nil {
-		if refusal, ok := errors.AsType[*opererr.Error](err); ok {
-			return plugin.OperatorErrorResponse(refusal), nil
-		}
-		var tb textbuf.Buffer
-		tb.Str("ping: invalid destination ").Str(strconv.Quote(target)).Str(": ").Err(err)
-		return errResolveResponse(tb.String()), nil
+		return refusalResponse(fmt.Errorf("ping: invalid destination %q: %w", target, err)), nil
 	}
 
 	results, pingErr := doPingCtx(ctx.Context(), dest, count, timeout, opts)

@@ -192,6 +192,7 @@ func buildListenerService(ln *ListNode, fullPath []string, parentNode Node) List
 // the schema declares none.
 func leafDefault(list *ListNode, name string) string {
 	leaf, ok := list.Get(name).(*LeafNode)
+	// refuse-by-default: guards parseListenerEntry -- it reads "" as no default, never as an address or a port
 	if !ok {
 		return ""
 	}

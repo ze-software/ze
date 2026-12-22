@@ -169,6 +169,7 @@ func extractServerList(svc *Tree, listPath string) []ServerEndpoint {
 		return ExtractServerEntries(svc, listPath)
 	}
 	ep, err := CompleteServerEndpoint(listPath, "", "")
+	// refuse-by-default: guards PlanLGEndpoints -- no endpoint plans no listener, and the ERROR line names the fix
 	if err != nil {
 		loaderLogger().Error("service has no default endpoint; not started",
 			"code", codeDoctorServiceNotStarted, "list", listPath, "error", err, "fix", fixListenerWithoutDefault)
