@@ -19,7 +19,7 @@
 | Enrolment | enrolled |
 | Enrolment reason | sFlow Version 5 exporter/agent. The checklist includes transport, sample encoding, counter availability and sampling obligations from the 2026-09-21 extraction walk. Tests cover parts of these obligations; the checklist retains the remaining gaps and uncovered requirements. |
 | Implementation | ze |
-| Implementation reason | Ze's own Go implements this document; each requirement row cites its producer. |
+| Implementation reason | Ze's own Go implements this document. |
 | Support | drafts |
 | Support area | sFlow export |
 | Use cases | - |

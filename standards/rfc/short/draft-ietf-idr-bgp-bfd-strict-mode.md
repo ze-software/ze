@@ -13,7 +13,7 @@
 | Enrolment | enrolled |
 | Enrolment reason | BFD Strict-Mode for BGP (capability code 74): four MUST-level requirements with tagged tests. DRAFT-IETF-IDR-BGP-BFD-STRICT-MODE-10-1 now has nonzero-hold-down entrypoint proof in TestDraftBFDNonzeroHoldDownInitialFSM: initial FSM and OPEN exchange proceed with Down or newly Up BFD, while establishment waits for the configured interval. The three cases passed, independent semantic review accepted the whole condition, and current native discrimination records and the renewed audit verdict are recorded. Ze advertises the capability from the peer's own bfd block (parsePeerFromTree, internal/component/bgp/reactor/config.go), negotiates it as BfdStrictNegotiated (Negotiate, internal/core/bgp/capability/negotiated.go), and runs the Section 8 FSM procedures in internal/component/bgp/fsm/fsm.go with their wire half in internal/component/bgp/reactor/session_bfd_strict.go. Event 20 sections 8.3.5 and 8.4.5 use the configured RFC 4271 DelayOpenTimer through FSM.EnterDelayOpenBfdUpPending (internal/component/bgp/fsm/delay_open.go). These clauses carry no MUST-level keyword site; their behavioral tests add no requirement rows or RFC tags. |
 | Implementation | ze |
-| Implementation reason | Ze's own Go implements this document; each requirement row cites its producer. |
+| Implementation reason | Ze's own Go implements this document. |
 | Support | drafts |
 | Support area | BFD strict mode for BGP, capability code 74 |
 | Use cases | - |

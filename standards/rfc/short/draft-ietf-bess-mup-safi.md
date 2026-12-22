@@ -15,7 +15,7 @@
 | Enrolment | enrolled |
 | Enrolment reason | BGP Extensions for Mobile User Plane (MUP) SAFI. Eleven MUST rows added 2026-09-21 from sentences the checklist had not carried, each untested: the TLV rules of Sections 3.1.3.1 and 3.1.4.1 (3.1.3.1-6 through 3.1.3.1-10, 3.1.4.1-3), the Section 3.1.5 rule that a TLV received in a route type for which it is not applicable MUST be ignored (3.1.5-1), and the four Section 3.3.12 route resolution rules that bind a PE receiving a Type 2 ST route to DSD or ISD routes by BGP MUP Extended Community (3.3.12-4 through 3.3.12-7). The MUP codec parses no ST route TLV and resolves no Type 2 ST route. |
 | Implementation | ze |
-| Implementation reason | Ze's own Go implements this document; each requirement row cites its producer. |
+| Implementation reason | Ze's own Go implements this document. |
 | Support | drafts |
 | Support area | BGP Mobile User Plane SAFI 85 |
 | Use cases | - |
