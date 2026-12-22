@@ -6470,7 +6470,7 @@ ExaBGP compat covers wire encoding for all supported address families.
 
 | Vendor | Limitation | Affected Scenario | Workaround |
 |--------|-----------|-------------------|------------|
-| BIRD (observed at 2.15; unverified at 3.4.1 until `bgp-ipv6-ebgp-bird` runs) | Enforces next-hop reachability for IPv6 routes. On IPv4-only Docker networks, IPv6 next-hops are unreachable and BIRD rejects routes as invalid (RFC 7606 treat-as-withdraw). | bgp-ipv6-ebgp-bird | Add `multihop;` to BIRD config to disable the directly-connected next-hop check. |
+| BIRD (rejection observed at 2.15; at 3.4.1 `bgp-ipv6-ebgp-bird` passes with the workaround, and the rejection without it was not rerun) | Enforces next-hop reachability for IPv6 routes. On IPv4-only Docker networks, IPv6 next-hops are unreachable and BIRD rejects routes as invalid (RFC 7606 treat-as-withdraw). | bgp-ipv6-ebgp-bird | Add `multihop;` to BIRD config to disable the directly-connected next-hop check. |
 | FRR (observed at 10.3.1; not separately re-asserted at 10.7.1) | Enforces the 7-octet Label-Index TLV length check on every family including IPv4 VPN and resets the session with NOTIFICATION 3/5 (Attribute Length Error) on a 6-octet Label-Index TLV, whereas RFC 8669 Section 3.1 requires ignoring Label-Index off labeled unicast (`RFC8669-3.1-2`). | bgp-prefix-sid-malformed-frr | Keep Ze RFC 8669 Section 3.1 compliant (never imitate FRR's reset); use a valid SRv6 L3 Service TLV without Label-Index as the VPN control frame (c) in `bgp-prefix-sid-malformed-frr` and prove the ignored-off-LU case in `test/plugin/prefixsid-malformed-receive.ci`. |
 
 <!-- source: test/interop/scenarios/bgp-ipv6-ebgp-bird -- BIRD next-hop reachability -->
