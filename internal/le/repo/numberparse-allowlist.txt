@@ -58,6 +58,8 @@
 2 internal/component/bgp/plugins/nlri/vpls/encode.go
 2 internal/component/bgp/plugins/nlri/vpn/vpn.go
 2 internal/component/bgp/plugins/rib/rib_commands.go
+# The route table of a `limit table-id` filter, not an AS number.
+1 internal/component/bgp/plugins/rib/rib_pipeline.go
 # The RFC 7911 ADD-PATH path identifier of a withdrawn route, not an AS number.
 1 internal/component/bgp/plugins/rr/withdrawal.go
 # The RFC 7911 ADD-PATH path identifier of an UPDATE route; the peer AS is read with asn.Parse.
@@ -109,6 +111,8 @@
 1 internal/component/resolve/irr/client.go
 4 internal/component/resolve/irr/rir.go
 1 internal/component/sysctl/backend_darwin.go
+# The route table typed after `limit table-id`, not an AS number.
+1 internal/component/sysrib/register_route_value_kinds.go
 1 internal/component/traffic/config.go
 2 internal/component/vpp/config.go
 1 internal/core/bgp/asn/asn.go
@@ -120,6 +124,8 @@
 1 internal/core/parse/pathid.go
 # ParseMarkEntry parses an unsigned 32-bit packet mark (decimal or 0x hex), not an AS number.
 1 internal/core/policygroup/typed.go
+# The route table of a `limit table-id` filter, not an AS number.
+1 internal/core/rib/ribrows/query.go
 2 internal/exabgp/bridge/bridge_attribute.go
 1 internal/exabgp/bridge/bridge_event.go
 1 internal/le/interoplab/bgp/check_rfc_predicate.go
@@ -178,6 +184,8 @@
 1 internal/test/fixture/netfilter_nft_check_fixture.go
 # The uid and gid fields of a passwd line, not AS numbers.
 2 internal/test/fixture/privilege_drop_process.go
+# A route table number in the output of `ip route`, not an AS number.
+1 internal/test/fixture/route_table_fixture.go
 # The OSPF boot count a restart must raise, not an AS number.
 1 internal/test/fixture/storage_tree_fixture.go
 1 internal/test/fixture/tunnel_fixture_l2tp_ppp.go
@@ -185,6 +193,8 @@
 1 internal/test/fixture/tunnel_fixture_l2tp_radius.go
 # The Session-Timeout argument and the Accounting-Stop Acct-Session-Time, both seconds, not AS numbers.
 2 internal/test/fixture/tunnel_fixture_l2tp_renegotiation.go
+# A route table number of a VPP test, not an AS number.
+1 internal/test/fixture/vpp_fixture_route_table.go
 2 internal/test/mock/dns/dns.go
 1 internal/test/mock/peeringdb/peeringdb.go
 # The RFC 8210 serial number of a mock VRP snapshot, not an AS number.
