@@ -72,9 +72,9 @@ Two things, without asking, and nothing else:
 2. Run the tests of the feature you are working on in that checkout, then
    remove it.
 
-On the server, a session holding a server token (`ai/META-DECISIONS.md`, "How
-agents work") may also build and run virtual machines and labs for the commit
-under test, with the builds they need.
+On the server, a session holding a server token (`ai/owner/tokens.md`) may also
+build and run virtual machines and labs for the commit under test, with the
+builds they need.
 
 Everything else on the other machine waits for Thomas's authorisation: a build
 for its own sake, a cleanup, reading or listing files, changing its
