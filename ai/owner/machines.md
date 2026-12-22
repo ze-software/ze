@@ -16,20 +16,14 @@ file does not apply.
 
 ## Which machine a test runs on
 
-Development happens on the machine the agent runs on: Thomas starts sessions
-on either one. Running tests on the `claude` server is preferred, not
-mandatory: unit and functional tests, the builds a test needs, QEMU guests,
-labs, the interop Docker host and every other VM prefer `claude` when it is
-reachable and has capacity. The Mac is the machine Thomas works on, so
-offloading test runs to `claude` keeps its CPU and disk free. A session on the
-Mac develops there and sends runs to `claude` (via Rex or SSH) when practical;
-when `claude` is unreachable, busy, short on disk or impractical for the run
-(for example, a single-test `./le rfc record` required before committing), the
-session may run tests locally on the Mac instead. A session on the server
-develops and tests there, in its shared checkout like any other session. The
-main thread reads `./le job report` on the machine running the test before
-starting it. A test runs once, on one machine: once one machine runs it, the
-other never repeats it.
+Agents develop on the Mac, and build and test there. A session on the Mac uses
+the `claude` server when the work needs a Linux host and a virtual machine on
+the Mac would be slow: the server runs Ze's kernel natively, which makes that
+work easier. A session Thomas starts on the server develops and tests there, in
+its shared checkout like any other session. The main thread reads
+`./le job report` on the machine running the test before starting it. A test
+runs once, on one machine: once one machine runs it, the other never repeats
+it.
 
 The one exception is a performance figure (time or throughput that is
 reported, compared or recorded). The server is a KVM guest on a host nobody

@@ -165,11 +165,9 @@ benchmarks and perf/alloc figures.
   Ze's Go code that passes on one architecture is not repeated on the other:
   no second run is owed, asked for or started, and a spec never lists one as
   remaining work. Running the same test on both Intel and ARM spends CPU to
-  learn nothing. On Thomas's two development machines, development happens on
-  the machine the agent runs on, and running tests, VMs, QEMU guests and labs
-  on the `claude` Linux server is preferred, not mandatory: use `claude` when
-  it is reachable and has capacity, and a session on the Mac may run them
-  locally otherwise. The one exception
+  learn nothing. On Thomas's two development machines, agents develop, build
+  and test on the Mac, and use the `claude` Linux server when the work needs a
+  Linux host and a virtual machine on the Mac would be slow. The one exception
   is a performance figure, which is measured on the Mac (in a Linux QEMU guest
   for a Linux-only harness), because the server's host is unknown.
 - Kernel work uses the architecture of the machine the agent is on. Never
