@@ -153,7 +153,7 @@ func TestRFCMapBrowserInteraction(t *testing.T) {
 		links, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
             const nav = document.querySelector('nav[aria-label="Related standards pages"]');
             if (!nav || nav.closest('#rfc-map')) return false;
-            return ['../rfc-compliance/', '../rfc-compliance/profiles/', '../../project/roadmap/'].every(href =>
+            return ['../rfc-compliance/', '../rfc-compliance/profiles/', '../../../../project/roadmap/'].every(href =>
                 Array.from(nav.querySelectorAll('a')).some(link => link.getAttribute('href') === href));
         })()`))
 		if err != nil {
@@ -236,7 +236,7 @@ func TestRFCMapBrowserInteraction(t *testing.T) {
             return alert.textContent.includes('HTTP 503') &&
                 root.querySelector('.rfc-map-fallback a[href="../rfc-compliance/"]') !== null &&
                 root.querySelector('.rfc-map-fallback a[href="../rfc-compliance/profiles/"]') !== null &&
-                root.querySelector('.rfc-map-fallback a[href="../../project/roadmap/"]') !== null;
+                root.querySelector('.rfc-map-fallback a[href="../../../../project/roadmap/"]') !== null;
         })()`))
 		if err != nil {
 			t.Fatal(err)
@@ -356,7 +356,7 @@ func rfcMapBrowserSite(t *testing.T) (string, rfcMapBrowserModel, *rfcMapBrowser
 		files.ServeHTTP(w, r)
 	}))
 	t.Cleanup(server.Close)
-	return server.URL, model, responses
+	return server.URL + "/release/master", model, responses
 }
 
 // rfcMapBrowserFigure uses the canonical field shape to distinguish missing

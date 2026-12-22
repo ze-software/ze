@@ -90,8 +90,8 @@ func lgReplayBrowserRecording(t *testing.T, repository string) sitelgreplay.Reco
 }
 
 // lgReplayBrowserSite renders the replay of one recording with the real
-// producer and the real player, serves it, and answers its address and the
-// log of every path the server was asked for.
+// producer and the real player. It returns the documentation base URL
+// and the log of every path requested from the server.
 func lgReplayBrowserSite(t *testing.T) (string, func() []string) {
 	t.Helper()
 	repository, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
@@ -135,7 +135,7 @@ func lgReplayBrowserSite(t *testing.T) (string, func() []string) {
 	// Its first script keeps what goes wrong in the host page, where the test
 	// reads it; the player keeps what goes wrong in the frame on the mount.
 	host := `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Replay</title>` +
-		`<link rel="stylesheet" href="../../assets/site.css"><script>window.lgReplayHostErrors = [];` +
+		`<link rel="stylesheet" href="../../../../assets/site.css"><script>window.lgReplayHostErrors = [];` +
 		`window.addEventListener('error', function (e) { window.lgReplayHostErrors.push(e.message + ' (' + e.filename + ':' + e.lineno + ')'); });` +
 		`window.addEventListener('unhandledrejection', function (e) { window.lgReplayHostErrors.push('unhandled rejection: ' + e.reason); });` +
 		`</script></head><body>` +
@@ -144,8 +144,8 @@ func lgReplayBrowserSite(t *testing.T) (string, func() []string) {
 		`<li data-lg-replay-step="1"><span data-lg-replay-caption>The search page.</span></li>` +
 		`<li data-lg-replay-step="2"><span data-lg-replay-caption>Search by prefix.</span></li>` +
 		`<li data-lg-replay-step="3"><span data-lg-replay-caption>The graph as text.</span></li>` +
-		`</ol><script src="../../assets/lg-replay.js" defer></script></div></body></html>`
-	page := filepath.Join(paths.Output, "labs", "looking-glass-graph", "index.html")
+		`</ol><script src="../../../../assets/lg-replay.js" defer></script></div></body></html>`
+	page := filepath.Join(paths.Output, "release", "master", "labs", "looking-glass-graph", "index.html")
 	if err := os.WriteFile(page, []byte(host), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func lgReplayBrowserSite(t *testing.T) (string, func() []string) {
 		files.ServeHTTP(w, r)
 	}))
 	t.Cleanup(server.Close)
-	return server.URL, func() []string {
+	return server.URL + "/release/master", func() []string {
 		mu.Lock()
 		defer mu.Unlock()
 		return append([]string{}, asked...)
@@ -333,8 +333,11 @@ func TestLGReplayAnswersTheTourFromTheRecording(t *testing.T) {
 		}
 	}
 	want := map[string]bool{
-		"/labs/looking-glass-graph/": true, "/assets/lg-replay.js": true, "/assets/site.css": true,
-		"/labs/looking-glass-graph/replay/frame.html": true, "/favicon.ico": true,
+		"/release/master/labs/looking-glass-graph/":                  true,
+		"/release/master/labs/looking-glass-graph/replay/frame.html": true,
+		"/assets/lg-replay.js":                                       true,
+		"/assets/site.css":                                           true,
+		"/favicon.ico":                                               true,
 	}
 	for _, path := range asked() {
 		if !want[path] {

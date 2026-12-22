@@ -83,6 +83,7 @@
     main.has-page-sidebar:has(> .blog-reading-layout) > .page-sidebar { grid-column: 2; grid-row: 2; margin: 0; }
 }
 @media (min-width: 1181px) and (max-height: 800px) {
+    .site-home .home-opening .hero-start-points { margin-top: 1.25rem; }
     .site-home .hero-copy p { line-height: 1.5; }
     .site-home #hero-title { font-size: clamp(2.5rem, 3.8vw, 3.25rem); margin-bottom: 1rem; }
     .site-home .hero-actions { margin-top: 1rem; }

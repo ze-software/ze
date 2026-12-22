@@ -1855,6 +1855,7 @@
     "ikev2-cryptographic-primitives": "Internal IKEv2 library. Operators select proposals in the IPsec guide.",
     "ikev2-wire-format": "Internal IKEv2 message encoding and decoding. The IPsec guide covers tunnel configuration.",
     "ipsec-interop-testing": "The IPsec interoperability test harness supplies engineering evidence.",
+    "network-instance": "Future scope. Ze runs only the default network instance and rejects configurations that declare a named instance.",
     "published-rfc-conformance-ledger": "The RFC reference presents the generated protocol conformance records.",
     "rfc-9774-as-set-deprecation": "BGP protocol behaviour covered by standards evidence and the peering guide.",
     "third-party-credits": "Project attribution and licence information belong in the credits.",

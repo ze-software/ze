@@ -49,8 +49,16 @@ If the only changes are the statement and its attachment, enter
 
 ### Send the route again
 
-The import rule applies to the next update. In the **original shell**,
-ask r2 (port 2222) to send its IPv4 routes to r1 again.
+The import rule applies to the next update. If you missed the commit
+result, check r1 in the **original shell**. Look for `last-outcome`
+of `applied` and a `last-reload-at` time that matches this commit.
+
+```bash
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show system reload | status"
+```
+<!-- source: internal/component/cmd/show/reload_status.go -- reloadStatusData -->
+
+In the **original shell**, ask r2 (port 2222) to send its IPv4 routes to r1 again.
 The address in the command is r1's BGP address.
 
 ```bash
@@ -60,8 +68,10 @@ ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2222 --user lab -c "clear bgp ri
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- outboundResend, clearOutFamilyArg -->
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh.go -- requestLocalRefresh -->
 
-Compare the session and the two routing tables in the original shell.
-Repeat the checks if the update has not yet arrived.
+In this lab, `peers 1` with `resent 0` is normal. Ze queues the refresh
+and can reply before r2 sends the update. Check `updates-received` on r1
+and compare the two routing tables. Repeat these checks if the counter
+has not yet increased.
 
 ```bash
 ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp peer | limit name r2 | json"

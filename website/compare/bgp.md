@@ -2,11 +2,11 @@
 
 A feature comparison of open source BGP daemon implementations. This page keeps the BGP-specific matrix separate from the full Network OS comparison.
 
+> **AI-generated comparison.** We apologise for any inaccuracies. We welcome reports of errors or misrepresentations and will correct confirmed mistakes. Please include the affected claim and a source if you have one. [Report a correction on GitHub](https://github.com/ze-software/ze/issues).
+
 Check [where Ze is behind today](#where-ze-is-behind-today) or jump to
 [address families](#address-families), [policy](#policy-route-manipulation)
 or [best-path selection](#best-path-selection).
-
-> **AI-generated comparison.** We apologise for any inaccuracies. We welcome reports of errors or misrepresentations and will correct confirmed mistakes. Please include the affected claim and a source if you have one. [Report a correction on GitHub](https://github.com/ze-software/ze/issues).
 
 <div class="compare-tools" data-compare-filter>
   <label class="compare-field">Find in this page

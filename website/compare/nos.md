@@ -2,11 +2,11 @@
 
 A source-backed comparison of Ze, VyOS, and freeRtr as router operating systems rather than only BGP implementations.
 
+> **AI-generated comparison.** We apologise for any inaccuracies. We welcome reports of errors or misrepresentations and will correct confirmed mistakes. Please include the affected claim and a source if you have one. [Report a correction on GitHub](https://github.com/ze-software/ze/issues).
+
 Start with [routing](#routing-and-control-plane-matrix),
 [interfaces](#interfaces-l2-l3-and-dataplane-matrix) or
 [security](#firewall-security-vpn-and-aaa-matrix).
-
-> **AI-generated comparison.** We apologise for any inaccuracies. We welcome reports of errors or misrepresentations and will correct confirmed mistakes. Please include the affected claim and a source if you have one. [Report a correction on GitHub](https://github.com/ze-software/ze/issues).
 
 <div class="compare-tools" data-compare-filter>
   <label class="compare-field">Find in this page

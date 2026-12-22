@@ -2,6 +2,7 @@
 package browsertest
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -53,13 +54,23 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 	}`)
 	server := httptest.NewServer(http.FileServer(http.Dir(paths.Output)))
 	t.Cleanup(server.Close)
-	ctx := newRFCBrowser(t)
+	// The first call's context controls Chrome's lifetime. Start Chrome
+	// on the parent so each width gets a minute in the same tab. The
+	// final width's deadline also covers starting the lab.
+	browser := newSiteBrowser(t)
+	if err := chromedp.Do(browser); err != nil {
+		t.Fatal(err)
+	}
+	var ctx context.Context
 	for _, width := range []int64{1440, 390, 320} {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(browser, 60*time.Second)
+		t.Cleanup(cancel)
 		if _, err := chromedp.Run(ctx, chromedp.EmulateViewport(width, 900)); err != nil {
-			t.Fatal(err)
+			t.Fatalf("emulate width %d: %v", width, err)
 		}
 		if _, err := chromedp.Run(ctx, chromedp.Navigate(server.URL)); err != nil {
-			t.Fatal(err)
+			t.Fatalf("open the homepage at width %d: %v", width, err)
 		}
 		if _, err := chromedp.Run(ctx, chromedp.Poll[bool](`document.querySelector('.hero-grid > .hero-demo #router-lab-start:enabled') !== null`)); err != nil {
 			t.Fatal(err)

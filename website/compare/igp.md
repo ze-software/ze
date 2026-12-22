@@ -2,10 +2,10 @@
 
 How the interior routing protocols in Ze compare with FRR and BIRD.
 
+> **AI-generated comparison.** We apologise for any inaccuracies. We welcome reports of errors or misrepresentations and will correct confirmed mistakes. Please include the affected claim and a source if you have one. [Report a correction on GitHub](https://github.com/ze-software/ze/issues).
+
 Jump to [OSPF areas and authentication](#ospf-areas-and-authentication),
 [IS-IS](#is-is) or [where Ze is behind today](#where-ze-is-behind-today).
-
-> **AI-generated comparison.** We apologise for any inaccuracies. We welcome reports of errors or misrepresentations and will correct confirmed mistakes. Please include the affected claim and a source if you have one. [Report a correction on GitHub](https://github.com/ze-software/ze/issues).
 
 <!-- comparison:review --> Each finding applies to the versions listed below.
 

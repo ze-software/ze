@@ -240,8 +240,17 @@ func newRFCFixtureSite(t *testing.T) *rfcFixtureSite {
 	return site
 }
 
-// newRFCBrowser answers a headless Chrome context that ends with the test.
+// newRFCBrowser bounds one browser scenario to a minute.
 func newRFCBrowser(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancelTimeout := context.WithTimeout(newSiteBrowser(t), 60*time.Second)
+	t.Cleanup(cancelTimeout)
+	return ctx
+}
+
+// newSiteBrowser ties the Chrome session to the test. Callers that set a
+// deadline per action must start Chrome on this parent context first.
+func newSiteBrowser(t *testing.T) context.Context {
 	t.Helper()
 	chrome := findChrome(t)
 	options := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.ExecPath(chrome))
@@ -249,9 +258,7 @@ func newRFCBrowser(t *testing.T) context.Context {
 	t.Cleanup(cancelAlloc)
 	browserCtx, cancelBrowser := chromedp.NewContext(allocCtx)
 	t.Cleanup(cancelBrowser)
-	ctx, cancelTimeout := context.WithTimeout(browserCtx, 60*time.Second)
-	t.Cleanup(cancelTimeout)
-	return ctx
+	return browserCtx
 }
 
 // TestTheGoldenStemFileHasTheFixtureShape proves the per-RFC fixtures this

@@ -763,7 +763,7 @@ const homeTemplate = `        <div class="site-home">
                     <span class="cat">ExaBGP</span>
                     <h3><a href="features/exabgp-compatibility/">ExaBGP on steroids</a></h3>
                     <p>
-                        Used as a controller, Ze leaves the host's routing table alone.
+                        Used as a controller, Ze behaves like ExaBGP and leaves the host's routing table alone.
                         The <a href="use-cases/exabgp-migration/#plugin-compatibility-bridge">ExaBGP compatibility bridge</a>
                         lets you keep your existing scripts. Its native
                         API offers much more: a program written in any language can
