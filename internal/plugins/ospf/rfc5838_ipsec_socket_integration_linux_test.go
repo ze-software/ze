@@ -8,9 +8,12 @@ package ospf
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"net/netip"
 	"slices"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -164,12 +167,106 @@ func (i *wireInstance) awaitClear() {
 	}
 }
 
+// frame puts the Ethernet header of the neighbor in front of an IPv6 packet for Ze's end.
+func (w *ipsecWire) frame(packet []byte) []byte {
+	return slices.Concat(w.zeMAC, w.peerMAC, []byte{0x86, 0xdd}, packet)
+}
+
+// offer sends a frame as the neighbor. A full device queue refuses a frame under a flood,
+// so the caller MUST send again until it sees what the frame causes.
+func (w *ipsecWire) offer(frame []byte) {
+	_ = unix.Sendto(w.packetFD, frame, 0, &unix.SockaddrLinklayer{Ifindex: w.peerIndex, Halen: 6})
+}
+
+// secureAfterClear makes each open wait until the new socket holds a clear packet, and
+// protect the socket only then. The neighbor MUST send clear packets all the time.
+func (i *wireInstance) secureAfterClear() {
+	i.transport.SetSecurer(func(ifindex int, name string) error {
+		socket, err := i.transport.InterfaceSocket(name)
+		if err != nil {
+			return err
+		}
+		if err := awaitQueued(socket); err != nil {
+			return err
+		}
+		return i.inst.secure(ifindex, name)
+	})
+}
+
+// awaitQueued waits until the socket holds a packet, and does not read it.
+func awaitQueued(socket syscall.RawConn) error {
+	var waitErr error
+	if err := socket.Control(func(fd uintptr) {
+		poll := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+		deadline := time.Now().Add(wireWait)
+		for poll[0].Revents&unix.POLLIN == 0 {
+			left := time.Until(deadline)
+			if left <= 0 {
+				waitErr = fmt.Errorf("the new socket got no clear packet inside %s", wireWait)
+				return
+			}
+			if _, err := unix.Poll(poll, int(left.Milliseconds())); err != nil && !errors.Is(err, unix.EINTR) {
+				waitErr = fmt.Errorf("poll the new socket: %w", err)
+				return
+			}
+		}
+	}); err != nil {
+		return err
+	}
+	return waitErr
+}
+
+// requireGuarded waits until the kernel refuses a clear packet for the socket that is open
+// now. It then sends a packet protected with spec, and requires it to be the first one that
+// OSPF gets from this socket. Packets keep their order from the socket to Receive, so a clear
+// packet the socket let in before comes out first and fails here.
+func (i *wireInstance) requireGuarded(change int, spec *ipsecInterfaceConfig) {
+	i.t.Helper()
+	counted := xfrmStat(i.t, wireStatUnprotected)
+	deadline := time.Now().Add(wireWait)
+	for xfrmStat(i.t, wireStatUnprotected) == counted {
+		if time.Now().After(deadline) {
+			i.t.Fatalf("change %d: the kernel refused no clear packet inside %s", change, wireWait)
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	sa, valid := wireSAFrom(*spec), i.payload("valid")
+	resend := time.NewTicker(100 * time.Millisecond)
+	defer resend.Stop()
+	timeout := time.After(wireWait)
+	seq := uint32(1)
+	i.w.offer(i.w.frame(sa.protect(i.t, wireTo(wireZe), seq, valid)))
+	for {
+		select {
+		case got := <-i.transport.Receive():
+			if got.Stale() { // the engine drops a stale one
+				continue
+			}
+			if !bytes.Equal(got.Payload, valid) {
+				i.t.Fatalf("change %d let a clear packet in: %q", change, bytes.TrimRight(got.Payload, "\x00"))
+			}
+			return
+		case <-resend.C:
+			seq++
+			i.w.offer(i.w.frame(sa.protect(i.t, wireTo(wireZe), seq, valid)))
+		case <-timeout:
+			i.t.Fatalf("change %d: no packet protected with the new key arrived inside %s", change, wireWait)
+		}
+	}
+}
+
 // TestOSPFv3KeyChangeAcceptsNoClearPacket adds, changes and removes the ipsec block again
 // and again while a neighbor sends clear packets without a pause, to the group and to both
 // addresses of the router.
 //
+// The flood alone does not put a clear packet on the wire during a change. le gives a test
+// run a quarter of the cores, which is GOMAXPROCS=1 on a machine with four, and the sender
+// then runs only while the test waits. So each change waits for the packets it needs: one in
+// the new socket before the protection is on, and one refused after.
+//
 // VALIDATES: RFC 4552 Section 3 through every open and every key change: no clear packet
-// reaches OSPF, and the last key works.
+// reaches OSPF, and each new key works.
 // PREVENTS: a clear packet that comes in while the socket is new, or while the old
 // protection is off and the next one is not on.
 func TestOSPFv3KeyChangeAcceptsNoClearPacket(t *testing.T) {
@@ -178,16 +275,14 @@ func TestOSPFv3KeyChangeAcceptsNoClearPacket(t *testing.T) {
 		return
 	}
 	ospf := newWireInstance(t, w, name, 0, newSharedIPsecDataplane(defaultDataplaneSource).open)
-	counted := xfrmStat(t, wireStatUnprotected)
+	ospf.secureAfterClear()
 
 	global := netip.MustParseAddr("fd00::1")
 	wireAddGlobal(t, w.zeIndex, global)
 	var frames [][]byte
 	for _, dst := range []netip.Addr{wireZe, global, wireGroup} {
-		frames = append(frames, slices.Concat(w.zeMAC, w.peerMAC, []byte{0x86, 0xdd},
-			wireIPv6(wireTo(dst), ospfv3transport.Protocol, ospf.payload("clear"))))
+		frames = append(frames, w.frame(wireIPv6(wireTo(dst), ospfv3transport.Protocol, ospf.payload("clear"))))
 	}
-	to := &unix.SockaddrLinklayer{Ifindex: w.peerIndex, Halen: 6}
 	stop := make(chan struct{})
 	var sender sync.WaitGroup
 	sender.Go(func() {
@@ -197,47 +292,26 @@ func TestOSPFv3KeyChangeAcceptsNoClearPacket(t *testing.T) {
 				return
 			default:
 				for _, frame := range frames {
-					// A full device queue refuses a frame, and the next one follows at once.
-					_ = unix.Sendto(w.packetFD, frame, 0, to)
+					w.offer(frame)
 				}
 			}
 		}
 	})
-	stopSender := sync.OnceFunc(func() { close(stop); sender.Wait() })
-	defer stopSender()
+	defer func() { close(stop); sender.Wait() }()
 
 	esp, otherKey, ah := wireESPConfig(""), wireESPConfig(""), wireAHConfig(0)
 	otherKey.AuthKey = hexKeyOf("7d", 32) // the same SPI under another key
 	ah.SPI++
-	last := ah
-	// The two changes from no block to a block find clear packets in the receive queue.
 	specs := []*ipsecInterfaceConfig{nil, &esp, &otherKey, nil, &ah}
-	for round := range 12 * len(specs) {
-		spec := specs[round%len(specs)]
+	for change := range 12 * len(specs) {
+		spec := specs[change%len(specs)]
 		ospf.reopen(spec)
 		if spec == nil {
 			ospf.awaitClear()
 			continue
 		}
-		for queued := true; queued; {
-			select {
-			case got := <-ospf.transport.Receive():
-				if !got.Stale() { // the engine drops a stale one
-					t.Fatalf("change %d let a clear packet in: %q", round, bytes.TrimRight(got.Payload, "\x00"))
-				}
-			default:
-				queued = false
-			}
-		}
+		ospf.requireGuarded(change, spec)
 	}
-	if xfrmStat(t, wireStatUnprotected) == counted {
-		t.Fatal("the kernel refused no clear packet, so none was on the wire during the changes")
-	}
-	stopSender()
-	valid := ospf.payload("valid")
-	sa := wireSAFrom(last)
-	w.inject(sa.protect(t, wireTo(wireZe), 1, valid))
-	ospf.receive("the packet protected with the last key", valid)
 }
 
 // TestOSPFv3InstancesOnOneInterfaceShareTheSA runs two address-family instances on one
