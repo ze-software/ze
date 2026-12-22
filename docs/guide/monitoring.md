@@ -527,6 +527,32 @@ hidden path is and which chain hid it: `show rib <prefix>`
 | `ze_rib_policy_rejected_total` | counter | `source`, `chain` (`source` or `central`) | Rejections. Every route a protocol offers that a chain rejects counts once; a reload counts a stored path again only when its verdict changes |
 <!-- source: internal/core/rib/locrib/policy_metrics.go -- SetPolicyMetricsRegistry, accountStored, accountRemoved -->
 
+### IRR Refresh Metrics
+
+The `irr` plugin fetches every IRR prefix list, for BGP and for the firewall. A
+refresh that fails keeps the old list in force, so these series and `ze doctor`
+are how you learn that a list is not refreshed
+([IRR filtering](irr-filtering.md)).
+
+| Metric | Type | Labels | Description |
+|--------|------|--------|-------------|
+| `ze_irr_refresh_outcomes_total` | counter | `result` | Fetches of an AS-SET by outcome, and PeeringDB questions that failed |
+| `ze_irr_data_age_seconds` | gauge | | Age of the oldest prefix data stored for the configured server, as of the plugin's last pass |
+
+| `result` | Meaning | What stays in force |
+|----------|---------|---------------------|
+| `stored` | The server answered with prefixes, and the list was stored | The new list |
+| `empty` | The server answered with no prefixes | The old list, marked stale; `ze doctor` reports `doctor-irr-list-stale` |
+| `error` | The server did not answer | The old list; `ze doctor` reports `doctor-irr-refresh-overdue` |
+| `store-failed` | The answer was too large, or could not be stored | The old list |
+| `discovery-failed` | PeeringDB did not answer which AS-SET an AS number uses | The AS-SET chosen before; `ze doctor` reports `doctor-irr-refresh-overdue` |
+| `panic` | A defect stopped the fetch or the question | The old list and AS-SET |
+
+One refresh can count twice: `discovery-failed` for the PeeringDB question, and
+the outcome of the list's own fetch.
+<!-- source: internal/plugins/irr/metrics.go -- setMetricsRegistry, countOutcome, publishMetrics -->
+<!-- source: internal/plugins/irr/owner.go -- refreshSet, discoverASN -->
+
 ### Service Source Access Refusal Metrics
 
 Every socket service with `allow-from` and `deny-from` exports a counter vector

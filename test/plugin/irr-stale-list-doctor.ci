@@ -1,0 +1,57 @@
+# Test: a stale IRR list used by BGP alone is a finding in show doctor, and a good answer clears it
+# VALIDATES: spec-bgp-peer-waits-for-filter-data AC-13
+# PREVENTS: BGP filtering on a list the IRR server no longer confirms, with ze doctor saying nothing
+# WIRING: a due refresh with an empty answer -> the irr plugin's stale finding -> show doctor
+#
+# Method: the seed fixture writes a store that holds AS-TEST learned two hours
+# ago from the mock, so the refresh is due when the daemon starts and nothing
+# waits for an interval. le mock irr --empty-first 2 answers the two queries of
+# that refresh (one for each address family) with "D", then answers normally.
+# There is no firewall block, so only the irr plugin can report the list. The
+# observer (internal/test/fixture/register_irr_stale_list_doctor.go) requires
+# doctor-irr-list-stale to name AS-TEST and the stale-since of show irr, and
+# show bgp irr to still enforce the list. It then runs the finding's own fix,
+# update irr as-set AS-TEST, and requires the finding to be gone.
+
+option=storage:value=disk
+option=env:var=ze.log.irr:value=debug
+option=timeout:value=60s
+
+stdin=ze-irr:terminator=EOF_CONF
+bus {
+	endpoint irr-stale-list-doctor-test {
+		external {
+			run "le test fixture plugin/irr-stale-list-doctor";
+		}
+		encoding json;
+	}
+}
+system {
+	irr { server 127.0.0.1:$PORT2; }
+}
+bgp {
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			irr { as-set AS-TEST; }
+		}
+		filter {
+			export { final accept; }
+			import { filters [ bgp-filter-irr ]; final accept; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=le test fixture plugin/irr-stale-list-doctor/seed $PORT2:exit=0
+cmd=background:seq=2:exec=le mock irr --port $PORT2 --empty-first 2:ready=le mock irr: listening on port
+cmd=foreground:seq=3:exec=ze --plugin ze.bgp-filter-irr -:stdin=ze-irr
+expect=exit:code=0
+expect=stderr:pattern=OK: show doctor reported the stale AS-TEST and cleared it after a good answer
+reject=stderr:pattern=panic

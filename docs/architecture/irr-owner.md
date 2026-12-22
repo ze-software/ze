@@ -151,7 +151,10 @@ With `refresh-interval 0` that is at `update irr asn` only.
 
 A PeeringDB failure, or a question that panicked, is a doctor finding under the
 binding's key until PeeringDB answers. An owner that starts raises it again for
-every unconfirmed binding it reads.
+every unconfirmed binding it reads. A failed question also counts in
+`ze_irr_refresh_outcomes_total` as `discovery-failed`, apart from the fetch of
+the list, which has its own outcome. A question that panicked counts as `panic`.
+<!-- source: internal/plugins/irr/owner.go -- discoverASN, discoverPanicked -->
 
 **How a consumer learns of a binding.** A binding that moves with a dataset
 write is told by that write's notice. Every other binding the owner writes (a
@@ -298,8 +301,9 @@ state through the doctor callback, because the owner may run forked. It reports
 `doctor-irr-dataset-unreadable` (a stored value failed its read, decode or
 digest and reads as absent), `doctor-irr-refresh-overdue` (the server or
 PeeringDB did not answer when due), `doctor-irr-dataset-oversized` (an answer
-over the caps was refused) and `doctor-irr-dataset-unpublished` (the store
-refused a write, or the consumers were not told). Each finding carries its fix
+over the caps was refused), `doctor-irr-dataset-unpublished` (the store
+refused a write, or the consumers were not told) and `doctor-irr-list-stale` (a
+consumer enforces a list the server answered no prefix for). Each finding carries its fix
 command: `update irr asn <n>` for one under a binding's key. A finding clears
 with its cause: an unreadable pointer or dataset once the set is stored again,
 an unreadable binding once a binding is written under its key, a refused fetch
@@ -311,7 +315,24 @@ consumer names: nothing fetches those again. A finding under a stored key that
 is still unreadable stays. A stopped owner is reported by the engine's
 plugin-stopped check.
 
-<!-- source: internal/plugins/irr/doctor.go -- datasetCheckDecl, irrDiagnosticCodes, answerDoctorCheck, findings -->
+**The stale finding is read from the dataset.** `staleFindings` reports each
+AS-SET a consumer enforces whose dataset carries a `stale-since`, and names the
+set, that time and `update irr as-set`. It serves a list BGP alone uses:
+`firewall-irr` reports only its own references. The owner records the other
+findings one per AS-SET, so a later refresh that nobody answers would replace a
+recorded stale finding and its time. Read from the dataset, both are reported,
+a restart reports the stale one again from the store, and the write of a list
+with no family left stale clears it. A list no consumer names is no finding.
+
+An empty answer after `system irr server` changed writes no dataset, because
+the new server has no copy to keep. The old server's list stays enforced, so
+`markUnconfirmed` marks it stale in memory, for `show irr` and for the finding.
+The mark goes when the new server's list is stored, or when the configuration
+returns to the old server (`seedStored` reads the stored times again).
+
+<!-- source: internal/plugins/irr/doctor.go -- datasetCheckDecl, irrDiagnosticCodes, answerDoctorCheck, findings, staleFindings -->
+<!-- source: internal/plugins/irr/owner.go -- refreshSet, markUnconfirmed -->
+<!-- source: internal/plugins/irr/datasets.go -- seedStored -->
 
 ## Stored keys and notices
 
@@ -454,8 +475,9 @@ The contract a consumer keeps:
 
 `test/plugin/irr-cold-start-stores.ci`, `irr-restart-keeps-bgp-list.ci`,
 `irr-restart-keeps-firewall-sets.ci`, `irr-shared-dataset.ci`,
-`irr-update-then-firewall-commit.ci` and `test/reload/irr-bgp-commit-new-set.ci`
-drive the owner through the daemon. `le mock irr --query-log` records every
+`irr-update-then-firewall-commit.ci`, `irr-stale-list-doctor.ci` and
+`test/reload/irr-bgp-commit-new-set.ci` drive the owner through the daemon. The
+stale-list test starts the daemon on a store it seeded with a list that is due. `le mock irr --query-log` records every
 whois query so an observer (`internal/test/fixture/irr_owner_fixture.go`) can
 prove a restart sent none. The BGP restart observer
 (`register_irr_restart_keeps_bgp_list.go`) also requires `show bgp irr` to
@@ -484,7 +506,9 @@ PeeringDB URL change keeps the enforced set refreshed and is a finding, and a
 falls back to a set a consumer dropped, and keeps the stored copy when an
 `update irr` fails. `unconfirmed_test.go` proves the mark, its finding across a
 restart, the answer that replaces both, an outage that keeps a bound set, and
-the notice of a binding to a set already stored. `command_asn_test.go` runs `update irr asn` and `clear irr
+the notice of a binding to a set already stored. `stale_finding_test.go` proves
+the stale finding, what clears it, and the count of a failed PeeringDB question.
+`command_asn_test.go` runs `update irr asn` and `clear irr
 asn` on a running worker: a value outside the AS number range is refused
 before any question is asked, and the forwarders recover the value the
 dispatcher bound. `schedule_test.go` proves the due times.

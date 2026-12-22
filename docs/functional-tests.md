@@ -5267,6 +5267,12 @@ matched in upper case.
 forever after. It models an IRR server that has a bad minute after a good
 refresh, which is the case ze must not let empty a live filter.
 
+`--empty-first N` answers the first N queries with `D` and every later one
+normally. A refresh of one AS-SET sends two queries, one for each address
+family. It models a server that loses an AS-SET Ze already stored and then holds
+it again: over a store seeded with an old copy, the daemon's first due refresh
+is empty and the next one is good.
+
 `--fail-first N` answers the first N queries with `F` (query failed) and every
 later one normally. It models an IRR server that is down when ze starts and
 then recovers, which is how `test/plugin/filter-irr-readmit.ci` gets a route
@@ -5282,7 +5288,7 @@ each, before it answers. A relative FILE lands in the test's work directory,
 where an observer counts the lines: it is how `test/plugin/irr-restart-keeps-bgp-list.ci`
 proves a restart sent no whois query (`internal/test/fixture/irr_owner_fixture.go`).
 
-Usage: `le mock irr --port 4343 [--empty-after-first] [--fail-first N] [--delay-first D] [--query-log FILE]`
+Usage: `le mock irr --port 4343 [--empty-after-first] [--empty-first N] [--fail-first N] [--delay-first D] [--query-log FILE]`
 
 <!-- source: internal/test/mock/irr/irr.go -- IRR mock whois subcommand -->
 

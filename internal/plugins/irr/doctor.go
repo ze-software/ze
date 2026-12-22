@@ -15,6 +15,7 @@ package irr
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -42,6 +43,9 @@ const (
 	// PeeringDB names because no list of that set could be stored, so they
 	// enforce an older copy.
 	codeIRRDatasetUnpublished = "doctor-irr-dataset-unpublished"
+	// codeIRRListStale fires while a consumer enforces a list the server
+	// answered nothing for, in one family or both, so nobody confirms it.
+	codeIRRListStale = "doctor-irr-list-stale"
 )
 
 // datasetCheckName names the runtime check in the Stage 1 registration and in
@@ -58,6 +62,7 @@ var datasetCheckDecl = sdk.DoctorCheckDecl{
 		codeIRRRefreshOverdue,
 		codeIRRDatasetOversized,
 		codeIRRDatasetUnpublished,
+		codeIRRListStale,
 	},
 }
 
@@ -102,6 +107,16 @@ var irrDiagnosticCodes = []diagnostic.CodeMeta{
 			"that missed a notice catches up at the next one. Fix the store error in the message, then run " +
 			"'update irr as-set <name>'.",
 		Examples: []string{exampleDoctor, cmdShowIRR, "ze show diagnostic " + codeIRRDatasetUnpublished},
+	},
+	{
+		Code:  codeIRRListStale,
+		Title: "An enforced IRR list is stale",
+		Description: "The IRR server answered an AS-SET with no prefixes, for one address family or both. Ze never replaces a " +
+			"list with an empty one, so the consumers keep enforcing the list learned before, which nobody has confirmed since " +
+			"the time in the message. The finding clears once the server answers with prefixes. Check that the AS-SET still " +
+			"exists on system irr server, then run 'update irr as-set <name>'. For an AS-SET that is gone for good, run " +
+			"'clear irr as-set <name>', and name another one where it is configured.",
+		Examples: []string{exampleDoctor, cmdShowIRR, "ze show diagnostic " + codeIRRListStale},
 	},
 }
 
@@ -202,7 +217,7 @@ func (o *owner) consumerIndex() map[string][]string {
 }
 
 // findings turns the recorded problems into doctor diagnostics, sorted by
-// subject.
+// subject, then reports the stale lists (staleFindings).
 func (o *owner) findings() []sdk.DoctorCheckDiagnostic {
 	subjects := make([]string, 0, len(o.problems))
 	for subject := range o.problems {
@@ -220,6 +235,39 @@ func (o *owner) findings() []sdk.DoctorCheckDiagnostic {
 			Severity: string(diagnostic.SeverityWarning),
 			Message:  tb.String(),
 			Fix:      fixOf(found, subject),
+		})
+	}
+	return append(out, o.staleFindings()...)
+}
+
+// staleFindings reports each stale list a consumer enforces, sorted by AS-SET.
+// It reads the dataset's own stale time and not problems: problems holds one
+// finding per AS-SET, and a refresh nobody answers would replace the stale one
+// and its time. So a restart reports it again, and the write of a confirmed
+// list clears it. A list no consumer names is neither enforced nor refreshed,
+// so it is no finding.
+func (o *owner) staleFindings() []sdk.DoctorCheckDiagnostic {
+	var out []sdk.DoctorCheckDiagnostic
+	for _, asSet := range slices.Sorted(maps.Keys(o.consumerIndex())) {
+		info, stored := o.datasets[asSet]
+		if !stored {
+			continue
+		}
+		if info.staleSince.IsZero() {
+			continue
+		}
+		var tb textbuf.Buffer
+		tb.Str("irr: ").Str(asSet).Str(" is enforced from a stale list since ").Str(stamp(info.staleSince))
+		tb.Str(" (the IRR server answered no prefixes for one or both address families, and the list ")
+		if !info.refreshedAt.IsZero() {
+			tb.Str("learned ").Str(stamp(info.refreshedAt)).Str(" ")
+		}
+		tb.Str("stays enforced)")
+		out = append(out, sdk.DoctorCheckDiagnostic{
+			Code:     codeIRRListStale,
+			Severity: string(diagnostic.SeverityWarning),
+			Message:  tb.String(),
+			Fix:      "update irr as-set " + asSet,
 		})
 	}
 	return out

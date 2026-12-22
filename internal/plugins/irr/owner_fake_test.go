@@ -199,7 +199,9 @@ func (r *fakeResolver) refresh(_ context.Context, asSet string) (*store.CachedEn
 		if !had {
 			return &store.CachedEntry{Name: asSet, ASSet: asSet}, err
 		}
-		kept.StaleSince = r.clock()
+		if kept.StaleSince.IsZero() {
+			kept.StaleSince = r.clock()
+		}
 		r.seeded[asSet] = kept
 		return &kept, err
 	}

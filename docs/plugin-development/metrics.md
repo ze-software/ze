@@ -176,6 +176,8 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_rpki_sessions_active` | Gauge | | bgp-rpki |
 | `ze_rpki_validation_outcomes_total` | CounterVec | result | bgp-rpki |
 | `ze_rpki_updates_refused_total` | CounterVec | reason | bgp-rpki: JSON UPDATEs refused before validation, with `unknown-peer-as` or `malformed-peer-as` |
+| `ze_irr_refresh_outcomes_total` | CounterVec | result | irr: one per fetch of an AS-SET (`stored`, `empty`, `error`, `store-failed`, `panic`) and one per PeeringDB question that failed (`discovery-failed`) |
+| `ze_irr_data_age_seconds` | Gauge | | irr |
 | `ze_role_route_rejects_total` | CounterVec | reason | bgp-role |
 | `ze_role_route_suppressions_total` | CounterVec | reason | bgp-role |
 | `ze_filter_path_asn_rejects_total` | CounterVec | direction, position, reason | bgp-filter-path-asn |

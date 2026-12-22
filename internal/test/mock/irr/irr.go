@@ -22,6 +22,7 @@ func Run(args []string) int {
 
 	var port int
 	var emptyAfterFirst bool
+	var emptyFirst int
 	var failFirst int
 	var delayFirst time.Duration
 
@@ -29,6 +30,8 @@ func Run(args []string) int {
 	fs.BoolVar(&emptyAfterFirst, "empty-after-first", false,
 		"answer each query with its data once, then with \"D\" (key not found) forever after")
 
+	fs.IntVar(&emptyFirst, "empty-first", 0,
+		"answer the first N queries with \"D\" (key not found), then normally")
 	fs.IntVar(&failFirst, "fail-first", 0,
 		"answer the first N queries with \"F\" (query failed), then normally")
 	fs.DurationVar(&delayFirst, "delay-first", 0,
@@ -68,6 +71,12 @@ With -empty-after-first, every query is answered once with its data and then
 with "D" (key not found) forever after. It models an IRR server that has a bad
 minute after a good refresh, which is the case ze must not let empty a live
 filter.
+
+With -empty-first N, the first N queries are answered "D" (key not found) and
+every later one normally. A refresh of one AS-SET sends two queries, one for
+each address family. It models an IRR server that loses an AS-SET Ze already
+stored and then holds it again, which is the case where a stale list must be
+reported and then reported no more.
 
 With -fail-first N, the first N queries are answered "F" (query failed) and
 every later one normally. It models an IRR server that is down when ze starts
@@ -120,7 +129,9 @@ Flags:
 		answered = &servedQueries{seen: make(map[string]bool)}
 	}
 
-	failing := &failBudget{}
+	emptying := &queryBudget{}
+	emptying.left.Store(int64(emptyFirst))
+	failing := &queryBudget{}
 	failing.left.Store(int64(failFirst))
 	slow := &slowFirst{delay: delayFirst}
 
@@ -129,7 +140,7 @@ Flags:
 		if acceptErr != nil {
 			return 0
 		}
-		go handleIRRConn(conn, answered, failing, slow, queries)
+		go handleIRRConn(conn, answered, emptying, failing, slow, queries)
 	}
 }
 
@@ -214,13 +225,14 @@ func (s *servedQueries) firstTime(query string) bool {
 	return true
 }
 
-// failBudget counts the queries -fail-first still answers "F".
-type failBudget struct {
+// queryBudget counts the queries -fail-first still answers "F", or
+// -empty-first still answers "D". Safe for concurrent use.
+type queryBudget struct {
 	left atomic.Int64
 }
 
-// take reports whether this query is one of the failing ones.
-func (b *failBudget) take() bool {
+// take spends one query, and reports whether it was within the budget.
+func (b *queryBudget) take() bool {
 	return b.left.Add(-1) >= 0
 }
 
@@ -242,7 +254,7 @@ func (s *slowFirst) wait() {
 	time.Sleep(s.delay)
 }
 
-func handleIRRConn(conn net.Conn, answered *servedQueries, failing *failBudget, slow *slowFirst, queries *queryLog) {
+func handleIRRConn(conn net.Conn, answered *servedQueries, emptying, failing *queryBudget, slow *slowFirst, queries *queryLog) {
 	defer func() { _ = conn.Close() }()
 
 	buf := make([]byte, 4096)
@@ -256,6 +268,9 @@ func handleIRRConn(conn net.Conn, answered *servedQueries, failing *failBudget, 
 
 	response, ok := irrResponses[query]
 	if !ok || (answered != nil && !answered.firstTime(query)) {
+		response = "D\n"
+	}
+	if emptying.take() {
 		response = "D\n"
 	}
 	if failing.take() {

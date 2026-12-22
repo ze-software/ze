@@ -356,7 +356,9 @@ func (o *owner) restoreEnforced(ctx context.Context, asSet string) {
 // seedStored seeds the resolver with the dataset the pointer of asSet names,
 // when that dataset is from the configured server: a copy from another server
 // is no merge base for this one's answer. A dataset that cannot be read is
-// logged and raised, and leaves the resolver without a copy of asSet.
+// logged and raised, and leaves the resolver without a copy of asSet. What the
+// owner keeps of the dataset is read again with it, so a stale mark another
+// server's empty answer left in memory (markUnconfirmed) goes.
 func (o *owner) seedStored(ctx context.Context, asSet string) {
 	pointer, ok := o.pointers[asSet]
 	if !ok {
@@ -376,6 +378,7 @@ func (o *owner) seedStored(ctx context.Context, asSet string) {
 		o.unreadable(key, err)
 		return
 	}
+	o.datasets[asSet] = infoOf(dataset)
 	if err := o.res.seed(entryOf(dataset)); err != nil {
 		o.unreadable(key, err)
 	}

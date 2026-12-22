@@ -69,7 +69,9 @@ type datasetInfo struct {
 	ipv6Count   int
 	refreshedAt time.Time
 	checkedAt   time.Time
-	staleSince  time.Time
+	// staleSince is when a refresh first learned nothing for the list, zero
+	// while it is confirmed. It is the stored value, or markUnconfirmed's.
+	staleSince time.Time
 }
 
 // problem is a finding the doctor callback reports and the worker clears when
@@ -141,7 +143,8 @@ type owner struct {
 	// generation could not be raised, by the server its pointer named: no
 	// consumer was told, so the next clear of the set tells them.
 	unannounced map[string]string
-	// problems are the doctor findings, keyed by AS-SET or state key.
+	// problems are the doctor findings, keyed by AS-SET or state key, but for
+	// the stale lists, which staleFindings reads from datasets.
 	problems map[string]problem
 }
 
@@ -694,7 +697,8 @@ func (o *owner) rediscoverBoundTo(ctx context.Context, asSet string, dueAt time.
 // the literal AS<asn> is bound and marked unconfirmed. Until the configured
 // PeeringDB has answered for the AS number, the question is asked again every
 // minute, whatever the refresh interval, as a fetch nobody answered is. A
-// failure is a doctor finding under the binding's key until PeeringDB answers.
+// failure is a doctor finding under the binding's key until PeeringDB answers,
+// and counts as discovery-failed.
 func (o *owner) discoverASN(ctx context.Context, asn uint32) (answered bool) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -718,6 +722,7 @@ func (o *owner) discoverASN(ctx context.Context, asn uint32) (answered bool) {
 		return true
 	}
 	o.raise(store.BindingKey(asn), codeIRRRefreshOverdue, err)
+	countOutcome(outcomeDiscoveryFailed)
 	if _, bound := o.bindings[asn]; bound {
 		logger().Warn("irr: PeeringDB did not answer, keeping the stored AS-SET",
 			"asn", asn, "error", err, "code", codeIRRRefreshOverdue, "fix", "update irr asn "+asnText(asn))
@@ -811,8 +816,10 @@ func (o *owner) refreshSet(ctx context.Context, asSet string) (err error) {
 	if entry == nil || (len(entry.IPv4) == 0 && len(entry.IPv6) == 0) {
 		// The server answered with nothing and nothing is kept: no dataset is
 		// written, an empty list being a reject-everything list, and the set
-		// waits a full interval like any answer.
+		// waits a full interval like any answer. A list from another server is
+		// what the consumers then still enforce, and nobody confirms it.
 		o.answeredAt[asSet] = now
+		o.markUnconfirmed(asSet, now)
 		countOutcome(outcomeEmpty)
 		return err
 	}
@@ -830,6 +837,24 @@ func (o *owner) refreshSet(ctx context.Context, asSet string) (err error) {
 	}
 	countOutcome(outcomeStored)
 	return err
+}
+
+// markUnconfirmed marks the stored dataset of asSet stale since at, in memory,
+// unless it is stale already. The configured server answered nothing for asSet
+// and holds no copy to keep, so writeDataset stores nothing: the dataset is
+// from the server configured before (installConfig). A restart asks the
+// configured server at once and marks it again; a server changed back reads the
+// stored times again (seedStored). With nothing stored there is nothing to mark.
+func (o *owner) markUnconfirmed(asSet string, at time.Time) {
+	info, stored := o.datasets[asSet]
+	if !stored {
+		return
+	}
+	if !info.staleSince.IsZero() {
+		return
+	}
+	info.staleSince = at
+	o.datasets[asSet] = info
 }
 
 // reportStuckMoves raises a doctor-irr-dataset-unpublished finding under the

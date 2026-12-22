@@ -121,7 +121,7 @@ Ze takes the first of these that exists:
 
 Set `as-set` when you know the correct AS-SET. This is the most predictable production configuration.
 
-PeeringDB can fail to answer. If Ze already found a set for that AS, the set and its last list stay in force. If it found none yet, Ze uses the prefixes registered to the AS itself, and `show bgp irr` says `selected-by: unconfirmed`. `ze show doctor` reports the failed question, and Ze asks again every minute. The answer then replaces the unconfirmed choice.
+PeeringDB can fail to answer. If Ze already found a set for that AS, the set and its last list stay in force. If it found none yet, Ze uses the prefixes registered to the AS itself, and `show bgp irr` says `selected-by: unconfirmed`. `ze show doctor` reports the failed question, and `ze_irr_refresh_outcomes_total` counts it as `discovery-failed`. Ze asks again every minute while the choice is unconfirmed, and the answer then replaces it. For a set PeeringDB named before, Ze asks again when the list is next due.
 <!-- source: internal/plugins/irr/owner.go -- discoverASN, rediscoverBoundTo -->
 <!-- source: internal/component/resolve/irr/store/pointer.go -- Binding -->
 
@@ -383,7 +383,8 @@ A refresh that returns prefixes is stored by the `irr` plugin, and the filter re
 
 - The refresh succeeded and returned no prefixes at all. Ze treats "I have nothing" the same as a failure, because an empty allow-list rejects every route the peer sends. A server that answers `D` (key not found), answers with no records, or reports an error can therefore not empty a live list.
 
-The prefixes an empty answer left in place are still enforced. `show irr` and `show firewall irr` mark the set `stale` and say since when, so you can see that Ze enforces data nobody has confirmed.
+The prefixes an empty answer left in place are still enforced. `show irr` and `show firewall irr` mark the set `stale` and say since when, so you can see that Ze enforces data nobody has confirmed. `ze show doctor` reports `doctor-irr-list-stale` with the AS-SET and that time, whether BGP, the firewall or both use the list. The finding goes once the server answers with prefixes again.
+<!-- source: internal/plugins/irr/doctor.go -- staleFindings -->
 
 The two address families are kept separately. Ze queries IPv4 and IPv6 with two commands, and a server that returns prefixes for one and nothing for the other keeps the last known good list of the family that returned nothing. The entry is marked `stale` and reports the age of the older list. This matters most for an interface binding, where the rules accept the registered prefixes of each family and drop the rest: a family whose list was emptied would have every packet dropped.
 
@@ -461,7 +462,7 @@ Last, the other session of AS 65001, `transit`, gets `filters [ bgp-filter-irr:A
 | Status stays `pending` | IRR connectivity | Permit outbound TCP to the `system irr server` and run `update irr as-set <name>`. |
 | Status is `error` | `error` field in `show bgp irr` | Correct the AS-SET or server, then refresh. The last known good list remains active. |
 | `selected-by` is `unconfirmed` | `ze show doctor` | PeeringDB did not answer. Permit outbound HTTPS to the `system peeringdb url`, or set the peer's `as-set`. |
-| Status is `stale` | `stale-since` in `show irr`, and `data-age-seconds` in `show firewall irr` | The last refresh returned no prefixes. Confirm the AS-SET still exists and the server is reachable, then refresh. The previous prefixes stay enforced meanwhile. |
+| Status is `stale`, or `ze show doctor` reports `doctor-irr-list-stale` | `stale-since` in `show irr`, and `data-age-seconds` in `show firewall irr` | The last refresh returned no prefixes. Confirm the AS-SET still exists and the server is reachable, then refresh. The previous prefixes stay enforced meanwhile. |
 | Status is `oversized`, and the rules naming the entry filter nothing | `ipv4-count` and `ipv6-count` in `show firewall irr` | One family holds more than the 500000 prefixes a firewall set takes. Ze programs none of the list, because a set holding part of it drops traffic an `accept` rule was written to pass. Narrow the AS-SET to the members you filter on, or run `clear irr as-set <name>`. |
 | An AS-SET no longer exists and its prefixes are still enforced | `show irr`, `show firewall irr` | Run `clear irr as-set <name>`. An empty answer never removes prefixes, so removal is an operator action. |
 | The wrong AS-SET is selected | `as-set` and `selected-by` in `show bgp irr` | Set the expected `as-set` under the peer's `session irr`. |
