@@ -615,9 +615,9 @@ const homeTemplate = `        <div class="site-home">
                                         <tr><th scope="row">HTTPS</th><td>127.0.0.1:8443</td><td><span class="lab-off">Off</span></td></tr></tbody></table>
                                     </div>
                                     <div id="lab-guide-peers" role="tabpanel" tabindex="0" aria-labelledby="lab-tab-peers">
-                                        <ol><li><strong>Open Ze1’s CLI</strong>At the <code>ze&gt;</code> prompt, run <code>show bgp</code>.</li>
-                                        <li><strong>Check the session</strong>Find <code>Ze2</code>. Once the peers connect, the state reads <code>established</code>.</li>
-                                        <li><strong>Inspect timers and messages</strong>Run <code>show bgp peer | limit ip 127.0.0.2</code> on Ze1.</li></ol>
+                                        <ol><li><strong>Check the session on Ze1</strong> At the <code>ze&gt;</code> prompt, run <code>show bgp</code>. Once connected, <code>Ze2</code> shows <code>established</code>.</li>
+                                        <li><strong>Inspect Ze2 by name</strong> Run <code>show bgp peer | limit name Ze2</code> or use the shortcut <code>show bgp peer Ze2</code>.</li>
+                                        <li><strong>Find Ze2 by IP address</strong> Run <code>show bgp peer | limit ip 127.0.0.2</code> to see the same session’s timers and messages.</li></ol>
                                     </div>
                                     <div id="lab-guide-routes" role="tabpanel" tabindex="0" aria-labelledby="lab-tab-routes" hidden>
                                         <ol><li><strong>Received by Ze1</strong>Run <code>show rib bgp | received</code>. Look for <code>198.51.100.0/24</code> from Ze2.</li>
