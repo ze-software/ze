@@ -59,8 +59,11 @@ option=asn:value=65002
 option=open:value=router-id:id=10.0.2.1
 option=linger:value=true
 # 198.51.100.0/24 encoded as IPv4 NLRI: length 24 (0x18), 198.51.100 (C6 33 64).
+# One group: Ze does not order a forwarded or replayed route against its
+# End-of-RIB (docs/architecture/behavior/peer-lifecycle.md), so either may come
+# first. Both are required.
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
-expect=bgp:conn=1:seq=2:announced=18C63364
+expect=bgp:conn=1:seq=1:announced=18C63364
 EOF_RECEIVER
 
 tmpfs=perf-route-path-dut.conf:terminator=EOF_CONF
