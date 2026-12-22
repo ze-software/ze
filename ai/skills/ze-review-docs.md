@@ -35,6 +35,8 @@ Determine what documentation to review based on the argument:
 | `exabgp` | `docs/exabgp/` |
 | `testing` | `docs/architecture/testing/`, `docs/functional-tests.md` |
 | `meta` | `docs/architecture/meta/` |
+| `website` | `website/use-cases/`, `website/faq/`, `website/labs/`, `website/guides/`, `website/compare/` (sources only, never `../gh-pages`; read `website/AI.md`, "Owner rulings", first) |
+| `wiki` | `../wiki/*.md`, judged against the `docs/` page each one follows. A wrong fact is corrected in `docs/` first, then synced by `/ze-doc-update` |
 
 ### 2. Build inventory
 
@@ -139,6 +141,7 @@ Run `./le repo inventory` (or `./le repo inventory | json` for structured data).
 | Each RPC | Listed in `docs/architecture/api/commands.md` |
 | Each CLI subcommand | Listed in `docs/guide/command-reference.md` |
 | Each config root | Covered in `docs/guide/configuration.md` or `docs/architecture/config/syntax.md` |
+| Each claim on a website-only or comparison page that Ze has, or lacks, a capability | Agrees with that capability's `features/<id>.md` declaration and the producing code |
 
 Flag items present in inventory but absent from documentation as **UNDOCUMENTED FEATURE**.
 

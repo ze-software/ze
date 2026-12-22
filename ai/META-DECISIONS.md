@@ -134,6 +134,14 @@ rule: it goes in the spec or commit it applies to.
   code name a specific feature, plugin, field or path is wrong, however
   small, and is redone as a registration before it is built.
 
+- A setting never lets an operator configure something whose side effects they
+  do not know or would not expect. Where leaving a setting out would expose
+  the router or leave its behaviour to chance, the setting is explicit: Ze
+  refuses the configuration, and the refusal names what to set. A service that
+  answers without a login names every interface it listens on, and its
+  configuration accepts several. The source address of the packets Ze sends is
+  set explicitly too.
+
 - Ze is built by clean-room engineering against every other implementation
   of the same function (NOSaic, for example), open source included: reading
   open code is allowed, and copying it still offends its authors. An agent
@@ -242,6 +250,9 @@ rule: it goes in the spec or commit it applies to.
   software. The closure's news fragment names each page or says why there is
   none, and the closure report tells Thomas what waits for the website's next
   publication.
+- `docs/` is the source of the wiki, and the wiki follows it. A closure names
+  the wiki pages its work leaves behind, and the wiki is synced with each
+  update report, never by each spec.
 - Commit known implemented work in coherent increments, without waiting for
   all testing or the whole spec to finish. Record what is implemented, the
   checks that passed, known failures and remaining validation in the spec and

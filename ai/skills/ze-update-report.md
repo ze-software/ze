@@ -321,6 +321,13 @@ Then confirm the rendered outputs under `../gh-pages`:
 Commit `website/data/repo-history.json` (and any other changed source data)
 when updated.
 
+### Sync the wiki
+
+The wiki follows `docs/` and is synced with each update report. Run
+`/ze-doc-update` after the site check passes, so `../wiki` reaches the same
+state of `docs/`. It ends at a landed wiki commit. Pushing the wiki needs
+Thomas's order, as publishing the site does: ask for both together.
+
 ## Phase 5: Report
 
 Report grounded facts concisely:
@@ -331,10 +338,11 @@ Report grounded facts concisely:
 - Milestones review result (added titles and linked dates, or why none
   qualified) and generated card/mirror verification;
 - results of `./le site facts update`, `./le site history update`,
-  `./le site build`, and `./le site check`.
+  `./le site build`, and `./le site check`;
+- the wiki commit, the pages it changed, and whether the wiki was pushed.
 
 ## Done when
 
 Done when the Phase 5 report accounts for the approved Discord post, archive,
-generated site, homepage card, feed, Milestones review, and passing recorder,
-build, and check commands.
+generated site, homepage card, feed, Milestones review, passing recorder,
+build, and check commands, and the wiki sync.

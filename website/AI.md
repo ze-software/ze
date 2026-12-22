@@ -1335,11 +1335,11 @@ name -- a page in no section, a page in two, a declared section no page fills,
 and a menu whose dropdown order runs a usage section before an evaluation one.
 
 The last section of `llms-full.txt` REFERENCES the Ze wiki: one title, one
-public URL and one summary for each page, and no page body. The wiki stays its
-own source of truth (`spec-website-wiki-content-migration`,
-2026-07-22). It is read from the committed `data/wiki.json`, so the build never
-opens a wiki checkout and a machine without the sibling directory writes the
-same artifact. `./le site wiki update` refreshes that file from a checkout and
+public URL and one summary for each page, and no page body. The wiki follows
+`docs/`, which is its source (`ai/rules/documentation.md`), and is synced with
+each update report. The reference is read from the committed `data/wiki.json`,
+so the build never opens a wiki checkout and a machine without the sibling
+directory writes the same artifact. `./le site wiki update` refreshes that file from a checkout and
 `./le site wiki check` reports it stale. Both read the checkout's committed
 `HEAD` through git, never its working directory, so an untracked or uncommitted
 wiki file cannot change the committed index. The order and the grouping are the

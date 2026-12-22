@@ -31,11 +31,13 @@
 | 8 | Plugin SDK rules | `ai/rules/plugins.md` | Registration fields, protocol changes |
 | 9 | RFC compliance | `standards/rfc/short/rfcNNNN.md` | New RFC implementation |
 | 10 | Test infrastructure | `docs/functional-tests.md`, `docs/architecture/testing/` | New test tools or patterns |
-| 11 | Comparison | `docs/comparison.md` | Feature parity with other daemons |
+| 11 | Comparison | `docs/comparison.md` with its website copy `website/compare/bgp.md`, `website/compare/nos.md` | Feature parity with other daemons and network operating systems |
 | 12 | Architecture | `docs/architecture/core-design.md`, the subsystem doc, and directory `README.md` indexes | Structural design changes, new pages, or moved pages |
 | 13 | Route metadata | `docs/architecture/meta/README.md` and `docs/architecture/meta/<plugin>.md` | A plugin sets or reads route metadata keys |
 | 14 | Prometheus counters | `docs/plugin-development/metrics.md` or the subsystem telemetry doc | Counters or gauges added or changed |
 | 15 | Agent discovery | `ai/rules/repo-maintenance.md`, `ai/INDEX.md`, `ai/doors/system.md`, `<subsystem>/README.md`, `ai/digests/*.md`, `ai/patterns/*.md` | New features, tools, self-checks, verification gates, platform or subsystem boundaries, flow digests, pattern cookbooks, or agent workflows |
+| 16 | Website-only pages | `website/use-cases/`, `website/faq/`, `website/labs/`, `website/guides/` | A page there describes the subject (`ai/rules/documentation.md`) |
+| 17 | Wiki | The `docs/` page the wiki page follows; `/ze-doc-update` syncs the wiki | Never edited by the change itself (`ai/rules/documentation.md`) |
 
 **When a tool's output misleads its reader, the output MUST be fixed, and a paragraph that tells the reader how to read past it MUST NOT be written in its place.** This covers every output an operator or an agent acts on: a CLI answer, an MCP tool result or error, a `./le` diagnostic, a hook refusal, a `ze doctor` report. The output is met at the moment of use, and a doc, skill or rule note is read only by whoever already knows to look for it. A page explains a result the corrected output cannot carry by itself, and a skill carries only workflow judgment the tool cannot express. Neither one is the repair for an output that is wrong, unclear or hard to discover.
 

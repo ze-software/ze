@@ -133,6 +133,19 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 ### Documentation Update Checklist
 - [ ] Updated any doc whose `<!-- source: -->` or `// Design:` claim changed (or verified unaffected via `./le spec citation anchors spec <path>`)
 
+### Public Pages
+<!-- One row per page the fix makes wrong, found by searching for the subject
+     (`ai/rules/documentation.md`). A surface no page of which is reached says
+     `none` and names the search. When operators see no change, write that and
+     drop the table. -->
+| Surface | Page, or `none: <search run>` | What the fix makes wrong or missing |
+|---------|-------------------------------|-------------------------------------|
+| Feature declaration (`features/`) | | |
+| User documentation (`docs/guide/`, `docs/features/`) | | |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | | |
+| Comparison (`docs/comparison.md`, `website/compare/`) | | |
+| Wiki, updated by the wiki sync (`grep -il "<subject>" ../wiki/*.md`) | | |
+
 ## Design presentation
 
 ### What changes

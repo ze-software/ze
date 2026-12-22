@@ -6,5 +6,7 @@ related: architecture, completion, evidence, context-economy, repo-maintenance, 
 ---
 directives ## Directives
   read-the-doc-before-you-search-or-delegate
+  public-pages-are-part-of-the-work
+  find-every-public-page-a-change-reaches
   write-an-owner-decision-into-the-design-decisions-section-of-its-page
   write-an-observed-fact-into-the-facts-section-of-its-page
