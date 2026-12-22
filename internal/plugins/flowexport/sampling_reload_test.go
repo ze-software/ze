@@ -245,8 +245,8 @@ func TestSamplingFilterRemovalIsTriedAgainAtTheStop(t *testing.T) {
 		synctest.Wait()
 
 		remove := removeFilterFn
-		removeFilterFn = func(uint32) error { return errors.New("netlink busy") }
-		resolveLinkFn = func(string) (sampling.Link, error) { return sampling.Link{}, errors.New("netlink busy") }
+		removeFilterFn = func(uint32) error { return errors.New("netlink request refused") }
+		resolveLinkFn = func(string) (sampling.Link, error) { return sampling.Link{}, errors.New("netlink request refused") }
 		events <- iface.LinkEvent{Name: "eth0", Kind: iface.LinkDown}
 		synctest.Wait()
 		if len(filters) != 1 {

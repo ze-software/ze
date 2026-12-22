@@ -280,7 +280,7 @@ func (w *samplingWorker) removeFilter(name string) {
 		w.setFilter(name, 0)
 		return
 	}
-	msg := report.FitMessage("flow-export could not remove the tc packet-sampling filter it installed for interface " + name +
+	msg := report.FitMessage("flow-export could not remove the tc sample filter it installed for interface " + name +
 		"; a stale tc sample filter may remain on the interface until removed or replaced. Cause: " + err.Error())
 	failed := func(rErr error) {
 		loggerPtr.Load().Warn("flow-export could not deliver the sampling-teardown failure report to the daemon; check daemon health",

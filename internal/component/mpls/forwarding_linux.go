@@ -111,7 +111,7 @@ func routeTable(table int) (uint32, bool) {
 	if table < 0 {
 		return 0, false
 	}
-	id := uint32(table) //nolint:gosec // netlink decodes a table from a uint32.
+	id := uint32(table) //nolint:gosec // a netlink attribute carries the table as a uint32.
 	if id == networkinstance.DefaultTableID {
 		return id, true
 	}

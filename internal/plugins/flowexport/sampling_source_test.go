@@ -315,7 +315,7 @@ func TestHostLinksAreListedOncePerSecond(t *testing.T) {
 		stubLinks(t)
 		lists := 0
 		var links []sampling.HostLink
-		listErr := errors.New("netlink busy")
+		listErr := errors.New("netlink request refused")
 		listLinksFn = func() ([]sampling.HostLink, error) {
 			lists++
 			return links, listErr

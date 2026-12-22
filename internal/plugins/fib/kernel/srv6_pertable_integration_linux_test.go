@@ -44,8 +44,8 @@ type srv6KernelRoute struct {
 }
 
 // srv6KernelRoutes reads the routes one owner holds for prefix in table. It
-// decodes the kernel's own answer, because the netlink bindings leave the SRv6
-// encapsulation of an equal-cost member out of what they list. IPv6 can list the
+// decodes the kernel's own answer, because the netlink library leaves the SRv6
+// encapsulation of an equal-cost member out of what it lists. IPv6 can list the
 // members of one route apart, so entries of one priority are joined.
 func srv6KernelRoutes(t *testing.T, prefix netip.Prefix, table uint32, protocol uint8) []srv6KernelRoute {
 	t.Helper()

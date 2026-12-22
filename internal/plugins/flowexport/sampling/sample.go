@@ -10,7 +10,7 @@ type SampledPacket struct {
 	// its index (Link.MatchesIndex), or 0 when Linux knows no ingress interface.
 	IfIndex uint32
 	// EgressIfIndex is the interface the packet leaves by, in the same form, or 0
-	// when Linux does not name it. tc names it for a packet sampled as it left,
+	// when Linux does not name it. A tc filter names it for a packet sampled as it left,
 	// and Header then starts as that interface sends the packet. A switch driver
 	// (mlxsw) can also name it for a packet sampled as it arrived.
 	EgressIfIndex uint32

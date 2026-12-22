@@ -133,7 +133,7 @@ Ze reads nine attributes of a psample message. Linux numbers them from zero in
 | Attribute | Number | Width |
 |-----------|--------|-------|
 | `PSAMPLE_ATTR_IIFINDEX` | 0 | 2 octets, absent when Linux knows no ingress interface |
-| `PSAMPLE_ATTR_OIFINDEX` | 1 | 2 octets, present when Linux knows the egress interface: tc gives it for a packet sampled as it left, and a switch driver (`mlxsw_sp_psample_md_init`) also for one sampled as it arrived |
+| `PSAMPLE_ATTR_OIFINDEX` | 1 | 2 octets, present when Linux knows the egress interface: a tc filter gives it for a packet sampled as it left, and a switch driver (`mlxsw_sp_psample_md_init`) also for one sampled as it arrived |
 | `PSAMPLE_ATTR_ORIGSIZE` | 2 | 4 octets |
 | `PSAMPLE_ATTR_SAMPLE_GROUP` | 3 | 4 octets |
 | `PSAMPLE_ATTR_GROUP_SEQ` | 4 | 4 octets |
@@ -145,7 +145,7 @@ Ze reads nine attributes of a psample message. Linux numbers them from zero in
 The parser tests build their messages from these numbers and not from Ze's
 constants, so a wrong constant fails them.
 
-Open vSwitch gives the rate as a probability scaled to 2^32-1, and never tc.
+Open vSwitch gives the rate as a probability scaled to 2^32-1. A tc filter never does.
 `rateOfProbability` turns it into the nearest 1-in-N rate, the only form sFlow has.
 <!-- source: internal/plugins/flowexport/sampling/psample.go -- rateOfProbability -->
 

@@ -87,7 +87,7 @@ func TestZoneOfNoInterfaceIsRefused(t *testing.T) {
 // VALIDATES: the read failure is reported as itself.
 // PREVENTS: a zone passing unchecked when Ze cannot read the interfaces.
 func TestZoneUncheckedWhenTheInterfacesCannotBeRead(t *testing.T) {
-	failure := errors.New("netlink refused")
+	failure := errors.New("netlink request refused")
 	previous := listInterfaces
 	listInterfaces = func() ([]net.Interface, error) { return nil, failure }
 	t.Cleanup(func() { listInterfaces = previous })
