@@ -1,5 +1,5 @@
 // Design: docs/architecture/flowexport/flow-export-2-flow-records.md -- from a packet Linux samples to the datagram a collector receives
-// Related: sampling/sflow_v5_stripped_integration_linux_test.go -- the same path without the worker
+// Related: sampling/stripped_integration_linux_test.go -- the same path without the worker
 //
 // Each test runs the production worker over a real interface in a namespace of
 // its own and reads what a UDP collector receives. The psample group is never the

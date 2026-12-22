@@ -269,7 +269,7 @@ NIC removing the frame check sequence: a veth pair carries none, so the four
 octets Ze adds for it rest on the NIC driver removing them before Linux samples
 the frame.
 <!-- source: internal/plugins/flowexport/sampling/psample.go -- parsePsampleMessage, decodeIfIndex -->
-<!-- source: internal/plugins/flowexport/sampling/sflow_v5_stripped_integration_linux_test.go -- TestSampledHeaderHoldsTheFrameAndNothingAfterIt -->
+<!-- source: internal/plugins/flowexport/sampling/stripped_integration_linux_test.go -- TestSampledHeaderHoldsTheFrameAndNothingAfterIt -->
 
 ## BGP enrichment reads the typed best-change event
 
