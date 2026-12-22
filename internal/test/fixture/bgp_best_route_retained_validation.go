@@ -25,6 +25,9 @@ const (
 	bgpRetainedSubject = "10.254.0.0/24"
 	bgpRetainedRelease = "retained-sync.release"
 	bgpRetainedVRPs    = "retained-vrps.txt"
+
+	// bgpRetirementPurge is the retirement word for a source whose routes are purged.
+	bgpRetirementPurge = "purge"
 )
 
 func bgpRetainedDriver(ctx context.Context, args []string) error {
@@ -36,7 +39,7 @@ func bgpRetainedDriver(ctx context.Context, args []string) error {
 			return fmt.Errorf("retained validation: unknown placement %q", args[0])
 		}
 	}
-	if args[2] != "purge" {
+	if args[2] != bgpRetirementPurge {
 		if args[2] != "expiry" {
 			return fmt.Errorf("retained validation: unknown retirement %q", args[2])
 		}
@@ -213,7 +216,7 @@ func bgpRetainedScenario(ctx context.Context, plugin *sdk.Plugin, address, retir
 		return fmt.Errorf("restored original retained winner: %w", err)
 	}
 
-	if retirement == "purge" {
+	if retirement == bgpRetirementPurge {
 		if err := bgpRetainedPurge(ctx, plugin, address, original); err != nil {
 			return err
 		}
@@ -590,7 +593,7 @@ func bgpRetainedFence(ctx context.Context, plugin *sdk.Plugin, target net.Conn, 
 // either order. The purge configurations grant bgp-rib the destination alone
 // (send > message bgp:update > to), so the marker is all it may receive.
 func bgpRetainedInitial(conn net.Conn, retirement string, route, path []byte) error {
-	if retirement == "purge" {
+	if retirement == bgpRetirementPurge {
 		return bgpRetainedEOR(conn)
 	}
 	return bgpBestRouteRefreshInitial(conn, route, path)

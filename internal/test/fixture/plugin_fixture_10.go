@@ -806,7 +806,7 @@ func fixture10PingShow(ctx context.Context, plugin *sdk.Plugin) error {
 		return fmt.Errorf("ping count: accepted 101 requests")
 	}
 	if !strings.Contains(over.err.Error(), "100") {
-		return fmt.Errorf("ping count: expected bound naming 100, got %v", over.err)
+		return fmt.Errorf("ping count: expected bound naming 100, got %w", over.err)
 	}
 
 	sized := fixture10Call(ctx, plugin, "show ping 127.0.0.1 count 1 size 1400 timeout 2s")

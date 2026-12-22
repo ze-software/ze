@@ -131,7 +131,7 @@ func awkComparisonsMasked(command string, parse commandParse, identity string) s
 // `.` is `source`; `r` is zsh's `fc -e -`.
 var awkNameBinders = []string{
 	".", "[", "alias", "autoload", "bind", "builtin", "command", "compgen",
-	"complete", "declare", "disable", "emulate", "enable", evalCommand, "exec",
+	"complete", "declare", "disable", "emulate", "enable", evalCommand, execCommand,
 	exportBuiltin, "fc", "float", "functions", "getln", "getopts", "hash",
 	"integer", "let", "local", "mapfile", "nameref", "nocorrect", "noglob",
 	"print", printfBuiltin, "private", "pushln", "r", "read", "readarray",

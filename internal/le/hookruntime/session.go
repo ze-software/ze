@@ -107,10 +107,13 @@ func identityMentions(text string) int {
 // shell are shellTextTools, declared once and joined in here.
 var environmentTools = joinedTools(map[string]bool{
 	"export": true, "declare": true, "typeset": true, "readonly": true, "local": true, "unset": true,
-	"env": true, "exec": true, "sudo": true, "set": true,
+	"env": true, execCommand: true, "sudo": true, "set": true,
 }, shellTextTools)
 
-const evalCommand = "eval"
+const (
+	evalCommand = "eval"
+	execCommand = "exec"
+)
 
 // shellTextTools are the commands that run text as shell in this shell: the
 // string eval is given, the file source and `.` read. The identity guard

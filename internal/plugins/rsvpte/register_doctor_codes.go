@@ -49,7 +49,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        codeDoctorRSVPTERouterIDRestart,
 		Title:       "RSVP-TE router-id change requires restart",
 		Description: "A live reload changed rsvp-te router-id while the RSVP-TE engine is running. To avoid split-brain LSP signaling state, Ze keeps the running router-id until the daemon restarts.",
-		Examples:    []string{"ze show doctor", "ze show diagnostic doctor-rsvpte-router-id-restart", "ze request restart"},
+		Examples:    []string{fixUndelivered, "ze show diagnostic doctor-rsvpte-router-id-restart", "ze request restart"},
 	},
 	{
 		Code:        codeDoctorRSVPTETTLExhausted,

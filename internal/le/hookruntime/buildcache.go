@@ -60,7 +60,7 @@ func leStarts(program []string) ([]string, bool) {
 	if len(words) < 2 {
 		return nil, false
 	}
-	if words[0] == "exec" {
+	if words[0] == execCommand {
 		return words[1:], true
 	}
 	if words[0] != "job" {
