@@ -346,7 +346,8 @@ func (c *Circuit) SetTransitionHooks(onUp, onDown func(level adjacency.Level)) {
 
 // SetSigner installs the per-interface IIH signer and its authentication TLV
 // size. The size is reserved before padding; sign receives the final padded IIH.
-// A nil size callback reserves no bytes. nil sign disables signing.
+// A nil answer from sign means the IIH MUST NOT be sent, and SendHello then returns
+// ErrHelloNotSigned. A nil size callback reserves no bytes. nil sign disables signing.
 func (c *Circuit) SetSigner(sign func(level adjacency.Level, pdu []byte) []byte, size func(level adjacency.Level) int) {
 	c.mu.Lock()
 	c.sign = sign
@@ -363,15 +364,21 @@ func (c *Circuit) SetISHSigner(sign func([]byte) ([]byte, error)) {
 }
 
 // signHello signs a padded IIH for level when a signer is installed, else returns
-// the bytes unchanged (unauthenticated operation, the default).
-func (c *Circuit) signHello(level adjacency.Level, pdu []byte) []byte {
+// the bytes unchanged (unauthenticated operation, the default). An error means the
+// IIH MUST NOT be sent.
+func (c *Circuit) signHello(level adjacency.Level, pdu []byte) ([]byte, error) {
 	c.mu.Lock()
 	sign := c.sign
 	c.mu.Unlock()
+	// refuse-by-default: guards sendLANHello -- a circuit with no signer installed runs with no authentication configured
 	if sign == nil {
-		return pdu
+		return pdu, nil
 	}
-	return sign(level, pdu)
+	signed := sign(level, pdu)
+	if signed == nil {
+		return nil, ErrHelloNotSigned
+	}
+	return signed, nil
 }
 
 // circuitTypeField maps the circuit's levels to the 1-octet IIH circuit-type

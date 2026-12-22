@@ -30,10 +30,29 @@ circuit.
 `OriginatePseudonode(level, info)` differs from ordinary origination only by a
 non-zero pseudonode source ID and a metric-0 member stream. It uses the same
 fragmenter, the same sequence and suspension state, and the same store insert.
-The purge mirrors the ordinary stale-fragment purge. There is no second store and
-no side channel.
+There is no second store and no side channel.
 
-<!-- source: internal/plugins/isis/lsdb/pseudonode.go -- OriginatePseudonode, PurgePseudonode -->
+<!-- source: internal/plugins/isis/lsdb/pseudonode.go -- OriginatePseudonode -->
+
+## Decision: a pseudo-node purge is written once, and owed until it is signed
+
+`PurgePseudonode` purges each live fragment, one sequence number above the higher of
+the stored one and the last one this node assigned or was shown. It then releases the
+sequence state of the fragment. It skips a fragment that is already purged, because a
+second purge would start again at sequence 1 and lose to the live LSP a peer still
+holds.
+
+A purge that the level cannot sign is not stored. `purgeLocalPseudonode` then finds a
+fragment still live (`PseudonodeLive`) and records the purge as owed. The aging tick
+sends it once a key is valid (`retryPseudonodePurges`). If this node is the DIS again by
+then, the purge is dropped and the re-election tick originates the LSP. A fragment that
+is purged already does not keep a purge owed.
+
+A pseudo-node LSP under an earlier System ID is purged as the node's other LSPs are
+([`isis-6-lsdb.md`](isis-6-lsdb.md), "the aging tick finishes the withdrawals").
+
+<!-- source: internal/plugins/isis/lsdb/pseudonode.go -- PurgePseudonode, PseudonodeLive -->
+<!-- source: internal/plugins/isis/dis_wiring.go -- purgeLocalPseudonode, retryPseudonodePurges -->
 
 ## Decision: the pseudonode ID is derived deterministically
 

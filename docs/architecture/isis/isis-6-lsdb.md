@@ -78,7 +78,7 @@ observably distinct from a local expiry through a received-purge flag.
 
 ## Decision: origination is a pure function, so a redundant regeneration is free
 
-Origination is full regeneration from `(node info, level state)`. Because it is
+Origination is full regeneration from `(node info, level state, signer)`. Because it is
 pure, the engine compares the freshly built input against the last-originated
 input and skips a regeneration that would produce the same bytes. An adjacency
 flap that fires origination from several goroutines for the **same** resulting
@@ -155,7 +155,9 @@ event is per LSP ([`isis-4-component-config.md`](isis-4-component-config.md),
 The aging pass folds in own-LSP and pseudo-node refresh. Without that, nothing
 else calls origination in a settled network, the node's own LSPs age to max age
 and purge, and the node vanishes from its peers' databases. Refresh is cheap when
-it is not due: a timestamp compare, with no level-state rebuild.
+it is not due: a timestamp compare and a signer compare, with no level-state rebuild.
+
+<!-- source: internal/plugins/isis/lsdb_wiring.go -- ageOnce, refreshDueLevels -->
 
 ## Trap: stale-fragment purge stops at the first gap
 
@@ -176,7 +178,48 @@ slice under the read lock.
 RFC 5304 section 2 requires an originator that purges to remove the LSP body and
 add the authentication TLV. Every purge routes through the body strip and then
 the signer, so a purge can never carry a stray body and always carries a valid
-TLV 10 when signing is on.
+TLV 10 when signing is on. A purge that cannot be signed is not stored, and the entry
+stays as it was until a later pass can sign it.
+
+<!-- source: internal/plugins/isis/lsdb/origination.go -- buildPurgeLocked, purgeFragmentLocked -->
+
+## Decision: the aging tick finishes the withdrawals
+
+Origination covers only the LSPs this node still originates. `RenewWithdrawals`, at the
+end of each aging tick, covers the ones it no longer does. It writes a purge for:
+
+- an own LSP under an earlier System ID, at a new sequence number;
+- a stored purge whose authentication is not the current one, at the same sequence
+  number;
+- an own LSP that aged out here, whose stored bytes still carry the lifetime it was
+  originated with.
+
+The new sequence number is one above the higher of the stored one and the last one this
+node assigned or was shown in a claim. A purge replaces an entry only while that entry
+is still the stored one (`replaceIfCurrent`), so a newer LSP that arrives while the
+purge is signed is kept.
+
+An LSP ID under an earlier System ID that another router claimed is left alone for
+`ZeroAgeLifetime` (60 seconds) after this node answered the claim
+(`RaiseSequenceFloor`, `yieldedLocked`). There are two ways to get such a claim:
+
+- Two routers have one System ID, and this node takes another one. The other router
+  answers this node's higher sequence number with a new claim. That claim is now an LSP
+  of another system, so it replaces the copy stored here and is never purged.
+- This node restarted, and a neighbor sent back its own LSP from before the restart.
+  Nobody repeats that claim, so the purge goes out when the 60 seconds are over.
+
+The hold is short because nothing refreshes the LSP any more. With a hold as long as the
+LSP lifetime, the LSP would age out first and the purge would never be sent. A purge that
+is wrong all the same is repaired by the router that uses the ID: it holds an un-expired
+LSP of its own, so it originates that LSP again above the purge (ISO/IEC 10589 clause
+7.3.16.4 c). A claimed LSP that does age out here is not flooded and not purged
+(`Yielded`), because it aged out at every peer too.
+
+<!-- source: internal/plugins/isis/lsdb/origination.go -- RenewWithdrawals, renewWithdrawalLocked, yieldedLocked, nextPurgeSequenceLocked -->
+<!-- source: internal/plugins/isis/lsdb/lsdb.go -- ownWithdrawals, replaceIfCurrent -->
+<!-- source: internal/plugins/isis/lsdb_wiring.go -- renewWithdrawals, finishWithdrawals, yielded, refloodPurge -->
+<!-- test: internal/plugins/isis/lsdb/withdrawal_review_test.go TestClaimHoldsAPurgeForTheZeroAgeLifetimeOnly, TestWrongPurgeIsAnsweredByTheRouterThatUsesTheID -->
 
 ## Trap: the metric handle read is the race, not the increment
 

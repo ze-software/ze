@@ -18,6 +18,7 @@ import (
 	"net"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
@@ -253,8 +254,12 @@ func registerISIS() {
 		Sends:           isisSends(),
 		Receives:        isisReceives(),
 		RunEngine:       runISISEngine,
-		Commands:        commandDecls(),
-		Pipes:           pipeDecls(),
+		// The parser the running plugin verifies a commit with, reached without a
+		// daemon by ze config validate, the editor and the web and API commit
+		// paths, so they refuse what the commit refuses.
+		InProcessConfigVerifier: verifyISISConfig,
+		Commands:                commandDecls(),
+		Pipes:                   pipeDecls(),
 		// The component and its transport share one logger. The transport's
 		// own default discards, so without this its warnings (a circuit whose
 		// receive path ended among them) never reach the daemon log. One
@@ -320,7 +325,7 @@ func registerISISDoctor() {
 		Component:    componentName,
 		Dependencies: []string{"config-tree"}, // reads the parsed isis config block
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{codeNETMissing, codeSystemIDMismatch, codeInterfaceLevelMismatch},
+		Codes:        []string{codeNETMissing, codeSystemIDMismatch, codeInterfaceLevelMismatch, codeNoUsableKey},
 		Check:        checkISISConfigSanity,
 	}
 	if err := diagnostic.RegisterDoctorCheck(check); err != nil {
@@ -479,7 +484,8 @@ func runISISPluginWithFactory(ctx context.Context, p *sdk.Plugin, buildEngine fu
 	// One ConfigTx owns both protocol state and the compiled export chain. Its
 	// installer MUST undo a failed runtime install before refusing it; if that
 	// repair fails too, ErrRunningConfigLost keeps SDK compensation reachable.
-	tx := sdk.NewConfigTx(runtimeConfig{}, parseRuntimeConfig, func(next runtimeConfig) error {
+	parser := &configParser{now: time.Now}
+	tx := sdk.NewConfigTx(runtimeConfig{}, parser.parse, func(next runtimeConfig) error {
 		e := ensureInitialized()
 		cfgMu.Lock()
 		previous := activeCfg
@@ -516,7 +522,7 @@ func runISISPluginWithFactory(ctx context.Context, p *sdk.Plugin, buildEngine fu
 	})
 	tx.Register(p)
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
-		if err := tx.Configure(sections); err != nil {
+		if err := parser.start(tx.Configure, sections); err != nil {
 			return err
 		}
 		ensureInitialized()

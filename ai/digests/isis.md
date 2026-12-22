@@ -154,14 +154,40 @@ IS-IS is a native link-state IGP (ISO/IEC 10589, RFC 1195/5301/5305/5308) implem
     delta is emitted as a redistevents batch (export IS-IS → BGP), a read-only seam that never
     touches the FIB.
 17. **Authentication gate.** `setKeyStore` (`auth_wiring.go`, called from `setConfig`)
-    rebuilds the key store and installs `Originator.SetSigner`/`Flooder.SetSigner`
-    (LSP/CSNP/PSNP are signed once at origination/build time, since the LSDB re-floods raw
-    bytes verbatim) plus, per circuit, `installCircuitSigner` (`auth_wiring.go`, the
-    per-interface IIH chain). When any chain is configured this also installs the dispatcher's
+    rebuilds the key store only. The signers are installed once, with or without a chain, and
+    read the live store at each PDU: `Originator.SetSigner` in `initLSDB` (`lsdb_wiring.go`),
+    `Flooder.SetSigner` in `initFlooding` (`flooding_wiring.go`), and `installCircuitSigner`
+    (`auth_wiring.go`, IIH and ISH) in `buildCircuit`. LSP/CSNP/PSNP are signed once at
+    origination/build time, since the LSDB re-floods raw bytes verbatim. While any chain is
+    configured, `setKeyStore` also attaches the dispatcher's
     single verify chokepoint, `e.dispatch.setVerify(e.verifyFrame)` (`auth_wiring.go`,
-    `verifyFrame` at `auth_wiring.go`), a P2P Hello tries both the L1 and L2 IIH chains
+    `verifyFrame` at `auth_wiring.go`), and `verifyISHFrame` (`ish_auth.go`) for ISHs; a P2P
+    Hello tries both the L1 and L2 IIH chains
     (RFC 5303: level-agnostic on the wire); a failed verify bumps `ze_isis_auth_failures_total`
-    and the frame is dropped before step 4's handler ever sees it.
+    and the frame is dropped before step 4's handler ever sees it. A configured chain with no
+    valid key fails closed both ways: `verifyFrame` rejects, and a signer that returns nil means
+    the PDU is not sent. `sendP2PHello` signs the IIH before it sends the ISH, so a blocked
+    chain sends neither. The signer is part of `origInput`/`pnInput`, so a key change
+    re-originates on the next aging or re-election tick. `holdOwnLSP` (`lsdb_wiring.go`) reads
+    the stored bytes of an own LSP, not a record, and keeps them off the wire while they do not
+    carry the current authentication; `ownAuthMemory` (`auth_memory.go`) remembers the answer
+    per stored bytes and signer. LSPs from other systems are verified on arrival only, so one
+    received unsigned before a chain was added stays and is still flooded until it ages out or
+    is replaced. `renewWithdrawals` (`lsdb_wiring.go`, end of `ageOnce`)
+    signs stored purges again at the same sequence number and purges each own LSP under an
+    earlier System ID (`Originator.RenewWithdrawals`, `lsdb/origination.go`), but holds
+    the purge of a claimed one for `ZeroAgeLifetime` after answering the claim (`yieldedLocked`).
+    `finishWithdrawals` does it again at the end of a `reconcile` that succeeds, because
+    replacing the circuits clears their flood flags.
+    `validateKeyChain` (`auth_keystore.go`) is the one commit, start and doctor verdict on an
+    unreadable or inverted window and a cleartext password over 254 octets, in every chain. In a
+    chain in use it also refuses no key, and `refuseUnusableKey` refuses a key with no secret, an
+    undecodable secret or an unknown algorithm. A send gap that is
+    not over (`refuseSendGap`), in a chain in use, is refused by commit, validate and a
+    reload of a running IS-IS: `configParser.start` (`config_tx.go`) logs it and starts, also
+    when a SIGHUP reload adds `isis`. A window includes the whole
+    second it ends in. `withFormedChains` drops the chain of a level the instance or the circuit
+    never forms before the store is built.
 18. **Shutdown.** `engine.shutdown` (`server.go`) cancels the context, calls `e.spf.Stop()`
     (`spf/computer.go`, forward-removes every installed route and drains any in-flight
     debounced `Run` before returning) BEFORE `e.transport.Close()` (`server.go`), then
@@ -199,7 +225,8 @@ IS-IS is a native link-state IGP (ISO/IEC 10589, RFC 1195/5301/5305/5308) implem
 | `redist_wiring.go` | Engine `LSPInjector` implementation, connected-prefix enumeration, SPF `OnChange` → redistribution producer wiring |
 | `redistribute/consumer.go` | `Consumer.InjectRoute`/`WithdrawRoute`: imported routes → TLV 135/236 + re-origination |
 | `redistribute/source.go` | `Source.OnSPFChange`/`V6`: SPF route deltas → redistevents batches (export IS-IS → BGP) |
-| `auth_keystore.go` | Per-level / per-interface key-chain resolution from config (`keyStore`) |
+| `auth_keystore.go` | Per-level / per-interface key-chain resolution from config (`keyStore`), key-chain refusals |
+| `auth_memory.go` | `ownAuthMemory`: the remembered `holdOwnLSP` answer per level |
 | `show.go`, `cmd_show.go` | `show isis hostname`/`interface` snapshot renderers; CLI command decode/proxy |
 | `doctor.go` | `isis-config-sanity` doctor check (missing NET, system-id mismatch) |
 | `types/lspid.go`, `types/sourceid.go` | `LSPID` (System ID + LSP number) / `SourceID` (System ID + pseudonode) value types |

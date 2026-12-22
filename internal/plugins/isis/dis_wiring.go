@@ -205,7 +205,7 @@ func (e *engine) allocatePseudonodeID(name string, level lsdb.Level) uint8 {
 }
 
 // pnInput is the INPUT to a pseudo-node LSP origination: the LSP attributes plus
-// the member set. OriginatePseudonode is a pure function of this pair (the
+// the member set and the signing key. OriginatePseudonode is a pure function of these (the
 // sequence number aside, which the originator always bumps), so an identical input
 // deterministically yields identical pseudo-node LSP bytes. The engine compares a
 // freshly-built input against the last-originated one to skip a redundant
@@ -218,13 +218,17 @@ type pnInput struct {
 	lifetime   uint16
 	maxLSPSize int
 	members    []types.SystemID
+	signer     pduSigner
 }
 
 // pnInputEqual reports whether two pseudo-node origination inputs are equal: same
-// pseudonode ID, LSP attributes, and member set (in MembersSnapshot's stable sorted
+// pseudonode ID, LSP attributes, signing key, and member set (in MembersSnapshot's stable sorted
 // order). Equality means OriginatePseudonode would produce the identical LSP.
 func pnInputEqual(a, b pnInput) bool {
 	if a.pnid != b.pnid || a.lifetime != b.lifetime || a.maxLSPSize != b.maxLSPSize {
+		return false
+	}
+	if !a.signer.equal(b.signer) {
 		return false
 	}
 	if len(a.members) != len(b.members) {
@@ -253,6 +257,10 @@ func pnInputEqual(a, b pnInput) bool {
 // through and re-originate -- the refresh path MUST re-stamp the LSP (bump the
 // sequence, reset the Remaining Lifetime to MaxAge) so the pseudo-node never ages
 // out of peers' LSDBs (clause 7.3.16.1, Bundle E deferred item 2).
+//
+// A level whose key chain has no key valid for sending originates nothing. The
+// elected pseudo-node is still recorded, and the first re-election tick after a key
+// becomes active finds a different signer and originates.
 func (e *engine) originatePseudonode(c *circuit.Circuit, lvl adjacency.Level, dl lsdb.Level, pnid uint8) {
 	if e.originator == nil || pnid == 0 {
 		return
@@ -268,12 +276,20 @@ func (e *engine) originatePseudonode(c *circuit.Circuit, lvl adjacency.Level, dl
 		lifetime:   lifetime,
 		maxLSPSize: e.minCircuitMTU(),
 		members:    c.MembersSnapshot(lvl),
+		signer:     e.levelSigner(lsdbToKSLevel(dl)),
 	}
 	key := disKey{name: c.Name(), level: dl}
 	// Skip a redundant re-origination when the input is unchanged and no refresh is
 	// due; still (re)record the elected pseudo-node (cheap, idempotent) so the own
 	// LSP star encoding always points at it even on the coalesced path.
 	if e.pnOriginationUnchanged(key, in, dl, sys, cfg, time.Now()) {
+		e.recordElectedPseudonode(c.Name(), dl, sys, pnid)
+		return
+	}
+
+	if in.signer.state == signingBlocked {
+		e.setPNLastOrigInput(key, in)
+		e.warnNotSent(in.signer, "", lsdbToKSLevel(dl), noSendKeyReason)
 		e.recordElectedPseudonode(c.Name(), dl, sys, pnid)
 		return
 	}
@@ -370,7 +386,8 @@ func (e *engine) clearPNLastOrigInput(key disKey) {
 // purgeLocalPseudonode purges the pseudo-node LSP this node originated as the DIS
 // at (name, level) -- it has lost the role (R-2). It arms SRM so the purge floods
 // and emits change events. A no-op when this node was not the DIS (no allocated
-// pseudo-node).
+// pseudo-node). When the purge cannot be signed nothing is sent: holdOwnLSP keeps
+// the stored pseudo-node LSP off the wire, and the purge is owed.
 func (e *engine) purgeLocalPseudonode(level lsdb.Level, name string) {
 	if e.originator == nil {
 		return
@@ -380,14 +397,69 @@ func (e *engine) purgeLocalPseudonode(level lsdb.Level, name string) {
 	e.mu.Unlock()
 	pnid := e.allocatePseudonodeID(name, level)
 	purged := e.originator.PurgePseudonode(level, sys, pnid)
-	// Drop the coalescing/refresh state for this pseudo-node: it no longer exists, so
-	// a later re-election that reuses the pnid must re-originate from scratch (and not
-	// coalesce against, or refresh from, the purged input).
-	e.clearPNLastOrigInput(disKey{name: name, level: level})
+	key := disKey{name: name, level: level}
 	levelTok := level.String()
 	for _, id := range purged {
 		e.armFlood(level, id)
 		e.emitLSPChange(levelTok, id.String(), uint32(e.sequenceOf(level, id)), "purge")
+	}
+	// Only a fragment that is still live is owed a purge. One that is purged already
+	// needs no other, so it MUST NOT keep the purge owed.
+	if e.originator.PseudonodeLive(level, sys, pnid) {
+		e.owePseudonodePurge(key)
+		return
+	}
+	// Drop the coalescing/refresh state for this pseudo-node: it no longer exists, so
+	// a later re-election that reuses the pnid must re-originate from scratch (and not
+	// coalesce against, or refresh from, the purged input).
+	e.clearPNLastOrigInput(key)
+	e.settlePseudonodePurge(key)
+}
+
+// owePseudonodePurge records that the pseudo-node purge for key is still to send.
+func (e *engine) owePseudonodePurge(key disKey) {
+	e.disMu.Lock()
+	defer e.disMu.Unlock()
+	if e.pnPurgeOwed == nil {
+		e.pnPurgeOwed = make(map[disKey]struct{})
+	}
+	e.pnPurgeOwed[key] = struct{}{}
+}
+
+// settlePseudonodePurge drops the record that a purge is owed for key.
+func (e *engine) settlePseudonodePurge(key disKey) {
+	e.disMu.Lock()
+	delete(e.pnPurgeOwed, key)
+	e.disMu.Unlock()
+}
+
+// retryPseudonodePurges sends each owed pseudo-node purge whose level can sign
+// again. A pseudo-node this node is the DIS for once more is not purged: the
+// re-election tick re-originates it.
+func (e *engine) retryPseudonodePurges() {
+	e.disMu.Lock()
+	owed := make([]disKey, 0, len(e.pnPurgeOwed))
+	for key := range e.pnPurgeOwed {
+		owed = append(owed, key)
+	}
+	e.disMu.Unlock()
+	if len(owed) == 0 {
+		return
+	}
+	e.electMu.Lock()
+	defer e.electMu.Unlock()
+	for _, key := range owed {
+		if e.levelSigner(lsdbToKSLevel(key.level)).state == signingBlocked {
+			continue
+		}
+		e.circuitsMu.RLock()
+		c := e.circuitByName[key.name]
+		e.circuitsMu.RUnlock()
+		if c != nil && c.LocalIsDIS(adjToAdjacencyLevel(key.level)) {
+			e.settlePseudonodePurge(key)
+			continue
+		}
+		e.purgeLocalPseudonode(key.level, key.name)
 	}
 }
 
@@ -536,8 +608,9 @@ type pnRefreshTarget struct {
 // SPF. refreshDuePseudonodes does the cheap timestamp compare; originatePseudonode
 // then re-originates (its refresh-due path bumps the sequence and resets the
 // lifetime, since the input is unchanged). A node that is not DIS anywhere finds no
-// due targets and does nothing.
+// due targets and does nothing. It first sends any purge that waited for a key.
 func (e *engine) refreshPseudonodes() {
+	e.retryPseudonodePurges()
 	due := e.refreshDuePseudonodes(time.Now())
 	if len(due) == 0 {
 		return

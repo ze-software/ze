@@ -46,8 +46,8 @@ type CircuitID uint16
 //
 //  1. It is mutated AFTER the entry is published into store.entries. Most
 //     fields are not. replaceLocked (lsdb.go) builds a FRESH Entry and swaps
-//     it in. So id, raw, sequence, checksum, typeBlock, own and receivedPurge
-//     are written once before the entry is reachable, and never again.
+//     it in. So id, raw, sequence, checksum, typeBlock, own, received and
+//     receivedPurge are written once before the entry is reachable, and never again.
 //  2. It is read WITHOUT the LSDB lock. Today that means an exported accessor
 //     on *Entry reaches it, since Lookup hands out a live pointer and a caller
 //     holding one can call any method after the lock is released. But the
@@ -111,6 +111,11 @@ type Entry struct {
 	// ours). An own LSP is refreshed before MaxAge and re-originated after a
 	// topology change; a foreign LSP is only aged and re-flooded.
 	own bool
+
+	// received reports whether raw arrived on the wire. An own LSP ID can hold
+	// received bytes (another system answers a purge of ours), and those bytes keep
+	// the authentication their sender gave them.
+	received bool
 
 	// purged marks an LSP whose Remaining Lifetime has reached 0. It is kept in
 	// the database for the ZeroAgeLifetime grace period (NOT deleted at once) so
@@ -191,6 +196,16 @@ func (e *Entry) IsOverloaded() bool { return e.typeBlock&packet.LSPFlagOverload 
 // reads it into LSPSnapshot.Own so `show isis database` can mark the rows this
 // node originated.
 func (e *Entry) isOwn() bool { return e.own }
+
+// originatedHere reports whether this node built the stored bytes, so that it is
+// answerable for the authentication they carry. It says nothing about the current
+// System ID: an LSP originated under an earlier one still answers true.
+func (e *Entry) originatedHere() bool {
+	if e.received {
+		return false
+	}
+	return e.own
+}
 
 // IsPurged reports whether the entry is in the zero-age purge state (Remaining
 // Lifetime 0, retained for the grace period).

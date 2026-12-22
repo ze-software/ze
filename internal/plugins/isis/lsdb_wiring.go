@@ -53,6 +53,9 @@ const (
 func (e *engine) initLSDB() {
 	e.lsdb = lsdb.New(time.Now)
 	e.originator = lsdb.NewOriginator(e.lsdb, time.Now)
+	// Installed for the life of the engine: the signer reads the live key store, so
+	// a chain a commit adds or removes takes effect on the next origination.
+	e.originator.SetSigner(e.signLevelPDU)
 }
 
 // circuitIDFor returns a stable lsdb.CircuitID for an interface name, assigning a
@@ -130,6 +133,81 @@ func (e *engine) ageOnce() {
 	// levelState rebuild).
 	e.refreshOwnLSPs()
 	e.refreshPseudonodes()
+	e.renewWithdrawals()
+}
+
+// renewWithdrawals writes and floods the purges this node still owes its peers: an
+// own LSP under an earlier System ID, and a purge whose authentication is not the
+// one the level gives now (Originator.RenewWithdrawals). The refresh passes above
+// never do that, because they cover only LSPs this node still originates. A level
+// whose key chain cannot sign waits for the tick after a key becomes active.
+//
+// It holds electMu and origMu, in the order setConfig takes them, so the System ID
+// cannot change under it and make a fresh own LSP look like an earlier one.
+func (e *engine) renewWithdrawals() {
+	e.electMu.Lock()
+	defer e.electMu.Unlock()
+	e.origMu.Lock()
+	defer e.origMu.Unlock()
+	e.mu.Lock()
+	cfg := e.cfg
+	e.mu.Unlock()
+	if !cfg.Present() {
+		return // An idle engine has no circuit to flood a purge on.
+	}
+	for _, level := range [...]lsdb.Level{lsdb.Level1, lsdb.Level2} {
+		signer := e.levelSigner(lsdbToKSLevel(level))
+		if signer.state == signingBlocked {
+			continue
+		}
+		for _, id := range e.originator.RenewWithdrawals(level, cfg.SystemID, signer.signed) {
+			e.armFlood(level, id)
+			e.emitLSPChange(level.String(), id.String(), uint32(e.sequenceOf(level, id)), "purge")
+		}
+	}
+}
+
+// finishWithdrawals purges what renewWithdrawals purges, and floods again each purge
+// of an LSP under an earlier System ID. A reconcile that succeeds MUST call it after it
+// has opened the last circuit: a changed System ID replaces every circuit, and closing one clears its
+// flood flags, so a purge the aging tick wrote meanwhile would reach no peer. The
+// caller MUST NOT hold electMu or origMu.
+func (e *engine) finishWithdrawals() {
+	e.renewWithdrawals()
+	e.electMu.Lock()
+	defer e.electMu.Unlock()
+	e.origMu.Lock()
+	defer e.origMu.Unlock()
+	e.mu.Lock()
+	cfg := e.cfg
+	e.mu.Unlock()
+	if !cfg.Present() {
+		return // An idle engine has no circuit to flood a purge on.
+	}
+	for _, level := range [...]lsdb.Level{lsdb.Level1, lsdb.Level2} {
+		for _, id := range e.originator.EarlierPurges(level, cfg.SystemID) {
+			e.armFlood(level, id)
+		}
+	}
+}
+
+// yielded reports whether p is the own copy of an LSP that this node leaves to
+// another router with the earlier System ID (Originator.Yielded). Its stored bytes
+// still carry the lifetime they were originated with, so flooding them would bring
+// the LSP back.
+func (e *engine) yielded(p lsdb.PurgeEvent) bool {
+	if !p.Own {
+		return false
+	}
+	id, err := types.ParseLSPID(p.LSPID)
+	// refuse-by-default: guards refloodPurge -- armFloodByString arms nothing for an ID that cannot be read
+	if err != nil {
+		return false
+	}
+	e.mu.Lock()
+	sys := e.cfg.SystemID
+	e.mu.Unlock()
+	return e.originator.Yielded(id, sys)
 }
 
 // refloodPurge arms SRM on every eligible circuit so the purge floods (isis-7
@@ -155,13 +233,16 @@ func (e *engine) refloodPurge(level lsdb.Level, p lsdb.PurgeEvent) {
 		e.log.Warn("isis: own LSP purged",
 			"level", level.String(), "lsp-id", p.LSPID, "received-purge", p.ReceivedPurge)
 	}
-	e.armFloodByString(level, p.LSPID)
+	if !e.yielded(p) {
+		e.armFloodByString(level, p.LSPID)
+	}
 	e.emitLSPChange(level.String(), p.LSPID, 0, "purge")
 }
 
-// origInput is the per-level INPUT to own-LSP origination: the node identity and
-// the live level state. origination (lsdb.Originator.Originate) is a pure function
-// of this pair -- identical input deterministically yields identical own-LSP
+// origInput is the per-level INPUT to own-LSP origination: the node identity, the
+// live level state and the key the LSPs are signed with. origination
+// (lsdb.Originator.Originate, which signs through signLevelPDU) is a pure function
+// of these three -- identical input deterministically yields identical own-LSP
 // bytes (the sequence number aside, which the originator always bumps). So the
 // engine can compare the freshly-built input against the last-originated input and
 // skip the regenerate/store/flood when nothing changed, collapsing a burst of
@@ -170,8 +251,9 @@ func (e *engine) refloodPurge(level lsdb.Level, p lsdb.PurgeEvent) {
 // bump (the flooding-amplification fix; ISO/IEC 10589 clause 7.3.12 still requires
 // full regeneration on a REAL change, which a differing input triggers).
 type origInput struct {
-	node  lsdb.NodeInfo
-	state lsdb.LevelState
+	node   lsdb.NodeInfo
+	state  lsdb.LevelState
+	signer pduSigner
 }
 
 // originate regenerates the node's own LSP set for every configured level from
@@ -181,6 +263,10 @@ type origInput struct {
 // all eligible circuits (so isis-7 floods it) and emits an LSP-change event.
 // Origination is full regeneration (not incremental), matching ISO/IEC 10589
 // clause 7.3.12. A node with no NET (idle engine) originates nothing.
+//
+// A level whose key chain has no key valid for sending originates nothing: the
+// LSDB keeps the LSPs last signed, holdOwnLSP keeps them off the wire, and
+// refreshOwnLSPs calls back within one aging tick of a key becoming active.
 //
 // The whole reaction runs under e.origMu so the per-level "did the input change?"
 // compare-and-originate is atomic across the many goroutines that call originate()
@@ -210,7 +296,14 @@ func (e *engine) originate() {
 		if e.originationUnchanged(level, node, state, cfg) {
 			continue
 		}
-		e.setLastOrigInput(level, node, state)
+		// Read the signer before the LSPs are signed. If the key changes between the
+		// two, the recorded one is the older, and the next tick re-originates.
+		signer := e.levelSigner(lsdbToKSLevel(level))
+		e.setLastOrigInput(level, origInput{node: node, state: state, signer: signer})
+		if signer.state == signingBlocked {
+			e.warnNotSent(signer, "", lsdbToKSLevel(level), noSendKeyReason)
+			continue
+		}
 
 		res := e.originator.Originate(level, node, state)
 		levelTok := level.String()
@@ -249,7 +342,14 @@ func (e *engine) originationUnchanged(level lsdb.Level, node lsdb.NodeInfo, stat
 	prev, ok := e.lastOrigInput[level]
 	at, hadAt := e.lastOrigAt[level]
 	e.mu.Unlock()
-	if !ok || !hadAt || !origInputEqual(prev, origInput{node: node, state: state}) {
+	if !ok {
+		return false
+	}
+	if !hadAt {
+		return false
+	}
+	next := origInput{node: node, state: state, signer: e.levelSigner(lsdbToKSLevel(level))}
+	if !origInputEqual(prev, next) {
 		return false
 	}
 	// Input unchanged: re-originate only once a refresh is due (the refresh interval
@@ -297,8 +397,11 @@ func (e *engine) refreshOwnLSPs() {
 }
 
 // refreshDueLevels returns the configured levels whose own LSP is due a periodic
-// refresh as of now: the level has a recorded last-origination timestamp and at
-// least refreshInterval has elapsed since it. A level never yet originated (no
+// refresh as of now: the level has a recorded last-origination timestamp, and at
+// least refreshInterval has elapsed since it or the level now signs with another
+// key (a timed rollover, or a chain that gained or lost its active key). Without
+// the second case a peer that stopped accepting the old key would refuse the LSP
+// until the next refresh. A level never yet originated (no
 // timestamp) is NOT reported -- origination is driven by openCircuits/transitions,
 // not by this probe. Exposed (rather than inlined in refreshOwnLSPs) so a test can
 // drive the refresh-due decision deterministically by planting lastOrigAt in the
@@ -312,11 +415,21 @@ func (e *engine) refreshDueLevels(now time.Time) []lsdb.Level {
 		return nil
 	}
 	interval := refreshInterval(cfg)
+	levels := originationLevels(cfg.Level)
+	signers := make([]pduSigner, len(levels))
+	for i, level := range levels {
+		signers[i] = e.levelSigner(lsdbToKSLevel(level))
+	}
 	var due []lsdb.Level
 	e.mu.Lock()
-	for _, level := range originationLevels(cfg.Level) {
+	for i, level := range levels {
 		at, ok := e.lastOrigAt[level]
-		if ok && now.Sub(at) >= interval {
+		if !ok {
+			continue
+		}
+		last, recorded := e.lastOrigInput[level]
+		rekeyed := recorded && !last.signer.equal(signers[i])
+		if rekeyed || now.Sub(at) >= interval {
 			due = append(due, level)
 		}
 	}
@@ -329,7 +442,7 @@ func (e *engine) refreshDueLevels(now time.Time) []lsdb.Level {
 // (and force a refresh once the interval elapses). The caller holds e.origMu. The
 // slices in state are freshly built by levelState each call and not mutated
 // afterward, so retaining them is safe.
-func (e *engine) setLastOrigInput(level lsdb.Level, node lsdb.NodeInfo, state lsdb.LevelState) {
+func (e *engine) setLastOrigInput(level lsdb.Level, in origInput) {
 	e.mu.Lock()
 	if e.lastOrigInput == nil {
 		e.lastOrigInput = make(map[lsdb.Level]origInput)
@@ -337,19 +450,42 @@ func (e *engine) setLastOrigInput(level lsdb.Level, node lsdb.NodeInfo, state ls
 	if e.lastOrigAt == nil {
 		e.lastOrigAt = make(map[lsdb.Level]time.Time)
 	}
-	e.lastOrigInput[level] = origInput{node: node, state: state}
+	e.lastOrigInput[level] = in
 	e.lastOrigAt[level] = time.Now()
 	e.mu.Unlock()
 }
 
+// holdOwnLSP reports whether the flooder must keep raw, an LSP this node
+// originated, off the wire for now. The LSDB stores such an LSP as it was signed, so
+// it MUST NOT go out when the level can no longer sign, nor when the level signs
+// with another key than raw carries (an LSP stored before a chain was configured
+// carries none). It reads raw itself: an LSP can be stored under a signer nobody
+// recorded, and the bytes are what a peer judges. The LSP keeps its SRM flags, and
+// the aging tick that signs it again ends the hold and arms them again. Called from
+// the flood tick, which holds no engine lock.
+//
+// ownAuth remembers the answer for the same bytes and key, because an LSP is sent
+// again every tick until each peer acknowledges it. A node that never had a key chain
+// has only unsigned LSPs, so it holds none and does no work here.
+func (e *engine) holdOwnLSP(level lsdb.Level, raw []byte) bool {
+	if !e.ownAuth.keyed.Load() {
+		return false
+	}
+	ksLevel := lsdbToKSLevel(level)
+	return !e.ownAuth.signed(ksLevel, e.levelSigner(ksLevel), raw)
+}
+
 // origInputEqual reports whether two origination inputs are equal: same node
-// identity/attributes and the same live level state. Equality means origination
+// identity/attributes, live level state and signing key. Equality means origination
 // would produce the identical own LSP. The slices are compared element-wise
 // (AreaID holds a byte slice, so it needs AreaID.Equal, not ==; every other field
 // is a comparable value type). Order matters and is stable: levelState builds the
 // neighbor/prefix/address lists deterministically (de-duped in iteration order,
 // the IPv6 prefixes sorted), so a positional compare is a correct change detector.
 func origInputEqual(a, b origInput) bool {
+	if !a.signer.equal(b.signer) {
+		return false
+	}
 	return nodeInfoEqual(a.node, b.node) && levelStateEqual(a.state, b.state)
 }
 

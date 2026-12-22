@@ -116,7 +116,10 @@ split.
 
 The circuit is built from the node's system ID, NET and area addresses.
 Reconcile rebuilds existing circuits when the node's system ID, NET list or
-level changes, so the new identity reaches the running circuits.
+level changes, so the new identity reaches the running circuits. After the last circuit
+is open, `finishWithdrawals` purges the LSPs sent under an earlier system ID and floods
+the purges, except an LSP that another router has claimed (see
+[`isis-6-lsdb.md`](isis-6-lsdb.md)).
 
 Each ifindex entry pairs its adjacency circuit with the raw transport's opaque
 identity. Publication checks that the raw circuit is still open while holding
@@ -258,6 +261,29 @@ answering on the SDK event loop.
 <!-- source: internal/plugins/isis/config.go -- validateMetricStyle, parseMetricStyle, validateDrainOnShutdown -->
 <!-- source: internal/plugins/isis/drain.go -- isisDrainBudgetSeconds, drain -->
 
+The key chains have bounds in Go as well, because YANG cannot compare two dates or read
+the clock. `validateKeyChains` runs on both full and partial configs. It refuses a
+lifetime bound that is not in RFC 3339 format, an `end` that is not after its `start`,
+and a cleartext password longer than 254 octets. In a chain that a formed level or circuit
+uses, it also refuses a chain with no key, a key with no secret, a secret that cannot be
+decoded and an unknown algorithm. A commit, a reload, `ze config validate` and a start all
+run it, so they refuse the same mistakes with the same text. The schema refuses an unknown
+algorithm before this check, in every chain and with its own text.
+
+For a chain that a formed level or circuit uses, `parseRuntimeConfigAt` also refuses a
+time between two send windows in which no key can sign, unless that time is over. This
+rule depends on the clock, so the function takes the time as an argument, and
+`parseRuntimeConfig` passes the current one. A commit, `ze config validate` and a reload
+that changes a running IS-IS apply it. The start goes through `configParser.start`, which
+logs the gap instead and lets IS-IS run. A SIGHUP reload that adds `isis` is such a start. The reasons and the fix each refusal prints are in
+[`isis-10-auth.md`](isis-10-auth.md).
+
+`setConfig` builds the key store without the chain of a level that the instance or the
+circuit never forms (`withFormedChains`), so such a chain has no effect.
+
+<!-- source: internal/plugins/isis/config_tx.go -- parseRuntimeConfig, parseRuntimeConfigAt, parseClockFreeConfig, configParser, verifyISISConfig -->
+<!-- source: internal/plugins/isis/auth_keystore.go -- validateKeyChains, validateKeyChain, sendGaps, withFormedChains -->
+
 Defaults are mirrored as Go constants **and** asserted equal to the YANG defaults
 by a test that reads the YANG file from disk, so the two cannot drift silently.
 
@@ -316,8 +342,9 @@ defaults.
 
 ## Owned diagnostic codes
 
-`doctor-isis-net-missing`, `doctor-isis-system-id-mismatch`, and
-`doctor-isis-interface-level-mismatch`, plus the
+`doctor-isis-net-missing`, `doctor-isis-system-id-mismatch`,
+`doctor-isis-interface-level-mismatch`, and
+`doctor-isis-key-chain-no-usable-key` (see [`isis-10-auth.md`](isis-10-auth.md)), plus the
 `isis-config-sanity` check. `doctor-isis-hello-send-failed` is an event code:
 no check can see a Hello fail before it is sent, so `registerISISDiagnosticCodes`
 registers it as one and the recent-events check reports each raise (see

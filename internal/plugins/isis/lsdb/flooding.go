@@ -83,6 +83,9 @@ type Flooder struct {
 	// SNP unsigned (unauthenticated operation, the default). Read under signMu.
 	signMu sync.RWMutex
 	sign   func(pdu []byte) []byte
+	// holdOwn, when set, keeps an LSP this node originated off the wire while it
+	// answers true for the bytes that would go out. Read under signMu.
+	holdOwn func(level Level, raw []byte) bool
 
 	// pending is the per-circuit set of LSPs we know about (from a CSNP) but do
 	// NOT yet hold, so a PSNP can request them. Owned here (snp.go drives it),
@@ -158,16 +161,46 @@ func NewFlooder(db *LSDB, tx TxFunc, circuits CircuitsFunc) *Flooder {
 
 // SetSigner installs the per-level CSNP/PSNP signer (spec-isis-10). The signer
 // takes a fully-encoded SNP and returns the signed bytes (TLV 10 inserted first;
-// SNPs carry no Fletcher checksum). nil disables signing. Safe to call before any
-// circuit opens; read under signMu on the build path.
+// SNPs carry no Fletcher checksum). A nil answer from the signer means the SNP
+// MUST NOT be sent, and the Flooder drops it. A nil signer disables signing. Safe
+// to call before any circuit opens; read under signMu on the build path.
 func (f *Flooder) SetSigner(sign func(pdu []byte) []byte) {
 	f.signMu.Lock()
 	f.sign = sign
 	f.signMu.Unlock()
 }
 
+// SetOwnLSPHold installs the test that keeps an LSP this node originated off the
+// wire. The LSDB stores such an LSP already signed, so the engine holds one whose
+// signature is no longer the one the level signs with. hold judges the very bytes
+// FloodTick is about to send, never a record about them, and MUST NOT change them. A
+// held LSP keeps its SRM flag, so FloodTick sends it once the hold ends. The Flooder
+// calls hold with no lock held. Safe for concurrent use.
+func (f *Flooder) SetOwnLSPHold(hold func(level Level, raw []byte) bool) {
+	f.signMu.Lock()
+	f.holdOwn = hold
+	f.signMu.Unlock()
+}
+
+// held reports whether raw, the bytes of entry, must stay off the wire for now. It
+// asks about every LSP this node originated, also one under an earlier System ID,
+// and about no LSP that arrived from another system.
+func (f *Flooder) held(level Level, entry *Entry, raw []byte) bool {
+	f.signMu.RLock()
+	hold := f.holdOwn
+	f.signMu.RUnlock()
+	if hold == nil {
+		return false
+	}
+	if !entry.originatedHere() {
+		return false
+	}
+	return hold(level, raw)
+}
+
 // signSNP signs an encoded CSNP/PSNP when a signer is installed, else returns the
-// bytes unchanged (unauthenticated operation, the default).
+// bytes unchanged (unauthenticated operation, the default). A nil answer means the
+// SNP MUST NOT be sent.
 func (f *Flooder) signSNP(pdu []byte) []byte {
 	f.signMu.RLock()
 	sign := f.sign
@@ -411,8 +444,11 @@ func (f *Flooder) circuitSet() []FloodCircuit {
 // remains set). Each such unacknowledged resend bumps ze_isis_srm_resends_total so
 // a storm is observable (AC-5, AC-6, R-2).
 //
-// The transmit re-uses the entry's owned raw slice without copying (buffer-first,
-// the hot path makes no per-LSP allocation); raw is immutable after store.
+// The transmit re-uses the entry's owned raw slice without copying (buffer-first);
+// raw is immutable after store. An LSP this node originated first passes the
+// SetOwnLSPHold test. The engine decodes the bytes, and with a key chain computes one
+// digest, the first time it sees them under a key. It then remembers the answer, so
+// a repeated send of the same bytes allocates nothing.
 func (f *Flooder) FloodTick() {
 	for _, c := range f.circuitSet() {
 		if c.Passive {
@@ -445,6 +481,9 @@ func (f *Flooder) floodCircuitLevel(c FloodCircuit, level Level) {
 		if len(raw) == 0 {
 			f.db.clearSRM(level, id, c.ID)
 			continue
+		}
+		if f.held(level, entry, raw) {
+			continue // SRM stays set: the flood is owed until the hold ends.
 		}
 		if err := f.transmit(c.Name, level, raw); err != nil {
 			// Leave SRM set so the next tick retries; a transient send error must

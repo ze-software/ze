@@ -54,6 +54,9 @@ const (
 // once the config is known; initFlooding only needs the LSDB to exist.
 func (e *engine) initFlooding() {
 	e.flooder = lsdb.NewFlooder(e.lsdb, e.floodTx, e.floodCircuits)
+	// Installed for the life of the engine, like the originator's (initLSDB).
+	e.flooder.SetSigner(e.signLevelPDU)
+	e.flooder.SetOwnLSPHold(e.holdOwnLSP)
 }
 
 // floodTx is the Flooder's transmit hook: send final PDU bytes to the level
@@ -265,7 +268,8 @@ func (e *engine) startFloodLoops() {
 
 // psnpTick drains SSN acks and pending requests into PSNP(s) on every open,
 // non-passive circuit at each level it forms. Sourced from the node's own Source
-// ID (System ID, pseudonode 0).
+// ID (System ID, pseudonode 0). A level whose key chain cannot sign is skipped
+// before its acks are taken, so they wait for a key instead of being lost.
 func (e *engine) psnpTick() {
 	src := e.ownSourceID()
 	for _, c := range e.floodCircuits() {
@@ -273,6 +277,11 @@ func (e *engine) psnpTick() {
 			continue
 		}
 		for _, level := range floodLevels(c) {
+			signer := e.levelSigner(lsdbToKSLevel(level))
+			if signer.state == signingBlocked {
+				e.warnNotSent(signer, "", lsdbToKSLevel(level), noSendKeyReason)
+				continue
+			}
 			e.flooder.SendPSNP(c, level, src)
 		}
 	}

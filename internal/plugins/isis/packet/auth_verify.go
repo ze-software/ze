@@ -20,8 +20,10 @@ import "crypto/hmac"
 // accepted-on-receive keys, for hitless rotation -- spec AC-4).
 //
 // Behavior:
-//   - No candidate keys: authentication is not configured for this PDU class;
-//     VerifyPDU returns nil (unauthenticated operation, the default).
+//   - No candidate keys: VerifyPDU returns nil. It cannot tell a PDU class with no
+//     key chain from a chain whose keys have all expired, so the caller MUST decide
+//     first whether authentication is configured, and MUST refuse the PDU itself
+//     when it is and no key is valid now (verifyFrame in the engine does both).
 //   - TLV 10 absent under configured auth: ErrAuthMissing (R-6 downgrade).
 //   - TLV 10 present but not first: ErrAuthNotFirst (RFC 5304 sec 1, AC-8).
 //   - For each candidate key whose algorithm matches the received auth type,
@@ -32,7 +34,7 @@ import "crypto/hmac"
 //     check) and MUST NOT carry any TLV other than TLV 10 (ErrAuthPurgeExtraTLV).
 func VerifyPDU(pdu []byte, keys []Key) error {
 	if len(keys) == 0 {
-		return nil // authentication not configured for this PDU class.
+		return nil // the caller found no key chain for this PDU class.
 	}
 	dec, err := DecodePDU(pdu)
 	if err != nil {

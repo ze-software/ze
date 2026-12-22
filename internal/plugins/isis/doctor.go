@@ -5,8 +5,10 @@
 // This file owns ONLY the IS-IS config-sanity doctor CHECK FUNCTION (spec-isis-13):
 // doctor-isis-net-missing (the `isis` block is present but carries no `net`),
 // doctor-isis-system-id-mismatch (an explicit `system-id` does not match the
-// System ID derivable from the first NET), and doctor-isis-interface-level-mismatch
-// (an enabled interface has no level in common with the instance).
+// System ID derivable from the first NET), doctor-isis-interface-level-mismatch
+// (an enabled interface has no level in common with the instance), and
+// doctor-isis-key-chain-no-usable-key (a key chain in use holds no key valid now, or
+// a key chain holds a fault that a commit and the start refuse).
 // The CAP_NET_RAW / raw-socket check
 // and its doctor-isis-raw-socket code are OWNED by isis-3 (transport/doctor.go)
 // and only surfaced by `ze doctor`; this file MUST NOT re-register them
@@ -18,6 +20,7 @@ package isis
 
 import (
 	"errors"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -36,7 +39,7 @@ const (
 	codeInterfaceLevelMismatch = "doctor-isis-interface-level-mismatch"
 )
 
-// checkISISConfigSanity checks the NET, explicit System ID and interface levels
+// checkISISConfigSanity checks the NET, explicit System ID, interface levels and key chains
 // before the engine starts. It is a no-op when IS-IS is not
 // configured (no `isis` container), so a node that does not run IS-IS gets no
 // warning (R-4). It reads the config tree through the same applyTree path the
@@ -79,16 +82,68 @@ func checkISISConfigSanity(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagn
 		})
 	}
 	if err := validateInterfaceLevels(cfg); err != nil {
-		var fix string
-		if issue, ok := errors.AsType[*opererr.Error](err); ok {
-			fix = issue.Fix()
+		diags = append(diags, refusalDiagnostic(codeInterfaceLevelMismatch, err))
+	}
+	return append(diags, checkKeyChains(cfg, time.Now())...)
+}
+
+// refusalDiagnostic reports a config the commit refuses, with the fix the refusal
+// names.
+func refusalDiagnostic(code string, err error) diagnostic.Diagnostic {
+	var fix string
+	if issue, ok := errors.AsType[*opererr.Error](err); ok {
+		fix = issue.Fix()
+	}
+	return diagnostic.Diagnostic{
+		Code:     code,
+		Severity: diagnostic.SeverityError,
+		Message:  err.Error(),
+		Fix:      fix,
+	}
+}
+
+// checkKeyChains reports each key chain a commit and the start refuse, as an error. It
+// then warns about each other chain in use: a gap between its send windows that is not
+// over at now, no key to sign with at now, and no key to accept. It asks the
+// validation and the key store the engine uses, so the verdict is what the engine
+// does. These are warnings, because they depend on the clock and IS-IS starts with such
+// a chain, although a commit refuses the gap.
+func checkKeyChains(cfg Config, now time.Time) []diagnostic.Diagnostic {
+	ks := newKeyStore(cfg.withFormedChains())
+	var diags []diagnostic.Diagnostic
+	for _, kc := range cfg.KeyChains {
+		chain := ks.chains[kc.Name]
+		used := ks.inUse(chain)
+		if err := validateKeyChain(kc, used); err != nil {
+			diags = append(diags, refusalDiagnostic(codeNoUsableKey, err))
+			continue
 		}
-		diags = append(diags, diagnostic.Diagnostic{
-			Code:     codeInterfaceLevelMismatch,
-			Severity: diagnostic.SeverityError,
-			Message:  err.Error(),
-			Fix:      fix,
-		})
+		if !used {
+			continue
+		}
+		if gap := refuseSendGap(chain, now); gap != nil {
+			finding := refusalDiagnostic(codeNoUsableKey, gap)
+			finding.Severity = diagnostic.SeverityWarning
+			diags = append(diags, finding)
+		} else if ks.signerFor(chain, now).state != signingReady {
+			diags = append(diags, noUsableKeyDiagnostic(kc, sendLifetimeLeaf, noSendKeyReason, "sends"))
+		}
+		if len(chain.acceptKeys(now)) == 0 {
+			diags = append(diags, noUsableKeyDiagnostic(kc, acceptLifetimeLeaf, noAcceptKeyReason, "accepts"))
+		}
 	}
 	return diags
+}
+
+// noUsableKeyDiagnostic builds the finding for one direction of a chain. The fix
+// removes the lifetime of the last key. validateKeyChain MUST have accepted kc as a chain
+// in use: kc then holds a key, and Ze can use each key while its lifetime allows it.
+func noUsableKeyDiagnostic(kc KeyChainConfig, window, reason, action string) diagnostic.Diagnostic {
+	path := keyPath(kc.Name, kc.Keys[len(kc.Keys)-1].KeyID)
+	return diagnostic.Diagnostic{
+		Code:     codeNoUsableKey,
+		Severity: diagnostic.SeverityWarning,
+		Message:  "isis key-chains " + kc.Name + ": " + reason + ", so IS-IS " + action + " no PDU that needs this chain and its adjacencies go down. " + noEndLeft,
+		Fix:      "delete " + path + " " + window,
+	}
 }

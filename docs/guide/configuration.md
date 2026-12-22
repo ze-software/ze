@@ -3190,6 +3190,22 @@ isis {
 
 Under configured auth, a PDU with no, wrong, or misordered Authentication TLV is
 rejected (no adjacency, not stored) and `ze_isis_auth_failures_total` increments.
+A chain with no valid key sends and accepts nothing, so its adjacencies go down.
+
+A commit, a SIGHUP reload, `ze config validate` and a start refuse a lifetime that is not in
+RFC 3339 format, an `end` that is not after its `start`, a `cleartext` password longer
+than 254 octets and an algorithm that is not in the list. For a chain in use, they also
+refuse a chain with no key, a key with no secret and a secret that cannot be decoded. A
+commit, a reload and `ze config validate` refuse a gap in a chain in use too: a time between two
+`send-lifetime` windows in which no key can sign, unless that time is over. A window
+includes the whole second it ends in, so an `end` at 23:59:59 and a `start` at 00:00:00
+leave no gap. IS-IS still starts with a gap in its saved configuration: Ze logs it, `ze
+doctor` reports it, and nothing that needs the chain is sent while the gap lasts. A SIGHUP
+reload that adds `isis` starts IS-IS, so it logs a gap too and does not refuse it. A chain on a
+level that the instance or the interface never forms has no effect.
+<!-- source: internal/plugins/isis/auth_keystore.go -- validateKeyChain, refuseSendGap, lifetime.contains, withFormedChains -->
+<!-- source: internal/plugins/isis/config_tx.go -- configParser -->
+
 See [`docs/guide/isis.md`](isis.md) for the full authentication behavior.
 Adjacency, LSDB, SPF, and route install are delivered by the runtime IS-IS
 feature set; this release wires the component, config, and circuits.
@@ -3200,7 +3216,8 @@ the RFC 3787 overload bit in LSP 0, raises advertised IP reachability metrics in
 originated LSPs (`0x7f000000` for wide TLV 135/236 and `63` for narrow TLV
 128/130 so prefixes stay routable while preferring alternates), floods the
 updated LSPs, and waits up to the configured seconds (bounded by the 60 s daemon
-drain ceiling; values above the IS-IS drain budget are refused at commit).
+drain ceiling). A commit, a reload, `ze config validate` and a start refuse a value
+above the IS-IS drain budget of 60 seconds.
 
 <!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- isis config root, leaf drain-on-shutdown -->
 <!-- source: internal/plugins/isis/drain.go -- engine.drain -->

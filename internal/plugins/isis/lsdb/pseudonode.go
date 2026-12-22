@@ -142,7 +142,11 @@ func (o *Originator) OriginatePseudonode(level Level, info PseudonodeInfo) Origi
 // Each existing fragment is re-flooded as a purge (Remaining Lifetime 0) at a
 // bumped sequence so peers accept it as newer. The pseudonode ID is released (its
 // sequence state cleared) once purged. It returns the purged LSP IDs (the engine
-// arms SRM so the purge floods). A zero pnid is a no-op (not a pseudo-node).
+// arms SRM so the purge floods). A zero pnid is a no-op (not a pseudo-node). A
+// fragment whose purge cannot be signed keeps its state and is not in the answer,
+// so the caller can ask again. A fragment that is already purged is skipped: its
+// sequence state is released, so a second purge would start again at 1 and lose to
+// the live LSP a peer still holds.
 func (o *Originator) PurgePseudonode(level Level, sys types.SystemID, pnid uint8) []types.LSPID {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -154,17 +158,19 @@ func (o *Originator) PurgePseudonode(level Level, sys types.SystemID, pnid uint8
 	var purged []types.LSPID
 	for num := range maxFragments {
 		id := types.NewLSPID(src, uint8(num))
-		if o.lsdb.Lookup(level, id) == nil {
+		stored := o.lsdb.Lookup(level, id)
+		if stored == nil {
 			// Fragments are contiguous from 0; stop at the first absent one.
 			break
 		}
-		prev := o.lastSeq[id]
-		next, didWrap := prev.NextChecked()
-		if didWrap {
-			next = types.MaxSequenceNumber
+		if stored.IsPurged() {
+			continue
 		}
+		next := o.nextPurgeSequenceLocked(id, stored.Sequence())
 		typeBlock := lspTypeBlock(level, false, num == 0)
-		o.purgeFragmentLocked(level, pt, id, typeBlock, next)
+		if !o.purgeFragmentLocked(level, pt, id, typeBlock, next) {
+			continue
+		}
 		// Release the pseudonode fragment's sequence state: a later re-election that
 		// reuses this pseudonode ID restarts from 1 after the purge ages out (the
 		// receiver retains the purge for ZeroAgeLifetime, clause 7.3.16.1).
@@ -175,6 +181,27 @@ func (o *Originator) PurgePseudonode(level Level, sys types.SystemID, pnid uint8
 		o.lsdb.incOriginations(level)
 	}
 	return purged
+}
+
+// PseudonodeLive reports whether a fragment of the pseudo-node LSP <sys>.<pnid> at
+// level is stored and not purged. After PurgePseudonode that is a fragment whose
+// purge could not be signed, so the caller still owes the purge. A zero pnid names no
+// pseudo-node and answers false. Safe for concurrent use.
+func (o *Originator) PseudonodeLive(level Level, sys types.SystemID, pnid uint8) bool {
+	if pnid == 0 {
+		return false
+	}
+	src := types.NewSourceID(sys, pnid)
+	for num := range maxFragments {
+		stored := o.lsdb.Lookup(level, types.NewLSPID(src, uint8(num)))
+		if stored == nil {
+			return false
+		}
+		if !stored.IsPurged() {
+			return true
+		}
+	}
+	return false
 }
 
 // pseudonodeFragments packs the pseudo-node LSP's TLV 22 member entries (each at

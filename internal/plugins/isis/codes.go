@@ -22,6 +22,17 @@ import "github.com/ze-software/ze/internal/core/diagnostic"
 // as an event code and the recent-events doctor check reports it.
 const codeHelloSendFailed = "doctor-isis-hello-send-failed"
 
+// codeNoUsableKey is the code of a key chain in use that holds no key valid now, or
+// has a gap between two send windows (refuseSendGap), and of a key chain a commit and
+// the start refuse (validateKeyChain). The config-sanity doctor check reports it from
+// the config, the start logs a gap (config_tx.go, configParser), and the drop sites
+// log it (auth_wiring.go, signOrDrop and verifyFrame; ish_auth.go, signISHPDU).
+const codeNoUsableKey = "doctor-isis-key-chain-no-usable-key"
+
+// keyChainFix is the command the drop-site log lines name: the doctor check prints
+// the config command for each chain, or names the secret to set.
+const keyChainFix = "ze doctor"
+
 // isisDiagnosticCodes is the explanation metadata for the IS-IS config-sanity
 // codes this component owns, so `ze show diagnostic <code>` can describe them.
 var isisDiagnosticCodes = []diagnostic.CodeMeta{
@@ -44,9 +55,15 @@ var isisDiagnosticCodes = []diagnostic.CodeMeta{
 		Examples:    []string{"ze doctor", "ze show diagnostic doctor-isis-interface-level-mismatch"},
 	},
 	{
+		Code:        codeNoUsableKey,
+		Title:       "IS-IS key chain has no usable key",
+		Description: "An IS-IS key chain in use has no key that is valid now: every send-lifetime or accept-lifetime is over or has not started. With no key valid for sending, Ze sends no PDU that needs the chain. With no key valid for receiving, Ze discards every PDU that needs the chain. Ze never falls back to PDUs without authentication, so the adjacencies that need the chain go down. Add a key whose lifetimes include the current time, or remove the lifetime of a key. The code also reports a gap that is not over: a time between two send-lifetime windows in which no key can sign. A commit refuses the gap. The start does not, because the clock can be wrong at that moment: IS-IS starts, logs the gap, and sends nothing that needs the chain while it lasts. Start the next key when the previous one ends. ze doctor reports the code as an error for a chain that a commit and the start both refuse: a lifetime that cannot be read, an end that is not after its start, or a cleartext password longer than 254 octets. In a chain in use, these are errors too: no key at all, a key with no secret, a secret that cannot be decoded, and an unknown algorithm. The message names the setting to change.",
+		Examples:    []string{"ze doctor", "ze show diagnostic doctor-isis-key-chain-no-usable-key"},
+	},
+	{
 		Code:        codeHelloSendFailed,
 		Title:       "IS-IS cannot send Hellos on an interface",
-		Description: "IS-IS could not send a Hello on an interface at one level: the link is down, the kernel refused the frame, or the Hello is larger than the interface MTU. Without Hellos every neighbor on that interface drops its adjacency when the hold time expires. The log line names the interface, the level and the error. ze_isis_frames_dropped_total{reason=\"send-error\"} counts the frames the kernel refused; a Hello larger than the MTU is refused before the send and is not counted there. ze show warnings lists the warning until a Hello goes out again at that level or the interface is removed. Check the interface with ze show isis interface, and fix the link or raise its MTU.",
+		Description: "IS-IS could not send a Hello on an interface at one level: the link is down, the kernel refused the frame, the Hello is larger than the interface MTU, or the key chain of the interface has no key that can sign the Hello. Without Hellos every neighbor on that interface drops its adjacency when the hold time expires. The log line names the interface, the level and the error. ze_isis_frames_dropped_total{reason=\"send-error\"} counts the frames the kernel refused; a Hello larger than the MTU is refused before the send and is not counted there. ze show warnings lists the warning until a Hello goes out again at that level or the interface is removed. Check the interface with ze show isis interface, and fix the link or raise its MTU. For a key chain, run ze doctor, which names the key to change.",
 		Examples:    []string{"ze show warnings", "ze show isis interface", "ze show diagnostic doctor-isis-hello-send-failed"},
 	},
 }

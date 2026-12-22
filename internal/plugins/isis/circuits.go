@@ -362,9 +362,6 @@ func (e *engine) applyCircuitParams(ic InterfaceConfig) {
 
 	c.SetLevelTimers(levelHelloTimers(ic, adjacency.Level1), levelHelloTimers(ic, adjacency.Level2))
 	c.SetPriority(ic.Priority)
-	// A key chain configured after the circuit opened has no signer on it yet:
-	// installCircuitSigner returns early while the keystore holds no chain.
-	e.installCircuitSigner(c)
 	// Wake the Hello sender so the new period replaces the running ticker and an
 	// IIH carrying the new holding time goes out now. A full buffer already holds
 	// a wake the loop has not consumed, and that wake reads the current values.
@@ -448,8 +445,9 @@ func (e *engine) buildCircuit(ic InterfaceConfig) (*circuit.Circuit, transport.C
 	if e.sink != nil {
 		c.SetEventSink(e.sink)
 	}
-	// Install the per-interface (IIH) authentication signer (isis-10). A no-op
-	// when no auth key chain is configured on this circuit's level.
+	// Install the per-interface (IIH) authentication signer (isis-10), with or
+	// without a key chain. It reads the live key store at each Hello, so a chain a
+	// later commit adds needs no call here.
 	e.installCircuitSigner(c)
 	// On an adjacency transition, refresh the metrics AND re-originate the node's
 	// own LSP set: an Up neighbor must appear in TLV 22, a lost one must be

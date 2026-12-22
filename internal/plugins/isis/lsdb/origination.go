@@ -198,11 +198,17 @@ type Originator struct {
 	// so the "already above it" test cannot damp a claim whose answer never
 	// advances lastSeq. Keyed only for IDs lastSeq already holds, so a remote
 	// party can never grow it.
-	answeredClaim map[types.LSPID]types.SequenceNumber
+	answeredClaim map[types.LSPID]sequenceClaim
 	// metricStyle selects the reachability TLVs every own and pseudo-node LSP
 	// carries (narrow, transition or wide). NewOriginator sets wide, the YANG
 	// default, and SetMetricStyle replaces it. It is never Unspecified.
 	metricStyle MetricStyle
+}
+
+// sequenceClaim is one claim another system made on an own LSP ID.
+type sequenceClaim struct {
+	seq types.SequenceNumber
+	at  time.Time // when this node answered it
 }
 
 // SetMetricStyle selects the reachability TLVs the next originations carry. It
@@ -280,7 +286,7 @@ func (o *Originator) RaiseSequenceFloor(id types.LSPID, seq types.SequenceNumber
 	if prev > seq {
 		return false // already above it; our own flood settles the disagreement.
 	}
-	if answered, ok := o.answeredClaim[id]; ok && answered >= seq {
+	if answered, ok := o.answeredClaim[id]; ok && answered.seq >= seq {
 		// This claim has already been answered. Answering again would re-originate
 		// once per RETRANSMISSION of the same stale LSP, and for a fragment the
 		// current state no longer produces the answer never advances lastSeq, so
@@ -291,15 +297,17 @@ func (o *Originator) RaiseSequenceFloor(id types.LSPID, seq types.SequenceNumber
 	// prev == seq is a live disagreement, not a no-op: clause 7.3.16.2 (LSP
 	// confusion) is exactly our sequence with a different checksum, and it is
 	// resolved the same way, by moving above it.
-	o.answeredClaim[id] = seq
+	o.answeredClaim[id] = sequenceClaim{seq: seq, at: o.now()}
 	o.lastSeq[id] = seq
 	return true
 }
 
 // SetSigner installs the per-level LSP signer (spec-isis-10). The signer takes a
 // fully-encoded LSP (Fletcher checksum already computed) and returns the signed
-// bytes (TLV 10 inserted first, checksum recomputed). nil disables signing. Safe
-// to call before any origination; the originator holds it under its own mutex.
+// bytes (TLV 10 inserted first, checksum recomputed). A nil answer from the signer
+// means the LSP MUST NOT be sent: the originator then stores nothing and does not
+// use up a sequence number. A nil signer disables signing. Safe to call before any
+// origination; the originator holds it under its own mutex.
 func (o *Originator) SetSigner(sign func(pdu []byte) []byte) {
 	o.mu.Lock()
 	o.sign = sign
@@ -309,7 +317,8 @@ func (o *Originator) SetSigner(sign func(pdu []byte) []byte) {
 // encodeAndSign encodes lsp and, when a signer is installed, signs it (the caller
 // holds o.mu, so o.sign is read safely). The signer re-inserts TLV 10 first and
 // recomputes the Fletcher checksum (spec-isis-10), so the stored/flooded bytes
-// carry valid authentication (RFC 5304 sec 2).
+// carry valid authentication (RFC 5304 sec 2). It returns nil when the signer
+// refuses, and the caller MUST NOT store the LSP then.
 //
 // It then refreshes lsp.Checksum from the SIGNED BYTES, and that write is
 // load-bearing. packet.LSP.WriteTo fills the struct with the PRE-signature
@@ -327,6 +336,9 @@ func (o *Originator) encodeAndSign(lsp *packet.LSP) []byte {
 	raw := encodeLSP(lsp)
 	if o.sign != nil {
 		raw = o.sign(raw)
+		if raw == nil {
+			return nil
+		}
 		if ck, ok := packet.LSPChecksumOf(raw); ok {
 			lsp.Checksum = ck
 		}
@@ -346,7 +358,7 @@ func NewOriginator(lsdb *LSDB, now func() time.Time) *Originator {
 		now:           now,
 		lastSeq:       make(map[types.LSPID]types.SequenceNumber),
 		suspendUntil:  make(map[types.LSPID]time.Time),
-		answeredClaim: make(map[types.LSPID]types.SequenceNumber),
+		answeredClaim: make(map[types.LSPID]sequenceClaim),
 		metricStyle:   MetricStyleWide,
 	}
 }
@@ -443,7 +455,9 @@ func (o *Originator) Originate(level Level, node NodeInfo, state LevelState) Ori
 // with the codec (which computes the Fletcher checksum on WriteTo), and stores
 // it. It returns whether it wrote the fragment and whether the sequence wrapped.
 // On wrap it purges the LSP ID and suspends re-origination for MaxAge +
-// ZeroAgeLifetime (clause 7.3.16.1). The caller holds o.mu.
+// ZeroAgeLifetime (clause 7.3.16.1). An LSP or a purge that cannot be signed
+// changes nothing: the stored fragment, its sequence and any wrap wait for a later
+// call. The caller holds o.mu.
 //
 // The suspension test comes FIRST, and that ordering is what makes the wrap path
 // and RaiseSequenceFloor compose: a floor raised while an ID is suspended cannot
@@ -477,7 +491,9 @@ func (o *Originator) originateFragmentLocked(level Level, pt packet.PDUType, id 
 		// ID for MaxAge + ZeroAgeLifetime before re-originating from 1 (clause
 		// 7.3.16.1, spec AC-4). A floor raised to the maximum lands here too, so
 		// raising a sequence can never silently defeat the wrap suspension.
-		o.purgeFragmentLocked(level, pt, id, typeBlock, types.MaxSequenceNumber)
+		if !o.purgeFragmentLocked(level, pt, id, typeBlock, types.MaxSequenceNumber) {
+			return false, false
+		}
 		o.suspendUntil[id] = now.Add(DefaultMaxAge + ZeroAgeLifetime)
 		delete(o.lastSeq, id)
 		delete(o.answeredClaim, id)
@@ -494,6 +510,9 @@ func (o *Originator) originateFragmentLocked(level Level, pt packet.PDUType, id 
 		TLVs:              tlvs,
 	}
 	raw := o.encodeAndSign(lsp)
+	if raw == nil {
+		return false, false
+	}
 	o.lsdb.Insert(level, lsp, raw)
 	o.lastSeq[id] = next
 	return true, false
@@ -502,8 +521,21 @@ func (o *Originator) originateFragmentLocked(level Level, pt packet.PDUType, id 
 // purgeFragmentLocked originates a purge for id: an empty LSP at the given
 // sequence with Remaining Lifetime 0, stored so the aging path floods and
 // retains it for the grace period (clause 7.3.16/17). Used on wraparound and for
-// stale fragments. The caller holds o.mu.
-func (o *Originator) purgeFragmentLocked(level Level, pt packet.PDUType, id types.LSPID, typeBlock uint8, seq types.SequenceNumber) {
+// stale fragments. It reports false, and stores nothing, when the purge cannot be
+// signed. The caller holds o.mu.
+func (o *Originator) purgeFragmentLocked(level Level, pt packet.PDUType, id types.LSPID, typeBlock uint8, seq types.SequenceNumber) bool {
+	lsp, raw := o.buildPurgeLocked(pt, id, typeBlock, seq)
+	if raw == nil {
+		return false
+	}
+	o.lsdb.Insert(level, lsp, raw)
+	return true
+}
+
+// buildPurgeLocked builds and signs the purge purgeFragmentLocked describes, and
+// stores nothing. The bytes are nil when the purge cannot be signed, and the caller
+// MUST NOT store it then. The caller holds o.mu.
+func (o *Originator) buildPurgeLocked(pt packet.PDUType, id types.LSPID, typeBlock uint8, seq types.SequenceNumber) (*packet.LSP, []byte) {
 	// RFC 5304 sec 2: an IS that initiates an LSP purge MUST remove the body of
 	// the LSP and add the authentication TLV. StripPurgeBody is the canonical
 	// body-stripping helper (Remaining Lifetime 0, no TLVs); routing every purge
@@ -515,8 +547,7 @@ func (o *Originator) purgeFragmentLocked(level Level, pt packet.PDUType, id type
 		SequenceNumber: seq,
 		TypeBlock:      typeBlock,
 	})
-	raw := o.encodeAndSign(lsp)
-	o.lsdb.Insert(level, lsp, raw)
+	return lsp, o.encodeAndSign(lsp)
 }
 
 // purgeStaleFragmentsLocked purges own fragments numbered >= produced that still
@@ -539,11 +570,170 @@ func (o *Originator) purgeStaleFragmentsLocked(level Level, src types.SourceID, 
 			next = types.MaxSequenceNumber
 		}
 		typeBlock := lspTypeBlock(level, false, num == 0)
-		o.purgeFragmentLocked(level, pt, id, typeBlock, next)
+		if !o.purgeFragmentLocked(level, pt, id, typeBlock, next) {
+			continue // still stored, so the next origination purges it
+		}
 		o.lastSeq[id] = next
 		purged = append(purged, id)
 	}
 	return purged
+}
+
+// RenewWithdrawals makes every withdrawal of an own LSP at level one that a peer
+// accepts now, and returns the LSP IDs it wrote so the engine can flood them. sys is
+// the System ID in use, and signed reports whether encoded LSP bytes carry the
+// authentication the level signs with now. It writes a purge for:
+//
+//   - an own LSP under an earlier System ID, at the next sequence number. Nothing
+//     refreshes it, so peers would keep a router that no longer exists;
+//   - a purge that signed refuses, at the SAME sequence number. The purge is the
+//     same statement with other authentication, and a peer that still holds the live
+//     LSP accepts it at that sequence (ISO/IEC 10589 clause 7.3.16.1);
+//   - an own LSP that aged out here. Its stored bytes still carry the lifetime it
+//     was originated with, so they do not say that it is withdrawn. One under an
+//     earlier System ID that another system claimed is left to age out everywhere.
+//
+// It writes nothing for an LSP ID that yieldedLocked names, because another router may
+// use that ID. A purge that cannot be signed is not written, and a later call tries
+// again. Neither is a purge of an entry that changed since it was collected, so a
+// newer LSP another router sent meanwhile is never replaced. Safe for concurrent use.
+func (o *Originator) RenewWithdrawals(level Level, sys types.SystemID, signed func(raw []byte) bool) []types.LSPID {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var written []types.LSPID
+	for _, entry := range o.lsdb.ownWithdrawals(level, sys) {
+		if o.renewWithdrawalLocked(level, sys, entry, signed) {
+			written = append(written, entry.LSPID())
+		}
+	}
+	return written
+}
+
+// renewWithdrawalLocked writes the purge RenewWithdrawals owes for entry, and
+// reports whether it wrote one. The caller holds o.mu.
+func (o *Originator) renewWithdrawalLocked(level Level, sys types.SystemID, entry *Entry, signed func(raw []byte) bool) bool {
+	id, seq := entry.LSPID(), entry.Sequence()
+	if o.yieldedLocked(id, sys) {
+		return false
+	}
+	live := !entry.IsPurged()
+	switch {
+	case live:
+		seq = o.nextPurgeSequenceLocked(id, seq)
+	case !saysWithdrawn(entry.Raw()):
+		if o.claimedLocked(id, sys) {
+			return false // It aged out here and at every peer, so no purge is owed.
+		}
+	case signed(entry.Raw()):
+		return false
+	}
+	lsp, raw := o.buildPurgeLocked(lspPDUType(level), id, lspTypeBlock(level, false, id.LSPNumber() == 0), seq)
+	if raw == nil {
+		return false
+	}
+	if !o.lsdb.replaceIfCurrent(level, entry, lsp, raw) {
+		return false
+	}
+	if live {
+		o.lastSeq[id] = seq
+	}
+	return true
+}
+
+// yieldedLocked reports whether id is an LSP ID under a System ID this node no longer
+// uses that another system claimed (RaiseSequenceFloor). Two routers were then
+// configured with one System ID. This node took another one, and the LSP now belongs
+// to the other router, so a purge would withdraw a router that is still there.
+//
+// A claim counts for ZeroAgeLifetime after this node answered it. This node's own LSP
+// from before a restart comes back as a claim too, and no other router is behind it. A
+// router that does use the ID answers this node's higher sequence number with a new
+// claim, and once this node has another System ID that claim is stored as the other
+// router's LSP, which is never purged here. Silence therefore means that no router uses
+// the ID. The hold MUST stay far below the lifetime of an LSP: this node no longer
+// refreshes the LSP, and one that ages out first is never purged, so peers would keep
+// the router until their copy ages out too.
+//
+// A purge that is wrong all the same does not last. The router that uses the ID holds an
+// un-expired LSP of its own, so it answers as clause 7.3.16.4 c) says: "shall change the
+// sequence number of the un-expired LSP from S", "generate a new LSP" and "set SRMflag
+// on all circuits" (ownConflictResult, RaiseSequenceFloor). sys is the System ID in use.
+// The caller holds o.mu.
+func (o *Originator) yieldedLocked(id types.LSPID, sys types.SystemID) bool {
+	if !o.claimedLocked(id, sys) {
+		return false
+	}
+	return o.now().Sub(o.answeredClaim[id].at) <= ZeroAgeLifetime
+}
+
+// claimedLocked reports whether id is an LSP ID under an earlier System ID that another
+// system claimed, however long ago. The caller holds o.mu.
+func (o *Originator) claimedLocked(id types.LSPID, sys types.SystemID) bool {
+	if id.SystemID() == sys {
+		return false
+	}
+	_, claimed := o.answeredClaim[id]
+	return claimed
+}
+
+// Yielded reports whether another system claimed id, an LSP ID under a System ID this
+// node no longer uses. The engine asks when its own copy ages out, and MUST NOT flood
+// that copy then: peers aged it out as well, and its bytes still carry the lifetime it
+// was originated with. The age of the claim does not count here, unlike in
+// yieldedLocked, because an LSP that aged out is gone at every peer however old the
+// claim is. Safe for concurrent use.
+func (o *Originator) Yielded(id types.LSPID, sys types.SystemID) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.claimedLocked(id, sys)
+}
+
+// EarlierPurges returns the LSP IDs at level that this node originated under a System
+// ID other than sys and has purged. A config change that replaces the System ID also
+// replaces the circuits, and a purge written while they were replaced has lost its
+// flood flags, so the engine arms these again once the new circuits are up. Safe for
+// concurrent use.
+func (o *Originator) EarlierPurges(level Level, sys types.SystemID) []types.LSPID {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var ids []types.LSPID
+	for _, entry := range o.lsdb.ownWithdrawals(level, sys) {
+		id := entry.LSPID()
+		if id.SystemID() == sys {
+			continue
+		}
+		if o.yieldedLocked(id, sys) {
+			continue
+		}
+		if saysWithdrawn(entry.Raw()) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// nextPurgeSequenceLocked returns the sequence number for a purge of id, whose stored
+// LSP is at stored: one more than the higher of stored and the last number this node
+// assigned or was shown. The two differ when a claim raised the floor, and when the
+// state of a pseudo-node was released. The caller holds o.mu.
+func (o *Originator) nextPurgeSequenceLocked(id types.LSPID, stored types.SequenceNumber) types.SequenceNumber {
+	next, didWrap := max(o.lastSeq[id], stored).NextChecked()
+	if didWrap {
+		return types.MaxSequenceNumber
+	}
+	return next
+}
+
+// saysWithdrawn reports whether the stored LSP bytes themselves are a purge, with
+// Remaining Lifetime 0.
+func saysWithdrawn(raw []byte) bool {
+	lsp, err := decodeStoredLSP(raw)
+	// refuse-by-default: guards RenewWithdrawals -- false replaces bytes that cannot be read with a purge that can
+	if err != nil {
+		return false
+	}
+	defer packet.ReleaseTLVs(lsp.TLVs)
+	return lsp.RemainingLifetime.IsPurge()
 }
 
 // fixedTLVs builds the non-fragmentable TLVs that MUST appear in fragment 0

@@ -108,6 +108,14 @@ The advertised hold time is the hello interval times the hold multiplier, clampe
 to the 16-bit range, so a zero multiplier can never advertise an
 instantly-expiring adjacency.
 
+On a point-to-point circuit, `sendP2PHello` builds, pads and signs the hello first.
+Only then does it send the ISO 9542 ISH, and the hello after it. The ISH still goes out
+first, as RFC 1195 section 4.4 requires. A circuit whose key chain cannot sign the hello
+sends neither, so it does not invite a neighbor to an adjacency it cannot form. The
+send returns `ErrHelloNotSigned` (see [`isis-10-auth.md`](isis-10-auth.md)).
+
+<!-- source: internal/plugins/isis/circuit/runtime.go -- sendP2PHello, ErrHelloNotSigned -->
+
 ## Decision: one hello timer per level, not per circuit
 
 The Level-1 and the Level-2 LAN IIH are separate PDUs sent to separate multicast
@@ -135,7 +143,8 @@ the circuit-wide leaf, else the YANG default. The circuit stores a
 ## Decision: a failed Hello send warns once per failure run
 
 A Hello that does not go out (the link is down, the kernel refuses the frame,
-the Hello is larger than the MTU) costs every neighbor on the interface its
+the Hello is larger than the MTU, or the key chain has no key that can sign it)
+costs every neighbor on the interface its
 adjacency once the hold time expires, so the operator must see it at the
 default log level. A Hello goes out every `hello-interval` at each level, so a
 line per failure would fill the log while the link stays broken. The circuit's
@@ -159,7 +168,8 @@ interface leaves no warning behind.
 
 `ze_isis_frames_dropped_total{reason="send-error"}` counts only the frames the
 kernel refused. A Hello larger than the MTU is refused by the transport before
-the send (`ErrPDUExceedsMTU`), so it reaches the WARN line and the warning but
+the send (`ErrPDUExceedsMTU`), and a Hello that cannot be signed never reaches the
+transport (`ErrHelloNotSigned`), so both reach the WARN line and the warning but
 not that counter.
 
 A send that answers `ErrCircuitNotOpen` reports nothing: the transport closes a

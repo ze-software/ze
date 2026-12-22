@@ -161,7 +161,8 @@ func (f *Flooder) pendingFor(cid CircuitID, level Level) []packet.LSPEntry {
 // LSP-ID space (Start 0000.0000.0000.00-00, End ffff.ffff.ffff.ff-ff); a database
 // larger than one PDU is split into ordered, contiguous ranges (AC-13, A-4) so
 // each PDU's Start/End exactly bound the entries it carries and the ranges tile
-// the space with no gap. Returns the encoded PDU byte slices ready for tx.
+// the space with no gap. Returns the encoded PDU byte slices ready for tx, without
+// any the signer refused.
 func (f *Flooder) buildCSNPs(level Level, srcID types.SourceID) [][]byte {
 	entries := f.lspEntries(level)
 
@@ -170,6 +171,7 @@ func (f *Flooder) buildCSNPs(level Level, srcID types.SourceID) [][]byte {
 		pt = packet.PDUTypeL2CSNP
 	}
 
+	var out [][]byte
 	if len(entries) == 0 {
 		// Empty database: one CSNP spanning the whole space with no entries tells a
 		// neighbor we hold nothing in the range, so it floods us everything it has.
@@ -179,10 +181,9 @@ func (f *Flooder) buildCSNPs(level Level, srcID types.SourceID) [][]byte {
 			StartLSPID: minLSPID(),
 			EndLSPID:   maxLSPID(),
 		}
-		return [][]byte{f.signSNP(encodeCSNP(&c))}
+		return f.appendSigned(out, encodeCSNP(&c))
 	}
 
-	var out [][]byte
 	for start := 0; start < len(entries); start += maxLSPEntriesPerSNP {
 		end := min(start+maxLSPEntriesPerSNP, len(entries))
 		chunk := entries[start:end]
@@ -207,9 +208,19 @@ func (f *Flooder) buildCSNPs(level Level, srcID types.SourceID) [][]byte {
 			EndLSPID:   endID,
 			TLVs:       []packet.TLV{lspEntriesTLV(chunk)},
 		}
-		out = append(out, f.signSNP(encodeCSNP(&c)))
+		out = f.appendSigned(out, encodeCSNP(&c))
 	}
 	return out
+}
+
+// appendSigned signs pdu and appends it to out, or drops it when the signer says
+// it must not be sent. A dropped CSNP is built again at the next period.
+func (f *Flooder) appendSigned(out [][]byte, pdu []byte) [][]byte {
+	signed := f.signSNP(pdu)
+	if signed == nil {
+		return out
+	}
+	return append(out, signed)
 }
 
 // SendCSNP builds and transmits the CSNP(s) for level on circuit c, sourced from
@@ -339,7 +350,10 @@ func (f *Flooder) reconcileCSNPRange(cid CircuitID, level Level, start, end type
 //     LSP arrives and is stored.
 //
 // Returns the encoded PDU byte slices. Several TLV 9s are packed per PDU up to
-// the entry budget; a very large list splits across PDUs.
+// the entry budget; a very large list splits across PDUs. It takes the
+// acknowledgements before it signs, so the engine asks for no PSNP at a level that
+// cannot sign. If a signature still fails, the neighbor resends the LSP and the
+// acknowledgement is queued again.
 func (f *Flooder) buildPSNP(cid CircuitID, level Level, srcID types.SourceID) [][]byte {
 	var entries []packet.LSPEntry
 
@@ -394,7 +408,7 @@ func (f *Flooder) buildPSNP(cid CircuitID, level Level, srcID types.SourceID) []
 			SourceID: srcID,
 			TLVs:     []packet.TLV{lspEntriesTLV(entries[start:end])},
 		}
-		out = append(out, f.signSNP(encodePSNP(&p)))
+		out = f.appendSigned(out, encodePSNP(&p))
 	}
 	return out
 }

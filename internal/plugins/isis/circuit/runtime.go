@@ -14,6 +14,7 @@
 package circuit
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -24,6 +25,10 @@ import (
 	"github.com/ze-software/ze/internal/plugins/isis/transport"
 	"github.com/ze-software/ze/internal/plugins/isis/types"
 )
+
+// ErrHelloNotSigned reports a Hello that was built and not sent, because the key
+// chain configured for it could not sign it.
+var ErrHelloNotSigned = errors.New("the configured key chain has no key that can sign the hello, so it was not sent")
 
 // Receive handles the IS-IS IIH and ISO 9542 ISH paths on this circuit. The engine
 // dispatcher selects the circuit by ifindex and passes the frame's source SNPA.
@@ -371,7 +376,10 @@ func (c *Circuit) sendLANHello(level adjacency.Level, mtu int) error {
 	pdu = padHello(pdu, mtu)
 	// Sign AFTER padding, BEFORE framing (RFC 5304 sec 2 signs padded Hellos;
 	// spec-isis-10). Unsigned when no IIH chain is configured.
-	pdu = c.signHello(level, pdu)
+	pdu, err := c.signHello(level, pdu)
+	if err != nil {
+		return err
+	}
 	tl := transport.Level1
 	if level == adjacency.Level2 {
 		tl = transport.Level2
@@ -381,13 +389,9 @@ func (c *Circuit) sendLANHello(level adjacency.Level, mtu int) error {
 
 // sendP2PHello sends one padded P2P IIH to both level groups. Our three-way
 // state, the neighbor echo, and the signing level are derived from the single
-// P2P adjacency (if any).
+// P2P adjacency (if any). The IIH is signed before the ISH goes out, so a circuit
+// whose key chain cannot sign the IIH sends neither.
 func (c *Circuit) sendP2PHello(mtu int) error {
-	// RFC 1195 Section 4.4: "For point-to-point links, IS-IS requires exchange of
-	// ISO 9542 ISHs, as the first step in establishing the link between routers."
-	if err := c.sendISH(); err != nil {
-		return err
-	}
 	state, neighbor, haveNeighbor, adjLevel := c.p2pThreeWayState()
 	mtu = c.helloPaddingTarget(adjLevel, mtu)
 	pdu := c.buildP2PHello(state, neighbor, haveNeighbor, mtu)
@@ -403,7 +407,15 @@ func (c *Circuit) sendP2PHello(mtu int) error {
 	// Before any neighbor is heard there is no negotiated level, so fall back to
 	// the circuit's preferred P2P level (p2pPreferredLevel). Unsigned when none
 	// configured.
-	pdu = c.signHello(adjLevel, pdu)
+	pdu, err := c.signHello(adjLevel, pdu)
+	if err != nil {
+		return err
+	}
+	// RFC 1195 Section 4.4: "For point-to-point links, IS-IS requires exchange of
+	// ISO 9542 ISHs, as the first step in establishing the link between routers."
+	if err := c.sendISH(); err != nil {
+		return err
+	}
 	return c.sender.SendPDUBothLevels(c.name, pdu)
 }
 

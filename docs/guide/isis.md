@@ -6,9 +6,6 @@ gateway protocol that runs directly over Layer 2. This guide collects the
 user-facing behaviour; the wire format is documented in
 [`docs/architecture/wire/isis.md`](../architecture/wire/isis.md).
 
-<!-- This page is the shared IS-IS user guide. Each child spec adds its section;
-     keep sections in feature order. -->
-
 > **Interface names are logical.** In `isis { interfaces { interface uplink { } } }`,
 > `uplink` names the logical interface in Ze. By default
 > the logical name equals the kernel device, but an interface configured with an
@@ -69,15 +66,12 @@ rather than falling through to a default route.
 These rejected routes are withdrawn from redistribution until their selected
 adjacency can forward that address family again.
 
-The owner decisions recorded on 2026-09-21 are: "Keep standard fragment sets",
-"Keep specific prefixes", and "Do not originate IDRPI". Ze therefore uses one
-standard 256-fragment LSP set per source, leaks specific prefixes without
-manual summaries, and has no IDRPI producer or consumer. RFC 3786 extended-set
-modes and RFC 1195 manual-summary discard routes are not enabled features.
+Ze uses one standard 256-fragment LSP set per source, leaks specific prefixes
+without manual summaries, and neither sends nor reads IDRPI. It does not have
+RFC 3786 extended-set modes or RFC 1195 manual-summary discard routes.
 
-The same day's TE path-computation decision was "Keep configured routes".
-RSVP-TE follows configured explicit routes and bypasses; no CSPF or TE
-shortest-path consumer is enabled. This leaves the wire requirements for
+RSVP-TE follows configured explicit routes and bypasses. Ze does not compute a
+path from the TE information (no CSPF). This leaves the wire requirements for
 any advertised TE information unchanged.
 
 <!-- source: internal/plugins/isis/config.go -- Config.Protocols -->
@@ -359,11 +353,114 @@ accepted before it becomes the signing key, the old key accepted for a while aft
 lets you roll a key without dropping adjacencies.
 
 Set `start` and `end` in RFC 3339 format, for example `2026-01-01T00:00:00Z`.
-Each value must have 1 to 64 characters. IS-IS leaves a bound open when
-you omit it or the timestamp cannot be parsed.
+Each value must have 1 to 64 characters. A bound you omit stays open. A window
+includes the whole second it ends in, so a key that ends at 23:59:59 and a key that
+starts at 00:00:00 leave no gap.
+
+Ze refuses the mistakes in this table with the same message at a commit, at a SIGHUP
+reload, in `ze config validate` and at a start. The gap is the one exception, described
+below the table. The message names the chain or the leaf and gives one command:
+
+| Mistake | Command in the message | What to do after it |
+|---------|------------------------|---------------------|
+| A `start` or `end` that is not in this format | `delete` that leaf | Set the correct date |
+| An `end` that is not after its `start`: the key would be valid for one second at most | `delete` the `end` leaf | Set the correct `end` |
+| A `cleartext` password longer than 254 octets: no IS-IS PDU can carry it | `delete` the `secret` leaf | Set a shorter password |
+| A chain in use with no key | `ze config edit` | Add a key with the secret your neighbors use |
+| A key with no `secret`, in a chain in use | `ze config edit` | Set the `secret` your neighbors use |
+| A `secret` in `$9$` form that cannot be decoded, in a chain in use | `delete` the `secret` leaf | Set the `secret` your neighbors use |
+| A gap in a chain in use: a time between two `send-lifetime` windows in which no key can sign | `set` the `start` of the later key to the `end` of the earlier one | Nothing |
+
+An `algorithm` that Ze does not know is refused in every chain, at the same four times. The
+configuration reader refuses it before IS-IS sees the chain, and its message names the
+accepted algorithms.
+
+Deleting an `end` leaves a key with no end. If the key must stop, set a new `end`
+before you commit.
+
+A chain is in use when a level or an interface names it and forms that level. The first
+three rows apply to every chain. `ze start` exits with status 1 on every mistake in the
+table except the gap. The gap rule applies only while the gap is not over. Ze does
+not refuse a time before the first window or after the last one, so you can commit a
+chain before its first key starts.
+
+A gap does not stop IS-IS from starting, because the clock can be wrong at that moment.
+Ze logs a warning, and `ze doctor` reports the gap. During the gap Ze sends nothing that
+needs the chain.
+
+A SIGHUP reload that adds `isis` to a running Ze starts IS-IS, so it logs a gap and does
+not refuse it. Run `ze config validate` on the file before such a reload.
+
+A chain has no effect on a level that is never formed: a level the instance `level`
+leaves out, or on an interface a level its own `level` leaves out. It signs nothing and
+requires nothing there.
 
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- key-timestamp, key-window -->
-<!-- source: internal/plugins/isis/auth_keystore.go -- parseLifetime -->
+<!-- source: internal/component/config/leaf_value.go -- validateLeafRestrictions -->
+<!-- source: internal/plugins/isis/auth_keystore.go -- lifetime.contains, validateKeyChain, refuseKeyWindow, refuseLongPassword, refuseSendGap, withFormedChains -->
+<!-- source: internal/plugins/isis/config_tx.go -- configParser, verifyISISConfig -->
+
+**When the key changes.** The signing key changes by a commit, or because its time
+has come. Within about one second Ze signs its own LSPs again with the new key,
+the LSPs it sends for a LAN included. It also signs again the purges it still holds,
+so a neighbor that dropped the old key still learns that an LSP is withdrawn.
+
+Before Ze floods one of its own LSPs, it checks that the stored LSP carries the
+authentication the level uses now. If it does not, Ze keeps it back until it is
+signed again.
+
+If you change the System ID, Ze purges the LSPs it sent under the earlier one, so
+neighbors do not keep a router that no longer exists. The purge can come up to 60
+seconds late, in two cases:
+
+- Another router with the same System ID claimed the LSP less than 60 seconds before the
+  change. If that router claims it again, Ze leaves the LSP to it and sends no purge.
+- Ze restarted just before the change. A neighbor can send back the LSP from before the
+  restart, and Ze cannot tell it from the claim of another router. The 60 seconds start
+  when that LSP arrives.
+
+**LSPs received before you added the chain.** Ze checks an LSP when it arrives and not
+again. LSPs that other routers sent without authentication before you added a chain to
+the level stay in the database. Ze still computes routes from them and still floods them
+without authentication, until they age out or their router sends a newer LSP that passes
+the check. A neighbor that requires authentication discards them.
+
+- Set the chain on every router of the level. Each router then sends its LSP signed,
+  and that LSP replaces the old one.
+- To find what is left, run `show isis database | recursive`. An LSP with no TLV of
+  `type` 10 has no authentication. Its `lifetime` is the time in seconds until it ages
+  out.
+- To remove them at once, restart Ze. The restart empties the database and drops every
+  adjacency. `clear isis adjacency all` does not remove them.
+
+<!-- source: internal/plugins/isis/lsdb/flooding.go -- held, floodCircuitLevel -->
+<!-- source: internal/plugins/isis/lsdb_wiring.go -- databaseDetailSnapshot, initLSDB -->
+<!-- source: internal/plugins/isis/lsdb/origination.go -- RenewWithdrawals, yieldedLocked -->
+<!-- source: internal/plugins/isis/show.go -- clearAdjacencies -->
+
+**No valid key.** A chain can be left with no valid key: every key has expired,
+or the first has not started. Ze then sends nothing that
+needs the chain and accepts nothing that needs it. It does not fall back to
+unsigned PDUs. If the chain protects Hellos, the neighbors on that interface go
+down when their hold time ends. On a point-to-point interface Ze then also sends no
+ISO 9542 ISH, the packet that starts discovery on such a link. If the chain protects a level, no LSP, CSNP or PSNP of that
+level goes out or comes in, so neighbors lose your LSPs when they age out. Once a
+key is valid, Ze sends again and needs no command.
+
+To avoid this, leave out the `end` of the newest key, and add the next key before
+an `end` you did set. `ze doctor` warns with `doctor-isis-key-chain-no-usable-key`
+when a chain in use has no valid key or has a gap that is not over (see
+[Readiness checks](#readiness-checks)). A running router logs `isis: PDU not sent,
+its key chain cannot sign it` and `isis: PDU discarded, its key chain has no usable
+key` with the name of the chain. Each line appears at most once every 10 seconds
+for an interface and level, and the chain of the Hellos and the chain of the level are
+counted apart. A Hello that cannot be signed also raises `doctor-isis-hello-send-failed`.
+
+<!-- source: internal/plugins/isis/auth_wiring.go -- signOrDrop, verifyFrame -->
+<!-- source: internal/plugins/isis/auth_warn.go -- authWarnKey -->
+<!-- source: internal/plugins/isis/circuit/runtime.go -- sendP2PHello -->
+<!-- source: internal/plugins/isis/lsdb_wiring.go -- refreshDueLevels, holdOwnLSP, renewWithdrawals -->
+<!-- source: internal/plugins/isis/doctor.go -- checkKeyChains -->
 
 **A name that does not resolve is refused.** A `key-chain` leaf naming no
 `key-chains` entry is rejected by commit, a SIGHUP reload and `ze config
@@ -381,6 +478,20 @@ incremented. Authenticated **purges** are enforced per RFC 5304: a zero-lifetime
 LSP that is unauthenticated, or that carries any TLV other than the Authentication
 TLV, is rejected, so a router without the key cannot spoof a purge by zeroing a
 captured LSP's lifetime and re-flooding it.
+
+A point-to-point Hello does not say which level it is for. If you set a hello chain
+at one level of a point-to-point circuit, every Hello on that circuit must be
+signed, and Ze signs its own with that chain. If you set a chain at both levels, Ze
+accepts a key of either.
+
+An ISH can carry only a `cleartext` password. When the hello chains of an interface
+hold only HMAC keys, Ze sends the ISH without a password, and accepts one without a
+password while one of those keys is valid for receiving. The Hello that follows is
+signed, and no adjacency forms without it.
+
+<!-- source: internal/plugins/isis/auth_wiring.go -- verifyFrame -->
+<!-- source: internal/plugins/isis/auth_keystore.go -- p2pSendChain -->
+<!-- source: internal/plugins/isis/ish_auth.go -- signISHPDU, verifyISHFrame -->
 
 ## Redistribution (mesh with BGP)
 
@@ -707,6 +818,16 @@ with labels is listed in `docs/plugin-development/metrics.md`.
   common with the instance. The diagnostic names the interface and the command
   that sets its `level` to `l1-l2` to use the instance's levels.
   The check reports this mismatch even when a partial configuration has no NET.
+- `doctor-isis-key-chain-no-usable-key`: a key chain in use has no key valid now
+  for sending, or none for receiving. IS-IS sends or accepts nothing that needs
+  that chain. This is a warning. The fix deletes the lifetime of the last key, which
+  makes that key valid at all times.
+  A gap between two `send-lifetime` windows that is not over is also a warning, because
+  IS-IS starts with it. A commit refuses it, so `ze doctor` also lists the gap as the
+  error `config-plugin-verify`.
+  The same code is an error for every mistake Ze does not start with (see the table in
+  "Hitless rotation" above). A running
+  router logs the code when it drops a PDU because no key is valid.
 
 <!-- source: internal/plugins/isis/doctor.go -- checkISISConfigSanity -->
 <!-- source: internal/plugins/isis/transport/doctor.go -- raw-socket readiness check -->
@@ -715,9 +836,9 @@ While IS-IS runs, one more problem is reported as it happens rather than before
 the start:
 
 - `doctor-isis-hello-send-failed`: IS-IS could not send a Hello on an interface
-  at one level (the link is down, the kernel refused the frame, or the Hello is
-  larger than the MTU), so its neighbors drop the adjacency when the hold time
-  expires. The first failure is logged at WARN with the interface, the level
+  at one level (the link is down, the kernel refused the frame, the Hello is
+  larger than the MTU, or its key chain has no key that can sign it), so its
+  neighbors drop the adjacency when the hold time expires. The first failure is logged at WARN with the interface, the level
   and the error; the next ones are quiet until a Hello goes out again.
   `ze show warnings` lists the problem until a Hello goes out again at that
   level or the interface is removed. Check the interface with

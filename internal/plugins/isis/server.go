@@ -310,14 +310,26 @@ type engine struct {
 	// never ages out of peers' LSDBs (ISO/IEC 10589 clause 7.3.16.1, the pseudo-node
 	// twin of lastOrigAt). Guarded by disMu.
 	pnLastOrigAt map[disKey]time.Time
+	// pnPurgeOwed holds the (circuit,level) pairs whose pseudo-node LSP this node
+	// gave up while the level key chain had no key to sign the purge with. The
+	// aging tick sends the purge once a key is active (retryPseudonodePurges).
+	// Guarded by disMu.
+	pnPurgeOwed map[disKey]struct{}
 
 	sink *eventSink
 
 	// keystore (isis-10): the resolved authentication key chains, rebuilt on every
 	// config apply. Guarded by ksMu; read on the hot path (sign on TX, verify on
-	// RX). nil/unconfigured means unauthenticated operation (the default).
+	// RX). nil/unconfigured means unauthenticated operation (the default). A
+	// configured chain with no usable key drops its PDUs in both directions.
 	ksMu     sync.RWMutex
 	keystore *keyStore
+	// ownAuth remembers which stored own LSPs holdOwnLSP found signed as the level
+	// signs now. It has its own locks.
+	ownAuth ownAuthMemory
+	// authNow is the clock every key selection reads, time.Now outside a test. Set
+	// it before the engine opens a circuit.
+	authNow func() time.Time
 	// authFailures (isis-10) OWNS and registers ze_isis_auth_failures_total
 	// {level,interface}; incremented at the verify-reject site. isis-13 only
 	// scrapes it.
@@ -325,6 +337,9 @@ type engine struct {
 	// authWarn rate-limits the auth-failure Warn line verifyFrame logs (RFC 5310
 	// sec 3.5 error event) to one per circuit and level per authFailWarnInterval.
 	authWarn *authWarnLimiter
+	// authSendWarn rate-limits the Warn line for a PDU that was not sent because
+	// its chain could not sign it, apart from authWarn.
+	authSendWarn *authWarnLimiter
 
 	// origMu serializes the engine's own-LSP origination reaction (lsdb_wiring.go
 	// originate()). originate() is called from many goroutines (every adjacency
@@ -336,8 +351,8 @@ type engine struct {
 	// originate(); the body then takes e.mu / e.circuitsMu / the Originator/LSDB
 	// locks, so there is no lock inversion (nothing acquires those THEN origMu).
 	origMu sync.Mutex
-	// lastOrigInput records, per level, the origination INPUT (node identity +
-	// live level state) of the last own-LSP origination. origination is a pure
+	// lastOrigInput records, per level, the origination INPUT (node identity, live
+	// level state and signing key) of the last own-LSP origination. origination is a pure
 	// function of this input, so an identical input means an identical own LSP:
 	// originate() skips the regenerate/store/flood when the input is unchanged AND
 	// no refresh is yet due (so an own LSP never ages out, ISO/IEC 10589 clause
@@ -392,7 +407,9 @@ func newEngine(t *transport.Transport) *engine {
 		disElections:      metrics.NopRegistry{}.CounterVec("", "", nil),
 		pseudonodeG:       metrics.NopRegistry{}.GaugeVec("", "", nil),
 		authFailures:      metrics.NopRegistry{}.CounterVec("", "", nil),
+		authNow:           time.Now,
 		authWarn:          newAuthWarnLimiter(time.Now),
+		authSendWarn:      newAuthWarnLimiter(time.Now),
 		lspReorigs:        metrics.NopRegistry{}.CounterVec("", "", nil),
 		lspChangesRefused: metrics.NopRegistry{}.Counter("", ""),
 		ctx:               ctx,
@@ -556,8 +573,9 @@ func (e *engine) setConfig(cfg Config) {
 	}
 	// Rebuild the authentication key store and (re)install the sign/verify hooks
 	// from the resolved key chains (isis-10). A key-chain change on reload takes
-	// effect here without a restart (hitless rotation, AC-4).
-	e.setKeyStore(cfg)
+	// effect here without a restart (hitless rotation, AC-4). A chain on a level
+	// that is never formed is left out, so it has no effect.
+	e.setKeyStore(cfg.withFormedChains())
 	// Root SPF at the node's own System ID so Dijkstra runs from this node, and
 	// scope it to the configured levels (isis-9).
 	if e.spf != nil {
@@ -804,6 +822,13 @@ func (e *engine) reconcile(newCfg Config) reconcileResult {
 	e.triggerSPF()
 	e.publishBGPLS()
 	e.publishLocatorOrigin()
+	// The installer answers a failed reconcile with one that restores the previous
+	// config, so an earlier System ID is in use again a moment later, and a purge of its
+	// LSPs now would withdraw this router from its peers for that moment. The restoring
+	// reconcile gets here with no error and purges what the failed one originated.
+	if res.err == nil {
+		e.finishWithdrawals()
+	}
 	return res
 }
 

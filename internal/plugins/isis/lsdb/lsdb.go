@@ -328,6 +328,7 @@ func (d *LSDB) replaceLocked(level Level, store *db, id types.LSPID, lsp *packet
 		checksum:  lsp.Checksum,
 		typeBlock: lsp.TypeBlock,
 		own:       own,
+		received:  received,
 	}
 	e.setLifetime(lsp.RemainingLifetime)
 	if lsp.RemainingLifetime.IsPurge() {
@@ -374,6 +375,22 @@ func (d *LSDB) Insert(level Level, lsp *packet.LSP, raw []byte) {
 	if !existed {
 		d.publishSizeMetricLocked(level)
 	}
+}
+
+// replaceIfCurrent stores an originated lsp in place of entry, as Insert does, but
+// only while entry is still the one stored for its LSP ID. It reports whether it
+// stored lsp. A caller that read entry without the lock MUST use it, so an LSP that
+// arrived meanwhile is not lost. entry MUST come from the database at level, and lsp
+// MUST carry its LSP ID.
+func (d *LSDB) replaceIfCurrent(level Level, entry *Entry, lsp *packet.LSP, raw []byte) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	store := d.dbFor(level)
+	if store.entries[entry.id] != entry {
+		return false
+	}
+	d.replaceLocked(level, store, entry.id, lsp, raw, true, false)
+	return true
 }
 
 // Lookup returns the stored entry for id at level, or nil. The returned pointer
@@ -487,6 +504,25 @@ func (d *LSDB) lSPEntries(level Level) []packet.LSPEntry {
 			SequenceNumber:    e.sequence,
 			Checksum:          e.checksum,
 		})
+	}
+	return out
+}
+
+// ownWithdrawals returns the LSPs this node originated that the network must see
+// withdrawn: each one already purged, and each live one under a System ID other
+// than sys. It returns live entry pointers, as Lookup does, so the caller reads them
+// through their accessors.
+func (d *LSDB) ownWithdrawals(level Level, sys types.SystemID) []*Entry {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	var out []*Entry
+	for _, e := range d.dbFor(level).entries {
+		if !e.originatedHere() {
+			continue
+		}
+		if e.IsPurged() || e.id.SystemID() != sys {
+			out = append(out, e)
+		}
 	}
 	return out
 }

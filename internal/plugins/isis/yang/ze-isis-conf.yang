@@ -361,7 +361,9 @@ module ze-isis-conf {
             description "Ze starts authentication when a key-chain leaf names this chain. At the circuit
                 level the chain signs and verifies Hellos (RFC 5304 section 2). At the instance level
                 it signs and verifies LSPs, CSNPs and PSNPs. Commit refuses a name that does not exist
-                and lists the available chains. Ze drops a key if its secret cannot be decoded.";
+                and lists the available chains. When a level or an interface uses the chain, Ze refuses a chain
+                with no key, a key with no secret, and a secret that cannot be decoded. A commit, a reload,
+                `ze config validate` and a start all refuse them.";
             ze:help "Named authentication key chains for hitless key rotation.";
             leaf name {
                 type zt:key-chain-name;
@@ -372,11 +374,15 @@ module ze-isis-conf {
             list key {
                 key "key-id";
                 description "Ze signs with the first key whose send-lifetime includes the current time.
-                    If no key qualifies, Ze sends the PDU unsigned. On receive, Ze tries up to 16 keys
-                    whose accept-lifetime includes the current time. An omitted or invalid RFC 3339
-                    timestamp leaves that bound open. Open the new accept window before the send
-                    window so all neighbors can verify the new key before it signs. Use the same
-                    secret and key-id at both ends. Ze masks the secret and stores it in $9$ form.";
+                    On receive, Ze tries up to 16 keys whose accept-lifetime includes the current time.
+                    When no key is valid, Ze sends and accepts no PDU that needs this chain, and the
+                    adjacencies go down. An omitted bound is open. Commit refuses a value that is not an
+                    RFC 3339 timestamp, an end that is not after its start, and a cleartext password
+                    longer than 254 octets. When a level or an interface uses the chain, commit also
+                    refuses a time between two send-lifetime windows in which no key can sign, unless that
+                    time is over. Open the new accept window before the send window so all neighbors can
+                    verify the new key before it signs. Use the same secret and key-id at both ends. Ze
+                    masks the secret and stores it in $9$ form.";
                 ze:help "Keys in this chain.";
                 leaf key-id {
                     type uint16 { range "0..65535"; }
@@ -400,8 +406,8 @@ module ze-isis-conf {
                     default "hmac-md5";
                     description "cleartext sends the secret in the PDU as auth type 1, so it detects a misconfiguration
                         and stops no attacker. hmac-md5, the default, is auth type 54 (RFC 5304). The five SHA
-                        choices are auth type 3 (RFC 5310) and range from HMAC-SHA-1 to HMAC-SHA-512. Ze drops a key
-                        whose token it does not know, so a typo here leaves that key out of the chain.";
+                        choices are auth type 3 (RFC 5310) and range from HMAC-SHA-1 to HMAC-SHA-512. When a level
+                        or an interface uses the chain, Ze refuses an algorithm that is not in this list.";
                     ze:help "Authentication algorithm.";
                 }
                 uses zt:key-secret;
