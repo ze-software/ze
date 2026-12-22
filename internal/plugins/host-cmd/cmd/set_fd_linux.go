@@ -11,8 +11,12 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
+
+// leafFDLimit is the leaf of set system file-descriptors (ze-host-set-cmd).
+const leafFDLimit = "limit"
 
 func registerSetFD() {
 	pluginserver.RegisterRPCs(
@@ -24,9 +28,16 @@ func registerSetFD() {
 }
 
 func handleSetSystemFD(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	if len(args) == 0 {
-		return &plugin.Response{Status: plugin.StatusError, Error: "usage: set system file-descriptors <limit|max>"}, nil
+	// Value reads the leaf typed bare or after its keyword: the keyed form is
+	// what a generated tool sends and what the missing-argument fix names.
+	limit, given := validated.Value(leafFDLimit)
+	if !given {
+		// The model makes the leaf mandatory, so only a call built without it
+		// reaches here.
+		return plugin.OperatorErrorResponse(opererr.New(
+			"set system file-descriptors: no limit given",
+			"the command sets the limit on open descriptors of the daemon, and does nothing without one",
+			"set system file-descriptors <limit|max>")), nil
 	}
 
 	var current syscall.Rlimit
@@ -35,17 +46,22 @@ func handleSetSystemFD(_ *pluginserver.CommandContext, validated command.Validat
 	}
 
 	var requested uint64
-	if args[0] == "max" {
+	if limit == "max" {
 		requested = current.Max
 	} else {
 		var err error
-		requested, err = strconv.ParseUint(args[0], 10, 64)
+		requested, err = strconv.ParseUint(limit, 10, 64)
 		if err != nil || requested == 0 {
-			return &plugin.Response{Status: plugin.StatusError, Error: "invalid limit: " + args[0]}, nil //nolint:nilerr // invalid input surfaced via Response.Error, not a Go error (matches file:32)
+			return plugin.OperatorErrorResponse(opererr.New( //nolint:nilerr // invalid input surfaced via Response.Error, not a Go error
+				"set system file-descriptors: invalid limit: "+limit,
+				"the limit is a count of 1 or more, or the word max for the hard limit",
+				"set system file-descriptors max")), nil
 		}
 		if requested > current.Max {
-			msg := "requested " + args[0] + " exceeds hard limit " + textbuf.StringUint(current.Max)
-			return &plugin.Response{Status: plugin.StatusError, Error: msg}, nil
+			return plugin.OperatorErrorResponse(opererr.New(
+				"set system file-descriptors: requested "+limit+" exceeds hard limit "+textbuf.StringUint(current.Max),
+				"the kernel lets a process raise its soft limit only up to its hard limit",
+				"set system file-descriptors max")), nil
 		}
 	}
 
