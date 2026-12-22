@@ -11,11 +11,11 @@ router advertisement RDNSS option or IPCP.
 
 ## What it does not do
 
-| Not done | Consequence | Owning spec |
-|----------|-------------|-------------|
-| Full recursion from the root | `mode forward` is the only mode: without a `forward server` the resolver has nowhere to resolve | `spec-dns-resolver-recursion` |
-| DNSSEC validation | the resolver asks upstream with DO clear, never sets AD, and returns no DNSSEC records the client did not ask for | `spec-dns-resolver-dnssec-validation` |
-| DNS over TLS or HTTPS | the listeners serve plain UDP and TCP only | |
+| Not done | Consequence |
+|----------|-------------|
+| Full recursion from the root | `mode forward` is the only mode: without a `forward server` the resolver has nowhere to resolve |
+| DNSSEC validation | the resolver asks upstream with DO clear, clears AD on every reply it builds, and adds no DNSSEC records the client did not ask for. A query signed with TSIG, or a TKEY query, is forwarded and answered unchanged |
+| DNS over TLS or HTTPS | the listeners serve plain UDP and TCP only |
 
 <!-- source: internal/plugins/dnsresolver/config.go -- parseConfig mode -->
 <!-- source: internal/plugins/dnsresolver/forward.go -- upstreamQuery -->
@@ -27,7 +27,7 @@ two share no configuration and no cache.
 
 ## Quick start
 
-```
+```ze
 service {
 	dns-resolver {
 		enabled true
@@ -52,7 +52,7 @@ To share a client range across services and block one compromised host inside
 it, reference a `policy address-group` in `allow-from` and list the excluded
 host in `deny-from`:
 
-```
+```ze
 policy {
 	address-group lan {
 		cidr [ 192.168.1.0/24 2001:db8:1::/64 ]

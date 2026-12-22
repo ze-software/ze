@@ -67,9 +67,9 @@ seconds.
 ## Port defaults
 
 A secure listener port that binds the plugin's existing addresses is a scalar
-`leaf listen-port { type zt:port; default N }`. Only a service that uses
-`uses zt:listener` registers in `internal/component/config/listener_defaults.go`,
-so the scalar form stays outside the port-defaults lint. Config parse does not
+`leaf listen-port { type zt:port; default N }`. `./le config ports check` judges
+the defaults of `ze:listener` lists, and a scalar leaf is not one, so the scalar
+form stays outside that check. Config parse does not
 materialize a YANG default for an absent leaf, so the Go parser applies the
 same defaults the YANG states.
 
@@ -109,14 +109,15 @@ SERVFAIL, gets `max-age=0`.
 
 ## DNSSEC is the RFC 4035 stub model
 
-The ze resolver sets the EDNS0 DO bit with CD=0 and relies on a validating
-upstream to answer SERVFAIL for a broken chain. It builds no in-process RRSIG
-validator, which is outside the role of a stub resolver.
+In `permissive` and `strict` mode the ze resolver sets the EDNS0 DO bit, leaves
+CD at 0, and relies on a validating upstream to answer SERVFAIL for a broken
+chain. It validates no RRSIG itself. The upstream is reached over plain UDP, so
+its answer is not authenticated (RFC4035-4.9.3-2).
 
 | Mode | Behavior on a failed chain | Unsigned answer |
 |------|----------------------------|-----------------|
-| `off` (default) | DO bit not set, byte-identical query to before | accepted |
-| `permissive` | logged | accepted |
+| `off` (default) | not treated as a DNSSEC result | accepted |
+| `permissive` | logged, then the next server is asked | accepted |
 | `strict` | rejected | accepted |
 
 An insecure or unsigned answer with AD=0 is always accepted. The toggle lives
