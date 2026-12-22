@@ -478,14 +478,12 @@ func ended(stop, now time.Time) bool {
 }
 
 // sendKeyState says why selectSendKey answered the key it did, so a key that must not sign
-// yet never reads as one that signs.
+// yet never reads as one that signs. The zero value is never answered.
 type sendKeyState uint8
 
 const (
-	// sendKeyUnspecified is never answered.
-	sendKeyUnspecified sendKeyState = iota
 	// sendKeyActive is a key whose send-lifetime includes the time asked about.
-	sendKeyActive
+	sendKeyActive sendKeyState = iota + 1
 	// sendKeyExtended is the chain's last key, whose send-lifetime has ended and which RFC
 	// 5709 Section 3.2 keeps in use.
 	sendKeyExtended

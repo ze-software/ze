@@ -54,7 +54,7 @@ const (
 	codeOSPFAuthKeyNotStarted = "doctor-ospf-auth-key-not-started"
 	// codeOSPFAuthPasswordAccepted fires while a chain that signs with a digest still accepts
 	// a simple password (resolvedKey.answers).
-	codeOSPFAuthPasswordAccepted = "doctor-ospf-auth-password-accepted"
+	codeOSPFAuthPasswordAccepted = "doctor-ospf-auth-password-accepted" //nolint:gosec // G101: a doctor code, not a credential
 	// codeOSPFAuthKeyChain fires for a key chain that does not work as it is written and
 	// holds no interface down.
 	codeOSPFAuthKeyChain = "doctor-ospf-auth-key-chain"

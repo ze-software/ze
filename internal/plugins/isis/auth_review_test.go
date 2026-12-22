@@ -226,9 +226,9 @@ func checkFixesCanBeTyped(t *testing.T, chain, key4 string) {
 				require.Greater(t, len(words), 3)
 				assert.Equal(t, []string{"isis", "key-chains", chain}, words[1:4])
 			}
-			for _, finding := range diags {
-				assert.NotContains(t, finding.Fix, "<")
-				assert.NotContains(t, finding.Message, "<")
+			for i := range diags {
+				assert.NotContains(t, diags[i].Fix, "<")
+				assert.NotContains(t, diags[i].Message, "<")
 			}
 		})
 	}
