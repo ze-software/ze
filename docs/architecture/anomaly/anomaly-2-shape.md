@@ -90,7 +90,13 @@ and drop. Under the `drop` fallback, the term applies `firewall.Counter` then
 `ze_anomaly_shape_armed`, `ze_anomaly_shape_reverted_total`,
 `ze_anomaly_shape_arm_refused_total` and `ze_anomaly_shape_killswitch_total`. The
 doctor check `anomaly-shape-firewall` warns when the plugin is armed and no
-firewall backend is loaded.
+firewall backend is loaded. The check `anomaly-shape-detector` warns, as
+`doctor-anomaly-shape-no-detector`, when the plugin is armed and `anomaly detect
+enabled` is not true, because the detector is what reports anomalies to it. Its
+fix turns the detector on with the flow records it reads. On VPP, or in a build
+without `flow-export`, nothing can feed the detector, so the fix is shadow mode.
+<!-- source: internal/plugins/anomaly/shape/doctor.go -- checkDetector, detectorRemedy -->
+<!-- test: internal/plugins/anomaly/shape/doctor_test.go TestCheckDetectorOffersWhatTheBuildHas -->
 
 ## Known limit
 

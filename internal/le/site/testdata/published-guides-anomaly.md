@@ -7,9 +7,46 @@ Ze's behavioural anomaly detector reports on source addresses, destination addre
 
 For the volumetric subsystem, see [DDoS detection and mitigation](../ddos-mitigation/index.md).
 
+## Turn on detection and its flow source
+
+The detector needs `flow-export conntrack`. It reads flow records, and conntrack export is the only source of them in Ze. No collector is needed.
+
+```ze
+flow-export {
+    conntrack {
+        enabled true;
+    }
+}
+anomaly {
+    detect {
+        enabled true;
+    }
+}
+```
+
+`traffic usage` is no substitute. It counts bytes per address, and the detector needs the source, destination and port of each flow.
+
+Without conntrack export the detector runs and reports no incident. `ze doctor` then warns with `doctor-anomaly-detect-no-feature-source`. This command fixes it:
+
+```ze
+set flow-export conntrack enabled true
+```
+
+See [Flow export](../flow-export/index.md) for the conntrack settings.
+
+There are two cases where that command does not work:
+
+- **VPP.** Ze has no source of flow records on VPP. Conntrack reads the Linux kernel, which sees none of the traffic VPP forwards, so Ze refuses the command with `interface backend vpp`. VPP works, but it is not supported in the first release.
+- **A build without flow export.** A ze built without the tag `ze_flowexport` has no conntrack export.
+
+In both cases `ze doctor` names the reason, and the fix is to turn the detector off with `set anomaly detect enabled false`.
+<!-- source: internal/component/trafficfeature/feature.go -- ingest keeps flow records only -->
+<!-- source: internal/plugins/flowexport/exporter.go -- exportFlows publishes them -->
+<!-- source: internal/plugins/anomaly/detect/doctor.go -- checkFeatureSource -->
+
 ## Traffic-feature facts layer
 
-Both detectors read from a neutral facts layer. `trafficfeature` is a second, independent consumer of the observation feed that derives domain-neutral per-source feature signals. These are measurable facts rather than verdicts. Detection plugins apply judgement on top, and this layer never decides that traffic is an attack.
+The anomaly detector reads from a neutral facts layer. The DDoS detector does not use it: it reads interface rates and flow records. `trafficfeature` is an independent consumer of the observation feed that derives domain-neutral per-source feature signals. These are measurable facts rather than verdicts. Detection plugins apply judgement on top, and this layer never decides that traffic is an attack.
 
 | Feature | Meaning |
 |---------|---------|
@@ -94,6 +131,9 @@ The output reports whether the plugin is running, how many incidents are still a
 The `anomaly-shape` responder can act on confirmed source incidents. Destination and port incidents remain available for investigation. It defaults to shadow mode, where it logs the action it would take and installs nothing. Set it explicitly to `armed` before it can alter traffic.
 <!-- source: internal/plugins/anomaly/shape/responder.go -- actsOn, onDetected -->
 
+The responder acts only on the incidents that are reported to it, and the detector of the same router reports them. When the responder is armed and `anomaly detect enabled` is not true, `ze doctor` warns with `doctor-anomaly-shape-no-detector`. The fix turns the detector on, with `flow-export conntrack` when that is not enabled. On VPP, or in a build without flow export, nothing can feed the detector, so the fix is `set anomaly shape mode shadow`.
+<!-- source: internal/plugins/anomaly/shape/doctor.go -- checkDetector, detectorRemedy -->
+
 ```ze
 policy {
     address-group protected {
@@ -174,7 +214,7 @@ The output reports the mode, configured action, kill-switch state, armed count, 
 
 ## See also
 
-- [DDoS detection and mitigation](../ddos-mitigation/index.md) covers the volumetric subsystem that shares the traffic-feature facts layer.
+- [DDoS detection and mitigation](../ddos-mitigation/index.md) covers the volumetric subsystem, which has its own inputs.
 - [Firewall](../firewall/index.md) covers the nftables backend used by the responder.
 - [Monitoring](../monitoring/index.md) covers Ze health, metrics, and operational visibility.
 
@@ -182,3 +222,29 @@ The output reports the mode, configured action, kill-switch state, armed count, 
 <!-- source: internal/plugins/anomaly/detect/detector.go -- scoring, confirmation, and freeze-learn lifecycle -->
 <!-- source: internal/plugins/anomaly/observe/store.go -- incident lifecycle ring, eviction, and stale sweep -->
 <!-- source: internal/plugins/anomaly/shape/responder.go -- shadow-first response and safety controls -->
+
+
+## Related tasks
+
+- [Mitigate an attack](https://ze-software.net/release/master/guides/ddos-mitigation/) — Choose a response to a traffic spike.
+- [Inspect signals](https://ze-software.net/release/master/guides/command-reference/#show-traffic-feature) — Read observations used by anomaly detection.
+- [Apply FlowSpec](https://ze-software.net/release/master/guides/flowspec-protected-router/) — Translate a received rule into a firewall action.
+- [Reflect FlowSpec rules](https://ze-software.net/release/master/guides/flowspec-route-reflector/) — Distribute rules to iBGP routers.
+
+
+## Feature overview
+
+- [DDoS and Anomaly Detection](https://ze-software.net/release/master/features/#feature-anomaly-detection) — Identify unusual traffic and decide how to respond to an incident.
+
+
+## Implementation evidence
+
+- [Volumetric DDoS Detection and Mitigation](https://ze-software.net/release/master/reference/feature-status/#feature-volumetric-ddos-detection-and-mitigation) — Check support, known limits and tests.
+- [Behavioral Anomaly Detection](https://ze-software.net/release/master/reference/feature-status/#feature-behavioral-anomaly-detection) — Check support, known limits and tests.
+- [Autonomous Anomaly Response](https://ze-software.net/release/master/reference/feature-status/#feature-autonomous-anomaly-response) — Check support, known limits and tests.
+- [Traffic Feature Signals](https://ze-software.net/release/master/reference/feature-status/#feature-traffic-feature-signals) — Check support, known limits and tests.
+
+
+## Browse
+
+- [All guides](https://ze-software.net/release/master/guides/)

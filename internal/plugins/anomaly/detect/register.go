@@ -24,8 +24,11 @@ var (
 	loggerPtr   atomic.Pointer[slog.Logger]
 )
 
-// The registration names of the two flow sources that feed trafficfeature.
-// Either one meets the need.
+// The registration names of the two providers the config need lists. Only
+// flow-export feeds the detector: its conntrack worker is the one publisher of
+// the flow records trafficfeature keeps. traffic-usage counts bytes per address,
+// which trafficfeature drops, and is listed so that the need pulls neither
+// (ConfigNeeds below).
 const (
 	flowExportPlugin   = "flow-export"
 	trafficUsagePlugin = "traffic-usage"
@@ -71,13 +74,14 @@ func init() {
 		Features:    "yang",
 		YANG:        detectyang.ZeAnomalyDetectConf,
 		ConfigRoots: []string{configRoot},
-		// The trafficfeature layer the detector reads is fed by a flow source,
-		// so a build that carries neither refuses `anomaly detect enabled
-		// true`. The need is about the build only: whether a source is
-		// configured stays the anomaly-detect-feature-source doctor warning
-		// below. The need names two sources, so they are alternatives and the
-		// need pulls neither: the source the operator configured loads from
-		// its own config root (registry optionalProviderPulled).
+		// A build that carries neither provider refuses `anomaly detect enabled
+		// true`. Enabling detection MUST load no flow source by itself, and a
+		// need that names one provider pulls it (ConfigNeed.PullsProvider), so
+		// the need names two: flow-export loads from its own config root.
+		// traffic-usage cannot feed the detector, so a build that carries it
+		// and not flow-export accepts a detector that reports no incident. The
+		// anomaly-detect-feature-source doctor warning below covers that build
+		// and a build with flow-export where conntrack is not enabled.
 		OptionalDependencies: []string{flowExportPlugin, trafficUsagePlugin},
 		ConfigNeeds: []registry.ConfigNeed{{
 			Path:      []string{"anomaly", "detect", enabledLeaf},

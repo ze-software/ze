@@ -71,6 +71,14 @@ func init() {
 			Platforms:    []string{"any"},
 			Codes:        []string{codeDoctorAnomalyShapeArmedNoFirewall},
 			Check:        checkFirewall,
+		}, {
+			Name:         "anomaly-shape-detector",
+			Phase:        rpc.DoctorPhasePostConfig,
+			Order:        781,
+			Dependencies: []string{"config-loaded"},
+			Platforms:    []string{"any"},
+			Codes:        []string{codeDoctorAnomalyShapeNoDetector},
+			Check:        checkDetector,
 		}},
 		// The responder registers its tables in the daemon's firewall table registry
 		// (firewall.RegisterTables, firewall.ApplyAll), and the daemon answers the

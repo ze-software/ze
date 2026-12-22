@@ -49,6 +49,7 @@
     <h1 id="behavioural-anomaly-detection">Behavioural Anomaly Detection</h1>
 </div>
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><h2 id="doc-toc-title">On this page</h2><ol>
+<li><a href="#turn-on-detection-and-its-flow-source">Turn on detection and its flow source</a></li>
 <li><a href="#traffic-feature-facts-layer">Traffic-feature facts layer</a></li>
 <li><a href="#how-detection-scores-a-source">How detection scores a source</a>
 <ol>
@@ -72,8 +73,32 @@
 </blockquote>
 <p>Ze's behavioural anomaly detector reports on source addresses, destination addresses and destination ports. It compares each entity with its own history and correlates signals into one incident. For addresses, it also compares behaviour with other addresses in the same prefix cohort. Each port is identified by protocol and port number and has its own baseline. The volumetric DDoS subsystem monitors interface floods.</p>
 <p>For the volumetric subsystem, see <a href="../ddos-mitigation/">DDoS detection and mitigation</a>.</p>
+<h2 id="turn-on-detection-and-its-flow-source">Turn on detection and its flow source</h2>
+<p>The detector needs <code>flow-export conntrack</code>. It reads flow records, and conntrack export is the only source of them in Ze. No collector is needed.</p>
+<pre><code class="language-ze">flow-export {
+    conntrack {
+        enabled true;
+    }
+}
+anomaly {
+    detect {
+        enabled true;
+    }
+}
+</code></pre>
+<p><code>traffic usage</code> is no substitute. It counts bytes per address, and the detector needs the source, destination and port of each flow.</p>
+<p>Without conntrack export the detector runs and reports no incident. <code>ze doctor</code> then warns with <code>doctor-anomaly-detect-no-feature-source</code>. This command fixes it:</p>
+<pre><code class="language-ze">set flow-export conntrack enabled true
+</code></pre>
+<p>See <a href="../flow-export/">Flow export</a> for the conntrack settings.</p>
+<p>There are two cases where that command does not work:</p>
+<ul>
+<li><strong>VPP.</strong> Ze has no source of flow records on VPP. Conntrack reads the Linux kernel, which sees none of the traffic VPP forwards, so Ze refuses the command with <code>interface backend vpp</code>. VPP works, but it is not supported in the first release.</li>
+<li><strong>A build without flow export.</strong> A ze built without the tag <code>ze_flowexport</code> has no conntrack export.</li>
+</ul>
+<p>In both cases <code>ze doctor</code> names the reason, and the fix is to turn the detector off with <code>set anomaly detect enabled false</code>.</p>
 <h2 id="traffic-feature-facts-layer">Traffic-feature facts layer</h2>
-<p>Both detectors read from a neutral facts layer. <code>trafficfeature</code> is a second, independent consumer of the observation feed that derives domain-neutral per-source feature signals. These are measurable facts rather than verdicts. Detection plugins apply judgement on top, and this layer never decides that traffic is an attack.</p>
+<p>The anomaly detector reads from a neutral facts layer. The DDoS detector does not use it: it reads interface rates and flow records. <code>trafficfeature</code> is an independent consumer of the observation feed that derives domain-neutral per-source feature signals. These are measurable facts rather than verdicts. Detection plugins apply judgement on top, and this layer never decides that traffic is an attack.</p>
 <table>
 <thead>
 <tr>
@@ -153,6 +178,7 @@ show traffic feature | limit name 203.0.113.7   // one source
 <p>The output reports whether the plugin is running, how many incidents are still active, and the ring newest-first. Each record carries the entity, cohort, fired features, score, severity, start time, active flag, and, once the incident is over, its end time.</p>
 <h2 id="shadow-first-responder">Shadow-first responder</h2>
 <p>The <code>anomaly-shape</code> responder can act on confirmed source incidents. Destination and port incidents remain available for investigation. It defaults to shadow mode, where it logs the action it would take and installs nothing. Set it explicitly to <code>armed</code> before it can alter traffic.</p>
+<p>The responder acts only on the incidents that are reported to it, and the detector of the same router reports them. When the responder is armed and <code>anomaly detect enabled</code> is not true, <code>ze doctor</code> warns with <code>doctor-anomaly-shape-no-detector</code>. The fix turns the detector on, with <code>flow-export conntrack</code> when that is not enabled. On VPP, or in a build without flow export, nothing can feed the detector, so the fix is <code>set anomaly shape mode shadow</code>.</p>
 <pre><code class="language-ze">policy {
     address-group protected {
         cidr [ 192.0.2.0/24 2001:db8:5::/48 ];
@@ -352,7 +378,7 @@ anomaly {
 </table>
 <h2 id="see-also">See also</h2>
 <ul>
-<li><a href="../ddos-mitigation/">DDoS detection and mitigation</a> covers the volumetric subsystem that shares the traffic-feature facts layer.</li>
+<li><a href="../ddos-mitigation/">DDoS detection and mitigation</a> covers the volumetric subsystem, which has its own inputs.</li>
 <li><a href="../firewall/">Firewall</a> covers the nftables backend used by the responder.</li>
 <li><a href="../monitoring/">Monitoring</a> covers Ze health, metrics, and operational visibility.</li>
 </ul>
@@ -365,34 +391,54 @@ anomaly {
                 <p class="page-sidebar-eyebrow">Guide</p>
                 <nav class="page-sidebar-nav" aria-label="Related links">
                 <section class="page-sidebar-group">
-                    <h2>Reader paths</h2>
-                    <a class="page-sidebar-link" href="../../docs/">
-                        <span class="page-sidebar-link-label">Documentation hub</span>
-                        <small>Return to the guide map.</small>
+                    <h2>Related tasks</h2>
+                    <a class="page-sidebar-link" href="../ddos-mitigation/">
+                        <span class="page-sidebar-link-label">Mitigate an attack</span>
+                        <small>Choose a response to a traffic spike.</small>
                     </a>
-                    <a class="page-sidebar-link" href="../../guides/quickstart/">
-                        <span class="page-sidebar-link-label">Quickstart</span>
-                        <small>Start from a minimal working setup.</small>
+                    <a class="page-sidebar-link" href="../command-reference/#show-traffic-feature">
+                        <span class="page-sidebar-link-label">Inspect signals</span>
+                        <small>Read observations used by anomaly detection.</small>
                     </a>
-                    <a class="page-sidebar-link" href="../../guides/ai-agent/">
-                        <span class="page-sidebar-link-label">Use Ze with an AI agent</span>
-                        <small>Let Claude Code or Codex drive Ze for you.</small>
+                    <a class="page-sidebar-link" href="../flowspec-protected-router/">
+                        <span class="page-sidebar-link-label">Apply FlowSpec</span>
+                        <small>Translate a received rule into a firewall action.</small>
                     </a>
-                    <a class="page-sidebar-link" href="../../guides/ubuntu-build-install/">
-                        <span class="page-sidebar-link-label">Build on Ubuntu</span>
-                        <small>Install Ze, create the store, and start SSH.</small>
+                    <a class="page-sidebar-link" href="../flowspec-route-reflector/">
+                        <span class="page-sidebar-link-label">Reflect FlowSpec rules</span>
+                        <small>Distribute rules to iBGP routers.</small>
                     </a>
-                    <a class="page-sidebar-link" href="../../guides/production-diagnostics/">
-                        <span class="page-sidebar-link-label">Production diagnostics</span>
-                        <small>Debug by symptom when something is wrong.</small>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-anomaly-detection">
+                        <span class="page-sidebar-link-label">DDoS and Anomaly Detection</span>
+                        <small>Identify unusual traffic and decide how to respond to an incident.</small>
                     </a>
-                    <a class="page-sidebar-link" href="../../guides/operator-access-rbac/">
-                        <span class="page-sidebar-link-label">SSH and RBAC</span>
-                        <small>Set up operator accounts and profiles.</small>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Implementation evidence</h2>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-volumetric-ddos-detection-and-mitigation">
+                        <span class="page-sidebar-link-label">Volumetric DDoS Detection and Mitigation</span>
+                        <small>Check support, known limits and tests.</small>
                     </a>
-                    <a class="page-sidebar-link" href="../../reference/command-equivalents/">
-                        <span class="page-sidebar-link-label">Command equivalents</span>
-                        <small>Compare Ze commands with familiar NOS syntax.</small>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-behavioral-anomaly-detection">
+                        <span class="page-sidebar-link-label">Behavioral Anomaly Detection</span>
+                        <small>Check support, known limits and tests.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-autonomous-anomaly-response">
+                        <span class="page-sidebar-link-label">Autonomous Anomaly Response</span>
+                        <small>Check support, known limits and tests.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-traffic-feature-signals">
+                        <span class="page-sidebar-link-label">Traffic Feature Signals</span>
+                        <small>Check support, known limits and tests.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
                     </a>
                 </section>
                 </nav>

@@ -1,0 +1,61 @@
+# Test: `ze doctor` warns when `anomaly detect` is enabled without
+#       `flow-export conntrack`, and stays silent when conntrack is enabled
+# VALIDATES: checkFeatureSource (internal/plugins/anomaly/detect/doctor.go)
+#            through the shipped binary and a parsed configuration file:
+#            `traffic usage`, fully enabled with `track-ip true`, is no source
+#            for the anomaly detector.
+# PREVENTS: a detector that can report no incident passing `ze doctor`, because
+#           a `traffic usage` block is present.
+#
+# The two configurations differ in one block, `flow-export conntrack`.
+
+tmpfs=no-source.conf:terminator=EOF_NONE
+anomaly {
+	detect {
+		enabled true
+	}
+}
+traffic {
+	usage {
+		enabled true
+		track-ip true
+		interfaces {
+			interface eth0 {
+				track-ip true
+			}
+		}
+	}
+}
+EOF_NONE
+
+tmpfs=source.conf:terminator=EOF_SOURCE
+anomaly {
+	detect {
+		enabled true
+	}
+}
+traffic {
+	usage {
+		enabled true
+		track-ip true
+		interfaces {
+			interface eth0 {
+				track-ip true
+			}
+		}
+	}
+}
+flow-export {
+	conntrack {
+		enabled true
+	}
+}
+EOF_SOURCE
+
+cmd=foreground:seq=1:exec=ze doctor config no-source.conf | json
+expect=stdout:contains=doctor-anomaly-detect-no-feature-source
+expect=stdout:contains=set flow-export conntrack enabled true
+
+cmd=foreground:seq=2:exec=ze doctor config source.conf | json
+expect=stdout:contains=diagnostics
+reject=stdout:contains=doctor-anomaly-detect-no-feature-source

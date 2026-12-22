@@ -106,9 +106,37 @@ over the label or select one dimension. That is a BREAKING change for an
 existing dashboard, and it is stated here because nothing else would tell the
 operator: the series does not disappear, it stops matching.
 
-The doctor check
-`anomaly-detect-feature-source` warns when the plugin is enabled and no flow
-source feeds `trafficfeature`.
+## Only conntrack flow records feed the detector
+
+`trafficfeature` keeps flow records and drops every other observation, because
+each signal needs the source, destination and port of a flow. One producer
+publishes flow records: the conntrack worker of `flow-export`, which runs when
+`flow-export conntrack enabled` is true. `traffic usage` publishes on the same
+feed and counts bytes per address, so it is no substitute.
+<!-- source: internal/component/trafficfeature/feature.go -- ingest -->
+<!-- source: internal/plugins/flowexport/exporter.go -- exportFlows -->
+<!-- source: internal/plugins/trafficusage/monitor.go -- publishLocked -->
+
+The doctor check `anomaly-detect-feature-source` warns, under
+`doctor-anomaly-detect-no-feature-source`, when `anomaly detect enabled` is true
+and `flow-export conntrack enabled` is not. It reads the leaves, so an empty
+`flow-export` block or a `traffic usage` block does not silence it. The fix is
+the conntrack command, except where that command cannot work. On VPP conntrack is
+refused, because it is kernel-only (`config.PrimaryDataPlaneIs`), and a build
+without `flow-export` has no such command (`registry.Has`). There the finding
+gives the reason, and its fix turns the detector off.
+<!-- source: internal/plugins/anomaly/detect/doctor.go -- checkFeatureSource -->
+<!-- source: internal/component/config/primary_dataplane.go -- PrimaryDataPlaneIs -->
+
+The plugin's config need names `flow-export` and `traffic-usage`, and a build
+that carries neither refuses `anomaly detect enabled true`. A need that names
+one provider loads it, and enabling detection must load no flow source by
+itself, so the need names both. A build that carries `traffic-usage` and not
+`flow-export` therefore accepts a detector that nothing can feed. The doctor
+check is what reports it.
+<!-- source: internal/plugins/anomaly/detect/register.go -- init -->
+<!-- source: internal/component/plugin/registry/config_need.go -- PullsProvider -->
+<!-- test: internal/component/plugin/all/flow_source_any_of_test.go TestDetectionEnabledPullsNoFlowSource -->
 
 ## Test reach
 

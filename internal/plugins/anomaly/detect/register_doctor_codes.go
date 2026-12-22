@@ -13,7 +13,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeDoctorAnomalyDetectNoFeatureSource,
 		Title:       "Anomaly detector has no feature source",
-		Description: "anomaly-detect is enabled, but neither traffic-usage nor flow-export is configured. The trafficfeature layer is fed by the observation feed from these sources; with neither configured it produces no per-source features, so the behavioral detector observes nothing and emits no incidents. Enable traffic-usage and/or flow-export.",
+		Description: "`anomaly detect enabled` is true and `flow-export conntrack enabled` is not, so no incident will be reported. The detector reads flow records, and only flow-export conntrack produces them. `traffic usage` is no substitute: it counts bytes per address, and the detector needs the source, destination and port of each flow. Fix: set flow-export conntrack enabled true. Two cases have no such fix, and there the detector is turned off with set anomaly detect enabled false. On VPP (`interface backend vpp`) Ze has no source of flow records, because conntrack reads the Linux kernel. A ze built without flow-export has no conntrack export to enable, and the finding names the missing build tag.",
 		Examples:    []string{"ze doctor '|' json", "ze show diagnostic doctor-anomaly-detect-no-feature-source"},
 	},
 }

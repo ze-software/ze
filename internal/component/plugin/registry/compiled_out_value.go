@@ -91,6 +91,36 @@ func compiledOutValueRefusal(owner, setting string, providers []string, requirem
 	return opererr.New(problem.String(), why.String(), fix.String())
 }
 
+// BuiltWithoutAll reports whether this build has none of the named plugins, and
+// then answers the words that say so: "this ze was built without the build tag
+// ze_flowexport and without the build tag ze_trafficusage". A plugin no gate
+// covers is named itself, because no build tag adds it. When this build has any
+// of them, absent is false and phrase is empty.
+//
+// A doctor check asks it with every plugin that would satisfy the finding. While
+// one is present, the check offers that one's commands and names no build tag.
+//
+// Safe for concurrent use.
+func BuiltWithoutAll(name string, alternatives ...string) (phrase string, absent bool) {
+	var words strings.Builder
+	words.WriteString("this ze was built ")
+	for i, plugin := range append([]string{name}, alternatives...) {
+		if Has(plugin) {
+			return "", false
+		}
+		if i > 0 {
+			words.WriteString(" and ")
+		}
+		tags, gated := GatedPluginTags(plugin)
+		if gated {
+			words.WriteString("without the " + BuildTagsPhrase(tags))
+		} else {
+			words.WriteString("without the plugin " + plugin)
+		}
+	}
+	return words.String(), true
+}
+
 // BuildTagsPhrase writes "build tag ze_bgp" for one tag and "build tags ze_bgp
 // and ze_bmp" for a nested gate, whose tags must all be set together. Every
 // refusal that names a compiled-out plugin's tags uses it, so they read alike.
