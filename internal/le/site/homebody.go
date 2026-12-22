@@ -1067,6 +1067,7 @@ Keep the logs if a check fails.</code></pre>
                             <a class="concept-software" href="labs/bgp-interop/">FRR</a>
                             <a class="concept-software" href="labs/bgp-interop/">BIRD</a>
                             <a class="concept-software" href="labs/bgp-interop/">GoBGP</a>
+                            <a class="concept-software" href="labs/bgp-interop/">Teraplane</a>
                         </span>
                         <span class="interop-group"><b>Process API</b>
                             <a class="concept-software" href="features/exabgp-compatibility/">ExaBGP</a>

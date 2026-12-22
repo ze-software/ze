@@ -42,6 +42,7 @@ var compactConcepts = map[string]string{
 	"rustbgpd":        conceptSoftware,
 	"rustybgp":        conceptSoftware,
 	"systemd":         conceptSoftware,
+	"teraplane":       conceptSoftware,
 	"vyos":            conceptSoftware,
 
 	"benchmarking guide":       conceptEvidence,

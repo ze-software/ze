@@ -78,13 +78,13 @@ The configuration revision currently applied to the running system.
 A proposed configuration revision being edited and validated before commit.
 
 **Commit**  
-The transaction that verifies, applies, and activates a candidate configuration. In route injection, a named commit window groups route operations atomically.
+The transaction that verifies, applies, and activates a candidate configuration. In route injection, a named commit window holds route operations and sends them, one UPDATE after another, when it ends.
 
 **Component**  
 A Ze subsystem that owns runtime behaviour, configuration, commands, health, metrics, or plugins.
 
 **Doctor**  
-Offline readiness checks run with `ze doctor`. Findings have structured diagnostic codes that can be inspected with `ze show diagnostic`.
+Readiness checks, run offline with `ze doctor` or on a running daemon with `show doctor`. Findings have structured diagnostic codes that can be inspected with `ze show diagnostic`.
 
 **Handler**  
 A callback registered by a component or plugin for configuration, commands, events, codecs, validation, or lifecycle stages.
@@ -121,7 +121,7 @@ The authenticated browser interface for configuration, commands, operational tab
 A `.ci` scenario that drives real processes, commands, files, HTTP requests, peers, and expected outputs.
 
 **Interop test**  
-A scenario that runs Ze against another real implementation such as FRR, BIRD, GoBGP, strongSwan, xl2tpd, or accel-ppp.
+A scenario that runs Ze against another real implementation such as FRR, BIRD, GoBGP, Teraplane, strongSwan, xl2tpd, or accel-ppp.
 
 **Property**  
 An invariant checked across a scenario, such as convergence, route isolation, or state consistency.

@@ -255,7 +255,7 @@ func writeFeatureStatusTerminology(b *textbuf.Buffer) {
 
 	b.Str("<details class=\"fs-criteria\">\n<summary>What <strong>Supported</strong> requires (6 automated gates)</summary>\n<ol>\n")
 	b.Str("<li><strong>Real-path tests recorded green (S1):</strong> every listed functional/editor/Go test has a passing run recorded within 30 days matching the current test file hash.</li>\n")
-	b.Str("<li><strong>Third-party interop recorded green (S2, protocols):</strong> every non-stub interop scenario (against FRR, BIRD, GoBGP, strongSwan, keepalived, freeRtr, or pmacct) has a current passing run matching the scenario tree.</li>\n")
+	b.Str("<li><strong>Third-party interop recorded green (S2, protocols):</strong> every non-stub interop scenario (against FRR, BIRD, GoBGP, Teraplane, strongSwan, keepalived, freeRtr, or pmacct) has a current passing run matching the scenario tree.</li>\n")
 	b.Str("<li><strong>Mandatory RFC proof (S3):</strong> every enrolled RFC has a signed-off extraction and 100% of its attainable <code>MUST</code>/<code>MUST NOT</code> requirements proven by verified discrimination records (only requirements Linux cannot provide or declined by scope are excluded).</li>\n")
 	b.Str("<li><strong>Reviewed documentation (S4):</strong> a listed docs page plus a dated review no older than the latest change to the declaration or its docs.</li>\n")
 	b.Str("<li><strong>Zero open release defect specs (S5):</strong> no open <code>plan/release/fixes/</code> spec naming any of the feature&#39;s components, and a defect review newer than every matching journal row.</li>\n")

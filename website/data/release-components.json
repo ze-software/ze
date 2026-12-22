@@ -244,7 +244,7 @@
       "summary": "Public conformance ledgers, interop labs, and performance verification.",
       "capabilities": [
         "Published per-RFC requirement conformance ledger (/quality/rfc-compliance/)",
-        "Multi-vendor interop labs (FRR, BIRD, GoBGP, strongSwan, keepalived, freeRtr, pmacct)",
+        "Multi-vendor interop labs (FRR, BIRD, GoBGP, Teraplane, strongSwan, keepalived, freeRtr, pmacct)",
         "UPDATE throughput and cross-implementation latency benchmarking (le perf)",
         "Chaos testing with MCP inspection, watchdog anomaly detection, and MRT recording"
       ],

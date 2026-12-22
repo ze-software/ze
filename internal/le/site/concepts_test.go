@@ -98,7 +98,7 @@ func TestHomeCompactLabelsCarryTheirMeaning(t *testing.T) {
 		{
 			id:  "interop-targets",
 			end: `<div class="interop-strip" id="bgp-benchmarks"`,
-			names: []string{"FRR", "BIRD", "GoBGP", "ExaBGP", "StayRTR", "pmacct", "freeRtr",
+			names: []string{"FRR", "BIRD", "GoBGP", "Teraplane", "ExaBGP", "StayRTR", "pmacct", "freeRtr",
 				"strongSwan", "Linux WireGuard", "accel-ppp", "pppd", "xl2tpd", "kl2tpd", "FreeRADIUS",
 				"tac_plus-ng", "keepalived", "dnsmasq", "Kea", "Knot DNS", "Unbound", "dhcpcd",
 				"tftp-hpa", "curl", "nfdump (nfcapd)", "sflowtool", "chrony", "gnmic"},

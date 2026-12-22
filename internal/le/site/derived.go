@@ -155,7 +155,7 @@ func writeLLMSQualityModel(out *textbuf.Buffer, inputs *llmsInputs) {
 	out.Str("- Interop: ").Int(int64(inputs.Facts.Interop.Scenarios)).Str(" scenarios across ").
 		Int(int64(inputs.Facts.Interop.SuiteCount)).Str(" lab suites. The main recorded set has ").
 		Str(inputs.Facts.Interop.TargetDisplay).Str(" test images; other suites use additional images. ").
-		Str("Scenarios exchange messages with FRR, BIRD, GoBGP and other real daemons where applicable.\n")
+		Str("Scenarios exchange messages with FRR, BIRD, GoBGP, Teraplane and other real daemons where applicable.\n")
 	out.Str("- Verify workflow: `./le verify worktree` runs the whole native verification ").
 		Str("population against a fixed commit in a detached worktree, writes stage logs under `tmp/`, ").
 		Str("groups related failures, and prints narrow rerun commands. `./le repo` is the ").

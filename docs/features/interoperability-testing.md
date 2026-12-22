@@ -9,7 +9,7 @@ daemon instances in containers and exchange real BGP messages.
 
 | Feature | Description |
 |---------|-------------|
-| Target daemons | FRR, BIRD, GoBGP (tested), rustbgpd, RustyBGP, freeRtr (Dockerfiles ready); dnsmasq as a DHCPv4 server for Ze's DHCP client (`dhcpv4-renew-nak-dnsmasq`, `dhcpv4-rebind-two-servers-dnsmasq`); Kea (`kea-dhcp6`) as a DHCPv6 server for Ze's DHCPv6 client (`dhcpv6-client-renew-kea`) |
+| Target daemons | FRR, BIRD, GoBGP, Teraplane (tested); freeRtr for OSPFv3 Segment Routing labels (`ospfv3-sr-labels-freertr`) and for the RSVP-TE suite (`test/interop-rsvpte/`); rustbgpd, RustyBGP (Dockerfiles ready); dnsmasq as a DHCPv4 server for Ze's DHCP client (`dhcpv4-renew-nak-dnsmasq`, `dhcpv4-rebind-two-servers-dnsmasq`); Kea (`kea-dhcp6`) as a DHCPv6 server for Ze's DHCPv6 client (`dhcpv6-client-renew-kea`) |
 | Scenario count | {{ze:interop.suites.interop}} shared-suite scenarios covering BGP, other routing protocols and network services; {{ze:interop.protocols.bgp}} have BGP as their primary area |
 | Runner | `./le test integration interop` (all) or `INTEROP_SCENARIO=<name> ./le test integration interop` (single) |
 | Container images | Customizable via env vars (e.g., `FRR_IMAGE=quay.io/frrouting/frr:10.3`) |
@@ -66,5 +66,10 @@ is counted once by its primary protocol or test area.
 | 36 | Remove private AS | FRR |
 | 37 | Remove private AS via AS4_PATH | FRR + BIRD |
 
-Only Ze and rustbgpd ship cross-implementation interop test suites among open-source
-BGP daemons. Ze's suite has more scenarios and tests against more target implementations.
+The scenario counts on this page are scenarios written, not scenarios that passed
+in a recent run. The topology, RSVP-TE and RADIUS subscriber suites have no
+scheduled run in GitHub Actions, so they run only when somebody starts them.
+
+Other projects also test against other implementations. GoBGP's
+[scenario tests](https://github.com/osrg/gobgp/tree/master/test/scenario_test)
+run it against Quagga, BIRD, ExaBGP and YABGP.

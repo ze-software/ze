@@ -28,21 +28,18 @@ over TLS. CLI access to the running daemon uses SSH.
 **Wire-first design.** BGP messages are byte buffers, not parsed structs. Parsing happens
 lazily through offset-based iterators. Attributes are deduplicated in per-type memory pools
 with refcounted handles. When source and destination peers share the same encoding context
-(ContextID), UPDATE messages are forwarded as raw wire bytes with zero parsing. This
-design avoids the intermediate struct allocation and GC pressure typical of Go BGP
-implementations, narrowing the performance gap with C and Rust to roughly 10-15%
-(see [Performance Trade-offs](#performance-trade-offs) below). Ze does the hard thing
-properly -- lazy parsing, pool dedup, buffer-first encoding -- and never trades
-correctness for speed of implementation.
+(ContextID), UPDATE messages are forwarded as raw wire bytes with zero parsing. The
+design aims to reduce per-UPDATE allocations and garbage collection. See
+[Performance Trade-offs](#performance-trade-offs) for the limits of the measurements.
 <!-- source: internal/component/bgp/wireu/wire_update.go -- WireUpdate lazy-parsed byte buffer -->
 <!-- source: internal/component/bgp/attrpool/pool.go -- per-attribute-type dedup pools -->
 <!-- source: internal/core/bgp/context/registry.go -- ContextID for zero-copy decisions -->
 
 **Broad protocol coverage.** 23 address families (IPv4/IPv6 unicast, multicast, VPN,
-FlowSpec, FlowSpec VPN, EVPN, VPLS, BGP-LS, MPLS, MUP, MVPN, RTC, SR-Policy), 14 capabilities
+FlowSpec, FlowSpec VPN, EVPN, VPLS, BGP-LS, MPLS, MUP, MVPN, RTC, SR-Policy), 15 capabilities
 (Multiprotocol Extensions, ASN4, ADD-PATH, PATHS-LIMIT, Extended Message,
 Extended Next Hop, Graceful Restart, Long-Lived Graceful Restart, Route Refresh,
-Enhanced Route Refresh, BGP Role, Hostname, Software Version, Link-Local Next Hop), 91+ registered plugins,
+Enhanced Route Refresh, BGP Role, Hostname, Software Version, Link-Local Next Hop, BFD Strict-Mode), 91+ registered plugins,
 and BGP path attribute support including AIGP. RFC 8203 Administrative Shutdown
 Communication provides graceful teardown with human-readable messages. Encode,
 decode, and round-trip paths share the same wire representation.
@@ -859,7 +856,7 @@ features are wired, reachable, and usable. A Go unit test that passes with mocke
 entry points is not a substitute.
 
 **Interop tests** (`test/interop/`, `test/exabgp/`) validate compatibility with other
-BGP daemons. Ze establishes real sessions with FRR, BIRD, and GoBGP in containers and
+BGP daemons. Ze establishes real sessions with FRR, BIRD, GoBGP, and Teraplane in containers and
 verifies correct behavior: session establishment, route exchange, graceful restart,
 route refresh, next-hop handling, BFD failover, ECMP, SRv6, and remove-private-as policy.
 100+ interop scenarios run across multiple implementations through a typed Go
@@ -958,9 +955,9 @@ runs on schedule.
 
 ## Performance Trade-offs
 
-Ze is written in Go. This section describes what Ze does to close the performance gap
-with C (BIRD, FRR, OpenBGPd) and Rust (rustbgpd) implementations, where the remaining
-gap is, and when it matters.
+Ze uses goroutines, pooled buffers and lazy decoding in its BGP implementation.
+This section describes the work each technique avoids and what the published
+benchmark can measure.
 
 For a full discussion of when Ze is and is not the right choice, see
 [Why Ze / Why Not Ze](why-ze.md).
@@ -998,37 +995,17 @@ The goal is to minimize heap allocations on the per-UPDATE path so that Go's gar
 collector has less work to do. Read and write buffers come from pools. Attribute
 storage uses manual refcounting in large arena-style buffers that the GC scans cheaply.
 
-### Where Ze is slower
+### What the measurements cover
 
-Ze has not been benchmarked at DFZ scale (1M+ prefixes). The numbers below are
-estimates from code path analysis, not measurements.
+The [November 2026 propagation run](performance.md#results) timed 100,000
+prefixes across two peers. Ze used its route-server path. BIRD and FRR used
+ordinary eBGP. Those timings cannot isolate the cost of a language, garbage
+collection, scheduling or a particular plugin.
 
-| Factor | Estimated overhead vs. C/Rust | Why |
-|--------|------------------------------|-----|
-| Go runtime (GC, scheduling, bounds checks) | ~10-15% | Language choice; mitigated by pools and worker patterns |
-| Plugin architecture (channel hops, batch structs) | Additional overhead on top of Go tax | Logical separation even with DirectBridge |
-| External plugin path (JSON + base64 + socket) | Significant vs. direct call | Price of language-agnostic programmability |
-
-Most of the overhead comes from choosing Go over C or Rust. The plugin architecture
-adds a smaller amount on top. For external plugins (user scripts in Python, Rust,
-etc.), the JSON serialization path adds substantial overhead, comparable to ExaBGP's
-approach.
-
-### When it matters
-
-BGP CPU performance is rarely a bottleneck in operations. For most deployments
-(enterprise, DC fabrics, small-to-medium ISPs), the control plane is idle 99% of the
-time once converged. The 10-15% gap matters in one scenario: **large IXP route servers
-with 1000+ peers during full reconvergence**, where every millisecond of convergence
-time translates to stale routes and potential traffic loss. There, BIRD 3 (C,
-multithreaded) and rustbgpd (Rust, tokio) have the edge. For Ze's primary targets
--- programmable route injection, monitoring, SDN integration, and moderate-scale route
-servers -- the gap is not operationally significant.
-
-Ze's chaos testing framework validates correctness under fault injection (connection
-drops, delayed messages, malformed packets) but runs with small route counts (tens of
-routes, not millions). Full DFZ-scale benchmarking has not been performed. The overhead
-percentages above are estimates based on code analysis, not measured benchmarks.
+To evaluate a deployment, match the peer count, policy, address families and
+forwarding requirements. An external plugin adds serialization and transport
+work. An internal plugin can use DirectBridge. Measure both paths with the
+same workload before attributing a difference to the plugin interface.
 
 ### What "zero-copy" means in Ze
 

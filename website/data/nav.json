@@ -82,7 +82,7 @@
                 [
                     {"label_only": "Labs and demonstrations"},
                     {"href": "labs/", "icon": "🧪", "title": "Testing labs", "desc": "Interop labs you can run against real daemons", "feature": true},
-                    {"href": "labs/bgp-interop/", "icon": "🌐", "title": "BGP interop", "desc": "FRR, BIRD, and GoBGP sessions"},
+                    {"href": "labs/bgp-interop/", "icon": "🌐", "title": "BGP interop", "desc": "FRR, BIRD, GoBGP, and Teraplane sessions"},
                     {"href": "labs/netlab/", "icon": "🧪", "title": "netlab topology", "desc": "Three-node templates with a live routing and traffic check"},
                     {"href": "labs/ipsec-interop/", "icon": "🔒", "title": "IPsec and IKEv2", "desc": "Ze IKE initiator against strongSwan"},
                     {"href": "labs/vpp-dataplane/", "icon": "🚀", "title": "VPP dataplane", "desc": "FIB, traffic, and firewall in real VPP; not supported in the first release"},

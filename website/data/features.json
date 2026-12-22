@@ -1004,7 +1004,7 @@
       "bullets": [
         "Review unit, functional and fuzz testing",
         "Read the benchmark methodology",
-        "Inspect interoperability work with FRR, BIRD and GoBGP"
+        "Inspect interoperability work with FRR, BIRD, GoBGP and Teraplane"
       ]
     },
     {

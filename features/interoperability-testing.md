@@ -18,4 +18,4 @@
 
 ## Description
 
-{{ze:interop.scenarios_display}} scenarios across the interop suites. The shared BGP suite exercises FRR, BIRD and GoBGP. The RSVP-TE suite also exchanges signaling with freeRtr. OpenBGPD, freeRtr and Rust implementations have performance-benchmark configurations. <!-- source: internal/le/site/facts/sitefacts.go -- countInterop --> <!-- source: internal/le/interoplab/rsvpte/register_images.go -- freeRtr image -->
+{{ze:interop.scenarios_display}} scenarios across the interop suites. The shared BGP suite exercises FRR, BIRD, GoBGP and Teraplane. The RSVP-TE suite also exchanges signaling with freeRtr. OpenBGPD, freeRtr and Rust implementations have performance-benchmark configurations. <!-- source: internal/le/site/facts/sitefacts.go -- countInterop --> <!-- source: internal/le/interoplab/rsvpte/register_images.go -- freeRtr image -->

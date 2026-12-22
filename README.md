@@ -215,7 +215,8 @@ The requirements, their test evidence and the gaps are all published.
 The [testing overview](https://ze-software.net/release/master/quality/) explains the unit,
 functional, fuzz, mutation, and chaos tests, plus Linux checks under QEMU.
 The [interop guide](docs/architecture/testing/interop.md) describes scenarios
-against other implementations, including FRR, BIRD, and GoBGP.
+against other implementations, including FRR, BIRD, GoBGP, and
+Teraplane.
 
 The [RFC requirement ledger](https://ze-software.net/release/master/quality/rfc-compliance/)
 publishes requirements and their test evidence, including gaps. A requirement

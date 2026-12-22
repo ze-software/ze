@@ -143,7 +143,7 @@
                 "Interop",
                 "Docker"
             ],
-            "body": "Protocol implementers can run Docker interop scenarios against FRR, BIRD, and GoBGP, then turn a failure into a test case.",
+            "body": "Protocol implementers can run Docker interop scenarios against FRR, BIRD, GoBGP, and Teraplane, then turn a failure into a test case.",
             "link": {
                 "href": "labs/bgp-interop/",
                 "label": "Interop lab",

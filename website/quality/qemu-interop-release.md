@@ -49,7 +49,7 @@ This format suits a kernel API wrapper or package integration test. A `.ci` tran
 
 ## Docker interop
 
-Docker interop tests protocol behavior against real implementations. Ze exchanges BGP routes with FRR, BIRD and GoBGP, and RSVP-TE messages with freeRtr. Other labs cover IPsec with strongSwan, L2TP with xl2tpd and kl2tpd, PPPoE with accel-ppp and pppd, and RADIUS with FreeRADIUS. The [homepage lists the test peers by protocol](../../#interop-targets).
+Docker interop tests protocol behavior against real implementations. Ze exchanges BGP routes with FRR, BIRD, GoBGP and Teraplane, and RSVP-TE messages with freeRtr. Other labs cover IPsec with strongSwan, L2TP with xl2tpd and kl2tpd, PPPoE with accel-ppp and pppd, and RADIUS with FreeRADIUS. The [homepage lists the test peers by protocol](../../#interop-targets).
 
 The [BGP benchmarks](../../performance/) run each router separately and also include OpenBGPD, RustyBGP, rustbgpd and freeRtr.
 
