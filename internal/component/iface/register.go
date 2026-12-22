@@ -335,7 +335,10 @@ func setLogger(l *slog.Logger) {
 	}
 }
 
-// dhcpUnitKey uniquely identifies a DHCP client by interface + unit.
+// dhcpUnitKey uniquely identifies a DHCP client by interface + unit. ifaceName
+// is the logical name of the device the client runs on: the entry's name, or
+// <entry>.<vlan-id> for a VLAN unit. The lease events, the link events of an
+// entry with no selector and the shared resolver all use that same name.
 type dhcpUnitKey struct {
 	ifaceName string
 	unit      string
@@ -1086,6 +1089,15 @@ func runEngine(conn net.Conn) int {
 		if b == nil {
 			return nil, errInterfaceConfigApplyNoBackendLoaded
 		}
+		// What the new config drops is released while its device is still
+		// there and its selector still resolves (releaseDepartedState).
+		releaseDeparted := func(next *ifaceConfig) {
+			dhcpMu.Lock()
+			defer dhcpMu.Unlock()
+			releaseDepartedState(next, activeDHCP, suppressedRA, activeRouters, raRoutePriority, GetEventBus(), log)
+		}
+		releaseDeparted(cfg)
+
 		j := sdk.NewJournal()
 		err := j.Record(
 			func() error {
@@ -1108,6 +1120,7 @@ func runEngine(conn net.Conn) int {
 				if rollbackCfg == nil {
 					rollbackCfg = &ifaceConfig{Backend: defaultBackendName}
 				}
+				releaseDeparted(rollbackCfg)
 				if errs := applyAndPublish(rollbackCfg, cfg, b); len(errs) > 0 {
 					return joinApplyErrors("interface rollback", errs)
 				}
@@ -1137,6 +1150,19 @@ func runEngine(conn net.Conn) int {
 		)
 		if err != nil {
 			j.Rollback()
+			// The failed apply undid its own device changes, and recorded no
+			// undo here. The previous config still runs, so its selectors and
+			// the clients released above come back.
+			if previousCfg != nil {
+				setResolverConfig(previousCfg)
+				if eb := GetEventBus(); eb != nil {
+					countConfigApply()
+					dhcpMu.Lock()
+					reconcileDHCP(previousCfg, eb, activeDHCP, log)
+					suppressRAForConfig(previousCfg, suppressedRA, activeRouters, raRoutePriority, eb, log)
+					dhcpMu.Unlock()
+				}
+			}
 			return nil, err
 		}
 
@@ -1449,65 +1475,7 @@ func reconcileDHCP(cfg *ifaceConfig, eb ze.EventBus, active map[dhcpUnitKey]dhcp
 		return
 	}
 
-	// Build the desired set from all interface types that have units.
-	desired := make(map[dhcpUnitKey]dhcpParams)
-
-	// Collect from every interface kind that carries units, disabled entries
-	// and disabled units excluded (forEachEnabledUnit, config_apply.go). A
-	// client on a disabled interface completes a lease and installs the
-	// address on a link the operator took out of service, which is the same
-	// instruction desiredState already obeys when it installs none of that
-	// interface's configured addresses.
-	forEachEnabledUnit(cfg, func(name string, u *unitEntry) {
-		var dhcp *dhcpUnitConfig
-		var dhcpv6 *dhcpv6UnitConfig
-		if u.IPv4 != nil {
-			dhcp = u.IPv4.DHCP
-		}
-		if u.IPv6 != nil {
-			dhcpv6 = u.IPv6.DHCPv6
-		}
-		v4 := dhcp != nil && dhcp.Enabled
-		v6 := dhcpv6 != nil && dhcpv6.Enabled
-		if !v4 && !v6 {
-			return
-		}
-		key := dhcpUnitKey{ifaceName: name, unit: u.Label}
-		p := dhcpParams{v4: v4, v6: v6, routePriority: u.RoutePriority, routePrioritySet: u.RoutePrioritySet}
-		if dhcp != nil {
-			p.hostname = dhcp.Hostname
-			p.clientID = dhcp.ClientID
-		}
-		if dhcpv6 != nil {
-			p.pdRequested = dhcpv6.PDRequested
-			p.pdLength = dhcpv6.PDLength
-			p.duid = dhcpv6.DUID
-		}
-		desired[key] = p
-	})
-	// A pppoe-client's DHCPv6 client runs on its session device, named by
-	// the client. The worker retries the device until a session creates it
-	// and IPv6CP installs the link-local it binds to (dhcp v6Worker.open).
-	// The device has no hardware address, so the DUID-LL and the IAIDs come
-	// from the source interface the session rides on.
-	for i := range cfg.PPPoEClient {
-		e := &cfg.PPPoEClient[i]
-		if e.Disable {
-			continue
-		}
-		if !e.IPv6.Enabled {
-			continue
-		}
-		if !e.IPv6.DHCPv6.Enabled {
-			continue
-		}
-		key := dhcpUnitKey{ifaceName: e.Name, unit: pppoeClientDHCPUnit}
-		desired[key] = dhcpParams{
-			v6: true, routePriority: e.RoutePriority,
-			pdRequested: e.IPv6.DHCPv6.PDRequested, pdLength: e.IPv6.DHCPv6.PDLength,
-			duid: e.IPv6.DHCPv6.DUID, duidDevice: e.SourceInterface,
-		}
-	}
+	desired := configuredDHCP(cfg)
 
 	// Auto-discovery: if dhcp-auto is true and no explicit DHCP is configured,
 	// find the first ethernet interface and run DHCPv4 on it.
@@ -1531,7 +1499,7 @@ func reconcileDHCP(cfg *ifaceConfig, eb ze.EventBus, active map[dhcpUnitKey]dhcp
 					}
 				}
 			}
-			key := dhcpUnitKey{ifaceName: name, unit: "default"}
+			key := dhcpUnitKey{ifaceName: name, unit: dhcpAutoUnit}
 			// dhcp-auto writes no unit, so it takes the same learned-route
 			// metric an unset route-priority gives a configured one.
 			desired[key] = dhcpParams{v4: true, routePriority: defaultLearnedRouteMetric}
@@ -1895,8 +1863,9 @@ func handleLinkUpIPv6(ifaceName string, routers map[routerKey]routerEntry, log *
 // The WRITTEN value is the test, not the effective one: route-priority defaults
 // to defaultLearnedRouteMetric, so an interface whose units never mention the
 // leaf is absent from this map and the kernel keeps its RA default routes.
-// RA routes are per-interface, not per-unit, so when several units on one
-// interface write the leaf, the first written value above 0 wins.
+// RA routes are per-device, not per-unit, so when several untagged units of one
+// interface write the leaf, the first written value above 0 wins. A VLAN unit
+// is a device of its own, <entry>.<vlan-id>, and answers for that one alone.
 func writtenRoutePriorities(cfg *ifaceConfig) map[string]int {
 	priorities := make(map[string]int)
 	collect := func(name string, units []unitEntry) {
@@ -1911,8 +1880,9 @@ func writtenRoutePriorities(cfg *ifaceConfig) map[string]int {
 			if u.RoutePriority <= 0 {
 				continue
 			}
-			if _, seen := priorities[name]; !seen {
-				priorities[name] = u.RoutePriority
+			device := unitOSName(name, u)
+			if _, seen := priorities[device]; !seen {
+				priorities[device] = u.RoutePriority
 			}
 		}
 	}

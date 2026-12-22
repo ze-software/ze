@@ -4,7 +4,11 @@
 
 package iface
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
 
 // VLAN ID range per IEEE 802.1Q.
 const (
@@ -31,4 +35,25 @@ func validateMTU(mtu int) error {
 		return fmt.Errorf("iface: mtu %d not in [%d, %d]", mtu, minMTU, maxMTU)
 	}
 	return nil
+}
+
+// ValidateUnitName checks the logical name of the device a unit configures: an
+// entry's name, or <entry>.<vlan-id> for a VLAN unit. Only the entry's name is
+// held to the kernel's length. The VLAN's kernel device is named after the
+// device the entry's selector chose, so a logical name longer than the kernel
+// allows can name a valid device; the kernel refuses the device when it is not.
+func ValidateUnitName(name string) error {
+	entry, vlan, dotted := strings.CutLast(name, ".")
+	if !dotted {
+		return ValidateIfaceName(name)
+	}
+	id, err := strconv.Atoi(vlan)
+	if err != nil {
+		// The dot is part of an entry's own name.
+		return ValidateIfaceName(name)
+	}
+	if err := validateVLANID(id); err != nil {
+		return ValidateIfaceName(name)
+	}
+	return ValidateIfaceName(entry)
 }

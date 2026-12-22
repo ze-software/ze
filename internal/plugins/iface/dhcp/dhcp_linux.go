@@ -101,7 +101,7 @@ func newDHCPClient(ifaceName, unit string, eventBus ze.EventBus, v4, v6 bool, cf
 	if !v4 && !v6 {
 		return nil, errors.New("iface dhcp: at least one of v4 or v6 must be enabled")
 	}
-	if err := iface.ValidateIfaceName(ifaceName); err != nil {
+	if err := iface.ValidateUnitName(ifaceName); err != nil {
 		return nil, fmt.Errorf("iface dhcp: %w", err)
 	}
 	life, lifeCancel := context.WithCancel(context.Background())
@@ -296,8 +296,13 @@ func (c *DHCPClient) reportEventEmitFailed(stage, eventType string, err error) {
 }
 
 // isKernelObjectAbsent reports whether a kernel removal error means the
-// address or route is already gone, which completes removal cleanly.
+// address or route is already gone, which completes removal cleanly. A device
+// that no longer exists took both with it. A reload stops a dropped client while
+// its device is still there, so this is a device deleted by something else.
 func isKernelObjectAbsent(err error) bool {
+	if errors.Is(err, iface.ErrInterfaceNotFound) {
+		return true
+	}
 	if errors.Is(err, syscall.ENOENT) {
 		return true
 	}

@@ -83,7 +83,7 @@ func TestDHCPv4RemovalReportsRealErrorAndIgnoresAbsent(t *testing.T) {
 		require.True(t, foundIssue, "non-ENOENT removeV4Route failure must raise on report bus")
 	})
 
-	for _, absentErr := range []error{syscall.ENOENT, syscall.ESRCH} {
+	for _, absentErr := range []error{syscall.ENOENT, syscall.ESRCH, iface.ErrInterfaceNotFound} {
 		t.Run("removeV4Route "+absentErr.Error()+" is silent", func(t *testing.T) {
 			report.ResetForTest()
 			t.Cleanup(report.ResetForTest)
@@ -142,7 +142,7 @@ func TestDHCPv4RemovalReportsRealErrorAndIgnoresAbsent(t *testing.T) {
 		require.True(t, foundIssue, "non-ENOENT removeV4Address failure must raise on report bus")
 	})
 
-	for _, absentErr := range []error{syscall.ENOENT, syscall.EADDRNOTAVAIL} {
+	for _, absentErr := range []error{syscall.ENOENT, syscall.EADDRNOTAVAIL, iface.ErrInterfaceNotFound} {
 		t.Run("removeV4Address "+absentErr.Error()+" is silent", func(t *testing.T) {
 			report.ResetForTest()
 			t.Cleanup(report.ResetForTest)

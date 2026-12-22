@@ -171,7 +171,15 @@ type raTarget struct {
 	device string
 }
 
-// rdnssUnitKey names one unit's list and its record.
+// key names the unit's record. A VLAN unit's is <entry>.<vlan-id>, the name its
+// DHCP client records servers under, so one received-interface value selects
+// both.
+func (t raTarget) key() rdnssUnitKey {
+	return rdnssUnitKey{iface: unitOSName(t.iface, &unitEntry{VLANID: t.vlanID}), unit: t.unit}
+}
+
+// rdnssUnitKey names one unit's list and its record. iface is the logical name
+// of the unit's device.
 type rdnssUnitKey struct {
 	iface string
 	unit  string
@@ -258,7 +266,7 @@ func (p *raRDNSS) setTargets(cfg *ifaceConfig) {
 	defer p.mu.Unlock()
 	p.targets = targets
 	for key := range p.lists {
-		if slices.ContainsFunc(targets, func(t raTarget) bool { return t.iface == key.iface && t.unit == key.unit }) {
+		if slices.ContainsFunc(targets, func(t raTarget) bool { return t.key() == key }) {
 			continue
 		}
 		delete(p.lists, key)
@@ -314,7 +322,7 @@ func (p *raRDNSS) handle(data string) {
 		}
 	}
 	now := time.Now()
-	key := rdnssUnitKey{iface: target.iface, unit: target.unit}
+	key := target.key()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	list := p.lists[key]

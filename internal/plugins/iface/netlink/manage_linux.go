@@ -270,7 +270,7 @@ func (b *netlinkBackend) RemoveAddress(ifaceName, cidr string) error {
 	}
 	link, err := netlink.LinkByName(ifaceName)
 	if err != nil {
-		return fmt.Errorf("iface: remove address on %q: not found: %w", ifaceName, err)
+		return fmt.Errorf("iface: remove address on %q: %w", ifaceName, linkLookupError(err))
 	}
 	target, ok := toDeviceAddress(addr)
 	if !ok {
@@ -412,7 +412,7 @@ func (b *netlinkBackend) RemoveRoute(ifaceName, destCIDR, gateway string, metric
 	}
 	link, err := netlink.LinkByName(ifaceName)
 	if err != nil {
-		return fmt.Errorf("iface: remove route on %q: not found: %w", ifaceName, err)
+		return fmt.Errorf("iface: remove route on %q: %w", ifaceName, linkLookupError(err))
 	}
 	// A zero Protocol in RTM_DELROUTE is a WILDCARD: the kernel then matches on
 	// destination, gateway, link and metric alone and deletes whatever route
@@ -705,4 +705,14 @@ func (b *netlinkBackend) rollbackNativeCreate(link netlink.Link, name, kind, sta
 		return errors.Join(cause, rollbackErr)
 	}
 	return cause
+}
+
+// linkLookupError names a failed link lookup for the caller of a removal. Only
+// the kernel's answer that no such link exists wraps iface.ErrInterfaceNotFound;
+// any other error is a read that did not answer, and stays as it is.
+func linkLookupError(err error) error {
+	if _, absent := errors.AsType[netlink.LinkNotFoundError](err); absent {
+		return fmt.Errorf("%w (%w)", iface.ErrInterfaceNotFound, err)
+	}
+	return err
 }

@@ -332,6 +332,29 @@ already is its device.
 
 <!-- source: internal/component/iface/resolve.go -- selectedUnitMap, unitDeviceFor, logicalsForLocked -->
 
+What a VLAN unit learns from the network is held under that same
+`<entry>.<vlan-id>` name, never under the entry's. The DHCPv4 or DHCPv6 client
+of `ethernet wan { unit isp { vlan-id 100; } }` runs on `wan.100`: it sends its
+messages there, and the leased address and default route go there. The DNS
+servers a unit learns, from DHCP or from a Router Advertisement, are recorded
+under the name too, so `received-interface [ wan.100 ]` selects them. An
+untagged unit uses the entry's own name. Changing the `vlan-id` therefore stops
+one client and starts another.
+
+A written `route-priority` claims the IPv6 default routes of the VLAN and leaves
+those of the parent alone. That claim uses the logical name as the kernel's, so
+it holds only for an entry with no selector.
+
+A reload stops the clients the new config drops before it applies that config.
+The apply deletes a dropped VLAN and publishes the new selectors, and a client
+that stopped after it had no device to send its DHCPv6 Release from, and left
+its address and route on a physical device it could no longer name. When the
+apply fails, the previous config's clients start again.
+
+<!-- source: internal/component/iface/register.go -- dhcpUnitKey, reconcileDHCP, writtenRoutePriorities -->
+<!-- source: internal/component/iface/learned_state.go -- configuredDHCP, releaseDepartedState -->
+<!-- source: internal/component/iface/ra_rdnss.go -- raTarget.key -->
+
 `os-name` applies to matched kinds only. The map is built from `Ethernet`
 entries, the physical kind ze matches. Created kinds such as veth, bridge,
 tunnel and the `pppoe-client` session device are made by ze under the logical
