@@ -9,7 +9,7 @@
 | Scope | plugin |
 | Depends | `plan/post-release/engineering/spec-dataplane-seams-0-umbrella.md` (finding F-2) |
 | Phase | - |
-| Updated | 2026-11-28 |
+| Updated | 2026-12-22 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -75,6 +75,41 @@ would be there (plausibly the LCP TAP's kernel index rather than the VPP
 accessor. If some sites are genuinely unreachable under VPP, say so with
 evidence rather than assuming it.
 
+### Moved in on 2026-12-22: an index VPP gave to another interface
+
+This part came from `plan/post-release/features/spec-bgp-netns.md`. It asks the
+same question one step later: the index is for the right dataplane, but does it
+still belong to the interface Ze means? It was read from source, not run.
+
+**The problem.** VPP can give the index of a deleted interface to an interface
+created later, and the event that reports a deletion carries the index and no
+name (Facts of `docs/research/vpp-deployment-reference.md`). The VPP interface
+backend keeps one map from Ze names to indexes (`nameMap`) and trusts it.
+
+- A late report: `handleEvent` in `internal/plugins/iface/vpp/monitor.go` finds
+  the name by the index, so it removes the name of the live interface that now
+  has the index, and announces that interface down.
+- A missed report: the old name stays on an index that another interface now
+  has. An address, MTU, admin state, LCP pair or delete then reaches that one.
+- A missed report whose index is not in use again: the next apply reads the
+  interface with `GetLink`, which fails, so the apply fails before it creates
+  anything.
+
+**Why a check at the delete is not enough.** `decomposeIfaceOperations` in
+`internal/component/iface/operation.go` runs one `remove-address` operation for
+each address before it removes the interface. Each one goes to the held index,
+so a check in `DeleteInterface` alone comes after the damage.
+
+**The approach to design.** One mark on each interface Ze creates in VPP,
+checked at every use of the index: addresses, MTU, admin state, LCP pair,
+membership and delete. An LCP pair is not that mark, because VLANs and tunnels
+have none, and LCP can be disabled. What VPP offers as a mark is not
+established. The check and the use are two messages, so the design must also say
+what happens when the index changes hands between them.
+
+**Also moved in.** The undo of a removed dummy (`applyIfaceOperation`) calls
+`CreateDummy` alone, so the dummy has no LCP pair until the next apply.
+
 ## Required Reading
 
 ### Architecture Docs
@@ -107,6 +142,8 @@ evidence rather than assuming it.
 **Source files to read before design:**
 - [ ] every call site in the enumeration table above
 - [ ] `internal/component/iface/resolve.go` - `bindingFromInfo`, the producer of `Binding`
+- [ ] `internal/plugins/iface/vpp/naming.go`, `internal/plugins/iface/vpp/monitor.go`, `internal/plugins/iface/vpp/ifacevpp.go`, `internal/plugins/iface/vpp/lcp.go`, `internal/plugins/iface/vpp/bond.go` - the name map, the deletion report, and every use of a held index
+- [ ] `internal/component/iface/operation.go` - the operations that remove an interface, and their undo
 
 **Behavior to preserve:**
 - One resolver. No second resolution path (learned 1185, 950).
@@ -116,6 +153,8 @@ evidence rather than assuming it.
 
 **Behavior to change:**
 - How the raw index is obtained. After this spec the check happens on the extraction path rather than in each caller.
+- The VPP interface backend uses an index only while it still belongs to the interface Ze created.
+- The undo of a removed dummy gives it its LCP pair back.
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -157,6 +196,7 @@ evidence rather than assuming it.
 | A-1 | Every unguarded call site wants a kernel index | Read from grep output only, not from the producing functions | The accessor's per-site migration is wrong and mis-programs an index | Read each function named in the enumeration table | unvalidated |
 | A-2 | Some unguarded sites are unreachable under a VPP iface backend, which is why they have never been wrong in practice | Not established | Those sites are live bugs today, and this spec is a fix rather than a hardening | Determine per site whether a VPP iface backend can reach it, with evidence | unvalidated |
 | A-3 | An accessor can be introduced without changing `iface.Resolve`'s signature or adding a second resolver | Learned 1185 and 950 forbid a second resolver; the accessor sits on the returned value | The change conflicts with a standing decision and needs the user | Design review against both learned summaries | unvalidated |
+| A-4 | VPP can hold a mark on an interface that Ze can read back by index, and that goes with the interface | Not established | The backend needs another way to tell that an index changed hands | Read the VPP v26.06 interface API | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -180,6 +220,9 @@ evidence rather than assuming it.
 |-------------|---|--------------|------|
 | (fill at design) a static route with an interface-only next-hop, VPP backend active | → | (fill at design) the VPP accessor | (fill at design) |
 | (fill at design) the same config with the kernel backend active | → | (fill at design) the kernel accessor | (fill at design) |
+| (fill at design) a commit that removes an interface with addresses, whose VPP index another interface now has | → | (fill at design) `decomposeIfaceOperations`, to the mark check | (fill at design) |
+| (fill at design) a VPP deletion report for an index that a live interface now has | → | (fill at design) `handleEvent`, to the mark check | (fill at design) |
+| (fill at design) a commit that removes a dummy and is rolled back | → | (fill at design) the undo of `applyIfaceOperation` | (fill at design) |
 
 ## Acceptance Criteria
 
@@ -190,6 +233,10 @@ evidence rather than assuming it.
 | AC-3 | The resolved index is zero or negative | The accessor errors regardless of which dataplane was asked for. Index 0 is VPP `local0` |
 | AC-4 | The repository is searched for direct reads of the bare index field outside the iface component | None remain, or each remaining one is listed here with a reason |
 | AC-5 | An interface-only next-hop is configured on each backend in turn | Routes program exactly as they did before this spec. No resolution semantics change |
+| AC-6 | Ze holds an index under a name, and VPP has given that index to another interface | No operation sent for that name reaches the other interface: no address, `remove-address`, MTU, admin state, LCP pair, membership or delete. The error names the interface and its fix. It holds for interfaces with an LCP pair and without one |
+| AC-7 | A deletion report arrives for an index that a live interface of Ze's now has | The live interface keeps its name and is not announced down |
+| AC-8 | A deletion report was missed, and VPP has not used the index again | The next apply creates the interface again, or fails with an error that says how to recover |
+| AC-9 | A commit that removed a dummy with an LCP pair is rolled back | The dummy has its LCP pair again |
 
 ## End-to-End User Stories
 
@@ -197,6 +244,7 @@ evidence rather than assuming it.
 |---|-----------|--------------------|-----------------------|
 | 1 | Configures a static route whose next-hop names an interface, on a VPP dataplane | config → static → `iface.Resolve` → VPP accessor → VPP binary API | (fill at design) |
 | 2 | Does the same on a kernel dataplane | config → static → `iface.Resolve` → kernel accessor → netlink socket | (fill at design) |
+| 3 | Removes an interface that has addresses, after VPP gave its index to another interface | commit → `remove-address` and `remove-interface` operations → mark check → refusal with its fix | (fill at design) |
 
 ## 🧪 TDD Test Plan
 
@@ -205,6 +253,7 @@ evidence rather than assuming it.
 |------|------|-----------|--------|
 | (fill at design) | `internal/component/iface/*_test.go` | The accessor errors on backend mismatch | |
 | (fill at design) | `internal/component/iface/*_test.go` | The accessor errors on a zero or negative index for both dataplanes | |
+| (fill at design) | `internal/plugins/iface/vpp/*_test.go`, `internal/component/iface/*_test.go` | AC-6 to AC-9, one case for each use of an index | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -225,13 +274,15 @@ and `startVPPStub` in `internal/test/fixture/misc_fixture_vpp.go` starts
 `le test vpp stub`. Design the missing backend-mismatch evidence on the
 current fixture and backend seams. If a required operation is absent, name
 that operation in `plan/post-release/features/spec-finish-vpp-stub.md` before treating it as a
-dependency. Do not restore the retired Python helper. AC-1 through AC-5
+dependency. Do not restore the retired Python helper. AC-1 through AC-9
 still require proof, including no programming on a backend mismatch.
 
 ## Files to Modify
 - `internal/component/iface/iface.go` - `Binding` and the accessor
 - `internal/component/iface/resolve.go` - `bindingFromInfo`, to record which backend produced the index
 - every call site in the enumeration table, one at a time
+- `internal/plugins/iface/vpp/` - the mark, and its check at every use of a held index
+- `internal/component/iface/operation.go` - the undo of a removed dummy
 - `docs/features/interfaces.md` - the resolution contract
 
 ## Files to Create
@@ -281,6 +332,7 @@ still require proof, including no programming on a backend mismatch.
 3. **Phase: accessor** -- record the producing backend on the binding and add the per-dataplane accessors, failing closed on mismatch and on a non-positive index. Keep the bare field for now.
 4. **Phase: migrate** -- move call sites to the accessor, one commit per site or per plugin, each with a test.
 5. **Phase: remove the bare field** -- only after every site is migrated, and only if R-4 clears.
+6. **Phase: reused index** -- settle A-4, then mark each interface Ze creates in VPP and check the mark at every use of its index (AC-6 to AC-9). The design may make this a spec of its own: it shares no code with the accessor.
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
@@ -318,6 +370,11 @@ still require proof, including no programming on a backend mismatch.
 | 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
 
 ## Design Insights
+
+## Owned journal rows
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| `plan/journal/identifier-reused-after-its-owner-is-gone.md` | 2026-12-22 | iface vpp backend: `nameMap`, `handleEvent` (`monitor.go`) |
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |
