@@ -238,6 +238,11 @@ in those positions. REST, gRPC, MCP and web forms write their named fields
 into the same positions through `WriteInvocation`.
 <!-- source: internal/component/command/arguments.go -- WriteInvocation; internal/component/command/argbind.go -- bindOrderedArgs -->
 
+Command-model order is the order the module declares. An argument that comes
+from a `grouping` takes the position of its `uses` statement, in the grouping's
+own order. Usage lines and web forms list arguments in the same order.
+<!-- source: internal/component/config/yang/rpc.go -- parameterLeaves; internal/component/web/graphical_supplied_commands.go -- newSuppliedInspectionCommand -->
+
 A command with one required leaf needs no such mark. `request config archive`
 declares a mandatory `name`, the archive block that receives the copy, and takes
 `request config archive offsite` and `request config archive name offsite`

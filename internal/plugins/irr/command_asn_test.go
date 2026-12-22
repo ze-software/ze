@@ -6,8 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/command"
+	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	irryang "github.com/ze-software/ze/internal/plugins/irr/yang"
 )
 
 // runWorker starts the owner's worker, as OnStarted does, and returns the stop
@@ -96,14 +97,30 @@ func TestUpdateIRRAsnRejectsOutOfRange(t *testing.T) {
 // args (internal/component/plugin/server/command.go), so each forwarder reads
 // the value back by the leaf name. (Replaces filter_irr
 // TestUpdateIRRForwardersRecoverTheBoundValue, whose commands moved here.)
-// METHOD: the leaf names the forwarders read must be the ones ze-irr-cmd.yang
-// declares, and a selector bound under each must come back as the one
+// METHOD: the leaf name each forwarder reads must be the one argument its
+// command has in the resolved schema, where a leaf the module takes from a
+// shared grouping is present, and a selector bound under each must come back as the one
 // argument the owner's handler reads.
 // PREVENTS: the owner answering `update irr asn 65001` with its usage line.
 func TestUpdateIRRForwardersRecoverTheBoundValue(t *testing.T) {
-	for _, leaf := range []string{leafASN, leafASSet} {
-		if !strings.Contains(irryang.ZeIrrCmd.SourceText(), "leaf "+leaf+" {") {
-			t.Errorf("ze-irr-cmd.yang declares no leaf %q", leaf)
+	schema, err := configyang.DefaultLoader()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := configyang.BuildCommandTree(schema)
+	for path, leaf := range map[string]string{
+		cmdUpdateIRRAsn:   leafASN,
+		cmdUpdateIRRAsSet: leafASSet,
+		cmdClearIRRAsn:    leafASN,
+		cmdClearIRRAsSet:  leafASSet,
+	} {
+		node := command.FindNode(tree, strings.Fields(path))
+		if node == nil {
+			t.Errorf("the command schema has no %q", path)
+			continue
+		}
+		if len(node.ArgDefs) != 1 || node.ArgDefs[0].Name() != leaf {
+			t.Errorf("%q declares arguments %+v, want the one leaf %q", path, node.ArgDefs, leaf)
 		}
 	}
 	tests := []struct {
