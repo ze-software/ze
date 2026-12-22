@@ -649,6 +649,10 @@ func scenarioPeers(producer, scenario, suffix string, network interoplab.Network
 	if hasNginx {
 		zeDaemon.Environment = append(zeDaemon.Environment, interoplab.EnvironmentVariable{Name: "SSL_CERT_FILE", Value: nginxZeCAMountPath})
 	}
+	// A caller that prepares an unrendered fixture selects no network.
+	if network.IPv4.IsValid() {
+		zeDaemon.Environment = append(zeDaemon.Environment, interoplab.EnvironmentVariable{Name: labNetworkVariable, Value: network.IPv4.String()})
+	}
 	zeDaemon.AppArmorProfile = appArmorProfile
 	peers = append(peers, zeDaemon)
 	// A scenario carrying ze-peer.conf runs a second Ze daemon where no

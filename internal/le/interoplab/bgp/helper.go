@@ -25,7 +25,48 @@ const (
 	helperUsage       = "usage: le test interop-bgp <process|speaker|bmp-collector|exabgp-api|exabgp-server> ..."
 	bgpUpdateMessage  = "bgp:update"
 	frrShowBGPIPv6VPN = "show bgp ipv6 vpn"
+	// labNetworkVariable carries the lab's selected IPv4 network into the Ze
+	// container (scenarioPeers), and the daemon passes it on to the plugin
+	// process that announces the scenario's routes.
+	labNetworkVariable = "INTEROP_NETWORK"
 )
+
+// labAddresses moves the addresses this package writes on the base lab network
+// onto the network the lab selected, which differs when the base one is taken.
+type labAddresses struct {
+	prefix string
+}
+
+// newLabAddresses reads the selected network as labNetworkVariable carries it.
+// An absent or malformed value is an error: a plan announced with base
+// addresses on another network is refused by every peer as unreachable, which
+// reads as a defect in Ze.
+func newLabAddresses(network string) (labAddresses, error) {
+	selected, err := netip.ParsePrefix(network)
+	if err != nil {
+		return labAddresses{}, fmt.Errorf("%s=%q names no lab network: %w", labNetworkVariable, network, err)
+	}
+	if !selected.Addr().Is4() {
+		return labAddresses{}, fmt.Errorf("%s=%q is not an IPv4 /24", labNetworkVariable, network)
+	}
+	if selected.Bits() != 24 {
+		return labAddresses{}, fmt.Errorf("%s=%q is not an IPv4 /24", labNetworkVariable, network)
+	}
+	return labAddresses{prefix: strings.TrimSuffix(selected.Masked().Addr().String(), "0")}, nil
+}
+
+// rebase returns text with every base lab address on the selected network.
+func (a labAddresses) rebase(text string) string {
+	return strings.ReplaceAll(text, baseIPv4Prefix, a.prefix)
+}
+
+// rebasePlan moves the selector and the command of every update.
+func (a labAddresses) rebasePlan(plan *processPlan) {
+	for index := range plan.updates {
+		plan.updates[index].selector = a.rebase(plan.updates[index].selector)
+		plan.updates[index].command = a.rebase(plan.updates[index].command)
+	}
+}
 
 // Helper runs the compiled personalities used by test/interop scenarios.
 func Helper(args []string) int {
@@ -81,6 +122,11 @@ func runProcessHelper(args []string) error {
 	if err != nil {
 		return err
 	}
+	addresses, err := newLabAddresses(os.Getenv(labNetworkVariable))
+	if err != nil {
+		return err
+	}
+	addresses.rebasePlan(&plan)
 	plugin, err := sdk.NewFromEnv(name)
 	if err != nil {
 		return fmt.Errorf("connect %s to engine: %w", name, err)
@@ -89,7 +135,7 @@ func runProcessHelper(args []string) error {
 	defer cancel()
 	plugin.OnAllPluginsReady(func() error {
 		go func() {
-			if sequenceErr := runAnnouncements(ctx, plugin, scenario, plan); sequenceErr != nil &&
+			if sequenceErr := runAnnouncements(ctx, plugin, scenario, plan, addresses); sequenceErr != nil &&
 				!errors.Is(sequenceErr, context.Canceled) {
 				runtimeFailure(ctx, plugin, sequenceErr)
 			}
@@ -111,7 +157,7 @@ func runProcessHelper(args []string) error {
 	return runErr
 }
 
-func runAnnouncements(ctx context.Context, plugin *sdk.Plugin, scenario string, plan processPlan) error {
+func runAnnouncements(ctx context.Context, plugin *sdk.Plugin, scenario string, plan processPlan, addresses labAddresses) error {
 	if err := sleepContext(ctx, plan.startup); err != nil {
 		return err
 	}
@@ -122,7 +168,7 @@ func runAnnouncements(ctx context.Context, plugin *sdk.Plugin, scenario string, 
 		return sleepContext(ctx, plan.life)
 	}
 	if scenario == scenarioWireEditAPIOriginBIRD {
-		if err := runWireEditAnnouncements(ctx, plugin); err != nil {
+		if err := runWireEditAnnouncements(ctx, plugin, addresses); err != nil {
 			return err
 		}
 		return sleepContext(ctx, plan.life)
@@ -258,11 +304,9 @@ func announcementPlan(scenario string) (processPlan, error) {
 	return plan, nil
 }
 
-func runWireEditAnnouncements(ctx context.Context, plugin *sdk.Plugin) error {
-	const (
-		birdAddress = "172.30.0.4"
-		attributes  = "nhop 172.30.0.2 community [65001:100 65001:200] large-community [65001:0:1]"
-	)
+func runWireEditAnnouncements(ctx context.Context, plugin *sdk.Plugin, addresses labAddresses) error {
+	birdAddress := addresses.rebase("172.30.0.4")
+	attributes := addresses.rebase("nhop 172.30.0.2 community [65001:100 65001:200] large-community [65001:0:1]")
 	row, err := peerDetail(ctx, plugin, birdAddress)
 	if err != nil {
 		return fmt.Errorf("queue-rail guard: %w", err)

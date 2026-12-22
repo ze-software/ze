@@ -278,12 +278,11 @@ func checkMEDAcrossAS(ctx context.Context, check *interoplab.CheckContext) error
 
 	// Assertion 1. The injected NEXT_HOP is raw hex in inject.msg (AC1E0009) and
 	// renderScenario rewrites text rather than hex, so those octets name the
-	// injector on the base network alone. The announce rail's next hop is a
-	// constant too (announcementPlan, helper.go). On any other selected network
-	// both peers refuse the relayed routes as unreachable, and every assertion
-	// below would read a renumbered lab as an egress defect. Say which it is. The
-	// zero Network is not the base network either, so this one guard also covers
-	// it, and every address below is a constant BECAUSE it holds.
+	// injector on the base network alone. On any other selected network both
+	// peers refuse the relayed routes as unreachable, and every assertion below
+	// would read a renumbered lab as an egress defect. Say which it is. The zero
+	// Network is not the base network either, so this one guard also covers it,
+	// and every address below is a constant BECAUSE it holds.
 	baseNetwork := netip.MustParseAddr(baseIPv4Prefix + "0")
 	if check.Network.IPv4.Addr() != baseNetwork {
 		return fail(1, fmt.Errorf("scenario runs on network %s, and the injected NEXT_HOP octets name a peer only on %s", check.Network.IPv4, baseNetwork))

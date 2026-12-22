@@ -2089,6 +2089,18 @@ Runs that share a fixed subnet or staged binary paths must run serially.
 The table gives the fixture addresses, which the runner rewrites onto its selected
 network. IPv6 scenarios also receive host addresses on a selected /64.
 
+The runner uses `172.30.0.0/24` unless another Docker network holds it, and then
+takes the next free /24. The Ze container receives the selected network in
+`INTEROP_NETWORK`, and the compiled announcement plans move their next hops and
+peer selectors onto it. A process helper that finds no usable value there refuses
+to announce. The checkers that pin the base network still require `172.30.0.0/24`
+and say so in their first failing assertion ("the injected NEXT_HOP octets name a
+peer only on"). To rerun one of them, find what holds that network with
+`docker network ls`.
+
+<!-- source: internal/le/interoplab/bgp/helper.go -- labAddresses, newLabAddresses -->
+<!-- source: internal/le/interoplab/bgp/prepare.go -- subnetCandidates, scenarioPeers -->
+
 A scenario file may carry a link-local placeholder. Each one renders to an
 `fe80::` address whose interface identifier holds the first six bytes of the
 selected IPv6 lab prefix and, in its last byte, the host number of the container
