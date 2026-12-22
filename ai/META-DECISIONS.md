@@ -379,6 +379,10 @@ rule: it goes in the spec or commit it applies to.
   testing too: a staticcheck matrix piece, a full lint, a repo-wide compile,
   `./le test unit all`. The machine has neither the disk nor the capacity for
   it.
+- Do not compile while developing. Compile only when the result is needed: a
+  test whose answer decides the next step, the evidence a commit owes, or a
+  binary the work must run. Group the edits before that one run, and use an
+  existing build where one serves.
 - Show the observed failure, trace its cause to the producing code, fix that
   code, and rerun the existing failing test without weakening its assertions.
   If the test itself is wrong, explain its exact defect and why its expectation
