@@ -1095,7 +1095,11 @@ when the area chain takes precedence.";
                             enum hmac-sha-512 { ze:help "HMAC-SHA-512 digest (AuType 2)."; }
                         }
                         default "inherit";
-                        description "The value inherit takes the area default.";
+                        description "The value inherit takes the key chain of the area. It does not
+read the key-chain leaf of this interface. The value none turns authentication off on
+this interface, also when the area names a key chain. Ze refuses the value none together
+with a key-chain on this interface. Ze refuses an interface that asks for authentication
+and gets no usable key. A commit, a reload and a start all refuse such a configuration.";
                         ze:help "Authentication mode of this interface.";
                     }
                     uses zt:interface-key-chain;
@@ -1207,11 +1211,16 @@ sequence number of 64 bits. The leaf applies to the HMAC-SHA algorithms.";
                 key "key-id";
                 description "Ze signs with the active key whose send-lifetime started most recently.
 Ze checks received packets against keys whose accept-lifetime includes the current time.
-An omitted bound is open. Ze refuses a timestamp that is not in RFC 3339 format.
-Keep the accept window open past the send window (RFC 5709 section 3.2). When all
-windows in one direction have expired, Ze keeps using the last key in that direction
-and reports the expiration. Ze masks the secret and stores it in $9$ form. A simple
-password can have at most 8 octets (RFC 2328 Appendix D).";
+An omitted bound is open. Ze refuses a timestamp that is not in RFC 3339 format. When an
+interface uses the chain, a commit also refuses a lifetime that ends at or before its
+start, and a key with no secret. Before the first send-lifetime starts, OSPF does not run
+on the interface. Keep the accept window open past the send window (RFC 5709 section 3.2).
+The last key is the one whose send-lifetime ends last. When all send windows have expired,
+Ze keeps using it to sign and to check. When only the accept windows have expired, Ze keeps
+using it to check. Ze reports the expiration in both cases. Ze masks the secret and stores
+it in $9$ form. A simple password can have at most 8 octets (RFC 2328 Appendix D). Ze uses
+the first 16 octets of an md5 secret. While a digest key signs, Ze accepts a simple password only
+when its accept-lifetime has an end, and only until that time.";
                 ze:help "Keys in this chain.";
                 leaf key-id {
                     type uint32;

@@ -195,7 +195,11 @@ other lock held. Entry points are `registerOSPF` (`register.go`, plugin registra
   discards a non-matching Instance ID before any ISM/NSM/LSDB code runs (`dispatcher.go`).
 - **Gate order at dispatch.** Instance ID, then area, then authentication -- all BEFORE the packet
   handler (`dispatcher.go`). A packet failing any gate never reaches `iface`/`neighbor`/`lsdb`
-  code, so a bad-auth or wrong-area Hello cannot influence the ISM/NSM even indirectly.
+  code, so a bad-auth or wrong-area Hello cannot influence the ISM/NSM even indirectly. A commit,
+  a reload, `ze config validate` and a start all refuse a faulty authentication config with the same
+  text, a reload that adds `ospf` included (`validateConfig`, `config.go`). It reads no clock.
+  An interface whose keys have not reached their send-lifetime is valid. It stays Down until one
+  does, and its transport signer drops every packet (`authStore.holdsInterface`, `auth_keystore.go`).
 - **SPF debounce, not per-LSA recompute.** `TriggerArea` only arms/re-arms an `AfterFunc`
   (`spf/computer.go`); a burst of LSDB changes inside the current delay window does not
   double-run SPF, and `bumpDelayLocked` (`spf/computer.go`) exponentially backs off a sustained

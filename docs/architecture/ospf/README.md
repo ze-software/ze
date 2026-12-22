@@ -26,7 +26,7 @@ Wire byte layouts live beside these documents in
 | [ospf-9-inter-area-abr.md](ospf-9-inter-area-abr.md) | `internal/plugins/ospf/spf/interarea.go`, `spf/summary.go` |
 | [ospf-10-as-external-asbr.md](ospf-10-as-external-asbr.md) | `internal/plugins/ospf/redistribute/`, `default.go` |
 | [ospf-11-stub-nssa.md](ospf-11-stub-nssa.md) | `internal/plugins/ospf/nssa.go`, `spf/area_type.go` |
-| [ospf-12-auth.md](ospf-12-auth.md) | `internal/plugins/ospf/auth_keystore.go`, `auth_wiring.go` |
+| [ospf-12-auth.md](ospf-12-auth.md) | `internal/plugins/ospf/auth_keystore.go`, `auth_wiring.go`, `config_auth.go` |
 | [ospf-13-cli-diag-interop.md](ospf-13-cli-diag-interop.md) | `internal/plugins/ospf/cmd_show.go`, `internal/component/web/handler_ospf.go` |
 
 ## Address families

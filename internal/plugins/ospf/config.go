@@ -907,7 +907,21 @@ func validNSSATranslateRole(s string) bool {
 	}
 }
 
-func validateConfig(cfg ospfConfig) error { return validateConfigAF(cfg, false) }
+// validateConfig is the one check of an OSPF configuration. A commit, a reload, a start and
+// `ze config validate` all run it, so none of them accepts what another refuses. It MUST NOT
+// read the clock: a router that starts with a wrong clock would refuse a configuration that
+// its commit accepted. Only OSPFv2 has key chains: the schema gives an OSPFv3 address family
+// neither a key chain nor an authentication block, so validateAuth judges the top level alone.
+func validateConfig(cfg ospfConfig) error {
+	if err := validateConfigAF(cfg, false); err != nil {
+		return err
+	}
+	if !cfg.present {
+		return nil
+	}
+	// RFC 5709 Section 3.2, RFC 7474 Section 4
+	return validateAuth(&cfg)
+}
 
 // validateConfigAF validates one address family. isV6 is true for the OSPFv3 families,
 // which alone may carry a RFC 4552 IPsec block. refuseFamilyIPsec refuses one that is
@@ -983,32 +997,6 @@ func validateConfigAF(cfg ospfConfig, isV6 bool) error {
 	if err := validateVirtualLinks(cfg); err != nil {
 		return err
 	}
-	for _, kc := range cfg.KeyChains {
-		for _, k := range kc.Keys {
-			if kc.ExtendedSequence {
-				// RFC 7474 AuType 3 only defines the HMAC-SHA algorithms.
-				if !isHMACSHA(k.Algorithm) {
-					return fmt.Errorf("%w: key-chain %q key %d uses %q", ErrESNRequiresHMAC, kc.Name, k.KeyID, k.Algorithm)
-				}
-				continue
-			}
-			// RFC 2328 App D / RFC 5709 AuType 2: the on-wire Key ID is a single octet, so a
-			// crypto key-id above 255 cannot be represented and would truncate silently.
-			// AuType 1 (simple) carries no Key ID on the wire, so it is unconstrained.
-			if k.Algorithm != packet.AuthSimple && k.KeyID > 255 {
-				return fmt.Errorf("%w: key-chain %q key %d", ErrKeyIDTooWide, kc.Name, k.KeyID)
-			}
-			// RFC 2328 App D: the AuType 1 (Simple Password) authentication field is exactly 8
-			// octets, so a longer simple-password secret cannot be carried on the wire and would
-			// be silently truncated. Reject it at config time instead of truncating.
-			if k.Algorithm == packet.AuthSimple && len(decodeSecret(k.Secret)) > 8 {
-				return fmt.Errorf("%w: key-chain %q key %d", ErrSimplePasswordLen, kc.Name, k.KeyID)
-			}
-		}
-		if err := validateKeyRollover(kc); err != nil {
-			return err
-		}
-	}
 	if cfg.V6 != nil {
 		// RFC 5838 §2.1: the default AF's Instance ID must fall in the IPv6-unicast range.
 		if !afInstanceIDInRange(afIPv6Unicast, cfg.V6.InstanceID) {
@@ -1064,44 +1052,6 @@ func validateVirtualLinks(cfg ospfConfig) error {
 		}
 		if vl.RemoteRouterID == cfg.RouterID {
 			return fmt.Errorf("%w: %s", ErrVirtualLinkSelfRouterID, vl.RemoteRouterID.String())
-		}
-	}
-	return nil
-}
-
-// validateKeyRollover checks the send-lifetime windows of a key chain in start order:
-// a malformed timestamp is rejected, and a gap where one key's send window ends
-// strictly before the next key's send window begins is rejected (RFC 5709 §X / RFC 7210
-// require overlapping send lifetimes so signing coverage never lapses). Keys without a
-// send-lifetime (unbounded) never create a gap.
-func validateKeyRollover(kc keyChainConfig) error {
-	type window struct {
-		keyID      uint32
-		start, end time.Time
-	}
-	windows := make([]window, 0, len(kc.Keys))
-	for _, k := range kc.Keys {
-		start, end, ok := lifetimeBounds(k.SendLifetime)
-		if !ok {
-			return fmt.Errorf("%w: key-chain %q key %d send-lifetime", ErrKeyLifetimeFormat, kc.Name, k.KeyID)
-		}
-		if _, _, ok := lifetimeBounds(k.AcceptLifetime); !ok {
-			return fmt.Errorf("%w: key-chain %q key %d accept-lifetime", ErrKeyLifetimeFormat, kc.Name, k.KeyID)
-		}
-		windows = append(windows, window{keyID: k.KeyID, start: start, end: end})
-	}
-	// Order by send-start (zero start sorts first, i.e. earliest); equal starts keep config order.
-	sort.SliceStable(windows, func(i, j int) bool { return windows[i].start.Before(windows[j].start) })
-	for i := 1; i < len(windows); i++ {
-		prev, cur := windows[i-1], windows[i]
-		// An unbounded previous end (zero) never lapses; an unbounded current start (zero)
-		// begins before any finite end, so it cannot open a gap.
-		if prev.end.IsZero() || cur.start.IsZero() {
-			continue
-		}
-		if cur.start.After(prev.end) {
-			return fmt.Errorf("%w: key-chain %q key %d send starts %s after key %d send ends %s",
-				ErrKeyRolloverGap, kc.Name, cur.keyID, cur.start.Format(time.RFC3339), prev.keyID, prev.end.Format(time.RFC3339))
 		}
 	}
 	return nil

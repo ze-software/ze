@@ -811,8 +811,12 @@ chain bound to its area (`area { authentication { key-chain } }`) is used. `algo
 is one of `simple`, `md5`, or `hmac-sha-1/256/384/512`; secrets are masked and
 `$9$`-encoded at rest, never shown in plaintext. A `key-chain` leaf naming no
 `key-chains` entry is refused at commit, and the error names the chain: a misspelled
-name would otherwise leave the interface accepting every packet unsigned. Naming no
-chain at all stays legitimate, and is how an interface runs unauthenticated.
+name would otherwise leave the interface accepting every packet unsigned. An interface
+runs unauthenticated when neither it nor its area names a chain and it sets no mode, or
+when it sets `mode none`, which opts it out of the chain of its area. `mode none` beside a
+`key-chain` of the same interface is refused. An interface that asks for authentication and
+gets no usable key is refused too. A commit, a reload, `ze config validate` and a start of Ze
+all refuse such a configuration with the same message, which names the fix.
 
 ```ze-guide-ospf
 ospf {

@@ -683,6 +683,45 @@ func (m *grManager) clearFact() {
 // (Opaque Type 3 / ID 0); IPv6 rides the native link-scope origination (LS Type 0x000B,
 // LS ID = Interface ID). This is the ONLY per-family fork in the restarter.
 func (e *engine) grOriginateGraceLSAs(period uint16, reason uint8, withdraw bool) []graceOriginationResult {
+	return e.grOriginateGraceLSAsOn(nil, period, reason, withdraw)
+}
+
+// announceLateInterfaces sends the Grace-LSA of an unplanned restart on the interfaces
+// names, which could not sign one when the others sent theirs. It does nothing outside an
+// unplanned restart. The caller starts the interfaces after it, and MUST NOT hold e.mu. It
+// does not take m.transition, because endRestart reaches it with that lock held.
+//
+// RFC 3623 Section 5: "The grace-LSAs must be originated and be sent *before* the
+// restarted router sends any OSPF Hello Packets."
+func (m *grManager) announceLateInterfaces(names []string) {
+	m.mu.Lock()
+	restarting := m.restarting
+	reason := m.reason
+	left := graceSecondsLeft(m.graceEnd.Sub(m.now()))
+	m.mu.Unlock()
+	if !restarting {
+		return
+	}
+	if reason != grUnplannedReason() {
+		return
+	}
+	results := m.e.grOriginateGraceLSAsOn(names, left, reason, false)
+	if countInstalledGraceLSAs(results) > 0 {
+		m.mu.Lock()
+		m.graceSent = m.now()
+		m.mu.Unlock()
+	}
+	if !m.suppressInstall() {
+		// The restart ended during the send, as in originateUnplannedGraceLSAs.
+		//
+		// RFC 3623 Section 2.3: "Any grace-LSAs that the router originated should be flushed."
+		m.e.grOriginateGraceLSAsOn(names, left, reason, true)
+	}
+}
+
+// grOriginateGraceLSAsOn is grOriginateGraceLSAs for the interfaces only, or for every
+// interface when only is nil.
+func (e *engine) grOriginateGraceLSAsOn(only []string, period uint16, reason uint8, withdraw bool) []graceOriginationResult {
 	router := e.currentRouterID()
 	if router == (ospftypes.RouterID{}) {
 		return nil
@@ -693,6 +732,14 @@ func (e *engine) grOriginateGraceLSAs(period uint16, reason uint8, withdraw bool
 	for i := range topo {
 		info := &topo[i]
 		if info.Passive || info.Name == "" {
+			continue
+		}
+		if only != nil && !slices.Contains(only, info.Name) {
+			continue
+		}
+		// Nothing can leave on an interface with no key that may sign. An LSA stored for it now
+		// would hold back the one that announceLateInterfaces sends, for MinLSInterval.
+		if !withdraw && e.auth.lacksSendKey(info.Name) {
 			continue
 		}
 		var fullNeighbors []ospftypes.RouterID

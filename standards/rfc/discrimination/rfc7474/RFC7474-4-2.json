@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC7474-4-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc7474_send_lifetime_test.go::TestNoPacketLeavesBeforeTheSendLifetimeStarts",
+    "unit-sha": "f3a35fde24a2b1b3",
+    "claim-sha": "6f46989c89504b17",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/auth_keystore.go::selectSendKey",
+    "producer-sha": "a393730d7512b4d8",
+    "break": "line 511: \"k.sendStop.IsZero() || now.Before(k.sendStop)\" -\u003e \"k.sendStop.IsZero()\""
+  },
+  {
+    "rid": "RFC7474-4-2",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/rfc7474_send_lifetime_test.go::TestNoPacketLeavesBeforeTheSendLifetimeStarts",
+    "unit-sha": "f3a35fde24a2b1b3",
+    "claim-sha": "ade7105686d6c524",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/auth_keystore.go::selectSendKey",
+    "producer-sha": "a393730d7512b4d8",
+    "break": "line 510: \"k.sendStart.IsZero() || !now.Before(k.sendStart)\" -\u003e \"true\""
+  }
+]

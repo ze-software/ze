@@ -61,7 +61,7 @@ type engine struct {
 	// instead of starting it, so no Hello leaves before the unplanned-restart Grace-LSAs
 	// (RFC 3623 Section 5). releaseHelloHold starts the held runtimes. Guarded by mu.
 	// helloHeld also names, at any time, an interface that cannot sign its packets yet
-	// (authStore.awaitsBootCount); startHeldInterfaces starts that one.
+	// (authStore.holdsInterface); startHeldInterfaces starts that one once it can.
 	helloHold bool
 	helloHeld []string
 	// graceHold keeps helloHold set after openInterfaces returned, because an interface
@@ -854,6 +854,8 @@ func (e *engine) startNeighborRetransmitLoop() {
 					}
 					e.neighbors.Retransmit(now)
 					e.publishInterfaceAddressWarnings()
+					// RFC 7474 Section 4
+					e.startInterfacesWithOpenKey()
 					if e.lsdb != nil {
 						e.lsdb.RetransmitTick(now)
 						e.lsdb.Tick(now)
@@ -972,7 +974,9 @@ func (e *engine) reconcile(newCfg ospfConfig) reconcileResult {
 			if !want.Passive && want.NetworkType != types.NetworkLoopback {
 				res.opened = append(res.opened, name)
 			}
-		case !interfaceParamsEqual(have, want) || interfaceGlobalParamsChanged(oldCfg, newCfg, want):
+		// A running interface whose new chain has no key that may sign yet stops here, and
+		// startInterfaceLocked holds its new runtime until one may.
+		case !interfaceParamsEqual(have, want) || interfaceGlobalParamsChanged(oldCfg, newCfg, want) || e.auth.lacksSendKey(name):
 			if !have.Passive && have.NetworkType != types.NetworkLoopback && (want.Passive || want.NetworkType == types.NetworkLoopback) && e.transport != nil {
 				e.transport.DisableInterface(name)
 			}
@@ -1006,8 +1010,8 @@ func (e *engine) reconcile(newCfg ospfConfig) reconcileResult {
 	e.reconcileExternalImports()
 	// Re-run translator election + Type 7 -> Type 5 translation (role/attachment change).
 	e.translateNSSA(time.Now())
-	// An interface that waited for the boot count starts now when the new config does not
-	// sign its packets any more.
+	// An interface that waited for the boot count or for a key starts now when the new
+	// config lets it send: it has a key that may sign, or it signs nothing any more.
 	e.startHeldInterfaces()
 	e.bootCounter.reconfigured()
 	// Converge BFD sessions with the reloaded per-interface config: open for already-Full
@@ -1136,8 +1140,9 @@ func (e *engine) startInterfaceLocked(ic interfaceConfig) {
 	if ic.Passive || ic.NetworkType == types.NetworkLoopback || e.transport == nil || e.transport.InterfaceOpen(ic.Name) {
 		// An interface that cannot sign yet would be silent and still run its Wait Timer,
 		// and then elect a Designated Router among neighbors that never heard it. So it
-		// starts when it can send.
-		hold := e.helloHold || e.auth.awaitsBootCount(ic.Name)
+		// starts when it can send. One whose keys may not sign yet starts when a
+		// send-lifetime does (startInterfacesWithOpenKey).
+		hold := e.helloHold || e.auth.holdsInterface(ic.Name)
 		if hold {
 			e.helloHeld = append(e.helloHeld, ic.Name)
 			return
@@ -1147,14 +1152,17 @@ func (e *engine) startInterfaceLocked(ic interfaceConfig) {
 }
 
 // releaseHelloHold ends the openInterfaces hold and starts the runtimes it deferred.
-// Callers MUST call it only once no unplanned-restart Grace-LSA has to leave before the
-// Hellos (originateUnplannedGraceLSAs answered true), and MUST NOT hold e.mu.
+// Callers MUST call it only once the Grace-LSA pass of an unplanned restart is over
+// (originateUnplannedGraceLSAs answered true), and MUST NOT hold e.mu. An interface that
+// could not sign during that pass and can sign now gets its Grace-LSA here first
+// (startReadyInterfaces). For the others the LSDB refuses a second one inside MinLSInterval.
 func (e *engine) releaseHelloHold() {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	e.helloHold = false
 	e.graceHold = false
-	e.startHeldLocked()
+	e.mu.Unlock()
+	// RFC 3623 Section 5
+	e.startReadyInterfaces()
 }
 
 // graceLSAsMustWait reports whether the unplanned-restart Grace-LSAs must wait, because an
@@ -1170,8 +1178,8 @@ func (e *engine) graceLSAsMustWait() bool {
 	return e.graceHold
 }
 
-// startHeldInterfaces starts the interfaces that waited for the boot count and can send
-// now, after the Grace-LSAs when those waited too. bootCounter calls it when the count
+// startHeldInterfaces starts the interfaces that waited for the boot count or for a key
+// (authStore.holdsInterface) and can send now, after the Grace-LSAs when those waited too. bootCounter calls it when the count
 // arrives, reconcile after a config change, and endRestart when the grace period is over:
 // the interfaces that need no count then stop waiting for the ones that do. It does
 // nothing while openInterfaces runs, because openInterfaces ends the hold itself and
@@ -1179,8 +1187,8 @@ func (e *engine) graceLSAsMustWait() bool {
 func (e *engine) startHeldInterfaces() {
 	e.mu.Lock()
 	if !e.helloHold {
-		e.startHeldLocked()
 		e.mu.Unlock()
+		e.startReadyInterfaces()
 		return
 	}
 	graceDue := e.graceHold
@@ -1195,20 +1203,111 @@ func (e *engine) startHeldInterfaces() {
 	}
 }
 
-// startHeldLocked starts every held runtime that can sign its packets and keeps the
-// others. Callers MUST hold e.mu.
-func (e *engine) startHeldLocked() {
-	held := e.helloHeld
-	e.helloHeld = nil
-	for _, name := range held {
-		if e.auth.awaitsBootCount(name) {
-			e.helloHeld = append(e.helloHeld, name)
+// startInterfacesWithOpenKey starts the interfaces that waited for the send-lifetime of a
+// key and can sign now (authStore.lacksSendKey), and stops the ones whose key may not sign
+// any more (stopInterfacesWithNoOpenKey). The maintenance ticker calls it each second. A
+// timer set for the start of the lifetime would miss a wall clock that NTP sets after the
+// boot. While the Grace-LSAs hold every Hello back it does nothing, because the end of that
+// hold starts the interfaces. Callers MUST NOT hold e.mu.
+//
+// RFC 7474 Section 4: "For packet transmission, the key validity interval as defined by
+// SendLifetimeStart and SendLifetimeEnd must include the current time."
+func (e *engine) startInterfacesWithOpenKey() {
+	e.stopInterfacesWithNoOpenKey()
+	e.startReadyInterfaces()
+}
+
+// stopInterfacesWithNoOpenKey stops each running interface that has no key that may sign now
+// and puts it on the waiting list. The clock went back before the send-lifetime of its key,
+// for example. The signer would refuse every packet while the state machine ran on. The list
+// keeps the interface, so the log line comes once. Callers MUST NOT hold e.mu.
+func (e *engine) stopInterfacesWithNoOpenKey() {
+	for _, name := range e.holdInterfacesWithNoOpenKey() {
+		log := e.log
+		// The clock can move again after the interface stopped, and then no start lies ahead.
+		if starts, waits := e.auth.nextStart(name); waits {
+			log = log.With("starts", starts.Format(time.RFC3339))
+		}
+		log.Warn("ospf: the interface stops, because no key of its key chain may sign at this time",
+			"code", codeOSPFAuthKeyNotStarted, "interface", name,
+			"why", "every send-lifetime of its key chain starts later. The clock of the router may have gone back",
+			"fix", "ze show doctor")
+	}
+}
+
+// holdInterfacesWithNoOpenKey does the work of stopInterfacesWithNoOpenKey and names, in
+// order, the interfaces it stopped.
+func (e *engine) holdInterfacesWithNoOpenKey() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.helloHold {
+		return nil
+	}
+	var stopped []string
+	for name, ic := range e.running {
+		// An interface whose link is down has no runtime to stop, or no open socket.
+		if e.interfaces[name] == nil {
 			continue
 		}
+		if e.transport != nil && !e.transport.InterfaceOpen(name) {
+			continue
+		}
+		if slices.Contains(e.helloHeld, name) {
+			continue
+		}
+		// RFC 7474 Section 4
+		if !e.auth.lacksSendKey(name) {
+			continue
+		}
+		e.startInterfaceLocked(ic)
+		stopped = append(stopped, name)
+	}
+	slices.Sort(stopped)
+	return stopped
+}
+
+// startReadyInterfaces starts each held interface that can sign now, after its Grace-LSA
+// when the router is in an unplanned restart. While the Grace-LSAs hold every Hello back it
+// does nothing. Callers MUST NOT hold e.mu.
+//
+// RFC 3623 Section 5: "The grace-LSAs must be originated and be sent *before* the
+// restarted router sends any OSPF Hello Packets."
+func (e *engine) startReadyInterfaces() {
+	ready := e.readyInterfaces()
+	if len(ready) == 0 {
+		return
+	}
+	e.gr.announceLateInterfaces(ready)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.helloHold {
+		return
+	}
+	// The lock was free during the send, so each name is judged again. An interface that
+	// became ready meanwhile is not in ready, and waits for the next tick and its Grace-LSA.
+	for _, name := range ready {
+		if !slices.Contains(e.helloHeld, name) {
+			continue
+		}
+		if e.auth.holdsInterface(name) {
+			continue
+		}
+		e.forgetHeldLocked(name)
 		if rt := e.interfaces[name]; rt != nil {
 			rt.Start()
 		}
 	}
+}
+
+// readyInterfaces names the held interfaces that can sign now. It names none while the
+// Grace-LSAs hold every Hello back.
+func (e *engine) readyInterfaces() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.helloHold {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(e.helloHeld), e.auth.holdsInterface)
 }
 
 // silentInterfaces names, in order, the interfaces that send nothing until the next boot

@@ -30,7 +30,8 @@ func (e *engine) initializeState(cfg ospfConfig) error {
 		return nil
 	}
 	e.auth.awaitBootCount()
-	chains := interfaceChains(cfg)
+	// A refused interface signs nothing (authStore.signKey), so it needs no boot count.
+	chains, _ := interfaceChains(cfg)
 	for _, ic := range cfg.activeInterfaces() {
 		if signsCryptographically(chains[ic.Name]) {
 			return e.bootCounter.start()

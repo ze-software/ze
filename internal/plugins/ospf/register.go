@@ -303,6 +303,48 @@ var ospfDiagnosticCodes = []diagnostic.CodeMeta{
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-ospf-unnumbered-donor-absent"},
 	},
 	{
+		Code:  codeOSPFAuthNoUsableKey,
+		Title: "OSPF interface has authentication configured and no key to use",
+		Description: "The configuration asks for authentication on an OSPFv2 interface, and no key can provide it. The " +
+			"key chain does not exist or has no key, it holds a key that Ze cannot use, the interface names a chain in a " +
+			"mode that does not read it (inherit or none), its mode asks for a digest and a simple password of the chain " +
+			"can sign, or its mode asks for authentication and no chain is named. The interface would otherwise run without " +
+			"the authentication that you configured, so Ze refuses the configuration. A commit, a reload, a start and " +
+			"`ze config validate` all refuse it. The finding names the interface, the cause and the command that corrects it.",
+		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ospf-auth-no-usable-key"},
+	},
+	{
+		Code:  codeOSPFAuthKeyNotStarted,
+		Title: "OSPF interface waits for the send lifetime of its key to start",
+		Description: "No key in the key chain of an OSPFv2 interface may sign yet, because the next send-lifetime starts " +
+			"later. OSPF does not run on the interface and no adjacency comes up there. OSPF starts on the interface by " +
+			"itself at that time. The finding names the interface and the time. If the time is wrong, correct the clock " +
+			"of the router. A router that starts with a wrong clock and learns the time through OSPF can wait for ever. " +
+			"To prevent that, keep one key without a `send-lifetime start`, or give the router an NTP server that it " +
+			"reaches without OSPF. The command in the finding removes the start from the key that is next.",
+		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ospf-auth-key-not-started"},
+	},
+	{
+		Code:  codeOSPFAuthPasswordAccepted,
+		Title: "OSPF still accepts a simple password beside a digest key",
+		Description: "The key chain of an OSPFv2 interface signs with a digest, and a simple password in it has an " +
+			"accept-lifetime that is still open. Every packet that carried the password carried it in clear. Until the " +
+			"accept-lifetime ends, a person who captured it can send OSPF packets that Ze accepts, form an adjacency and " +
+			"inject routes. The finding names the time at which that ends. When every neighbor signs with the digest, " +
+			"delete the password with the command in the finding.",
+		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ospf-auth-password-accepted"},
+	},
+	{
+		Code:  codeOSPFAuthKeyChain,
+		Title: "OSPF key chain does not work as it is written",
+		Description: "An OSPFv2 key chain holds something that Ze does not use as the operator wrote it, and OSPF runs. " +
+			"A chain has a key that Ze cannot use or a time at which no key signs, an md5 secret is longer than the 16 " +
+			"octets that Ze uses, or an interface in mode inherit names a key chain of its own and signs with the chain " +
+			"of its area. Ze refuses some of these faults in a chain that an interface uses, at a commit and at a start. " +
+			"The finding names the chain and the command that corrects it.",
+		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ospf-auth-key-chain"},
+	},
+	{
 		Code:  codeOSPFv3IPsecEntryLeft,
 		Title: "OSPFv3 IPsec left an entry it installed in the IPsec dataplane",
 		Description: "OSPFv3 IPsec (RFC 4552) could not delete a security association or a security policy it " +
@@ -399,7 +441,7 @@ func registerOSPFDoctor() {
 		Component:    Namespace,
 		Dependencies: []string{dependencyConfigTree},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{codeOSPFRouterIDMissing, codeOSPFInterfaceAreaUnbound, codeOSPFBFDPluginAbsent, codeOSPFUnnumberedDonorAbsent},
+		Codes:        []string{codeOSPFRouterIDMissing, codeOSPFInterfaceAreaUnbound, codeOSPFBFDPluginAbsent, codeOSPFUnnumberedDonorAbsent, codeOSPFAuthNoUsableKey, codeOSPFAuthKeyNotStarted, codeOSPFAuthPasswordAccepted, codeOSPFAuthKeyChain},
 		Check:        checkOSPFConfigSanity,
 	}
 	if err := diagnostic.RegisterDoctorCheck(check); err != nil {

@@ -22,11 +22,97 @@ extended 64-bit cryptographic sequence).
   failed packet is dropped before protocol processing.
   <!-- source: internal/plugins/ospf/dispatcher.go -- dispatcher -->
 - **The packet AuType must match the interface's AuType (RFC 2328 Section 8.2).**
-  An interface with no key chain runs Null authentication, so a packet with
-  AuType 1, 2 or 3 is dropped there. An interface with a key chain drops a
-  packet whose AuType differs from the chain's. Both drops count under reason
-  `autype-mismatch`.
-  <!-- source: internal/plugins/ospf/auth_keystore.go -- authStore.verify -->
+  An interface with no authentication configured runs Null authentication, so a
+  packet with AuType 1, 2 or 3 is dropped there. An interface with a key chain
+  drops a packet whose AuType no key of the chain has. Both drops count under
+  reason `autype-mismatch`. A chain may hold a simple key beside cryptographic
+  ones, which is how an interface moves from a password to a digest. The packet
+  is then held against the keys of the AuType it carries, whose accept-lifetimes
+  say until when, and the key that signs sets the AuType sent. While a digest
+  signs, a password counts only when its accept-lifetime has an end, and only
+  until then. This departs from RFC 2328 Section 8.2, which wants the packet
+  AuType to match the one configured. The password crossed the link in clear, so
+  until that end a person who captured it can send packets Ze accepts, form an
+  adjacency and inject routes. `ze doctor` reports it as
+  `doctor-ospf-auth-password-accepted`. FRR has one AuType for each interface.
+  <!-- source: internal/plugins/ospf/auth_keystore.go -- resolvedKey.answers, authStore.verify -->
+  <!-- source: internal/plugins/ospf/doctor.go -- passwordBesideDigestWarning -->
+  <!-- test: internal/plugins/ospf/auth_send_window_test.go TestPasswordToDigestRollover -->
+- **Mode none is the operator's choice, and a contradiction is refused.** Mode
+  none opts the interface out of the key chain of its area, because RFC 2328
+  Appendix D makes the authentication type an interface setting. Mode none
+  beside a key chain of the interface itself is refused at commit: one of the
+  two lines is a mistake, and Ze cannot tell which.
+  <!-- source: internal/plugins/ospf/config_auth.go -- authSources.resolve, refuseNoneWithChain -->
+- **A key signs nothing before its send-lifetime starts.** RFC 7474 Section 4
+  requires the window to include the current time, and RFC 5709 Section 3.2
+  excuses only a last key that has expired. An interface whose keys all start
+  later is held like one that waits for its boot count. The one-second
+  maintenance ticker of the engine starts it, not a timer, so a clock that NTP
+  sets after the boot is followed. A reload that gives a running interface such
+  a chain stops it the same way, and so does a clock that steps back before the
+  start, with one log line for each step. An interface released late sends its
+  Grace-LSA before its first Hello (RFC 3623 Section 5). None is stored while the
+  interface waits, because the LSDB would refuse the second one inside
+  MinLSInterval. A router that boots with a wrong clock and learns the time
+  through OSPF can wait for ever, so one key needs no start, or NTP must be
+  reachable without OSPF. `ze doctor` reports
+  `doctor-ospf-auth-key-not-started` with the time. FRR does not sign with such
+  a key either, but it still sends the packets, with Key ID 0 and no digest, and
+  a peer drops them.
+  <!-- source: internal/plugins/ospf/auth_keystore.go -- selectSendKey, nextSendStart, authStore.lacksSendKey -->
+  <!-- source: internal/plugins/ospf/instance.go -- startInterfacesWithOpenKey, holdInterfacesWithNoOpenKey -->
+  <!-- source: internal/plugins/ospf/gr_restarter.go -- announceLateInterfaces, grOriginateGraceLSAsOn -->
+  <!-- source: internal/plugins/ospf/doctor.go -- authWaitDiagnostics -->
+  <!-- test: internal/plugins/ospf/auth_send_window_test.go TestInterfaceStartsWhenTheSendLifetimeDoes -->
+  <!-- test: internal/plugins/ospf/rfc7474_send_lifetime_test.go TestClockStepBackIsLoggedOnce -->
+- **An interface that asks for authentication and gets no key does not run.**
+  `authSources.resolve` gives one of three answers: keys, no authentication
+  configured, or a refusal. The refusal covers a chain with no key, a chain that
+  does not exist, a mode that asks for authentication when no chain is named, and
+  an interface chain in inherit mode when the area names none. It also covers
+  mode `md5` or `hmac-sha` with a chain in which a simple password signs at some
+  time, because the mode promises that no password leaves in clear. The key store
+  signs nothing for an interface with a refusal and accepts nothing (reason
+  `no-usable-key`). A virtual link has no authentication leaf and uses its
+  transit interface, so it is down too. RFC 5709 Section 3.2 calls an
+  unauthenticated fallback unacceptable.
+  <!-- source: internal/plugins/ospf/config_auth.go -- authSources.resolve, signingPassword, validateAuth -->
+  <!-- source: internal/plugins/ospf/auth_keystore.go -- holdsInterface, authStore.signKey -->
+  <!-- source: internal/plugins/ospf/doctor.go -- authDiagnostics -->
+  <!-- test: internal/plugins/ospf/config_auth_test.go TestInterfaceWithNoUsableKeySignsAndAcceptsNothing -->
+- **Every way in refuses the same authentication faults with the same text.** A
+  commit, a reload, a reload that adds the `ospf` block, `ze config validate` and
+  a start all reach `validateConfig`. So Ze never runs an invalid authentication
+  configuration, and a start with one is refused. `validateConfig` does not read
+  the clock, so a valid configuration starts at any time: an interface whose keys
+  all start later waits.
+  <!-- source: internal/plugins/ospf/config.go -- validateConfig -->
+  <!-- test: internal/plugins/ospf/auth_rules_test.go TestEveryWayInRefusesTheSameFaults -->
+  <!-- test: internal/plugins/ospf/auth_rules_test.go TestValidConfigStartsWithAWrongClock -->
+- **A key Ze could never use as written is refused in a chain that an interface
+  uses.** That is a lifetime that ends at or before its start, or a key with no
+  secret. In a chain that nothing uses, each of these is a
+  `doctor-ospf-auth-key-chain` warning. A simple password over 8 octets, which its
+  field would cut (RFC 2328 Appendix D), is refused in every chain. An md5 secret
+  over 16 octets is a warning: Ze uses its first 16. HMAC-SHA hashes a long
+  secret, so it has no limit. A gap between two send-lifetimes is refused in every
+  chain whose keys are complete, also when the gap is over. The check compares
+  each start with the latest stop before it, so a short key inside a longer one is
+  no gap.
+  <!-- source: internal/plugins/ospf/config_auth.go -- validateAuth, chainFault, refusedInEveryChain, refuseRolloverGap -->
+- **A reload to a digest does not wait for the boot count.** An engine that signed
+  nothing with a digest asks for the count when the reload brings a cryptographic
+  chain. The reload answers at once. An interface whose own authentication leaves
+  changed starts again, and it is held until the count is saved. When only the
+  keys of its chain changed, the interface keeps running: a simple key that may
+  sign still signs, and a packet that needs a digest is not sent before the count
+  is saved. If that takes longer than the dead interval, the neighbors drop the
+  adjacency. No packet leaves unsigned in either case.
+  <!-- source: internal/plugins/ospf/state.go -- initializeState -->
+  <!-- source: internal/plugins/ospf/instance.go -- reconcile, interfaceParamsEqual -->
+  <!-- source: internal/plugins/ospf/auth_keystore.go -- awaitsBootCount, authStore.signKey -->
+  <!-- test: internal/plugins/ospf/boot_count_test.go TestReloadThatAddsAKeyChainDoesNotWaitForTheBootCount -->
 - **Go `hmac.New(H, Ko)` matches RFC 5709.** Section 3.3 derives Ko to L octets
   and computes `H(Ko XOR Ipad || msg)` with Ipad of block size B. Ko is shorter
   than B for every SHA in use, so the XOR zero-pads Ko to B, which is what
@@ -66,15 +152,18 @@ extended 64-bit cryptographic sequence).
   <!-- source: internal/plugins/ospf/auth_keystore.go -- resolvedKey.acceptsAt, authStore.verify -->
 - **The last key never expires in effect.** RFC 5709 Section 3.2 rules out both
   reverting to an unauthenticated condition and disrupting routing when the last
-  key of an interface expires. When every window of the chain has closed, the
-  chain's last key (`lastKeyIndex`: the latest-starting send key, then the latest
-  accept end) keeps signing and keeps verifying as if its lifetime were infinite,
-  until the operator configures a new chain. Signer and verifier choose the same
-  key, so two Ze routers holding the same expired chain keep their adjacency. The
+  key of an interface expires. When every send window of the chain has closed, the
+  chain's last key (`lastKeyIndex`: the send-lifetime that ends last, then the
+  latest start, then the later accept end) keeps signing as if its lifetime were
+  infinite, until the operator configures a new chain. The verifier accepts that
+  key whenever the signer extends it, also while the accept window of another key
+  is open. It also accepts that key when no accept window of the chain is open and
+  the one of that key has ended. Signer and verifier choose the same key, so two Ze routers holding the same expired chain keep their adjacency. The
   first time an interface meets the expiry, Ze logs a warning and emits the
   `ospf` / `last-key-expiration` event (interface, key ID, and the direction that
   met it), the "last Authentication Key expiration" notification the RFC asks
-  for. A chain whose windows have not opened yet is not expired: it is refused.
+  for. A chain whose windows have not opened yet is not expired, so Ze extends
+  none of its keys, and it signs and accepts nothing until a window opens.
   <!-- source: internal/plugins/ospf/auth_keystore.go -- lastKeyIndex, selectSendKey, lastKeyExtendedIndex, notifyLastKeyExpiration -->
   <!-- source: internal/plugins/ospf/events.go -- EventLastKeyExpiration -->
 - **Replay treats an EQUAL sequence by AuType.** On AuType 3 (extended

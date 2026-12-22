@@ -168,9 +168,8 @@
     {
       "id": "4:1",
       "quote": "o For packet transmission, the key validity interval as defined by SendLifetimeStart and SendLifetimeEnd must include the current time.",
-      "disposition": "excluded",
-      "excluded-kind": "advisory-in-context",
-      "reason": "The send-lifetime bullet sits inside the advisory list opened by 'Generally, a key used for OSPFv2 packet authentication should satisfy the following requirements:'. The enclosing construction is a SHOULD, and the receive half of the same list is recorded as RFC7474-4-1."
+      "disposition": "mapped",
+      "mapped-to": "RFC7474-4-2"
     },
     {
       "id": "4:2",

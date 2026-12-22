@@ -231,7 +231,7 @@ func (b *bootCounter) deliver(count uint32) {
 		b.e.startHeldInterfaces()
 	}
 	if b.reported != "" {
-		b.e.log.Info("ospf: the boot count is saved, and the interfaces that waited for it send now")
+		b.e.log.Info("ospf: the boot count is saved, and no interface waits for it any more")
 	}
 	b.clearReport()
 }

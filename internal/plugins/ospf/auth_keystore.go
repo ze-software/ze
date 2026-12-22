@@ -1,5 +1,6 @@
 // Design: docs/architecture/ospf/ospf-12-auth.md -- OSPFv2 authentication key store.
 // Related: internal/plugins/ospf/packet -- the Sign/Verify crypto backend.
+// Related: config_auth.go -- interfaceChains resolves the keys that configure loads.
 // RFC: standards/rfc/short/rfc2328.md (App D), standards/rfc/short/rfc5709.md, standards/rfc/short/rfc7474.md
 
 package ospf
@@ -99,6 +100,11 @@ type authStore struct {
 	senders    map[string]bool          // the interfaces that send packets (ospfConfig.activeInterfaces)
 	sendSeq    map[string]uint32        // interface -> per-packet send counter (low-order word)
 	recvSeq    map[replayKey]uint64     // last accepted sequence
+	// refused holds the interfaces that must exchange nothing: the operator configured
+	// authentication there and no key can provide it (interfaceChains), or the interface used
+	// authentication and the new config stops it (configure). signKey signs nothing on one,
+	// and verify accepts nothing on one.
+	refused map[string]bool
 	// bootState says whether bootCount may be used. No cryptographic packet is
 	// signed unless it allows that (bootCountState.maySequence).
 	bootState bootCountState
@@ -216,6 +222,49 @@ func (s *authStore) awaitsBootCountLocked(iface string) bool {
 	return signsCryptographically(s.chains[iface])
 }
 
+// holdsInterface reports whether iface must not start yet: it waits for the boot count, or
+// lacksSendKey. An interface that never sends starts at once, because it exchanges no
+// packet. Safe for concurrent use.
+func (s *authStore) holdsInterface(iface string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.awaitsBootCountLocked(iface) {
+		return true
+	}
+	return s.lacksSendKeyLocked(iface)
+}
+
+// lacksSendKey reports whether iface sends packets, has authentication configured and has no
+// key that may sign now, because no send-lifetime has started. Safe for concurrent use.
+func (s *authStore) lacksSendKey(iface string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lacksSendKeyLocked(iface)
+}
+
+// nextStart answers when a key of iface may sign, and false when one may sign now. Safe for
+// concurrent use.
+func (s *authStore) nextStart(iface string) (time.Time, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return nextSendStart(s.chains[iface], s.now())
+}
+
+// lacksSendKeyLocked is lacksSendKey for a caller that holds s.mu.
+func (s *authStore) lacksSendKeyLocked(iface string) bool {
+	if !s.senders[iface] {
+		return false
+	}
+	// validateAuth refuses a config with such an interface. The store holds it all the same, so
+	// that a missed check can never run it without authentication.
+	if s.refused[iface] {
+		return true
+	}
+	// RFC 7474 Section 4
+	_, waits := nextSendStart(s.chains[iface], s.now())
+	return waits
+}
+
 // heldBackInterfaces names, in order, the interfaces that send nothing until the next
 // boot count arrives: before the first count each sender with a cryptographic key chain,
 // and after it each one whose extended sequence used up its low word. Safe for
@@ -278,7 +327,7 @@ func decodeSecret(s string) []byte {
 // configure rebuilds the resolved chains from cfg. Per-neighbor replay state and the
 // send counters are preserved across a reconfigure (a key rotation must not reset them).
 func (s *authStore) configure(cfg ospfConfig) {
-	chains := interfaceChains(cfg)
+	chains, refused := interfaceChains(cfg)
 	srcByIface := make(map[string][4]byte, len(chains))
 	for name := range chains {
 		// RFC 7474 §5: AuType 3 binds the interface's IPv4 source address into the
@@ -297,42 +346,35 @@ func (s *authStore) configure(cfg ospfConfig) {
 		senders[ic.Name] = true
 	}
 	s.mu.Lock()
+	// The engine stops an interface that is removed, disabled or made passive or loopback only
+	// after this call, so a packet can still leave or arrive on it. One that ran with
+	// authentication exchanges nothing more. senders is rebuilt each time, so the refusal goes
+	// with the next config.
+	//
+	// RFC 5709 Section 3.2: "it is unacceptable to revert to an unauthenticated condition"
+	for name := range s.senders {
+		if senders[name] {
+			continue
+		}
+		if s.refused[name] || len(s.chains[name]) > 0 {
+			refused[name] = true
+		}
+	}
 	s.chains = chains
+	s.refused = refused
 	s.srcByIface = srcByIface
 	s.senders = senders
 	// A new chain is a new key configured: RFC 5709 Section 3.2's infinite lifetime ends
 	// with it, and a later expiry of the new chain is notified afresh.
 	s.lastKeyNoticed = map[string]bool{}
+	now := s.now()
 	s.mu.Unlock()
-}
-
-// interfaceChains resolves the key chain each interface of cfg signs with: its own, or
-// its area's when it inherits. An interface with no usable key is absent.
-func interfaceChains(cfg ospfConfig) map[string][]resolvedKey {
-	byName := make(map[string]keyChainConfig, len(cfg.KeyChains))
-	for _, kc := range cfg.KeyChains {
-		byName[kc.Name] = kc
-	}
-	areaChain := make(map[types.AreaID]string, len(cfg.Areas))
-	for _, a := range cfg.Areas {
-		areaChain[a.AreaID] = a.AuthKeyChain
-	}
-	chains := make(map[string][]resolvedKey, len(cfg.Interfaces))
-	for _, ic := range cfg.Interfaces {
-		name := ic.Authentication.KeyChain
-		if ic.Authentication.Mode == authModeInherit || name == "" {
-			name = areaChain[ic.AreaID]
-		}
-		kc, ok := byName[name]
-		if !ok || name == "" {
-			continue
-		}
-		keys := resolveChainKeys(kc)
-		if len(keys) > 0 {
-			chains[ic.Name] = keys
+	for name := range senders {
+		if next, waits := nextSendStart(chains[name], now); waits {
+			logger().Info("ospf: the interface starts when the send-lifetime of its key does",
+				"interface", name, "starts", next.Format(time.RFC3339))
 		}
 	}
-	return chains
 }
 
 // signsCryptographically reports whether a chain holds a key whose packets carry a
@@ -357,48 +399,67 @@ func usesExtendedSequence(keys []resolvedKey) bool {
 	return false
 }
 
-// resolveChainKeys resolves a key chain's keys into the runtime form the store holds,
-// carrying both directional windows: the send-lifetime that selects the signing key and
-// the RFC 7474 §4 accept-lifetime that gates reception. Lifetimes are validated by
-// validateConfig before configure runs, so a parse failure here is impossible; a zero
-// window means "always valid" (unset).
-func resolveChainKeys(kc keyChainConfig) []resolvedKey {
-	keys := make([]resolvedKey, 0, len(kc.Keys))
-	for _, k := range kc.Keys {
-		sendStart, sendStop, _ := lifetimeBounds(k.SendLifetime)
-		acceptStart, acceptStop, _ := lifetimeBounds(k.AcceptLifetime)
-		keys = append(keys, resolvedKey{
-			keyID:       k.KeyID,
-			auType:      authAuType(k.Algorithm, kc.ExtendedSequence),
-			algo:        k.Algorithm,
-			secret:      decodeSecret(k.Secret),
-			sendStart:   sendStart,
-			sendStop:    sendStop,
-			acceptStart: acceptStart,
-			acceptStop:  acceptStop,
-		})
-	}
-	return keys
-}
-
-// lastKeyIndex returns the index of the chain's last key: the latest-starting send
-// key, and on a tie the one whose accept-lifetime ends later (a zero end is unbounded,
-// so it ends last). The signer and the verifier both use this one choice, so two
-// routers holding the same expired chain keep signing and accepting the same key.
-// The caller has already checked keys is non-empty.
+// lastKeyIndex returns the index of the chain's last key: the one whose send-lifetime ends
+// last. On a tie it is the one that started latest, and then the one whose accept-lifetime
+// ends later. A zero end is unbounded, so it ends last. A short key inside a long one is
+// therefore not the last key, although it started later. The caller has already checked keys
+// is non-empty.
+//
+// RFC 5709 Section 3.2: "In the event that the last key associated with an interface
+// expires, it is unacceptable to revert to an unauthenticated condition, and not
+// advisable to disrupt routing."
 func lastKeyIndex(keys []resolvedKey) int {
 	last := 0
 	for i := 1; i < len(keys); i++ {
-		k, best := &keys[i], &keys[last]
-		if k.sendStart.After(best.sendStart) {
-			last = i
-			continue
-		}
-		if k.sendStart.Equal(best.sendStart) && endsLater(k.acceptStop, best.acceptStop) {
+		if outlasts(&keys[i], &keys[last]) {
 			last = i
 		}
 	}
 	return last
+}
+
+// outlasts reports whether k comes after best in the order of lastKeyIndex.
+func outlasts(k, best *resolvedKey) bool {
+	if !k.sendStop.Equal(best.sendStop) {
+		return endsLater(k.sendStop, best.sendStop)
+	}
+	if !k.sendStart.Equal(best.sendStart) {
+		return k.sendStart.After(best.sendStart)
+	}
+	return endsLater(k.acceptStop, best.acceptStop)
+}
+
+// digestSigns reports whether the key that signs at now is a digest key. It is false when no
+// key may sign.
+func digestSigns(keys []resolvedKey, now time.Time) bool {
+	if len(keys) == 0 {
+		return false
+	}
+	k, state := selectSendKey(keys, now)
+	if state == sendKeyNotOpen {
+		return false
+	}
+	return k.auType != packet.AuTypeSimple
+}
+
+// answers reports whether a received packet of type auType may be held against k. digest says
+// whether a digest key signs now (digestSigns). A simple password then counts only when the
+// operator wrote the end of its accept-lifetime, which is how a chain moves from a password
+// to a digest. A password with no end would let everybody who captured it in, for ever.
+//
+// This is a departure from RFC 2328 Section 8.2, which has one AuType for each area: "The
+// AuType specified in the packet must match the AuType specified for the associated area."
+func (k *resolvedKey) answers(auType packet.AuType, digest bool) bool {
+	if k.auType != auType {
+		return false
+	}
+	if auType != packet.AuTypeSimple {
+		return true
+	}
+	if !digest {
+		return true
+	}
+	return !k.acceptStop.IsZero()
 }
 
 // endsLater reports whether the window end a is later than b, a zero end being
@@ -416,15 +477,33 @@ func ended(stop, now time.Time) bool {
 	return !stop.IsZero() && !now.Before(stop)
 }
 
-// selectSendKey picks the key that signs at time now, and reports whether it signs only
-// because RFC 5709 Section 3.2 extends the last key's lifetime. RFC 7210: the active send
-// key is the one whose send-lifetime [sendStart, sendStop) covers now; a zero bound is
-// unbounded. Among several active keys the latest-starting one wins (the freshest
-// rolled-in key). With NO active key the chain's last key signs, so the implementation
-// never reverts to unauthenticated (AuType 0); the result is true when that key's
-// send-lifetime has ended, and false when no key has started yet. The caller has already
-// checked keys is non-empty.
-func selectSendKey(keys []resolvedKey, now time.Time) (resolvedKey, bool) {
+// sendKeyState says why selectSendKey answered the key it did, so a key that must not sign
+// yet never reads as one that signs.
+type sendKeyState uint8
+
+const (
+	// sendKeyUnspecified is never answered.
+	sendKeyUnspecified sendKeyState = iota
+	// sendKeyActive is a key whose send-lifetime includes the time asked about.
+	sendKeyActive
+	// sendKeyExtended is the chain's last key, whose send-lifetime has ended and which RFC
+	// 5709 Section 3.2 keeps in use.
+	sendKeyExtended
+	// sendKeyNotOpen means no key may sign: the send-lifetime of the last key starts later.
+	sendKeyNotOpen
+)
+
+// selectSendKey picks the key that signs at time now, and says whether it may. RFC 7210: the
+// active send key is the one whose send-lifetime [sendStart, sendStop) covers now; a zero
+// bound is unbounded. Among several active keys the latest-starting one wins (the freshest
+// rolled-in key). With no active key the answer is the chain's last key. That key signs when
+// its send-lifetime has ended, so the implementation never reverts to unauthenticated
+// (AuType 0). It MUST NOT sign when its send-lifetime has not started. The caller has
+// already checked keys is non-empty.
+//
+// RFC 7474 Section 4: "For packet transmission, the key validity interval as defined by
+// SendLifetimeStart and SendLifetimeEnd must include the current time."
+func selectSendKey(keys []resolvedKey, now time.Time) (resolvedKey, sendKeyState) {
 	var active *resolvedKey
 	for i := range keys {
 		k := &keys[i]
@@ -437,29 +516,58 @@ func selectSendKey(keys []resolvedKey, now time.Time) (resolvedKey, bool) {
 		}
 	}
 	if active != nil {
-		return *active, false
+		return *active, sendKeyActive
 	}
 	last := keys[lastKeyIndex(keys)]
+	if !ended(last.sendStop, now) {
+		return last, sendKeyNotOpen
+	}
 	// RFC 5709 Section 3.2: "In the event that the last key associated with an interface
 	// expires, it is unacceptable to revert to an unauthenticated condition, and not
 	// advisable to disrupt routing. Therefore, the router should send a "last
 	// Authentication Key expiration" notification to the network manager and treat the key
 	// as having an infinite lifetime until the lifetime is extended, the key is deleted by
 	// network management, or a new key is configured."
-	return last, ended(last.sendStop, now)
+	return last, sendKeyExtended
+}
+
+// nextSendStart answers when the chain keys may sign, if no key of it may sign at now. The
+// answer is false when a key may sign at now, or when the chain is empty.
+func nextSendStart(keys []resolvedKey, now time.Time) (time.Time, bool) {
+	if len(keys) == 0 {
+		return time.Time{}, false
+	}
+	last, state := selectSendKey(keys, now)
+	if state != sendKeyNotOpen {
+		return time.Time{}, false
+	}
+	next := last.sendStart
+	for i := range keys {
+		start := keys[i].sendStart
+		if start.After(now) && start.Before(next) {
+			next = start
+		}
+	}
+	return next, true
 }
 
 // lastKeyExtendedIndex returns the index of the chain's last key when RFC 5709 Section
-// 3.2 extends its accept-lifetime at now: no key of the chain accepts at now and the last
-// key's accept-lifetime has ended. It returns -1 otherwise, including when the chain's
+// 3.2 extends its accept-lifetime at now. That is so whenever the signer extends the key
+// (sendKeyExtended), because a neighbor with the same chain signs with it then, whatever
+// other accept window is open. It is also so when no key of the chain accepts at now and the
+// last key's accept-lifetime has ended. It returns -1 otherwise, including when the chain's
 // windows have not opened yet, which is not an expiry.
 func lastKeyExtendedIndex(keys []resolvedKey, now time.Time) int {
+	last := lastKeyIndex(keys)
+	// RFC 5709 Section 3.2
+	if _, state := selectSendKey(keys, now); state == sendKeyExtended {
+		return last
+	}
 	for i := range keys {
 		if keys[i].acceptsAt(now) {
 			return -1
 		}
 	}
-	last := lastKeyIndex(keys)
 	if !ended(keys[last].acceptStop, now) {
 		return -1
 	}
@@ -503,12 +611,20 @@ func (s *authStore) signKey(iface string) (packet.AuthKey, packet.AuType, uint64
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.refused[iface] {
+		// RFC 5709 Section 3.2 (noUsableKey): a refusal, never "no authentication".
+		return packet.AuthKey{}, packet.AuTypeCryptographic, 0, [4]byte{}, false
+	}
 	keys := s.chains[iface]
 	if len(keys) == 0 {
 		return packet.AuthKey{}, packet.AuTypeNull, 0, [4]byte{}, false
 	}
-	k, lastExpired := selectSendKey(keys, s.now())
-	if lastExpired {
+	k, state := selectSendKey(keys, s.now())
+	if state == sendKeyNotOpen {
+		// RFC 7474 Section 4 (selectSendKey): a refusal, never "no authentication".
+		return packet.AuthKey{}, k.auType, 0, [4]byte{}, false
+	}
+	if state == sendKeyExtended {
 		// RFC 5709 Section 3.2
 		notice, sink = s.noticeLocked(iface, k.keyID, "send"), s.sink
 	}
@@ -553,15 +669,17 @@ func (s *authStore) signKey(iface string) (packet.AuthKey, packet.AuType, uint64
 // verify authenticates wire received from neighbor rid on iface. src is the IPv4 source
 // address from the packet's IP header (bound into the AuType 3 Apad per RFC 7474 §5). It
 // returns ("", true) when accepted (including when no auth is configured), or a failure
-// reason and false.
+// reason and false. An interface that has authentication configured and no key to use
+// accepts nothing.
 //
 // Only a key whose accept-lifetime covers the current time is tried, so an operator
 // retires a key by closing its window while a successor is live, and never has to delete
-// it from the chain. When EVERY window of the chain has closed, the chain's last key
-// (lastKeyIndex, the same key selectSendKey signs with) keeps verifying as if its lifetime
-// were infinite, and the network manager is notified once: RFC 5709 Section 3.2 rules out
-// both the unauthenticated fallback and the routing disruption a refusal would cause. A
-// packet with a non-cryptographic AuType is still refused as autype-mismatch.
+// it from the chain. The one exception is the chain's last key (lastKeyIndex). It keeps
+// verifying as if its lifetime were infinite while the signer extends it, or when its own
+// accept-lifetime has ended and no other is open (lastKeyExtendedIndex), and the network manager is
+// notified once: RFC 5709 Section 3.2 rules out both the unauthenticated fallback and the
+// routing disruption a refusal would cause. A packet whose AuType no key of the chain answers
+// for (resolvedKey.answers) is refused as autype-mismatch.
 //
 // The "accept-lifetime" reason is reported when the window is what refused the packet:
 // the sender named a key this chain holds and that key is outside its window, or no key
@@ -570,6 +688,7 @@ func (s *authStore) signKey(iface string) (packet.AuthKey, packet.AuType, uint64
 // material and never to the wrong one of the two.
 func (s *authStore) verify(iface string, rid types.RouterID, src [4]byte, wire []byte) (string, bool) {
 	s.mu.Lock()
+	refused := s.refused[iface]
 	keys := s.chains[iface]
 	now := s.now()
 	extended := -1
@@ -577,13 +696,20 @@ func (s *authStore) verify(iface string, rid types.RouterID, src [4]byte, wire [
 	if len(keys) > 0 {
 		extended = lastKeyExtendedIndex(keys, now)
 	}
-	if extended >= 0 {
+	// While a digest signs, a password counts only inside the window the operator wrote, never
+	// as an extended last key.
+	digest := digestSigns(keys, now)
+	if extended >= 0 && ended(keys[extended].acceptStop, now) {
 		// RFC 5709 Section 3.2
 		notice = s.noticeLocked(iface, keys[extended].keyID, "receive")
 	}
 	sink := s.sink
 	s.mu.Unlock()
 	notifyLastKeyExpiration(sink, notice)
+	if refused {
+		// RFC 5709 Section 3.2 (noUsableKey)
+		return "no-usable-key", false
+	}
 	h, _, err := packet.DecodeHeader(wire)
 	if err != nil {
 		return "decode", false
@@ -597,8 +723,16 @@ func (s *authStore) verify(iface string, rid types.RouterID, src [4]byte, wire [
 		}
 		return "", true
 	}
-	if h.AuType != keys[0].auType {
+	// A chain can hold a simple key and cryptographic ones, which is how an interface moves
+	// from a password to a digest. While the password signs, the digest keys in their accept
+	// window are accepted too. While a digest signs, a password is accepted only inside an
+	// accept-lifetime with an end. That departs from RFC 2328 Section 8.2
+	// (resolvedKey.answers).
+	if !slices.ContainsFunc(keys, func(k resolvedKey) bool { return k.answers(h.AuType, digest) }) {
 		return "autype-mismatch", false
+	}
+	if digest && h.AuType == packet.AuTypeSimple {
+		extended = -1
 	}
 	// senderKeyID is the key the packet itself names. AuType 1 names none, so a
 	// simple-password chain answers for the chain as a whole and never per key.
@@ -606,6 +740,9 @@ func (s *authStore) verify(iface string, rid types.RouterID, src [4]byte, wire [
 	senderKeyRetired := false
 	inWindow := 0
 	for i, k := range keys {
+		if !k.answers(h.AuType, digest) {
+			continue
+		}
 		// RFC 7474 Section 4: "For packet reception, the key validity interval as
 		// defined by AcceptLifetimeStart and AcceptLifetimeEnd must include the current
 		// time." A key outside its window is skipped before the digest is computed, so
@@ -641,7 +778,7 @@ func (s *authStore) verify(iface string, rid types.RouterID, src [4]byte, wire [
 	if senderKeyRetired || inWindow == 0 {
 		return "accept-lifetime", false
 	}
-	if keys[0].auType == packet.AuTypeSimple {
+	if h.AuType == packet.AuTypeSimple {
 		return "password-mismatch", false
 	}
 	return "digest-mismatch", false

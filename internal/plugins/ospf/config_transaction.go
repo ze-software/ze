@@ -32,7 +32,8 @@ func installSegmentRouting(running, next *ospfTransactionConfig) {
 // parseOSPFTransactionSections changes no state. A delivered empty OSPF section
 // means removal and therefore remains present; no delivered OSPF root means the
 // transaction has nothing to install. ConfigReads supplies the matching policy,
-// BFD and interface roots whenever a change in any of them reaches OSPF.
+// BFD and interface roots whenever a change in any of them reaches OSPF. A start
+// and a reload both parse here, so they refuse the same configurations.
 func parseOSPFTransactionSections(sections []sdk.ConfigSection) (ospfTransactionConfig, bool, error) {
 	present := false
 	for _, section := range sections {
