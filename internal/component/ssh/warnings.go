@@ -1,4 +1,4 @@
-// Design: (none -- predates documentation)
+// Design: docs/features/cli-commands.md -- login warnings shown when an SSH session starts
 // Overview: ssh.go -- SSH server lifecycle
 
 package ssh
