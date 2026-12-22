@@ -229,7 +229,7 @@ func TestCommitAnnounceRefusesWhatItCannotHold(t *testing.T) {
 		"no such peer":   announceWords("held", "10.0.0.77", "10.1.0.0/24"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			commitRefused(t, ctx, words...)
+			require.NotNil(t, commitRefused(t, ctx, words...))
 			assert.Equal(t, 0, commitDone(t, ctx, "show", "held")["queued"])
 		})
 	}

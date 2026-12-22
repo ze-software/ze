@@ -199,7 +199,9 @@ func (r *reportingReactor) peerResults(routes int) []bgptypes.PeerCommitResult {
 }
 
 func (r *reportingReactor) WithdrawNLRIBatch(_ context.Context, _ *selector.Selector, batch bgptypes.NLRIBatch, _ plugin.Sender) error {
-	for _, result := range r.peerResults(len(batch.NLRIs)) {
+	results := r.peerResults(len(batch.NLRIs))
+	for i := range results {
+		result := &results[i]
 		row := batch.Report.Offer(result.Address, result.Name, result.State, len(batch.NLRIs))
 		if slices.Contains(result.Reasons, bgptypes.CommitReasonNotEstablished) {
 			row.LoseWithdrawals(batch.NLRIs, bgptypes.CommitReasonNotEstablished)
@@ -213,7 +215,9 @@ func (r *reportingReactor) WithdrawNLRIBatch(_ context.Context, _ *selector.Sele
 
 func (r *reportingReactor) AnnounceEORReport(_ *selector.Selector, afi uint16, safi uint8, _ plugin.Sender, report *bgptypes.PeerReport) error {
 	fam := family.Family{AFI: family.AFI(afi), SAFI: family.SAFI(safi)}
-	for _, result := range r.peerResults(0) {
+	results := r.peerResults(0)
+	for i := range results {
+		result := &results[i]
 		row := report.Offer(result.Address, result.Name, result.State, 0)
 		if slices.Contains(result.Reasons, bgptypes.CommitReasonEORRefused) {
 			row.LoseEOR(fam, bgptypes.CommitReasonEORRefused)

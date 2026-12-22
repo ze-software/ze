@@ -48,6 +48,7 @@
 package update
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -1023,7 +1024,7 @@ func parseUpdateText(args []string, allowASSet bool) (*bgptypes.UpdateTextResult
 				// a named commit keeps the groups, so equal blocks are kept once.
 				if len(groups) > 0 && wire != nil {
 					previous := groups[len(groups)-1].Wire
-					if previous != nil && string(previous.Packed()) == string(wire.Packed()) {
+					if previous != nil && bytes.Equal(previous.Packed(), wire.Packed()) {
 						wire = previous
 					}
 				}

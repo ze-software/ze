@@ -90,8 +90,8 @@ func handleNamedCommitAnnounce(ctx *pluginserver.CommandContext, name, peer, tex
 		Data: plugin.Map{
 			jsonKeyCommit:  name,
 			jsonKeyPeer:    peer,
-			"queued":       tx.Count(),
-			"withdrawals":  tx.WithdrawalCount(),
+			jsonKeyQueued:  tx.Count(),
+			jsonKeyWithdr:  tx.WithdrawalCount(),
 			jsonKeyMessage: "held until the commit ends, nothing sent",
 		},
 	}, nil

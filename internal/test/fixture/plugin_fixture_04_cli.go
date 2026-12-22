@@ -775,8 +775,8 @@ func commitEndPeerRows04(ctx context.Context, p *sdk.Plugin) error {
 		return fmt.Errorf("commit end answered %d peer rows, want 2: %v", len(rows), ended)
 	}
 	for i, want := range []struct{ address, name string }{
-		{peerAddress04, "peer1"},
-		{commitReportDownPeer04, "peer2"},
+		{peerAddress04, peerNameOne},
+		{commitReportDownPeer04, commitReportDownPeerName04},
 	} {
 		row := rows[i]
 		if row["address"] != want.address {
@@ -882,4 +882,7 @@ func waitPeerRoutes04(ctx context.Context, p *sdk.Plugin, want float64) error {
 // commitReportDownPeer04 is the second configured peer of
 // test/plugin/commit-end-per-peer-report.ci. Nothing listens on it, so it is
 // matched by the selector and never establishes.
-const commitReportDownPeer04 = "127.0.0.2"
+const (
+	commitReportDownPeer04     = "127.0.0.2"
+	commitReportDownPeerName04 = "peer2"
+)

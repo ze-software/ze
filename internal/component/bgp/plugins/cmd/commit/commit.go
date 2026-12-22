@@ -29,6 +29,8 @@ const (
 	jsonKeyMessage = "message"
 	jsonKeyPeer    = "peer"
 	jsonKeyAction  = "action"
+	jsonKeyQueued  = "queued"
+	jsonKeyWithdr  = "withdrawals"
 
 	// What the commit HELD. Named apart from the delivered counts because a
 	// count of offered work read as delivered work is the defect this answer
@@ -448,7 +450,7 @@ func handleNamedCommitEnd(ctx *pluginserver.CommandContext, name string, sendEOR
 			Data: plugin.Map{
 				jsonKeyCommit:  name,
 				"action":       action,
-				"queued":       0,
+				jsonKeyQueued:  0,
 				jsonKeyMessage: "commit empty, nothing sent",
 			},
 		}, nil
@@ -592,8 +594,8 @@ func handleNamedCommitShow(ctx *pluginserver.CommandContext, name string) (*plug
 		Data: plugin.Map{
 			jsonKeyCommit: name,
 			jsonKeyPeer:   tx.PeerSelector(),
-			"queued":      tx.Count(),
-			"withdrawals": tx.WithdrawalCount(),
+			jsonKeyQueued: tx.Count(),
+			jsonKeyWithdr: tx.WithdrawalCount(),
 			"families":    familyStrs,
 
 			jsonKeyAnnouncements:    announcementRows(announcements),
@@ -672,7 +674,7 @@ func handleNamedCommitWithdraw(ctx *pluginserver.CommandContext, name, route str
 		Data: plugin.Map{
 			jsonKeyCommit: name,
 			"prefix":      prefix.String(),
-			"withdrawals": tx.WithdrawalCount(),
+			jsonKeyWithdr: tx.WithdrawalCount(),
 		},
 	}, nil
 }

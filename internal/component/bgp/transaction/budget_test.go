@@ -14,10 +14,10 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 )
 
-// openCommit starts a commit of cm and answers it.
-func openCommit(t *testing.T, cm *CommitManager, name, peerSelector string) *Transaction {
+// openCommit starts a commit of cm for every peer and answers it.
+func openCommit(t *testing.T, cm *CommitManager, name string) *Transaction {
 	t.Helper()
-	if err := cm.Start(name, peerSelector); err != nil {
+	if err := cm.Start(name, allPeers); err != nil {
 		t.Fatalf("Start %s: %v", name, err)
 	}
 	tx, err := cm.Get(name)
@@ -67,9 +67,9 @@ func TestCommitManager_BoundsTheOpenCommitsTogether(t *testing.T) {
 		for how, release := range releases {
 			t.Run(what+" "+how, func(t *testing.T) {
 				cm := NewCommitManager()
-				other := openCommit(t, cm, "other", allPeers)
+				other := openCommit(t, cm, "other")
 				for round := range 2 {
-					full := openCommit(t, cm, "full-"+strconv.Itoa(round), allPeers)
+					full := openCommit(t, cm, "full-"+strconv.Itoa(round))
 					mustAnnounce(t, full, fill)
 					if err := other.QueueAnnounce(testRoute("198.51.100.0/24")); !errors.Is(err, ErrCommitFull) {
 						t.Fatalf("round %d: announce past the shared bound: %v, want ErrCommitFull", round, err)
@@ -85,7 +85,7 @@ func TestCommitManager_BoundsTheOpenCommitsTogether(t *testing.T) {
 					if cm.budget.held != (holding{}) {
 						t.Fatalf("round %d: no commit is open and the budget holds %+v", round, cm.budget.held)
 					}
-					other = openCommit(t, cm, "other", allPeers)
+					other = openCommit(t, cm, "other")
 				}
 			})
 		}
@@ -100,7 +100,7 @@ func TestCommitManager_BoundsTheOpenCommitsTogether(t *testing.T) {
 // PREVENTS: a bound reached by routes no commit holds any more.
 func TestCommitManager_BudgetFollowsTheOperations(t *testing.T) {
 	cm := NewCommitManager()
-	tx := openCommit(t, cm, "batch1", allPeers)
+	tx := openCommit(t, cm, "batch1")
 	hop := netip.MustParseAddr("192.0.2.1")
 	n := testNLRI("10.0.0.0/24")
 	for step, queue := range []func(){
@@ -141,7 +141,7 @@ func TestCommitManager_AReplacementThatFitsIsTaken(t *testing.T) {
 
 	t.Run("text", func(t *testing.T) {
 		cm := NewCommitManager()
-		tx := openCommit(t, cm, "batch1", allPeers)
+		tx := openCommit(t, cm, "batch1")
 		mustAnnounce(t, tx, full(n))
 		mustAnnounce(t, tx, full(n))
 		mustAnnounce(t, tx, full(n, other))
@@ -162,7 +162,7 @@ func TestCommitManager_AReplacementThatFitsIsTaken(t *testing.T) {
 
 	t.Run("routes", func(t *testing.T) {
 		cm := NewCommitManager()
-		tx := openCommit(t, cm, "batch1", allPeers)
+		tx := openCommit(t, cm, "batch1")
 		routes := make([]nlri.NLRI, 0, heldRoutesMax)
 		for i := range heldRoutesMax {
 			addr := netip.AddrFrom4([4]byte{10, 0, byte(i >> 8), byte(i)})
@@ -279,10 +279,10 @@ func TestCommitManager_ChargesAndReleasesTheWholeLine(t *testing.T) {
 		for how, release := range releases {
 			t.Run(tt.name+" "+how, func(t *testing.T) {
 				cm := NewCommitManager()
-				mustAnnounce(t, openCommit(t, cm, "other", allPeers), testRoute("198.51.100.0/24"))
+				mustAnnounce(t, openCommit(t, cm, "other"), testRoute("198.51.100.0/24"))
 				before := cm.budget.held
 
-				tx := openCommit(t, cm, "batch1", allPeers)
+				tx := openCommit(t, cm, "batch1")
 				mustAnnounce(t, tx, tt.line)
 				if got := heldSince(cm, before); got != tt.want {
 					t.Fatalf("the line is charged %+v, want %+v", got, tt.want)
@@ -323,7 +323,7 @@ func TestCommitManager_ATrimmedLineStaysCharged(t *testing.T) {
 	plain := len(line.Selector) + len(line.Text)
 
 	cm := NewCommitManager()
-	tx := openCommit(t, cm, "batch1", allPeers)
+	tx := openCommit(t, cm, "batch1")
 	for _, step := range []struct {
 		name  string
 		queue func()
@@ -368,7 +368,7 @@ func TestCommitManager_TheBoundCountsTheWholeLine(t *testing.T) {
 	for name, line := range lines {
 		t.Run(name, func(t *testing.T) {
 			cm := NewCommitManager()
-			tx := openCommit(t, cm, "batch1", allPeers)
+			tx := openCommit(t, cm, "batch1")
 			if err := tx.QueueAnnounce(line(1)); !errors.Is(err, ErrCommitFull) {
 				t.Fatalf("a line one past the bound: %v, want ErrCommitFull", err)
 			}
@@ -386,7 +386,7 @@ func TestCommitManager_TheBoundCountsTheWholeLine(t *testing.T) {
 func TestCommitManager_BoundsTheOpenCommits(t *testing.T) {
 	cm := NewCommitManager()
 	for i := range openCommitsMax {
-		openCommit(t, cm, strconv.Itoa(i), allPeers)
+		openCommit(t, cm, strconv.Itoa(i))
 	}
 	if err := cm.Start("late", allPeers); !errors.Is(err, ErrTooManyCommits) {
 		t.Fatalf("Start past the bound: %v, want ErrTooManyCommits", err)
@@ -394,7 +394,7 @@ func TestCommitManager_BoundsTheOpenCommits(t *testing.T) {
 	if _, err := cm.Rollback("0"); err != nil {
 		t.Fatalf("Rollback: %v", err)
 	}
-	openCommit(t, cm, "late", allPeers)
+	openCommit(t, cm, "late")
 }
 
 // TestTransaction_PlainWithdrawalOfAHeldPathIsRefused withdraws a prefix that is
