@@ -11,7 +11,7 @@
 | Depends | `spec-doctor-coverage-1-audit-and-gate`: the `runtime` doctor phase, `Diagnostic.Fix` and the doctor-coverage gate (landed in commits ce58dddf53 and fc96556110), and its `doctor-recent-events` check (`internal/component/doctor/checks_recent_events.go`). What this spec once took from the plugin-infra child 12 has landed, and that spec is closed (removed in `2aad3e85eb`), so no AC here waits on it: the raise route a forked plugin uses, `sdk.Plugin.RaiseIssue` and `ClearIssue` (`pkg/plugin/sdk/report.go`) over `rpc.MethodReportIssue` (`rpc report-issue` in `internal/core/ipc/yang/ze-plugin-engine.yang`, the `engineOps` entry `opReportIssue`; commit `d19b10fa01`); the event-code registration `diagnostic.RegisterEventCode`, which `report-issue` and `doctor-recent-events` read; the codes `doctor-internal-defect`, `doctor-plugin-setup-failed`, `doctor-plugin-stopped` and `doctor-plugin-external-unsupported`; the `RunsInProcessOnly` registration field with its `plugin-external-in-process` check; and `registry.RecordSetup` with its `plugin-setup` check. `plan/post-release/features/spec-doctor-coverage-11-hub-engine.md`: the `config-plugin-verify` declaration of its `hub-runtime` check (its AC-34, for AC-76 here) and the route field on `DoctorCheckContext` (its AC-1 and A-2, for the local halves of AC-4 and AC-25). `plan/post-release/features/spec-doctor-coverage-15-system.md` AC-19 adds `doctor-bgp-irr-stale-data` to the existing `filter_irr` runtime check `bgp-filter-irr-stored-copies`, the check AC-42 and AC-43 here extend too. The former BMP warning prerequisite is fulfilled by `fa74dc4c00` (A-5). |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-02 |
+| Updated | 2026-12-22 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -39,7 +39,7 @@ Every runtime check here reads the plugin's own state inside the plugin's own pr
 ### Architecture Docs
 - [ ] `ai/doors/system.md` - the process boundary, registration, user-facing errors
   → Constraint: a plain Go call into a plugin's package works internal and silently reads an empty copy when the plugin runs forked; a check reaches plugin state through the protocol
-  → Constraint: "A backend that cannot apply a config exactly refuses it at verify. It never approximates" (AC-34, AC-57, AC-66 refuse at verify as well as report)
+  → Constraint: "A backend that cannot apply a config exactly refuses it at verify. It never approximates" (AC-57, AC-66 refuse at verify as well as report; AC-34 is refused earlier, by the schema)
 - [ ] `ai/doors/bgp-plugins.md` - the BGP plugins
   → Constraint: "Every one can run in another process", so a runtime doctor check is declared in the `sdk.Registration` the running plugin sends at Stage 1 and answered by `OnDoctorCheck`
   → Constraint: the door's "A plugin declares twice, and both must agree" holds for commands and pipe aliases (`./le plugin declarations check` compares only those), and NOT for doctor checks: each doctor check has exactly one declaration route since commit 149497ce12. A config-phase check is a `registry.DoctorCheckDef` (or a `diagnostic.RegisterDoctorCheck`, as `bgp-bmp-collectors` and `bgp-rpki-cache-servers` are); a live-state check is a Stage 1 `rpc.DoctorCheckDecl`. `validateDoctorCheckDef` refuses a `registry.DoctorCheckDef` in the `runtime` phase, and `refuseDoctorCheckDeclaredTwice` refuses a Stage 1 check whose name the plugin's registry row also holds
@@ -225,7 +225,7 @@ The A6 and A7 slice rows (`tmp/session/2026-11-09-223019/scratch/audit/A6-bgp-pl
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | A runtime check declared in `sdk.Registration.DoctorChecks` with phase `runtime` and answered by `OnDoctorCheck` runs on `show doctor` for an internal and a forked plugin alike | `collectDoctorChecksFrom` comment: "It calls every check a running plugin declared, whatever its phase"; `ddos-detect` declares one; since 149497ce12 it is the only route for a plugin runtime check | the runtime ACs need another route | `TestBGPPluginRuntimeChecksAnswerBothTransports` and `./le mock plugin-external bgp-rib` in P1 | unvalidated |
 | A-2 | Plugins of this area raise on the daemon's bus through `RaiseIssue` today (`rib`, `rr`, `rs`, `gr`, `adj_rib_in`, `filter_irr`, directly or through their `issuequeue`), and four sites still call `report.RaiseError` in their own process under the generic `doctor-recent-events` code: `bmp/bmp_locrib.go` (commit eb3efdecee), `gr/gr_consecutive.go`, `gr/validation_cleanup.go`, `rib/rib_mrt.go`; the A6 slice ("none of these packages raises on the report bus") predates both | grep of `RaiseIssue(`, `issues.Raise` and `report.Raise` under `internal/component/bgp/plugins/` on 2026-11-30 (`nlri/mup/rfc7606.go` raises too, from the MUP codec) | another process-local raise exists that its phase must move | the same grep in P1 | unvalidated |
-| A-3 | The verify paths do not already refuse the invalid forms of AC-34 (IRR `as-set`), AC-57 (watchdog), AC-66 (role) | the slices found the forms logged at apply | the refusal half of that AC is already met; its test asserts the existing refusal | a commit test per form in P6, P8, P9 | unvalidated |
+| A-3 | The verify paths do not already refuse the invalid forms of AC-34 (IRR `as-set`), AC-57 (watchdog), AC-66 (role) | the slices found the forms logged at apply | the refusal half of that AC is already met; its test asserts the existing refusal | a commit test per form in P6, P8, P9 | AC-34: wrong since `5916dd6dc3`, which gave the leaf the YANG type `irr-as-set`, so the schema refuses the form before any verify runs (read in the code 2026-12-22). AC-57, AC-66: unvalidated |
 | A-4 | Each fix command named in an AC exists in the YANG schema or the command registry with the words used | the slices name config paths; this spec does not invent commands | a fix line names a command that fails | each check's unit test asserts the fix text, and the implementer resolves each path against the YANG before writing it | unvalidated |
 | A-5 | BMP is monitor-only. The schema refuses `route-action redistribute`, and the obsolete warning and `RouteAction` field are removed | `fa74dc4c00`, `internal/component/bgp/plugins/bmp/yang/ze-bmp-conf.yang` (`route-action`), `receiver.go` (`applyReceiverConfig`), and `docs/guide/bmp.md` (Receiver Configuration). Owner Q-1 chose monitoring only in `spec-bmp-route-action-redistribute-acts-as-monitor` | An obsolete warning would remain in the inventory without a runtime behavior to report | AC-79 needs no code for that removed warning. AC-85 still owes the coverage report for surviving sites | confirmed 2026-11-13 |
 
@@ -243,7 +243,7 @@ The A6 and A7 slice rows (`tmp/session/2026-11-09-223019/scratch/audit/A6-bgp-pl
 
 | Question | Answer |
 |----------|--------|
-| What breaks if this is wrong? | a doctor row missing or false; a verify refusal on a config that used to be accepted (AC-34, AC-57, AC-66). No route handling changes |
+| What breaks if this is wrong? | a doctor row missing or false; a refusal of a config that used to be accepted (AC-34 by the schema, AC-57 and AC-66 at verify). No route handling changes |
 | How is it reverted? | single commit revert per phase |
 | Who else touches this path? | nothing of the closed plugin-infra child 12 is pending (its raise route, codes, event-code registration, in-process field and setup record landed), the bgp-engine child `spec-doctor-coverage-6-bgp-engine` (OPEN refusals; its AC-25 owns the one check and code `doctor-bgp-route-server-not-attached` for the route-server fast-path grant fault, inventory A5 C27, which covers the route-server half of the A6 grants row, AC-16 here), `spec-doctor-coverage-11-hub-engine` (route field), `spec-doctor-coverage-15-system` (filter_irr stale row, added to the same `bgp-filter-irr-stored-copies` check) |
 
@@ -255,7 +255,7 @@ The A6 and A7 slice rows (`tmp/session/2026-11-09-223019/scratch/audit/A6-bgp-pl
 | `show doctor` with bgp-rib internal | → | bgp-rib `OnDoctorCheck` runtime check | `test/plugin/doctor-bgp-rib-runtime.ci` |
 | `show doctor` with bgp-rs forked | → | bgp-rs `OnDoctorCheck` over the callback | `test/plugin/doctor-bgp-rs-runtime-external.ci` |
 | `show doctor` with a BMP receiver on a busy port | → | bmp runtime check, AC-25 | `test/plugin/doctor-bmp-receiver-not-listening.ci` |
-| `ze doctor config <file>` with an invalid IRR `as-set` and an invalid role | → | filter_irr and role local checks | `test/ui/doctor-bgp-plugins-config.ci` |
+| `ze doctor config <file>` on two files: one with a malformed IRR `as-set`; one with an IRR-filtered peer without Route Refresh and a role on a peer with no remote address | → | the schema refusal (`doctor-config-parse`) for the first; the filter_irr and role local checks (`doctor-bgp-irr-no-refresh`, AC-36, and `doctor-bgp-role-config-unapplied`, AC-60) for the second | `test/ui/doctor-bgp-plugins-config.ci` |
 | `show doctor` with an RPKI cache refusing RTR | → | rpki runtime check, AC-64 | `test/plugin/doctor-rpki-cache-down.ci` |
 | `show doctor` with a failing healthcheck probe | → | healthcheck runtime check, AC-51 | `test/plugin/doctor-bgp-healthcheck-down.ci` |
 | each plugin's declarations | → | every doctor check declared on one route only: a config check in `registry.Registration.DoctorChecks` (or `diagnostic.RegisterDoctorCheck`), a live-state check in the Stage 1 `sdk.Registration.DoctorChecks`, so Stage 1 (`validateDoctorCheckDecls`, `refuseDoctorCheckDeclaredTwice`) accepts the plugin | `TestBGPPluginRuntimeChecksAnswerBothTransports` (the plugin starts on both transports and answers its checks) |
@@ -321,7 +321,7 @@ Each row names what doctor reports (finding, severity, code, fix), the state it 
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-34 | B8: a peer's `session irr as-set` fails `irr.ValidateASSetName` (`filter_irr/config.go`) | the commit is refused naming the value and the valid form (exact-or-reject); `doctor-bgp-irr-as-set-invalid`, error, from `ze doctor config <file>`; local | none |
+| AC-34 | B8: a peer's `session irr as-set` is not a valid AS-SET name (YANG type `irr-as-set`, `ze-types.yang`, the characters `irr.ValidateASSetName` accepts) | the schema refuses the value while the config is read, naming the value and the valid form (exact-or-reject); `ze doctor config <file>` reports it as `doctor-config-parse`, error, with the fix. The plugin's own verify refusal (`validateIRRASSetConfig`) and its `doctor-bgp-irr-as-set-invalid` finding stay behind the schema as a second check: no config file reaches them with a malformed name, so their unit tests hand them the config directly | none |
 | AC-35 | B2: a timed announcement expired and its withdraw was refused (`cmd/announce/registry.go`) | recent event `doctor-bgp-timed-withdraw-refused` (canonical), error event: the route stays on the peer untracked; fix names the withdraw command for that route | none |
 | AC-36 | B9: an IRR-enrolled peer missing the refresh grant or Route Refresh (`peersMissingRefreshGrant`, `peersMissingRouteRefresh`) | `doctor-bgp-irr-no-refresh`, warning, naming each peer and which is missing; fix the peer's or group's `bus { receive ... }` block so it lets `bgp:refresh` from `/bus/endpoint/bgp-filter-irr` through (`grantsRefresh`), or the route-refresh capability leaf; local | none |
 | AC-37 | B3: a named commit transaction open with queued routes (`transaction.CommitManager`; `cmd/commit/commit.go`) | `doctor-bgp-commit-open`, warning, naming the commit, its age and queued count; runtime through the command plugin; fix names the end-commit command | a commit open for less than one minute is not reported |
@@ -421,7 +421,7 @@ AC-79 moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-sta
 | # | User does | Path through system | Test proving it works |
 |---|-----------|--------------------|-----------------------|
 | 1 | runs `show doctor` while a BMP receiver port is taken | `HandleDoctor` → callback → bmp `OnDoctorCheck` → listener record | `test/plugin/doctor-bmp-receiver-not-listening.ci` |
-| 2 | runs `ze doctor config <file>` before loading a config with a bad IRR `as-set` | local route → `runPluginRegistryChecks` → filter_irr check | `test/ui/doctor-bgp-plugins-config.ci` |
+| 2 | runs `ze doctor config <file>` before loading a config with a bad IRR `as-set` | local route → `config.ParseTreeForValidation` → the schema refuses the value → `doctor-config-parse`; no plugin check runs | `test/ui/doctor-bgp-plugins-config.ci` |
 | 3 | runs `show doctor` after a forked bgp-rs failed a peer-up replay | bgp-rs raise → engine op → bus → `doctor-recent-events`; bgp-rs runtime check | `test/plugin/doctor-bgp-rs-runtime-external.ci` |
 | 4 | runs `show doctor` with the RPKI cache down | rpki `OnDoctorCheck` → session group | `test/plugin/doctor-rpki-cache-down.ci` |
 
@@ -461,7 +461,7 @@ AC-79 moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-sta
 | `doctor-bgp-rib-runtime` | `test/plugin/doctor-bgp-rib-runtime.ci` | an unstorable family is reported | |
 | `doctor-bgp-rs-runtime-external` | `test/plugin/doctor-bgp-rs-runtime-external.ci` | forked bgp-rs answers its runtime check | |
 | `doctor-bmp-receiver-not-listening` | `test/plugin/doctor-bmp-receiver-not-listening.ci` | taken receiver port reported with fix | |
-| `doctor-bgp-plugins-config` | `test/ui/doctor-bgp-plugins-config.ci` | local checks over a config file | |
+| `doctor-bgp-plugins-config` | `test/ui/doctor-bgp-plugins-config.ci` | the schema refusal of a malformed `as-set`, and local checks over a config file that parses | |
 | `doctor-rpki-cache-down` | `test/plugin/doctor-rpki-cache-down.ci` | RTR cache refusing reported | |
 | `doctor-bgp-healthcheck-down` | `test/plugin/doctor-bgp-healthcheck-down.ci` | failing probe reported | |
 
@@ -491,7 +491,7 @@ AC-79 moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-sta
 |-------------------|----------|---------------|
 | YANG schema (new RPCs/config) | No | no YANG change: the `statistics-timeout` description was fixed by `0359f97915`, and the `ze-plugin-engine.yang` raise RPC `report-issue` exists |
 | YANG validation constraints | N-A | no new leaf |
-| YANG custom validators | N-A | the verify refusals (AC-34, AC-57, AC-66) live in each plugin's config verify |
+| YANG custom validators | N-A | the verify refusals (AC-57, AC-66) live in each plugin's config verify; AC-34 is refused by the YANG type `irr-as-set`, which exists (`5916dd6dc3`) |
 | CLI commands/flags | N-A | no new command; fixes name existing ones |
 | CLI grammar (keyword before value) | N-A | no new command |
 | Editor autocomplete | N-A | no new leaf |
@@ -527,7 +527,7 @@ AC-79 moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-sta
 
 ### What changes
 
-`show doctor` on every daemon surface, and `ze doctor config <file>` for the config-tree checks, report each problem class of the BGP plugins (RIB, Adj-RIB-In, route server and reflector, BMP, the command plugins, the IRR, modify and community filters, GR, healthcheck, watchdog, role, RPKI) with its cause and the command that fixes it, under a registered doctor code. A check over the config tree registers in the plugin's `registry.Registration` at `post-config`; a check over live plugin state is declared at Stage 1 and answered by the plugin's `OnDoctorCheck`, so it reads the right state whether the plugin runs internal or forked; a transient failure raises a coded event that `doctor-recent-events` shows. Three invalid config forms (IRR `as-set`, watchdog, role values) are refused at commit as well as reported. Every Warn and Error line in `internal/component/bgp/plugins/` names its doctor code.
+`show doctor` on every daemon surface, and `ze doctor config <file>` for the config-tree checks, report each problem class of the BGP plugins (RIB, Adj-RIB-In, route server and reflector, BMP, the command plugins, the IRR, modify and community filters, GR, healthcheck, watchdog, role, RPKI) with its cause and the command that fixes it, under a registered doctor code. A check over the config tree registers in the plugin's `registry.Registration` at `post-config`; a check over live plugin state is declared at Stage 1 and answered by the plugin's `OnDoctorCheck`, so it reads the right state whether the plugin runs internal or forked; a transient failure raises a coded event that `doctor-recent-events` shows. Three invalid config forms (IRR `as-set`, watchdog, role values) are refused at commit as well as reported; the schema refuses the `as-set` one, so it is reported as `doctor-config-parse`. Every Warn and Error line in `internal/component/bgp/plugins/` names its doctor code.
 
 ### Before and after
 
@@ -637,7 +637,7 @@ Each of P2 to P9 follows the same order: write the check's unit test against a f
 |----------|------------------------|-----------|
 | Runtime checks are answered by the owning plugin through `ze-plugin-callback:doctor-check` | a daemon-side `diagnostic.RegisterDoctorCheck` runtime check reading the plugin's package | the daemon-side check reads an empty copy when the plugin runs forked (`ai/doors/system.md`) |
 | A forked plugin's transient event reaches the daemon bus through the existing SDK raise RPC `report-issue` (`sdk.Plugin.RaiseIssue`) | each plugin keeps its own recent-failure list and answers it from its runtime check | an internal plugin's raise already lands on the daemon bus, so a per-plugin list would show it twice; one bus keeps `doctor-recent-events` the only reader (parent O-2) |
-| Invalid config forms (AC-34, AC-57, AC-66) are refused at verify and also reported from a config file | a doctor warning only | exact-or-reject (`ai/doors/system.md`); the doctor half lets `ze doctor config <file>` name them before a boot load |
+| Invalid config forms are refused and also reported from a config file: AC-57 and AC-66 at verify, AC-34 by the schema, reported as `doctor-config-parse` | a doctor warning only | exact-or-reject (`ai/doors/system.md`); the doctor half lets `ze doctor config <file>` name them before a boot load |
 | Benign notes, log-only RPKI output and withdraw-withheld drop to Info | register `doctor-bgp-rib-note`, `doctor-rpki-log-only-retained`, `doctor-bgp-withdraw-withheld` | a Warn that reports no problem puts a healthy box in doctor; Info is the level of output the operator asked for |
 | The A6 session-ready rows and the A7 `watchdog` session-ready line share `doctor-bgp-session-ready-failed` | one code per plugin | one class: the report is timing only |
 | New codes are named here | a central naming pass | the inventory: "A gap row with no name gets its code from its area child"; the names CODES.md already holds are used as written |
