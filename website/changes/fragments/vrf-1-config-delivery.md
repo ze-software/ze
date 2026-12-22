@@ -14,7 +14,7 @@ An unknown config keyword that was close to no valid one was refused with its na
 
 ## After
 
-`show network instance` lists the network instances with their kernel routing table. It answers one row on every router: `default`, table 254, `active`. `| limit name <name>` and `| limit table <id>` narrow it, and a value that no instance has is refused with the values that exist.
+`show network instance` lists the network instances with their kernel routing table. It answers one row on every router: `default`, table 254 (the main routing table of Linux), `active`. `| limit name <name>` and `| limit table <id>` narrow it, and a value that no instance has is refused with the values that exist.
 
 Ze now reads the `network { instance <name> { table <id>; interface [ ... ]; } }` block, but **a named instance is still refused**: this version runs only the default one. A wrong instance is refused for its mistake first: a reserved name (`default`, `all`, `lo`), a name an interface already has, a table outside 1000 to 1999, or a table or an interface that two instances use. A correct one is refused because Ze cannot run it yet. `ze config validate` gives the problem, the reason and the fix of each refusal. `show config validation <file> | json` also gives its code: `config-network-instance`, or the code of the value check for a table out of range.
 
