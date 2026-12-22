@@ -382,6 +382,7 @@ func (c *checker) checkComparisonMD(familyNames []string) []Issue {
 func (c *checker) checkComparisonData(familyNames []string) []Issue {
 	const file = "website/data/comparisons/bgp.json"
 	lines, err := c.readLines(filepath.Join(c.root, file))
+	// refuse-by-default: guards run -- readLines reports an unreadable file itself, and an absent file makes no claim to check.
 	if err != nil {
 		return nil
 	}
@@ -411,26 +412,32 @@ func (c *checker) checkComparisonData(familyNames []string) []Issue {
 	return issues
 }
 
+// familyClaimIssues checks one row's Yes or No against the registry. Any other
+// status is a qualified answer the registry cannot settle.
 func familyClaimIssues(file string, line int, feature, status string, names []string) []Issue {
+	claim := strings.ToLower(strings.TrimSpace(status))
+	if claim != "yes" && claim != "no" {
+		return nil
+	}
 	label := strings.ToLower(strings.TrimSpace(feature))
 	label = strings.TrimSuffix(label, " route exchange")
 	label = strings.TrimSuffix(label, " nlri")
+	var tb textbuf.Buffer
 	fam, mapped := comparisonLabels[label]
 	if !mapped {
-		return nil
+		return []Issue{{
+			File: file, Line: line,
+			Message: tb.Str("cannot check the claim about ").Quoted(feature).Str(": no address family is known by that label").String(),
+			Detail:  "Add the label and its AFI and SAFI to comparisonLabels in internal/le/doc/yangcontract/drift.go",
+		}}
 	}
 	regFamily := fam.String()
 	inRegistry := slices.Contains(names, regFamily)
-	var tb textbuf.Buffer
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "yes":
-		if !inRegistry {
-			return []Issue{{File: file, Line: line, Message: tb.Str("claims Ze has ").Quoted(feature).Str(" but ").Quoted(regFamily).Str(" not in registry").String()}}
-		}
-	case "no":
-		if inRegistry {
-			return []Issue{{File: file, Line: line, Message: tb.Str("claims Ze lacks ").Quoted(feature).Str(" but ").Quoted(regFamily).Str(" IS in registry").String(), Detail: "Change to Yes or Decode as appropriate"}}
-		}
+	if claim == "yes" && !inRegistry {
+		return []Issue{{File: file, Line: line, Message: tb.Str("claims Ze has ").Quoted(feature).Str(" but ").Quoted(regFamily).Str(" not in registry").String()}}
+	}
+	if claim == "no" && inRegistry {
+		return []Issue{{File: file, Line: line, Message: tb.Str("claims Ze lacks ").Quoted(feature).Str(" but ").Quoted(regFamily).Str(" IS in registry").String(), Detail: "Change to Yes or Decode as appropriate"}}
 	}
 	return nil
 }

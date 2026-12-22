@@ -381,6 +381,24 @@ func TestDriftReadsComparisonData(t *testing.T) {
 	}
 }
 
+// VALIDATES: a Yes or No about a family the check cannot name is reported,
+// while a qualified answer under the same label is left alone.
+// PREVENTS: a new or renamed row passing the gate because nothing compared it.
+func TestDriftReportsAFamilyClaimItCannotCheck(t *testing.T) {
+	const finding = `cannot check the claim about "Unknown Family"`
+	for status, want := range map[string]bool{"Yes": true, "No": true, "Detail": false} {
+		t.Run(status, func(t *testing.T) {
+			root := t.TempDir()
+			writeDoc(t, root, "website/data/comparisons/bgp.json",
+				`{"tables":[{"id":"address-families","rows":[{"feature":"Unknown Family",
+        "cells":{"ze":{"status":"`+status+`"}}}]}]}`)
+			if report := Drift(t.Context(), root); reports(report, finding) != want {
+				t.Fatalf("finding reported = %t, want %t: %v", !want, want, messages(report))
+			}
+		})
+	}
+}
+
 // VALIDATES: two runs over one tree answer the same report.
 // PREVENTS: the package-level finding list the script kept, which made a second
 // run in one process report the first run's findings as well.
