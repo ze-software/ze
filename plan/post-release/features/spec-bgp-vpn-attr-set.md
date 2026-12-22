@@ -13,6 +13,7 @@
 | Priority | P3 |
 | Subsystem | bgp |
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
+| RFC gaps | RFC9494-4.7.2-1, RFC9494-4.7.2-2 |
 | Scope | protocol |
 | Depends | - |
 | Phase | - |
@@ -45,6 +46,15 @@ implementation and acceptance criteria. The July source-absence claim in the
 originating spec is historical evidence, not a current absence or conformance
 verdict. Preserve existing VPN routing behaviour outside the approved ATTR_SET
 change and keep GR Hard Reset and selection deferral in the originating spec.
+
+RFC 9494 updates RFC 6368, so the PE-CE model also owes the LLGR_STALE community
+in both directions. This spec owns these two rows of
+`standards/rfc/short/rfc9494.md`:
+
+| Requirement | RFC sentence | What Ze does today |
+|-------------|--------------|--------------------|
+| `RFC9494-4.7.2-1` (MUST) | RFC 9494 Section 4.7.2, when a PE advertises an imported VPN route to a CE that advertised the LLGR Capability: "In addition to including the path attributes derived from the ATTR_SET attribute in the advertised route as per [RFC6368], the PE router MUST also include the LLGR_STALE community if it is present in the path attributes of the imported route, even if it is not present in the ATTR_SET attribute." | `validateAttrSetAttr` checks a received ATTR_SET, and nothing builds one or reads its attributes for a CE. No VRF imports a VPN route into a CE session |
+| `RFC9494-4.7.2-2` (MUST) | RFC 9494 Section 4.7.2, when a PE that advertised the LLGR Capability exports a CE route to a VPN address family: "In addition to including in the VPN route the ATTR_SET derived from the path attributes as per [RFC6368], the PE router MUST also include the LLGR_STALE community in the VPN route if it is present in the path attributes of the route as received from the CE." | No VRF exports a CE route into a VPN address family, so no VPN route carries a CE's LLGR_STALE |
 
 This skeleton captures the inherited implementation and proof obligation.
 It makes no claim that research, implementation or verification has run.
@@ -162,7 +172,7 @@ It makes no claim that research, implementation or verification has run.
 |---|-----------|--------------------|-----------------------|
 | 1 | [for example "receives SR-Policy UPDATE from peer"] | [wire -> mpnlri -> splitter -> Parse -> RIB] | [test name] |
 
-## TDD Test Plan
+## 🧪 TDD Test Plan
 
 ### Unit Tests
 | Test | File | Validates | Status |
