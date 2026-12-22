@@ -229,7 +229,7 @@ func mustEq(t *gotesting.T) { t.Fatalf("ne") }
 func TestA(t *gotesting.T) { mustEq(t) }`, 0},
 }
 
-// crossCases pin the one-level follow into another first-party package. They
+// crossCases pin the follow into another first-party package. They
 // need real files, because that resolution reads a go.mod and a package
 // directory rather than one parsed source.
 //
@@ -250,19 +250,28 @@ func TestA(t *testing.T) { check.AssertTB(t, 2) }`, 0},
 	{"an inert testing.TB helper in another package credits nothing", `package p
 import ("testing"; "example.test/check")
 func TestA(t *testing.T) { check.BuildTB(t) }`, 1},
+	{"a helper in another package that delegates to an asserting one credits the caller", `package p
+import ("testing"; "example.test/check")
+func TestA(t *testing.T) { check.AssertVia(t, 1) }`, 0},
+	{"a helper in another package that delegates to an inert one credits nothing", `package p
+import ("testing"; "example.test/check")
+func TestA(t *testing.T) { check.BuildVia(t) }`, 1},
 	{"a package outside the module is never followed", `package p
 import ("testing"; "example.com/other/check")
 func TestA(t *testing.T) { check.AssertIt(t, 1) }`, 1},
 }
 
 // crossHelperSource is the helper package the cross-package cases call into:
-// one function that can fail and one that cannot.
+// functions that can fail and functions that cannot, each called directly and
+// through another function of the package.
 const crossHelperSource = `package check
 import "testing"
 func AssertIt(t *testing.T, got int) { if got != 1 { t.Fatalf("ne") } }
 func Build(t *testing.T) string { return t.TempDir() }
 func AssertTB(tb testing.TB, got int) { if got != 1 { tb.Fatalf("ne") } }
 func BuildTB(tb testing.TB) { tb.Helper() }
+func AssertVia(t *testing.T, got int) { AssertIt(t, got) }
+func BuildVia(t *testing.T) { BuildTB(t) }
 `
 
 // tagCase is one synthetic build constraint and whether it is an orphan.
@@ -372,7 +381,7 @@ func countInert(src string, index *pkgIndex) (int, error) {
 		return 0, err
 	}
 	if index == nil {
-		index = &pkgIndex{cache: map[string]map[string]crossHelper{}}
+		index = &pkgIndex{cache: map[string]map[string]pkgHelper{}}
 	}
 
 	parsed := map[string]*ast.File{"x_test.go": file}

@@ -295,16 +295,6 @@ func fileImports(file *ast.File) map[string]string {
 	return out
 }
 
-// crossHelper is a function in another first-party package that canFail may
-// follow. Its file's assertion aliases and imports travel with it: a helper
-// imports its own assertion library and may alias "testing", and judging its
-// body under the CALLER's imports would credit or miss the wrong names.
-type crossHelper struct {
-	decl    *ast.FuncDecl
-	aliases map[string]bool
-	imports map[string]string
-}
-
 // pkgIndex resolves a first-party import path to the functions its non-test
 // files declare. Without it, a test whose only assertion is a call into a
 // shared assert helper (`markupcheck.AssertNoMarkup(t, ...)`,
@@ -316,14 +306,14 @@ type crossHelper struct {
 type pkgIndex struct {
 	root   string
 	module string
-	cache  map[string]map[string]crossHelper
+	cache  map[string]map[string]pkgHelper
 }
 
 // newPkgIndex reads the module path from root's go.mod. A tree with no go.mod
 // yields an index that resolves nothing, which leaves the gate exactly as
 // conservative as it was before cross-package following existed.
 func newPkgIndex(root string) *pkgIndex {
-	index := &pkgIndex{root: root, cache: map[string]map[string]crossHelper{}}
+	index := &pkgIndex{root: root, cache: map[string]map[string]pkgHelper{}}
 	data, err := os.ReadFile(filepath.Join(root, "go.mod")) //nolint:gosec // fixed in-repo path
 	if err != nil {
 		return index
@@ -344,11 +334,11 @@ func newPkgIndex(root string) *pkgIndex {
 // A directory that cannot be read or parsed yields an empty index rather than
 // an error. That is the fail-closed direction here: nothing gets credited, so
 // the caller stays on the assert-nothing list and the ratchet says so out loud.
-func (p *pkgIndex) funcs(importPath string) map[string]crossHelper {
+func (p *pkgIndex) funcs(importPath string) map[string]pkgHelper {
 	if cached, seen := p.cache[importPath]; seen {
 		return cached
 	}
-	out := map[string]crossHelper{}
+	out := map[string]pkgHelper{}
 	p.cache[importPath] = out
 
 	if p.module == "" {
@@ -391,7 +381,7 @@ func (p *pkgIndex) funcs(importPath string) map[string]crossHelper {
 				continue
 			}
 			if _, seen := out[fn.Name.Name]; !seen {
-				out[fn.Name.Name] = crossHelper{decl: fn, aliases: aliases, imports: imports}
+				out[fn.Name.Name] = pkgHelper{decl: fn, aliases: aliases, imports: imports}
 			}
 		}
 	}
@@ -580,18 +570,19 @@ func selectorCanFail(fun *ast.SelectorExpr, sc scope, depth int) bool {
 	}
 
 	// A call into another first-party package (`markupcheck.AssertNoMarkup(t,
-	// ...)`) is followed the same way, one level, into the package the file
-	// imports under that name. The helper is credited only when its own body
-	// can fail, so a fixture builder that merely takes a *testing.T still counts
-	// for nothing.
+	// ...)`) is followed the same way into the package the file imports under
+	// that name, and from there through that package's own functions, within the
+	// same depth. The helper is credited only when a body it reaches can fail, so
+	// a fixture builder that merely takes a *testing.T still counts for nothing.
 	path, imported := sc.imports[receiver.Name]
 	if !imported {
 		return false
 	}
-	helper, known := sc.index.funcs(path)[fun.Sel.Name]
+	declared := sc.index.funcs(path)
+	helper, known := declared[fun.Sel.Name]
 	if !known {
 		return false
 	}
-	inner := scope{aliases: helper.aliases, imports: helper.imports, testing: testingIdents(helper.decl, helper.imports), index: sc.index}
-	return canFail(helper.decl.Body, inner, depth-1)
+	sc.pkgFuncs = declared
+	return canFail(helper.decl.Body, sc.inHelperFile(helper), depth-1)
 }
