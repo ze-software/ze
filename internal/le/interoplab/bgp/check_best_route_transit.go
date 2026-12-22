@@ -215,7 +215,7 @@ func (bestRouteTransitBIRDNative) version(ctx context.Context, lab interoplab.Ch
 	if err != nil {
 		return err
 	}
-	return requireContains(output, "BIRD 3.4.0")
+	return requireContains(output, birdLabVersion)
 }
 
 type bestRouteTransitSnapshot struct{ table, subject, control string }

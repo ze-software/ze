@@ -126,7 +126,7 @@ const (
 // checkPeerStopsReading freezes BIRD, makes ze write to it, and judges when
 // ze ended the session and what came back after the thaw.
 //
-// BIRD 3.4.0 sources the expectations name, read at the v3.4.0 tag the lab
+// BIRD 3.4.1 sources the expectations name, read at the v3.4.1 tag the lab
 // builds:
 //   - `show protocols` prints "Established" for the session: bgp_get_status
 //     (proto/bgp/bgp.c).

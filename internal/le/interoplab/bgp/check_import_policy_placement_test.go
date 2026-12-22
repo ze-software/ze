@@ -72,7 +72,7 @@ func newImportPolicyProofLab(protocol, placement string) *importPolicyProofLab {
 		return lab
 	}
 	put(peerBIRD, []string{cmdBirdc, "show ospf neighbors ospf0"}, ospfStateFull)
-	put(peerBIRD, []string{cmdBirdc, "show status"}, "BIRD 3.4.0 ready.")
+	put(peerBIRD, []string{cmdBirdc, "show status"}, birdLabVersion+" ready.")
 	put("ze", ribCandidatesCommand(netip.MustParsePrefix(ospfImportTaggedPrefix)), `{"routes":[{"prefix":"10.88.1.0/24","protocol":"ospf","distance":200,"attributes":{"instance":0}},{"prefix":"10.88.1.0/24","protocol":"static","distance":150,"selected":true,"attributes":{"instance":0}}]}`)
 	put("ze", ribCandidatesCommand(netip.MustParsePrefix(ospfImportUntaggedPrefix)), `{"routes":[{"prefix":"10.88.2.0/24","protocol":"ospf","distance":110,"selected":true,"attributes":{"instance":0}},{"prefix":"10.88.2.0/24","protocol":"static","distance":150,"attributes":{"instance":0}}]}`)
 	put("ze", ribCandidatesCommand(netip.MustParsePrefix(ospfImportCentralPrefix)), `{"routes":[{"prefix":"10.88.3.0/24","protocol":"ospf","distance":110,"hidden":true,"hidden-reason":"rib import","attributes":{"instance":0,"hidden-by":"central"}}]}`)

@@ -16,15 +16,18 @@
 
 FROM debian:trixie-slim AS builder
 
-ARG BIRD_VERSION=3.4.0
-ARG BIRD_COMMIT=c3669497e3949b942d86d07e343092cc439b4659
+ARG BIRD_VERSION=3.4.1
+ARG BIRD_COMMIT=55eefb619e3715984248fd2c0adddfa0ff2529c9
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends build-essential autoconf flex bison libncurses-dev libreadline-dev git ca-certificates && \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src
-RUN git clone --depth 1 --branch "v${BIRD_VERSION}" https://gitlab.nic.cz/labs/bird.git . && \
+RUN for attempt in 1 2 3 4 5; do \
+        git clone --depth 1 --branch "v${BIRD_VERSION}" https://gitlab.nic.cz/labs/bird.git . && break; \
+        sleep 10; \
+    done; \
     test "$(git rev-parse HEAD)" = "${BIRD_COMMIT}" && \
     autoreconf -i && \
     ./configure --prefix=/usr --sysconfdir=/etc/bird --localstatedir=/var --runstatedir=/run/bird --disable-libssh && \

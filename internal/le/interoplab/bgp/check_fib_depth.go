@@ -6,7 +6,7 @@
 //   - FRR 10.7.1: zebra/zebra_vty.c:vty_show_ip_route and lib/nexthop.c:nexthop_json_helper
 //     emit selected/destSelected/installed and per-nexthop active/fib JSON fields;
 //     bgpd/bgp_route.c multipath-relax and zebra/zebra_rnh.c NHT resolve ECMP and recursive NHs.
-//   - BIRD 3.4.0: nest/rt-table.c:rt_get_igp_metric reads EA_GEN_IGP_METRIC (igp_metric),
+//   - BIRD 3.4.1: nest/rt-table.c:rt_get_igp_metric reads EA_GEN_IGP_METRIC (igp_metric),
 //     proto/bgp/attrs.c:bgp_rte_better compares IGP metric at RFC 4271 Section 9.1.2.2(e),
 //     and nest/rt-show.c:rt_show_rte prints "[<protocol> ...] *" for the primary route.
 //   - GoBGP 4.11.0: cmd/gobgp/global.go:parsePath parses origin, local-pref, med, nexthop.
@@ -259,7 +259,7 @@ func checkRecursiveNHFRR(ctx context.Context, check *interoplab.CheckContext) er
 }
 
 // checkIGPCostBIRD validates iBGP IGP-cost best-path selection (AC-1) and
-// cost-change reselection (AC-13) on Ze and BIRD 3.4.0.
+// cost-change reselection (AC-13) on Ze and BIRD 3.4.1.
 func checkIGPCostBIRD(ctx context.Context, check *interoplab.CheckContext) error {
 	fail := func(assertion int, cause error) error {
 		return checkerFailure(ctx, check.Lab, scenarioIGPCostBIRD, assertion, cause)
@@ -1017,7 +1017,7 @@ func parseZeBestPathReason(output, prefix string) (zeBestPathDecision, error) {
 	}, nil
 }
 
-// parseBIRDRouteAll parses BIRD 3.4.0's `show route for <prefix> all` output
+// parseBIRDRouteAll parses BIRD 3.4.1's `show route for <prefix> all` output
 // into per-candidate blocks (nest/rt-show.c:rt_show_rte). The first route line
 // MUST name prefix as its first field so a covering route cannot stand in for
 // an exact match. Tab-indented attribute lines belong to the preceding route block.

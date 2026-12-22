@@ -118,7 +118,7 @@ func requireBIRDDeniedAbsent(table string) error {
 }
 
 // checkRouteServerFilteredAdjRIBIn proves RFC 7947 Section 2.1 end to end
-// against FRR 10.7.1 and BIRD 3.4.0:
+// against FRR 10.7.1 and BIRD 3.4.1:
 //   - FRR originates both an accepted prefix (10.99.0.0/24) and an
 //     import-policy-denied prefix (10.99.1.0/24).
 //   - Ze retains both in bgp-adj-rib-in with 10.99.1.0/24 marked filtered

@@ -167,8 +167,8 @@ func checkOSPFImportCentral(ctx context.Context, check *interoplab.CheckContext)
 	if err != nil {
 		return err
 	}
-	if !strings.Contains(output, "BIRD 3.4.0") {
-		return fmt.Errorf("OSPF source differs from inspected BIRD 3.4.0: %s", output)
+	if !strings.Contains(output, birdLabVersion) {
+		return fmt.Errorf("OSPF source differs from inspected %s: %s", birdLabVersion, output)
 	}
 	return nil
 }

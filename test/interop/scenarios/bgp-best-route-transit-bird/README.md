@@ -1,6 +1,6 @@
 # Ordinary selected transit through Ze (BIRD)
 
-The native source, backup and sink run BIRD 3.4.0.
+The native source, backup and sink run BIRD 3.4.1.
 Ze loads and explicitly attaches `bgp-rib` and `bgp-adj-rib-in`, with no
 route-server or reflector. Its destination exports only P=10.245.0.0/24 and
 C=10.245.1.0/24; Q=10.245.2.0/24 remains selected at Ze and is excluded.

@@ -35,6 +35,11 @@ const (
 	peerZePeer = "ze-peer"
 )
 
+// birdLabVersion is what `birdc show status` prints for the BIRD the lab builds.
+// It MUST match BIRD_VERSION in test/interop/Dockerfile.bird: a checker that
+// relies on BIRD source read at that tag refuses any other version.
+const birdLabVersion = "BIRD 3.4.1"
+
 // Programs a scenario runs inside a peer container. cmdGoBGP has the spelling
 // of peerGoBGP and names a different thing: the client binary, not the
 // container it runs in.
