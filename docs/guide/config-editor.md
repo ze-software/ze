@@ -725,7 +725,7 @@ answer of does not change the draft.
 | `ze config history <file>` | List available rollback revisions |
 | `ze config rollback <N> <file>` | Restore revision N |
 | `ze config archive <name>` | Ask the running daemon to archive its config to the named destination ([details](config-archive.md)) |
-| `ze config completion <file>` | Query YANG completion engine (debugging) |
+| `ze config completion <file>` | Query YANG completion engine (debugging). With no daemon running, it first runs the program of each external plugin the file declares, to read the plugin's config schema, and refuses when a program gives none |
 <!-- source: internal/component/config/cli/main.go -- subcommandHandlers, storageHandlers -->
 
 Completion for caller-held configuration is also available through
