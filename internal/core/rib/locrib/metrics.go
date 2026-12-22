@@ -14,19 +14,20 @@ import (
 // process, set via SetMetricsRegistry. Atomic pointer load on the hot path
 // so the no-metrics case is one branch.
 type locribMetrics struct {
-	inserts metrics.CounterVec // labels: family, shard
-	removes metrics.CounterVec // labels: family, shard
-	lookups metrics.CounterVec // labels: family, shard
-	depth   metrics.GaugeVec   // labels: family, shard
+	inserts metrics.CounterVec // labels: table, family, shard
+	removes metrics.CounterVec // labels: table, family, shard
+	lookups metrics.CounterVec // labels: table, family, shard
+	depth   metrics.GaugeVec   // labels: table, family, shard
 }
 
 var locribMetricsPtr atomic.Pointer[locribMetrics]
 
-// shardLabels are the two labels every Loc-RIB shard metric carries: the
-// address family the shard holds and the shard's own index. A new slice is
-// returned on each call because the registry keeps the slice it is given.
+// shardLabels are the three labels every Loc-RIB shard metric carries: the
+// number of the route table whose store the shard belongs to, the address
+// family the shard holds and the shard's own index. A new slice is returned on
+// each call because the registry keeps the slice it is given.
 func shardLabels() []string {
-	return []string{"family", "shard"}
+	return []string{"table", "family", "shard"}
 }
 
 // SetMetricsRegistry wires Prometheus (or any metrics.Registry) into the
@@ -40,17 +41,17 @@ func SetMetricsRegistry(reg metrics.Registry) {
 	m := &locribMetrics{
 		inserts: reg.CounterVec(
 			"ze_locrib_shard_inserts_total",
-			"Inserts handled by each Loc-RIB shard, partitioned by family.",
+			"Inserts handled by each Loc-RIB shard, partitioned by route table and family.",
 			shardLabels(),
 		),
 		removes: reg.CounterVec(
 			"ze_locrib_shard_removes_total",
-			"Removes handled by each Loc-RIB shard, partitioned by family.",
+			"Removes handled by each Loc-RIB shard, partitioned by route table and family.",
 			shardLabels(),
 		),
 		lookups: reg.CounterVec(
 			"ze_locrib_shard_lookups_total",
-			"Lookups served by each Loc-RIB shard, partitioned by family.",
+			"Lookups served by each Loc-RIB shard, partitioned by route table and family.",
 			shardLabels(),
 		),
 		depth: reg.GaugeVec(
@@ -89,42 +90,42 @@ func shardLabel(idx int) string {
 	return strconv.Itoa(idx)
 }
 
-func recordInsert(family string, shardIdx int) {
+func (r *RIB) recordInsert(family string, shardIdx int) {
 	if m := locribMetricsPtr.Load(); m != nil {
-		m.inserts.With(family, shardLabel(shardIdx)).Inc()
+		m.inserts.With(r.tableLabel, family, shardLabel(shardIdx)).Inc()
 	}
 }
 
-func recordRemove(family string, shardIdx int) {
+func (r *RIB) recordRemove(family string, shardIdx int) {
 	if m := locribMetricsPtr.Load(); m != nil {
-		m.removes.With(family, shardLabel(shardIdx)).Inc()
+		m.removes.With(r.tableLabel, family, shardLabel(shardIdx)).Inc()
 	}
 }
 
 // recordRemoveBatch records a chunk of removals on one shard with a single
 // counter Add and, when at least one prefix became empty, one depth Set.
-func recordRemoveBatch(family string, shardIdx, removed, depth int, depthChanged bool) {
+func (r *RIB) recordRemoveBatch(family string, shardIdx, removed, depth int, depthChanged bool) {
 	m := locribMetricsPtr.Load()
 	if m == nil {
 		return
 	}
 	shardLbl := shardLabel(shardIdx)
 	if removed > 0 {
-		m.removes.With(family, shardLbl).Add(float64(removed))
+		m.removes.With(r.tableLabel, family, shardLbl).Add(float64(removed))
 	}
 	if depthChanged {
-		m.depth.With(family, shardLbl).Set(float64(depth))
+		m.depth.With(r.tableLabel, family, shardLbl).Set(float64(depth))
 	}
 }
 
-func recordLookup(family string, shardIdx int) {
+func (r *RIB) recordLookup(family string, shardIdx int) {
 	if m := locribMetricsPtr.Load(); m != nil {
-		m.lookups.With(family, shardLabel(shardIdx)).Inc()
+		m.lookups.With(r.tableLabel, family, shardLabel(shardIdx)).Inc()
 	}
 }
 
-func updateDepth(family string, shardIdx, depth int) {
+func (r *RIB) updateDepth(family string, shardIdx, depth int) {
 	if m := locribMetricsPtr.Load(); m != nil {
-		m.depth.With(family, shardLabel(shardIdx)).Set(float64(depth))
+		m.depth.With(r.tableLabel, family, shardLabel(shardIdx)).Set(float64(depth))
 	}
 }

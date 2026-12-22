@@ -9,7 +9,8 @@ path, and feeds the kernel FIB through the existing event plumbing.
 <!-- source: internal/core/rib/locrib/entry.go -- PathGroup, selectBest -->
 <!-- source: internal/core/rib/locrib/manager.go -- RIB, NewRIB, Insert, InsertForward -->
 <!-- source: internal/core/rib/locrib/change.go -- the Change stream -->
-<!-- source: internal/core/rib/locrib/default.go -- the process-wide instance -->
+<!-- source: internal/core/rib/locrib/default.go -- the process-wide set and its main table -->
+<!-- source: internal/core/rib/locrib/table_set.go -- one Loc-RIB per route table -->
 <!-- source: internal/core/rib/locrib/shard.go -- sharded Loc-RIB -->
 
 ## Design decisions
@@ -113,6 +114,48 @@ The winner's existing SID reachability check still applies before promotion.
 BGP is a candidate source and a reader. Sysrib is a candidate source and the FIB
 consumer. Neither owns the store.
 
+**The Loc-RIB is a set of stores, one per route table.** `TableSet` holds one
+`RIB` for each table, named by its kernel number: `254` is the main table, whose
+store always exists, and `1000` to `1999` are the tables of network instances.
+`TableSet.Table` creates the store of any other table when a route first needs
+it and refuses a number no route can name, `0` included
+(`networkinstance.ValidateRouteTable`, the one check of the tables a route may
+name). `TableSet.Lookup` creates nothing. One prefix in two tables is two
+routes: each store selects its own best, and neither can withdraw the other's.
+A `RIB` keeps its keys of family and prefix, and the insert path does nothing
+per route for the table beyond copying a number.
+
+`locrib.DefaultTables()` returns the process-wide set, and `locrib.Default()`
+returns the main table of that set. Every producer Ze has today holds
+`Default()`, so every route of today is in the main table. Both answer nil in a
+forked plugin.
+
+`TableSet.OnChange` subscribes a handler to every table, those created later
+included: a new store is subscribed before any caller can reach it, so no
+handler misses its first route. `Change.TableID` names the table of the store
+that dispatched the change, and `RIB.notify` writes it, the one place a change
+leaves a store. Tables share no lock, so a set-level handler can run for two
+tables at once. `RIB.OnChange` still subscribes to one table.
+
+`Path.NextHopTableID` names the table the path's next hops are looked up in.
+Zero means the route's own table, and an insert stores the route's own number as
+zero, so one target has one spelling. Each equal-cost member carries the value
+of its own path, and one gateway in two tables is two targets. The field follows
+the `Labels` contract: out of `key()`, in `Equal`. No producer sets it and no
+reader resolves by it yet.
+
+The shard metrics `ze_locrib_shard_inserts_total`,
+`ze_locrib_shard_removes_total`, `ze_locrib_shard_lookups_total` and
+`ze_locrib_shard_depth` carry the labels `table`, `family` and `shard`. The
+`table` text is built once, when the store is created.
+<!-- source: internal/core/rib/locrib/table_set.go -- TableSet, Table, Lookup, Tables, OnChange, Reselect -->
+<!-- source: internal/core/rib/locrib/default.go -- DefaultTables, Default -->
+<!-- source: internal/core/rib/locrib/manager.go -- newRIB, TableID, notify, insert -->
+<!-- source: internal/core/rib/locrib/candidate.go -- Path.NextHopTableID, ECMPMember -->
+<!-- source: internal/core/rib/locrib/metrics.go -- shardLabels -->
+<!-- source: internal/core/networkinstance/validate.go -- ValidateRouteTable -->
+<!-- test: internal/core/rib/locrib/table_set_test.go -- TestTableSetIsolatesOnePrefix, TestTableSetSubscriberSeesLaterTable -->
+
 **The generic store is `internal/core/rib/store/` and imports nothing from
 BGP.** `Store[T]` is BART-backed. `nlrikey.go` holds `NLRIToPrefix` and
 `PrefixToNLRI`, keyed on `family.Family`. The map fallback stays behind
@@ -147,7 +190,9 @@ neither declared nor in the bootstrap table ranks at `UndeclaredDistance` (255),
 never at zero. When sysrib publishes a changed declaration it calls
 `(*RIB).Reselect`, which re-resolves every stored path, re-runs selection, and
 dispatches a `ChangeUpdate` for each prefix whose best or equal-cost set moved,
-so a reload re-ranks the routes already installed and the FIB follows.
+so a reload re-ranks the routes already installed and the FIB follows. That call
+reaches the main table's store; `TableSet.Reselect` does the same over every
+table.
 <!-- source: internal/core/rib/locrib/distance.go -- resolvedDistance, DistanceProtocol, Reselect -->
 <!-- source: internal/component/sysrib/route_view_distances.go -- applyDistances -->
 <!-- source: internal/core/rib/locrib/policy.go -- admit -->
@@ -203,8 +248,10 @@ own values. The path keeps those values unexported beside the values in
 effect, so each evaluation starts from what the producer offered and a reload
 never applies a set twice.
 
-`locrib.PublishPolicy` publishes a snapshot and calls `Reselect` on the
-process-wide RIB. `Reselect` judges every stored path again from the producer's
+`locrib.PublishPolicy` publishes a snapshot and then calls
+`TableSet.Reselect` on the process-wide set, which re-judges the store of every
+route table. A table created during that pass judges its first route by the new
+snapshot, because the snapshot is published first. `Reselect` judges every stored path again from the producer's
 values, hidden paths included. It then re-ranks and dispatches `ChangeAdd` for a
 prefix it re-admits, `ChangeRemove` for one it hides, and `ChangeUpdate` where
 the best or the equal-cost set moved. Relaxing a filter therefore installs the
@@ -266,13 +313,13 @@ a usable path without a gateway. Dependencies include recursive members, so a
 covering-route change can replace or remove one member while keeping the others.
 Live changes and replay use the same resolved group.
 
-`Interface`, `OnLink`, `Weight`, `PathMTU` and `SRv6SID` follow the `Labels` contract. They
+`Interface`, `OnLink`, `Weight`, `PathMTU`, `NextHopTableID` and `SRv6SID` follow the `Labels` contract. They
 are excluded from `key()`: changing a source's forwarding target or path MTU updates the
 same path. `Equal` compares them so the change reaches the FIB (including a
 `PathMTU`-only change on an RSVP-TE ingress LSP, which `recomputeForwarding`
 and `installedPath.matches` both compare). `ECMP` stays out
 of both. The authoritative forwarding comparison includes source ownership,
-targets, labels and Service SIDs. A sibling ownership or metadata change advances the revision and emits an
+targets, next-hop tables, labels and Service SIDs. A sibling ownership or metadata change advances the revision and emits an
 update even when the winner and target set remain unchanged. Hidden and
 unequal-cost paths do not enter that comparison. `PathMTU` and the Service SID survive
 local changes, forked route-install RPC, external selected views (`RouteViewPath` and `BestChangeEntry`) and replay.
@@ -300,10 +347,10 @@ same path and reaches consumers.
 **The sources.** BGP, OSPF, IS-IS, RSVP-TE (default distance `100` under `rib { distance { rsvp-te } }`), the static plugin and the connected plugin
 insert paths, and sysrib reads them. A connected path names NO next-hop, which is
 what the recursive resolver treats as the end of a chain, so a protocol next-hop
-covered only by an interface prefix resolves rather than reporting unreachable. A static route enters only when it is in the MAIN table: the store is
-keyed by (family, prefix) and carries no table, so a named-table route would
-collide with the main-table route for the same prefix
-(`docs/architecture/static-routes.md`).
+covered only by an interface prefix resolves rather than reporting unreachable. A static route enters only when it is in the MAIN table. A route in
+a table the operator names under `routing { table }` is written to that kernel
+table directly, because the table has one writer and belongs to no network
+instance (`docs/architecture/static-routes.md`).
 
 **LDP label-binding decoration in sysrib (internal and forked).** Remote LDP
 FEC-to-label bindings reach `sysrib` through declared bus events
@@ -541,7 +588,7 @@ Every row carries the fourteen core keys:
 
 A key the path holds no value for is JSON `null`. `age` is always `null`,
 because the Loc-RIB keeps no per-path age. `table` is always `default`, because
-the Loc-RIB holds main-table routes only. `route-type` is the OSPF path type,
+the system RIB reads the main table's Loc-RIB only. `route-type` is the OSPF path type,
 the field a `rib import` filter matches. `| limit` keys narrow the rows before
 any view runs. `| best`, `| hidden` and `| ecmp` keep the selected, hidden and
 equal-cost selected rows. `| totals` and `| histogram` replace the answer with

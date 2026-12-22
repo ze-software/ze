@@ -84,6 +84,32 @@ func ValidateTableID(name string, id uint32) error {
 	return tableRefusal(name, int64(id))
 }
 
+// ValidateRouteTable refuses a table a Ze route cannot name. A route names
+// DefaultTableID, the main table, or a table of iprule.VRFTables, whether or
+// not a configured instance uses that number. Zero names no table, so it is
+// refused like any other number.
+//
+// This is the one check of the tables a route may name. A caller that knows the
+// route or the setting the number came from adds that to the refusal. The check
+// allocates nothing when it accepts id.
+func ValidateRouteTable(id uint32) error {
+	if id == DefaultTableID {
+		return nil
+	}
+	if iprule.VRFTables.Contains(id) {
+		return nil
+	}
+	var problem, why, fix textbuf.Buffer
+	problem.Str("route table ").Uint32(id).Str(" is not a table a route can name")
+	why.Str("a route belongs to the main table, ").Uint32(DefaultTableID).
+		Str(", or to a network instance table, ")
+	writeTableRange(&why)
+	why.Str(", and other tables have other owners")
+	fix.Str("name table ").Uint32(DefaultTableID).Str(" for the main table, or the table of a network instance, ")
+	writeTableRange(&fix)
+	return opererr.New(problem.String(), why.String(), fix.String())
+}
+
 func tableRefusal(name string, id int64) error {
 	var problem, why, fix textbuf.Buffer
 	problem.Str(instanceSubject(name)).Str(": table ").Int(id).Str(" is outside ")

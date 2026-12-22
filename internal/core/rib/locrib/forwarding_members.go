@@ -72,7 +72,7 @@ func forwardingMembers(group *PathGroup, best *Path) []ForwardingMember {
 func appendForwardingTarget(members []ForwardingMember, path *Path, target NextHop) []ForwardingMember {
 	member := ForwardingMember{
 		Source:  path.Source,
-		NextHop: target, Labels: path.Labels, SRv6SID: path.SRv6SID,
+		NextHop: target, Labels: path.Labels, SRv6SID: path.SRv6SID, NextHopTableID: path.NextHopTableID,
 	}
 	if containsForwardingTarget(members, &member) {
 		return members
@@ -91,6 +91,10 @@ func equalCostMember(path, best *Path) bool {
 		if path.Interface == "" {
 			return false
 		}
+	}
+	// The same gateway looked up in another table is another target.
+	if path.NextHopTableID != best.NextHopTableID {
+		return true
 	}
 	if path.Source == best.Source {
 		if path.NextHop == best.NextHop {
@@ -122,6 +126,9 @@ func containsForwardingTarget(members []ForwardingMember, target *ForwardingMemb
 		if members[i].Source != target.Source {
 			continue
 		}
+		if members[i].NextHopTableID != target.NextHopTableID {
+			continue
+		}
 		if members[i].NextHop == target.NextHop {
 			return true
 		}
@@ -148,6 +155,9 @@ func containsForwardingMember(members []ForwardingMember, target *ForwardingMemb
 			continue
 		}
 		if member.NextHop != target.NextHop {
+			continue
+		}
+		if member.NextHopTableID != target.NextHopTableID {
 			continue
 		}
 		if member.SRv6SID != target.SRv6SID {

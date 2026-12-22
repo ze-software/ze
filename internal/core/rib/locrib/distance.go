@@ -142,14 +142,14 @@ func (r *RIB) dispatchReselected(sh *shard, fam family.Family, prefix netip.Pref
 		// Nothing was installed and nothing is.
 	case !s.newHad:
 		r.revision.Add(1)
-		sh.subs.dispatch(&Change{Family: fam, Prefix: prefix, Kind: ChangeRemove})
+		r.notify(sh, &Change{Family: fam, Prefix: prefix, Kind: ChangeRemove})
 	case !s.hadBest:
 		r.revision.Add(1)
-		sh.subs.dispatch(&Change{Family: fam, Prefix: prefix, Kind: ChangeAdd, Best: s.newBest, ECMP: s.observed})
+		r.notify(sh, &Change{Family: fam, Prefix: prefix, Kind: ChangeAdd, Best: s.newBest, ECMP: s.observed})
 	case s.prevBest.Equal(s.newBest) && equalForwardingMemberSets(s.prevECMP, s.ecmp):
 		// Nothing a consumer sees moved.
 	default:
 		r.revision.Add(1)
-		sh.subs.dispatch(&Change{Family: fam, Prefix: prefix, Kind: ChangeUpdate, Best: s.newBest, ECMP: s.observed})
+		r.notify(sh, &Change{Family: fam, Prefix: prefix, Kind: ChangeUpdate, Best: s.newBest, ECMP: s.observed})
 	}
 }

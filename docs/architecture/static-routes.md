@@ -83,12 +83,14 @@ distance.
 <!-- source: test/static/static-distance-loses-to-ebgp.ci -- static at distance 250 loses it to eBGP -->
 <!-- source: internal/test/fixture/static_distance_fixture.go -- staticDistanceWinner02 -->
 
-A NAMED table keeps the direct write. The Loc-RIB is keyed by (family, prefix)
-and carries no table, so a named-table route inserted there would collide with the
-main-table route for the same prefix. A named table also has exactly one writer by
-construction, so there is nothing for a distance to decide. The table dimension
-belongs to `plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md`, which owns the
-`BestChangeEntry.TableID` production (split out of `spec-fib-depth` on 2026-10-08).
+A NAMED table keeps the direct write. It has exactly one writer by construction,
+so there is nothing for a distance to decide, and it belongs to no network
+instance. The Loc-RIB keeps one store per route table
+(`docs/architecture/rib/unified-locrib.md`), but only for the main table and the
+tables of network instances, `1000` to `1999`. It refuses any other number, and
+`routing { table }` refuses a number in that range.
+<!-- source: internal/core/rib/locrib/table_set.go -- TableSet.Table -->
+<!-- source: internal/core/routingtable/registry.go -- validateTableID -->
 `test/static/static-named-table-unchanged.ci` holds the boundary: the route lands
 in its table as protocol 251, and neither `show rib` nor the main table lists it.
 

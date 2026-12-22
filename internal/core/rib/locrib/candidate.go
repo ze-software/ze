@@ -24,10 +24,13 @@ type NextHop = nexthop.NextHop
 // follow Path's immutable producer-storage contract; a consumer retaining an
 // owned value MUST copy them. Its zero value names no forwarding target.
 // NextHop remains comparable for target membership and dependency tracking.
+// NextHopTableID is the member's own Path.NextHopTableID: one address looked up
+// in two tables is two targets.
 type ECMPMember struct {
 	NextHop
-	Labels  []uint32
-	SRv6SID netip.Addr
+	Labels         []uint32
+	SRv6SID        netip.Addr
+	NextHopTableID uint32
 }
 
 // Path is one route option for a single (family, prefix), contributed by one
@@ -124,6 +127,19 @@ type Path struct {
 	// from best-path arbitration (AdminDistance then Metric), and compared by
 	// Equal so a PathMTU-only change re-programs the FIB.
 	PathMTU uint32
+
+	// NextHopTableID is the route table NextHop is looked up in. Zero means the
+	// table of the store that holds the path, so a producer that never sets it
+	// resolves its next hop beside its route; Insert stores that table's own
+	// number as zero. It applies to every target of the
+	// path, the members of ECMP included. The Loc-RIB does not judge the number:
+	// a producer that takes one from outside Ze MUST pass it through
+	// networkinstance.ValidateRouteTable first.
+	//
+	// Carry-through metadata on the Labels contract: EXCLUDED from key(), so a
+	// source that moves a route's next hop to another table updates its one
+	// path, and compared by Equal, because the resolved gateway can move.
+	NextHopTableID uint32
 
 	// SRv6SID is the Service SID selected from the route's Prefix-SID
 	// attribute. It is forwarding metadata, like Labels, and MUST survive
@@ -260,9 +276,9 @@ func (p Path) Valid() bool {
 
 // Equal reports whether two Paths are identical for change detection: every
 // selection field, the outgoing interface and weight, the MPLS label stack,
-// the path MTU, the forwarding action, the tag, level and OSPF route type the
-// import chains read, and the hidden flag. The producer's original values are
-// not compared: consumers see only the values in effect. Required because Path
+// the path MTU, the next-hop table, the forwarding action, the tag, level and
+// OSPF route type the import chains read, and the hidden flag. The producer's
+// original values are not compared: consumers see only the values in effect. Required because Path
 // has a slice field (Labels) and cannot be compared with ==/!=. Without the
 // label comparison a relabel is missed: same next hop, new label. Without the
 // RouteType comparison a prefix turning into a discard with an unchanged
@@ -279,6 +295,7 @@ func (p Path) Equal(q Path) bool {
 		p.HasDistanceOverride == q.HasDistanceOverride &&
 		p.Metric == q.Metric &&
 		p.PathMTU == q.PathMTU &&
+		p.NextHopTableID == q.NextHopTableID &&
 		p.IsBGP == q.IsBGP &&
 		p.AIGP == q.AIGP &&
 		p.AIGPPresent == q.AIGPPresent &&

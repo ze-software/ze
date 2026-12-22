@@ -2,6 +2,7 @@
 // Related: internal/core/rib/policy/policy.go -- the compiled snapshot this applies
 // Related: manager.go -- insert, which runs the gate on every path a source offers
 // Related: distance.go -- Reselect, which re-runs the gate when a snapshot is published
+// Related: table_set.go -- TableSet.Reselect, which PublishPolicy runs over every table
 
 package locrib
 
@@ -99,24 +100,35 @@ func routeView(fam family.Family, prefix netip.Prefix, p *Path) ribpolicy.Route 
 }
 
 // PublishPolicy publishes snap as the import policy and re-judges every path
-// already stored in the process-wide Loc-RIB against it, hidden ones included,
-// so a relaxed filter re-admits a path and a tightened one withdraws it with no
-// producer event. A nil snap clears the policy. The config component that
-// compiles the chains calls it on every configure and rollback, the way sysrib
-// publishes a distance declaration and then calls Reselect.
+// already stored in the process-wide Loc-RIB of every route table against it,
+// hidden ones included, so a relaxed filter re-admits a path and a tightened one
+// withdraws it with no producer event. A nil snap clears the policy. The config
+// component that compiles the chains calls it on every configure and rollback,
+// the way sysrib publishes a distance declaration and then calls Reselect.
 //
 // The caller MUST NOT hold a lock an OnChange subscriber takes: Reselect
 // dispatches under the shard locks.
 func PublishPolicy(snap *ribpolicy.Snapshot) {
-	publishPolicy(snap, Default())
-}
-
-// publishPolicy is PublishPolicy for one RIB. A nil rib is a forked plugin
-// process, which holds no Loc-RIB to re-judge (Default).
-func publishPolicy(snap *ribpolicy.Snapshot, rib *RIB) {
-	ribpolicy.Set(snap)
-	if rib == nil {
+	tables := DefaultTables()
+	if tables == nil {
+		// A forked plugin process holds no Loc-RIB to re-judge.
+		publishPolicy(snap, nil)
 		return
 	}
-	rib.Reselect()
+	publishPolicy(snap, tables)
+}
+
+// reselecter is what a published policy re-judges: every table of a TableSet in
+// production, one RIB in a test.
+type reselecter interface{ Reselect() }
+
+// publishPolicy is PublishPolicy for the paths judged holds. A nil judged has
+// nothing to re-judge. The snapshot is published before the paths are walked: a
+// table created after the walk began judges its first insert by the new snapshot.
+func publishPolicy(snap *ribpolicy.Snapshot, judged reselecter) {
+	ribpolicy.Set(snap)
+	if judged == nil {
+		return
+	}
+	judged.Reselect()
 }

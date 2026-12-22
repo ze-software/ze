@@ -61,6 +61,11 @@ type Change struct {
 	Family family.Family
 	Prefix netip.Prefix
 	Kind   ChangeKind
+	// TableID is the route table of the store that dispatched the change. The
+	// RIB writes it on every change (RIB.notify), so a subscriber of several
+	// tables tells one prefix in two tables apart. Never zero on a dispatched
+	// change.
+	TableID uint32
 	// Best is the selected path after the mutation. Valid for Add and
 	// Update; zero Path for Remove.
 	Best Path
@@ -76,7 +81,9 @@ type Change struct {
 	// ECMP carries the intra-source equal-cost sibling next-hops of Best:
 	// the other valid next-hops in this prefix's PathGroup that share Best's
 	// Source and tie it on AdminDistance and Metric, EXCLUDING Best.NextHop
-	// (and deduped). It is populated for multi-path groups so a consumer can
+	// (and deduped). A sibling that reaches the same gateway through another
+	// next-hop table is a second target and stays in; PathGroup.ECMPMembers names
+	// each member's table. It is populated for multi-path groups so a consumer can
 	// build an ECMP group without re-reading the PathGroup; computed at emit
 	// while the group is already in hand under the shard lock. Nil for
 	// single-path groups and always nil on ChangeRemove.

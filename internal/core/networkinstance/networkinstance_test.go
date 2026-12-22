@@ -74,6 +74,28 @@ func TestValidateTableID(t *testing.T) {
 	}
 }
 
+// VALIDATES: a route names the main table, 254, or a table of
+// iprule.VRFTables, 1000 to 1999.
+// PREVENTS: a route in the kernel's local table, in a table another part of Ze
+// owns, or in no table at all.
+func TestValidateRouteTable(t *testing.T) {
+	for _, id := range []uint32{254, 1000, 1001, 1999} {
+		assert.NoError(t, ValidateRouteTable(id), "table %d", id)
+	}
+	for id, problem := range map[uint32]string{
+		0:          "route table 0 is not",
+		253:        "route table 253 is not",
+		255:        "route table 255 is not",
+		999:        "route table 999 is not",
+		2000:       "route table 2000 is not",
+		3000:       "route table 3000 is not",
+		4294967295: "route table 4294967295 is not",
+	} {
+		requireRefusal(t, ValidateRouteTable(id), problem, "main table, 254, or to a network instance table, 1000 to 1999",
+			"name table 254 for the main table, or the table of a network instance, 1000 to 1999")
+	}
+}
+
 // VALIDATES: AC-1, a table or an interface belongs to one instance, and a
 // config that declares no named instance answers the default one.
 // PREVENTS: two instances sharing routes or an interface, and a value of the

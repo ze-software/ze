@@ -5,6 +5,7 @@
 // Related: forward_handle.go -- ForwardHandle interface
 // Related: shard.go -- familyShards owns the per-prefix shards under RIB
 // Related: change.go -- subscriberList replicated per shard
+// Related: table_set.go -- TableSet, which holds one RIB per route table
 
 package locrib
 
@@ -15,8 +16,10 @@ import (
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // RIB is the unified Loc-RIB. It holds one familyShards per address family;
@@ -31,8 +34,18 @@ import (
 // briefly takes the write lock. subsMu serializes OnChange subscriber
 // registration with family creation so a new family inherits a consistent
 // subscriber snapshot.
+//
+// A RIB holds the routes of one route table, its tableID. The process holds one
+// RIB per table in a TableSet (table_set.go), so one prefix in two tables is two
+// routes that never compete.
 type RIB struct {
 	nShards int
+
+	// tableID and its text, the `table` label of the shard metrics, are set
+	// when the store is created and never written again, so an insert formats
+	// no number.
+	tableID    uint32
+	tableLabel string
 
 	famMu    sync.RWMutex
 	families map[family.Family]*familyShards
@@ -44,14 +57,35 @@ type RIB struct {
 	revision atomic.Uint64
 }
 
-// NewRIB creates an empty Loc-RIB. Families are created lazily on first
-// Insert. Shard count comes from ze.rib.shards (clamped [1,64], default
-// GOMAXPROCS).
+// NewRIB creates an empty Loc-RIB of the main table. Families are created
+// lazily on first Insert. Shard count comes from ze.rib.shards (clamped [1,64],
+// default GOMAXPROCS). A store of another table comes from TableSet.Table.
 func NewRIB() *RIB {
+	return newRIB(networkinstance.DefaultTableID)
+}
+
+// newRIB creates the empty store of tableID. The caller MUST pass a table
+// networkinstance.ValidateRouteTable accepts.
+func newRIB(tableID uint32) *RIB {
+	var label textbuf.Buffer
+	label.Uint32(tableID)
 	return &RIB{
-		nShards:  shardCount(),
-		families: make(map[family.Family]*familyShards),
+		nShards:    shardCount(),
+		tableID:    tableID,
+		tableLabel: label.String(),
+		families:   make(map[family.Family]*familyShards),
 	}
+}
+
+// TableID returns the number of the route table whose routes r holds.
+func (r *RIB) TableID() uint32 { return r.tableID }
+
+// notify stamps c with r's table and hands it to sh's subscribers. Every change
+// a store dispatches goes through here, so none can leave without its table.
+// Caller MUST hold sh.mu.
+func (r *RIB) notify(sh *shard, c *Change) {
+	c.TableID = r.tableID
+	sh.subs.dispatch(c)
 }
 
 // Revision changes whenever the selected routing view changes. Consumers read
@@ -179,6 +213,12 @@ func (r *RIB) insert(fam family.Family, prefix netip.Prefix, p Path, forward For
 	family := fam.String()
 	shardIdx := shardIndex(prefix, len(fs.shards))
 
+	// Zero is the one stored spelling of "the route's own table", so a member
+	// that names that table and one that names none compare as one target.
+	if p.NextHopTableID == r.tableID {
+		p.NextHopTableID = 0
+	}
+
 	// The import gate runs before the shard lock, so a chain's cost never
 	// lengthens the time a shard is held. With no chain configured the gate is
 	// the snapshot load and admit's nil check.
@@ -263,27 +303,27 @@ func (r *RIB) insert(fam family.Family, prefix netip.Prefix, p Path, forward For
 	case !hadBest && !newHad:
 		// Only hidden paths: nothing was installed and nothing is.
 	case !newHad:
-		sh.subs.dispatch(&Change{Family: fam, Prefix: prefix, Kind: ChangeRemove})
+		r.notify(sh, &Change{Family: fam, Prefix: prefix, Kind: ChangeRemove})
 		changed = true
 	case !hadBest:
-		sh.subs.dispatch(&Change{Family: fam, Prefix: prefix, Kind: ChangeAdd, Best: newBest, Forward: forward, ECMP: ecmp})
+		r.notify(sh, &Change{Family: fam, Prefix: prefix, Kind: ChangeAdd, Best: newBest, Forward: forward, ECMP: ecmp})
 		retBest, changed = newBest, true
 	case bestChanged:
-		sh.subs.dispatch(&Change{Family: fam, Prefix: prefix, Kind: ChangeUpdate, Best: newBest, Forward: forward, ECMP: ecmp})
+		r.notify(sh, &Change{Family: fam, Prefix: prefix, Kind: ChangeUpdate, Best: newBest, Forward: forward, ECMP: ecmp})
 		retBest, changed = newBest, true
 	case ecmpChanged:
-		sh.subs.dispatch(&Change{Family: fam, Prefix: prefix, Kind: ChangeUpdate, Best: newBest, ECMP: ecmp})
+		r.notify(sh, &Change{Family: fam, Prefix: prefix, Kind: ChangeUpdate, Best: newBest, ECMP: ecmp})
 		retBest = newBest
 	default:
 		retBest = newBest
 	}
 	sh.mu.Unlock()
-	recordInsert(family, shardIdx)
+	r.recordInsert(family, shardIdx)
 	// Depth only changes when a new prefix entered the store, whether or not
 	// its path is hidden. Update and no-op Inserts leave the prefix set size
 	// unchanged.
 	if created {
-		updateDepth(family, shardIdx, depth)
+		r.updateDepth(family, shardIdx, depth)
 	}
 	return retBest, changed
 }
@@ -323,7 +363,7 @@ func siblingMembers(g *PathGroup, best Path) []ECMPMember {
 	if len(best.ECMP) > 0 {
 		members := make([]ECMPMember, len(best.ECMP))
 		for i := range best.ECMP {
-			members[i] = ECMPMember{NextHop: best.ECMP[i], Labels: best.Labels, SRv6SID: best.SRv6SID}
+			members[i] = ECMPMember{NextHop: best.ECMP[i], Labels: best.Labels, SRv6SID: best.SRv6SID, NextHopTableID: best.NextHopTableID}
 		}
 		return members
 	}
@@ -340,15 +380,20 @@ func siblingMembers(g *PathGroup, best Path) []ECMPMember {
 			continue
 		}
 		nh := NextHop{Addr: p.NextHop, Interface: p.Interface, OnLink: p.OnLink, Weight: p.Weight}
-		if !containsMemberTarget(out, nh) {
-			out = append(out, ECMPMember{NextHop: nh, Labels: p.Labels, SRv6SID: p.SRv6SID})
+		if !containsMemberTarget(out, nh, p.NextHopTableID) {
+			out = append(out, ECMPMember{NextHop: nh, Labels: p.Labels, SRv6SID: p.SRv6SID, NextHopTableID: p.NextHopTableID})
 		}
 	}
 	return out
 }
 
-func containsMemberTarget(members []ECMPMember, target NextHop) bool {
+// containsMemberTarget reports whether members already holds target looked up
+// in nextHopTableID.
+func containsMemberTarget(members []ECMPMember, target NextHop, nextHopTableID uint32) bool {
 	for i := range members {
+		if members[i].NextHopTableID != nextHopTableID {
+			continue
+		}
 		if members[i].NextHop == target {
 			return true
 		}
@@ -481,12 +526,12 @@ func (r *RIB) Remove(fam family.Family, prefix netip.Prefix, source redistevents
 	sh.mu.Unlock()
 	if metricsEnabled() {
 		famLabel := fam.String()
-		recordRemove(famLabel, shardIdx)
+		r.recordRemove(famLabel, shardIdx)
 		// Depth changed only when the prefix itself was deleted from the
 		// store (entryEmpty == true). entryEmpty == false && !out.newHad means
 		// paths remain but none is valid -- prefix count unchanged.
 		if entryEmpty {
-			updateDepth(famLabel, shardIdx, depth)
+			r.updateDepth(famLabel, shardIdx, depth)
 		}
 	}
 	return best, changed
@@ -526,7 +571,7 @@ func (r *RIB) RemoveBatch(keys []RemoveKey) int {
 					if famLabel == "" {
 						famLabel = fb.fam.String()
 					}
-					recordRemoveBatch(famLabel, shardIdx, chunkRemoved, depth, chunkDeleted > 0)
+					r.recordRemoveBatch(famLabel, shardIdx, chunkRemoved, depth, chunkDeleted > 0)
 				}
 			}
 		}
@@ -674,7 +719,7 @@ func (r *RIB) dispatchRemoved(sh *shard, fam family.Family, prefix netip.Prefix,
 	if !out.newHad {
 		if out.hadBest {
 			r.revision.Add(1)
-			sh.subs.dispatch(&Change{Family: fam, Prefix: prefix, Kind: ChangeRemove})
+			r.notify(sh, &Change{Family: fam, Prefix: prefix, Kind: ChangeRemove})
 		}
 		return Path{}, out.hadBest
 	}
@@ -682,7 +727,7 @@ func (r *RIB) dispatchRemoved(sh *shard, fam family.Family, prefix netip.Prefix,
 	ecmpChanged := !equalForwardingMemberSets(out.prevMembers, out.members)
 	if changed || ecmpChanged {
 		r.revision.Add(1)
-		sh.subs.dispatch(&Change{Family: fam, Prefix: prefix, Kind: ChangeUpdate, Best: out.newBest, ECMP: out.ecmp})
+		r.notify(sh, &Change{Family: fam, Prefix: prefix, Kind: ChangeUpdate, Best: out.newBest, ECMP: out.ecmp})
 	}
 	return out.newBest, changed
 }
@@ -703,7 +748,7 @@ func (r *RIB) Lookup(fam family.Family, prefix netip.Prefix) (PathGroup, bool) {
 	sh.mu.RLock()
 	g, found := sh.store.Lookup(prefix)
 	sh.mu.RUnlock()
-	recordLookup(fam.String(), shardIndex(prefix, len(fs.shards)))
+	r.recordLookup(fam.String(), shardIndex(prefix, len(fs.shards)))
 	return g, found
 }
 
@@ -736,7 +781,7 @@ func (r *RIB) Inspect(fam family.Family, prefix netip.Prefix, fn func(PathGroup)
 		}
 		return ok
 	}()
-	recordLookup(fam.String(), shardIndex(prefix, len(fs.shards)))
+	r.recordLookup(fam.String(), shardIndex(prefix, len(fs.shards)))
 	return found
 }
 

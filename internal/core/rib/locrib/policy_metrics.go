@@ -20,9 +20,9 @@ import (
 // exposition omits it rather than reporting a wrong number.
 const policySourcesMax = 256
 
-// hiddenPaths counts the hidden paths each source holds in the process-wide
-// Loc-RIB, whether or not a metrics registry is bound, so a registry bound
-// after the first insert still publishes the true count. Indexed by
+// hiddenPaths counts the hidden paths each source holds in the Loc-RIBs of
+// every route table together, whether or not a metrics registry is bound, so a
+// registry bound after the first insert still publishes the true count. Indexed by
 // ProtocolID. Safe for concurrent use.
 var hiddenPaths [policySourcesMax]atomic.Int64
 
