@@ -387,3 +387,12 @@ RFC 8907 section 10.5 requires a deployment with transport privacy, integrity an
 separation from other traffic. MD5 body obfuscation supplies none of those
 guarantees; a reachable server or configured source address does not establish
 that the deployment meets them.
+
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| A RADIUS or TACACS+ server that stops answering is handled as Nokia SR OS handles it, with nothing to configure. A server that fails to answer one login is marked down and skipped, Ze checks it in the background every 30 seconds, and a valid answer returns it to use at once. When every server is down, a login goes straight to the next login method, and the servers are still tried when there is no other method. Ze logs each change, and a `show` command lists the servers that are down. Thomas said of that proposal: "Okay, copy Nokia and document it. Yes, for both radius and T+." | Asking a server known to be down before each login; a setting that must be turned on to get this; a memory of silent servers for one protocol only; a login that waits for servers known to be down while another method can judge it | plan/handover/2026-12-22-documentation-fixes.md | 2026-12-22 |
+
+This is not built yet. [Server order while a server is
+silent](#server-order-while-a-server-is-silent) describes what Ze does today.
