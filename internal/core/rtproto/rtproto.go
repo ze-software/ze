@@ -41,12 +41,11 @@ const (
 
 // IsZe reports whether protocol is one of Ze's producer-specific route owners.
 //
-// Iface is absent on purpose. routewatch suppresses events for every protocol
-// this reports true for (internal/core/routewatch/routewatch.go, (*Watcher).deliver),
-// so adding Iface here would silence DHCP, RA and PPPoE route churn for every
-// subscriber.
+// Iface is absent on purpose. The kernel route importer skips every protocol this
+// reports true for (internal/plugins/kernel/kernel.go, importable), so adding
+// Iface here would stop the import of the routes DHCP, RA and PPPoE install. The
+// route watcher itself suppresses nothing.
 func IsZe(protocol int) bool {
-	// Only Ze-owned protocols suppress route notifications; interface and foreign routes remain visible.
 	//exhaustive:ignore
 	switch Proto(protocol) {
 	case GTSM, FIBKernel, Static, PolicyRoute, IPsecSourceGuard:

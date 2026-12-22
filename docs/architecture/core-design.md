@@ -3809,18 +3809,21 @@ lookups through a process-global resolver pointer.
 
 ### Shared Route Watcher
 
-The `routewatch` package (`internal/core/routewatch/`) owns a single netlink route
-subscription with `ListExisting: true`. It discards updates without a destination
+The `routewatch` package (`internal/core/routewatch/`) turns a netlink route
+subscription into events for the handlers of a `Watcher`. It discards updates without a destination
 and messages other than NEWROUTE or DELROUTE. Registered consumers receive
 `RouteEvent` values through synchronous callbacks, including Ze-owned route changes.
 Each event carries the kernel table and priority so consumers can identify the
 affected route, and the output device's interface index (`OutIfindex`, from
 RTA_OIF) so a consumer can ask whether a route leaves through a given device.
-Three consumers register: `fib-kernel` (route recovery), `kernel` (BGP
-redistribution) and the `iface-ra` sender of a unit that numbers from a
+Two consumers share the process-wide watcher (`Global`), whose subscription lists
+the existing routes when it opens: `fib-kernel` (route recovery) and the
+`iface-ra` sender of a unit that numbers from a
 delegated prefix, which follows the main-table IPv6 default route through its
 WAN device for the RFC 7084 G-4 Router Lifetime and starts the watcher itself
-when no other consumer has. Late registration is supported: each event uses a
+when no other consumer has. The `kernel` plugin (BGP redistribution) uses no watcher.
+It follows the main table on a socket of its own, a `MainTable`
+([Kernel Route Redistribution](#kernel-route-redistribution)). Late registration is supported: each event uses a
 snapshot of the handlers. A late consumer misses the routes the subscription
 listed when it opened, so `Watcher.ListRoutes` reads the routes for one prefix
 once from the kernel, in the watched namespace. On non-Linux, `subscribe()` blocks without delivering events.
@@ -3838,11 +3841,12 @@ created and then died is re-created once a second, for as long as the process ru
 The netlink library ends its receive loop on ordinary route churn, so that retry has
 no bound.
 
-A subscription the kernel refuses to create gets three attempts and then stops. The
+A first subscription the kernel refuses to create gets three attempts and then stops. The
 usual cause is a daemon without `CAP_NET_ADMIN`, and waiting never fixes that. The
 watcher then reports through the error callback that route monitoring has stopped. The
 report names the lost behavior and it names `CAP_NET_ADMIN`. `fib-kernel` logs it at
-Warn.
+Warn. Once a subscription has been open, a refusal to open the next one is transient,
+so the watcher keeps trying, and reports the first three refusals of each outage.
 
 After `Stop` then `Wait`, no error callback and no event runs, and the
 netlink library's receive goroutine has exited. On stop the watcher closes the subscription
@@ -3852,7 +3856,7 @@ the socket causes is the watcher's own shutdown, and it is not reported. The err
 callback MUST NOT call `Wait`: the receive goroutine waits on the callback, the drain
 waits on the receive goroutine, and `Wait` waits on the drain.
 <!-- source: internal/core/routewatch/routewatch.go -- Watcher, Register, deliver -->
-<!-- source: internal/core/routewatch/routewatch_linux.go -- subscribe, subscribeOnce, stopping, subscribeSetupTries, reportSetupGaveUp, openSubscription, namespaceToEnter, ListRoutes -->
+<!-- source: internal/core/routewatch/routewatch_linux.go -- subscribe, keepSubscribed, subscribeOnce, stopping, subscribeSetupTries, reportSetupGaveUp, openSubscription, namespaceToEnter, ListRoutes -->
 <!-- source: internal/plugins/fib/kernel/monitor_linux.go -- the error callback that logs it -->
 
 ### FIB Kernel
@@ -3967,17 +3971,154 @@ with IPv4 gateways remain unsupported by this kernel backend.
 
 ### Kernel Route Redistribution
 
-The `kernel` plugin registers as a routewatch consumer and emits `redistevents.RouteChangeBatch`
-events for externally-installed kernel routes. Consumer-side filtering excludes
-Ze protocols (250–252) to prevent FIB output from becoming external candidates.
+The `kernel` plugin follows the main table through `routewatch.MainTable` and emits `redistevents.RouteChangeBatch`
+events for externally-installed kernel routes. Only routes of the main table (254)
+are imported. An IPv6 route limited to a source prefix (`ip -6 route add P from S`)
+is not, because redistribution cannot say which source a route serves.
+Consumer-side filtering excludes
+Ze protocols (248 to 252) to prevent FIB output from becoming external candidates.
 It also excludes RTPROT_KERNEL (2), which the `connected` plugin handles, and
 RTPROT_REDIRECT (1), which represents transient ICMP redirects. Routes from DHCP
 (16), PPP/manual (BOOT=3), and admin static (STATIC=4) are redistributed. The
 plugin keeps the next hop and metric it last announced for each prefix, states
 them again when the orchestrator requests a replay, and withdraws every prefix
-on shutdown. Configured via
+when it stops, on shutdown or when a reload removes it. Its run function returns
+only after that, so a second start never runs beside the first. Configured via
 `redistribute { destination bgp { import kernel; } }`.
-<!-- source: internal/plugins/kernel/kernel.go -- routeObserver, handleRouteEvent, reemitAll, withdrawAll -->
+
+The plugin holds every such route of a prefix, and announces the one the kernel
+prefers: the lowest metric, and the first in kernel order on a tie. A route
+limited to a TOS is announced only when the prefix has no other. The prefix is
+withdrawn when its last route goes. A multipath route is announced with no next
+hop, because it has several.
+
+Linux can hold several IPv4 routes of one prefix, TOS, metric, protocol and next
+hop, and the plugin tells them apart as Linux does (`fib_find_info`): by type,
+scope, preferred source and metrics attribute (mtu, advmss and the like). So the
+removal of one leaves the prefix announced by the other.
+
+One netlink socket brings the plugin everything it learns: route events, link
+changes, and the answers to its own reads of the table. The kernel queues them in
+one order, and the plugin handles them in that order. An event adds a route, or
+removes the one it names. Only a read decides that a route vanished without an
+event, and it takes two reads in a row that miss the route, because Linux can pass
+over a route while another is removed. After the first miss, any other route of the
+prefix is preferred to it, and it is not announced anew. A read during which an IPv6
+route was removed, or events were lost, is more likely to have passed over a route:
+it counts as a miss, but never as the one that drops the route. Three things call for
+a read:
+
+- **The start, and lost events.** The plugin reads both address families in full,
+  twice. When its queue overflows, the socket stays open and the reads tell what
+  changed. Linux reports the overflow once, and then drops every event until the queue
+  is empty (`netlink_overrun`, `netlink_rcv_wake`), which can last until the next read
+  ends. So that read counts as one during which events were lost, and is not one of
+  the two.
+- **A replaced route.** The event of a replacement does not name the route that is
+  gone, which can also be one of a protocol the plugin does not import. The plugin
+  keeps what it holds, prefers the new route, and reads.
+- **A link change.** Linux sends no route event for most of the IPv4 routes it
+  drops itself (`fib_table_flush`): when their link goes down or is deleted, when
+  the link loses its last address or joins a VRF, and when their nexthop object is
+  deleted. The plugin receives the link, address and nexthop messages for these.
+  Only losses are silent, so the plugin reads only when it holds an IPv4 route, and
+  only the protocols it holds. Linux reports the IPv6 routes it drops, except those of
+  a link that went down with `net.ipv6.route.skip_notify_on_dev_down=1`, and those of a
+  nexthop object with `net.ipv4.nexthop_compat_mode=0`. With either setting, a link or
+  nexthop change calls for an IPv6 read too, when the plugin holds an IPv6 route. With
+  the first setting, so does the removal of an IPv6 address: it is all Linux sends when
+  `disable_ipv6` of a link becomes 1 (`addrconf_ifdown`).
+
+A read after a link change finds the routes as the change left them. The kernel
+announces most of these changes before it drops the routes, but does both under one
+hold of its RTNL lock. Before each round of reads the plugin sends a request that
+needs that lock (`RTM_GETSTATS` for the loopback device). The kernel handles a
+request before the send returns, so the routes are gone by then. An add of a dropped
+route was queued before the message of the change, so it has been handled too.
+
+A round is the reads of one address family, and serves every change that came before
+it. The next round of that family starts a second later at the earliest, and after
+nine times the duration of the last one if that is longer, so the reads of a family
+take a tenth of the time at most. Each family has its own pause, and IPv4 goes first
+when both are due. The kernel answers one read at a time on a socket, so a family can
+still wait for one round of the other. With `R4` and `R6` the durations of a round,
+and `P4 = max(1 s, 9 * R4)`:
+
+| Silent IPv4 loss | Happens within |
+|------------------|----------------|
+| The next route of the prefix is announced, after one read | `P4 + R6 + R4` |
+| A prefix with no other route is withdrawn, after two | `2 * (P4 + R6 + R4)` |
+
+With a small table that is about one second and two. A hidden IPv6 loss has the same
+bounds with the families exchanged. For the withdrawal, only the reads during which no
+IPv6 route was removed count.
+
+The kernel filters a read by table and protocol (`NETLINK_GET_STRICT_CHK`), so a read
+after a link change does not carry Ze's own routes. It still walks the whole table.
+With a million Ze routes in the main table and links that change every second, the
+cost is one such walk a second for each IPv4 protocol held, estimated at 50 to 100 ms
+and not measured, and nothing when no IPv4 route is held. Linux before 4.20 has no
+such filter. It sends every route of every table, the plugin drops the rest, and the
+same tenth bounds the time. A full read of a family carries every route of its main
+table. IPv6 has no other kind, and repeats one for as long as an IPv6 route is removed
+during the read.
+
+When a nexthop object is replaced, the kernel states each of its routes again, and the
+new gateway is announced.
+
+A read has one minute to end, whatever events arrive meanwhile. One that takes longer
+counts as a failure of the socket.
+
+When the socket cannot be opened or fails, the plugin opens it again for as long as
+it runs, after a wait that doubles from one second to 32. What it announced stays
+announced until the reads that follow decide.
+
+While that lasts, the runtime doctor check `kernel-route-import` tells the operator that
+the imported routes can be out of date, with the cause and its fix:
+
+| What happened | Reported as | Until |
+|---------------|-------------|-------|
+| The socket cannot be opened, or failed | `doctor-kernel-routewatch-down`, error, both families | a round of reads of the family succeeds |
+| The system has no such table | `doctor-kernel-routewatch-down`, error | the plugin stops: it does not try again |
+| A read of a family failed | `doctor-kernel-routes-unreadable`, warning, that family | a whole round of reads of the family succeeds, or no route is left to read for |
+| Events were lost | `doctor-kernel-route-events-lost`, an error event and no finding, at most once in ten minutes | the reads that follow repair it |
+
+When the importer does not run, the check answers an error, because it cannot know
+whether the routes are up to date.
+
+Known limits:
+
+- **Constant IPv6 removals.** While IPv6 routes are removed during every IPv6 read, as
+  on a router whose full table changes all the time, no read decides. A route that Linux
+  dropped in silence, and that was the only one of its prefix, stays announced, and the
+  IPv6 reads go on at a tenth of the time.
+- **IPv6 disabled on a link with no IPv6 address.** With
+  `net.ipv6.route.skip_notify_on_dev_down=1`, Linux then drops the routes of the link and
+  sends no message at all. They stay announced until another change calls for an IPv6
+  read.
+- **IPv6 changes out of order.** Linux v7.3 handles IPv6 route requests without the RTNL
+  lock, and announces a multipath add after it released the lock of the table. When
+  another program deletes the route at that moment, the removal can be announced before
+  the add. The plugin then holds a route or a next hop that is gone, until the next IPv6
+  read. No read is owed for this, because every IPv6 add would have to owe one.
+- **IPv4 routes held as one.** Two IPv4 routes that differ only in next-hop weight,
+  encapsulation, realm, the `onlink` flag or an IPv6 gateway are held as one. The removal
+  of one withdraws the prefix until the next full read, which follows a start or lost
+  events.
+- **IPv4 routes with an IPv6 gateway** (`RTA_VIA`) are announced with no next hop.
+- **Nexthop objects with `net.ipv4.nexthop_compat_mode=0`.** The kernel names no gateway
+  in the messages of a route that uses one, so the route is announced with no next hop,
+  and a replaced object changes nothing.
+<!-- source: internal/plugins/kernel/kernel.go -- routeObserver, handleRouteEvent, publishPreferred, reemitAll, withdrawAll -->
+<!-- source: internal/plugins/kernel/held.go -- heldRoutes, sameRoute, settle -->
+<!-- source: internal/plugins/kernel/follow.go -- followMainTable, reader, startRound, takeRound, settleRead -->
+<!-- source: internal/plugins/kernel/doctor.go -- importFault, noteFollowFault, noteReadFault, findings, reportLostEvents -->
+<!-- source: internal/core/routewatch/maintable_linux.go -- MainTable, AwaitLinkChanges, ReadRoutes, deliver, hidesIPv6Losses, ipv6AddressRemoved, limitedToSource -->
+<!-- source: internal/plugins/kernel/register.go -- runKernelPlugin -->
+<!-- test: internal/plugins/kernel/stop_test.go -- TestKernelPluginStopWithdrawsBeforeItReturns -->
+<!-- source: internal/core/routewatch/routewatch.go -- IPv4Identity -->
+<!-- test: internal/plugins/kernel/loss_test.go -- TestKernelImporterPacesEachFamilyAlone -->
+<!-- test: internal/plugins/kernel/kernel_integration_linux_test.go -- TestIntegration_KernelImporterFollowsALinkGoingDown -->
 <!-- source: internal/plugins/kernel/events/events.go -- redistevents producer registration -->
 
 ### Redistribution Bus Requirements (Replacing Derived Bindings)

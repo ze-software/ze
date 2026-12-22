@@ -298,6 +298,7 @@ plugin's process:
 | `ipsec-ike-socket-bypass` | `ike` | an IKE socket the engine holds whose per-socket IPsec bypass the kernel refused, with the socket and the kernel's answer | `doctor-ipsec-ike-socket-bypass` |
 | `l2tp-shaper-apply` | `l2tp-shaper` | a subscriber session whose rate the traffic backend refused at session-up or at a rate change, with the interface, the cause and `ze show l2tp shaper` as fix; an interface whose original queueing the backend refused to restore after its session ended, with the departed subscriber, the cause and `ze show warnings` as fix (warning) | `doctor-l2tp-shaper-not-applied`, `doctor-l2tp-shaper-not-restored` |
 | `routing-rule-delete` | `routing-table` | a stale or rolled-back standalone kernel fwmark `ip rule` that failed to delete during reconcile, rollback, or shutdown, retained in `pendingDeletes` and retried until a later reconcile deletes it cleanly (warning) | `doctor-routing-rule-delete-failed` |
+| `kernel-route-import` | `kernel` | a main routing table the plugin cannot open or follow, for both address families, with the cause and that cause's fix (error); a system with no such table, with `delete kernel` as fix (error); a family whose last round of reads failed, with the cause and that cause's fix (warning). A finding goes once a round of reads of the family succeeded, or, for a failed read, once no route is left to read for. The plugin answers an error while its importer does not run | `doctor-kernel-routewatch-down`, `doctor-kernel-routes-unreadable` |
 
 What each finding means, and the stale-label sweep behind the
 `doctor-fib-vpp-mpls-stale-label` code, are in
@@ -323,6 +324,15 @@ steering behind `doctor-fib-vpp-srv6-former-table`, are in
 <!-- source: internal/component/ike/engine/doctor_runtime.go -- engineDoctorChecks -->
 <!-- source: internal/plugins/routingtable/register_doctor_codes.go -- routingRuleDeleteCheckDecl, codeRoutingRuleDeleteFailed -->
 <!-- source: internal/plugins/routingtable/rule_reconcile.go -- routingRuleReconciler.doctorDeleteFindings -->
+<!-- source: internal/plugins/kernel/register_doctor_codes.go -- routeImportCheckDecl -->
+<!-- source: internal/plugins/kernel/doctor.go -- routeObserver.findings, noteFollowFault, noteReadFault, reportLostEvents -->
+<!-- test: internal/plugins/kernel/doctor_test.go -- TestKernelDoctorReportsATableItCannotFollow, TestKernelDoctorReportsTheFamilyItCannotRead, TestKernelDoctorRefusesWhenTheImporterDoesNotRun, TestKernelReportsLostEventsOncePerInterval -->
+
+Route events that Linux dropped are no finding of `kernel-route-import`, because the
+`kernel` plugin reads the table again by itself. It raises them as an error event
+under `doctor-kernel-route-events-lost`, at most once in ten minutes, with the
+number of losses since it started and `ze show errors` as fix, so `recent-events`
+shows them.
 
 The `l2tp-shaper` findings are report-bus warnings the running plugin raises, so
 its callback reads them. A

@@ -9,6 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -81,8 +82,29 @@ func runKernelPlugin(conn net.Conn) int {
 	bus := getEventBus()
 	obs := newRouteObserver(bus)
 
+	ctx, cancel := sdk.SignalContext()
+	var (
+		importer sync.WaitGroup
+		issues   *issuequeue.Queue
+	)
+	// The event loop has ended by then, whether the engine said bye or closed the
+	// connection. The engine takes this function's return for the end of the plugin,
+	// and may start it again, so the importer MUST have withdrawn what it announced
+	// before that. The bus is the engine's own and does not end with the plugin.
+	// The report queue stops after the importer, which reports through it.
+	defer func() {
+		cancel()
+		importer.Wait()
+		issues.Stop()
+	}()
+
+	// The faults are held in this process, which may be a forked one.
+	p.OnDoctorCheck(obs.answerDoctorCheck)
+
 	p.OnStarted(func(ctx context.Context) error {
-		go obs.run(ctx)
+		issues = issuequeue.Start(p)
+		obs.issues = issues
+		importer.Go(func() { obs.run(ctx) })
 		return nil
 	})
 
@@ -91,10 +113,10 @@ func runKernelPlugin(conn net.Conn) int {
 	// to apply.
 	p.DeclareAppliesNothing("its config container holds no leaf")
 
-	ctx := context.Background()
 	if err := p.Run(ctx, &sdk.Registration{
-		WantsConfig: []string{pluginName},
-		Sends:       kernelSends(),
+		WantsConfig:  []string{pluginName},
+		Sends:        kernelSends(),
+		DoctorChecks: []rpc.DoctorCheckDecl{routeImportCheckDecl},
 	}); err != nil {
 		logger().Error("kernel plugin failed", "error", err)
 		return 1

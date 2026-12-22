@@ -14,6 +14,44 @@ const (
 	ActionRemove Action = 2
 )
 
+// Placement says where the kernel put an added route among its routes of the
+// same prefix, TOS and metric.
+type Placement uint8
+
+const (
+	// PlacementUnspecified: the event does not say. A Watcher never does.
+	PlacementUnspecified Placement = iota
+	// PlacementFirst: the route was put before the others.
+	PlacementFirst
+	// PlacementLast: the route was put after the others.
+	PlacementLast
+	// PlacementReplaces: the route took the place of an earlier one, which has no
+	// remove event. The event does not name that route.
+	PlacementReplaces
+)
+
+// Hop is one next hop of a route.
+type Hop struct {
+	// NextHop is the gateway, invalid when the hop is a device alone.
+	NextHop netip.Addr
+	// OutIfindex is the kernel index of the output device.
+	OutIfindex int
+}
+
+// IPv4Identity is what Linux tells two IPv4 routes apart by when they share a
+// prefix, TOS, metric, protocol and next hops (fib_find_info). It is the zero
+// value for an IPv6 route.
+type IPv4Identity struct {
+	// Type and Scope are rtm_type and rtm_scope.
+	Type, Scope uint8
+	// Source is the preferred source address, invalid for none.
+	Source netip.Addr
+	// Metrics is the octets of RTA_METRICS (mtu, advmss and the like), empty for
+	// none. The kernel always writes them in one order. It is a string so that a
+	// RouteEvent stays comparable.
+	Metrics string
+}
+
 type RouteEvent struct {
 	Prefix   netip.Prefix
 	NextHop  netip.Addr
@@ -24,6 +62,33 @@ type RouteEvent struct {
 	// 0 when the route names none (a multipath route carries one per hop).
 	OutIfindex int
 	Action     Action
+
+	// Only a MainTable sets the fields below. A Watcher leaves them zero.
+
+	// TOS is the type of service an IPv4 route is limited to, 0 for every packet.
+	TOS uint8
+	// Placement is for ActionAdd only.
+	Placement Placement
+	// NexthopID is the nexthop object the route uses, 0 for none. The route may
+	// then name no gateway and no device (net.ipv4.nexthop_compat_mode).
+	NexthopID uint32
+	// IPv4 tells an IPv4 route from others like it.
+	IPv4 IPv4Identity
+	// Multipath holds the next hops of a multipath route, nil for any other. It
+	// is a pointer so that a RouteEvent stays comparable. It MUST NOT be changed.
+	Multipath *[]Hop
+}
+
+// Hops returns the next hops the event names, none when it names no gateway and
+// no device. The caller MUST NOT change the slice.
+func (ev RouteEvent) Hops() []Hop {
+	if ev.Multipath != nil {
+		return *ev.Multipath
+	}
+	if !ev.NextHop.IsValid() && ev.OutIfindex == 0 {
+		return nil
+	}
+	return []Hop{{NextHop: ev.NextHop, OutIfindex: ev.OutIfindex}}
 }
 
 type Handler func(RouteEvent)

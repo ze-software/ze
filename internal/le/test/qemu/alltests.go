@@ -352,6 +352,7 @@ var integrationPackages = []string{
 	"./internal/component/bgp/reactor/...",
 	"./internal/component/bfd",
 	"./internal/plugins/fib/kernel/...",
+	"./internal/plugins/kernel",
 	"./internal/component/firewall",
 	"./internal/plugins/firewall/nft/...",
 	"./internal/plugins/firewall/vpp/...",

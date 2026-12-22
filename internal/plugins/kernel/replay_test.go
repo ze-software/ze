@@ -1,11 +1,13 @@
 // Design: docs/architecture/rib/unified-locrib.md -- kernel route redistribution
 // Related: kernel.go -- subscribeReplay, reemitAll, withdrawAll
 // Related: main_table_test.go -- the table filter on the incremental path
+// Related: follow_test.go -- fakeKernel
 
 package kernel
 
 import (
 	"context"
+	"math"
 	"net/netip"
 	"sync"
 	"testing"
@@ -48,9 +50,9 @@ type replayedRoute struct {
 }
 
 // replayBus dispatches synchronously as the engine bus does, honors
-// unsubscribe, and keeps the announcements of the test prefixes in order. On
-// Linux a started importer also announces the host's own routes, so every
-// other prefix is left out.
+// unsubscribe, and keeps the announcements of the test prefixes in order. An
+// importer on a real kernel can announce other routes too, so every other prefix
+// is left out.
 type replayBus struct {
 	// onAnnounce, when set, runs for each announcement of a test prefix before
 	// it is recorded. It MUST be set before the importer starts.
@@ -171,9 +173,18 @@ func (b *replayBus) held(prefix netip.Prefix) bool {
 	return holds
 }
 
-// startImporter runs the importer as the plugin does and returns once it
-// listens for replay requests. The returned stop ends it and joins it.
+// startImporter runs the importer, as runImporter does, beside a fake kernel that
+// refuses to open its main table. The routes a test gives the importer are then
+// all it holds, and no read of a table without them drops them.
 func startImporter(t *testing.T, bus *replayBus, importer *routeObserver) (stop func()) {
+	t.Helper()
+	importer.open = (&fakeKernel{refuse: math.MaxInt}).open
+	return runImporter(t, bus, importer)
+}
+
+// runImporter runs the importer as the plugin does and returns once it
+// listens for replay requests. The returned stop ends it and joins it.
+func runImporter(t *testing.T, bus *replayBus, importer *routeObserver) (stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -396,8 +407,7 @@ func TestKernelStopDuringAnnouncementEndsWithdrawn(t *testing.T) {
 }
 
 // TestKernelStoppedImporterAnnouncesNothing delivers a route event after the
-// final withdraw, as the watcher can: it calls the handlers it copied before
-// the importer unregistered.
+// final withdraw.
 //
 // VALIDATES: the late event is not announced.
 // PREVENTS: an announcement nobody is left to withdraw.

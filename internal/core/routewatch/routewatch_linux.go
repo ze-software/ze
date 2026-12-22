@@ -20,8 +20,8 @@ import (
 // including transient ones like ENOBUFS under route churn).
 const resubscribeDelay = time.Second
 
-// subscribeSetupTries bounds consecutive failures to CREATE the subscription
-// socket. That is the one failure waiting cannot clear. A daemon without
+// subscribeSetupTries bounds consecutive failures to CREATE the first
+// subscription socket. That is the one failure waiting cannot clear. A daemon without
 // CAP_NET_ADMIN is refused on every attempt. An unbounded retry then writes
 // one warning a second for the whole life of the process. It never recovers,
 // and it buries whatever else the log carries.
@@ -32,6 +32,8 @@ const resubscribeDelay = time.Second
 //
 // A subscription that was created and then died is the other case. It keeps
 // its unbounded retry, because the receive loop dies on ordinary route churn.
+// The host allowed that socket once, so a refusal to open it again is transient
+// however long it lasts. Each outage then reports this many refusals at most.
 const subscribeSetupTries = 3
 
 // platformState pins the network namespace the subscription socket must be
@@ -68,8 +70,8 @@ func (w *Watcher) captureNamespace() {
 // (ListExisting), so handlers see repeated adds after a gap -- consumers
 // reconcile idempotently.
 //
-// A host that refuses the subscription outright is the one case retrying
-// cannot fix. It gets subscribeSetupTries attempts, and then a report naming
+// A host that refuses the first subscription is the one case retrying cannot
+// fix. It gets subscribeSetupTries attempts, and then a report naming
 // what the watcher needs and what the caller has lost. Ending quietly is not
 // an option. Nothing downstream can tell an absence of external route changes
 // from a monitor that never started (ai/rules/principles.md).
@@ -79,17 +81,25 @@ func (w *Watcher) subscribe() {
 			_ = w.platform.ns.Close()
 		}
 	}()
+	w.keepSubscribed(w.subscribeOnce)
+}
+
+// keepSubscribed runs once, which subscribeOnce describes, again and again until
+// Stop, or until the first subscription was refused subscribeSetupTries times.
+func (w *Watcher) keepSubscribed(once func() error) {
+	opened := false
 	setupFailures := 0
 	for {
-		err := w.subscribeOnce()
+		err := once()
 		if err == nil {
+			opened = true
 			setupFailures = 0
 		} else {
 			setupFailures++
-			if w.errCb != nil {
+			if w.errCb != nil && setupFailures <= subscribeSetupTries {
 				w.errCb(err)
 			}
-			if setupFailures >= subscribeSetupTries {
+			if !opened && setupFailures >= subscribeSetupTries {
 				w.reportSetupGaveUp(setupFailures, err)
 				return
 			}
@@ -130,8 +140,8 @@ func (w *Watcher) reportSetupGaveUp(attempts int, last error) {
 // Stop is called. It answers the error that stopped the subscription from
 // being CREATED. It answers nil once the socket existed, whatever later ended
 // the receive loop. The two are different failures. The caller retries a dead
-// receive loop for as long as the process runs, and a refused socket only a
-// few times.
+// receive loop for as long as the process runs, and a refused first socket only
+// a few times.
 //
 // The netlink library runs its own receive goroutine, which calls the error
 // callback and closes updates when it exits. On Stop, subscribeOnce closes
@@ -169,6 +179,7 @@ func (w *Watcher) subscribeOnce() error {
 			}
 			return nil
 		case update, ok := <-updates:
+			// refuse-by-default: guards keepSubscribed -- nil tells it that the subscription was open and died, and it opens another
 			if !ok {
 				// The receive goroutine has exited; done closes the socket.
 				close(done)
