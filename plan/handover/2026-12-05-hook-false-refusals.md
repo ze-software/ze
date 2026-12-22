@@ -15,8 +15,16 @@ is uncommitted in the working tree.
    `peer edge {`) is read as naming tmp/spec-design/ and refused. Hit again
    while writing this handover.
 
+Met on 2026-12-22, not investigated: the check that forbids `/tmp` access.
+
+3. It refuses a command that only mentions the text `/tmp/` as data: a `grep`
+   pattern that holds it, and a string inside a Python program. Neither opens
+   anything there.
+4. It refuses a path under the user's own `~/tmp`, which is not `/tmp`.
+
 ## State
 
+- Refusals 3 and 4: open, nothing written.
 - Refusal 1 (awk): done and proven. `awkComparisonsMasked` blanks a `>` before
   the program's first `{` in a bare `awk` call's single-quoted program, from the
   parse tree only (never the reader set), unless `awkMaskDefeated` finds a node
