@@ -20,6 +20,7 @@ import (
 
 	"github.com/creack/pty"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/test/plugins/fakedrain/drain"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -856,6 +857,7 @@ func installTerminalNextHops(ctx context.Context, plugin *sdk.Plugin, prefixes [
 	addresses := make([]string, 0, len(prefixes))
 	for _, prefix := range prefixes {
 		entries = append(entries, rpc.RouteInstallEntry{
+			TableID:   networkinstance.DefaultTableID,
 			Protocol:  protocolStatic,
 			Instance:  drainRRNextHopInstance,
 			AFI:       1,

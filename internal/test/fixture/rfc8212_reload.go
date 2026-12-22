@@ -10,6 +10,7 @@ import (
 	"reflect"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -94,9 +95,9 @@ func rfc8212ReloadDiagnosticPeers(ctx context.Context, p *sdk.Plugin, phase stri
 // terminal Loc-RIB paths. The observer connection owns their disconnect cleanup.
 func rfc8212ReloadTopology(ctx context.Context, p *sdk.Plugin) error {
 	if err := sysribInstall(ctx, p,
-		rpc.RouteInstallEntry{Protocol: protocolStatic, Instance: 8212, AFI: 1, SAFI: 1,
+		rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, Instance: 8212, AFI: 1, SAFI: 1,
 			Prefix: "192.0.2.1/32", Interface: "rfc8212-fixture0", RouteType: 1},
-		rpc.RouteInstallEntry{Protocol: protocolStatic, Instance: 8212, AFI: 1, SAFI: 1,
+		rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, Instance: 8212, AFI: 1, SAFI: 1,
 			Prefix: "192.0.2.3/32", Interface: "rfc8212-fixture0", RouteType: 1}); err != nil {
 		return err
 	}

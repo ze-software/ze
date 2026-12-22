@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -106,11 +107,11 @@ func kernelHasRoute08(ctx context.Context, prefix string) bool {
 }
 
 func routeEntry08(protocol string) rpc.RouteInstallEntry {
-	return rpc.RouteInstallEntry{Protocol: protocol, AFI: 1, SAFI: 1, Prefix: prefixTenNinetyNine, NextHop: addrTestNet1First, Metric: 10}
+	return rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocol, AFI: 1, SAFI: 1, Prefix: prefixTenNinetyNine, NextHop: addrTestNet1First, Metric: 10}
 }
 
 func routeRemove08() rpc.RouteRemoveEntry {
-	return rpc.RouteRemoveEntry{Protocol: namespaceBGP, AFI: 1, SAFI: 1, Prefix: prefixTenNinetyNine, Instance: 0}
+	return rpc.RouteRemoveEntry{TableID: networkinstance.DefaultTableID, Protocol: namespaceBGP, AFI: 1, SAFI: 1, Prefix: prefixTenNinetyNine, Instance: 0}
 }
 
 func forkedRouteKernel08(ctx context.Context, p *sdk.Plugin) error {

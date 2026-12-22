@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -48,11 +49,11 @@ func rfc4271ProspectiveKernelDriver(ctx context.Context, args []string) error {
 		if err := waitRIBWinner(ctx, plugin, rfc4271NextHopConnected, "connected"); err != nil {
 			return err
 		}
-		cover := rpc.RouteInstallEntry{Protocol: protocolOSPF, AFI: 1, SAFI: 1, Prefix: rfc4271ProspectiveCover,
+		cover := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolOSPF, AFI: 1, SAFI: 1, Prefix: rfc4271ProspectiveCover,
 			NextHop: rfc4271ProspectiveGateway, Interface: rfc4271NextHopLink, OnLink: true, Metric: 10, RouteType: 1}
 		host := cover
 		host.Prefix = rfc4271ProspectiveHost
-		recursive := rpc.RouteInstallEntry{Protocol: protocolOSPF, AFI: 1, SAFI: 1, Prefix: rfc4271ProspectiveRecursive,
+		recursive := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolOSPF, AFI: 1, SAFI: 1, Prefix: rfc4271ProspectiveRecursive,
 			NextHop: "198.19.153.1", Metric: 5, MetricRecursive: true, RouteType: 1}
 		if err := sysribInstall(ctx, plugin, cover, host, recursive); err != nil {
 			return err

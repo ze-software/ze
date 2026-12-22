@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -45,9 +46,9 @@ func sysribRestartDriver(ctx context.Context, args []string) error {
 			return err
 		}
 		if err := sysribInstall(ctx, p,
-			rpc.RouteInstallEntry{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribRestartForward, NextHop: "198.19.10.1", Interface: sysribRestartLink, OnLink: true, RouteType: 1},
-			rpc.RouteInstallEntry{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribRestartDiscard, RouteType: 6},
-			rpc.RouteInstallEntry{Protocol: protocolBGP, AFI: 1, SAFI: 1, Prefix: sysribRestartWithheld, NextHop: "198.19.10.1", Interface: sysribRestartLink, OnLink: true, IsBGP: true, IsEBGP: true, RouteType: 1},
+			rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribRestartForward, NextHop: "198.19.10.1", Interface: sysribRestartLink, OnLink: true, RouteType: 1},
+			rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribRestartDiscard, RouteType: 6},
+			rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolBGP, AFI: 1, SAFI: 1, Prefix: sysribRestartWithheld, NextHop: "198.19.10.1", Interface: sysribRestartLink, OnLink: true, IsBGP: true, IsEBGP: true, RouteType: 1},
 		); err != nil {
 			return err
 		}

@@ -28,6 +28,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/rtproto"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -513,6 +514,7 @@ func makeOSPFRouteInstallEntries(prefixes []string) []rpc.RouteInstallEntry {
 	out := make([]rpc.RouteInstallEntry, 0, len(prefixes))
 	for _, pfx := range prefixes {
 		out = append(out, rpc.RouteInstallEntry{
+			TableID:  networkinstance.DefaultTableID,
 			Protocol: protocolOSPF,
 			AFI:      1,
 			SAFI:     1,

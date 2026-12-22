@@ -95,18 +95,27 @@ func (p routeTablePlugin) remove(ctx context.Context, routes ...tableRoute) erro
 // command runs one operator command and answers its data. A refused command is
 // an error that holds the refusal's text.
 func (p routeTablePlugin) command(ctx context.Context, line string) (json.RawMessage, error) {
-	raw, err := p.mux.CallRPC(ctx, rpc.MethodDispatchCommand, &rpc.DispatchCommandInput{Command: line})
+	// The daemon answers a command as a head, records and a terminator, never as
+	// one result line.
+	answer, err := p.mux.CallAnswer(ctx, rpc.MethodDispatchCommand, &rpc.DispatchCommandInput{Command: line})
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", line, err)
 	}
-	var output rpc.DispatchCommandOutput
-	if err := json.Unmarshal(raw, &output); err != nil {
-		return nil, fmt.Errorf("decode the answer of %s: %w", line, err)
+	// CollapseAnswer reads the records to their end, which fills the rest.
+	data, collapseErr := rpc.CollapseAnswer(answer)
+	if err := answer.Err(); err != nil {
+		return nil, fmt.Errorf("read the answer of %s: %w", line, err)
 	}
-	if output.Status != statusDone {
-		return nil, fmt.Errorf("%s: status %s: %s %s", line, output.Status, output.Error, output.Data)
+	if collapseErr != nil {
+		return nil, fmt.Errorf("decode the answer of %s: %w", line, collapseErr)
 	}
-	return output.Data, nil
+	if err := answer.Failure(); err != nil {
+		return nil, fmt.Errorf("%s: %w", line, err)
+	}
+	if verdict := answer.Verdict(); verdict != statusDone {
+		return nil, fmt.Errorf("%s: status %s: %s", line, verdict, data)
+	}
+	return data, nil
 }
 
 // start runs the startup stages and returns once every plugin is ready.

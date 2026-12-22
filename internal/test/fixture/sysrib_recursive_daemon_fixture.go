@@ -58,8 +58,8 @@ func sysribRecursiveDriver(ctx context.Context, args []string) error {
 				return err
 			}
 		}
-		cover4 := rpc.RouteInstallEntry{Protocol: protocolOSPF, AFI: 1, SAFI: 1, Prefix: sysribRecursiveCover4, NextHop: sysribRecursiveGateway4, Interface: sysribRecursiveLink, OnLink: true, Metric: 13, RouteType: 1}
-		cover6 := rpc.RouteInstallEntry{Protocol: protocolOSPF, AFI: 2, SAFI: 1, Prefix: sysribRecursiveCover6, NextHop: sysribRecursiveGateway6, Interface: sysribRecursiveLink, OnLink: true, Metric: 17, RouteType: 1}
+		cover4 := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolOSPF, AFI: 1, SAFI: 1, Prefix: sysribRecursiveCover4, NextHop: sysribRecursiveGateway4, Interface: sysribRecursiveLink, OnLink: true, Metric: 13, RouteType: 1}
+		cover6 := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolOSPF, AFI: 2, SAFI: 1, Prefix: sysribRecursiveCover6, NextHop: sysribRecursiveGateway6, Interface: sysribRecursiveLink, OnLink: true, Metric: 17, RouteType: 1}
 		hidden4 := cover4
 		hidden4.Prefix = sysribRecursiveHidden4
 		hidden4.HasTag = true
@@ -70,11 +70,11 @@ func sysribRecursiveDriver(ctx context.Context, args []string) error {
 		hidden6.HasTag = true
 		hidden6.Tag = 4242
 		hidden6.Metric = 99
-		control := rpc.RouteInstallEntry{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribRecursiveControl, RouteType: 6}
+		control := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribRecursiveControl, RouteType: 6}
 		subjects := []rpc.RouteInstallEntry{
-			{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribRecursiveV4, NextHop: "10.242.1.5", Metric: 5, MetricRecursive: true, RouteType: 1},
-			{Protocol: protocolStatic, AFI: 2, SAFI: 1, Prefix: sysribRecursiveV6, NextHop: sysribRecursiveHop6, Metric: 5, MetricRecursive: true, RouteType: 1},
-			{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribRecursiveCross, NextHop: sysribRecursiveHop6, Metric: 5, MetricRecursive: true, RouteType: 1},
+			{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribRecursiveV4, NextHop: "10.242.1.5", Metric: 5, MetricRecursive: true, RouteType: 1},
+			{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, AFI: 2, SAFI: 1, Prefix: sysribRecursiveV6, NextHop: sysribRecursiveHop6, Metric: 5, MetricRecursive: true, RouteType: 1},
+			{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribRecursiveCross, NextHop: sysribRecursiveHop6, Metric: 5, MetricRecursive: true, RouteType: 1},
 		}
 		// The more-specific candidates are present and hidden before their
 		// dependent subjects arrive; selection must find each broader survivor.

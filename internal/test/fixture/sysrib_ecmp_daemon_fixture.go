@@ -67,9 +67,9 @@ func sysribECMPDriver(ctx context.Context, args []string) error {
 				return err
 			}
 		}
-		coverA := rpc.RouteInstallEntry{Protocol: protocolOSPF, AFI: 1, SAFI: 1, Prefix: sysribECMPCoverA, NextHop: "198.18.247.1", Interface: sysribECMPLinkA, OnLink: true, Metric: 3, RouteType: 1}
-		coverB := rpc.RouteInstallEntry{Protocol: protocolOSPF, AFI: 1, SAFI: 1, Prefix: sysribECMPCoverB, NextHop: "198.18.248.1", Interface: sysribECMPLinkB, OnLink: true, Metric: 5, RouteType: 1}
-		sidCover := rpc.RouteInstallEntry{Protocol: protocolOSPF, AFI: 2, SAFI: 1, Prefix: "2001:db8:249::/64", NextHop: "2001:db8:248::1", Interface: sysribECMPLinkB, OnLink: true, Metric: 5, RouteType: 1}
+		coverA := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolOSPF, AFI: 1, SAFI: 1, Prefix: sysribECMPCoverA, NextHop: "198.18.247.1", Interface: sysribECMPLinkA, OnLink: true, Metric: 3, RouteType: 1}
+		coverB := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolOSPF, AFI: 1, SAFI: 1, Prefix: sysribECMPCoverB, NextHop: "198.18.248.1", Interface: sysribECMPLinkB, OnLink: true, Metric: 5, RouteType: 1}
+		sidCover := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolOSPF, AFI: 2, SAFI: 1, Prefix: "2001:db8:249::/64", NextHop: "2001:db8:248::1", Interface: sysribECMPLinkB, OnLink: true, Metric: 5, RouteType: 1}
 		if err := sysribInstall(ctx, p, coverA, coverB, sidCover); err != nil {
 			return err
 		}
@@ -79,14 +79,14 @@ func sysribECMPDriver(ctx context.Context, args []string) error {
 				return err
 			}
 		}
-		device := rpc.RouteInstallEntry{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribECMPDevice, Interface: sysribECMPLinkA, Weight: 3, Metric: 7, RouteType: 1,
+		device := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribECMPDevice, Interface: sysribECMPLinkA, Weight: 3, Metric: 7, RouteType: 1,
 			ECMP: []rpc.RouteNextHop{{Interface: sysribECMPLinkB, Weight: 7}}}
 		backup := sysribECMPPath(sysribECMPBackup, true)
 		backup.BackupNextHop = "198.18.248.1"
 		backup.BackupInterface = sysribECMPLinkB
 		backup.BackupOnLink = true
 		backup.BackupRepairLabels = []uint32{17001, 17002}
-		withheld := rpc.RouteInstallEntry{Protocol: protocolBGP, AFI: 1, SAFI: 1, Prefix: sysribECMPFIBWithheld, NextHop: "198.18.247.1", Interface: sysribECMPLinkA, OnLink: true, IsBGP: true, IsEBGP: true, Metric: 7, RouteType: 1}
+		withheld := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolBGP, AFI: 1, SAFI: 1, Prefix: sysribECMPFIBWithheld, NextHop: "198.18.247.1", Interface: sysribECMPLinkA, OnLink: true, IsBGP: true, IsEBGP: true, Metric: 7, RouteType: 1}
 		if err := sysribInstall(ctx, p, device, backup, withheld); err != nil {
 			return err
 		}
@@ -196,7 +196,7 @@ func sysribECMPDriver(ctx context.Context, args []string) error {
 }
 
 func sysribECMPPath(prefix string, first bool) rpc.RouteInstallEntry {
-	p := rpc.RouteInstallEntry{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: prefix, Instance: 101, NextHop: sysribECMPNextHopA, Weight: 2, Metric: 7, RouteType: 1}
+	p := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: prefix, Instance: 101, NextHop: sysribECMPNextHopA, Weight: 2, Metric: 7, RouteType: 1}
 	if !first {
 		p.Instance = 102
 		p.NextHop = sysribECMPNextHopB

@@ -11,6 +11,7 @@ import (
 	"os"
 
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -91,6 +92,7 @@ func busSendOpCapProbeDriver(ctx context.Context, args []string) error {
 
 func busSendOpCapInstallEntry() rpc.RouteInstallEntry {
 	return rpc.RouteInstallEntry{
+		TableID:  networkinstance.DefaultTableID,
 		Protocol: protocolStatic,
 		AFI:      uint16(family.AFIIPv4),
 		SAFI:     uint8(family.SAFIUnicast),
@@ -102,6 +104,7 @@ func busSendOpCapInstallEntry() rpc.RouteInstallEntry {
 
 func busSendOpCapRemoveEntry() rpc.RouteRemoveEntry {
 	return rpc.RouteRemoveEntry{
+		TableID:  networkinstance.DefaultTableID,
 		Protocol: protocolStatic,
 		AFI:      uint16(family.AFIIPv4),
 		SAFI:     uint8(family.SAFIUnicast),

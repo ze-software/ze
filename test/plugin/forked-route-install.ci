@@ -2,8 +2,8 @@
 #
 # VALIDATES: an external (forked) plugin's ze-plugin-engine:route-install and
 #            ze-plugin-engine:route-remove RPCs are dispatched by the engine
-#            (dispatch.go switch -> handleRouteInstallRPC/handleRouteRemoveRPC ->
-#            applyRouteInstall/applyRouteRemove -> locrib.Default()), that the
+#            (opRouteInstall/opRouteRemove -> applyRouteInstall/removeRoutes ->
+#            the table of locrib.DefaultTables() each entry names), that the
 #            installed route reaches sysrib (`show rib | best`) via the Loc-RIB OnChange
 #            path, that route-remove withdraws it, and that a malformed protocol
 #            name is rejected with an RPC error (AC-1/AC-3/AC-6). This is the

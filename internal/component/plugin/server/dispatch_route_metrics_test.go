@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -26,8 +27,8 @@ func TestRouteMetricsTransportResolvesRecursiveChanges(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			routes := []rpc.RouteInstallEntry{
-				{Protocol: "aigp-metric-rpc-test", AFI: 1, SAFI: 1, Prefix: "198.19.231.1/32", Metric: 7},
-				{Protocol: "aigp-metric-rpc-test", AFI: 1, SAFI: 1, Prefix: "198.19.230.1/32", NextHop: "198.19.231.1", IsBGP: true, AIGPPresent: true, AIGP: 100},
+				{TableID: networkinstance.DefaultTableID, Protocol: "aigp-metric-rpc-test", AFI: 1, SAFI: 1, Prefix: "198.19.231.1/32", Metric: 7},
+				{TableID: networkinstance.DefaultTableID, Protocol: "aigp-metric-rpc-test", AFI: 1, SAFI: 1, Prefix: "198.19.230.1/32", NextHop: "198.19.231.1", IsBGP: true, AIGPPresent: true, AIGP: 100},
 			}
 			_, err := client.RouteInstall(ctx, routes)
 			require.NoError(t, err)
@@ -35,8 +36,8 @@ func TestRouteMetricsTransportResolvesRecursiveChanges(t *testing.T) {
 				cleanupCtx, done := context.WithTimeout(context.Background(), 5*time.Second)
 				defer done()
 				_, err := client.RouteRemove(cleanupCtx, []rpc.RouteRemoveEntry{
-					{Protocol: routes[0].Protocol, AFI: 1, SAFI: 1, Prefix: routes[0].Prefix},
-					{Protocol: routes[1].Protocol, AFI: 1, SAFI: 1, Prefix: routes[1].Prefix},
+					{TableID: networkinstance.DefaultTableID, Protocol: routes[0].Protocol, AFI: 1, SAFI: 1, Prefix: routes[0].Prefix},
+					{TableID: networkinstance.DefaultTableID, Protocol: routes[1].Protocol, AFI: 1, SAFI: 1, Prefix: routes[1].Prefix},
 				})
 				require.NoError(t, err)
 			})

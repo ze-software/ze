@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -149,7 +150,7 @@ func runAIGPSourceCostProcess(name string) error {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
 			installed, err := plugin.RouteInstall(ctx, []rpc.RouteInstallEntry{{
-				Protocol: "ospf", AFI: 1, SAFI: 1, Prefix: netip.PrefixFrom(hop, 32).String(),
+				TableID: networkinstance.DefaultTableID, Protocol: "ospf", AFI: 1, SAFI: 1, Prefix: netip.PrefixFrom(hop, 32).String(),
 				Metric: uint32(metric),
 			}})
 			if err != nil {

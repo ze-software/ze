@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -90,8 +91,8 @@ func sysribProducerSDKDriver(ctx context.Context, args []string) error {
 
 func sysribProducerPublish(ctx context.Context, p *sdk.Plugin) error {
 	if err := sysribInstall(ctx, p,
-		rpc.RouteInstallEntry{Protocol: protocolOSPF, AFI: 1, SAFI: 1, Prefix: sysribProducerSDK, RouteType: 6},
-		rpc.RouteInstallEntry{Protocol: protocolOSPF, AFI: 1, SAFI: 1, Prefix: sysribProducerSDKHidden, RouteType: 6, HasTag: true, Tag: 4242},
+		rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolOSPF, AFI: 1, SAFI: 1, Prefix: sysribProducerSDK, RouteType: 6},
+		rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolOSPF, AFI: 1, SAFI: 1, Prefix: sysribProducerSDKHidden, RouteType: 6, HasTag: true, Tag: 4242},
 	); err != nil {
 		return err
 	}
@@ -139,8 +140,8 @@ func sysribProducerDriver(ctx context.Context, args []string) error {
 			return err
 		}
 		if err := sysribInstall(ctx, p,
-			rpc.RouteInstallEntry{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribProducerOther, RouteType: 6, Instance: 601},
-			rpc.RouteInstallEntry{Protocol: protocolBGP, AFI: 1, SAFI: 1, Prefix: sysribProducerWithheld, RouteType: 6, Instance: 601, IsBGP: true, IsEBGP: true},
+			rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribProducerOther, RouteType: 6, Instance: 601},
+			rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolBGP, AFI: 1, SAFI: 1, Prefix: sysribProducerWithheld, RouteType: 6, Instance: 601, IsBGP: true, IsEBGP: true},
 		); err != nil {
 			return err
 		}

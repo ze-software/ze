@@ -148,9 +148,10 @@ A `RIB` keeps its keys of family and prefix, and the insert path does nothing
 per route for the table beyond copying a number.
 
 `locrib.DefaultTables()` returns the process-wide set, and `locrib.Default()`
-returns the main table of that set. Every producer Ze has today holds
-`Default()`, so every route of today is in the main table. Both answer nil in a
-forked plugin.
+returns the main table of that set. Every producer in the tree installs in the
+main table. A plugin can name another table in `route-install`
+(`docs/architecture/forked-route-install.md`). Both answer nil in a forked
+plugin.
 
 `TableSet.OnChange` subscribes a handler to every table, those created later
 included: a new store is subscribed before any caller can reach it, so no
@@ -163,7 +164,8 @@ tables at once. `RIB.OnChange` still subscribes to one table.
 Zero means the route's own table, and an insert stores the route's own number as
 zero, so one target has one spelling. Each equal-cost member carries the value
 of its own path, and one gateway in two tables is two targets. The field follows
-the `Labels` contract: out of `key()`, in `Equal`. No producer sets it yet.
+the `Labels` contract: out of `key()`, in `Equal`. A plugin sets it with
+`next-hop-table-id` in `route-install`. No producer in the tree sets it yet.
 
 **The system RIB resolves, orders and publishes per table.** It keys every
 selected route, installed entry and ledger row by table, family and prefix. It

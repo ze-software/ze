@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -106,6 +107,7 @@ func fibWithholdOneProtocol(ctx context.Context, plugin *sdk.Plugin) error {
 // a running router ranks it.
 func fibWithholdRoute(protocol, prefix string) rpc.RouteInstallEntry {
 	return rpc.RouteInstallEntry{
+		TableID:  networkinstance.DefaultTableID,
 		Protocol: protocol,
 		AFI:      1,
 		SAFI:     1,

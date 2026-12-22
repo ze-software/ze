@@ -1,7 +1,7 @@
 // Design: docs/architecture/forked-route-install.md -- forked route install via Loc-RIB RPC
 //
 // Package routeinstall provides the RouteSink a FORKED route-installing plugin
-// (BGP RIB, OSPF, IS-IS, static, connected) uses in place of a direct Loc-RIB
+// (BGP RIB, OSPF, IS-IS, static, connected, RSVP-TE) uses in place of a direct Loc-RIB
 // write. In-process, an installer writes locrib.Default() directly; in a forked
 // subprocess locrib.Default() is nil (default.go, guarded on ze.plugin.hub.token),
 // so the installer holds one of these sinks instead and each insert/remove is
@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/rib/nexthop"
@@ -46,8 +47,9 @@ type Client interface {
 // families share it sequentially), but the lock keeps a future off-thread caller
 // race-free.
 type Sink struct {
-	ctx    context.Context
-	client Client
+	ctx     context.Context
+	client  Client
+	tableID uint32 // Table every entry names.
 
 	mu       sync.Mutex
 	installs []rpc.RouteInstallEntry
@@ -57,7 +59,8 @@ type Sink struct {
 // maxFlushAttempts bounds the per-batch RPC retries in Flush (transient tolerance).
 const maxFlushAttempts = 3
 
-// New builds a Sink that dispatches over client using ctx for every RPC.
+// New builds a Sink that dispatches over client using ctx for every RPC. Every
+// entry it sends names the main table.
 // The caller MUST pass the plugin's run context (never context.Background())
 // so stopping the plugin unblocks any in-flight route-install or route-remove
 // RPC. RPC retries are bounded; a persistent failure while ctx is live closes
@@ -67,7 +70,7 @@ func New(ctx context.Context, client Client) *Sink {
 	if ctx == nil {
 		panic("BUG: routeinstall.New: nil context")
 	}
-	return &Sink{ctx: ctx, client: client}
+	return &Sink{ctx: ctx, client: client, tableID: networkinstance.DefaultTableID}
 }
 
 // InsertForward buffers one route for the next Flush. The protocol NAME is carried
@@ -80,6 +83,8 @@ func (s *Sink) InsertForward(fam family.Family, prefix netip.Prefix, p locrib.Pa
 		SAFI:               uint8(fam.SAFI),
 		Prefix:             prefix.String(),
 		Instance:           p.Instance,
+		TableID:            s.tableID,
+		NextHopTableID:     p.NextHopTableID,
 		NextHop:            addrString(p.NextHop),
 		Interface:          p.Interface,
 		OnLink:             p.OnLink,
@@ -118,6 +123,7 @@ func (s *Sink) Remove(fam family.Family, prefix netip.Prefix, source redistevent
 		SAFI:     uint8(fam.SAFI),
 		Prefix:   prefix.String(),
 		Instance: instance,
+		TableID:  s.tableID,
 	}
 	s.mu.Lock()
 	s.removes = append(s.removes, entry)

@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -26,7 +27,7 @@ func TestRouteMetricsProspectiveTransportPreservesIndependentReachability(t *tes
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			zero := uint8(0)
-			cover := rpc.RouteInstallEntry{Protocol: "prospective-rpc-test", AFI: 1, SAFI: 1,
+			cover := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: "prospective-rpc-test", AFI: 1, SAFI: 1,
 				Prefix: "198.19.243.0/24", DistanceOverride: &zero}
 			_, err := client.RouteInstall(ctx, []rpc.RouteInstallEntry{cover})
 			require.NoError(t, err)
@@ -34,7 +35,7 @@ func TestRouteMetricsProspectiveTransportPreservesIndependentReachability(t *tes
 				cleanup, done := context.WithTimeout(context.Background(), 5*time.Second)
 				defer done()
 				_, err := client.RouteRemove(cleanup, []rpc.RouteRemoveEntry{{
-					Protocol: cover.Protocol, AFI: 1, SAFI: 1, Prefix: cover.Prefix,
+					TableID: networkinstance.DefaultTableID, Protocol: cover.Protocol, AFI: 1, SAFI: 1, Prefix: cover.Prefix,
 				}})
 				require.NoError(t, err)
 			})
@@ -42,7 +43,7 @@ func TestRouteMetricsProspectiveTransportPreservesIndependentReachability(t *tes
 			before, err := client.RouteMetrics(ctx, addresses)
 			require.NoError(t, err)
 			require.True(t, before.Distances[0].Resolved)
-			proposal := rpc.RouteInstallEntry{Protocol: cover.Protocol, AFI: 1, SAFI: 1,
+			proposal := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: cover.Protocol, AFI: 1, SAFI: 1,
 				Prefix: "198.19.243.0/25", Instance: 1, NextHop: addresses[0], IsBGP: true}
 			loop, err := client.RouteMetricsProspective(ctx, addresses, []rpc.RouteInstallEntry{proposal})
 			require.NoError(t, err)

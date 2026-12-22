@@ -4734,10 +4734,28 @@ installers insert `locrib.Path` values into the process-wide Loc-RIB singleton
 FORKED (external) plugin subprocess, `locrib.Default()` returns nil (the singleton
 lives in the engine's address space), so those installers instead hold a
 `routeinstall.Sink` and ship each operation over `route-install` / `route-remove`.
-The engine applies the batch to its real Loc-RIB, where `sysrib`'s `OnChange`
-programs the kernel exactly as for an in-process installer. Each entry carries the
-redistribute protocol **name** (not the numeric `ProtocolID`, which is per-process).
-The engine resolves it against its registered protocols and refuses an unknown name.
+The engine applies each entry to its real Loc-RIB of the table the entry names,
+where `sysrib`'s `OnChange` programs the kernel exactly as for an in-process
+installer. Each entry carries the redistribute protocol **name** (not the numeric
+`ProtocolID`, which is per-process). The engine resolves it against its registered
+protocols and refuses an unknown name.
+
+Each entry of both RPCs also carries `table-id`, the route table it belongs to:
+`254` is the main table, and `1000` to `1999` are the tables of network instances.
+
+```json
+{"routes":[{"protocol":"static","afi":1,"safi":1,"prefix":"10.0.0.0/8",
+"instance":0,"table-id":254,"next-hop":"192.0.2.1"}]}
+```
+
+A `route-install` entry may add `next-hop-table-id`, the table its next hop and
+every ECMP member are looked up in; absent or 0, that is the route's own table.
+An entry without `table-id`, or with a table no route can name, refuses the whole
+batch, and nothing is applied. `route-remove` withdraws only the routes the
+calling plugin installed last, and `removed` counts those alone. A route that
+another plugin's install replaced does not come back when that one goes: its
+plugin must install it again.
+<!-- source: internal/component/plugin/server/dispatch_route.go -- checkRouteTable, removePluginRoutes -->
 <!-- source: internal/component/plugin/server/dispatch_route.go -- applyRouteInstall -->
 <!-- source: internal/core/rib/routeinstall/sink.go -- Sink -->
 
@@ -4794,7 +4812,9 @@ independent: they are not installed, combined into one hypothetical batch, or
 published as routing changes. This lets a selecting plugin exclude a next hop
 that would become recursive through its own destination. The SDK exposes this
 query as `RouteMetricsProspective`; ordinary `RouteMetrics` calls keep the
-current-table behavior.
+current-table behavior. Metrics answer for the main table alone, so each
+proposal names `"table-id": 254`, and one that names another table, for itself or
+for its next hop, refuses the request.
 <!-- source: pkg/plugin/rpc/types.go -- RouteMetricsInput, RouteInstallEntry -->
 <!-- source: pkg/plugin/sdk/sdk_engine.go -- RouteMetricsProspective -->
 <!-- source: internal/component/plugin/server/dispatch_route.go -- parseRouteInstall -->

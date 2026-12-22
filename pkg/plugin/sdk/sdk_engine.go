@@ -238,8 +238,8 @@ func (p *Plugin) RouteInstall(ctx context.Context, routes []rpc.RouteInstallEntr
 }
 
 // RouteRemove withdraws a batch of routes from the engine's Loc-RIB by their
-// (protocol, family, prefix, instance) identity. Symmetric with RouteInstall for
-// the forked route-installing path. Returns the number of routes withdrawn.
+// (protocol, family, prefix, instance, table) identity. Symmetric with RouteInstall
+// for the forked route-installing path. Returns the number of routes withdrawn.
 func (p *Plugin) RouteRemove(ctx context.Context, routes []rpc.RouteRemoveEntry) (removed uint32, err error) {
 	input := &rpc.RouteRemoveInput{Routes: routes}
 	result, err := p.callEngineWithResult(ctx, rpc.MethodRouteRemove, input)

@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -242,6 +243,7 @@ func srv6BestPathResolvableDriver(ctx context.Context, args []string) error {
 		}
 
 		locatorEntry := rpc.RouteInstallEntry{
+			TableID:   networkinstance.DefaultTableID,
 			Protocol:  protocolStatic,
 			Instance:  9252,
 			AFI:       2,

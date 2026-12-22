@@ -1555,7 +1555,14 @@ type RouteInstallEntry struct {
 	SAFI     uint8  `json:"safi"`
 	Prefix   string `json:"prefix"`
 	Instance uint32 `json:"instance"`
-	NextHop  string `json:"next-hop,omitempty"`
+	// TableID is the route table the route belongs to: 254 is the main table,
+	// and 1000 to 1999 are the tables of network instances. Every entry names
+	// one. The engine refuses a batch that holds an entry without it.
+	TableID uint32 `json:"table-id"`
+	// NextHopTableID is the table the next hop, and every ECMP member, is
+	// looked up in. Zero, or an absent field, means the route's own table.
+	NextHopTableID uint32 `json:"next-hop-table-id,omitempty"`
+	NextHop        string `json:"next-hop,omitempty"`
 	// Interface is the outgoing device name for NextHop and Weight is NextHop's
 	// share of the group ECMP completes. A link-state adjacency can name the
 	// device even when the gateway lies outside its IP subnet.
@@ -1632,14 +1639,15 @@ type RouteInstallOutput struct {
 }
 
 // RouteRemoveEntry identifies one route to withdraw from the engine Loc-RIB by
-// its (Protocol, AFI/SAFI, Prefix, Instance) identity. Protocol is the name
-// (see RouteInstallEntry).
+// its (Protocol, AFI/SAFI, Prefix, Instance, TableID) identity. Protocol is the
+// name (see RouteInstallEntry).
 type RouteRemoveEntry struct {
 	Protocol string `json:"protocol"`
 	AFI      uint16 `json:"afi"`
 	SAFI     uint8  `json:"safi"`
 	Prefix   string `json:"prefix"`
 	Instance uint32 `json:"instance"`
+	TableID  uint32 `json:"table-id"`
 }
 
 // RouteRemoveInput is the input for ze-plugin-engine:route-remove.

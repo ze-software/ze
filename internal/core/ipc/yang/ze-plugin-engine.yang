@@ -443,6 +443,12 @@ module ze-plugin-engine {
             ze:help "Source protocol instance";
             description "Protocol and instance identify the contribution replaced at this prefix.";
         }
+        leaf table-id {
+            type zt:route-table-id;
+            mandatory true;
+            ze:help "Route table number";
+            description "The table the route belongs to. The engine refuses an entry that names none.";
+        }
     }
     grouping route-install-next-hop {
         description "The complete rpc.RouteNextHop wire value, also used by the primary next hop.";
@@ -474,6 +480,11 @@ module ze-plugin-engine {
              16777216-byte transport frame; the element bounds below cannot enlarge it.";
         uses route-install-identity;
         uses route-install-next-hop;
+        leaf next-hop-table-id {
+            type zt:route-table-id;
+            ze:help "Route table the next hop is looked up in";
+            description "Omission means the route's own table. It applies to every equal-cost member.";
+        }
         leaf route-type {
             type uint8;
             ze:help "Forwarding action number";

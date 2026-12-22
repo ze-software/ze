@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -56,7 +57,7 @@ func rfc4271NextHopKernelDriver(ctx context.Context, args []string) error {
 		if err := waitRIBWinner(ctx, plugin, rfc4271NextHopConnected, "connected"); err != nil {
 			return err
 		}
-		coverA := rpc.RouteInstallEntry{Protocol: protocolOSPF, AFI: 1, SAFI: 1, Prefix: rfc4271NextHopCoverA,
+		coverA := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolOSPF, AFI: 1, SAFI: 1, Prefix: rfc4271NextHopCoverA,
 			NextHop: "198.18.230.1", Interface: rfc4271NextHopLink, OnLink: true, Metric: 10, RouteType: 1}
 		coverB := coverA
 		coverB.Prefix, coverB.NextHop, coverB.Metric = rfc4271NextHopCoverB, "198.18.230.2", 0

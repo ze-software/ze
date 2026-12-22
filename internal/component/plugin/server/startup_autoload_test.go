@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	_ "github.com/ze-software/ze/internal/plugins/crashes" // Registers the crashes boot-effect plugin under test.
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -375,6 +376,7 @@ func TestRollbackStartupProcessCleansRuntimeStateOnce(t *testing.T) {
 	require.NoError(t, s.rollbackStartupProcess(oldProc))
 
 	replacementRoute := routeKey{
+		table:  networkinstance.DefaultTableID,
 		fam:    v4u(),
 		prefix: mustPfx(t, "192.0.2.0/24"),
 	}

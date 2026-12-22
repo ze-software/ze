@@ -1,6 +1,6 @@
-// VALIDATES: applyRouteInstall/applyRouteRemove apply a forked plugin's route
-// batch to the engine Loc-RIB, resolving the protocol NAME to this process's
-// ProtocolID (AC-1/2/3/6/7).
+// VALIDATES: applyRouteInstall, and parseRouteRemove with removeRoutes, apply a
+// forked plugin's route batch to the engine Loc-RIB, resolving the protocol NAME
+// to this process's ProtocolID (AC-1/2/3/6/7).
 // PREVENTS: a numeric ProtocolID trusted across processes misattributing routes;
 // a malformed entry producing a zero-Source Path or a partial batch apply.
 
@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
@@ -51,12 +52,13 @@ func init() {
 // engine never registered is REJECTED (not registered-on-demand), so wire input
 // cannot pollute or exhaust (panic) the process-global redistevents registry.
 func TestApplyRouteInstallRejectsUnknownProtocol(t *testing.T) {
-	rib := locrib.NewRIB()
+	tables := locrib.NewTableSet()
+	rib := tables.Main()
 	in := rpc.RouteInstallInput{Routes: []rpc.RouteInstallEntry{{
-		Protocol: "totally-unregistered-xyz", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
+		TableID: networkinstance.DefaultTableID, Protocol: "totally-unregistered-xyz", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
 		Prefix: "10.7.0.0/24", NextHop: "192.0.2.9", DistanceOverride: distanceOf(110),
 	}}}
-	keys, err := applyRouteInstall(rib, in)
+	keys, err := applyRouteInstall(tables, in)
 	if err == nil {
 		t.Fatal("expected error for an unknown (unregistered) protocol name")
 	}
@@ -71,8 +73,10 @@ func TestApplyRouteInstallRejectsUnknownProtocol(t *testing.T) {
 // TestApplyRouteInstallInsertsPath: AC-1 -- a route-install entry becomes a valid
 // locrib.Path in the engine RIB with every field carried through.
 func TestApplyRouteInstallInsertsPath(t *testing.T) {
-	rib := locrib.NewRIB()
+	tables := locrib.NewTableSet()
+	rib := tables.Main()
 	in := rpc.RouteInstallInput{Routes: []rpc.RouteInstallEntry{{
+		TableID:          networkinstance.DefaultTableID,
 		Protocol:         "test-proto-install",
 		AFI:              uint16(family.AFIIPv4),
 		SAFI:             uint8(family.SAFIUnicast),
@@ -82,7 +86,7 @@ func TestApplyRouteInstallInsertsPath(t *testing.T) {
 		DistanceOverride: distanceOf(110),
 		Metric:           42,
 	}}}
-	n, err := applyRouteInstall(rib, in)
+	n, err := applyRouteInstall(tables, in)
 	if err != nil {
 		t.Fatalf("applyRouteInstall: %v", err)
 	}
@@ -104,14 +108,15 @@ func TestApplyRouteInstallInsertsPath(t *testing.T) {
 // TestApplyRouteInstallResolvesProtocolByName: AC-2 -- the wire NAME is resolved
 // to THIS process's ProtocolID; the numeric id is never trusted from the wire.
 func TestApplyRouteInstallResolvesProtocolByName(t *testing.T) {
-	rib := locrib.NewRIB()
+	tables := locrib.NewTableSet()
+	rib := tables.Main()
 	const name = "test-proto-resolve"
 	want := redistevents.RegisterProtocol(name) // this process's id for the name
 	in := rpc.RouteInstallInput{Routes: []rpc.RouteInstallEntry{{
-		Protocol: name, AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
+		TableID: networkinstance.DefaultTableID, Protocol: name, AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
 		Prefix: "10.2.0.0/24", NextHop: "192.0.2.2", DistanceOverride: distanceOf(110),
 	}}}
-	if _, err := applyRouteInstall(rib, in); err != nil {
+	if _, err := applyRouteInstall(tables, in); err != nil {
 		t.Fatalf("applyRouteInstall: %v", err)
 	}
 	best, ok := rib.Best(v4u(), mustPfx(t, "10.2.0.0/24"))
@@ -129,26 +134,28 @@ func TestApplyRouteInstallResolvesProtocolByName(t *testing.T) {
 // TestApplyRouteRemoveWithdrawsPath: AC-3 -- remove withdraws exactly the named
 // (Source, Instance) path.
 func TestApplyRouteRemoveWithdrawsPath(t *testing.T) {
-	rib := locrib.NewRIB()
+	tables := locrib.NewTableSet()
+	rib := tables.Main()
 	const name = "test-proto-remove"
 	install := rpc.RouteInstallInput{Routes: []rpc.RouteInstallEntry{{
-		Protocol: name, AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
+		TableID: networkinstance.DefaultTableID, Protocol: name, AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
 		Prefix: "10.3.0.0/24", NextHop: "192.0.2.3", DistanceOverride: distanceOf(110),
 	}}}
-	if _, err := applyRouteInstall(rib, install); err != nil {
+	if _, err := applyRouteInstall(tables, install); err != nil {
 		t.Fatalf("install: %v", err)
 	}
 	if _, ok := rib.Best(v4u(), mustPfx(t, "10.3.0.0/24")); !ok {
 		t.Fatal("precondition: route should be present after install")
 	}
 	remove := rpc.RouteRemoveInput{Routes: []rpc.RouteRemoveEntry{{
-		Protocol: name, AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
+		TableID: networkinstance.DefaultTableID, Protocol: name, AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
 		Prefix: "10.3.0.0/24", Instance: 0,
 	}}}
-	n, err := applyRouteRemove(rib, remove)
+	n, err := parseRouteRemove(remove)
 	if err != nil {
-		t.Fatalf("applyRouteRemove: %v", err)
+		t.Fatalf("parseRouteRemove: %v", err)
 	}
+	removeRoutes(tables, n)
 	if len(n) != 1 {
 		t.Fatalf("removed = %d, want 1", len(n))
 	}
@@ -166,12 +173,13 @@ func TestApplyRouteInstallRejectsBadProtocolName(t *testing.T) {
 	}
 	for label, name := range cases {
 		t.Run(label, func(t *testing.T) {
-			rib := locrib.NewRIB()
+			tables := locrib.NewTableSet()
+			rib := tables.Main()
 			in := rpc.RouteInstallInput{Routes: []rpc.RouteInstallEntry{{
-				Protocol: name, AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
+				TableID: networkinstance.DefaultTableID, Protocol: name, AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
 				Prefix: "10.4.0.0/24", NextHop: "192.0.2.4", DistanceOverride: distanceOf(110),
 			}}}
-			n, err := applyRouteInstall(rib, in)
+			n, err := applyRouteInstall(tables, in)
 			if err == nil {
 				t.Fatal("expected error for bad protocol name")
 			}
@@ -188,14 +196,15 @@ func TestApplyRouteInstallRejectsBadProtocolName(t *testing.T) {
 // TestApplyRouteInstallBatchAtomicOnBadEntry: a malformed entry fails the whole
 // batch before ANY partial apply (build-all-then-apply).
 func TestApplyRouteInstallBatchAtomicOnBadEntry(t *testing.T) {
-	rib := locrib.NewRIB()
+	tables := locrib.NewTableSet()
+	rib := tables.Main()
 	in := rpc.RouteInstallInput{Routes: []rpc.RouteInstallEntry{
-		{Protocol: "test-batch", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
+		{TableID: networkinstance.DefaultTableID, Protocol: "test-batch", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
 			Prefix: "10.5.0.0/24", NextHop: "192.0.2.5", DistanceOverride: distanceOf(110)},
-		{Protocol: "test-batch", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
+		{TableID: networkinstance.DefaultTableID, Protocol: "test-batch", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
 			Prefix: "not-a-prefix", NextHop: "192.0.2.6", DistanceOverride: distanceOf(110)},
 	}}
-	if _, err := applyRouteInstall(rib, in); err == nil {
+	if _, err := applyRouteInstall(tables, in); err == nil {
 		t.Fatal("expected error for malformed prefix in batch")
 	}
 	if _, ok := rib.Best(v4u(), mustPfx(t, "10.5.0.0/24")); ok {
@@ -206,15 +215,16 @@ func TestApplyRouteInstallBatchAtomicOnBadEntry(t *testing.T) {
 // TestApplyRouteInstallECMP: AC-7 -- two entries for one prefix with distinct
 // Instances both land as distinct (Source, Instance) paths.
 func TestApplyRouteInstallECMP(t *testing.T) {
-	rib := locrib.NewRIB()
+	tables := locrib.NewTableSet()
+	rib := tables.Main()
 	const name = "test-ecmp"
 	in := rpc.RouteInstallInput{Routes: []rpc.RouteInstallEntry{
-		{Protocol: name, AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
+		{TableID: networkinstance.DefaultTableID, Protocol: name, AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
 			Prefix: "10.6.0.0/24", Instance: 0, NextHop: "192.0.2.7", DistanceOverride: distanceOf(110), Metric: 5},
-		{Protocol: name, AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
+		{TableID: networkinstance.DefaultTableID, Protocol: name, AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
 			Prefix: "10.6.0.0/24", Instance: 1, NextHop: "192.0.2.8", DistanceOverride: distanceOf(110), Metric: 5},
 	}}
-	if _, err := applyRouteInstall(rib, in); err != nil {
+	if _, err := applyRouteInstall(tables, in); err != nil {
 		t.Fatalf("applyRouteInstall: %v", err)
 	}
 	g, ok := rib.Lookup(v4u(), mustPfx(t, "10.6.0.0/24"))
@@ -232,12 +242,13 @@ func TestApplyRouteInstallECMP(t *testing.T) {
 // so it does not collide with other tests' entries.
 func TestWithdrawPluginRoutesOnDisconnect(t *testing.T) {
 	s := &Server{}
-	rib := locrib.Default()
+	tables := locrib.DefaultTables()
+	rib := tables.Main()
 	in := rpc.RouteInstallInput{Routes: []rpc.RouteInstallEntry{{
-		Protocol: "test-disconnect", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
+		TableID: networkinstance.DefaultTableID, Protocol: "test-disconnect", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
 		Prefix: "198.51.100.0/24", NextHop: "192.0.2.20", DistanceOverride: distanceOf(110),
 	}}}
-	keys, err := applyRouteInstall(rib, in)
+	keys, err := applyRouteInstall(tables, in)
 	if err != nil {
 		t.Fatalf("install: %v", err)
 	}
@@ -255,7 +266,7 @@ func TestWithdrawPluginRoutesOnDisconnect(t *testing.T) {
 // no longer withdrawn again on disconnect (bookkeeping is exact).
 func TestUnrecordStopsWithdrawal(t *testing.T) {
 	s := &Server{}
-	keys := []routeKey{{fam: v4u(), prefix: mustPfx(t, "203.0.113.0/24"), source: redistevents.RegisterProtocol("test-unrecord"), instance: 0}}
+	keys := []routeKey{{table: networkinstance.DefaultTableID, fam: v4u(), prefix: mustPfx(t, "203.0.113.0/24"), source: redistevents.RegisterProtocol("test-unrecord"), instance: 0}}
 	s.recordInstalled("p", keys)
 	s.unrecordInstalled("p", keys)
 	s.routeMu.Lock()
@@ -291,7 +302,8 @@ func (c *captureRouteInstallClient) Close() error { return nil }
 // PREVENTS: forked RSVP-TE ingress LSPs dropping PathMTU on install or
 // suppressing PathMTU updates across the RPC boundary.
 func TestPathMTUEqualAndRouteInstallRPC(t *testing.T) {
-	rib := locrib.NewRIB()
+	tables := locrib.NewTableSet()
+	rib := tables.Main()
 	src, ok := redistevents.ProtocolIDOf("test-proto-install")
 	if !ok {
 		t.Fatal("test-proto-install not registered")
@@ -320,7 +332,7 @@ func TestPathMTUEqualAndRouteInstallRPC(t *testing.T) {
 		if err := json.Unmarshal(wire, &in); err != nil {
 			t.Fatalf("unmarshal RouteInstallInput: %v", err)
 		}
-		if _, err := applyRouteInstall(rib, in); err != nil {
+		if _, err := applyRouteInstall(tables, in); err != nil {
 			t.Fatalf("applyRouteInstall: %v", err)
 		}
 	}
@@ -415,9 +427,9 @@ func TestRouteInstallTagReachesGate(t *testing.T) {
 
 	// The entries cross the JSON wire, as from a forked plugin.
 	wire, err := json.Marshal(rpc.RouteInstallInput{Routes: []rpc.RouteInstallEntry{
-		{Protocol: "test-proto-install", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
+		{TableID: networkinstance.DefaultTableID, Protocol: "test-proto-install", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
 			Prefix: "10.42.0.0/24", NextHop: "192.0.2.1", Tag: 4242, HasTag: true, Level: 2, OSPFRouteType: 4},
-		{Protocol: "test-proto-install", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
+		{TableID: networkinstance.DefaultTableID, Protocol: "test-proto-install", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
 			Prefix: "10.43.0.0/24", NextHop: "192.0.2.1"},
 	}})
 	if err != nil {
@@ -427,8 +439,9 @@ func TestRouteInstallTagReachesGate(t *testing.T) {
 	if err := json.Unmarshal(wire, &in); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	rib := locrib.NewRIB()
-	if _, err := applyRouteInstall(rib, in); err != nil {
+	tables := locrib.NewTableSet()
+	rib := tables.Main()
+	if _, err := applyRouteInstall(tables, in); err != nil {
 		t.Fatalf("applyRouteInstall: %v", err)
 	}
 	if best, ok := rib.Best(v4u(), mustPfx(t, "10.42.0.0/24")); ok {
@@ -454,10 +467,10 @@ func TestRouteInstallTagReachesGate(t *testing.T) {
 	}
 
 	for _, bad := range []rpc.RouteInstallEntry{
-		{Protocol: "test-proto-install", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast), Prefix: "10.44.0.0/24", NextHop: "192.0.2.1", Level: 3},
-		{Protocol: "test-proto-install", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast), Prefix: "10.44.0.0/24", NextHop: "192.0.2.1", OSPFRouteType: 7},
+		{TableID: networkinstance.DefaultTableID, Protocol: "test-proto-install", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast), Prefix: "10.44.0.0/24", NextHop: "192.0.2.1", Level: 3},
+		{TableID: networkinstance.DefaultTableID, Protocol: "test-proto-install", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast), Prefix: "10.44.0.0/24", NextHop: "192.0.2.1", OSPFRouteType: 7},
 	} {
-		if _, err := applyRouteInstall(rib, rpc.RouteInstallInput{Routes: []rpc.RouteInstallEntry{bad}}); err == nil {
+		if _, err := applyRouteInstall(tables, rpc.RouteInstallInput{Routes: []rpc.RouteInstallEntry{bad}}); err == nil {
 			t.Errorf("entry with level %d route type %d accepted, want refused", bad.Level, bad.OSPFRouteType)
 		}
 	}
@@ -474,6 +487,7 @@ func makeLargeRouteKeys(count int, protoID redistevents.ProtocolID) []routeKey {
 	for i := range count {
 		addr := netip.AddrFrom4([4]byte{100, byte(64 + (i >> 16)), byte(i >> 8), byte(i)})
 		keys[i] = routeKey{
+			table:    networkinstance.DefaultTableID,
 			fam:      fam,
 			prefix:   netip.PrefixFrom(addr, 32),
 			source:   protoID,

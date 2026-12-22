@@ -2,7 +2,7 @@
 //
 // The forked route-install/route-remove RPC handlers
 // (internal/component/plugin/server/dispatch_route.go applyRouteInstall /
-// applyRouteRemove) do exactly two things to the engine Loc-RIB:
+// removeRoutes) do exactly two things to the engine Loc-RIB:
 // rib.InsertForward(fam, prefix, path, nil) and
 // rib.Remove(fam, prefix, source, instance). This file drives that exact pair
 // through the real Loc-RIB -> current SDK worker chain and asserts sysrib publishes an
@@ -58,7 +58,7 @@ func waitForEntry(t *testing.T, b *testEventBus, match func(sysribevents.BestCha
 	return sysribevents.BestChangeEntry{}, false
 }
 
-// VALIDATES: a forked plugin's route-remove (applyRouteRemove -> locrib.Remove)
+// VALIDATES: a forked plugin's route-remove (removeRoutes -> locrib.Remove)
 // makes sysrib publish a Withdraw on (system-rib, best-change) for the prefix,
 // which is the event fib-kernel turns into a kernel route delete.
 // PREVENTS: test/plugin/forked-route-install-kernel.ci's
@@ -107,7 +107,7 @@ func TestForkedRouteRemovePublishesWithdraw(t *testing.T) {
 		t.Errorf("Add next-hop = %v, want %v", add.NextHop, nh)
 	}
 
-	// applyRouteRemove's Loc-RIB call.
+	// removeRoutes's Loc-RIB call.
 	rib.Remove(fam, pfx, bgpID, 0)
 
 	if _, ok := waitForEntry(t, bus, func(e sysribevents.BestChangeEntry) bool {

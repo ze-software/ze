@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -38,7 +39,7 @@ func init() {
 func blackholeHonor(ctx context.Context, p *sdk.Plugin) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if err := sysribInstall(ctx, p, rpc.RouteInstallEntry{Protocol: protocolStatic,
+	if err := sysribInstall(ctx, p, rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic,
 		Instance: blackholeHonorInstance, AFI: 1, SAFI: 1, Prefix: blackholeHonorCover,
 		Interface: blackholeHonorDevice, RouteType: 1}); err != nil {
 		return err

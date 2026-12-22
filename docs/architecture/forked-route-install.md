@@ -22,7 +22,8 @@ forked path carries the routes over RPC instead of failing fast.
 ## The wire carries a name, the engine resolves it
 
 The RPCs are `ze-plugin-engine:route-install` and `:route-remove`, both with a
-batch payload. The engine applies the batch to the real `locrib.Default()`.
+batch payload. The engine applies each entry to the real Loc-RIB of the route
+table the entry names, one of `locrib.DefaultTables()`.
 The selected system-RIB reader consumes admitted winners, resolves their
 forwarding targets and publishes through the daemon's acknowledged output sink.
 <!-- source: internal/component/plugin/server/dispatch_route.go -- applyRouteInstall -->
@@ -55,6 +56,18 @@ presence bit, and the flags that distinguish BGP and recursively resolved metric
 paths. The engine therefore answers metric queries from the same metadata in
 either process layout.
 
+**Every entry names its route table.** `table-id` is mandatory on install and on
+remove: `254` is the main table, and `1000` to `1999` are the tables of network
+instances. An install entry may also carry `next-hop-table-id`, the table its
+next hop and every equal-cost member are looked up in. Zero or an absent field
+means the route's own table. An entry that names no table, or a table no route
+can name, refuses the whole batch before any store is touched or created. The
+refusal names the route and says what to write.
+<!-- source: internal/component/plugin/server/dispatch_route.go -- checkRouteTable, parseRouteInstall, parseRouteRemove -->
+<!-- source: internal/core/networkinstance/validate.go -- ValidateRouteTable -->
+<!-- test: internal/component/plugin/server/dispatch_route_table_test.go TestRouteInstallRefusesMissingTable -->
+<!-- test: internal/component/plugin/server/dispatch_route_table_test.go TestRouteInstallRefusesInvalidTable -->
+
 Register-on-demand was the first cut and is a crash vector: a forked plugin
 could exhaust the global protocol registry, which panics at about 65535 names.
 Rejection is safe because the engine binary registers every in-tree protocol at
@@ -69,9 +82,10 @@ sink when forked. Making `locrib.Default()` return a remote proxy was refused,
 because it would change a core contract and cross the module tiers.
 
 The sink buffers and flushes once per SPF apply, so a delta costs one install
-RPC and one remove RPC, with a bounded retry on a transient error.
-Every caller of `routeinstall.New` (`bgp-rib`, `ospf`, `isis`, `static`, and
-`connected`) passes the plugin's own run context rather than a background
+RPC and one remove RPC, with a bounded retry on a transient error. A sink names
+one table in every entry it sends, `254` for each sink of today.
+Every caller of `routeinstall.New` (`bgp-rib`, `ospf`, `isis`, `static`,
+`connected`, and `rsvp-te`) passes the plugin's own run context rather than a background
 context, so stopping a forked plugin unblocks any in-flight `route-install` or
 `route-remove` RPC immediately.
 A persistent install or remove failure while the plugin's run context is live
@@ -85,8 +99,24 @@ closing the client.
 
 ## Disconnect withdraws, and that conflicts with graceful restart
 
-The engine tracks the routes each plugin installed and withdraws them in
-`cleanupProcess`, so a crashed forked plugin leaves no stale kernel route.
+The engine tracks the routes each plugin installed, by table, and withdraws them
+in `cleanupProcess`, so a crashed forked plugin leaves no stale kernel route.
+
+A route has one owner. When two plugins install the same table, prefix, protocol
+and instance, the second path replaces the first, and the last installer owns the
+route. The disconnect of the first plugin then leaves it in place. A plugin
+withdraws only the routes it owns: `route-remove` skips any other entry, and the
+count it answers holds the withdrawn routes alone. When the last installer
+withdraws the route or disconnects, the first plugin's route does not come back:
+that plugin must install it again.
+
+The engine does not track an in-process producer. A plugin that installs over
+such a path takes it over. In the other order, where the in-process producer
+installs over a plugin's route, the plugin still counts as the owner, so its
+withdrawal or disconnect removes the producer's route.
+<!-- source: internal/component/plugin/server/dispatch_route.go -- recordInstalled, unrecordInstalled, removePluginRoutes, withdrawPluginRoutes -->
+<!-- test: internal/component/plugin/server/dispatch_route_table_test.go TestDisconnectLeavesTheLastInstallersRoute -->
+<!-- test: internal/component/plugin/server/dispatch_route_table_test.go TestRouteRemoveLeavesAnotherPluginsRoute -->
 
 Forked graceful restart route retention is therefore NOT supported. A GR
 restart is a subprocess disconnect, and the engine-side withdrawal cannot see
@@ -102,8 +132,8 @@ withdrawal.
 
 The route-install transport is used by forked installers. In-process plugins
 hold a non-nil Loc-RIB and use it directly; the registered RPC also supports
-Direct dispatch. All five route-installing plugins (`bgp-rib`, `ospf`, `isis`,
-`static`, and `connected`) install a `routeinstall.Sink` bound to their plugin
+Direct dispatch. All six route-installing plugins (`bgp-rib`, `ospf`, `isis`,
+`static`, `connected`, and `rsvp-te`) install a `routeinstall.Sink` bound to their plugin
 run context when `locrib.Default()` is nil.
 
 Static validates and retains its initial route set during configuration, then
@@ -123,6 +153,8 @@ promptly. A one-second revision poll clears cached distances
 and reruns selection without another BGP UPDATE. The feed is mandatory in a
 forked RIB: startup refuses an unavailable RPC, and a failed live poll closes
 the plugin connection so engine-side disconnect cleanup removes its routes.
+The metrics answer for the main table alone: a prospective entry that names
+another table, for the route or for its next hop, is refused.
 
 <!-- source: internal/component/bgp/plugins/rib/rib_remote.go -- metric feed and selected-route sink -->
 <!-- source: internal/component/plugin/server/dispatch_route_metrics.go -- registered metric RPC -->

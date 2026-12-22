@@ -162,7 +162,7 @@ func sysribRemove(ctx context.Context, p *sdk.Plugin, entries ...rpc.RouteInstal
 	routes := make([]rpc.RouteRemoveEntry, len(entries))
 	for i := range entries {
 		entry := &entries[i]
-		routes[i] = rpc.RouteRemoveEntry{Protocol: entry.Protocol, AFI: entry.AFI, SAFI: entry.SAFI, Prefix: entry.Prefix, Instance: entry.Instance}
+		routes[i] = rpc.RouteRemoveEntry{Protocol: entry.Protocol, AFI: entry.AFI, SAFI: entry.SAFI, Prefix: entry.Prefix, Instance: entry.Instance, TableID: entry.TableID}
 	}
 	count, err := p.RouteRemove(ctx, routes)
 	if err != nil {

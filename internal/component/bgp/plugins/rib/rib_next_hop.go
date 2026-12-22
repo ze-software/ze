@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/rib/igpcost"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -276,7 +277,8 @@ func (remote *remoteRIB) prospectiveDistance(fam family.Family, prefix netip.Pre
 	defer cancel()
 	out, err := remote.client.RouteMetricsProspective(ctx, []string{path.NextHop.String()}, []rpc.RouteInstallEntry{{
 		Protocol: protocolNameBGP, AFI: uint16(fam.AFI), SAFI: uint8(fam.SAFI), Prefix: prefix.String(),
-		Instance: path.Instance, NextHop: path.NextHop.String(), IsBGP: true, IsEBGP: path.IsEBGP,
+		Instance: path.Instance, TableID: networkinstance.DefaultTableID,
+		NextHop: path.NextHop.String(), IsBGP: true, IsEBGP: path.IsEBGP,
 		Metric: path.Metric, AIGP: path.AIGP, AIGPPresent: path.AIGPPresent,
 	}})
 	// refuse-by-default: guards candidateNextHopResolved -- Resolved=false excludes the candidate; the failed lookup is recorded, reported and not cached.

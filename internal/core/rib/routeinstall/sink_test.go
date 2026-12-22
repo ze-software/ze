@@ -134,6 +134,52 @@ func TestSinkRemoveMarshalsEntry(t *testing.T) {
 	}
 }
 
+// TestSinkStampsItsTable checks the table of each entry a sink sends.
+//
+// VALIDATES: every install and remove names the sink's table, 254 for a sink New
+// builds, and an install carries the path's own next-hop table.
+// PREVENTS: a forked installer whose batches the engine refuses because an entry
+// names no table, or whose withdrawal names another table than its install.
+func TestSinkStampsItsTable(t *testing.T) {
+	src := redistevents.RegisterProtocol("routeinstall-test-table")
+	prefix := netip.MustParsePrefix("10.16.0.0/24")
+	for _, tc := range []struct {
+		name         string
+		sinkTable    uint32 // 0 keeps the table New chose
+		nextHopTable uint32
+		wantTable    uint32
+	}{
+		{name: "main table", wantTable: 254},
+		{name: "instance table", sinkTable: 1001, nextHopTable: 254, wantTable: 1001},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cc := &captureClient{}
+			sink := New(context.Background(), cc)
+			if tc.sinkTable != 0 {
+				sink.tableID = tc.sinkTable
+			}
+			sink.InsertForward(v4u(), prefix, locrib.Path{Source: src, NextHopTableID: tc.nextHopTable})
+			sink.Remove(v4u(), prefix, src, 0)
+			sink.Flush()
+			if len(cc.installed) != 1 {
+				t.Fatalf("sent %d installs, want 1", len(cc.installed))
+			}
+			if len(cc.removed) != 1 {
+				t.Fatalf("sent %d removes, want 1", len(cc.removed))
+			}
+			if got := cc.installed[0].TableID; got != tc.wantTable {
+				t.Errorf("install names table %d, want %d", got, tc.wantTable)
+			}
+			if got := cc.installed[0].NextHopTableID; got != tc.nextHopTable {
+				t.Errorf("install names next-hop table %d, want %d", got, tc.nextHopTable)
+			}
+			if got := cc.removed[0].TableID; got != tc.wantTable {
+				t.Errorf("remove names table %d, want %d", got, tc.wantTable)
+			}
+		})
+	}
+}
+
 func TestSinkEmptyNextHopOmitted(t *testing.T) {
 	cc := &captureClient{}
 	sink := New(context.Background(), cc)

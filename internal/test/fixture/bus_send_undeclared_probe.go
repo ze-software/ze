@@ -10,6 +10,7 @@ import (
 	"os"
 
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -51,6 +52,7 @@ func busSendUndeclaredProbeDriver(ctx context.Context, args []string) error {
 		}
 
 		installEntry := rpc.RouteInstallEntry{
+			TableID:  networkinstance.DefaultTableID,
 			Protocol: protocolStatic,
 			AFI:      uint16(family.AFIIPv4),
 			SAFI:     uint8(family.SAFIUnicast),

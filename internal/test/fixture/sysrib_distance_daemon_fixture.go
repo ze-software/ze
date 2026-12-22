@@ -11,6 +11,7 @@ import (
 	"os"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -57,10 +58,10 @@ func sysribDistanceDriver(ctx context.Context, args []string) error {
 		}
 		override := uint8(3)
 		entries := []rpc.RouteInstallEntry{
-			{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribDistancePrefix, RouteType: 6},
-			{Protocol: protocolBGP, AFI: 1, SAFI: 1, Prefix: sysribDistancePrefix, NextHop: "198.19.20.1", Interface: sysribDistanceLink, OnLink: true, IsBGP: true, IsEBGP: true, RouteType: 1},
-			{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribDistanceOverride, RouteType: 6, DistanceOverride: &override},
-			{Protocol: protocolBGP, AFI: 1, SAFI: 1, Prefix: sysribDistanceOverride, NextHop: "198.19.20.1", Interface: sysribDistanceLink, OnLink: true, IsBGP: true, IsEBGP: true, RouteType: 1},
+			{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribDistancePrefix, RouteType: 6},
+			{TableID: networkinstance.DefaultTableID, Protocol: protocolBGP, AFI: 1, SAFI: 1, Prefix: sysribDistancePrefix, NextHop: "198.19.20.1", Interface: sysribDistanceLink, OnLink: true, IsBGP: true, IsEBGP: true, RouteType: 1},
+			{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribDistanceOverride, RouteType: 6, DistanceOverride: &override},
+			{TableID: networkinstance.DefaultTableID, Protocol: protocolBGP, AFI: 1, SAFI: 1, Prefix: sysribDistanceOverride, NextHop: "198.19.20.1", Interface: sysribDistanceLink, OnLink: true, IsBGP: true, IsEBGP: true, RouteType: 1},
 		}
 		if err := sysribInstall(ctx, p, entries...); err != nil {
 			return err

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	connectedevents "github.com/ze-software/ze/internal/plugins/connected/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -353,7 +354,7 @@ func fixture06FIBRecursive(ctx context.Context, p *sdk.Plugin) error {
 	// one level deeper than the shortest one that tells the two apart.
 	// Model the connected producer's device-only path in this daemon's Loc-RIB.
 	// The BGP ORIGIN attribute cannot make a BGP injection a connected route.
-	terminal := rpc.RouteInstallEntry{Protocol: connectedevents.Namespace, AFI: 1, SAFI: 1, Prefix: prefixTestNet2, Interface: "fixture0"}
+	terminal := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: connectedevents.Namespace, AFI: 1, SAFI: 1, Prefix: prefixTestNet2, Interface: "fixture0"}
 	if err := sysribInstall(ctx, p, terminal); err != nil {
 		return err
 	}

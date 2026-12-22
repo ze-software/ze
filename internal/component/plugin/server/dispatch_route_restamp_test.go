@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	ribdistance "github.com/ze-software/ze/internal/core/rib/distance"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
@@ -43,12 +44,12 @@ func declareDistance(t *testing.T, protocol string, d uint8) {
 // distanceOf returns a route's own distance for the wire.
 func distanceOf(d uint8) *uint8 { return new(d) }
 
-func installOne(t *testing.T, rib *locrib.RIB, entry rpc.RouteInstallEntry) locrib.Path {
+func installOne(t *testing.T, tables *locrib.TableSet, entry rpc.RouteInstallEntry) locrib.Path {
 	t.Helper()
-	if _, err := applyRouteInstall(rib, rpc.RouteInstallInput{Routes: []rpc.RouteInstallEntry{entry}}); err != nil {
+	if _, err := applyRouteInstall(tables, rpc.RouteInstallInput{Routes: []rpc.RouteInstallEntry{entry}}); err != nil {
 		t.Fatalf("applyRouteInstall: %v", err)
 	}
-	group, ok := rib.Lookup(v4u(), mustPfx(t, entry.Prefix))
+	group, ok := tables.Main().Lookup(v4u(), mustPfx(t, entry.Prefix))
 	if !ok || group.Best < 0 {
 		t.Fatalf("prefix %s is not in the engine Loc-RIB", entry.Prefix)
 	}
@@ -60,8 +61,8 @@ func installOne(t *testing.T, rib *locrib.RIB, entry rpc.RouteInstallEntry) locr
 // route at the distance declared for its protocol all the same.
 func TestForkedRouteRanksAtTheDeclaredDistance(t *testing.T) {
 	declareDistance(t, "test-restamp", 5)
-	path := installOne(t, locrib.NewRIB(), rpc.RouteInstallEntry{
-		Protocol: "test-restamp", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
+	path := installOne(t, locrib.NewTableSet(), rpc.RouteInstallEntry{
+		TableID: networkinstance.DefaultTableID, Protocol: "test-restamp", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
 		Prefix: "10.90.0.0/24", NextHop: "192.0.2.1",
 	})
 	if path.AdminDistance != 5 {
@@ -75,8 +76,8 @@ func TestForkedRouteRanksAtTheDeclaredDistance(t *testing.T) {
 // protocol ranks last rather than at zero.
 func TestForkedRouteKeepsItsOwnOverride(t *testing.T) {
 	declareDistance(t, "test-restamp", 5)
-	path := installOne(t, locrib.NewRIB(), rpc.RouteInstallEntry{
-		Protocol: "test-restamp", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
+	path := installOne(t, locrib.NewTableSet(), rpc.RouteInstallEntry{
+		TableID: networkinstance.DefaultTableID, Protocol: "test-restamp", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
 		Prefix: "10.91.0.0/24", NextHop: "192.0.2.1", DistanceOverride: distanceOf(110),
 	})
 	if path.AdminDistance != 110 {
@@ -84,8 +85,8 @@ func TestForkedRouteKeepsItsOwnOverride(t *testing.T) {
 	}
 
 	declareDistance(t, "some-other-protocol", 5)
-	path = installOne(t, locrib.NewRIB(), rpc.RouteInstallEntry{
-		Protocol: "test-restamp", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
+	path = installOne(t, locrib.NewTableSet(), rpc.RouteInstallEntry{
+		TableID: networkinstance.DefaultTableID, Protocol: "test-restamp", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
 		Prefix: "10.91.0.0/24", NextHop: "192.0.2.1",
 	})
 	if path.AdminDistance != locrib.UndeclaredDistance {
@@ -96,8 +97,8 @@ func TestForkedRouteKeepsItsOwnOverride(t *testing.T) {
 // TestRouteInstallEntryCarriesRouteTypeAndECMP is A-8: a forked plugin's discard
 // route and its multipath both survive the process boundary.
 func TestRouteInstallEntryCarriesRouteTypeAndECMP(t *testing.T) {
-	path := installOne(t, locrib.NewRIB(), rpc.RouteInstallEntry{
-		Protocol: "test-restamp", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
+	path := installOne(t, locrib.NewTableSet(), rpc.RouteInstallEntry{
+		TableID: networkinstance.DefaultTableID, Protocol: "test-restamp", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
 		Prefix: "10.92.0.0/24", NextHop: "192.0.2.1", Interface: "tun100", OnLink: true, Weight: 3,
 		RouteType: uint8(routetype.Blackhole),
 		ECMP: []rpc.RouteNextHop{
@@ -133,9 +134,10 @@ func TestRouteInstallEntryCarriesRouteTypeAndECMP(t *testing.T) {
 // names neither a gateway nor a device is malformed input and fails the batch,
 // rather than entering the Loc-RIB as a next-hop to nowhere.
 func TestRouteInstallRejectsAnEmptyECMPMember(t *testing.T) {
-	rib := locrib.NewRIB()
-	_, err := applyRouteInstall(rib, rpc.RouteInstallInput{Routes: []rpc.RouteInstallEntry{{
-		Protocol: "test-restamp", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
+	tables := locrib.NewTableSet()
+	rib := tables.Main()
+	_, err := applyRouteInstall(tables, rpc.RouteInstallInput{Routes: []rpc.RouteInstallEntry{{
+		TableID: networkinstance.DefaultTableID, Protocol: "test-restamp", AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast),
 		Prefix: "10.93.0.0/24", NextHop: "192.0.2.1",
 		ECMP: []rpc.RouteNextHop{{Weight: 1}},
 	}}})
@@ -151,22 +153,23 @@ func TestRouteInstallRejectsAnEmptyECMPMember(t *testing.T) {
 // installed. A valid SID must remain on the selected path for the FIB consumer.
 func TestRouteInstallValidatesSRv6SIDBeforeApplyingBatch(t *testing.T) {
 	valid := rpc.RouteInstallEntry{
-		Protocol: "test-restamp", AFI: 1, SAFI: 1,
+		TableID: networkinstance.DefaultTableID, Protocol: "test-restamp", AFI: 1, SAFI: 1,
 		Prefix: "10.94.0.0/24", NextHop: "2001:db8::1", SRv6SID: "2001:db8:100::1",
 	}
 	for _, sid := range []string{"broken", "192.0.2.1", "::ffff:192.0.2.1"} {
-		rib := locrib.NewRIB()
+		tables := locrib.NewTableSet()
+		rib := tables.Main()
 		invalid := valid
 		invalid.Prefix = "10.95.0.0/24"
 		invalid.SRv6SID = sid
-		if _, err := applyRouteInstall(rib, rpc.RouteInstallInput{Routes: []rpc.RouteInstallEntry{valid, invalid}}); err == nil {
+		if _, err := applyRouteInstall(tables, rpc.RouteInstallInput{Routes: []rpc.RouteInstallEntry{valid, invalid}}); err == nil {
 			t.Fatalf("invalid SRv6 SID %q was accepted", sid)
 		}
 		if _, ok := rib.Lookup(v4u(), mustPfx(t, valid.Prefix)); ok {
 			t.Fatal("a refused batch installed its first route")
 		}
 	}
-	path := installOne(t, locrib.NewRIB(), valid)
+	path := installOne(t, locrib.NewTableSet(), valid)
 	if path.SRv6SID != netip.MustParseAddr(valid.SRv6SID) {
 		t.Fatalf("selected route lost its service SID: %v", path.SRv6SID)
 	}
@@ -201,15 +204,15 @@ func TestRouteInstallRPCSelectsConfiguredBGPDistance(t *testing.T) {
 			defer cancel()
 			const prefix = "198.19.248.0/24"
 			routes := []rpc.RouteInstallEntry{
-				{Protocol: "static", AFI: 1, SAFI: 1, Prefix: prefix},
-				{Protocol: "bgp", AFI: 1, SAFI: 1, Prefix: prefix, IsBGP: true, IsEBGP: true},
+				{TableID: networkinstance.DefaultTableID, Protocol: "static", AFI: 1, SAFI: 1, Prefix: prefix},
+				{TableID: networkinstance.DefaultTableID, Protocol: "bgp", AFI: 1, SAFI: 1, Prefix: prefix, IsBGP: true, IsEBGP: true},
 			}
 			t.Cleanup(func() {
 				cleanup, done := context.WithTimeout(context.Background(), 5*time.Second)
 				defer done()
 				if _, err := client.RouteRemove(cleanup, []rpc.RouteRemoveEntry{
-					{Protocol: "static", AFI: 1, SAFI: 1, Prefix: prefix},
-					{Protocol: "bgp", AFI: 1, SAFI: 1, Prefix: prefix},
+					{TableID: networkinstance.DefaultTableID, Protocol: "static", AFI: 1, SAFI: 1, Prefix: prefix},
+					{TableID: networkinstance.DefaultTableID, Protocol: "bgp", AFI: 1, SAFI: 1, Prefix: prefix},
 				}); err != nil {
 					t.Error(err)
 				}

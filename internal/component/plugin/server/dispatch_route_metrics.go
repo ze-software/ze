@@ -8,8 +8,11 @@ import (
 	"net/netip"
 
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rib/igpcost"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -27,8 +30,11 @@ func (s *Server) opRouteMetrics(ctx context.Context, _ *process.Process, params 
 			return nil, fmt.Errorf("route-metrics: prospective route count must equal address count")
 		}
 		var err error
-		prospective, err = parseRouteInstall(rpc.RouteInstallInput{Routes: input.ProspectiveRoutes})
+		prospective, err = parseRouteInstall(routeOpMetrics, rpc.RouteInstallInput{Routes: input.ProspectiveRoutes})
 		if err != nil {
+			return nil, err
+		}
+		if err := checkMetricsTables(input.ProspectiveRoutes); err != nil {
 			return nil, err
 		}
 	}
@@ -53,4 +59,32 @@ func (s *Server) opRouteMetrics(ctx context.Context, _ *process.Process, params 
 		out.Distances[i] = rpc.RouteMetric{Cost: d.Cost, Resolved: d.Resolved, Recursive: d.Recursive, MissingAIGP: d.MissingAIGP}
 	}
 	return out, nil
+}
+
+// checkMetricsTables refuses a prospective route that belongs to a table other
+// than the main one, or whose next hop is looked up in another: the answer comes
+// from the main table's routes alone.
+func checkMetricsTables(routes []rpc.RouteInstallEntry) error {
+	for i := range routes {
+		e := &routes[i]
+		if e.TableID != networkinstance.DefaultTableID {
+			return metricsTableRefusal(e.Prefix, " names route table ", e.TableID,
+				"ask only for routes of the main table; Ze has no next-hop metrics for another one")
+		}
+		switch e.NextHopTableID {
+		case 0, networkinstance.DefaultTableID:
+			continue
+		}
+		var fix textbuf.Buffer
+		fix.Str(`leave "next-hop-table-id" out of the entry, or set it to `).Uint32(networkinstance.DefaultTableID)
+		return metricsTableRefusal(e.Prefix, " looks its next hop up in route table ", e.NextHopTableID, fix.String())
+	}
+	return nil
+}
+
+func metricsTableRefusal(prefix, names string, table uint32, fix string) error {
+	var problem, why textbuf.Buffer
+	problem.Str(routeOpMetrics).Str(": route ").Str(prefix).Str(names).Uint32(table)
+	why.Str("next-hop metrics answer for the main table, ").Uint32(networkinstance.DefaultTableID).Str(", alone")
+	return opererr.New(problem.String(), why.String(), fix)
 }

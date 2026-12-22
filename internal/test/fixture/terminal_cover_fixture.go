@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -108,7 +109,7 @@ func (covers terminalCovers) specs() ([]terminalCoverSpec, error) {
 func (covers terminalCovers) send(ctx context.Context, p *sdk.Plugin, specs []terminalCoverSpec) error {
 	entries := make([]rpc.RouteInstallEntry, len(specs))
 	for i, spec := range specs {
-		entries[i] = rpc.RouteInstallEntry{Protocol: protocolStatic,
+		entries[i] = rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic,
 			Instance: covers.instance, AFI: spec.afi, SAFI: spec.safi, Prefix: spec.prefix,
 			Interface: covers.device, RouteType: 1}
 	}

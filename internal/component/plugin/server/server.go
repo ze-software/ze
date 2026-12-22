@@ -294,10 +294,16 @@ type Server struct {
 	capabilityRestore capabilityRestoreRecord
 	configureConfigs  map[*process.Process]configureConfig
 
-	// Forked route-installing plugins (OSPF, IS-IS) insert into the engine Loc-RIB
-	// via the route-install RPC. installedByPlugin tracks each plugin's live routes
-	// (keyed by plugin name) so a disconnect withdraws them (AC-8: no stale routes
-	// when a forked plugin dies without withdrawing). Lazily initialized.
+	// Forked route-installing plugins (OSPF, IS-IS) insert into the engine's
+	// Loc-RIBs, one per route table, via the route-install RPC. installedByPlugin
+	// tracks each plugin's live routes (keyed by plugin name, each route by its
+	// table) so a disconnect withdraws them (AC-8: no stale routes when a forked
+	// plugin dies without withdrawing). A route is in one plugin's set at most:
+	// the last installer's. Lazily initialized.
+	//
+	// routeApplyMu makes applying a batch and recording its owner one operation.
+	// It is taken before routeMu.
+	routeApplyMu      sync.Mutex
 	routeMu           sync.Mutex
 	installedByPlugin map[string]map[routeKey]struct{}
 	routeMetricOnce   sync.Once

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/iprule"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -64,12 +65,9 @@ func routeInTable(table uint32, gateway, link string) tableRoute {
 // internal|external`: the argument is the process mode the system RIB MUST run
 // in.
 func routeTableDriver(ctx context.Context, args []string) error {
-	if len(args) != 1 {
-		return errors.New("plugin/fib-vrf-table takes the system RIB's process mode: internal or external")
-	}
-	mode := args[0]
-	if mode != routeTableModeInternal && mode != routeTableModeExternal {
-		return fmt.Errorf("plugin/fib-vrf-table: unknown process mode %q", mode)
+	mode, err := sysRIBModeArg("plugin/fib-vrf-table", args)
+	if err != nil {
+		return err
 	}
 	return runRouteTablePlugin(ctx, func(ctx context.Context, p routeTablePlugin) error {
 		if err := requireSysRIBMode(ctx, p, mode); err != nil {
@@ -77,6 +75,19 @@ func routeTableDriver(ctx context.Context, args []string) error {
 		}
 		return routeTableScenario(ctx, p)
 	})
+}
+
+// sysRIBModeArg reads the one argument of the fixture called name: the process
+// mode the system RIB MUST run in.
+func sysRIBModeArg(name string, args []string) (string, error) {
+	if len(args) != 1 {
+		return "", fmt.Errorf("%s takes the system RIB's process mode: internal or external", name)
+	}
+	mode := args[0]
+	if mode != routeTableModeInternal && mode != routeTableModeExternal {
+		return "", fmt.Errorf("%s: unknown process mode %q", name, mode)
+	}
+	return mode, nil
 }
 
 // requireSysRIBMode refuses a run whose system RIB is not where the test says
@@ -165,15 +176,30 @@ func routeTableScenario(ctx context.Context, p routeTablePlugin) error {
 // routeTableLinks creates one dummy device per table, each holding the network
 // its table's gateway is in, and answers the function that removes them.
 func routeTableLinks(ctx context.Context) (func(), error) {
-	links := []struct{ name, address string }{
-		{routeTableMainLink, "192.0.2.254/24"},
-		{routeTableOtherLink, "198.51.100.254/24"},
+	return addDummyLinks(ctx, routeTableGatewayLinks)
+}
+
+// dummyLink is one dummy device and the address it holds.
+type dummyLink struct{ name, address string }
+
+// routeTableGatewayLinks are the devices of routeTableLinks.
+var routeTableGatewayLinks = []dummyLink{
+	{routeTableMainLink, "192.0.2.254/24"},
+	{routeTableOtherLink, "198.51.100.254/24"},
+}
+
+// removeDummyLinks deletes the devices of links that exist. The kernel drops
+// their routes with them.
+func removeDummyLinks(links []dummyLink) {
+	for _, link := range links {
+		_, _, _ = runCommand08(context.Background(), false, "ip", "link", "del", link.name) //nolint:errcheck // best-effort cleanup
 	}
-	cleanup := func() {
-		for _, link := range links {
-			_, _, _ = runCommand08(context.Background(), false, "ip", "link", "del", link.name) //nolint:errcheck // best-effort cleanup
-		}
-	}
+}
+
+// addDummyLinks creates links, in place of any device of the same name, and
+// answers the function that removes them.
+func addDummyLinks(ctx context.Context, links []dummyLink) (func(), error) {
+	cleanup := func() { removeDummyLinks(links) }
 	cleanup()
 	for _, link := range links {
 		for _, args := range [][]string{
@@ -190,13 +216,12 @@ func routeTableLinks(ctx context.Context) (func(), error) {
 	return cleanup, nil
 }
 
-// kernelTables reads every kernel route for routeTablePrefix and answers the
-// route lines by table. `ip` leaves the table out of a line only for the main
-// table.
-func kernelTables(ctx context.Context) (map[uint32][]string, error) {
-	output, err := netfilterCommandOutput(ctx, "ip", "-N", "route", "show", ipKeywordTable, "all", "exact", routeTablePrefix)
+// kernelTables reads every kernel route for prefix and answers the route lines
+// by table. `ip` leaves the table out of a line only for the main table.
+func kernelTables(ctx context.Context, prefix string) (map[uint32][]string, error) {
+	output, err := netfilterCommandOutput(ctx, "ip", "-N", "route", "show", ipKeywordTable, "all", "exact", prefix)
 	if err != nil {
-		return nil, fmt.Errorf("list the kernel routes of %s: %w", routeTablePrefix, err)
+		return nil, fmt.Errorf("list the kernel routes of %s: %w", prefix, err)
 	}
 	tables := make(map[uint32][]string)
 	for line := range strings.SplitSeq(output, "\n") {
@@ -223,19 +248,26 @@ func kernelTables(ctx context.Context) (map[uint32][]string, error) {
 // awaitKernelTables waits until the kernel holds routeTablePrefix in exactly
 // the tables want names, once in each, as Ze's route through the device given.
 func awaitKernelTables(ctx context.Context, want map[uint32]string) error {
+	return awaitKernelPrefix(ctx, routeTablePrefix, func(tables map[uint32][]string) error {
+		return checkKernelTables(tables, want)
+	})
+}
+
+// awaitKernelPrefix waits until check accepts the kernel routes of prefix.
+func awaitKernelPrefix(ctx context.Context, prefix string, check func(map[uint32][]string) error) error {
 	var last error
 	if Poll(ctx, routeTablePollAttempts, routeTablePollDelay, func() bool {
-		tables, err := kernelTables(ctx)
+		tables, err := kernelTables(ctx, prefix)
 		if err != nil {
 			last = err
 			return false
 		}
-		last = checkKernelTables(tables, want)
+		last = check(tables)
 		return last == nil
 	}) {
 		return nil
 	}
-	return fmt.Errorf("the kernel never held %s in the tables expected: %w", routeTablePrefix, last)
+	return fmt.Errorf("the kernel never held %s in the tables expected: %w", prefix, last)
 }
 
 func checkKernelTables(tables map[uint32][]string, want map[uint32]string) error {
@@ -479,18 +511,20 @@ func noTableScenario(ctx context.Context, p routeTablePlugin) error {
 // requireInvalidTableRefused sends table as a route's own table and as the table
 // of its next hop, each in a batch whose first entry is valid.
 func requireInvalidTableRefused(ctx context.Context, p routeTablePlugin, good tableRoute, table uint32) error {
-	const validRange = "1000..1999"
 	number, mainTable := tableWord(table), tableWord(networkinstance.DefaultTableID)
+	first, last := tableWord(iprule.VRFTables.First), tableWord(iprule.VRFTables.Last)
+	// The whole phrase, because 1999 holds the digits of 999.
+	refused := "route table " + number + " is not"
 	if err := requireRouteTableRefusal(func() error {
 		return p.install(ctx, good, noTableRoute(noTableBadPrefix, table))
-	}, "a route in table "+number, number, mainTable, validRange); err != nil {
+	}, "a route in table "+number, refused, mainTable, first, last); err != nil {
 		return err
 	}
 	crossed := noTableRoute(noTableBadPrefix, networkinstance.DefaultTableID)
 	crossed.NextHopTableID = table
 	return requireRouteTableRefusal(func() error {
 		return p.install(ctx, good, crossed)
-	}, "a next hop looked up in table "+number, number, mainTable, validRange)
+	}, "a next hop looked up in table "+number, refused, mainTable, first, last)
 }
 
 // awaitShown waits until the system RIB lists prefix once.

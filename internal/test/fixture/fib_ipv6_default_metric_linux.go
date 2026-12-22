@@ -13,6 +13,7 @@ import (
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/rtproto"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -65,6 +66,7 @@ func fibIPv6DefaultMetricCoexist(ctx context.Context, plugin *sdk.Plugin) error 
 	}
 
 	ebgpEntry := rpc.RouteInstallEntry{
+		TableID:  networkinstance.DefaultTableID,
 		Protocol: protocolBGP,
 		AFI:      2,
 		SAFI:     1,

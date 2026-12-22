@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -39,6 +40,7 @@ func srv6InvalidSIDIneligible02(ctx context.Context, plugin *sdk.Plugin) error {
 		return err
 	}
 	if err := sysribInstall(ctx, plugin, rpc.RouteInstallEntry{
+		TableID:   networkinstance.DefaultTableID,
 		Protocol:  protocolStatic,
 		Instance:  9252,
 		AFI:       2,

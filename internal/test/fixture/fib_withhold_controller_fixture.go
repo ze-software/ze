@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -119,6 +120,7 @@ func fibControllerTable() []string {
 // the distance declared for its protocol.
 func fibControllerRoute(protocol, prefix string) rpc.RouteInstallEntry {
 	return rpc.RouteInstallEntry{
+		TableID:  networkinstance.DefaultTableID,
 		Protocol: protocol,
 		AFI:      1,
 		SAFI:     1,

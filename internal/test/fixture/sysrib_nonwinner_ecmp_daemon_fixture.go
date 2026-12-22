@@ -66,7 +66,7 @@ func sysribNonwinnerECMPDriver(ctx context.Context, args []string) error {
 			return err
 		}
 		for _, prefix := range []string{sysribNonwinnerTarget, sysribNonwinnerOSPF} {
-			if err := sysribInstall(ctx, p, rpc.RouteInstallEntry{Protocol: protocolOSPF, AFI: 1, SAFI: 1,
+			if err := sysribInstall(ctx, p, rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolOSPF, AFI: 1, SAFI: 1,
 				Prefix: prefix, NextHop: "198.18.234.1", Interface: sysribNonwinnerLinkC,
 				OnLink: true, Weight: 3, Metric: 10, RouteType: 1}); err != nil {
 				return err

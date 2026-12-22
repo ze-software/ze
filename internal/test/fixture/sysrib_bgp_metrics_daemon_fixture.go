@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -50,12 +51,12 @@ func sysribBGPMetricDriver(ctx context.Context, args []string) error {
 		if err := waitRIBWinner(ctx, p, sysribBGPMetricConnected, "connected"); err != nil {
 			return err
 		}
-		terminal := rpc.RouteInstallEntry{Protocol: protocolOSPF, AFI: 1, SAFI: 1, Prefix: sysribBGPMetricTerminal, Interface: sysribBGPMetricLink, Metric: 11, RouteType: 1}
-		static := rpc.RouteInstallEntry{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribBGPMetricStatic, NextHop: "10.248.0.1", Metric: 999, MetricRecursive: true, RouteType: 1}
-		received := rpc.RouteInstallEntry{Protocol: protocolBGP, AFI: 1, SAFI: 1, Prefix: sysribBGPMetricReceived, NextHop: "10.248.0.2", Metric: 999, IsBGP: true, IsEBGP: true, AIGP: 7, AIGPPresent: true, RouteType: 1}
-		missing := rpc.RouteInstallEntry{Protocol: protocolBGP, AFI: 1, SAFI: 1, Prefix: sysribBGPMetricMissing, NextHop: "10.248.0.3", Metric: 999, IsBGP: true, IsEBGP: true, RouteType: 1}
-		zero := rpc.RouteInstallEntry{Protocol: protocolOSPF, AFI: 1, SAFI: 1, Prefix: sysribBGPMetricZero, Interface: sysribBGPMetricLink, RouteType: 1}
-		control := rpc.RouteInstallEntry{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribBGPMetricControl, RouteType: 6}
+		terminal := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolOSPF, AFI: 1, SAFI: 1, Prefix: sysribBGPMetricTerminal, Interface: sysribBGPMetricLink, Metric: 11, RouteType: 1}
+		static := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribBGPMetricStatic, NextHop: "10.248.0.1", Metric: 999, MetricRecursive: true, RouteType: 1}
+		received := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolBGP, AFI: 1, SAFI: 1, Prefix: sysribBGPMetricReceived, NextHop: "10.248.0.2", Metric: 999, IsBGP: true, IsEBGP: true, AIGP: 7, AIGPPresent: true, RouteType: 1}
+		missing := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolBGP, AFI: 1, SAFI: 1, Prefix: sysribBGPMetricMissing, NextHop: "10.248.0.3", Metric: 999, IsBGP: true, IsEBGP: true, RouteType: 1}
+		zero := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolOSPF, AFI: 1, SAFI: 1, Prefix: sysribBGPMetricZero, Interface: sysribBGPMetricLink, RouteType: 1}
+		control := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribBGPMetricControl, RouteType: 6}
 		if err := sysribInstall(ctx, p, terminal, static, received, missing, zero, control); err != nil {
 			return err
 		}

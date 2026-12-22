@@ -57,10 +57,10 @@ func sysribSlowDriver(ctx context.Context, args []string) error {
 		if err := waitRIBWinner(ctx, p, sysribSlowConnected, "connected"); err != nil {
 			return err
 		}
-		old := rpc.RouteInstallEntry{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: stale, RouteType: 6}
+		old := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: stale, RouteType: 6}
 		control := old
 		control.Prefix = sysribSlowControl
-		withheld := rpc.RouteInstallEntry{Protocol: protocolBGP, AFI: 1, SAFI: 1, Prefix: sysribSlowWithheld, RouteType: 6, IsBGP: true, IsEBGP: true}
+		withheld := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolBGP, AFI: 1, SAFI: 1, Prefix: sysribSlowWithheld, RouteType: 6, IsBGP: true, IsEBGP: true}
 		if err := sysribInstall(ctx, p, old, control, withheld); err != nil {
 			return err
 		}
@@ -106,7 +106,7 @@ func sysribSlowDriver(ctx context.Context, args []string) error {
 		for start := 0; start < sysribSlowCount; start += 256 {
 			entries := make([]rpc.RouteInstallEntry, 0, 256)
 			for index := start; index < min(start+256, sysribSlowCount); index++ {
-				entries = append(entries, rpc.RouteInstallEntry{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribSlowPrefix(index), RouteType: 6})
+				entries = append(entries, rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: sysribSlowPrefix(index), RouteType: 6})
 			}
 			if err := sysribInstall(ctx, p, entries...); err != nil {
 				return fmt.Errorf("producer stalled behind stopped routing reader at prefix %d: %w", start, err)
@@ -115,7 +115,7 @@ func sysribSlowDriver(ctx context.Context, args []string) error {
 		if err := sysribRemove(ctx, p, old); err != nil {
 			return err
 		}
-		updated := rpc.RouteInstallEntry{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: changed, RouteType: 7}
+		updated := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: changed, RouteType: 7}
 		if err := sysribInstall(ctx, p, updated); err != nil {
 			return err
 		}

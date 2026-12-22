@@ -12,6 +12,7 @@ import (
 
 	"github.com/vishvananda/netlink"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/rtproto"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -33,9 +34,9 @@ func fibLinkFlap(ctx context.Context, plugin *sdk.Plugin) error {
 		return err
 	}
 	if err := sysribInstall(ctx, plugin,
-		rpc.RouteInstallEntry{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: oneHop, NextHop: first, Interface: device, OnLink: true, Metric: metric},
-		rpc.RouteInstallEntry{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: plainHop, NextHop: first},
-		rpc.RouteInstallEntry{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: twoHops, NextHop: first, Interface: device, OnLink: true, Metric: metric,
+		rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: oneHop, NextHop: first, Interface: device, OnLink: true, Metric: metric},
+		rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: plainHop, NextHop: first},
+		rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: twoHops, NextHop: first, Interface: device, OnLink: true, Metric: metric,
 			ECMP: []rpc.RouteNextHop{{NextHop: second, Interface: device, OnLink: true}}},
 	); err != nil {
 		return err
