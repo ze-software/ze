@@ -144,6 +144,12 @@ and the sweep clears before it reads: the record of a member met since then stay
 member that comes back and sends nothing before the drop is followed again from its
 first UPDATE, as a new one is.
 
+The rows the worker reads carry no route counts unless the filter's bus profile also
+admits `show rib`. The peer command asks the RIB for those counts in the name of its
+caller, and for a plugin whose profile does not admit the line it leaves the counts out
+and asks nothing, so no refusal is logged against the filter. The worker reads no count.
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- fetchRIBSummary, pluginMayRun -->
+
 A row that the bus hides from the plugin reads as a session that ended. An operator
 who narrows the `send > to` of the endpoint `bgp-filter-irr`, or the `receive` of a
 group, so that it no longer covers `cli:show bgp peer` for a member, makes the filter

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -209,10 +210,17 @@ func ribStatusLine(famFilter string, selected []netip.Addr) string {
 // fetchRIBSummary asks the bgp-rib plugin for its per-peer and table counts via
 // the line ribStatusLine builds. Returns an empty snapshot when the plugin is
 // not loaded or on any error, so the answer still renders — the route-count
-// keys are omitted, never faked to 0.
+// keys are omitted, never faked to 0. A plugin whose bus profile does not
+// admit the line gets the same answer without the line being dispatched: the
+// plugin asked for the peers and not for the RIB, so a refusal logged against
+// it would report a request it never made.
 func fetchRIBSummary(ctx *pluginserver.CommandContext, famFilter string, selected []netip.Addr) ribSummary {
 	d := ctx.Dispatcher()
 	if d == nil {
+		return ribSummary{}
+	}
+	line := ribStatusLine(famFilter, selected)
+	if !pluginMayRun(ctx.Username, line) {
 		return ribSummary{}
 	}
 	subCtx := &pluginserver.CommandContext{
@@ -224,7 +232,7 @@ func fetchRIBSummary(ctx *pluginserver.CommandContext, famFilter string, selecte
 		Authorizer:           ctx.Authorizer,
 		RendersResidualChain: true,
 	}
-	resp, err := d.Dispatch(subCtx, ribStatusLine(famFilter, selected))
+	resp, err := d.Dispatch(subCtx, line)
 	if err != nil {
 		return ribSummary{}
 	}
@@ -246,6 +254,26 @@ func fetchRIBSummary(ctx *pluginserver.CommandContext, famFilter string, selecte
 		return ribSummary{}
 	}
 	return parseRIBSummary(encoded)
+}
+
+// pluginMayRun reports whether username may have line dispatched in its name.
+// It answers false only for a plugin whose published bus profile does not admit
+// line. It grants nothing: the dispatcher judges every line it answers true
+// for, an operator's included.
+func pluginMayRun(username, line string) bool {
+	endpoint, isPlugin := aaa.PluginEndpointFromIdentity(username)
+	// refuse-by-default: guards fetchRIBSummary -- the dispatcher judges the line for every identity that is not a plugin's
+	if !isPlugin {
+		return true
+	}
+	profile, published := aaa.LookupPluginCommandProfile(endpoint)
+	if !published {
+		return false
+	}
+	if profile.AllowNone {
+		return false
+	}
+	return aaa.NewCommandPrefixAuthorizer(profile.AllowedPrefixes)(line)
 }
 
 func parseRIBSummary(raw []byte) ribSummary {

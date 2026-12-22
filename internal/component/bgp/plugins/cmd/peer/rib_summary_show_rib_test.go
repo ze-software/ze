@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
@@ -181,4 +182,63 @@ func TestFetchRIBSummaryShowRib(t *testing.T) {
 		assert.Nil(t, summary.RouteCounts)
 		assert.Nil(t, summary.RouteCountsByOwner)
 	})
+}
+
+// recordingAuthorizer records every line it judges and admits it.
+type recordingAuthorizer struct{ lines []string }
+
+func (a *recordingAuthorizer) Authorize(_, _, line string, _ bool) bool {
+	a.lines = append(a.lines, line)
+	return true
+}
+
+// TestFetchRIBSummaryPluginProfile reads the counts as a plugin whose bus
+// profile admits show bgp peer alone, then as one that also admits show rib.
+//
+// VALIDATES: a plugin that may read the peers and not the RIB gets the peers
+// without their counts, and no line of the RIB is judged in its name.
+// PREVENTS: a warning that a plugin was refused a command it never sent, each
+// time bgp-filter-irr reads show bgp peer; and the counts disappearing for a
+// plugin that may read them.
+func TestFetchRIBSummaryPluginProfile(t *testing.T) {
+	const endpoint = "bgp-filter-irr"
+	for _, test := range []struct {
+		name    string
+		profile aaa.PluginCommandProfile
+		counts  bool
+	}{
+		{"show rib not admitted", aaa.PluginCommandProfile{Endpoint: endpoint, AllowedPrefixes: []string{"show bgp peer"}}, false},
+		{"nothing admitted", aaa.PluginCommandProfile{Endpoint: endpoint, AllowNone: true}, false},
+		{"show rib admitted", aaa.PluginCommandProfile{Endpoint: endpoint, AllowedPrefixes: []string{"show bgp peer", "show rib"}}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
+			require.NoError(t, err)
+			target := serveRIBQueryRoutes(t, srv)
+			aaa.SetPluginCommandProfileLookup(func(name string) (aaa.PluginCommandProfile, bool) {
+				return test.profile, name == endpoint
+			})
+			t.Cleanup(func() { aaa.SetPluginCommandProfileLookup(nil) })
+			authorizer := &recordingAuthorizer{}
+			ctx := &pluginserver.CommandContext{
+				Server:     srv,
+				Sender:     plugin.OperatorSender(),
+				Username:   aaa.ReservedInternalPluginPrefix + endpoint,
+				Authorizer: authorizer,
+			}
+
+			summary := fetchRIBSummary(ctx, "", nil)
+
+			if test.counts {
+				require.Len(t, target.received(), 1)
+				require.NotNil(t, summary.RIBEntries)
+				assert.NotEmpty(t, authorizer.lines, "the dispatcher still judges the line")
+				return
+			}
+			assert.Empty(t, authorizer.lines, "no line is judged in the plugin's name")
+			assert.Empty(t, target.received())
+			assert.Nil(t, summary.RIBEntries, "the counts are left out, never zero")
+			assert.Nil(t, summary.RouteCounts)
+		})
+	}
 }
