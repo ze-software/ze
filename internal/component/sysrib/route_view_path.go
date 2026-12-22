@@ -4,6 +4,7 @@
 package sysrib
 
 import (
+	"cmp"
 	"context"
 	"net/netip"
 	"slices"
@@ -14,7 +15,17 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-func routeViewScan(ctx context.Context, rib *locrib.RIB, visit routeViewVisitor) error {
+// routeViewScan visits the selected route of every prefix of every table.
+func routeViewScan(ctx context.Context, tables routeTables, visit routeViewVisitor) error {
+	for _, store := range tables.Tables() {
+		if err := routeViewScanTable(ctx, store, visit); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
+func routeViewScanTable(ctx context.Context, rib *locrib.RIB, visit routeViewVisitor) error {
 	for _, fam := range rib.Families() {
 		var scanErr error
 		rib.Iterate(fam, func(prefix netip.Prefix, group locrib.PathGroup) bool {
@@ -23,7 +34,7 @@ func routeViewScan(ctx context.Context, rib *locrib.RIB, visit routeViewVisitor)
 				return false
 			}
 			var entry rpc.RouteViewEntry
-			if err := routeViewCopyEntry(fam, prefix, &group, &entry); err != nil {
+			if err := routeViewCopyEntry(rib.TableID(), fam, prefix, &group, &entry); err != nil {
 				scanErr = err
 				return false
 			}
@@ -40,17 +51,23 @@ func routeViewScan(ctx context.Context, rib *locrib.RIB, visit routeViewVisitor)
 	return ctx.Err()
 }
 
-func routeViewInspect(rib *locrib.RIB, key overflowKey) (rpc.RouteViewEntry, error) {
-	entry := rpc.RouteViewEntry{AFI: uint16(key.fam.AFI), SAFI: uint8(key.fam.SAFI), Prefix: key.prefix, Action: rpc.RouteViewActionWithdraw}
+func routeViewInspect(tables routeTables, key overflowKey) (rpc.RouteViewEntry, error) {
+	entry := rpc.RouteViewEntry{TableID: key.table, AFI: uint16(key.fam.AFI), SAFI: uint8(key.fam.SAFI), Prefix: key.prefix, Action: rpc.RouteViewActionWithdraw}
+	store, held := tables.Lookup(key.table)
+	// refuse-by-default: guards routeViewSession.scanSnapshot -- the entry says withdraw, the answer for a route no store holds
+	if !held {
+		return entry, nil
+	}
 	var copyErr error
-	rib.Inspect(key.fam, key.prefix, func(group locrib.PathGroup) {
-		copyErr = routeViewCopyEntry(key.fam, key.prefix, &group, &entry)
+	store.Inspect(key.fam, key.prefix, func(group locrib.PathGroup) {
+		copyErr = routeViewCopyEntry(key.table, key.fam, key.prefix, &group, &entry)
 	})
 	return entry, copyErr
 }
 
-func routeViewCopyEntry(fam family.Family, prefix netip.Prefix, group *locrib.PathGroup, entry *rpc.RouteViewEntry) error {
-	*entry = rpc.RouteViewEntry{AFI: uint16(fam.AFI), SAFI: uint8(fam.SAFI), Prefix: prefix, Action: rpc.RouteViewActionWithdraw}
+// routeViewCopyEntry copies the selected route group holds for prefix of table.
+func routeViewCopyEntry(table uint32, fam family.Family, prefix netip.Prefix, group *locrib.PathGroup, entry *rpc.RouteViewEntry) error {
+	*entry = rpc.RouteViewEntry{TableID: table, AFI: uint16(fam.AFI), SAFI: uint8(fam.SAFI), Prefix: prefix, Action: rpc.RouteViewActionWithdraw}
 	if group.Best < 0 {
 		return nil
 	}
@@ -72,13 +89,14 @@ func routeViewCopyEntry(fam family.Family, prefix netip.Prefix, group *locrib.Pa
 		Level: uint8(best.Level), OSPFRouteType: uint8(best.OSPFRouteType),
 		BackupNextHop: best.BackupNextHop, BackupRepairLabels: slices.Clone(best.BackupRepairLabels),
 		BackupInterface: best.BackupInterface, BackupOnLink: best.BackupOnLink,
+		NextHopTableID: best.NextHopTableID,
 	}
 	ecmp := group.ForwardingMembers(*best)
 	if len(ecmp) > 0 {
 		entry.Path.ECMP = make([]rpc.RouteViewNextHop, len(ecmp))
 		for i := range ecmp {
 			hop := &ecmp[i]
-			entry.Path.ECMP[i] = rpc.RouteViewNextHop{NextHop: hop.Addr, Interface: hop.Interface, OnLink: hop.OnLink, Weight: hop.Weight, Labels: slices.Clone(hop.Labels), SRv6SID: hop.SRv6SID}
+			entry.Path.ECMP[i] = rpc.RouteViewNextHop{NextHop: hop.Addr, Interface: hop.Interface, OnLink: hop.OnLink, Weight: hop.Weight, Labels: slices.Clone(hop.Labels), SRv6SID: hop.SRv6SID, NextHopTableID: hop.NextHopTableID}
 			if hop.Source != best.Source {
 				protocol := redistevents.ProtocolName(hop.Source)
 				if protocol == "" {
@@ -92,10 +110,14 @@ func routeViewCopyEntry(fam family.Family, prefix netip.Prefix, group *locrib.Pa
 }
 
 func routeViewEntryKey(entry *rpc.RouteViewEntry) overflowKey {
-	return overflowKey{fam: family.Family{AFI: family.AFI(entry.AFI), SAFI: family.SAFI(entry.SAFI)}, prefix: entry.Prefix}
+	return overflowKey{table: entry.TableID, fam: family.Family{AFI: family.AFI(entry.AFI), SAFI: family.SAFI(entry.SAFI)}, prefix: entry.Prefix}
 }
 
+// routeViewCompareKeys orders keys by table, family, then prefix.
 func routeViewCompareKeys(a, b overflowKey) int {
+	if compared := cmp.Compare(a.table, b.table); compared != 0 {
+		return compared
+	}
 	if family.FamilyLess(a.fam, b.fam) {
 		return -1
 	}

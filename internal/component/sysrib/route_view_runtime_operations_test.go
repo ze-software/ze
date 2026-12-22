@@ -79,11 +79,11 @@ func TestRouteViewRuntimeResetReopensCurrentSelection(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatalf("reset never opened a replacement: %v", client.Failure())
 	}
-	if _, err := client.Candidates(ctx, netip.Prefix{}); err != nil {
+	if _, err := candidateRows(ctx, client, netip.Prefix{}); err != nil {
 		t.Fatalf("reset did not reconstruct a current session: %v", err)
 	}
 	client.rib.mu.RLock()
-	_, retained := client.rib.routes[prefixKey{family: family.IPv4Unicast, prefix: prefix}]
+	_, retained := client.rib.routes[prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: prefix}]
 	client.rib.mu.RUnlock()
 	if retained {
 		t.Fatal("reset retained a selected route absent from current authority")
@@ -227,7 +227,7 @@ func TestRouteViewRuntimeCandidatesRefuseChangedPin(t *testing.T) {
 			if err := client.Start(ctx); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := client.Candidates(ctx, netip.Prefix{}); err == nil {
+			if _, err := candidateRows(ctx, client, netip.Prefix{}); err == nil {
 				t.Fatalf("candidate scan accepted changed %s", change)
 			}
 			if pages != 2 {

@@ -80,11 +80,12 @@ func TestSysRIBDecoratesEligibleRoutesWithLDPBindings(t *testing.T) {
 	applySelected := func(prefix netip.Prefix, path locrib.Path, ecmp []locrib.NextHop, members []projectionMemberMetadata) []outgoingChange {
 		t.Helper()
 		prepared, err := prepareRouteViewSelectedMetadata(&locrib.Change{
-			Kind:   locrib.ChangeAdd,
-			Family: family.IPv4Unicast,
-			Prefix: prefix,
-			Best:   path,
-			ECMP:   ecmp,
+			TableID: mainTable,
+			Kind:    locrib.ChangeAdd,
+			Family:  family.IPv4Unicast,
+			Prefix:  prefix,
+			Best:    path,
+			ECMP:    ecmp,
 		}, members)
 		if err != nil {
 			t.Fatalf("prepare selected %s: %v", prefix, err)
@@ -296,7 +297,7 @@ func TestSysRIBPathMTUPropagationAndChangeDetection(t *testing.T) {
 		Best: 0,
 	}
 	var wire rpc.RouteViewEntry
-	if err := routeViewCopyEntry(family.IPv4Unicast, pfx, &group, &wire); err != nil {
+	if err := routeViewCopyEntry(mainTable, family.IPv4Unicast, pfx, &group, &wire); err != nil {
 		t.Fatalf("routeViewCopyEntry: %v", err)
 	}
 	if wire.Path.PathMTU != 1400 {
@@ -311,7 +312,7 @@ func TestSysRIBPathMTUPropagationAndChangeDetection(t *testing.T) {
 	}
 
 	s := newSysRIB()
-	first, err := prepareRouteViewSelected(&locrib.Change{Kind: locrib.ChangeAdd, Family: family.IPv4Unicast, Prefix: pfx, Best: proj.path})
+	first, err := prepareRouteViewSelected(&locrib.Change{TableID: mainTable, Kind: locrib.ChangeAdd, Family: family.IPv4Unicast, Prefix: pfx, Best: proj.path})
 	if err != nil {
 		t.Fatalf("prepare first: %v", err)
 	}
@@ -330,7 +331,7 @@ func TestSysRIBPathMTUPropagationAndChangeDetection(t *testing.T) {
 
 	// PathMTU-only change (1400 -> 1380) must emit an Update.
 	proj.path.PathMTU = 1380
-	second, err := prepareRouteViewSelected(&locrib.Change{Kind: locrib.ChangeUpdate, Family: family.IPv4Unicast, Prefix: pfx, Best: proj.path})
+	second, err := prepareRouteViewSelected(&locrib.Change{TableID: mainTable, Kind: locrib.ChangeUpdate, Family: family.IPv4Unicast, Prefix: pfx, Best: proj.path})
 	if err != nil {
 		t.Fatalf("prepare second: %v", err)
 	}

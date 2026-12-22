@@ -51,7 +51,7 @@ func TestSelectedProjectionMetadata(t *testing.T) {
 	entry.Path.BackupRepairLabels[0] = 999
 	entry.Path.ECMP[0].Labels[0] = 999
 	entry.Path.ECMP[0].Interface = "changed"
-	seen := p.Inspect(family.IPv4Unicast, entry.Prefix, func(value *selectedProjectionPath) {
+	seen := p.Inspect(projectionKey{table: mainTable, family: family.IPv4Unicast, prefix: entry.Prefix}, func(value *selectedProjectionPath) {
 		path := &value.path
 		if path.Instance != 9 || path.AdminDistance != 120 || path.Weight != 3 || !path.HasTag || path.Tag != 0 || !path.AIGPPresent || path.AIGP != 0 || !path.IsBGP {
 			t.Fatalf("metadata lost: %+v", path)

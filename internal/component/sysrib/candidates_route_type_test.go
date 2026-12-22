@@ -37,7 +37,7 @@ func TestCandidateScanNamesOSPFRouteType(t *testing.T) {
 	client, _ := candidatesThroughAuthority(t, ctx, loc)
 	defer closeRuntimeFeedClient(t, ctx, client)
 
-	data, err := client.Candidates(ctx, netip.Prefix{})
+	data, err := candidateRows(ctx, client, netip.Prefix{})
 	if err != nil {
 		t.Fatalf("candidate scan: %v", err)
 	}

@@ -4,11 +4,10 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/bgp/routeaction"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/replay"
@@ -89,14 +88,14 @@ func TestSysRIBReplayClassifiesOverriddenAdminDistance(t *testing.T) {
 		DistanceOverride: 40, HasDistanceOverride: true,
 		NextHop: netip.MustParseAddr("192.168.1.1"),
 	})
-	s.forwardSelected(map[prefixKey]struct{}{{family: family.IPv4Unicast, prefix: pfx}: {}})
+	s.forwardSelected(map[prefixKey]struct{}{{table: mainTable, family: family.IPv4Unicast, prefix: pfx}: {}})
 	replayed := s.orderedReplay(t, replay.Broadcast)
 	require.Len(t, replayed, 1)
 	require.Len(t, replayed[0].Changes, 1)
 	assert.Equal(t, "bgp", replayed[0].Changes[0].Protocol)
 	assert.Equal(t, netip.MustParseAddr("192.168.1.1"), replayed[0].Changes[0].NextHop)
 
-	key := prefixKey{family: family.IPv4Unicast, prefix: pfx}
+	key := prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: pfx}
 	s.mu.RLock()
 	route := s.routes[key]["bgp"]
 	s.mu.RUnlock()

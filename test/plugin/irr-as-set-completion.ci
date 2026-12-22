@@ -2,7 +2,7 @@
 # VALIDATES: spec-fetched-data-survives-restart B-5, the command half of "Editor autocomplete: AS-SET names from the interest keys"
 # PREVENTS: a completer that reads the owner's memory, which a forked owner holds in another process, so Tab offers nothing
 # WIRING: bgp-filter-irr interest -> forked irr owner fetch and pointer -> daemon store -> RPCRegistration.Complete ->
-#         system command complete args, the request ze cli sends at each Tab (cli/client/inject.go)
+#         system command complete args, the request the attached console in the daemon sends at each Tab (cli/client/inject.go)
 #
 # Why not a unit test: the unit tests (internal/plugins/irr/completion_test.go)
 # call the completer over a store they wrote. Only a daemon proves the

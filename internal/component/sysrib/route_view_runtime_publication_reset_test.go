@@ -291,7 +291,7 @@ func (h *publicationResetHarness) answer(request *rpc.Request) (any, error) {
 		if err := json.Unmarshal(request.Params, &input); err != nil {
 			return nil, err
 		}
-		return h.authority.open(h.ctx, caller, h.rib, input)
+		return h.authority.open(h.ctx, caller, mainOnly(h.rib), input)
 	case rpc.MethodRouteViewDistances:
 		var input rpc.RouteViewDistancesInput
 		if err := json.Unmarshal(request.Params, &input); err != nil {
@@ -385,7 +385,7 @@ func (h *publicationResetHarness) admitReplacement() error {
 	h.rib.Remove(family.IPv4Unicast, h.oldPrefix, h.source, 0)
 	h.rib.Insert(family.IPv4Unicast, h.freshPrefix, h.path(3))
 	h.replacement = routeViewOwner()
-	opened, err := h.authority.open(h.ctx, h.replacement, h.rib, rpc.RouteViewOpenInput{})
+	opened, err := h.authority.open(h.ctx, h.replacement, mainOnly(h.rib), rpc.RouteViewOpenInput{})
 	if err != nil {
 		return err
 	}
@@ -399,7 +399,7 @@ func (h *publicationResetHarness) admitReplacement() error {
 	_, err = h.authority.publish(h.ctx, h.replacement, routeViewPublication{
 		Session: opened.Session, Cursor: page.Cursor, Operation: 1,
 		Batch: sysribevents.BestChangeBatch{Family: family.IPv4Unicast, Changes: []sysribevents.BestChangeEntry{{
-			Action: routeaction.Add, Prefix: h.freshPrefix, Protocol: "static", RouteType: routetype.Blackhole, Metric: 3,
+			Action: routeaction.Add, Prefix: h.freshPrefix, Protocol: "static", RouteType: routetype.Blackhole, Metric: 3, TableID: mainTable,
 		}}},
 	}, h.bus)
 	return err

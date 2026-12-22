@@ -37,7 +37,10 @@ import (
 // gateways it reached, so no deletion order can fail
 // (TestFIBKernelDeletesCoverBeforeDependent).
 //
-// Two entries for one prefix keep their order. A route moves only behind its
+// Each gateway is judged in the table it is looked up in. A provider in another
+// table reaches nothing for it, so it adds no constraint.
+//
+// Two entries for one prefix of one table keep their order. A route moves only behind its
 // providers, and a provider moves only behind an earlier entry for its own
 // prefix, so the order is acyclic unless one publication carries the same
 // prefix once with a gateway and once without, ahead of a route that needs it.
@@ -95,13 +98,13 @@ func orderForwarding(changes map[family.Family][]outgoingChange, replayID uint64
 			entries = append(entries, forwardingOrderEntry{family: batches[i].Family, change: &batches[i].Changes[j]})
 		}
 	}
-	providers := make(map[netip.Prefix]int)
+	providers := make(map[providerKey]int)
 	for index := range entries {
 		if !forwardingInstalls(entries[index].change) {
 			continue
 		}
 		if forwardingProvides(entries[index].change) {
-			providers[entries[index].change.Prefix] = index
+			providers[providerKey{table: entries[index].change.TableID, prefix: entries[index].change.Prefix}] = index
 		}
 	}
 	if !forwardingNeedsOrder(entries, providers, &lengths) {
@@ -119,6 +122,13 @@ func orderForwarding(changes map[family.Family][]outgoingChange, replayID uint64
 type forwardingOrderEntry struct {
 	family family.Family
 	change *outgoingChange
+}
+
+// providerKey names a route that can make a gateway reachable, by its table and
+// prefix.
+type providerKey struct {
+	table  uint32
+	prefix netip.Prefix
 }
 
 // forwardingInstalls reports whether the writer installs the entry now: an Add
@@ -149,12 +159,13 @@ func forwardingProvides(entry *outgoingChange) bool {
 }
 
 // forwardingGateways calls visit with each gateway of an installed entry the
-// kernel must reach through another route: on-link gateways are excluded.
+// kernel must reach through another route, and the table it is looked up in.
+// On-link gateways are excluded.
 // The primary may repeat as a member; a repeated predecessor is harmless.
-func forwardingGateways(entry *outgoingChange, visit func(netip.Addr)) {
+func forwardingGateways(entry *outgoingChange, visit func(table uint32, gateway netip.Addr)) {
 	if entry.NextHop.IsValid() {
 		if !entry.OnLink {
-			visit(entry.NextHop)
+			visit(gatewayTable(entry.TableID, entry.NextHopTableID), entry.NextHop)
 		}
 	}
 	for i := range entry.ECMPPaths {
@@ -165,13 +176,13 @@ func forwardingGateways(entry *outgoingChange, visit func(netip.Addr)) {
 		if member.OnLink {
 			continue
 		}
-		visit(member.NextHop)
+		visit(gatewayTable(entry.TableID, member.NextHopTableID), member.NextHop)
 	}
 }
 
 // forwardingNeedsOrder reports whether any installed route precedes a
 // provider of one of its gateways. False leaves the publication as it came.
-func forwardingNeedsOrder(entries []forwardingOrderEntry, providers map[netip.Prefix]int, lengths *providerLengths) bool {
+func forwardingNeedsOrder(entries []forwardingOrderEntry, providers map[providerKey]int, lengths *providerLengths) bool {
 	needs := false
 	for index := range entries {
 		entry := entries[index].change
@@ -181,8 +192,8 @@ func forwardingNeedsOrder(entries []forwardingOrderEntry, providers map[netip.Pr
 		if forwardingProvides(entry) {
 			continue
 		}
-		forwardingGateways(entry, func(gateway netip.Addr) {
-			lengths.visitProviders(gateway, providers, func(provider int) {
+		forwardingGateways(entry, func(table uint32, gateway netip.Addr) {
+			lengths.visitProviders(table, gateway, providers, func(provider int) {
 				if provider > index {
 					needs = true
 				}
@@ -198,13 +209,13 @@ func forwardingNeedsOrder(entries []forwardingOrderEntry, providers map[netip.Pr
 // forwardingTopological orders entries so every predecessor comes first, and
 // otherwise keeps the earliest original position first (Kahn's algorithm over
 // a min-heap of positions). Predecessors are the providers of each installed
-// route's gateways and the earlier entry for the same prefix.
-func forwardingTopological(entries []forwardingOrderEntry, providers map[netip.Prefix]int, lengths *providerLengths) ([]forwardingOrderEntry, error) {
+// route's gateways and the earlier entry for the same table and prefix.
+func forwardingTopological(entries []forwardingOrderEntry, providers map[providerKey]int, lengths *providerLengths) ([]forwardingOrderEntry, error) {
 	successors := make([][]int, len(entries))
 	waiting := make([]int, len(entries))
 	previous := make(map[prefixKey]int, len(entries))
 	for index := range entries {
-		key := prefixKey{family: entries[index].family, prefix: entries[index].change.Prefix}
+		key := prefixKey{table: entries[index].change.TableID, family: entries[index].family, prefix: entries[index].change.Prefix}
 		if earlier, exists := previous[key]; exists {
 			successors[earlier] = append(successors[earlier], index)
 			waiting[index]++
@@ -217,8 +228,8 @@ func forwardingTopological(entries []forwardingOrderEntry, providers map[netip.P
 		if forwardingProvides(entry) {
 			continue
 		}
-		forwardingGateways(entry, func(gateway netip.Addr) {
-			lengths.visitProviders(gateway, providers, func(provider int) {
+		forwardingGateways(entry, func(table uint32, gateway netip.Addr) {
+			lengths.visitProviders(table, gateway, providers, func(provider int) {
 				successors[provider] = append(successors[provider], index)
 				waiting[index]++
 			})
@@ -289,20 +300,20 @@ func (lengths *providerLengths) empty() bool {
 	return lengths.ipv4 == 0 && lengths.ipv6 == [3]uint64{}
 }
 
-// visitProviders calls visit with the position of each provider whose prefix
-// contains gateway. Providers of the other address family never match.
-func (lengths *providerLengths) visitProviders(gateway netip.Addr, providers map[netip.Prefix]int, visit func(int)) {
+// visitProviders calls visit with the position of each provider of table whose
+// prefix contains gateway. Providers of the other address family never match.
+func (lengths *providerLengths) visitProviders(table uint32, gateway netip.Addr, providers map[providerKey]int, visit func(int)) {
 	if gateway.Is4() {
-		visitProviderWord(gateway, lengths.ipv4, 0, providers, visit)
+		visitProviderWord(table, gateway, lengths.ipv4, 0, providers, visit)
 		return
 	}
 	for word, used := range lengths.ipv6 {
-		visitProviderWord(gateway, used, word*64, providers, visit)
+		visitProviderWord(table, gateway, used, word*64, providers, visit)
 	}
 }
 
-// visitProviderWord looks gateway up at each length set in used, offset by base.
-func visitProviderWord(gateway netip.Addr, used uint64, base int, providers map[netip.Prefix]int, visit func(int)) {
+// visitProviderWord looks gateway up in table at each length set in used, offset by base.
+func visitProviderWord(table uint32, gateway netip.Addr, used uint64, base int, providers map[providerKey]int, visit func(int)) {
 	for bit := range 64 {
 		if used&(1<<bit) == 0 {
 			continue
@@ -311,7 +322,7 @@ func visitProviderWord(gateway netip.Addr, used uint64, base int, providers map[
 		if err != nil {
 			continue
 		}
-		if provider, exists := providers[cover]; exists {
+		if provider, exists := providers[providerKey{table: table, prefix: cover}]; exists {
 			visit(provider)
 		}
 	}

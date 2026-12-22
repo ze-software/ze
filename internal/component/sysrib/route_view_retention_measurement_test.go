@@ -136,7 +136,7 @@ func TestRouteViewBlockedTransportRetention(t *testing.T) {
 	if _, err := projection.Apply(page); err != nil {
 		t.Fatal(err)
 	}
-	batch := sysribevents.BestChangeBatch{Family: family.IPv4Unicast, Changes: []sysribevents.BestChangeEntry{{Action: routeaction.Add, Prefix: control, Protocol: "static", RouteType: routetype.Blackhole, Metric: 1}}}
+	batch := sysribevents.BestChangeBatch{Family: family.IPv4Unicast, Changes: []sysribevents.BestChangeEntry{{Action: routeaction.Add, Prefix: control, Protocol: "static", RouteType: routetype.Blackhole, Metric: 1, TableID: mainTable}}}
 	wire, err := json.Marshal(batch)
 	if err != nil {
 		t.Fatal(err)
@@ -366,7 +366,7 @@ func TestRouteViewPopulatedJournalByteRetention(t *testing.T) {
 	for index := range rpc.RouteViewRecordsMax {
 		prefix := routeViewMeasurementPrefix(index)
 		rib.Insert(family.IPv4Unicast, prefix, path)
-		entry, err := routeViewInspect(rib, overflowKey{fam: family.IPv4Unicast, prefix: prefix})
+		entry, err := routeViewInspect(mainOnly(rib), overflowKey{table: mainTable, fam: family.IPv4Unicast, prefix: prefix})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -30,6 +30,7 @@ const (
 	routeTableOtherGateway = "198.51.100.1"
 	routeTableSysRIBOwner  = "sysrib-owner"
 	routeTablePlugName     = "route-table"
+	ipKeywordTable         = "table" // The word iproute2 writes before a table number.
 	routeTablePollAttempts = 60
 	routeTablePollDelay    = 250 * time.Millisecond
 
@@ -70,7 +71,7 @@ func routeTableDriver(ctx context.Context, args []string) error {
 	if mode != routeTableModeInternal && mode != routeTableModeExternal {
 		return fmt.Errorf("plugin/fib-vrf-table: unknown process mode %q", mode)
 	}
-	return runRouteTablePlugin(ctx, routeTablePlugName, func(ctx context.Context, p routeTablePlugin) error {
+	return runRouteTablePlugin(ctx, func(ctx context.Context, p routeTablePlugin) error {
 		if err := requireSysRIBMode(ctx, p, mode); err != nil {
 			return err
 		}
@@ -176,8 +177,8 @@ func routeTableLinks(ctx context.Context) (func(), error) {
 	cleanup()
 	for _, link := range links {
 		for _, args := range [][]string{
-			{"link", "add", link.name, "type", "dummy"},
-			{"addr", "add", link.address, "dev", link.name},
+			{"link", argAdd, link.name, fieldType, "dummy"},
+			{"addr", argAdd, link.address, "dev", link.name},
 			{"link", "set", link.name, "up"},
 		} {
 			if _, _, err := runCommand08(ctx, true, "ip", args...); err != nil {
@@ -193,7 +194,7 @@ func routeTableLinks(ctx context.Context) (func(), error) {
 // route lines by table. `ip` leaves the table out of a line only for the main
 // table.
 func kernelTables(ctx context.Context) (map[uint32][]string, error) {
-	output, err := netfilterCommandOutput(ctx, "ip", "-N", "route", "show", "table", "all", "exact", routeTablePrefix)
+	output, err := netfilterCommandOutput(ctx, "ip", "-N", "route", "show", ipKeywordTable, "all", "exact", routeTablePrefix)
 	if err != nil {
 		return nil, fmt.Errorf("list the kernel routes of %s: %w", routeTablePrefix, err)
 	}
@@ -205,7 +206,7 @@ func kernelTables(ctx context.Context) (map[uint32][]string, error) {
 		}
 		table := networkinstance.DefaultTableID
 		for i, field := range fields[:len(fields)-1] {
-			if field != "table" {
+			if field != ipKeywordTable {
 				continue
 			}
 			number, err := strconv.ParseUint(fields[i+1], 10, 32)
@@ -406,7 +407,7 @@ func noTableDriver(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return errors.New("plugin/route-install-no-table takes no arguments")
 	}
-	return runRouteTablePlugin(ctx, routeTablePlugName, noTableScenario)
+	return runRouteTablePlugin(ctx, noTableScenario)
 }
 
 // noTableRoute is a route for prefix that names table, or none when it is 0.
@@ -459,7 +460,7 @@ func noTableScenario(ctx context.Context, p routeTablePlugin) error {
 		return err
 	}
 
-	// The fence travels the path a wrongly applied entry would have travelled
+	// The fence travels the path a wrongly applied entry would have taken
 	// before it, so once it is shown an absent prefix was never applied.
 	if err := p.install(ctx, noTableRoute(noTableFencePrefix, networkinstance.DefaultTableID)); err != nil {
 		return err

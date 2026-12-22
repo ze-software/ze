@@ -10,6 +10,7 @@ import (
 	"net/netip"
 
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/rib/store"
@@ -30,7 +31,14 @@ type selectedProjection struct {
 	current  projectionTable
 }
 
-type projectionTable map[family.Family]*store.Store[*selectedProjectionPath]
+// projectionTable holds the selected paths of every route table.
+type projectionTable map[projectionIndex]*store.Store[*selectedProjectionPath]
+
+// projectionIndex names the routes of one family in one route table.
+type projectionIndex struct {
+	table  uint32
+	family family.Family
+}
 
 // selectedProjectionPath retains metadata the existing local LPM path cannot
 // represent. Callbacks MUST NOT mutate or retain its referenced slices.
@@ -43,9 +51,14 @@ type projectionMemberMetadata struct {
 	source redistevents.ProtocolID
 	labels []uint32
 	sid    netip.Addr
+	// nextHopTable is the table the member's next hop is looked up in, 0 for
+	// the route's own.
+	nextHopTable uint32
 }
 
+// projectionKey names one selected route: one prefix in two tables is two.
 type projectionKey struct {
+	table  uint32
 	family family.Family
 	prefix netip.Prefix
 }
@@ -131,7 +144,8 @@ func (p *selectedProjection) Apply(page *rpc.RouteViewReadOutput) ([]projectionK
 	keys := make([]projectionKey, 0, len(ops))
 	for i := range ops {
 		op := &ops[i]
-		index := table[op.key.family]
+		at := projectionIndex{table: op.key.table, family: op.key.family}
+		index := table[at]
 		if op.remove {
 			if index != nil {
 				index.Delete(op.key.prefix)
@@ -139,7 +153,7 @@ func (p *selectedProjection) Apply(page *rpc.RouteViewReadOutput) ([]projectionK
 		} else {
 			if index == nil {
 				index = store.NewStore[*selectedProjectionPath](op.key.family)
-				table[op.key.family] = index
+				table[at] = index
 			}
 			index.Insert(op.key.prefix, op.value)
 		}
@@ -229,15 +243,15 @@ func (p *selectedProjection) Cursor() uint64 { return p.cursor }
 
 // Inspect borrows one selected value for the duration of fn. The callback MUST
 // NOT mutate or retain the value or its slices, and MUST NOT call Apply.
-func (p *selectedProjection) Inspect(fam family.Family, prefix netip.Prefix, fn func(*selectedProjectionPath)) bool {
+func (p *selectedProjection) Inspect(key projectionKey, fn func(*selectedProjectionPath)) bool {
 	if !p.Synchronized() {
 		return false
 	}
-	index := p.current[fam]
+	index := p.current[projectionIndex{table: key.table, family: key.family}]
 	if index == nil {
 		return false
 	}
-	value, found := index.Lookup(prefix)
+	value, found := index.Lookup(key.prefix)
 	if !found {
 		return false
 	}
@@ -250,10 +264,10 @@ func (p *selectedProjection) Visit(fn func(projectionKey, *selectedProjectionPat
 	if !p.Synchronized() {
 		return
 	}
-	for fam, index := range p.current {
+	for at, index := range p.current {
 		keepGoing := true
 		index.Iterate(func(prefix netip.Prefix, value *selectedProjectionPath) bool {
-			keepGoing = fn(projectionKey{family: fam, prefix: prefix}, value)
+			keepGoing = fn(projectionKey{table: at.table, family: at.family, prefix: prefix}, value)
 			return keepGoing
 		})
 		if !keepGoing {
@@ -262,13 +276,19 @@ func (p *selectedProjection) Visit(fn func(projectionKey, *selectedProjectionPat
 	}
 }
 
-// LPM returns a selected path with read-only borrowed slices. Unavailable and
-// empty tables both miss; callers MUST use Synchronized to distinguish them.
+// LPM answers TableLPM in the main table.
 func (p *selectedProjection) LPM(fam family.Family, addr netip.Addr) (locrib.Path, netip.Prefix, bool) {
+	return p.TableLPM(networkinstance.DefaultTableID, fam, addr)
+}
+
+// TableLPM returns the selected path of table for the most specific prefix that
+// contains addr, with read-only borrowed slices. Unavailable and empty tables
+// both miss; callers MUST use Synchronized to distinguish them.
+func (p *selectedProjection) TableLPM(table uint32, fam family.Family, addr netip.Addr) (locrib.Path, netip.Prefix, bool) {
 	if !p.Synchronized() {
 		return locrib.Path{}, netip.Prefix{}, false
 	}
-	index := p.current[fam]
+	index := p.current[projectionIndex{table: table, family: fam}]
 	if index == nil {
 		return locrib.Path{}, netip.Prefix{}, false
 	}

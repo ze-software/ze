@@ -278,15 +278,15 @@ func routeViewCommandHandler(ctx context.Context, s *sysRIB, client *routeViewCl
 			if err != nil {
 				return cmdError, "", err
 			}
-			data, err := readConsumer(s, client, lookup.line(), func(resolver *nhResolver) *rpfAnswer {
-				return showRIBRPF(resolver.rib, lookup)
+			data, err := readConsumer(s, client, lookup.line(), func(resolvers *nhResolvers) *rpfAnswer {
+				return showRIBRPF(resolvers.main.rib, lookup)
 			})
 			if err != nil {
 				return cmdError, "", err
 			}
 			return cmdDone, data, nil
 		case cmdShowRIBNexthop:
-			data, err := readConsumer(s, client, nexthopLine, (*nhResolver).showRIBNexthop)
+			data, err := readConsumer(s, client, nexthopLine, (*nhResolvers).showRIBNexthop)
 			if err != nil {
 				return cmdError, "", err
 			}

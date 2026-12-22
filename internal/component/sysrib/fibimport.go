@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 )
 
@@ -125,7 +126,7 @@ func (s *sysRIB) fibPermitted(protocol string) bool {
 func (s *sysRIB) recordWithheldWinner(key prefixKey, prev, winner *protocolRoute, protocols map[string]*protocolRoute) *outgoingChange {
 	hadZeRoute := s.programmedByZe(key)
 	s.best[key] = winner
-	s.lastECMP[key] = ecmpPaths(s.ecmpCollect(protocols, winner))
+	s.lastECMP[key] = ecmpPaths(finishECMP(s.ecmpCollect(protocols, winner), programmedTarget))
 
 	// The next-hop is tracked for a route Ze programs, so the resolver can tell
 	// it when the path to that next-hop changes. Nothing is programmed here, so
@@ -133,7 +134,7 @@ func (s *sysRIB) recordWithheldWinner(key prefixKey, prev, winner *protocolRoute
 	// never taken. recomputeForwarding takes it again when a permitted protocol wins
 	// the prefix back, whether or not the next-hop changed.
 	if prev != nil {
-		s.untrackNextHops(key.prefix, prev)
+		s.untrackNextHops(key, prev)
 	}
 
 	if !hadZeRoute {
@@ -142,10 +143,7 @@ func (s *sysRIB) recordWithheldWinner(key prefixKey, prev, winner *protocolRoute
 	delete(s.installed, key)
 	logger().Info("sysrib: withdrawing the route Ze programmed, the prefix is held by a withheld protocol now",
 		"prefix", key.prefix, "protocol", winner.protocol)
-	return &outgoingChange{
-		Action: routeaction.Withdraw,
-		Prefix: key.prefix,
-	}
+	return withdrawal(key)
 }
 
 // trackNextHops asks the resolver to re-evaluate this prefix when the path to
@@ -161,59 +159,67 @@ func (s *sysRIB) recordWithheldWinner(key prefixKey, prev, winner *protocolRoute
 //
 // The pair MUST balance. Every path that takes a prefix on calls this, and
 // every path that gives it up calls untrackNextHops.
-func (s *sysRIB) trackNextHops(prefix netip.Prefix, route *protocolRoute) {
-	r := s.nextHopResolver()
+func (s *sysRIB) trackNextHops(key prefixKey, route *protocolRoute) {
+	r := s.resolvers.Load()
 	if r == nil {
 		return
 	}
+	dependent := nhDependent{table: key.table, prefix: key.prefix}
 	if route.nextHop.IsValid() && !route.nextHopOnLink {
-		r.Track(route.nextHop, prefix)
+		r.track(trackedHop{table: gatewayTable(key.table, route.nextHopTable), addr: route.nextHop}, dependent)
 	}
 	for index, member := range route.ecmpNextHops {
 		if !s.fibPermitted(siblingProtocol(route, index)) {
 			continue
 		}
 		if member.Addr.IsValid() && !member.OnLink {
-			r.Track(member.Addr, prefix)
+			r.track(trackedHop{table: gatewayTable(key.table, siblingNextHopTable(route, index)), addr: member.Addr}, dependent)
 		}
 		if route.ecmpMetadata != nil {
 			if sid := route.ecmpMetadata[index].sid; sid.IsValid() {
-				r.Track(sid, prefix)
+				r.track(serviceSIDHop(sid), dependent)
 			}
 		}
 	}
 	if route.srv6SID.IsValid() {
-		r.Track(route.srv6SID, prefix)
+		r.track(serviceSIDHop(route.srv6SID), dependent)
 	}
+}
+
+// serviceSIDHop is the next hop a Service SID is tracked as. A SID is resolved
+// in the main table for a route of any table (srv6SIDResolvable).
+func serviceSIDHop(sid netip.Addr) trackedHop {
+	return trackedHop{table: networkinstance.DefaultTableID, addr: sid}
 }
 
 // untrackNextHops releases what trackNextHops took. It MUST be called by every
 // path that stops programming a prefix, or the resolver walks the prefix on
 // every cascade and `show rib next-hop` reports a dependency Ze does not hold.
-func (s *sysRIB) untrackNextHops(prefix netip.Prefix, route *protocolRoute) {
-	r := s.nextHopResolver()
+func (s *sysRIB) untrackNextHops(key prefixKey, route *protocolRoute) {
+	r := s.resolvers.Load()
 	if r == nil {
 		return
 	}
+	dependent := nhDependent{table: key.table, prefix: key.prefix}
 	if route.nextHop.IsValid() && !route.nextHopOnLink {
-		r.Untrack(route.nextHop, prefix)
+		r.untrack(trackedHop{table: gatewayTable(key.table, route.nextHopTable), addr: route.nextHop}, dependent)
 	}
-	for _, member := range route.ecmpNextHops {
+	for index, member := range route.ecmpNextHops {
 		if !member.Addr.IsValid() {
 			continue
 		}
 		if member.OnLink {
 			continue
 		}
-		r.Untrack(member.Addr, prefix)
+		r.untrack(trackedHop{table: gatewayTable(key.table, siblingNextHopTable(route, index)), addr: member.Addr}, dependent)
 	}
 	for _, metadata := range route.ecmpMetadata {
 		if metadata.sid.IsValid() {
-			r.Untrack(metadata.sid, prefix)
+			r.untrack(serviceSIDHop(metadata.sid), dependent)
 		}
 	}
 	if route.srv6SID.IsValid() {
-		r.Untrack(route.srv6SID, prefix)
+		r.untrack(serviceSIDHop(route.srv6SID), dependent)
 	}
 }
 
@@ -221,11 +227,11 @@ func (s *sysRIB) untrackNextHops(prefix netip.Prefix, route *protocolRoute) {
 // membership. The prior winner may already have left routes during an upsert.
 func (s *sysRIB) untrackNextHopGroup(key prefixKey) {
 	if previous := s.best[key]; previous != nil {
-		s.untrackNextHops(key.prefix, previous)
+		s.untrackNextHops(key, previous)
 	}
 	for _, route := range s.routes[key] {
 		if route != s.best[key] {
-			s.untrackNextHops(key.prefix, route)
+			s.untrackNextHops(key, route)
 		}
 	}
 }
@@ -244,7 +250,7 @@ func (s *sysRIB) trackNextHopGroup(key prefixKey) {
 	if !s.fibPermitted(winner.protocol) {
 		return
 	}
-	s.trackNextHops(key.prefix, winner)
+	s.trackNextHops(key, winner)
 	for _, route := range s.routes[key] {
 		if route == winner {
 			continue
@@ -258,7 +264,7 @@ func (s *sysRIB) trackNextHopGroup(key prefixKey) {
 		if !s.fibPermitted(route.protocol) {
 			continue
 		}
-		s.trackNextHops(key.prefix, route)
+		s.trackNextHops(key, route)
 	}
 }
 
@@ -279,22 +285,26 @@ func (s *sysRIB) trackNextHopGroup(key prefixKey) {
 // install for the prefix overwrites the action with Update, which is the one
 // thing neither function can see.
 //
+// The order below is the contract. LDP decorates path and every member first, so
+// withoutPrimary compares the labels the FIB is sent, and finishECMP bounds the
+// group last. group MUST be sorted (sortECMP) and the caller's own: its storage
+// is reused.
+//
 // REQUIRES: the caller holds s.mu (read or write).
 func (s *sysRIB) fibChange(key prefixKey, route *protocolRoute, path forwardingPath, group []forwardingPath) outgoingChange {
-	labels := path.Labels
-	ecmp := ecmpPaths(group)
-	if key.family.SAFI == family.SAFIUnicast {
+	if ldpBindingApplies(key) {
 		if isOrdinaryUnicastRouteType(route.routeType) {
 			if decorated, ok := s.decorateLDPPath(key.prefix, path); ok {
-				labels = decorated
+				path.Labels = decorated
 			}
 			for i := range group {
 				if decorated, ok := s.decorateLDPPath(key.prefix, group[i]); ok {
-					ecmp[i].Labels = decorated
+					group[i].Labels = decorated
 				}
 			}
 		}
 	}
+	group = finishECMP(withoutPrimary(key.family, &path, group), programmedTarget)
 	return outgoingChange{
 		Action:    routeaction.Add,
 		Prefix:    key.prefix,
@@ -302,14 +312,18 @@ func (s *sysRIB) fibChange(key prefixKey, route *protocolRoute, path forwardingP
 		Interface: path.Interface,
 		OnLink:    path.OnLink,
 		Weight:    path.Weight,
-		Labels:    labels,
+		Labels:    path.Labels,
 		PathMTU:   route.pathMTU,
 		SRv6SID:   path.srv6SID,
 		Protocol:  route.protocol,
 		RouteType: route.routeType,
 		Distance:  routeDistance(route.priority),
 		Metric:    route.metric,
-		ECMPPaths: ecmp,
+		TableID:   key.table,
+		ECMPPaths: ecmpPaths(group),
+
+		NextHopTableID: path.NextHopTableID,
+
 		// The fast-reroute alternate is the PREFIX's: the winner's protocol
 		// computed a loop-free alternate for this prefix, and it stays one
 		// whichever equal-cost path carries the primary traffic.
@@ -372,16 +386,13 @@ func (s *sysRIB) applyFIBImport(permit map[string]bool) map[family.Family][]outg
 			// taken for a route Ze MEANS to program, and a prefix waiting on a
 			// next-hop or an SRv6 SID that does not resolve holds it with
 			// nothing installed (sysrib.go, recomputeForwarding).
-			s.untrackNextHops(key.prefix, route)
+			s.untrackNextHops(key, route)
 			delete(s.lastECMP, key)
 			if !s.programmedByZe(key) {
 				continue
 			}
 			delete(s.installed, key)
-			changesByFamily[key.family] = append(changesByFamily[key.family], outgoingChange{
-				Action: routeaction.Withdraw,
-				Prefix: key.prefix,
-			})
+			changesByFamily[key.family] = append(changesByFamily[key.family], *withdrawal(key))
 			continue
 		}
 
@@ -398,7 +409,7 @@ func (s *sysRIB) applyFIBImport(permit map[string]bool) map[family.Family][]outg
 			// now. An OS-installed winner takes none, because Ze programs
 			// nothing for it whichever way the permission goes.
 			if !route.osInstalled {
-				s.trackNextHops(key.prefix, route)
+				s.trackNextHops(key, route)
 			}
 		}
 
@@ -422,10 +433,10 @@ func (s *sysRIB) applyFIBImport(permit map[string]bool) map[family.Family][]outg
 // REQUIRES: the caller holds s.mu.
 func (s *sysRIB) groupPermissionChanged(key prefixKey, winner *protocolRoute, previous map[string]bool) bool {
 	protocols := s.routes[key]
-	before := s.ecmpGroup(protocols, winner, func(protocol string) bool {
+	before := finishECMP(s.ecmpGroup(protocols, winner, func(protocol string) bool {
 		return fibPermits(previous, protocol)
-	})
-	after := s.ecmpGroup(protocols, winner, s.fibPermitted)
+	}), selectedTarget)
+	after := finishECMP(s.ecmpGroup(protocols, winner, s.fibPermitted), selectedTarget)
 	return ecmpChanged(ecmpPaths(before), ecmpPaths(after))
 }
 

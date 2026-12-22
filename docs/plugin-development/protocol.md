@@ -1441,6 +1441,13 @@ An explicit reset can advance the cursor to a newer fenced marker. It clears
 readiness and authorizes no forwarding. Older reset cursors remain invalid.
 <!-- source: internal/component/sysrib/projection.go -- validateSequence, Apply -->
 
+Each selected entry carries `table-id`, the route table that holds the route,
+and one prefix in two tables is two entries: a consumer MUST key its projection
+by table, family and prefix. `next-hop-table-id` on a path or an equal-cost next
+hop names the table that next hop is looked up in, and its absence means the
+route's own table. An entry with no `table-id` belongs to the main table, `254`.
+<!-- source: pkg/plugin/rpc/route_view.go -- RouteViewEntry, RouteViewPath, RouteViewNextHop -->
+
 A refused publication does not by itself authorize reopening. For a benign
 selected-feed retention reset, a subsequent read on the exact refused session
 may return `rejected-publication`, a positive operation identity. The consumer

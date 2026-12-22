@@ -36,7 +36,7 @@ func TestEveryDoorProgramsAnUnresolvableGatewayTheSameWay(t *testing.T) {
 	redistevents.RegisterProtocol("bgp")
 	wireLocRIB(t)
 	pfx := netip.MustParsePrefix("10.70.0.0/24")
-	key := prefixKey{family: family.IPv4Unicast, prefix: pfx}
+	key := prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: pfx}
 
 	live := liveDoor(t, pfx)
 	sweep := sweepDoor(t, pfx)

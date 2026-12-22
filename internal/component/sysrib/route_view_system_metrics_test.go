@@ -155,7 +155,7 @@ func openSystemMetricsFeed(t *testing.T, ctx context.Context, rib *locrib.RIB, b
 			if err := json.Unmarshal(request.Params, &input); err != nil {
 				return nil, err
 			}
-			return authority.open(peer, owner, rib, input)
+			return authority.open(peer, owner, mainOnly(rib), input)
 		case rpc.MethodRouteViewDistances:
 			var input rpc.RouteViewDistancesInput
 			if err := json.Unmarshal(request.Params, &input); err != nil {

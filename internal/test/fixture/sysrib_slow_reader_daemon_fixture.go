@@ -15,6 +15,7 @@ import (
 
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -180,7 +181,7 @@ func sysribSlowDriver(ctx context.Context, args []string) error {
 			prefix    string
 			routeType sysribevents.RouteType
 		}{{changed, 7}, {tail, 6}, {sysribSlowControl, 6}} {
-			want := sysribevents.BestChangeEntry{Action: routeaction.Add, Prefix: netip.MustParsePrefix(value.prefix), Protocol: protocolStatic, Distance: 10, RouteType: value.routeType}
+			want := sysribevents.BestChangeEntry{Action: routeaction.Add, TableID: networkinstance.DefaultTableID, Prefix: netip.MustParsePrefix(value.prefix), Protocol: protocolStatic, Distance: 10, RouteType: value.routeType}
 			if err := capture.await(ctx, value.prefix, replayAt, want); err != nil {
 				return err
 			}

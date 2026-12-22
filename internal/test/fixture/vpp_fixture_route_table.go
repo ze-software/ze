@@ -100,7 +100,7 @@ func vppRouteTableProducer(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	return runRouteTablePlugin(ctx, routeTablePlugName, func(ctx context.Context, p routeTablePlugin) error {
+	return runRouteTablePlugin(ctx, func(ctx context.Context, p routeTablePlugin) error {
 		return vppRouteTableScenario(ctx, p, args[0], mainTable)
 	})
 }

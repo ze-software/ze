@@ -82,7 +82,7 @@ func TestUnresolvableSRv6SIDIsNotProgrammed(t *testing.T) {
 			changes, sid)
 	}
 
-	key := prefixKey{family: family.IPv4Unicast, prefix: pfx}
+	key := prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: pfx}
 	s.mu.RLock()
 	best, programmed := s.best[key], s.programmedByZe(key)
 	s.mu.RUnlock()
@@ -169,7 +169,7 @@ func TestSRv6SIDLossWithdrawsTheProgrammedPrefix(t *testing.T) {
 			taken[0].Action, taken[0].Prefix, pfx, sid)
 	}
 
-	key := prefixKey{family: family.IPv4Unicast, prefix: pfx}
+	key := prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: pfx}
 	s.mu.RLock()
 	programmed := s.programmedByZe(key)
 	s.mu.RUnlock()

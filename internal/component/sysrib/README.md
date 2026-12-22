@@ -1,6 +1,6 @@
 # System RIB (internal/component/sysrib)
 
-Owns the system RIB plugin that consumes the daemon Loc-RIB's selected routes (locally or over the authenticated `route-view-*` external projection protocol), performs recursive next-hop resolution and ECMP forwarding-group assembly, applies per-protocol `fib-withhold` filtering and LDP label decoration, and publishes `(system-rib, best-change)` forwarding events to FIB writers alongside `show rib` operational commands. Does not own cross-protocol route admission or best-path selection (`internal/core/rib/locrib`) or kernel/VPP route programming (`internal/plugins/fib`).
+Owns the system RIB plugin that consumes the daemon Loc-RIB's selected routes (locally or over the authenticated `route-view-*` external projection protocol), performs recursive next-hop resolution and ECMP forwarding-group assembly in each route table, applies per-protocol `fib-withhold` filtering and LDP label decoration, and publishes `(system-rib, best-change)` forwarding events to FIB writers alongside `show rib` operational commands. Does not own cross-protocol route admission or best-path selection (`internal/core/rib/locrib`) or kernel/VPP route programming (`internal/plugins/fib`).
 
 ## Primary design document (read first)
 

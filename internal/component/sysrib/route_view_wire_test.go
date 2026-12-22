@@ -32,7 +32,7 @@ func TestRouteViewRawReadRequiresPresence(t *testing.T) {
 			prefix := netip.MustParsePrefix("192.0.2.0/24")
 			rib.Insert(family.IPv4Unicast, prefix, locrib.Path{Source: redistevents.RegisterProtocol("static")})
 			owner := routeViewOwner()
-			opened, err := routeViews.open(context.Background(), owner, rib, rpc.RouteViewOpenInput{})
+			opened, err := routeViews.open(context.Background(), owner, mainOnly(rib), rpc.RouteViewOpenInput{})
 			if err != nil {
 				t.Fatal(err)
 			}

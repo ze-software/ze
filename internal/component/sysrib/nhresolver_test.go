@@ -183,9 +183,9 @@ func TestNHResolver_CoveredNHs(t *testing.T) {
 	pfx1 := netip.MustParsePrefix("192.168.1.0/24")
 	pfx2 := netip.MustParsePrefix("192.168.2.0/24")
 
-	resolver.Track(nh1, pfx1)
-	resolver.Track(nh2, pfx2)
-	resolver.Track(nh3, pfx1)
+	resolver.Track(nh1, inMain(pfx1))
+	resolver.Track(nh2, inMain(pfx2))
+	resolver.Track(nh3, inMain(pfx1))
 
 	covered := resolver.CoveredNHs(netip.MustParsePrefix("10.0.0.0/24"))
 	if len(covered) != 2 {
@@ -216,21 +216,21 @@ func TestNHResolver_Tracking(t *testing.T) {
 	pfx1 := netip.MustParsePrefix("192.168.1.0/24")
 	pfx2 := netip.MustParsePrefix("192.168.2.0/24")
 
-	resolver.Track(nh, pfx1)
-	resolver.Track(nh, pfx2)
+	resolver.Track(nh, inMain(pfx1))
+	resolver.Track(nh, inMain(pfx2))
 
 	deps := resolver.Dependents(nh)
 	if len(deps) != 2 {
 		t.Fatalf("Dependents len = %d, want 2", len(deps))
 	}
 
-	resolver.Untrack(nh, pfx1)
+	resolver.Untrack(nh, inMain(pfx1))
 	deps = resolver.Dependents(nh)
 	if len(deps) != 1 {
 		t.Fatalf("Dependents len after untrack = %d, want 1", len(deps))
 	}
 
-	resolver.Untrack(nh, pfx2)
+	resolver.Untrack(nh, inMain(pfx2))
 	deps = resolver.Dependents(nh)
 	if len(deps) != 0 {
 		t.Errorf("Dependents len after full untrack = %d, want 0", len(deps))

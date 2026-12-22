@@ -330,7 +330,7 @@ func TestRouteViewOutputOwnershipRefusalsPreserveControl(t *testing.T) {
 	host, owner, input, received := routeViewOutputHost(t)
 	unknown := input
 	unknown.Batch = routeViewCloneOutputBatch(input.Batch)
-	unknown.Batch.Changes[0] = sysribevents.BestChangeEntry{Action: routeaction.Withdraw, Prefix: netip.MustParsePrefix("203.0.113.0/24")}
+	unknown.Batch.Changes[0] = sysribevents.BestChangeEntry{Action: routeaction.Withdraw, Prefix: netip.MustParsePrefix("203.0.113.0/24"), TableID: mainTable}
 	if _, err := routeViewPublishNative(host, t.Context(), owner, unknown); err != nil {
 		t.Fatal(err)
 	}

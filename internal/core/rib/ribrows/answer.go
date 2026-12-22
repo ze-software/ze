@@ -35,14 +35,14 @@ type PrefixCounter[A any] struct {
 	Counts func(row *Row[A]) bool
 }
 
-// CountedRoutes is the routes envelope with the producer's prefix counters
-// written after the envelope's own.
+// CountedRoutes is the routes envelope with the producer's counters written
+// after the envelope's own.
 type CountedRoutes[A any] struct {
 	Routes[A]
 	counts []prefixCount
 }
 
-// prefixCount is the value of one producer prefix counter.
+// prefixCount is the value of one producer counter.
 type prefixCount struct {
 	key   string
 	value int
@@ -269,6 +269,18 @@ func AnswerCounting[A any](rows []Row[A], q *Query, counters []PrefixCounter[A])
 		return Answer(rows, q)
 	}
 	return countedRoutesOf(Narrow(rows, q), counters)
+}
+
+// AnswerStating is Answer for a producer whose routes envelope states a number
+// it was given rather than counts over the rows: value under the top-level key
+// key, where the generic `| status` and `| summary` read it. key MUST be a key
+// the envelope does not already write. A view that replaces the envelope
+// carries no producer number.
+func AnswerStating[A any](rows []Row[A], q *Query, key string, value int) any {
+	if q.replace != "" {
+		return Answer(rows, q)
+	}
+	return CountedRoutes[A]{Routes: RoutesOf(Narrow(rows, q)), counts: []prefixCount{{key: key, value: value}}}
 }
 
 // Narrow keeps, in place, the rows of the longest match of the line's

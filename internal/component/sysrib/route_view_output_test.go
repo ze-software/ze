@@ -26,7 +26,7 @@ func routeViewOutputBatch() sysribevents.BestChangeBatch {
 	return sysribevents.BestChangeBatch{Family: family.IPv4Unicast, Changes: []sysribevents.BestChangeEntry{{
 		Action: routeaction.Add, Prefix: netip.MustParsePrefix("192.0.2.0/24"), Protocol: "static",
 		NextHop: netip.MustParseAddr("198.51.100.1"), Interface: "port1", OnLink: true, Weight: 7,
-		Labels: []uint32{100, 200}, RouteType: routetype.Unicast, Metric: 37,
+		Labels: []uint32{100, 200}, RouteType: routetype.Unicast, Metric: 37, TableID: mainTable,
 		SRv6SID:   netip.MustParseAddr("2001:db8::1"),
 		ECMPPaths: []sysribevents.ECMPPath{{NextHop: netip.MustParseAddr("198.51.100.2"), Interface: "port2", OnLink: true, Weight: 9, Labels: []uint32{300}}},
 		Backup:    []sysribevents.ECMPPath{{NextHop: netip.MustParseAddr("198.51.100.3"), Interface: "port3", OnLink: true, Labels: []uint32{400}}},
@@ -162,12 +162,12 @@ func TestRouteViewOutputFailureTracksAttemptedBatch(t *testing.T) {
 		t.Fatal("failed withdrawal close was acknowledged")
 	}
 	replacement := routeViewOwner()
-	if _, err := authority.open(context.Background(), replacement, locrib.NewRIB(), rpc.RouteViewOpenInput{}); err == nil {
+	if _, err := authority.open(context.Background(), replacement, mainOnly(locrib.NewRIB()), rpc.RouteViewOpenInput{}); err == nil {
 		t.Fatal("replacement abandoned failed predecessor cleanup")
 	}
 	bus.failWithdraw = false
 	bus.failPublish = false
-	fresh, err := authority.open(context.Background(), replacement, locrib.NewRIB(), rpc.RouteViewOpenInput{})
+	fresh, err := authority.open(context.Background(), replacement, mainOnly(locrib.NewRIB()), rpc.RouteViewOpenInput{})
 	if err != nil {
 		t.Fatalf("successful cleanup did not restore admission: %v", err)
 	}
@@ -297,7 +297,7 @@ func TestRouteViewOutputPreservesDistance(t *testing.T) {
 			Changes: []sysribevents.BestChangeEntry{{
 				Action: routeaction.Add, Prefix: netip.MustParsePrefix("::/0"),
 				NextHop: netip.MustParseAddr("2001:db8:253:3::1"), Protocol: "bgp",
-				Distance: 20, Metric: 0,
+				Distance: 20, Metric: 0, TableID: mainTable,
 			}},
 		},
 	}
@@ -335,7 +335,7 @@ func TestRouteViewOutputPreservesPathMTU(t *testing.T) {
 			Changes: []sysribevents.BestChangeEntry{{
 				Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.10.0.0/24"),
 				NextHop: netip.MustParseAddr("192.0.2.1"), Protocol: "rsvp-te",
-				Distance: 100, Labels: []uint32{200}, PathMTU: 1400,
+				Distance: 100, Labels: []uint32{200}, PathMTU: 1400, TableID: mainTable,
 			}},
 		},
 	}

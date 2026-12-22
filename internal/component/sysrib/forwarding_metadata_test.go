@@ -158,7 +158,7 @@ func TestLocRIBServiceSIDLifecycle(t *testing.T) {
 	path.Interface = "eth0"
 	path.SRv6SID = netip.MustParseAddr("2001:db8::1234")
 	loc.Insert(family.IPv4Unicast, prefix, path)
-	selected := s.forwardSelected(map[prefixKey]struct{}{{family: family.IPv4Unicast, prefix: prefix}: {}})
+	selected := s.forwardSelected(map[prefixKey]struct{}{{table: mainTable, family: family.IPv4Unicast, prefix: prefix}: {}})
 	publishForwarding(t, selected, 0)
 	if got := publishedChanges(t, bus); len(got) != 0 {
 		t.Fatalf("unreachable SID installed: %+v", got)

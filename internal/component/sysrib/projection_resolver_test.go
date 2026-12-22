@@ -57,11 +57,11 @@ func TestSelectedProjectionResolverParity(t *testing.T) {
 				if !metric.Resolved || !metric.Recursive || metric.Cost != 5 {
 					t.Fatalf("%T metric: %+v", reader, metric)
 				}
-				resolver.Track(root, dependent)
+				resolver.Track(root, inMain(dependent))
 				if !slices.Contains(resolver.CoveredNHs(terminal.Prefix), root) {
 					t.Fatalf("%T missed terminal dependency", reader)
 				}
-				if !slices.Contains(resolver.Dependents(root), dependent) {
+				if !slices.Contains(resolver.Dependents(root), inMain(dependent)) {
 					t.Fatalf("%T missed dependent prefix", reader)
 				}
 			}

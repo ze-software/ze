@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/replay"
@@ -34,7 +35,7 @@ type routeViewPublication struct {
 	Batch     sysribevents.BestChangeBatch
 }
 
-// routeViewOutput owns every possibly delivered prefix. The session lease
+// routeViewOutput owns every possibly delivered route, by table and prefix. The session lease
 // serializes all methods. Its zero value has no bus or initialized ledger.
 type routeViewOutput struct {
 	bus           ze.EventBus
@@ -149,7 +150,7 @@ func (authority *routeViewAuthority) publish(ctx context.Context, owner *process
 		emitted.Changes = make([]sysribevents.BestChangeEntry, 0, len(prepared.Batch.Changes))
 		for i := range prepared.Batch.Changes {
 			entry := &prepared.Batch.Changes[i]
-			key := prefixKey{family: prepared.Batch.Family, prefix: entry.Prefix}
+			key := routeViewOutputKey(prepared.Batch.Family, entry)
 			if entry.Action == routeaction.Withdraw {
 				if _, owned := state.ledger[key]; !owned {
 					continue
@@ -178,7 +179,7 @@ func (authority *routeViewAuthority) publish(ctx context.Context, owner *process
 		// the same prefix still determine its final outstanding state.
 		for i := range prepared.Batch.Changes {
 			entry := &prepared.Batch.Changes[i]
-			key := prefixKey{family: prepared.Batch.Family, prefix: entry.Prefix}
+			key := routeViewOutputKey(prepared.Batch.Family, entry)
 			if entry.Action == routeaction.Withdraw {
 				delete(state.ledger, key)
 				continue
@@ -232,7 +233,7 @@ func (output *routeViewOutput) withdraw(owner *process.Process) error {
 			return
 		}
 		for i := range entries {
-			delete(output.ledger, prefixKey{family: fam, prefix: entries[i].Prefix})
+			delete(output.ledger, routeViewOutputKey(fam, &entries[i]))
 		}
 	}
 	for key := range output.ledger {
@@ -240,7 +241,7 @@ func (output *routeViewOutput) withdraw(owner *process.Process) error {
 		if entries == nil {
 			entries = make([]sysribevents.BestChangeEntry, 0, rpc.RouteViewRecordsMax)
 		}
-		entries = append(entries, sysribevents.BestChangeEntry{Action: routeaction.Withdraw, Prefix: key.prefix, TableID: output.ledger[key].TableID})
+		entries = append(entries, *withdrawal(key))
 		if len(entries) == rpc.RouteViewRecordsMax {
 			emit(key.family, entries)
 			// Event subscribers may retain this storage. The next chunk MUST
@@ -258,6 +259,12 @@ func (output *routeViewOutput) withdraw(owner *process.Process) error {
 	}
 	output.ledger = nil
 	return nil
+}
+
+// routeViewOutputKey is the ledger key of a validated entry. An entry that names
+// no table is the main table's (namedRouteTable).
+func routeViewOutputKey(fam family.Family, entry *sysribevents.BestChangeEntry) prefixKey {
+	return prefixKey{table: gatewayTable(networkinstance.DefaultTableID, entry.TableID), family: fam, prefix: entry.Prefix}
 }
 
 func routeViewCloneOutputBatch(batch sysribevents.BestChangeBatch) sysribevents.BestChangeBatch {
@@ -374,10 +381,11 @@ func routeViewValidateOutputEntry(fam family.Family, entry *sysribevents.BestCha
 	default: // AFI is open at the plugin boundary.
 		return routeViewRefusal("Routing publication address family is unknown", "An unknown family cannot identify a forwarding prefix", routeViewOutputFix)
 	}
-	if entry.TableID != 0 {
-		if entry.TableID != 254 {
-			return routeViewRefusal("Routing publication names a table outside the system RIB", "This session owns only main-table forwarding", routeViewOutputFix)
-		}
+	if _, err := namedRouteTable(entry.TableID); err != nil {
+		return opererr.Wrap(err, "Routing publication names a table outside the system RIB", "A published route belongs to the main table or to a network instance table", routeViewOutputFix)
+	}
+	if err := routeViewValidateNextHopTable(entry.NextHopTableID); err != nil {
+		return err
 	}
 	if entry.Protocol != "" {
 		if _, known := redistevents.ProtocolIDOf(entry.Protocol); !known {
@@ -426,10 +434,25 @@ func routeViewValidateOutputEntry(fam family.Family, entry *sysribevents.BestCha
 			if err := routeViewValidateOutputTarget(hop.NextHop, hop.Interface, hop.Labels); err != nil {
 				return err
 			}
+			if err := routeViewValidateNextHopTable(hop.NextHopTableID); err != nil {
+				return err
+			}
 		}
 	}
 	if routeViewUnicastMissingTarget(entry) {
 		return &routeViewMissingTargetError{cause: routeViewRefusal("Routing publication has no forwarding target", "Unicast output needs a gateway, device, Service SID or complete ECMP group", routeViewOutputFix)}
+	}
+	return nil
+}
+
+// routeViewValidateNextHopTable refuses a next-hop table no route can name. An
+// entry with none looks its next hop up in its own table.
+func routeViewValidateNextHopTable(table uint32) error {
+	if table == 0 {
+		return nil
+	}
+	if err := networkinstance.ValidateRouteTable(table); err != nil {
+		return opererr.Wrap(err, "Routing publication names a next-hop table no route can name", "A next hop is looked up in the main table or in a network instance table", routeViewOutputFix)
 	}
 	return nil
 }

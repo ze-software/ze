@@ -19,14 +19,14 @@ func TestRouteViewLocalSelectedMetadataOwnsMemberLabels(t *testing.T) {
 		{Source: source, Instance: 1, Interface: "primary", Labels: []uint32{101}},
 		{Source: source, Instance: 2, Interface: "member", Labels: []uint32{202}, Weight: 3},
 	}}
-	prepared, err := prepareRouteViewLocal(family.IPv4Unicast, prefix, &group)
+	prepared, err := prepareRouteViewLocal(prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: prefix}, &group)
 	if err != nil {
 		t.Fatal(err)
 	}
 	group.Paths[0].Labels[0] = 303
 	group.Paths[1].Labels[0] = 404
 	state := newSysRIB()
-	state.resolver.Store(nil)
+	state.resolvers.Store(nil)
 	batches, err := state.applySelectedBatch([]routeViewSelectedChange{prepared})
 	if err != nil {
 		t.Fatal(err)

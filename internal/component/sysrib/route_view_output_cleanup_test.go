@@ -23,7 +23,7 @@ func TestRouteViewOutputCleanupKeepsFamiliesSeparate(t *testing.T) {
 		family.IPv4Unicast: netip.MustParsePrefix("192.0.2.0/24"),
 		family.IPv6Unicast: netip.MustParsePrefix("2001:db8::/32"),
 	} {
-		output.ledger[prefixKey{family: fam, prefix: prefix}] = sysribevents.BestChangeEntry{Prefix: prefix, TableID: 254}
+		output.ledger[prefixKey{table: mainTable, family: fam, prefix: prefix}] = sysribevents.BestChangeEntry{Prefix: prefix, TableID: 254}
 	}
 	seen := make(map[family.Family]netip.Prefix)
 	sysribevents.BestChange.Subscribe(bus, func(batch *sysribevents.BestChangeBatch) {
@@ -31,7 +31,7 @@ func TestRouteViewOutputCleanupKeepsFamiliesSeparate(t *testing.T) {
 			t.Fatalf("cleanup combined family rows: %+v", batch)
 		}
 		entry := batch.Changes[0]
-		key := prefixKey{family: batch.Family, prefix: entry.Prefix}
+		key := prefixKey{table: mainTable, family: batch.Family, prefix: entry.Prefix}
 		if _, owned := output.ledger[key]; !owned {
 			t.Fatalf("cleanup changed an owned family/prefix key: %+v", batch)
 		}
@@ -56,7 +56,7 @@ func TestRouteViewOutputCleanupRetriesOnlyFailedChunks(t *testing.T) {
 	const count = 2*rpc.RouteViewRecordsMax + 17
 	for i := range count {
 		prefix := netip.PrefixFrom(netip.AddrFrom4([4]byte{10, 0, byte(i >> 8), byte(i)}), 32)
-		output.ledger[prefixKey{family: family.IPv4Unicast, prefix: prefix}] = sysribevents.BestChangeEntry{Prefix: prefix, TableID: 254}
+		output.ledger[prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: prefix}] = sysribevents.BestChangeEntry{Prefix: prefix, TableID: 254}
 	}
 	var attempts []*sysribevents.BestChangeBatch
 	sysribevents.BestChange.Subscribe(bus, func(batch *sysribevents.BestChangeBatch) {
@@ -92,7 +92,7 @@ func TestRouteViewOutputCleanupRetriesOnlyFailedChunks(t *testing.T) {
 	}
 	failed := make(map[netip.Prefix]bool, len(attempts[0].Changes))
 	for _, entry := range attempts[0].Changes {
-		if _, owned := output.ledger[prefixKey{family: family.IPv4Unicast, prefix: entry.Prefix}]; !owned {
+		if _, owned := output.ledger[prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: entry.Prefix}]; !owned {
 			t.Fatalf("the failed chunk lost ownership of %v", entry.Prefix)
 		}
 		failed[entry.Prefix] = true

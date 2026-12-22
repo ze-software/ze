@@ -9,8 +9,8 @@ import (
 	"slices"
 
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
-	"github.com/ze-software/ze/internal/core/rib/nexthop"
 )
 
 // forwardingPath is one next-hop a prefix can be forwarded over, with
@@ -52,6 +52,8 @@ func routePath(route *protocolRoute, nextHop netip.Addr) forwardingPath {
 		OnLink:    route.nextHopOnLink,
 		Weight:    route.nextHopWeight,
 		Labels:    route.labels,
+
+		NextHopTableID: route.nextHopTable,
 	}
 	return forwardingPath{ECMPPath: path, srv6SID: route.srv6SID, protocol: route.protocol}
 }
@@ -67,6 +69,8 @@ func memberPath(route *protocolRoute, nextHop netip.Addr, iface string, weight u
 		OnLink:    onLink,
 		Weight:    ecmpWeight(weight),
 		Labels:    route.labels,
+
+		NextHopTableID: route.nextHopTable,
 	}
 	return forwardingPath{ECMPPath: path, srv6SID: route.srv6SID, protocol: route.protocol}
 }
@@ -83,7 +87,18 @@ func siblingPath(route *protocolRoute, index int) forwardingPath {
 		path.Labels = route.ecmpMetadata[index].labels
 		path.srv6SID = route.ecmpMetadata[index].sid
 	}
+	path.NextHopTableID = siblingNextHopTable(route, index)
 	return path
+}
+
+// siblingNextHopTable answers the table a sibling names for its next-hop, 0 for
+// the route's own table. Nil metadata is the producer's explicit same-source
+// set, whose one Path names one table for all its targets.
+func siblingNextHopTable(route *protocolRoute, index int) uint32 {
+	if route.ecmpMetadata == nil {
+		return route.nextHopTable
+	}
+	return route.ecmpMetadata[index].nextHopTable
 }
 
 // siblingProtocol resolves ownership independently of the rendered target.
@@ -123,6 +138,8 @@ func ecmpPaths(paths []forwardingPath) []sysribevents.ECMPPath {
 // Loc-RIB path-group expansion for protocols like IS-IS that insert one Path per
 // next-hop; isis-9, umbrella A-2). Returns nil when no sibling next-hop exists.
 // The winner's own next-hop is NOT included (it stays in BestChangeEntry.NextHop).
+// The answer is sorted and still holds repeats: the caller MUST pass it through
+// finishECMP, or to fibChange, which does.
 //
 // A member from a protocol `rib { fib-withhold }` names is left out. A member is
 // programmed exactly as the winner is, so keeping it would forward traffic over
@@ -152,7 +169,7 @@ func (s *sysRIB) ecmpCollect(protocols map[string]*protocolRoute, winner *protoc
 //
 // REQUIRES: the caller holds s.mu.
 func (s *sysRIB) ecmpRIBGroup(protocols map[string]*protocolRoute, winner *protocolRoute) []forwardingPath {
-	return s.ecmpGroup(protocols, winner, everyProtocol)
+	return finishECMP(s.ecmpGroup(protocols, winner, everyProtocol), selectedTarget)
 }
 
 // everyProtocol is the membership test that filters nothing. It names the RIB
@@ -163,7 +180,8 @@ func everyProtocol(string) bool { return true }
 // ecmpGroup walks the equal-cost members of a prefix and keeps the ones permits
 // accepts. It holds the membership rules -- same priority, same metric, a named
 // target, the winner excluded -- once, so the FIB view and the RIB view cannot
-// disagree about what a group MEMBER is.
+// disagree about what a group MEMBER is. Which members are one next hop is the
+// one thing the two views judge apart, so finishECMP answers it for each.
 //
 // REQUIRES: the caller holds s.mu. A permits that reads the permission set
 // takes fibMu, which is the lock order every caller of this package uses.
@@ -195,7 +213,7 @@ func (s *sysRIB) ecmpGroup(protocols map[string]*protocolRoute, winner *protocol
 		if !namesATarget(nh.Addr, nh.Interface) {
 			continue
 		}
-		if sameTarget(nh, winner) {
+		if sameTarget(winner, i) {
 			if siblingProtocol(winner, i) == winner.protocol {
 				continue
 			}
@@ -205,7 +223,8 @@ func (s *sysRIB) ecmpGroup(protocols map[string]*protocolRoute, winner *protocol
 		}
 		paths = append(paths, siblingPath(winner, i))
 	}
-	return finishECMP(paths)
+	sortECMP(paths)
+	return paths
 }
 
 // ecmpWeight renders a producer's declared share for the FIB. A producer that
@@ -228,22 +247,35 @@ func namesATarget(addr netip.Addr, iface string) bool {
 	return addr.IsValid() || iface != ""
 }
 
-// sameTarget reports whether a sibling next-hop is the winner's own. The winner
+// sameTarget reports whether the winner's sibling at index is the winner's own
+// next-hop. One address looked up in two tables is two next-hops. The winner
 // stays in BestChangeEntry.NextHop, so the group lists the others; a device-only
 // next-hop is told apart by its device, because its address is invalid on both
 // sides and would otherwise compare equal to every other device-only sibling.
-func sameTarget(nh nexthop.NextHop, winner *protocolRoute) bool {
-	return nh.Addr == winner.nextHop && nh.Interface == winner.nextHopInterface
+func sameTarget(winner *protocolRoute, index int) bool {
+	sibling := winner.ecmpNextHops[index]
+	if sibling.Addr != winner.nextHop {
+		return false
+	}
+	if sibling.Interface != winner.nextHopInterface {
+		return false
+	}
+	return siblingNextHopTable(winner, index) == winner.nextHopTable
 }
 
-// finishECMP sorts, dedups and bounds a collected group. Both collectors end
-// this way, so the ordering the FIB sees does not depend on which one ran.
-func finishECMP(paths []forwardingPath) []forwardingPath {
-	if len(paths) == 0 {
-		return nil
-	}
+// sortECMP orders a collected group. Both collectors end this way, so the
+// ordering the FIB sees does not depend on which one ran. It sorts by the labels
+// the producers gave, before LDP adds any, so a binding cannot change which of
+// two members with one target finishECMP keeps.
+func sortECMP(paths []forwardingPath) {
 	slices.SortFunc(paths, func(a, b forwardingPath) int { return ecmpPathCompare(a.ECMPPath, b.ECMPPath) })
-	paths = dedupECMP(paths)
+}
+
+// finishECMP dedups and then bounds a group sortECMP ordered. Members with one
+// target are one next hop. It MUST run after withoutPrimary, or a repeat of the
+// primary takes the place of a next hop the group could still hold.
+func finishECMP(paths []forwardingPath, target func(*forwardingPath) memberTarget) []forwardingPath {
+	paths = dedupECMP(paths, target)
 	if len(paths) > sysribevents.MaxECMPPaths-1 {
 		paths = paths[:sysribevents.MaxECMPPaths-1]
 	}
@@ -266,32 +298,78 @@ func backupPaths(route *protocolRoute) []sysribevents.ECMPPath {
 	}}
 }
 
-// dedupKey is the identity of one member of a multipath group: the gateway and
-// the outgoing device together. The device is part of it because a route may
-// name several device-only next-hops, whose addresses are all invalid.
-type dedupKey struct {
+// memberTarget is the identity of one member of a multipath group. The device is
+// part of it because a route may name several device-only next-hops, whose
+// addresses are all invalid. table is set in the selection view alone.
+type memberTarget struct {
 	addr  netip.Addr
 	iface string
+	table uint32
+}
+
+// selectedTarget is a member's identity as SELECTION holds it, before any
+// lookup: one gateway looked up in two tables can leave over two devices, so it
+// is two next-hops.
+func selectedTarget(path *forwardingPath) memberTarget {
+	return memberTarget{addr: path.NextHop, iface: path.Interface, table: path.NextHopTableID}
+}
+
+// programmedTarget is a member's identity as the FIB programs it: the gateway
+// and the device. The table the gateway was looked up in is spent by then, so
+// two lookups that end at one gateway and device are one next-hop.
+//
+// Linux 6.12 does not merge a repeated next-hop. IPv6 refuses the WHOLE route
+// with EEXIST when two members agree on device, gateway and encapsulation
+// (net/ipv6/route.c, ip6_route_info_append; include/net/ip6_route.h,
+// rt6_duplicate_nexthop). IPv4 compares no members (net/ipv4/fib_semantics.c,
+// fib_get_nhs), so it takes both and the next-hop gets two shares.
+func programmedTarget(path *forwardingPath) memberTarget {
+	return memberTarget{addr: path.NextHop, iface: path.Interface}
 }
 
 // dedupECMP removes duplicate next-hops from a sorted ECMP slice, keeping the
 // first occurrence. A next-hop can appear both as an inter-protocol route and an
-// intra-protocol sibling; the kernel multipath must list it once. Two members
-// are the same next-hop only when their gateway AND their device agree.
-func dedupECMP(paths []forwardingPath) []forwardingPath {
+// intra-protocol sibling; the kernel multipath must list it once. It compares
+// neighbors alone, so ecmpPathCompare MUST order by every field of target first.
+func dedupECMP(paths []forwardingPath, target func(*forwardingPath) memberTarget) []forwardingPath {
 	if len(paths) <= 1 {
 		return paths
 	}
-	key := func(p forwardingPath) dedupKey {
-		return dedupKey{addr: p.NextHop, iface: p.Interface}
-	}
 	out := paths[:1]
-	for _, p := range paths[1:] {
-		if key(p) != key(out[len(out)-1]) {
-			out = append(out, p)
+	for i := range paths[1:] {
+		next := &paths[i+1]
+		if target(next) != target(&out[len(out)-1]) {
+			out = append(out, *next)
 		}
 	}
 	return out
+}
+
+// withoutPrimary drops each member that repeats primary: the same gateway,
+// device and label stack, looked up in another table, or in a route of IPv6. A
+// repeat of an IPv4 route whose lookups share a table stays, because Linux takes
+// it and gives the next-hop both shares (programmedTarget); Linux refuses the
+// whole IPv6 route.
+//
+// Label stacks are not compared when the entry has a Service SID. The SID is the
+// entry's and replaces the labels of every member, which can hold transposed SID
+// bits (RFC 9252 Section 5), so such members leave with one encapsulation.
+//
+// Both sides MUST carry the labels the FIB is sent, the LDP ones included. It
+// keeps the order of members and reuses their storage.
+func withoutPrimary(fam family.Family, primary *forwardingPath, members []forwardingPath) []forwardingPath {
+	return slices.DeleteFunc(members, func(member forwardingPath) bool {
+		if programmedTarget(&member) != programmedTarget(primary) {
+			return false
+		}
+		if !primary.srv6SID.IsValid() && !slices.Equal(member.Labels, primary.Labels) {
+			return false
+		}
+		if member.NextHopTableID != primary.NextHopTableID {
+			return true
+		}
+		return fam.AFI == family.AFIIPv6
+	})
 }
 
 // ecmpChanged reports whether two ECMP path sets differ. It compares the FULL
@@ -299,7 +377,7 @@ func dedupECMP(paths []forwardingPath) []forwardingPath {
 // of the same multipath (identical next-hops, new MPLS label stack) MUST be
 // treated as a change so the kernel's stale label stack is replaced. Comparing
 // next-hops only silently dropped relabels (isis-9 ECMP). The two slices are
-// already next-hop-sorted by ecmpCollect / ecmpCollectResolved, but ecmpChanged
+// already next-hop-sorted by sortECMP, but ecmpChanged
 // sorts defensive copies so it does not depend on caller ordering.
 func ecmpChanged(a, b []sysribevents.ECMPPath) bool {
 	if len(a) != len(b) {
@@ -320,15 +398,19 @@ func ecmpChanged(a, b []sysribevents.ECMPPath) bool {
 	return false
 }
 
-// ecmpPathCompare orders ECMP paths by next-hop, then outgoing device, then
-// weight, then label stack, giving a stable total order so two equal sets sort
-// identically. The device is compared before the weight so that device-only
-// members, whose addresses are all invalid, still sort apart from each other.
+// ecmpPathCompare orders ECMP paths by next-hop, outgoing device, the table the
+// next-hop is looked up in, on-link state, weight, then label stack, giving a
+// stable total order so two equal sets sort identically. Next-hop, device and
+// table come first, in that order, because dedupECMP compares neighbors by the
+// first two or by all three.
 func ecmpPathCompare(a, b sysribevents.ECMPPath) int {
 	if c := a.NextHop.Compare(b.NextHop); c != 0 {
 		return c
 	}
 	if c := cmp.Compare(a.Interface, b.Interface); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.NextHopTableID, b.NextHopTableID); c != 0 {
 		return c
 	}
 	if a.OnLink != b.OnLink {
@@ -346,9 +428,9 @@ func ecmpPathCompare(a, b sysribevents.ECMPPath) int {
 	return slices.Compare(a.Labels, b.Labels)
 }
 
-// ecmpPathEqual reports whether two ECMP paths are identical in next-hop,
+// ecmpPathEqual reports whether two ECMP paths are identical in next-hop, table,
 // outgoing device, weight, and label stack.
 func ecmpPathEqual(a, b sysribevents.ECMPPath) bool {
-	return a.NextHop == b.NextHop && a.Interface == b.Interface &&
+	return a.NextHop == b.NextHop && a.NextHopTableID == b.NextHopTableID && a.Interface == b.Interface &&
 		a.OnLink == b.OnLink && a.Weight == b.Weight && slices.Equal(a.Labels, b.Labels)
 }

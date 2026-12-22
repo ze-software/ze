@@ -26,7 +26,7 @@ func fixtureShowRIBJSON(t *testing.T, s *candidateForwardingFixture, pipes ...sd
 	var scanned []candidateEntry
 	for _, fam := range s.rib.Families() {
 		s.rib.Iterate(fam, func(prefix netip.Prefix, group locrib.PathGroup) bool {
-			scanned = append(scanned, candidateEntryOf(fam, prefix, &group))
+			scanned = append(scanned, candidateEntryOf(mainTable, fam, prefix, &group))
 			return true
 		})
 	}
@@ -41,7 +41,7 @@ func fixtureShowRIBJSON(t *testing.T, s *candidateForwardingFixture, pipes ...sd
 			t.Fatalf("decode the scan record %s: %v", record, err)
 		}
 	}
-	encoded, err := json.Marshal(s.showRIBAnswer(entries, &query))
+	encoded, err := json.Marshal(s.showRIBAnswer(entries, &query, 0))
 	if err != nil {
 		t.Fatalf("render show rib: %v", err)
 	}

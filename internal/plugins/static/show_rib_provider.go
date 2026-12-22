@@ -210,6 +210,7 @@ func (r *ribRoute) appendRows(rows []ribRow, query *ribrows.Query) []ribRow {
 		row.Table = ribrows.Text(route.TableName)
 		tableID := route.Table
 		row.Attributes.TableID = &tableID
+		row.TableID = tableID
 	}
 	if route.HasDistance {
 		row.Distance = ribrows.DistanceOf(route.Distance)

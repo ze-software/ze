@@ -62,7 +62,7 @@ func TestRouteViewRuntimeLateLocalOverflowWakesWorker(t *testing.T) {
 		}
 		return rpc.RouteViewPublishOutput{Session: input.Session, Cursor: input.Cursor, Operation: input.Operation}, true, nil
 	})
-	client.reader = routeViewClientLocal{rib: rib}
+	client.reader = routeViewClientLocal{tables: mainOnly(rib)}
 	if err := client.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestRouteViewRuntimeLateLocalOverflowWakesWorker(t *testing.T) {
 	}
 	capture := client.worker.local
 	for range rpc.RouteViewRecordsMax {
-		capture.offer(locrib.Change{Family: family.IPv4Unicast, Prefix: control})
+		capture.offer(locrib.Change{TableID: mainTable, Family: family.IPv4Unicast, Prefix: control})
 	}
 	if len(capture.keys) != rpc.RouteViewRecordsMax {
 		t.Fatal("interrupted offer did not observe a full bounded queue")
@@ -103,14 +103,14 @@ func TestRouteViewRuntimeLateLocalOverflowWakesWorker(t *testing.T) {
 	if len(capture.keys) != 0 {
 		t.Fatal("normal consumer did not drain the queued keys before late overflow")
 	}
-	capture.recordOverflow(prefixKey{family: family.IPv4Unicast, prefix: prefix})
+	capture.recordOverflow(prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: prefix})
 	select {
 	case <-withdrawn:
 	case <-ctx.Done():
 		t.Fatalf("late overflow left the removed route installed without another input: %v", client.Failure())
 	}
 	client.rib.mu.RLock()
-	_, retained := client.rib.routes[prefixKey{family: family.IPv4Unicast, prefix: control}]
+	_, retained := client.rib.routes[prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: control}]
 	client.rib.mu.RUnlock()
 	if !retained {
 		t.Fatal("overflow recovery lost the admitted healthy control")

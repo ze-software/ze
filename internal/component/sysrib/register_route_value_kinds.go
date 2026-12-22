@@ -6,13 +6,16 @@ package sysrib
 
 import (
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
+	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/routingtable"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -53,6 +56,10 @@ const (
 	// registry resolves (`| limit table`): `default` for the kernel main
 	// table, or a configured table's name.
 	valueKindRoutingTable = "routing-table"
+	// valueKindRoutingTableID is the number of a routing table that exists: the
+	// main table, a table the daemon's Loc-RIB holds, or a table the
+	// configuration names (`| limit table-id`).
+	valueKindRoutingTableID = "routing-table-id"
 )
 
 // familyNameLenMax bounds an address-family value before it is lowered or
@@ -110,6 +117,52 @@ func init() {
 		Form: "A routing table is default, the kernel main table, or the name of a routing table " +
 			"the configuration declares, one word of at most 64 bytes.",
 	})
+	command.RegisterValueKind(command.ValueKind{
+		Name: valueKindRoutingTableID, Check: checkRoutingTableID,
+		Noun: "routing table number", Plural: "routing table numbers",
+		Example:   textbuf.StringUint32(networkinstance.DefaultTableID),
+		Form:      "A routing table number is a decimal number from 0 to 4294967295; 254 is the main table.",
+		Enumerate: routingTableIDTexts,
+	})
+}
+
+// routingTableIDs answers the number of every routing table that exists, in
+// order: the main table, each table of the daemon's Loc-RIB, and each table the
+// configuration names. The dispatcher judges a value in the daemon, so both
+// placements of the system RIB get the daemon's answer.
+func routingTableIDs() []uint32 {
+	ids := append(routingtable.GetRegistry().IDs(), networkinstance.DefaultTableID)
+	if tables := locrib.DefaultTables(); tables != nil {
+		for _, store := range tables.Tables() {
+			ids = append(ids, store.TableID())
+		}
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids)
+}
+
+func routingTableIDTexts() []string {
+	ids := routingTableIDs()
+	texts := make([]string, len(ids))
+	for i, id := range ids {
+		texts[i] = textbuf.StringUint32(id)
+	}
+	return texts
+}
+
+// checkRoutingTableID accepts the number of a routing table that exists. It
+// reads the list the kind enumerates, so what completion offers is what the
+// check accepts. A number no table has is unknown, never answered with no rows.
+func checkRoutingTableID(value string) (string, command.ValueVerdict, string) {
+	id, err := strconv.ParseUint(value, 10, 32)
+	// refuse-by-default: guards command.RegisterValueKind -- a value that is no 32-bit decimal number is malformed.
+	if err != nil {
+		return "", command.ValueMalformed, ""
+	}
+	if !slices.Contains(routingTableIDs(), uint32(id)) {
+		return "", command.ValueUnknown, ""
+	}
+	return textbuf.StringUint(id), command.ValueAccepted, ""
 }
 
 // checkAddressFamily accepts a registered address-family name, without regard

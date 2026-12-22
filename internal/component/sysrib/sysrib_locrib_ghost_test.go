@@ -22,7 +22,7 @@ func TestSysribLocRIBBestSwitchDropsGhost(t *testing.T) {
 	pfx := netip.MustParsePrefix("10.70.0.0/24")
 	nhA := netip.MustParseAddr("10.0.0.1")
 	nhB := netip.MustParseAddr("10.0.0.2")
-	key := prefixKey{family: family.IPv4Unicast, prefix: pfx}
+	key := prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: pfx}
 
 	// Loc-RIB installs protocol A (ospf) as best with the worse admin distance.
 	aBatch := makePayload("ospf", family.IPv4Unicast, []incomingChange{
@@ -73,7 +73,7 @@ func TestSysribEventBusKeepsPerProtocol(t *testing.T) {
 	s := newCandidateForwardingFixture(t, fixtureRouteOverride)
 
 	pfx := netip.MustParsePrefix("10.71.0.0/24")
-	key := prefixKey{family: family.IPv4Unicast, prefix: pfx}
+	key := prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: pfx}
 
 	// Both independent producers remain candidates in the real authority.
 	s.offerCandidates(makePayload("ospf", family.IPv4Unicast, []incomingChange{

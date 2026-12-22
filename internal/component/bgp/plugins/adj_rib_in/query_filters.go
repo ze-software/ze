@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attrmatch"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -30,6 +31,7 @@ const (
 	limitKeyLonger        = ribrows.KeyLonger
 	limitKeyNextHop       = ribrows.KeyNextHop
 	limitKeyTable         = ribrows.KeyTable
+	limitKeyTableID       = ribrows.KeyTableID
 	limitKeyPath          = "path"
 	limitKeyRegexp        = "regexp"
 	limitKeyCommunity     = "community"
@@ -627,4 +629,10 @@ func countEnvelopeRows(rows []map[string]any, selectedKnown bool) (routesTotal i
 		}
 	}
 	return routesTotal, prefixesTotal, routesSelected
+}
+
+// holdsTableID reports whether the received routes sit in the table a
+// `| limit table-id` value numbers. They all sit in the main table.
+func holdsTableID(value string) bool {
+	return value == textbuf.StringUint32(networkinstance.DefaultTableID)
 }

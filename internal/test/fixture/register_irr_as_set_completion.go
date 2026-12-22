@@ -36,7 +36,7 @@ type irrCompletion struct {
 }
 
 // irrASSetCompletion observes test/plugin/irr-as-set-completion.ci. Its goal
-// is that a real completion request, the one `ze cli` sends at each Tab
+// is that a real completion request, the one the attached console sends at each Tab
 // (internal/component/cli/client/inject.go, wireDaemonArgCompletion), answers
 // the AS-SET the forked irr owner stored. It waits for AS-TEST to be stored,
 // then asks the daemon to complete each AS-SET command: with no prefix and
@@ -74,7 +74,7 @@ func irrASSetCompletion(ctx context.Context, p *sdk.Plugin) error {
 }
 
 // irrCompleteArgs asks the daemon for the candidates of command's argument
-// that start with partial, as `ze cli` asks at a Tab.
+// that start with partial, as the attached console asks at a Tab.
 func irrCompleteArgs(ctx context.Context, p *sdk.Plugin, command, partial string) ([]irrCompletion, error) {
 	line := `system command complete args "` + command + `"`
 	if partial != "" {

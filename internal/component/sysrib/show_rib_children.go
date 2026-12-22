@@ -43,8 +43,8 @@ type routeViewReadiness interface {
 // again.
 const nexthopLine = "ze " + cmdShowRIBNexthop
 
-// readConsumer answers read over the next-hop resolver of the running
-// consumer. The resolver's reader is the consumer's own view of the daemon
+// readConsumer answers read over the next-hop resolvers of the running
+// consumer, one per route table. The main resolver's reader is the consumer's own view of the daemon
 // Loc-RIB in the placement it runs in: the Loc-RIB itself internal, the
 // selected projection forked. Both children of show rib read it, so neither
 // crosses into another component. retry is the whole line the operator typed,
@@ -52,51 +52,52 @@ const nexthopLine = "ze " + cmdShowRIBNexthop
 // its table.
 //
 // A consumer that cannot answer is refused, never read as an empty table, both
-// before read (consumerResolver) and after it: a forked reader is published
+// before read (consumerResolvers) and after it: a forked reader is published
 // synchronized, and a reset replaces it with a new reader rather than
 // synchronizing it again, so it only goes from synchronized to unsynchronized.
 // A reader still synchronized after read was synchronized for the whole read.
 // One that lapsed may have answered read from a table the reset discarded, a
 // miss or an unresolved next hop the replacement snapshot would not give.
-func readConsumer[T any](s *sysRIB, client *routeViewClient, retry string, read func(*nhResolver) T) (T, error) {
+func readConsumer[T any](s *sysRIB, client *routeViewClient, retry string, read func(*nhResolvers) T) (T, error) {
 	var refused T
-	resolver, err := consumerResolver(s, client, retry)
+	resolvers, err := consumerResolvers(s, client, retry)
 	if err != nil {
 		return refused, err
 	}
-	answer := read(resolver)
-	if err := resolverReadable(resolver, retry); err != nil {
+	answer := read(resolvers)
+	if err := resolversReadable(resolvers, retry); err != nil {
 		return refused, err
 	}
 	return answer, nil
 }
 
-// consumerResolver answers the next-hop resolver of the running consumer, or
+// consumerResolvers answers the next-hop resolvers of the running consumer, or
 // refuses a consumer that cannot answer: one with no client, one that failed,
 // one that holds no resolver (withoutResolver), and a forked one whose
 // projection a reset left incomplete.
-func consumerResolver(s *sysRIB, client *routeViewClient, retry string) (*nhResolver, error) {
+func consumerResolvers(s *sysRIB, client *routeViewClient, retry string) (*nhResolvers, error) {
 	if client == nil {
 		return nil, routeViewNotStartedRetry(retry)
 	}
 	if err := client.Failure(); err != nil {
 		return nil, err
 	}
-	resolver := s.nextHopResolver()
-	if resolver == nil {
+	resolvers := s.resolvers.Load()
+	if resolvers == nil {
 		return nil, client.withoutResolver(retry)
 	}
-	if err := resolverReadable(resolver, retry); err != nil {
+	if err := resolversReadable(resolvers, retry); err != nil {
 		return nil, err
 	}
-	return resolver, nil
+	return resolvers, nil
 }
 
-// resolverReadable refuses a resolver whose reader is a forked selected
-// projection a reset left incomplete. A resolver is published only over a
-// synchronized reader, so an unsynchronized one was reset.
-func resolverReadable(resolver *nhResolver, retry string) error {
-	view, mayLapse := resolver.rib.(routeViewReadiness)
+// resolversReadable refuses resolvers whose reader is a forked selected
+// projection a reset left incomplete. They are published only over a
+// synchronized reader, so an unsynchronized one was reset. Every table is read
+// from the one projection, so the main table's reader answers for all of them.
+func resolversReadable(resolvers *nhResolvers, retry string) error {
+	view, mayLapse := resolvers.main.rib.(routeViewReadiness)
 	// refuse-by-default: guards readConsumer -- the internal placement's Loc-RIB has no unavailable state, so its resolver answers as it is.
 	if !mayLapse {
 		return nil
@@ -302,18 +303,28 @@ func rpfUnjudged(what string) *opererr.Error {
 		rpfExampleLine)
 }
 
-// nextHopRow is one row of show rib nexthop: a next hop the resolver tracks,
+// nextHopRow is one row of show rib nexthop: a next hop the system RIB tracks,
+// the number of the route table it is looked up in (254 is the main table),
 // whether it resolves, the directly connected next hop it resolves to and the
-// IGP metric of the way there, and the prefixes that depend on it. Every key
+// IGP metric of the way there, and the routes that depend on it, each a prefix
+// and the number of its own table. One next hop in two tables is two rows. Every key
 // is present on every row: an unresolved next hop has no direct next hop and
 // no metric, so it writes both JSON null, and a resolved one writes both, an
 // IGP metric of zero included (the null rule of E-1).
 type nextHopRow struct {
-	NextHop       netip.Addr      `json:"next-hop"`
-	Resolved      bool            `json:"resolved"`
-	DirectNextHop ribrows.Address `json:"direct-next-hop"`
-	IGPMetric     *uint32         `json:"igp-metric"`
-	Dependents    []netip.Prefix  `json:"dependents"`
+	NextHop       netip.Addr         `json:"next-hop"`
+	TableID       uint32             `json:"table-id"`
+	Resolved      bool               `json:"resolved"`
+	DirectNextHop ribrows.Address    `json:"direct-next-hop"`
+	IGPMetric     *uint32            `json:"igp-metric"`
+	Dependents    []nextHopDependent `json:"dependents"`
+}
+
+// nextHopDependent is one route that uses a next hop: its prefix and the number
+// of the table that holds it.
+type nextHopDependent struct {
+	Prefix  netip.Prefix `json:"prefix"`
+	TableID uint32       `json:"table-id"`
 }
 
 // addressTypes are the Go types whose value is an address or a prefix: a key
@@ -355,25 +366,48 @@ type nextHopAnswer struct {
 	NextHops []nextHopRow `json:"next-hops"`
 }
 
-// showRIBNexthop answers show rib nexthop: every next hop the resolver tracks,
-// resolved through the reader the resolver holds, in address order with each
-// row's dependents in prefix order, so both placements answer alike.
-func (r *nhResolver) showRIBNexthop() nextHopAnswer {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	rows := make([]nextHopRow, 0, len(r.tracking))
-	for nextHop, dependents := range r.tracking {
-		rows = append(rows, nextHopRowOf(nextHop, r.Resolve(nextHop),
-			slices.SortedFunc(maps.Keys(dependents), comparePrefixes)))
+// showRIBNexthop answers show rib nexthop: every next hop tracked in any table,
+// resolved through that table's reader, in address order with each row's
+// dependents in prefix order, a tie going to the lower table number, so both
+// placements answer alike.
+func (set *nhResolvers) showRIBNexthop() nextHopAnswer {
+	rows := make([]nextHopRow, 0)
+	for _, held := range set.all() {
+		rows = held.resolver.appendNextHopRows(held.table, rows)
 	}
-	slices.SortFunc(rows, func(a, b nextHopRow) int { return a.NextHop.Compare(b.NextHop) })
+	slices.SortFunc(rows, compareNextHopRows)
 	return nextHopAnswer{NextHops: rows}
 }
 
-// nextHopRowOf is the row of nextHop as resolved answers it. The direct next
+func compareNextHopRows(a, b nextHopRow) int {
+	if order := a.NextHop.Compare(b.NextHop); order != 0 {
+		return order
+	}
+	return cmp.Compare(a.TableID, b.TableID)
+}
+
+// appendNextHopRows appends one row per next hop tracked in table, the one the
+// resolver reads.
+func (r *nhResolver) appendNextHopRows(table uint32, rows []nextHopRow) []nextHopRow {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for nextHop, tracked := range r.tracking {
+		dependents := make([]nextHopDependent, 0, len(tracked))
+		for _, dependent := range slices.SortedFunc(maps.Keys(tracked), compareDependents) {
+			dependents = append(dependents, nextHopDependent{Prefix: dependent.prefix, TableID: dependent.table})
+		}
+		row := nextHopRowOf(nextHop, r.Resolve(nextHop), dependents)
+		row.TableID = table
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// nextHopRowOf is the row of nextHop as resolved answers it, its table left to
+// the caller. The direct next
 // hop and the metric are written only for a resolved next hop: Resolve answers
 // zero for both when it cannot resolve, and a zero metric is a real metric.
-func nextHopRowOf(nextHop netip.Addr, resolved ResolvedNH, dependents []netip.Prefix) nextHopRow {
+func nextHopRowOf(nextHop netip.Addr, resolved ResolvedNH, dependents []nextHopDependent) nextHopRow {
 	row := nextHopRow{NextHop: nextHop, Resolved: resolved.Resolved, Dependents: dependents}
 	// refuse-by-default: guards showRIBNexthop -- an unresolved next hop keeps direct-next-hop and igp-metric null, never the zeros Resolve answers.
 	if !resolved.Resolved {

@@ -69,7 +69,7 @@ func TestRouteViewPublicationSchemaCanonicalWithdrawal(t *testing.T) {
 	}
 	for _, entry := range []sysribevents.BestChangeEntry{
 		routeViewOutputBatch().Changes[0],
-		{Action: routeaction.Withdraw, Prefix: netip.MustParsePrefix("192.0.2.0/24")},
+		{Action: routeaction.Withdraw, Prefix: netip.MustParsePrefix("192.0.2.0/24"), TableID: mainTable},
 	} {
 		wire := routeViewPublicationSchemaChange(t, entry)
 		value, present := wire["protocol"]

@@ -147,7 +147,7 @@ func TestWithheldWinnerPublishesNoAdd(t *testing.T) {
 	}
 
 	// The withheld route is declined at the FIB write and nowhere else.
-	if best := s.best[prefixKey{family: family.IPv4Unicast, prefix: withheld}]; best == nil {
+	if best := s.best[prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: withheld}]; best == nil {
 		t.Error("the withheld prefix left the system RIB; only the FIB write is declined")
 	} else if best.protocol != "bgp" {
 		t.Errorf("the withheld prefix is held by %q, want bgp", best.protocol)
@@ -169,7 +169,7 @@ func TestWithheldProtocolStillWinsSelection(t *testing.T) {
 	addRoute(s, "ospf", contested, 110)
 	addRoute(s, "bgp", contested, 20)
 
-	best := s.best[prefixKey{family: family.IPv4Unicast, prefix: contested}]
+	best := s.best[prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: contested}]
 	if best == nil {
 		t.Fatal("the contested prefix is not in the system RIB")
 	}
@@ -344,7 +344,12 @@ func trackedPrefixes(t *testing.T, nextHop netip.Addr) []netip.Prefix {
 	if r == nil {
 		t.Fatal("no next-hop resolver is wired, so this test proves nothing about tracking")
 	}
-	return r.Dependents(nextHop)
+	dependents := r.Dependents(nextHop)
+	prefixes := make([]netip.Prefix, len(dependents))
+	for i := range dependents {
+		prefixes[i] = dependents[i].prefix
+	}
+	return prefixes
 }
 
 // TestWithheldWinnerWithdrawsADeviceOnlyRoute pins the FIB state test at
@@ -970,7 +975,7 @@ func TestWithholdingBGPProgramsNoneOfAWholeTable(t *testing.T) {
 
 	var won int
 	for _, prefix := range withheld {
-		best := s.best[prefixKey{family: family.IPv4Unicast, prefix: prefix}]
+		best := s.best[prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: prefix}]
 		if best != nil && best.protocol == "bgp" {
 			won++
 		}

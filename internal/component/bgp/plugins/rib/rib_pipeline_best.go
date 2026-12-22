@@ -702,7 +702,7 @@ func parseBestPipelineOperations(operations []sdk.PipeOperation) (string, []pipe
 				var tb textbuf.Buffer
 				return "", nil, tb.Str("limit ").Str(key).Str(" is not available with | best; use show rib bgp | limit ").
 					Str(key).Str(" <name>").String()
-			case rowKeyFamily, rowKeyPrefix, filterLonger, rowKeyNextHop, rowKeyTable,
+			case rowKeyFamily, rowKeyPrefix, filterLonger, rowKeyNextHop, rowKeyTable, rowKeyTableID,
 				filterPath, filterRegexp, filterCommunity, filterOrigin, filterRPKI, filterStale:
 				stage, stageErr := buildValueFilterStage(key, value)
 				if stageErr != "" {

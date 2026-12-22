@@ -29,7 +29,7 @@ func TestRouteViewECMPOnlySourceBothReaders(t *testing.T) {
 			rib.Insert(family.IPv4Unicast, prefix, empty)
 			rib.Insert(family.IPv6Unicast, netip.MustParsePrefix("2001:db8:229::/64"), crossSourceCandidate("connected", "sid-link", 0))
 			state := newSysRIB()
-			state.resolver.Store(newNHResolver(rib))
+			state.resolvers.Store(newNHResolvers(rib, nil))
 			state.applyFIBImport(map[string]bool{"bgp": true, "static": true, "isis": true})
 			apply := func() []outgoingChange {
 				t.Helper()

@@ -74,6 +74,8 @@ Route wins in a protocol, then gets programmed in the kernel:
    changes ECMP membership without changing the winner. A changed distance declaration
    runs `(*RIB).Reselect` (`locrib/distance.go`), which re-ranks every stored path and
    dispatches a `Change` for each prefix whose best or equal-cost set moved.
+   There is one such store per route table (`TableSet`, `locrib/table_set.go`), each
+   selecting its own routes; `Default()` is the main table's.
 3. **sysrib follows the selection.** `runRouteViewPlugin`
    (`internal/component/sysrib/register.go`) opens a routing-view session on the daemon
    (`route_view.go`) and starts one worker (`route_view_worker.go`, `run`/`consume`).
@@ -90,7 +92,10 @@ Route wins in a protocol, then gets programmed in the kernel:
    REPLACES `s.routes[key]` with exactly the one selected route
    (`map[string]*protocolRoute{proto: route}`) or deletes it on removal, for the whole
    batch before any prefix is evaluated. `priority` is the path's resolved
-   `AdminDistance`. sysrib does no selection across protocols.
+   `AdminDistance`. sysrib does no selection across protocols. `key` is the table,
+   family and prefix (`prefixKey`): sysrib resolves in the route's own table or the one
+   its next-hop names (`gatewayTable`, `route_tables.go`), withdraws from the table that
+   held the route, and names the table on every entry it publishes, 254 for main.
 5. **recomputeForwarding** (`sysrib.go`) evaluates the FIB effect of that winner: an
    OS-installed protocol goes to `recordOSInstalledWinner`, a withheld one to
    `recordWithheldWinner` (`fibimport.go`), everything else to `fibEntry`, which resolves
@@ -233,7 +238,7 @@ Route wins in a protocol, then gets programmed in the kernel:
 | `sysrib/register.go`, `route_view*.go` | `runRouteViewPlugin`; the routing-view session (`route_view.go`), selected feed (`route_view_feed.go`), worker (`route_view_worker*.go`), acknowledged output (`route_view_output.go`) |
 | `sysrib/route_view_forwarding.go`, `projection*.go` | `applySelectedBatch` (cache the selected value, then evaluate); `selectedProjection`, the forked reader's LPM table |
 | `sysrib/forwarding_order.go` | `orderForwarding`: cover before dependent inside one publication |
-| `sysrib/ecmp.go` | `ecmpCollect`/`backupPaths`/`dedupECMP`/`ecmpChanged`: ECMP and fast-reroute backup shaping for the outgoing batch |
+| `sysrib/ecmp.go` | `ecmpCollect`/`backupPaths`/`withoutPrimary`/`finishECMP`/`ecmpChanged`: ECMP and fast-reroute backup shaping for the outgoing batch |
 | `sysrib/nhresolver.go` | `nhResolver`: recursive next-hop resolution via Loc-RIB LPM, dependency tracking for cascade re-evaluation |
 | `sysrib/register.go` | Plugin registration (`configRootRIB="rib"`), distance config verify/apply/rollback (journaled) |
 | `sysrib/events/events.go` | `BestChangeBatch`/`BestChangeEntry` (system-rib's own outgoing shape), `RouteType`, `ECMPPath`, typed `BestChange`/`ReplayRequest` handles |

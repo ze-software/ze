@@ -194,6 +194,10 @@ func readPrePolicySelection(peer string, pipes []sdk.PipeOperation, definitions 
 				if value != rowTableDefault {
 					selection.emptyTable = true
 				}
+			case limitKeyTableID:
+				if !holdsTableID(value) {
+					selection.emptyTable = true
+				}
 			case limitKeyStale, limitKeyRPKI:
 				return prePolicySelection{}, missingFactLimitRefusal(pipeOpPrePolicy, key, pipes)
 			default:

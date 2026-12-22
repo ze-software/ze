@@ -67,7 +67,7 @@ func TestFeedOverflowIsReReadNotDropped(t *testing.T) {
 	client, rib, bus, release := heldFeedWorker(t, ctx, queued, path)
 	capture := client.worker.local
 	for range cap(capture.keys) {
-		capture.offer(locrib.Change{Family: family.IPv4Unicast, Prefix: queued, Kind: locrib.ChangeAdd})
+		capture.offer(locrib.Change{TableID: mainTable, Family: family.IPv4Unicast, Prefix: queued, Kind: locrib.ChangeAdd})
 	}
 	second := path
 	second.NextHop = netip.MustParseAddr("192.0.2.2")
@@ -98,8 +98,8 @@ func TestFeedOverflowIsReReadNotDropped(t *testing.T) {
 func TestFeedOverflowWaitsForTheQueue(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	first := locrib.Change{Family: family.IPv4Unicast, Prefix: netip.MustParsePrefix("198.51.100.0/24"), Kind: locrib.ChangeAdd}
-	second := locrib.Change{Family: family.IPv4Unicast, Prefix: netip.MustParsePrefix("203.0.113.0/24"), Kind: locrib.ChangeAdd}
+	first := locrib.Change{TableID: mainTable, Family: family.IPv4Unicast, Prefix: netip.MustParsePrefix("198.51.100.0/24"), Kind: locrib.ChangeAdd}
+	second := locrib.Change{TableID: mainTable, Family: family.IPv4Unicast, Prefix: netip.MustParsePrefix("203.0.113.0/24"), Kind: locrib.ChangeAdd}
 	path := recursivePath(netip.MustParseAddr("192.0.2.1"), 1)
 	path.Source = redistevents.RegisterProtocol("test-nhresolver")
 	client, rib, bus, release := heldFeedWorker(t, ctx, first.Prefix, path)
@@ -129,7 +129,7 @@ func TestFeedOverflowWaitsForTheQueue(t *testing.T) {
 	}
 	waitForCurrentSysRIB(t, client)
 	client.rib.mu.RLock()
-	selected := client.rib.best[prefixKey{family: first.Family, prefix: first.Prefix}]
+	selected := client.rib.best[prefixKey{table: mainTable, family: first.Family, prefix: first.Prefix}]
 	client.rib.mu.RUnlock()
 	if selected == nil || selected.nextHop != newer.NextHop || len(capture.keys) != 0 || capture.overflow.Load() {
 		t.Fatalf("drained queue/overflow did not retain the latest selected value: %+v", selected)
@@ -141,8 +141,8 @@ func TestFeedOverflowWaitsForTheQueue(t *testing.T) {
 func TestFeedOverflowWakesTheWorker(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	first := locrib.Change{Family: family.IPv4Unicast, Prefix: netip.MustParsePrefix("198.51.100.0/24"), Kind: locrib.ChangeAdd}
-	second := locrib.Change{Family: family.IPv4Unicast, Prefix: netip.MustParsePrefix("203.0.113.0/24"), Kind: locrib.ChangeAdd}
+	first := locrib.Change{TableID: mainTable, Family: family.IPv4Unicast, Prefix: netip.MustParsePrefix("198.51.100.0/24"), Kind: locrib.ChangeAdd}
+	second := locrib.Change{TableID: mainTable, Family: family.IPv4Unicast, Prefix: netip.MustParsePrefix("203.0.113.0/24"), Kind: locrib.ChangeAdd}
 	path := recursivePath(netip.MustParseAddr("192.0.2.1"), 1)
 	path.Source = redistevents.RegisterProtocol("test-nhresolver")
 	client, rib, bus, release := heldFeedWorker(t, ctx, first.Prefix, path)
@@ -174,14 +174,14 @@ func TestFeedOverflowWakesTheWorker(t *testing.T) {
 	if len(capture.keys) != 0 {
 		t.Fatal("worker did not drain the queue before late overflow")
 	}
-	capture.recordOverflow(prefixKey{family: second.Family, prefix: second.Prefix})
+	capture.recordOverflow(prefixKey{table: mainTable, family: second.Family, prefix: second.Prefix})
 	if _, ok := waitForEntry(t, bus, func(entry sysribevents.BestChangeEntry) bool {
 		return entry.Prefix == second.Prefix && entry.Action == routeaction.Add && entry.NextHop == other.NextHop
 	}); !ok {
 		t.Fatalf("late overflow left the worker asleep without another input: %+v", bestChangeEntries(bus))
 	}
 	client.rib.mu.RLock()
-	control := client.rib.best[prefixKey{family: first.Family, prefix: first.Prefix}]
+	control := client.rib.best[prefixKey{table: mainTable, family: first.Family, prefix: first.Prefix}]
 	client.rib.mu.RUnlock()
 	if control == nil || control.nextHop != newer.NextHop {
 		t.Fatal("overflow recovery lost the useful queued control")

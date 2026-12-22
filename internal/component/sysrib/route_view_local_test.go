@@ -31,12 +31,12 @@ func TestRouteViewLocalAuthorityLease(t *testing.T) {
 	static := redistevents.RegisterProtocol("static")
 	rib := locrib.NewRIB()
 	var authority routeViewAuthority
-	authority.scan = func(context.Context, *locrib.RIB, routeViewVisitor) error {
+	authority.scan = func(context.Context, routeTables, routeViewVisitor) error {
 		t.Fatal("local lease scanned a serialized selected view")
 		return nil
 	}
 	owner := routeViewOwner()
-	opened, err := authority.open(context.Background(), owner, rib, rpc.RouteViewOpenInput{Reader: rpc.RouteViewReaderLocalAuthority})
+	opened, err := authority.open(context.Background(), owner, mainOnly(rib), rpc.RouteViewOpenInput{Reader: rpc.RouteViewReaderLocalAuthority})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,10 +93,10 @@ func TestRouteViewExternalLocalReaderRefusalPreservesFeed(t *testing.T) {
 	})
 	rib := locrib.NewRIB()
 	var authority routeViewAuthority
-	if _, err := authority.open(context.Background(), owner, rib, rpc.RouteViewOpenInput{Reader: rpc.RouteViewReaderLocalAuthority}); err == nil {
+	if _, err := authority.open(context.Background(), owner, mainOnly(rib), rpc.RouteViewOpenInput{Reader: rpc.RouteViewReaderLocalAuthority}); err == nil {
 		t.Fatal("external process received a local authority lease")
 	}
-	opened, err := authority.open(context.Background(), owner, rib, rpc.RouteViewOpenInput{})
+	opened, err := authority.open(context.Background(), owner, mainOnly(rib), rpc.RouteViewOpenInput{})
 	if err != nil {
 		t.Fatalf("local optimization refusal disabled external operation: %v", err)
 	}
@@ -124,7 +124,7 @@ func TestRouteViewRefusesForeignExternalNamedRIB(t *testing.T) {
 	rib := locrib.NewRIB()
 	var authority routeViewAuthority
 	for _, reader := range []string{"", rpc.RouteViewReaderSelectedFeed, rpc.RouteViewReaderLocalAuthority} {
-		if _, err := authority.open(context.Background(), foreign, rib, rpc.RouteViewOpenInput{Reader: reader}); err == nil {
+		if _, err := authority.open(context.Background(), foreign, mainOnly(rib), rpc.RouteViewOpenInput{Reader: reader}); err == nil {
 			t.Fatalf("foreign external named %q opened route view with reader %q", configRootRIB, reader)
 		}
 	}

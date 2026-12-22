@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/replay"
+	"github.com/ze-software/ze/internal/core/rib/igpcost"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -45,10 +46,28 @@ type routeViewProjectionReader struct {
 	projection *selectedProjection
 }
 
+// LPM reads the main table. tableReader reads another.
 func (reader *routeViewProjectionReader) LPM(fam family.Family, addr netip.Addr) (locrib.Path, netip.Prefix, bool) {
 	reader.mu.RLock()
 	defer reader.mu.RUnlock()
 	return reader.projection.LPM(fam, addr)
+}
+
+// tableReader answers the reader of one table of the same projection.
+func (reader *routeViewProjectionReader) tableReader(table uint32) igpcost.Reader {
+	return &routeViewTableReader{view: reader, table: table}
+}
+
+// routeViewTableReader reads one route table of a projection reader.
+type routeViewTableReader struct {
+	view  *routeViewProjectionReader
+	table uint32
+}
+
+func (reader *routeViewTableReader) LPM(fam family.Family, addr netip.Addr) (locrib.Path, netip.Prefix, bool) {
+	reader.view.mu.RLock()
+	defer reader.view.mu.RUnlock()
+	return reader.view.projection.TableLPM(reader.table, fam, addr)
 }
 
 // Synchronized reports whether the projection holds a completed table, so a
@@ -73,7 +92,7 @@ func (client *routeViewClient) Start(ctx context.Context) error {
 	}
 	run, cancel := context.WithCancel(ctx)
 	worker := &routeViewWorker{client: client, ctx: run, cancel: cancel, done: make(chan struct{}), tasks: make(chan routeViewTask, routeViewTasksMax), desired: client.configuration}
-	client.rib.resolver.Store(nil)
+	client.rib.resolvers.Store(nil)
 	client.worker = worker
 	go worker.run(run)
 	return nil
@@ -127,9 +146,9 @@ func (worker *routeViewWorker) fail(err error) {
 func (worker *routeViewWorker) consume(ctx context.Context) error {
 	switch reader := worker.client.reader.(type) {
 	case routeViewClientLocal:
-		worker.local = newRouteViewLocalCapture(reader.rib)
+		worker.local = newRouteViewLocalCapture(reader.tables)
 		defer worker.local.unsubscribe()
-		worker.client.rib.resolver.Store(newNHResolver(reader.rib))
+		worker.client.rib.resolvers.Store(localNHResolvers(reader.tables))
 		changes, err := worker.local.scan(ctx, worker.client.rib)
 		if err != nil {
 			return err
@@ -220,10 +239,14 @@ func (worker *routeViewWorker) readSelected(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read selected routing view: %w", err)
 	}
-	var affected []netip.Addr
-	if resolver := worker.client.rib.nextHopResolver(); resolver != nil {
+	var affected []trackedHop
+	if resolvers := worker.client.rib.resolvers.Load(); resolvers != nil {
 		for i := range page.Entries {
-			affected = append(affected, resolver.CoveredNHs(page.Entries[i].Prefix)...)
+			table, err := namedRouteTable(page.Entries[i].TableID)
+			if err != nil {
+				return err
+			}
+			affected = resolvers.covered(table, page.Entries[i].Prefix, affected)
 		}
 	}
 	worker.projection.mu.Lock()
@@ -238,21 +261,21 @@ func (worker *routeViewWorker) readSelected(ctx context.Context) error {
 	}
 	if !p.Synchronized() {
 		pending := 0
-		for _, table := range p.staging {
-			pending += table.Len()
+		for _, index := range p.staging {
+			pending += index.Len()
 		}
 		worker.client.health.setPending(pending)
 		return nil
 	}
-	if worker.client.rib.nextHopResolver() == nil {
-		worker.client.rib.resolver.Store(newNHResolver(worker.projection))
+	if worker.client.rib.resolvers.Load() == nil {
+		worker.client.rib.resolvers.Store(newNHResolvers(worker.projection, worker.projection.tableReader))
 	}
 	changes := make([]routeViewSelectedChange, 0, len(keys))
 	for _, key := range keys {
 		var prepared routeViewSelectedChange = routeViewSelectedRemove{key: prefixKey(key)}
 		var prepareErr error
-		p.Inspect(key.family, key.prefix, func(value *selectedProjectionPath) {
-			prepared, prepareErr = prepareRouteViewSelectedMetadata(&locrib.Change{Kind: locrib.ChangeAdd, Family: key.family, Prefix: key.prefix, Best: value.path, ECMP: value.path.ECMP}, value.members)
+		p.Inspect(key, func(value *selectedProjectionPath) {
+			prepared, prepareErr = prepareRouteViewSelectedMetadata(&locrib.Change{Kind: locrib.ChangeAdd, TableID: key.table, Family: key.family, Prefix: key.prefix, Best: value.path, ECMP: value.path.ECMP}, value.members)
 		})
 		if prepareErr != nil {
 			return prepareErr
@@ -277,10 +300,11 @@ func (worker *routeViewWorker) synchronize(ctx context.Context) error {
 	return nil
 }
 
-func (worker *routeViewWorker) apply(ctx context.Context, changes []routeViewSelectedChange, affected []netip.Addr) error {
-	resolver := worker.client.rib.nextHopResolver()
+func (worker *routeViewWorker) apply(ctx context.Context, changes []routeViewSelectedChange, affected []trackedHop) error {
+	resolvers := worker.client.rib.resolvers.Load()
 	for _, change := range changes {
-		affected = append(affected, resolver.CoveredNHs(change.selectedKey().prefix)...)
+		key := change.selectedKey()
+		affected = resolvers.covered(key.table, key.prefix, affected)
 	}
 	batches, err := worker.client.rib.applySelectedBatch(changes)
 	if err != nil {

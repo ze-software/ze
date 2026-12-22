@@ -1000,6 +1000,10 @@ func parseAdjRIBInQueryPipes(selectorStr string, pipes []sdk.PipeOperation, defi
 				if val != rowTableDefault {
 					opts.emptyTable = true
 				}
+			case limitKeyTableID:
+				if !holdsTableID(val) {
+					opts.emptyTable = true
+				}
 			case limitKeyRPKI:
 				state, err := parseRPKILimit(val)
 				if err != nil {

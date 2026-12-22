@@ -8,8 +8,10 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 )
 
-// overflowKey names one prefix retained by the current selected-view feed.
+// overflowKey names one prefix of one table retained by the current
+// selected-view feed.
 type overflowKey struct {
+	table  uint32
 	fam    family.Family
 	prefix netip.Prefix
 }

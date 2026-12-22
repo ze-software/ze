@@ -255,6 +255,8 @@ func TestISISProviderSharedLimitKeys(t *testing.T) {
 		{"protocol", limitOp(ribrows.KeyProtocol, "isis"), all},
 		{"table default", limitOp(ribrows.KeyTable, "default"), all},
 		{"table blue", limitOp(ribrows.KeyTable, "blue"), nil},
+		{"table-id 254", limitOp(ribrows.KeyTableID, "254"), all},
+		{"table-id 1001", limitOp(ribrows.KeyTableID, "1001"), nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

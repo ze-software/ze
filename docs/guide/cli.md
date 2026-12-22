@@ -642,6 +642,7 @@ answer is `{"routes": [...], "routes-total", "prefixes-total",
 | `show rib <address>` | The paths of the most specific prefix containing the address (`\| limit longest-match`) |
 | `show rib <prefix>` | The paths of exactly that prefix (`\| limit exact`) |
 | `show rib <protocol>` | The paths of one registered protocol (`\| limit protocol`) |
+| `show rib \| limit table-id <number>` | The rows of one route table, by its kernel number; without it the main table (`254`) |
 | `show rib \| best` | The selected rows only; `show rib best` runs it too |
 | `show rib \| hidden` | The rows an import chain hid, with their `hidden-reason` |
 | `show rib \| ecmp` | The selected rows of equal-cost groups, one per member, `ecmp-paths` carrying the member count |

@@ -171,7 +171,7 @@ func TestRouteViewTargetlessUnknownFamilyStaysFatal(t *testing.T) {
 	})
 	rib := locrib.NewRIB()
 	rib.Insert(unknown, netip.MustParsePrefix("198.18.251.0/24"), targetlessOriginPath())
-	client.reader = routeViewClientLocal{rib: rib}
+	client.reader = routeViewClientLocal{tables: mainOnly(rib)}
 	if err := client.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func newTargetlessWorkerProbe(t *testing.T, projected bool, initial *locrib.Path
 			}
 			return rpc.RouteViewPublishOutput{Session: input.Session, Cursor: input.Cursor, Operation: input.Operation}, true, nil
 		})
-		h.client.reader = routeViewClientLocal{rib: h.rib}
+		h.client.reader = routeViewClientLocal{tables: mainOnly(h.rib)}
 	}
 	t.Cleanup(func() {
 		cancel()
@@ -296,7 +296,7 @@ func (h *targetlessWorkerProbe) update(t *testing.T, path *locrib.Path, metric u
 		var entry rpc.RouteViewEntry
 		var copyErr error
 		h.rib.Inspect(family.IPv4Unicast, prefix, func(group locrib.PathGroup) {
-			copyErr = routeViewCopyEntry(family.IPv4Unicast, prefix, &group, &entry)
+			copyErr = routeViewCopyEntry(mainTable, family.IPv4Unicast, prefix, &group, &entry)
 		})
 		if copyErr != nil {
 			t.Fatal(copyErr)
@@ -377,7 +377,7 @@ func (h *targetlessWorkerProbe) awaitControl(t *testing.T, metric uint32, replay
 
 func (h *targetlessWorkerProbe) requireTarget(t *testing.T, installed bool, adds, withdrawals int) {
 	t.Helper()
-	key := prefixKey{family: family.IPv4Unicast, prefix: h.target}
+	key := prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: h.target}
 	h.client.rib.mu.RLock()
 	_, selected := h.client.rib.best[key]
 	_, consumerInstalled := h.client.rib.installed[key]

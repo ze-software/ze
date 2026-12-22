@@ -289,8 +289,9 @@ func (output *RouteViewReadOutput) UnmarshalJSON(data []byte) error {
 func (output *RouteViewCandidatesOutput) UnmarshalJSON(data []byte) error {
 	var reply struct {
 		routeViewSnapshotReply
-		Complete *bool                                  `json:"complete"`
-		Entries  routeViewReplyEntries[json.RawMessage] `json:"entries"`
+		Complete         *bool                                  `json:"complete"`
+		Entries          routeViewReplyEntries[json.RawMessage] `json:"entries"`
+		OtherTablesTotal uint32                                 `json:"other-tables-total"`
 	}
 	if err := routeViewDecodeReply(data, &reply); err != nil {
 		return err
@@ -304,7 +305,7 @@ func (output *RouteViewCandidatesOutput) UnmarshalJSON(data []byte) error {
 	if reply.Complete == nil {
 		return errors.New("routing-view result requires non-null complete")
 	}
-	*output = RouteViewCandidatesOutput{Session: *reply.Session, Epoch: *reply.Epoch, Snapshot: *reply.Snapshot, Cursor: *reply.Cursor, Complete: *reply.Complete, Entries: reply.Entries}
+	*output = RouteViewCandidatesOutput{Session: *reply.Session, Epoch: *reply.Epoch, Snapshot: *reply.Snapshot, Cursor: *reply.Cursor, Complete: *reply.Complete, Entries: reply.Entries, OtherTablesTotal: reply.OtherTablesTotal}
 	return nil
 }
 

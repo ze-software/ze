@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -30,6 +31,7 @@ const (
 	rowKeyDistance     = "distance"
 	rowKeyMetric       = "metric"
 	rowKeyTable        = "table"
+	rowKeyTableID      = ribrows.KeyTableID
 	rowKeyRouteType    = "route-type"
 	rowKeyHidden       = "hidden"
 	rowKeyHiddenReason = "hidden-reason"
@@ -38,7 +40,8 @@ const (
 
 // rowTableDefault is the routing table every one of BGP's own rows sits in
 // (E-3). An injected protocol's row sits in none of Ze's tables and writes
-// `table` null.
+// `table` null with no `attributes.table-id`. A row of a table that has a number
+// and no name also writes `table` null, and does carry `attributes.table-id`.
 const rowTableDefault = "default"
 
 // showRow is the one row of every BGP route answer: received, advertised,

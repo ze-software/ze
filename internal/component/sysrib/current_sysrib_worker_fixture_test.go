@@ -43,6 +43,14 @@ func waitForCurrentSysRIB(t *testing.T, client *routeViewClient) {
 // SDK connection and exact authority generation, including if Start fails.
 func openCurrentSysRIB(t *testing.T, ctx context.Context, rib *locrib.RIB, state *sysRIB, bus *testEventBus) *routeViewClient {
 	t.Helper()
+	return openTablesSysRIB(t, ctx, mainOnly(rib), false, state, bus)
+}
+
+// openTablesSysRIB is openCurrentSysRIB over a daemon's whole table set. With
+// forked set, the consumer reads the authority's selected feed as JSON pages,
+// the reader a `ze plugin rib` process has, instead of the tables themselves.
+func openTablesSysRIB(t *testing.T, ctx context.Context, tables routeTables, forked bool, state *sysRIB, bus *testEventBus) *routeViewClient {
+	t.Helper()
 	if locrib.Default() == nil {
 		t.Fatal("current native worker fixture has no initialized daemon Loc-RIB")
 	}
@@ -83,13 +91,35 @@ func openCurrentSysRIB(t *testing.T, ctx context.Context, rib *locrib.RIB, state
 			if err := json.Unmarshal(params, &input); err != nil {
 				return nil, err
 			}
-			output, err = authority.open(call, owner, rib, input)
+			if forked {
+				input.Reader = ""
+			}
+			output, err = authority.open(call, owner, tables, input)
 		case rpc.MethodRouteViewDistances:
 			var input rpc.RouteViewDistancesInput
 			if err := json.Unmarshal(params, &input); err != nil {
 				return nil, err
 			}
-			output, err = authority.applyDistances(call, owner, input)
+			ack, applyErr := authority.applyDistances(call, owner, input)
+			if forked {
+				// The internal SDK peer opens as a local reader, which refuses
+				// a stream cursor. A forked one ignores it here: it reads its
+				// snapshot from cursor zero.
+				ack.Cursor = 0
+			}
+			output, err = ack, applyErr
+		case rpc.MethodRouteViewRead:
+			var input rpc.RouteViewReadInput
+			if err := json.Unmarshal(params, &input); err != nil {
+				return nil, err
+			}
+			output, err = authority.read(call, owner, input)
+		case rpc.MethodRouteViewCandidates:
+			var input rpc.RouteViewCandidatesInput
+			if err := json.Unmarshal(params, &input); err != nil {
+				return nil, err
+			}
+			output, err = authority.readCandidates(call, owner, input)
 		case rpc.MethodRouteViewClose:
 			var input rpc.RouteViewCloseInput
 			if err := json.Unmarshal(params, &input); err != nil {
@@ -131,6 +161,9 @@ func openCurrentSysRIB(t *testing.T, ctx context.Context, rib *locrib.RIB, state
 	// Match the successfully opened private authority with its actual reader.
 	// The production constructor uses the daemon singleton for this dependency;
 	// the fixture owns a private real RIB to isolate the original test topology.
-	client.reader = routeViewClientLocal{rib: rib}
+	client.reader = routeViewClientLocal{tables: tables}
+	if forked {
+		client.reader = routeViewClientSelected{}
+	}
 	return client
 }

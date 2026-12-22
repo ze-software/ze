@@ -39,8 +39,22 @@ type routeViewCandidatesTask struct {
 }
 
 type routeViewCandidatesResult struct {
-	rows []json.RawMessage
+	scan candidateScan
 	err  error
+}
+
+// candidateQuery selects what a candidate scan reads: one table, and in it one
+// prefix or, for the invalid prefix, every prefix.
+type candidateQuery struct {
+	table uint32
+	exact netip.Prefix
+}
+
+// candidateScan is a complete candidate scan of one table: one rendered
+// candidateEntry per prefix, and how many other tables hold a route.
+type candidateScan struct {
+	rows        []json.RawMessage
+	otherTables uint32
 }
 
 func (client *routeViewClient) applyConfiguration(ctx context.Context, distances map[string]int, permitted map[string]bool) error {
@@ -69,30 +83,29 @@ func (client *routeViewClient) applyConfiguration(ctx context.Context, distances
 	}
 }
 
-// Candidates pages the daemon's scan of every Loc-RIB candidate path, one
-// rendered candidateEntry per prefix, sorted by family then prefix. exact
-// narrows the scan to that one prefix; the invalid prefix scans every prefix.
-// show rib (ShowRIB) is its one caller.
-func (client *routeViewClient) Candidates(ctx context.Context, exact netip.Prefix) ([]json.RawMessage, error) {
+// Candidates pages the daemon's scan of the Loc-RIB candidate paths query
+// selects, one rendered candidateEntry per prefix, sorted by family then
+// prefix. show rib (ShowRIB) is its one caller.
+func (client *routeViewClient) Candidates(ctx context.Context, query candidateQuery) (candidateScan, error) {
 	ctx, cancel := context.WithTimeout(ctx, routeViewSnapshotLifetime)
 	defer cancel()
-	input := rpc.RouteViewCandidatesInput{Limit: rpc.RouteViewRecordsMax, Prefix: exact}
+	input := rpc.RouteViewCandidatesInput{Limit: rpc.RouteViewRecordsMax, TableID: query.table, Prefix: query.exact}
 	task := &routeViewCandidatesTask{ctx: ctx, input: input, done: make(chan routeViewCandidatesResult, 1)}
 	worker, err := client.enqueue(ctx, task)
 	if err != nil {
-		return nil, err
+		return candidateScan{}, err
 	}
 	select {
 	case answer := <-task.done:
-		return answer.rows, answer.err
+		return answer.scan, answer.err
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return candidateScan{}, ctx.Err()
 	case <-worker.done:
 		select {
 		case answer := <-task.done:
-			return answer.rows, answer.err
+			return answer.scan, answer.err
 		default:
-			return nil, client.stoppedError()
+			return candidateScan{}, client.stoppedError()
 		}
 	}
 }
@@ -166,8 +179,8 @@ func (worker *routeViewWorker) serveTask() error {
 func (task *routeViewCandidatesTask) perform(worker *routeViewWorker) error {
 	operation, cancel := worker.operation(task.ctx)
 	defer cancel()
-	rows, err := worker.candidates(operation, task.input)
-	task.done <- routeViewCandidatesResult{rows: rows, err: err}
+	scan, err := worker.candidates(operation, task.input)
+	task.done <- routeViewCandidatesResult{scan: scan, err: err}
 	return nil
 }
 
@@ -217,56 +230,56 @@ func (worker *routeViewWorker) operation(parent context.Context) (context.Contex
 	return ctx, func() { stop(); cancel() }
 }
 
-func (worker *routeViewWorker) candidates(ctx context.Context, input rpc.RouteViewCandidatesInput) ([]json.RawMessage, error) {
+func (worker *routeViewWorker) candidates(ctx context.Context, input rpc.RouteViewCandidatesInput) (candidateScan, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return candidateScan{}, err
 	}
 	input.Session = worker.client.view.Session
 	rows := make([]json.RawMessage, 0)
 	for {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return candidateScan{}, err
 		}
 		page, err := worker.client.plugin.RouteViewCandidates(ctx, &input)
 		if err != nil {
-			return nil, err
+			return candidateScan{}, err
 		}
 		if page.Session != input.Session {
-			return nil, routeViewRefusal("The candidate page belongs to another session", "The scan cannot mix authenticated consumer leases", "Retry show rib")
+			return candidateScan{}, routeViewRefusal("The candidate page belongs to another session", "The scan cannot mix authenticated consumer leases", "Retry show rib")
 		}
 		if page.Epoch != worker.client.view.Epoch {
-			return nil, routeViewRefusal("The candidate page belongs to another daemon epoch", "The scan cannot mix authority generations", "Retry show rib")
+			return candidateScan{}, routeViewRefusal("The candidate page belongs to another daemon epoch", "The scan cannot mix authority generations", "Retry show rib")
 		}
 		if page.Snapshot == "" {
-			return nil, routeViewRefusal("The candidate page has no snapshot identity", "The scan cannot prove its immutable pin", "Retry show rib")
+			return candidateScan{}, routeViewRefusal("The candidate page has no snapshot identity", "The scan cannot prove its immutable pin", "Retry show rib")
 		}
 		if input.Snapshot != "" {
 			if page.Snapshot != input.Snapshot {
-				return nil, routeViewRefusal("The candidate snapshot changed during its scan", "The scan cannot combine rows from different pins", "Retry show rib")
+				return candidateScan{}, routeViewRefusal("The candidate snapshot changed during its scan", "The scan cannot combine rows from different pins", "Retry show rib")
 			}
 		}
 		if len(page.Entries) > rpc.RouteViewRecordsMax {
-			return nil, routeViewRefusal("The candidate page exceeds its record bound", "One reply can contain at most 4096 prefixes", "Retry show rib")
+			return candidateScan{}, routeViewRefusal("The candidate page exceeds its record bound", "One reply can contain at most 4096 prefixes", "Retry show rib")
 		}
 		if uint64(len(page.Entries)) > math.MaxUint64-input.Cursor {
-			return nil, routeViewRefusal("The candidate cursor is exhausted", "The scan cannot advance safely", "Retry show rib")
+			return candidateScan{}, routeViewRefusal("The candidate cursor is exhausted", "The scan cannot advance safely", "Retry show rib")
 		}
 		if page.Cursor != input.Cursor+uint64(len(page.Entries)) {
-			return nil, routeViewRefusal("The candidate page has an invalid cursor", "The cursor must advance by the exact number of complete prefix rows", "Retry show rib")
+			return candidateScan{}, routeViewRefusal("The candidate page has an invalid cursor", "The cursor must advance by the exact number of complete prefix rows", "Retry show rib")
 		}
 		if !page.Complete {
 			if len(page.Entries) == 0 {
-				return nil, routeViewRefusal("The candidate scan made no progress", "An incomplete page must advance its immutable pin", "Retry show rib")
+				return candidateScan{}, routeViewRefusal("The candidate scan made no progress", "An incomplete page must advance its immutable pin", "Retry show rib")
 			}
 		}
 		for _, row := range page.Entries {
 			if !json.Valid(row) {
-				return nil, routeViewRefusal("The candidate page contains an invalid row", "The rendered prefix must remain valid owned JSON", "Retry show rib")
+				return candidateScan{}, routeViewRefusal("The candidate page contains an invalid row", "The rendered prefix must remain valid owned JSON", "Retry show rib")
 			}
 			rows = append(rows, slices.Clone(row))
 		}
 		if page.Complete {
-			return rows, nil
+			return candidateScan{rows: rows, otherTables: page.OtherTablesTotal}, nil
 		}
 		input.Snapshot, input.Cursor = page.Snapshot, page.Cursor
 	}
@@ -374,7 +387,7 @@ func (worker *routeViewWorker) reopenOnce(ctx context.Context, configuration rou
 	}
 	// The daemon has withdrawn this lease's complete ledger. Clearing the
 	// caches forces the replacement snapshot to emit owned initial installs.
-	worker.client.rib.resolver.Store(nil)
+	worker.client.rib.resolvers.Store(nil)
 	worker.client.rib.mu.Lock()
 	clear(worker.client.rib.routes)
 	clear(worker.client.rib.best)
@@ -391,7 +404,7 @@ func (worker *routeViewWorker) reopenOnce(ctx context.Context, configuration rou
 		clear(worker.pending)
 	}
 	if worker.local != nil {
-		worker.client.rib.resolver.Store(newNHResolver(worker.local.rib))
+		worker.client.rib.resolvers.Store(localNHResolvers(worker.local.tables))
 	} else {
 		worker.projection = &routeViewProjectionReader{projection: projection}
 	}
@@ -404,7 +417,7 @@ func (worker *routeViewWorker) reopenOnce(ctx context.Context, configuration rou
 
 func (worker *routeViewWorker) collect(fam family.Family, entries []outgoingChange) {
 	for i := range entries {
-		worker.pending[prefixKey{family: fam, prefix: entries[i].Prefix}] = entries[i]
+		worker.pending[prefixKey{table: entries[i].TableID, family: fam, prefix: entries[i].Prefix}] = entries[i]
 	}
 	worker.client.health.setPending(len(worker.pending))
 }

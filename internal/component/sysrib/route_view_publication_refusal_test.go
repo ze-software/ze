@@ -60,8 +60,8 @@ func TestRouteViewWorkerPublishRefusesUnorderablePublication(t *testing.T) {
 	worker := &routeViewWorker{client: client, ctx: ctx}
 
 	prefix := netip.MustParsePrefix("198.18.231.0/24")
-	gatewayed := outgoingChange{Action: routeaction.Add, Prefix: prefix, Protocol: "static", NextHop: netip.MustParseAddr("198.18.231.9")}
-	device := outgoingChange{Action: routeaction.Add, Prefix: prefix, Protocol: "static", Interface: "port1"}
+	gatewayed := outgoingChange{Action: routeaction.Add, Prefix: prefix, Protocol: "static", NextHop: netip.MustParseAddr("198.18.231.9"), TableID: mainTable}
+	device := outgoingChange{Action: routeaction.Add, Prefix: prefix, Protocol: "static", Interface: "port1", TableID: mainTable}
 	err := worker.publish(ctx, map[family.Family][]outgoingChange{family.IPv4Unicast: {gatewayed, device}}, 0)
 	requireRouteViewRefusal(t, err, "A forwarding publication has no installable order", "ze request reload")
 	if worker.outputOp != 0 {
@@ -149,7 +149,7 @@ func TestRouteViewOutputRefusesWithoutEventBus(t *testing.T) {
 	if len(session.output.ledger) != 1 {
 		t.Fatalf("ledger holds %d prefixes, want the one published", len(session.output.ledger))
 	}
-	key := prefixKey{family: family.IPv4Unicast, prefix: input.Batch.Changes[0].Prefix}
+	key := prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: input.Batch.Changes[0].Prefix}
 	if _, owned := session.output.ledger[key]; !owned {
 		t.Fatalf("ledger %v does not own the published prefix %s", session.output.ledger, key.prefix)
 	}

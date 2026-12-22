@@ -64,7 +64,11 @@ func publishFamily(t *testing.T, fam family.Family, changes []outgoingChange) {
 // covering routes of nhs change.
 func (s *sysRIB) publishCascade(t *testing.T, nhs []netip.Addr) {
 	t.Helper()
-	publishForwarding(t, s.cascadeChanges(nhs), 0)
+	hops := make([]trackedHop, len(nhs))
+	for i := range nhs {
+		hops[i] = trackedHop{table: mainTable, addr: nhs[i]}
+	}
+	publishForwarding(t, s.cascadeChanges(hops), 0)
 }
 
 // publishPermissions installs permit and publishes the sweep it owes, as the

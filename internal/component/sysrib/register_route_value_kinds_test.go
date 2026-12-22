@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/redistevents"
+	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/routingtable"
 )
 
@@ -62,6 +63,7 @@ func TestValueKindsRegisteredOnce(t *testing.T) {
 		valueKindRoutePrefixText:  checkRoutePrefixText,
 		valueKindIPPrefixFragment: checkIPPrefixFragment,
 		valueKindRoutingTable:     checkRoutingTable,
+		valueKindRoutingTableID:   checkRoutingTableID,
 	} {
 		kind, registered := command.LookupValueKind(name)
 		if !assert.True(t, registered, "%s is registered in a build without BGP", name) {
@@ -350,5 +352,36 @@ func TestMovedKindsGiveTheProducerReason(t *testing.T) {
 				t.Errorf("%s Check(%q) reason %q echoes %q", tc.kind, tc.value, reason, banned)
 			}
 		}
+	}
+}
+
+// TestTableIDKind pins what `| limit table-id` takes.
+//
+// VALIDATES: spec-vrf-2 AC-18: the number of the main table and of a table the
+// daemon's Loc-RIB holds is accepted, another number is unknown, a word is
+// malformed, and the kind enumerates exactly what it accepts.
+// PREVENTS: a mistyped number answered with an empty table.
+func TestTableIDKind(t *testing.T) {
+	if _, err := locrib.DefaultTables().Table(1777); err != nil {
+		t.Fatal(err)
+	}
+	judgeKindCases(t, valueKindRoutingTableID, []kindCase{
+		{"254", "254", command.ValueAccepted},
+		{"1777", "1777", command.ValueAccepted},
+		{"1778", "", command.ValueUnknown},
+		{"0", "", command.ValueUnknown},
+		{"default", "", command.ValueMalformed},
+		{"4294967296", "", command.ValueMalformed},
+	})
+	kind, registered := command.LookupValueKind(valueKindRoutingTableID)
+	if !registered {
+		t.Fatal("the kind is not registered")
+	}
+	offered := kind.Enumerate()
+	assert.Contains(t, offered, "254")
+	assert.Contains(t, offered, "1777")
+	for _, value := range offered {
+		_, verdict, _ := kind.Check(value)
+		assert.Equal(t, command.ValueAccepted, verdict, "%s is offered and refused", value)
 	}
 }

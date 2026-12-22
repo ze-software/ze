@@ -14,7 +14,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -29,7 +28,7 @@ type routeViewAuthority struct {
 	cleanupFailure error
 	distanceTable  map[string]int
 	// Scan and beforeWait are controlled interleaving seams, nil in production.
-	scan        func(context.Context, *locrib.RIB, routeViewVisitor) error
+	scan        func(context.Context, routeTables, routeViewVisitor) error
 	beforeWait  func()
 	maintenance chan routeViewMaintenance
 }
@@ -41,7 +40,7 @@ type routeViewAuthority struct {
 // Cleanup cancels before joining both, then releases all retained values.
 type routeViewSession struct {
 	owner            *process.Process
-	rib              *locrib.RIB
+	tables           routeTables
 	conn             *ipc.PluginConn
 	processDone      <-chan struct{}
 	engineDone       <-chan struct{}
@@ -86,7 +85,7 @@ type routeViewMaintenance struct {
 	done chan struct{}
 }
 
-func (authority *routeViewAuthority) open(ctx context.Context, owner *process.Process, rib *locrib.RIB, input rpc.RouteViewOpenInput) (rpc.RouteViewOpenOutput, error) {
+func (authority *routeViewAuthority) open(ctx context.Context, owner *process.Process, tables routeTables, input rpc.RouteViewOpenInput) (rpc.RouteViewOpenOutput, error) {
 	if err := routeViewAuthorize(owner); err != nil {
 		return rpc.RouteViewOpenOutput{}, err
 	}
@@ -101,7 +100,7 @@ func (authority *routeViewAuthority) open(ctx context.Context, owner *process.Pr
 	default:
 		return rpc.RouteViewOpenOutput{}, routeViewRefusal("Requested routing reader is unknown", "Only declared reader choices can establish a session", "Call ze-sysrib:route-view-open with reader selected-feed")
 	}
-	if rib == nil {
+	if tables == nil {
 		return rpc.RouteViewOpenOutput{}, routeViewRefusal("The daemon's selected routing table is unavailable", "A complete selected view is required before forwarding", "Call route-view-open on the daemon's authenticated plugin connection")
 	}
 	if err := ctx.Err(); err != nil {
@@ -124,7 +123,7 @@ func (authority *routeViewAuthority) open(ctx context.Context, owner *process.Pr
 	// The configure context bounds this scan only. The session must outlive it.
 	lifetime, cancel := context.WithCancel(context.Background())
 	session := &routeViewSession{
-		owner: owner, rib: rib, conn: owner.Conn(), ctx: lifetime, cancel: cancel,
+		owner: owner, tables: tables, conn: owner.Conn(), ctx: lifetime, cancel: cancel,
 		processDone: owner.Done(), engineDone: owner.EngineDone(), watchDone: make(chan struct{}),
 		token: rand.Text(), epoch: rand.Text(), snapshotID: rand.Text(),
 		beforeWait: authority.beforeWait, maintenance: authority.maintenance,
@@ -134,7 +133,7 @@ func (authority *routeViewAuthority) open(ctx context.Context, owner *process.Pr
 		session.capture = make(chan routeViewDirty, rpc.RouteViewRecordsMax)
 		session.wake = make(chan struct{}, 1)
 		session.snapshotDeadline = time.Now().Add(routeViewSnapshotLifetime)
-		session.unsubscribe = rib.OnChange(session.offer)
+		session.unsubscribe = tables.OnChange(session.offer)
 	}
 	go session.watchGeneration()
 	session.users.Add(1)

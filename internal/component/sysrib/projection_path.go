@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
@@ -55,7 +56,11 @@ func (p *selectedProjection) prepare(entry *rpc.RouteViewEntry, op *projectionOp
 	default: // AFI is open at the wire boundary.
 		return fmt.Errorf("routing view address family %d is unknown; reopen the system routing view", entry.AFI)
 	}
-	op.key = projectionKey{family: fam, prefix: entry.Prefix}
+	table, err := namedRouteTable(entry.TableID)
+	if err != nil {
+		return fmt.Errorf("routing view prefix %s: %w", entry.Prefix, err)
+	}
+	op.key = projectionKey{table: table, family: fam, prefix: entry.Prefix}
 	switch entry.Action {
 	case rpc.RouteViewActionWithdraw:
 		if !reflect.DeepEqual(entry.Path, rpc.RouteViewPath{}) {
@@ -90,6 +95,7 @@ func projectionPath(wire *rpc.RouteViewPath, value *selectedProjectionPath) erro
 		Level: ribpolicy.ISISLevel(wire.Level), OSPFRouteType: ribpolicy.OSPFRouteType(wire.OSPFRouteType),
 		BackupNextHop: wire.BackupNextHop, BackupRepairLabels: slices.Clone(wire.BackupRepairLabels),
 		BackupInterface: wire.BackupInterface, BackupOnLink: wire.BackupOnLink,
+		NextHopTableID: wire.NextHopTableID,
 	}
 	value.path.ECMP = make([]locrib.NextHop, len(wire.ECMP))
 	value.members = make([]projectionMemberMetadata, len(wire.ECMP))
@@ -104,7 +110,7 @@ func projectionPath(wire *rpc.RouteViewPath, value *selectedProjectionPath) erro
 			}
 		}
 		value.path.ECMP[i] = locrib.NextHop{Addr: member.NextHop, Interface: member.Interface, OnLink: member.OnLink, Weight: member.Weight}
-		value.members[i] = projectionMemberMetadata{source: memberSource, labels: slices.Clone(member.Labels), sid: member.SRv6SID}
+		value.members[i] = projectionMemberMetadata{source: memberSource, labels: slices.Clone(member.Labels), sid: member.SRv6SID, nextHopTable: member.NextHopTableID}
 	}
 	return nil
 }
@@ -120,6 +126,9 @@ func validateProjectionPath(path *rpc.RouteViewPath) error {
 	}
 	if path.OSPFRouteType > uint8(ribpolicy.OSPFNSSA2) {
 		return fmt.Errorf("routing view OSPF route type %d is invalid; read the system routing view again", path.OSPFRouteType)
+	}
+	if err := projectionNextHopTable(path.NextHopTableID); err != nil {
+		return err
 	}
 	if err := projectionSID(path.SRv6SID); err != nil {
 		return err
@@ -137,12 +146,27 @@ func validateProjectionPath(path *rpc.RouteViewPath) error {
 				return fmt.Errorf("routing view ECMP member %d has no gateway or device; read the system routing view again", i)
 			}
 		}
+		if err := projectionNextHopTable(member.NextHopTableID); err != nil {
+			return err
+		}
 		if err := projectionSID(member.SRv6SID); err != nil {
 			return err
 		}
 		if err := projectionLabels(member.Labels); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// projectionNextHopTable refuses a next-hop table no route can name. Zero is
+// the route's own table.
+func projectionNextHopTable(table uint32) error {
+	if table == 0 {
+		return nil
+	}
+	if err := networkinstance.ValidateRouteTable(table); err != nil {
+		return fmt.Errorf("routing view next-hop table: %w", err)
 	}
 	return nil
 }

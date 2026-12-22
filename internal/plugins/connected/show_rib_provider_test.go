@@ -112,6 +112,8 @@ func TestConnectedProviderRoutes(t *testing.T) {
 		"family":    {sdk.PipeOperation{Name: ribrows.OperationLimit, Args: []string{ribrows.KeyFamily, "ipv6/unicast"}}, []string{"2001:db8::/64 eth0 2001:db8::1"}},
 		"longest":   {sdk.PipeOperation{Name: ribrows.OperationLimit, Args: []string{ribrows.KeyLongestMatch, "10.0.0.9"}}, []string{"10.0.0.0/24 eth0 10.0.0.1", "10.0.0.0/24 eth1 10.0.0.2"}},
 		"table":     {sdk.PipeOperation{Name: ribrows.OperationLimit, Args: []string{ribrows.KeyTable, "blue"}}, []string{}},
+		"main id":   {sdk.PipeOperation{Name: ribrows.OperationLimit, Args: []string{ribrows.KeyTableID, "254"}}, connectedRowNames(routes.Routes)},
+		"other id":  {sdk.PipeOperation{Name: ribrows.OperationLimit, Args: []string{ribrows.KeyTableID, "1001"}}, []string{}},
 		"best":      {sdk.PipeOperation{Name: ribrows.ViewBest}, connectedRowNames(routes.Routes)},
 		"next-hop":  {sdk.PipeOperation{Name: ribrows.OperationLimit, Args: []string{ribrows.KeyNextHop, "10.0.0.1"}}, []string{}},
 		"protocols": {sdk.PipeOperation{Name: ribrows.OperationLimit, Args: []string{ribrows.KeyPrefix, "192."}}, []string{"192.0.2.0/30 eth2.5 192.0.2.1", "192.0.2.0/30 eth2.5 192.0.2.2"}},

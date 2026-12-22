@@ -61,7 +61,7 @@ func TestRouteViewRuntimeCandidatesKeepPinnedRawRows(t *testing.T) {
 	if err := client.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	answer, err := client.Candidates(ctx, netip.Prefix{})
+	answer, err := candidateRows(ctx, client, netip.Prefix{})
 	if err != nil {
 		t.Fatalf("read authoritative candidate pages: %v", err)
 	}
@@ -157,7 +157,7 @@ func TestRouteViewSelectedExportOwnsMemberMetadata(t *testing.T) {
 		{Source: source, Instance: 2, Interface: "member", AdminDistance: 10, Labels: []uint32{202}, SRv6SID: secondSID, Weight: 3},
 	}}
 	var entry rpc.RouteViewEntry
-	if err := routeViewCopyEntry(family.IPv4Unicast, netip.MustParsePrefix("198.18.223.0/24"), &group, &entry); err != nil {
+	if err := routeViewCopyEntry(mainTable, family.IPv4Unicast, netip.MustParsePrefix("198.18.223.0/24"), &group, &entry); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(entry.Path.Labels, []uint32{101}) || entry.Path.SRv6SID != firstSID {

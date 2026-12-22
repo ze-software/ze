@@ -3492,6 +3492,14 @@ resolves next hops and builds forwarding changes from those selected values.
 It publishes `system-rib/best-change` through its generation-bound daemon sink,
 minus the protocols `rib { fib-withhold }` names. The production runner has no
 BGP event fallback or consumer-local distance publisher.
+
+The Loc-RIB is one store per route table, and each store selects its own routes,
+so one prefix in two tables is two routes. The system RIB keys its state by
+table, family and prefix. It resolves a next hop in the route's own table, or in
+the table the next hop names, and withdraws a route from the table that held it.
+Every entry it publishes names its table, 254 for the main table.
+<!-- source: internal/core/rib/locrib/table_set.go -- TableSet -->
+<!-- source: internal/component/sysrib/route_tables.go -- nhResolvers, gatewayTable -->
 <!-- source: internal/component/sysrib/register.go -- runRouteViewPlugin -->
 <!-- source: internal/component/sysrib/route_view_worker.go -- consume, readSelected -->
 <!-- source: internal/component/sysrib/route_view_forwarding.go -- applySelectedBatch -->

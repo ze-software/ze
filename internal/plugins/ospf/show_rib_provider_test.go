@@ -312,6 +312,8 @@ func TestOSPFRibSharedLimitKeys(t *testing.T) {
 		{"protocol", ospfRibLimit(ribrows.KeyProtocol, "ospf"), all},
 		{"table default", ospfRibLimit(ribrows.KeyTable, "default"), all},
 		{"table blue", ospfRibLimit(ribrows.KeyTable, "blue"), nil},
+		{"table-id 254", ospfRibLimit(ribrows.KeyTableID, "254"), all},
+		{"table-id 1001", ospfRibLimit(ribrows.KeyTableID, "1001"), nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

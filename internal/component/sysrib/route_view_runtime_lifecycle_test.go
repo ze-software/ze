@@ -159,8 +159,8 @@ func TestRouteViewRuntimeLocalOverflowRepairsRemoval(t *testing.T) {
 	path := locrib.Path{Source: source, RouteType: routetype.Blackhole}
 	rib.Insert(family.IPv4Unicast, prefix, path)
 	state := newSysRIB()
-	state.resolver.Store(newNHResolver(rib))
-	capture := newRouteViewLocalCapture(rib)
+	state.resolvers.Store(newNHResolvers(rib, nil))
+	capture := newRouteViewLocalCapture(mainOnly(rib))
 	defer capture.unsubscribe()
 	control, err := capture.scan(ctx, state)
 	if err != nil {
@@ -174,7 +174,7 @@ func TestRouteViewRuntimeLocalOverflowRepairsRemoval(t *testing.T) {
 		t.Fatal("initial local control did not install")
 	}
 	for range rpc.RouteViewRecordsMax {
-		capture.offer(locrib.Change{Family: family.IPv4Unicast, Prefix: netip.MustParsePrefix("198.18.234.0/24")})
+		capture.offer(locrib.Change{TableID: mainTable, Family: family.IPv4Unicast, Prefix: netip.MustParsePrefix("198.18.234.0/24")})
 	}
 	rib.Remove(family.IPv4Unicast, prefix, source, path.Instance)
 	if !capture.overflow.Load() {
@@ -463,7 +463,7 @@ func TestRouteViewRuntimeQueuedOperationsHaveDeadline(t *testing.T) {
 					result <- client.applyConfiguration(caller, client.configuration.distances, client.configuration.permitted)
 					return
 				}
-				_, err := client.Candidates(caller, netip.Prefix{})
+				_, err := candidateRows(caller, client, netip.Prefix{})
 				result <- err
 			}()
 			var task routeViewTask

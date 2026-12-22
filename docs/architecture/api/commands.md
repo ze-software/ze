@@ -1921,9 +1921,9 @@ in-daemon rows and unstarted forked rows omit `pid`.
 
 A builtin whose argument names runtime state declares an `ArgCompleter` in its
 `RPCRegistration`; `system command complete args` answers it from the daemon,
-and `system command list` marks the command `completable`, so the `ze cli`
-tree asks the daemon at Tab while an SSH session's tree calls the completer in
-the daemon's own process (`docs/architecture/cli/command-completion.md`). A
+and `system command list` marks the command `completable`, so the
+attached console sends that query at Tab. The completer of an SSH session, which
+`ze cli` opens too, calls it in the daemon's own process (`docs/architecture/cli/command-completion.md`). A
 plugin command that declared itself completable is answered by its plugin.
 <!-- source: internal/component/plugin/server/arg_completion.go -- ArgCompleter, builtinArgCompletions, WireArgCompletion -->
 <!-- source: internal/component/plugin/server/system.go -- handleSystemCommandComplete, handleArgComplete, commandRows -->
@@ -2882,14 +2882,19 @@ holds them, and its two children:
 ```
 show rib [<word>] [| limit <key> <value>...] [| view]  # Every Loc-RIB candidate path, every protocol
     envelope: {"routes": [...], "routes-total", "prefixes-total", "routes-selected"},
-             the counters taken after every | limit and view. One flat row per path,
+             the counters taken after every | limit and view, and
+             "other-tables-total", how many route tables other than the listed one
+             hold a route. The rows are the main table's unless | limit table-id
+             names another. One flat row per path,
              and one per equal-cost next hop of a path, each carrying the fourteen
              core keys (prefix, family, protocol, selected, next-hop, interface,
              distance, metric, age, table, route-type, hidden, hidden-reason,
              ecmp-paths), null where the path holds no value; a protocol's own
              fields sit under attributes
     limit keys: protocol, family, longest-match, covering, next-hop, exact, longer,
-             prefix, table
+             prefix, table, table-id (the number of a route table: 254 is main; a
+             number no table has is refused with the numbers that exist). A row of
+             a table with no name writes table null and attributes.table-id
     views: best (the selected rows), hidden (the paths an import chain hid, with
              the chain in hidden-reason), ecmp (the selected rows of the prefixes
              that forward over equal-cost paths); totals and histogram replace the
@@ -2912,9 +2917,11 @@ show rib rpf family <family> address <address>  # Reverse-path lookup: longest-p
              null next-hop. A family whose routes are not IP prefixes, or an
              address of the other IP version, is refused
 show rib nexthop                                # The next hops the system RIB resolver tracks
-    answer: {"next-hops": [...]}, one row per next hop in address order: next-hop,
-             resolved, direct-next-hop and igp-metric, both null when it does not
-             resolve, and dependents, the prefixes that use it, in prefix order
+    answer: {"next-hops": [...]}, one row per next hop and table in address order:
+             next-hop, table-id (the table it is looked up in), resolved,
+             direct-next-hop and igp-metric, both null when it does not resolve,
+             and dependents, the routes that use it, each {"prefix", "table-id"},
+             in prefix order
 ```
 
 Neither child takes the `| limit` keys or views of `show rib`: the system RIB

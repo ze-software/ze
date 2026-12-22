@@ -882,10 +882,12 @@ func requireZeNextHopResolved(output string, nextHop, directNextHop netip.Addr, 
 			"--format json prints the next-hops envelope as that array")
 	}
 	var rows []struct {
-		NextHop       string   `json:"next-hop"`
-		Resolved      bool     `json:"resolved"`
-		DirectNextHop string   `json:"direct-next-hop"`
-		Dependents    []string `json:"dependents"`
+		NextHop       string `json:"next-hop"`
+		Resolved      bool   `json:"resolved"`
+		DirectNextHop string `json:"direct-next-hop"`
+		Dependents    []struct {
+			Prefix string `json:"prefix"`
+		} `json:"dependents"`
 	}
 	if err := json.Unmarshal([]byte(output), &rows); err != nil {
 		return fmt.Errorf("decode ze show rib nexthop JSON as an array of next-hop rows: %w", err)
@@ -909,7 +911,7 @@ func requireZeNextHopResolved(output string, nextHop, directNextHop netip.Addr, 
 			return fmt.Errorf("ze show rib nexthop resolves %s to %s, want %s", nextHop, gotDirect, directNextHop)
 		}
 		for _, dep := range row.Dependents {
-			gotDep, depErr := netip.ParsePrefix(dep)
+			gotDep, depErr := netip.ParsePrefix(dep.Prefix)
 			if depErr == nil && gotDep == wantDependent {
 				return nil
 			}

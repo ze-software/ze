@@ -28,7 +28,7 @@ func routeViewOwner() *process.Process {
 func routeViewOpenTest(t *testing.T, authority *routeViewAuthority, rib *locrib.RIB) (*process.Process, rpc.RouteViewOpenOutput) {
 	t.Helper()
 	owner := routeViewOwner()
-	opened, err := authority.open(context.Background(), owner, rib, rpc.RouteViewOpenInput{})
+	opened, err := authority.open(context.Background(), owner, mainOnly(rib), rpc.RouteViewOpenInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,8 +60,8 @@ func TestRouteViewSnapshotWithdrawOrdering(t *testing.T) {
 	rib.Insert(family.IPv4Unicast, removed, path)
 	rib.Insert(family.IPv4Unicast, updated, path)
 	var authority routeViewAuthority
-	authority.scan = func(ctx context.Context, rib *locrib.RIB, visit routeViewVisitor) error {
-		if err := routeViewScan(ctx, rib, visit); err != nil {
+	authority.scan = func(ctx context.Context, tables routeTables, visit routeViewVisitor) error {
+		if err := routeViewScan(ctx, tables, visit); err != nil {
 			return err
 		}
 		rib.Remove(family.IPv4Unicast, removed, path.Source, path.Instance)
@@ -152,7 +152,7 @@ func TestRouteViewRejectsForeignSession(t *testing.T) {
 	var authority routeViewAuthority
 	owner, opened := routeViewOpenTest(t, &authority, rib)
 	foreign := process.NewProcess(plugin.PluginConfig{Name: "unrelated", Internal: true})
-	if _, err := authority.open(context.Background(), foreign, rib, rpc.RouteViewOpenInput{}); err == nil {
+	if _, err := authority.open(context.Background(), foreign, mainOnly(rib), rpc.RouteViewOpenInput{}); err == nil {
 		t.Fatal("foreign registration opened selected view")
 	}
 	for _, test := range []struct {

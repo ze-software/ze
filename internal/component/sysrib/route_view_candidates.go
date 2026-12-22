@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -31,11 +32,15 @@ type routeViewCandidateSnapshot struct {
 	cursor   uint64
 	deadline time.Time
 	expired  bool
+	// otherTables is how many tables other than the scanned one held a route
+	// when the scan was pinned.
+	otherTables uint32
 }
 
-// The selector's zero value means all families and prefixes. Only its parser
-// constructs a constrained selector from raw request fields.
+// The selector names one table, and in it all families and prefixes unless it
+// constrains them. Only its parser constructs one from raw request fields.
 type routeViewCandidateSelector struct {
+	table  uint32
 	family family.Family
 	prefix netip.Prefix
 }
@@ -127,7 +132,7 @@ func (authority *routeViewAuthority) readCandidates(ctx context.Context, owner *
 // completion flag. Prefixes are indivisible; a fitting prefix is never refused
 // by a guessed path count or a wider cursor than the one this page returns.
 func (pin *routeViewCandidateSnapshot) page(session *routeViewSession, limit int) (rpc.RouteViewCandidatesOutput, int, error) {
-	output := rpc.RouteViewCandidatesOutput{Session: session.token, Epoch: session.epoch, Snapshot: pin.id}
+	output := rpc.RouteViewCandidatesOutput{Session: session.token, Epoch: session.epoch, Snapshot: pin.id, OtherTablesTotal: pin.otherTables}
 	header, err := json.Marshal(&output)
 	if err != nil {
 		return rpc.RouteViewCandidatesOutput{}, 0, opererr.Wrap(err, "Candidate reply header could not be encoded", "No pinned rows were consumed", "Resend route-view-candidates with snapshot omitted and cursor 0")
@@ -164,7 +169,9 @@ func (pin *routeViewCandidateSnapshot) page(session *routeViewSession, limit int
 
 func routeViewCandidateSelectorOf(input rpc.RouteViewCandidatesInput) (routeViewCandidateSelector, error) {
 	const fix = "Resend route-view-candidates with a registered afi/safi pair and a masked prefix of that address family"
-	selector := routeViewCandidateSelector{prefix: input.Prefix}
+	// The table is not refused: an operator's own table has a number no route
+	// here can name, and a scan of it holds no prefix.
+	selector := routeViewCandidateSelector{table: gatewayTable(networkinstance.DefaultTableID, input.TableID), prefix: input.Prefix}
 	if input.AFI == 0 {
 		if input.SAFI != 0 {
 			return selector, routeViewRefusal("Candidate family has safi without afi", "Both family fields must identify the same registered family", fix)
@@ -223,43 +230,67 @@ func compareCandidateEntries(a, b candidateEntry) int {
 	return a.Prefix.Compare(b.Prefix)
 }
 
+// captureCandidates copies every candidate the selector keeps. A table no route
+// needed has no store, and holds none.
+func (session *routeViewSession) captureCandidates(ctx context.Context, selector routeViewCandidateSelector) ([]candidateEntry, error) {
+	store, held := session.tables.Lookup(selector.table)
+	// refuse-by-default: guards readCandidates -- a table with no store holds no route, so its scan is complete and empty
+	if !held {
+		return nil, nil
+	}
+	var captured []candidateEntry
+	for _, fam := range store.Families() {
+		if selector.family.AFI != 0 {
+			if fam != selector.family {
+				continue
+			}
+		}
+		if err := session.checkRequest(ctx); err != nil {
+			return nil, err
+		}
+		if selector.prefix.IsValid() {
+			store.Inspect(fam, selector.prefix, func(group locrib.PathGroup) {
+				captured = append(captured, candidateEntryOf(selector.table, fam, selector.prefix, &group))
+			})
+			continue
+		}
+		var scanErr error
+		store.Iterate(fam, func(prefix netip.Prefix, group locrib.PathGroup) bool {
+			if err := session.checkRequest(ctx); err != nil {
+				scanErr = err
+				return false
+			}
+			captured = append(captured, candidateEntryOf(selector.table, fam, prefix, &group))
+			return true
+		})
+		if scanErr != nil {
+			return nil, scanErr
+		}
+	}
+	return captured, nil
+}
+
 // scanCandidates captures only owned renderer values under the RIB's locks.
 // Sorting and JSON encoding happen after every shard callback has returned.
 func (session *routeViewSession) scanCandidates(ctx context.Context, selector routeViewCandidateSelector) (*routeViewCandidateSnapshot, error) {
 	deadline := time.Now().Add(routeViewSnapshotLifetime)
 	work, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
-	var captured []candidateEntry
-	for _, fam := range session.authoritativeRIB().Families() {
-		if selector.family.AFI != 0 {
-			if fam != selector.family {
-				continue
-			}
-		}
-		if err := session.checkRequest(work); err != nil {
-			return nil, routeViewStopped(err, session.owner)
-		}
-		if selector.prefix.IsValid() {
-			session.authoritativeRIB().Inspect(fam, selector.prefix, func(group locrib.PathGroup) {
-				captured = append(captured, candidateEntryOf(fam, selector.prefix, &group))
-			})
+	captured, err := session.captureCandidates(work, selector)
+	if err != nil {
+		return nil, routeViewStopped(err, session.owner)
+	}
+	var otherTables uint32
+	for _, store := range session.tables.Tables() {
+		if store.TableID() == selector.table {
 			continue
 		}
-		var scanErr error
-		session.authoritativeRIB().Iterate(fam, func(prefix netip.Prefix, group locrib.PathGroup) bool {
-			if err := session.checkRequest(work); err != nil {
-				scanErr = err
-				return false
-			}
-			captured = append(captured, candidateEntryOf(fam, prefix, &group))
-			return true
-		})
-		if scanErr != nil {
-			return nil, routeViewStopped(scanErr, session.owner)
+		if tableHoldsRoute(store) {
+			otherTables++
 		}
 	}
 	slices.SortFunc(captured, compareCandidateEntries)
-	pin := &routeViewCandidateSnapshot{id: rand.Text(), selector: selector, deadline: deadline, entries: make([]json.RawMessage, len(captured))}
+	pin := &routeViewCandidateSnapshot{id: rand.Text(), selector: selector, deadline: deadline, entries: make([]json.RawMessage, len(captured)), otherTables: otherTables}
 	for i := range captured {
 		if err := session.checkRequest(work); err != nil {
 			return nil, routeViewStopped(err, session.owner)

@@ -194,26 +194,26 @@ func TestZeFIBDepthParsers(t *testing.T) {
 	t.Run("show rib nexthop", func(t *testing.T) {
 		// The CLI's --format json prints the next-hops envelope as its row array.
 		rows := func(row string) string { return `[` + row + `]` }
-		good := rows(`{"next-hop":"10.250.0.1","resolved":true,"direct-next-hop":"172.30.0.15","dependents":["10.200.0.0/24"]}`)
+		good := rows(`{"next-hop":"10.250.0.1","resolved":true,"direct-next-hop":"172.30.0.15","dependents":[{"prefix":"10.200.0.0/24","table-id":254}]}`)
 		if err := requireZeNextHopResolved(good, nhRec, hop15, recursiveSubjectPrefix); err != nil {
 			t.Fatalf("valid show rib nexthop rejected: %v", err)
 		}
-		envelope := `{"next-hops":[{"next-hop":"10.250.0.1","resolved":true,"direct-next-hop":"172.30.0.15","dependents":["10.200.0.0/24"]}]}`
+		envelope := `{"next-hops":[{"next-hop":"10.250.0.1","resolved":true,"direct-next-hop":"172.30.0.15","dependents":[{"prefix":"10.200.0.0/24","table-id":254}]}]}`
 		if err := requireZeNextHopResolved(envelope, nhRec, hop15, recursiveSubjectPrefix); err == nil {
 			t.Fatal("the next-hops envelope object accepted where --format json prints the row array")
 		}
 		if err := requireZeNextHopResolved(`null`, nhRec, hop15, recursiveSubjectPrefix); err == nil {
 			t.Fatal("a JSON null accepted as the next-hop rows")
 		}
-		unresolved := rows(`{"next-hop":"10.250.0.1","resolved":false,"direct-next-hop":"172.30.0.15","dependents":["10.200.0.0/24"]}`)
+		unresolved := rows(`{"next-hop":"10.250.0.1","resolved":false,"direct-next-hop":"172.30.0.15","dependents":[{"prefix":"10.200.0.0/24","table-id":254}]}`)
 		if err := requireZeNextHopResolved(unresolved, nhRec, hop15, recursiveSubjectPrefix); err == nil {
 			t.Fatal("unresolved nexthop accepted")
 		}
-		wrongDirect := rows(`{"next-hop":"10.250.0.1","resolved":true,"direct-next-hop":"172.30.0.5","dependents":["10.200.0.0/24"]}`)
+		wrongDirect := rows(`{"next-hop":"10.250.0.1","resolved":true,"direct-next-hop":"172.30.0.5","dependents":[{"prefix":"10.200.0.0/24","table-id":254}]}`)
 		if err := requireZeNextHopResolved(wrongDirect, nhRec, hop15, recursiveSubjectPrefix); err == nil {
 			t.Fatal("wrong direct-next-hop accepted")
 		}
-		missingDep := rows(`{"next-hop":"10.250.0.1","resolved":true,"direct-next-hop":"172.30.0.15","dependents":["10.200.2.0/24"]}`)
+		missingDep := rows(`{"next-hop":"10.250.0.1","resolved":true,"direct-next-hop":"172.30.0.15","dependents":[{"prefix":"10.200.2.0/24","table-id":254}]}`)
 		if err := requireZeNextHopResolved(missingDep, nhRec, hop15, recursiveSubjectPrefix); err == nil {
 			t.Fatal("missing dependent prefix accepted")
 		}

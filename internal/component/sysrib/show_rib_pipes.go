@@ -48,6 +48,7 @@ func showRIBKeyValues() []rpc.KeyValueDecl {
 		{Key: ribrows.KeyLonger, Kind: valueKindNetworkPrefix},
 		{Key: ribrows.KeyPrefix, Kind: valueKindRoutePrefixText},
 		{Key: ribrows.KeyTable, Kind: valueKindRoutingTable},
+		{Key: ribrows.KeyTableID, Kind: valueKindRoutingTableID},
 	}
 }
 
@@ -82,7 +83,7 @@ func showRIBPipeDecls() []sdk.PipeDecl {
 		{
 			Command:     cmdShowRIB,
 			Name:        ribrows.OperationLimit,
-			Description: "Narrow the routes by protocol, family, longest match, covering address, next hop, exact prefix, longer prefixes, prefix text, or routing table",
+			Description: "Narrow the routes by protocol, family, longest match, covering address, next hop, exact prefix, longer prefixes, prefix text, routing table, or routing table number",
 			Argument:    "text",
 			Keys:        names,
 			KeyValues:   keys,

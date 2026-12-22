@@ -51,7 +51,10 @@ requirement.
 `selectedProjection` stores the authority's selected paths in the generic prefix
 store. It validates and owns a whole page before applying it. Snapshot pages,
 including reconciliation tombstones, stay private until the completion marker;
-then the completed table becomes readable. Deltas apply as a whole before the
+then the completed view becomes readable. It holds the routes of every route
+table, each under its table's number, and answers a longest match in the table
+asked. An entry that names no table is the main table's, and one that names a
+table no route can hold is refused. Deltas apply as a whole before the
 caller resolves dependent routes. A reset makes the reader unavailable, which
 is distinct from a completed empty table. The projection does not admit paths,
 rank distances, evaluate policy or retain hidden candidates.
@@ -87,7 +90,23 @@ different registered owner; omission means the primary's protocol owns that
 member. Both readers resolve ownership before applying FIB permissions.
 Identical targets from different sources remain distinct until that permission
 filter runs, so withholding one source cannot hide another source's permitted
-path. The FIB then deduplicates and bounds the rendered target group as before.
+path. The system RIB then shapes the group it publishes, in this order: it
+resolves each gateway, adds the LDP labels, drops the members that repeat the
+primary, merges the members that share a gateway and device, and bounds the group.
+
+A member repeats the primary when its gateway, device and final label stack are
+the primary's. When the entry has a Service SID the labels are not compared,
+because the SID replaces them for every member. It is dropped when the two were looked up in different tables, and
+from every IPv6 route. A repeat in an IPv4 route whose lookups share a table is
+kept. Linux 6.12 decides this: it refuses a whole IPv6 route that repeats a next
+hop (`ip6_route_info_append` in `net/ipv6/route.c`), and takes a repeated IPv4
+next hop and gives it both shares (`fib_get_nhs` in `net/ipv4/fib_semantics.c`).
+So two IPv4 gateways behind one next hop load that next hop twice, while a path
+leaked from another table adds no share.
+
+`show rib` lists the group as selection holds it, so there one gateway looked up
+in two tables is two next hops.
+
 Withholding a member also releases its gateway and Service SID dependencies;
 permitting it again restores them from the retained selected value. Untracking
 always releases prior dependencies, including when their owner is now withheld.
@@ -95,7 +114,8 @@ always releases prior dependencies, including when their owner is now withheld.
 observers. The selected forwarding view carries the complete group.
 <!-- source: internal/core/rib/locrib/forwarding_members.go -- ForwardingMembers, equalCostPath, equalCostMember -->
 <!-- source: pkg/plugin/rpc/route_view.go -- RouteViewNextHop -->
-<!-- source: internal/component/sysrib/ecmp.go -- siblingProtocol, ecmpGroup, finishECMP -->
+<!-- source: internal/component/sysrib/ecmp.go -- siblingProtocol, ecmpGroup, sortECMP, finishECMP, programmedTarget, selectedTarget, withoutPrimary -->
+<!-- test: internal/component/sysrib/route_tables_test.go -- TestSysRIBPublishesOneNextHopForTwoTables, TestSysRIBRepeatOfThePrimaryNextHop, TestSysRIBComparesTheLabelsLDPAdds, TestSysRIBFullGroupLosesNoNextHopToARepeat, TestShowRIBJoinsMemberByNextHopTable -->
 
 The FIB event carries labels on each equal-cost member and one Service SID for
 the entry. A promoted member supplies that entry-level SID. The selected-view
@@ -107,6 +127,8 @@ Member Service SIDs participate in next-hop dependency tracking. A resolved
 equal-cost group excludes a member whose own SID does not resolve. Losing or
 restoring its covering route re-evaluates the prefix without a producer update.
 The winner's existing SID reachability check still applies before promotion.
+A Service SID, the route's own or a member's, is always looked up in the main
+table, whatever table holds the route and whatever table its next hop names.
 <!-- source: internal/component/sysrib/fibimport.go -- trackNextHops, untrackNextHops -->
 <!-- source: internal/component/sysrib/sysrib.go -- resolveECMPMember, fibEntry -->
 
@@ -141,8 +163,28 @@ tables at once. `RIB.OnChange` still subscribes to one table.
 Zero means the route's own table, and an insert stores the route's own number as
 zero, so one target has one spelling. Each equal-cost member carries the value
 of its own path, and one gateway in two tables is two targets. The field follows
-the `Labels` contract: out of `key()`, in `Equal`. No producer sets it and no
-reader resolves by it yet.
+the `Labels` contract: out of `key()`, in `Equal`. No producer sets it yet.
+
+**The system RIB resolves, orders and publishes per table.** It keys every
+selected route, installed entry and ledger row by table, family and prefix. It
+holds one next-hop resolver per table (`nhResolvers`), created when a route
+first needs it, so a router with only the main table has one. A next hop is
+looked up in the table its path names, or in the route's own table when it
+names none, and a recursive chain stays in the table it started in. A changed
+cover re-evaluates the routes, of any table, whose next hop was looked up in the
+cover's table, and no other.
+
+A publication puts a cover ahead of the routes that resolve through it, and only
+an entry of the table a route resolves in counts as its cover. Every published
+entry, a withdrawal included, names its table in `table-id`, `254` for the main
+table, and names `next-hop-table-id` when the next hop was looked up in another
+table. A route that leaves a table is a removal there, so the system RIB
+withdraws it from that table by number. It never relies on a FIB writer to find
+the old copy from a later add in another table.
+<!-- source: internal/component/sysrib/route_tables.go -- nhResolvers, gatewayTable, nhDependent -->
+<!-- source: internal/component/sysrib/forwarding_order.go -- orderForwarding -->
+<!-- source: internal/component/sysrib/sysrib.go -- withdrawal, cascadeChanges -->
+<!-- test: internal/component/sysrib/route_tables_test.go -- TestSysRIBResolvesInRouteTable, TestSysRIBWithdrawsFromTheTableARouteLeaves -->
 
 The shard metrics `ze_locrib_shard_inserts_total`,
 `ze_locrib_shard_removes_total`, `ze_locrib_shard_lookups_total` and
@@ -190,9 +232,8 @@ neither declared nor in the bootstrap table ranks at `UndeclaredDistance` (255),
 never at zero. When sysrib publishes a changed declaration it calls
 `(*RIB).Reselect`, which re-resolves every stored path, re-runs selection, and
 dispatches a `ChangeUpdate` for each prefix whose best or equal-cost set moved,
-so a reload re-ranks the routes already installed and the FIB follows. That call
-reaches the main table's store; `TableSet.Reselect` does the same over every
-table.
+so a reload re-ranks the routes already installed and the FIB follows. The
+system RIB calls `TableSet.Reselect`, which does it over every table.
 <!-- source: internal/core/rib/locrib/distance.go -- resolvedDistance, DistanceProtocol, Reselect -->
 <!-- source: internal/component/sysrib/route_view_distances.go -- applyDistances -->
 <!-- source: internal/core/rib/locrib/policy.go -- admit -->
@@ -361,13 +402,15 @@ losslessly, and drained on the consumer worker in both `local-authority` and
 `reopenOnce` (which clears retained bindings first), the worker emits a
 broadcast `(mpls-fib, binding-replay-request)` so late or restarted consumers
 recover active remote bindings identically in internal and forked runs. In
-`fibChange`, each ordinary unicast primary path and resolved ECMP member is
+`fibChange`, each ordinary unicast primary path of a main-table route and resolved ECMP member is
 evaluated independently: `sysrib` attaches a peer's non-Implicit-NULL label
 (RFC 3032 Section 2.1) only when that path's protocol declared
 `redistevents.RegisterLDPDecoratable`, the path has no existing `Labels` or
 `SRv6SID`, and the advertising peer's next hops contain the path's resolved
 `NextHop` (RFC 5036 Section 3.5.7; multiple matching peers tie-break by lowest
-`PeerID`).
+`PeerID`). A route of another table gets no LDP label, and neither does a path
+whose next hop is looked up in another table, because the LDP session and its
+peers' addresses belong to the main table.
 <!-- source: internal/component/sysrib/ldp_binding.go -- decorateLDPPath, ldpLabelForNextHop, applyLabelBindings, handleMPLSFIBEvent, emitBindingReplayRequest -->
 <!-- source: internal/component/sysrib/fibimport.go -- fibChange -->
 <!-- source: internal/component/sysrib/register.go -- sysRIBSends, sysRIBReceives -->
@@ -587,8 +630,14 @@ Every row carries the fourteen core keys:
 - `hidden`, `hidden-reason`, `ecmp-paths`
 
 A key the path holds no value for is JSON `null`. `age` is always `null`,
-because the Loc-RIB keeps no per-path age. `table` is always `default`, because
-the system RIB reads the main table's Loc-RIB only. `route-type` is the OSPF path type,
+because the Loc-RIB keeps no per-path age. The answer lists one route table: the
+main table, whose rows write `table` `default`, unless `| limit table-id` names
+another by number. A network instance's table has a number and no name, so its
+rows write `table` null and the number in `attributes.table-id`. A row of a
+protocol provider that sits in no table, such as a BMP station's, writes `table`
+null and no `table-id`. The envelope's `other-tables-total` counts the other
+tables that hold a route. The daemon counts them with the scan, and no key but
+`table-id` changes the count. `route-type` is the OSPF path type,
 the field a `rib import` filter matches. `| limit` keys narrow the rows before
 any view runs. `| best`, `| hidden` and `| ecmp` keep the selected, hidden and
 equal-cost selected rows. `| totals` and `| histogram` replace the answer with
@@ -718,10 +767,13 @@ lookup keys null, and a path with no gateway writes a null `next-hop`. A
 family whose routes are not IP prefixes, and an address of the other IP
 version than the family's, are refused with the line that looks the address
 up in its own unicast family. `show rib nexthop` answers under `next-hops` one
-row per next hop the resolver tracks: whether it resolves, the directly
-connected next hop and the IGP metric of the way there, and the prefixes that
-depend on it, the rows in address order and the dependents in prefix order,
-so both placements answer alike. Every row writes all five keys: a resolved
+row per next hop tracked in any table: the `table-id` it is looked up in,
+whether it resolves, the directly connected next hop and the IGP metric of the
+way there, and the routes that depend on it, each a `prefix` and the `table-id`
+that holds it. One address in two tables is two rows. Rows are in address order
+and dependents in prefix order, a tie going to the lower table number, so both
+placements answer alike. `show rib rpf` reads the main table. Every row writes
+all six keys: a resolved
 next hop writes its `direct-next-hop` and its `igp-metric`, a metric of zero
 included, and an unresolved one writes both as JSON `null`. Neither child takes the `| limit` keys or
 views of `show rib`, which registers a child boundary.
@@ -852,7 +904,8 @@ original acknowledgment without another emission, even after a newer completed
 read. New operations require the most recently consumed cursor.
 <!-- source: internal/component/sysrib/route_view_output.go -- publish -->
 
-The ledger records each possibly delivered prefix before emission.
+The ledger records each possibly delivered route, by table and prefix, before
+emission, so cleanup withdraws each one from the table that holds it.
 Failed emission fences the view and
 withdraws its outstanding output. Failed withdrawal remains in the ledger and
 blocks replacement until retry succeeds.

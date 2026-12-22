@@ -31,6 +31,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -1543,6 +1544,8 @@ type pipelineStage struct {
 	prefix       netip.Prefix
 	nextHop      netip.Addr
 	policyMatch  *ribinspect.ListFilter
+	// tableID is the number of `| limit table-id`.
+	tableID uint32
 	// row writes the row the stage's reader answers for a route, which is
 	// what a match stage searches (matchFilter). Each parser sets it on the
 	// filter stages it builds: parsePipelineOperations and
@@ -1574,6 +1577,8 @@ func (s pipelineStage) apply(upstream pipelineIterator) pipelineIterator {
 		return &routePredicateFilter{upstream: upstream, matches: routeNextHopMatch(s.nextHop)}
 	case rowKeyTable:
 		return &routePredicateFilter{upstream: upstream, matches: routeTableMatch(s.arg)}
+	case rowKeyTableID:
+		return &routePredicateFilter{upstream: upstream, matches: routeTableIDMatch(s.tableID)}
 	case pipeOpBest:
 		return &routePredicateFilter{upstream: upstream, matches: isSelectedRoute}
 	case pipeOpHidden:
@@ -1659,6 +1664,17 @@ func routeTableMatch(table string) func(RouteItem) bool {
 			return false
 		}
 		return rowTableDefault == table
+	}
+}
+
+// routeTableIDMatch keeps routes whose table has the number table. BGP's own
+// rows sit in the main table; injected protocol rows sit in none of Ze's.
+func routeTableIDMatch(table uint32) func(RouteItem) bool {
+	return func(item RouteItem) bool {
+		if item.injected != "" {
+			return false
+		}
+		return table == networkinstance.DefaultTableID
 	}
 }
 
@@ -1859,7 +1875,7 @@ func parsePipelineOperations(operations []sdk.PipeOperation) (string, string, re
 			case limitKeyProtocol:
 				// Protocol selection is dispatched by showPipeline before
 				// parsePipelineOperations; accept here for direct callers.
-			case rowKeyFamily, rowKeyPrefix, filterLonger, rowKeyNextHop, rowKeyTable,
+			case rowKeyFamily, rowKeyPrefix, filterLonger, rowKeyNextHop, rowKeyTable, rowKeyTableID,
 				filterPath, filterRegexp, filterCommunity, filterOrigin, filterRPKI, filterStale:
 				stage, stageErr := buildValueFilterStage(key, value)
 				if stageErr != "" {
@@ -2020,6 +2036,12 @@ func buildValueFilterStage(keyword, value string) (pipelineStage, string) {
 		stage.nextHop = addr
 	case rowKeyTable:
 		// Table names are compared as strings against the row's core `table`.
+	case rowKeyTableID:
+		id, err := strconv.ParseUint(value, 10, 32)
+		if err != nil {
+			return pipelineStage{}, limitValueFault(keyword, value)
+		}
+		stage.tableID = uint32(id)
 	}
 	return stage, ""
 }

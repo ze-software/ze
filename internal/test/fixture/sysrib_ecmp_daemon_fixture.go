@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -121,7 +122,7 @@ func sysribECMPDriver(ctx context.Context, args []string) error {
 		if err := sysribRemove(ctx, p, sidCover); err != nil {
 			return err
 		}
-		if err := capture.await(ctx, sysribECMPSID, 0, sysribevents.BestChangeEntry{Action: routeaction.Withdraw, Prefix: netip.MustParsePrefix(sysribECMPSID)}); err != nil {
+		if err := capture.await(ctx, sysribECMPSID, 0, sysribevents.BestChangeEntry{Action: routeaction.Withdraw, TableID: networkinstance.DefaultTableID, Prefix: netip.MustParsePrefix(sysribECMPSID)}); err != nil {
 			return err
 		}
 		if err := importKernel(ctx, sysribECMPSID, 0); err != nil {
@@ -217,7 +218,7 @@ func sysribECMPPath(prefix string, first bool) rpc.RouteInstallEntry {
 }
 
 func sysribECMPWant(prefix string, promoted bool) sysribevents.BestChangeEntry {
-	entry := sysribevents.BestChangeEntry{Prefix: netip.MustParsePrefix(prefix), Protocol: protocolStatic, NextHop: netip.MustParseAddr("198.18.247.1"), Interface: sysribECMPLinkA, OnLink: true, Weight: 2, Distance: 10, Metric: 7, RouteType: 1}
+	entry := sysribevents.BestChangeEntry{TableID: networkinstance.DefaultTableID, Prefix: netip.MustParsePrefix(prefix), Protocol: protocolStatic, NextHop: netip.MustParseAddr("198.18.247.1"), Interface: sysribECMPLinkA, OnLink: true, Weight: 2, Distance: 10, Metric: 7, RouteType: 1}
 	member := sysribevents.ECMPPath{NextHop: netip.MustParseAddr("198.18.248.1"), Interface: sysribECMPLinkB, OnLink: true, Weight: 5}
 	if prefix == sysribECMPLabels {
 		entry.Labels = []uint32{16001}
@@ -248,7 +249,7 @@ func sysribECMPState(ctx context.Context, capture *sysribFIBCapture, promoted bo
 			return err
 		}
 	}
-	device := sysribevents.BestChangeEntry{Prefix: netip.MustParsePrefix(sysribECMPDevice), Protocol: protocolStatic, Interface: sysribECMPLinkA, Weight: 3, Distance: 10, Metric: 7, RouteType: 1, ECMPPaths: []sysribevents.ECMPPath{{Interface: sysribECMPLinkB, Weight: 7}}}
+	device := sysribevents.BestChangeEntry{TableID: networkinstance.DefaultTableID, Prefix: netip.MustParsePrefix(sysribECMPDevice), Protocol: protocolStatic, Interface: sysribECMPLinkA, Weight: 3, Distance: 10, Metric: 7, RouteType: 1, ECMPPaths: []sysribevents.ECMPPath{{Interface: sysribECMPLinkB, Weight: 7}}}
 	if replayAt != 0 {
 		device.Action = routeaction.Add
 	}

@@ -19,9 +19,10 @@ import (
 // programs a kernel MPLS push entry rather than a plain IP route.
 func TestChangeToBatchCarriesLabels(t *testing.T) {
 	c := locrib.Change{
-		Family: family.IPv4Unicast,
-		Prefix: netip.MustParsePrefix("10.1.0.0/24"),
-		Kind:   locrib.ChangeAdd,
+		TableID: mainTable,
+		Family:  family.IPv4Unicast,
+		Prefix:  netip.MustParsePrefix("10.1.0.0/24"),
+		Kind:    locrib.ChangeAdd,
 		Best: locrib.Path{
 			Source:  redistevents.RegisterProtocol("static"),
 			NextHop: netip.MustParseAddr("10.0.0.2"),
@@ -31,7 +32,7 @@ func TestChangeToBatchCarriesLabels(t *testing.T) {
 
 	fixture := newCandidateForwardingFixture(t, fixtureRouteOverride)
 	fixture.rib.Insert(c.Family, c.Prefix, c.Best)
-	batches := fixture.forwardSelected(map[prefixKey]struct{}{{family: c.Family, prefix: c.Prefix}: {}})
+	batches := fixture.forwardSelected(map[prefixKey]struct{}{{table: mainTable, family: c.Family, prefix: c.Prefix}: {}})
 	changes := batches[c.Family]
 	require.Len(t, changes, 1)
 	assert.Equal(t, []uint32{1000, 2000}, changes[0].Labels,

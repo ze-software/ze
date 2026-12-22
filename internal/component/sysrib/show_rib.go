@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"slices"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/internal/core/routingtable"
@@ -30,8 +31,12 @@ type showRIBRowAttributes struct {
 	// list, whose instance the selected state does not keep.
 	Instance *uint32 `json:"instance,omitempty"`
 	Tag      *uint32 `json:"tag,omitempty"`
-	Level    uint8   `json:"level,omitempty"`
-	HiddenBy string  `json:"hidden-by,omitempty"`
+	// TableID is the number of the row's table, omitted for the main table. No
+	// other table of the Loc-RIB has a name, so the row's table key is null and
+	// this tells the row from one that is in no table.
+	TableID  uint32 `json:"table-id,omitempty"`
+	Level    uint8  `json:"level,omitempty"`
+	HiddenBy string `json:"hidden-by,omitempty"`
 	// ForwardingAction and Priority are the selected state's: the forwarding
 	// action of a route that does not forward (blackhole, unreachable,
 	// prohibit) and the effective administrative distance it was installed at.
@@ -42,7 +47,12 @@ type showRIBRowAttributes struct {
 	Labels           []uint32 `json:"labels,omitempty"`
 }
 
-// ShowRIB answers show rib: every Loc-RIB candidate path of the daemon scan,
+// keyOtherTablesTotal is the counter of show rib's envelope that says how many
+// route tables other than the listed one hold a route.
+const keyOtherTablesTotal = "other-tables-total"
+
+// ShowRIB answers show rib: every Loc-RIB candidate path of one route table,
+// main unless the line names another by number, as the daemon scans it,
 // in both placements the route-view worker's, joined with this consumer's
 // selected forwarding state, narrowed by the line's own pipe operations.
 func (client *routeViewClient) ShowRIB(ctx context.Context, pipes []sdk.PipeOperation) (any, error) {
@@ -50,18 +60,18 @@ func (client *routeViewClient) ShowRIB(ctx context.Context, pipes []sdk.PipeOper
 	if err != nil {
 		return nil, err
 	}
-	raw, err := client.Candidates(ctx, query.Exact())
+	scan, err := client.Candidates(ctx, candidateQuery{table: query.TableID(), exact: query.Exact()})
 	if err != nil {
 		return nil, err
 	}
-	entries := make([]candidateEntry, len(raw))
-	for i := range raw {
-		if err := json.Unmarshal(raw[i], &entries[i]); err != nil {
+	entries := make([]candidateEntry, len(scan.rows))
+	for i := range scan.rows {
+		if err := json.Unmarshal(scan.rows[i], &entries[i]); err != nil {
 			return nil, opererr.Wrap(err, "The Loc-RIB scan returned a prefix the system RIB cannot read",
 				"The daemon and the system RIB plugin disagree on the candidate record", "ze show rib")
 		}
 	}
-	return client.rib.showRIBAnswer(entries, &query), nil
+	return client.rib.showRIBAnswer(entries, &query, scan.otherTables), nil
 }
 
 // parseShowRIBQuery reads the operations the dispatcher handed show rib, only
@@ -80,7 +90,8 @@ func parseShowRIBQuery(pipes []sdk.PipeOperation) (ribrows.Query, error) {
 // order (family, then prefix). Each prefix's rows are built under one read of
 // the selected state, so a prefix's rows agree with each other; the lock is
 // released between prefixes so a long scan does not stall route changes.
-func (s *sysRIB) showRIBAnswer(entries []candidateEntry, query *ribrows.Query) any {
+// otherTables is the daemon's count of the other tables that hold a route.
+func (s *sysRIB) showRIBAnswer(entries []candidateEntry, query *ribrows.Query, otherTables uint32) any {
 	rows := make([]showRIBRow, 0, len(entries))
 	var builder showRIBRowBuilder
 	for i := range entries {
@@ -93,7 +104,7 @@ func (s *sysRIB) showRIBAnswer(entries []candidateEntry, query *ribrows.Query) a
 			}
 		}
 	}
-	return ribrows.Answer(rows, query)
+	return ribrows.AnswerStating(rows, query, keyOtherTablesTotal, int(otherTables))
 }
 
 // showRIBGroup is the selected forwarding group a prefix's rows join: the
@@ -113,8 +124,8 @@ func (g *showRIBGroup) size() ribrows.MemberCount {
 	return ribrows.MemberCount(len(g.members) + 1)
 }
 
-// match answers the first member not yet shown that names the target and
-// belongs to source, or -1.
+// match answers the first member not yet shown that names the target, in the
+// table the target is looked up in, and belongs to source, or -1.
 func (g *showRIBGroup) match(source string, target *candidateNextHop, matched []bool) int {
 	for j := range g.members {
 		if matched[j] {
@@ -128,6 +139,9 @@ func (g *showRIBGroup) match(source string, target *candidateNextHop, matched []
 			continue
 		}
 		if member.Interface != target.Interface {
+			continue
+		}
+		if member.NextHopTableID != target.NextHopTableID {
 			continue
 		}
 		return j
@@ -197,7 +211,7 @@ func (s *sysRIB) selectedGroupOf(entry *candidateEntry, best *candidatePath) sho
 	if best == nil {
 		return showRIBGroup{}
 	}
-	key := prefixKey{family: entry.Family, prefix: entry.Prefix}
+	key := prefixKey{table: entry.TableID, family: entry.Family, prefix: entry.Prefix}
 	winner := s.best[key]
 	// refuse-by-default: guards prefixRows -- a prefix the selected state has not consumed yet joins no group.
 	if winner == nil {
@@ -262,7 +276,7 @@ func (b *showRIBRowBuilder) appendCandidateRows(entry *candidateEntry, path *can
 // equal-cost next hops that is not that one. A path that names only an
 // equal-cost set has no next hop of its own to list.
 func candidateTargets(targets []candidateNextHop, path *candidatePath) []candidateNextHop {
-	primary := candidateNextHop{NextHop: path.NextHop, Interface: path.Interface}
+	primary := candidateNextHop{NextHop: path.NextHop, Interface: path.Interface, NextHopTableID: path.NextHopTableID}
 	if namesATarget(primary.NextHop, primary.Interface) {
 		targets = append(targets, primary)
 	} else if len(path.ECMP) == 0 {
@@ -296,8 +310,8 @@ func (b *showRIBRowBuilder) unmatchedMemberRow(entry *candidateEntry, best *cand
 		row = showRIBRow{
 			Prefix: entry.Prefix, Family: entry.Family, Protocol: member.protocol, Selected: true,
 			Distance: ribrows.DistanceOf(best.Distance), Metric: uint64(best.Metric),
-			Table: ribrows.Text(routingtable.MainTableName),
 		}
+		placeRow(&row, entry.TableID)
 	}
 	row.NextHop = ribrows.Address(member.NextHop)
 	row.Interface = ribrows.Text(member.Interface)
@@ -313,8 +327,18 @@ func memberAttributes(row *showRIBRow, member *forwardingPath) {
 	row.Attributes.Labels = slices.Clone(member.Labels)
 }
 
+// placeRow writes the table a row sits in. The main table has a name, and any
+// other table of the Loc-RIB has a number alone.
+func placeRow(row *showRIBRow, table uint32) {
+	row.TableID = table
+	if table == networkinstance.DefaultTableID {
+		row.Table = ribrows.Text(routingtable.MainTableName)
+		return
+	}
+	row.Attributes.TableID = table
+}
+
 // candidateRow is the row of one path over its own next hop, before any join.
-// Every Loc-RIB row sits in the main table (E-3).
 func candidateRow(entry *candidateEntry, path *candidatePath) showRIBRow {
 	row := showRIBRow{
 		Prefix:    entry.Prefix,
@@ -326,7 +350,6 @@ func candidateRow(entry *candidateEntry, path *candidatePath) showRIBRow {
 		// (locrib.Path.AdminDistance), an import chain's override included.
 		Distance:  ribrows.DistanceOf(path.Distance),
 		Metric:    uint64(path.Metric),
-		Table:     ribrows.Text(routingtable.MainTableName),
 		RouteType: ribrows.Text(path.RouteType),
 		Hidden:    path.Hidden,
 		Attributes: showRIBRowAttributes{
@@ -336,6 +359,7 @@ func candidateRow(entry *candidateEntry, path *candidatePath) showRIBRow {
 			HiddenBy: path.HiddenBy,
 		},
 	}
+	placeRow(&row, entry.TableID)
 	if path.Hidden {
 		row.HiddenReason = hiddenReasonOf(path)
 	}

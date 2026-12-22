@@ -147,9 +147,14 @@ type RouteViewReadOutput struct {
 	RejectedPublication uint64 `json:"rejected-publication,omitempty"`
 }
 
-// RouteViewEntry updates or removes one prefix in the selected projection.
-// Withdraw carries no Path. An entry never asks its reader to run selection.
+// RouteViewEntry updates or removes one route in the selected projection.
+// TableID is the route table that holds it, 254 for the main table: one prefix
+// in two tables is two routes. The daemon names it on every entry, and an entry
+// that names none is the main table's. Withdraw carries no Path. An entry never
+// asks its reader to run selection.
 type RouteViewEntry struct {
+	TableID uint32 `json:"table-id,omitempty"`
+
 	AFI    uint16          `json:"afi"`
 	SAFI   uint8           `json:"safi"`
 	Prefix netip.Prefix    `json:"prefix"`
@@ -169,6 +174,9 @@ type RouteViewNextHop struct {
 	Weight    uint8      `json:"weight,omitempty"`
 	Labels    []uint32   `json:"labels,omitempty"`
 	SRv6SID   netip.Addr `json:"srv6-sid,omitzero"`
+	// NextHopTableID is the table NextHop is looked up in. Zero means the
+	// route's own table.
+	NextHopTableID uint32 `json:"next-hop-table-id,omitempty"`
 }
 
 // RouteViewPath is the selected path's self-contained value form. Protocol is
@@ -203,11 +211,16 @@ type RouteViewPath struct {
 	BackupRepairLabels []uint32           `json:"backup-repair-labels,omitempty"`
 	BackupInterface    string             `json:"backup-interface,omitempty"`
 	BackupOnLink       bool               `json:"backup-on-link,omitempty"`
+	// NextHopTableID is the table NextHop is looked up in. Zero means the
+	// route's own table. The Service SID is looked up in the main table
+	// whatever this says.
+	NextHopTableID uint32 `json:"next-hop-table-id,omitempty"`
 }
 
 // RouteViewCandidatesInput names a separately pinned candidate snapshot.
 // Empty Snapshot opens a scan. A zero family or invalid Prefix leaves that
-// selector absent. A candidate snapshot never uses the selected-view cursor.
+// selector absent. TableID is the one route table the scan reads, and zero is
+// the main table. A candidate snapshot never uses the selected-view cursor.
 type RouteViewCandidatesInput struct {
 	Session  string       `json:"session"`
 	Snapshot string       `json:"snapshot,omitempty"`
@@ -216,6 +229,7 @@ type RouteViewCandidatesInput struct {
 	AFI      uint16       `json:"afi,omitempty"`
 	SAFI     uint8        `json:"safi,omitempty"`
 	Prefix   netip.Prefix `json:"prefix,omitzero"`
+	TableID  uint32       `json:"table-id,omitempty"`
 }
 
 // RouteViewCandidatesOutput preserves the owner's existing candidate JSON.
@@ -229,6 +243,9 @@ type RouteViewCandidatesOutput struct {
 	Cursor   uint64            `json:"cursor"`
 	Complete bool              `json:"complete"`
 	Entries  []json.RawMessage `json:"entries,omitempty"`
+	// OtherTablesTotal is how many route tables other than the scanned one hold
+	// a route. The family and prefix selectors do not change it.
+	OtherTablesTotal uint32 `json:"other-tables-total,omitempty"`
 }
 
 // RouteViewDistance is one protocol-wide distance declaration. Zero is valid

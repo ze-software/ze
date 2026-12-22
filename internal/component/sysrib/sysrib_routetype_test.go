@@ -129,7 +129,7 @@ func TestSysribReplayCarriesRouteType(t *testing.T) {
 		t.Fatalf("announce produced %d changes, want 1", len(out))
 	}
 
-	best := s.best[prefixKey{family: routeTypeFamily, prefix: pfx}]
+	best := s.best[prefixKey{table: mainTable, family: routeTypeFamily, prefix: pfx}]
 	if best == nil {
 		t.Fatal("no stored best for the announced prefix")
 	}

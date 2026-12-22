@@ -57,7 +57,7 @@ func TestRouteViewRuntimeMalformedPublicationResetProofIsFatal(t *testing.T) {
 				case "complete":
 					raw["complete"] = json.RawMessage(`true`)
 				case "entries":
-					raw["entries"] = json.RawMessage(`[{"afi":1,"safi":1,"prefix":"198.18.249.0/24","action":"withdraw"}]`)
+					raw["entries"] = json.RawMessage(`[{"afi":1,"safi":1,"table-id":254,"prefix":"198.18.249.0/24","action":"withdraw"}]`)
 				case "snapshot":
 					raw["snapshot"] = json.RawMessage(`"unrelated-snapshot"`)
 				}

@@ -66,14 +66,14 @@ func (authority *routeViewAuthority) applyDistances(ctx context.Context, owner *
 		previous := authority.distanceTable
 		publishDistances(table)
 		authority.distanceTable = table
-		session.authoritativeRIB().Reselect()
+		session.tables.Reselect()
 		cursor, err := session.distanceBarrier(ctx)
 		if err != nil {
 			// The published map is immutable, so the original declaration remains
 			// available across both failed applies and owner replacement.
 			publishDistances(previous)
 			authority.distanceTable = previous
-			session.authoritativeRIB().Reselect()
+			session.tables.Reselect()
 			return err
 		}
 		output = rpc.RouteViewDistancesOutput{Session: session.token, Operation: input.Operation, Cursor: cursor}

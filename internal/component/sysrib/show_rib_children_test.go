@@ -84,7 +84,7 @@ func childPlacementsOf(t *testing.T, entries ...rpc.RouteViewEntry) map[string]i
 // reads reader.
 func childHandler(reader igpcost.Reader) (*sysRIB, func(string, []string) (string, any, error)) {
 	s := newSysRIB()
-	s.resolver.Store(newNHResolver(reader))
+	s.resolvers.Store(newNHResolvers(reader, nil))
 	handler := routeViewCommandHandler(context.Background(), s, &routeViewClient{})
 	return s, func(name string, args []string) (string, any, error) {
 		return handler("", name, args, "", nil)
@@ -257,7 +257,7 @@ func TestShowRIBChildrenRefuseAResetDuringTheLookup(t *testing.T) {
 		require.True(t, projected, "the forked placement reads the selected projection")
 		require.True(t, forked.Synchronized(), "%s: the projection is complete when the command checks it", check.command)
 		s, run := childHandler(resetDuringLookup{routeViewProjectionReader: forked, t: t})
-		s.nextHopResolver().Track(netip.MustParseAddr(rpfTestGateway), netip.MustParsePrefix("10.0.0.0/24"))
+		s.nextHopResolver().Track(netip.MustParseAddr(rpfTestGateway), inMain(netip.MustParsePrefix("10.0.0.0/24")))
 
 		status, data, err := run(check.command, check.args)
 		refusal, refused := errors.AsType[*opererr.Error](err)
@@ -381,9 +381,9 @@ func TestShowRIBNexthopAnswersFromEachPlacement(t *testing.T) {
 		resolver := s.nextHopResolver()
 		require.NotNil(t, resolver, placement)
 		gateway := netip.MustParseAddr(rpfTestGateway)
-		resolver.Track(netip.MustParseAddr("203.0.113.1"), netip.MustParsePrefix("10.2.0.0/24"))
-		resolver.Track(gateway, netip.MustParsePrefix("10.1.0.0/24"))
-		resolver.Track(gateway, netip.MustParsePrefix("10.0.0.0/24"))
+		resolver.Track(netip.MustParseAddr("203.0.113.1"), inMain(netip.MustParsePrefix("10.2.0.0/24")))
+		resolver.Track(gateway, inMain(netip.MustParsePrefix("10.1.0.0/24")))
+		resolver.Track(gateway, inMain(netip.MustParsePrefix("10.0.0.0/24")))
 
 		status, data, err := run(cmdShowRIBNexthop, nil)
 		require.NoError(t, err, placement)
@@ -397,7 +397,10 @@ func TestShowRIBNexthopAnswersFromEachPlacement(t *testing.T) {
 		require.Len(t, rows, 2, placement)
 		assert.Equal(t, rpfTestGateway, rows[0]["next-hop"], placement)
 		assert.Equal(t, true, rows[0]["resolved"], "%s: the connected route reaches %s", placement, rpfTestGateway)
-		assert.Equal(t, []any{"10.0.0.0/24", "10.1.0.0/24"}, rows[0]["dependents"], placement)
+		assert.Equal(t, []any{
+			map[string]any{"prefix": "10.0.0.0/24", "table-id": float64(254)},
+			map[string]any{"prefix": "10.1.0.0/24", "table-id": float64(254)},
+		}, rows[0]["dependents"], placement)
 		assert.Equal(t, rpfTestGateway, rows[0]["direct-next-hop"], "%s: the gateway is on the connected route", placement)
 		assert.Equal(t, float64(7), rows[0]["igp-metric"], "%s: the connected route's metric", placement)
 		assert.Equal(t, "203.0.113.1", rows[1]["next-hop"], placement)
@@ -414,7 +417,7 @@ func TestShowRIBNexthopAnswersFromEachPlacement(t *testing.T) {
 }
 
 // VALIDATES: spec-show-rib-3-sysrib AC-17 for show rib nexthop: in each
-// placement every row writes all five keys: a resolved next hop its direct
+// placement every row writes all six keys: a resolved next hop its direct
 // next hop and its IGP metric, a real metric of zero included, and an
 // unresolved one direct-next-hop and igp-metric JSON null; both placements answer
 // the same JSON.
@@ -430,8 +433,8 @@ func TestShowRIBNexthopWritesEveryKey(t *testing.T) {
 		s, run := childHandler(reader)
 		resolver := s.nextHopResolver()
 		require.NotNil(t, resolver, placement)
-		resolver.Track(netip.MustParseAddr(rpfTestGateway), netip.MustParsePrefix("10.0.0.0/24"))
-		resolver.Track(netip.MustParseAddr("203.0.113.1"), netip.MustParsePrefix("10.2.0.0/24"))
+		resolver.Track(netip.MustParseAddr(rpfTestGateway), inMain(netip.MustParsePrefix("10.0.0.0/24")))
+		resolver.Track(netip.MustParseAddr("203.0.113.1"), inMain(netip.MustParsePrefix("10.2.0.0/24")))
 
 		status, data, err := run(cmdShowRIBNexthop, nil)
 		require.NoError(t, err, placement)
@@ -444,7 +447,7 @@ func TestShowRIBNexthopWritesEveryKey(t *testing.T) {
 		require.Len(t, rows, 2, "%s: %s", placement, answers[placement])
 
 		resolved := rows[0]
-		assert.Len(t, resolved, 5, "%s: every key is written: %s", placement, answers[placement])
+		assert.Len(t, resolved, 6, "%s: every key is written: %s", placement, answers[placement])
 		assert.Equal(t, rpfTestGateway, resolved["next-hop"], placement)
 		assert.Equal(t, true, resolved["resolved"], "%s: the connected route reaches %s", placement, rpfTestGateway)
 		assert.Equal(t, rpfTestGateway, resolved["direct-next-hop"], placement)
@@ -453,7 +456,7 @@ func TestShowRIBNexthopWritesEveryKey(t *testing.T) {
 		assert.Equal(t, float64(0), metric, "%s: the connected route's metric is zero", placement)
 
 		unresolved := rows[1]
-		assert.Len(t, unresolved, 5, "%s: every key is written: %s", placement, answers[placement])
+		assert.Len(t, unresolved, 6, "%s: every key is written: %s", placement, answers[placement])
 		assert.Equal(t, "203.0.113.1", unresolved["next-hop"], placement)
 		assert.Equal(t, false, unresolved["resolved"], "%s: no route reaches 203.0.113.1", placement)
 		for _, key := range []string{"direct-next-hop", "igp-metric"} {
@@ -467,16 +470,16 @@ func TestShowRIBNexthopWritesEveryKey(t *testing.T) {
 
 // VALIDATES: spec-show-rib-3-sysrib AC-19: show rib nexthop declares, before
 // any Stage 1, exactly the keys its row writes, in the row's order, and as
-// address fields the three of them that hold an address, a prefix or a list of
-// either.
+// address fields the two of them that hold an address. The dependents are
+// records, so they are none.
 // PREVENTS: the declaration derived from the row (nextHopRowKeys) losing a key,
 // its order or an address field, which | table, | select and | resolve read.
 func TestShowRIBNexthopDeclaresItsRowKeys(t *testing.T) {
-	columns := []string{"next-hop", "resolved", "direct-next-hop", "igp-metric", "dependents"}
+	columns := []string{"next-hop", "table-id", "resolved", "direct-next-hop", "igp-metric", "dependents"}
 	orders := command.ColumnsForCommand(cmdShowRIBNexthop)
 	require.Len(t, orders, 1)
 	assert.Equal(t, columns, []string(orders[0]))
-	assert.Equal(t, []string{"next-hop", "direct-next-hop", "dependents"}, command.AddressFieldsForCommand(cmdShowRIBNexthop))
+	assert.Equal(t, []string{"next-hop", "direct-next-hop"}, command.AddressFieldsForCommand(cmdShowRIBNexthop))
 
 	var row map[string]any
 	require.NoError(t, json.Unmarshal([]byte(encodedAnswer(t, nextHopRow{})), &row))
@@ -610,14 +613,14 @@ func TestShowRIBRPFAnswersMulticastFromEachPlacement(t *testing.T) {
 // problem, why and fix) until a replacement snapshot completes, and writes no
 // table in its place.
 // PREVENTS: show rib nexthop answering the resolver's table, or an empty one,
-// from a projection a reset discarded (consumerResolver's readiness guard).
+// from a projection a reset discarded (consumerResolvers' readiness guard).
 func TestShowRIBNexthopRefusesProjectionAResetLeftIncomplete(t *testing.T) {
 	reader, forked := childPlacements(t)["forked"].(*routeViewProjectionReader)
 	require.True(t, forked, "the forked placement reads the selected projection")
 	s, run := childHandler(reader)
 	resolver := s.nextHopResolver()
 	require.NotNil(t, resolver)
-	resolver.Track(netip.MustParseAddr(rpfTestGateway), netip.MustParsePrefix("10.0.0.0/24"))
+	resolver.Track(netip.MustParseAddr(rpfTestGateway), inMain(netip.MustParsePrefix("10.0.0.0/24")))
 
 	status, data, err := run(cmdShowRIBNexthop, nil)
 	require.NoError(t, err, "the completed projection answers")

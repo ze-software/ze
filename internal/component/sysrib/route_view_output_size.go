@@ -78,6 +78,9 @@ func routeViewOutputEntryBytes(entry *sysribevents.BestChangeEntry) int {
 	if entry.TableID != 0 {
 		n += routeViewOutputFieldBytes("table-id", routeViewOutputUintBytes(uint64(entry.TableID)))
 	}
+	if entry.NextHopTableID != 0 {
+		n += routeViewOutputFieldBytes("next-hop-table-id", routeViewOutputUintBytes(uint64(entry.NextHopTableID)))
+	}
 	if entry.SRv6SID.IsValid() {
 		n += routeViewOutputFieldBytes("srv6-sid", routeViewOutputAddressBytes(entry.SRv6SID))
 	}
@@ -109,6 +112,9 @@ func routeViewOutputHopsBytes(hops []sysribevents.ECMPPath) int {
 		}
 		if len(hop.Labels) > 0 {
 			n += routeViewOutputFieldBytes("labels", routeViewOutputLabelsBytes(hop.Labels))
+		}
+		if hop.NextHopTableID != 0 {
+			n += routeViewOutputFieldBytes("next-hop-table-id", routeViewOutputUintBytes(uint64(hop.NextHopTableID)))
 		}
 		if n > rpc.MaxMessageSize {
 			return rpc.MaxMessageSize + 1

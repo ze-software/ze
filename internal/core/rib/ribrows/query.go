@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -32,6 +33,7 @@ const (
 	KeyLonger       = "longer"
 	KeyPrefix       = "prefix"
 	KeyTable        = "table"
+	KeyTableID      = "table-id"
 )
 
 // The shared views of show rib, each a pipe operation that takes no argument.
@@ -87,8 +89,11 @@ type Query struct {
 	// longestMatch is the address of `| limit longest-match`; invalid when
 	// the line names none.
 	longestMatch netip.Addr
-	limits       []rowTest
-	views        []rowTest
+	// tableID is the number of `| limit table-id`; 0 when the line names none.
+	tableID uint32
+
+	limits []rowTest
+	views  []rowTest
 	// replace is totals or histogram, the answer-replacing view the line
 	// ends with; "" when it ends with none.
 	replace string
@@ -142,6 +147,12 @@ func (q *Query) Add(name string, args []string) error {
 // an indexed read needs to read; invalid when the line names none.
 func (q *Query) Exact() netip.Prefix {
 	return q.exact
+}
+
+// TableID answers the number of `| limit table-id`, the one table a producer
+// that reads by table needs to read; 0 when the line names none.
+func (q *Query) TableID() uint32 {
+	return q.tableID
 }
 
 // Keeps reports whether the row passes every `| limit` key of the line but
@@ -260,11 +271,23 @@ func (q *Query) addLimit(args []string) error {
 		})
 	case KeyTable:
 		q.limits = append(q.limits, func(row *Core) bool { return string(row.Table) == value })
+	case KeyTableID:
+		id, err := strconv.ParseUint(value, 10, 32)
+		if err != nil {
+			return unjudgedValue(key, value, limitFix(key))
+		}
+		// No table has the number 0, which is what a row in no table answers.
+		if id == 0 {
+			return unjudgedValue(key, value, limitFix(key))
+		}
+		table := uint32(id)
+		q.tableID = table
+		q.limits = append(q.limits, func(row *Core) bool { return tableIDOf(row) == table })
 	default:
 		// A guard: the dispatcher's partition refuses a key show rib does
 		// not declare.
 		return opererr.New("show rib has no | limit key "+key,
-			"show rib narrows by protocol, family, longest-match, covering, next-hop, exact, longer, prefix and table; "+whyUnjudged,
+			"show rib narrows by protocol, family, longest-match, covering, next-hop, exact, longer, prefix, table and table-id; "+whyUnjudged,
 			limitFix(KeyProtocol))
 	}
 	return nil

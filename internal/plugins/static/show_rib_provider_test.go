@@ -336,3 +336,16 @@ func TestStaticProviderLocalRoute(t *testing.T) {
 	assert.True(t, row.Selected)
 	assert.False(t, netip.Addr(row.NextHop).IsValid(), "local route carries no gateway next-hop")
 }
+
+// VALIDATES: spec-vrf-2: `show rib static | limit table-id` keeps the rows of
+// the table it numbers, 254 the main rows, as `| limit table` does by name.
+// PREVENTS: a named table's rows reachable by its name alone.
+func TestStaticRowsAnswerTableID(t *testing.T) {
+	rm := providerTestManager()
+	keep := func(key, value string) []string {
+		return rowNames(providerRoutes(t, rm, sdk.PipeOperation{Name: ribrows.OperationLimit, Args: []string{key, value}}).Routes)
+	}
+	assert.Equal(t, []string{"10.0.0.0/24 blue 192.0.2.9"}, keep(ribrows.KeyTableID, "100"))
+	assert.NotEmpty(t, keep(ribrows.KeyTableID, "254"))
+	assert.Equal(t, keep(ribrows.KeyTable, "default"), keep(ribrows.KeyTableID, "254"))
+}

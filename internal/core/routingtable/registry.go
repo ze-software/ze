@@ -5,7 +5,9 @@ package routingtable
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/core/iprule"
@@ -52,6 +54,15 @@ func (r *Registry) Resolve(name string) (uint32, error) {
 		return 0, fmt.Errorf("routing table %q: not found", name)
 	}
 	return id, nil
+}
+
+// IDs answers the number of every table the configuration names, in number
+// order. The built-in main table is not one of them.
+func (r *Registry) IDs() []uint32 {
+	if r == nil {
+		return nil
+	}
+	return slices.Sorted(maps.Values(r.tables))
 }
 
 // ValidateTableID checks that a table ID is in the allowed range.

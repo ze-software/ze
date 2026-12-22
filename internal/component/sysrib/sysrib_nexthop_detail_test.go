@@ -124,12 +124,9 @@ func TestEqualCostGroupKeepsWeightOneForProducersThatStateNone(t *testing.T) {
 	}
 }
 
-// TestSysRIBEmitsNoTableID is A-3 and the main-table boundary: sysrib assigns no
-// table id anywhere, so everything it publishes lands in the main table. The
-// table dimension belongs to plan/immediate/spec-fib-nexthop-objects-vpp-metric.md,
-// and a static route
-// in a named table is kept out of the Loc-RIB for exactly this reason.
-func TestSysRIBEmitsNoTableID(t *testing.T) {
+// TestSysRIBNamesTheMainTable: a route of the main table is published with that
+// table's number, so a FIB writer never has to guess what no number means.
+func TestSysRIBNamesTheMainTable(t *testing.T) {
 	bus := newTestEventBus()
 	useForwardingBus(t, bus)
 	s := newCandidateForwardingFixture(t, fixtureRouteOverride)
@@ -144,8 +141,8 @@ func TestSysRIBEmitsNoTableID(t *testing.T) {
 	if len(changes) != 1 {
 		t.Fatalf("got %d best-changes, want 1", len(changes))
 	}
-	if changes[0].TableID != 0 {
-		t.Errorf("TableID = %d, want 0: sysrib populates no table id", changes[0].TableID)
+	if changes[0].TableID != mainTable {
+		t.Errorf("TableID = %d, want the main table %d", changes[0].TableID, mainTable)
 	}
 }
 
@@ -154,9 +151,10 @@ func TestSysRIBEmitsNoTableID(t *testing.T) {
 // every in-process deployment.
 func TestChangeToBatchCarriesTheDeviceAndWeight(t *testing.T) {
 	change := locrib.Change{
-		Family: family.IPv4Unicast,
-		Prefix: netip.MustParsePrefix("10.0.0.0/8"),
-		Kind:   locrib.ChangeAdd,
+		TableID: mainTable,
+		Family:  family.IPv4Unicast,
+		Prefix:  netip.MustParsePrefix("10.0.0.0/8"),
+		Kind:    locrib.ChangeAdd,
 		Best: locrib.Path{
 			Source:        redistevents.RegisterProtocol("static"),
 			NextHop:       netip.MustParseAddr("192.0.2.1"),
@@ -167,7 +165,7 @@ func TestChangeToBatchCarriesTheDeviceAndWeight(t *testing.T) {
 	}
 	fixture := newCandidateForwardingFixture(t, fixtureRouteOverride)
 	fixture.rib.Insert(change.Family, change.Prefix, change.Best)
-	batches := fixture.forwardSelected(map[prefixKey]struct{}{{family: change.Family, prefix: change.Prefix}: {}})
+	batches := fixture.forwardSelected(map[prefixKey]struct{}{{table: mainTable, family: change.Family, prefix: change.Prefix}: {}})
 	changes := batches[change.Family]
 	if len(changes) != 1 {
 		t.Fatalf("selected authority emitted %d changes, want one", len(changes))

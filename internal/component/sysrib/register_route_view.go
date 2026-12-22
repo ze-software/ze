@@ -14,7 +14,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -50,7 +49,7 @@ func routeViewOpenHandler(_ *pluginserver.Server, ctx context.Context, proc *pro
 			return nil, err
 		}
 	}
-	return routeViews.open(ctx, proc, locrib.Default(), input)
+	return routeViews.open(ctx, proc, daemonRouteTables(), input)
 }
 
 func routeViewReadHandler(_ *pluginserver.Server, ctx context.Context, proc *process.Process, params json.RawMessage) (any, error) {

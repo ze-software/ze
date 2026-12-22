@@ -11,6 +11,7 @@ import (
 
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -116,7 +117,7 @@ func sysribRecursiveDriver(ctx context.Context, args []string) error {
 			return err
 		}
 		for _, prefix := range []string{sysribRecursiveV4, sysribRecursiveV6, sysribRecursiveCross} {
-			if err := capture.await(ctx, prefix, 0, sysribevents.BestChangeEntry{Action: routeaction.Withdraw, Prefix: netip.MustParsePrefix(prefix)}); err != nil {
+			if err := capture.await(ctx, prefix, 0, sysribevents.BestChangeEntry{Action: routeaction.Withdraw, TableID: networkinstance.DefaultTableID, Prefix: netip.MustParsePrefix(prefix)}); err != nil {
 				return err
 			}
 		}
@@ -159,7 +160,7 @@ func sysribRecursiveResolved(ctx context.Context, p *sdk.Plugin, capture *sysrib
 		if err := waitRIBWinner(ctx, p, value.prefix, protocolStatic); err != nil {
 			return err
 		}
-		want := sysribevents.BestChangeEntry{Prefix: netip.MustParsePrefix(value.prefix), Protocol: protocolStatic, NextHop: netip.MustParseAddr(value.gateway), Interface: sysribRecursiveLink, OnLink: true, Distance: 10, Metric: 5, RouteType: 1}
+		want := sysribevents.BestChangeEntry{TableID: networkinstance.DefaultTableID, Prefix: netip.MustParsePrefix(value.prefix), Protocol: protocolStatic, NextHop: netip.MustParseAddr(value.gateway), Interface: sysribRecursiveLink, OnLink: true, Distance: 10, Metric: 5, RouteType: 1}
 		if replayAt != 0 {
 			want.Action = routeaction.Add
 		}

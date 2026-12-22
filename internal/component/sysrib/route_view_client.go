@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/mplsfib"
-	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -51,7 +50,7 @@ type routeViewClientReader interface {
 	routeViewClientReader()
 }
 
-type routeViewClientLocal struct{ rib *locrib.RIB }
+type routeViewClientLocal struct{ tables routeTables }
 type routeViewClientSelected struct{}
 
 func (routeViewClientLocal) routeViewClientReader()    {}
@@ -75,11 +74,11 @@ func openRouteViewMonitoredClient(ctx context.Context, p *sdk.Plugin, s *sysRIB,
 	var reader routeViewClientReader = routeViewClientSelected{}
 	input := rpc.RouteViewOpenInput{}
 	if p.IsInternal() {
-		local := locrib.Default()
+		local := daemonRouteTables()
 		if local == nil {
 			return nil, routeViewRefusal("The internal system RIB has no authoritative reader", "The daemon's Loc-RIB must be initialized before the local consumer starts", "ze request reload")
 		}
-		reader = routeViewClientLocal{rib: local}
+		reader = routeViewClientLocal{tables: local}
 		input.Reader = rpc.RouteViewReaderLocalAuthority
 	}
 	operation, cancel := context.WithTimeout(ctx, routeViewConfigurationTimeout)

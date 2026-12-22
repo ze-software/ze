@@ -178,3 +178,30 @@ func TestQueryFamilyNarrowsByTheJudgedName(t *testing.T) {
 		t.Errorf("| limit family %s kept the %s row once the name was registered", declaredName, rows[0].Family)
 	}
 }
+
+// VALIDATES: spec-vrf-2 AC-18, the row half: `| limit table-id` keeps a row by
+// its table's number whether or not the table has a name, and a row in no table,
+// a BMP station's, matches no number.
+// PREVENTS: a null `table` read as one meaning, which would list a row of no
+// table under a number or lose an unnamed table's rows.
+func TestTableNullTellsNoNameFromNoTable(t *testing.T) {
+	named := testRow("10.0.0.0/24", "static", "")
+	unnamed := testRow("10.0.1.0/24", "static", "")
+	unnamed.Table, unnamed.TableID = "", 1001
+	nowhere := testRow("10.0.2.0/24", "bmp", "")
+	nowhere.Table = ""
+	for number, want := range map[string][]bool{
+		"254": {true, false, false}, "1001": {false, true, false}, "1002": {false, false, false},
+	} {
+		q := queryOf(t, []string{OperationLimit, KeyTableID, number})
+		for i, row := range []Row[testAttributes]{named, unnamed, nowhere} {
+			if got := q.Keeps(&row.Core); got != want[i] {
+				t.Errorf("table-id %s keeps %s: %v, want %v", number, row.Prefix, got, want[i])
+			}
+		}
+	}
+	var refused Query
+	if err := refused.Add(OperationLimit, []string{KeyTableID, "0"}); err == nil {
+		t.Error("table-id 0 accepted, which every row in no table would match")
+	}
+}

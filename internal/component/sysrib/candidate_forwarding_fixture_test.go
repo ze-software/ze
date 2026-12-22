@@ -57,11 +57,11 @@ func newCandidateForwardingFixture(t *testing.T, rank fixtureRank) *candidateFor
 	}
 	fixture := &candidateForwardingFixture{sysRIB: newSysRIB(), t: t, rib: rib, rank: rank, owner: routeViewOwner()}
 	if resolver := getNHResolver(); resolver != nil {
-		fixture.resolver.Store(resolver)
+		fixture.resolvers.Store(mainResolvers(resolver))
 	} else {
-		fixture.resolver.Store(newNHResolver(rib))
+		fixture.resolvers.Store(newNHResolvers(rib, nil))
 	}
-	opened, err := fixture.authority.open(t.Context(), fixture.owner, rib,
+	opened, err := fixture.authority.open(t.Context(), fixture.owner, mainOnly(rib),
 		rpc.RouteViewOpenInput{Reader: rpc.RouteViewReaderLocalAuthority})
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +128,7 @@ func (fixture *candidateForwardingFixture) offerCandidates(batch *incomingBatch)
 		if !change.Prefix.IsValid() || change.Prefix != change.Prefix.Masked() {
 			fixture.t.Fatalf("candidate fixture has no canonical prefix: %s", change.Prefix)
 		}
-		key := prefixKey{family: batch.Family, prefix: change.Prefix}
+		key := prefixKey{table: mainTable, family: batch.Family, prefix: change.Prefix}
 		keys[key] = struct{}{}
 		switch change.Action {
 		case routeaction.Withdraw:
@@ -188,7 +188,7 @@ func (fixture *candidateForwardingFixture) forwardSelected(keys map[prefixKey]st
 		var prepared routeViewSelectedChange = routeViewSelectedRemove{key: key}
 		var err error
 		fixture.rib.Inspect(key.family, key.prefix, func(group locrib.PathGroup) {
-			prepared, err = prepareRouteViewLocal(key.family, key.prefix, &group)
+			prepared, err = prepareRouteViewLocal(prefixKey{table: mainTable, family: key.family, prefix: key.prefix}, &group)
 		})
 		if err != nil {
 			fixture.t.Fatal(err)

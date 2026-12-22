@@ -24,6 +24,10 @@ type candidatePath struct {
 	Instance  uint32     `json:"instance"`
 	NextHop   netip.Addr `json:"next-hop,omitzero"`
 	Interface string     `json:"interface,omitempty"`
+	// NextHopTableID is the table NextHop is looked up in, 0 for the path's own.
+	// show rib prints it nowhere: it joins a row to the forwarding member of one
+	// of two next hops that share an address.
+	NextHopTableID uint32 `json:"next-hop-table-id,omitempty"`
 	// ECMP is the path's own equal-cost next hops (locrib.Path.ECMP), for a
 	// producer whose one path names a whole next-hop set (BGP multipath, a
 	// static route with several next hops). Empty for every other path.
@@ -50,24 +54,27 @@ type candidateNextHop struct {
 	Interface string     `json:"interface,omitempty"`
 	OnLink    bool       `json:"on-link,omitempty"`
 	Weight    uint8      `json:"weight,omitempty"`
+	// NextHopTableID is the path's own candidatePath.NextHopTableID.
+	NextHopTableID uint32 `json:"next-hop-table-id,omitempty"`
 }
 
-// candidateEntry is one prefix and every path offered for it. A prefix is the
+// candidateEntry is one prefix of one route table and every path offered for it. A prefix is the
 // unit the daemon scan pages, because its paths are judged together.
 type candidateEntry struct {
-	Prefix netip.Prefix    `json:"prefix"`
-	Family family.Family   `json:"family"`
-	Paths  []candidatePath `json:"paths"`
+	Prefix  netip.Prefix    `json:"prefix"`
+	Family  family.Family   `json:"family"`
+	TableID uint32          `json:"table-id"`
+	Paths   []candidatePath `json:"paths"`
 }
 
-// candidateEntryOf renders one PathGroup: every Loc-RIB path for the prefix,
+// candidateEntryOf renders one PathGroup of table: every Loc-RIB path for the prefix,
 // hidden ones included. A hidden path is stored in the Loc-RIB but never
 // selected, so the selected state alone cannot show it. The chain is read from
 // the path (HiddenBy, written by the gate when it hid the path), so the answer
 // is the verdict the RIB acted on, not a fresh evaluation that a reload in
 // flight could change. readCandidates calls it for each prefix it scans.
-func candidateEntryOf(fam family.Family, prefix netip.Prefix, g *locrib.PathGroup) candidateEntry {
-	e := candidateEntry{Prefix: prefix, Family: fam, Paths: make([]candidatePath, 0, len(g.Paths))}
+func candidateEntryOf(table uint32, fam family.Family, prefix netip.Prefix, g *locrib.PathGroup) candidateEntry {
+	e := candidateEntry{Prefix: prefix, Family: fam, TableID: table, Paths: make([]candidatePath, 0, len(g.Paths))}
 	for i := range g.Paths {
 		e.Paths = append(e.Paths, candidatePathOf(&g.Paths[i], i == g.Best))
 	}
@@ -86,11 +93,13 @@ func candidatePathOf(p *locrib.Path, selected bool) candidatePath {
 		Level:     uint8(p.Level),
 		Selected:  selected,
 		Hidden:    p.Hidden,
+
+		NextHopTableID: p.NextHopTableID,
 	}
 	if len(p.ECMP) > 0 {
 		c.ECMP = make([]candidateNextHop, len(p.ECMP))
 		for i, hop := range p.ECMP {
-			c.ECMP[i] = candidateNextHop{NextHop: hop.Addr, Interface: hop.Interface, OnLink: hop.OnLink, Weight: hop.Weight}
+			c.ECMP[i] = candidateNextHop{NextHop: hop.Addr, Interface: hop.Interface, OnLink: hop.OnLink, Weight: hop.Weight, NextHopTableID: p.NextHopTableID}
 		}
 	}
 	if p.HasTag {

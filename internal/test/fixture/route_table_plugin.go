@@ -164,16 +164,17 @@ func (p routeTablePlugin) serveCallbacks(ctx context.Context, served chan<- stru
 	_ = p.serveUntil(ctx, rawCallbackBye) //nolint:errcheck // reported by the scenario's own calls
 }
 
-// runRouteTablePlugin connects as the plugin the daemon started, runs scenario
+// runRouteTablePlugin connects as the plugin the daemon started, or as
+// routeTablePlugName when the daemon gave no name, runs scenario
 // once every plugin is ready, and then asks the daemon to stop.
-func runRouteTablePlugin(ctx context.Context, fallbackName string, scenario func(context.Context, routeTablePlugin) error) error {
+func runRouteTablePlugin(ctx context.Context, scenario func(context.Context, routeTablePlugin) error) error {
 	registration := mergeObserverSends(&sdk.Registration{ProtocolVersion: rpc.ProtocolVersion})
 	if declared, err := answerQuery(registration); declared {
 		return err
 	}
 	name := env.Get("ze.plugin.name")
 	if name == "" {
-		name = fallbackName
+		name = routeTablePlugName
 	}
 	conn, err := sdk.DialTLSEnvRaw(name)
 	if err != nil {

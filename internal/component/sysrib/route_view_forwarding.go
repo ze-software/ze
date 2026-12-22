@@ -7,6 +7,8 @@ import (
 	"slices"
 
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 )
@@ -46,9 +48,12 @@ func prepareRouteViewSelected(change *locrib.Change) (routeViewSelectedChange, e
 // prepareRouteViewSelectedMetadata reads change and members and retains
 // neither: every slice the result keeps is cloned.
 func prepareRouteViewSelectedMetadata(change *locrib.Change, members []projectionMemberMetadata) (routeViewSelectedChange, error) {
-	key := prefixKey{family: change.Family, prefix: change.Prefix}
+	key := prefixKey{table: change.TableID, family: change.Family, prefix: change.Prefix}
 	if !key.prefix.IsValid() || key.prefix != key.prefix.Masked() || key.family == (family.Family{}) {
 		return nil, routeViewRefusal("The selected routing change has no valid prefix or family", "No forwarding state was changed", "ze request reload")
+	}
+	if err := networkinstance.ValidateRouteTable(key.table); err != nil {
+		return nil, opererr.Wrap(err, "The selected routing change names no route table", "No forwarding state was changed", "ze request reload")
 	}
 	switch change.Kind {
 	case locrib.ChangeRemove:
@@ -69,11 +74,11 @@ func prepareRouteViewSelectedMetadata(change *locrib.Change, members []projectio
 		}
 		metadata := slices.Clone(members)
 		for i := range members {
-			metadata[i] = projectionMemberMetadata{source: members[i].source, labels: slices.Clone(members[i].labels), sid: members[i].sid}
+			metadata[i] = projectionMemberMetadata{source: members[i].source, labels: slices.Clone(members[i].labels), sid: members[i].sid, nextHopTable: members[i].nextHopTable}
 		}
 		return routeViewSelectedAdd{key: key, route: protocolRoute{
 			protocol: protocol, protocolType: protocolType, osInstalled: protocolInstalledByOS(protocol),
-			nextHop: path.NextHop, nextHopInterface: path.Interface, nextHopWeight: path.Weight, nextHopOnLink: path.OnLink,
+			nextHop: path.NextHop, nextHopInterface: path.Interface, nextHopWeight: path.Weight, nextHopOnLink: path.OnLink, nextHopTable: path.NextHopTableID,
 			priority: int(path.AdminDistance),
 			metric:   path.Metric, labels: slices.Clone(path.Labels), pathMTU: path.PathMTU, srv6SID: path.SRv6SID, routeType: path.RouteType,
 			backupNextHop: path.BackupNextHop, backupLabels: slices.Clone(path.BackupRepairLabels),

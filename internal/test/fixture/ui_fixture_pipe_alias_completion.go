@@ -34,14 +34,14 @@ func init() {
 }
 
 // pipeAliasCompletion drives the completion offer a plugin's declared pipe
-// alias makes, on the one surface that can make it.
+// alias makes, in the session model the daemon hosts.
 //
 // The alias lives in the DAEMON's registry, and an interactive session's pipe
-// chain is completed by whichever process runs the Bubble Tea model. `ze cli`
-// runs that model in the CLIENT process, so a declared alias is unknown there.
-// A plain ssh client with a pseudo-terminal reaches the model the DAEMON hosts
-// (buildSessionModelFactory, cmd/ze/hub/session_factory.go), and that model's
-// completer reads the registry Stage 1 wrote.
+// chain is completed by whichever process runs the Bubble Tea model. An
+// interactive `ze cli` and a plain ssh client with a pseudo-terminal both reach
+// the model the DAEMON hosts (buildSessionModelFactory,
+// cmd/ze/hub/session_factory.go), and that model's completer reads the registry
+// Stage 1 wrote.
 //
 // The assertion is the whole of AC-10: after the pipe character the name the
 // plugin declared is offered BESIDE the built-in operators, not in place of

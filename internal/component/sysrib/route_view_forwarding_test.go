@@ -20,15 +20,15 @@ func TestRouteViewRuntimeSelectedReplacementHasNoStandby(t *testing.T) {
 	SetLocRIB(loc)
 	t.Cleanup(func() { SetLocRIB(nil) })
 	s := newSysRIB()
-	s.resolver.Store(newNHResolver(loc))
+	s.resolvers.Store(newNHResolvers(loc, nil))
 	s.adminDist = map[string]int{"static": 200, "bgp": 0, "ebgp": 0}
 	s.fibPermit = map[string]bool{"static": true, "bgp": true}
 	prefix := netip.MustParsePrefix("198.18.211.0/24")
-	key := prefixKey{family: family.IPv4Unicast, prefix: prefix}
+	key := prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: prefix}
 	static := locrib.Path{Source: redistevents.RegisterProtocol("static"), AdminDistance: 7, RouteType: routetype.Blackhole}
 	bgp := locrib.Path{Source: redistevents.RegisterProtocol("bgp"), AdminDistance: 20, RouteType: routetype.Blackhole, IsBGP: true, IsEBGP: true}
 	for index, path := range []locrib.Path{static, bgp} {
-		changes, err := s.applySelected(&locrib.Change{Family: key.family, Prefix: prefix, Kind: locrib.ChangeAdd, Best: path})
+		changes, err := s.applySelected(&locrib.Change{TableID: mainTable, Family: key.family, Prefix: prefix, Kind: locrib.ChangeAdd, Best: path})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -43,7 +43,7 @@ func TestRouteViewRuntimeSelectedReplacementHasNoStandby(t *testing.T) {
 			t.Fatalf("consumer selected or retained a different route: %+v", s.routes[key])
 		}
 	}
-	changes, err := s.applySelected(&locrib.Change{Family: key.family, Prefix: prefix, Kind: locrib.ChangeRemove})
+	changes, err := s.applySelected(&locrib.Change{TableID: mainTable, Family: key.family, Prefix: prefix, Kind: locrib.ChangeRemove})
 	if err != nil {
 		t.Fatal(err)
 	}

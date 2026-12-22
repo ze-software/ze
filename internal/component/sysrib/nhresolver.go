@@ -23,7 +23,8 @@ type ResolvedNH struct {
 	Resolved  bool
 }
 
-// nhResolver resolves recursive next-hops using a selected-path LPM reader.
+// nhResolver resolves recursive next-hops of one route table, using a
+// selected-path LPM reader of that table. nhResolvers holds one per table.
 // A next-hop is "recursive" when it is not directly connected: its covering
 // selected path has a next-hop that must be resolved, forming a chain.
 // Resolution terminates when a connected route (zero next-hop) is found or
@@ -32,10 +33,10 @@ type nhResolver struct {
 	rib igpcost.Reader
 	mu  sync.RWMutex
 
-	// tracking maps next-hop addresses to the set of prefixes that depend on
-	// them. When a next-hop's reachability or cost changes, all dependent
-	// prefixes must be re-evaluated.
-	tracking map[netip.Addr]map[netip.Prefix]struct{}
+	// tracking maps next-hop addresses to the set of prefixes, of any table,
+	// that depend on them. When a next-hop's reachability or cost changes, all
+	// dependent prefixes must be re-evaluated.
+	tracking map[netip.Addr]map[nhDependent]struct{}
 }
 
 // newNHResolver returns nil when no usable reader exists. Resolve and IGPMetric
@@ -57,7 +58,7 @@ func newNHResolver(rib igpcost.Reader) *nhResolver {
 	}
 	return &nhResolver{
 		rib:      rib,
-		tracking: make(map[netip.Addr]map[netip.Prefix]struct{}),
+		tracking: make(map[netip.Addr]map[nhDependent]struct{}),
 	}
 }
 
@@ -110,41 +111,41 @@ func (r *nhResolver) Resolve(addr netip.Addr) ResolvedNH {
 	return ResolvedNH{}
 }
 
-// Track registers that prefix depends on nextHop for resolution. When
-// nextHop changes (reachability or metric), the caller should re-evaluate
-// prefix.
-func (r *nhResolver) Track(nextHop netip.Addr, prefix netip.Prefix) {
+// Track registers that dependent needs nextHop for resolution. When nextHop
+// changes (reachability or metric), the caller should re-evaluate dependent.
+func (r *nhResolver) Track(nextHop netip.Addr, dependent nhDependent) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.tracking[nextHop] == nil {
-		r.tracking[nextHop] = make(map[netip.Prefix]struct{})
+		r.tracking[nextHop] = make(map[nhDependent]struct{})
 	}
-	r.tracking[nextHop][prefix] = struct{}{}
+	r.tracking[nextHop][dependent] = struct{}{}
 }
 
-// Untrack removes the dependency of prefix on nextHop.
-func (r *nhResolver) Untrack(nextHop netip.Addr, prefix netip.Prefix) {
+// Untrack removes the dependency of dependent on nextHop.
+func (r *nhResolver) Untrack(nextHop netip.Addr, dependent nhDependent) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if deps, ok := r.tracking[nextHop]; ok {
-		delete(deps, prefix)
+		delete(deps, dependent)
 		if len(deps) == 0 {
 			delete(r.tracking, nextHop)
 		}
 	}
 }
 
-// Dependents returns all prefixes that depend on the given next-hop.
-func (r *nhResolver) Dependents(nextHop netip.Addr) []netip.Prefix {
+// Dependents returns all prefixes, of any table, that depend on the given
+// next-hop.
+func (r *nhResolver) Dependents(nextHop netip.Addr) []nhDependent {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	deps := r.tracking[nextHop]
 	if len(deps) == 0 {
 		return nil
 	}
-	result := make([]netip.Prefix, 0, len(deps))
-	for pfx := range deps {
-		result = append(result, pfx)
+	result := make([]nhDependent, 0, len(deps))
+	for dependent := range deps {
+		result = append(result, dependent)
 	}
 	return result
 }

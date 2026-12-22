@@ -26,7 +26,7 @@ func explicitSelectedFromAuthority(t *testing.T, rib *locrib.RIB, prefix netip.P
 	var entry rpc.RouteViewEntry
 	var copyErr error
 	rib.Inspect(family.IPv4Unicast, prefix, func(group locrib.PathGroup) {
-		copyErr = routeViewCopyEntry(family.IPv4Unicast, prefix, &group, &entry)
+		copyErr = routeViewCopyEntry(mainTable, family.IPv4Unicast, prefix, &group, &entry)
 	})
 	if copyErr != nil {
 		t.Fatal(copyErr)
@@ -49,8 +49,8 @@ func explicitSelectedFromAuthority(t *testing.T, rib *locrib.RIB, prefix netip.P
 		t.Fatal(err)
 	}
 	var prepared routeViewSelectedChange
-	projection.Inspect(family.IPv4Unicast, prefix, func(value *selectedProjectionPath) {
-		prepared, copyErr = prepareRouteViewSelectedMetadata(&locrib.Change{Kind: locrib.ChangeAdd,
+	projection.Inspect(projectionKey{table: mainTable, family: family.IPv4Unicast, prefix: prefix}, func(value *selectedProjectionPath) {
+		prepared, copyErr = prepareRouteViewSelectedMetadata(&locrib.Change{TableID: mainTable, Kind: locrib.ChangeAdd,
 			Family: family.IPv4Unicast, Prefix: prefix, Best: value.path, ECMP: value.path.ECMP}, value.members)
 	})
 	if copyErr != nil {
@@ -75,7 +75,7 @@ func TestRouteViewNonwinnerExplicitGroupBothReaders(t *testing.T) {
 			rib.Insert(family.IPv4Unicast, prefix, primary)
 			rib.Insert(family.IPv6Unicast, netip.MustParsePrefix("2001:db8:252::/64"), crossSourceCandidate("connected", "sid-link", 0))
 			state := newSysRIB()
-			state.resolver.Store(newNHResolver(rib))
+			state.resolvers.Store(newNHResolvers(rib, nil))
 			state.applyFIBImport(map[string]bool{"bgp": true, "static": true})
 			apply := func() []outgoingChange {
 				t.Helper()

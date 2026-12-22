@@ -12,6 +12,10 @@ module ze-sysrib-api {
          the active session. Every complete encoded RPC frame MUST fit the
          transport's 16777216-byte maximum, independently of record counts.";
 
+    revision 2026-12-22 {
+        description "Selected, candidate and published routes name their route table, and a next hop looked up in another table names that one.";
+    }
+
     revision 2026-12-16 {
         description "A candidate path carries its own equal-cost next hops (ecmp), which show rib lists as one row each.";
     }
@@ -143,6 +147,15 @@ module ze-sysrib-api {
         leaf on-link { type boolean; }
         leaf weight { type uint8; }
         leaf-list labels { type zt:mpls-label; ordered-by user; }
+        uses next-hop-table;
+    }
+    grouping next-hop-table {
+        leaf next-hop-table-id {
+            type zt:route-table-id;
+            description
+                "The route table the next hop is looked up in. Absent, it is
+                 the route's own table.";
+        }
     }
     grouping next-hop {
         uses next-hop-address;
@@ -256,6 +269,13 @@ module ze-sysrib-api {
             list entries {
                 max-elements 4096;
                 ordered-by user;
+                leaf table-id {
+                    type zt:route-table-id;
+                    description
+                        "The route table that holds the route, 254 for the main
+                         table. The daemon names it on every entry. An entry
+                         that names none is the main table's.";
+                }
                 uses family;
                 uses route-prefix;
                 uses route-action;
@@ -282,6 +302,10 @@ module ze-sysrib-api {
             leaf afi { type afi-number; }
             leaf safi { type safi-number; }
             leaf prefix { type zt:ip-prefix; }
+            leaf table-id {
+                type zt:route-table-id;
+                description "The one route table to scan. Absent, it is the main table.";
+            }
         }
         output {
             uses session;
@@ -289,17 +313,25 @@ module ze-sysrib-api {
             uses snapshot;
             uses cursor;
             uses page-complete;
+            leaf other-tables-total {
+                type uint32;
+                description
+                    "How many route tables other than the scanned one hold a
+                     route. The family and prefix do not change it.";
+            }
             list entries {
                 max-elements 4096;
                 ordered-by user;
                 uses route-prefix;
                 uses family-name;
+                leaf table-id { type zt:route-table-id; mandatory true; }
                 list paths {
                     ordered-by user;
                     leaf source { type protocol-name; mandatory true; }
                     uses route-instance;
                     uses next-hop-address;
                     uses outgoing-interface;
+                    uses next-hop-table;
                     list ecmp {
                         ordered-by user;
                         description "The path's own equal-cost next hops, for a producer whose one path names a whole next-hop set.";
@@ -377,7 +409,7 @@ module ze-sysrib-api {
                     uses path-mtu;
                     leaf distance { type uint8; }
                     leaf metric { type uint32; }
-                    leaf table-id { type uint32; }
+                    leaf table-id { type zt:route-table-id; }
                     uses segment-id;
                     list ecmp-paths {
                         max-elements 128;

@@ -22,6 +22,7 @@ import (
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/nexthop"
 	"github.com/ze-software/ze/internal/core/rib/routetype"
@@ -89,6 +90,7 @@ type protocolRoute struct {
 	nextHopInterface string // outgoing device for nextHop, empty for a gateway-only next-hop
 	nextHopWeight    uint8  // nextHop's share of the multipath group, 0 for an unweighted one
 	nextHopOnLink    bool   // protocol-established adjacency, never recursively replaced
+	nextHopTable     uint32 // table nextHop is looked up in, 0 for the route's own
 	priority         int    // effective admin distance (lower wins)
 	metric           uint32
 	labels           []uint32   // MPLS label stack (nil for unlabeled routes)
@@ -136,8 +138,11 @@ type protocolRoute struct {
 	ecmpMetadata []projectionMemberMetadata
 }
 
-// prefixKey identifies a unique prefix in the system RIB.
+// prefixKey identifies a route in the system RIB. One prefix in two tables is
+// two routes. table is always one a route can name
+// (networkinstance.ValidateRouteTable), never 0.
 type prefixKey struct {
+	table  uint32
 	family family.Family
 	prefix netip.Prefix
 }
@@ -161,6 +166,8 @@ type installedPath struct {
 	srv6SID netip.Addr
 	onLink  bool
 	proved  bool
+	// nextHopTable is the table nextHop was looked up in, 0 for the route's own.
+	nextHopTable uint32
 }
 
 // installedEntry retains the complete primary path so a cascade can observe
@@ -169,22 +176,24 @@ func installedEntry(entry *outgoingChange, verdict fibVerdict) installedPath {
 	return installedPath{
 		nextHop: entry.NextHop, iface: entry.Interface, onLink: entry.OnLink,
 		weight: entry.Weight, labels: entry.Labels, pathMTU: entry.PathMTU, srv6SID: entry.SRv6SID,
-		proved: verdict == fibProved,
+		proved: verdict == fibProved, nextHopTable: entry.NextHopTableID,
 	}
 }
 
 func (p installedPath) matches(entry *outgoingChange) bool {
 	return p.nextHop == entry.NextHop && p.iface == entry.Interface &&
 		p.onLink == entry.OnLink && p.weight == entry.Weight &&
+		p.nextHopTable == entry.NextHopTableID &&
 		p.pathMTU == entry.PathMTU && p.srv6SID == entry.SRv6SID && labelsEqual(p.labels, entry.Labels)
 }
 
 // sysRIB retains selected values and the forwarding state of one consumer.
 type sysRIB struct {
-	// resolver belongs to this consumer generation. Runtime installs it only
-	// after its selected reader is synchronized; a replacement cannot change
-	// another generation's resolver or dependency tracking.
-	resolver atomic.Pointer[nhResolver]
+	// resolvers, one per table, belong to this consumer generation. Runtime
+	// installs them only after its selected reader is synchronized; a
+	// replacement cannot change another generation's resolvers or dependency
+	// tracking.
+	resolvers atomic.Pointer[nhResolvers]
 	// Each prefix contains only its one authority-selected protocol value.
 	routes map[prefixKey]map[string]*protocolRoute
 	// best[prefixKey] = current system best route.
@@ -240,7 +249,11 @@ func newSysRIB() *sysRIB {
 	return s
 }
 
-func (s *sysRIB) nextHopResolver() *nhResolver { return s.resolver.Load() }
+// nextHopResolver answers the main table's resolver, or nil when the consumer
+// has no reader yet.
+func (s *sysRIB) nextHopResolver() *nhResolver {
+	return s.resolvers.Load().held(networkinstance.DefaultTableID)
+}
 
 // programmedByZe reports whether Ze has an install outstanding for a prefix:
 // it emitted an Add or an Update for it and has emitted no Withdraw since.
@@ -305,6 +318,12 @@ type outgoingChange = sysribevents.BestChangeEntry
 // each via the typed BestChange handle (route_view_output.go, publish).
 type outgoingBatch = sysribevents.BestChangeBatch
 
+// withdrawal is the change that removes the route key names. It names the
+// route's table, because a FIB writer removes a route by its table and prefix.
+func withdrawal(key prefixKey) *outgoingChange {
+	return &outgoingChange{Action: routeaction.Withdraw, Prefix: key.prefix, TableID: key.table}
+}
+
 // recomputeForwarding evaluates the FIB effect of the authority's selected
 // route. A nil selection withdraws the prefix. The caller MUST hold s.mu and
 // MUST update the complete reader batch before resolving any changed prefix.
@@ -331,14 +350,11 @@ func (s *sysRIB) recomputeForwarding(key prefixKey, winner *protocolRoute) *outg
 		delete(s.best, key)
 		delete(s.lastECMP, key)
 		delete(s.installed, key)
-		s.untrackNextHops(key.prefix, prev)
+		s.untrackNextHops(key, prev)
 		if !programmed {
 			return nil
 		}
-		return &outgoingChange{
-			Action: routeaction.Withdraw,
-			Prefix: key.prefix,
-		}
+		return withdrawal(key)
 	}
 
 	if winner.osInstalled {
@@ -407,10 +423,7 @@ func (s *sysRIB) recomputeForwarding(key prefixKey, winner *protocolRoute) *outg
 		if !programmed {
 			return nil
 		}
-		return &outgoingChange{
-			Action: routeaction.Withdraw,
-			Prefix: key.prefix,
-		}
+		return withdrawal(key)
 	}
 
 	// The no-op test. Every field the FIB programs is compared here, the
@@ -427,6 +440,7 @@ func (s *sysRIB) recomputeForwarding(key prefixKey, winner *protocolRoute) *outg
 		prev.nextHopInterface == winner.nextHopInterface &&
 		prev.nextHopWeight == winner.nextHopWeight &&
 		prev.nextHopOnLink == winner.nextHopOnLink &&
+		prev.nextHopTable == winner.nextHopTable &&
 		prev.priority == winner.priority && prev.metric == winner.metric &&
 		prev.pathMTU == winner.pathMTU &&
 		prev.backupNextHop == winner.backupNextHop &&
@@ -500,12 +514,12 @@ func protocolInstalledByOS(protocol string) bool {
 func (s *sysRIB) recordOSInstalledWinner(key prefixKey, prev, winner *protocolRoute, protocols map[string]*protocolRoute) *outgoingChange {
 	hadZeRoute := s.programmedByZe(key)
 	s.best[key] = winner
-	s.lastECMP[key] = ecmpPaths(s.ecmpCollect(protocols, winner))
+	s.lastECMP[key] = ecmpPaths(finishECMP(s.ecmpCollect(protocols, winner), programmedTarget))
 
 	// Ze programs nothing here, so the previous winner's tracking is released
 	// and this winner's is never taken (fibimport.go, trackNextHops).
 	if prev != nil {
-		s.untrackNextHops(key.prefix, prev)
+		s.untrackNextHops(key, prev)
 	}
 
 	if !hadZeRoute {
@@ -514,14 +528,13 @@ func (s *sysRIB) recordOSInstalledWinner(key prefixKey, prev, winner *protocolRo
 	delete(s.installed, key)
 	logger().Info("sysrib: withdrawing the route Ze programmed, the operating system owns this prefix now",
 		"prefix", key.prefix, "protocol", winner.protocol)
-	return &outgoingChange{
-		Action: routeaction.Withdraw,
-		Prefix: key.prefix,
-	}
+	return withdrawal(key)
 }
 
-// srv6SIDResolvable answers whether an SRv6 SID has a covering route in the
-// Loc-RIB. BGP pre-selection enforces RFC 9252 Sections 5 and 6 before
+// srv6SIDResolvable answers whether an SRv6 SID has a covering route in the main
+// table, whatever table the route that carries it is in. RFC 9252 Section 5
+// leaves the table to local policy, and main is the table BGP's own check of the
+// SID asks. BGP pre-selection enforces RFC 9252 Sections 5 and 6 before
 // best-path (candidateSRv6SIDResolved in bgp-rib); resolvedFibEntry keeps this
 // FIB-time check as defense-in-depth before single-SID SEG6 installs.
 func (s *sysRIB) srv6SIDResolvable(sid netip.Addr) bool {
@@ -636,24 +649,24 @@ func (s *sysRIB) resolvedFibEntry(key prefixKey, best *protocolRoute) (outgoingC
 	}
 
 	protocols := s.routes[key]
-	r := s.nextHopResolver()
+	r := s.resolvers.Load()
 	if r == nil {
 		return s.fibChange(key, best, routePath(best, best.nextHop), s.ecmpCollect(protocols, best)), fibProved
 	}
 	if !best.nextHop.IsValid() {
 		// Device-only and discard primaries need no gateway resolution, but
 		// recursive siblings still need their own reachability checked.
-		return s.fibChange(key, best, routePath(best, best.nextHop), s.ecmpCollectResolved(protocols, best, r)), fibProved
+		return s.fibChange(key, best, routePath(best, best.nextHop), s.ecmpCollectResolved(key.table, protocols, best, r)), fibProved
 	}
 
-	path, reachable := resolveMember(routePath(best, best.nextHop), r)
+	path, reachable := resolveMember(routePath(best, best.nextHop), key.table, r)
 	if reachable {
-		return s.fibChange(key, best, path, s.ecmpCollectResolved(protocols, best, r)), fibProved
+		return s.fibChange(key, best, path, s.ecmpCollectResolved(key.table, protocols, best, r)), fibProved
 	}
 
 	// The winner's gateway is unreachable, so an equal-cost member that still
 	// resolves carries the prefix.
-	paths := s.ecmpCollectResolved(protocols, best, r)
+	paths := finishECMP(s.ecmpCollectResolved(key.table, protocols, best, r), programmedTarget)
 	if len(paths) == 0 {
 		// The resolver covers nothing for this prefix. The entry is the group
 		// SELECTION over the producers' own targets, which is what Ze programs
@@ -708,7 +721,7 @@ func (s *sysRIB) cascadeRecompute(key prefixKey) *outgoingChange {
 	// no resolver wired there is nothing to re-resolve. fibEntry answers for
 	// that state too, and the permission sweep is the caller that wants the
 	// answer (fibimport.go, fibStateChange).
-	if s.nextHopResolver() == nil {
+	if s.resolvers.Load() == nil {
 		return nil
 	}
 
@@ -737,10 +750,7 @@ func (s *sysRIB) cascadeRecompute(key prefixKey) *outgoingChange {
 	if verdict == fibUnproved && s.installed[key].proved {
 		delete(s.installed, key)
 		delete(s.lastECMP, key)
-		return &outgoingChange{
-			Action: routeaction.Withdraw,
-			Prefix: key.prefix,
-		}
+		return withdrawal(key)
 	}
 
 	return s.fibInstall(key, entry, verdict)
@@ -779,10 +789,7 @@ func (s *sysRIB) fibInstall(key prefixKey, entry outgoingChange, verdict fibVerd
 		if !programmed {
 			return nil
 		}
-		return &outgoingChange{
-			Action: routeaction.Withdraw,
-			Prefix: key.prefix,
-		}
+		return withdrawal(key)
 	}
 
 	if programmed && s.installed[key].matches(&entry) &&
@@ -809,10 +816,12 @@ func (s *sysRIB) fibInstall(key prefixKey, entry outgoingChange, verdict fibVerd
 
 // ecmpCollectResolved collects ECMP paths with resolved NHs, filtering
 // out members whose NHs are unreachable, and out members from a protocol
-// `rib { fib-withhold }` names, for ecmpCollect's reason.
+// `rib { fib-withhold }` names, for ecmpCollect's reason. table is the prefix's
+// own, where a member that names no table for its next-hop is resolved. The
+// answer owes finishECMP, as ecmpCollect's does.
 //
 // REQUIRES: the caller holds s.mu.
-func (s *sysRIB) ecmpCollectResolved(protocols map[string]*protocolRoute, winner *protocolRoute, r *nhResolver) []forwardingPath {
+func (s *sysRIB) ecmpCollectResolved(table uint32, protocols map[string]*protocolRoute, winner *protocolRoute, r *nhResolvers) []forwardingPath {
 	var paths []forwardingPath
 	for _, route := range protocols {
 		if route == winner {
@@ -827,7 +836,7 @@ func (s *sysRIB) ecmpCollectResolved(protocols map[string]*protocolRoute, winner
 		if !s.fibPermitted(route.protocol) {
 			continue
 		}
-		path, reachable := resolveECMPMember(memberPath(route, route.nextHop, route.nextHopInterface, route.nextHopWeight, route.nextHopOnLink), r)
+		path, reachable := resolveECMPMember(memberPath(route, route.nextHop, route.nextHopInterface, route.nextHopWeight, route.nextHopOnLink), table, r)
 		if !reachable {
 			continue
 		}
@@ -839,7 +848,7 @@ func (s *sysRIB) ecmpCollectResolved(protocols map[string]*protocolRoute, winner
 		if !namesATarget(nh.Addr, nh.Interface) {
 			continue
 		}
-		if sameTarget(nh, winner) {
+		if sameTarget(winner, i) {
 			if siblingProtocol(winner, i) == winner.protocol {
 				continue
 			}
@@ -847,42 +856,47 @@ func (s *sysRIB) ecmpCollectResolved(protocols map[string]*protocolRoute, winner
 		if !s.fibPermitted(siblingProtocol(winner, i)) {
 			continue
 		}
-		path, reachable := resolveECMPMember(siblingPath(winner, i), r)
+		path, reachable := resolveECMPMember(siblingPath(winner, i), table, r)
 		if !reachable {
 			continue
 		}
 		paths = append(paths, path)
 	}
-	return finishECMP(paths)
+	sortECMP(paths)
+	return paths
 }
 
 // resolveECMPMember requires the member's own SID to resolve as well as its
 // gateway. A surviving gateway cannot carry a promoted SID that reaches
-// nothing. SID dependencies remain tracked so a cover can restore the member.
-func resolveECMPMember(path forwardingPath, r *nhResolver) (forwardingPath, bool) {
+// nothing. The SID is resolved in the main table, as srv6SIDResolvable does for
+// the route's own. SID dependencies remain tracked so a cover can restore the
+// member.
+func resolveECMPMember(path forwardingPath, table uint32, r *nhResolvers) (forwardingPath, bool) {
 	if path.srv6SID.IsValid() {
-		if !r.Resolve(path.srv6SID).Resolved {
+		if !r.held(networkinstance.DefaultTableID).Resolve(path.srv6SID).Resolved {
 			return forwardingPath{}, false
 		}
 	}
-	return resolveMember(path, r)
+	return resolveMember(path, table, r)
 }
 
 // resolveMember resolves one multipath member's gateway to the directly-reachable
-// address the FIB programs, and reports whether the member is usable.
+// address the FIB programs, and reports whether the member is usable. The
+// gateway is looked up in the table the path names for it, or in table, the
+// route's own, when the path names none.
 //
 // A member named by a DEVICE alone is already direct: there is no address to
 // look up, so it is kept as it stands. Running it through the resolver would
 // report it unreachable and drop it, which is how a device-only next-hop
 // disappears from a group that names both kinds.
-func resolveMember(path forwardingPath, r *nhResolver) (forwardingPath, bool) {
+func resolveMember(path forwardingPath, table uint32, r *nhResolvers) (forwardingPath, bool) {
 	if !path.NextHop.IsValid() {
 		return path, path.Interface != ""
 	}
 	if path.OnLink {
 		return path, true
 	}
-	resolved := r.Resolve(path.NextHop)
+	resolved := r.of(gatewayTable(table, path.NextHopTableID)).Resolve(path.NextHop)
 	if !resolved.Resolved {
 		return forwardingPath{}, false
 	}
@@ -897,24 +911,28 @@ func resolveMember(path forwardingPath, r *nhResolver) (forwardingPath, bool) {
 // cascadeChanges re-evaluates every prefix that depends on the given NHs and
 // answers with the owned changes, without publishing. It handles multi-level
 // cascades: a re-evaluated prefix that itself covers other tracked NHs brings
-// their dependents in too. The routing-view worker publishes the result with
+// their dependents in too. A prefix covers the next hops looked up in its own
+// table alone, and a dependent of one can be in any table. The routing-view worker publishes the result with
 // the selected changes that caused it, after these locks are released.
-func (s *sysRIB) cascadeChanges(nhs []netip.Addr) map[family.Family][]outgoingChange {
-	r := s.nextHopResolver()
+func (s *sysRIB) cascadeChanges(hops []trackedHop) map[family.Family][]outgoingChange {
+	r := s.resolvers.Load()
 	if r == nil {
 		return nil
 	}
 
 	seen := make(map[prefixKey]bool)
 	var workList []prefixKey
-	for _, nh := range nhs {
-		for _, dep := range r.Dependents(nh) {
-			key := prefixKey{family: familyForPrefix(dep), prefix: dep}
+	addDependents := func(hop trackedHop) {
+		for _, dep := range r.dependents(hop) {
+			key := prefixKey{table: dep.table, family: familyForPrefix(dep.prefix), prefix: dep.prefix}
 			if !seen[key] {
 				seen[key] = true
 				workList = append(workList, key)
 			}
 		}
+	}
+	for _, hop := range hops {
+		addDependents(hop)
 	}
 
 	s.mu.Lock()
@@ -927,14 +945,8 @@ func (s *sysRIB) cascadeChanges(nhs []netip.Addr) map[family.Family][]outgoingCh
 			continue
 		}
 		changesByFamily[key.family] = append(changesByFamily[key.family], *change)
-		for _, nh := range r.CoveredNHs(key.prefix) {
-			for _, dep := range r.Dependents(nh) {
-				k := prefixKey{family: familyForPrefix(dep), prefix: dep}
-				if !seen[k] {
-					seen[k] = true
-					workList = append(workList, k)
-				}
-			}
+		for _, hop := range r.covered(key.table, key.prefix, nil) {
+			addDependents(hop)
 		}
 	}
 	s.mu.Unlock()

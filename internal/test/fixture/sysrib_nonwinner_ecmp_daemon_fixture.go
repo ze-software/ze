@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -165,7 +166,7 @@ func sysribNonwinnerECMPDriver(ctx context.Context, args []string) error {
 }
 
 func sysribNonwinnerWant(updated, permitted bool) sysribevents.BestChangeEntry {
-	want := sysribevents.BestChangeEntry{Prefix: netip.MustParsePrefix(sysribNonwinnerTarget), Protocol: protocolOSPF,
+	want := sysribevents.BestChangeEntry{TableID: networkinstance.DefaultTableID, Prefix: netip.MustParsePrefix(sysribNonwinnerTarget), Protocol: protocolOSPF,
 		NextHop: netip.MustParseAddr("198.18.234.1"), Interface: sysribNonwinnerLinkC, OnLink: true,
 		Weight: 3, Distance: 20, Metric: 10, RouteType: 1}
 	if permitted {

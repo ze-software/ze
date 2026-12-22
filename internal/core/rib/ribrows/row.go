@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/routingtable"
 )
 
 // Core holds the fourteen core keys of a show rib row, in their JSON order.
@@ -32,14 +34,32 @@ type Core struct {
 	Metric    uint64        `json:"metric"`
 	// Age is null on every producer today: none keeps a per-path age.
 	Age Absent `json:"age"`
-	// Table is the routing table's name as the configuration spells it, null
-	// for a route that sits in no table (E-3).
+	// Table is the routing table's name as the configuration spells it. It is
+	// null for a route in a table that has a number and no name, whose row
+	// carries that number in attributes.table-id, and for a route in no table,
+	// such as a BMP station's, whose row carries no number.
 	Table Text `json:"table"`
 	// RouteType is the OSPF path type, the field a rib import filter matches.
 	RouteType    Text        `json:"route-type"`
 	Hidden       bool        `json:"hidden"`
 	HiddenReason Text        `json:"hidden-reason"`
 	ECMPPaths    MemberCount `json:"ecmp-paths"`
+	// TableID is the number `| limit table-id` compares, and is no key of the
+	// row. A producer sets it for a table other than main. It can leave it 0
+	// for a row whose Table names the main table (tableIDOf).
+	TableID uint32 `json:"-"`
+}
+
+// tableIDOf answers the number of the table a row sits in, or 0 for a row that
+// sits in none.
+func tableIDOf(row *Core) uint32 {
+	if row.TableID != 0 {
+		return row.TableID
+	}
+	if row.Table == routingtable.MainTableName {
+		return networkinstance.DefaultTableID
+	}
+	return 0
 }
 
 // CoreColumns is the fourteen core keys of a show rib row, in their JSON
@@ -53,6 +73,9 @@ func CoreColumns() []string {
 	columns := make([]string, 0, core.NumField())
 	for field := range core.Fields() {
 		key, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if key == "-" {
+			continue
+		}
 		if key == "" {
 			panic("BUG: ribrows: Core field " + field.Name + " carries no json key")
 		}

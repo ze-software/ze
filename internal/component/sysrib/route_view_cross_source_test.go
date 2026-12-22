@@ -31,7 +31,7 @@ func selectedFromAuthority(t *testing.T, rib *locrib.RIB, prefix netip.Prefix, p
 	if projected {
 		var entry rpc.RouteViewEntry
 		rib.Inspect(family.IPv4Unicast, prefix, func(group locrib.PathGroup) {
-			prepareErr = routeViewCopyEntry(family.IPv4Unicast, prefix, &group, &entry)
+			prepareErr = routeViewCopyEntry(mainTable, family.IPv4Unicast, prefix, &group, &entry)
 		})
 		if prepareErr != nil {
 			t.Fatal(prepareErr)
@@ -44,13 +44,13 @@ func selectedFromAuthority(t *testing.T, rib *locrib.RIB, prefix netip.Prefix, p
 			Phase: rpc.RouteViewPhaseSnapshot, Complete: true, Entries: []rpc.RouteViewEntry{entry}}); err != nil {
 			t.Fatal(err)
 		}
-		projection.Inspect(family.IPv4Unicast, prefix, func(value *selectedProjectionPath) {
-			prepared, prepareErr = prepareRouteViewSelectedMetadata(&locrib.Change{Kind: locrib.ChangeAdd,
+		projection.Inspect(projectionKey{table: mainTable, family: family.IPv4Unicast, prefix: prefix}, func(value *selectedProjectionPath) {
+			prepared, prepareErr = prepareRouteViewSelectedMetadata(&locrib.Change{TableID: mainTable, Kind: locrib.ChangeAdd,
 				Family: family.IPv4Unicast, Prefix: prefix, Best: value.path, ECMP: value.path.ECMP}, value.members)
 		})
 	} else {
 		rib.Inspect(family.IPv4Unicast, prefix, func(group locrib.PathGroup) {
-			prepared, prepareErr = prepareRouteViewLocal(family.IPv4Unicast, prefix, &group)
+			prepared, prepareErr = prepareRouteViewLocal(prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: prefix}, &group)
 		})
 	}
 	if prepareErr != nil {
@@ -71,7 +71,7 @@ func TestRouteViewCrossSourceMembersRetainPermissions(t *testing.T) {
 			member := crossSourceCandidate("ospf", "member", 201)
 			rib.Insert(family.IPv4Unicast, prefix, primary)
 			state := newSysRIB()
-			state.resolver.Store(newNHResolver(rib))
+			state.resolvers.Store(newNHResolvers(rib, nil))
 			state.applyFIBImport(map[string]bool{"bgp": true, "ospf": true})
 			batches, err := state.applySelectedBatch([]routeViewSelectedChange{selectedFromAuthority(t, rib, prefix, projected)})
 			if err != nil {
@@ -119,7 +119,7 @@ func TestRouteViewCrossSourceDuplicateTargetsKeepPermittedOwner(t *testing.T) {
 			rib.Insert(family.IPv4Unicast, prefix, crossSourceCandidate("ospf", "duplicate", 201))
 			rib.Insert(family.IPv4Unicast, prefix, crossSourceCandidate("isis", "duplicate", 301))
 			state := newSysRIB()
-			state.resolver.Store(newNHResolver(rib))
+			state.resolvers.Store(newNHResolvers(rib, nil))
 			state.applyFIBImport(map[string]bool{"bgp": true, "ospf": false, "isis": true})
 			batches, err := state.applySelectedBatch([]routeViewSelectedChange{selectedFromAuthority(t, rib, prefix, projected)})
 			if err != nil {
@@ -171,7 +171,7 @@ func TestRouteViewCrossSourceMemberAtPrimaryTarget(t *testing.T) {
 			member := crossSourceCandidate("ospf", "shared", 201)
 			rib.Insert(family.IPv4Unicast, prefix, primary)
 			state := newSysRIB()
-			state.resolver.Store(newNHResolver(rib))
+			state.resolvers.Store(newNHResolvers(rib, nil))
 			state.applyFIBImport(map[string]bool{"bgp": true, "ospf": true})
 			initial, err := state.applySelectedBatch([]routeViewSelectedChange{selectedFromAuthority(t, rib, prefix, projected)})
 			if err != nil {
@@ -216,7 +216,7 @@ func TestRouteViewWithheldMemberReleasesDependencies(t *testing.T) {
 			rib.Insert(family.IPv6Unicast, netip.MustParsePrefix("2001:db8:251::/64"), crossSourceCandidate("connected", "sid-link", 0))
 			state := newSysRIB()
 			resolver := newNHResolver(rib)
-			state.resolver.Store(resolver)
+			state.resolvers.Store(mainResolvers(resolver))
 			state.applyFIBImport(map[string]bool{"bgp": true, "ospf": true})
 			batches, err := state.applySelectedBatch([]routeViewSelectedChange{selectedFromAuthority(t, rib, prefix, projected)})
 			if err != nil {
@@ -226,7 +226,7 @@ func TestRouteViewWithheldMemberReleasesDependencies(t *testing.T) {
 				t.Fatalf("healthy permitted member control: %+v", changes)
 			}
 			for _, dependency := range []netip.Addr{member.NextHop, member.SRv6SID} {
-				if !slices.Contains(resolver.Dependents(dependency), prefix) {
+				if !slices.Contains(resolver.Dependents(dependency), inMain(prefix)) {
 					t.Fatalf("permitted member has no dependency on %s", dependency)
 				}
 			}
@@ -235,7 +235,7 @@ func TestRouteViewWithheldMemberReleasesDependencies(t *testing.T) {
 				t.Fatalf("withholding member did not preserve the primary: %+v", withheld)
 			}
 			for _, dependency := range []netip.Addr{member.NextHop, member.SRv6SID} {
-				if slices.Contains(resolver.Dependents(dependency), prefix) {
+				if slices.Contains(resolver.Dependents(dependency), inMain(prefix)) {
 					t.Errorf("withheld member retained dependency on %s", dependency)
 				}
 			}
@@ -244,7 +244,7 @@ func TestRouteViewWithheldMemberReleasesDependencies(t *testing.T) {
 				t.Fatalf("permitting member did not recover forwarding: %+v", restored)
 			}
 			for _, dependency := range []netip.Addr{member.NextHop, member.SRv6SID} {
-				if !slices.Contains(resolver.Dependents(dependency), prefix) {
+				if !slices.Contains(resolver.Dependents(dependency), inMain(prefix)) {
 					t.Errorf("permitting member did not restore dependency on %s", dependency)
 				}
 			}
@@ -253,7 +253,7 @@ func TestRouteViewWithheldMemberReleasesDependencies(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, dependency := range []netip.Addr{member.NextHop, member.SRv6SID} {
-				if slices.Contains(resolver.Dependents(dependency), prefix) {
+				if slices.Contains(resolver.Dependents(dependency), inMain(prefix)) {
 					t.Errorf("removed member retained dependency on %s", dependency)
 				}
 			}

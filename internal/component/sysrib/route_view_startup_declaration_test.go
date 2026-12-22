@@ -124,7 +124,7 @@ func (fixture *routeViewStartupDeclaration) answer(request *rpc.Request) (any, e
 		if err := json.Unmarshal(request.Params, &input); err != nil {
 			return nil, err
 		}
-		return fixture.authority.open(fixture.ctx, fixture.owner, fixture.rib, input)
+		return fixture.authority.open(fixture.ctx, fixture.owner, mainOnly(fixture.rib), input)
 	case rpc.MethodRouteViewDistances:
 		var input rpc.RouteViewDistancesInput
 		if err := json.Unmarshal(request.Params, &input); err != nil {

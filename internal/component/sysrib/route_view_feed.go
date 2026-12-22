@@ -41,7 +41,7 @@ func (session *routeViewSession) offer(change locrib.Change) { //nolint:gocritic
 		return
 	default:
 	}
-	dirty := routeViewDirty{key: overflowKey{fam: change.Family, prefix: change.Prefix}, since: time.Now()}
+	dirty := routeViewDirty{key: overflowKey{table: change.TableID, fam: change.Family, prefix: change.Prefix}, since: time.Now()}
 	select {
 	case session.capture <- dirty:
 	default:
@@ -53,9 +53,9 @@ func (session *routeViewSession) offer(change locrib.Change) { //nolint:gocritic
 	}
 }
 
-func (session *routeViewSession) scanSnapshot(ctx context.Context, scan func(context.Context, *locrib.RIB, routeViewVisitor) error) error {
+func (session *routeViewSession) scanSnapshot(ctx context.Context, scan func(context.Context, routeTables, routeViewVisitor) error) error {
 	selected := make(map[overflowKey]rpc.RouteViewEntry)
-	err := scan(ctx, session.rib, func(entry *rpc.RouteViewEntry) error {
+	err := scan(ctx, session.tables, func(entry *rpc.RouteViewEntry) error {
 		if err := session.checkRequest(ctx); err != nil {
 			return err
 		}
@@ -79,7 +79,7 @@ func (session *routeViewSession) scanSnapshot(ctx context.Context, scan func(con
 			break
 		}
 		for _, dirty := range keys {
-			entry, err := routeViewInspect(session.rib, dirty.key)
+			entry, err := routeViewInspect(session.tables, dirty.key)
 			if err != nil {
 				return err
 			}
@@ -171,7 +171,7 @@ func (session *routeViewSession) synchronize(ctx context.Context) (uint64, error
 		if time.Since(since) > routeViewJournalLifetime {
 			return 0, session.resetFailure("Selected routing changes expired before consumption")
 		}
-		entry, err := routeViewInspect(session.rib, key)
+		entry, err := routeViewInspect(session.tables, key)
 		if err != nil {
 			if fenceErr := session.invalidate(err); fenceErr != nil {
 				return 0, fenceErr
@@ -251,8 +251,6 @@ func (session *routeViewSession) setFence(fence func() error) error {
 	}
 	return nil
 }
-
-func (session *routeViewSession) authoritativeRIB() *locrib.RIB { return session.rib }
 
 // resetStatus distinguishes a recoverable view reset from a failed withdrawal.
 // The caller MUST hold the lease. A distance apply may acknowledge the former,

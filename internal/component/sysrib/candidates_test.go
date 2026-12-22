@@ -134,7 +134,7 @@ func TestCandidateScanListsHiddenPaths(t *testing.T) {
 	client, _ := candidatesThroughAuthority(t, ctx, loc)
 	defer closeRuntimeFeedClient(t, ctx, client)
 
-	data, err := client.Candidates(ctx, netip.Prefix{})
+	data, err := candidateRows(ctx, client, netip.Prefix{})
 	if err != nil {
 		t.Fatalf("candidate scan: %v", err)
 	}
@@ -172,7 +172,7 @@ func TestCandidateScanListsHiddenPaths(t *testing.T) {
 		}
 	}
 
-	one, err := client.Candidates(ctx, bogon)
+	one, err := candidateRows(ctx, client, bogon)
 	if err != nil {
 		t.Fatalf("candidate scan of %s: %v", bogon, err)
 	}
@@ -255,7 +255,7 @@ func TestShowRIBRefusesWhatItCannotNarrow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("valid | limit exact refused: %v", err)
 	}
-	if routes, ok := answer.(ribrows.Routes[showRIBRowAttributes]); !ok || routes.Routes == nil || routes.RoutesTotal != 0 {
+	if routes, ok := answer.(ribrows.CountedRoutes[showRIBRowAttributes]); !ok || routes.Routes.Routes == nil || routes.RoutesTotal != 0 {
 		t.Fatalf("an empty Loc-RIB answered %#v, want the empty routes envelope", answer)
 	}
 	if n := requests.count(); n != 1 {
@@ -273,7 +273,7 @@ func TestShowRIBRefusesWhatItCannotNarrow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("| limit family %s, judged by the dispatcher, refused: %v", declaredFamily, err)
 	}
-	if routes, ok := answer.(ribrows.Routes[showRIBRowAttributes]); !ok || routes.Routes == nil || routes.RoutesTotal != 0 {
+	if routes, ok := answer.(ribrows.CountedRoutes[showRIBRowAttributes]); !ok || routes.Routes.Routes == nil || routes.RoutesTotal != 0 {
 		t.Fatalf("| limit family %s answered %#v, want the empty routes envelope", declaredFamily, answer)
 	}
 	if n := requests.count(); n != 2 {

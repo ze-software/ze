@@ -8,7 +8,6 @@ import (
 	"net/netip"
 	"sync/atomic"
 
-	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -17,22 +16,22 @@ import (
 // than retaining unbounded keys or borrowed change/forward-handle storage.
 // Its owner MUST unsubscribe before releasing the capture, after worker exit.
 type routeViewLocalCapture struct {
-	rib         *locrib.RIB
+	tables      routeTables
 	keys        chan prefixKey
 	overflow    atomic.Bool
 	unsubscribe func()
 }
 
-func newRouteViewLocalCapture(rib *locrib.RIB) *routeViewLocalCapture {
-	capture := &routeViewLocalCapture{rib: rib, keys: make(chan prefixKey, rpc.RouteViewRecordsMax)}
+func newRouteViewLocalCapture(tables routeTables) *routeViewLocalCapture {
+	capture := &routeViewLocalCapture{tables: tables, keys: make(chan prefixKey, rpc.RouteViewRecordsMax)}
 	// Subscribe before the scan: a key touched during the scan is reread from
 	// authority after the scan, so an older captured value cannot revive it.
-	capture.unsubscribe = rib.OnChange(capture.offer)
+	capture.unsubscribe = tables.OnChange(capture.offer)
 	return capture
 }
 
 func (capture *routeViewLocalCapture) offer(change locrib.Change) { //nolint:gocritic // hugeParam: the signature is locrib.ChangeHandler's
-	key := prefixKey{family: change.Family, prefix: change.Prefix}
+	key := prefixKey{table: change.TableID, family: change.Family, prefix: change.Prefix}
 	select {
 	case capture.keys <- key:
 	default:
@@ -51,12 +50,12 @@ func (capture *routeViewLocalCapture) recordOverflow(key prefixKey) {
 	}
 }
 
-func prepareRouteViewLocal(fam family.Family, prefix netip.Prefix, group *locrib.PathGroup) (routeViewSelectedChange, error) {
+func prepareRouteViewLocal(key prefixKey, group *locrib.PathGroup) (routeViewSelectedChange, error) {
 	if group.Best < 0 {
-		return routeViewSelectedRemove{key: prefixKey{family: fam, prefix: prefix}}, nil
+		return routeViewSelectedRemove{key: key}, nil
 	}
 	if group.Best >= len(group.Paths) {
-		return routeViewSelectedRemove{key: prefixKey{family: fam, prefix: prefix}}, nil
+		return routeViewSelectedRemove{key: key}, nil
 	}
 	best := group.Paths[group.Best]
 	members := group.ForwardingMembers(best)
@@ -64,16 +63,21 @@ func prepareRouteViewLocal(fam family.Family, prefix netip.Prefix, group *locrib
 	metadata := make([]projectionMemberMetadata, len(members))
 	for i := range members {
 		hops[i] = members[i].NextHop
-		metadata[i] = projectionMemberMetadata{source: members[i].Source, labels: members[i].Labels, sid: members[i].SRv6SID}
+		metadata[i] = projectionMemberMetadata{source: members[i].Source, labels: members[i].Labels, sid: members[i].SRv6SID, nextHopTable: members[i].NextHopTableID}
 	}
-	return prepareRouteViewSelectedMetadata(&locrib.Change{Kind: locrib.ChangeAdd, Family: fam, Prefix: prefix, Best: best, ECMP: hops}, metadata)
+	return prepareRouteViewSelectedMetadata(&locrib.Change{Kind: locrib.ChangeAdd, TableID: key.table, Family: key.family, Prefix: key.prefix, Best: best, ECMP: hops}, metadata)
 }
 
 func (capture *routeViewLocalCapture) inspect(key prefixKey) (routeViewSelectedChange, error) {
 	var result routeViewSelectedChange = routeViewSelectedRemove{key: key}
+	store, held := capture.tables.Lookup(key.table)
+	// refuse-by-default: guards routeViewWorker.applyLocal -- the result says remove, the answer for a route no store holds
+	if !held {
+		return result, nil
+	}
 	var err error
-	capture.rib.Inspect(key.family, key.prefix, func(group locrib.PathGroup) {
-		result, err = prepareRouteViewLocal(key.family, key.prefix, &group)
+	store.Inspect(key.family, key.prefix, func(group locrib.PathGroup) {
+		result, err = prepareRouteViewLocal(key, &group)
 	})
 	return result, err
 }
@@ -88,22 +92,9 @@ func (capture *routeViewLocalCapture) scan(ctx context.Context, state *sysRIB) (
 	for {
 		capture.overflow.Store(false)
 		selected := make(map[prefixKey]routeViewSelectedChange)
-		for _, fam := range capture.rib.Families() {
-			var scanErr error
-			capture.rib.Iterate(fam, func(prefix netip.Prefix, group locrib.PathGroup) bool {
-				if scanErr = ctx.Err(); scanErr != nil {
-					return false
-				}
-				var change routeViewSelectedChange
-				change, scanErr = prepareRouteViewLocal(fam, prefix, &group)
-				if scanErr != nil {
-					return false
-				}
-				selected[change.selectedKey()] = change
-				return true
-			})
-			if scanErr != nil {
-				return nil, scanErr
+		for _, store := range capture.tables.Tables() {
+			if err := scanLocalTable(ctx, store, selected); err != nil {
+				return nil, err
 			}
 		}
 		for _, key := range capture.takeKeys(nil) {
@@ -132,6 +123,30 @@ func (capture *routeViewLocalCapture) scan(ctx context.Context, state *sysRIB) (
 		}
 		return changes, ctx.Err()
 	}
+}
+
+// scanLocalTable adds every selected route of one table to selected.
+func scanLocalTable(ctx context.Context, store *locrib.RIB, selected map[prefixKey]routeViewSelectedChange) error {
+	for _, fam := range store.Families() {
+		var scanErr error
+		store.Iterate(fam, func(prefix netip.Prefix, group locrib.PathGroup) bool {
+			if scanErr = ctx.Err(); scanErr != nil {
+				return false
+			}
+			key := prefixKey{table: store.TableID(), family: fam, prefix: prefix}
+			var change routeViewSelectedChange
+			change, scanErr = prepareRouteViewLocal(key, &group)
+			if scanErr != nil {
+				return false
+			}
+			selected[key] = change
+			return true
+		})
+		if scanErr != nil {
+			return scanErr
+		}
+	}
+	return nil
 }
 
 func (capture *routeViewLocalCapture) takeKeys(keys []prefixKey) []prefixKey {

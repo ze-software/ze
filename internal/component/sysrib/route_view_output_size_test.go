@@ -26,7 +26,7 @@ func TestRouteViewOutputSizeBranches(t *testing.T) {
 	wide.Changes[0].Labels = []uint32{0, 9, 10, 999, math.MaxUint32}
 	wide.Changes[0].NextHop = netip.MustParseAddr("fe80::1").WithZone("é\"\\\n<&>\u2028\u2029")
 	wide.Changes[0].ECMPPaths = append(wide.Changes[0].ECMPPaths, sysribevents.ECMPPath{})
-	withdraw := sysribevents.BestChangeBatch{Family: family.IPv6Unicast, Changes: []sysribevents.BestChangeEntry{{Action: routeaction.Withdraw, Prefix: netip.MustParsePrefix("2001:db8::/32")}}}
+	withdraw := sysribevents.BestChangeBatch{Family: family.IPv6Unicast, Changes: []sysribevents.BestChangeEntry{{Action: routeaction.Withdraw, Prefix: netip.MustParsePrefix("2001:db8::/32"), TableID: mainTable}}}
 	for _, test := range []struct {
 		name  string
 		batch sysribevents.BestChangeBatch
@@ -74,7 +74,7 @@ func routeViewOutputFrame(t *testing.T, input routeViewPublication) routeViewPub
 		value.Batch = sysribevents.BestChangeBatch{Family: family.IPv4Unicast, Changes: make([]sysribevents.BestChangeEntry, (count+len(hops)-1)/len(hops))}
 		for i := range value.Batch.Changes {
 			end := min(len(hops), count-i*len(hops))
-			value.Batch.Changes[i] = sysribevents.BestChangeEntry{Action: routeaction.Add, Prefix: netip.MustParsePrefix("192.0.2.0/24"), Protocol: "static", NextHop: netip.MustParseAddr("198.51.100.1"), ECMPPaths: hops[:end]}
+			value.Batch.Changes[i] = sysribevents.BestChangeEntry{Action: routeaction.Add, Prefix: netip.MustParsePrefix("192.0.2.0/24"), Protocol: "static", NextHop: netip.MustParseAddr("198.51.100.1"), TableID: mainTable, ECMPPaths: hops[:end]}
 		}
 		return value
 	}
@@ -149,10 +149,10 @@ func FuzzRouteViewOutputSize(f *testing.F) {
 }
 
 func FuzzRouteViewOutputBatchDecoder(f *testing.F) {
-	for _, seed := range []string{`{}`, `null`, `{"family":"ipv4 unicast","changes":[]}`, `{"family":"ipv4 unicast","changes":[null]}`, `{"family":"ipv4 unicast","changes":[{"action":"withdraw","prefix":"192.0.2.0/24","protocol":""}]}`} {
+	for _, seed := range []string{`{}`, `null`, `{"family":"ipv4 unicast","changes":[]}`, `{"family":"ipv4 unicast","changes":[null]}`, `{"family":"ipv4 unicast","changes":[{"action":"withdraw","prefix":"192.0.2.0/24","protocol":"","table-id":254}]}`} {
 		f.Add([]byte(seed))
 	}
-	for _, seed := range []string{`{"family":"ipv4/unicast","changes":[]}`, `{"family":"ipv4/unicast","changes":[null]}`, `{"family":"ipv4/unicast","changes":[{"action":"withdraw","prefix":"192.0.2.0/24","protocol":""}]}`} {
+	for _, seed := range []string{`{"family":"ipv4/unicast","changes":[]}`, `{"family":"ipv4/unicast","changes":[null]}`, `{"family":"ipv4/unicast","changes":[{"action":"withdraw","prefix":"192.0.2.0/24","protocol":"","table-id":254}]}`} {
 		f.Add([]byte(seed))
 	}
 	metadata, err := json.Marshal(routeViewOutputBatch())

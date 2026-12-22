@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/internal/core/rib/routetype"
@@ -67,10 +68,21 @@ func isOrdinaryUnicastRouteType(rt routetype.Type) bool {
 	}
 }
 
+// ldpBindingApplies reports whether an LDP binding can label the route key
+// names. LDP runs in the default instance, so its bindings belong to the main
+// table: a route of another table to the same prefix is another route.
+func ldpBindingApplies(key prefixKey) bool {
+	if key.table != networkinstance.DefaultTableID {
+		return false
+	}
+	return key.family.SAFI == family.SAFIUnicast
+}
+
 // decorateLDPPath returns the single-label stack from a matching LDP peer
 // binding for path and true when LDP decoration applies, or (nil, false) when
 // path is already labeled, carries an SRv6 SID, has an invalid next hop, uses a
-// non-LDP-decoratable protocol, or has no matching binding.
+// non-LDP-decoratable protocol, names another table for its next hop, where a
+// peer's address is not that peer, or has no matching binding.
 //
 // REQUIRES: the caller holds s.mu (read or write).
 func (s *sysRIB) decorateLDPPath(prefix netip.Prefix, path forwardingPath) ([]uint32, bool) {
@@ -84,6 +96,9 @@ func (s *sysRIB) decorateLDPPath(prefix netip.Prefix, path forwardingPath) ([]ui
 		return nil, false
 	}
 	if !protocolLDPDecoratable(path.protocol) {
+		return nil, false
+	}
+	if path.NextHopTableID != 0 {
 		return nil, false
 	}
 	label, ok := s.ldpLabelForNextHop(prefix, path.NextHop)
@@ -160,7 +175,7 @@ func (s *sysRIB) applyLabelBindings(batches []mplsfib.LabelBindingBatch) map[fam
 
 	changesByFamily := make(map[family.Family][]outgoingChange)
 	for fec := range affected {
-		key := prefixKey{family: familyForPrefix(fec), prefix: fec}
+		key := prefixKey{table: networkinstance.DefaultTableID, family: familyForPrefix(fec), prefix: fec}
 		route := s.best[key]
 		if route == nil {
 			continue

@@ -104,7 +104,7 @@ func TestOSInstalledWinnerStaysInTheSystemRIB(t *testing.T) {
 	// The system RIB's own selected state keeps the winner. The rows below
 	// carry the Loc-RIB's mark, which stays set even when that state lost it,
 	// so only this read proves the withdraw left the prefix held.
-	if best := s.best[prefixKey{family: family.IPv4Unicast, prefix: pfx}]; best == nil || best.protocol != protocol {
+	if best := s.best[prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: pfx}]; best == nil || best.protocol != protocol {
 		t.Fatalf("system best for %s is %+v, want the path of %s", pfx, best, protocol)
 	}
 
@@ -164,15 +164,15 @@ func TestOSInstalledLoserLeavesTheZeRouteProgrammed(t *testing.T) {
 	candidate := s.candidatePath(osInstalledProtocol(t), &input)
 	candidate.DistanceOverride = osDistance
 	s.rib.Insert(family.IPv4Unicast, pfx, candidate)
-	changes := s.forwardSelected(map[prefixKey]struct{}{{family: family.IPv4Unicast, prefix: pfx}: {}})[family.IPv4Unicast]
+	changes := s.forwardSelected(map[prefixKey]struct{}{{table: mainTable, family: family.IPv4Unicast, prefix: pfx}: {}})[family.IPv4Unicast]
 
 	if len(changes) != 0 {
 		t.Errorf("got %+v, want nothing: the OS-installed path lost, so Ze's route stands", changes)
 	}
-	if best := s.best[prefixKey{family: family.IPv4Unicast, prefix: pfx}]; best == nil || best.protocol != "bgp" {
+	if best := s.best[prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: pfx}]; best == nil || best.protocol != "bgp" {
 		t.Errorf("system best is %+v, want the BGP path", best)
 	}
-	if resolved := s.installed[prefixKey{family: family.IPv4Unicast, prefix: pfx}].nextHop; resolved != nextHop {
+	if resolved := s.installed[prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: pfx}].nextHop; resolved != nextHop {
 		t.Errorf("Ze's programmed next-hop is %v, want %v", resolved, nextHop)
 	}
 }

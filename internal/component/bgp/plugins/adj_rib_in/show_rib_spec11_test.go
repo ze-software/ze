@@ -445,6 +445,7 @@ func TestAdjRIBInSharedKeys(t *testing.T) {
 		{"prefix_fragment", asnLimit(routeKeyPrefix, "203.0."), []string{"203.0.113.0/24"}},
 		{"family", asnLimit(routeKeyFamily, "ipv4/unicast"), []string{"10.0.0.0/16", "10.0.1.0/24", "203.0.113.0/24"}},
 		{"table_default", asnLimit(limitKeyTable, rowTableDefault), []string{"10.0.0.0/16", "10.0.1.0/24", "203.0.113.0/24"}},
+		{"table_id_main", asnLimit(limitKeyTableID, "254"), []string{"10.0.0.0/16", "10.0.1.0/24", "203.0.113.0/24"}},
 	}
 	for _, tc := range cases {
 		t.Run("adj-rib-in/"+tc.name, func(t *testing.T) {

@@ -298,7 +298,7 @@ func TestSysRIBAdminDistanceOverride(t *testing.T) {
 		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Priority: 20, ProtocolType: routeaction.ProtocolEBGP},
 	}))
 
-	key := prefixKey{family: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}
+	key := prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}
 	s.mu.RLock()
 	route := s.routes[key]["bgp"]
 	s.mu.RUnlock()
@@ -320,7 +320,7 @@ func TestSysRIBDefaultAdminDistance(t *testing.T) {
 		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Priority: 20, ProtocolType: routeaction.ProtocolEBGP},
 	}))
 
-	key := prefixKey{family: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}
+	key := prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}
 	s.mu.RLock()
 	route := s.routes[key]["bgp"]
 	s.mu.RUnlock()
@@ -340,7 +340,7 @@ func TestSysRIBAdminDistanceOverrideIBGP(t *testing.T) {
 		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Priority: 200, ProtocolType: routeaction.ProtocolIBGP},
 	}))
 
-	key := prefixKey{family: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}
+	key := prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}
 	s.mu.RLock()
 	route := s.routes[key]["bgp"]
 	s.mu.RUnlock()
@@ -366,7 +366,7 @@ func TestSysRIBCrossProtocolSelection(t *testing.T) {
 		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("10.0.0.1"), Priority: 10, ProtocolType: routeaction.ProtocolUnspecified},
 	}))
 
-	key := prefixKey{family: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}
+	key := prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}
 	s.mu.RLock()
 	best := s.best[key]
 	s.mu.RUnlock()
@@ -387,7 +387,7 @@ func TestSysRIBUnknownProtocolNoOverride(t *testing.T) {
 		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("10.0.0.1"), Priority: 110, ProtocolType: routeaction.ProtocolUnspecified},
 	}))
 
-	key := prefixKey{family: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}
+	key := prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}
 	s.mu.RLock()
 	route := s.routes[key]["ospf"]
 	s.mu.RUnlock()
@@ -407,7 +407,7 @@ func TestSysRIBNoConfigPassthrough(t *testing.T) {
 		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Priority: 20, ProtocolType: routeaction.ProtocolEBGP},
 	}))
 
-	key := prefixKey{family: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}
+	key := prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}
 	s.mu.RLock()
 	route := s.routes[key]["bgp"]
 	s.mu.RUnlock()
@@ -434,7 +434,7 @@ func TestSysRIBAdminDistanceReload(t *testing.T) {
 	}))
 
 	// Static wins (10 < 20).
-	key := prefixKey{family: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}
+	key := prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}
 	s.mu.RLock()
 	best := s.best[key]
 	s.mu.RUnlock()
@@ -470,13 +470,13 @@ func TestUnknownProtocolTypeIsLoggedNotZeroed(t *testing.T) {
 	s.offerCandidates(makePayload("bgp", family.IPv4Unicast, []incomingChange{{
 		Action: routeaction.Add, Prefix: declared, Interface: "declared", Priority: 99, ProtocolType: routeaction.ProtocolEBGP,
 	}}))
-	require.Equal(t, 20, s.best[prefixKey{family: family.IPv4Unicast, prefix: declared}].priority,
+	require.Equal(t, 20, s.best[prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: declared}].priority,
 		"a declared protocol ranks from the declaration rather than the historical stamp")
 	input := makePayload("no-such-protocol", family.IPv4Unicast, []incomingChange{{
 		Action: routeaction.Add, Prefix: unknown, Interface: "unknown", Priority: 99,
 	}})
 	s.offerCandidates(input)
-	require.Equal(t, int(locrib.UndeclaredDistance), s.best[prefixKey{family: family.IPv4Unicast, prefix: unknown}].priority,
+	require.Equal(t, int(locrib.UndeclaredDistance), s.best[prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: unknown}].priority,
 		"authority ranks an undeclared protocol at the documented nonzero fallback")
 	before := s.rib.Revision()
 	_, again := s.offerCandidates(input)
@@ -594,7 +594,7 @@ func TestSysribApplyJournal(t *testing.T) {
 	useForwardingBus(t, bus)
 
 	s.acknowledgeDistances(map[string]int{"ebgp": 20, "ibgp": 200})
-	key := prefixKey{family: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}
+	key := prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}
 	s.offerCandidates(makePayload("bgp", family.IPv4Unicast, []incomingChange{{
 		Action: routeaction.Add, Prefix: key.prefix, NextHop: netip.MustParseAddr("192.0.2.1"),
 		Priority: 20, ProtocolType: routeaction.ProtocolEBGP,
@@ -1328,7 +1328,7 @@ func TestEffectivePriorityResolvesEveryProtocolType(t *testing.T) {
 		s.offerCandidates(makePayload(producer, family.IPv4Unicast, []incomingChange{{
 			Action: routeaction.Add, Prefix: prefix, Interface: protocol, Priority: 999, ProtocolType: class,
 		}}))
-		got := s.best[prefixKey{family: family.IPv4Unicast, prefix: prefix}]
+		got := s.best[prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: prefix}]
 		require.NotNil(t, got)
 		require.Equal(t, dist[protocol], got.priority, "%s must resolve its exact declared value", protocol)
 		require.NotEqual(t, 999, got.priority, "%s fell through to the historical stamp", protocol)
@@ -1350,7 +1350,7 @@ func TestDistanceReloadRecomputesStoredRoutes(t *testing.T) {
 	s.offerCandidates(makePayload("bgp", family.IPv4Unicast, []incomingChange{{
 		Action: routeaction.Add, Prefix: prefix, Interface: "bgp", Priority: 999, ProtocolType: routeaction.ProtocolEBGP,
 	}}))
-	key := prefixKey{family: family.IPv4Unicast, prefix: prefix}
+	key := prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: prefix}
 	require.Equal(t, 30, s.best[key].priority)
 
 	second, err := parseAdminDistanceConfig(`{"rib":{"distance":{"ebgp":250}}}`)
@@ -1378,7 +1378,7 @@ func TestDistanceRollbackRestoresThePreviousMap(t *testing.T) {
 	s.offerCandidates(makePayload("bgp", family.IPv4Unicast, []incomingChange{{
 		Action: routeaction.Add, Prefix: prefix, Interface: "bgp", Priority: 999, ProtocolType: routeaction.ProtocolEBGP,
 	}}))
-	key := prefixKey{family: family.IPv4Unicast, prefix: prefix}
+	key := prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: prefix}
 	require.Equal(t, 30, s.best[key].priority)
 
 	candidate, err := parseAdminDistanceConfig(`{"rib":{"distance":{"ebgp":250}}}`)
@@ -1413,7 +1413,7 @@ func TestDeclaredDistancesApplyWithNoRibBlock(t *testing.T) {
 	s.offerCandidates(makePayload("bgp", family.IPv4Unicast, []incomingChange{{
 		Action: routeaction.Add, Prefix: prefix, Interface: "bgp", Priority: 999, ProtocolType: routeaction.ProtocolEBGP,
 	}}))
-	require.Equal(t, 20, s.best[prefixKey{family: family.IPv4Unicast, prefix: prefix}].priority)
+	require.Equal(t, 20, s.best[prefixKey{table: mainTable, family: family.IPv4Unicast, prefix: prefix}].priority)
 }
 
 // TestPublishDistancesReachesTheSeam closes the last unproven claim in
@@ -1510,9 +1510,10 @@ func TestSysRIBPublishesResolvedDistance(t *testing.T) {
 
 	v6Default := netip.MustParsePrefix("::/0")
 	ebgpOut, err := s.applySelected(&locrib.Change{
-		Family: family.IPv6Unicast,
-		Prefix: v6Default,
-		Kind:   locrib.ChangeAdd,
+		TableID: mainTable,
+		Family:  family.IPv6Unicast,
+		Prefix:  v6Default,
+		Kind:    locrib.ChangeAdd,
 		Best: locrib.Path{
 			Source:        bgpProto,
 			NextHop:       netip.MustParseAddr("2001:db8:253:3::1"),
@@ -1530,9 +1531,10 @@ func TestSysRIBPublishesResolvedDistance(t *testing.T) {
 
 	// Changing only administrative distance must emit an Update with the new Distance.
 	reRanked, err := s.applySelected(&locrib.Change{
-		Family: family.IPv6Unicast,
-		Prefix: v6Default,
-		Kind:   locrib.ChangeUpdate,
+		TableID: mainTable,
+		Family:  family.IPv6Unicast,
+		Prefix:  v6Default,
+		Kind:    locrib.ChangeUpdate,
 		Best: locrib.Path{
 			Source:        bgpProto,
 			NextHop:       netip.MustParseAddr("2001:db8:253:3::1"),
@@ -1549,9 +1551,10 @@ func TestSysRIBPublishesResolvedDistance(t *testing.T) {
 
 	// OSPF and static carry their own administrative distances alongside Metric.
 	ospfOut, err := s.applySelected(&locrib.Change{
-		Family: family.IPv4Unicast,
-		Prefix: netip.MustParsePrefix("198.51.100.0/24"),
-		Kind:   locrib.ChangeAdd,
+		TableID: mainTable,
+		Family:  family.IPv4Unicast,
+		Prefix:  netip.MustParsePrefix("198.51.100.0/24"),
+		Kind:    locrib.ChangeAdd,
 		Best: locrib.Path{
 			Source:        ospfProto,
 			NextHop:       netip.MustParseAddr("192.0.2.1"),
@@ -1565,9 +1568,10 @@ func TestSysRIBPublishesResolvedDistance(t *testing.T) {
 	assert.Equal(t, uint32(15), ospfOut[0].Metric)
 
 	staticOut, err := s.applySelected(&locrib.Change{
-		Family: family.IPv4Unicast,
-		Prefix: netip.MustParsePrefix("203.0.113.0/24"),
-		Kind:   locrib.ChangeAdd,
+		TableID: mainTable,
+		Family:  family.IPv4Unicast,
+		Prefix:  netip.MustParsePrefix("203.0.113.0/24"),
+		Kind:    locrib.ChangeAdd,
 		Best: locrib.Path{
 			Source:        staticProto,
 			NextHop:       netip.MustParseAddr("192.0.2.2"),
