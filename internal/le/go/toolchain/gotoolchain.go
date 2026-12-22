@@ -851,6 +851,10 @@ type EnvOptions struct {
 	// Procs adds the GOMAXPROCS cap, which belongs on a test run rather than
 	// on a build.
 	Procs bool
+	// Packages is the -p a capped command (Procs) gets through GOFLAGS. Zero
+	// derives it from the cap (PackagesPerJob). A vet names its own count,
+	// because it starts no test binary.
+	Packages int
 	// MemLimit adds the linter's soft heap ceiling, which belongs on a
 	// golangci-lint run and nowhere else.
 	MemLimit bool
@@ -991,7 +995,51 @@ func (t Toolchain) EnvironmentContext(ctx context.Context, opts EnvOptions) []st
 		ReportTrimpathLoss(ctx, err)
 		return full
 	}
+	if opts.Procs {
+		flags = PackageShare(flags, opts.packages(t.Procs))
+	}
 	return append(withoutKey(full, goFlagsKey), flags)
+}
+
+// packages answers how many packages the go command builds or tests at once
+// under a GOMAXPROCS of procs: the count the caller named, else
+// PackagesPerJob.
+func (o EnvOptions) packages(procs int) int {
+	if o.Packages > 0 {
+		return o.Packages
+	}
+	return PackagesPerJob(procs)
+}
+
+// packagesFlag is the go flag that bounds how many packages build or test at
+// once.
+const packagesFlag = "-p"
+
+// PackagesPerJob answers the -p of a job whose GOMAXPROCS is procs: half of
+// it, and never fewer than one. Go's default is -p equal to GOMAXPROCS, and
+// every compile and every test binary it starts inherits GOMAXPROCS too, so a
+// job capped at 8 could run 8 processes of 8 threads. Half the processes halves
+// that ceiling. It is not lowered to the core share itself, because most test
+// binaries use far fewer threads than they may.
+func PackagesPerJob(procs int) int {
+	return max(1, procs/2)
+}
+
+// PackageShare answers a GOFLAGS entry or value with -p set to packages,
+// unless a field already sets it. A -p in the go command's own argv still
+// wins, because Go reads GOFLAGS first.
+func PackageShare(flags string, packages int) string {
+	for field := range strings.FieldsSeq(strings.TrimPrefix(flags, goFlagsKey+"=")) {
+		name, _, _ := strings.Cut(field, "=")
+		if name == packagesFlag {
+			return flags
+		}
+		if name == "-"+packagesFlag {
+			return flags
+		}
+	}
+	var tb textbuf.Buffer
+	return tb.Str(flags).Byte(' ').Str(packagesFlag).Byte('=').Int(int64(packages)).String()
 }
 
 // ReportTrimpathLoss says, once per process, that Go could not answer its

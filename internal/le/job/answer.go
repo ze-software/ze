@@ -12,6 +12,7 @@ package job
 
 import (
 	"errors"
+	"os"
 
 	"github.com/ze-software/ze/internal/core/opererr"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
@@ -101,11 +102,12 @@ func answerRun(args leaction.Arguments) (any, int) {
 		return nil, 2
 	}
 
+	environ := shareEnvironment(asked.Argv, os.Environ())
 	if asked.Quiet {
-		return adm.RunQuiet(asked.Label, asked.Argv, "", nil)
+		return adm.RunQuiet(asked.Label, asked.Argv, "", environ)
 	}
 
-	report, code := adm.Run(asked.Label, asked.Argv, "", nil)
+	report, code := adm.Run(asked.Label, asked.Argv, "", environ)
 	return report, code
 }
 

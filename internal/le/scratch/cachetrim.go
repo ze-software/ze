@@ -50,7 +50,7 @@ import (
 // whatever the budget. The owner set it to 90 minutes on 2026-12-07, in place
 // of the three hours of decision D-3 (docs/contributing/running-commands.md,
 // "Design decisions"): at three hours a busy machine wrote 25-45G that no
-// trim could touch, so the 20G budget could not hold. Go refreshes an entry's
+// trim could touch, so that day's 20G budget could not hold. Go refreshes an entry's
 // mtime when it uses one, but at most once an hour, so an entry older than
 // the floor was last looked up at least 30 minutes ago.
 const cacheEntryAgeFloor = 90 * time.Minute

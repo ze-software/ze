@@ -110,7 +110,7 @@ mean the capability is absent: run `gopls` instead.
 | Who calls this? | `findReferences` | `gopls references <file>:<line>:<col>` | every call site as file plus line. `grep` on a common name returns the comments and the string literals too |
 | Who calls this, and from inside WHICH function? | `callHierarchy` | `gopls call_hierarchy <file>:<line>:<col>` | each caller's range AND the enclosing function that `references` leaves you to work out |
 | Where does a name I can spell actually live? | `workspaceSymbol` | `gopls workspace_symbol <name>` | the file holding it, without guessing a directory |
-| Does this file compile, and with what errors? | (diagnostics) | `gopls check <file>` | the type errors for that file. Silence and exit 0 mean clean |
+| Does this file compile, and with what errors? | (diagnostics) | the post-edit hook for syntax, then the scoped `./le test unit pkg path <dir>/` in the main thread | the syntax or type errors. `gopls check <file>` answers it too, but each call loads the module, at a minute or more of CPU and up to 4 GB, so it is never run as a routine step after an edit |
 
 ### The two-step recipe
 
@@ -159,9 +159,13 @@ sides grow:
 
 The map parses one file and loads no package. A `gopls` command starts a
 fresh server and lists every package of the module before it answers, so
-budget about ten seconds for each: that listing is why the map does not go
-through `gopls`. A 60-second timeout is generous. Several independent `gopls`
-questions belong in one message, as with any independent calls.
+budget about ten seconds for each on an idle machine: that listing is why the
+map does not go through `gopls`. Several independent `gopls` questions belong in
+one message, as with any independent calls.
+
+`gopls check` costs far more, because it type-checks the file's package and
+analyses it. On 2026-12-21, on the loaded server, one file took 231 CPU seconds
+and 4.0 GB the first time and 72 CPU seconds and 1.4 GB when repeated.
 
 ### Why `gopls mcp` is not registered
 

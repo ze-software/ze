@@ -1225,7 +1225,55 @@ func writeBuild(t *testing.T, fixture, name, body, key string) string {
 	if err := os.WriteFile(filepath.Join(dir, "smoke"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// The build landed an hour ago, past the quarter hour in which the
+	// launcher starts no other (build_young).
+	ageBuild(t, dir, time.Hour)
 	return filepath.Join(dir, "le")
+}
+
+// ageBuild sets when the build directory dir landed, as the launcher reads it.
+func ageBuild(t *testing.T, dir string, age time.Duration) {
+	t.Helper()
+	landed := time.Now().Add(-age)
+	if err := os.Chtimes(dir, landed, landed); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestLauncherWaitsBetweenBuilds commits to le's inputs right after a build
+// landed, then lets the quarter hour pass.
+//
+// VALIDATES: a call starts no build of HEAD while the newest build is younger
+// than 15 minutes and runs that build, and the first call after it starts one.
+// PREVENTS: a build of le for every commit while several sessions commit every
+// few minutes.
+func TestLauncherWaitsBetweenBuilds(t *testing.T) {
+	fixture := launcherFixture(t, personalityRepoRoot(t), "le")
+	writeHeadGo(t, fixture)
+	writeMarker(t, fixture, "one")
+	commitFixture(t, fixture, "marker one")
+	build := filepath.Dir(writeHeadBuild(t, fixture, recordingBuild("B")))
+	writeMarker(t, fixture, "two")
+	commitFixture(t, fixture, "marker two")
+	launcher := filepath.Join(fixture, "le")
+	execRecord := filepath.Join(fixture, "exec.record")
+
+	ageBuild(t, build, time.Minute)
+	launcherRun(t, fixture, launcher, headEnv(fixture), []string{"young"})
+	assertLauncherRecord(t, execRecord, []string{"B", "young"})
+	// The launcher takes the lock before it returns, so its absence proves no
+	// build started.
+	if _, err := os.Stat(lockPath(fixture)); !os.IsNotExist(err) {
+		t.Fatalf("a build started a minute after the last one landed (lock stat: %v)", err)
+	}
+	if builds := goCount(t, fixture); len(builds) != 0 {
+		t.Fatalf("a build started a minute after the last one landed: %v", builds)
+	}
+
+	ageBuild(t, build, 16*time.Minute)
+	launcherRun(t, fixture, launcher, headEnv(fixture), []string{"old"})
+	waitFor(t, "the build after the quarter hour", func() bool { return len(goCount(t, fixture)) == 1 })
+	waitFor(t, "the build finished", lockGone(fixture))
 }
 
 // writeHeadBuild publishes a build of the fixture's HEAD, current for its

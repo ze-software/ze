@@ -154,6 +154,40 @@ const (
 	goRunCommand   = "run"
 )
 
+// procsPrefix starts the environment entry that caps a Go process's threads.
+const procsPrefix = "GOMAXPROCS="
+
+// shareEnvironment gives a Go command typed after `./le job run` the core
+// share a native action's test run gets (gotoolchain.CoresPerJob): GOMAXPROCS,
+// and through GOFLAGS the -p that goes with it (gotoolchain.PackageShare).
+// Without it such a command takes one slot and every core of the machine. A
+// caller that exported GOMAXPROCS has sized the run, so its environment stands
+// whole, as does that of any command that is not a compiling go command. When
+// Go cannot answer its GOFLAGS the thread cap is still set and -p is left to
+// Go's default; commandEnvironment, which asks again, reports that loss.
+func shareEnvironment(argv, environ []string) []string {
+	args, _ := directGoArgs(argv)
+	if len(args) == 0 {
+		return environ
+	}
+	if !goCompiles(args[0]) {
+		return environ
+	}
+	for _, entry := range environ {
+		if value, found := strings.CutPrefix(entry, procsPrefix); found && value != "" {
+			return environ
+		}
+	}
+	procs := gotoolchain.CoresPerJob()
+	shared := append(slices.Clip(environ), procsPrefix+strconv.Itoa(procs))
+	goCommand := argv[:len(argv)-len(args)]
+	flags, err := gotoolchain.TrimpathGoFlagsFor(context.Background(), goCommand, shared, "")
+	if err != nil {
+		return shared
+	}
+	return append(shared, gotoolchain.PackageShare(flags, gotoolchain.PackagesPerJob(procs)))
+}
+
 // goCompiles reports whether a go subcommand compiles packages, so that
 // -trimpath decides which cached compiles it reuses.
 func goCompiles(subcommand string) bool {

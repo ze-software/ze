@@ -529,6 +529,46 @@ func TestSubagentEditFormatsAndSkipsLint(t *testing.T) {
 	}
 }
 
+// VALIDATES: a gofmt run that ran out of time is a blocking verdict that says
+// the syntax and the lint are unchecked, and a run that formatted answers none.
+// PREVENTS: a loaded machine skipping both checks in silence.
+func TestFormatThatRanOutOfTimeSaysSo(t *testing.T) {
+	got := formatVerdict("x.go", "", os.ErrDeadlineExceeded, true)
+	if got == nil || got.code != 2 || !strings.Contains(got.message, "syntax and its lint are unchecked") {
+		t.Errorf("an expired gofmt answered %+v, want a blocking verdict naming both checks", got)
+	}
+	if got := formatVerdict("x.go", "", nil, false); got != nil {
+		t.Errorf("a formatted file answered %+v, want none", got)
+	}
+}
+
+// VALIDATES: a Go edit that does not parse is refused with gofmt's error, which
+// names the line, for a subagent and for the main thread, and no lint starts on
+// a file nothing can parse.
+// PREVENTS: a subagent, whose edits get no lint, handing back a file with a
+// missing bracket and learning of it only from the main thread's test run.
+func TestEditThatDoesNotParseIsRefused(t *testing.T) {
+	for name, agent := range map[string]string{"subagent": "agent-1", "main thread": ""} {
+		t.Run(name, func(t *testing.T) {
+			root, edited, marker := lintProbeFixture(t)
+			if err := os.WriteFile(edited, []byte("package sample\n\nfunc broken( {\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			payload := Payload{ToolName: "Edit", ToolInput: map[string]any{"file_path": edited}, AgentID: agent}
+			code, message, found := Probe("postFormatGo", payload, root)
+			if !found {
+				t.Fatal("postFormatGo is not registered in nativeHookActions")
+			}
+			if code != 2 || !strings.Contains(message, "x.go:3:") {
+				t.Errorf("code %d, message %q, want 2 and the line of the error", code, message)
+			}
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
+				t.Errorf("a file that does not parse was linted (marker stat: %v)", err)
+			}
+		})
+	}
+}
+
 // VALIDATES: AC-12 survivor. The main thread's Go edit is still formatted,
 // and the linter still runs on its package and blocks on an issue in the file.
 // PREVENTS: the subagent branch swallowing the main thread's lint.

@@ -294,6 +294,14 @@ judgment are unchanged.
 <!-- source: internal/le/hookruntime/ownerrecord.go -- writeOwnerRecord, bashOwnerRecord -->
 
 
+## PreToolUse: Bash, the shared build cache (`internal/le/hookruntime/buildcache.go`)
+
+<!-- source: internal/le/hookruntime/buildcache.go -- bashCacheEmpty, lineEmptiesGoCache -->
+
+| Check | Enforces | What it refuses |
+|---|---|---|
+| `bashCacheEmpty` | `commands.md` | Emptying the Go build cache with go clean, typed directly, after `./le job run ... command` or `./le exec`, or in a line handed to a shell. Every session's builds share that cache, so emptying it makes each of them compile the tree again and fails the builds that run. The words inside another program's argument pass. |
+
 ## PreToolUse: Bash, a subagent's identity (`internal/le/hookruntime/session.go`)
 
 <!-- source: internal/le/hookruntime/session.go -- bashAgentIdentity, identityLine, commandOutsideReaders -->
@@ -358,7 +366,7 @@ the calls the hook sees, under a tenth short of the agent's total.
 
 | Check | Enforces | What it does |
 |---|---|---|
-| `postFormatGo` | `quality.md` | Formats the edited Go file, then refuses it while the linter still reports an issue in its package. A lint run that does not complete (past its 60s budget, a golangci-lint failure, no binary) is reported as not run, never read as clean. A subagent's edit is formatted and not linted: the hook starts no linter for it and answers nothing, and the agent lists `./le go lint run scope "<pkg>"` under `Owed commands`. |
+| `postFormatGo` | `quality.md` | Formats the edited Go file, and refuses one gofmt cannot parse, a subagent's too, naming the line of the error. It then refuses the edit while the linter still reports an issue in its package. A lint run that does not complete (past its 60s budget, a golangci-lint failure, no binary) is reported as not run, never read as clean. A subagent's edit is formatted and not linted: the hook starts no linter for it, and the agent lists `./le go lint run scope "<pkg>"` under `Owed commands`. |
 | `postFileSize` | Go style guidance, no rule point | Reports a Go file past the 1,000-line advisory. |
 | `postDeferral` | heuristic advisory, no rule point | Reports deferral language in a document that is not a deferral. |
 | `postJournal` | journal format, no rule point | Reports a journal file that `./le commit create` would refuse. |

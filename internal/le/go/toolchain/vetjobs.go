@@ -38,5 +38,5 @@ func (t Toolchain) VetEnvironment() ([]string, error) {
 		return nil, err
 	}
 	t.Procs = jobs
-	return t.Environment(EnvOptions{Test: true, Procs: true}), nil
+	return t.Environment(EnvOptions{Test: true, Procs: true, Packages: jobs}), nil
 }

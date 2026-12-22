@@ -119,7 +119,7 @@ func TestCheckRefusalAdviceSkipsAFileThatDoesNotParse(t *testing.T) {
 	if got != "" {
 		t.Fatalf("CheckRefusalAdvice refused a file it could not parse:\n%s", got)
 	}
-	for _, want := range []string{path, "does not parse", "gopls check " + path} {
+	for _, want := range []string{path, "does not parse", "gofmt -e " + path} {
 		if !strings.Contains(notes.String(), want) {
 			t.Errorf("the skip note lacks %q:\n%s", want, notes.String())
 		}

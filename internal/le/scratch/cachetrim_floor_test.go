@@ -17,7 +17,7 @@ import (
 // a Go budget of zero and the production floor, on either side of the
 // boundary, so the floor is 90 minutes and not three hours or less than 90.
 // PREVENTS: the floor drifting back to three hours, where a busy machine
-// wrote more than the 20G budget in the window no trim may touch, or shrinking
+// wrote more than that day's 20G budget in the window no trim may touch, or shrinking
 // below the 30 minutes an entry stays safe after Go last looked it up.
 func TestTheCacheFloorIsNinetyMinutes(t *testing.T) {
 	_, targets := checkoutOnly(t)

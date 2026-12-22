@@ -138,7 +138,7 @@ func writeRefusalAdviceSkip(rel string, parseErr error) {
 	var problem, fix textbuf.Buffer
 	problem.Str(rel).Str(": not checked for refusal advice that names a banned command: it does not parse (").
 		Err(parseErr).Byte(')')
-	fix.Str("gopls check ").Str(rel)
+	fix.Str("gofmt -e ").Str(rel)
 	note := opererr.New(problem.String(),
 		"the commit goes ahead, since a file that does not parse is a red for the build to report, never a reason to refuse a commit",
 		fix.String())

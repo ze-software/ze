@@ -73,7 +73,7 @@ The root `./le` is a dispatcher, and `bin/le` is an identical copy of it that
 half-written edit reaches the le every other session runs. Each build records
 its input key, the git tree hash of le's inputs (`internal cmd pkg api vendor
 go.mod go.sum feature-gates.txt feature-tags`) at its commit. When HEAD's key
-differs, one call starts a detached candidate build and still runs the newest;
+differs and the newest build landed 15 minutes ago or more, one call starts a detached candidate build and still runs the newest;
 the candidate is smoke-tested in a dot-prefixed staging directory and renamed
 into place only once it passes. A build that does not start is moved aside to
 `bin/builds/.failed-<name>` and the next newest runs, and `./le rollback` does

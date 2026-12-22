@@ -25,7 +25,7 @@ sibling topic index lives in [go-style/README.md](go-style/README.md).
 | Intentional partial enum switch | `// <reason>` on its own line, then `//exhaustive:ignore` | trailing comment on `//exhaustive:ignore` or `nolint:exhaustive` |
 | Intentional zero guard | `// refuse-by-default: guards <CallerSym> -- <why>` | naming the enclosing function, or bare `return nil` |
 | Wire encoding | `func (t T) WriteTo(buf []byte, off int) int` | `Marshal() ([]byte, error)`, `make([]byte)` per item |
-| Fast self-check before handback | `./le go style check path <file>` + `gopls check <file>` | waiting for main-thread lint or CI |
+| Fast self-check before handback | `./le go style check path <file>` | `gopls check` after an edit (it loads the whole module) |
 
 ## The rules a reader applies
 

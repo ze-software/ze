@@ -30,8 +30,8 @@ const area = "go style"
 const gitShowTimeout = 10 * time.Second
 
 // actions is the whole command surface. It stays light (Heavy: false) so both
-// the main thread and ze-work subagents can run it before handback alongside
-// gopls check without competing for heavy job slots.
+// the main thread and ze-work subagents can run it before handback without
+// competing for heavy job slots.
 var actions = leaction.New(area,
 	leaction.Action{
 		Verb:    "check",

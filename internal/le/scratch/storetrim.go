@@ -72,7 +72,7 @@ const (
 var goCacheBudgetEntry = env.MustRegister(env.EnvEntry{
 	Key:         goCacheBudgetKey,
 	Type:        envTypeString,
-	Default:     "20G",
+	Default:     "40G",
 	Description: "the one total the checkout, shared and bootstrap Go build caches are trimmed to, oldest entry first: a whole number with M or G",
 	// Private for the reason storeTrimEntry gives.
 	Private: true,

@@ -308,8 +308,8 @@ func TestBudgetParse(t *testing.T) {
 			t.Errorf("the registered default %s=%q does not parse: %v", entry.key, entry.value, err)
 		}
 	}
-	if got, want := goCacheBudgetEntry.Default, "20G"; got != want {
-		t.Errorf("%s default = %q, want %q (owner decision, 2026-10-23)", goCacheBudgetKey, got, want)
+	if got, want := goCacheBudgetEntry.Default, "40G"; got != want {
+		t.Errorf("%s default = %q, want %q (docs/contributing/running-commands.md, Design decisions, 2026-12-21)", goCacheBudgetKey, got, want)
 	}
 	if got, want := staticcheckCacheBudgetEntry.Default, "5G"; got != want {
 		t.Errorf("%s default = %q, want %q (owner decision, 2026-10-23)", staticcheckCacheBudgetKey, got, want)

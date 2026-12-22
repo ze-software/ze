@@ -354,13 +354,16 @@ and `gotoolchain.RunnableBuild`, which the store trim uses to judge builds.
 Builds follow HEAD, never the working tree. Each build records its input key:
 the git object id of `internal cmd pkg api vendor go.mod go.sum
 feature-gates.txt feature-tags` at the commit it was built from. When HEAD's key
-differs from the newest build's, the call starts one detached build and still
+differs from the newest build's, and that build landed 15 minutes ago or more
+(`build_young`), the call starts one detached build and still
 runs the newest; later calls see the lock (`bin/builds/.building`) and run the
 newest too. The builder exports HEAD with `git archive` into the lock directory, compiles with
 the patched GOROOT into `bin/builds/.staging-<pid>/le`, smoke-tests it (`le
 help`, `le spec wip`, `le spec current`, with `ZE_REPO_ROOT` naming the
 checkout), and renames the directory into place. A commit that changes no input
-reuses the newest build, so it starts nothing. With no build at all, the first
+reuses the newest build, so it starts nothing. Commits that land inside the 15
+minutes are built together by the first call after them, so a commit to le can
+take that long to reach `./le`; `./le --name session <command>` runs it at once. With no build at all, the first
 call builds HEAD in the foreground and the others wait for it. When
 `bin/builds` or its lock cannot be created at all (a read-only `bin/`, a full
 disk), that call refuses at once with the path, the cause and the fix, because
@@ -1281,7 +1284,7 @@ recompiles it rather than failing. So a cleaner can cause this error only for a
 single go command that looked an entry up and had not opened it 30 minutes
 later; a single retry clears that, because the retry repopulates what it needs.
 The floor was three hours until 2026-12-07, when a busy machine wrote more in
-three hours than the 20G budget holds (see "Design decisions").
+three hours than the budget of that day, 20G, held (see "Design decisions").
 <!-- source: internal/le/scratch/cachetrim.go -- cacheEntryAgeFloor -->
 <!-- source: internal/le/scratch/cacheclean.go -- cleanOldCacheEntries -->
 
@@ -1552,7 +1555,9 @@ keeps the same layout, written by Staticcheck's copy of Go's cache code
 (`honnef.co/go/tools/lintcmd/cache`, `DiskCache.fileName`), so the default mode
 walks it the same way and `all` deletes it. `all` is the equivalent of this by
 hand, which carries the same hazard and none of the refusal, so do not type it
-while a build runs:
+while a build runs. The Bash hook refuses the `go clean -cache` lines to an agent
+(`bashCacheEmpty`, `internal/le/hookruntime/buildcache.go`), so they are for a
+person at a terminal:
 
 ```
 go clean -cache                                    # the ambient cache
@@ -1576,7 +1581,7 @@ calls included, waits for the walk. The child trims:
 
 | Caches | Budget | Default |
 |--------|--------|---------|
-| checkout and bootstrap, as ONE union | `ze.le.store.go-cache-budget` | `20G`, one total across the two |
+| checkout and bootstrap, as ONE union | `ze.le.store.go-cache-budget` | `40G`, one total across the two |
 | lint | `ze.le.store.lint-cache-budget` | `10G` |
 | staticcheck | `ze.le.store.staticcheck-cache-budget` | `5G` |
 | each `cache.stale-*` copy | none: removed whole once its repair stamp is past the 90-minute floor | - |
@@ -1584,7 +1589,7 @@ calls included, waits for the walk. The child trims:
 Each pass removes `-a` and `-d` entries from the 256 two-hex-digit
 subdirectories, oldest mtime first, until the total is at or under the budget.
 In the Go pass that order runs across all three caches at once, so a cache that
-is under 20G on its own can still lose its coldest entries to the others' use.
+is under 40G on its own can still lose its coldest entries to the others' use.
 The Staticcheck pass does the same across its two caches, and its own daily
 trim, which keeps five days, still runs when a matrix run closes the cache.
 Nothing else in a cache directory is touched, and no `go clean` runs. No entry
@@ -2280,7 +2285,13 @@ share this machine holds (`defaultSlots` / `slotsFor`, `internal/le/job/job.go`)
 which is four on the 32-core Linux development box, because
 `internal/le/go/toolchain` already caps each job at a quarter of the cores
 (`CoresPerJob`, which is the same number it uses for `GOMAXPROCS` and for the
-linter's `-j`). On macOS (`darwin`), the default is capped at two
+linter's `-j`). A test run's `GOFLAGS` also carries `-p` at half that number
+(`PackagesPerJob`), because Go would otherwise start as many packages at once as
+the cap allows threads, each with the whole cap for itself. A Go command typed
+after `./le job run` gets the same two limits (`shareEnvironment`,
+`internal/le/job/process.go`), unless the caller set `GOMAXPROCS` or the
+command starts with `env`. A benchmark or a `go run` program inherits the cap, so
+set `GOMAXPROCS` to measure on every core. On macOS (`darwin`), the default is capped at two
 (`darwinSlotsMax`) so an interactive workstation running editors, browsers,
 multiple sessions, and out-of-slot post-edit hooks stays responsive; setting
 `ZE_RUN_SLOTS` still overrides the cap on any OS.
@@ -2962,3 +2973,4 @@ what makes concurrent QEMU, Docker and verification work fail.
 |----------|------------|--------|------|
 | Every Go command le starts, a test run included, keeps its temp dirs in one directory on the drive that holds the per-user cache: `<cache home>/zt`, where the cache home is `$XDG_CACHE_HOME` when it is set and `<home>/.cache` otherwise. The move of 2026-10-16 to `~/.zt` on the home device is reversed: on the Linux server `/` is too small to hold the go command's work directories, and `~/.cache` is a drive of its own. The known cost is the slower `fsync` measured on that drive (`plan/journal/full-disk-false-red.md`, 2026-10-16). In Thomas's words (voice-transcribed): "the .cache folder is a different drive on the claude machine. We cannot store things on slash, it is too small.", then "have the le test in .cache/<something> not .zt". | Setting `GOTMPDIR` under the home device or under the system `TMPDIR` for a Go command le starts; keeping `~/.zt`, as a location or as a fallback; a second temp directory for commands that run no test; placing the directory inside `~/.cache/ze`, where its path exceeds the 23 bytes a Unix socket under `t.TempDir()` can afford; and lifting that 23-byte refusal to make a longer base fit. | plan/records/ruling-go-temp-dir-on-the-cache-drive.md | 2026-12-07 |
 | The age floor below which the store trim and `./le scratch clean` never remove a build cache entry, whatever the budget, is 90 minutes. It replaces owner decision D-3's three hours. Go refreshes an entry's mtime when it uses one, but at most once an hour (`mtimeInterval`), so an entry older than 90 minutes was last looked up at least 30 minutes ago; at three hours a busy machine wrote 25-45G that no trim could touch, and the 20G Go cache budget could not hold. The known cost: a single go command that opens an entry more than about 30 minutes after it looked it up can fail once with a missing cache file, and needs a rerun. Thomas was asked to approve shortening the floor to 90 minutes, and answered (voice-transcribed): "ok". | Keeping the three-hour floor of D-3, or any floor longer than 90 minutes, for the entries of the Go, golangci-lint and Staticcheck caches or for a `cache.stale-*` copy; and removing an entry younger than 90 minutes in either cleaner's default mode. | plan/records/ruling-go-cache-floor-ninety-minutes.md | 2026-12-07 |
+| The Go build cache budget (`ze.le.store.go-cache-budget`) is 40G by default, replacing 20G. On 2026-12-21 sessions wrote 28G to 68G within the 90-minute floor, so at 20G each hourly trim removed every entry past the floor and the next build compiled those packages again. Thomas left the balance of the build-load changes to the main session ("I trust you to find the right balance on what to do"); the number is the main session's choice under that, and matches the 40G he gave on 2026-10-22. | A default below 40G while the cache drive holds it. The 90-minute floor of the row above is unchanged. | plan/records/ruling-build-load-on-the-shared-machine.md | 2026-12-21 |

@@ -22,17 +22,19 @@ not counted, and the calls that write the state file still pass. Never trim an a
 criterion, park a defect, or weaken a test to fit (`ai/rules/completion.md`,
 `ai/rules/context-economy.md`).
 
-**You hold no LSP tool, so every symbol question past the file map, and every pre-handback Go type-check, goes to `gopls` from Bash.**
+**You hold no LSP tool, so every symbol question past the file map goes to `gopls` from Bash.**
 This is the second of the two routes `ai/rules/context-economy.md` names, not a
 missing capability: same server, same answers. `./le go symbols list path <file>`
 maps a file from its syntax alone, with no package loaded, and costs about a
 tenth of reading it. Before you hand back `Owed commands`
-after editing Go, run `gopls check <edited-files>` and
-`./le go style check path <edited-file>` (light AST checks, allowed for
-subagents) to catch syntax, import, type, interface, formatting, compound-guard,
-refuse-by-default, error-wrap and banned-pattern errors locally in one turn
-instead of bouncing through the main thread. Never read a whole file to hunt for
-a symbol, and never report that you cannot look.
+after editing Go, run `./le go style check path <edited-file>` (light AST
+checks, allowed for subagents) to catch formatting, compound-guard,
+refuse-by-default, error-wrap and banned-pattern errors in one turn. The
+post-edit hook has already refused a file that does not parse. Do not run
+`gopls check`: each call loads the module, at a minute or more of CPU, and the
+test the main thread runs reports the same type errors. Re-read your edit for
+them instead, and name every package you edited in an owed test or vet. Never
+read a whole file to hunt for a symbol, and never report that you cannot look.
 
 **You run no test, build, vet, lint, formatter, compile check or generator,
 and no `./le job run` or `./le rfc record`.** The main thread schedules heavy

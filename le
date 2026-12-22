@@ -652,6 +652,15 @@ lock_busy() {
 	lock_held
 }
 
+# True when the build directory $1 landed less than a quarter of an hour ago.
+# While several sessions work, a commit to le's inputs lands every few minutes,
+# and each one started a build. The first call after a quarter of an hour builds
+# every commit that waited, in one build. Only a build that landed counts: while
+# HEAD does not build, each new commit is tried at once, so a repair never waits.
+build_young() {
+	[ -n "$(find "$1" -prune -mmin -15 2>/dev/null)" ]
+}
+
 # Builds HEAD into bin/builds under the lock, which the caller holds, and keeps
 # the lock's time fresh for as long as that takes. $1 is the platform suffix.
 # The heartbeat holds none of the caller's output, so a caller reading this
@@ -1075,12 +1084,13 @@ if [ -z "$build_dir" ]; then
 	fi
 else
 	# A build runs now. When HEAD's inputs differ from the ones it was built
-	# from, one candidate build of HEAD starts in the background, unless one is
-	# already running or HEAD was already rejected. A checkout git cannot read
+	# from, one candidate build of HEAD starts in the background, unless that
+	# build landed less than 15 minutes ago, one is already running, or HEAD was
+	# already rejected. A checkout git cannot read
 	# has no key, and runs what it has.
 	if head_key=$(le_input_key HEAD 2>/dev/null) && [ -n "$head_key" ]; then
 		if [ "$head_key" != "$(cat "$build_dir/inputs" 2>/dev/null)" ]; then
-			if ! lock_busy && ! head_rejected "$head_key" "bin/builds/${build_dir##*/}"; then
+			if ! build_young "$build_dir" && ! lock_busy && ! head_rejected "$head_key" "bin/builds/${build_dir##*/}"; then
 				start_candidate "$build_suffix"
 			fi
 		fi

@@ -49,10 +49,10 @@ Builds follow HEAD, never your working tree, because a peer session's
 half-written source would otherwise break every call in every session. Each
 build records the git tree hash of le's inputs (`internal cmd pkg api vendor
 go.mod go.sum feature-gates.txt feature-tags`) at the commit it came from.
-When a commit changes them, the next `./le` call starts one build of HEAD in
-the background and keeps running the newest build; the new one is smoke-tested
+When a commit changes them, the first `./le` call made 15 minutes or more after
+the newest build landed starts one build of HEAD in the background and keeps running the newest build; the new one is smoke-tested
 and renamed into place only when it passes, so after a `git pull` the new
-commands arrive a couple of minutes later with no command of yours waiting. A
+commands arrive up to 15 minutes and one build later, with no command of yours waiting. A
 commit that changes no input reuses the newest build. On a fresh checkout with
 no build at all, the first call builds HEAD in the foreground.
 

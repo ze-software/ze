@@ -13,6 +13,7 @@ directives ## Directives
   never-hardcode-bin-ze-ask-for-the-path
   never-delete-bin-le-ask-for-a-named-build
   le-follows-head-never-refresh-it-by-hand
+  never-empty-the-shared-build-cache
   ze-is-cgo-free
 no-pipes-on-expensive-commands ## Pipes
   never-pipe-an-expensive-command-read-the-log

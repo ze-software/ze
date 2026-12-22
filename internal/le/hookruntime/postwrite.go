@@ -71,6 +71,33 @@ func postLintCommand(timeout stdcontext.Context, linter job.Tool, module, relati
 	return command
 }
 
+// formatErrorsMax bounds the syntax errors formatVerdict prints: the first one
+// is usually the cause of the rest.
+const formatErrorsMax = 5
+
+// formatVerdict reads the post-edit gofmt run. gofmt refuses a file it cannot
+// parse, so its failure is the one check a subagent's edit gets that the file
+// is valid Go: the edit is refused with gofmt's own lines, which name the line
+// and column. A run that ended because its time ran out judged nothing, and the
+// lint after it does not run, so it says so in a blocking verdict, the only one
+// that reaches the agent. It answers nil for a file gofmt formatted.
+func formatVerdict(file, output string, runErr error, expired bool) *verdict {
+	if runErr == nil {
+		return nil
+	}
+	if expired {
+		return &verdict{2, yellow + "⚠ gofmt did not finish on " + file + " in 30s, so its syntax and its lint are unchecked" + reset + "\n" +
+			"  -- The edit is on disk. The machine is likely overloaded: ./le job report shows what runs.\n" +
+			"  -- To check the file later: ./le go style check path " + file}
+	}
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	if len(lines) > formatErrorsMax {
+		lines = lines[:formatErrorsMax]
+	}
+	return &verdict{2, red + bold + "✘ gofmt cannot format " + file + reset + "\n  " + strings.Join(lines, "\n  ") +
+		"\n  " + runErr.Error() + "\n  -- The edit is on disk, unformatted. Fix the first error named above and edit the file again."}
+}
+
 // postLinter resolves the linter the post-edit lint runs, for the edited
 // module. The golangci-lint on PATH is most often the shim `le setup` writes,
 // and the shim starts `le exec golangci-lint`, which waits for a job slot and
@@ -118,8 +145,12 @@ func postFormatGo(ctx context) *verdict {
 	if binary, err := exec.LookPath("gofmt"); err == nil {
 		timeout, cancel := stdcontext.WithTimeout(stdcontext.Background(), 30*time.Second)
 		command := exec.CommandContext(timeout, binary, "-w", absolutePath(ctx)) //nolint:gosec // gofmt from PATH, run on the file the developer just edited
-		_, _ = command.CombinedOutput()
+		output, runErr := command.CombinedOutput()
+		expired := timeout.Err() != nil
 		cancel()
+		if refusal := formatVerdict(ctx.path, string(output), runErr, expired); refusal != nil {
+			return refusal
+		}
 	}
 	if binary, err := exec.LookPath("goimports"); err == nil {
 		timeout, cancel := stdcontext.WithTimeout(stdcontext.Background(), 30*time.Second)

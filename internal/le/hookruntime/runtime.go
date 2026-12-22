@@ -175,7 +175,7 @@ var nativeHookActions = map[string]hookAction{
 		tools: []string{toolBash},
 		checks: []hookCheck{
 			bashWorktreeCopy, bashDestructiveGit, bashBranchMove, bashSubagentHeavy, bashRootBuild, bashLossyPipe,
-			bashRawHeavy, bashPollLoop, bashSystemTmp, bashScratch,
+			bashRawHeavy, bashCacheEmpty, bashPollLoop, bashSystemTmp, bashScratch,
 			bashTestDeletion, bashGovernedWrite, preMaterializeDerived,
 			bashDocumentRead, bashAgentIdentity, bashOwnerRecord, bashDocRead, bashCallBudget,
 		},
