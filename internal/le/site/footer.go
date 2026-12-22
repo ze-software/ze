@@ -202,7 +202,7 @@ func carryPublicationStamps(previous, next string) (int, error) {
 		if !entry.Type().IsRegular() {
 			return nil
 		}
-		if filepath.Ext(name) != ".html" {
+		if filepath.Ext(name) != htmlExtension {
 			return nil
 		}
 		relative, err := filepath.Rel(next, name)

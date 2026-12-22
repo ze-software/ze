@@ -477,7 +477,7 @@ func checkConfigurationPath(tree map[string]configNode, words []string) error {
 		switch node.Kind {
 		case configLeafList:
 			return nil
-		case "leaf":
+		case configLeaf:
 			if node.Type == "empty" {
 				return fmt.Errorf("gives the value %q to %s, which takes none", rest[0], name)
 			}
@@ -500,7 +500,7 @@ func checkConfigurationEnd(node *configNode, name string) error {
 	switch node.Kind {
 	case configLeafList:
 		return fmt.Errorf("gives no value for %s", name)
-	case "leaf":
+	case configLeaf:
 		if node.Type != "empty" {
 			return fmt.Errorf("gives no value for %s", name)
 		}

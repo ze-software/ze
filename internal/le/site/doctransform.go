@@ -25,7 +25,7 @@ var markdownLink = regexp.MustCompile(`\[([^\]]*)\]\(([^)\s]+)\)`)
 // inline link. Code comes first, so a link shape inside it is never matched on
 // its own.
 var codeOrMarkdownLink = regexp.MustCompile(
-	"(?ms)^[ \t]*```.*?^[ \t]*```[ \t]*$" +
+	"(?ms)^[ \t]*```.*?\n[ \t]*```[ \t]*$" +
 		"|``[^\n]+?``" +
 		"|`(?:[^`\n]|\n[^`\n])*\n?`" +
 		`|!?\[[^\]]*\]\([^)\s]+\)`)

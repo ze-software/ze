@@ -402,7 +402,7 @@ func mergeSidebar(directory string, features []pageLinkGroup, links pageLinks) p
 	if spec.Eyebrow == "" {
 		spec.Eyebrow = "Guide"
 	}
-	groups := append(features, authored.Groups...)
+	groups := slices.Concat(features, authored.Groups)
 	groups = append(groups, pageLinkGroup{Title: "Browse", Links: []pageLink{{Href: guideDirectory, Label: "All guides"}}})
 	seen := map[string]bool{directory: true}
 	for _, group := range groups {

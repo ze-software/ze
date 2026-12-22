@@ -33,7 +33,7 @@ var (
 
 // bundlePresentation writes input beside itself as name-inlined.html.
 func bundlePresentation(input string) (string, error) {
-	if !strings.HasSuffix(input, ".html") {
+	if !strings.HasSuffix(input, htmlExtension) {
 		return "", fmt.Errorf("%s does not end with .html", input)
 	}
 	if strings.HasSuffix(input, "-inlined.html") {
@@ -43,7 +43,7 @@ func bundlePresentation(input string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	output := strings.TrimSuffix(input, ".html") + "-inlined.html"
+	output := strings.TrimSuffix(input, htmlExtension) + "-inlined.html"
 	bundled := bundlePresentationHTML(string(content), filepath.Dir(input))
 	bundled = markStandalonePresentation(bundled, filepath.Base(input), filepath.Base(output))
 	if err := os.WriteFile(output, []byte(bundled), 0o644); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes

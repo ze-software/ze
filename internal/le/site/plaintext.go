@@ -293,7 +293,7 @@ func plainFiguresOfArtifact(output string) ([]plainFigure, error) {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(entry.Name(), ".html") {
+		if !strings.HasSuffix(entry.Name(), htmlExtension) {
 			return nil
 		}
 		if datedUpdateReport(filepath.ToSlash(relative)) {

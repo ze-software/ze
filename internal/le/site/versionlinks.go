@@ -76,7 +76,7 @@ func documentationAnchor(href, route string) string {
 		name = target[:end]
 	}
 	switch path.Ext(name) {
-	case "", ".html":
+	case "", htmlExtension:
 	default:
 		return href
 	}

@@ -430,7 +430,7 @@ func configNodeHead(node *configNode) string {
 func configNodeBadge(node *configNode) string {
 	if node.Type != "" {
 		switch node.Kind {
-		case "leaf":
+		case configLeaf:
 			return node.Type
 		case configLeafList:
 			return node.Type + "[]"

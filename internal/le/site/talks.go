@@ -270,7 +270,7 @@ func countYANGNodes(path string) (int, error) {
 			continue
 		}
 		switch fields[0] {
-		case "leaf", configLeafList, "container", "list":
+		case configLeaf, configLeafList, "container", "list":
 			count++
 		}
 	}

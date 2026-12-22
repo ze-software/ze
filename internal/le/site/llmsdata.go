@@ -49,8 +49,14 @@ type registryPlugin struct {
 	YangFiles            []string `json:"yang_files"`
 }
 
-// configLeafList is the Kind of a node that holds several values.
-const configLeafList = "leaf-list"
+// The Kinds of a node that holds one value, and of one that holds several.
+const (
+	configLeaf     = "leaf"
+	configLeafList = "leaf-list"
+)
+
+// htmlExtension ends the file name of a published page.
+const htmlExtension = ".html"
 
 // configNode is one node of the YANG-derived configuration tree.
 //
@@ -206,7 +212,7 @@ func mirrorURL(href string) string {
 		path = pageMirrorFile
 	case strings.HasSuffix(path, "/"):
 		path += pageMirrorFile
-	case !strings.HasSuffix(path, ".md") && !strings.HasSuffix(path, ".html"):
+	case !strings.HasSuffix(path, ".md") && !strings.HasSuffix(path, htmlExtension):
 		path += "/" + pageMirrorFile
 	}
 	return siteBase + path + suffix

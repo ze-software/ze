@@ -82,7 +82,7 @@ func repositoryLinks(output string) (map[string][]string, error) {
 			}
 			return nil
 		}
-		if !slices.Contains([]string{".html", ".md", ".txt"}, path.Ext(name)) {
+		if !slices.Contains([]string{htmlExtension, ".md", ".txt"}, path.Ext(name)) {
 			return nil
 		}
 		data, err := readArtifactPage(root, name)

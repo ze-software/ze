@@ -58,7 +58,7 @@ func checkSiteExamples(ctx context.Context, paths Paths, required map[string]int
 			}
 			return nil
 		}
-		if !deck && !strings.HasSuffix(name, ".html") {
+		if !deck && !strings.HasSuffix(name, htmlExtension) {
 			return nil
 		}
 		data, err := readArtifactPage(root, name)
