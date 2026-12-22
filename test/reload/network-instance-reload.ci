@@ -1,0 +1,169 @@
+# Test: a reload that names a network instance is refused, and the router keeps
+#       the configuration it runs
+#
+# QUESTION: does a running daemon refuse a named network instance on reload and
+# keep its old configuration and its running network-instance plugin?
+# WHY NOT A UNIT TEST: a unit test loads a config once. Only a live daemon has a
+# running configuration and a running plugin to keep, and starts and stops the
+# plugin as reloads add and remove the `network` block.
+#
+# VALIDATES: spec-vrf-1-config-delivery AC-2 at the reload, and AC-4: `show
+#            network instance` answers the same row without the plugin, with the
+#            plugin running, after a refused reload, and once the block is gone.
+# PREVENTS:  a reload that accepts an instance ze does not create, a refused
+#            reload that stops the plugin or changes the running config, and a
+#            command that stops answering when the block appears or goes.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=block.conf:terminator=EOF_BLOCK
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+network { }
+EOF_BLOCK
+
+tmpfs=named.conf:refused=config-validator-unavailable:terminator=EOF_NAMED
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+	}
+}
+EOF_NAMED
+
+tmpfs=no-block.conf:terminator=EOF_NOBLOCK
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_NOBLOCK
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+expect=stderr:contains=reload error:
+expect=stderr:contains=network instance red: named network instances are not supported in this version of Ze
+expect=stderr:contains=this version of Ze supports only the default network instance
+expect=stderr:contains=fix: delete network instance red
+reject=stderr:pattern=panic
+
+# No block: the plugin does not run, and the command answers.
+cmd=foreground:seq=3:exec=ze cli -c "show system subsystem list | json":exit=0
+reject=stdout:pattern="name": ?"network-instance"
+
+cmd=foreground:seq=4:exec=ze cli -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"default"
+expect=stdout:contains="table-id":254
+expect=stdout:contains="state":"active"
+
+# The block appears: the plugin runs, and it gives the same row.
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-sighup-reload block.conf ze-bgp.conf block.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload block.conf applied
+
+cmd=foreground:seq=6:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:pattern="name": ?"network-instance"
+
+cmd=foreground:seq=7:exec=ze cli -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"default"
+expect=stdout:contains="table-id":254
+expect=stdout:contains="state":"active"
+
+# The case under test: the reload is refused, and nothing that ran has changed.
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-sighup-reload-refused named.conf ze-bgp.conf named.failed:exit=0
+expect=stdout:contains=OK: SIGHUP reload named.conf failed
+
+cmd=foreground:seq=9:exec=ze cli -c "show config running | json":exit=0
+expect=stdout:contains="network"
+reject=stdout:contains="red"
+reject=stdout:contains=1001
+
+cmd=foreground:seq=10:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:pattern="name": ?"network-instance"
+
+cmd=foreground:seq=11:exec=ze cli -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"default"
+reject=stdout:contains="red"
+
+# The block goes: the plugin stops, and the command still answers.
+cmd=foreground:seq=12:exec=le test fixture plugin/bus-sighup-reload no-block.conf ze-bgp.conf no-block.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload no-block.conf applied
+
+cmd=foreground:seq=13:exec=ze cli -c "show system subsystem list | json":exit=0
+reject=stdout:pattern="name": ?"network-instance"
+
+cmd=foreground:seq=14:exec=ze cli -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"default"
+expect=stdout:contains="table-id":254
+expect=stdout:contains="state":"active"
+
+cmd=stop:seq=15:name=daemon:signal=term
