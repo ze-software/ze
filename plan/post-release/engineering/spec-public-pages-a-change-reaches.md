@@ -432,7 +432,7 @@ All are descriptions of today's gate, and none is a decision of Thomas's.
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | How strict the closure is about pages tied to the change | (a) recommended: refuse only on the pages of the feature itself and the website-only and comparison pages tied to it, and show the rest as reading; (b) refuse on every tied page, as the plan given to Thomas in conversation on 2026-12-22 said | |
+| C-1 | How strict the closure is about pages tied to the change | (a) recommended: refuse only on the pages of the feature itself and the website-only and comparison pages tied to it, and show the rest as reading; (b) refuse on every tied page, as the plan given to Thomas in conversation on 2026-12-22 said | (a). Thomas, 2026-12-22: "a" |
 
 ## Implementation Steps
 
