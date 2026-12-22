@@ -144,7 +144,10 @@ system {
 `received-interface [ eth1 ]` narrows `received` to the leases learned on the
 named interfaces, in the order listed, then by origin, then by unit. An
 interface that holds no lease yet is accepted, because it may learn one
-later.
+later. A unit with a `vlan-id` learns its servers on its VLAN, by DHCP and by
+Router Advertisement alike, so name the VLAN: `received-interface [ eth1.100 ]`.
+<!-- source: internal/component/iface/ra_rdnss.go -- raTarget.key -->
+<!-- source: internal/component/iface/learned_state.go -- configuredDHCP -->
 
 Ze refuses, at `ze config validate`, at commit, at boot and at reload:
 
