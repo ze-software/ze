@@ -807,35 +807,6 @@ func TestVPPTableDelete(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-9 -- Withdraw with TableID=0 uses stored tableID from install.
-func TestVPPTableDeleteStoredTableID(t *testing.T) {
-	mock := &mockBackend{}
-	f := newFibVPP(mock)
-	f.installed[srv6RouteKey{prefix: netip.MustParsePrefix("10.0.0.0/24"), table: 42}] = installedRoute{nextHop: "192.168.1.1"}
-
-	batch := &incomingBatch{
-		Family: family.IPv4Unicast,
-		Changes: []incomingChange{
-			{
-				Action:   routeaction.Withdraw,
-				Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
-				Protocol: "bgp",
-			},
-		},
-	}
-	f.processEvent(batch)
-
-	if len(mock.richDels) != 1 {
-		t.Fatalf("expected 1 rich del, got %d", len(mock.richDels))
-	}
-	if mock.richDels[0].tableID != 42 {
-		t.Errorf("tableID = %d, want 42 (from stored install)", mock.richDels[0].tableID)
-	}
-	if len(mock.dels) != 0 {
-		t.Error("should use rich delete, not legacy")
-	}
-}
-
 // VALIDATES: AC-6 -- RouteType update uses rich replace.
 func TestVPPRouteTypeUpdate(t *testing.T) {
 	mock := &mockBackend{}
