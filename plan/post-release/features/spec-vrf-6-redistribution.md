@@ -11,7 +11,7 @@
 | Depends | spec-vrf-4-protocols-and-services.md |
 | Phase | 6 |
 | Handoff | - |
-| Updated | 2026-12-21 |
+| Updated | 2026-12-22 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -34,14 +34,19 @@ Phase 6 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Lifts Phas
 
 ## Current Behavior
 
-- [x] `internal/component/sysrib/` and `internal/plugins/fib/vpp/` - table-addressed leaking and `next-table` land in Phase 2 (`spec-vrf-2-route-tables.md`); Phase 6 adds policy and static `next-table` control plane.
+**Source files read:**
+- [x] `internal/component/sysrib/route_view_output.go` - `routeViewValidateOutputEntry` refuses every table but main
+- [x] `internal/plugins/fib/vpp/backend.go` - `addRichRouteInTable` refuses a forwarding route whose paths name no next hop and no device
+
+Phase 2 (`spec-vrf-2-route-tables.md`) gives each route its own table, and the table its next hop is resolved in. It does not deliver static `next-table`, a route that names a table and no next hop: its Task leaves that path to this spec. So Phase 6 adds the import policy and the `next-table` path, from the configuration to the FIB writers. For the Linux kernel patch, see "Existing Mechanisms".
 
 ## Existing Mechanisms
 
 | Mechanism | Where | What it does today | This spec |
 |-----------|-------|--------------------|-----------|
 | Wire `NextHopTableID` | Phase 2 (`spec-vrf-2-route-tables.md`) | `254` = `default`, `0` = inherit | Reused by cross-instance import leaking |
-| Static `next-table` dataplane | Phase 2 / Phase 3 (`deploy/kernel/runtime/patches/`, `fib-vpp`) | Native table lookup + depth cap | Wired to static config and cycle validation |
+| Static `next-table` in the FIB writers | `fib-vpp`, `fib-kernel` | Nothing: neither writer has such a route today, and Phase 2 adds none | Adds it, with the static configuration and the cycle validation |
+| Kernel patch for `next-table` | `deploy/kernel/runtime/patches/` | Absent | Needs it on Linux. The umbrella and `spec-vrf.md` give the patch to Phase 3. `spec-vrf-3-linux-instances.md` moves it to this spec, the first phase with a user for it. That move is part of a proposal Thomas has not agreed to (its choice C-1), so until he answers, `spec-vrf.md` holds the patch |
 
 ## Acceptance Criteria
 
