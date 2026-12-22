@@ -361,6 +361,34 @@ Ze reserves these ranges to prevent collisions:
 <!-- source: internal/plugins/policyroute/yang/ze-policyroute-conf.yang -- leaf table -->
 <!-- source: internal/plugins/policyroute/marks.go — autoTableBase/autoTableMax 2000-2999 -->
 
+### Routing rule priorities
+
+Linux reads its routing rules from the lowest priority to the highest, and uses
+the first matching rule whose table has a route for the packet. These rules
+share that order:
+
+| Priority | Owner | What the rule does |
+|----------|-------|--------------------|
+| 0 | kernel | Delivers packets for the router's own addresses |
+| 1 and 2 | ze MPLS | Sends marked packets into a label-switched path. Present once Ze needs one |
+| From 100 upward | ze policy-routing | Sends the packets that a `policy route` rule marked to its table. Each rule with a `table` or `next-hop` action takes the next number |
+| 30000 | ze IPsec | Keeps traffic from an IPv6 tunnel address inside its tunnel |
+| 32766 and 32767 | kernel | The main table, then the default table |
+
+Ze accepts any priority from 1 to 32765 for your own `routing rule` entries, and
+refuses 30000 alone. So avoid the other numbers in the table yourself:
+
+- Use 20000 to 29999 for a rule that runs after the policies.
+- Do not use 1 or 2, or a number that a policy holds. Linux runs two rules of the
+  same priority in the order they were added, which can change at a restart.
+
+`ip rule show` and `ip -6 rule show` list the rules that the kernel holds.
+
+<!-- source: internal/plugins/fib/kernel/mplscontext_linux.go -- mplsContextPriority, mplsGuardPriority -->
+<!-- source: internal/plugins/policyroute/translate.go -- translate, buildActions -->
+<!-- source: internal/plugins/routingtable/rule.go -- routingRulePriorityMin, routingRulePriorityMax -->
+<!-- source: internal/component/ike/engine/source_guard.go -- IPsecSourceGuardPriority -->
+
 Ze rejects table ID 0, the kernel tables 253-255 and the reserved tables
 1000-3999 in both `policy route` rules and named `routing table` entries.
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- typedef operator-table-id -->
@@ -398,14 +426,14 @@ routing {
         }
     }
     rule tproxy-v4 {
-        priority 100
+        priority 20000
         family ipv4
         mark 0x1
         mark-mask 0x1
         table tproxy
     }
     rule tproxy-v6 {
-        priority 100
+        priority 20000
         family ipv6
         mark 0x1
         mark-mask 0x1
@@ -418,6 +446,8 @@ routing {
   main table `32766`). Priority `30000` is reserved for the IPsec source-guard
   rule and refused. Priorities must be unique within the same address family
   (the same priority may be used once in `ipv4` and once in `ipv6`).
+  [Routing rule priorities](#routing-rule-priorities) says which numbers Ze uses
+  itself and which to choose.
 - `family`: `ipv4` or `ipv6`.
 - `mark`: non-zero 32-bit packet mark in hexadecimal (`0x1`) or decimal (`1`).
   Marks overlapping the `policy route` reserved range `0x50000..0x5FFFF` are
