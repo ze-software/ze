@@ -60,7 +60,8 @@ This split is a proposal of the main session. Thomas has not agreed to it: it is
 **Key insights:**
 - The kernel adds the l3mdev rule once for each network namespace. If Ze removed it, a later instance would have none.
 - A routing rule sees the instance device as input interface, never the member.
-- Enslaving takes a running interface down and up, and drops the routes over it that Ze wrote.
+- Joining or leaving takes a running interface down and up, and drops the routes over it that Ze wrote. Its IPv4 addresses stay, and the kernel announces nothing.
+- BGP reads no address event. A commit stops and starts it by the disturbed addresses of the operation plan, so a change of instance has to be in that plan.
 - A member's prefixes must leave every place that speaks for the default instance. The kernel does this for forwarding. Ze's own readers do not know it yet.
 - Every reader of an address event speaks for the default instance today, so the event keeps that meaning.
 
@@ -85,6 +86,13 @@ This split is a proposal of the main session. Thomas has not agreed to it: it is
 - [ ] `internal/core/sourceaccess/commit_guard.go` - `CheckCommitLockout` judges source lists, not interfaces
 - [ ] `internal/component/config/validators.go` - a validator that refuses the unused leaf `vrf` of an interface unit
 - [ ] `internal/appliance/kernelreq.go` - none of the three VRF options is required
+- [ ] `internal/component/iface/operation.go` - `decomposeIfaceOperations` plans a commit only when `interface` changed; `add-address` waits 5 seconds for `addr-added`
+- [ ] `internal/component/config/transaction/operation.go` - `DisturbedAddresses` reads only the operations that destroy an address; a decompose request carries one root
+- [ ] `internal/component/plugin/server/reload_tx.go` - the first pass of the planner asks the roots with a diff, and the second also those that bind to a disturbed address
+- [ ] `internal/component/bgp/plugin/operation.go` - `decomposeBGPOperations` stops and starts a peer whose local address is disturbed, and every peer that lets the kernel choose its source
+- [ ] `internal/plugins/iface/netlink/address_watch_linux.go` - `watchKernelAddresses`, the watch BGP uses, signals on kernel address messages only
+- [ ] `internal/component/config/listener.go` - `CollectListeners` returns the listen addresses of a config tree
+- [ ] `internal/component/iface/static_ipv6.go` - `restoreStaticIPv6` writes again a configured IPv6 address that is missing on a device that is up
 
 **Behavior to preserve:**
 - A router with no named instance keeps its routing rules, their priorities and its three socket values. Its policy routing table gains one match that changes no verdict.
@@ -120,6 +128,11 @@ This split is a proposal of the main session. Thomas has not agreed to it: it is
 | End of a reload | `internal/component/iface/register.go` (`OnConfigComplete`) | Runs once for a whole reload, after every participant has applied or rolled back; the interface component drops its undo there | Extends: the rules of the other layout go there. `OnConfigCommitted` does not fit: it closes only the section apply, and the interface component applies by operations |
 | End of a start | `pkg/plugin/sdk` (`OnAllPluginsReady`), used by `internal/plugins/static` | Runs once every plugin is ready | Extends: the same step for a start, which has no reload |
 | BFD's VRF | `internal/component/bfd` (`vrfMembership`) | Binds to the device named as the VRF | Does not change: the instance device has the name BFD expects |
+| Operations of a commit | `internal/component/iface/operation.go` (`decomposeIfaceOperations`), `internal/component/plugin/server/reload_tx.go` (`decomposeRoots`) | An owner turns a changed root into ordered operations | Extends: the interface component also plans from the `network` root, and has three more operations |
+| Disturbed addresses | `internal/component/config/transaction/operation.go` (`DisturbedAddresses`) | An address that an operation removes makes BGP stop before and start after | Extends without a change of the function: joining or leaving is planned as a removal and an addition of each address |
+| Settlement | `internal/component/iface/operation.go` (`iface-add-address-settles-addr-added`) | An added address counts as applied once its event arrives | Extends: one more rule, for an address added in an instance |
+| Listen addresses of a config | `internal/component/config/listener.go` (`CollectListeners`) | Finds every list the schema marks as a listener | Extends: the network-instance check reads it |
+| Lost IPv6 addresses | `internal/component/iface/static_ipv6.go` | Writes a configured address again when a device is up | Does not change: it also repairs a VLAN unit whose parent joins or leaves |
 
 ## Design documents
 
@@ -135,9 +148,24 @@ This split is a proposal of the main session. Thomas has not agreed to it: it is
 | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Both ESP forms on one inbound state | `internal/component/ike` | "the kernel's priority-0 `local` rule in place (`ensureMPLSSelector`)" | departs | With an instance the local rule is at 1001. No rule of Ze's selects ESP by protocol, so the fast path stays right |
 | `docs/guide/ipsec.md` | Both ESP wire forms | `internal/component/ike` | "Ze adds no `ipproto` rule and never moves the `local` rule" | departs | The first half stays true, the second does not |
 | `docs/architecture/config/apply-ordering.md` | The binding context | `internal/component/iface` | "Ze has no VRF support today. This is a constraint on the design. It is not a" | departs | Ze has it on Linux |
-| `docs/architecture/config/apply-ordering.md` | The binding context | `internal/component/iface` | "unchanged. A VRF change is a disturbance of its own." | agrees | An address that joins an instance is sent as removed from the default one, so every binder there is told. No listener is bound in an instance yet; Phase 4 owns that |
+| `docs/architecture/config/apply-ordering.md` | The binding context | `internal/component/iface` | "unchanged. A VRF change is a disturbance of its own." | agrees | The plan of the commit removes each address of an interface that changes instance and adds it again. Its removal from the default instance, or its return there, is a disturbed address, so BGP stops before and starts after (AC-28). No binder is in an instance yet; Phase 4 owns that |
+| `docs/architecture/config/apply-ordering.md` | When an address is disturbed | `internal/component/iface` | "An address is disturbed when the commit removes it, when it changes interface," | agrees | A change of instance is applied as a removal and an addition too, so the same function reports it |
+| `docs/architecture/config/transaction-protocol.md` | Decomposition ownership | `internal/component/plugin` | "`OperationDecomposerFor(root)` per affected root and collects the results." | departs | The registration of a decomposer can name further roots it plans from. The interface component names `network`, so a commit that changes only an instance has a plan |
+| `docs/architecture/config/transaction-protocol.md` | Decomposition ownership | `internal/component/config` | "config root name, the active and candidate JSON for that root, the diff, and the" | departs | The request also carries both sides of the further roots |
 | `docs/guide/bfd.md` | Multi-VRF and interface binding | `internal/component/bfd` | "Non-default VRFs bind the socket to the VRF device name" | agrees | The instance device has the instance's name |
-| `docs/architecture/iface/management.md` | Facts | `internal/component/iface` | "Linux v7.3 adds the l3mdev routing rule at priority 1000, for IPv4 and IPv6, when the first VRF device of a network namespace is created. It never adds the rule again in that namespace, and the deletion of a VRF device never removes it." | agrees | Ze deletes the rule with the last instance, as the umbrella says, so Ze and not the kernel adds it for the next one |
+| `docs/architecture/iface/management.md` | Facts | `internal/component/iface` | "Linux v7.3 adds the l3mdev routing rule at priority 1000 when the first VRF device of a network namespace is created: for IPv4 and IPv6, and for the IPv4 and IPv6 multicast rules when the kernel is built with several multicast tables for that family. It never adds the rule again in that namespace, and the deletion of a VRF device never removes it." | agrees | Ze deletes the IPv4 and IPv6 rules with the last instance, as the umbrella says, so Ze and not the kernel adds them for the next one. It leaves the multicast rules alone: Ze routes no multicast in an instance |
+| `docs/architecture/iface/management.md` | Facts | `internal/component/iface` | "Linux v7.3 cannot change the table of a VRF device: the VRF driver has no change operation, and the kernel answers such a request with "operation not supported"." | agrees | A changed table means a new device (AC-11) |
+| `docs/architecture/iface/management.md` | Facts | `internal/component/bfd` | "In Linux v7.3 a socket bound to a device holds the index of that device, and the deletion of the device does not change it. A device made again with the same name gets a new index, so the socket stays bound to the device that is gone." | agrees | BFD opens its loops of the instance again (AC-22) |
+| `docs/architecture/iface/management.md` | Facts | `internal/component/iface` | "When an interface joins or leaves a VRF, Linux v7.3 keeps its IPv4 addresses and sends no netlink address message for them." | agrees | The reason the plan of the commit reports the change, and the monitor reads the master of a device |
+| `docs/architecture/iface/management.md` | Facts | `internal/component/iface` | "A VLAN device of Linux v7.3 follows the state of its parent in deferred work, which reads the state of the parent when it runs. A parent that is down and up again before the work runs leaves the VLAN device up. A parent that stays down takes the VLAN device down with it, and up again when the parent is up. The VLAN device keeps its own master when its parent joins a VRF." | agrees | A unit over a member stays where it is; when it does go down, the existing repair writes its IPv6 addresses again (R-1) |
+| `docs/architecture/iface/management.md` | Facts | `internal/component/iface` | "In Linux v7.3 a network device has at most one master, whatever its kind (a bridge, a bond or a VRF device). A second one is refused with "device or resource busy"." | agrees | A port of a bridge or bond is refused as a member (AC-2) |
+| `docs/architecture/iface/management.md` | Facts | `internal/core/iprule` | "The rule for the local table that Linux v7.3 adds at priority 0, for IPv4 and IPv6, is not a permanent rule. It can be deleted, and added again at another priority." | agrees | Ze moves it to 1001 and back (AC-3) |
+| `docs/architecture/iface/management.md` | Facts | `internal/component/iface` | "A lookup of Linux v7.3 that finds no route in the table of one routing rule continues with the next rule. An unreachable route ends the lookup, and the sender of a forwarded packet gets an ICMP unreachable message. The kernel's VRF guide gives an unreachable default route at metric 4278198272 for this purpose: any other default route of the table wins over it." | agrees | Each instance table gets that route (AC-8) |
+| `docs/architecture/iface/management.md` | Facts | `internal/plugins/iface/netlink` | "In Linux v7.3 `CONFIG_NET_VRF` can be built in or be the module `vrf`. It depends on `CONFIG_NET_L3_MASTER_DEV`, on `CONFIG_IP_MULTIPLE_TABLES` and, in a kernel with IPv6, on `CONFIG_IPV6_MULTIPLE_TABLES`." | agrees | The capability names the option and the module (AC-9) |
+| `docs/architecture/iface/management.md` | Facts | `internal/component/l2tp` | "A VRF of Linux v7.3 acts on layer 3 and above only. Programs and protocols of layer 2, such as LLDP, work on a member as on any other interface." | agrees | The reason readers that work on frames are kept in the table of readers |
+| `docs/architecture/iface/management.md` | Facts | `internal/core/network` | "In Linux v7.3 a socket bound to a member of a VRF, or to the VRF device, receives a packet that arrives on that member. A socket bound to no device receives it only when the l3mdev value of its protocol is 1. The same address and port can be open once in a VRF and once outside it." | agrees | With the three values at 0 the instances stay apart (AC-7, AC-16) |
+| `docs/architecture/iface/management.md` | Facts | `internal/component/iface` | "Linux v7.3 looks the outer packet of a tunnel up by the underlay device the tunnel names, and that of a WireGuard interface by no device but its mark. A VRF the tunnel or WireGuard interface itself is in has no part in that lookup." | agrees | The outer packets of a member stay in the default instance (AC-14); an underlay that is a member is refused (AC-17) |
+| `docs/architecture/iface/management.md` | Facts | `internal/plugins/policyroute` | "When a match of an nftables rule fails, Linux v7.3 leaves that rule and evaluates the next rule of the chain." | agrees | The guard changes nothing but the mark (AC-24) |
 | `docs/architecture/iface/management.md` | Facts | `internal/component/iface` | "Linux v7.3 takes a running interface down and up again when it joins or leaves a VRF device, and the deletion of a VRF device does so to every member. It refuses `lo`, another VRF device, and an interface that is already in a VRF." | agrees | A move releases first; only changed members are touched (R-1) |
 | `docs/architecture/iface/management.md` | Facts | `internal/component/iface` | "When an interface joins a VRF, Linux v7.3 moves the local and connected routes of its addresses to the VRF table and drops every other route over the interface. Its global IPv6 addresses are lost when it goes down, unless `keep_addr_on_down` is set." | agrees | The address step runs after the members join, and Ze writes its learned routes again |
 | `docs/architecture/iface/management.md` | Facts | `internal/plugins/routingtable` | "For a packet received on a member of a VRF, Linux v7.3 compares the input interface of a routing rule with the VRF device, not with the member. The netfilter prerouting hook sees the packet twice, first with the member and then with the VRF device, and the input hook sees the VRF device." | agrees | The reason `input-interface` and firewall rules on a member are refused (AC-17), and policy routing on one is not |
@@ -175,7 +203,21 @@ This split is a proposal of the main session. Thomas has not agreed to it: it is
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/firewall` | "are leaf-lists, so the config editor adds, removes and places one member at a time" | agrees | No firewall schema changes |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "Ze provides the built-in" | agrees | No authorization changes |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "A BGP prefix-list entry may name an address group" | agrees | No policy changes |
-| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/iface` | "Every engine operation names the message it carries or" | agrees | No operation is added |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/iface` | "Every engine operation names the message it carries or" | agrees | No engine operation is added. The three new operations of a commit are steps the interface component plans and runs inside the daemon, and they carry no plugin message |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/plugin` | "An install of Ze that is not a package lives under /usr/local, as the Filesystem Hierarchy Standard says" | agrees | No install changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/plugin` | "The launcher runs the latest installed version, unless an environment variable" | agrees | No install changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/plugin` | "The systemd unit that ze install systemd writes runs the launcher." | agrees | No install changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/plugin` | "Old versions are kept: installing a version removes no other." | agrees | No install changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/plugin` | "The version commands take the spelling the CLI grammar requires (ai/rules/cli.md)" | agrees | No command is added |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/plugin` | "There is no install.sh. The Linux tarball holds its files under the paths where they are installed" | agrees | No install changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/plugin` | "Ze does not require root to run. It runs as the ze user, provided the capabilities its programs need are available" | agrees | The new steps are netlink requests of the interface component, which writes links and rules today, and no program is started as root |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/plugin` | "A first-release version directory holds ze alone" | agrees | No install changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/plugin` | "On vendor Linux kernels, the generated ze.service unit emits the root-privileged kernel-module loading pre-step" | agrees | The capability of the instance device names the module `vrf`, so both paths of that decision, the loading step and the refusal with its command, treat it as any other module |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `internal/component/plugin` | "answers a route refresh the way ExaBGP does" | agrees | No ExaBGP behaviour changes |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `internal/component/plugin` | "Use the 5.0 format for API 4 neighbor inspection." | agrees | No ExaBGP behaviour changes |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `internal/component/plugin` | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper" | agrees | No ExaBGP behaviour changes |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `internal/component/plugin` | "The routes of a migrated ExaBGP script skip the RIB, and the switch is on the bus, never on the BGP peer." | agrees | No ExaBGP behaviour changes |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | `internal/component/plugin` | "ExaBGP wrapper endpoints request `base64`" | agrees | No ExaBGP behaviour changes |
 | `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/iface` | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | The connected plugin relies on it: each added address has its removal |
 | `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/iface` | "a plugin that only an optional dependency edge loads" | agrees | No load handling changes |
 | `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/iface` | "mints one internal, non-wire boolean grant" | agrees | No grant changes |
@@ -378,20 +420,31 @@ This split is a proposal of the main session. Thomas has not agreed to it: it is
 ### Transformation Path
 1. **Checks.** Phase 1's checks run first: name, table, unknown interface, one instance for each unit. New checks follow.
    - The data plane is the kernel, and the build is for Linux.
-   - No feature of the default instance uses a member. Each feature registers a reader in `internal/core/networkinstance` that lists the interfaces, patterns or local addresses its config uses, with the config path of each. The `network-instance` validator compares them with the members and refuses the first match. A feature that is not in the build registers nothing.
+   - No feature of the default instance uses a member. Each feature registers its uses in `internal/core/networkinstance`. A use has the schema paths it covers, a kind (interface name, name pattern or local address), a verdict (refused on a member, or accepted with the reason), and a reader that lists the values in a config with the path of each. The `network-instance` validator compares the refused ones with the members and refuses the first match. A feature that is not in the build registers nothing.
+   - No configured local or listen address is one that only members hold. The validator takes the listen addresses from `CollectListeners`, and the others from the registered uses. An address that an interface of the default instance also holds is accepted, and a wildcard is accepted. An address with a zone is judged by the interface the zone names.
    - A member is not a port of a bridge or a bond, because a device has one master. An unnumbered interface and the interface it borrows from are in one instance.
    - Every operator rule has a priority of 1020 or more. Policy routing needs 900 rules or fewer.
    - `sysctl` does not open one of the three socket values.
 2. **Lockout.** A plain commit is refused when it newly puts in an instance the interface through which the committing session is reached. The check asks the kernel for the route to the session's address, and compares its device with the new members; a link-local address names its device itself. An address that is missing or a lookup that fails refuses too. `commit confirmed` is accepted. A surface that cannot confirm, such as an API, is told to make the change with `commit confirmed` from an SSH or web session, as the guard says today. The guard knows the address of the far end only, so a session that arrives on another interface than its answers leave by is judged by the second.
 3. **Apply, in the interface component.** The first instance of a router runs all of these steps. A later one runs steps b to e.
    - a. Ask for the three socket values. Add the local rule at 1001 for IPv4 and IPv6. The rule at 0 stays.
-   - b. Create the instance device with its table, and mark it as Ze's. The kernel adds the l3mdev rule at 1000 with the first device of a namespace. Ze then lists the rules, and adds the rule itself, for each family that lacks it.
+   - b. Create the instance device with its table, and mark it as Ze's. The kernel adds the l3mdev rule at 1000 with the first device of a namespace. Ze then lists the IPv4 and IPv6 rules, and adds the rule itself where one lacks it. The multicast rules the kernel may add beside them are left alone: Ze routes no multicast in an instance.
    - c. Write the unreachable default route of the table, IPv4 and IPv6, at metric 4278198272. Set the device up.
-   - d. Set down each interface that leaves an instance and release it, then add the new members. This runs after bonds, bridges and VLAN units exist, and before the step that sets interfaces up. So an interface that moves between instances never runs in the default instance.
-   - e. The address step that follows today adds the IPv6 addresses the kernel dropped. Then the interface component publishes the address events of step 4, and writes again the default routes it holds, in their new table.
+   - d. Release each interface that leaves an instance, then add the new members. An interface that moves to another instance, or whose device is made again, is set down first, so it never runs in the default instance. One that leaves for the default instance is not set down by Ze, so the VLAN units over it stay up as far as the kernel lets them (R-1).
+   - e. The address step adds the configured addresses, IPv6 included. Then the interface component writes again the default routes it holds, in their new table.
 
-   Steps a to d are their own part of the apply pass. The pass over owned devices runs later, after interfaces are up: it only checks and repairs, for a reconcile outside a commit.
-4. **Address events.** For the default instance an address that joins an instance is gone, so `addr-removed` is sent for each address the member keeps. A new pair of events, `instance-addr-added` and `instance-addr-removed`, carries the table and the same fields. The connected plugin reads both pairs, and inserts each prefix in the Loc-RIB of its table.
+   Steps a to d are one function of the interface component, and running it twice changes nothing. The plan of a commit runs it before any address is added (below). The apply pass runs it again before its address step, for the interfaces that pass creates itself: VLAN units, tunnels and WireGuard. A start runs it at the same place. The pass over owned devices runs later, after interfaces are up: it only checks and repairs, for a reconcile outside a commit.
+
+   **The plan of a commit.** Ze applies a commit as ordered operations, and BGP stops and starts by the addresses those operations remove. So a change of instance is planned as a move of each address:
+   - *Who plans.* The interface component plans today when `interface` changed. Its registration now also names the `network` root, so the planner asks it when only `network` changed, and gives it both sides of that root. Other owners are asked as today.
+   - *Moved addresses.* For each configured address an interface keeps while its instance, or the table of its instance, changes, the plan has a removal before the move and an addition after it. In the default instance these are today's `remove-address` and `add-address`. In an instance they are two new operations, `remove-instance-address` and `add-instance-address`.
+   - *Disturbed addresses.* An operation inside an instance names no address it produces, so a change of `red` stops nobody in the default instance. The one exception is the removal of an address that goes back to the default instance: it names the address, so that a BGP peer with an automatic source chooses again. Joining is a `remove-address`, which names it as today.
+   - *Order.* The new operation `place-interfaces` runs steps a to d. It runs after every removal of an address and every `add-interface`, and before every addition of an address and `configure-interfaces`. So the order of a commit is: BGP peers stop, addresses go, interfaces take their place, addresses return, BGP peers start. An interface made in the same commit joins before it has an address.
+   - *Settlement.* `add-address` waits for `addr-added` as today. `add-instance-address` waits for `instance-addr-added`, by the same rule with the same 5 seconds.
+   - *Undo.* Each of the three operations has its own journal, as the existing ones do, and a rollback runs them in reverse.
+
+   A start has no plan. After a restart an interface can hold its addresses before it joins. Nothing listens then: the interface component applies its config before the plugins that bind start.
+4. **Address events.** `addr-added` and `addr-removed` speak for the default instance. A new pair, `instance-addr-added` and `instance-addr-removed`, carries the table and the same fields. The netlink monitor is the one writer of both. While an instance exists it reads the master of the device for each address message, and remembers the table it announced each address in. A removal goes out under that table. When a link message shows another master, the monitor announces each address it still holds for that device as removed from the old table and added to the new one: the kernel says nothing itself. That covers a change outside a commit and an address the kernel learned. The address watch that BGP uses also signals when the master of a device changes, so BGP reads the prefixes again. The connected plugin reads both pairs, and inserts each prefix in the Loc-RIB of its table.
 5. **Rules of the other owners.** In the same commit, `fib-kernel`, `policy-routes` and `routing-table` read the `network` section and move to the layout below.
 6. **End of the commit.** Once every participant has applied, or has rolled back, the interface component deletes the rules that the running config does not want: the local rule at 0 with an instance; the local rule at 1001 and the l3mdev rule at 1000 without one. Until then both local rules exist, so no rule of another owner can take a packet meant for the router, in either layout. The signal is the completion of the whole reload (`OnConfigComplete`), accepted or not. At a start there is no reload, and the signal is that all plugins are ready. A rule that cannot be deleted is reported under `doctor-instance-rules`, and the next apply tries again.
 
@@ -413,7 +466,7 @@ This split is a proposal of the main session. Thomas has not agreed to it: it is
 
 **The MPLS rules move, and a guard is always there.** `fib-kernel` holds its lock. Towards the new layout it adds the guard at 1011 and deletes the one at 2, then moves the selectors one table at a time, each deleted at 1 before it is added at 1010. Back to the old layout it moves the selectors first, then adds the guard at 2 and deletes the one at 1011. While the selector of a table moves, a packet marked for that table is answered unreachable. It is never sent by the ordinary table. The conflict check accepts two more rules: l3mdev at 1000, whoever added it, and local at 0 or 1001.
 
-**A member that moves** from `red` to `blue` leaves `red` and joins `blue` in one commit. It is down from its release until the step that sets interfaces up. Its addresses stay in the config, and its connected routes follow it.
+**A member that moves** from `red` to `blue` leaves `red` and joins `blue` in one commit. It is set down before its release, and up again once it is in `blue`. Its addresses stay in the config, and its connected routes follow it.
 
 **A table that changes** means a new device: the kernel cannot change the table of one. The members are set down and released, the device is deleted and made again, and the members join it.
 
@@ -446,24 +499,35 @@ When Ze stops, the devices, rules and members stay, so traffic continues, as for
 |----------|-----|----------|
 | Config to the owners | The `network` section reaches `interface`, `fib-kernel`, `policy-routes` and `routing-table` beside their own | No |
 | Interface component to kernel | Netlink: device, master, routes, rules, through the backend | No |
-| Interface component to the connected plugin | The new address events, over the event bus | No |
+| Planner to the interface component | The `network` root in the decompose request, and the operations it returns | No |
+| Interface component to BGP | The disturbed addresses of the plan | No |
+| Netlink monitor to the connected plugin | The new address events, over the event bus | No |
 | Connected plugin to the Loc-RIB | Phase 2's table on each path | No |
 
 ### Changed-Wire Census
 
-**Search evidence:** searched `internal/`, `cmd/`, `pkg/` and `test/` for `EventAddrAdded`, `AddrPayload`, `addr-added`, `InterfaceAddrs`, `ConnectedPrefixes`, `InterfacePrefixes`, `RuleAdd`, `RuleDel`, `RuleList`, `MasterIndex`, `LinkSetMaster`, `AddRoute(`, `RemoveRoute(`, `ListKernelRoutes`, `RouteLookup`, `AddressIsLocal`, `SO_BINDTODEVICE` and `table-id`. Positive control: `internal/plugins/iface/netlink/monitor_linux.go` writes `addr-added` and `internal/plugins/connected/eventbus.go` reads it, and both were found.
+**Search evidence:** searched `internal/`, `cmd/`, `pkg/` and `test/` for `EventAddrAdded`, `AddrPayload`, `addr-added`, `InterfaceAddrs`, `ConnectedPrefixes`, `InterfacePrefixes`, `RuleAdd`, `RuleDel`, `RuleList`, `MasterIndex`, `LinkSetMaster`, `AddRoute(`, `RemoveRoute(`, `ListKernelRoutes`, `RouteLookup`, `AddressIsLocal`, `SO_BINDTODEVICE`, `table-id`, `DecomposeRequest`, `DisturbedAddresses`, `iface-add-address-settles`, `address-replay-request`, `net.Interfaces()` and `InterfaceByName(`, and every config schema under `internal/` for leaves and lists that name an interface, a device, or a source, local or listen address. Positive control: `internal/plugins/iface/netlink/monitor_linux.go` writes `addr-added` and `internal/plugins/connected/eventbus.go` reads it, and both were found.
 
 | Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
 |------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
 | `addr-added`, `addr-removed` | writer | `internal/plugins/iface/netlink/monitor_linux.go`, its start dump included | Sends every address of the host | Change: sends an address of a member under the new names instead |
-| `addr-added`, `addr-removed` | writer | `internal/component/iface`, at a change of membership | New writer | Sends the address as removed from the default instance, or added to it |
+| `addr-added`, `addr-removed` | reader | `internal/component/config/transaction/executor.go`, by the rule `iface-add-address-settles-addr-added` of `internal/component/iface/operation.go` | An `add-address` waits 5 seconds for `addr-added`, then fails the commit | Preserved for the default instance; `add-instance-address` has a rule of its own on `instance-addr-added` |
+| Operations of the interface component | writer | `internal/component/iface/operation.go` | `add-interface`, `remove-interface`, `add-address`, `remove-address`, `configure-interfaces` | Change: gains `place-interfaces`, `add-instance-address` and `remove-instance-address`, for its own callback only |
+| Operations of the interface component | reader | `OnConfigOperationApply` and its rollback in `internal/component/iface/register.go`; the order rules in `operation.go` | Apply by type, and refuse an unknown one | Change: apply and undo the three, and order them |
+| Decompose request | writer | `internal/component/plugin/server/reload_tx.go` (`decomposeRoots`) | One root, both sides, the diff and the disturbed addresses | Change: also the further roots a registration names |
+| Decompose request | reader | `decomposeIfaceOperations`, `decomposeBGPOperations`, and an external decomposer through `internal/component/plugin/server/config_tx_bridge.go` | They read their own root | Change for the interface component only. Nothing is added to the message an external plugin gets |
+| Disturbed addresses | writer | `internal/component/config/transaction/operation.go` (`DisturbedAddresses`) | From operations that destroy an address | Preserved: the moved addresses are such operations |
+| Disturbed addresses | reader | `internal/component/bgp/plugin/operation.go` | Stops and starts the peers bound to them | Preserved |
+| Kernel address watch | writer | `internal/plugins/iface/netlink/address_watch_linux.go` | Signals on address messages | Change: also signals when the master of a device changes |
+| Kernel address watch | reader | The BGP reactor, `internal/component/bgp/reactor/reactor_address_watch.go` | Reads the prefixes again; stops and starts listeners | Preserved: the prefixes it reads leave out members |
 | `addr-added`, `addr-removed` | writer | `internal/plugins/iface/vpp/ifacevpp.go` | Sends VPP addresses | Preserved: VPP refuses instances |
 | `addr-added`, `addr-removed` | reader | `internal/plugins/connected/eventbus.go` | Takes the address as the main table's | Preserved: the meaning is kept |
 | `addr-added`, `addr-removed` | reader | `internal/component/ike/engine/dynamic_wan.go` | Takes the address as the default instance's | Preserved: the meaning is kept |
 | `addr-added`, `addr-removed` | reader | `internal/component/iface/unnumbered_donor.go` | Reads the addresses of a donor interface | Change: reads both pairs, because a donor inside an instance still lends its address there |
 | `addr-added`, `addr-removed` | reader | `internal/plugins/ospf/transport/transport.go` | Wakes the interfaces OSPF runs on | Preserved: OSPF is refused on a member |
 | `addr-added`, `addr-removed` | reader | Third-party plugins that subscribe | They take the address as the router's | Preserved: they never see a member's address under this name |
-| `instance-addr-added`, `instance-addr-removed` | writer | `internal/plugins/iface/netlink/monitor_linux.go` and `internal/component/iface` | New | Declared by the interface component beside the old names |
+| `instance-addr-added`, `instance-addr-removed` | writer | `internal/plugins/iface/netlink/monitor_linux.go` alone, its answer to `address-replay-request` included | New | Declared beside the old names in `internal/core/iface/events` |
+| `instance-addr-added`, `instance-addr-removed` | reader | `internal/component/config/transaction/executor.go`, by the new settlement rule | New | An `add-instance-address` waits 5 seconds for `instance-addr-added` |
 | `instance-addr-added`, `instance-addr-removed` | reader | `internal/plugins/connected/eventbus.go` and `internal/component/iface/unnumbered_donor.go` | New | The connected plugin keeps its prefixes by table and prefix, and withdraws from the table it inserted in |
 | Rows of `show network instance` | writer | `internal/plugins/networkinstance/cmd_show.go` | Name, table id, state | Change: gains `interfaces`; `state` is `active`, or `failed` when the device is missing |
 | Rows of `show network instance` | reader | The CLI, REST, gRPC, gNMI and MCP, by the declared answer shape | They render the declared columns | Change: the shape declares one more column |
@@ -471,7 +535,9 @@ When Ze stops, the devices, rules and members stay, so traffic continues, as for
 | Rows of `show rib connected` | reader | `internal/component/sysrib` (`show rib`) | Merges the rows of a provider | Preserved: Phase 2 reads both keys |
 
 ### Integration Points
-- `applyConfigPass` in `internal/component/iface` - two new steps, for devices and members, before interfaces go up.
+- `applyConfigPass` in `internal/component/iface` - two new steps, for devices and members, before addresses and before interfaces go up.
+- `decomposeIfaceOperations` and `OnConfigOperationApply` of the interface component - the plan of a change of instance, and its three operations.
+- `RegisterOperationDecomposer` in `internal/component/config/transaction` and `decomposeRoots` in `internal/component/plugin/server` - the further roots a decomposer plans from.
 - `reconcileOwnedDevices` - one more owned kind, to check, repair and remove.
 - `OnConfigComplete` of the interface component, which exists - deletes the rules the running config does not want.
 - The backend of the interface component - an optional capability, found as the bond drain one is: create and check an instance device, set and clear a member, and add, remove and list a route in a named table. Only the netlink backend offers it. `AddRoute`, `RemoveRoute` and `ListRoutes` keep their form and mean the main table, so DHCP, VPP and L2TP sessions do not change.
@@ -498,7 +564,8 @@ When Ze stops, the devices, rules and members stay, so traffic continues, as for
 | Unreachable default routes | Kernel route import into the Loc-RIB | Skips them: they are Ze's. A test holds it, because an import would offer a default route |
 | Unreachable default routes | A default route of the instance, at any usual metric | Wins: the metric is near the highest there is |
 | Members' prefixes | `network.InterfacePrefixes` and `ConnectedPrefixes`, read by BGP next-hop and link scope, and by `isis` | They leave out members, by reading each device's master |
-| Members' prefixes | Direct readers of the host's addresses in `internal/component/ike/engine`, `internal/component/bgp/plugins/rib` and `internal/plugins/ldp` | Move to `network.InterfacePrefixes`, so one function knows members |
+| Members' prefixes | Direct readers of the host's addresses in `internal/component/ike/engine`, `internal/component/bgp/plugins/rib`, `internal/plugins/ldp`, `internal/plugins/rsvpte`, `internal/plugins/ospf`, `internal/plugins/flowexport`, `internal/plugins/container` and `internal/core/selfcert` | Move to `network.InterfacePrefixes`, so one function knows members |
+| Operations of a commit | The planner, its graph and executor, and the plan summary of a commit | They order and run operations by what each declares; none lists the types |
 | Members' prefixes | Redistribution of connected routes | Only the default instance's are sent, until Phase 6 |
 | Learned default routes | The DHCP handlers for link loss and return | Always the main table: DHCP is refused on a member |
 | Learned default routes | The router-advertisement handlers: router found, router lost, link down, link up, metric change, the cleanup of stale routes, and the return to the kernel's own handling | Take the table of the unit now. A change of membership removes the route from the old table first |
@@ -508,6 +575,44 @@ When Ze stops, the devices, rules and members stay, so traffic continues, as for
 | DDoS detection, `show mtu`, route lookup | `AddressIsLocal`, `RouteLookup` | The default instance, as today. The same limitation |
 | ESP fast path of IPsec | Relies on Ze's own rules never selecting ESP by protocol | Still true. The two pages that say the local rule never moves change |
 | Table names | `\| limit table` of `show rib` | Resolves instance names, as Phase 2 foresaw. An operator table with an instance's name is refused |
+
+### Every reader of an interface, an address or an address event
+
+*Refused* means a config in which it names a member is refused (AC-17). *Changed* means its code learns about members. *Kept* means it stays as it is, for the reason given.
+
+| Reader | Verdict | Why, or what changes |
+|--------|---------|----------------------|
+| Firewall rules, `input-interface` and `output-interface`, patterns and `policy interface-group` included; flowtable `device`; `firewall irr interface` | Refused | The input hook sees the instance device. Phase 7 owns rules on members |
+| `routing rule input-interface` | Refused | The rule sees the instance device, whose name is accepted |
+| VRRP; OSPF and its version for IPv6; IS-IS; LDP; RSVP-TE interfaces | Refused | They run in the default instance until Phase 4 |
+| Static routes, by next-hop interface or local delivery interface | Refused | The route would be in main. Phase 4 |
+| DHCP client and server, image server and TFTP server `listen-interface` | Refused | Their sockets and routes are the default instance's |
+| DNS resolver `received-interface` | Refused | A query from a member never reaches the resolver |
+| IPsec interface, `local-address`; XFRM `dev`; the underlay interface or local address of a tunnel | Refused | The outer packets are the default instance's |
+| PPPoE access server interface | Refused | Its sessions and their routes are in main |
+| BGP healthcheck `ip-setup interface` | Refused | It adds a service address that BGP then announces from the default instance |
+| BFD sessions of the default instance, by interface or `local`; `bfd interface` of a BGP peer | Refused | The session would look in main. `vrf red` is the way to name a member |
+| An unnumbered interface and its donor in two instances | Refused | The borrowed address is not in the other table |
+| BGP `local ip` and link-local addresses; LDP `transport-address`; RADIUS, TACACS+, IRR, RPKI, plugin hub and L2TP RADIUS `source-address`; container `public-address` | Refused when only members hold the address | Nobody in the default instance could reach it or bind to it |
+| Every listen address the schema marks as a listener: web, API servers, SSH, gNMI, MCP, looking glass, telemetry, BMP, L2TP, plugin hub, DNS services | Refused when only members hold the address | The same. `spec-vrf-management-listeners.md` owns listeners in an instance |
+| `network.InterfacePrefixes` and `ConnectedPrefixes`: BGP next-hop and link scope, IS-IS | Changed | Leave out members |
+| Direct readers of host addresses: the IKE engine (`mobike.go`, `spd_forward_bypass.go`, `dynamic_wan.go`), BGP aggregates, LDP `local.go`, the BGP address watch | Changed | Read the function above, or signal on a new master |
+| RSVP-TE `LocalAddresses`, which lists every host address | Changed | Leaves out members, so a message for a member's address is not taken as its own |
+| OSPF default router ID, sFlow agent address advice, names in the self-signed certificate, the container network overlap check | Changed | Leave out members |
+| Netlink monitor, connected plugin, unnumbered donor | Changed | See the census |
+| Router-advertisement handlers and the PPPoE client | Changed | Take the table of the unit. DNS servers learned on a member are not given to the resolver of the default instance |
+| IKE dynamic WAN, OSPF transport, third-party subscribers of `addr-added` | Kept | The event keeps its meaning |
+| `add-address` settlement | Kept | A member's address has its own operation and rule |
+| BGP peers with an automatic source | Kept | The plan of the commit stops and starts them |
+| Policy routing by interface | Kept | The prerouting hook sees the member first |
+| Traffic control, traffic mirror, flow export sampling, traffic usage, packet capture, PPPoE client `source-interface`, bridge and bond ports, router-advertisement sender, interrupt affinity and hardware settings | Kept | They act on frames or on the device, below the instance |
+| VRRP `track interface` | Kept | It reads the link state only |
+| Route policy match on an outgoing interface | Kept | It selects routes of the default instance. No route there leaves by a member, so it matches none |
+| CoPP, MPLS input setting, `fib-kernel` and RSVP-TE on link up and down, BFD link membership, BGP zone names, NTP on a DHCP lease | Kept | They read a name or a link state, or an event that a member does not send |
+| Discovery, show commands, web pages, health, metrics, rate and fleet samples, support bundle, probes | Kept | They report the interfaces of the host. A member is one |
+| `show mtu`, DDoS check for local addresses, route lookup | Kept | They answer for the default instance (Known Limitations) |
+| L2TP sessions, `ze init`, provisioning and installer programs, test programs | Kept | No instance can name a session; the others run before or beside a configured router |
+| VPP address events and interface readers | Kept | VPP refuses an instance |
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
@@ -524,22 +629,23 @@ When Ze stops, the devices, rules and members stay, so traffic continues, as for
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | The kernel behaves as the seven kernel facts of 2026-12-22 in `docs/architecture/iface/management.md` say | Read in the v7.3 source, not run | The order of steps changes | `ni-enslave.ci` and the kernel integration tests run each one | unvalidated |
+| A-1 | The kernel behaves as the Linux facts of 2026-12-22 in `docs/architecture/iface/management.md` say | Read in the v7.3 source, not run | The order of steps changes | `ni-enslave.ci` and the kernel integration tests run each one | unvalidated |
 | A-2 | The interface component gets `OnConfigComplete` after every participant has applied or rolled back, for each reload that changes `network`, and `OnAllPluginsReady` after every rule owner has configured | The comment of `OnConfigComplete` in `pkg/plugin/sdk`, and `docs/architecture/config/transaction-protocol.md` | The old local rule would go too early, or stay | `TestLocalRuleLeavesAfterEveryApply`, and `ni-last-instance.ci` for a start | unvalidated |
-| A-3 | A policy rule whose match fails lets the next rule judge the packet, so the guard changes nothing but the mark | `internal/plugins/policyroute/translate.go` | A packet for the router would meet another verdict | `TestPolicyGuardKeepsLaterTerms` | unvalidated |
-| A-4 | A tunnel whose device is a member sends its outer packet in the default instance | The umbrella's agreed table; not read in the kernel source for each kind | AC-14 fails for that kind, which is then refused | `ni-tunnel-overlay.ci`, one case for each tunnel kind and WireGuard | unvalidated |
+| A-3 | A policy rule whose match fails lets the next rule judge the packet, so the guard changes nothing but the mark | The nftables Facts row of `docs/architecture/iface/management.md`, and `internal/plugins/policyroute/translate.go` | A packet for the router would meet another verdict | `TestPolicyGuardKeepsLaterTerms` | unvalidated |
+| A-4 | A tunnel whose device is a member sends its outer packet in the default instance | The umbrella's agreed table, and the Facts row on outer packets. The sending function of the IPv4 tunnels was not read | AC-14 fails for that kind, which is then refused | `ni-tunnel-overlay.ci`, one case for each tunnel kind and WireGuard | unvalidated |
 | A-5 | A router-advertisement or neighbour socket bound to a member still receives with `raw_l3mdev_accept` 0 | Not read for these sockets | Learned IPv6 routes stop in an instance | `ni-ra-default-route.ci` | unvalidated |
 | A-6 | Distribution kernels ship `CONFIG_NET_VRF` as the module `vrf` | The option is tristate | The refusal names the wrong fix | The capability test on a distribution kernel | unvalidated |
 | A-7 | A config that still holds the removed leaf `vrf` is refused as an unknown word | A comment in `internal/component/config/validators.go` says the section walk skips unknown leaves, so the text parser has to refuse it | The leaf would load and do nothing: keep a refusal for it | A case in `ni-member-refusals.ci`, for a file, an API commit and a start | unvalidated |
-| A-8 | A VLAN unit over an interface that joins an instance stays in the default instance, goes down and up with that interface, and loses its IPv6 addresses and learned routes | Not read: the VLAN driver was not in the source at hand | The address step and the learned routes, which cover such a unit too, would have nothing to repair, or more | A case in `ni-enslave.ci`: `eth0` joins, `eth0.200` stays | unvalidated |
+| A-8 | A VLAN unit over an interface that changes instance stays in its own instance. When the parent joins, or leaves for the default instance, the unit keeps running and keeps its addresses. When the parent moves between instances, or its device is made again, the unit can go down and lose its IPv6 addresses, and they return | The Facts row on VLAN devices, and `restoreStaticIPv6` | The unit is down for longer, or an address does not return: Ze then runs the address step for the units over the parent too | A case in `ni-enslave.ci`: `eth0` joins and later leaves, and `eth0.200` answers on both its addresses after each commit. It does not ask whether the unit went down in between | unvalidated |
+| A-9 | A plan made for a commit that changes only `network` leaves the plans of all other owners as they are | `decomposeRoots` asks per root, and only the interface component names a further root | Another owner would apply twice or not at all | `TestPlannerAsksReaderOfChangedRoot` | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | A commit that adds a member interrupts traffic of that interface and of the VLAN units over it: the kernel takes it down and up | Link events in the log | Unavoidable. Only interfaces whose membership changes are touched, and the guide says so |
-| R-2 | While the first instance is added or the last one removed, both local rules exist. A packet from a member for an address the default instance also holds is then taken by the default instance | A short burst at that commit | The time between steps of one commit. For the first instance, the guide says to create it with an empty member list, then add the members in a second commit |
+| R-1 | A commit that changes the instance of an interface interrupts its traffic: the kernel takes it down and up. The VLAN units over it stay up when it joins or leaves for the default instance. When it moves between instances, or its device is made again, they can go down with it and lose their IPv6 addresses until the existing repair writes them | Link events in the log | Only interfaces whose instance or device changes are touched, and the guide says so |
+| R-2 | Both local rules exist while the first instance is added, while the last one is removed, and at each start with an instance until all plugins are ready. A packet from a member for an address the default instance also holds is then taken by the default instance | A short burst at that commit or start | The time between steps. For the first instance, the guide says to create it with an empty member list, then add the members in a second commit. At a start the rule at 0 is there from the kernel, and deleting it earlier would put operator rules before local delivery. The guide says so |
 | R-3 | Another program deletes the l3mdev rule or the local rule, or Ze cannot delete the local rule at 0 | `ze doctor`, a runtime check | The next apply repairs it. Without l3mdev, traffic of an instance would leave by the main table, and with a local rule at 0 equal addresses would meet, so the check is an error |
-| R-4 | A feature added later uses an interface and registers no use | It runs on a member in the default instance | A test walks the schema for leaves of type `configured-interface` and compares them with the registry; the plugin pattern page names the duty |
+| R-4 | A feature added later uses an interface and registers no use | It runs on a member in the default instance | `TestInterfaceUsesCoverSchemaLeaves` walks every config leaf and list by type and by name, and fails on one that is neither registered nor on its list of leaves that are no use, with a reason; the plugin pattern page names the duty |
 | R-5 | A third-party plugin names a member in its own config | Ze cannot know | Stated in Known Limitations |
 | R-6 | A rule written by hand with `ip rule` below 1001 now runs before local delivery | Lost packets for the router | The doctor check lists each such rule that is not Ze's |
 | R-7 | An operator rule below 1000 is moved in the commit that adds the first instance. Until `routing-table` applies, the old rule can take a member's packet with its mark before l3mdev does | A short burst at that commit | The new rule is added before the old one goes, as today. The guide advises to move the rule in a commit before the one that adds the instance |
@@ -569,7 +675,7 @@ When Ze stops, the devices, rules and members stay, so traffic continues, as for
 |-------|-------------------|-------------------|-----------------------------|
 | AC-1 | `network { instance red { table 1001; interface [ eth0.100 ]; } }` committed on Linux (AC-1 of `spec-vrf.md`) | The kernel holds an up VRF device `red` with table 1001, Ze's mark, and `eth0.100` as its member. The addresses of `eth0.100`, IPv6 included, answer from `red`. The leaf `interface ... unit ... vrf` is refused as an unknown word | An instance with no interface is accepted and has a device: Phase 4 can fill it later |
 | AC-2 | A wrong name, table or interface; a unit in two instances; a member that is a port of a bridge or bond; a device `red` that Data Flow calls foreign: another kind, another alias, or another table with no mark (AC-2) | Each is refused with the value, the reason and the fix. The first cases are refused by `ze config validate` too. The last one is refused at the apply, which leaves the device and the running config as they were | Validation offline cannot see the kernel, so it accepts the last case |
-| AC-3 | First instance committed, then the last one deleted, with an MPLS bypass, a policy route, an operator rule at 1500 and an IPsec guard running (AC-3) | The rules are those of the table in Data Flow after the first commit. After the second they are those the router had before, and an instance created after that has the rule at 1000 again. Packets for the router's addresses in the default instance arrive throughout, and no marked packet leaves by the ordinary table | The rule at 1000 stays while a VRF device that is not Ze's exists. A marked packet can be answered unreachable while its selector moves |
+| AC-3 | First instance committed, then the last one deleted, with an MPLS bypass, a policy route, an operator rule at 1500 and an IPsec guard running (AC-3) | The rules are those of the table in Data Flow after the first commit. After the second they are those the router had before, and an instance created after that has the rule at 1000 again. Packets for the router's addresses in the default instance arrive throughout, and no marked packet leaves by the ordinary table | The rule at 1000 stays while a VRF device that is not Ze's exists. The l3mdev rules of the multicast families, which the kernel adds when it has several multicast tables, stay: Ze neither adds nor deletes them. A marked packet can be answered unreachable while its selector moves |
 | AC-4 | The same address `10.0.0.1/24` on a unit of `red`, a unit of `blue` and a unit of the default instance (AC-3) | A host on each segment reaches the router's address of its own segment, and the reply leaves by that segment | The addresses are equal on purpose; Ze refuses equal addresses only inside one instance, where it does today |
 | AC-5 | A policy route with a member as interface, to a table and to a next hop (AC-3) | Matching packets take the policy's table. Packets for the router's own addresses in `red` are delivered to the router | Policy routing can send a packet of `red` out of `red`: the operator wrote that table |
 | AC-6 | With an instance in the config: an operator rule at 1019, and policy routing that needs 901 rules (AC-3) | Each is refused at commit and by `ze config validate`. The first names the rule and says to give it a priority from 1020 to 32765. The second gives the count and the limit | 1020 and 900 are accepted. With no instance, 1 and 901 are accepted, as today |
@@ -583,7 +689,7 @@ When Ze stops, the devices, rules and members stay, so traffic continues, as for
 | AC-14 | WireGuard and each tunnel kind as a member; WireGuard with `fwmark` in `0x50000..0x5FFFF` or `0x5a000000..0x5a00ffff` (AC-7, Linux half) | The inner traffic is in `red`, the outer traffic in the default instance. The marks are refused, because policy routing or an MPLS bypass would take the tunnel's packets | Other marks are accepted. A tunnel whose underlay interface is a member is refused by AC-17 |
 | AC-15 | `interface cross-connect x` with two ports, one in `red` and one in `blue`, with addresses; with VLAN units; with ports in a bridge (AC-12) | The two ports are one veth pair. `red` and `blue` reach each other over it. Deleting the entry deletes both ports. Each port and VLAN unit can be named where a configured interface is asked for | `interface veth` is unchanged. On VPP `cross-connect` is refused until the VPP child |
 | AC-16 | A dial and a listener with the device of `red`, with MD5 and minimum TTL, for IPv4 and IPv6 (AC-15) | The connection is made in `red`, both options hold, and the same address and port can be open in the default instance at the same time. A missing device gives an error that names it | With no device named, the socket is as today |
-| AC-17 | A member named by: a firewall rule, exactly or by a pattern such as `eth0*`; VRRP; a DHCP client or server; LDP; RSVP-TE; IPsec, by interface or by a local address the member owns; a routing rule's `input-interface`; a tunnel's underlay interface; an OSPF or IS-IS interface; a static route; an unnumbered interface of another instance; a BFD session of the default instance, one asked for by a BGP peer included (AC-16, AC-18, AC-19) | Each is refused at commit, by `ze config validate` and at start. The message names the member, its instance and the path of the use, and gives a fix | Policy routing by interface is accepted, because it runs before the member's packets change device. `input-interface red` is accepted, because the rule sees that device |
+| AC-17 | A member named by any reader the table of readers in Data Flow marks *Refused*: by exact name, by a pattern such as `eth0*`, or by a configured local, source or listen address that only members hold, such as `local ip` of a BGP peer or the listen address of the web server (AC-16, AC-18, AC-19) | Each is refused at commit, by `ze config validate` and at start. The message names the member, its instance and the path of the use, and gives a fix | The readers marked *Changed* or *Kept* are accepted: policy routing by interface, because it runs before the member's packets change device; traffic control, mirror, flow export and usage, because they act on frames. `input-interface red` is accepted, because the rule sees that device. An address that an interface of the default instance also holds is accepted, and so is a wildcard. A learned address, and a listen address set by an environment variable, are not in the config, so neither is judged |
 | AC-18 | An uplink in `red` that learns an IPv6 default route, or a PPPoE client in `red` (AC-17) | The route is in table 1001 and never in main. Link loss, link return, router loss and a metric change act on that route | DHCP on a member is refused by AC-17, so its route is always in main |
 | AC-19 | `show network instance` with `red` holding `eth0.100` (AC-20) | `red` lists `eth0.100`; `default` lists every configured interface in no instance. Both filters of Phase 1 work. An instance whose device is missing has state `failed`. `show interface \| limit type vrf` lists `red` | `ze init` claims a VRF device as an Ethernet entry, as today. The list is what the kernel says for a named instance, so a member that failed to join is absent |
 | AC-20 | `show rib connected`, BGP next-hop checks, IS-IS, LDP and a BGP aggregate, with a prefix that only a member holds | `show rib connected` lists the prefix with table `red`. The others treat it as not connected and not local | The same prefix on an interface of the default instance counts there, as today |
@@ -592,6 +698,9 @@ When Ze stops, the devices, rules and members stay, so traffic continues, as for
 | AC-23 | A plugin installs an SRv6 route in table 1001 on a kernel without patch 0014, and on Ze's kernel | The first is not installed: it is reported as failed, with its reason and a doctor code. The second is installed | An SRv6 route in main is installed on both, as today |
 | AC-24 | A router with no instance, before and after this work | `ip rule`, the verdict of every policy route and the three socket values are the same | The policy routing table holds the guard. `show network instance` gains `interfaces`, as Phase 1 said it would |
 | AC-25 | A running instance `red`, and then by hand: the device deleted, a member taken out, the l3mdev rule deleted, a rule added below 1001 | `ze doctor` reports each one under its code of the Integration Checklist, with its fix. `ze_network_instance_interfaces{instance="red"}` counts the members the kernel has. The next apply restores all but the foreign rule | Ze never deletes a rule it did not make |
+| AC-26 | A commit that adds an IPv4 and an IPv6 address to `eth0.100`, which is already in `red` | The commit succeeds, both addresses answer in `red`, and `show rib connected` lists their prefixes with table `red`. The BGP sessions of the default instance keep running | The commit fails after 5 seconds when the kernel never shows the address, as today |
+| AC-27 | One commit that creates a dummy interface with an address and puts it in `red` | The address answers in `red`, and its first and only announcement is `instance-addr-added` with table 1001. `addr-added` is not sent for it, and main never holds its route | At a start after a crash, an interface that exists already can hold its address before it joins. Nothing listens yet |
+| AC-28 | `eth0` joins `red` in a commit that also moves `local ip` of a BGP peer from an address of `eth0` to one of `eth1`; then a commit that does the reverse. A commit that changes only `network` is tried too, with a peer whose `local ip` is `auto` | The session stops before the address leaves the default instance, and is established again after the addresses are in place, in both directions. The peer with `auto` restarts once in each commit | A peer whose `local ip` stays on the member is refused by AC-17. A peer bound to another address keeps its session |
 
 ## End-to-End User Stories
 
@@ -621,10 +730,17 @@ When Ze stops, the devices, rules and members stay, so traffic continues, as for
 | `TestMPLSConflictCheckPassesLayoutRules` | l3mdev and both local rules pass; a foreign rule is still refused (AC-3) | |
 | `TestPolicyGuardKeepsLaterTerms`, `TestPolicyRuleCapWithInstance` | The guard, the MSS and the cap (AC-5, AC-6, AC-24) | |
 | `TestOperatorRuleFloorWithInstance` | 1020 only with an instance (AC-6) | |
-| `TestInterfaceUsesCoverSchemaLeaves` | Each configured-interface leaf of the default instance has a registered use (R-4) | |
-| `TestMemberUseRefused` | One case for each feature of AC-17, with its message | |
+| `TestInterfaceUsesCoverSchemaLeaves` | Walks every config leaf and list key that has the type `configured-interface`, or whose name or parent's name has a word such as `interface`, `interfaces`, `dev`, `device` or `unnumbered`, and every local, source, transport, bind and listen address. Each must be covered by a registered use, or stand on the test's list of leaves that are no use, with a reason. As a positive control it names the leaves of OSPF, LDP, VRRP, static routes and the firewall, whose type is a plain string: it removes each registration in turn, and must fail and name that leaf (R-4) | |
+| `TestMemberUseRefused` | One case for each *Refused* row of the table of readers, by name, pattern and address, with its message; and one accepted case for each *Survivor* of AC-17 | |
+| `TestInstanceChangeMovesAddresses` | The plan of joining, leaving, moving and a changed table: which addresses are removed and added, by which operation, and which are disturbed (AC-28) | |
+| `TestPlaceInterfacesRunsBeforeAddresses` | The order in the graph: removals and new interfaces before it, additions and the configure step after it (AC-27) | |
+| `TestInstanceAddressSettles` | `add-instance-address` completes on `instance-addr-added`, not on `addr-added`, and fails after 5 seconds without it (AC-26) | |
+| `TestInstanceAddressDisturbsNobody` | An address changed inside `red` gives an empty disturbed set (AC-26) | |
+| `TestPlannerAsksReaderOfChangedRoot` | A commit that changes only `network` gets a plan from the interface component, and the same one as today from each other owner (AC-28) | |
+| `TestAddressWatchSignalsNewMaster` | The watch BGP uses signals when a device gets or loses its master (AC-20) | |
+| `TestHostAddressReadersLeaveOutMembers` | RSVP-TE, LDP, IKE, BGP aggregates and each other *Changed* reader of host addresses (AC-20) | |
 | `TestSocketValuesGuarded` | A write of 1 is refused only while an instance exists (AC-7) | |
-| `TestAddressEventsOfMember` | Old names never carry a member; the new ones carry its table (AC-20) | |
+| `TestAddressEventsOfMember` | Old names never carry a member; the new ones carry its table. A new master sends each held address as removed under the old table and added under the new one, once (AC-20, AC-27) | |
 | `TestConnectedPrefixesLeaveOutMembers` | `internal/core/network` (AC-20) | |
 | `TestConnectedKeyedByTable` | One prefix in two tables, withdrawn from one (AC-11) | |
 | `TestLearnedRouteTakesUnitTable` | Router advertisement and PPPoE, all handlers (AC-18) | |
@@ -655,6 +771,8 @@ When Ze stops, the devices, rules and members stay, so traffic continues, as for
 | `ni-last-instance` | `test/plugin/ni-last-instance.ci` | MPLS, policy route, operator rule and IPsec guard over both transitions | |
 | `ni-policy-route` | `test/plugin/ni-policy-route.ci` | Policy routing inside `red`, and packets for the router | |
 | `ni-member-move` | `test/reload/ni-member-move.ci` | `red` to `blue`, and a new table | |
+| `ni-member-address` | `test/reload/ni-member-address.ci` | An address added to a member, and a new dummy that joins with its address (AC-26, AC-27) | |
+| `ni-bgp-local-address` | `test/reload/ni-bgp-local-address.ci` | An interface joins and leaves while a BGP peer changes its local address, and a peer with `auto` (AC-28) | |
 | `ni-restart` | `test/plugin/ni-restart.ci` | Kill and start, foreign device, and `ze doctor` after a change by hand | |
 | `ni-member-refusals` | `test/plugin/ni-member-refusals.ci` | One refused config for each feature of AC-17, offline too | |
 | `ni-cross-connect` | `test/plugin/ni-cross-connect.ci` | Two instances, VLAN units, a bridge of three | |
@@ -689,19 +807,29 @@ Each kernel test says it needs Linux and its capabilities, and carries a positiv
 - `internal/plugins/routingtable` - the priority floor and the input interface
 - `internal/plugins/fib/kernel` - the move of the MPLS rules, and the SRv6 refusal
 - `internal/plugins/connected` - the table of a connected route
-- `internal/component/config` - the stub validator goes
-- `internal/component/bfd` - the instance name, and its use of an interface
-- `internal/component/firewall` - its use of an interface
+- `internal/component/config` - the stub validator goes, and a decompose request carries the roots its owner reads
+- `internal/component/plugin` - the planner asks a reader of a changed root, and the plugin hub client's use of a source address
+- `internal/component/bfd` - the instance name, and its use of an interface or address
+- `internal/component/firewall` - its use of an interface, the IRR part included
 - `internal/component/ike` - its use of an interface or address, and the addresses it reads
-- `internal/component/bgp/config` - its use of an interface
+- `internal/component/bgp/config` - its use of an interface or address
+- `internal/component/bgp/plugins/healthcheck` - its use of an interface
+- `internal/component/bgp/plugins/rpki` - its use of a source address
 - `internal/component/bgp/plugins/rib` - the local addresses an aggregate reads
-- `internal/plugins/ldp` - its use of an interface, and the prefixes it reads
-- `internal/plugins/rsvpte` - its use of an interface
-- `internal/plugins/ospf` - its use of an interface
+- `internal/component/l2tp` - the PPPoE access server's use of an interface, and a source address
+- `internal/component/radius` - its use of a source address
+- `internal/component/tacacs` - its use of a source address
+- `internal/plugins/ldp` - its use of an interface or address, and the prefixes it reads
+- `internal/plugins/rsvpte` - its use of an interface, and the host addresses it reads
+- `internal/plugins/ospf` - its use of an interface, and the interfaces its default router ID comes from
 - `internal/plugins/isis` - its use of an interface
-- `internal/plugins/static` - its use of an interface
+- `internal/plugins/static` - its use of an interface or address
 - `internal/plugins/vrrp` - its use of an interface
 - `internal/plugins/dhcpserver` - its use of an interface
+- `internal/plugins/imageserver` - its use of an interface
+- `internal/plugins/tftpserver` - its use of an interface
+- `internal/plugins/irr` - its use of a source address
+- `internal/plugins/container` - its use of a public address
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -734,7 +862,7 @@ Each kernel test says it needs Linux and its capabilities, and carries a positiv
 | 9 | RFC behavior implemented, changed, or newly proven? | No | None |
 | 10 | Test infrastructure changed? | No | The tests use the existing runner |
 | 11 | Adds, completes or removes something a comparison with other router software lists? | Yes | `docs/comparison.md`: VRF on Linux, without protocols yet |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/iface/management.md`, `docs/architecture/policyroute/policy-routing.md`, `docs/architecture/mpls/mpls-kernel.md`, `docs/architecture/cli/command-namespacing.md`, `docs/architecture/rib/unified-locrib.md`, `docs/architecture/bfd.md`, `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `docs/architecture/fib/fib-depth-4-srv6.md`, `docs/architecture/config/apply-ordering.md`, `docs/architecture/static-routes.md` ("a later VRF feature"), `internal/plugins/networkinstance/README.md` ("creates no device, table or rule") |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/iface/management.md`, `docs/architecture/policyroute/policy-routing.md`, `docs/architecture/mpls/mpls-kernel.md`, `docs/architecture/cli/command-namespacing.md`, `docs/architecture/rib/unified-locrib.md`, `docs/architecture/bfd.md`, `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `docs/architecture/fib/fib-depth-4-srv6.md`, `docs/architecture/config/apply-ordering.md` (a change of instance as disturbed addresses), `docs/architecture/config/transaction-protocol.md` (the three operations, the settlement rule, the further roots of a decomposer), `docs/architecture/static-routes.md` ("a later VRF feature"), `internal/plugins/networkinstance/README.md` ("creates no device, table or rule") |
 | 13 | Route metadata keys added/changed? | No | None |
 | 14 | Prometheus counters added/changed? | Yes | `docs/plugin-development/metrics.md` |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | `docs/plugin-overview.md`, `docs/features/plugins.md` |
@@ -772,6 +900,8 @@ On a Linux router an operator can now create a network instance and put interfac
 | The policy routing guard only when an instance exists | It would arrive in the same commit as the move, and a rebuild of the table is one more thing that commit can fail on |
 | A table on the existing address event | Every reader, third-party ones included, would have to learn to skip members. One that did not would put a customer's address in the default instance |
 | A list of feature names in the network-instance check | A new feature would have to be added by hand, and a build without the feature would still name it |
+| Telling BGP of a change of instance by the address events | BGP reads none. It stops and starts by the disturbed addresses of the plan, before the change and not after it |
+| The interface component plans for the `network` root by a registration on that root | The `network-instance` plugin owns the root, and a root has one decomposer |
 | Letting a start on VPP leave the instance out | The member would run in the default instance, which breaks the separation without a word |
 | Asking the operator to change priorities before the first instance | The commit that adds the instance can change them too, and the refusal says which |
 
@@ -782,7 +912,8 @@ On a Linux router an operator can now create a network instance and put interfac
 - `docs/architecture/rib/unified-locrib.md`: `table` is `default` in every row of `show rib connected`. Afterwards it names the instance of the prefix.
 - `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`: the installer of the MPLS rules leaves the local rule at priority 0. Afterwards the page says that Ze moves it to 1001 while an instance exists, and that Ze's own rules do not select ESP.
 - `docs/guide/ipsec.md`: Ze "never moves the `local` rule". Afterwards the same statement, and the advice for a rule written by hand below 1001.
-- `docs/architecture/config/apply-ordering.md`: "Ze has no VRF support today." Afterwards the page says that Ze has it on Linux, and that no listener is bound in an instance before Phase 4.
+- `docs/architecture/config/apply-ordering.md`: "Ze has no VRF support today." Afterwards the page says that Ze has it on Linux, that a change of instance removes and adds each address in the plan of the commit, and that no listener is bound in an instance before Phase 4.
+- `docs/architecture/config/transaction-protocol.md`: the planner asks a decomposer for the root it registered, and gives it that root alone. Afterwards a registration can name further roots. A change of one of them asks that decomposer too, and the request carries both sides of them. Example: a commit that only adds `eth0` to `network instance red` is planned by the interface component, so BGP stops before the addresses of `eth0` leave the default instance. The message to an external plugin does not change.
 
 ### Choices for Thomas
 
@@ -802,9 +933,9 @@ On a Linux router an operator can now create a network instance and put interfac
    - Depends: 2
    - Tests: the MPLS, policy, operator, SRv6, event and connected tests
    - Verify: with no instance every existing test of these packages passes; only the policy routing tests that list the matches of a marking rule gain the guard
-4. **Phase: Device and members** -- the owned device, the steps and their undo, learned routes, socket values, doctor checks, the metric
-   - Depends: 2
-   - Tests: the step, adoption, local-rule, learned-route and socket-value tests
+4. **Phase: Device and members** -- the owned device, the steps and their undo, the plan of a commit with its operations and settlement rule, learned routes, socket values, doctor checks, the metric
+   - Depends: 2, 3
+   - Tests: the step, plan, settlement, adoption, local-rule, learned-route and socket-value tests
    - Verify: each step's reverse restores the state before it
 5. **Phase: Accept** -- every use registers, the checks run, the lockout check, BFD's two checks; then the refusal of Phase 1 goes, with the stub leaf
    - Depends: 3, 4
@@ -886,6 +1017,7 @@ On a Linux router an operator can now create a network instance and put interfac
 - `show ip route` commands, the route lookup, `show rib rpf`, `show mtu` and the DDoS check for local addresses answer for the default instance. `spec-vrf-4-protocols-and-services.md` owns per-instance commands; its Task does not name these readers yet.
 - WireGuard and tunnels keep their outer packets in the default instance.
 - Ze cannot see that a third-party plugin's own config names a member.
+- A listen address set by an environment variable, such as `ze.web.listen`, is not in the config, so it is not checked against the members. `spec-vrf-management-listeners.md` owns listeners and instances.
 - A firewall rule cannot match a member: `plan/post-release/features/spec-vrf-7-firewall-and-conntrack.md`.
 - VPP refuses an instance: the VPP child of Phase 3.
 - The lockout check knows the far end of a session, not the interface it arrived on. With asymmetric routes it can miss a session's own interface.
@@ -907,7 +1039,7 @@ On a Linux router an operator can now create a network instance and put interfac
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-25 all demonstrated
+- [ ] AC-1..AC-28 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: the scoped package tests, the component groups and functional suites `./le repo changed scope print both` reaches. No agent runs any `./le verify` command: GitHub CI verifies the pushed commit
