@@ -197,15 +197,6 @@ func loadAIConfigFile(path string) (*aiConfigFile, bool, error) {
 			"check readability of "+path,
 		)
 	}
-	if len(data) > aiConfigMaxBytes {
-		var tb textbuf.Buffer
-		return nil, false, opererr.New(
-			tb.Str("AI config file ").Str(path).Str(" exceeds ").Int(aiConfigMaxBytes).Str(" bytes").String(),
-			"ze cli limits laptop AI config size to avoid unbounded reads",
-			"trim "+path+" to under 1 MiB",
-		)
-	}
-
 	parsed, err := parseAIConfig(path, string(data))
 	if err != nil {
 		return nil, false, err
@@ -213,7 +204,22 @@ func loadAIConfigFile(path string) (*aiConfigFile, bool, error) {
 	return parsed, true, nil
 }
 
+// ValidateAIConfig checks ai.conf content without reading a file, selecting a
+// profile or resolving API keys from the environment.
+func ValidateAIConfig(text string) error {
+	_, err := parseAIConfig(aiConfigFileName, text)
+	return err
+}
+
 func parseAIConfig(path, text string) (*aiConfigFile, error) {
+	if len(text) > aiConfigMaxBytes {
+		var tb textbuf.Buffer
+		return nil, opererr.New(
+			tb.Str("AI config file ").Str(path).Str(" exceeds ").Int(aiConfigMaxBytes).Str(" bytes").String(),
+			"ze cli limits laptop AI config size to avoid unbounded reads",
+			"trim "+path+" to under 1 MiB",
+		)
+	}
 	tokens, err := tokenizeAIConfig(path, text)
 	if err != nil {
 		return nil, err
