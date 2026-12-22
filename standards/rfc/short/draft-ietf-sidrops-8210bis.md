@@ -11,7 +11,7 @@
 | Authors | R. Bush (Arrcus, DRL & IIJ Research), R. Austein (Dragon Research Labs), T. Harrison (APNIC) |
 | Obsoletes | None |
 | Enrolment | backlog |
-| Enrolment reason | Existing RTR v2 ledger awaiting requirement reattribution from the historical RFC 9582 identifiers. The cached authority is revision 27; proof relocation and enrolment must preserve the source requirements and their tests. |
+| Enrolment reason | RTR v2 ledger, not enrolled because it has no extraction sign-off and not every row is proven: row 7-1 has no discrimination record and row 7-3 has no test. The rows once filed under RFC 9582 identifiers are no longer awaiting reattribution: those identifiers are retired (standards/rfc/corrections/rfc9582.md) and their tags carry the ids of this summary. The cached authority is revision 27; enrolment must preserve the source requirements and their tests. |
 | Implementation | ze |
 | Implementation reason | Ze's RTR client decodes ASPA with `rtr_pdu.go::parseASPAPDU`, sends provider-list errors through `rtr_session.go::readLoop`, and applies received records with `RTRSession.handlePDU`. The cache's object validation and union construction are separate from these router operations. |
 | Support | - |
@@ -28,7 +28,8 @@ The cached source is `standards/rfc/drafts/draft-ietf-sidrops-8210bis.txt`. The 
 summary copied thirteen RTR rows attributed to RFC 9582, which specifies the
 ROA signed-object profile. Several copied rows also misstate the draft itself.
 The correspondence below distinguishes a sourced correction from a claim with
-no current clause. It does not claim that proof has already moved.
+no current clause. No test names an RFC 9582 id for an RTR row any more: every tag
+moved to a row of this draft.
 
 ## ASPA (Section 5.12)
 
@@ -168,12 +169,11 @@ It cannot inherit the identity of an invented AFI requirement. Likewise, the
 mixed-AS0 Error Report 9 obligation needs its own sourced identity; neither the
 self-provider nor customer-AS0 row states it.
 
-The following two copied checklist rows are historical claims only. Their
-current-draft defects are recorded above. This draft does not state either
-obligation; draft-ietf-sidrops-aspa-profile does (§3.3 for the self-provider
-prohibition, §3.2 for a positive customerASID), and it has no summary yet, so
-both rows stay unquoted until a re-attribution can move them. Three other
-copied rows were retired, as `standards/rfc/corrections/draft-ietf-sidrops-8210bis.md`
-records: the two AFI rows (5.12-6, 5.12-9) state what no document says, and the
+Five copied rows were retired on 2026-09-27, as
+`standards/rfc/corrections/draft-ietf-sidrops-8210bis.md` records. This draft does
+not state the obligations of two of them: draft-ietf-sidrops-aspa-profile does
+(§3.3 for the self-provider prohibition, 5.12-2; §3.2 for a positive customerASID,
+5.12-7), and it has no summary here. Of the other three, the two AFI rows (5.12-6,
+5.12-9) state what no document says, and the
 ordering row (5.12-8) repeats what 5.12-3 quotes.
 

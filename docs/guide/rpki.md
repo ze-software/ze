@@ -9,6 +9,10 @@ Payloads (VRPs), and applies the RFC 6811 origin validation algorithm to each
 received prefix.
 <!-- source: internal/component/bgp/plugins/rpki/rpki_config.go -- parseRPKIConfig; internal/component/bgp/plugins/rpki/rpki.go -- buildDecisions; internal/component/bgp/plugins/rpki/register.go -- bgp-rpki registration -->
 
+Ze does not check ROA signatures itself and relies on the RPKI cache to validate
+them, so connect Ze only to a cache you trust.
+<!-- source: internal/component/bgp/plugins/rpki/rtr_pdu.go -- parsePrefixPDU -->
+
 An UPDATE must name the negotiated peer AS before RPKI validates its routes.
 The JSON handler refuses an unknown or malformed peer AS before it records
 routes or emits validation results. It counts each refused UPDATE in
