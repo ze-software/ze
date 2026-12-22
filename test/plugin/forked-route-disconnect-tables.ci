@@ -1,0 +1,58 @@
+# Test: when a forked plugin that installed one prefix in tables 254 and 1001
+#       disconnects, are both of its routes withdrawn, and does a second plugin's
+#       route for that prefix in table 1001 stay, selected and programmed?
+#
+# WHY NOT A UNIT TEST: TestDisconnectWithdrawsPerTable calls the withdrawal. Only
+# a real child process that ends its connection shows that the daemon starts the
+# withdrawal by itself, and that the system RIB and the FIB writer follow it in
+# each table.
+#
+# `route-leaves` installs the prefix as OSPF in both tables. `route-stays`
+# installs it as BGP in table 1001 through another next hop, and loses there on
+# distance (110 against 200). It checks that state, then installs a marker route.
+# `route-leaves` sees the marker and ends its process: it sends no route-remove,
+# and never asks the daemon to stop. It declares no failure policy, which ze
+# reads as `ignore`, so the daemon runs on without it; `respawn false` states
+# that no new process can install the routes again.
+#
+# fib-dummy stands in for the kernel: it holds what the system RIB publishes and
+# answers it in `show fib dummy`, so the test needs no Linux and no device.
+#
+# VALIDATES: spec-vrf-2-route-tables AC-5, with the system RIB in the daemon.
+# PREVENTS:  a disconnect that withdraws from the main table alone, that leaves
+#            the routes, or that takes the second plugin's route with them.
+
+option=timeout:value=60s
+
+stdin=ze-conf:terminator=EOF_CONF
+bus {
+	endpoint sysrib-owner {
+		internal rib;
+	}
+	endpoint route-leaves {
+		external {
+			run "le test fixture plugin/forked-route-disconnect-leaves";
+			respawn false;
+		}
+		encoding json;
+	}
+	endpoint route-stays {
+		external {
+			run "le test fixture plugin/forked-route-disconnect-stays internal";
+		}
+		encoding json;
+	}
+}
+fib {
+	dummy { }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-conf:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=OK: the system RIB runs internal
+expect=stderr:contains=OK: control: the plugin that leaves is selected in tables 254 and 1001
+expect=stderr:contains=OK: the disconnect withdrew one plugin's routes from both tables and left the other plugin's selected
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

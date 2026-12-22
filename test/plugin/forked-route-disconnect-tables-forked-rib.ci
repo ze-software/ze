@@ -1,0 +1,52 @@
+# Test: with the system RIB in a process of its own, does the disconnect of a
+#       forked plugin withdraw its routes from tables 254 and 1001, and leave a
+#       second plugin's route for the same prefix selected and programmed in 1001?
+#
+# WHY NOT A UNIT TEST: the daemon withdraws the routes from its own Loc-RIB, and
+# the forked system RIB learns of it over the selected feed, table by table, and
+# publishes the outcome back. Only a daemon with that subprocess crosses both.
+#
+# The scenario is the one of forked-route-disconnect-tables.ci. The fixture
+# refuses to run unless the daemon says the system RIB is external, so this file
+# cannot prove the internal path a second time.
+#
+# VALIDATES: spec-vrf-2-route-tables AC-8 for AC-5.
+# PREVENTS:  a withdrawal, or the second plugin's take-over, that loses its table
+#            on the way to or from the forked system RIB.
+
+option=timeout:value=60s
+
+stdin=ze-conf:terminator=EOF_CONF
+bus {
+	endpoint sysrib-owner {
+		internal rib;
+		process separate;
+		encoding json;
+	}
+	endpoint route-leaves {
+		external {
+			run "le test fixture plugin/forked-route-disconnect-leaves";
+			respawn false;
+		}
+		encoding json;
+	}
+	endpoint route-stays {
+		external {
+			run "le test fixture plugin/forked-route-disconnect-stays external";
+		}
+		encoding json;
+	}
+}
+fib {
+	dummy { }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-conf:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=OK: the system RIB runs external
+expect=stderr:contains=OK: control: the plugin that leaves is selected in tables 254 and 1001
+expect=stderr:contains=OK: the disconnect withdrew one plugin's routes from both tables and left the other plugin's selected
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
