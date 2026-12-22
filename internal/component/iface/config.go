@@ -1505,8 +1505,7 @@ func parseIPv6Settings(um map[string]any, unitPath string) (*ipv6Settings, error
 	}
 	s := &ipv6Settings{}
 	set := false
-	s.Addresses = configvalue.LeafList(v6["address"])
-	for _, a := range s.Addresses {
+	for _, a := range configvalue.LeafList(v6["address"]) {
 		p, err := netip.ParsePrefix(a)
 		if err != nil {
 			return nil, fmt.Errorf("ipv6 address %q: %w", a, err)
@@ -1514,6 +1513,10 @@ func parseIPv6Settings(um map[string]any, unitPath string) (*ipv6Settings, error
 		if !p.Addr().Is6() || p.Addr().Is4In6() {
 			return nil, fmt.Errorf("ipv6 address %q: not an IPv6 address", a)
 		}
+		// One IPv6 address has many spellings, and the apply path compares text
+		// with what the backend lists. The kernel's spelling is the canonical
+		// one, so any other would read as missing, and adding it again fails.
+		s.Addresses = append(s.Addresses, p.String())
 	}
 	if len(s.Addresses) > 0 {
 		set = true
