@@ -81,7 +81,7 @@ host package-manager upgrade command.";
 On a direct install the refusal prints the three shell commands that return to the
 previous release. DEB, RPM and Homebrew installs get the package manager's upgrade
 command, and an appliance answers that it does not support this command.";
-                    ze:help "Print how to return to the previous firmware; changes nothing.";
+                    ze:help "Print how to return to the previous firmware without changing it.";
                 }
             }
         }
