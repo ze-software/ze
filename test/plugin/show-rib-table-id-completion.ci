@@ -1,0 +1,72 @@
+# Test: Tab after `show rib | limit table-id ` offers every table the daemon has
+#
+# QUESTION: Does the session `ze cli` opens offer, at that position, the main
+# table, a table a plugin put a route in, and a table only the configuration
+# names?
+# WHY NOT A UNIT TEST: TestTableIDKind checks the enumeration inside one process.
+# Only a daemon shows which process completes the line an operator types. The
+# client's own tables would hold 254 alone.
+#
+# Method: a plugin installs one prefix in tables 254 and 1001. It then opens the
+# daemon's session model over a pseudo-terminal, in the mode `ze cli` asks for,
+# types the line and presses Tab
+# (internal/test/fixture/register_show_rib_table_id_completion.go). Table 1002 is
+# a valid number that no table has, so it must not be offered.
+#
+# VALIDATES: spec-vrf-2-route-tables AC-18, "Tab offers 254 and 1001".
+# PREVENTS:  a completion that reads the tables of a process other than the
+#            daemon, and an offer of a number `| limit table-id` then refuses.
+
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=table-id-completion.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint rib {
+		internal rib;
+	}
+	endpoint route-table {
+		external {
+			run "le test fixture plugin/show-rib-table-id-completion $PORT2";
+		}
+		encoding json;
+	}
+}
+routing {
+	table blue {
+		id 171
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=ze start table-id-completion.conf:timeout=90s
+expect=exit:code=0
+expect=stderr:contains=Tab after show rib | limit table-id offers tables 171, 254 and 1001
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic

@@ -1,0 +1,43 @@
+# Test: is a plugin's route entry that names no route table, or an invalid one,
+#       refused with its fix, and is nothing of its batch applied?
+#
+# WHY NOT A UNIT TEST: TestRouteInstallRefusesMissingTable calls the parser. Only
+# a forked plugin shows that the refusal's text crosses the plugin connection and
+# that the system RIB never lists a route of the refused batch.
+#
+# The plugin writes the JSON of each entry itself, so it can leave `table-id` out.
+# Every refused batch starts with a valid entry, so a batch applied up to its bad
+# entry is seen. A later valid route is waited for before the absent prefixes are
+# read, so "not there" is not "not there yet".
+#
+# VALIDATES: spec-vrf-2-route-tables, the refusal of a route-install entry and of
+#            a route-remove entry with no table, and of tables 253, 255, 999,
+#            2000 and 3000, as the route's own table and as its next hop's.
+# PREVENTS:  an entry with no table that lands in the main table in silence, and
+#            a refused batch that is applied in part.
+
+option=timeout:value=60s
+
+stdin=ze-conf:terminator=EOF_CONF
+bus {
+	endpoint rib {
+		internal rib;
+	}
+	endpoint no-table {
+		external {
+			run "le test fixture plugin/route-install-no-table";
+		}
+		encoding json;
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-conf:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=OK: control: an entry that names table 254 is applied
+expect=stderr:contains=OK: an entry that names no table is refused with its fix
+expect=stderr:contains=OK: an entry that names an invalid table is refused with the valid ones
+expect=stderr:contains=OK: no entry of a refused batch was applied
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

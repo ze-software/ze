@@ -1,0 +1,113 @@
+# Test: with the system RIB forked, does the daemon judge the value of
+#       `show rib | limit table-id` by the tables the daemon has?
+#
+# QUESTION: Is a `| limit table-id` value checked in the daemon, against the
+# daemon's own tables, when the system RIB that answers runs as a subprocess?
+# WHY NOT A UNIT TEST: TestTableIDKind checks the value kind inside one process.
+# The forked system RIB has no Loc-RIB tables and reads no `routing` section, so
+# only a daemon with a system RIB subprocess shows which process judged the
+# value. Table 171 exists in the daemon's configuration alone: a check that ran
+# in the subprocess would refuse it.
+#
+# The refusal lists the numbers the value kind enumerates in the daemon.
+#
+# No plugin installs a route in a network instance table (1001) here, so its
+# acceptance by a daemon is NOT proven here. TestShowRIBAnswersOneTable proves the
+# answer for 1001 without a daemon.
+#
+# VALIDATES: spec-vrf-2-route-tables assumption A-3 (TestTableIDKindForked) and
+#            the part of AC-18 that needs no route outside the main table: 254
+#            and a configured table are accepted, 1002 is refused as an unknown
+#            number that names the tables that exist, and `| limit table 1001`
+#            is refused as an unknown name.
+# PREVENTS:  a forked system RIB that refuses a table the daemon has, or answers
+#            no rows for a table nobody has.
+
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=table-id-forked.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint sysrib-owner {
+		internal rib;
+		process separate;
+		encoding json;
+	}
+}
+fib {
+	dummy { }
+}
+routing {
+	table blue {
+		id 171
+	}
+}
+static {
+	table default {
+		route 198.51.100.0/24 { blackhole { } distance 10; }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start table-id-forked.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show rib" 198.51.100.0/24:exit=0
+expect=stdout:contains=OK:
+
+# 0. The placement: the system RIB is a process of its own.
+cmd=foreground:seq=4:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:pattern="name": ?"sysrib-owner"[^{}]*"process-mode": ?"external"|"process-mode": ?"external"[^{}]*"name": ?"sysrib-owner"
+
+# 1. The main table by its number: the static route, and no other table.
+cmd=foreground:seq=5:exec=ze cli -c "show rib | limit table-id 254 | json":exit=0
+expect=stdout:pattern="prefix": ?"198\.51\.100\.0/24"
+expect=stdout:pattern="table": ?"default"
+expect=stdout:pattern="routes-total": ?1
+expect=stdout:pattern="other-tables-total": ?0
+
+# 2. A table only the daemon's configuration names: accepted. The system RIB
+#    holds no route of it, and counts the main table as another that does.
+cmd=foreground:seq=6:exec=ze cli -c "show rib | limit table-id 171 | json":exit=0
+expect=stdout:pattern="routes-total": ?0
+expect=stdout:pattern="other-tables-total": ?1
+reject=stdout:pattern="prefix":
+
+# 3. A number no table has: refused, naming the numbers that exist.
+cmd=foreground:seq=7:exec=ze cli -c "show rib | limit table-id 1002":exit=1
+expect=stderr:contains=unknown routing table number 1002
+expect=stderr:contains=Registered routing table numbers are 171, 254
+reject=stdout:contains="routes"
+
+# 4. `| limit table` takes a name, so a number is an unknown name.
+cmd=foreground:seq=8:exec=ze cli -c "show rib | limit table 1001":exit=1
+expect=stderr:contains=unknown routing table 1001
+reject=stdout:contains="routes"
+cmd=stop:seq=9:name=daemon:signal=term

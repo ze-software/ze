@@ -1,0 +1,83 @@
+# Test: `fib { dummy { } }` holds one prefix in two route tables as two routes.
+#
+# Question: when the system RIB publishes 10.0.0.0/8 for table 254 (main) and
+# for table 1001 (a network instance), does `show fib dummy` answer one row for
+# each, naming the table and keeping that table's next hop, and does
+# withdrawing the table 1001 route leave the main row? The unit test
+# (internal/plugins/fib/dummy/table_test.go) calls the holder. Only the daemon
+# proves that the table crosses the event bus to the plugin and reaches the
+# operator's answer.
+#
+# Flow: ze runs fib-dummy and fakefib, the test-only plugin that publishes
+# system-RIB best changes on demand, so no route protocol and no device is
+# needed. The two routes have different next hops, so each row can be matched
+# to the table it came from.
+#
+# VALIDATES: spec-vrf-2-route-tables AC-15 -- two rows, `table` 254 and 1001,
+#            and the main row alone after the withdrawal.
+# PREVENTS:  a holder keyed by prefix alone (the second route replaces the
+#            first, so routes-held stays 1 and the wait for 2 fails; the
+#            withdrawal would remove the main route too), and rows that do not
+#            name the table they were held in.
+
+option=timeout:value=60s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint fakefib {
+		internal fakefib;
+	}
+}
+fib {
+	dummy { }
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# Barrier: fib-dummy answers a command only after it subscribed to the system
+# RIB, so no change published from here on is lost. It holds nothing yet.
+cmd=foreground:seq=2:exec=le test fixture daemon/await-answer '"routes-held":0' "show fib dummy | counters | json compact":exit=0
+
+# The first emit waits for fakefib to serve its command.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer delivered "request fakefib emit add ipv4/unicast 10.0.0.0/8 tableid 254 nexthop 192.0.2.1":exit=0
+cmd=foreground:seq=4:exec=ze cli -c "request fakefib emit add ipv4/unicast 10.0.0.0/8 tableid 1001 nexthop 198.51.100.1":exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer '"routes-held":2' "show fib dummy | counters | json compact":exit=0
+
+# Each row names its table and its own next hop. The two orders of the keys are
+# both accepted, because the order of keys in a JSON object means nothing.
+cmd=foreground:seq=6:exec=ze cli -c "show fib dummy | json compact":exit=0
+expect=stdout:pattern=\{[^{}]*("table":254,[^{}]*"next-hop":"192\.0\.2\.1"|"next-hop":"192\.0\.2\.1"[^{}]*"table":254\b)[^{}]*\}
+expect=stdout:pattern=\{[^{}]*("table":1001,[^{}]*"next-hop":"198\.51\.100\.1"|"next-hop":"198\.51\.100\.1"[^{}]*"table":1001\b)[^{}]*\}
+cmd=foreground:seq=7:exec=ze cli -c "show fib dummy | count | json compact":exit=0
+expect=stdout:pattern="count":2\b
+
+# The withdrawal of the table 1001 route leaves the main route.
+cmd=foreground:seq=8:exec=ze cli -c "request fakefib emit withdraw ipv4/unicast 10.0.0.0/8 tableid 1001":exit=0
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer '"routes-held":1' "show fib dummy | counters | json compact":exit=0
+cmd=foreground:seq=10:exec=ze cli -c "show fib dummy | json compact":exit=0
+expect=stdout:pattern=\{[^{}]*("table":254,[^{}]*"next-hop":"192\.0\.2\.1"|"next-hop":"192\.0\.2\.1"[^{}]*"table":254\b)[^{}]*\}
+reject=stdout:contains="table":1001
+reject=stdout:contains=198.51.100.1
+
+cmd=stop:seq=11:name=daemon:signal=term

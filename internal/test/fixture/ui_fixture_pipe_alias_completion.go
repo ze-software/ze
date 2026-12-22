@@ -297,14 +297,14 @@ func (t *pipeAliasTerminal) typeAndPress(ctx context.Context, text, echo, keys s
 	if _, err := t.file.WriteString(text); err != nil {
 		return "", fmt.Errorf("type the command: %w", err)
 	}
-	// The last word typed is what has to arrive. The whole line cannot be
-	// waited for: the model redraws the prompt on every keystroke and the
-	// terminal delivers the echo in fragments separated by cursor moves, so
-	// `show pipealias counters |` is never contiguous, and the inline
-	// suggestion puts a ghost character inside it. For the pipe alias the word
-	// is the ASCII pipe: the box the hub draws uses U+2502, so it cannot match.
+	// The last word typed is what has to arrive, and its characters are looked
+	// for in order, not side by side: the model draws a word in as many pieces as
+	// the terminal delivered it in, and the inline suggestion puts ghost
+	// characters between them. `table-id` can arrive as `tab`, the ghost `le`, a
+	// cursor move and `le-id`. For the pipe alias the word is the ASCII pipe: the
+	// box the hub draws uses U+2502, so it cannot match.
 	if err := t.readUntil(ctx, func(seen string) bool {
-		return strings.Contains(displayFillANSI.ReplaceAllString(seen[typed:], ""), echo)
+		return holdsInOrder(displayFillANSI.ReplaceAllString(seen[typed:], ""), echo)
 	}, "the last typed word never reached the session model"); err != nil {
 		return "", err
 	}
@@ -314,4 +314,17 @@ func (t *pipeAliasTerminal) typeAndPress(ctx context.Context, text, echo, keys s
 		return "", fmt.Errorf("press the keys after the typed text: %w", err)
 	}
 	return t.settle(ctx, offered)
+}
+
+// holdsInOrder reports whether screen holds every character of word in order,
+// with anything between them.
+func holdsInOrder(screen, word string) bool {
+	for _, r := range word {
+		_, rest, found := strings.Cut(screen, string(r))
+		if !found {
+			return false
+		}
+		screen = rest
+	}
+	return true
 }
