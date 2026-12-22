@@ -1853,6 +1853,12 @@ A guest observation requires Ze's runtime kernel through the `kernel`
 keyword; a host observation rejects that keyword. See
 [RFC discrimination placement](../../contributing/rfc-conformance-gates.md).
 
+A test that writes a sysctl the kernel hides from a user namespace, such as
+`net.ipv6.route.skip_notify_on_dev_down`, calls `userns.EnterAsRoot`: the child
+keeps the parent's root, in a network and a mount namespace of its own. It
+carries `integration && linux`, and refuses to run without root.
+<!-- source: internal/test/userns/userns_linux.go -- EnterAsRoot, Enter -->
+
 For tests needing only their own network, a fixed port or an address on `lo`,
 `userns.Enter` (`internal/test/userns`) re-executes the test in a new user,
 network and mount namespace, where the test is root over namespaces of its

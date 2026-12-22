@@ -57,7 +57,36 @@ func Enter(t *testing.T) bool {
 		childSetup(t)
 		return true
 	}
-	out, err := childCommand(t, t.Name()).CombinedOutput()
+	runChild(t, childCommand(t, t.Name()))
+	return false
+}
+
+// EnterAsRoot is Enter without a user namespace: the child is in a network and a
+// mount namespace of its own, and keeps the parent's root. Some net sysctls need
+// it. The kernel shows them only in a network namespace that the initial user
+// namespace owns, net.ipv6.route.skip_notify_on_dev_down for one. The parent MUST
+// be root, so the calling test carries the integration build tag. Every rule of
+// Enter holds here too.
+func EnterAsRoot(t *testing.T) bool {
+	t.Helper()
+	if os.Getenv(childEnv) == "1" {
+		childSetup(t)
+		return true
+	}
+	if os.Getuid() != 0 {
+		t.Fatal("userns: this test needs root, because the kernel hides the sysctl it writes from a user namespace: " +
+			"run it in the guest with `./le test qemu all`")
+	}
+	cmd := childCommand(t, t.Name())
+	cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNET | syscall.CLONE_NEWNS}
+	runChild(t, cmd)
+	return false
+}
+
+// runChild runs the child and gives the parent its outcome.
+func runChild(t *testing.T, cmd *exec.Cmd) {
+	t.Helper()
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s\nNamespace output:\n%s", childFailure(t.Name(), err, out), out)
 	}
@@ -77,7 +106,6 @@ func Enter(t *testing.T) bool {
 	case childResultUnspecified:
 		panic("BUG: childResult answered no result")
 	}
-	return false
 }
 
 // childCommand answers the command that re-executes the test binary in a new
