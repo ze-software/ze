@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/paths"
 	"github.com/ze-software/ze/internal/core/selfcert"
+	"github.com/ze-software/ze/internal/le/scratch"
 	"github.com/ze-software/ze/internal/test/runner"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -271,6 +272,9 @@ func TestToolFixturesReachTheirProducer(t *testing.T) {
 		"GOFLAGS":            "",
 		"GOENV":              "off",
 		"CGO_ENABLED":        "0",
+		// le otherwise starts a detached store trim, which can still write
+		// under root while the test removes it.
+		scratch.StoreTrimKey: "off",
 	})
 	run := func(area, verb string) uiLeCodegenAnswersCommandResult {
 		args := append(strings.Fields(area), verb)
@@ -410,6 +414,9 @@ func TestRulesFixtureRootAliasesReachOnlyOwnedTree(t *testing.T) {
 			}
 			inherited := append(os.Environ(), alias+"="+foreign)
 			environment := uiLeRulesAnswersSetEnv(inherited, "ZE_REPO_ROOT", owned)
+			// le otherwise starts a detached store trim, which can still write
+			// under owned while the test removes it.
+			environment = uiLeRulesAnswersSetEnv(environment, scratch.StoreTrimKey, "off")
 			result, err := uiLeRulesAnswersExecute(t.Context(), owned, environment, binary,
 				leArgv([]string{areaAIRules, actionUpdate, rulesTargetRender})...)
 			if err != nil {
