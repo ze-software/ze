@@ -54,10 +54,10 @@ func TestFIBSyncFailureOnDelete(t *testing.T) {
 	prefix := netip.MustParsePrefix("10.0.7.0/24")
 
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: prefix, NextHop: netip.MustParseAddr("192.168.7.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: prefix, NextHop: netip.MustParseAddr("192.168.7.1"), Protocol: "bgp"},
 	}))
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Withdraw, Prefix: prefix},
+		{Action: routeaction.Withdraw, TableID: mainTableID, Prefix: prefix},
 	}))
 
 	raised := 0
@@ -80,7 +80,7 @@ func TestFIBSyncFailureOnDelete(t *testing.T) {
 	if raised != 1 {
 		t.Fatalf("refused withdraw raised %d fib-sync-failure errors, want 1", raised)
 	}
-	if got, owned := f.installed[prefix.String()]; !owned || got != "192.168.7.1" {
+	if got, owned := f.installed[mainRoute(prefix.String())]; !owned || got != "192.168.7.1" {
 		t.Errorf("refused withdraw dropped ownership of a route still in the kernel: installed=%q owned=%v", got, owned)
 	}
 	body := scrapeOutcomeMetrics(t, registry)
@@ -105,8 +105,8 @@ func TestFIBKernelFlushZeroesTheInstalledGauge(t *testing.T) {
 	backend := newMockBackend()
 	f := newFIBKernel(backend)
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.8.0/24"), NextHop: netip.MustParseAddr("192.168.8.1"), Protocol: "bgp"},
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.9.0/24"), NextHop: netip.MustParseAddr("192.168.9.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.0.8.0/24"), NextHop: netip.MustParseAddr("192.168.8.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.0.9.0/24"), NextHop: netip.MustParseAddr("192.168.9.1"), Protocol: "bgp"},
 	}))
 	if body := scrapeOutcomeMetrics(t, registry); !strings.Contains(body, "ze_fibkernel_routes_installed 2\n") {
 		t.Fatalf("control: two installs did not set the gauge to 2:\n%s", body)
@@ -135,7 +135,7 @@ func TestFIBKernelUpdateAfterRefusedAddCountsTheRoute(t *testing.T) {
 	f := newFIBKernel(backend)
 	prefix := netip.MustParsePrefix("10.0.12.0/24")
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: prefix, NextHop: netip.MustParseAddr("192.168.12.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: prefix, NextHop: netip.MustParseAddr("192.168.12.1"), Protocol: "bgp"},
 	}))
 	if body := scrapeOutcomeMetrics(t, registry); !strings.Contains(body, "ze_fibkernel_routes_installed 0\n") {
 		t.Fatalf("control: a refused add left the gauge off zero:\n%s", body)
@@ -143,10 +143,10 @@ func TestFIBKernelUpdateAfterRefusedAddCountsTheRoute(t *testing.T) {
 
 	backend.failAdd = false
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Update, Prefix: prefix, NextHop: netip.MustParseAddr("192.168.12.2"), Protocol: "bgp"},
+		{Action: routeaction.Update, TableID: mainTableID, Prefix: prefix, NextHop: netip.MustParseAddr("192.168.12.2"), Protocol: "bgp"},
 	}))
 
-	if _, installed := f.installed[prefix.String()]; !installed {
+	if _, installed := f.installed[mainRoute(prefix.String())]; !installed {
 		t.Fatalf("the update after a refused add did not install %s", prefix)
 	}
 	if body := scrapeOutcomeMetrics(t, registry); !strings.Contains(body, "ze_fibkernel_routes_installed 1\n") {

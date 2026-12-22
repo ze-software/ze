@@ -19,11 +19,11 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/bgp/routeaction"
-	"github.com/ze-software/ze/internal/test/userns"
-
 	"github.com/stretchr/testify/require"
 	"github.com/vishvananda/netlink"
+
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
+	"github.com/ze-software/ze/internal/test/userns"
 )
 
 // labeledChange builds a (system-rib, best-change) entry for a BGP labeled-unicast
@@ -34,6 +34,7 @@ import (
 func labeledChange(action routeaction.Action, prefix string, labels []uint32) incomingChange {
 	return incomingChange{
 		Action:   action,
+		TableID:  mainTableID,
 		Prefix:   netip.MustParsePrefix(prefix),
 		NextHop:  netip.MustParseAddr("10.0.0.2"),
 		Protocol: "bgp",

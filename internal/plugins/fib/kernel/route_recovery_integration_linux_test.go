@@ -48,6 +48,7 @@ func TestKernelRecoveryRestoresPartialIPv6ECMP(t *testing.T) {
 		writer := newFIBKernel(newTestBackend(h))
 		writer.processEvent(makeSysribPayload([]incomingChange{{
 			Action:  routeaction.Add,
+			TableID: mainTableID,
 			Prefix:  prefix,
 			NextHop: netip.MustParseAddr("2001:db8:11::2"),
 			ECMPPaths: []sysribevents.ECMPPath{{
@@ -116,6 +117,7 @@ func TestKernelRecoveryRestoresPlainIPv4GatewayRoute(t *testing.T) {
 		writer := newFIBKernel(newTestBackend(h))
 		writer.processEvent(makeSysribPayload([]incomingChange{{
 			Action:  routeaction.Add,
+			TableID: mainTableID,
 			Prefix:  prefix,
 			NextHop: netip.MustParseAddr("192.0.2.11"),
 		}}))

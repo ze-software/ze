@@ -100,6 +100,7 @@ func TestFIBLabeledReplaceEnablesTheLabelSpace(t *testing.T) {
 		const dst = "10.9.2.0/24"
 		change := incomingChange{
 			Action:   routeaction.Add,
+			TableID:  mainTableID,
 			Prefix:   netip.MustParsePrefix(dst),
 			NextHop:  netip.MustParseAddr("10.0.0.2"),
 			Protocol: "bgp",

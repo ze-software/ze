@@ -28,15 +28,15 @@ func (b *driftRouteBackend) listZeRoutes() ([]installedRoute, error) {
 	return b.routes, b.listErr
 }
 
-// VALIDATES: checkDrift returns StatusClean when main-table routes match, ignores non-main tables, and releases f.mu before calling listZeRoutes.
-// PREVENTS: false drift from non-main routing tables or lock contention during netlink route dumps.
+// VALIDATES: checkDrift returns StatusClean when the routes of every table match, counts the routes of every table, and releases f.mu before calling listZeRoutes.
+// PREVENTS: false drift from a named routing table or lock contention during netlink route dumps.
 func TestFIBKernelDriftClean(t *testing.T) {
 	var f *fibKernel
 	lockReleased := false
 	b := &driftRouteBackend{
 		routes: []installedRoute{
-			{prefix: "10.0.0.0/24", nextHop: "192.168.1.1", table: 0},
-			{prefix: "10.1.0.0/24", nextHop: "192.168.1.2", table: 0},
+			{prefix: "10.0.0.0/24", nextHop: "192.168.1.1", table: mainTableID},
+			{prefix: "10.1.0.0/24", nextHop: "192.168.1.2", table: mainTableID},
 			{prefix: "10.99.0.0/24", nextHop: "192.168.1.99", table: 100},
 		},
 		onList: func() {
@@ -47,14 +47,15 @@ func TestFIBKernelDriftClean(t *testing.T) {
 		},
 	}
 	f = newFIBKernel(b)
-	f.installed["10.0.0.0/24"] = "192.168.1.1"
-	f.installed["10.1.0.0/24"] = "192.168.1.2"
+	f.installed[mainRoute("10.0.0.0/24")] = "192.168.1.1"
+	f.installed[mainRoute("10.1.0.0/24")] = "192.168.1.2"
+	f.installed[routeKey{prefix: "10.99.0.0/24", table: 100}] = "192.168.1.99"
 
 	out := f.checkDrift()
 	assert.True(t, lockReleased, "f.mu must be released before backend.listZeRoutes")
 	assert.Equal(t, pluginName, out.Subsystem)
 	assert.Equal(t, string(drift.StatusClean), out.Status)
-	assert.Equal(t, 2, out.Checked)
+	assert.Equal(t, 3, out.Checked)
 	assert.Equal(t, 0, out.Drifted)
 	assert.False(t, out.Truncated)
 	require.NotNil(t, out.Findings)
@@ -66,12 +67,12 @@ func TestFIBKernelDriftClean(t *testing.T) {
 func TestFIBKernelDriftMissingRoute(t *testing.T) {
 	b := &driftRouteBackend{
 		routes: []installedRoute{
-			{prefix: "10.0.0.0/24", nextHop: "192.168.1.1", table: 0},
+			{prefix: "10.0.0.0/24", nextHop: "192.168.1.1", table: mainTableID},
 		},
 	}
 	f := newFIBKernel(b)
-	f.installed["10.0.0.0/24"] = "192.168.1.1"
-	f.installed["10.2.0.0/24"] = "192.168.1.2"
+	f.installed[mainRoute("10.0.0.0/24")] = "192.168.1.1"
+	f.installed[mainRoute("10.2.0.0/24")] = "192.168.1.2"
 
 	out := f.checkDrift()
 	assert.Equal(t, string(drift.StatusDrifted), out.Status)
@@ -89,12 +90,12 @@ func TestFIBKernelDriftMissingRoute(t *testing.T) {
 func TestFIBKernelDriftExtraRoute(t *testing.T) {
 	b := &driftRouteBackend{
 		routes: []installedRoute{
-			{prefix: "10.0.0.0/24", nextHop: "192.168.1.1", table: 0},
-			{prefix: "10.8.0.0/24", nextHop: "192.168.1.8", table: 0},
+			{prefix: "10.0.0.0/24", nextHop: "192.168.1.1", table: mainTableID},
+			{prefix: "10.8.0.0/24", nextHop: "192.168.1.8", table: mainTableID},
 		},
 	}
 	f := newFIBKernel(b)
-	f.installed["10.0.0.0/24"] = "192.168.1.1"
+	f.installed[mainRoute("10.0.0.0/24")] = "192.168.1.1"
 
 	out := f.checkDrift()
 	assert.Equal(t, string(drift.StatusDrifted), out.Status)
@@ -112,11 +113,11 @@ func TestFIBKernelDriftExtraRoute(t *testing.T) {
 func TestFIBKernelDriftNextHopMismatch(t *testing.T) {
 	b := &driftRouteBackend{
 		routes: []installedRoute{
-			{prefix: "10.0.0.0/24", nextHop: "192.168.9.9", table: 0},
+			{prefix: "10.0.0.0/24", nextHop: "192.168.9.9", table: mainTableID},
 		},
 	}
 	f := newFIBKernel(b)
-	f.installed["10.0.0.0/24"] = "192.168.1.1"
+	f.installed[mainRoute("10.0.0.0/24")] = "192.168.1.1"
 
 	out := f.checkDrift()
 	assert.Equal(t, string(drift.StatusDrifted), out.Status)
@@ -134,7 +135,7 @@ func TestFIBKernelDriftNextHopMismatch(t *testing.T) {
 func TestFIBKernelDriftBackendError(t *testing.T) {
 	b := &driftRouteBackend{listErr: errors.New("netlink dump failed")}
 	f := newFIBKernel(b)
-	f.installed["10.0.0.0/24"] = "192.168.1.1"
+	f.installed[mainRoute("10.0.0.0/24")] = "192.168.1.1"
 
 	out := f.checkDrift()
 	assert.Equal(t, string(drift.StatusError), out.Status)
@@ -166,7 +167,7 @@ func TestFIBKernelDriftTruncation(t *testing.T) {
 	for i := range total {
 		var tb textbuf.Buffer
 		pfx := tb.Str("10.0.").Int(int64(i)).Str(".0/24").String()
-		f.installed[pfx] = "192.168.1.1"
+		f.installed[mainRoute(pfx)] = "192.168.1.1"
 	}
 
 	out := f.checkDrift()

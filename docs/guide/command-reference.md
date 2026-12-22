@@ -5877,7 +5877,7 @@ outside the system RIB and do not appear in `show fib dummy`.
 
 | Command | Access | Purpose |
 |---------|--------|---------|
-| `show fib kernel` | read-only | The routes `fib-kernel` programmed into the Linux forwarding table, one row each with `prefix` and `next-hop` <!-- source: internal/plugins/fib/kernel/backend.go -- fibKernel.showInstalled --> |
+| `show fib kernel` | read-only | The routes `fib-kernel` programmed into the Linux forwarding table, one row each with `prefix`, `table-id` and `next-hop` <!-- source: internal/plugins/fib/kernel/backend.go -- fibKernel.showInstalled --> |
 | `show fib p4` | read-only | The routes `fib-p4` holds, with the same two columns. This backend has no connection to a P4 switch yet: it writes each route to the log and programs nothing <!-- source: internal/plugins/fib/p4/fibp4.go -- fibP4.showInstalled; internal/plugins/fib/p4/backend.go -- noopBackend --> |
 
 Each command is answered by its own plugin and takes no argument. To see every

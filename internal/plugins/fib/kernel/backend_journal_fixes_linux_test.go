@@ -128,7 +128,7 @@ func TestDelOwnedRouteDistinguishesESRCHFromDelete(t *testing.T) {
 // VALIDATES: replaceOwnedRoute attempts every superseded delete when a metric
 // change leaves old Ze routes behind, returns *supersededDeleteError without
 // wrapSEG6InstallError misclassifying it, records the newly installed route in
-// fibKernel, keeps supersededTables untouched by sweepStale, and deletes both
+// fibKernel, keeps supersededRoutes untouched by sweepStale, and deletes both
 // the new route and every superseded route on flushRoutes.
 // PREVENTS: partial apply discarding ownership of the newly installed route or
 // leaking superseded routes on shutdown flush.
@@ -151,9 +151,10 @@ func TestReplaceOwnedRoutePartialApplyRecordsNewRouteAndRetainsSupersededForFlus
 	}
 	backend := &netlinkBackend{handle: handle}
 	fib := newFIBKernel(backend)
-	fib.installed[prefix.String()] = "192.0.2.1"
-	fib.forwarding[prefix.String()] = incomingChange{
+	fib.installed[mainRoute(prefix.String())] = "192.0.2.1"
+	fib.forwarding[mainRoute(prefix.String())] = incomingChange{
 		Action:  routeaction.Add,
+		TableID: mainTableID,
 		Prefix:  prefix,
 		NextHop: netip.MustParseAddr("192.0.2.1"),
 		Metric:  10,
@@ -182,6 +183,7 @@ func TestReplaceOwnedRoutePartialApplyRecordsNewRouteAndRetainsSupersededForFlus
 	// Drive partial apply through fibKernel.processEvent.
 	fib.processEvent(makeSysribPayload([]incomingChange{{
 		Action:   routeaction.Update,
+		TableID:  mainTableID,
 		Prefix:   prefix,
 		NextHop:  netip.MustParseAddr("192.0.2.2"),
 		Metric:   100,
@@ -194,33 +196,33 @@ func TestReplaceOwnedRoutePartialApplyRecordsNewRouteAndRetainsSupersededForFlus
 	if len(handle.deleted) != 2 {
 		t.Fatalf("RouteDel calls = %d, want 2 (must attempt every superseded route)", len(handle.deleted))
 	}
-	if got := fib.installed[prefix.String()]; got != "192.0.2.2" {
+	if got := fib.installed[mainRoute(prefix.String())]; got != "192.0.2.2" {
 		t.Fatalf("fib.installed[%s] = %q, want newly installed next hop 192.0.2.2", prefix, got)
 	}
-	if got := fib.forwarding[prefix.String()].Metric; got != 100 {
+	if got := fib.forwarding[mainRoute(prefix.String())].Metric; got != 100 {
 		t.Fatalf("fib.forwarding[%s].Metric = %d, want 100", prefix, got)
 	}
-	if got := fib.supersededTables[prefix.String()]; len(got) != 2 || got[0] != 0 || got[1] != 0 {
-		t.Fatalf("fib.supersededTables[%s] = %v, want [0 0]", prefix, got)
+	if got := fib.supersededRoutes[mainRoute(prefix.String())]; got != 2 {
+		t.Fatalf("fib.supersededRoutes[%s] = %v, want 2 in the main table", prefix, got)
 	}
-	if _, pending := fib.pending[prefix.String()]; !pending {
+	if _, pending := fib.pending[mainRoute(prefix.String())]; !pending {
 		t.Fatal("partial apply did not park prefix in fib.pending")
 	}
-	if _, parked := fib.pendingChanges[prefix.String()]; !parked {
+	if _, parked := fib.pendingChanges[mainRoute(prefix.String())]; !parked {
 		t.Fatal("partial apply did not park prefix in fib.pendingChanges")
 	}
 	if !hasSyncFailureWarning(prefix.String()) {
 		t.Fatal("partial apply did not raise fib-sync-failure warning")
 	}
 
-	// sweepStale must not touch supersededTables.
-	fib.sweepStale(map[string]string{prefix.String(): "192.0.2.1"})
-	if got := fib.supersededTables[prefix.String()]; len(got) != 2 {
-		t.Fatalf("sweepStale modified supersededTables: got %v, want [0 0]", got)
+	// sweepStale must not touch supersededRoutes.
+	fib.sweepStale(map[routeKey]string{mainRoute(prefix.String()): "192.0.2.1"})
+	if got := fib.supersededRoutes[mainRoute(prefix.String())]; got != 2 {
+		t.Fatalf("sweepStale modified supersededRoutes: got %v, want 2", got)
 	}
 
 	// flushRoutes deletes the newly installed route plus both superseded routes
-	// in table 0 (3 deletes total) and clears supersededTables.
+	// in the main table (3 deletes total) and clears supersededRoutes.
 	handle.deleted = nil
 	handle.delErr = nil
 	handle.listed = nil
@@ -229,13 +231,13 @@ func TestReplaceOwnedRoutePartialApplyRecordsNewRouteAndRetainsSupersededForFlus
 	if len(handle.deleted) != 3 {
 		t.Fatalf("flushRoutes performed %d deletes, want 3 (1 installed + 2 superseded)", len(handle.deleted))
 	}
-	if len(fib.supersededTables) != 0 {
-		t.Fatalf("flushRoutes kept supersededTables: %v", fib.supersededTables)
+	if len(fib.supersededRoutes) != 0 {
+		t.Fatalf("flushRoutes kept supersededRoutes: %v", fib.supersededRoutes)
 	}
 }
 
 // VALIDATES: A partial apply (*supersededDeleteError) parked in pendingChanges
-// clears supersededTables, pending state, and fib-sync-failure once retry
+// clears supersededRoutes, pending state, and fib-sync-failure once retry
 // re-runs replaceOwnedRoute and deletes the superseded route cleanly.
 // PREVENTS: Permanent fib-sync-failure or leaked superseded routes after a
 // transient superseded-delete failure.
@@ -256,9 +258,10 @@ func TestReplaceOwnedRoutePartialApplyClearedOnRetry(t *testing.T) {
 		delErr: unix.EPERM,
 	}
 	fib := newFIBKernel(&netlinkBackend{handle: handle})
-	fib.installed[prefix.String()] = "192.0.2.1"
-	fib.forwarding[prefix.String()] = incomingChange{
+	fib.installed[mainRoute(prefix.String())] = "192.0.2.1"
+	fib.forwarding[mainRoute(prefix.String())] = incomingChange{
 		Action:  routeaction.Add,
+		TableID: mainTableID,
 		Prefix:  prefix,
 		NextHop: netip.MustParseAddr("192.0.2.1"),
 		Metric:  10,
@@ -266,14 +269,15 @@ func TestReplaceOwnedRoutePartialApplyClearedOnRetry(t *testing.T) {
 
 	fib.processEvent(makeSysribPayload([]incomingChange{{
 		Action:   routeaction.Update,
+		TableID:  mainTableID,
 		Prefix:   prefix,
 		NextHop:  netip.MustParseAddr("192.0.2.2"),
 		Metric:   100,
 		Protocol: "bgp",
 	}}))
 
-	if len(fib.supersededTables[prefix.String()]) != 1 {
-		t.Fatalf("setup: supersededTables = %v, want [0]", fib.supersededTables[prefix.String()])
+	if fib.supersededRoutes[mainRoute(prefix.String())] != 1 {
+		t.Fatalf("setup: supersededRoutes = %v, want 1", fib.supersededRoutes[mainRoute(prefix.String())])
 	}
 	if !hasSyncFailureWarning(prefix.String()) {
 		t.Fatal("setup: expected fib-sync-failure warning after partial apply")
@@ -295,8 +299,8 @@ func TestReplaceOwnedRoutePartialApplyClearedOnRetry(t *testing.T) {
 	if len(handle.deleted) != 1 || handle.deleted[0].Priority != 10 {
 		t.Fatalf("retry RouteDel calls = %+v, want one delete of priority 10", handle.deleted)
 	}
-	if len(fib.supersededTables) != 0 {
-		t.Fatalf("retry left supersededTables = %v, want empty", fib.supersededTables)
+	if len(fib.supersededRoutes) != 0 {
+		t.Fatalf("retry left supersededRoutes = %v, want empty", fib.supersededRoutes)
 	}
 	if len(fib.pending) != 0 || len(fib.pendingChanges) != 0 {
 		t.Fatalf("retry left pending=%v pendingChanges=%v, want empty", fib.pending, fib.pendingChanges)

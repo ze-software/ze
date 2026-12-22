@@ -13,6 +13,7 @@ import (
 
 func TestRichRouteBackupNextHop(t *testing.T) {
 	c := &incomingChange{
+		TableID: mainTableID,
 		Prefix:  netip.MustParsePrefix("10.20.0.0/24"),
 		NextHop: netip.MustParseAddr("10.0.0.2"),
 		Backup: []sysribevents.ECMPPath{{

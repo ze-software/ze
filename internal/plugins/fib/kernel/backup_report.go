@@ -40,15 +40,15 @@ var fibBackupDiagnosticCode = diagnostic.CodeMeta{
 	Examples: []string{exampleShowWarnings, "ze show diagnostic " + reportCodeFIBBackupNotProgrammed},
 }
 
-// trackBackupLocked records whether the route just programmed for pfx holds a
+// trackBackupLocked records whether the route just programmed for key holds a
 // backup the kernel does not carry. The caller holds f.mu and calls it only
 // after the kernel accepted the route.
-func (f *fibKernel) trackBackupLocked(pfx string, c *incomingChange) {
+func (f *fibKernel) trackBackupLocked(key routeKey, c *incomingChange) {
 	if len(c.Backup) > 0 {
-		f.backups[pfx] = struct{}{}
+		f.backups[key] = struct{}{}
 		return
 	}
-	delete(f.backups, pfx)
+	delete(f.backups, key)
 }
 
 // reportBackupsLocked raises the warning while any installed route holds a

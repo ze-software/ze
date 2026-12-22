@@ -45,33 +45,34 @@ func sweepIssues() []report.Issue {
 // Goal: a prefix startup listed in two tables, which this run then installed
 // in one of them, is deleted from each table exactly once by the flush.
 // Method: the listing holds the prefix in main and in table 100, a change
-// installs it in main through processEvent, and flushRoutes runs. The described
-// delete removes main; the listed-table delete MUST skip main and remove table
-// 100. Without the skip, main is deleted twice, and a second delete of a key
-// with no priority removes whichever Ze route the kernel matches next.
+// installs it in main through processEvent, and flushRoutes runs. The installed
+// change removes main, which MUST NOT count a stale entry as well, and the stale
+// entry of table 100 removes the other. Were main deleted twice, the second
+// delete of a key with no priority would remove whichever Ze route the kernel
+// matches next.
 func TestFIBKernelFlushDeletesEachListedTableOnce(t *testing.T) {
 	report.ResetForTest()
 	t.Cleanup(report.ResetForTest)
 
 	prefix := "198.18.107.0/24"
 	backend := &deleteLogBackend{mockBackend: newMockBackend()}
-	backend.zeRoutes = []installedRoute{{prefix: prefix}, {prefix: prefix, table: 100}}
+	backend.zeRoutes = []installedRoute{{prefix: prefix, table: mainTableID}, {prefix: prefix, table: 100}}
 	fib := newFIBKernel(backend)
 	fib.startupSweep()
 	backend.zeRoutes = nil
 	fib.processEvent(makeSysribPayload([]incomingChange{{
-		Action: routeaction.Add, Prefix: netip.MustParsePrefix(prefix),
+		Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix(prefix),
 		Interface: "ze-scope0", RouteType: sysribevents.RouteTypeUnicast, Protocol: "static",
 	}}))
-	if _, installed := fib.installed[prefix]; !installed {
+	if _, installed := fib.installed[mainRoute(prefix)]; !installed {
 		t.Fatalf("control route %s was not installed", prefix)
 	}
 
 	fib.flushRoutes()
 
-	want := []installedRoute{{prefix: prefix}, {prefix: prefix, table: 100}}
+	want := []installedRoute{{prefix: prefix, table: 100}, {prefix: prefix, table: mainTableID}}
 	if !slices.Equal(backend.deletes, want) {
-		t.Errorf("flush deleted %+v, want %+v: main once through the installed change, then table 100", backend.deletes, want)
+		t.Errorf("flush deleted %+v, want %+v: each table once, in table order", backend.deletes, want)
 	}
 	if issues := flushIssues(); len(issues) != 0 {
 		t.Errorf("a complete flush raised flush failures: %+v", issues)
@@ -107,8 +108,8 @@ func TestFIBKernelFlushReportsPlainBackendNamedTable(t *testing.T) {
 	if issues[0].Detail["failed"] != 1 {
 		t.Errorf("failed = %v, want 1", issues[0].Detail["failed"])
 	}
-	if issues[0].Detail["first-failure"] != prefix {
-		t.Errorf("first failure = %v, want %s", issues[0].Detail["first-failure"], prefix)
+	if issues[0].Detail["first-failure"] != prefix+" table 100" {
+		t.Errorf("first failure = %v, want %s table 100", issues[0].Detail["first-failure"], prefix)
 	}
 	want := "route " + prefix + " in table 100: this backend removes main-table routes only"
 	if issues[0].Detail["first-error"] != want {
@@ -169,7 +170,7 @@ func TestFIBKernelSweepNamesTheLowestFailure(t *testing.T) {
 		"198.18.117.0/24", "198.18.113.0/24", "198.18.110.0/24", "198.18.116.0/24",
 		"198.18.111.0/24", "198.18.115.0/24", "198.18.112.0/24", "198.18.114.0/24",
 	} {
-		backend.zeRoutes = append(backend.zeRoutes, installedRoute{prefix: prefix, table: 0})
+		backend.zeRoutes = append(backend.zeRoutes, installedRoute{prefix: prefix, table: mainTableID})
 	}
 	fib := newFIBKernel(backend)
 
@@ -203,7 +204,7 @@ func TestFIBKernelFlushRetriesARouteTheSweepCouldNotDelete(t *testing.T) {
 	fib := newFIBKernel(backend)
 	const prefix = "198.18.130.0/24"
 
-	backend.zeRoutes = []installedRoute{{prefix: prefix, table: 0}}
+	backend.zeRoutes = []installedRoute{{prefix: prefix, table: mainTableID}}
 	fib.sweepStale(fib.startupSweep())
 	if backend.attempts != 1 {
 		t.Fatalf("the sweep attempted %d deletes, want one", backend.attempts)
@@ -281,12 +282,12 @@ func TestFIBKernelFlushRetriesARefusedTableAfterAWithdraw(t *testing.T) {
 
 	backend := &refusingRichBackend{mockBackend: newMockBackend(), onlyTable: 100}
 	prefix := netip.MustParsePrefix("198.18.132.0/24")
-	backend.zeRoutes = []installedRoute{{prefix: prefix.String(), table: 0}, {prefix: prefix.String(), table: 100}}
+	backend.zeRoutes = []installedRoute{{prefix: prefix.String(), table: mainTableID}, {prefix: prefix.String(), table: 100}}
 	fib := newFIBKernel(backend)
 	stale := fib.startupSweep()
 
 	fib.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: prefix, NextHop: netip.MustParseAddr("192.168.32.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: prefix, NextHop: netip.MustParseAddr("192.168.32.1"), Protocol: "bgp"},
 	}))
 	fib.sweepStale(stale)
 	sweepAttempts := len(backend.deletes)
@@ -294,10 +295,10 @@ func TestFIBKernelFlushRetriesARefusedTableAfterAWithdraw(t *testing.T) {
 		t.Fatalf("control: the sweep's rich deletes = %+v, want one attempt in table 100", backend.deletes)
 	}
 	fib.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Withdraw, Prefix: prefix, Protocol: "bgp"},
+		{Action: routeaction.Withdraw, TableID: mainTableID, Prefix: prefix, Protocol: "bgp"},
 	}))
 	afterWithdraw := len(backend.deletes)
-	if _, installed := fib.installed[prefix.String()]; installed {
+	if _, installed := fib.installed[mainRoute(prefix.String())]; installed {
 		t.Fatalf("control: the withdraw left %s installed", prefix)
 	}
 
@@ -366,18 +367,18 @@ func TestFIBKernelInstallsOverItsOwnRefusedStaleRoute(t *testing.T) {
 	prefix := netip.MustParsePrefix("198.18.133.0/24")
 	stale100 := installedRoute{prefix: prefix.String(), table: 100}
 	backend := &slotBackend{mockBackend: newMockBackend(), occupied: map[installedRoute]bool{stale100: true}}
-	backend.zeRoutes = []installedRoute{{prefix: prefix.String(), table: 0}, stale100}
+	backend.zeRoutes = []installedRoute{{prefix: prefix.String(), table: mainTableID}, stale100}
 	fib := newFIBKernel(backend)
 	stale := fib.startupSweep()
 
 	fib.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: prefix, NextHop: netip.MustParseAddr("192.168.33.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: prefix, NextHop: netip.MustParseAddr("192.168.33.1"), Protocol: "bgp"},
 	}))
 	fib.sweepStale(stale)
 	fib.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Withdraw, Prefix: prefix, Protocol: "bgp"},
+		{Action: routeaction.Withdraw, TableID: mainTableID, Prefix: prefix, Protocol: "bgp"},
 	}))
-	if _, installed := fib.installed[prefix.String()]; installed {
+	if _, installed := fib.installed[mainRoute(prefix.String())]; installed {
 		t.Fatalf("control: the withdraw left %s installed", prefix)
 	}
 	report.ResetForTest()
@@ -386,7 +387,7 @@ func TestFIBKernelInstallsOverItsOwnRefusedStaleRoute(t *testing.T) {
 		{Action: routeaction.Add, Prefix: prefix, NextHop: netip.MustParseAddr("192.168.33.2"), Protocol: "bgp", TableID: 100},
 	}))
 
-	if _, installed := fib.installed[prefix.String()]; !installed {
+	if _, installed := fib.installed[routeKey{prefix: prefix.String(), table: 100}]; !installed {
 		t.Fatalf("the add into Ze's own stale slot in table 100 was not installed; replaces = %+v", backend.replaced)
 	}
 	if len(backend.replaced) != 1 || backend.replaced[0] != stale100 {
@@ -397,8 +398,8 @@ func TestFIBKernelInstallsOverItsOwnRefusedStaleRoute(t *testing.T) {
 			t.Errorf("the add raised a sync failure: %+v", issue)
 		}
 	}
-	if tables := fib.staleTables[prefix.String()]; len(tables) != 0 {
-		t.Errorf("stale tables for %s = %v after Ze's current route took table 100, want none", prefix, tables)
+	if len(fib.staleRoutes) != 0 {
+		t.Errorf("stale routes = %v after Ze's current route took table 100, want none", fib.staleRoutes)
 	}
 }
 
@@ -430,7 +431,7 @@ func TestFIBKernelSweepLeavesARefreshedNamedTablePrefixAlone(t *testing.T) {
 			t.Errorf("the sweep reported an orphan for a prefix a protocol refreshed: %+v", warning)
 		}
 	}
-	if _, installed := fib.installed[prefix.String()]; !installed {
+	if _, installed := fib.installed[routeKey{prefix: prefix.String(), table: 100}]; !installed {
 		t.Errorf("the sweep dropped the refreshed prefix %s from the installed set", prefix)
 	}
 }
@@ -535,10 +536,10 @@ func TestFIBKernelWithdrawForgetsOneStaleRouteOfTwo(t *testing.T) {
 	}
 }
 
-// VALIDATES: a change that names the main table as 254 owns the main-table
-// route startup retained, which the kernel listing records as table 0: it
-// takes the slot by replace, installs, and leaves nothing pending. A change
-// naming table 0 is the control that passes either way.
+// VALIDATES: a change that names the main table as 254, and one that names no
+// table, each own the main-table route startup retained, which the kernel
+// listing records as table 254: the change takes the slot by replace, installs,
+// and leaves nothing pending.
 // PREVENTS: the change's exclusive add meeting EEXIST on Ze's own route after
 // a restart, which left superseded priorities in the kernel
 // (TestKernelReplayFullPathCleansPriorities, evidence-nightly 2026-12-07).
@@ -546,7 +547,7 @@ func TestFIBKernelMainTableNamedAs254OwnsItsRetainedRoute(t *testing.T) {
 	for _, table := range []uint32{0, 254} {
 		report.ResetForTest()
 		prefix := netip.MustParsePrefix("198.18.134.0/24")
-		main := installedRoute{prefix: prefix.String(), table: 0}
+		main := installedRoute{prefix: prefix.String(), table: mainTableID}
 		backend := &slotBackend{mockBackend: newMockBackend(), occupied: map[installedRoute]bool{main: true}}
 		backend.zeRoutes = []installedRoute{main}
 		fib := newFIBKernel(backend)
@@ -559,11 +560,11 @@ func TestFIBKernelMainTableNamedAs254OwnsItsRetainedRoute(t *testing.T) {
 		if len(backend.replaced) != 1 || backend.replaced[0] != main {
 			t.Fatalf("table %d: replaces = %+v, want one replace of Ze's retained main-table route", table, backend.replaced)
 		}
-		if _, pending := fib.pending[prefix.String()]; pending {
+		if _, pending := fib.pending[mainRoute(prefix.String())]; pending {
 			t.Fatalf("table %d: the add of Ze's own retained route is pending, so it failed", table)
 		}
-		if got := fib.forwarding[prefix.String()].TableID; got != 0 {
-			t.Fatalf("table %d: forwarding records table %d, want the main table as 0", table, got)
+		if got := fib.forwarding[mainRoute(prefix.String())].TableID; got != mainTableID {
+			t.Fatalf("table %d: forwarding records table %d, want the main table as 254", table, got)
 		}
 	}
 	report.ResetForTest()

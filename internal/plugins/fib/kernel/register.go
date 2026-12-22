@@ -471,7 +471,7 @@ func commandDecls() []sdk.CommandDecl {
 		{
 			Name:          cmdShowKernel,
 			Shape:         rpc.AnswerTypeTable,
-			Columns:       []string{"prefix", "next-hop"},
+			Columns:       []string{"prefix", keyTableID, "next-hop"},
 			AddressFields: []string{"prefix", "next-hop"},
 		},
 	}

@@ -183,6 +183,7 @@ func TestMPLSIntegration_PathMTU(t *testing.T) {
 							Family: family.IPv4Unicast,
 							Changes: []incomingChange{{
 								Action:  routeaction.Add,
+								TableID: mainTableID,
 								Prefix:  netip.MustParsePrefix("192.0.2.20/32"),
 								NextHop: mplsNextHop,
 								Labels:  output,
@@ -193,14 +194,15 @@ func TestMPLSIntegration_PathMTU(t *testing.T) {
 							Family: family.IPv6Unicast,
 							Changes: []incomingChange{{
 								Action:  routeaction.Add,
+								TableID: mainTableID,
 								Prefix:  netip.MustParsePrefix("2001:db8:20::20/128"),
 								NextHop: netip.MustParseAddr("2001:db8:1::2"),
 								Labels:  output,
 								PathMTU: bound.path,
 							}},
 						})
-						require.Contains(t, f.installed, "192.0.2.20/32")
-						require.Contains(t, f.installed, "2001:db8:20::20/128")
+						require.Contains(t, f.installed, mainRoute("192.0.2.20/32"))
+						require.Contains(t, f.installed, mainRoute("2001:db8:20::20/128"))
 					}
 					bed.enableInput()
 					frameLimit := min(int(bound.path), bound.link)
@@ -287,6 +289,7 @@ func TestMPLSIntegration_FragmentProgress(t *testing.T) {
 				f.processEvent(makeSysribPayload([]incomingChange{
 					{
 						Action:  routeaction.Add,
+						TableID: mainTableID,
 						Prefix:  netip.MustParsePrefix("192.0.2.20/32"),
 						NextHop: mplsNextHop,
 						Labels:  labels,
@@ -294,13 +297,14 @@ func TestMPLSIntegration_FragmentProgress(t *testing.T) {
 					},
 					{
 						Action:  routeaction.Add,
+						TableID: mainTableID,
 						Prefix:  netip.MustParsePrefix("192.0.2.21/32"),
 						NextHop: mplsNextHop,
 						Labels:  []uint32{777},
 					},
 				}))
-				require.Contains(t, f.installed, "192.0.2.20/32")
-				require.Contains(t, f.installed, "192.0.2.21/32")
+				require.Contains(t, f.installed, mainRoute("192.0.2.20/32"))
+				require.Contains(t, f.installed, mainRoute("192.0.2.21/32"))
 				// Keep the input below even the 68-byte physical MTU. Options
 				// consume forty bytes; the eight-byte UDP datagram still fits.
 				packet := mplsMTUDatagram(68, false, false)

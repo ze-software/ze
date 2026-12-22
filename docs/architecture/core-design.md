@@ -3891,8 +3891,8 @@ the sweep removes a stale route from the table it was listed in, and keeps
 only the route sysrib refreshed in the table its change names, so a previous
 run's route for the same prefix in another table is still removed. A stale
 route the kernel refuses to delete is not counted as removed: the sweep raises
-one `doctor-fib-sweep-incomplete` error that counts the prefixes left and names
-the lowest of them with the kernel's error. The route stays one of Ze's own:
+one `doctor-fib-sweep-incomplete` error that counts the routes left and names
+the lowest of them (and its table, outside main) with the kernel's error. The route stays one of Ze's own:
 the stop flush tries its delete again and counts it if it is still there, and
 an install of the prefix into that table replaces it instead of being refused
 by it. The sweep deletes only what startup listed and nothing has removed
@@ -3903,14 +3903,15 @@ nothing stale, so nothing is swept: startup raises the same error with the
 listing's error, and the same WARN line, rather than leaving the stale routes
 unreported.
 
-The kernel lists the main table as 254, and a producer may name it as 0 or
-254 (sysrib accepts both). fib-kernel holds it as 0 everywhere it compares a
-table: the listing passes each kernel table through `forwardingTable`, and
-`processEvent` does the same to each change before it programs or withdraws
-it. A change that named the main table as 254 once failed to own the route
-startup retained there, listed as 0, so its exclusive add met EEXIST on Ze's
-own route and the superseded priorities beside it stayed in the kernel.
-<!-- source: internal/plugins/fib/kernel/richroute.go -- mainTableID, forwardingTable -->
+`fib-kernel` owns a route by its prefix and table together (`routeKey`), so one
+prefix in two tables is two routes, and nothing done to one touches the other. A
+change that names another table adds a second route. It does not move the first,
+so a producer that takes a route out of a table MUST withdraw it there. Every
+table is the kernel's own number: main is 254, as the kernel lists it.
+`processEvent` turns the 0 of a change that names no table into 254 before it
+programs or withdraws the change. A report names the table of a route outside
+main (`10.0.0.0/8 table 1001`), and the prefix alone in main.
+<!-- source: internal/plugins/fib/kernel/routekey.go -- routeKey, mainTableID, namedTable -->
 <!-- source: internal/plugins/fib/kernel/fibkernel.go -- processEvent, ownsSlotLocked -->
 
 `fib-kernel` applies the same startup-list, reclaim, sweep, and stop-flush

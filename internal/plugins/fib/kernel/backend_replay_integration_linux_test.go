@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
-	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
-	"github.com/ze-software/ze/internal/core/bgp/routeaction"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
+
+	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 )
 
 func kernelReplayRoute(prefix string) RichRoute {
@@ -234,10 +234,10 @@ func TestKernelReplayFullPathCleansPriorities(t *testing.T) {
 			if state == "startup" {
 				writer = newFIBKernel(backend)
 				writer.startupSweep()
-				require.True(t, writer.retained[entry.Prefix.String()], "startup control must exercise retained ownership")
+				require.True(t, writer.retained[changeKey(&entry)], "startup control must exercise retained ownership")
 			}
 			if state == "pending" {
-				writer.pending[entry.Prefix.String()] = time.Now()
+				writer.pending[changeKey(&entry)] = time.Now()
 			}
 			processFIBReplay(writer, &entry)
 			rows := identityProbeRows(t, h, route)

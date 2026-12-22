@@ -37,13 +37,13 @@ func TestFIBKernelRecoversSilentRouteLoss(t *testing.T) {
 		withdrawn := netip.MustParsePrefix("198.18.3.0/26")
 		gateway := netip.MustParseAddr("192.0.2.11")
 		fib.processEvent(makeSysribPayload([]incomingChange{
-			{Action: routeaction.Add, Prefix: missing, NextHop: gateway},
-			{Action: routeaction.Add, Prefix: present, NextHop: gateway},
-			{Action: routeaction.Add, Prefix: withdrawn, NextHop: gateway},
-			{Action: routeaction.Withdraw, Prefix: withdrawn},
+			{Action: routeaction.Add, TableID: mainTableID, Prefix: missing, NextHop: gateway},
+			{Action: routeaction.Add, TableID: mainTableID, Prefix: present, NextHop: gateway},
+			{Action: routeaction.Add, TableID: mainTableID, Prefix: withdrawn, NextHop: gateway},
+			{Action: routeaction.Withdraw, TableID: mainTableID, Prefix: withdrawn},
 		}))
 		clear(backend.added)
-		backend.zeRoutes = []installedRoute{{prefix: present.String(), nextHop: gateway.String()}}
+		backend.zeRoutes = []installedRoute{{prefix: present.String(), nextHop: gateway.String(), table: mainTableID}}
 
 		go fib.runRetryLoop(t.Context())
 		time.Sleep(31 * time.Second) // synctest virtual time drives the worker's timer.
@@ -74,7 +74,7 @@ func TestFIBKernelRecoveryMatchesRouteSlot(t *testing.T) {
 	backend.zeRoutes = []installedRoute{
 		{prefix: missing.Prefix.String(), table: 200, metric: missing.Metric},
 		{prefix: missing.Prefix.String(), table: missing.TableID, metric: 20},
-		{prefix: present.Prefix.String(), metric: 1024},
+		{prefix: present.Prefix.String(), metric: 1024, table: mainTableID},
 	}
 
 	fib.recoverMissingRoutes(t.Context())
@@ -101,8 +101,8 @@ func TestFIBKernelFailedWithdrawDoesNotRecover(t *testing.T) {
 	prefix := netip.MustParsePrefix("198.18.1.0/26")
 	gateway := netip.MustParseAddr("192.0.2.11")
 	fib.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: prefix, NextHop: gateway},
-		{Action: routeaction.Withdraw, Prefix: prefix},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: prefix, NextHop: gateway},
+		{Action: routeaction.Withdraw, TableID: mainTableID, Prefix: prefix},
 	}))
 	clear(backend.added)
 
@@ -111,7 +111,7 @@ func TestFIBKernelFailedWithdrawDoesNotRecover(t *testing.T) {
 	})
 	fib.recoverMissingRoutes(t.Context())
 
-	assert.Equal(t, gateway.String(), fib.installed[prefix.String()])
+	assert.Equal(t, gateway.String(), fib.installed[mainRoute(prefix.String())])
 	assert.Empty(t, backend.added)
 	assert.Empty(t, backend.replaced)
 }
@@ -140,17 +140,17 @@ func TestFIBKernelRecoveryUsesLatestSelection(t *testing.T) {
 	fib.retryMaxAttempts = 1
 	prefix := netip.MustParsePrefix("198.18.2.0/26")
 	fib.processEvent(makeSysribPayload([]incomingChange{{
-		Action: routeaction.Add, Prefix: prefix, NextHop: netip.MustParseAddr("192.0.2.11"),
+		Action: routeaction.Add, TableID: mainTableID, Prefix: prefix, NextHop: netip.MustParseAddr("192.0.2.11"),
 	}}))
 	clear(backend.added)
 	backend.replaceErr = errors.New("network is unreachable")
 	fib.processEvent(makeSysribPayload([]incomingChange{{
-		Action: routeaction.Update, Prefix: prefix, NextHop: netip.MustParseAddr("192.0.2.12"),
+		Action: routeaction.Update, TableID: mainTableID, Prefix: prefix, NextHop: netip.MustParseAddr("192.0.2.12"),
 	}}))
 	failureTime := time.Now().Add(-2 * fibLagTimeout)
-	fib.pending[prefix.String()] = failureTime
+	fib.pending[mainRoute(prefix.String())] = failureTime
 	fib.retryDuePending(time.Now().Add(time.Second))
-	entry := fib.pendingChanges[prefix.String()]
+	entry := fib.pendingChanges[mainRoute(prefix.String())]
 	require.NotNil(t, entry)
 	require.Equal(t, 1, entry.attempts)
 	_, lagging, _ := report.SourceWarnings(reportSourceFIB, reportCodeFIBProgrammingLag, "pending")
@@ -205,7 +205,7 @@ func TestFIBKernelRecoverySkipsRoutesInstalledDuringDump(t *testing.T) {
 	}
 	backend.onList = func() {
 		fib.processEvent(makeSysribPayload([]incomingChange{
-			{Action: routeaction.Add, Prefix: raced, NextHop: gateway},
+			{Action: routeaction.Add, TableID: mainTableID, Prefix: raced, NextHop: gateway},
 		}))
 		// After processEvent installs raced, a duplicate exclusive add would
 		// return EEXIST from the kernel.
@@ -213,7 +213,7 @@ func TestFIBKernelRecoverySkipsRoutesInstalledDuringDump(t *testing.T) {
 	}
 	fib = newFIBKernel(backend)
 	fib.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: missing, NextHop: gateway},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: missing, NextHop: gateway},
 	}))
 	clear(backend.added)
 
@@ -237,17 +237,17 @@ func TestFIBKernelRecoveryRepairsPartialECMPLoss(t *testing.T) {
 	fib := newFIBKernel(backend)
 
 	v6Partial := incomingChange{
-		Action: routeaction.Add, Prefix: netip.MustParsePrefix("2001:db8:1::/64"),
+		Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("2001:db8:1::/64"),
 		NextHop: netip.MustParseAddr("2001:db8:11::2"), Interface: "eth1",
 		ECMPPaths: []sysribevents.ECMPPath{{NextHop: netip.MustParseAddr("2001:db8:12::2"), Interface: "eth2"}},
 	}
 	v4Degraded := incomingChange{
-		Action: routeaction.Add, Prefix: netip.MustParsePrefix("198.18.10.0/24"),
+		Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("198.18.10.0/24"),
 		NextHop: netip.MustParseAddr("192.0.2.11"), Interface: "eth1", Metric: 7,
 		ECMPPaths: []sysribevents.ECMPPath{{NextHop: netip.MustParseAddr("198.51.100.12"), Interface: "eth2"}},
 	}
 	v4Healthy := incomingChange{
-		Action: routeaction.Add, Prefix: netip.MustParsePrefix("198.18.20.0/24"),
+		Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("198.18.20.0/24"),
 		NextHop: netip.MustParseAddr("192.0.2.11"), Interface: "eth1", Metric: 7,
 		ECMPPaths: []sysribevents.ECMPPath{{NextHop: netip.MustParseAddr("198.51.100.12"), Interface: "eth2"}},
 	}
@@ -257,11 +257,11 @@ func TestFIBKernelRecoveryRepairsPartialECMPLoss(t *testing.T) {
 	backend.richReplaced = nil
 	backend.zeRoutes = []installedRoute{
 		// Only one of two IPv6 siblings survived.
-		{prefix: v6Partial.Prefix.String(), metric: 1024, nextHops: 1},
+		{prefix: v6Partial.Prefix.String(), metric: 1024, nextHops: 1, table: mainTableID},
 		// IPv4 route exists, but one next hop is marked RTNH_F_DEAD.
-		{prefix: v4Degraded.Prefix.String(), metric: 7, nextHops: 1, degraded: true},
+		{prefix: v4Degraded.Prefix.String(), metric: 7, nextHops: 1, degraded: true, table: mainTableID},
 		// Both IPv4 next hops are live.
-		{prefix: v4Healthy.Prefix.String(), metric: 7, nextHops: 2},
+		{prefix: v4Healthy.Prefix.String(), metric: 7, nextHops: 2, table: mainTableID},
 	}
 
 	fib.recoverMissingRoutes(t.Context())
@@ -285,7 +285,7 @@ func TestFIBKernelRecoveryWakesOnLinkUp(t *testing.T) {
 			missing := netip.MustParsePrefix("198.18.1.0/26")
 			gateway := netip.MustParseAddr("192.0.2.11")
 			fib.processEvent(makeSysribPayload([]incomingChange{
-				{Action: routeaction.Add, Prefix: missing, NextHop: gateway},
+				{Action: routeaction.Add, TableID: mainTableID, Prefix: missing, NextHop: gateway},
 			}))
 			clear(backend.added)
 
@@ -311,7 +311,7 @@ func TestFIBKernelRecoveryWakesOnLinkUp(t *testing.T) {
 		missing := netip.MustParsePrefix("198.18.2.0/26")
 		gateway := netip.MustParseAddr("192.0.2.12")
 		fib.processEvent(makeSysribPayload([]incomingChange{
-			{Action: routeaction.Add, Prefix: missing, NextHop: gateway},
+			{Action: routeaction.Add, TableID: mainTableID, Prefix: missing, NextHop: gateway},
 		}))
 		backend.mu.Lock()
 		clear(backend.added)
@@ -365,17 +365,17 @@ func TestFIBKernelRecoveryRetriesExhaustedInitialInstall(t *testing.T) {
 	gateway := netip.MustParseAddr("192.0.2.11")
 
 	fib.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: prefix, NextHop: gateway},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: prefix, NextHop: gateway},
 	}))
 	fib.retryDuePending(time.Now().Add(time.Second))
 	require.Empty(t, fib.forwarding)
-	require.Equal(t, 1, fib.pendingChanges[prefix.String()].attempts)
+	require.Equal(t, 1, fib.pendingChanges[mainRoute(prefix.String())].attempts)
 
 	backend.addErr = nil
 	fib.recoverMissingRoutes(t.Context())
 
 	assert.Equal(t, gateway.String(), backend.added[prefix.String()])
-	assert.Contains(t, fib.forwarding, prefix.String())
+	assert.Contains(t, fib.forwarding, mainRoute(prefix.String()))
 	assert.Empty(t, fib.pendingChanges)
 	_, warned, _ := report.SourceWarnings(reportSourceFIB, reportCodeFIBSyncFailure, prefix.String())
 	assert.False(t, warned)
@@ -400,7 +400,7 @@ func TestFIBKernelRecoveryRecordsMetricsAndLogs(t *testing.T) {
 	prefix := netip.MustParsePrefix("198.18.40.0/24")
 	gateway := netip.MustParseAddr("192.0.2.11")
 	fib.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: prefix, NextHop: gateway},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: prefix, NextHop: gateway},
 	}))
 	clear(backend.added)
 

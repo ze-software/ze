@@ -43,7 +43,7 @@ func TestFIBECMPMemberLabelsOnWire(t *testing.T) {
 		events, stopMonitor := startRouteMonitor(t, writer, h)
 		defer stopMonitor()
 		entry := sysribevents.BestChangeEntry{
-			Action: routeaction.Add, Prefix: netip.MustParsePrefix("192.0.2.0/24"),
+			Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("192.0.2.0/24"),
 			NextHop: mplsNextHop, Labels: []uint32{200},
 			ECMPPaths: []sysribevents.ECMPPath{{NextHop: mplsBypassHop, Weight: 1, Labels: []uint32{300, 400}}},
 		}

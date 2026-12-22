@@ -31,11 +31,11 @@ const (
 // route whose resolved gateway only that cover reaches.
 func gatewayOrderChanges() (cover, dependent incomingChange) {
 	cover = incomingChange{
-		Action: routeaction.Add, Prefix: netip.MustParsePrefix(gatewayOrderCover),
+		Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix(gatewayOrderCover),
 		Interface: "ze-scope0", RouteType: events.RouteTypeUnicast, Protocol: "ospf",
 	}
 	dependent = incomingChange{
-		Action: routeaction.Add, Prefix: netip.MustParsePrefix(gatewayOrderDependent),
+		Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix(gatewayOrderDependent),
 		NextHop: netip.MustParseAddr(gatewayOrderGateway), Interface: "ze-scope0",
 		RouteType: events.RouteTypeUnicast, Protocol: "bgp",
 	}

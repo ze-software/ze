@@ -44,7 +44,7 @@ func TestNetlinkIntegration_ListZeRoutesReportsEachGateway(t *testing.T) {
 		require.NoError(t, err)
 		gateways := map[string]string{}
 		for _, r := range listed {
-			assert.Equal(t, uint32(0), r.table, "%s listed outside the main table", r.prefix)
+			assert.Equal(t, mainTableID, r.table, "%s listed outside the main table", r.prefix)
 			gateways[r.prefix] = r.nextHop
 		}
 		assert.Equal(t, map[string]string{"10.99.30.0/24": "127.0.0.1", "10.99.31.0/24": "127.0.0.2"}, gateways)

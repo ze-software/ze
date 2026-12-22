@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- fib-kernel journal defect regression tests
-// Related: fibkernel.go -- ownsSlotLocked, processEvent, sweepPrefixLocked, flushRoutes
+// Related: fibkernel.go -- ownsSlotLocked, processEvent, sweepRouteLocked, flushRoutes
 // Related: pending_retry.go -- runRetryLoop, retryDuePending, retryPendingAfterProgressLocked
 
 package fibkernel
@@ -69,7 +69,7 @@ func TestFIBKernelSweepDoesNotCountESRCHAsRemovedOrphan(t *testing.T) {
 	report.ResetForTest()
 	t.Cleanup(report.ResetForTest)
 
-	r1 := installedRoute{prefix: "198.18.190.0/24", table: 0}
+	r1 := installedRoute{prefix: "198.18.190.0/24", table: mainTableID}
 	r2 := installedRoute{prefix: "198.18.191.0/24", table: 100}
 	backend := &esrchSweepBackend{
 		mockBackend: newMockBackend(),
@@ -98,7 +98,7 @@ func TestFIBKernelSweepCountsOnlyDeletedOrphans(t *testing.T) {
 	report.ResetForTest()
 	t.Cleanup(report.ResetForTest)
 
-	present := installedRoute{prefix: "198.18.192.0/24", table: 0}
+	present := installedRoute{prefix: "198.18.192.0/24", table: mainTableID}
 	absent := installedRoute{prefix: "198.18.193.0/24", table: 100}
 	backend := &esrchSweepBackend{
 		mockBackend: newMockBackend(),
@@ -174,65 +174,6 @@ func (b *tableMoveBackend) delRichRoute(prefix netip.Prefix, tableID uint32) (bo
 	return true, nil
 }
 
-// VALIDATES: Moving an installed prefix from table 100 to table 200 uses
-// make-before-break ordering (exclusive add in table 200 first, then delete in
-// table 100) for both VerbInstall and VerbReplace, updating forwarding state
-// cleanly with no leftover superseded tables.
-// PREVENTS: Leaking the old-table route or replacing a foreign route in the
-// destination table during a table move.
-func TestFIBKernelTableMoveDeletesOldTableRoute(t *testing.T) {
-	for _, verb := range []struct {
-		name   string
-		action routeaction.Action
-	}{
-		{name: "install", action: routeaction.Add},
-		{name: "replace", action: routeaction.Update},
-	} {
-		t.Run(verb.name, func(t *testing.T) {
-			report.ResetForTest()
-			t.Cleanup(report.ResetForTest)
-
-			prefix := netip.MustParsePrefix("198.18.200.0/24")
-			backend := newTableMoveBackend()
-			fib := newFIBKernel(backend)
-
-			fib.processEvent(makeSysribPayload([]incomingChange{{
-				Action:   routeaction.Add,
-				Prefix:   prefix,
-				NextHop:  netip.MustParseAddr("192.0.2.1"),
-				TableID:  100,
-				Protocol: "bgp",
-			}}))
-			backend.ops = nil
-
-			fib.processEvent(makeSysribPayload([]incomingChange{{
-				Action:   verb.action,
-				Prefix:   prefix,
-				NextHop:  netip.MustParseAddr("192.0.2.2"),
-				TableID:  200,
-				Protocol: "bgp",
-			}}))
-
-			wantOps := []tableMoveOp{
-				{kind: "add", prefix: prefix.String(), table: 200},
-				{kind: "del", prefix: prefix.String(), table: 100},
-			}
-			if !slices.Equal(backend.ops, wantOps) {
-				t.Fatalf("ops = %+v, want %+v (exclusive add in table 200 before delete in table 100)", backend.ops, wantOps)
-			}
-			if got := fib.forwarding[prefix.String()].TableID; got != 200 {
-				t.Fatalf("forwarding.TableID = %d, want 200", got)
-			}
-			if len(fib.supersededTables) != 0 {
-				t.Fatalf("supersededTables = %v, want empty", fib.supersededTables)
-			}
-			if hasSyncFailureWarning(prefix.String()) {
-				t.Fatal("clean table move raised fib-sync-failure")
-			}
-		})
-	}
-}
-
 // VALIDATES: When installing into the destination table fails during a table
 // move, fib-kernel keeps the previous table's route installed and does not
 // delete it, while parking the move in pendingChanges.
@@ -268,125 +209,24 @@ func TestFIBKernelTableMovePreservesOldRouteWhenNewTableAddFails(t *testing.T) {
 	if !slices.Equal(backend.ops, wantOps) {
 		t.Fatalf("ops = %+v, want only the failed add in table 200 (old table 100 must not be deleted)", backend.ops)
 	}
-	if got := fib.installed[prefix.String()]; got != "192.0.2.1" {
+	if got := fib.installed[routeKey{prefix: prefix.String(), table: 100}]; got != "192.0.2.1" {
 		t.Fatalf("installed[%s] = %q, want preserved next hop 192.0.2.1", prefix, got)
 	}
-	if got := fib.forwarding[prefix.String()].TableID; got != 100 {
+	if got := fib.forwarding[routeKey{prefix: prefix.String(), table: 100}].TableID; got != 100 {
 		t.Fatalf("forwarding.TableID = %d, want preserved table 100", got)
 	}
-	if _, pending := fib.pending[prefix.String()]; !pending {
-		t.Fatal("failed table move did not record pending entry")
+	if _, recorded := fib.installed[routeKey{prefix: prefix.String(), table: 200}]; recorded {
+		t.Errorf("the refused route in table 200 is recorded as installed")
 	}
-	if got := fib.pendingChanges[prefix.String()].change.TableID; got != 200 {
+	if _, pending := fib.pending[routeKey{prefix: prefix.String(), table: 200}]; !pending {
+		t.Fatal("the refused add in table 200 did not record a pending entry")
+	}
+	if got := fib.pendingChanges[routeKey{prefix: prefix.String(), table: 200}].change.TableID; got != 200 {
 		t.Fatalf("pendingChanges.TableID = %d, want 200", got)
 	}
-	if !hasSyncFailureWarning(prefix.String()) {
-		t.Fatal("failed table move did not raise fib-sync-failure warning")
+	if !hasSyncFailureWarning(prefix.String() + " table 200") {
+		t.Fatal("the refused add in table 200 did not raise the fib-sync-failure warning")
 	}
-}
-
-// VALIDATES: When a table move installs cleanly in the new table but deleting
-// the old table fails, fib-kernel records the new table in forwarding, retains
-// the old table in supersededTables, and removes it on retry or flushRoutes.
-// PREVENTS: Leaking the old-table route after a transient delete refusal.
-func TestFIBKernelTableMoveRetainsOldTableOnDeleteFailureForFlushAndRetry(t *testing.T) {
-	t.Run("retry clears old table and warning", func(t *testing.T) {
-		report.ResetForTest()
-		t.Cleanup(report.ResetForTest)
-
-		prefix := netip.MustParsePrefix("198.18.202.0/24")
-		backend := newTableMoveBackend()
-		backend.failDelTable[100] = errors.New("operation not permitted")
-		fib := newFIBKernel(backend)
-
-		fib.processEvent(makeSysribPayload([]incomingChange{{
-			Action:   routeaction.Add,
-			Prefix:   prefix,
-			NextHop:  netip.MustParseAddr("192.0.2.1"),
-			TableID:  100,
-			Protocol: "bgp",
-		}}))
-		backend.ops = nil
-
-		fib.processEvent(makeSysribPayload([]incomingChange{{
-			Action:   routeaction.Update,
-			Prefix:   prefix,
-			NextHop:  netip.MustParseAddr("192.0.2.2"),
-			TableID:  200,
-			Protocol: "bgp",
-		}}))
-
-		if got := fib.forwarding[prefix.String()].TableID; got != 200 {
-			t.Fatalf("forwarding.TableID = %d, want 200", got)
-		}
-		if got := fib.supersededTables[prefix.String()]; !slices.Equal(got, []uint32{100}) {
-			t.Fatalf("supersededTables = %v, want [100]", got)
-		}
-		if !hasSyncFailureWarning(prefix.String()) {
-			t.Fatal("old-table delete failure did not raise fib-sync-failure warning")
-		}
-
-		delete(backend.failDelTable, 100)
-		backend.ops = nil
-		fib.retryDuePending(time.Now().Add(time.Hour))
-
-		wantRetryOps := []tableMoveOp{
-			{kind: "replace", prefix: prefix.String(), table: 200},
-			{kind: "del", prefix: prefix.String(), table: 100},
-		}
-		if !slices.Equal(backend.ops, wantRetryOps) {
-			t.Fatalf("retry ops = %+v, want %+v", backend.ops, wantRetryOps)
-		}
-		if len(fib.supersededTables) != 0 {
-			t.Fatalf("supersededTables after retry = %v, want empty", fib.supersededTables)
-		}
-		if len(fib.pending) != 0 || len(fib.pendingChanges) != 0 {
-			t.Fatalf("pending state after retry = (%v, %v), want empty", fib.pending, fib.pendingChanges)
-		}
-		if hasSyncFailureWarning(prefix.String()) {
-			t.Fatal("retry did not clear fib-sync-failure warning")
-		}
-	})
-
-	t.Run("flush removes both new and retained old table", func(t *testing.T) {
-		report.ResetForTest()
-		t.Cleanup(report.ResetForTest)
-
-		prefix := netip.MustParsePrefix("198.18.203.0/24")
-		backend := newTableMoveBackend()
-		backend.failDelTable[100] = errors.New("operation not permitted")
-		fib := newFIBKernel(backend)
-
-		fib.processEvent(makeSysribPayload([]incomingChange{{
-			Action:   routeaction.Add,
-			Prefix:   prefix,
-			NextHop:  netip.MustParseAddr("192.0.2.1"),
-			TableID:  100,
-			Protocol: "bgp",
-		}}))
-		fib.processEvent(makeSysribPayload([]incomingChange{{
-			Action:   routeaction.Update,
-			Prefix:   prefix,
-			NextHop:  netip.MustParseAddr("192.0.2.2"),
-			TableID:  200,
-			Protocol: "bgp",
-		}}))
-
-		delete(backend.failDelTable, 100)
-		backend.ops = nil
-		fib.flushRoutes()
-
-		wantFlushOps := []tableMoveOp{
-			{kind: "del", prefix: prefix.String(), table: 200},
-			{kind: "del", prefix: prefix.String(), table: 100},
-		}
-		if !slices.Equal(backend.ops, wantFlushOps) {
-			t.Fatalf("flush ops = %+v, want %+v", backend.ops, wantFlushOps)
-		}
-		if len(fib.supersededTables) != 0 {
-			t.Fatalf("flush left supersededTables = %v, want empty", fib.supersededTables)
-		}
-	})
 }
 
 // VALIDATES: A plain (non-rich) routeBackend refuses nonzero TableID on
@@ -418,21 +258,21 @@ func TestFIBKernelPlainBackendRefusesNonzeroTableOnAddReplaceDelete(t *testing.T
 		Prefix:  prefix,
 		NextHop: netip.MustParseAddr("192.0.2.1"),
 		TableID: 100,
-	}, prefix.String(), nil)
+	}, routeKey{prefix: prefix.String(), table: 100}, nil)
 	if addErr == nil || !strings.Contains(addErr.Error(), "table 100") || !strings.Contains(addErr.Error(), prefix.String()) {
 		t.Fatalf("addChange(table 100) err = %v, want error naming prefix and table 100", addErr)
 	}
 
 	// 2. Replace in table 100 refused even when slot is owned.
 	fib.mu.Lock()
-	fib.installed[prefix.String()] = "192.0.2.1"
-	fib.forwarding[prefix.String()] = incomingChange{Prefix: prefix, TableID: 100}
+	fib.installed[routeKey{prefix: prefix.String(), table: 100}] = "192.0.2.1"
+	fib.forwarding[routeKey{prefix: prefix.String(), table: 100}] = incomingChange{Prefix: prefix, TableID: 100}
 	repErr := fib.replaceChange(&incomingChange{
 		Action:  routeaction.Update,
 		Prefix:  prefix,
 		NextHop: netip.MustParseAddr("192.0.2.2"),
 		TableID: 100,
-	}, prefix.String(), nil)
+	}, routeKey{prefix: prefix.String(), table: 100}, nil)
 	fib.mu.Unlock()
 	if repErr == nil || !strings.Contains(repErr.Error(), "table 100") || !strings.Contains(repErr.Error(), prefix.String()) {
 		t.Fatalf("replaceChange(table 100) err = %v, want error naming prefix and table 100", repErr)
@@ -446,7 +286,7 @@ func TestFIBKernelPlainBackendRefusesNonzeroTableOnAddReplaceDelete(t *testing.T
 		Action:  routeaction.Withdraw,
 		Prefix:  prefix,
 		TableID: 100,
-	}, prefix.String(), nil)
+	}, routeKey{prefix: prefix.String(), table: 100}, nil)
 	if delErr == nil || !strings.Contains(delErr.Error(), "table 100") || !strings.Contains(delErr.Error(), prefix.String()) {
 		t.Fatalf("delChange(table 100) err = %v, want error naming prefix and table 100", delErr)
 	}
@@ -458,9 +298,9 @@ func TestFIBKernelPlainBackendRefusesNonzeroTableOnAddReplaceDelete(t *testing.T
 	clear(fib.installed)
 	clear(fib.forwarding)
 	fib.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: prefix, NextHop: netip.MustParseAddr("192.0.2.1"), Protocol: "bgp"},
-		{Action: routeaction.Update, Prefix: prefix, NextHop: netip.MustParseAddr("192.0.2.2"), Protocol: "bgp"},
-		{Action: routeaction.Withdraw, Prefix: prefix, Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: prefix, NextHop: netip.MustParseAddr("192.0.2.1"), Protocol: "bgp"},
+		{Action: routeaction.Update, TableID: mainTableID, Prefix: prefix, NextHop: netip.MustParseAddr("192.0.2.2"), Protocol: "bgp"},
+		{Action: routeaction.Withdraw, TableID: mainTableID, Prefix: prefix, Protocol: "bgp"},
 	}))
 	if backend.added[prefix.String()] != "192.0.2.1" || backend.replaced[prefix.String()] != "192.0.2.2" || len(backend.deleted) != 1 {
 		t.Fatalf("main-table control failed: added=%v replaced=%v deleted=%v", backend.added, backend.replaced, backend.deleted)
@@ -535,6 +375,7 @@ func TestFIBKernelPendingInstallRetriesAndClearsSyncFailure(t *testing.T) {
 
 	fib.processEvent(makeSysribPayload([]incomingChange{{
 		Action:   routeaction.Add,
+		TableID:  mainTableID,
 		Prefix:   prefix,
 		NextHop:  netip.MustParseAddr("192.0.2.1"),
 		Protocol: "bgp",
@@ -573,7 +414,7 @@ func TestFIBKernelPendingInstallRetriesAndClearsSyncFailure(t *testing.T) {
 	<-loopDone
 
 	fib.mu.RLock()
-	installedNH := fib.installed[prefix.String()]
+	installedNH := fib.installed[mainRoute(prefix.String())]
 	pendingCount := len(fib.pending)
 	pendingChangeCount := len(fib.pendingChanges)
 	fib.mu.RUnlock()
@@ -631,11 +472,12 @@ func TestFIBKernelPendingInstallRetriedAfterCoveringRouteInSameBatch(t *testing.
 	// Batch 1: dependent arrives before cover and fails.
 	fib.processEvent(makeSysribPayload([]incomingChange{{
 		Action:   routeaction.Add,
+		TableID:  mainTableID,
 		Prefix:   dependent,
 		NextHop:  netip.MustParseAddr("192.0.2.1"),
 		Protocol: "bgp",
 	}}))
-	if _, installed := fib.installed[dependent.String()]; installed {
+	if _, installed := fib.installed[mainRoute(dependent.String())]; installed {
 		t.Fatal("control: dependent installed before its cover")
 	}
 	if !hasSyncFailureWarning(dependent.String()) {
@@ -646,15 +488,16 @@ func TestFIBKernelPendingInstallRetriedAfterCoveringRouteInSameBatch(t *testing.
 	// call installs the parked dependent immediately.
 	fib.processEvent(makeSysribPayload([]incomingChange{{
 		Action:   routeaction.Add,
+		TableID:  mainTableID,
 		Prefix:   cover,
 		NextHop:  netip.MustParseAddr("198.51.100.1"),
 		Protocol: "ospf",
 	}}))
 
-	if got := fib.installed[cover.String()]; got != "198.51.100.1" {
+	if got := fib.installed[mainRoute(cover.String())]; got != "198.51.100.1" {
 		t.Fatalf("cover installed = %q, want 198.51.100.1", got)
 	}
-	if got := fib.installed[dependent.String()]; got != "192.0.2.1" {
+	if got := fib.installed[mainRoute(dependent.String())]; got != "192.0.2.1" {
 		t.Fatalf("dependent not installed by progress retry: got %q, want 192.0.2.1", got)
 	}
 	if len(fib.pending) != 0 || len(fib.pendingChanges) != 0 {
@@ -683,6 +526,7 @@ func TestFIBKernelPendingRetryIsBoundedByMaxAttempts(t *testing.T) {
 
 	fib.processEvent(makeSysribPayload([]incomingChange{{
 		Action:   routeaction.Add,
+		TableID:  mainTableID,
 		Prefix:   prefix,
 		NextHop:  netip.MustParseAddr("192.0.2.1"),
 		Protocol: "bgp",
@@ -727,7 +571,7 @@ func TestFIBKernelPendingRetryIsBoundedByMaxAttempts(t *testing.T) {
 	if totalCalls != 1+fib.retryMaxAttempts {
 		t.Fatalf("total addRoute calls = %d, want %d (1 initial + %d retries)", totalCalls, 1+fib.retryMaxAttempts, fib.retryMaxAttempts)
 	}
-	if _, pending := fib.pending[prefix.String()]; !pending {
+	if _, pending := fib.pending[mainRoute(prefix.String())]; !pending {
 		t.Fatal("exhausted prefix was dropped from fib.pending")
 	}
 	if !hasSyncFailureWarning(prefix.String()) {
@@ -754,11 +598,12 @@ func TestFIBKernelWithdrawClearsPendingInstallAndSyncFailure(t *testing.T) {
 
 	fib.processEvent(makeSysribPayload([]incomingChange{{
 		Action:   routeaction.Add,
+		TableID:  mainTableID,
 		Prefix:   prefix,
 		NextHop:  netip.MustParseAddr("192.0.2.1"),
 		Protocol: "bgp",
 	}}))
-	if _, parked := fib.pendingChanges[prefix.String()]; !parked {
+	if _, parked := fib.pendingChanges[mainRoute(prefix.String())]; !parked {
 		t.Fatal("control: failed add not parked in pendingChanges")
 	}
 	if !hasSyncFailureWarning(prefix.String()) {
@@ -769,6 +614,7 @@ func TestFIBKernelWithdrawClearsPendingInstallAndSyncFailure(t *testing.T) {
 	backend.failAdd = false
 	fib.processEvent(makeSysribPayload([]incomingChange{{
 		Action:   routeaction.Withdraw,
+		TableID:  mainTableID,
 		Prefix:   prefix,
 		Protocol: "bgp",
 	}}))
@@ -783,13 +629,14 @@ func TestFIBKernelWithdrawClearsPendingInstallAndSyncFailure(t *testing.T) {
 	// Neither progress retry from another batch nor due retry may resurrect prefix.
 	fib.processEvent(makeSysribPayload([]incomingChange{{
 		Action:   routeaction.Add,
+		TableID:  mainTableID,
 		Prefix:   other,
 		NextHop:  netip.MustParseAddr("192.0.2.2"),
 		Protocol: "bgp",
 	}}))
 	fib.retryDuePending(time.Now().Add(time.Hour))
 
-	if _, resurrected := fib.installed[prefix.String()]; resurrected {
+	if _, resurrected := fib.installed[mainRoute(prefix.String())]; resurrected {
 		t.Fatal("withdrawn prefix was resurrected into fib.installed")
 	}
 	if _, resurrected := backend.added[prefix.String()]; resurrected {
@@ -803,6 +650,7 @@ func TestFIBKernelWithdrawClearsPendingInstallAndSyncFailure(t *testing.T) {
 	backend.failDel = true
 	fib.processEvent(makeSysribPayload([]incomingChange{{
 		Action:   routeaction.Add,
+		TableID:  mainTableID,
 		Prefix:   prefix2,
 		NextHop:  netip.MustParseAddr("192.0.2.1"),
 		Protocol: "bgp",
@@ -810,10 +658,11 @@ func TestFIBKernelWithdrawClearsPendingInstallAndSyncFailure(t *testing.T) {
 	backend.failAdd = false
 	fib.processEvent(makeSysribPayload([]incomingChange{{
 		Action:   routeaction.Withdraw,
+		TableID:  mainTableID,
 		Prefix:   prefix2,
 		Protocol: "bgp",
 	}}))
-	if _, parked := fib.pendingChanges[prefix2.String()]; parked {
+	if _, parked := fib.pendingChanges[mainRoute(prefix2.String())]; parked {
 		t.Fatal("failed withdraw left stale Add parked in pendingChanges")
 	}
 }

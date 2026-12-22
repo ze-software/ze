@@ -6,7 +6,6 @@ package fibkernel
 
 import (
 	"maps"
-	"slices"
 
 	"github.com/ze-software/ze/internal/core/drift"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -18,14 +17,14 @@ func (f *fibKernel) handleDriftCheck(_ string) (rpc.DriftCheckOutput, error) {
 	return f.checkDrift(), nil
 }
 
-// checkDrift snapshots desired main-table routes under f.mu.RLock, releases the
-// lock before querying the kernel backend, and reports missing, extra, or
-// next-hop-mismatched Ze routes without mutating kernel or plugin state.
+// checkDrift snapshots the desired routes of every table under f.mu.RLock,
+// releases the lock before querying the kernel backend, and reports missing,
+// extra, or next-hop-mismatched Ze routes without mutating kernel or plugin
+// state. A finding names its route with the table (routeKey.String).
 // Safe for concurrent use.
 func (f *fibKernel) checkDrift() rpc.DriftCheckOutput {
 	f.mu.RLock()
-	desired := make(map[string]string, len(f.installed))
-	maps.Copy(desired, f.installed)
+	desired := maps.Clone(f.installed)
 	backend := f.backend
 	f.mu.RUnlock()
 
@@ -49,12 +48,9 @@ func (f *fibKernel) checkDrift() rpc.DriftCheckOutput {
 		}
 	}
 
-	actual := make(map[string]string, len(actualList))
+	actual := make(map[routeKey]string, len(actualList))
 	for _, r := range actualList {
-		if r.table != 0 {
-			continue
-		}
-		actual[r.prefix] = r.nextHop
+		actual[routeKey{prefix: r.prefix, table: r.table}] = r.nextHop
 	}
 
 	findings := make([]rpc.DriftFinding, 0)
@@ -66,12 +62,12 @@ func (f *fibKernel) checkDrift() rpc.DriftCheckOutput {
 		}
 	}
 
-	for _, prefix := range slices.Sorted(maps.Keys(desired)) {
-		desiredNH := desired[prefix]
-		actualNH, exists := actual[prefix]
+	for _, key := range sortedRouteKeys(desired) {
+		desiredNH := desired[key]
+		actualNH, exists := actual[key]
 		if !exists {
 			record(rpc.DriftFinding{
-				Subject:  prefix,
+				Subject:  key.String(),
 				Kind:     string(drift.KindMissing),
 				Expected: desiredNH,
 				Actual:   driftStateAbsent,
@@ -80,7 +76,7 @@ func (f *fibKernel) checkDrift() rpc.DriftCheckOutput {
 		}
 		if actualNH != desiredNH {
 			record(rpc.DriftFinding{
-				Subject:  prefix,
+				Subject:  key.String(),
 				Kind:     string(drift.KindMismatch),
 				Expected: desiredNH,
 				Actual:   actualNH,
@@ -88,15 +84,15 @@ func (f *fibKernel) checkDrift() rpc.DriftCheckOutput {
 		}
 	}
 
-	for _, prefix := range slices.Sorted(maps.Keys(actual)) {
-		if _, wanted := desired[prefix]; wanted {
+	for _, key := range sortedRouteKeys(actual) {
+		if _, wanted := desired[key]; wanted {
 			continue
 		}
 		record(rpc.DriftFinding{
-			Subject:  prefix,
+			Subject:  key.String(),
 			Kind:     string(drift.KindExtra),
 			Expected: driftStateAbsent,
-			Actual:   actual[prefix],
+			Actual:   actual[key],
 		})
 	}
 

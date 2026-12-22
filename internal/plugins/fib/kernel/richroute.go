@@ -29,8 +29,11 @@ type RichRoute struct {
 	// Metric, so Ze routes never collide with IPv4 metric 0 or IPv6 metric 1024.
 	Distance uint8
 	Metric   uint32
-	TableID  uint32
-	Labels   []uint32
+	// TableID is the kernel routing table. Every route processEvent programs
+	// names it, mainTableID for the main table. Zero also means the main table,
+	// for a caller that builds a route itself and names none.
+	TableID uint32
+	Labels  []uint32
 	// PathMTU is a labeled path's frame budget, before MPLS encapsulation.
 	// Linux's IP MTU calculation subtracts the LWT label headroom.
 	PathMTU   uint32
@@ -63,20 +66,4 @@ func routePriority(distance uint8, metric uint32) uint32 {
 		return uint32(distance)
 	}
 	return metric
-}
-
-// mainTableID is Linux's RT_TABLE_MAIN. fib-kernel holds the main table as 0,
-// while the kernel lists it as 254 and a producer may name it either way, so
-// every table it compares passes through forwardingTable first.
-const mainTableID = 254
-
-// forwardingTable answers a table ID in the form fib-kernel compares: the main
-// table becomes 0, the table a change carries when it names none. A kernel
-// listing and an incoming change both pass through it, so a route Ze installed
-// in the main table is one table whichever spelling named it.
-func forwardingTable(table uint32) uint32 {
-	if table == mainTableID {
-		return 0
-	}
-	return table
 }

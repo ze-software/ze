@@ -42,7 +42,7 @@ func TestFIBBackupRouteInstallsItsPrimary(t *testing.T) {
 		primary := netip.MustParseAddr("198.18.247.1")
 		backup := netip.MustParseAddr("198.18.248.1")
 		entry := sysribevents.BestChangeEntry{
-			Action: routeaction.Add, Prefix: netip.MustParsePrefix("198.18.253.0/24"),
+			Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("198.18.253.0/24"),
 			NextHop: primary, Interface: "ze-scope0", OnLink: true, Metric: 20,
 			Backup: []sysribevents.ECMPPath{{
 				NextHop: backup, Interface: "ze-scope1", OnLink: true, Weight: 1, Labels: []uint32{17001, 17002},

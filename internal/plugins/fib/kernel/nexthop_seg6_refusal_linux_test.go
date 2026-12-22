@@ -184,6 +184,7 @@ func TestSEG6InstallRefusalNamesKernelFeature(t *testing.T) {
 		f := newFIBKernel(&netlinkBackend{handle: fake})
 		f.processEvent(makeSysribPayload([]incomingChange{{
 			Action:  routeaction.Add,
+			TableID: mainTableID,
 			Prefix:  prefix,
 			NextHop: nextHop,
 			SRv6SID: sid,

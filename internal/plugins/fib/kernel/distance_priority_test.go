@@ -68,6 +68,7 @@ func TestFIBKernelDistanceRoutesThroughRichBackend(t *testing.T) {
 	gateway := netip.MustParseAddr("2001:db8:253:3::1")
 	entry := incomingChange{
 		Action:   routeaction.Add,
+		TableID:  mainTableID,
 		Prefix:   v6Default,
 		NextHop:  gateway,
 		Protocol: "bgp",
@@ -107,11 +108,11 @@ func TestFIBKernelDistanceRoutesThroughRichBackend(t *testing.T) {
 	// Missing-route recovery treats a route present at metric 20 as healthy and
 	// ignores a route present only at metric 1024.
 	backend.richAdded = nil
-	backend.zeRoutes = []installedRoute{{prefix: v6Default.String(), metric: 20, nextHop: gateway.String()}}
+	backend.zeRoutes = []installedRoute{{prefix: v6Default.String(), metric: 20, nextHop: gateway.String(), table: mainTableID}}
 	fib.recoverMissingRoutes(t.Context())
 	assert.Empty(t, backend.richAdded, "present metric-20 slot needs no recovery")
 
-	backend.zeRoutes = []installedRoute{{prefix: v6Default.String(), metric: 1024, nextHop: gateway.String()}}
+	backend.zeRoutes = []installedRoute{{prefix: v6Default.String(), metric: 1024, nextHop: gateway.String(), table: mainTableID}}
 	fib.recoverMissingRoutes(t.Context())
 	require.Len(t, backend.richAdded, 1, "metric-1024 entry must not mask a missing metric-20 route")
 	assert.Equal(t, uint8(20), backend.richAdded[0].Distance)

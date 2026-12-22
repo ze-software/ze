@@ -10,6 +10,7 @@
 package fibkernel
 
 import (
+	"maps"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -18,9 +19,9 @@ import (
 // supersededDeleteError reports that replaceOwnedRoute installed the new route
 // in table, but deleting one or more superseded Ze routes at other priorities
 // in that same table failed. The caller MUST record the newly installed route
-// and retain the superseded table entries for retry and flush.
+// and retain the count of superseded entries for retry and flush.
 type supersededDeleteError struct {
-	table uint32 // forwarding table (0 for main)
+	table uint32 // the kernel's table number (254 for main)
 	count int    // number of superseded Ze routes whose delete failed
 	err   error
 }
@@ -42,19 +43,22 @@ func (e *supersededDeleteError) Unwrap() error {
 // Allows BGP reconvergence to refresh matching routes.
 const sweepDelay = 30 * time.Second
 
-// showInstalled returns the currently installed routes as JSON.
+// showInstalled returns the currently installed routes as JSON, one row for
+// each table a prefix is in, by prefix and then by table.
 func (f *fibKernel) showInstalled() any {
 	f.mu.RLock()
-	defer f.mu.RUnlock()
+	installed := maps.Clone(f.installed)
+	f.mu.RUnlock()
 
 	type entry struct {
 		Prefix  string `json:"prefix"`
+		TableID uint32 `json:"table-id"`
 		NextHop string `json:"next-hop"`
 	}
 
-	entries := make([]entry, 0, len(f.installed))
-	for prefix, nextHop := range f.installed {
-		entries = append(entries, entry{Prefix: prefix, NextHop: nextHop})
+	entries := make([]entry, 0, len(installed))
+	for _, key := range sortedRouteKeys(installed) {
+		entries = append(entries, entry{Prefix: key.prefix, TableID: key.table, NextHop: installed[key]})
 	}
 
 	return entries

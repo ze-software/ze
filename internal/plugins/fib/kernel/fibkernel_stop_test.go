@@ -51,9 +51,9 @@ func (backend *heldFIBReplayBackend) releaseReplacement() {
 
 func fibStopReplayBatch() *incomingBatch {
 	return makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("198.18.81.0/24"), NextHop: netip.MustParseAddr("192.0.2.1"), Protocol: "static"},
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("198.18.82.0/24"), NextHop: netip.MustParseAddr("192.0.2.1"), Protocol: "static"},
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("198.18.83.0/24"), NextHop: netip.MustParseAddr("192.0.2.1"), Protocol: "static"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("198.18.81.0/24"), NextHop: netip.MustParseAddr("192.0.2.1"), Protocol: "static"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("198.18.82.0/24"), NextHop: netip.MustParseAddr("192.0.2.1"), Protocol: "static"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("198.18.83.0/24"), NextHop: netip.MustParseAddr("192.0.2.1"), Protocol: "static"},
 	})
 }
 
@@ -135,7 +135,7 @@ func TestFIBKernelStopEndsReplayAdmission(t *testing.T) {
 		t.Errorf("shutdown lost ownership before flush: %d installed routes, want all three", len(fib.installed))
 	}
 	fib.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("198.18.84.0/24"), NextHop: netip.MustParseAddr("192.0.2.2"), Protocol: "static"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("198.18.84.0/24"), NextHop: netip.MustParseAddr("192.0.2.2"), Protocol: "static"},
 	}))
 	if len(backend.added) != 3 {
 		t.Errorf("a later event reached the stopped writer: %d backend adds, want only the three original routes", len(backend.added))

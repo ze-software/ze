@@ -3,11 +3,11 @@
     "rid": "RFC4724-4.1-3",
     "polarity": "positive",
     "unit": "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState",
-    "unit-sha": "414400d70b426dfa",
+    "unit-sha": "3224ac045c707ac1",
     "claim-sha": "2fa3d671be50f3b3",
     "route": "revert",
     "producer": "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep",
-    "producer-sha": "f811aca81653dcd3",
+    "producer-sha": "a787f30b9a5a0b2c",
     "break": "body of fibKernel.startupSweep replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

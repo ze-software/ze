@@ -31,20 +31,20 @@ const foreignProtocol = 99
 func scopeFlushChanges() []incomingChange {
 	return []incomingChange{
 		{
-			Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.248.0.0/24"),
+			Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.248.0.0/24"),
 			Interface: "ze-scope0", RouteType: events.RouteTypeUnicast, Protocol: "static",
 		},
 		{
-			Action: routeaction.Add, Prefix: netip.MustParsePrefix("198.18.250.0/24"),
+			Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("198.18.250.0/24"),
 			Interface: "ze-scope0", Weight: 3, Metric: 7, RouteType: events.RouteTypeUnicast, Protocol: "static",
 			ECMPPaths: []events.ECMPPath{{Interface: "ze-scope1", Weight: 7}},
 		},
 		{
-			Action: routeaction.Add, Prefix: netip.MustParsePrefix("198.19.90.0/24"),
+			Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("198.19.90.0/24"),
 			NextHop: netip.MustParseAddr("198.18.83.1"), Protocol: "static",
 		},
 		{
-			Action: routeaction.Add, Prefix: netip.MustParsePrefix("2001:db8:90::/64"),
+			Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("2001:db8:90::/64"),
 			Interface: "ze-scope0", RouteType: events.RouteTypeUnicast, Protocol: "static",
 		},
 	}

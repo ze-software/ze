@@ -63,7 +63,7 @@ func installFlushControls(t *testing.T, fib *fibKernel, prefixes ...string) {
 	changes := make([]incomingChange, 0, len(prefixes))
 	for _, prefix := range prefixes {
 		changes = append(changes, incomingChange{
-			Action: routeaction.Add, Prefix: netip.MustParsePrefix(prefix),
+			Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix(prefix),
 			NextHop: netip.MustParseAddr("192.0.2.1"), Protocol: "static",
 		})
 	}
@@ -85,7 +85,7 @@ func TestFIBKernelFlushDeletesInTheInstalledTable(t *testing.T) {
 		Action: routeaction.Add, Prefix: netip.MustParsePrefix(prefix),
 		NextHop: netip.MustParseAddr("192.0.2.1"), TableID: 100, Protocol: "static",
 	}}))
-	if _, installed := fib.installed[prefix]; !installed {
+	if _, installed := fib.installed[routeKey{prefix: prefix, table: 100}]; !installed {
 		t.Fatalf("control route %s was not installed", prefix)
 	}
 
@@ -119,7 +119,7 @@ func TestFIBKernelFlushReportsRoutesTheKernelKept(t *testing.T) {
 	backend := newMockBackend()
 	fib := newFIBKernel(backend)
 	installFlushControls(t, fib, "198.18.93.0/24", "198.18.94.0/24")
-	backend.zeRoutes = []installedRoute{{prefix: "198.18.94.0/24"}, {prefix: "203.0.113.0/24"}}
+	backend.zeRoutes = []installedRoute{{prefix: "198.18.94.0/24", table: mainTableID}, {prefix: "203.0.113.0/24", table: mainTableID}}
 
 	fib.flushRoutes()
 
@@ -181,7 +181,7 @@ func TestFIBKernelFlushReportsFailedDeletes(t *testing.T) {
 // flush runs before the sweep would.
 func TestFIBKernelFlushRemovesRetainedRoutes(t *testing.T) {
 	backend := newMockBackend()
-	backend.zeRoutes = []installedRoute{{prefix: "198.18.98.0/24", nextHop: "192.0.2.1"}}
+	backend.zeRoutes = []installedRoute{{prefix: "198.18.98.0/24", nextHop: "192.0.2.1", table: mainTableID}}
 	fib := newFIBKernel(backend)
 	if stale := fib.startupSweep(); len(stale) != 1 {
 		t.Fatalf("startup retained %d routes, want the one listed", len(stale))

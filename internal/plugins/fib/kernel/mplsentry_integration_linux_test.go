@@ -356,6 +356,7 @@ func TestMPLSIntegration_Push(t *testing.T) {
 		f := newFIBKernel(newTestBackend(h))
 		f.processEvent(makeSysribPayload([]incomingChange{{
 			Action:  routeaction.Add,
+			TableID: mainTableID,
 			Prefix:  netip.MustParsePrefix("10.9.0.0/24"),
 			Labels:  []uint32{300},
 			NextHop: netip.MustParseAddr("10.0.0.2"),
@@ -378,8 +379,9 @@ func TestMPLSIntegration_Push(t *testing.T) {
 
 		// Withdraw removes the push route.
 		f.processEvent(makeSysribPayload([]incomingChange{{
-			Action: routeaction.Withdraw,
-			Prefix: netip.MustParsePrefix("10.9.0.0/24"),
+			Action:  routeaction.Withdraw,
+			TableID: mainTableID,
+			Prefix:  netip.MustParsePrefix("10.9.0.0/24"),
 		}}))
 		routes, err = h.RouteList(nil, netlink.FAMILY_V4)
 		require.NoError(t, err)
@@ -409,6 +411,7 @@ func TestMPLSIntegration_PushImplicitNull(t *testing.T) {
 		f := newFIBKernel(newTestBackend(h))
 		f.processEvent(makeSysribPayload([]incomingChange{{
 			Action:  routeaction.Add,
+			TableID: mainTableID,
 			Prefix:  netip.MustParsePrefix("10.9.0.0/24"),
 			NextHop: netip.MustParseAddr("10.0.0.2"),
 		}}))
@@ -427,8 +430,9 @@ func TestMPLSIntegration_PushImplicitNull(t *testing.T) {
 		assert.Equal(t, "10.0.0.2", plain.Gw.String(), "forwarded via the next hop")
 
 		f.processEvent(makeSysribPayload([]incomingChange{{
-			Action: routeaction.Withdraw,
-			Prefix: netip.MustParsePrefix("10.9.0.0/24"),
+			Action:  routeaction.Withdraw,
+			TableID: mainTableID,
+			Prefix:  netip.MustParsePrefix("10.9.0.0/24"),
 		}}))
 		routes, err = h.RouteList(nil, netlink.FAMILY_V4)
 		require.NoError(t, err)
@@ -479,6 +483,7 @@ func TestMPLSIntegration_PushNoClobberForeignRoute(t *testing.T) {
 		f := newFIBKernel(newTestBackend(h))
 		f.processEvent(makeSysribPayload([]incomingChange{{
 			Action:  routeaction.Add,
+			TableID: mainTableID,
 			Prefix:  netip.MustParsePrefix("10.9.0.0/24"),
 			Labels:  []uint32{300},
 			NextHop: netip.MustParseAddr("10.0.0.2"),
@@ -517,13 +522,13 @@ func TestMPLSIntegration_PushRelabel(t *testing.T) {
 		nh := netip.MustParseAddr("10.0.0.2")
 
 		f.processEvent(makeSysribPayload([]incomingChange{{
-			Action: routeaction.Add, Prefix: fec, Labels: []uint32{300}, NextHop: nh,
+			Action: routeaction.Add, TableID: mainTableID, Prefix: fec, Labels: []uint32{300}, NextHop: nh,
 		}}))
 		require.Equal(t, []int{300}, pushEncapLabels(t, h, "10.9.0.0/24"), "initial label")
 
 		// Relabel the same FEC.
 		f.processEvent(makeSysribPayload([]incomingChange{{
-			Action: routeaction.Update, Prefix: fec, Labels: []uint32{400}, NextHop: nh,
+			Action: routeaction.Update, TableID: mainTableID, Prefix: fec, Labels: []uint32{400}, NextHop: nh,
 		}}))
 		require.Equal(t, []int{400}, pushEncapLabels(t, h, "10.9.0.0/24"), "relabel must update the kernel route")
 	})

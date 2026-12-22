@@ -183,6 +183,7 @@ func TestNetlinkIntegration_IPv4BGPDefaultCoexistsWithMetric0Default(t *testing.
 		writer := newFIBKernel(newTestBackend(h))
 		writer.processEvent(makeSysribPayload([]incomingChange{{
 			Action:   routeaction.Add,
+			TableID:  mainTableID,
 			Prefix:   netip.MustParsePrefix("0.0.0.0/0"),
 			NextHop:  netip.MustParseAddr("127.0.0.1"),
 			Protocol: "bgp",

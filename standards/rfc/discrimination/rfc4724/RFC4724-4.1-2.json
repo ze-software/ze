@@ -3,22 +3,22 @@
     "rid": "RFC4724-4.1-2",
     "polarity": "positive",
     "unit": "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState",
-    "unit-sha": "414400d70b426dfa",
-    "claim-sha": "99e0bb24d7482bb9",
+    "unit-sha": "3224ac045c707ac1",
+    "claim-sha": "2d990f808ec9cd7a",
     "route": "revert",
     "producer": "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep",
-    "producer-sha": "f811aca81653dcd3",
+    "producer-sha": "a787f30b9a5a0b2c",
     "break": "body of fibKernel.startupSweep replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC4724-4.1-2",
     "polarity": "negative",
     "unit": "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState",
-    "unit-sha": "414400d70b426dfa",
-    "claim-sha": "5e5f5abbfeb1b840",
+    "unit-sha": "3224ac045c707ac1",
+    "claim-sha": "617e19538e6049be",
     "route": "revert",
     "producer": "internal/plugins/fib/kernel/fibkernel.go::fibKernel.processEvent",
-    "producer-sha": "7fddad4e24bc2f0a",
+    "producer-sha": "adbdf607a5c1b911",
     "break": "body of fibKernel.processEvent replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

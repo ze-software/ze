@@ -69,6 +69,11 @@ func (m *mockBackend) listZeRoutes() ([]installedRoute, error) {
 
 func (m *mockBackend) close() error { return nil }
 
+// mainRoute names prefix in the main table.
+func mainRoute(prefix string) routeKey {
+	return routeKey{prefix: prefix, table: mainTableID}
+}
+
 // makeSysribPayload builds a typed (system-rib, best-change) payload for tests.
 // Returns *incomingBatch — the shape the typed handle carries on the bus.
 func makeSysribPayload(changes []incomingChange) *incomingBatch {
@@ -86,12 +91,12 @@ func TestFIBKernelInstall(t *testing.T) {
 	f := newFIBKernel(backend)
 
 	payload := makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
 	})
 	f.processEvent(payload)
 
 	assert.Equal(t, "192.168.1.1", backend.added["10.0.0.0/24"])
-	assert.Equal(t, "192.168.1.1", f.installed["10.0.0.0/24"])
+	assert.Equal(t, "192.168.1.1", f.installed[mainRoute("10.0.0.0/24")])
 }
 
 // VALIDATES: AC-9 -- (sysrib, best-change) with action "withdraw",
@@ -103,12 +108,12 @@ func TestFIBKernelRemove(t *testing.T) {
 
 	// Install first.
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
 	}))
 
 	// Withdraw.
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Withdraw, Prefix: netip.MustParsePrefix("10.0.0.0/24")},
+		{Action: routeaction.Withdraw, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.0.0.0/24")},
 	}))
 
 	assert.Contains(t, backend.deleted, "10.0.0.0/24")
@@ -124,16 +129,16 @@ func TestFIBKernelReplace(t *testing.T) {
 
 	// Install.
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
 	}))
 
 	// Update with new next-hop.
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Update, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.2.1"), Protocol: "static"},
+		{Action: routeaction.Update, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.2.1"), Protocol: "static"},
 	}))
 
 	assert.Equal(t, "192.168.2.1", backend.replaced["10.0.0.0/24"])
-	assert.Equal(t, "192.168.2.1", f.installed["10.0.0.0/24"])
+	assert.Equal(t, "192.168.2.1", f.installed[mainRoute("10.0.0.0/24")])
 }
 
 // VALIDATES: AC-15 -- fib-kernel starts after crash (ze routes exist in kernel).
@@ -142,16 +147,16 @@ func TestFIBKernelReplace(t *testing.T) {
 func TestFIBKernelStartupSweep(t *testing.T) {
 	backend := newMockBackend()
 	backend.zeRoutes = []installedRoute{
-		{prefix: "10.0.0.0/24", nextHop: "192.168.1.1"},
-		{prefix: "172.16.0.0/16", nextHop: "192.168.1.2"},
+		{prefix: "10.0.0.0/24", nextHop: "192.168.1.1", table: mainTableID},
+		{prefix: "172.16.0.0/16", nextHop: "192.168.1.2", table: mainTableID},
 	}
 	f := newFIBKernel(backend)
 
 	stale := f.startupSweep()
 
 	require.Len(t, stale, 2)
-	assert.Equal(t, "192.168.1.1", stale["10.0.0.0/24"])
-	assert.Equal(t, "192.168.1.2", stale["172.16.0.0/16"])
+	assert.Equal(t, "192.168.1.1", stale[mainRoute("10.0.0.0/24")])
+	assert.Equal(t, "192.168.1.2", stale[mainRoute("172.16.0.0/16")])
 }
 
 // VALIDATES: AC-15 -- After startup sweep, refreshed routes survive,
@@ -160,8 +165,8 @@ func TestFIBKernelStartupSweep(t *testing.T) {
 func TestFIBKernelSweepStale(t *testing.T) {
 	backend := newMockBackend()
 	backend.zeRoutes = []installedRoute{
-		{prefix: "10.0.0.0/24", nextHop: "192.168.1.1"},
-		{prefix: "172.16.0.0/16", nextHop: "192.168.1.2"},
+		{prefix: "10.0.0.0/24", nextHop: "192.168.1.1", table: mainTableID},
+		{prefix: "172.16.0.0/16", nextHop: "192.168.1.2", table: mainTableID},
 	}
 	f := newFIBKernel(backend)
 
@@ -169,7 +174,7 @@ func TestFIBKernelSweepStale(t *testing.T) {
 
 	// Simulate sysrib refreshing one route.
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
 	}))
 
 	// Sweep: 10.0.0.0/24 was refreshed (should survive), 172.16.0.0/16 was not (should be deleted).
@@ -190,8 +195,8 @@ func TestFIBKernelFlushOnStop(t *testing.T) {
 
 	// Install routes.
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("172.16.0.0/16"), NextHop: netip.MustParseAddr("192.168.1.2"), Protocol: "static"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("172.16.0.0/16"), NextHop: netip.MustParseAddr("192.168.1.2"), Protocol: "static"},
 	}))
 
 	f.flushRoutes()
@@ -207,7 +212,7 @@ func TestFIBKernelShowInstalled(t *testing.T) {
 	f := newFIBKernel(backend)
 
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
 	}))
 
 	raw, err := json.Marshal(f.showInstalled())
@@ -226,7 +231,7 @@ func TestFIBKernelMonitorReassert(t *testing.T) {
 
 	// Install a route first.
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
 	}))
 
 	// Simulate external change on managed prefix.
@@ -266,7 +271,7 @@ func TestFIBKernelMonitorReassertOnDelete(t *testing.T) {
 
 	// Install a route.
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
 	}))
 
 	f.handleExternalChange(routewatch.RouteEvent{
@@ -324,7 +329,7 @@ func TestFIBKernelMonitorIPv6DefaultPriority(t *testing.T) {
 	backend := newRichMockBackend()
 	f := newFIBKernel(backend)
 	change := incomingChange{
-		Action: routeaction.Add, Prefix: netip.MustParsePrefix("2001:db8:1::/64"),
+		Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("2001:db8:1::/64"),
 		Interface: "eth0",
 	}
 	f.processEvent(makeSysribPayload([]incomingChange{change}))
@@ -425,7 +430,7 @@ func TestFIBSyncFailure(t *testing.T) {
 	f := newFIBKernel(backend)
 
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
 	}))
 
 	errs := report.Errors(0)
@@ -454,12 +459,12 @@ func TestFIBSyncFailureOnReplace(t *testing.T) {
 
 	// Install successfully first.
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
 	}))
 
 	// Replace fails.
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Update, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.2.1"), Protocol: "bgp"},
+		{Action: routeaction.Update, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.2.1"), Protocol: "bgp"},
 	}))
 
 	errs := report.Errors(0)
@@ -483,8 +488,8 @@ func TestFIBOrphanWarning(t *testing.T) {
 
 	backend := newMockBackend()
 	backend.zeRoutes = []installedRoute{
-		{prefix: "10.0.0.0/24", nextHop: "192.168.1.1"},
-		{prefix: "172.16.0.0/16", nextHop: "192.168.1.2"},
+		{prefix: "10.0.0.0/24", nextHop: "192.168.1.1", table: mainTableID},
+		{prefix: "172.16.0.0/16", nextHop: "192.168.1.2", table: mainTableID},
 	}
 	f := newFIBKernel(backend)
 
@@ -492,7 +497,7 @@ func TestFIBOrphanWarning(t *testing.T) {
 
 	// Refresh only one route.
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
 	}))
 
 	f.sweepStale(stale)
@@ -518,7 +523,7 @@ func TestFIBOrphanClearedWhenNoOrphans(t *testing.T) {
 
 	backend := newMockBackend()
 	backend.zeRoutes = []installedRoute{
-		{prefix: "10.0.0.0/24", nextHop: "192.168.1.1"},
+		{prefix: "10.0.0.0/24", nextHop: "192.168.1.1", table: mainTableID},
 	}
 	f := newFIBKernel(backend)
 
@@ -526,7 +531,7 @@ func TestFIBOrphanClearedWhenNoOrphans(t *testing.T) {
 
 	// Refresh the only route.
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
 	}))
 
 	f.sweepStale(stale)
@@ -550,7 +555,7 @@ func TestFIBProgrammingLag(t *testing.T) {
 
 	// First failure: sets pending timestamp to now. No lag yet.
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
 	}))
 
 	warnings := report.Warnings()
@@ -562,12 +567,12 @@ func TestFIBProgrammingLag(t *testing.T) {
 
 	// Backdate the pending entry to simulate 31 seconds ago.
 	f.mu.Lock()
-	f.pending["10.0.0.0/24"] = time.Now().Add(-31 * time.Second)
+	f.pending[mainRoute("10.0.0.0/24")] = time.Now().Add(-31 * time.Second)
 	f.mu.Unlock()
 
 	// Trigger another event to re-check lag.
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.1.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.2"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.1.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.2"), Protocol: "bgp"},
 	}))
 
 	warnings = report.Warnings()
@@ -594,22 +599,22 @@ func TestFIBProgrammingLagCleared(t *testing.T) {
 
 	// Fail and backdate.
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
 	}))
 	f.mu.Lock()
-	f.pending["10.0.0.0/24"] = time.Now().Add(-31 * time.Second)
+	f.pending[mainRoute("10.0.0.0/24")] = time.Now().Add(-31 * time.Second)
 	f.mu.Unlock()
 
 	// Trigger lag warning.
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.1.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.2"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.1.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.2"), Protocol: "bgp"},
 	}))
 
 	// Now fix the backend and successfully install the lagging route.
 	backend.failAdd = false
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.1.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.2"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.1.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.2"), Protocol: "bgp"},
 	}))
 
 	warnings := report.Warnings()
@@ -668,6 +673,7 @@ func TestKernelRouteType(t *testing.T) {
 	f.processEvent(makeSysribPayload([]incomingChange{
 		{
 			Action:    routeaction.Add,
+			TableID:   mainTableID,
 			Prefix:    netip.MustParsePrefix("192.0.2.0/24"),
 			Protocol:  "static",
 			RouteType: sysribevents.RouteTypeBlackhole,
@@ -687,6 +693,7 @@ func TestKernelMetric(t *testing.T) {
 	f.processEvent(makeSysribPayload([]incomingChange{
 		{
 			Action:   routeaction.Add,
+			TableID:  mainTableID,
 			Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
 			NextHop:  netip.MustParseAddr("192.168.1.1"),
 			Protocol: "bgp",
@@ -725,6 +732,7 @@ func TestKernelECMPGroup(t *testing.T) {
 	f.processEvent(makeSysribPayload([]incomingChange{
 		{
 			Action:   routeaction.Add,
+			TableID:  mainTableID,
 			Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
 			NextHop:  netip.MustParseAddr("192.168.1.1"),
 			Protocol: "bgp",
@@ -747,6 +755,7 @@ func TestKernelMPLSPush(t *testing.T) {
 	f.processEvent(makeSysribPayload([]incomingChange{
 		{
 			Action:   routeaction.Add,
+			TableID:  mainTableID,
 			Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
 			NextHop:  netip.MustParseAddr("192.168.1.1"),
 			Protocol: "bgp",
@@ -771,6 +780,7 @@ func TestFIBKernelPathMTUFromBestChange(t *testing.T) {
 	f.processEvent(makeSysribPayload([]incomingChange{
 		{
 			Action:   routeaction.Add,
+			TableID:  mainTableID,
 			Prefix:   labeledPfx,
 			NextHop:  netip.MustParseAddr("192.168.1.1"),
 			Protocol: "rsvp-te",
@@ -780,6 +790,7 @@ func TestFIBKernelPathMTUFromBestChange(t *testing.T) {
 		},
 		{
 			Action:   routeaction.Add,
+			TableID:  mainTableID,
 			Prefix:   plainPfx,
 			NextHop:  netip.MustParseAddr("192.168.1.2"),
 			Protocol: "rsvp-te",
@@ -796,6 +807,7 @@ func TestFIBKernelPathMTUFromBestChange(t *testing.T) {
 	f.processEvent(makeSysribPayload([]incomingChange{
 		{
 			Action:   routeaction.Update,
+			TableID:  mainTableID,
 			Prefix:   labeledPfx,
 			NextHop:  netip.MustParseAddr("192.168.1.1"),
 			Protocol: "rsvp-te",
@@ -827,13 +839,14 @@ func TestFIBKernelRefusesTableZeroPush(t *testing.T) {
 	pfx := netip.MustParsePrefix("10.0.0.9/32")
 	f.processEvent(makeSysribPayload([]incomingChange{{
 		Action:   routeaction.Add,
+		TableID:  mainTableID,
 		Prefix:   pfx,
 		NextHop:  netip.MustParseAddr("192.168.1.1"),
 		Protocol: "bgp",
 		Labels:   []uint32{100},
 	}}))
 	require.Len(t, mb.richAdded, 1)
-	require.True(t, f.mplsInstalled[pfx.String()])
+	require.True(t, f.mplsInstalled[mainRoute(pfx.String())])
 
 	cases := []struct {
 		name  string
@@ -879,7 +892,7 @@ func TestFIBKernelRefusesTableZeroPush(t *testing.T) {
 	assert.Empty(t, mb.richReplaced, "sysrib route not replaced")
 	assert.Empty(t, mb.richDeleted, "sysrib rich route not deleted")
 	assert.Empty(t, mb.deleted, "sysrib route not deleted")
-	assert.True(t, f.mplsInstalled[pfx.String()], "sysrib mplsInstalled tracking intact")
+	assert.True(t, f.mplsInstalled[mainRoute(pfx.String())], "sysrib mplsInstalled tracking intact")
 	assert.Len(t, f.mplsInstalled, 1)
 }
 
@@ -891,14 +904,14 @@ func TestKernelMPLSInstalledTracking(t *testing.T) {
 
 	pfx := netip.MustParsePrefix("10.0.0.0/24")
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: pfx, NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp", Labels: []uint32{100}},
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.1.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: pfx, NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp", Labels: []uint32{100}},
+		{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("10.1.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
 	}))
-	assert.True(t, f.mplsInstalled[pfx.String()], "labeled prefix tracked")
+	assert.True(t, f.mplsInstalled[mainRoute(pfx.String())], "labeled prefix tracked")
 	assert.Len(t, f.mplsInstalled, 1, "only the labeled prefix is tracked")
 
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Withdraw, Prefix: pfx, Protocol: "bgp"},
+		{Action: routeaction.Withdraw, TableID: mainTableID, Prefix: pfx, Protocol: "bgp"},
 	}))
 	assert.Empty(t, f.mplsInstalled, "withdraw removes labeled prefix from tracking")
 }
@@ -912,6 +925,7 @@ func TestKernelSRv6Encap(t *testing.T) {
 	f.processEvent(makeSysribPayload([]incomingChange{
 		{
 			Action:   routeaction.Add,
+			TableID:  mainTableID,
 			Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
 			NextHop:  netip.MustParseAddr("192.168.1.1"),
 			Protocol: "bgp",
@@ -931,6 +945,7 @@ func TestKernelPlainRouteLegacyPath(t *testing.T) {
 	f.processEvent(makeSysribPayload([]incomingChange{
 		{
 			Action:   routeaction.Add,
+			TableID:  mainTableID,
 			Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
 			NextHop:  netip.MustParseAddr("192.168.1.1"),
 			Protocol: "bgp",

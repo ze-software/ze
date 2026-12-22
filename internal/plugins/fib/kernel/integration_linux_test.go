@@ -198,6 +198,7 @@ func routesByProtocol(t *testing.T, h *netlink.Handle, proto int) []netlink.Rout
 func addChange(prefix, nextHop string) incomingChange { //nolint:unparam // nextHop kept explicit to mirror updateChange/withdrawChange
 	return incomingChange{
 		Action:   routeaction.Add,
+		TableID:  mainTableID,
 		Prefix:   netip.MustParsePrefix(prefix),
 		NextHop:  netip.MustParseAddr(nextHop),
 		Protocol: "bgp",
@@ -207,6 +208,7 @@ func addChange(prefix, nextHop string) incomingChange { //nolint:unparam // next
 func updateChange(prefix, nextHop, protocol string) incomingChange {
 	return incomingChange{
 		Action:   routeaction.Update,
+		TableID:  mainTableID,
 		Prefix:   netip.MustParsePrefix(prefix),
 		NextHop:  netip.MustParseAddr(nextHop),
 		Protocol: protocol,
@@ -215,8 +217,9 @@ func updateChange(prefix, nextHop, protocol string) incomingChange {
 
 func withdrawChange(prefix string) incomingChange {
 	return incomingChange{
-		Action: routeaction.Withdraw,
-		Prefix: netip.MustParsePrefix(prefix),
+		Action:  routeaction.Withdraw,
+		TableID: mainTableID,
+		Prefix:  netip.MustParsePrefix(prefix),
 	}
 }
 
@@ -445,7 +448,7 @@ func TestNetlinkIntegration_StartupSweepPreservesOtherZeProtocols(t *testing.T) 
 
 		f := newFIBKernel(backend)
 		stale := f.startupSweep()
-		require.Equal(t, map[string]string{"10.99.9.0/24": "127.0.0.1"}, stale)
+		require.Equal(t, map[routeKey]string{mainRoute("10.99.9.0/24"): "127.0.0.1"}, stale)
 
 		f.sweepStale(stale)
 
@@ -586,6 +589,7 @@ func TestNetlinkIntegration_RemoveRichRouteWithMetric(t *testing.T) {
 		// through addRichRoute and lands with RTA_PRIORITY=10.
 		f.processEvent(makeSysribPayload([]incomingChange{{
 			Action:   routeaction.Add,
+			TableID:  mainTableID,
 			Prefix:   netip.MustParsePrefix(prefix),
 			NextHop:  netip.MustParseAddr("127.0.0.1"),
 			Protocol: "bgp",
@@ -673,7 +677,7 @@ func TestFIBDeleteToleratesESRCH(t *testing.T) {
 		}))
 		assert.Equal(t, before, syncFailuresFor(prefix), "a withdraw of a route the kernel already flushed raised fib-sync-failure")
 		f.mu.RLock()
-		_, kept := f.installed[prefix]
+		_, kept := f.installed[mainRoute(prefix)]
 		f.mu.RUnlock()
 		assert.False(t, kept, "fib-kernel still records the withdrawn route as installed")
 

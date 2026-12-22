@@ -224,12 +224,12 @@ func (n *netlinkBackend) replaceOwnedRoute(route *netlink.Route) error {
 		}
 	}
 	if delErr != nil {
-		fwdTable := uint32(0)
+		kernelTable := mainTableID
 		if table > 0 && uint64(table) <= math.MaxUint32 {
-			fwdTable = forwardingTable(uint32(table))
+			kernelTable = uint32(table)
 		}
 		return &supersededDeleteError{
-			table: fwdTable,
+			table: kernelTable,
 			count: failed,
 			err:   delErr,
 		}
@@ -275,7 +275,7 @@ func (n *netlinkBackend) listZeRoutes() ([]installedRoute, error) {
 		liveHops, degraded := listedNextHops(&routes[i])
 		ir := installedRoute{
 			prefix:   routes[i].Dst.String(),
-			table:    forwardingTable(table),
+			table:    table,
 			metric:   uint32(routes[i].Priority), //nolint:gosec // netlink decodes RTA_PRIORITY from a uint32.
 			nextHops: liveHops,
 			degraded: degraded,

@@ -19,8 +19,7 @@ const routeRecoverySubject = "route-recovery"
 const routeRecoveryInspect = "ze show system drift"
 
 type kernelRouteSlot struct {
-	prefix string
-	table  uint32
+	key    routeKey
 	metric uint32
 }
 
@@ -77,7 +76,7 @@ func (f *fibKernel) hasExhaustedPendingLocked() bool {
 
 // recoverMissingRoutes handles silent kernel deletions, partial ECMP next-hop
 // loss, and exhausted pending installs after a link flap. One dump covers all
-// owned routes. A per-prefix epoch skips entries written after the dump began,
+// owned routes. A per-route epoch skips entries written after the dump began,
 // exclusive adds protect empty slots, and ownership-checked replaces repair
 // degraded ECMP groups without overwriting foreign routes.
 func (f *fibKernel) recoverMissingRoutes(ctx context.Context) {
@@ -108,7 +107,7 @@ func (f *fibKernel) recoverMissingRoutes(ctx context.Context) {
 		}
 		present = make(map[kernelRouteSlot]kernelSlotState, len(routes))
 		for _, route := range routes {
-			slot := kernelRouteSlot{route.prefix, route.table, route.metric}
+			slot := kernelRouteSlot{key: routeKey{prefix: route.prefix, table: route.table}, metric: route.metric}
 			state := present[slot]
 			hops := route.nextHops
 			if hops == 0 {
@@ -128,42 +127,38 @@ func (f *fibKernel) recoverMissingRoutes(ctx context.Context) {
 	defer f.mu.Unlock()
 	rb := f.asRichBackend()
 	m := fibMetricsPtr.Load()
-	var firstPrefix string
+	var firstKey routeKey
 	var firstErr error
 	var retryTime time.Time
 	recovered := 0
 	failed := 0
 
 	if hasForwarding {
-		for prefix := range f.forwarding {
+		for key := range f.forwarding {
 			if ctx.Err() != nil {
 				break
 			}
 			if f.stopped.Load() {
 				break
 			}
-			if f.forwardingEpoch[prefix] > dumpEpoch {
+			if f.forwardingEpoch[key] > dumpEpoch {
 				continue
 			}
-			if f.pendingChanges[prefix] != nil {
+			if f.pendingChanges[key] != nil {
 				continue
 			}
-			change := f.forwarding[prefix]
+			change := f.forwarding[key]
 			if change.Action.Verb() == routeaction.VerbRemove {
 				continue
 			}
-			table := change.TableID
-			if table == 254 { // Linux RT_TABLE_MAIN, listed as table 0.
-				table = 0
-			}
-			slot := kernelRouteSlot{prefix, table, kernelRoutePriority(&change)}
+			slot := kernelRouteSlot{key: key, metric: kernelRoutePriority(&change)}
 			state, installed := present[slot]
 			if installed {
 				if slotHealthy(state, desiredNextHops(&change)) {
 					continue
 				}
 			}
-			op, err := f.recoverOneRouteLocked(prefix, &change, installed, rb)
+			op, err := f.recoverOneRouteLocked(key, &change, installed, rb)
 			if err == nil {
 				recovered++
 				if m != nil {
@@ -179,8 +174,8 @@ func (f *fibKernel) recoverMissingRoutes(ctx context.Context) {
 			if m != nil {
 				m.errors.With(op).Inc()
 			}
-			if firstErr == nil {
-				firstPrefix, firstErr = prefix, err
+			if firstErr == nil || compareRouteKeys(key, firstKey) < 0 {
+				firstKey, firstErr = key, err
 			}
 		}
 	}
@@ -188,14 +183,14 @@ func (f *fibKernel) recoverMissingRoutes(ctx context.Context) {
 	// Retry parked changes whose normal backoff schedule ran out while the link
 	// was down, whether they are replacements for an installed route or routes
 	// first announced during the outage.
-	var exhausted []string
-	for prefix, pending := range f.pendingChanges {
+	var exhausted []routeKey
+	for key, pending := range f.pendingChanges {
 		if pending.attempts >= f.retryMaxAttempts {
-			exhausted = append(exhausted, prefix)
+			exhausted = append(exhausted, key)
 		}
 	}
-	slices.Sort(exhausted)
-	for _, prefix := range exhausted {
+	slices.SortFunc(exhausted, compareRouteKeys)
+	for _, key := range exhausted {
 		if ctx.Err() != nil {
 			break
 		}
@@ -205,7 +200,7 @@ func (f *fibKernel) recoverMissingRoutes(ctx context.Context) {
 		if retryTime.IsZero() {
 			retryTime = time.Now()
 		}
-		f.retryOnePendingLocked(prefix, retryTime, rb)
+		f.retryOnePendingLocked(key, retryTime, rb)
 	}
 
 	if !retryTime.IsZero() {
@@ -217,11 +212,11 @@ func (f *fibKernel) recoverMissingRoutes(ctx context.Context) {
 	}
 	if firstErr != nil {
 		logger().Warn("fib-kernel: route recovery could not restore missing routes",
-			"routes-not-restored", failed, "first-prefix", firstPrefix,
+			"routes-not-restored", failed, "first-prefix", firstKey.String(),
 			"error", firstErr, "fix", routeRecoveryInspect, "code", reportCodeFIBSyncFailure)
 		report.RaiseWarningFix(reportSourceFIB, reportCodeFIBSyncFailure, routeRecoverySubject,
 			report.FitMessage("Could not restore missing kernel routes. Ze will retry: "+firstErr.Error()),
-			routeRecoveryInspect, map[string]any{"routes-not-restored": failed, "first-prefix": firstPrefix})
+			routeRecoveryInspect, map[string]any{"routes-not-restored": failed, "first-prefix": firstKey.String()})
 		return
 	}
 	report.ClearWarning(reportSourceFIB, reportCodeFIBSyncFailure, routeRecoverySubject)
@@ -231,17 +226,17 @@ func (f *fibKernel) recoverMissingRoutes(ctx context.Context) {
 // uses an exclusive add so a foreign route is never overwritten; a degraded
 // slot uses the ownership-checked replace path to restore lost ECMP next hops.
 // Caller MUST hold f.mu.
-func (f *fibKernel) recoverOneRouteLocked(prefix string, change *incomingChange, installed bool, rb richRouteBackend) (string, error) {
+func (f *fibKernel) recoverOneRouteLocked(key routeKey, change *incomingChange, installed bool, rb richRouteBackend) (string, error) {
 	if installed {
-		err := f.replaceChange(change, prefix, rb)
+		err := f.replaceChange(change, key, rb)
 		if err == nil {
-			f.forgetSupersededTableLocked(prefix, change.TableID)
+			delete(f.supersededRoutes, key)
 			return opReplace, nil
 		}
 		if partial, ok := errors.AsType[*supersededDeleteError](err); ok {
-			f.recordSupersededTableLocked(prefix, partial.table, partial.count)
+			f.recordSupersededLocked(key, partial.count)
 		}
 		return opReplace, err
 	}
-	return opAdd, f.addExclusive(change, prefix, rb)
+	return opAdd, f.addExclusive(change, key, rb)
 }

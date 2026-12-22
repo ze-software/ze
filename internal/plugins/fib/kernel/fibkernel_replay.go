@@ -23,24 +23,24 @@ type replayRouteBackend interface {
 
 // tryReplay reports whether the installed-route replay path handled this entry.
 // The caller holds f.mu and MUST preserve ordinary replacement on false, nil.
-func (f *fibKernel) tryReplay(c *incomingChange, pfx string) (bool, error) {
+func (f *fibKernel) tryReplay(c *incomingChange, key routeKey) (bool, error) {
 	backend, capable := f.backend.(replayRouteBackend)
 	if !capable {
 		return false, nil
 	}
-	if _, installed := f.installed[pfx]; !installed {
+	if _, installed := f.installed[key]; !installed {
 		return false, nil
 	}
-	if f.retained[pfx] {
+	if f.retained[key] {
 		return false, nil
 	}
-	if _, pending := f.pending[pfx]; pending {
+	if _, pending := f.pending[key]; pending {
 		return false, nil
 	}
-	if len(f.supersededTables[pfx]) > 0 {
+	if f.supersededRoutes[key] > 0 {
 		return false, nil
 	}
-	previous, known := f.forwarding[pfx]
+	previous, known := f.forwarding[key]
 	if !known {
 		return false, nil
 	}

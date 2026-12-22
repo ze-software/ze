@@ -118,7 +118,7 @@ func TestFIBIPRouteOwnership(t *testing.T) {
 					}
 					_, cidr, err := net.ParseCIDR(prefix)
 					require.NoError(t, err)
-					entry := incomingChange{Action: routeaction.Add, Prefix: netip.MustParsePrefix(prefix), NextHop: netip.MustParseAddr(nextHop)}
+					entry := incomingChange{Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix(prefix), NextHop: netip.MustParseAddr(nextHop)}
 					foreign := &netlink.Route{Dst: cidr, Gw: net.ParseIP(nextHop), LinkIndex: link.Attrs().Index, Protocol: 100, Table: unix.RT_TABLE_MAIN}
 					if mode == "rich" {
 						entry.Interface, entry.TableID, entry.Metric = link.Attrs().Name, 100, 25
@@ -224,7 +224,7 @@ func TestFIBRestartReplayRetainsOwnedRoute(t *testing.T) {
 		link, err := h.LinkByName("ze-mpls0")
 		require.NoError(t, err)
 		entry := incomingChange{
-			Action: routeaction.Add, Prefix: netip.MustParsePrefix("198.51.100.0/24"),
+			Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("198.51.100.0/24"),
 			NextHop: netip.MustParseAddr("10.0.0.2"), Interface: "ze-mpls0", OnLink: true,
 			Weight: 2, Metric: 25,
 			ECMPPaths: []sysribevents.ECMPPath{{NextHop: netip.MustParseAddr("10.0.0.3"), Interface: "ze-mpls0", OnLink: true, Weight: 2}},
@@ -319,7 +319,7 @@ func TestFIBDefaultRouteRecovery(t *testing.T) {
 
 		for _, prefix := range []string{"0.0.0.0/0", "::/0"} {
 			entry := incomingChange{
-				Action: routeaction.Add, Prefix: netip.MustParsePrefix(prefix),
+				Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix(prefix),
 				Interface: "ze-mpls0",
 			}
 			writer.processEvent(makeSysribPayload([]incomingChange{entry}))

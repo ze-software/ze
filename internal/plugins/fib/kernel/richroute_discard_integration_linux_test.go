@@ -47,6 +47,7 @@ func TestNetlinkIntegration_BlackholeRouteWithNextHop(t *testing.T) {
 		// the resolved BGP next-hop is present, and RouteType says discard.
 		f.processEvent(makeSysribPayload([]incomingChange{{
 			Action:    routeaction.Add,
+			TableID:   mainTableID,
 			Prefix:    netip.MustParsePrefix(prefix),
 			NextHop:   netip.MustParseAddr("127.0.0.1"),
 			Protocol:  "bgp",

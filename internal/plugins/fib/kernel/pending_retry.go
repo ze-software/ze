@@ -18,7 +18,7 @@ const (
 	defaultRetryMaxAttempts = 10
 )
 
-// pendingRetry holds the latest failed install or replace change for a prefix
+// pendingRetry holds the latest failed install or replace change for a route
 // together with its bounded retry schedule.
 type pendingRetry struct {
 	change    incomingChange
@@ -29,14 +29,14 @@ type pendingRetry struct {
 // trackPendingChangeLocked records a failed install or replace for retry and
 // wakes runRetryLoop so it arms its timer to the earliest deadline. Caller MUST
 // hold f.mu.
-func (f *fibKernel) trackPendingChangeLocked(pfx string, c *incomingChange, now time.Time) {
-	f.trackPendingLocked(pfx, now)
-	if _, exists := f.pendingChanges[pfx]; !exists {
+func (f *fibKernel) trackPendingChangeLocked(key routeKey, c *incomingChange, now time.Time) {
+	f.trackPendingLocked(key, now)
+	if _, exists := f.pendingChanges[key]; !exists {
 		if len(f.pendingChanges) >= maxPendingEntries {
 			return
 		}
 	}
-	f.pendingChanges[pfx] = &pendingRetry{
+	f.pendingChanges[key] = &pendingRetry{
 		change:    cloneForwardingChange(c),
 		attempts:  0,
 		nextRetry: now.Add(f.retryBackoff(0)),
@@ -188,8 +188,8 @@ func (f *fibKernel) retryDuePending(now time.Time) {
 	if f.stopped.Load() {
 		return
 	}
-	due := make([]string, 0, len(f.pendingChanges))
-	for pfx, entry := range f.pendingChanges {
+	due := make([]routeKey, 0, len(f.pendingChanges))
+	for key, entry := range f.pendingChanges {
 		if entry.attempts >= f.retryMaxAttempts {
 			continue
 		}
@@ -199,18 +199,18 @@ func (f *fibKernel) retryDuePending(now time.Time) {
 		if entry.nextRetry.After(now) {
 			continue
 		}
-		due = append(due, pfx)
+		due = append(due, key)
 	}
 	if len(due) == 0 {
 		return
 	}
-	slices.Sort(due)
+	slices.SortFunc(due, compareRouteKeys)
 	rb := f.asRichBackend()
-	for _, pfx := range due {
+	for _, key := range due {
 		if f.stopped.Load() {
 			return
 		}
-		f.retryOnePendingLocked(pfx, now, rb)
+		f.retryOnePendingLocked(key, now, rb)
 	}
 	f.checkPendingLagLocked(now)
 	f.reportBackupsLocked()
@@ -220,26 +220,26 @@ func (f *fibKernel) retryDuePending(now time.Time) {
 // that did not fail in the current batch after another route installed cleanly
 // (for example, a covering gateway route arriving in a later batch). Caller
 // MUST hold f.mu.
-func (f *fibKernel) retryPendingAfterProgressLocked(now time.Time, rb richRouteBackend, failedInBatch map[string]bool) {
-	candidates := make([]string, 0, len(f.pendingChanges))
-	for pfx, entry := range f.pendingChanges {
-		if failedInBatch[pfx] {
+func (f *fibKernel) retryPendingAfterProgressLocked(now time.Time, rb richRouteBackend, failedInBatch map[routeKey]bool) {
+	candidates := make([]routeKey, 0, len(f.pendingChanges))
+	for key, entry := range f.pendingChanges {
+		if failedInBatch[key] {
 			continue
 		}
 		if entry.attempts >= f.retryMaxAttempts {
 			continue
 		}
-		candidates = append(candidates, pfx)
+		candidates = append(candidates, key)
 	}
 	if len(candidates) == 0 {
 		return
 	}
-	slices.Sort(candidates)
-	for _, pfx := range candidates {
+	slices.SortFunc(candidates, compareRouteKeys)
+	for _, key := range candidates {
 		if f.stopped.Load() {
 			return
 		}
-		f.retryOnePendingLocked(pfx, now, rb)
+		f.retryOnePendingLocked(key, now, rb)
 	}
 }
 
@@ -248,17 +248,17 @@ func (f *fibKernel) retryPendingAfterProgressLocked(now time.Time, rb richRouteB
 // refreshes only the warning (not the error ring), increments attempts, and
 // doubles backoff up to retryMaxDelay until retryMaxAttempts is reached.
 // Caller MUST hold f.mu.
-func (f *fibKernel) retryOnePendingLocked(pfx string, now time.Time, rb richRouteBackend) {
-	entry, exists := f.pendingChanges[pfx]
+func (f *fibKernel) retryOnePendingLocked(key routeKey, now time.Time, rb richRouteBackend) {
+	entry, exists := f.pendingChanges[key]
 	if !exists {
 		return
 	}
 	isReplace := entry.change.Action.Verb() == routeaction.VerbReplace
-	op, err := f.programRouteLocked(&entry.change, pfx, 0, isReplace, rb)
+	op, err := f.programRouteLocked(&entry.change, key, 0, isReplace, rb)
 	if err == nil {
-		delete(f.pending, pfx)
-		delete(f.pendingChanges, pfx)
-		report.ClearWarning(reportSourceFIB, reportCodeFIBSyncFailure, pfx)
+		delete(f.pending, key)
+		delete(f.pendingChanges, key)
+		report.ClearWarning(reportSourceFIB, reportCodeFIBSyncFailure, key.String())
 		return
 	}
 	entry.attempts++
@@ -267,7 +267,6 @@ func (f *fibKernel) retryOnePendingLocked(pfx string, now time.Time, rb richRout
 	} else {
 		entry.nextRetry = time.Time{}
 	}
-	report.RaiseWarning(reportSourceFIB, reportCodeFIBSyncFailure, pfx,
-		"FIB "+op+" retry failed: "+err.Error(),
-		map[string]any{keyOperation: op, keyPrefix: pfx})
+	report.RaiseWarning(reportSourceFIB, reportCodeFIBSyncFailure, key.String(),
+		"FIB "+op+" retry failed: "+err.Error(), syncFailureDetail(op, key))
 }

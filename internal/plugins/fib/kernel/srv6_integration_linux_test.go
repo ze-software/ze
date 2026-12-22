@@ -159,6 +159,7 @@ func TestFIBServiceSIDEncapsulationOnWire(t *testing.T) {
 		sidBytes := sid.As16()
 		entry := incomingChange{
 			Action:  routeaction.Add,
+			TableID: mainTableID,
 			Prefix:  netip.MustParsePrefix(srv6TestIPv4Prefix),
 			NextHop: mplsNextHop,
 			SRv6SID: sid,
@@ -212,6 +213,7 @@ func TestFIBServiceSIDEncapsulationIPv6InnerOnWire(t *testing.T) {
 		sidBytes := sid.As16()
 		entry := incomingChange{
 			Action:  routeaction.Add,
+			TableID: mainTableID,
 			Prefix:  netip.MustParsePrefix(srv6TestIPv6Prefix),
 			NextHop: sid,
 			SRv6SID: sid,
@@ -267,6 +269,7 @@ func TestFIBServiceSIDExpiringTTLAnswersTimeExceeded(t *testing.T) {
 		sidBytes := sid.As16()
 		entry := incomingChange{
 			Action:  routeaction.Add,
+			TableID: mainTableID,
 			Prefix:  netip.MustParsePrefix(srv6TestIPv4Prefix),
 			NextHop: mplsNextHop,
 			SRv6SID: sid,
@@ -353,6 +356,7 @@ func TestFIBServiceSIDExpiringHopLimitAnswersTimeExceeded(t *testing.T) {
 		sidBytes := sid.As16()
 		entry := incomingChange{
 			Action:  routeaction.Add,
+			TableID: mainTableID,
 			Prefix:  netip.MustParsePrefix(srv6TestIPv6Prefix),
 			NextHop: sid,
 			SRv6SID: sid,
@@ -464,6 +468,7 @@ func TestFIBServiceSIDOversizedDFAnswersFragmentationNeeded(t *testing.T) {
 		sidBytes := sid.As16()
 		entry := incomingChange{
 			Action:  routeaction.Add,
+			TableID: mainTableID,
 			Prefix:  netip.MustParsePrefix(srv6TestIPv4Prefix),
 			NextHop: mplsNextHop,
 			SRv6SID: sid,
@@ -561,6 +566,7 @@ func TestFIBServiceSIDOversizedDFClearFragmentsInnerIPv4(t *testing.T) {
 		sidBytes := sid.As16()
 		entry := incomingChange{
 			Action:  routeaction.Add,
+			TableID: mainTableID,
 			Prefix:  netip.MustParsePrefix(srv6TestIPv4Prefix),
 			NextHop: mplsNextHop,
 			SRv6SID: sid,
@@ -646,6 +652,7 @@ func TestFIBServiceSIDOversizedDFClearPreservesIPv4Options(t *testing.T) {
 		sidBytes := sid.As16()
 		entry := incomingChange{
 			Action:  routeaction.Add,
+			TableID: mainTableID,
 			Prefix:  netip.MustParsePrefix(srv6TestIPv4Prefix),
 			NextHop: mplsNextHop,
 			SRv6SID: sid,

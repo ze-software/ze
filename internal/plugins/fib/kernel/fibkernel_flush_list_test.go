@@ -154,8 +154,8 @@ func TestFIBKernelSweepDeletesInTheListedTable(t *testing.T) {
 	if table != 100 {
 		t.Errorf("the sweep removed 198.18.103.0/24 from table %d, want the listed table 100", table)
 	}
-	if len(fib.staleTables) != 0 {
-		t.Errorf("the sweep kept %d stale table records", len(fib.staleTables))
+	if len(fib.staleRoutes) != 0 {
+		t.Errorf("the sweep kept %d stale route records", len(fib.staleRoutes))
 	}
 }
 
@@ -171,7 +171,7 @@ func TestFIBKernelSweepReportsRefusedDelete(t *testing.T) {
 	backend := &failingDeleteBackend{mockBackend: newMockBackend()}
 	fib := newFIBKernel(backend)
 
-	backend.zeRoutes = []installedRoute{{prefix: "198.18.104.0/24", table: 0}}
+	backend.zeRoutes = []installedRoute{{prefix: "198.18.104.0/24", table: mainTableID}}
 	fib.sweepStale(fib.startupSweep())
 
 	if backend.attempts != 1 {
@@ -188,7 +188,7 @@ func TestFIBKernelSweepReportsRefusedDelete(t *testing.T) {
 	}
 	issue := issues[0]
 	want := "FIB startup sweep left stale Ze routes in the kernel, which keep forwarding with no route behind them: " +
-		"1 of 1 stale prefixes could not be deleted, first 198.18.104.0/24: operation not permitted"
+		"1 of 1 stale routes could not be deleted, first 198.18.104.0/24: operation not permitted"
 	if issue.Message != want {
 		t.Errorf("message = %q, want %q", issue.Message, want)
 	}

@@ -985,11 +985,11 @@ route cleanup. Ordinary repair replays still reassert installed routes.
 The cleanup removes every route the writer installed, from the table it was
 installed in, every route a previous run left that startup retained and
 the sweep has not yet removed, from each table startup listed it in, and any
-superseded Ze route whose delete failed during a metric change or table move. It then
+superseded Ze route whose delete failed during a metric change. It then
 lists the kernel's Ze routes in every table. A delete the kernel refused, or a
-flushed prefix the kernel still lists in any table, raises one
+flushed route the kernel still lists in its table, raises one
 `doctor-fib-flush-incomplete` error (subject `flush`) and one WARN log line under the same code,
-both carrying the counts, the first prefix and its table, and the command that removes what
+both carrying the counts, the first route and its table, and the command that removes what
 is left: `ip route flush proto 250 table all; ip -6 route flush proto 250 table all`.
 When the listing itself fails, the error says the kernel could not be read and
 carries the listing's error. It reports no count of routes left, because none

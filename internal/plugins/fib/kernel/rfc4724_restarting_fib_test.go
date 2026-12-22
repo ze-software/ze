@@ -71,7 +71,7 @@ func (b *rfc4724FIBTestBus) Subscribe(namespace, eventType string, handler func(
 //     (zero backend deletes on ctx cancel), and startupSweep retains surviving
 //     routes. Explicit flush-on-stop=true flushes installed routes on shutdown.
 //   - RFC4724-4.1-2: startupSweep marks every surviving Ze route stale in
-//     staleTables and retained, while newly installed post-restart routes are
+//     staleRoutes and retained, while newly installed post-restart routes are
 //     not marked stale and refreshing a retained route clears its stale mark.
 //   - RFC4724-4.1-3: startupSweep issues zero backend modifications/deletes,
 //     leaving stale routes indistinguishable from fresh routes during forwarding.
@@ -86,8 +86,8 @@ func (b *rfc4724FIBTestBus) Subscribe(namespace, eventType string, handler func(
 //
 // RFC requirement: RFC4724-4.1-1 positive -- default FlushOnStop is false, fib.run(flushOnStop=false) preserves installed routes across shutdown with zero backend deletes, and startupSweep retains surviving routes without deleting them.
 // RFC requirement: RFC4724-4.1-1 negative -- explicit flush-on-stop true causes fib.run(flushOnStop=true) to flush installed routes on shutdown.
-// RFC requirement: RFC4724-4.1-2 positive -- startupSweep marks all retained routes from the previous run as stale in staleTables and retained.
-// RFC requirement: RFC4724-4.1-2 negative -- newly installed post-restart routes are not marked stale in staleTables, and refreshing a retained prefix clears its stale mark.
+// RFC requirement: RFC4724-4.1-2 positive -- startupSweep marks all retained routes from the previous run as stale in staleRoutes and retained.
+// RFC requirement: RFC4724-4.1-2 negative -- newly installed post-restart routes are not marked stale in staleRoutes, and refreshing a retained prefix clears its stale mark.
 // RFC requirement: RFC4724-4.1-3 positive -- startupSweep performs zero backend deletes, replacements, or additions, so retained stale routes remain intact and indistinguishable from fresh routes during forwarding.
 // RFC requirement: RFC4724-4.1-6 positive -- waitAndSweepStale extends past SweepDelay while BGP SelectionDeferred is active, updates forwarding state via processEvent, and deletes unrefreshed stale routes immediately upon BGP SelectionComplete.
 // RFC requirement: RFC4724-4.1-6 negative -- routes refreshed by route selection before SelectionComplete are not deleted when waitAndSweepStale sweeps stale entries.
@@ -135,6 +135,7 @@ func TestRFC4724RestartingSpeakerForwardingState(t *testing.T) {
 	keepFIB.processEvent(makeSysribPayload([]incomingChange{
 		{
 			Action:   routeaction.Add,
+			TableID:  mainTableID,
 			Prefix:   netip.MustParsePrefix("198.51.100.0/24"),
 			NextHop:  netip.MustParseAddr("192.0.2.1"),
 			Protocol: "bgp",
@@ -162,6 +163,7 @@ func TestRFC4724RestartingSpeakerForwardingState(t *testing.T) {
 	flushFIB.processEvent(makeSysribPayload([]incomingChange{
 		{
 			Action:   routeaction.Add,
+			TableID:  mainTableID,
 			Prefix:   netip.MustParsePrefix("198.51.100.0/24"),
 			NextHop:  netip.MustParseAddr("192.0.2.1"),
 			Protocol: "bgp",
@@ -186,8 +188,8 @@ func TestRFC4724RestartingSpeakerForwardingState(t *testing.T) {
 	// Simulate surviving kernel routes from before restart.
 	backend := newMockBackend()
 	backend.zeRoutes = []installedRoute{
-		{prefix: "198.51.100.0/24", nextHop: "192.0.2.1", table: 0},
-		{prefix: "203.0.113.0/24", nextHop: "192.0.2.2", table: 0},
+		{prefix: "198.51.100.0/24", nextHop: "192.0.2.1", table: mainTableID},
+		{prefix: "203.0.113.0/24", nextHop: "192.0.2.2", table: mainTableID},
 	}
 	fib := newFIBKernel(backend)
 
@@ -207,11 +209,11 @@ func TestRFC4724RestartingSpeakerForwardingState(t *testing.T) {
 	}
 	fib.mu.RLock()
 	for _, pfx := range []string{"198.51.100.0/24", "203.0.113.0/24"} {
-		if !fib.retained[pfx] {
+		if !fib.retained[mainRoute(pfx)] {
 			t.Errorf("prefix %s not marked retained after startupSweep", pfx)
 		}
-		if len(fib.staleTables[pfx]) == 0 {
-			t.Errorf("prefix %s not marked stale in staleTables after startupSweep", pfx)
+		if fib.staleRoutes[mainRoute(pfx)] == 0 {
+			t.Errorf("prefix %s not marked stale in staleRoutes after startupSweep", pfx)
 		}
 	}
 	fib.mu.RUnlock()
@@ -250,12 +252,14 @@ func TestRFC4724RestartingSpeakerForwardingState(t *testing.T) {
 	fib.processEvent(makeSysribPayload([]incomingChange{
 		{
 			Action:   routeaction.Add,
+			TableID:  mainTableID,
 			Prefix:   netip.MustParsePrefix("198.51.100.0/24"),
 			NextHop:  netip.MustParseAddr("192.0.2.10"),
 			Protocol: "bgp",
 		},
 		{
 			Action:   routeaction.Add,
+			TableID:  mainTableID,
 			Prefix:   netip.MustParsePrefix("198.18.0.0/24"),
 			NextHop:  netip.MustParseAddr("192.0.2.11"),
 			Protocol: "bgp",
@@ -267,11 +271,11 @@ func TestRFC4724RestartingSpeakerForwardingState(t *testing.T) {
 		}
 	}
 	fib.mu.RLock()
-	if len(fib.staleTables["198.51.100.0/24"]) != 0 {
-		t.Errorf("refreshed prefix 198.51.100.0/24 still marked stale: %v", fib.staleTables["198.51.100.0/24"])
+	if fib.staleRoutes[mainRoute("198.51.100.0/24")] != 0 {
+		t.Errorf("refreshed prefix 198.51.100.0/24 still marked stale: %v", fib.staleRoutes[mainRoute("198.51.100.0/24")])
 	}
-	if len(fib.staleTables["198.18.0.0/24"]) != 0 {
-		t.Errorf("newly installed prefix 198.18.0.0/24 unexpectedly marked stale: %v", fib.staleTables["198.18.0.0/24"])
+	if fib.staleRoutes[mainRoute("198.18.0.0/24")] != 0 {
+		t.Errorf("newly installed prefix 198.18.0.0/24 unexpectedly marked stale: %v", fib.staleRoutes[mainRoute("198.18.0.0/24")])
 	}
 	fib.mu.RUnlock()
 
@@ -297,8 +301,8 @@ func TestRFC4724RestartingSpeakerForwardingState(t *testing.T) {
 		t.Fatalf("fresh post-restart route 198.18.0.0/24 was erroneously deleted by sweepStale; deleted=%v", backend.deleted)
 	}
 	fib.mu.RLock()
-	if len(fib.staleTables) != 0 {
-		t.Errorf("staleTables not cleared after sweepStale: %v", fib.staleTables)
+	if len(fib.staleRoutes) != 0 {
+		t.Errorf("staleRoutes not cleared after sweepStale: %v", fib.staleRoutes)
 	}
 	fib.mu.RUnlock()
 }

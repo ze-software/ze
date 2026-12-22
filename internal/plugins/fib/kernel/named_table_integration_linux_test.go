@@ -173,11 +173,11 @@ func addLeftoverZeRoute(t *testing.T, h *netlink.Handle, prefix string, index, t
 
 // Goal: the flush's residue check sees a Ze route the flush did not remove
 // when it sits in a table other than main. Method: install a route through
-// processEvent in the main table, and leave a Ze route for the same prefix in
-// namedTableID that this writer does not track (no startup sweep ran), so the
-// flush removes the main one and misses the other. The flush MUST report one
-// residue naming that table. A listing of the main table alone counts zero
-// and reports a clean flush over a route that still forwards.
+// processEvent in namedTableID, beside a Ze route for the same prefix and table
+// at priority 500 that this writer does not track (no startup sweep ran), so the
+// flush's one delete removes one of the two and leaves the other. The flush MUST
+// report one residue naming that table. A listing of the main table alone counts
+// zero and reports a clean flush over a route that still forwards.
 func TestKernelFlushReportsNamedTableResidue(t *testing.T) {
 	if !userns.Enter(t) {
 		return
@@ -187,20 +187,26 @@ func TestKernelFlushReportsNamedTableResidue(t *testing.T) {
 		defer report.ResetForTest()
 		fib := newFIBKernel(backend)
 		prefix := "198.18.121.0/24"
-		addLeftoverZeRoute(t, h, prefix, indices[0], namedTableID)
+		_, cidr, err := net.ParseCIDR(prefix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.RouteAdd(&netlink.Route{
+			Dst: cidr, LinkIndex: indices[0], Scope: netlink.SCOPE_LINK,
+			Protocol: rtprotZE, Priority: 500, Table: namedTableID,
+		}); err != nil {
+			t.Fatalf("install the untracked Ze route in table %d: %v", namedTableID, err)
+		}
 		fib.processEvent(makeSysribPayload([]incomingChange{{
-			Action: routeaction.Add, Prefix: netip.MustParsePrefix(prefix),
+			Action: routeaction.Add, TableID: namedTableID, Prefix: netip.MustParsePrefix(prefix),
 			Interface: "ze-scope0", RouteType: events.RouteTypeUnicast, Protocol: "static",
 		}}))
-		if main := zeRoutes(t, h); len(main) != 1 {
-			t.Fatalf("the main table holds %d Ze routes after installation, want 1: %+v", len(main), main)
+		if both := namedTableRoutes(t, h, rtprotZE); len(both) != 2 {
+			t.Fatalf("table %d holds %d Ze routes after installation, want the writer's and the untracked one: %+v", namedTableID, len(both), both)
 		}
 
 		fib.flushRoutes()
 
-		if main := zeRoutes(t, h); len(main) != 0 {
-			t.Fatalf("the flush left %d Ze routes in the main table: %+v", len(main), main)
-		}
 		if left := namedTableRoutes(t, h, rtprotZE); len(left) != 1 {
 			t.Fatalf("table %d holds %d Ze routes, want the one leftover the flush did not know: %+v", namedTableID, len(left), left)
 		}
@@ -249,11 +255,11 @@ func TestKernelStartupSweepRemovesNamedTableRoute(t *testing.T) {
 
 		fib := newFIBKernel(backend)
 		stale := fib.startupSweep()
-		if len(stale) != 2 {
-			t.Fatalf("startup listed %d stale prefixes, want both leftover prefixes: %v", len(stale), stale)
+		if len(stale) != 3 {
+			t.Fatalf("startup listed %d stale routes, want one in main and two in table %d: %v", len(stale), namedTableID, stale)
 		}
 		fib.processEvent(makeSysribPayload([]incomingChange{{
-			Action: routeaction.Add, Prefix: netip.MustParsePrefix("198.18.123.0/24"),
+			Action: routeaction.Add, TableID: mainTableID, Prefix: netip.MustParsePrefix("198.18.123.0/24"),
 			Interface: "ze-scope0", RouteType: events.RouteTypeUnicast, Protocol: "static",
 		}}))
 		if failures := report.Errors(0); len(failures) != 0 {
@@ -272,7 +278,7 @@ func TestKernelStartupSweepRemovesNamedTableRoute(t *testing.T) {
 		if main[0].Dst.String() != "198.18.123.0/24" {
 			t.Errorf("the main table kept %s, want the refreshed 198.18.123.0/24", main[0].Dst)
 		}
-		if _, tracked := fib.installed["198.18.123.0/24"]; !tracked {
+		if _, tracked := fib.installed[mainRoute("198.18.123.0/24")]; !tracked {
 			t.Error("the sweep dropped the refreshed route from the writer's state")
 		}
 		if named := namedTableRoutes(t, h, foreignProtocol); len(named) != 1 {

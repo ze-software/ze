@@ -69,6 +69,7 @@ func TestHandleMPLSEntryPush(t *testing.T) {
 
 	f.processEvent(makeSysribPayload([]incomingChange{{
 		Action:  routeaction.Add,
+		TableID: mainTableID,
 		Prefix:  netip.MustParsePrefix("10.0.0.9/32"),
 		Labels:  []uint32{16000},
 		NextHop: netip.MustParseAddr("10.0.0.5"),
@@ -80,13 +81,13 @@ func TestHandleMPLSEntryPush(t *testing.T) {
 	assert.Empty(t, mb.richReplaced, "first install must not Replace (would clobber a foreign route)")
 	assert.Equal(t, netip.MustParsePrefix("10.0.0.9/32"), mb.richAdded[0].Prefix)
 	assert.Equal(t, []uint32{16000}, mb.richAdded[0].Labels)
-	assert.True(t, f.mplsInstalled["10.0.0.9/32"])
+	assert.True(t, f.mplsInstalled[mainRoute("10.0.0.9/32")])
 	assert.Equal(t, 1, f.mplsCountLocked())
 }
 
 // TestHandleMPLSEntryPushImplicitNull: a push whose stack is empty, because the
 // producer's downstream label was Implicit NULL, installs the FEC as a plain
-// IP route via the next hop instead of being refused — both on table 0 via
+// IP route via the next hop instead of being refused — both in the main table via
 // sysrib and on a private push context via (mpls-fib, entry).
 //
 // RFC requirement: RFC3032-2.1-1 positive -- a push entry whose label stack is empty (the Implicit NULL label was dropped) installs the FEC as a route via the next hop with no label: 3 never appears in the encapsulation.
@@ -101,13 +102,14 @@ func TestHandleMPLSEntryPushImplicitNull(t *testing.T) {
 
 	f.processEvent(makeSysribPayload([]incomingChange{{
 		Action:  routeaction.Add,
+		TableID: mainTableID,
 		Prefix:  fec,
 		NextHop: nh,
 	}}))
 
 	assert.Equal(t, nh.String(), mb.added[fec.String()], "table-0 Implicit NULL route is installed via the next hop")
 	assert.Empty(t, mb.richAdded, "no MPLS encap or label 3 is imposed on table-0 Implicit NULL route")
-	assert.Equal(t, nh.String(), f.installed[fec.String()], "tracked so the withdraw removes it")
+	assert.Equal(t, nh.String(), f.installed[mainRoute(fec.String())], "tracked so the withdraw removes it")
 	assert.Empty(t, f.mplsInstalled, "unlabeled Implicit NULL route carries no MPLS encap")
 
 	// (b) Private-table OpPush with empty OutLabels via (mpls-fib, entry)
@@ -144,12 +146,14 @@ func TestHandleMPLSEntryPushRelabel(t *testing.T) {
 
 	f.processEvent(makeSysribPayload([]incomingChange{{
 		Action:  routeaction.Add,
+		TableID: mainTableID,
 		Prefix:  fec,
 		Labels:  []uint32{16000},
 		NextHop: nh,
 	}}))
 	f.processEvent(makeSysribPayload([]incomingChange{{
 		Action:  routeaction.Update,
+		TableID: mainTableID,
 		Prefix:  fec,
 		Labels:  []uint32{17000},
 		NextHop: nh,
