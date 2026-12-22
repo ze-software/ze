@@ -192,7 +192,9 @@ benchmarks and perf/alloc figures.
   behaviour the kernel produces or performs on Ze's behalf, because upstream
   may change that behaviour as a bug fix and only a test notices it for Ze.
 - Third-party software in the interop and integration labs runs its latest
-  stable upstream release; BIRD runs the BIRD 3 line. Software with no stable
+  stable upstream release. BIRD runs the latest release of the BIRD 3 line,
+  its stable main version, and a comparison of Ze with BIRD is checked against
+  that same release and names it. Software with no stable
   release (tac_plus-ng, freeRtr) is built from source, first updated to
   upstream's latest when the source in use is more than a month old.
 
