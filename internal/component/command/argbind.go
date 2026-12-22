@@ -815,7 +815,9 @@ func keyedWith(keyed map[string]string, leaf, value string) map[string]string {
 // it is the first word of rest. A word naming a leaf already filled is
 // therefore a word of the text, which is the point: `notify 6 2 code red`
 // sends the text "code red". A token no open mandatory leaf accepts is left
-// for the phases, which refuse it. The loop is bounded by len(args).
+// for the phases, which refuse it. A rest that is keyword-only too
+// (ze:keyword-only) starts at its keyword alone: a word no keyword introduced
+// is never its value. The loop is bounded by len(args).
 func restStart(args []string, defs []ArgDef, defByName map[string]*ArgDef, matched map[string]bool, rest *ArgDef) (start, from int) {
 	filled := maps.Clone(matched)
 	if filled == nil {
@@ -834,6 +836,9 @@ func restStart(args []string, defs []ArgDef, defByName map[string]*ArgDef, match
 			continue
 		}
 		if !mandatoryOpen(defs, filled) {
+			if rest.keywordOnly {
+				continue
+			}
 			return i, i
 		}
 		def = positionalDef(args[i], defs, filled)

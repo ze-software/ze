@@ -1147,7 +1147,7 @@ func operationTypedAt(set pipeFilterSet, args []string, at int) bool {
 // leftoverWords splits tail into the words the command's grammar takes (kept,
 // in the order typed) and the words left over: the words no keyword claimed,
 // after each open positional leaf took one. A rest-of-line leaf takes every
-// word, so nothing is left over. A leaf is open only when ValidateArgs would
+// word, so nothing is left over, unless it is keyword-only too. A leaf is open only when ValidateArgs would
 // offer it a spare word (awaitsPositional): a flag never takes one, and a
 // keyword-only leaf (ze:keyword-only) takes its value after its keyword alone,
 // so a bare word is never its value (`show l2tp session 7` leaves `7` to the
@@ -1158,7 +1158,9 @@ func operationTypedAt(set pipeFilterSet, args []string, at int) bool {
 func leftoverWords(tail []string, defs []ArgDef, claimed []bool, typed map[string]bool, bound []string) (kept, leftover []string, leftoverAt []int) {
 	open := 0
 	for i := range defs {
-		if defs[i].rest {
+		// A rest-of-line leaf that is keyword-only takes no bare word, so a
+		// word left over beside it is judged as on any other command.
+		if defs[i].rest && !defs[i].keywordOnly {
 			return tail, nil, nil
 		}
 		if openToBareWord(&defs[i], typed, bound) {

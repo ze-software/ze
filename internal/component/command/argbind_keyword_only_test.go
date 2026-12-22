@@ -154,3 +154,36 @@ func TestCompleterOffersKeywordOfKeywordOnlyEnum(t *testing.T) {
 	assert.False(t, texts["blocked"], "a bare value is offered")
 	assert.False(t, texts["full"], "a bare value is offered")
 }
+
+// TestKeywordOnlyRestLeafStartsAtItsKeyword proves a free-text leaf that is
+// keyword-only too takes no word before its keyword.
+//
+// GOAL: `show held` beside an optional text leaves held to the handler, a word
+// too many is still judged as left over, and `text a b` binds the text whole.
+// METHOD: bind both lines over a mandatory action and a rest-of-line,
+// keyword-only text, and judge the leftover words of the first.
+// VALIDATES: restStart and leftoverWords honoring ze:keyword-only.
+// PREVENTS: the name of `request commit show <name>` being read as update text.
+func TestKeywordOnlyRestLeafStartsAtItsKeyword(t *testing.T) {
+	defs := []ArgDef{
+		mustArgDef(NewEnumArg("action", []string{"announce", "show"}, ArgOptions{Mandatory: true})),
+		mustArgDef(NewStringArg("text", nil, nil, ArgOptions{KeywordOnly: true, Rest: true})),
+	}
+
+	bare := []string{"show", "held"}
+	validated, err := ValidateArgs(bare, defs, nil)
+	require.NoError(t, err)
+	_, typed := validated.Keyed("text")
+	assert.False(t, typed, "a bare word was bound to the keyword-only text")
+	assert.Equal(t, bare, validated.PositionalTokens())
+
+	_, leftover, _ := leftoverWords(bare, defs, make([]bool, len(bare)), nil, nil)
+	assert.Equal(t, []string{"held"}, leftover)
+
+	validated, err = ValidateArgs([]string{"announce", "text", "action", "b"}, defs, nil)
+	require.NoError(t, err)
+	text, typed := validated.Keyed("text")
+	assert.True(t, typed)
+	assert.Equal(t, "action b", text)
+	assert.Equal(t, []string{"announce"}, validated.PositionalTokens())
+}
