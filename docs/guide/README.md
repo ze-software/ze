@@ -25,7 +25,7 @@ Parent: [Ze Documentation](../README.md)
 | Run Ze in Docker | [Docker](docker.md) |
 | Run OCI containers inside Ze | [Containers](containers.md) |
 | Build a lab topology with netlab | [netlab](netlab.md) |
-| Build a VM appliance for an N100 PC | [VM Appliance](appliance.md) |
+| Build an appliance image for an Intel-based mini PC or a VM | [VM Appliance](appliance.md) |
 | Debug a peer that will not come up | [Operations](operations.md#troubleshooting) |
 
 ## Getting Started
@@ -123,7 +123,7 @@ Parent: [Ze Documentation](../README.md)
 | [Containers](containers.md) | Run OCI containers inside Ze under the `container` configuration root |
 | [Container Shell Sessions](container-shell.md) | Open interactive shells, piped commands, and bounded one-shot runs in running containers |
 | [netlab](netlab.md) | Run Ze as a netlab daemon device under containerlab |
-| [VM Appliance](appliance.md) | Bootable x86_64 image for N100 PCs using gokrazy |
+| [VM Appliance](appliance.md) | Bootable x86_64 image for Intel-based hardware, such as a mini PC, using gokrazy |
 | [MCP Remote Access](mcp/remote-access.md) | SSH tunnels and WireGuard for remote MCP access |
 | [Logging](logging.md) | Log levels, backends, per-subsystem tuning, runtime changes |
 | [Operational Reports](operational-reports.md) | Warnings, errors, and the report bus |
@@ -134,7 +134,7 @@ Parent: [Ze Documentation](../README.md)
 | [Chaos Testing](chaos-testing.md) | Fault injection, deterministic replay, property validation |
 | [Fleet Configuration](fleet-config.md) | Centralized config management for multi-node deployments |
 | [TACACS+ AAA](tacacs.md) | RFC 8907 SSH authentication and command accounting |
-| [RADIUS admin AAA](radius.md) | RFC 2865 operator login (SSH, web, MCP) with Filter-Id profile mapping |
+| [RADIUS admin AAA](radius.md) | RFC 2865 operator login (SSH, web, gNMI, looking glass) with Filter-Id profile mapping |
 | [Documentation Review Log](REVIEW-LOG.md) | Discrepancies found when cross-referencing guides against schemas and code |
 
 ## Reference

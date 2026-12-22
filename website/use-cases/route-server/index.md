@@ -40,27 +40,6 @@ validation, retained inbound routes, route-server forwarding, BGP Role, and a
 Looking Glass that accepts unauthenticated queries on loopback only.
 
 ```ze
-bus {
-    endpoint rib {
-        internal bgp-rib;
-    }
-    endpoint rs {
-        internal bgp-rs;
-    }
-    endpoint adj-rib-in {
-        internal bgp-adj-rib-in;
-    }
-    endpoint rpki {
-        internal bgp-rpki;
-    }
-    endpoint role {
-        internal bgp-role;
-    }
-    endpoint transit-filter {
-        internal bgp-filter-path-asn;
-    }
-}
-
 environment {
     looking-glass {
         enabled true;

@@ -20,10 +20,6 @@ sender configuration as `flowspec-sender.conf`; configure the remote router as
 AS 64501 at `192.0.2.20`.
 
 ```ze
-bus {
-    endpoint rib { internal bgp-rib; }
-}
-
 bgp {
     router-id 192.0.2.10;
     session { asn { local 64500; } }

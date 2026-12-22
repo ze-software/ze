@@ -12,15 +12,6 @@ Use this for a customer or peer that should only announce prefixes registered to
 This example accepts registered routes from customer AS 65001. Replace the addresses, ASN, and `AS-CUSTOMER` with values for your network.
 
 ```ze
-bus {
-    endpoint bgp-adj-rib-in {
-        internal bgp-adj-rib-in
-    }
-    endpoint bgp-filter-irr {
-        internal bgp-filter-irr
-    }
-}
-
 system {
     irr {
         server whois.radb.net

@@ -2528,10 +2528,6 @@ external bgpq4 workflow. The `irr` plugin queries the whois server for each
 AS-SET's prefixes and stores them; the filter enforces what it stored.
 
 ```ze
-bus {
-    endpoint bgp-filter-irr { internal bgp-filter-irr; }
-}
-
 system {
     irr {
         server whois.radb.net    # IRR whois server (default)
@@ -6323,8 +6319,11 @@ whose image is not in the store yet waits for it and starts when the fetch ends.
 A container keeps the digest of its first start: fetching the same tag again
 does not change what it runs until `ze update container image name <name>`
 runs. Declared `volume` entries are created under
-`volumes/<instance>/<volume>/` (mode `0700`) and mounted uncapped; Phase 6
-capped storage (`projquota`, `instance storage`) is deferred post-release. The
+`volumes/<instance>/<volume>/` (mode `0700`). Ze caps each volume at its `size`,
+64 MiB by default, and the container's writable layer at `storage`, 256 MiB by
+default. The caps need an ext4 data directory with project quotas enabled.
+Without them the container still runs with no cap, and `ze doctor` reports
+`doctor-container-storage-quota-unavailable`. The
 networks and the published ports of a container are described in
 `docs/architecture/container/network.md`.
 <!-- source: internal/plugins/container/config.go -- parseImage -->
@@ -6368,7 +6367,7 @@ caps the expanded bytes of any single fetched image:
 
 | Statement | Meaning |
 |-----------|---------|
-| `store largest-image <mib>` | Maximum decompressed bytes applied for one image (`uint32` `1..65536` MiB, default `1024` MiB). Persistent volumes and writable layers remain uncapped while Phase 6 capped storage is deferred post-release |
+| `store largest-image <mib>` | Maximum decompressed bytes applied for one image (`uint32` `1..65536` MiB, default `1024` MiB). The `size` of a volume and the `storage` of a container cap what a running container writes |
 
 The `shell` container sets timeouts and concurrency caps for interactive shell
 sessions and bounded command runs inside running containers. Changing these

@@ -5,40 +5,48 @@ Ze can operate as a route server (RFC 7947) or route reflector, forwarding recei
 
 ## Configuration
 
-```
-bus {
-    endpoint rs {
-        internal bgp-rs;
-    }
-    endpoint adj-rib-in {
-        internal bgp-adj-rib-in;
-    }
-}
-
+```ze
 bgp {
+    router-id 10.0.0.254;
+    filter {
+        import { final accept; }
+        export { final accept; }
+    }
     peer client-a {
-        remote { ip 10.0.0.1; as 65001; }
-        local { ip 10.0.0.254; as 65000; }
-        router-id 10.0.0.254;
-
-        family { ipv4/unicast; }
+        connection {
+            remote { ip 10.0.0.1; }
+            local { ip 10.0.0.254; }
+        }
+        session {
+            asn { local 65000; remote 65001; }
+            family { ipv4/unicast { prefix { maximum 1000; } } }
+        }
     }
 
     peer client-b {
-        remote { ip 10.0.0.2; as 65002; }
-        local { ip 10.0.0.254; as 65000; }
-        router-id 10.0.0.254;
-
-        family { ipv4/unicast; }
+        connection {
+            remote { ip 10.0.0.2; }
+            local { ip 10.0.0.254; }
+        }
+        session {
+            asn { local 65000; remote 65002; }
+            family { ipv4/unicast { prefix { maximum 1000; } } }
+        }
     }
 }
 ```
+
+Both clients are external peers. RFC 8212 rejects every route in a direction
+that has no explicit policy, and a route server is not exempt. The `filter`
+block applies to both clients and permits all routes in both directions. Add
+your own filters before you accept real members.
+<!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsAtEnd -->
 
 ### A Route Server Without Per-Peer Entries
 
 An IXP route server can accept its members from a dynamic peer group instead of a `peer` block for each one. The group opens its own listening socket, so a configuration that names no static peer still accepts members.
 
-```text
+```ze
 policy {
     reject-asn NO-TRANSIT {
         indirect [ 174 701 3356 ];
@@ -98,7 +106,7 @@ bgp {
 
 The `role { import rs }` leaf inserts the RFC 7454 Section 9 upstream check, `bgp-role:upstream-asn`, on each member's import chain: a route whose AS path carries one of your transit providers' ASNs is rejected, with no filter for you to write. The check is not required. To run a session without it, name the member with the `inactive:` prefix. The chain records the decision, and the check never executes:
 
-```
+```ze-filter
 filter {
     import {
         filters [ inactive:bgp-role:upstream-asn ];
@@ -462,10 +470,13 @@ current unresolved work.
 
 ## Plugin Bindings
 
-The `bgp-rs` plugin requires:
-- `receive [ update-received state open-received refresh ]` -- the UPDATEs the peer
-  sends, its session state, the capabilities in its OPEN, and route refresh
-- `send [ update ]` -- sends forwarded routes back to the peer
+The `bgp-rs` plugin registers for its bus messages when it loads, so a peer needs
+no `bus` block. If you write one, keep these messages:
+- it receives `bgp:update` and `bgp:open`, both only in the received direction,
+  and `bgp:state`: the UPDATEs the peer sends, the capabilities in its OPEN and
+  its session state
+- it sends `bgp:update`: the forwarded routes
+<!-- source: internal/component/bgp/plugins/rs/register.go -- rsBusReceives, rsBusSends -->
 
 The received direction is not a preference. A route server that also receives the
 UPDATEs ze sends deadlocks: forwarding one raises the sent event that the forward

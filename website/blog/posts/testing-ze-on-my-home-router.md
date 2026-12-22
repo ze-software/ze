@@ -4,18 +4,18 @@ topic: testing-and-verification
 title: Putting Ze on my home router hardware
 date: 2026-12-07
 author: Thomas Mangin
-description: Taking a VyOS home router configuration onto an Intel N100 appliance, getting working internet on the first try, listing the CLI bugs left before release, and showing what Ze's testing catches upstream.
+description: Taking a VyOS home router configuration onto an Intel-based mini PC, getting working internet on the first try, listing the CLI bugs left before release, and showing what Ze's testing catches upstream.
 
 deck: Getting working internet through Ze on the first try was a good moment. The same test also showed how much work the CLI and known bugs still need before release.
 
 image: assets/blog/testing-ze-on-my-home-router.svg
 image-dark: assets/blog/testing-ze-on-my-home-router-dark.svg
-image-alt: Three-stage hardware test loop on an Intel N100 appliance showing YANG validation and bootable UEFI ISO creation, working internet on the first try via PPPoE, NAT, DHCP and br0 with WireGuard and Prometheus untested, and the CLI, doctor and IPsec bugs left to fix alongside upstream bugs found in netlink, goyang, go-l2tp and Go.
+image-alt: Three-stage hardware test loop on an Intel-based mini PC showing YANG validation and bootable UEFI ISO creation, working internet on the first try via PPPoE, NAT, DHCP and br0 with WireGuard and Prometheus untested, and the CLI, doctor and IPsec bugs left to fix alongside upstream bugs found in netlink, goyang, go-l2tp and Go.
 ---
 
 Unit tests, interoperability labs and chaos runs all run in virtual machines and containers. In those environments, the disk layout, Ethernet port order and terminal output stay tidy. Months ago, around my [June LINX presentation](../../talks/linx-2026-06/), I tried putting Ze on a physical box. It was not ready yet, so I stopped and kept all our testing in VMs and labs.
 
-In early December I decided to try again in two steps. First, I got my migrated VyOS home router configuration installed and reachable on an Intel N100 on my desk, and spent time using the CLI over SSH. Then, on 7 December, I plugged that box into a new second FTTP line at home. It gave me working internet on the first try, and the CLI session before it showed clearly how many bugs still need fixing before release.
+In early December I decided to try again in two steps. First, I got my migrated VyOS home router configuration installed and reachable on an Intel-based mini PC on my desk, and spent time using the CLI over SSH. Then, on 7 December, I plugged that box into a new second FTTP line at home. It gave me working internet on the first try, and the CLI session before it showed clearly how many bugs still need fixing before release.
 
 *This article was drafted with Gemini. The hardware testing, experience and conclusions are mine. Gemini helped sanitise the configuration, collect the upstream patch references, draw the diagram and draft the text.*
 
@@ -27,17 +27,17 @@ My longer-term aim for Ze goes further than BGP. At Exa Networks, I want to repl
 
 Testing my home router configuration on bare metal checks that appliance goal directly. It also stresses the core that every BGP operator relies on. One home configuration exercises the appliance builder, disk installer, YANG engine, SSH server, CLI, web interface and `ze doctor` together on physical network cards and an NVMe drive. When a diff command breaks or `show doctor` prints bad advice on a read-only appliance, that bug affects BGP routers as much as a home gateway.
 
-## Step 1: Getting the N100 booted and reachable on my desk
+## Step 1: Getting the mini PC booted and reachable on my desk
 
-On 3 and 4 December, I started with the box on my desk and no live internet line connected. The goal was simple: take my existing VyOS home router configuration, translate it into Ze, install it onto the Intel N100 and reach the router over SSH.
+On 3 and 4 December, I started with the box on my desk and no live internet line connected. The goal was simple: take my existing VyOS home router configuration, translate it into Ze, install it onto the mini PC and reach the router over SSH.
 
-First, a quick picture of the hardware layout. The N100 has four Ethernet ports, `eth0` through `eth3`. `eth0` faces the internet line and runs the PPPoE client (`pppoe0`). The other three ports (`eth1`, `eth2` and `eth3`) are grouped into a Linux software bridge called `br0`. That bridge makes the three LAN ports act like a small switch sharing one router IP address and one DHCP server. When I plug my laptop into any of those three LAN ports, my traffic talks to Ze on `br0`.
+First, a quick picture of the hardware layout. The mini PC has four Ethernet ports, `eth0` through `eth3`. `eth0` faces the internet line and runs the PPPoE client (`pppoe0`). The other three ports (`eth1`, `eth2` and `eth3`) are grouped into a Linux software bridge called `br0`. That bridge makes the three LAN ports act like a small switch sharing one router IP address and one DHCP server. When I plug my laptop into any of those three LAN ports, my traffic talks to Ze on `br0`.
 
 With the VyOS configuration translated into a single `ze.conf` file, we ran `ze config validate` before building anything. That checked nearly two hundred lines covering the four Ethernet ports, the `br0` bridge, IPv4 and IPv6 nftables firewalls, TCP MSS clamping and source NAT. The same file carried the DHCP server, the PPPoE client on `eth0`, NTP, DNS, Prometheus telemetry, PKI certificates, an IKEv2 IPsec management tunnel on a virtual tunnel interface (`vti0`), and WireGuard (`wg0`).
 
 Next, Ze's appliance pipeline built a bootable UEFI installer ISO from one directory ([VM and gokrazy guide](../../guides/appliance/)). `ze appliance build` compiled Ze onto a read-only gokrazy root filesystem with a Linux 7.3 kernel. It also wrote my SSH authorized keys, TLS certificates and `ze.conf` into the persistent storage partition. `ze appliance iso` then wrapped that image into a 162 MB bootable ISO.
 
-Installing onto the N100's NVMe drive worked without a hitch and took only a few minutes from a Ventoy USB stick. Because the AI had already bundled the operating system and my migrated configuration into one ISO, I plugged in the stick, selected the image, pressed Enter a few times and rebooted. On boot, Ze started straight into its own SSH server and web interface, with no Linux shell or host distribution underneath.
+Installing onto the mini PC's NVMe drive worked without a hitch and took only a few minutes from a Ventoy USB stick. Because the AI had already bundled the operating system and my migrated configuration into one ISO, I plugged in the stick, selected the image, pressed Enter a few times and rebooted. On boot, Ze started straight into its own SSH server and web interface, with no Linux shell or host distribution underneath.
 
 Getting the desk box reachable over `br0` needed two adjustments in `ze.conf`. Neither was a problem with the hardware or the installer.
 
@@ -61,15 +61,15 @@ I stopped there. After trying those few commands and seeing how rough the output
 
 ## Step 2: Plugging into a live FTTP line on 7 December
 
-With the N100 now carrying my full configuration, the next step was testing against a live internet connection. To develop and test on live lines without breaking my household network, I had a second FTTP line installed at home, alongside our test endpoints at the office. The installation went in on 7 December 2026, and I put the N100 onto it the same day.
+With the mini PC now carrying my full configuration, the next step was testing against a live internet connection. To develop and test on live lines without breaking my household network, I had a second FTTP line installed at home, alongside our test endpoints at the office. The installation went in on 7 December 2026, and I put the mini PC onto it the same day.
 
 First, we rebuilt the ISO from current `main`. In the two days since our desk test, Ze's appliance builder gained mandatory image signing. On the build host, `ze appliance key generate` creates an ECDSA P-384 signing keypair. `ze appliance build` then bakes the public key into `/etc/ze/image-signing.pub` so the device can verify future over-the-network A/B updates, and signs the disk image.
 
-We also changed one LAN setting before flashing the new ISO. My laptop stayed on Wi-Fi using `192.168.1.0/24` on my main home router. Keeping the same IP range on both Wi-Fi and USB-Ethernet made it hard to test and switch cleanly between the two routers, since a machine should not share the same subnet across two interfaces. Moving the N100's `br0` bridge and DHCP pool to `192.168.2.0/24` solved that cleanly.
+We also changed one LAN setting before flashing the new ISO. My laptop stayed on Wi-Fi using `192.168.1.0/24` on my main home router. Keeping the same IP range on both Wi-Fi and USB-Ethernet made it hard to test and switch cleanly between the two routers, since a machine should not share the same subnet across two interfaces. Moving the mini PC's `br0` bridge and DHCP pool to `192.168.2.0/24` solved that cleanly.
 
-I ran another quick Ventoy install onto the N100, plugged `eth0` into the new FTTP line and unplugged Wi-Fi. I was very happy to get working internet on the first try.
+I ran another quick Ventoy install onto the mini PC, plugged `eth0` into the new FTTP line and unplugged Wi-Fi. I was very happy to get working internet on the first try.
 
-Two parts of the configuration were not tested live yet. WireGuard (`wg0` with two peers, preshared key, listen port, firewall and NAT rules) and Prometheus telemetry both passed YANG validation, and I have not tested either one live. Now that the second FTTP line is active on hardware, we can test software updates on the N100, validate security, and exercise WireGuard and Prometheus directly on the box. There is still plenty of work to do.
+Two parts of the configuration were not tested live yet. WireGuard (`wg0` with two peers, preshared key, listen port, firewall and NAT rules) and Prometheus telemetry both passed YANG validation, and I have not tested either one live. Now that the second FTTP line is active on hardware, we can test software updates on the mini PC, validate security, and exercise WireGuard and Prometheus directly on the box. There is still plenty of work to do.
 
 ## When our testing catches bugs in other projects
 
@@ -96,14 +96,14 @@ Measured against that standard, Ze still has a long way to go. When I started th
 
 ## The sanitised home router configuration
 
-If you are curious, here is what we have done. The original `ze.conf` passed `ze config validate` and booted on the N100. The copy below is sanitised for publication and uses the current `when icmp-type` syntax. Replace the placeholders before validating it.
+If you are curious, here is what we have done. The original `ze.conf` passed `ze config validate` and booted on the mini PC. The copy below is sanitised for publication and uses the current `when icmp-type` syntax. Replace the placeholders before validating it.
 
 All secrets and private identifiers have been replaced. Passwords, WireGuard keys, PKI private keys and X.509 certificates use `<placeholder>` values, while the hostname and PPPoE login use example names. Public management prefixes, DNS resolvers and NTP servers use RFC 5737 documentation space (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), and the IPv6 management tunnel uses RFC 3849 (`2001:db8:400::/48`). The LAN, rescue and WireGuard ranges use RFC 1918 (`192.168.2.0/24`, `192.168.99.0/24`, `10.200.25.0/24`), and the hardware MAC addresses use RFC 7042 (`00:00:5e:00:53:xx`). SSH and WireGuard listen ports are set to `2222` and `51820`, and extra internal monitoring port rules from my VyOS firewall have been removed.
 
 A few settings reflect my existing home setup rather than general recommendations. SSH (`2222`) and web (`8080`) ports are set in the appliance identity file (`appliance.json`), so `ze.conf` only enables those services. Under IPsec, `pfs disable` and `ike-group IKE-RW lifetime 0` match the remote management gateway. The `wan-mss` rule and `conntrack` modules came straight from the existing VyOS box. As noted above, WireGuard and Prometheus passed validation and were not tested live on this run. Things are still moving fast, so by the time you read this article this configuration is probably already out of date; the generated [configuration reference](../../reference/configuration/) always reflects the current tree.
 
 ```ze-home
-comment head "Sanitised home router configuration validated and booted on an Intel N100 Ze appliance."
+comment head "Sanitised home router configuration validated and booted on an Intel-based mini PC."
 comment head "Replace <placeholder> values, MAC addresses, and prefixes before use."
 set firewall backend kernel
 set firewall global-options all-ping enable

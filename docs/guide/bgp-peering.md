@@ -14,13 +14,22 @@ routers to match your lab.
 
 An EBGP session can establish without policy, but it cannot exchange routes.
 RFC 8212 requires an explicit import policy for received routes and an explicit
-export policy for advertised routes. IBGP keeps its existing behavior when
-policy is absent. Automatic filters do not supply operator policy.
+export policy for advertised routes. Without a policy, IBGP accepts received
+routes, but Ze sends a learned route to an IBGP peer only under an export policy
+or through a route-server or reflector role. Automatic filters do not supply
+operator policy.
 <!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsAtEnd, InternalPolicy -->
+<!-- source: internal/component/bgp/filterapi/export_kind.go -- UnconfiguredExportAccepts -->
 
 This example deliberately permits both directions with `final accept`. Use
 that choice only when unrestricted exchange is intended, or add the filters
 your routing agreement requires.
+
+The prefix maximums on this page leave room above a full table. On 10 October
+2026 the weekly routing table reports counted
+[1,083,585 IPv4 entries](https://seclists.org/nanog/2026/Oct/13) and
+[253,727 IPv6 entries](https://thyme.apnic.net/ipv6/au/2026/10/10/weekly).
+Check the current size before you set a limit for a full-table peer.
 
 ```ze
 bgp {
@@ -35,7 +44,7 @@ bgp {
             asn { local 64500; remote 64496 }
             family {
                 ipv4/unicast {
-                    prefix { maximum 1000000 }
+                    prefix { maximum 1300000 }
                 }
             }
         }
@@ -84,8 +93,8 @@ bgp {
         session {
             asn { local 64500 }
             family {
-                ipv4/unicast { prefix { maximum 1000000 } }
-                ipv6/unicast { prefix { maximum 250000 } }
+                ipv4/unicast { prefix { maximum 1300000 } }
+                ipv6/unicast { prefix { maximum 300000 } }
             }
         }
         timer { receive-hold-time 90 }
@@ -244,8 +253,7 @@ address each. A member exists only after its connection was accepted. So no list
 range. A neighbor in the range that sends no password is accepted, and its
 session runs unauthenticated. A neighbor configured with the password cannot
 connect, because Linux drops a signed SYN from an address the listen socket
-holds no key for. Until this is fixed
-(`plan/release/fixes/spec-bgp-dynamic-group-md5-listener.md`), do not rely on
+holds no key for. Do not rely on
 `md5` on a dynamic group: configure a neighbor that needs TCP-MD5 as a peer
 with its own address.
 <!-- source: internal/component/bgp/reactor/reactor.go -- md5PeersForListener -->
@@ -254,7 +262,7 @@ with its own address.
 A dynamic group's `ttl` (GTSM, RFC 5082) is not applied to the listen socket
 either. Ze takes a listen socket's TTL from the peers that exist, and from the
 ones a commit is replacing at that moment, so the SYN-ACK that answers the first SYN of a group's neighbor leaves with the
-default TTL, not 255. The same spec fixes it.
+default TTL, not 255.
 <!-- source: internal/component/bgp/reactor/reactor.go -- listenTTLForListener -->
 
 Seven values diverge, and only these seven.
@@ -537,14 +545,11 @@ The teardown NOTIFICATION and the log line name the family that exceeded its max
 
 ## Message bus delivery
 
-Every BGP peer, BGP group, and configured plugin is a participant on Ze's message bus. With nothing written on a peer, each configured plugin automatically receives and sends the messages it registered for, and `show configuration | implied` shows those defaults beside what you wrote.
+Every BGP peer, BGP group, and configured plugin is a participant on Ze's message bus. With nothing written on a peer, each configured plugin automatically receives and sends the messages it registered for, and `show config running | implied` shows those defaults beside what you wrote.
 
 Write a `bus { ... }` block on a peer or group only when you want to override defaults — to narrow allowed message names, restrict which endpoints receive the peer's events (`send { to [ ... ]; }`), limit which endpoints may address the peer (`receive { from [ ... ]; }`), or filter by message tags:
 
 ```ze
-bus {
-    endpoint rib { internal bgp-rib; }
-}
 bgp {
     router-id 192.0.2.1;
     peer transit-a {
@@ -553,14 +558,18 @@ bgp {
             remote { ip 192.0.2.2; }
         }
         session { asn { local 64500; remote 64501; } }
+        filter {
+            import { final accept; }
+            export { final accept; }
+        }
         bus {
             receive {
                 allow [ bgp:update ];
-                from  [ /bus/endpoint/rib ];
+                from  [ /bus/endpoint/bgp-rib ];
             }
             send {
                 allow [ bgp:update bgp:state bgp:refresh ];
-                to    [ /bus/endpoint/rib ];
+                to    [ /bus/endpoint/bgp-rib ];
             }
         }
     }

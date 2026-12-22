@@ -20,18 +20,9 @@ is unknown.
 
 ## Configuration
 
-Add the `bgp-rpki` and `bgp-adj-rib-in` plugins, then configure one or more RTR cache servers under `bgp { rpki { ... } }`.
+Configure one or more RTR cache servers under `bgp { rpki { ... } }`. Ze loads the `bgp-rpki` and `bgp-adj-rib-in` plugins from the `bgp` section, so you do not declare them.
 
 ```ze
-bus {
-    endpoint rpki {
-        internal bgp-rpki;
-    }
-    endpoint adj-rib-in {
-        internal bgp-adj-rib-in;
-    }
-}
-
 bgp {
     rpki {
         cache-server 192.0.2.1 {
@@ -58,14 +49,30 @@ bgp {
             family {
                 ipv4/unicast {
                     prefix {
-                        maximum 1000000
+                        maximum 1300000
                     }
                 }
+            }
+        }
+        filter {
+            import {
+                final accept
+            }
+            export {
+                final deny
             }
         }
     }
 }
 ```
+
+The external peers on this page need the `filter` block. RFC 8212 rejects every
+route in a direction that has no explicit policy, whatever its validation state.
+Here Ze accepts the routes of `peer1` and announces nothing to it. To announce
+your own prefixes, name them in an [export policy](bgp-policy.md). The prefix
+maximum leaves room above a full IPv4 table, which held
+[1,083,585 routes on 10 October 2026](https://seclists.org/nanog/2026/Oct/13).
+<!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsAtEnd -->
 
 ### RTR Protocol Versions
 
@@ -185,6 +192,10 @@ bgp {
         cache-server 192.0.2.1 { port 323; trusted-network true; }
         action { invalid reject; not-found accept; }
     }
+    filter {
+        import { final accept; }
+        export { final deny; }
+    }
     group transit {
         rpki { action { invalid reject; } }
         peer customer-a {
@@ -260,6 +271,10 @@ bgp {
             communities blackhole;
             prefixes    192.0.2.0/24;
         }
+        filter {
+            import { final accept; }
+            export { final deny; }
+        }
     }
 }
 ```
@@ -324,10 +339,14 @@ bgp {
             family {
                 ipv4/unicast {
                     prefix {
-                        maximum 1000000;
+                        maximum 1300000;
                     }
                 }
             }
+        }
+        filter {
+            import { final accept; }
+            export { final accept; }
         }
     }
 }

@@ -2,7 +2,7 @@
 
 Build a bootable VM image with Ze baked in using [gokrazy](https://gokrazy.org/). The default target is x86_64, and `image.arch` in `appliance.json` selects another architecture for `./bin/ze-host appliance build`. At runtime, the appliance is minimal: Linux kernel, gokrazy init, and Ze as the only application, with no package manager, no general shell (except authenticated emergency serial console), no unused distro daemons, and automatic process supervision.
 
-Suitable for N100-class mini PCs, Proxmox VMs, or QEMU testing.
+It runs on Intel-based hardware, such as a mini PC, on Proxmox VMs, or in QEMU for testing.
 <!-- source: deploy/appliance/ze/config.json -- Packages, KernelPackage, Environment -->
 
 ## Prepare the build-host command
@@ -395,7 +395,12 @@ so an administrator knows which entry to allow (see
 
 ## Deploy to hardware
 
-Write the image to a USB drive or internal disk on your N100 machine:
+Write the image to a USB drive or internal disk of the target machine.
+
+> **Warning: `dd` erases the whole disk you name, without asking.** Every
+> partition and operating system on it is lost, a finished Ze install and its
+> `/perm` included. Check the device name twice. To reinstall and keep `/perm`,
+> use the [installer ISO](#iso-installer-media) or the network install.
 
 Use the exact `.img` path printed by the named build's `image ready:` line.
 Named builds write into the selected appliance directory, normally

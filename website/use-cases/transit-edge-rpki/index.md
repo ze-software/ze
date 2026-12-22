@@ -26,24 +26,6 @@ otherwise eligible. RPKI Invalid routes remain in Adj-RIB-In but cannot be selec
 or exported.
 
 ```ze
-bus {
-    endpoint rib {
-        internal bgp-rib;
-    }
-    endpoint adj-rib-in {
-        internal bgp-adj-rib-in;
-    }
-    endpoint rpki {
-        internal bgp-rpki;
-    }
-    endpoint role {
-        internal bgp-role;
-    }
-    endpoint transit-filter {
-        internal bgp-filter-path-asn;
-    }
-}
-
 policy {
     reject-asn NO-TRANSIT {
         indirect [ 174 701 3356 ];

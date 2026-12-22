@@ -18,15 +18,10 @@ The graph helps answer:
 
 ## Deploy a complete lab
 
-The graph reads routes through the command dispatcher, so load `bgp-rib` and
-enable the read-only Looking Glass. The lab serves HTTP without authentication
+The graph reads the routes Ze holds, so enable the read-only Looking Glass. The lab serves HTTP without authentication
 on loopback only. Save this configuration as `as-path-lab.conf`.
 
 ```ze
-bus {
-    endpoint rib { internal bgp-rib; }
-}
-
 environment {
     looking-glass {
         enabled true;

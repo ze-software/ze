@@ -6,11 +6,6 @@ Graceful Restart (RFC 4724) preserves forwarding state across BGP session restar
 ## Configuration
 
 ```ze
-bus {
-    endpoint gr  { internal bgp-gr; }
-    endpoint rib { internal bgp-rib; }
-}
-
 bgp {
     router-id 10.0.0.2;
     peer upstream1 {
@@ -21,8 +16,8 @@ bgp {
         session {
             asn { local 65000; remote 65001; }
             family {
-                ipv4/unicast { prefix { maximum 1000000; } }
-                ipv6/unicast { prefix { maximum 200000; } }
+                ipv4/unicast { prefix { maximum 1300000; } }
+                ipv6/unicast { prefix { maximum 300000; } }
             }
             capability {
                 graceful-restart {
@@ -30,9 +25,24 @@ bgp {
                 }
             }
         }
+        filter {
+            import { final accept; }
+            export { final deny; }
+        }
     }
 }
 ```
+
+`upstream1` is an external peer. RFC 8212 rejects every route in a direction that
+has no explicit policy, so without the `filter` block there would be no routes to
+hold. This example accepts the peer's routes and announces nothing. To announce
+your own prefixes, name them in an [export policy](bgp-policy.md).
+<!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsAtEnd -->
+
+The prefix maximums leave room above a full table. On 10 October 2026 the weekly
+routing table reports counted
+[1,083,585 IPv4 entries](https://seclists.org/nanog/2026/Oct/13) and
+[253,727 IPv6 entries](https://thyme.apnic.net/ipv6/au/2026/10/10/weekly).
 
 ### Config Reference
 
@@ -72,7 +82,7 @@ The `graceful-restart short-lived family` list narrows code 64 alone.
 To advertise only IPv6 in code 64, replace the `capability` block inside
 the peer's `session` above with this one.
 
-```
+```ze-routing-capability
 capability {
     graceful-restart {
         short-lived {
@@ -296,9 +306,10 @@ For example, GR value `000300010180` means three seconds and
 
 ### Running bgp-gr in a child process
 
-The examples on this page load the plugin in-daemon with `bus { endpoint gr { internal bgp-gr; } }`.
-Adding `process separate;` runs the same engine in a child process over TLS
-connect-back, and it behaves the same way. The RFC 9494 procedures run in the
+Ze loads `bgp-gr` in the daemon from the `bgp` section, so the examples on this
+page do not declare it. To run the same engine in a child process over TLS
+connect-back, declare `bus { endpoint gr { internal bgp-gr; process separate; } }`.
+It behaves the same way. The RFC 9494 procedures run in the
 plugin, beside the peer capability state it records, as members of the peers'
 filter lists (see "Long-Lived Stale Routes in the Filter Lists" below), and
 the families it retains for a departed peer reach `bgp-rr` and `bgp-rs` as the
@@ -464,7 +475,7 @@ For a peer carrying both IPv4 and IPv6 unicast, use this `capability` block
 inside the peer's `session`. Each `long-lived` entry sets the stale time
 for one of those families.
 
-```
+```ze-routing-capability
 capability {
     graceful-restart {
         short-lived {

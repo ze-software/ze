@@ -49,7 +49,7 @@ several years.
 
 Adding VPP to ze is not about replacing BGP. It gives ze a
 forwarding-plane answer for IXP route servers, production edge routers,
-and gokrazy appliances on small hardware such as an N100 mini-PC. The
+and gokrazy appliances on small Intel-based hardware such as a mini PC. The
 control plane stays in ze (BGP, RIB, config, CLI, web UI).
 The forwarding plane becomes VPP. The two talk through a small, typed
 interface (GoVPP over a Unix socket).

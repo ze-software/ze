@@ -15,20 +15,18 @@ Enhanced Route Refresh adds Begin-of-RR and End-of-RR markers so stale routes ca
 
 ## Graceful Restart
 
-Graceful Restart requires the `bgp-gr` and `bgp-rib` plugins. The restarting speaker advertises the capability, while the receiving speaker retains stale routes until End-of-RIB or timer expiry.
+Ze loads the `bgp-gr` and `bgp-rib` plugins that Graceful Restart uses from the `bgp` section, so you do not declare them. The restarting speaker advertises the capability, while the receiving speaker retains stale routes until End-of-RIB or timer expiry.
 
 ```ze
-bus {
-    endpoint rib { internal bgp-rib; }
-    endpoint gr  { internal bgp-gr; }
-}
-
 bgp {
     router-id 192.0.2.1
     peer upstream1 {
         connection { local { ip 192.0.2.1; } remote { ip 192.0.2.2; } }
         session {
             asn { local 64500; remote 64501; }
+            family {
+                ipv4/unicast { prefix { maximum 1300000; } }
+            }
             capability {
                 graceful-restart {
                     short-lived {
@@ -42,13 +40,20 @@ bgp {
                 }
             }
         }
+        filter {
+            import { final accept; }
+            export { final deny; }
+        }
     }
 }
 ```
 
+`upstream1` is an external peer. RFC 8212 rejects every route in a direction that has no explicit policy, so without the `filter` block there would be no routes to retain. This example accepts the peer's routes and announces nothing. To announce your own prefixes, name them in an [export policy](bgp-policy.md). The prefix maximum leaves room above a full IPv4 table, which held [1,083,585 routes on 10 October 2026](https://seclists.org/nanog/2026/Oct/13).
+<!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsAtEnd -->
+
 Long-Lived Graceful Restart extends the stale period and deprioritises stale routes. It is active only when both peers negotiate it. Routes carrying `NO_LLGR` are removed rather than retained.
 
-Load `bgp-gr` in-daemon with `bus { endpoint gr { internal bgp-gr; } }`, as the example above does, or in a separate process by adding `process separate;`: the RFC 9494 egress filter and the retention verdict the route reflector reads both run over the plugin connection, so either placement behaves the same. Both `bgp-gr` and `bgp-rib` receive and send the bus messages they registered for by default, with no per-peer attachment needed.
+Ze runs `bgp-gr` in the daemon. To run it in a separate process, declare `bus { endpoint gr { internal bgp-gr; process separate; } }`. The RFC 9494 egress filter and the retention verdict the route reflector reads both run over the plugin connection, so either placement behaves the same. Both `bgp-gr` and `bgp-rib` receive and send the bus messages they registered for by default, with no per-peer attachment needed.
 
 See [Graceful Restart](graceful-restart.md) for timers, stale levels, communities, and failure handling.
 
