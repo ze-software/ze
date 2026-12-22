@@ -1586,17 +1586,23 @@ func (s *Session) sendUpdateCounted(ctx context.Context, update *message.Update,
 	}
 	if err != nil {
 		if canceled := ctx.Err(); canceled != nil {
-			// A canceled write may have emitted only part of a BGP frame.
-			// Let the reader retire it rather than reusing a partial stream.
-			// This writer holds the write path, so it takes the close
-			// routine's own step for a path that cannot be waited for; Run's
-			// close then finds the path free and clears the fields.
-			dropConn(conn)
+			// A canceled write may have emitted only part of a BGP frame, or
+			// left whole frames staged. Let the reader retire the connection
+			// rather than reusing that stream. This writer holds the write
+			// path, so it takes the close routine's own step for a path that
+			// cannot be waited for; Run's close then finds the path free and
+			// clears the fields. An UPDATE refused before any octet was staged
+			// left the stream whole, and the connection stays.
+			if s.writeFailed != nil || s.writePending {
+				dropConn(conn)
+			}
 			return canceled
 		}
 		// The socket deadline can fire before the context timer goroutine.
 		if deadline, ok := ctx.Deadline(); ok && !s.clock.Now().Before(deadline) {
-			dropConn(conn)
+			if s.writeFailed != nil || s.writePending {
+				dropConn(conn)
+			}
 			return context.DeadlineExceeded
 		}
 		return err

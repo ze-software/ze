@@ -42,12 +42,7 @@ type boundForwardRequest struct {
 	// ForwardUpdatesBound / RelayStoredRouteBound call. Released by
 	// closeFlushContext before the request returns.
 	batchManaged bool
-	liveRecord   *sourceReceiptRecord
-	liveCtx      context.Context
-	liveCancel   context.CancelFunc
-	liveStop     func() bool
 	flushLease   *sourceReceiptLease
-	flushLive    bool
 	flushCtx     context.Context
 	flushCancel  context.CancelFunc
 	flushStop    func() bool
@@ -55,22 +50,8 @@ type boundForwardRequest struct {
 
 // closeFlushContext stops and releases every batch-scoped cancellation context
 // cached on this request. MUST be called before the request returns when
-// batchManaged is true.
+// batchManaged is true; flushContext also calls it when the lease changes.
 func (request *boundForwardRequest) closeFlushContext() {
-	request.closeFlushLeaseContext()
-	if request.liveStop != nil {
-		request.liveStop()
-		request.liveStop = nil
-	}
-	if request.liveCancel != nil {
-		request.liveCancel()
-		request.liveCancel = nil
-	}
-	request.liveRecord = nil
-	request.liveCtx = nil
-}
-
-func (request *boundForwardRequest) closeFlushLeaseContext() {
 	if request.flushStop != nil {
 		request.flushStop()
 		request.flushStop = nil
@@ -80,7 +61,6 @@ func (request *boundForwardRequest) closeFlushLeaseContext() {
 		request.flushCancel = nil
 	}
 	request.flushLease = nil
-	request.flushLive = false
 	request.flushCtx = nil
 }
 
@@ -375,8 +355,12 @@ func (stage *boundForwardStage) release() {
 	}
 }
 
-// flushContext returns a cancellation context honoring request.ctx,
-// lease.lifetime, and (when live) record.liveLifetime. When the request is
+// flushContext returns a cancellation context honoring request.ctx and
+// lease.lifetime. The end of the source's session is deliberately not one of
+// them: a write already begun is the destination's stream, and cutting it
+// resets a healthy peer because another one departed. Such a write finishes
+// inside the session's write budget, and the departure then withdraws what it
+// sent; a write not yet recorded is refused (beginAdjOut). When the request is
 // batch-managed by ForwardUpdatesBound or RelayStoredRouteBound, the derived
 // contexts are cached across UPDATEs sharing the same source record/lease and
 // released when the request returns. Standalone callers receive a per-flush
@@ -390,45 +374,17 @@ func (stage *boundForwardStage) flushContext() (context.Context, func()) {
 	if !req.batchManaged {
 		ctx, cancel := context.WithCancel(req.ctx)
 		stop := context.AfterFunc(lease.lifetime, cancel)
-		var stopLive func() bool
-		if stage.source.live {
-			stopLive = context.AfterFunc(lease.record.liveLifetime, cancel)
-		}
 		return ctx, func() {
 			stop()
-			if stopLive != nil {
-				stopLive()
-			}
 			cancel()
 		}
 	}
-	if req.flushLease == lease && req.flushLive == stage.source.live && req.flushCtx != nil {
+	if req.flushLease == lease && req.flushCtx != nil {
 		return req.flushCtx, nil
 	}
-	req.closeFlushLeaseContext()
-	parent := req.ctx
-	if stage.source.live {
-		record := lease.record
-		if req.liveRecord != record || req.liveCtx == nil {
-			if req.liveStop != nil {
-				req.liveStop()
-				req.liveStop = nil
-			}
-			if req.liveCancel != nil {
-				req.liveCancel()
-				req.liveCancel = nil
-			}
-			liveCtx, liveCancel := context.WithCancel(req.ctx)
-			req.liveRecord = record
-			req.liveCtx = liveCtx
-			req.liveCancel = liveCancel
-			req.liveStop = context.AfterFunc(record.liveLifetime, liveCancel)
-		}
-		parent = req.liveCtx
-	}
-	ctx, cancel := context.WithCancel(parent)
+	req.closeFlushContext()
+	ctx, cancel := context.WithCancel(req.ctx)
 	req.flushLease = lease
-	req.flushLive = stage.source.live
 	req.flushCtx = ctx
 	req.flushCancel = cancel
 	req.flushStop = context.AfterFunc(lease.lifetime, cancel)
@@ -542,7 +498,10 @@ func (stage *boundForwardStage) flushPeer(ctx context.Context, target *Peer, ses
 			if item.session != s {
 				return errAdjOutSession
 			}
+			pendingBefore := len(s.aigpPending)
 			if err := s.writeSelectedItem(item); err != nil {
+				// Earlier items are whole frames already recorded as sent.
+				flushAcceptedBatchBeforeError(s, target, pendingBefore)
 				return err
 			}
 		}

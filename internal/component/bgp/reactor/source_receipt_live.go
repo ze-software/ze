@@ -89,21 +89,3 @@ func liveSourceReceiveGranted(peer *Peer, sender plugin.Sender) bool {
 	updateET := events.LookupEventTypeID(bgpevents.EventUpdate)
 	return slices.Contains(g.Receivers(bgpNS, updateET, events.DirReceived, peer.addrString), name)
 }
-
-// invalidateLivePeer cancels only currently referenced original sessions whose
-// captured generation has ended. Retained leases remain independent. The scan
-// is bounded by current delivery/lease/write references; no history is added.
-func (store *sourceReceiptStore) invalidateLivePeer(peer *Peer) {
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	for _, record := range store.entries {
-		source := &record.facts.source
-		if source.info.peer != peer {
-			continue
-		}
-		if forwardSourceCurrent(peer, source.generation) {
-			continue
-		}
-		record.endLive()
-	}
-}

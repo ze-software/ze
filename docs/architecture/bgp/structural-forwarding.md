@@ -798,10 +798,27 @@ after another writer releases the session.
 
 After acquiring the writer, the request owns the socket deadline through the
 write and flush. Cancellation interrupts a blocked flush. If it interrupts a
-write, the socket is closed because a partially emitted BGP frame cannot safely
-be resumed by a later request. Cancelling only a waiter leaves the active
-writer's socket untouched. Cleanup joins the cancellation callback before
-releasing write ownership, so an old request cannot expire a later writer.
+write, or leaves a frame staged, the socket is closed because a partially
+emitted BGP frame cannot safely be resumed by a later request. An UPDATE refused
+before any octet was staged leaves the connection open. Cancelling only a waiter
+leaves the active writer's socket untouched. Cleanup joins the cancellation
+callback before releasing write ownership, so an old request cannot expire a
+later writer.
+
+The end of a source's session is not a cancellation of the writes that carry its
+routes. The stream being written belongs to the destination, and cutting it
+would reset a healthy peer because another one departed. An UPDATE not yet begun
+is refused, and one already begun finishes within the session's write budget
+(30 seconds by default). Ze records the route as sent before it writes it, so
+the source's departure then withdraws it. The writer checks the source once more
+while it holds the lock of that record, so no route is recorded after the
+departure has read it. Revoking the sending process's lease (process stop,
+removal of the source peer, a withdrawn grant) still interrupts the write,
+because that cleanup joins every write before it returns.
+<!-- source: internal/component/bgp/reactor/session_ownership.go -- beginAdjOut, forwardedSourceEnded -->
+<!-- test: internal/component/bgp/reactor/relay_bound_source_end_test.go TestSourceEndBeforeTheRouteIsRecordedRefusesIt -->
+<!-- source: internal/component/bgp/reactor/relay_bound.go -- flushContext, current -->
+<!-- test: internal/component/bgp/reactor/relay_bound_source_end_test.go TestSourceEndKeepsTheClientBeingWritten -->
 <!-- source: internal/component/bgp/reactor/session_write.go -- sendUpdateCounted, requestWriteDeadline -->
 <!-- source: internal/component/bgp/reactor/session_write_mutex.go -- LockContext -->
 

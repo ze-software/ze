@@ -181,6 +181,14 @@ func (s *Session) beginAdjOut(raw bool) (*adjOutWrite, error) {
 		s.adjOut.mu.Unlock()
 		return nil, errAdjOutSession
 	}
+	// The source may have ended since the checks above, and its departure owes a
+	// withdrawal only for the routes this table holds. Asked again under the
+	// table's mutex, either this write records its routes before the departure
+	// reads the table, or it is refused.
+	if err := forwardedSourceEnded(s.sentForward); err != nil {
+		s.adjOut.mu.Unlock()
+		return nil, err
+	}
 	if s.adjOut.session != s {
 		s.adjOut.session = s
 		s.adjOut.clearRoutes()
@@ -202,6 +210,36 @@ func (s *Session) beginAdjOut(raw bool) (*adjOutWrite, error) {
 	work.raw = raw
 	work.encoding = bgpctx.Registry.Get(s.sendCtxID)
 	return work, nil
+}
+
+// forwardedSourceEnded refuses an item that carries a live source's route once
+// that source's session has ended. A retained write and a replay restore are
+// authorized without a live source, so they pass. It takes no lock: the caller
+// holds the destination's writeMu and adjOut.mu.
+func forwardedSourceEnded(item *fwdItem) error {
+	if item == nil {
+		return nil
+	}
+	if item.bound != nil {
+		if !item.bound.source.live {
+			return nil
+		}
+		source := &item.bound.source.lease.record.facts.source
+		if !forwardSourceCurrent(source.info.peer, source.generation) {
+			return errForwardNoSource
+		}
+		return nil
+	}
+	if item.authority != adjOutForwarded {
+		return nil
+	}
+	if item.replayRestore {
+		return nil
+	}
+	if !forwardSourceCurrent(item.receivedPeer, item.receivedGeneration) {
+		return errAdjOutProvenance
+	}
+	return nil
 }
 
 // release MUST follow beginAdjOut on every path, while writeMu is still held.

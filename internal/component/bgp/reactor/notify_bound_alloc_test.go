@@ -171,8 +171,8 @@ func TestNotifyOneMessageSentDirectEventDispatcherDeliversToMonitors(t *testing.
 // all pointer fields on release/put; flush handles <=8 inline and >8 spill
 // targets safely under -race; canceled contexts/leases still join workers before
 // returning pooled writes; batchManaged requests reuse derived flush contexts
-// across same-lease UPDATEs and propagate cancellation from request, lease, and
-// liveLifetime immediately.
+// across same-lease UPDATEs and propagate cancellation from request and lease
+// immediately.
 //
 // PREVENTS: Use-after-free or data races from returning pooled
 // boundForwardTargetWrite before <-done, pinned pointers in pooled stages, and
@@ -237,14 +237,12 @@ func TestBoundForwardStageAndWritePoolLifecycle(t *testing.T) {
 		reqCtx, reqCancel := context.WithCancel(t.Context())
 		defer reqCancel()
 
-		liveCtx, liveCancel := context.WithCancel(context.Background())
-		defer liveCancel()
 		lease1Ctx, lease1Cancel := context.WithCancel(context.Background())
 		defer lease1Cancel()
 		lease2Ctx, lease2Cancel := context.WithCancel(context.Background())
 		defer lease2Cancel()
 
-		rec := &sourceReceiptRecord{liveLifetime: liveCtx}
+		rec := &sourceReceiptRecord{}
 		lease1 := &sourceReceiptLease{record: rec, lifetime: lease1Ctx}
 		lease2 := &sourceReceiptLease{record: rec, lifetime: lease2Ctx}
 
@@ -256,7 +254,7 @@ func TestBoundForwardStageAndWritePoolLifecycle(t *testing.T) {
 		require.Nil(t, cleanup1)
 		require.NoError(t, c1.Err())
 
-		// Second UPDATE on same (lease1, live=true) must reuse exact context with 0 allocs.
+		// Second UPDATE on same (lease1, live=true) must reuse the exact context with 0 allocs.
 		var c2 context.Context
 		allocs := testing.AllocsPerRun(50, func() {
 			var cl func()
@@ -265,27 +263,25 @@ func TestBoundForwardStageAndWritePoolLifecycle(t *testing.T) {
 				cl()
 			}
 		})
-		assert.Zero(t, allocs, "reusing cached batch flushContext for same (lease, live) must allocate 0")
+		assert.Zero(t, allocs, "reusing cached batch flushContext for same lease must allocate 0")
 		assert.Equal(t, c1, c2)
 
-		// Switching to lease2 on same live record reuses liveCtx and builds a new lease ctx.
+		// Switching to lease2 on the same record builds a new lease ctx.
 		s2 := &boundForwardStage{request: req, source: sourceReceiptWrite{lease: lease2, live: true}}
 		c3, cleanup3 := s2.flushContext()
 		require.Nil(t, cleanup3)
 		require.NoError(t, c3.Err())
 		assert.NotEqual(t, c1, c3)
 
-		// Revoking lease2 cancels c3 immediately without canceling reqCtx or liveCtx.
+		// Revoking lease2 cancels c3 immediately without canceling reqCtx.
 		lease2Cancel()
 		require.Eventually(t, func() bool { return c3.Err() != nil }, time.Second, time.Millisecond)
 		assert.NoError(t, reqCtx.Err())
-		assert.NoError(t, liveCtx.Err())
 
-		// Retained (live=false) write on lease1 is unaffected by liveLifetime cancellation.
+		// A retained (live=false) write on lease1 is unaffected by lease2.
 		sRetained := &boundForwardStage{request: req, source: sourceReceiptWrite{lease: lease1, live: false}}
 		cRetained, _ := sRetained.flushContext()
-		liveCancel()
-		assert.NoError(t, cRetained.Err(), "retained non-live flushContext must not cancel when liveLifetime ends")
+		assert.NoError(t, cRetained.Err(), "a revoked lease must not cancel another lease's flushContext")
 
 		// Request cancellation cancels cRetained immediately.
 		reqCancel()

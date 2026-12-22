@@ -141,6 +141,7 @@ func TestBoundRelayServerTransportsJoinHeldLiveLifetime(t *testing.T) {
 					t.Fatal("bound relay did not reach held socket")
 				}
 				cleanup := make(chan error, 1)
+				received := make(chan []byte, 1)
 				if ending == "upgrade-down" {
 					leaseInput := rpc.SourceLeaseInput{PeerOwner: f.source.sourceOwner, SourceReceipt: f.route.SourceReceipt, Action: rpc.SourceLeaseAcquire}
 					_, err := client.SourceLease(work, leaseInput)
@@ -162,10 +163,26 @@ func TestBoundRelayServerTransportsJoinHeldLiveLifetime(t *testing.T) {
 						cleanup <- f.source.revokeRemovedSourceGrants(f.target.api.r, before, after, beforeGraph, afterGraph)
 					}()
 				}
+				if ending == "upgrade-down" {
+					// The held stream is the client's. Another peer's departure
+					// leaves the frame to finish once the client reads.
+					select {
+					case <-held.interrupted:
+						t.Fatal("the source's DOWN cut a frame the client was receiving")
+					case <-time.After(300 * time.Millisecond):
+					}
+					go func() {
+						// One Read takes the whole staged frame: the pipe hands
+						// over what the flush wrote.
+						frame := make([]byte, 4096)
+						n, _ := remote.Read(frame)
+						received <- frame[:n]
+					}()
+				}
 				select {
 				case <-held.interrupted:
 				case <-work.Done():
-					t.Fatal("source lifetime did not cancel the actual held socket")
+					t.Fatal("the actual held socket write never settled")
 				}
 				select {
 				case err := <-result:
@@ -182,7 +199,13 @@ func TestBoundRelayServerTransportsJoinHeldLiveLifetime(t *testing.T) {
 				releaseHeld()
 				select {
 				case err := <-result:
-					require.ErrorIs(t, err, context.Canceled)
+					if ending == "upgrade-down" {
+						require.ErrorContains(t, err, errForwardNoSource.Error())
+						require.Len(t, updateBodies(t, <-received), 1, "the client received the whole UPDATE")
+						require.NoError(t, f.target.peer.session.writeFailed, "the client's session stays usable")
+					} else {
+						require.ErrorIs(t, err, context.Canceled)
+					}
 					_, joined := errors.AsType[*rpc.CachedWriteJoinedError](err)
 					require.True(t, joined, "the actual server returns exact final target settlement")
 				case <-work.Done():

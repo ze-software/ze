@@ -90,8 +90,6 @@ type sourceReceiptRecord struct {
 	id           uint64
 	facts        sourceReceiptFacts
 	deliveryOpen bool
-	liveLifetime context.Context
-	endLive      context.CancelFunc
 	leases       map[plugin.SelectedOwner]*sourceReceiptLease
 	writes       uint64
 }
@@ -116,8 +114,7 @@ func (store *sourceReceiptStore) issue(facts *sourceReceiptFacts) (*liveSourceRe
 		return nil, errors.New("source receipt: identity exhausted; restart Ze with ze request restart before admitting a new source session")
 	}
 	store.next++
-	liveLifetime, endLive := context.WithCancel(context.Background())
-	record := &sourceReceiptRecord{id: store.next, facts: *facts, deliveryOpen: true, liveLifetime: liveLifetime, endLive: endLive,
+	record := &sourceReceiptRecord{id: store.next, facts: *facts, deliveryOpen: true,
 		leases: make(map[plugin.SelectedOwner]*sourceReceiptLease)}
 	if store.entries == nil {
 		store.entries = make(map[uint64]*sourceReceiptRecord)
@@ -134,7 +131,6 @@ func (live *liveSourceReceipt) ID() uint64 { return live.record.id }
 func (live *liveSourceReceipt) close() {
 	live.store.mu.Lock()
 	defer live.store.mu.Unlock()
-	live.record.endLive()
 	live.record.deliveryOpen = false
 	live.store.dropUnused(live.record)
 }

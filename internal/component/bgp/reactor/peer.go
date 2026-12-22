@@ -2463,7 +2463,6 @@ var forwardGenerationCut sync.RWMutex
 // store happen under forwardGenerationCut, so a recovery snapshot sees both
 // or neither. Safe for concurrent use.
 func (p *Peer) advanceForwardGeneration() {
-	defer sourceReceipts.invalidateLivePeer(p)
 	forwardGenerationCut.RLock()
 	defer forwardGenerationCut.RUnlock()
 	next := forwardGenerationClock.Add(1)
@@ -2504,8 +2503,7 @@ func (p *Peer) setState(s PeerState) {
 }
 
 // changeState stores s and, when the peer was in another state, updates what is
-// derived from it: the source receipts, the counters, the gauge and the health
-// record. It returns the state it replaced, and leaves the callback to its
+// derived from it: the counters, the gauge and the health record. It returns the state it replaced, and leaves the callback to its
 // caller. It takes no p.mu, so its caller may hold that lock for reading.
 func (p *Peer) changeState(s PeerState) PeerState {
 	old := PeerState(p.state.Swap(int32(s)))
@@ -2513,7 +2511,6 @@ func (p *Peer) changeState(s PeerState) PeerState {
 		return old
 	}
 	if old == PeerStateEstablished {
-		sourceReceipts.invalidateLivePeer(p)
 		p.incrConnectionsDropped()
 	}
 	p.updatePeerStateMetric(old, s)
