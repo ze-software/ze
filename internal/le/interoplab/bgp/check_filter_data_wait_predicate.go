@@ -44,7 +44,22 @@ type filterWaitRow struct {
 	Address      string `json:"address"`
 	StateReason  string `json:"state-reason"`
 	ReasonDetail string `json:"reason-detail"`
-	EORReceived  bool   `json:"eor-received"`
+	// EORReceived counts over the peer's life, not over one session. A row
+	// without it is refused, never read as zero.
+	EORReceived *uint32 `json:"eor-received"`
+}
+
+// filterWaitEORCount reads how many End-of-RIB markers Ze counted from peer
+// address since the peer started.
+func filterWaitEORCount(output, address string) (uint32, error) {
+	row, err := filterWaitZeRow(output, address)
+	if err != nil {
+		return 0, err
+	}
+	if row.EORReceived == nil {
+		return 0, fmt.Errorf("ze's row of %s holds no eor-received", address)
+	}
+	return *row.EORReceived, nil
 }
 
 func filterWaitZeRow(output, address string) (filterWaitRow, error) {

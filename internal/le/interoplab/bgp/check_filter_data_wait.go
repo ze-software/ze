@@ -115,6 +115,9 @@ type filterWaitRun struct {
 	peers     [2]filterWaitPeer
 	ze        string
 	directory string
+	// eorBefore holds, by peer address, the End-of-RIB count Ze showed while
+	// the session was down, because the count runs on across sessions.
+	eorBefore map[string]uint32
 	// evidence is written to proof.json with the verdict.
 	evidence map[string]any
 }
@@ -138,7 +141,7 @@ func checkFilterDataWait(ctx context.Context, check *interoplab.CheckContext, da
 		return err
 	}
 	ze := networkHostAddress(check.Network, 2)
-	run := &filterWaitRun{check: check, daemon: daemon, peers: daemon.peers(ze), ze: ze, directory: directory, evidence: make(map[string]any)}
+	run := &filterWaitRun{check: check, daemon: daemon, peers: daemon.peers(ze), ze: ze, directory: directory, eorBefore: make(map[string]uint32), evidence: make(map[string]any)}
 	defer func() { resultErr = run.retain(resultErr) }()
 
 	if err := run.phase(ctx, filterWaitFastCapture, run.fast, requireFilterWaitFast); err != nil {
@@ -364,12 +367,12 @@ func (run *filterWaitRun) requireFiltered(ctx context.Context, capture packetCap
 	}
 	if needsEndOfRIB {
 		err := run.wait(ctx, "ze", zeCommand("show bgp peer"), filterWaitTimeout, "ze received End-of-RIB from "+address.String(), func(output string) error {
-			row, err := filterWaitZeRow(output, address.String())
+			count, err := filterWaitEORCount(output, address.String())
 			if err != nil {
 				return err
 			}
-			if !row.EORReceived {
-				return fmt.Errorf("ze received no End-of-RIB from %s", address)
+			if before := run.eorBefore[address.String()]; count <= before {
+				return fmt.Errorf("ze counts %d End-of-RIB from %s, and counted %d before this session", count, address, before)
 			}
 			return nil
 		})
@@ -406,7 +409,15 @@ func (run *filterWaitRun) withdrawLists(ctx context.Context) error {
 			return err
 		}
 	}
+	command := zeCommand("show bgp peer")
+	rows, err := run.check.Lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
+	if err != nil {
+		return err
+	}
 	for _, peer := range run.peers {
+		if run.eorBefore[run.address(peer)], err = filterWaitEORCount(rows, run.address(peer)); err != nil {
+			return err
+		}
 		if err := run.exec(ctx, "ze", zeCommand("clear irr "+peer.irr)); err != nil {
 			return err
 		}

@@ -266,6 +266,32 @@ func TestFilterDataWaitReason(t *testing.T) {
 	}
 }
 
+// VALIDATES: a `show bgp peer` row as Ze prints it is read, its End-of-RIB counter included.
+// PREVENTS: the checker refusing every row of a peer that sent End-of-RIB, or reading a missing count as zero.
+func TestFilterDataWaitEORCount(t *testing.T) {
+	row := func(fields string) string {
+		return `[{"address":"172.30.0.3","state-reason":"` + filterWaitStateReason + `","reason-detail":"AS-V4ONLY",` + fields + `}]`
+	}
+	for _, test := range []struct {
+		name, output string
+		count        uint32
+		want         string
+	}{
+		{"counted", row(`"eor-received":2`), 2, ""},
+		{"none yet", row(`"eor-received":0`), 0, ""},
+		{"no count", row(`"eor-sent":2`), 0, "holds no eor-received"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			count, err := filterWaitEORCount(test.output, "172.30.0.3")
+			requireFilterWaitVerdict(t, err, test.want)
+			if count != test.count {
+				t.Fatalf("End-of-RIB count = %d, want %d", count, test.count)
+			}
+			requireFilterWaitVerdict(t, requireFilterWaitReason(test.output, "172.30.0.3", "AS-V4ONLY"), "")
+		})
+	}
+}
+
 // VALIDATES: the route inside the list is held and the one outside is not.
 // PREVENTS: an empty table, or a table that took both, passing.
 func TestFilterDataWaitTable(t *testing.T) {
