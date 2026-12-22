@@ -468,10 +468,14 @@ the VPP dispatch logic.
 
 ## Limitations
 
-- **Single Loc-RIB and FIB defense-in-depth under `ignore true`.** RFC 9252
-  Section 5's multi-table selection rule ("if the SRv6 SID is reachable via more
-  than one forwarding table") is not implemented: the system RIB looks up every
-  Service SID in the main table, for a route of any table. When an
+- **A Service SID is always looked up in the main table.** RFC 9252 Section 5
+  leaves the choice to local policy when several tables reach the SID. Ze's
+  policy is fixed: the system RIB looks up every
+  Service SID in the main table, for a route of any table. On Linux, the kernel
+  then picks the table of the encapsulated packet from its routing rules. A rule
+  that matches the packet's mark, such as one of a `policy route`, can send it
+  through a table other than main.
+- **No installation without a route to the SID, even under `ignore true`.** When an
   operator configures `srv6-sid-resolvability { ignore true; }` without an
   underlay route covering the Service SID, BGP selects and propagates the route
   while `sysrib` continues withholding single-SID SEG6/VPP FIB installation

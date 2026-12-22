@@ -1309,6 +1309,10 @@ show system drift | limit subsystem interface
 ```
 
 Each subsystem check runs with a 5-second timeout and returns up to 64 findings (`missing`, `extra`, or `mismatch`). Divergences and read errors also surface as `doctor-dataplane-drift` warnings in `show doctor`.
+
+The `fib-kernel` check compares every route table. A finding names a route of the main table by its prefix alone, and any other route by its prefix and table, such as `10.0.0.0/8 table 1001`.
+<!-- source: internal/plugins/fib/kernel/drift.go -- checkDrift -->
+<!-- source: internal/plugins/fib/kernel/routekey.go -- routeKey.String -->
 <!-- source: internal/core/drift/drift.go -- CheckAll, Check, MaxFindingsPerSubsystem, defaultCheckTimeout -->
 <!-- source: internal/core/drift/register.go -- CodeDoctorDataplaneDrift, checkDataplaneDrift -->
 <!-- source: internal/component/cmd/show/drift.go -- handleShowSystemDrift -->

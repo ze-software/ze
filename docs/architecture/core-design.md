@@ -5130,9 +5130,14 @@ The `git` rows are what is known about how a `git` read that le runs under a
 deadline touches the shared index, the behaviour `internal/le/gitenv` and its
 callers rest on
 (`plan/post-release/engineering/spec-snapshot-builds-and-built-commits.md`,
-AC-11). The Linux row is how the kernel checks the gateway of a route that
+AC-11). The first Linux row is how the kernel checks the gateway of a route that
 `fib-kernel` writes outside the main table
-(`plan/post-release/features/spec-vrf-2-route-tables.md`, A-6).
+(`plan/post-release/features/spec-vrf-2-route-tables.md`, A-6). The second is why
+the `kernel` plugin reads the table again after a link change
+([Kernel Route Redistribution](#kernel-route-redistribution); AC-35 of the same
+spec). The third is why that plugin and the router advertisement sender also read
+the IPv6 routes again after one, when the kernel is set to hide these losses
+(AC-39 of the same spec).
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
@@ -5143,6 +5148,8 @@ AC-11). The Linux row is how the kernel checks the gateway of a route that
 | `git diff --numstat` under `diff.autoRefreshIndex=false` does not list a stat-only change: it compares content, prints nothing for a file whose mtime alone changed, and takes no index lock, so the setting alone keeps a `--numstat` read off the shared index | internal/le/gitenv/gitenv.go ReadOnlyPatch | verified: measured on git 2.43.0: with the setting it printed nothing, left `.git/index` unchanged and opened no `.git/index.lock`, with or without `GIT_OPTIONAL_LOCKS=0`; without it, it printed nothing and rewrote the index. The earlier inference that it lists the path with zero counts was wrong | 2026-11-30 |
 | `GIT_INDEX_FILE` names the index git reads and writes in place of `.git/index`, so a `git diff` run with it naming a private copy refreshes and locks that copy and never `.git/index` | internal/le/commit/snapshot.go snapshotIndexEntries, internal/le/commit/snapshot.go prospectiveTree | verified: measured on git 2.43.0 under strace over a stat-dirty file: `git diff --name-only`, `--numstat` and `git diff HEAD` with `GIT_INDEX_FILE` naming a private copy left `.git/index` unchanged and opened no `.git/index.lock`, and rewrote and locked the private copy instead; `--name-only` and `--numstat` printed nothing, as the refreshed default does | 2026-11-30 |
 | Linux looks the gateway of a new route up in the route's own table when that table is not main, and falls back to a full lookup when that fails. A route in table 1001 whose gateway only a device route of table 1001 covers is therefore accepted. | https://github.com/torvalds/linux v7.0 net/ipv4/fib_semantics.c fib_check_nh_v4_gw, https://github.com/torvalds/linux v7.0 net/ipv6/route.c ip6_route_check_nh | verified: read in the Linux v7.0 source for IPv4 and IPv6 (through `ip6_nh_lookup_table`), not run | 2026-12-21 |
+| Linux v7.3 removes the IPv4 routes that lost their last next hop when a link goes down or is deleted, when a link loses its last IPv4 address, when it joins or leaves a VRF, and when a nexthop object is deleted. It sends a route event for such a route only when the preferred source address of the route was removed. | https://github.com/torvalds/linux v7.3 net/ipv4/fib_trie.c fib_table_flush, https://github.com/torvalds/linux v7.3 net/ipv4/fib_frontend.c fib_netdev_event, https://github.com/torvalds/linux v7.3 net/ipv4/fib_frontend.c fib_inetaddr_event, https://github.com/torvalds/linux v7.3 net/ipv4/fib_semantics.c fib_sync_down_addr, https://github.com/torvalds/linux v7.3 net/ipv4/nexthop.c __remove_nexthop_fib | verified: read in the Linux v7.3 source. `TestIntegration_KernelImporterFollowsALinkGoingDown` passed as root on Linux 7.3 and shows that the importer announces the next route of the prefix after the link goes down. It does not show that no event was sent | 2026-12-22 |
+| Linux v7.3 sends no route event for the IPv6 routes it removes because their link went down or was deleted, when `net.ipv6.route.skip_notify_on_dev_down` is 1. The setting is 0 by default, and each of these removals then has its event. | https://github.com/torvalds/linux v7.3 net/ipv6/route.c rt6_sync_down_dev, https://github.com/torvalds/linux v7.3 net/ipv6/route.c fib6_ifdown, https://github.com/torvalds/linux v7.3 net/ipv6/ip6_fib.c fib6_clean_all_skip_notify | verified: read in the Linux v7.3 source. `TestIntegration_KernelImporterFollowsIPv6DisabledOnALink` passed as root on Linux 7.3 and shows that, with the setting at 1, the importer withdraws an IPv6 route after IPv6 is disabled on its link. It takes no link down, and it does not show that no event was sent | 2026-12-22 |
 
 ---
 
