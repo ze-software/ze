@@ -11,7 +11,7 @@
 | Depends | spec-vrf.md |
 | Phase | 4 |
 | Handoff | - |
-| Updated | 2026-12-21 |
+| Updated | 2026-12-22 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -26,6 +26,10 @@ Phase 4 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Companion 
 - **Shared VRF-aware components:** extend `static`, `sysctl`, `policy route` (`then { network-instance }`), and metrics labels (`network_instance="..."`).
 - **BFD rename:** rename `leaf vrf` in `internal/component/bfd/yang/ze-bfd-conf.yang` to `network-instance` (binding via Phase 3's `internal/core/vrfnet`). Verify refusals for `VRRP`, `DHCP`, `LDP`, `RSVP-TE`, and `IPsec` on enslaved units already land in Phase 3 (`spec-vrf.md`).
 - **Outbound clients:** add `network-instance <name>;` per server/profile entry (defaulting to `default`) on `TACACS+`, `RADIUS`, `DNS`, `RPKI`, `NTP`, and `syslog`, dialing via Phase 3's `internal/core/vrfnet`.
+- **Two route features the Phase 2 design leaves here:** the table of `inject-wire-route` and of `route-metrics`. Both serve the BGP RIB, which has one instance until this phase. Until then both answer for the main table, `254`, and `route-metrics` refuses another. This is option (a) of choice C-2 in `spec-vrf-2-route-tables.md`, and Thomas has not agreed to it. The umbrella puts both in Phase 2, so if he keeps the umbrella's option (b), this item goes from this spec.
+- **Readers the Phase 3 design leaves answering for the default instance only:** the `show ip route` commands, with the support bundle and the web route page that read the same list; the route lookup; `show rib rpf`; `show mtu`; and the DDoS check for local addresses. `spec-vrf-3-linux-instances.md` ("Known Limitations") names this spec as their owner. That design waits for Thomas too.
+
+The design of this spec writes the acceptance criteria of these last two items.
 
 ## Required Reading
 
@@ -41,6 +45,9 @@ Phase 4 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Companion 
 
 **Source files verified / to read at design time:**
 - [x] `internal/component/bfd/yang/ze-bfd-conf.yang` - carries `leaf vrf` (to rename to `network-instance`).
+- [x] `internal/component/plugin/server/dispatch_route_metrics.go` (`opRouteMetrics`) - resolves every address in the one Loc-RIB (`locrib.Default`).
+- [x] `pkg/plugin/rpc/types.go` - `InjectWireRouteInput` and `RouteInstallEntry`, which `route-metrics` reuses, have no table field.
+- [x] `internal/component/iface/dispatch.go` - `ListKernelRoutes`, `RouteLookup`, and `AddressIsLocal` take no table.
 - [ ] Outbound client dialers for `TACACS+`, `RADIUS`, `DNS`, `RPKI`, `NTP`, `syslog` - read at design time.
 
 ## Existing Mechanisms
