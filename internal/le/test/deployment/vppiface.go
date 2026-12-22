@@ -53,9 +53,9 @@ const (
 
 // What the run uses when the operator names nothing.
 //
-// The image is VPP v26.06 built from source with Ze's IPsec patch
-// (third_party/vpp-patches-v26.06/README.md), which judges unprotected inbound
-// traffic against the SPD: upstream VPP forwards it unjudged, and the
+// The image is VPP v26.06 built from source with Ze's patches
+// (third_party/vpp-patches-v26.06/README.md). Patch 0106 judges unprotected
+// inbound traffic against the SPD: upstream VPP forwards it unjudged, and the
 // cleartext proof (vppevidencecleartext.go) holds VPP to RFC 4301 Section 5.2.
 // The run loads it from the image cache and never builds it (readyImage). The
 // plugin probes stay because a build ships only the plugins its libraries allow.
@@ -310,7 +310,7 @@ func (v *vppIface) readyImage() error {
 	image, err := v.Docker.LoadCached(v.ctx, builds[0])
 	if errors.Is(err, interoplab.ErrImageNotCached) {
 		return opererr.Wrap(err, "the patched VPP image "+v.Image+" is not built on this machine",
-			"The real-VPP run boots VPP v26.06 with Ze's IPsec patch, and a test never builds that image itself. Build it once; later runs load it from the image cache.",
+			"The real-VPP run boots VPP v26.06 with Ze's patches, and a test never builds that image itself. Build it once; later runs load it from the image cache.",
 			buildvpp.DeploymentBuildCommand)
 	}
 	if err != nil {

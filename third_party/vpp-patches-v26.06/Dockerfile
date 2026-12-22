@@ -1,7 +1,9 @@
 # The VPP image `./le test deployment vpp` boots: FD.io VPP v26.06 built from
-# source with every plugin the installed libraries allow, plus Ze's IPsec
-# patch. Built only by `./le build vpp deployment`; the deployment run loads it
-# from the image cache and never builds it. Not Ze's appliance or DPDK package.
+# source with every plugin the installed libraries allow, plus Ze's patches
+# (README.md). No DPDK is installed, so the dpdk plugin that patch 0107 changes
+# is not compiled. Built only by `./le build vpp deployment`; the deployment run
+# loads it from the image cache and never builds it. Not Ze's appliance or DPDK
+# package.
 FROM ubuntu:24.04 AS build
 
 ARG VPP_COMMIT=c3200b88dc46bd380f00a49ca3392a102cc1980b

@@ -1,0 +1,110 @@
+From: Ze contributors
+Subject: [PATCH] dpdk: limit the MTU to the maximum of the driver
+
+Type: fix
+
+dpdk_device_setup can ask DPDK for an MTU the driver does not accept, and the
+interface then never starts. Nothing in the VPP log gives the reason.
+
+The MTU asked for is the frame size, the smaller of max_rx_pktlen and the
+default MTU of 9000 plus 22 octets, less driver_frame_overhead. The max_mtu of
+the driver is never read there. dpdk_lib_init takes max_rx_pktlen - max_mtu as
+the overhead only when it is below 52, and keeps a default of 26 otherwise. So
+a driver that receives long frames and reports a low max_mtu is asked for 8996.
+DPDK's virtio driver is one when the host sets an MTU: it reports a
+max_rx_pktlen of 9728 whatever that MTU is, and the host's MTU as its max_mtu.
+
+rte_eth_dev_configure refuses an MTU above max_mtu with -EINVAL, and
+dpdk_device_setup drops that result. The queue setups that follow fail in turn,
+and theirs are the only errors VPP logs.
+
+This change makes dpdk_device_setup:
+
+- ask for max_mtu when it would have asked for more and max_mtu is not zero,
+  and log that at level notice. The frame size given to
+  vnet_hw_interface_set_max_frame_size is lowered with it, because that call
+  asks the driver for an MTU again. The overhead of 26 was a guess for such a
+  driver, so it is replaced by the overhead VPP uses for the interface, 22. The
+  driver and the interface then have the same MTU, and an MTU set later reaches
+  the driver as it was given.
+- set the MTU of the interface to max_mtu when the driver has no way to change
+  its MTU. The interface otherwise kept the default of 9000.
+- log a refused rte_eth_dev_configure with the name of the interface, the MTU
+  and the error, and count it as an error of the device.
+
+An interface that starts without this change keeps its MTU: DPDK accepted the
+MTU it was asked for, so that MTU is not above max_mtu and nothing is limited.
+
+Not covered: the MTU of such an interface can already be above max_mtu by a few
+octets. VPP takes 22 octets from the frame size for the interface and
+driver_frame_overhead for the driver, so with an overhead of 26 the interface
+has 4 octets more than the driver. That is left as it is, because lowering it
+would change the MTU of interfaces that work.
+
+This change is released under the Apache License, Version 2.0, the licence
+of the VPP code it modifies (LICENSE in this directory).
+
+Upstream: https://github.com/FDio/vpp at c3200b88dc46bd380f00a49ca3392a102cc1980b
+(tag v26.06).
+
+diff --git a/src/plugins/dpdk/device/common.c b/src/plugins/dpdk/device/common.c
+--- a/src/plugins/dpdk/device/common.c
++++ b/src/plugins/dpdk/device/common.c
+@@ -130,6 +130,8 @@ dpdk_device_setup (dpdk_device_t *xd)
+   struct rte_eth_conf conf = {};
+   u64 rxo, txo;
+   u32 max_frame_size;
++  clib_error_t *err;
++  u8 mtu_limited = 0;
+   int rv;
+   int j;
+
+@@ -232,17 +234,47 @@ dpdk_device_setup (dpdk_device_t *xd)
+
+   conf.rxmode.mtu = max_frame_size - xd->driver_frame_overhead;
+
++  /* DPDK refuses an MTU above the driver's max_mtu. One is asked for only when
++   * max_rx_pktlen - max_mtu was not usable as the frame overhead, so
++   * driver_frame_overhead is a guess: replace it with the overhead of the
++   * interface. The MTU given to the driver and the MTU of the interface are
++   * then the same number, here and in every later change.
++   */
++  if (dev_info.max_mtu != 0 && conf.rxmode.mtu > dev_info.max_mtu)
++    {
++      dpdk_log_notice ("Interface %U: MTU limited to %u, the maximum of the driver",
++		       format_dpdk_device_name, xd->device_index, dev_info.max_mtu);
++      xd->driver_frame_overhead = hi->frame_overhead;
++      max_frame_size = dev_info.max_mtu + hi->frame_overhead;
++      conf.rxmode.mtu = dev_info.max_mtu;
++      mtu_limited = 1;
++    }
++
+ retry:
+   rv = rte_eth_dev_configure (xd->port_id, xd->conf.n_rx_queues,
+ 			      xd->conf.n_tx_queues, &conf);
+   if (rv < 0 && conf.intr_conf.rxq)
+     {
+       conf.intr_conf.rxq = 0;
+       goto retry;
+     }
++  if (rv < 0)
++    {
++      dpdk_log_err ("Interface %U: rte_eth_dev_configure failed (mtu %u): %s (%d)",
++		    format_dpdk_device_name, xd->device_index, conf.rxmode.mtu, rte_strerror (-rv),
++		    rv);
++      xd->errors = clib_error_return (xd->errors, "rte_eth_dev_configure[port:%d, errno:%d]: %s",
++				      xd->port_id, rv, rte_strerror (-rv));
++    }
+
+   hi->max_frame_size = 0;
+-  vnet_hw_interface_set_max_frame_size (vnm, xd->hw_if_index, max_frame_size);
++  err = vnet_hw_interface_set_max_frame_size (vnm, xd->hw_if_index, max_frame_size);
++  /* A driver that cannot change its MTU leaves the interface at the default
++   * MTU, which is above the maximum of this driver.
++   */
++  if (err && mtu_limited)
++    vnet_sw_interface_set_mtu (vnm, xd->sw_if_index, dev_info.max_mtu);
++  clib_error_free (err);
+   dpdk_log_debug ("[%u] max_frame_size %u max max_frame_size %u "
+ 		  "driver_frame_overhead %u",
+ 		  xd->port_id, hi->max_frame_size,

@@ -1,16 +1,17 @@
 # Patched VPP v26.06 for the real-VPP deployment run
 
-This directory owns the retained diff and the reproducible build recipe of the
+This directory owns the retained diffs and the reproducible build recipe of the
 VPP image `./le test deployment vpp` boots. No copy of the VPP source tree is
 kept in Ze.
 
 The base is FD.io VPP **v26.06**, commit
 `c3200b88dc46bd380f00a49ca3392a102cc1980b`, the release the deployment run
-measured before this patch (as the upstream image `ligato/vpp-base:26.06-release`).
+measured before patch 0106 (as the upstream image `ligato/vpp-base:26.06-release`).
 The Dockerfile verifies the SHA256 of that commit's codeload archive before
-extraction. `LICENSE` is copied verbatim from that VPP source commit and
-installed in the image at `/usr/share/doc/vpp/LICENSE`. The patch is released
-under that licence, Apache-2.0, so upstream can take it.
+extraction, then applies every `*.patch` file here in the order of its number.
+`LICENSE` is copied verbatim from that VPP source commit and
+installed in the image at `/usr/share/doc/vpp/LICENSE`. The patches are released
+under that licence, Apache-2.0, so upstream can take them.
 
 It is a directory of its own, not a layer of `../vpp-patches/`: that series is
 pinned to VPP v25.10 for the PPPoE lab, and every file in its directory is part
@@ -19,6 +20,8 @@ of the PPPoE image's cache key.
 | Patch | Purpose |
 |-------|---------|
 | 0106 (Ze) | Judge unprotected inbound traffic against the interface's SPD, and pass what a policy-mode SA decrypted on a buffer mark |
+| 0107 (Ze) | Never ask a DPDK driver for an MTU above its maximum, and log a refused device configuration. The image built here does not compile it (below) |
+| 0108 (Ze) | Keep addresses, neighbors and routes when linux-cp cannot read the complete kernel state again, and repeat the read |
 
 ## What 0106 changes
 
@@ -58,6 +61,47 @@ Not covered by the patch:
 | Tunnel-protect (route-mode) SAs | Not marked: their packets arrive on the tunnel interface, and Ze uses policy mode |
 | A decrypted packet whose inner header ends on another arc (multicast) | The mark is cleared only by the unicast input features; it is read by nothing else |
 | RFC 4301 Section 5.2 step 4, the inner-selector check after decryption | Not added: a marked packet passes on the mark |
+
+## What 0107 changes
+
+`dpdk_device_setup` (`src/plugins/dpdk/device/common.c`) asks a driver for an
+MTU of up to 8996 without reading the driver's `max_mtu`. DPDK refuses an MTU
+above that maximum, VPP drops the error, and the interface never starts. A
+virtio NIC whose host sets an MTU of 1500 is such a device.
+
+With the patch the driver and the interface both get `max_mtu` in that case, and
+the VPP log says so. A refused `rte_eth_dev_configure` is logged with the name of
+the interface. A NIC that starts without the patch keeps its MTU, even where the
+MTU of the interface is a few octets above `max_mtu`.
+
+**The image built here has no dpdk plugin**: the Dockerfile installs no DPDK, and
+VPP then leaves the plugin out. Building this image proves that 0107 applies,
+and not that it compiles or works. That needs a VPP built with its DPDK.
+
+The failure and the fix were read in the source of VPP v26.06 and DPDK 26.03.
+Neither was run.
+
+## What 0108 changes
+
+After an overflow of its netlink socket, linux-cp dumps the links, addresses,
+neighbors and routes of the kernel, and removes from VPP what a dump did not
+contain. Upstream does that even when the dump failed, so live entries leave VPP
+(`nl_route_process`, `src/plugins/linux-cp/lcp_nl.c`).
+
+With the patch, nothing is removed for a dump that failed. A receive error, an
+early end, an error in `NLMSG_DONE`, `NLM_F_DUMP_INTR`, and a dump socket that
+could not be opened in the right namespace all count as a failure.
+
+| After a failed dump | Behavior |
+|---------------------|----------|
+| Next attempt | After 2 seconds, then twice as long after each failure, up to 60 seconds. It never gives up |
+| Until then | VPP follows kernel notifications again, so a failure that lasts does not freeze its routes |
+| Cost | An entry whose deletion was lost, in the overflow or during an attempt, stays in VPP until a complete dump |
+| Log | The cause, the number of failures in a row, the time to the next attempt, and that VPP can hold entries the kernel deleted |
+| Marks | The marks on addresses and neighbors are cleared (`src/plugins/linux-cp/lcp_router.c`), because VPP does not use a marked address as a source |
+
+The message of the patch lists what it does not cover. The failure and the fix
+were read in the source and not run.
 
 ## Building and using it
 

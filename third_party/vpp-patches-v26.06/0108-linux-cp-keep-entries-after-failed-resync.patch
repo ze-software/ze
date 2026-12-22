@@ -1,0 +1,485 @@
+From: Ze contributors
+Subject: [PATCH] linux-cp: keep entries when a resync does not complete
+
+Type: fix
+
+When the netlink notification socket fails, most often because it overflowed,
+linux-cp reads the kernel state again. For links, addresses, neighbors and
+routes in turn it marks what VPP holds, asks the kernel for a dump, clears the
+mark of each entry the dump contains, and removes the entries still marked.
+
+It removes them even when the dump did not complete. A receive error or an end
+of file only leaves the read loop, so every address, neighbor or route that had
+not arrived yet leaves VPP while the kernel still holds it. Two more failures
+are not noticed at all:
+
+- NLMSG_DONE ends a dump and carries the error that ended it. The error is not
+  read, so a dump that the kernel gave up counts as complete.
+- NLM_F_DUMP_INTR says that the state changed during the dump, so that entries
+  can be missing. The flag is not checked. Linux v6.18 sets it on dumps of
+  links and addresses.
+
+The results of setns, of the connection of the dump sockets and of the dump
+requests are not used either. After a failed setns the dump describes another
+namespace, and everything that namespace does not hold is removed.
+
+With this change, a resync that fails in any of these ways removes nothing for
+the type that failed or for the types after it, and is repeated until every
+dump is complete. A type whose dump was already complete keeps its result.
+
+A failure can be permanent. The existing retry closes the notification socket
+and starts again, so VPP would follow no change in the kernel for as long as
+the failure lasts: a deleted route would stay for ever. So linux-cp goes back to
+processing notifications after a failed resync, as it did before this change,
+and repeats the resync later: after 2 seconds, then twice as long after each
+failure, up to 60 seconds. Each attempt adds the existing wait of 2 seconds with
+the notification socket closed. An error of the notification socket during a
+resync still starts the next attempt at once, as before.
+
+The log has the cause of each failure, then the number of failures in a row,
+the time to the next attempt, and that VPP can hold entries the kernel deleted.
+The first complete resync after a failure is logged too.
+
+A resync that stops early now also clears the marks it left on addresses and
+neighbors, through a new callback in nl_vft_t. Source address selection skips a
+marked address. The removal covers every interface, so an interface that lost
+its pair between two attempts would have lost its marked entries in the next.
+Marks on routes are read by the removal alone, which follows a new marking of
+the same tables, so they can stay.
+
+Not covered:
+
+- While the failure lasts, an entry whose deletion was lost, in the overflow or
+  while an attempt had the socket closed, stays in VPP.
+- An object that libnl cannot parse is logged and skipped, as before, and its
+  entry is removed. Repeating the dump would give the same object.
+- The connection and the setns of the notification socket are still not
+  checked.
+- A configured default namespace that could not be opened is still replaced by
+  the namespace of the VPP process, for notifications and dumps alike.
+- A complete resync adds the paths the kernel has to a route VPP kept, and does
+  not remove a path of that route that the kernel no longer has.
+
+This change is released under the Apache License, Version 2.0, the licence
+of the VPP code it modifies (LICENSE in this directory).
+
+Upstream: https://github.com/FDio/vpp at c3200b88dc46bd380f00a49ca3392a102cc1980b
+(tag v26.06).
+
+diff --git a/src/plugins/linux-cp/lcp_nl.c b/src/plugins/linux-cp/lcp_nl.c
+--- a/src/plugins/linux-cp/lcp_nl.c
++++ b/src/plugins/linux-cp/lcp_nl.c
+@@ -80,16 +80,23 @@ typedef struct nl_main
+   u32 sync_batch_delay_ms;
+   u32 sync_attempt_delay_ms;
+
++  /* Synchronizations that failed in a row, and when to repeat the last one (0
++   * if it did not fail)
++   */
++  u32 n_sync_failed;
++  f64 sync_retry_at;
++
+ } nl_main_t;
+
+ #define NL_RX_BUF_SIZE_DEF    (1 << 27) /* 128 MB */
+ #define NL_TX_BUF_SIZE_DEF    (1 << 18) /* 256 kB */
+ #define NL_BATCH_SIZE_DEF     (1 << 11) /* 2048 */
+ #define NL_BATCH_DELAY_MS_DEF 50	/* 50 ms, max 20 batch/s */
+
+ #define NL_SYNC_BATCH_LIMIT_DEF	     (1 << 10) /* 1024 */
+ #define NL_SYNC_BATCH_DELAY_MS_DEF   20	       /* 20ms, max 50 batch/s */
+ #define NL_SYNC_ATTEMPT_DELAY_MS_DEF 2000      /* 2s */
++#define NL_SYNC_RETRY_DELAY_MS_MAX   60000     /* 60s */
+
+ static nl_main_t nl_main = {
+   .rx_buf_size = NL_RX_BUF_SIZE_DEF,
+@@ -183,7 +190,7 @@ nl_register_vft (const nl_vft_t *nv)
+
+ static void lcp_nl_open_socket (void);
+ static void lcp_nl_close_socket (void);
+-static void lcp_nl_open_sync_socket (nl_sock_type_t sock_type);
++static int lcp_nl_open_sync_socket (nl_sock_type_t sock_type);
+ static void lcp_nl_close_sync_socket (nl_sock_type_t sock_type);
+
+ static void
+@@ -292,6 +299,12 @@ nl_link_sync_end (void)
+   FOREACH_VFT_NO_ARG (nvl_rt_link_sync_end);
+ }
+
++static void
++nl_sync_abort (void)
++{
++  FOREACH_VFT_NO_ARG (nvl_rt_sync_abort);
++}
++
+ static void
+ nl_route_dispatch (struct nl_object *obj, void *arg)
+ {
+@@ -461,12 +474,30 @@ continue_reading:
+       nlmsg_set_proto (msg, NETLINK_ROUTE);
+       nlmsg_set_src (msg, &nla);
+
+-      /* Message that terminates a multipart message. Finish parsing and signal
+-       * the caller that all dump replies have been received
++      /* The state changed while the kernel was dumping it, so the replies can
++       * miss entries. Finish parsing and return an error
++       */
++      if (hdr->nlmsg_flags & NLM_F_DUMP_INTR)
++	{
++	  err = -NLE_DUMP_INTR;
++	  goto out;
++	}
++
++      /* Message that terminates a multipart message. Its payload is 0 if the
++       * dump is complete, or the error that ended it. Finish parsing and
++       * signal the caller that all dump replies have been received, or return
++       * the error
+        */
+       if (hdr->nlmsg_type == NLMSG_DONE)
+ 	{
+-	  done = 1;
++	  int *dump_err = nlmsg_data (hdr);
++
++	  if (hdr->nlmsg_len < nlmsg_size (sizeof (*dump_err)))
++	    err = -NLE_MSG_TRUNC;
++	  else if (*dump_err)
++	    err = -nl_syserr2nlerr (*dump_err);
++	  else
++	    done = 1;
+ 	  goto out;
+ 	}
+       /* Message to be ignored. Continue parsing */
+@@ -545,6 +576,8 @@ nl_route_process (vlib_main_t *vm, vlib_node_runtime_t *node,
+   f64 wait_time = DAY_F64;
+   int n_msgs;
+   int is_done;
++  int is_failed;
++  u32 retry_delay_ms;
+
+   while (1)
+     {
+@@ -581,68 +614,91 @@ nl_route_process (vlib_main_t *vm, vlib_node_runtime_t *node,
+ 	    default:
+ 	      NL_ERROR ("Unknown event type: %u", (u32) event_type);
+ 	    }
++
++	  /* The last synchronization failed. Repeat it when it is due */
++	  if (nm->sync_retry_at != 0)
++	    {
++	      f64 time_left = nm->sync_retry_at - vlib_time_now (vm);
++
++	      if (time_left <= 0)
++		nm->nl_status = NL_STATUS_SYNC;
++	      else
++		wait_time = clib_min (wait_time, time_left);
++	    }
+ 	}
+       else if (nm->nl_status == NL_STATUS_SYNC)
+ 	{
+ 	  /* Stop processing notifications - close the notification socket and
+ 	   * discard all messages that are currently in the queue
+ 	   */
+ 	  lcp_nl_close_socket ();
+ 	  lcp_nl_route_discard_msgs ();
++	  nm->sync_retry_at = 0;
+
+ 	  /* Wait some time before next synchronization attempt. Allows to
+ 	   * reduce the number of failed attempts that stall the main thread by
+ 	   * waiting out the notification storm
+ 	   */
+ 	  NL_INFO ("Wait before next synchronization attempt for %ums",
+ 		   nm->sync_attempt_delay_ms);
+ 	  vlib_process_suspend (vm, nm->sync_attempt_delay_ms * 1e-3);
+
+ 	  /* Open netlink synchronization socket, one for every data type of
+ 	   * interest: link, address, neighbor, and route. That is needed to
+ 	   * be able to send dump requests for every data type simultaneously.
+ 	   * If send a dump request while the previous one is in progress,
+ 	   * the request will fail and EBUSY returned
+ 	   */
+-#define _(stype, mtype, tname, fn) lcp_nl_open_sync_socket (stype);
++	  is_failed = 0;
++#define _(stype, mtype, tname, fn)                                            \
++  is_failed |= (lcp_nl_open_sync_socket (stype) < 0);
+ 	  foreach_sock_type
+ #undef _
+
+ 	  /* Start reading notifications and enqueueing them for further
+ 	   * processing. The notifications will serve as a difference between
+ 	   * the snapshot made after the dump request and the actual state at
+ 	   * the moment. Once all the dump replies are processed, the
+ 	   * notifications will be processed
+ 	   */
+ 	  lcp_nl_open_socket ();
+
++	  if (is_failed)
++	    goto sync_failed;
++
+ 	  /* Request the current entry set from the kernel for every data type
+ 	   * of interest. Thus requesting a snapshot of the current routing
+ 	   * state that the kernel will make and then reply with
+ 	   */
+-#define _(stype, mtype, tname, fn) lcp_nl_route_send_dump_req (stype, mtype);
++#define _(stype, mtype, tname, fn)                                            \
++  is_failed |= (lcp_nl_route_send_dump_req (stype, mtype) < 0);
+ 	  foreach_sock_type
+ #undef _
+
+-	  /* Process all the dump replies */
++	  if (is_failed)
++	    goto sync_failed;
++
++	  /* Process all the dump replies. sync_end removes every entry that the
++	   * dump did not refresh, so only a complete dump may reach it
++	   */
+ #define _(stype, mtype, tname, fn)                                            \
+   nl_##fn##_sync_begin ();                                                    \
+   is_done = 0;                                                                \
+   do                                                                          \
+     {                                                                         \
+       n_msgs =                                                                \
+ 	lcp_nl_recv_dump_replies (stype, nm->sync_batch_limit, &is_done);     \
+       if (n_msgs < 0)                                                         \
+ 	{                                                                     \
+ 	  NL_ERROR ("Error receiving dump replies of type " tname             \
+ 		    ": %s (%d)",                                              \
+ 		    nl_geterror (n_msgs), n_msgs);                            \
+-	  break;                                                              \
++	  goto sync_failed;                                                   \
+ 	}                                                                     \
+       else if (n_msgs == 0)                                                   \
+ 	{                                                                     \
+ 	  NL_ERROR ("EOF while receiving dump replies of type " tname);       \
+-	  break;                                                              \
++	  goto sync_failed;                                                   \
+ 	}                                                                     \
+       else                                                                    \
+ 	NL_INFO ("Processed %u dump replies of type " tname, n_msgs);         \
+@@ -679,7 +735,36 @@ nl_route_process (vlib_main_t *vm, vlib_node_runtime_t *node,
+ 	   */
+ 	  wait_time = (vec_len (nm->nl_msg_queue) != 0) ? 1e-3 : DAY_F64;
+
++	  if (nm->n_sync_failed)
++	    NL_INFO ("Synchronization complete after %u failed attempts",
++		     nm->n_sync_failed);
++	  nm->n_sync_failed = 0;
++	  goto sync_done;
++
++	sync_failed:
++	  /* The kernel did not give its complete state. That can last, so
++	   * process notifications until the next attempt: without them VPP
++	   * would follow no change in the kernel. Wait longer after each
++	   * failure, because an attempt loses the notifications sent while the
++	   * socket is closed
++	   */
++	  retry_delay_ms = nm->sync_attempt_delay_ms
++			   << clib_min (nm->n_sync_failed, 5);
++	  retry_delay_ms = clib_min (retry_delay_ms, NL_SYNC_RETRY_DELAY_MS_MAX);
++	  nm->n_sync_failed++;
++	  nm->sync_retry_at = vlib_time_now (vm) + retry_delay_ms * 1e-3;
++	  nm->nl_status = NL_STATUS_NOTIF_PROC;
++	  wait_time =
++	    (vec_len (nm->nl_msg_queue) != 0) ? 1e-3 : retry_delay_ms * 1e-3;
++	  NL_ERROR ("Synchronization with the kernel failed (%u in a row). "
++		    "Entries that it did not confirm are kept, so VPP can hold "
++		    "entries that the kernel deleted. Next attempt in %ums",
++		    nm->n_sync_failed, retry_delay_ms);
++
+ 	sync_later:
++	  nl_sync_abort ();
++
++	sync_done:
+ 	  /* Close netlink synchronization sockets */
+ #define _(stype, mtype, tname, fn) lcp_nl_close_sync_socket (stype);
+ 	  foreach_sock_type
+@@ -957,47 +1042,68 @@ lcp_nl_open_socket (void)
+   NL_INFO ("Opened netlink socket %d", nl_socket_get_fd (nm->sk_route));
+ }
+
+-static void
++static int
+ lcp_nl_open_sync_socket (nl_sock_type_t sock_type)
+ {
+   nl_main_t *nm = &nl_main;
+-  int dest_ns_fd, curr_ns_fd;
++  int dest_ns_fd, curr_ns_fd = -1;
+   struct nl_sock *sk_route;
++  int err;
+
+   /* Allocate a new blocking socket for routes that will be used for dump
+    * requests. Buffer sizes are left default because replies to dump requests
+    * are flow-controlled and the kernel will not overflow the socket by sending
+    * these
+    */
+
+   nm->sk_route_sync[sock_type] = sk_route = nl_socket_alloc ();
+-
+-  dest_ns_fd = lcp_get_default_ns_fd ();
+-  if (dest_ns_fd > 0)
++  if (!sk_route)
+     {
+-      curr_ns_fd = clib_netns_open (NULL /* self */);
+-      if (clib_setns (dest_ns_fd) == -1)
+-	NL_ERROR ("Cannot set destination ns");
++      NL_ERROR ("Cannot allocate netlink synchronization socket of type %d",
++		sock_type);
++      return -1;
+     }
+
+-  nl_connect (sk_route, NETLINK_ROUTE);
+-
++  /* A socket opened in the wrong namespace would dump the state of that
++   * namespace, and every entry it does not hold would be removed
++   */
++  dest_ns_fd = lcp_get_default_ns_fd ();
+   if (dest_ns_fd > 0)
+     {
++      curr_ns_fd = clib_netns_open (NULL /* self */);
+       if (curr_ns_fd == -1)
+ 	{
+-	  NL_ERROR ("No previous ns to set");
++	  NL_ERROR ("Cannot open current ns to return to: %s",
++		    strerror (errno));
++	  return -1;
+ 	}
+-      else
++      if (clib_setns (dest_ns_fd) == -1)
+ 	{
+-	  if (clib_setns (curr_ns_fd) == -1)
+-	    NL_ERROR ("Cannot set previous ns");
++	  NL_ERROR ("Cannot set destination ns: %s", strerror (errno));
+ 	  close (curr_ns_fd);
++	  return -1;
+ 	}
+     }
+
++  err = nl_connect (sk_route, NETLINK_ROUTE);
++
++  if (dest_ns_fd > 0)
++    {
++      if (clib_setns (curr_ns_fd) == -1)
++	NL_ERROR ("Cannot set previous ns");
++      close (curr_ns_fd);
++    }
++
++  if (err < 0)
++    {
++      NL_ERROR ("Cannot connect netlink synchronization socket of type %d: %s",
++		sock_type, nl_geterror (err));
++      return -1;
++    }
++
+   NL_INFO ("Opened netlink synchronization socket %d of type %d",
+ 	   nl_socket_get_fd (sk_route), sock_type);
++  return 0;
+ }
+
+ static void
+diff --git a/src/plugins/linux-cp/lcp_nl.h b/src/plugins/linux-cp/lcp_nl.h
+--- a/src/plugins/linux-cp/lcp_nl.h
++++ b/src/plugins/linux-cp/lcp_nl.h
+@@ -19,6 +19,7 @@ typedef void (*nl_rt_neigh_sync_cb_t) (void);
+ typedef void (*nl_rt_route_add_cb_t) (struct rtnl_route *rn, int is_replace);
+ typedef void (*nl_rt_route_del_cb_t) (struct rtnl_route *rn);
+ typedef void (*nl_rt_route_sync_cb_t) (void);
++typedef void (*nl_rt_sync_abort_cb_t) (void);
+
+ #define NL_RT_COMMON uword is_mp_safe
+
+@@ -85,6 +86,13 @@ typedef struct nl_rt_route_sync_t_
+   nl_rt_route_sync_cb_t cb;
+ } nl_rt_route_sync_t;
+
++typedef struct nl_rt_sync_abort_t_
++{
++  NL_RT_COMMON;
++
++  nl_rt_sync_abort_cb_t cb;
++} nl_rt_sync_abort_t;
++
+ #undef NL_RT_COMMON
+
+ typedef struct nl_vft_t_
+@@ -105,6 +113,8 @@ typedef struct nl_vft_t_
+   nl_rt_route_del_t nvl_rt_route_del;
+   nl_rt_route_sync_t nvl_rt_route_sync_begin;
+   nl_rt_route_sync_t nvl_rt_route_sync_end;
++  /* called when a synchronization stops before its end */
++  nl_rt_sync_abort_t nvl_rt_sync_abort;
+ } nl_vft_t;
+
+ extern void nl_register_vft (const nl_vft_t *nv);
+diff --git a/src/plugins/linux-cp/lcp_router.c b/src/plugins/linux-cp/lcp_router.c
+--- a/src/plugins/linux-cp/lcp_router.c
++++ b/src/plugins/linux-cp/lcp_router.c
+@@ -1481,6 +1481,62 @@ lcp_router_route_sync_end (void)
+     }
+ }
+
++static walk_rc_t
++lcp_router_neighbor_unmark (index_t index, void *ctx)
++{
++  ip_neighbor_t *ipn = ip_neighbor_get (index);
++
++  ipn->ipn_flags &= ~IP_NEIGHBOR_FLAG_STALE;
++
++  return WALK_CONTINUE;
++}
++
++static walk_rc_t
++lcp_router_pair_unmark (index_t index, void *ctx)
++{
++  ip_lookup_main_t *lm4 = &ip4_main.lookup_main;
++  ip_lookup_main_t *lm6 = &ip6_main.lookup_main;
++  ip_interface_address_t *ia = 0;
++
++  lcp_itf_pair_t *lip = lcp_itf_pair_get (index);
++  if (!lip)
++    return WALK_CONTINUE;
++
++  foreach_ip_interface_address (lm4, ia, lip->lip_phy_sw_if_index,
++				1 /* unnumbered */, ({
++				  ia->flags &=
++				    ~IP_INTERFACE_ADDRESS_FLAG_STALE;
++				}));
++  foreach_ip_interface_address (lm6, ia, lip->lip_phy_sw_if_index,
++				1 /* unnumbered */, ({
++				  ia->flags &=
++				    ~IP_INTERFACE_ADDRESS_FLAG_STALE;
++				}));
++
++  ip_neighbor_walk (AF_IP4, lip->lip_phy_sw_if_index,
++		    lcp_router_neighbor_unmark, 0);
++  ip_neighbor_walk (AF_IP6, lip->lip_phy_sw_if_index,
++		    lcp_router_neighbor_unmark, 0);
++
++  return WALK_CONTINUE;
++}
++
++/*
++ * A synchronization stopped before its end. Take back the marks it left on
++ * addresses and neighbors: source address selection skips a marked address, and
++ * the sweeps cover every interface, so they would remove the marked entries of
++ * an interface that loses its pair before the next attempt. Marks on routes can
++ * stay: only the sweep reads them, and it covers the tables that the next
++ * attempt marks again.
++ */
++static void
++lcp_router_sync_abort (void)
++{
++  lcp_itf_pair_walk (lcp_router_pair_unmark, 0);
++
++  LCP_ROUTER_INFO ("Synchronization stopped before its end");
++}
++
+ typedef struct lcp_router_table_flush_entry_t
+ {
+   const fib_prefix_t *lrtfe_pfx;
+@@ -1603,6 +1659,7 @@ const nl_vft_t lcp_router_vft = {
+ 			       .cb = lcp_router_route_sync_begin },
+   .nvl_rt_route_sync_end = { .is_mp_safe = 0,
+ 			     .cb = lcp_router_route_sync_end },
++  .nvl_rt_sync_abort = { .is_mp_safe = 0, .cb = lcp_router_sync_abort },
+ };
+
+ static void

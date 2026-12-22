@@ -1,7 +1,7 @@
 // Design: third_party/vpp-patches-v26.06/README.md -- the patched VPP the deployment run boots.
 // Related: register.go -- the action table that reaches this build.
 // Upstream: https://github.com/FDio/vpp/tree/v26.06; the image carries Ze's
-// IPsec patch documented in third_party/vpp-patches-v26.06/README.md.
+// patches documented in third_party/vpp-patches-v26.06/README.md.
 package buildvpp
 
 import (
@@ -20,7 +20,7 @@ import (
 )
 
 // DeploymentImageName identifies the VPP image `./le test deployment vpp`
-// boots: VPP v26.06 with Ze's IPsec patch. Its Dockerfile is the sole source of
+// boots: VPP v26.06 with Ze's patches. Its Dockerfile is the sole source of
 // the VPP version, source digest and patch list.
 const DeploymentImageName = "ze-vpp-deployment"
 

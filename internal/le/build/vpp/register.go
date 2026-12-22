@@ -41,7 +41,7 @@ var actions = leaction.New(area, leaction.Action{
 }, leaction.Action{
 	Verb: "deployment", Does: "build", Heavy: true, Writes: true,
 	Summary: "build the patched VPP image the deployment run boots",
-	Why:     "Build VPP v26.06 from source with Ze's IPsec patch, which judges unprotected inbound traffic against the SPD. `./le test deployment vpp` boots this image from the image cache and never builds it.",
+	Why:     "Build VPP v26.06 from source with the patches in third_party/vpp-patches-v26.06. The image has no dpdk plugin. `./le test deployment vpp` boots this image from the image cache and never builds it.",
 	Answer:  answerDeployment,
 }, leaction.Action{
 	Verb: "update", Heavy: true, Writes: true,
