@@ -684,7 +684,7 @@ the profiles that require it, counted in their figures, and
 with its own figures and never counted. Each is `-` when empty. Bringing an
 optional RFC into scope is moving its name from one row to the other. A
 release profile owes exactly the RFCs declared for it: a normative citation is
-never an obligation (`ai/META-DECISIONS.md`, "Goal and scope").
+never an obligation (`ai/META-DECISIONS-SITUATIONAL.md`, "Protocol and RFC scope").
 
 `ParseMeta` refuses a missing row, an empty cell, `-` mixed with names, a token
 that is not one lower-case hyphenated name, a name written twice in one row,
@@ -971,9 +971,9 @@ Go test that asserts the RFC-correct behavior and is tagged with the word `gap`
 in the polarity's place:
 
 ```go
-// RFC requirement: RFC7606-5.1-1 gap -- the MP_REACH_NLRI attribute is encoded first.
-func TestMPReachEncodedFirst(t *testing.T) {
-	rfcgap.Demonstrate(t, "RFC7606-5.1-1", func(tb testing.TB) {
+// RFC requirement: RFC7084-4.1-2 gap -- a packet for the subnet of a point-to-point link is not sent back onto that link.
+func TestRFC7084PointToPointLinkReturnsNothing(t *testing.T) {
+	rfcgap.Demonstrate(t, "RFC7084-4.1-2", func(tb testing.TB) {
 		// assertions against tb, written for the correct behavior
 	})
 }
