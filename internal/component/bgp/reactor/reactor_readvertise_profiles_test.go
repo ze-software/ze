@@ -930,11 +930,20 @@ func aigpV6UpdatesSince(t *testing.T, peer *lowLivePeer, from int, wantNLRI []by
 	return out
 }
 
+// lookupAIGPAd reads the AIGP record of the last UPDATE for pfx written to
+// dest. A session flushes an UPDATE and then commits its record in one hold of
+// its write path (Session.flushWrites), so a test can read the frame off the
+// wire before the record is stored. The lookup takes the write path first: the
+// write whose frame the test holds has then committed.
 func lookupAIGPAd(t *testing.T, r *Reactor, dest *Peer, pfx netip.Prefix) (metric uint64, hasMetric, found bool) {
 	t.Helper()
 	var scratch [nlrisplit.PrefixKeyScratchSize]byte
 	keyBytes, err := nlrisplit.GetPrefixKey(family.IPv6Unicast)(encodeV6PrefixNLRI(pfx), scratch[:], false)
 	require.NoError(t, err)
+	session := dest.currentSession()
+	require.NotNil(t, session, "the destination has a session")
+	session.writeMu.Lock()
+	defer session.writeMu.Unlock()
 	r.aigp.mu.Lock()
 	defer r.aigp.mu.Unlock()
 	ad := r.aigp.advertised[aigpRecipientKey{

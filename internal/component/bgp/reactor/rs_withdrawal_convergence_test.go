@@ -891,7 +891,7 @@ func bufferShortageDefersKeys(t *testing.T, spare int) {
 		return requests >= 1
 	}, "C's recovery lookup is held")
 
-	held := drainReadPool(t)
+	held := drainReadPool(t, a.peer.reactor)
 	for range min(spare, len(held)) {
 		returnReadBuffer(held[len(held)-1])
 		held = held[:len(held)-1]
@@ -957,10 +957,19 @@ func rsLiveRouter(t *testing.T, settings ...*PeerSettings) []*lowLivePeer {
 const rsLiveReadBudget = 1 << 30
 
 // drainReadPool pins the shared byte budget at what the pools have allocated,
-// so neither can grow, and takes every free 4K buffer. Cleanup returns any
-// buffer the test still holds and restores the budget.
-func drainReadPool(t *testing.T) []BufHandle {
+// so neither can grow, and takes every free 4K buffer. The caller returns the
+// buffers; Cleanup restores the budget.
+//
+// It first waits until r's received-update cache is empty. A received UPDATE
+// stays there, holding its read buffer, until every plugin consumer has
+// acknowledged it, and an owed key does not wait for those acknowledgements. A
+// buffer released after the drain would be lent to a recovery round, which is
+// right for Ze but leaves the pool not dry. The caller must have stopped its
+// peers sending, so that nothing enters the cache after the wait.
+func drainReadPool(t *testing.T, r *Reactor) []BufHandle {
 	t.Helper()
+	lowEventually(t, func() bool { return r.recentUpdates.Len() == 0 },
+		"every received UPDATE released its read buffer")
 	bufMuxStd.mux.mu.Lock()
 	budget := bufMuxStd.mux.budget
 	bufMuxStd.mux.mu.Unlock()
@@ -1127,7 +1136,7 @@ func TestOwedKeyBufferStallsCountOnlyConsecutive(t *testing.T) {
 		// its lookup, so the window below counts rounds that all found the
 		// pool dry rather than the barriers before a slow first lookup.
 		lowEventually(t, func() bool { return gate.count() > parked }, "C's recovery lookup is parked")
-		held := drainReadPool(t)
+		held := drainReadPool(t, a.peer.reactor)
 		before := gate.count()
 		gate.open()
 		time.Sleep(300 * time.Millisecond)
@@ -1281,15 +1290,10 @@ func TestOwedKeyPartialRoundSkipsBackoff(t *testing.T) {
 			t.Fatalf("stalled round %d asked for %d keys, want %d", round+1, got, want)
 		}
 		if round == 0 {
-			// A's withdrawal UPDATEs stay in the received-update cache, each
-			// holding its read buffer, until every plugin consumer has
-			// acknowledged it, and C's owe does not wait for those
-			// acknowledgements. A buffer released after the drain below would
-			// be lent to a later round, which would then ask for more than one
-			// key. The drain waits until the cache holds none of them.
-			lowEventually(t, func() bool { return a.peer.reactor.recentUpdates.Len() == 0 },
-				"every received UPDATE released its read buffer")
-			held = drainReadPool(t)
+			// A read buffer that A's withdrawal released after the drain
+			// would make a later round ask for more than one key, so
+			// drainReadPool waits for those buffers first.
+			held = drainReadPool(t, a.peer.reactor)
 		}
 		step.proceed <- struct{}{}
 	}
