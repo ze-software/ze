@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Priority | P1 |
 | Subsystem | evidence |
 | Release reason | Release-independent tooling: it makes finished work account for the public pages it reaches. |
