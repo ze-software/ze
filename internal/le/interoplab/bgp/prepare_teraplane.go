@@ -8,16 +8,15 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/le/interoplab"
+	"github.com/ze-software/ze/internal/test/labconfig"
 )
 
 const (
 	// peerTeraplane is a Teraplane router, started by a scenario that carries
-	// teraplaneConfigFile. It runs its own TCP/IP stack behind the container's
+	// labconfig.TeraplaneConfigFile. It runs its own TCP/IP stack behind the container's
 	// eth0, so the address it answers on is the one its configuration names.
 	peerTeraplane       = "teraplane"
 	teraplaneHostNumber = uint8(46)
-
-	teraplaneConfigFile = "teraplane.conf"
 
 	// teraplanePrestart takes the lab address off eth0. Teraplane reads frames
 	// from the interface beside the Linux kernel, so while the kernel holds the
@@ -31,9 +30,9 @@ func teractl(arguments ...string) []string {
 }
 
 // teraplanePeers answers the Teraplane container of a scenario that carries
-// teraplaneConfigFile, and none for a scenario that does not.
+// labconfig.TeraplaneConfigFile, and none for a scenario that does not.
 func teraplanePeers(scenario, suffix string) []interoplab.PeerConfig {
-	path := filepath.Join(scenario, teraplaneConfigFile)
+	path := filepath.Join(scenario, labconfig.TeraplaneConfigFile)
 	if !regularFile(path) {
 		return nil
 	}

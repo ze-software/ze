@@ -47,7 +47,7 @@ No root Go package; all runner, mock, fixture, and test-plugin packages live in 
 - `golden` — Compares captured HTTP/HTML/byte outputs against committed golden fixtures with volatile-span normalization.
 - `gptfixture` — Writes GPT disk images matching the gokrazy packer layout for installer tests.
 - `kernelfeature` — Reports missing Linux kernel options (nft flowtable, tc actions) in kernel-test failure messages.
-- `labconfig` — Placeholder grammar renderer and shared browser/auth fixtures for interop labs.
+- `labconfig` — Placeholder grammar renderer, shared browser/auth fixtures for interop labs, and the scenario files that belong to another router.
 - `labconfig/homecpe` — Renders the converted home-CPE lab topology for config validation and interop tests.
 - `localdatacoverage` — End-to-end entry-to-pipe coverage helpers for local-data and `doctor` CLI commands.
 - `markupcheck` — Static checks ensuring web markup stays in `.templ` rather than Go code.

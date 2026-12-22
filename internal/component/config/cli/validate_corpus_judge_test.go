@@ -145,6 +145,7 @@ func (r *sweepReport) add(part *sweepReport) {
 	r.steps += part.steps
 	r.stagedDrafts += part.stagedDrafts
 	r.legacyNative = append(r.legacyNative, part.legacyNative...)
+	r.peerConfigs = append(r.peerConfigs, part.peerConfigs...)
 	for code, n := range part.hostVerdicts {
 		r.hostVerdicts[code] += n
 	}
@@ -164,7 +165,7 @@ func TestSweepReportAddKeepsEveryField(t *testing.T) {
 	part := &sweepReport{
 		findings: []string{"second"}, absentRoots: []string{"root"},
 		zeConfigs: 1, migrated: 2, refused: 3, skipped: 4, sequences: 5, steps: 6, stagedDrafts: 7,
-		legacyNative: []string{"native"},
+		legacyNative: []string{"native"}, peerConfigs: []string{"peer"},
 		hostVerdicts: map[string]int{"host": 8}, kinds: map[string]int{".ci": 9},
 	}
 	fields := reflect.ValueOf(part).Elem()
@@ -180,7 +181,7 @@ func TestSweepReportAddKeepsEveryField(t *testing.T) {
 	want := &sweepReport{
 		findings: []string{"first", "second", "second"}, absentRoots: []string{"root", "root"},
 		zeConfigs: 2, migrated: 4, refused: 6, skipped: 8, sequences: 10, steps: 12, stagedDrafts: 14,
-		legacyNative: []string{"native", "native"},
+		legacyNative: []string{"native", "native"}, peerConfigs: []string{"peer", "peer"},
 		hostVerdicts: map[string]int{"host": 16}, kinds: map[string]int{".ci": 18},
 	}
 	if !reflect.DeepEqual(total, want) {

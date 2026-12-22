@@ -107,6 +107,11 @@ const (
 	// sweep runs no plugin, and a body with a section only such a module
 	// defines is then judged in full, like every other body.
 	ruleExternalModules
+	// rulePeerConfig: an interop scenario file the lab mounts into another
+	// router (labconfig.PeerDaemon) is that router's config. The shape rule
+	// cannot tell when the router's grammar opens on a Ze root, as Teraplane's
+	// `system { ... }` does.
+	rulePeerConfig
 )
 
 // sweepLabPrefix stands for the IPv6 prefix an interop lab selects; any valid
@@ -178,6 +183,7 @@ type sweepReport struct {
 	steps        int
 	stagedDrafts int
 	legacyNative []string
+	peerConfigs  []string
 	hostVerdicts map[string]int
 	// kinds counts, per sweepCarrierKinds extension, the carriers and load
 	// sequences its files produced.
@@ -216,11 +222,14 @@ func (r *sweepReport) log(t *testing.T) {
 	}
 	slices.Sort(codes)
 	t.Logf("validated %d Ze configs and %d migrated ExaBGP configs; %d declared refused and asserted refused; "+
-		"%d skipped as refused by an exit expectation; %d load sequences (%d steps); %d accepted editor draft loads; %d legacy native fixtures skipped; "+
+		"%d skipped as refused by an exit expectation; %d load sequences (%d steps); %d accepted editor draft loads; %d legacy native fixtures skipped; %d configs of another router skipped; "+
 		"host verdicts skipped: [%s]",
-		r.zeConfigs, r.migrated, r.refused, r.skipped, r.sequences, r.steps, r.stagedDrafts, len(r.legacyNative), strings.Join(codes, " "))
+		r.zeConfigs, r.migrated, r.refused, r.skipped, r.sequences, r.steps, r.stagedDrafts, len(r.legacyNative), len(r.peerConfigs), strings.Join(codes, " "))
 	for _, legacy := range r.legacyNative {
 		t.Logf("legacy native fixture, not validated: %s", legacy)
+	}
+	for _, peer := range r.peerConfigs {
+		t.Logf("config of another router, not validated: %s", peer)
 	}
 }
 
@@ -402,7 +411,9 @@ func runSweep(t *testing.T, off sweepRule, keep sweepKeep) *sweepReport {
 }
 
 // confCarrier reads one `.conf` file: a legacy native fixture is logged with
-// its reason, and an interop scenario file is rendered as its lab renders it.
+// its reason, the config of another router in an interop scenario is logged
+// with that router's name, and any other scenario file is rendered as its lab
+// renders it.
 func (s *sweepContext) confCarrier(path string) (sweepCarrier, bool) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -421,6 +432,12 @@ func (s *sweepContext) confCarrier(path string) (sweepCarrier, bool) {
 				return sweepCarrier{}, false
 			case exabgpnative.KindCurated, exabgpnative.KindPluginOnly:
 			}
+		}
+	}
+	if s.on(rulePeerConfig) {
+		if daemon, ok := labconfig.PeerDaemon(s.root, path); ok {
+			s.report.peerConfigs = append(s.report.peerConfigs, path+": "+daemon)
+			return sweepCarrier{}, false
 		}
 	}
 	body := string(data)
@@ -1031,7 +1048,7 @@ func directoryIsAboutRFC8212(path string) bool {
 // off, findings return that name what the rule covers (an interop scenario's
 // placeholder, a $PORT, a test-only plugin, a declared refusal, a loaded
 // fragment, a legacy native fixture, an FRR vtysh.conf, a section only the
-// external-yang test plugin's module defines).
+// external-yang test plugin's module defines, a Teraplane config).
 // PREVENTS: a rule that turns nothing away, or findings that vanish for a
 // reason no rule states.
 func TestSweepDerivesEachExclusion(t *testing.T) {
@@ -1052,6 +1069,7 @@ func TestSweepDerivesEachExclusion(t *testing.T) {
 		{"native classification", ruleNativeClassification, sweepKeep{exabgpnative.Dir}, exabgpnative.Dir},
 		{"statement shape", ruleStatementShape, sweepKeep{"vtysh"}, "vtysh.conf"},
 		{"external modules", ruleExternalModules, sweepKeep{"test/plugin/external-yang-"}, "test/plugin/external-yang-own-root.ci"},
+		{"peer config", rulePeerConfig, sweepKeep{labconfig.TeraplaneConfigFile}, labconfig.TeraplaneConfigFile},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
