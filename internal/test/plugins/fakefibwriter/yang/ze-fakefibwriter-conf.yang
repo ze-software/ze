@@ -1,0 +1,28 @@
+module ze-fakefibwriter-conf {
+  namespace "urn:ze:test:fakefibwriter-conf";
+  prefix fakefibwriter;
+
+  import ze-fib-conf { prefix fib; }
+  import ze-extensions { prefix ze; }
+
+  description "Test-only FIB writer configuration. Augments the shared `fib` container with
+               a `fake` block that loads the fib-fake plugin
+               (internal/test/plugins/fakefibwriter), which programs nothing.
+               Compiled only under the zetest build tag, so production never sees it.";
+  revision 2026-12-22 { description "Initial: a FIB writer whose next start can be made to fail."; }
+
+  augment "/fib:fib" {
+    container fake {
+      presence "Load the fib-fake test plugin.";
+      description "The block loads a FIB writer that programs nothing.";
+      ze:help "Load the fib-fake test plugin, a FIB writer that programs nothing (test-only).";
+      leaf refuse-start {
+        type boolean;
+        default false;
+        description "When true, the plugin accepts the configuration at commit and refuses it at its
+                     next start, so a restart leaves it down with no process.";
+        ze:help "Make the next start of the plugin fail. The default false lets it start.";
+      }
+    }
+  }
+}

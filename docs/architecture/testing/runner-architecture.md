@@ -1252,6 +1252,21 @@ named run. It invokes that directory's `le` with the variant's environment.
 <!-- source: internal/le/feature/recordrun.go -- repoRunner.run -->
 <!-- source: internal/le/feature/recordrun_buildtags.go -- repoRunner.caseSet -->
 
+## A plugin that is down on demand
+
+A configured plugin that is down with no process is a state a test needs and
+no shipped FIB writer gives: a configuration the writer refuses at its start is
+refused at commit as well, so no reload can carry it to the restart that would
+fail. `fib-fake` (`internal/test/plugins/fakefibwriter`, compiled under
+`zetest`) is a FIB writer that programs nothing and has that gap on purpose. It
+accepts `fib { fake { refuse-start true; } }` at commit and refuses it at
+Stage 2, so `request plugin restart fib-fake` leaves it down. It declares
+`ProgramsFIB`, because a reload judges a down FIB writer on a path of its own,
+and no data plane, so it never answers a route producer that needs one.
+`test/plugin/plugin-restart-removed-down.ci` drives it.
+<!-- source: internal/test/plugins/fakefibwriter -- configureStart, acceptCommit, runPlugin, init -->
+<!-- test: internal/test/plugins/fakefibwriter/fakefibwriter_test.go TestRefusesItsStartOnlyOnDemand -->
+
 ## Scratch roots
 
 The functional runner writes its per-run and per-test working directories

@@ -2,11 +2,11 @@
 #       that plugin is already down with no process clears its configured entry,
 #       its doctor-plugin-stopped row, its bus warning, and refuses restarts.
 #
-# Question: when an auto-loaded compiled-in plugin (fib-vpp) is down with no
+# Question: when an auto-loaded compiled-in plugin (fib-fake) is down with no
 #   live process (pm.GetProcess == nil) and doctor-plugin-stopped raised, and a
-#   committed reload removes its config section (fib vpp), do `show doctor`,
+#   committed reload removes its config section (fib fake), do `show doctor`,
 #   `show warnings`, and `show health` clear the stop record and does
-#   `request plugin restart fib-vpp` refuse it as not a configured plugin?
+#   `request plugin restart fib-fake` refuse it as not a configured plugin?
 # Why not a unit test: only a live daemon running `ze start`, `request reload`,
 #   `request plugin restart`, `show doctor`, `show warnings`, and `show health`
 #   proves the reload writer judgement, removal scope finalization,
@@ -22,18 +22,21 @@
 #   keeping a stale doctor-plugin-stopped row and letting `request plugin
 #   restart` respawn it from stale configuration.
 #
-# How fib-vpp enters the down / no-process state deterministically:
+# How fib-fake enters the down / no-process state deterministically. It is the
+# zetest-only FIB writer of internal/test/plugins/fakefibwriter: a shipped
+# writer refuses at commit what it refuses at start, so none reaches this state
+# through a committed configuration.
 #   1. Boot cleanly with `vpp { enabled false; }`, `interface { backend vpp; }`,
-#      and `fib { vpp { enabled true; } }` (no VPP daemon or netlink socket needed).
-#   2. Reload adding `batch-size 128;` under `fib { vpp }`: valid YANG and
-#      accepted by fib-vpp's OnConfigVerify/OnConfigApply, so the running config
-#      tree commits it.
-#   3. Run `request plugin restart fib-vpp`: Respawn stops old fib-vpp and
-#      starts the replacement, whose Stage 2 OnConfigure rejects the deferred
-#      `batch-size` leaf. rollbackReplacement removes fib-vpp from pm.processes
-#      (pm.GetProcess("fib-vpp") == nil) while keeping it in pm.configs and
+#      and `fib { fake { } }` (no VPP daemon or netlink socket needed).
+#   2. Reload adding `refuse-start true;` under `fib { fake }`: valid YANG and
+#      accepted by fib-fake's OnConfigVerify/OnConfigApply, so the running
+#      config tree commits it.
+#   3. Run `request plugin restart fib-fake`: Respawn stops old fib-fake and
+#      starts the replacement, whose Stage 2 OnConfigure refuses the leaf.
+#      rollbackReplacement removes fib-fake from pm.processes
+#      (pm.GetProcess("fib-fake") == nil) while keeping it in pm.configs and
 #      recording StopRestartFailed (raising doctor-plugin-stopped).
-#   4. Reload removing `fib { vpp { ... } }` completely, then assert doctor,
+#   4. Reload removing `fib { fake { ... } }` completely, then assert doctor,
 #      warnings, health, and restart refusal.
 
 option=needs-build-tag:value=ze_vpp:state=present
@@ -67,8 +70,7 @@ interface {
 	backend vpp;
 }
 fib {
-	vpp {
-		enabled true;
+	fake {
 	}
 }
 EOF_V1
@@ -98,9 +100,8 @@ interface {
 	backend vpp;
 }
 fib {
-	vpp {
-		enabled true;
-		batch-size 128;
+	fake {
+		refuse-start true;
 	}
 }
 EOF_V2
@@ -134,41 +135,46 @@ EOF_V3
 cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
 cmd=foreground:seq=2:exec=le test fixture daemon/await-answer plugins "show health | json":exit=0
 
-# Commit v2 (adds deferred batch-size leaf) then restart fib-vpp so Stage 2
-# OnConfigure fails and rollbackReplacement leaves fib-vpp configured with no
+# Commit v2 (adds the refuse-start leaf) then restart fib-fake so Stage 2
+# OnConfigure fails and rollbackReplacement leaves fib-fake configured with no
 # process and doctor-plugin-stopped raised.
 cmd=foreground:seq=3:exec=cp v2-broken.conf running.conf:exit=0
 cmd=foreground:seq=4:exec=ze cli -c "request reload":exit=0
-cmd=foreground:seq=5:exec=ze cli -c "request plugin restart fib-vpp":exit=1
-expect=stderr:contains=plugin fib-vpp did not start again
+cmd=foreground:seq=5:exec=ze cli -c "request plugin restart fib-fake":exit=1
+expect=stderr:contains=plugin fib-fake did not start again
+expect=stderr:contains=fib-fake refuses to start
 
-# Confirm precondition: doctor and warnings both report fib-vpp stopped.
+# Confirm precondition: doctor, warnings and health all report fib-fake stopped,
+# and doctor names the refusal as the cause.
 cmd=foreground:seq=6:exec=ze cli -c "show doctor | json":exit=0
 expect=stdout:contains="code": "doctor-plugin-stopped"
-expect=stdout:contains=configured plugin fib-vpp is not running
+expect=stdout:contains=configured plugin fib-fake is not running
+expect=stdout:contains=fib-fake refuses to start
 cmd=foreground:seq=7:exec=ze cli -c "show warnings | json":exit=0
 expect=stdout:contains=doctor-plugin-stopped
-expect=stdout:contains=fib-vpp
+expect=stdout:contains=fib-fake
+cmd=foreground:seq=8:exec=ze cli -c "show health | json":exit=0
+expect=stdout:pattern="name":\s*"plugins",\s*"reason":\s*"configured plugin fib-fake is not running: [^"]*",\s*"status":\s*"down"
 
-# Commit v3 removing fib vpp while fib-vpp holds no process.
-cmd=foreground:seq=8:exec=cp v3-removed.conf running.conf:exit=0
-cmd=foreground:seq=9:exec=ze cli -c "request reload":exit=0
+# Commit v3 removing fib fake while fib-fake holds no process.
+cmd=foreground:seq=9:exec=cp v3-removed.conf running.conf:exit=0
+cmd=foreground:seq=10:exec=ze cli -c "request reload":exit=0
 
-# AC-1: doctor, warnings, and health show no stopped row for fib-vpp, and
-# restarting fib-vpp is refused as not a configured plugin.
-cmd=foreground:seq=10:exec=ze cli -c "show doctor | json":exit=0
+# AC-1: doctor, warnings, and health show no stopped row for fib-fake, and
+# restarting fib-fake is refused as not a configured plugin.
+cmd=foreground:seq=11:exec=ze cli -c "show doctor | json":exit=0
 reject=stdout:contains=doctor-plugin-stopped
-reject=stdout:contains=configured plugin fib-vpp is not running
+reject=stdout:contains=configured plugin fib-fake is not running
 
-cmd=foreground:seq=11:exec=ze cli -c "show warnings | json":exit=0
+cmd=foreground:seq=12:exec=ze cli -c "show warnings | json":exit=0
 reject=stdout:contains=doctor-plugin-stopped
 
-cmd=foreground:seq=12:exec=ze cli -c "show health | json":exit=0
+cmd=foreground:seq=13:exec=ze cli -c "show health | json":exit=0
 expect=stdout:pattern="name":\s*"plugins",\s*"status":\s*"healthy"
 
-cmd=foreground:seq=13:exec=ze cli -c "request plugin restart fib-vpp":exit=1
-expect=stderr:contains=plugin fib-vpp is not a configured plugin
+cmd=foreground:seq=14:exec=ze cli -c "request plugin restart fib-fake":exit=1
+expect=stderr:contains=plugin fib-fake is not a configured plugin
 expect=stderr:contains=only a plugin the configuration or its auto-load started can be restarted
 expect=stderr:contains=ze show doctor, which names every configured plugin
 
-cmd=stop:seq=14:name=daemon:signal=term
+cmd=stop:seq=15:name=daemon:signal=term
