@@ -36,6 +36,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/bgp/yang" // Register BGP schema for candidate_set test.
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
+	yangloader "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 )
 
@@ -79,6 +80,8 @@ func (e2eAllowAllAuthorizer) Authorize(string, string, string, bool) bool { retu
 // PREVENTS: integration breaks between hub tool bridge, SSH reverse relay,
 // Fantasy openaicompat runner, and cli.Model aiView.
 func TestSSHAIEndToEndStagesCandidateWithoutCommit(t *testing.T) {
+	// Opening the config editor publishes the process's external module set.
+	t.Cleanup(yangloader.ResetPublishedModulesForTest())
 	require.NotNil(t, ai.RegisteredRunner(), "ze_ai runner must be registered via register_ai.go init()")
 
 	var step atomic.Int32
@@ -224,6 +227,8 @@ func TestSSHAIEndToEndStagesCandidateWithoutCommit(t *testing.T) {
 // PREVENTS: AI-initiated action commands executing without operator approval on
 // the real SSH/Fantasy/Bubble Tea path.
 func TestSSHAIActionCommandRequiresInteractiveConfirm(t *testing.T) {
+	// Opening the config editor publishes the process's external module set.
+	t.Cleanup(yangloader.ResetPublishedModulesForTest())
 	require.NotNil(t, ai.RegisteredRunner(), "ze_ai runner must be registered via register_ai.go init()")
 
 	var step atomic.Int32

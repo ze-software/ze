@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	yangloader "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/conformance"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -46,8 +47,15 @@ type configuredConformanceFixture struct {
 // boundary. As reloadDriver does, it hands the coordinator the same runtime
 // tree as the reload: no live plugin is needed to test accepted authority.
 // Query programs start only when the tested conformance action invokes them.
+//
+// The fixture starts from a process that published no external modules. Only
+// then does the commands-are-nodes check join the modules a declaration
+// carries. In a process that published a set, it judges against that set,
+// which holds no module of these programs. An earlier test of the package can
+// have published one: opening a config editor does.
 func newConfiguredConformanceFixture(t *testing.T) *configuredConformanceFixture {
 	t.Helper()
+	t.Cleanup(yangloader.ResetPublishedModulesForTest())
 	resetAAABundleForTest(t)
 	isolateBaseLogLevel(t)
 	dir := t.TempDir()
@@ -149,11 +157,25 @@ func (f *configuredConformanceFixture) requireStarts(t *testing.T, want string) 
 func (f *configuredConformanceFixture) requireAccepted(t *testing.T) {
 	t.Helper()
 	response, err := f.request(t.Context(), "conformance-admin", "accepted")
-	require.NoError(t, err, "the accepted target must be supported before judging a refusal control")
+	require.NoError(t, err, "the accepted target must be supported before judging a refusal control; report: %s",
+		conformanceReportText(response))
 	require.NotNil(t, response)
 	require.Equal(t, plugin.StatusDone, response.Status)
 	f.requireStarts(t, "accepted\n")
 	f.resetStarts(t)
+}
+
+// conformanceReportText renders the report a response carries for a failure
+// message: the refusal itself only points at the rows that name the check.
+func conformanceReportText(response *plugin.Response) string {
+	if response == nil {
+		return "no response"
+	}
+	encoded, err := json.MarshalIndent(response.Data, "", "  ")
+	if err != nil {
+		return "unreadable report: " + err.Error()
+	}
+	return string(encoded)
 }
 
 // TestConfiguredPluginConformanceAcceptedTargetMatchesRun pairs the daemon
@@ -165,10 +187,10 @@ func TestConfiguredPluginConformanceAcceptedTargetMatchesRun(t *testing.T) {
 	require.NoError(t, err)
 	local, err := conformance.Run(t.Context(), conformance.Target{Name: "accepted", Run: "sh ./accepted.sh", WorkDir: f.dir}, budget)
 	require.NoError(t, err)
-	require.Equal(t, conformance.VerdictPass, local.Verdict)
+	require.Equal(t, conformance.VerdictPass, local.Verdict, "checks: %+v", local.Rows)
 	f.resetStarts(t)
 	response, err := f.request(t.Context(), "conformance-admin", "accepted")
-	require.NoError(t, err)
+	require.NoError(t, err, "report: %s", conformanceReportText(response))
 	require.NotNil(t, response)
 	require.Equal(t, plugin.StatusDone, response.Status)
 	encoded, err := json.Marshal(response.Data)
