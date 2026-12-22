@@ -1,0 +1,115 @@
+# Test: ze start refuses a saved IS-IS configuration that a commit refuses.
+#
+# QUESTION: does the `ze` process exit 1, and name the fix on stderr, when its
+#           configuration file holds a key with no secret in a chain a level uses, a
+#           key date that cannot be read, or a drain wait above the IS-IS budget?
+# Why a unit test alone cannot decide it: TestEveryRouteRefusesTheSameKeyChainFaults
+#           (internal/plugins/isis) proves the answer of the plugin. Only a real `ze
+#           start` proves that the refusal at the Config stage stops the daemon and
+#           that its text reaches the operator.
+#
+# VALIDATES: each of the three starts exits 1, names the leaf and the fix, and never
+#            prints "Ze running.".
+# PREVENTS:  a router that starts with a chain that signs nothing, or without IS-IS,
+#            on a configuration that a commit refuses.
+#
+# DISCRIMINATION: each case has its own chain name or leaf, so the text one start
+# prints cannot satisfy the assertion of another. Without refuseUnusableKey in
+# validateKeyChain the first start keeps running, so its step never exits 1. The same
+# holds for refuseKeyWindow and the second start, and for validateDrainOnShutdown and
+# the third.
+#
+# Each file has its own directory, because `ze start` creates its store beside the file.
+
+option=timeout:value=60s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=no-secret/ze.conf:refused=config-plugin-verify:terminator=EOF_SECRET
+fib {
+	dummy { }
+}
+isis {
+	net 49.0001.0000.0000.0001.00
+	level l1-l2
+	key-chains nosecret {
+		key 1 {
+			algorithm hmac-sha-256
+		}
+	}
+	level-1 {
+		key-chain nosecret
+	}
+	interfaces {
+		interface lo {
+			passive true
+		}
+	}
+}
+EOF_SECRET
+
+tmpfs=bad-date/ze.conf:refused=config-plugin-verify:terminator=EOF_DATE
+fib {
+	dummy { }
+}
+isis {
+	net 49.0001.0000.0000.0001.00
+	level l1-l2
+	key-chains datekey {
+		key 1 {
+			algorithm hmac-sha-256
+			secret dated-secret-value
+			send-lifetime {
+				start 2027-13-01T00:00:00Z
+			}
+		}
+	}
+	level-1 {
+		key-chain datekey
+	}
+	interfaces {
+		interface lo {
+			passive true
+		}
+	}
+}
+EOF_DATE
+
+tmpfs=drain/ze.conf:refused=config-plugin-verify:terminator=EOF_DRAIN
+fib {
+	dummy { }
+}
+isis {
+	net 49.0001.0000.0000.0001.00
+	level l1-l2
+	drain-on-shutdown 61
+	interfaces {
+		interface lo {
+			passive true
+		}
+	}
+}
+EOF_DRAIN
+
+# runner/run-to-file waits for `ze start` and exits with its status, which exit=1 checks.
+cmd=foreground:seq=1:exec=le test fixture runner/run-to-file stdout no-secret.stdout run ze start no-secret/ze.conf:exit=1
+expect=stderr:contains=plugin isis failed during startup at stage Config
+expect=stderr:contains=isis key-chains nosecret key 1 has no secret
+expect=stderr:contains=Set the leaf isis key-chains nosecret key 1 secret to the secret your neighbors use
+expect=stderr:contains=ze config edit
+
+cmd=foreground:seq=2:exec=le test fixture runner/run-to-file stdout bad-date.stdout run ze start bad-date/ze.conf:exit=1
+expect=stderr:contains=isis key-chains datekey key 1 send-lifetime start is not a date and time in RFC 3339 format
+expect=stderr:contains=delete isis key-chains datekey key 1 send-lifetime start
+
+cmd=foreground:seq=3:exec=le test fixture runner/run-to-file stdout drain.stdout run ze start drain/ze.conf:exit=1
+expect=stderr:contains=isis drain-on-shutdown 61 exceeds the IS-IS drain budget of 60 seconds
+expect=stderr:contains=set isis drain-on-shutdown 60
+
+reject=stderr:contains=dated-secret-value
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+expect=file:path=no-secret.stdout:not-contains=Ze running.
+expect=file:path=bad-date.stdout:not-contains=Ze running.
+expect=file:path=drain.stdout:not-contains=Ze running.

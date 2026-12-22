@@ -1,0 +1,231 @@
+# Test: ze config validate refuses OSPF authentication that would protect nothing
+#
+# QUESTION: does the operator read the problem, the why and the fix on standard output when
+#           a config written as text leaves an OSPF interface without a usable key? A unit
+#           test judges the parsed config. It does not see the config text accepted by the
+#           schema, nor what the command prints.
+#
+# VALIDATES: an area chain with no key, an interface chain that mode inherit does not read,
+#            mode none beside a key chain, and a send-lifetime that ends before it starts are
+#            each refused with their fix. Mode none beside a chain of the area is accepted.
+#            Both authentication diagnostic codes are registered and explained.
+#            ze doctor reports a saved config with an area chain that has no key, and ze start
+#            refuses that config and names the interface and the fix.
+# PREVENTS: an interface configured with authentication that runs without it (RFC 5709
+#           section 3.2), or a key that can never sign (RFC 7474 section 4). A start that
+#           accepts a config that ze config validate refuses.
+#
+# PLATFORM: skipped on darwin because the interface dependency of the daemon has no default
+#           backend there.
+option=skip-os:value=darwin
+
+# The bgp block makes ze start take this file as a daemon config.
+tmpfs=held-start.conf:refused=config-plugin-verify:terminator=EOF_HELD
+ospf {
+	router-id 10.0.0.1
+	key-chains kc1 {
+	}
+	areas {
+		area 0.0.0.0 { }
+		area 0.0.0.1 {
+			authentication {
+				key-chain kc1
+			}
+		}
+	}
+	interfaces {
+		interface lo0 {
+			area 0.0.0.0
+			network-type loopback
+		}
+		interface passive0 {
+			area 0.0.0.0
+			passive true
+		}
+		interface eth0 {
+			area 0.0.0.1
+		}
+	}
+}
+
+bgp {
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65000
+				remote 65000
+			}
+			router-id 10.0.0.1
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+	}
+}
+EOF_HELD
+
+stdin=empty-chain:refused=config-plugin-verify:terminator=EOF_EMPTY
+ospf {
+	router-id 10.0.0.1
+	key-chains kc1 {
+	}
+	areas {
+		area 0.0.0.0 {
+			authentication {
+				key-chain kc1
+			}
+		}
+	}
+	interfaces {
+		interface eth0 {
+			area 0.0.0.0
+		}
+	}
+}
+EOF_EMPTY
+
+stdin=chain-without-mode:refused=config-plugin-verify:terminator=EOF_NOMODE
+ospf {
+	router-id 10.0.0.1
+	key-chains kc1 {
+		key 1 {
+			algorithm hmac-sha-256
+			secret myverysecretkey
+		}
+	}
+	areas {
+		area 0.0.0.0 {
+		}
+	}
+	interfaces {
+		interface eth0 {
+			area 0.0.0.0
+			authentication {
+				key-chain kc1
+			}
+		}
+	}
+}
+EOF_NOMODE
+
+stdin=none-with-chain:refused=config-plugin-verify:terminator=EOF_NONE
+ospf {
+	router-id 10.0.0.1
+	key-chains kc1 {
+		key 1 {
+			algorithm hmac-sha-256
+			secret myverysecretkey
+		}
+	}
+	areas {
+		area 0.0.0.0 {
+		}
+	}
+	interfaces {
+		interface eth0 {
+			area 0.0.0.0
+			authentication {
+				mode none
+				key-chain kc1
+			}
+		}
+	}
+}
+EOF_NONE
+
+stdin=inverted-lifetime:refused=config-plugin-verify:terminator=EOF_INVERTED
+ospf {
+	router-id 10.0.0.1
+	key-chains kc1 {
+		key 7 {
+			algorithm hmac-sha-256
+			secret myverysecretkey
+			send-lifetime {
+				start 2026-06-01T00:00:00Z
+				end 2026-01-01T00:00:00Z
+			}
+		}
+	}
+	areas {
+		area 0.0.0.0 {
+			authentication {
+				key-chain kc1
+			}
+		}
+	}
+	interfaces {
+		interface eth0 {
+			area 0.0.0.0
+		}
+	}
+}
+EOF_INVERTED
+
+stdin=none-opts-out:terminator=EOF_OPTOUT
+ospf {
+	router-id 10.0.0.1
+	key-chains kc1 {
+		key 1 {
+			algorithm hmac-sha-256
+			secret myverysecretkey
+		}
+	}
+	areas {
+		area 0.0.0.0 {
+			authentication {
+				key-chain kc1
+			}
+		}
+	}
+	interfaces {
+		interface eth0 {
+			area 0.0.0.0
+			authentication {
+				mode none
+			}
+		}
+	}
+}
+EOF_OPTOUT
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=empty-chain:exit=1
+expect=stdout:contains=OSPF interface "eth0" has authentication configured and no key to use
+expect=stdout:contains=its key chain "kc1" has no key
+expect=stdout:contains=set ospf key-chains kc1 key 1 secret <secret>
+cmd=foreground:seq=2:exec=ze config validate -:stdin=chain-without-mode:exit=1
+expect=stdout:contains=OSPF interface "eth0" has authentication configured and no key to use
+expect=stdout:contains=its mode is inherit, which reads the key chain of area 0.0.0.0 and not its own key chain "kc1", and the area names none
+expect=stdout:contains=set ospf interfaces interface eth0 authentication mode hmac-sha-256
+cmd=foreground:seq=3:exec=ze config validate -:stdin=none-with-chain:exit=1
+expect=stdout:contains=OSPF interface "eth0" has authentication mode none and the key chain "kc1"
+expect=stdout:contains=delete ospf interfaces interface eth0 authentication key-chain
+cmd=foreground:seq=4:exec=ze config validate -:stdin=inverted-lifetime:exit=1
+expect=stdout:contains=OSPF key chain "kc1" key 7 has a send-lifetime that starts at
+expect=stdout:contains=Ze could never sign with this key, because its lifetime is never open
+expect=stdout:contains=set ospf key-chains kc1 key 7 send-lifetime end 2027-06-01
+cmd=foreground:seq=5:exec=ze config validate -:stdin=none-opts-out:exit=0
+expect=stdout:contains=configuration valid
+cmd=foreground:seq=6:exec=ze show diagnostic doctor-ospf-auth-no-usable-key:exit=0
+expect=stdout:contains=doctor-ospf-auth-no-usable-key
+cmd=foreground:seq=7:exec=ze show diagnostic doctor-ospf-auth-key-not-started:exit=0
+expect=stdout:contains=doctor-ospf-auth-key-not-started
+cmd=foreground:seq=8:exec=ze doctor config held-start.conf | json:exit=1
+expect=stdout:contains=doctor-ospf-auth-no-usable-key
+expect=stdout:contains=set ospf key-chains kc1 key 1 secret
+cmd=foreground:seq=9:exec=ze start held-start.conf:timeout=20s
+expect=exit:code=1
+expect=stderr:contains=eth0
+expect=stderr:contains=has authentication configured and no key to use
+expect=stderr:contains=set ospf key-chains kc1 key 1 secret <secret>
+reject=stderr:contains=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

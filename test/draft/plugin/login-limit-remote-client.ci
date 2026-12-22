@@ -1,0 +1,48 @@
+# Question: does a running daemon refuse the RIGHT password of a client that is
+# not loopback, on SSH and on the web login, once that client had 10 refused
+# logins in the minute?
+# Why a unit test cannot decide it: only a daemon wires the listeners, the source
+# address the kernel reports, the limiter each server builds and the configured
+# users together. Every other functional login test dials 127.0.0.1, which these
+# two surfaces never limit.
+#
+# The client dials an address of a dummy link of this test's own namespace, so
+# the daemon sees that address as the source.
+#
+# VALIDATES: the refused-login limit of SSH and the web login, on the wire; the
+# loopback exemption; the doctor-login-limited event.
+# PREVENTS: a limiter that is built and never asked, or one that sees every
+# client as loopback.
+
+option=needs-linux:caps=net-admin
+option=netns-link:name=zelimit0:address=192.0.2.1/24
+option=timeout:value=60s
+option=storage:value=disk
+
+tmpfs=login-limit.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main { ip 0.0.0.0; port $PORT; }
+	}
+	web {
+		enabled true
+		server main { ip 0.0.0.0; port $PORT2; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start login-limit.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture plugin/login-limit-remote-client 192.0.2.1 $PORT $PORT2:timeout=45s
+expect=exit:code=0
+expect=stderr:contains=OK: SSH refused the right password from the remote client after 10 refused logins
+expect=stderr:contains=OK: web login answered 429 with Retry-After to the right password after 10 refused logins
+reject=stderr:contains=ZE-OBSERVER-FAIL
