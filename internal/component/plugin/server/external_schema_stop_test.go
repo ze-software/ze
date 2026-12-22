@@ -56,7 +56,7 @@ func TestSchemaStopSurvivesTheRefusedStart(t *testing.T) {
 	assert.Equal(t, CodeDoctorPluginSchemaUndeclared, second.Reason.Code())
 	assert.Equal(t, "no-schema", second.Plugin)
 	assert.Contains(t, second.Detail, `external plugin "no-schema" declared no YANG module`)
-	assert.Equal(t, `ze show plugin conformance run "./no-schema-plugin"`, second.Fix)
+	assert.Equal(t, `ze show plugin conformance run './no-schema-plugin'`, second.Fix)
 
 	plain := record.Entries[2]
 	assert.Equal(t, "resolve failed", plain.Detail)

@@ -1026,7 +1026,7 @@ optional overrides of default filters.
 | `filters[].reads` | list | Route fields of the policy vocabulary the filter reads (`prefix`, `as-path`, `community`, ...), sent in `filter-update`'s `fields`; `raw` asks for the raw UPDATE body in `filter-update`'s `raw`. Stage 1 refuses a BGP field whose value formatter this binary does not link (a community field without `bgp-filter-community`), naming the field and the plugin |
 | `filters[].sets` | list | Route fields of the policy vocabulary the filter may set |
 | `filters[].on-error` | enum | `reject` (fail-closed) or `accept` (fail-open) |
-| `filters[].overrides` | list | Default filters this filter replaces (e.g., `rfc:no-self-as`) |
+| `filters[].overrides` | list | Accepted and stored, with no effect today: nothing reads it, so a filter cannot replace another |
 | `filters[].readvertise` | bool | The export filter runs on the stale readvertise rail (default false): when a graceful-restart retention re-advertises its stale routes, the destination's export chain runs only the members whose filter declares it, with the route's `stale` metadata set, and a route reaching the end of those members is sent. A member whose plugin no longer declares its filter runs there and fails the route closed. Its answer MUST be safe to repeat on bytes it already judged, because the rail's body is what Ze already sent. Stage 1 refuses it on an import-only filter |
 | `filters[].judges-final` | bool | The export filter runs once more over any body the export chain rewrote (default false), with `raw` holding the route as the chain received it and every other field the rewritten body, so its answer MUST be safe to repeat on bytes it already judged. Its answer holds only against a member that does not declare it: the pass runs the declaring members in chain order, so a later one can undo an earlier one. A raw answer is refused when the pass runs over a body that differs from the chain's input. On the stale readvertise rail a member must also declare `readvertise` to run in the pass, except after a change of the export policy, and the rail skips the pass when its one member is the chain's only declaring member. Stage 1 refuses it on an import-only filter |
 <!-- source: internal/component/bgp/policychain/chain.go -- readvertiseRuns, Readvertises, judgesFinalRuns, HoldsFinalJudge, RailEndsOnFinalJudge -->
@@ -2282,16 +2282,15 @@ the refusal `rpc.NegotiateProtocolVersion` gives, never as a plugin declaring
 its commands.
 
 The query answer also carries the plugin's config schema, and the conformance
-check judges it. No command joins it to the config schema: the daemon joins the
-module of the live Stage 1 at start, and a command that parses a config with no
-daemon (`ze config validate` and the others) starts no plugin, in query mode or
-any other. It parses against the compiled-in schema and says that a section
-under an external plugin's root is not available with no daemon
-(`docs/architecture/config/yang-config-design.md`, "Who publishes"). Query mode
-is started only by the conformance check, which runs the program its own
-command line names, and by `show plugin declarations config <file>` inside a
-running daemon. With no daemon that command starts nothing, and the row of an
-external plugin reads `not-available`.
+check judges it. The daemon joins the module of the live Stage 1 at start. A
+command that parses a config with no daemon (`ze config validate` and the
+others) runs each external program the file declares in query mode, never its
+run loop, and joins the schema it answers to the compiled-in set
+(`docs/architecture/config/yang-config-design.md`, "Who publishes"). `show
+plugin declarations config <file>` is such a command, and its rows come from the
+same runs. Inside a running daemon that command makes the runs itself, because
+the daemon already holds its schemas. The conformance check starts query mode
+too, in the operator's own process or in the daemon for a configured plugin.
 <!-- source: internal/component/config/declared_schemas.go -- SchemaWithDeclaredPlugins -->
 <!-- source: pkg/plugin/rpc/declaration.go -- WriteDeclaration -->
 <!-- source: pkg/plugin/sdk/sdk_query.go -- RunOrDeclare -->

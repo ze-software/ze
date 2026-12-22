@@ -5,7 +5,7 @@
 # config reporting `queried external plugins: acme`, (b) refuse
 # `receive { allow [ bgp:nosuch ]; }` listing `acme`'s declared receptions (`bgp:state`,
 # `bgp:update`), (c) fail on `run "./missing"` naming `acme`, `./missing`, `not found`,
-# and `ze show plugin conformance run "./missing"`, and (d) never start `acme`'s run
+# and `ze show plugin conformance run './missing'`, and (d) never start `acme`'s run
 # loop (proving `acme.started` was never written across all three validate runs)? A unit
 # test cannot decide this because it proves real `ze config validate` subprocess query-mode
 # execution, exit-code propagation, and run-loop non-activation on disk.
@@ -108,7 +108,7 @@ expect=exit:code=1
 expect=stdout:contains=bus endpoint "acme"
 expect=stdout:contains=./missing
 expect=stdout:contains=not found
-expect=stdout:contains=ze show plugin conformance run "./missing"
+expect=stdout:contains=ze show plugin conformance run './missing'
 
 # Step (d) negative control: acme's run-loop marker was NEVER created by any of the three validate runs.
 cmd=foreground:seq=4:exec=le test fixture plugin/bus-assert-implied file-not-contains acme.started run-loop-started

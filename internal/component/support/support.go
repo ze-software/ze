@@ -610,11 +610,12 @@ func collectConfig(opts *collectOptions) (any, error) {
 	}
 
 	// Before the parse: the step that reads which external plugins the
-	// config declares and starts no program (config.PublishDeclaredSchemas).
+	// config declares (config.PublishDeclaredSchemasForInspection).
 	// Served by a daemon, the parse answers from the set the daemon joined at
-	// start; with no daemon a section of an external plugin is refused, and
+	// start. With no daemon each external program is run in declare mode for
+	// its config schema, a section of a plugin that gave none is refused, and
 	// the report says why beside the refusal.
-	declared, declaredErr := config.PublishDeclaredSchemasForInspection(config.ConfigSource{Text: string(configData), Path: configName})
+	declared, declaredErr := config.PublishDeclaredSchemasForInspection(context.Background(), config.ConfigSource{Text: string(configData), Path: configName})
 	if declaredErr != nil {
 		return map[string]any{
 			keyAvailable:  true,

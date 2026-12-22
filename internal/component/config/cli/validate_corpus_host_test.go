@@ -217,6 +217,7 @@ func newSweepHostContext(t *testing.T, goos string, off sweepRule) *sweepContext
 	t.Helper()
 	restore := config.SetSchemaOSForTest(goos)
 	t.Cleanup(restore)
+	t.Cleanup(diagnostic.SnapshotForTest())
 	diagnostic.ResetForTest()
 	diagnostic.RegisterBuiltinCodes()
 	schema, err := config.YANGSchema()

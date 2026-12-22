@@ -12,11 +12,13 @@
 # from the plugin at start, and that each answer shape (a document, a text)
 # comes back on the exec channel in a form the local renderer draws.
 #
-# What proves the daemon answered: this process holds no schema of acme-monitor
-# (ze starts no external plugin with no daemon), so alone each command refuses
-# the section as an unknown keyword and exits nonzero. An exit 0 with the
-# file's own values in the output can only come from the ze that ran the
-# plugin.
+# What proves the daemon answered: each inspected file names a program that does
+# not exist on its run line. Alone, each command runs that program in declare
+# mode to read its schema, cannot, and refuses the file with "declaration query
+# failed" and a nonzero exit. The running ze holds the module acme-monitor
+# declared when it started, joins it to the endpoint by name, and runs no
+# program to answer. An exit 0 with the file's own values in the output can only
+# come from that ze.
 #
 # `ze config diff` compares every root, the bgp block resolved: the two files
 # differ in a peer's remote AS, in one added peer and in the plugin section's
@@ -29,7 +31,7 @@
 # The last step is a refusal: a file with the plugin's section and two peers at
 # one remote address. The running ze parses the section and refuses the dump
 # because the bgp block does not resolve, which this process alone never
-# reaches (it stops at the section). The daemon judged content with no file
+# reaches (it stops at the program it cannot run). The daemon judged content with no file
 # name, and the local command names the operator's file in the fix.
 #
 # The files are in the test's working directory, which the daemon route never
@@ -84,7 +86,7 @@ tmpfs=first.conf:terminator=EOF_FIRST
 bus {
 	endpoint acme-monitor {
 		external {
-			run "le test fixture plugin/external-yang valid";
+			run "/no/such/ze-plugin";
 		}
 		encoding json;
 	}
@@ -132,7 +134,7 @@ tmpfs=second.conf:terminator=EOF_SECOND
 bus {
 	endpoint acme-monitor {
 		external {
-			run "le test fixture plugin/external-yang valid";
+			run "/no/such/ze-plugin";
 		}
 		encoding json;
 	}
@@ -195,7 +197,7 @@ tmpfs=nobgp.conf:terminator=EOF_NOBGP
 bus {
 	endpoint acme-monitor {
 		external {
-			run "le test fixture plugin/external-yang valid";
+			run "/no/such/ze-plugin";
 		}
 		encoding json;
 	}
@@ -211,7 +213,7 @@ tmpfs=duplicate.conf:terminator=EOF_DUPLICATE
 bus {
 	endpoint acme-monitor {
 		external {
-			run "le test fixture plugin/external-yang valid";
+			run "/no/such/ze-plugin";
 		}
 		encoding json;
 	}
@@ -273,12 +275,14 @@ expect=stdout:contains=plugins:
 expect=stdout:contains=- name: acme-monitor
 reject=stderr:contains=unknown top-level keyword
 reject=stderr:contains=none answered
+reject=stderr:contains=declaration query failed
 
 # The document holds the section the plugin's module defines.
 cmd=foreground:seq=3:exec=ze show config dump first.conf:exit=0
 expect=stdout:contains=probe-b
 reject=stderr:contains=unknown top-level keyword
 reject=stderr:contains=none answered
+reject=stderr:contains=declaration query failed
 
 # The running ze formats the section, and the local command prints the text.
 cmd=foreground:seq=4:exec=ze config fmt first.conf:exit=0
@@ -286,12 +290,14 @@ expect=stdout:contains=acme-monitor {
 expect=stdout:contains=interval 7
 reject=stderr:contains=unknown top-level keyword
 reject=stderr:contains=none answered
+reject=stderr:contains=declaration query failed
 
 # The graph holds a node for the section.
 cmd=foreground:seq=5:exec=ze config graph first.conf:exit=0
 expect=stdout:contains=section/acme-monitor
 reject=stderr:contains=unknown top-level keyword
 reject=stderr:contains=none answered
+reject=stderr:contains=declaration query failed
 
 # Both files travel in one command and the running ze compares their bgp
 # blocks: the changed remote AS and the added peer are printed.
@@ -302,6 +308,7 @@ expect=stdout:contains=~ acme-monitor/interval: 7 -> 9
 reject=stdout:contains=No differences
 reject=stderr:contains=unknown top-level keyword
 reject=stderr:contains=none answered
+reject=stderr:contains=declaration query failed
 
 # The running ze dumps a file with no bgp block.
 cmd=foreground:seq=7:exec=ze show config dump nobgp.conf:exit=0
@@ -309,6 +316,7 @@ expect=stdout:contains=probe-c
 reject=stderr:contains=missing required bgp
 reject=stderr:contains=unknown top-level keyword
 reject=stderr:contains=none answered
+reject=stderr:contains=declaration query failed
 
 # The running ze parses the section and refuses the dump for the two peers at
 # one address; the fix names the file the operator gave.
@@ -318,3 +326,4 @@ expect=stderr:contains=fix: ze config validate duplicate.conf
 reject=stderr:contains=fix: ze config validate -
 reject=stderr:contains=unknown top-level keyword
 reject=stderr:contains=none answered
+reject=stderr:contains=declaration query failed

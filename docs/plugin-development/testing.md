@@ -13,11 +13,10 @@ With no daemon running, the conformance checker and offline config commands
 (`ze config validate`, `fmt`, `dump`, `diff`, `graph`) start declared external
 programs in declare mode (`ZE_PLUGIN_MODE=declare`, never their run loop) to
 read their Stage 1 YANG modules and bus declarations. `ze show plugin
-declarations config <file>` lists an external endpoint with state
-`not-available` offline and names this checker; in a `ze cli` session against a
-running daemon, `show plugin declarations config <file>` queries the program in
-declare mode and reports its declarations.
-<!-- source: internal/component/plugin/declarations.go -- configuredDeclarationRow, unavailableDeclarationRow, queriedDeclarationRow -->
+declarations config <file>` does the same and lists what each program declared.
+A program that gave no declaration keeps its row, and the reason holds the
+conformance command that checks it.
+<!-- source: internal/component/plugin/declarations.go -- configuredDeclarationRow, declarationRowOf, reasonWithCheck -->
 
 Two commands run the same checker and write the same rows:
 
@@ -253,7 +252,7 @@ The run string is one token, so quote it when it holds a space. When the words
 after `run` give no single run string, for example two unquoted words, every
 route refuses with code 2 and starts nothing. The refusal is the same locally
 and through the daemon, and it names the command to type:
-`ze show plugin conformance run "<run string>" name <plugin-name>`.
+`ze show plugin conformance run '<run string>' name <plugin-name>`.
 <!-- source: internal/component/plugin/conformance/register.go -- dataConformance -->
 
 ## Unit Testing with `net.Pipe`

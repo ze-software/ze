@@ -96,15 +96,15 @@ func init() {
 		ShortHelp: "The same answer, plus a row for each plugin a config file names.",
 		Description: "The file is read with the daemon's own loader, so the answer covers the plugins " +
 			"the daemon would start from it, external ones included. A plugin the file names and " +
-			"this binary also carries keeps one row rather than two. With no daemon running, ze " +
-			"starts no external plugin: such a plugin is listed in the state not-available, and " +
-			"its reason names the commands that read its declaration.",
+			"this binary also carries keeps one row rather than two. To learn what an external " +
+			"plugin declares, ze runs the program its `run` command names in declare mode, as the " +
+			"user ze runs as, and stops a program that does not answer in time. With no daemon " +
+			"running that user is you, so name only a file whose programs you trust.",
 		Mode: modeOffline,
-		// A running daemon answers by starting each external plugin's `run` line
-		// from the file (declarations.go QueryDeclaration), so on the daemon it is
+		// Every route answers by starting each external plugin's `run` line from
+		// the file (declarations.go QueryDeclaration). On the daemon that is
 		// process execution under the daemon's identity: authorized as more than a
-		// read. The local route, with no daemon, starts none
-		// (declarations.go unavailableDeclarationRow).
+		// read.
 		NotReadOnly: true,
 	}, command.RenderLocalAnswer)
 

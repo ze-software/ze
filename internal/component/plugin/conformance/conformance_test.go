@@ -280,7 +280,7 @@ func TestTheCommandRefusesEveryRouteButTheLocalOne(t *testing.T) {
 // same words on the local, the remote and the unmarked route, with a fix that
 // names the run string and gives the plugin name by keyword.
 // PREVENTS: the command carrying on with an empty run string, whose refusals
-// named `run ""` as the fix and read differently on the local and the daemon
+// named an empty run string as the fix and read differently on the local and the daemon
 // route.
 func TestTheCommandRefusesAnUnreadRunStringOnEveryRoute(t *testing.T) {
 	several, err := command.ValidateArgs([]string{"x", "ze-match-no-such-word"}, conformanceArgDefs(t), nil)
@@ -304,8 +304,9 @@ func TestTheCommandRefusesAnUnreadRunStringOnEveryRoute(t *testing.T) {
 				assert.Equal(t, ExitNoRun, answer.Code, route)
 				assert.Equal(t, want, answer.Diagnostic, route)
 				assert.Contains(t, answer.Diagnostic,
-					"\nfix: ze show plugin conformance run \"<run string>\" name <plugin-name>\n", route)
+					"\nfix: ze show plugin conformance run '<run string>' name <plugin-name>\n", route)
 				assert.NotContains(t, answer.Diagnostic, `run ""`, route)
+				assert.NotContains(t, answer.Diagnostic, `run ''`, route)
 				assert.NotContains(t, answer.Diagnostic, "the daemon starts no program a remote caller names", route)
 				assert.NotContains(t, answer.Diagnostic, "it starts the program named on the command line", route)
 			}

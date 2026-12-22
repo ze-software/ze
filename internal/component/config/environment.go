@@ -29,7 +29,7 @@ var (
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.ready.file", Type: env.TypeString, Description: "Write signal file when hub is ready (test infrastructure)"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.ssh.ephemeral", Type: env.TypeString, Description: "Start SSH on port 0, write address to this file (config edit)"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.pid.file", Type: env.TypeString, Description: "PID file path written at hub startup, removed at clean shutdown"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.pprof", Type: env.TypeString, Description: "pprof HTTP server address (e.g. :6060). Empty means disabled."})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.pprof", Type: env.TypeString, Description: "pprof HTTP server address (e.g. 127.0.0.1:6060); the host must be loopback. Empty means disabled."})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.flight-recorder", Type: env.TypeBool, Default: configTrue, Description: "Enable Go execution trace flight recorder at daemon startup"})
 
 	// Mirror of internal/core/privilege/drop.go registration so `environment
@@ -70,9 +70,9 @@ var (
 
 	// API (REST + gRPC).
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.api-server.rest.enabled", Type: env.TypeBool, Description: "Enable REST API server"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.api-server.rest.listen", Type: env.TypeString, Default: "0.0.0.0:8081", Description: "REST API listen address (ip:port)"})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.api-server.rest.listen", Type: env.TypeString, Default: APIDefaultRESTListen, Description: "REST API listen address (ip:port)"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.api-server.grpc.enabled", Type: env.TypeBool, Description: "Enable gRPC API server"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.api-server.grpc.listen", Type: env.TypeString, Default: "0.0.0.0:50051", Description: "gRPC API listen address (ip:port)"})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.api-server.grpc.listen", Type: env.TypeString, Default: APIDefaultGRPCListen, Description: "gRPC API listen address (ip:port)"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.api-server.token", Type: env.TypeString, Description: "API bearer token (shared by REST and gRPC)", Secret: true})
 
 	// gNMI.

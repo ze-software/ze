@@ -233,7 +233,7 @@ const earlyDeclarationWhy = "ze reads each declared plugin's declaration before 
 // conformanceFix is the command that shows an author what a plugin's
 // declaration lacks.
 func conformanceFix(cfg plugin.PluginConfig) string {
-	return "ze show plugin conformance run \"" + cfg.Run + "\""
+	return plugin.ConformanceFix(cfg.Run, cfg.WorkDir)
 }
 
 // notStartedRefusal is the outcome of a declared plugin the daemon could not

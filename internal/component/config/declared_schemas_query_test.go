@@ -156,6 +156,6 @@ exit 1
 		assert.Contains(t, opErr.Error(), "acme")
 		assert.Contains(t, opErr.Error(), "./missing-acme-binary")
 		assert.Contains(t, opErr.Error(), "not found")
-		assert.Equal(t, `ze show plugin conformance run "./missing-acme-binary"`, opErr.Fix())
+		assert.Equal(t, "(cd '"+dir+"' && ze show plugin conformance run './missing-acme-binary')", opErr.Fix())
 	})
 }

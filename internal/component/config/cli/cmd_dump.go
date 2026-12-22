@@ -259,8 +259,12 @@ func (r dumpResult) declaredPlugins() []dumpPlugin {
 // go into diag, whole lines, and each caller prints diag where its route puts
 // diagnostics: a data handler runs on routes that are not the operator's
 // terminal.
-func resolveDumpBytes(data []byte, stripPrivate bool, diag *textbuf.Buffer) (dumpResult, *opererr.Error) {
-	schema, declared, err := config.SchemaWithDeclaredPlugins(config.ConfigSource{Text: string(data)})
+//
+// path is the file data was read from, as the caller named it, and "" for
+// supplied content. With no daemon, the program of an external plugin the
+// config declares runs in the directory of that file.
+func resolveDumpBytes(path string, data []byte, stripPrivate bool, diag *textbuf.Buffer) (dumpResult, *opererr.Error) {
+	schema, declared, err := config.SchemaWithDeclaredPlugins(config.ConfigSource{Text: string(data), Path: path})
 	if err != nil {
 		if op, isOperErr := errors.AsType[*opererr.Error](err); isOperErr {
 			return dumpResult{}, op

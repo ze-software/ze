@@ -277,10 +277,9 @@ func sweepExternalModules() []configyang.ExternalModule {
 // publishSweepModules makes modules the external layer of the process's
 // module set until t ends, when it restores what it found. It runs before the
 // first body, alongside the selected fixtures' participant declarations.
-// runValidation starts no plugin program, and in a process whose
-// set is not fixed it fixes it to the compiled-in one
-// (config.SchemaWithDeclaredPlugins), which refuses every section of the test
-// plugin. With the set fixed here, as a daemon's is at boot, a body is judged
+// In a process whose set is not fixed, runValidation runs each program a body
+// declares, in declare mode (config.SchemaWithDeclaredPlugins), and the sweep
+// must start no program of the repository's tests. With the set fixed here, as a daemon's is at boot, a body is judged
 // against the plugin's module, and never depends on which body came first or
 // on an earlier test.
 //
@@ -322,6 +321,7 @@ func publishSweepModules(t *testing.T, modules []configyang.ExternalModule) {
 // (sweepVerdicts). Sweeps MUST NOT run beside each other.
 func runSweep(t *testing.T, off sweepRule, keep sweepKeep) *sweepReport {
 	t.Helper()
+	t.Cleanup(diagnostic.SnapshotForTest())
 	diagnostic.ResetForTest()
 	diagnostic.RegisterBuiltinCodes()
 	var modules []configyang.ExternalModule

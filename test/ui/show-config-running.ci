@@ -9,8 +9,9 @@
 #   - a secret: the user's bcrypt password answers /* SECRET-DATA */, never the
 #     hash, because the answer leaves the daemon.
 #   - `show config dump` is a local-data command that parses a file in the
-#     caller's process. With no file it refuses (exit 1) and names
-#     `show config running` (dataDump, config_data.go).
+#     caller's process. Its file leaf is mandatory, so with no file it is
+#     refused (exit 1), and the reason names `show config running`
+#     (ze-config-cli-cmd.yang, show config dump, leaf file).
 # PREVENTS: a running-config read that answers nothing (REST and gRPC once
 # dispatched `show config dump` with no file, which refuses), and an answer
 # that carries a password hash off the box.
@@ -55,6 +56,7 @@ expect=stdout:contains="ip": "127.0.0.1"
 expect=stdout:contains="password": "/* SECRET-DATA */"
 reject=stdout:contains=$2a$04$
 cmd=foreground:seq=4:exec=ze cli -c "show config dump":exit=1
-expect=stderr:contains=show config dump needs a config file to read
-expect=stderr:contains=fix: show config running
+expect=stderr:contains=required argument missing: file
+expect=stderr:contains=use show config running
+expect=stderr:contains=fix: show config dump file <file>
 cmd=stop:seq=5:name=daemon:signal=term

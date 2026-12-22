@@ -439,7 +439,7 @@ func TestShowConfigSourceAndDumpImpliedOffline(t *testing.T) {
 				assert.Nil(t, ans.Payload, "refused offline implied must return zero payload, never partial data")
 				assert.Contains(t, ans.Diagnostic, "bad-ext")
 				assert.Contains(t, ans.Diagnostic, badRun)
-				assert.Contains(t, ans.Diagnostic, `ze show plugin conformance run "`+badRun+`"`)
+				assert.Contains(t, ans.Diagnostic, `ze show plugin conformance run '`+badRun+`'`)
 			})
 		}
 	})

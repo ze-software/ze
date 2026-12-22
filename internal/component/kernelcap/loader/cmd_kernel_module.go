@@ -13,6 +13,7 @@
 package loader
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -364,7 +365,7 @@ func readStoredActiveConfigDirect(storeDir string) ([]byte, string, error) {
 }
 
 func parseKernelModuleConfig(data []byte, configName string) (*config.Tree, error) {
-	if _, err := config.PublishDeclaredSchemasForInspection(config.ConfigSource{
+	if _, err := config.PublishDeclaredSchemasForInspection(context.Background(), config.ConfigSource{
 		Text: string(data),
 		Path: configName,
 	}); err != nil {

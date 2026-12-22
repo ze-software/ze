@@ -97,12 +97,15 @@ func completerFor(configPath string) (*cli.Completer, *config.Tree, int) {
 }
 
 // completerForBytes selects the available schema and parses caller-held bytes.
-// It starts no declared program and never renders private source fragments in
-// a refusal. Local files, stdin and supplied requests use this same policy.
+// It never renders private source fragments in a refusal. Local files, stdin
+// and supplied requests use this same policy.
 func completerForBytes(data []byte, label string) (*cli.Completer, *config.Tree, *opererr.Error) {
 	// Before the completer is built: it takes the module set it finds, and
-	// this step fixes that set. With no daemon it is the compiled-in one: no
-	// plugin is started, so an external plugin's section is not completed.
+	// this step fixes that set. With no daemon it runs the program of each
+	// external plugin the config declares in declare mode, never its run loop,
+	// so the plugin's section is completed, and it refuses when a program
+	// gives no declaration. In a daemon the set is already fixed, and no
+	// program is run.
 	schema, _, err := config.SchemaWithDeclaredPlugins(config.ConfigSource{Text: string(data), Path: label})
 	if err != nil {
 		return nil, nil, completionError(err, "the configuration schema is unavailable")
@@ -139,7 +142,7 @@ func completionError(err error, problem string) *opererr.Error {
 		}
 	}
 	return opererr.New(message.String(),
-		"Check the configuration syntax and the schema available to Ze; completion starts no external plugin.",
+		"Completion needs a configuration that Ze can parse, and the schema of each external plugin it declares.",
 		"ze config validate <file>")
 }
 

@@ -159,7 +159,7 @@ func TestValidateRouteDrawsTheDaemonsRefusal(t *testing.T) {
 // VALIDATES: S-3 / AC-18 — daemon is asked first (1 call), offline query mode
 // succeeds on a declaring program without touching the run-loop marker, and
 // fails closed on a non-declaring program naming endpoint, run line, cause,
-// and `ze show plugin conformance run "<run>"`.
+// and `ze show plugin conformance run '<run>'`.
 // PREVENTS: skipping the daemon ask, starting an external run loop offline, or
 // silently passing a non-declaring external program.
 func TestValidateRouteFallsBackWhenNoDaemonListens(t *testing.T) {
@@ -193,7 +193,7 @@ func TestValidateRouteFallsBackWhenNoDaemonListens(t *testing.T) {
 		assert.Contains(t, result.Diagnostics[0].Message, `bus endpoint "acme"`)
 		assert.Contains(t, result.Diagnostics[0].Message, run)
 		assert.Contains(t, result.Diagnostics[0].Message, "without writing a Stage 1 declaration")
-		assert.Equal(t, `ze show plugin conformance run "`+run+`"`, result.Diagnostics[0].Fix)
+		assert.Equal(t, `ze show plugin conformance run '`+run+`'`, result.Diagnostics[0].Fix)
 		requireNotStarted(t, marker)
 	})
 }
@@ -269,7 +269,7 @@ func TestValidateRouteNamesOneFixPerReason(t *testing.T) {
 			require.False(t, result.Valid, "a failed ask was read as an acceptance")
 			require.NotEmpty(t, result.Diagnostics)
 			assert.Contains(t, result.Diagnostics[0].Message, `bus endpoint "acme"`)
-			assert.Equal(t, `ze show plugin conformance run "`+run+`"`, result.Diagnostics[0].Fix)
+			assert.Equal(t, `ze show plugin conformance run '`+run+`'`, result.Diagnostics[0].Fix)
 			requireNotStarted(t, marker)
 		})
 	}

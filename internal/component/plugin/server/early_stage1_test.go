@@ -163,7 +163,7 @@ func TestEarlyStage1KeepsFailureOutcome(t *testing.T) {
 		require.Len(t, declarations, 1)
 		require.ErrorIs(t, declarations[0].Err, cause)
 		assert.ErrorContains(t, declarations[0].Err, `external plugin "absent-plugin" could not be started`)
-		assert.ErrorContains(t, declarations[0].Err, `fix: ze show plugin conformance run "./no-such-program"`)
+		assert.ErrorContains(t, declarations[0].Err, `fix: ze show plugin conformance run './no-such-program'`)
 		assert.Empty(t, declarations[0].Schemas)
 		assert.Empty(t, spawner.failed, "a plugin that never started holds nothing to stop")
 	})

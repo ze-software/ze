@@ -29,9 +29,77 @@ NLRI family plugins (bgp-nlri-evpn, bgp-nlri-vpn, etc.) are loaded automatically
 
 ## Config-Driven Loading
 
-BGP itself is a config-driven plugin. If your config has a `bgp { }` section, BGP loads automatically. If it doesn't, ze starts without BGP (useful for interface-only or FIB-only deployments). Native OSPFv2 follows the same pattern: an `ospf { }` section auto-loads the `ospf` edge plugin through `ConfigRoots ["ospf"]`.
-<!-- source: internal/component/plugin/server/startup_autoload.go -- getConfigPathPlugins, autoLoadForNewConfigPaths -->
-<!-- source: internal/plugins/ospf/register.go -- registerOSPF ConfigRoots -->
+You can start Ze to manage interfaces and add BGP later. Configure the
+services you need. Ze finds the plugin for each configuration path,
+resolves its dependencies and loads the plugins for the address families
+you select. You need no separate list of these plugins in `bus`.
+<!-- source: internal/component/plugin/server/startup_autoload.go -- getConfigPathAutoLoaded, getUnclaimedFamilyAutoLoaded -->
+
+| To run | What to configure |
+|--------|-------------------|
+| Interface management without BGP | Use an [interface](configuration.md#interface-configuration) block. Leave out `bgp` and any explicit BGP endpoints. |
+| BGP | Add a `bgp` block with a [peer](bgp-peering.md#minimal-peer). |
+| OSPF | Add an [OSPF](configuration.md#ospf) block. |
+| Static routing | Configure [static routes](static-routes.md). Ze selects the forwarding table writer for the data plane when a route producer needs one. Use [FIB settings](configuration.md#fib-programming) to configure the writer explicitly. |
+<!-- source: internal/component/iface/register.go -- configRootInterface -->
+<!-- source: internal/component/bgp/plugin/register.go -- configRootBGP -->
+<!-- source: internal/plugins/ospf/register.go -- registerOSPF -->
+<!-- source: internal/component/plugin/server/startup_autoload.go -- appendDataPlaneWriterWithReason -->
+
+### Add BGP to a running router
+
+Use a lab router that already runs Ze from `ze.conf` and accepts CLI
+connections. Save a copy of the file. Run `ze show plugin list` to check
+that this binary includes BGP. The list reports what the binary carries.
+To see which endpoints the file implies before starting BGP, use
+`ze show config source ze.conf '|' implied`.
+<!-- source: internal/component/plugin/register.go -- dataPlugins, pluginRows -->
+<!-- source: internal/component/plugin/server/autoload_reasons.go -- AutoLoadedEndpoints, EvaluateImpliedEndpoints -->
+<!-- source: internal/component/config/cli/implied.go -- renderImpliedEnvelopeText -->
+
+Add the [minimal peer](bgp-peering.md#minimal-peer) to the active file.
+Use your local and remote addresses, AS numbers, address families and
+route policies. Validate the file before requesting a reload. Run the
+second command only if validation succeeds.
+
+```bash
+ze config validate ze.conf
+ze signal reload
+```
+<!-- source: cmd/ze/hub/main_reload.go -- handleSIGHUPReload, signalReload -->
+<!-- source: test/reload/reload-add-bgp.ci -- BGP starts on reload -->
+
+Run `ze cli -c "show config running | implied"` to inspect the settings
+Ze applied. Look for the new BGP endpoints and the reason Ze loaded
+each one. Run `ze cli -c "show bgp peer"` and
+[verify the session](bgp-peering.md#verify-the-session). If the peer is
+listed but has not reached Established, check its connection settings
+and the remote peer before adding plugin declarations.
+<!-- source: internal/component/plugin/server/autoload_reasons.go -- AutoLoadedEndpoints -->
+<!-- source: internal/component/config/cli/running_rpc.go -- handleShowConfigRunning -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
+
+If a required plugin fails to start, Ze refuses the reload and stops
+the plugins it started for that change. Check `ze doctor` and the reload
+log for the cause. Correct the file before trying again. A refused reload
+leaves your edits on disk.
+<!-- source: internal/component/plugin/server/startup_autoload.go -- startAutoLoadedWithMode, autoStopStartedPlugins, autoLoadRefusalProblem -->
+<!-- source: cmd/ze/hub/main_reload.go -- sighupReload -->
+
+To remove BGP, first plan for its sessions to close. Restore the saved
+file if the lab change was the only edit. Otherwise remove the BGP
+block and the settings that depend on it. Validate and reload again.
+Ze stops BGP and keeps the daemon running. A plugin with several
+configuration roots can remain active while another root still needs it.
+<!-- source: test/reload/reload-remove-bgp.ci -- BGP removal on SIGHUP -->
+<!-- source: internal/component/plugin/server/startup_autoload.go -- rootRemovalStopsOwner, stopCollectedProcesses -->
+
+This procedure applies to built-in plugins. Changes to the declarations
+of external programs require a restart. See [Loading Plugins](#loading-plugins)
+and [Configuration Reload](config-reload.md).
+<!-- source: internal/component/plugin/server/reload_declarations.go -- RefuseChangedDeclarations -->
+
+### When a nested setting loads a plugin
 
 A config root can also be a list path. Policy routing registers
 `ConfigRoots ["policy/route"]`, so it loads only when the config holds a
@@ -44,9 +112,6 @@ containers, which is what lets a list path match.
 <!-- source: internal/component/policy/register.go -- init, PluginName -->
 <!-- source: internal/component/policy/registry.go -- RootName -->
 <!-- source: internal/component/config/dataplane_start_exclude.go -- leavesOutBootHolder -->
-<!-- source: internal/plugins/ospf/neighbor/table.go -- Table, Hello -->
-<!-- source: internal/plugins/ospf/neighbor/dd.go -- HandleDBDesc -->
-<!-- source: internal/plugins/ospf/lsdb/lsdb.go -- LSDB -->
 
 ## Loading Plugins
 
@@ -70,9 +135,13 @@ bus {
 }
 ```
 
-For external processes (scripts, custom binaries):
+For an external process, set `run` to the command that starts your plugin.
+Replace the example paths with your installed programs before you validate
+the configuration. Offline validation starts each program to read its
+declaration.
+<!-- source: internal/component/config/declared_schemas.go -- queryExternalDeclarations -->
 
-```
+```ze-bus-external
 bus {
     endpoint collector {
         external {
@@ -298,8 +367,9 @@ groups (`/bgp/group/<group>`), dynamic peers by remote IP (`/bgp/ip/<address>`),
 bus endpoints (`/bus/endpoint/<name>`), and plugins with their own configuration
 section (such as `/bgp/route-server`) — registers which messages it sends and
 receives. With nothing written by the operator, every configured participant
-automatically sends and receives what it registered for, and `show configuration
+automatically sends and receives what it registered for, and `show config running
 | implied` prints those registered defaults beside what you wrote.
+<!-- source: internal/component/config/cli/running_rpc.go -- handleShowConfigRunning -->
 
 Write a `bus { ... }` block on a participant — or directly inside
 `bus { endpoint <name> { ... } }` or centrally under
@@ -307,11 +377,15 @@ Write a `bus { ... }` block on a participant — or directly inside
 defaults: to narrow allowed message names (`allow`), restrict destinations
 (`to`) or senders (`from`), or filter by message tags (`tag`).
 
-```
+```ze-bus-external
 bus {
-    endpoint rib { internal bgp-rib; }
+    endpoint rib {
+        internal bgp-rib;
+    }
     endpoint watcher {
-        external { run /usr/local/bin/watcher; }
+        external {
+            run ./watcher;
+        }
         encoding json;
         receive {
             allow [ bgp:update bgp:state ];
@@ -325,6 +399,22 @@ bus {
         }
     }
 }
+
+bgp {
+    router-id 192.0.2.1;
+    peer transit-a {
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session {
+            asn {
+                local 65000;
+                remote 65001;
+            }
+        }
+    }
+}
 ```
 
 The watcher receives state changes from `transit-a` and only the UPDATEs
@@ -334,14 +424,35 @@ watcher, so it can also select UPDATEs Ze sent by using `value [ sent ];`.
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- participant-bus receive message tag -->
 <!-- source: internal/core/bgp/events/events.go -- EventUpdate -->
 
-You can also restrict delivery on the peer or group. This excerpt limits the
+You can also restrict delivery on the peer or group. This example limits the
 peer to receiving UPDATEs from the RIB and sending events to the RIB and watcher.
 It excludes other plugins and blocks refresh requests from the RIB.
 
-```
+```ze-bus-external
+bus {
+    endpoint rib {
+        internal bgp-rib;
+    }
+    endpoint watcher {
+        external {
+            run ./watcher;
+        }
+    }
+}
+
 bgp {
+    router-id 192.0.2.1;
     peer transit-a {
-        ...
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session {
+            asn {
+                local 65000;
+                remote 65001;
+            }
+        }
         bus {
             receive {
                 allow [ bgp:update ];
@@ -354,6 +465,8 @@ bgp {
     }
 }
 ```
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- participant-bus -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- peer-fields -->
 
 Two places to write compile into one filter per participant. If the same field
 for the same message is written in both the participant's own section and the
@@ -429,15 +542,17 @@ internal event label includes the direction. Here the plugin receives state
 changes from the transit group. For UPDATEs, the message's `from` overrides
 the group selector so only incoming UPDATEs from `transit-a` reach the plugin.
 
-```
+```ze-bus-external
 bus {
     endpoint my-plugin {
-        external { run ./my-plugin.py; }
+        external {
+            run ./my-plugin.py;
+        }
         receive {
             allow [ bgp:update bgp:state ];
             from [ /bgp/group/transit ];
             message bgp:update {
-                from [ /bgp/peer/transit-a ];
+                from [ /bgp/group/transit/peer/transit-a ];
                 tag direction { value [ received ]; }
             }
         }
@@ -447,7 +562,47 @@ bus {
         }
     }
 }
+
+bgp {
+    router-id 192.0.2.1;
+    session {
+        asn { local 65000; }
+    }
+    group transit {
+        connection {
+            local { ip 192.0.2.1; }
+        }
+        peer transit-a {
+            connection {
+                remote { ip 192.0.2.2; }
+            }
+            session {
+                asn { remote 65001; }
+            }
+        }
+        peer transit-b {
+            connection {
+                remote { ip 192.0.2.3; }
+            }
+            session {
+                asn { remote 65002; }
+            }
+        }
+    }
+    group customers {
+        peer customer-a {
+            connection {
+                local { ip 192.0.2.1; }
+                remote { ip 192.0.2.4; }
+            }
+            session {
+                asn { remote 65003; }
+            }
+        }
+    }
+}
 ```
+<!-- source: internal/component/bgp/config/bus_requirements.go -- peerCanonicalPath -->
 
 The plugin can send UPDATEs only to the customers group. A `send > to` list
 replaces the registered destinations. Without a `receive > from` restriction,
@@ -469,38 +624,69 @@ it item by item. A member that writes a field (`send > to`, `receive > from`,
 replaces ONLY that field from its group; fields the member omits still come from
 its group.
 
-This excerpt sends the group's state changes and incoming UPDATEs only to
-`looking-glass`. It replaces the default destinations, so the RIB also loses
-those events. Use an endpoint's `receive` filter instead if you want the RIB
-to keep receiving them.
+The RIB needs state changes and UPDATEs from each peer. Keep it in both
+destination lists. The looking glass also receives state changes from all
+three peers and incoming UPDATEs from `transit-a` and `transit-b`.
+`transit-c` overrides just the UPDATE destination.
+<!-- source: internal/component/bgp/config/bus_requirements.go -- peerCanonicalPath -->
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- participant-bus send message -->
 
-```
+```ze-bus-external
 bus {
+    endpoint bgp-rib {
+        internal bgp-rib;
+    }
     endpoint looking-glass {
-        external { run ./looking-glass.py; }
+        external {
+            run ./looking-glass.py;
+        }
         encoding json;
+        receive {
+            message bgp:update {
+                tag direction { value [ received ]; }
+            }
+        }
     }
 }
 
 bgp {
+    router-id 192.0.2.1;
     group transit {
+        connection {
+            local { ip 192.0.2.1; }
+        }
+        session {
+            asn {
+                local 65000;
+                remote 65001;
+            }
+        }
         bus {
             send {
                 message bgp:update {
-                    to [ /bus/endpoint/looking-glass ];
-                    tag direction { value [ received ]; }
+                    to [ /bus/endpoint/bgp-rib /bus/endpoint/looking-glass ];
                 }
-                message bgp:state { to [ /bus/endpoint/looking-glass ]; }
+                message bgp:state { to [ /bus/endpoint/bgp-rib /bus/endpoint/looking-glass ]; }
             }
         }
 
-        peer transit-a { }                    # updates and state to looking-glass
-        peer transit-b { }                    # updates and state to looking-glass
+        peer transit-a {
+            connection {
+                remote { ip 192.0.2.2; }
+            }
+        }
+        peer transit-b {
+            connection {
+                remote { ip 192.0.2.3; }
+            }
+        }
         peer transit-c {
+            connection {
+                remote { ip 192.0.2.4; }
+            }
             bus {
                 send {
-                    message bgp:update { to [ none ]; }  # keep the state override
+                    message bgp:update { to [ /bus/endpoint/bgp-rib ]; }
                 }
             }
         }
@@ -514,10 +700,12 @@ connection. You can also target an individual future dynamic peer by its remote
 IP using `/bgp/ip/<address>` (accepted at commit when `<address>` falls inside a
 configured dynamic group's `range`, and dormant until that peer connects):
 
-```
+```ze-bus-external
 bus {
     endpoint looking-glass {
-        external { run ./looking-glass.py; }
+        external {
+            run ./looking-glass.py;
+        }
         encoding json;
         receive {
             from [ /bgp/group/ix /bgp/ip/198.51.100.7 ];
@@ -602,8 +790,9 @@ peer. A send command with no identified sender increments once with participant
 `show event delivery` prints the effective participant-to-participant edges the
 running config compiles: one block per peer, one row per endpoint edge, with the
 message types delivered in each direction and any active tag filters.
-`show configuration | implied` prints the registered defaults beside what you
+`show config running | implied` prints the registered defaults beside what you
 wrote and shows which line produced each effective entry.
+<!-- source: internal/component/config/cli/running_rpc.go -- handleShowConfigRunning -->
 
 The daemon builds this from the RESOLVED settings of each participant, so a
 block a peer inherits from its group or receives from a central
@@ -796,10 +985,10 @@ protocol registered with `redistevents.RegisterProtocol` declares whether it is
 no drain of its own (`static`, `connected`, `kernel`, `as112`, `ipsec`, `l2tp`,
 `bmp`).
 
-| Plugin | Config Leaf (default `0`) | Behaviour on `stop` | Behaviour on `restart` |
+| Plugin | Config Leaf (default `0`) | Behavior on `stop` | Behavior on `restart` |
 |--------|---------------------------|---------------------|------------------------|
 | `bgp` | `bgp drain-on-shutdown <seconds>` | Tags covered eBGP, originated, and eBGP-to-iBGP routes with RFC 8326 `GRACEFUL_SHUTDOWN` (`65535:0`, plus `LOCAL_PREF 0` toward iBGP) at `Session.writeUpdateBody`, replays `bgp-rib` `ribOut`, waits, then teardown sends Cease 6/2 (reflected and route-server learned routes stay untagged; respects `session { community { send [ none ]; } }`) | Replies immediately without tagging or Cease to preserve RFC 4724 graceful restart |
-| `ospf` | `ospf drain-on-shutdown <seconds>` | Originates RFC 6987 `MaxLinkMetric` (`0xffff`) across OSPFv2/OSPFv3 Router-LSAs, raises OSPFv2 stub links and OSPFv3 Router-referencing prefixes to `0xffff`, raises Ze-injected externals (Type 5/7 and defaults) to `0xfffffe` (type 2) and `0x7fffff` (type 1), and waits | With the restarter role enabled, originates RFC 3623/5187 Grace-LSAs (reason 1 `in-place`, reason 2 `reboot`) and waits for neighbour acknowledgements; otherwise drains as on `stop` |
+| `ospf` | `ospf drain-on-shutdown <seconds>` | Originates RFC 6987 `MaxLinkMetric` (`0xffff`) across OSPFv2/OSPFv3 Router-LSAs, raises OSPFv2 stub links and OSPFv3 Router-referencing prefixes to `0xffff`, raises Ze-injected externals (Type 5/7 and defaults) to `0xfffffe` (type 2) and `0x7fffff` (type 1), and waits | With the restarter role enabled, originates RFC 3623/5187 Grace-LSAs (reason 1 `in-place`, reason 2 `reboot`) and waits for neighbor acknowledgments. Otherwise drains as on `stop` |
 | `isis` | `isis drain-on-shutdown <seconds>` | Sets the RFC 3787 overload bit in LSP 0, raises advertised IP reachability metrics (`0x7f000000` wide TLV 135/236, `63` narrow TLV 128/130), floods, and waits | Drains as on `stop` (Ze implements no IS-IS graceful restart) |
 
 <!-- source: internal/component/bgp/plugin/drain.go -- handleBGPDrain, verifyBGPDrainOnShutdown -->
@@ -1046,19 +1235,19 @@ for the names and their value shapes. Filters respond accept, reject, or modify
 (the fields they change). See [Route Filters and Redistribution](redistribution.md) for configuration.
 
 A single plugin can offer multiple named filters. Config references them as
-`<plugin>:<filter>` (e.g., `rpki:validate`, `community:scrub`). `<plugin>` is
+`<plugin>:<filter>` (e.g., the built-in `bgp-filter-community:ingress`, or
+`acme:validate` for a plugin of your own named `acme`). `<plugin>` is
 the plugin's own registration name, not the endpoint alias that runs it: an
 endpoint `endpoint gr { internal bgp-gr; }` serves `bgp-gr:<filter>`, and two
 endpoints running the same filter plugin are refused.
 
 | Category | Behavior | Example |
 |----------|----------|---------|
-| Mandatory | Always on, cannot be overridden | `rfc:otc` |
-| Default | On by default, overridable per-peer | `rfc:no-self-as` |
-| User | Explicit in `filter {}` config | `rpki:validate` |
-
-Filters can declare `overrides` to remove default filters from the chain
-(e.g., `allow-own-as:relaxed` overrides `rfc:no-self-as` for a specific peer).
+| Mandatory | Ze inserts it when the peer's configuration needs it, and a chain cannot name, move or deactivate it | `bgp-role:otc-ingress`, on a peer with `role import` |
+| Default | Ze inserts it, and a peer's chain can turn it off with `inactive:` | `bgp-rs:transparency`, toward a route-server client |
+| User | Explicit in `filter {}` config | `bgp-filter-community:ingress` |
+<!-- source: internal/component/bgp/plugins/role/otc_filter.go -- otcInsertions -->
+<!-- source: internal/component/bgp/plugins/rs/transparency.go -- rsInsertions -->
 
 <!-- source: internal/component/policy/chain.go -- ExtractChain -->
 <!-- source: internal/component/bgp/config/redistribution.go -- canonicalizeFilterRefs -->
@@ -1082,16 +1271,37 @@ with `policy.MustRegisterRIBImport`. See [Route Policy at the Loc-RIB](route-pol
 
 ### Cross-Protocol Redistribute (`redistribute-orchestrator`)
 
-`redistribute-orchestrator` is the single subscriber that dispatches non-consumer
-protocol route-change events to registered `RedistConsumer` implementations.
-Unlike the route filter chain above (which gates intra-BGP traffic),
-the orchestrator lets operators redistribute locally-originated routes from
-other protocols (L2TP sessions, connected interface prefixes, static routes,
-future OSPF / ISIS) into destination protocols (BGP, future OSPF/ISIS).
+`redistribute-orchestrator` sends route changes to each destination protocol
+through its registered `RedistConsumer`. BGP, OSPF and IS-IS can receive
+routes from other protocols. See [Route Redistribution](redistribution.md#route-redistribution)
+for the sources and destinations.
+<!-- source: internal/plugins/redistribute/redistribute.go -- dispatchEntryToConsumer -->
+<!-- source: internal/plugins/ospf/register.go -- registerOSPF -->
+<!-- source: internal/plugins/isis/register.go -- registerISIS -->
+<!-- source: internal/component/bgp/redistribute/register.go -- init -->
 
-Config:
+To redistribute routes into BGP, configure BGP and name it as the
+destination. Here Ze imports all connected and static routes. It imports
+only unicast routes from L2TP.
+<!-- source: internal/component/bgp/redistribute/register.go -- bgpConfigRoot -->
+<!-- source: internal/component/config/loader_redistribute.go -- RefuseRedistributeRules, importChain -->
 
-```text
+```ze
+bgp {
+    router-id 192.0.2.1;
+    peer core {
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session {
+            asn {
+                local 65000;
+                remote 65000;
+            }
+        }
+    }
+}
 policy {
     statement redistribute-bgp-l2tp {
         rule allow-unicast {
@@ -1104,18 +1314,20 @@ redistribute {
     destination bgp {
         import connected;
         import static;
-        import l2tp { filters [ redistribute-bgp-l2tp ]; final deny; }
+        import l2tp {
+            filters [ redistribute-bgp-l2tp ];
+            final deny;
+        }
     }
 }
 ```
 
-Each `destination <protocol>` names a registered consumer. Under it,
-`import <source>` enables one non-consumer protocol. The import rule's
-`source` is the protocol's canonical name registered via
-`redistribute.RegisterSource`. Per-source `family` lists narrow which
-address families are redistributed; an empty list means "all families".
-An import is scoped to its enclosing `destination`: an `import` under
-`destination bgp` feeds only BGP, not OSPF/IS-IS.
+Each `import <source>` applies only to its enclosing `destination`.
+Use the source name that the protocol registers with
+`redistribute.RegisterSource`. To select address families, match them
+in a policy statement and reference it in the import's `filters` list.
+<!-- source: internal/component/config/redistribute/yang/ze-redistribute-conf.yang -- destination, import, filters -->
+<!-- source: internal/component/config/loader_redistribute.go -- ExtractRedistributeRules -->
 
 The orchestrator **auto-loads** when `redistribute {}` appears in the
 config. No `bus { endpoint redistribute-orchestrator { internal redistribute-orchestrator; } }`
@@ -1265,6 +1477,13 @@ bgp {
         }
     }
     peer peer-a {
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session {
+            asn { remote 65001; }
+        }
         filter {
             import {
                 filters [ reject-asn-NO-TRANSIT ];
@@ -1429,6 +1648,13 @@ bgp {
         }
     }
     peer transit-a {
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session {
+            asn { remote 65001; }
+        }
         filter {
             export {
                 filters [ STRIP ];
@@ -1829,7 +2055,7 @@ Three facts have to hold before a peer names your endpoint in its barrier, and e
 
 Report once per establishment, from your peer-up handler, and report even when you had nothing to replay: completion accounting must distinguish "finished with nothing to send" from "still working".
 
-**Your report does not hold the peer's End-of-RIB (owner ruling, 2026-09-18).** A process that creates routes counts as a peer when the marker is decided, and Ze does not wait for a peer's marker before sending its own. The marker follows the routes Ze owns, after the separate peer-up registration barrier. Routes a process pushes after the marker are ordinary updates.
+**Your report does not hold the peer's End-of-RIB.** A process that creates routes counts as a peer when the marker is decided, and Ze does not wait for a peer's marker before sending its own. The marker follows the routes Ze owns, after the separate peer-up registration barrier. Routes a process pushes after the marker are ordinary updates.
 
 Replay ordering is a separate obligation. A reporter whose registration also declares `FencesLiveForwards` holds live forwarding behind its peer-up replay. Once all fence owners report, the engine releases those live forwards. A reporter without that declaration does not hold the forwarding fence, but a fence owner that never reports can leave live forwards held; neither case holds End-of-RIB.
 <!-- source: internal/component/plugin/registry/registry.go -- Registration.SignalsSessionReady -->

@@ -6,6 +6,7 @@ package cli
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -22,15 +23,20 @@ import (
 // TestConfigInspectionExplainsUnavailableExternalSchema verifies S-3 / AC-18
 // across every local and supplied inspection route (dump, graph, diff): when no
 // daemon answers, a non-declaring external program is refused naming endpoint,
-// run line, cause, and `fix: ze show plugin conformance run "<run>"`, while a
+// run line, cause, and the command that checks the program, while a
 // declare-mode external program succeeds and produces the expected payload
 // without ever starting its run loop.
 //
+// The last line of a refusal is `fix: ze show plugin conformance run '<run>'`
+// for a config with no file, and that command run from the directory of the
+// config, `fix: (cd '<directory>' && ...)`, for a config read from a file.
+//
 // VALIDATES: S-3 / AC-18 — all 8 inspection paths fail closed on non-declaring
-// external programs with the conformance fix, and succeed via declare mode
-// without touching the run-loop marker.
-// PREVENTS: offline config dump/graph/diff starting external run loops or
-// losing the conformance fix on declaration query refusal.
+// external programs with the exact conformance fix, and succeed via declare
+// mode without touching the run-loop marker.
+// PREVENTS: offline config dump/graph/diff starting external run loops, losing
+// the conformance fix on declaration query refusal, or naming a directory that
+// is not the one the config was read from.
 func TestConfigInspectionExplainsUnavailableExternalSchema(t *testing.T) {
 	for _, path := range declaredInspectionPaths() {
 		sides := []string{"before"}
@@ -46,15 +52,24 @@ func TestConfigInspectionExplainsUnavailableExternalSchema(t *testing.T) {
 				if side == "after" {
 					before, after = after, before
 				}
-				answer := inspectDeclaredSchema(t, path.name, before, after)
+				answer, dirs := inspectDeclaredSchema(t, path.name, before, after)
 				require.NotEqual(t, exitOK, answer.Code, "a non-declaring external program was accepted")
 				require.Nil(t, answer.Payload, "a refused source produced an inspection payload")
 				assert.Contains(t, answer.Diagnostic, `bus endpoint "acme"`)
 				assert.Contains(t, answer.Diagnostic, run)
 				assert.Contains(t, answer.Diagnostic, "without writing a Stage 1 declaration")
 				assert.Equal(t, 1, strings.Count(answer.Diagnostic, "fix: "), "one recovery command: %s", answer.Diagnostic)
-				assert.True(t, strings.HasSuffix(answer.Diagnostic, `fix: ze show plugin conformance run "`+run+"\"\n"),
-					"conformance fix missing or not last: %s", answer.Diagnostic)
+				expected := `ze show plugin conformance run '` + run + `'`
+				if path.readsFile {
+					dir := dirs.before
+					if side == "after" {
+						dir = dirs.after
+					}
+					require.NotEmpty(t, dir, "the route reads a file, and the test did not say where it is")
+					expected = `(cd '` + dir + `' && ze show plugin conformance run '` + run + `')`
+				}
+				assert.True(t, strings.HasSuffix(answer.Diagnostic, "fix: "+expected+"\n"),
+					"conformance fix is not last, or enters another directory: want %q in %s", expected, answer.Diagnostic)
 				requireNotStarted(t, marker)
 			})
 		}
@@ -63,7 +78,7 @@ func TestConfigInspectionExplainsUnavailableExternalSchema(t *testing.T) {
 			t.Cleanup(config.ResetDeclaredSchemasForTest())
 			run, marker := declaringPlugin(t, monitorSchemaDecl())
 			content := monitorConfig(run, "acme-monitor { interval 5; }\n") + validConfig
-			answer := inspectDeclaredSchema(t, path.name, content, content)
+			answer, _ := inspectDeclaredSchema(t, path.name, content, content)
 			require.Equal(t, exitOK, answer.Code, answer.Diagnostic)
 			require.NotNil(t, answer.Payload)
 			switch {
@@ -106,7 +121,7 @@ func TestConfigInspectionUsesPublishedExternalSchema(t *testing.T) {
 				Plugin: "acme", Module: "acme-monitor-conf", Namespace: "urn:acme:monitor", Text: monitorModule,
 			}}))
 			content := monitorConfig(run, "acme-monitor { interval 5; }\n") + validConfig
-			answer := inspectDeclaredSchema(t, path.name, content, content)
+			answer, _ := inspectDeclaredSchema(t, path.name, content, content)
 			require.Equal(t, exitOK, answer.Code, answer.Diagnostic)
 			require.NotNil(t, answer.Payload)
 			assert.NotContains(t, answer.Diagnostic, "external plugin")
@@ -160,7 +175,7 @@ func TestConfigInspectionPreservesPublishedRangeRefusals(t *testing.T) {
 				if side == "after" {
 					before, after = after, before
 				}
-				answer := inspectDeclaredSchema(t, path.name, before, after)
+				answer, _ := inspectDeclaredSchema(t, path.name, before, after)
 				require.NotEqual(t, exitOK, answer.Code, "an out-of-range source was accepted")
 				require.Nil(t, answer.Payload)
 				assert.Contains(t, answer.Diagnostic, "interval")
@@ -181,38 +196,53 @@ type declaredInspectionPath struct {
 	// declares an external plugin: the operator's own file and store forms.
 	// The supplied forms are the daemon's producers, which ask nobody.
 	asked bool
+	// readsFile is true for a route that reads each config from a file of its
+	// own. A stored config, a history entry and supplied content have none.
+	readsFile bool
+}
+
+// inspectedDirs holds the directory of the file each side of an inspection was
+// read from, and "" for a side with no file.
+type inspectedDirs struct {
+	before, after string
 }
 
 // declaredInspectionPaths names the concrete input routes that must preserve
 // the same declared-schema boundary, including both current and history bytes.
 func declaredInspectionPaths() []declaredInspectionPath {
 	return []declaredInspectionPath{
-		{name: "dump file", asked: true},
+		{name: "dump file", asked: true, readsFile: true},
 		{name: "dump supplied"},
-		{name: "graph file", asked: true},
+		{name: "graph file", asked: true, readsFile: true},
 		{name: "graph supplied"},
-		{name: "diff files", comparison: true, asked: true},
+		{name: "diff files", comparison: true, asked: true, readsFile: true},
 		{name: "diff stored", comparison: true, asked: true},
 		{name: "diff history", comparison: true, asked: true},
 		{name: "diff supplied", comparison: true},
 	}
 }
 
-func inspectDeclaredSchema(t *testing.T, path, before, after string) command.LocalAnswer {
+// inspectDeclaredSchema runs the inspection route path over before, and after
+// for a comparison, and answers with the directories it wrote the files in.
+func inspectDeclaredSchema(t *testing.T, path, before, after string) (command.LocalAnswer, inspectedDirs) {
 	t.Helper()
 	switch path {
 	case "dump file":
-		return answerOn(t, "show config dump", []string{writeTestConfig(t, before)}, false)
+		file := writeTestConfig(t, before)
+		return answerOn(t, "show config dump", []string{file}, false), inspectedDirs{before: filepath.Dir(file)}
 	case "dump supplied":
-		return suppliedConfigAnswer(t, "dump", suppliedConfigTokens(before))
+		return suppliedConfigAnswer(t, "dump", suppliedConfigTokens(before)), inspectedDirs{}
 	case "graph file":
-		return answerOn(t, "show config graph", []string{writeTestConfig(t, before)}, false)
+		file := writeTestConfig(t, before)
+		return answerOn(t, "show config graph", []string{file}, false), inspectedDirs{before: filepath.Dir(file)}
 	case "graph supplied":
-		return suppliedConfigAnswer(t, "graph", suppliedConfigTokens(before))
+		return suppliedConfigAnswer(t, "graph", suppliedConfigTokens(before)), inspectedDirs{}
 	case "diff files":
-		return answerOn(t, "show config diff", []string{writeTestConfig(t, before), writeTestConfig(t, after)}, false)
+		first, second := writeTestConfig(t, before), writeTestConfig(t, after)
+		return answerOn(t, "show config diff", []string{first, second}, false),
+			inspectedDirs{before: filepath.Dir(first), after: filepath.Dir(second)}
 	case "diff supplied":
-		return suppliedConfigAnswer(t, "diff", suppliedConfigTokens(suppliedConfigPair(t, before, after)))
+		return suppliedConfigAnswer(t, "diff", suppliedConfigTokens(suppliedConfigPair(t, before, after))), inspectedDirs{}
 	case "diff stored", "diff history":
 		store, err := storage.Create(t.TempDir())
 		require.NoError(t, err)
@@ -224,9 +254,9 @@ func inspectDeclaredSchema(t *testing.T, path, before, after string) command.Loc
 			require.NoError(t, store.WriteVersion("after.conf", []byte(before), time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)))
 			first = "1"
 		}
-		return routedDiff(store, []string{first, "after.conf"}, first+" after.conf", command.RouteLocal, "", routeAsk).answer()
+		return routedDiff(store, []string{first, "after.conf"}, first+" after.conf", command.RouteLocal, "", routeAsk).answer(), inspectedDirs{}
 	default:
 		t.Fatalf("unknown declared-schema inspection route %q", path)
-		return command.LocalAnswer{}
+		return command.LocalAnswer{}, inspectedDirs{}
 	}
 }

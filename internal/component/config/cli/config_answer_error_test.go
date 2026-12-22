@@ -12,7 +12,7 @@ import (
 // TestGraphParseRefusalPreservesCauseAndRecovery proves an invalid source
 // produces a failure rather than a graph, with its parse evidence and next step.
 func TestGraphParseRefusalPreservesCauseAndRecovery(t *testing.T) {
-	answer := graphBytesAnswer([]byte("bgp {"))
+	answer := graphBytesAnswer("", []byte("bgp {"))
 	if answer.Code == 0 || answer.Payload != nil {
 		t.Fatalf("invalid graph input answered %+v", answer)
 	}

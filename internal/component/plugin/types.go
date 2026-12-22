@@ -606,7 +606,7 @@ func (s HubServerConfig) Address() string {
 }
 
 // HubClientConfig holds a hub-level client block (outbound connection).
-// Extracted from: bus { hub { client <name> { host; port; secret; source-address; } } }.
+// Extracted from: bus { hub { client <name> { address; port; secret; source-address; } } }.
 type HubClientConfig struct {
 	Name          string // Client identity name
 	Host          string // Remote hub address

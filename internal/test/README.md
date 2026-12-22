@@ -76,6 +76,8 @@ No root Go package; all runner, mock, fixture, and test-plugin packages live in 
 - `plugins/fakeenrich/yang` — Generated YANG glue for `fakeenrich`.
 - `plugins/fakefib` — Test-only `sysrib` event emitter for FIB functional tests.
 - `plugins/fakefib/yang` — Generated YANG glue for `fakefib`.
+- `plugins/fakefibwriter` — Test-only FIB writer (`fib-fake`) that programs nothing and can refuse its next start.
+- `plugins/fakefibwriter/yang` — Generated YANG glue for `fakefibwriter`.
 - `plugins/fakefilter` — Test-only BGP route filter plugin written against `pkg/plugin/sdk`.
 - `plugins/fakefilter/cmd/ze-fakefilter` — External subprocess binary (`package main`) for `fakefilter`.
 - `plugins/fakefilter/compiledin` — Registers `fakefilter` as a compiled-in `zetest` plugin.

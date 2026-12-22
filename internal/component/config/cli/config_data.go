@@ -150,8 +150,10 @@ func dataDump(validated command.ValidatedArgs) command.LocalAnswer {
 		configPath = arg
 	}
 	// No file is no answer: this command parses the file it is given, in this
-	// process, so it cannot say what a running daemon applied. The refusal
-	// names the daemon-side command that can.
+	// process, so it cannot say what a running daemon applied. The model makes
+	// the file mandatory and refuses a line without it first, so what reaches
+	// here is a line whose only word is an option. The refusal names the
+	// daemon-side command that can answer.
 	if configPath == "" {
 		return command.LocalRefusal(1, opererr.New("show config dump needs a config file to read (use - for stdin).",
 			"The running daemon can show the configuration it applied.", "show config running"))

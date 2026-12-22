@@ -5,17 +5,16 @@
 // Related: ../../doctor/local_route.go — the local `ze doctor`, which takes the same walk to the daemon
 //
 // A config that declares an external plugin can hold a section only that
-// plugin's schema defines, and ze reads that schema from the plugin when
-// `ze start` runs it. A command with no daemon starts no plugin (owner
-// ruling), so it cannot judge such a section, and a running ze can. So a local
-// config command asks the running ze first for such a config: it sends the
-// bytes it read in the `content` leaf of the command's `show config supplied`
-// form, since the daemon reads a file a caller names only from its own config
-// directories (command.CallerPath), and draws the daemon's answer with its own
-// renderer and exit codes. When no daemon answers it judges the config in its
-// own process, and the refusal of an unknown name says why no daemon answered
-// and the one command that gets an answer. A failed ask is never read as an
-// answer.
+// plugin's schema defines, and a running ze holds that schema from the plugin
+// it started. So a local config command asks the running ze first for such a
+// config: it sends the bytes it read in the `content` leaf of the command's
+// `show config supplied` form, since the daemon reads a file a caller names
+// only from its own config directories (command.CallerPath), and draws the
+// daemon's answer with its own renderer and exit codes. When no daemon answers
+// it judges the config in its own process: it runs the program of each external
+// plugin the config declares in declare mode, never its run loop, to read the
+// schema, and refuses the config when a program gives no declaration
+// (config.SchemaWithDeclaredPlugins). A failed ask is never read as an answer.
 //
 // A config that declares no such plugin is judged in this process and no
 // daemon is asked: every schema it needs is compiled into this binary, so the

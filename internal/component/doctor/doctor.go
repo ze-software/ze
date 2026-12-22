@@ -16,6 +16,7 @@
 package doctor
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strconv"
@@ -173,11 +174,11 @@ func runChecksWithDaemon(configPath string, useDaemonStore bool) (diags []diagno
 	}
 
 	// Before any parse: the step that reads which external plugins the config
-	// declares and starts no program (config.PublishDeclaredSchemas). Served
-	// by a daemon, the set the daemon joined at start answers; with no daemon
-	// the compiled-in set does, and a section of an external plugin is
-	// refused below with the command that reaches a running ze.
-	declared, declaredErr := config.PublishDeclaredSchemasForInspection(config.ConfigSource{Text: string(configData), Path: configName})
+	// declares (config.PublishDeclaredSchemasForInspection). Served
+	// by a daemon, the set the daemon joined at start answers. With no daemon
+	// each external program is run in declare mode for its config schema, and a
+	// section of a plugin that gave none is refused below, with the cause.
+	declared, declaredErr := config.PublishDeclaredSchemasForInspection(context.Background(), config.ConfigSource{Text: string(configData), Path: configName})
 	if declaredErr != nil {
 		message, fix := configRefusalParts(declaredErr, configName)
 		diags = append(diags, diagnostic.Diagnostic{

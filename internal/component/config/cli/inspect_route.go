@@ -226,17 +226,15 @@ func configValidateLine(path string) string {
 
 // stdinValidateFix is the fix line the producers of dump, fmt and graph end a
 // refusal of the config with. A producer judges bytes, for a file and for
-// content a caller supplied alike, and holds no file name, so its fix names
-// standard input.
+// content a caller supplied alike, so this fix names standard input for both.
 const stdinValidateFix = "fix: " + localValidate + " -"
 
 // fixNamingFile answers diag, the lines a command prints for the operator,
 // with a final stdinValidateFix line naming path, the file the operator gave
 // the command, in place of standard input: the operator did not pipe the
 // config, so `-` is not a command they can run as written. The running ze
-// judged content with no file name and this process's own producer judged
-// bytes, so the command that read the file is the one place that knows its
-// name. diag is answered unchanged when the operator did give standard input,
+// judged content with no file name, so the command that read the file is the
+// one place that can name it in both answers. diag is answered unchanged when the operator did give standard input,
 // and when it does not end with that line.
 func fixNamingFile(diag, path string) string {
 	if !namesConfigFile(path) {
@@ -339,7 +337,7 @@ func graphAsking(path string, data []byte, user string, ask daemonAsk) command.L
 	route := routedAnswer[command.LocalAnswer]{
 		question: question,
 		sources:  []config.ConfigSource{{Text: string(data), Path: path}},
-		local:    func() command.LocalAnswer { return graphBytesAnswer(data) },
+		local:    func() command.LocalAnswer { return graphBytesAnswer(path, data) },
 		refuses:  localAnswerRefuses,
 		drawn: func(verdict daemonVerdict) (command.LocalAnswer, error) {
 			graph, err := daemonBlob(verdict.body)
@@ -386,7 +384,7 @@ func routedDump(configPath, readPath string, stripPrivate bool, route command.Ro
 	}
 	local := func() dumpOutcome {
 		var own textbuf.Buffer
-		result, refusal := resolveDumpBytes(data, stripPrivate, &own)
+		result, refusal := resolveDumpBytes(configPath, data, stripPrivate, &own)
 		if refusal != nil {
 			answer := warnedRefusal(1, own.String(), refusal)
 			answer.Diagnostic = fixNamingFile(answer.Diagnostic, configPath)

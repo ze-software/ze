@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -60,6 +61,19 @@ func routedConfig(t *testing.T) (text, path, marker string) {
 	run, marker := silentPlugin(t)
 	text = monitorConfig(run, routeSection)
 	return text, writeTestConfig(t, text), marker
+}
+
+// plainConformanceFix matches the last line of the refusal of a config that is
+// in no directory of this host: the command that checks the plugin's program.
+const plainConformanceFix = `(^|\n)fix: ze show plugin conformance run '[^']+'\n?$`
+
+// assertFileConformanceFix asserts the last line of the refusal of the config
+// file at path: the command that checks the plugin's program, run in the
+// directory of that file.
+func assertFileConformanceFix(t *testing.T, path, diagnostic string) {
+	t.Helper()
+	lead := "fix: (cd '" + filepath.Dir(path) + "' && ze show plugin conformance run '"
+	assert.Regexp(t, `(^|\n)`+regexp.QuoteMeta(lead)+`[^']+'\)\n?$`, diagnostic)
 }
 
 // inspectionRoute is one of the four commands on the operator's own route,
@@ -372,7 +386,7 @@ func TestInspectRouteFallsBackWhenNoZeAnswers(t *testing.T) {
 			assert.Contains(t, diagnostic, `bus endpoint "acme"`)
 			assert.Contains(t, diagnostic, "without writing a Stage 1 declaration")
 			assert.Equal(t, 1, strings.Count(diagnostic, "fix: "), "one fix: %s", diagnostic)
-			assert.Contains(t, diagnostic, "fix: ze show plugin conformance run ")
+			assertFileConformanceFix(t, path, diagnostic)
 			requireNotStarted(t, marker)
 		})
 
@@ -423,7 +437,7 @@ func TestInspectRouteNamesTheAccountFixOfTheCommandItself(t *testing.T) {
 			code, answered, diagnostic := route.answer(t, path, recorder.ask)
 			assert.NotEqual(t, exitOK, code)
 			assert.False(t, answered)
-			assert.Contains(t, diagnostic, "fix: ze show plugin conformance run ")
+			assertFileConformanceFix(t, path, diagnostic)
 			requireNotStarted(t, marker)
 		})
 	}
@@ -503,7 +517,7 @@ func TestInspectRouteDoesNotSendContentOverTheBound(t *testing.T) {
 			assert.NotEqual(t, exitOK, code)
 			assert.False(t, answered)
 			assert.Contains(t, diagnostic, `bus endpoint "acme"`)
-			assert.Contains(t, diagnostic, "fix: ze show plugin conformance run ")
+			assertFileConformanceFix(t, path, diagnostic)
 			assert.Equal(t, 1, strings.Count(diagnostic, "fix: "), "one fix: %s", diagnostic)
 			requireNotStarted(t, marker)
 		})
@@ -624,17 +638,17 @@ func TestDiffRouteAsksTheRunningZeAboutStoredSides(t *testing.T) {
 // TestDiffCommandAsksAboutABackupArtifactAndNamesItWhenNoZeAnswers:
 // `ze config diff --backup <artifact> <name1> <name2>` opens the artifact,
 // asks the running ze about the two configs it holds, and, when none answers,
-// names the command to run again with the --backup option as the operator
-// typed it. Method: cmdDiffImpl over an artifact written with
+// names the command that checks the plugin's program. Method: cmdDiffImpl over
+// an artifact written with
 // storage.CreateBlob and closed, as an operator's backup is, first with a
 // recording ask that accepts, then with the ask of a host where no ze listens.
 //
 // VALIDATES: one ask holding the artifact's two configs and exit 0; with no
-// ze, a nonzero exit, the one fix `ze start`, and "then `ze config diff
-// --backup <artifact> before.conf after.conf` again", the words cmdDiffImpl
-// builds.
-// PREVENTS: a --backup comparison judged here alone; a rerun command that
-// drops the option and so names two files that do not exist.
+// ze, a nonzero exit, a refusal that names the endpoint and the cause, and as
+// its last line the one fix `ze show plugin conformance run '<run>'`, with no
+// directory to enter.
+// PREVENTS: a --backup comparison judged here alone; a fix that enters a
+// directory the artifact's configs are not in.
 func TestDiffCommandAsksAboutABackupArtifactAndNamesItWhenNoZeAnswers(t *testing.T) {
 	t.Cleanup(config.ResetDeclaredSchemasForTest())
 	run, marker := silentPlugin(t)
@@ -669,7 +683,10 @@ func TestDiffCommandAsksAboutABackupArtifactAndNamesItWhenNoZeAnswers(t *testing
 	assert.Contains(t, diagnostic, `bus endpoint "acme"`)
 	assert.Contains(t, diagnostic, "without writing a Stage 1 declaration")
 	assert.Equal(t, 1, strings.Count(diagnostic, "fix: "), "one fix: %s", diagnostic)
-	assert.True(t, strings.HasSuffix(diagnostic, `fix: ze show plugin conformance run "`+run+"\"\n"), "conformance fix lost: %s", diagnostic)
+	// The artifact's configs are in no directory of this host, so the fix
+	// enters none.
+	expected := `ze show plugin conformance run '` + run + `'`
+	assert.True(t, strings.HasSuffix(diagnostic, "fix: "+expected+"\n"), "conformance fix lost, or not last: %s", diagnostic)
 	requireNotStarted(t, marker)
 }
 
@@ -695,7 +712,7 @@ func TestDiffRouteFallsBackOverStoredSidesWhenNoZeAnswers(t *testing.T) {
 			assert.Contains(t, diagnostic, `bus endpoint "acme"`)
 			assert.Contains(t, diagnostic, "without writing a Stage 1 declaration")
 			assert.Equal(t, 1, strings.Count(diagnostic, "fix: "), "one fix: %s", diagnostic)
-			assert.Contains(t, diagnostic, "fix: ze show plugin conformance run ")
+			assert.Regexp(t, plainConformanceFix, diagnostic)
 			requireNotStarted(t, marker)
 		})
 	}

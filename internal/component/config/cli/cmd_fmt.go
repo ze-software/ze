@@ -43,9 +43,9 @@ func formatConfigBytes(source string, input []byte) (string, bool, []string, err
 		return "", false, nil, setFormRefusal(source, form)
 	}
 
-	// The schema of this process's module set: with no daemon the compiled-in
-	// one, so a section of an external plugin is refused with the command
-	// that reaches a running ze (config.SchemaWithDeclaredPlugins).
+	// The schema of this process's module set: with no daemon, the compiled-in
+	// one joined to what the program of each external plugin declares in
+	// declare mode (config.SchemaWithDeclaredPlugins).
 	schema, declared, err := config.SchemaWithDeclaredPlugins(config.ConfigSource{Text: string(input), Path: source})
 	if err != nil {
 		if _, isOperErr := errors.AsType[*opererr.Error](err); isOperErr {

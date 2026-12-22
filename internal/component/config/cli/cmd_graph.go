@@ -84,15 +84,19 @@ func graphAnswer(route command.Route, args []string) command.LocalAnswer {
 	}
 	// The daemon read the file the operator named, so its refusal names that
 	// file in the fix, as the operator's own route does, never stdin.
-	answer := graphBytesAnswer(data)
+	answer := graphBytesAnswer(fs.Arg(0), data)
 	answer.Diagnostic = fixNamingFile(answer.Diagnostic, fs.Arg(0))
 	return answer
 }
 
 // graphBytesAnswer builds the same inactive-pruned graph for a caller file
 // and supplied bytes, without running the configuration loader.
-func graphBytesAnswer(data []byte) command.LocalAnswer {
-	schema, declared, err := config.SchemaWithDeclaredPlugins(config.ConfigSource{Text: string(data)})
+//
+// path is the file data was read from, as the caller named it, and "" for
+// supplied content. With no daemon, the program of an external plugin the
+// config declares runs in the directory of that file.
+func graphBytesAnswer(path string, data []byte) command.LocalAnswer {
+	schema, declared, err := config.SchemaWithDeclaredPlugins(config.ConfigSource{Text: string(data), Path: path})
 	if err != nil {
 		if opErr, isOperErr := errors.AsType[*opererr.Error](err); isOperErr {
 			return command.LocalRefusal(exitError, opErr)

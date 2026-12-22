@@ -4,7 +4,7 @@
 # and `show config dump <f> | implied | json` report the external endpoint's declared
 # sends/receives in `implied.participants` without ever starting its run loop; when a
 # second config names a nonexistent `run` binary, do both commands refuse non-zero
-# naming the endpoint, `run` line, cause, and `ze show plugin conformance run "..."`
+# naming the endpoint, `run` line, cause, and `ze show plugin conformance run '...'`
 # with zero partial implied output; and does `ze config show <f>` write pure written
 # config to stdout with the implied notice on stderr? A unit test cannot decide this
 # because it proves end-to-end local CLI process execution, real subprocess query-mode

@@ -8,13 +8,16 @@
 // gokrazy appliance image carries no shell utilities, so the dependency is
 // absent there and no external plugin starts. This file holds the shell and
 // the probe once, because the two call sites that fork it and the doctor check
-// that reports it must name the same file.
+// that reports it must name the same file. It also writes the commands ze
+// prints for an operator to paste into a shell of their own.
 
 package plugin
 
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -62,4 +65,40 @@ func shellAvailable(shell string) error {
 			shell, os.Geteuid(), info.Mode().Perm(), err)
 	}
 	return nil
+}
+
+// ShellQuoted answers value as one word of a shell command line, for a command
+// an operator pastes. A shell expands nothing inside single quotes, so a value
+// that holds `$(...)`, a backtick or `$NAME` reaches the program as written and
+// the operator's own shell runs none of it. A single quote in value closes the
+// quoted text, is written escaped, and opens the quoted text again.
+func ShellQuoted(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
+}
+
+// ConformanceCommand is the command an operator pastes to check the program
+// the run string run starts.
+func ConformanceCommand(run string) string {
+	return "ze show plugin conformance run " + ShellQuoted(run)
+}
+
+// ConformanceFix is ConformanceCommand for a run string ze reads from
+// directory. The check starts the program in the directory the command is typed
+// in, and a run string can hold a relative path, so the command enters directory
+// first, in a subshell that leaves the operator's own shell where it is. With an
+// empty directory, or ".", which is the directory of the process that prints the
+// command, it is the plain command.
+func ConformanceFix(run, directory string) string {
+	check := ConformanceCommand(run)
+	if directory == "" {
+		return check
+	}
+	if directory == "." {
+		return check
+	}
+	// A directory that cannot be made absolute is shown as it was configured.
+	if absolute, err := filepath.Abs(directory); err == nil {
+		directory = absolute
+	}
+	return "(cd " + ShellQuoted(directory) + " && " + check + ")"
 }

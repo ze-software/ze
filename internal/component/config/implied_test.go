@@ -358,7 +358,7 @@ func TestOfflineImpliedRefusesUnknownDeclaration(t *testing.T) {
 		assert.Contains(t, opErr.Error(), "bad-ext")
 		assert.Contains(t, opErr.Error(), badRun)
 		assert.Contains(t, opErr.Error(), "not found")
-		assert.Equal(t, `ze show plugin conformance run "`+badRun+`"`, opErr.Fix())
+		assert.Equal(t, `ze show plugin conformance run '`+badRun+`'`, opErr.Fix())
 	})
 
 	t.Run("valid_program_queries_in_declare_mode", func(t *testing.T) {

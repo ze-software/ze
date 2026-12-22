@@ -436,9 +436,9 @@ Before such a path is refused, `cmdutil.RunCommand` asks the running ze:
 The walk to the daemon is `sshclient.ReachDaemon`, and the wording of each step
 it stops at is `sshclient.Unreached.Explain`, shared with the daemon route of
 `ze config validate`, `fmt`, `dump`, `diff` and `graph`. Which plugins the
-stored config declares is the step every command that parses a config with no
-daemon takes (`config.PublishDeclaredSchemas`): no plugin program is started
-(owner ruling of 2026-11-16). A stored config that cannot be read leaves the
+stored config declares is read by the first pass alone (`config.FirstPass`),
+which starts no plugin program: with no running ze, nothing could run the
+plugin's command. A stored config that cannot be read leaves the
 unknown-command refusal in place, with a hint that says the config was not
 checked.
 
@@ -704,8 +704,8 @@ Protocol").
 Authorization reads the verb (`IsReadOnlyPath`), unless the registration
 declares its daemon form does more than read with `registry.Meta.NotReadOnly`.
 `show plugin declarations config` declares it, because the daemon answers it
-by starting each external plugin's `run` line from the file (the local route,
-with no daemon, starts none), so it is judged in the edit
+by starting each external plugin's `run` line from the file under its own
+identity, so it is judged in the edit
 section and the read-only profile, whose edit section denies by default,
 refuses it before any process starts. `show data cat` and `show config cat`
 declare it too: either reads any store key, the HTTPS private key
@@ -739,7 +739,10 @@ it is done. The dispatcher hands each daemon-route call the request's context
 (`ValidatedArgs.WithContext`, set in `localDataHandler`), so a caller that goes
 away stops the work. A local route sets none, and `Context()` then answers
 `context.Background()`: the work lives as long as the operator's own process.
-`request support archive` checks it before each module.
+`request support archive` checks it before each module. `show plugin
+declarations config` starts programs in process groups of their own, which a
+terminal interrupt does not reach, so on the local route it ends its context on
+an interrupt and the running program stops with the command.
 
 A `blob` answer to a caller in another process is bounded by
 `command.BlobRemoteOctetsMax` (8 MiB), because the daemon route carries the
@@ -2350,13 +2353,15 @@ contract.
 
 `show config dump` is a different command. It is a local-data command: it parses
 the file it is given in the caller's own process, so it cannot say what a daemon
-applied. Given no file, it refuses and names `show config running`. REST
+applied. Its `file` leaf is mandatory, so a line with no file is refused as a
+missing argument, and the reason names `show config running`. REST
 `GET /api/v1/config/running` and gRPC `GetRunningConfig` dispatch
 `show config running`.
 
 <!-- source: internal/component/config/cli/running_rpc.go -- handleShowConfigRunning, runningConfigView, errNoRunningConfig -->
 <!-- source: internal/component/config/cli/register_running_rpc.go -- ze-config:show-config-running registration -->
-<!-- source: internal/component/config/cli/config_data.go -- dataDump, the no-file refusal -->
+<!-- source: internal/plugins/config-cli/yang/ze-config-cli-cmd.yang -- show config dump, leaf file -->
+<!-- source: internal/component/config/cli/config_data.go -- dataDump, the refusal of a line that holds only an option -->
 <!-- source: internal/component/api/rest/server.go -- handleConfigRunning -->
 <!-- source: internal/component/api/grpc/server.go -- GetRunningConfig -->
 

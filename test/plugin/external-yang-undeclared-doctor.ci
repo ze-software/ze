@@ -14,8 +14,9 @@
 # VALIDATES: AC-14 of spec-plugin-external-yang-at-startup, the undeclared
 #   code when the load is refused (recordUndeclaredSchemaStops,
 #   cmd/ze/hub/declared_plugins.go).
-# PREVENTS: the plugin named only on the terminal of a process that is gone,
-#   while the local doctor, which starts no plugin, cannot find it again.
+# PREVENTS: the refused start named only on the terminal of a process that is
+#   gone. The local doctor runs a plugin's program in declare mode alone, which
+#   shows that the program declares nothing now, not that a start was refused.
 #
 # The form is the one of test/plugin/doctor-plugin-fatal-stop.ci, whose header
 # gives the reason for each option. The run line names a program that does

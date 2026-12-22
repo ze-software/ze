@@ -1,7 +1,7 @@
 // Design: docs/architecture/api/commands.md — a path this binary does not hold asks the running ze
 // Overview: cmdutil.go — RunCommand, which hands such a path to this file
 // Related: ../../../../internal/component/cli/sshclient/reach.go — ReachDaemon and Unreached.Explain, the walk and its wording
-// Related: ../../../../internal/component/config/declared_schemas.go — PublishDeclaredSchemas, which says which external plugins a config declares
+// Related: ../../../../internal/component/config/first_pass.go — FirstPass, which says which external plugins a config declares
 //
 // An external plugin brings its commands in its own YANG, and ze joins that
 // YANG when `ze start` runs the plugin. The command tree of this binary is
@@ -12,8 +12,9 @@
 // when the running ze does not know the path either, or no ze answers, is it
 // refused here.
 //
-// With no ze running, ze starts no external plugin (owner ruling), so this
-// process cannot know an external plugin's commands. When the config `ze
+// With no ze running, nothing can run an external plugin's command, so this
+// file starts no plugin program, not even in declare mode to read which
+// commands it has. When the config `ze
 // start` boots declares one, the refusal says the command may be one of its
 // own, which only a running ze holds, and names the command that gets one.
 // When it declares none, the path is unknown, and the refusal is the one an
@@ -49,8 +50,8 @@ type unheldRoute struct {
 	// sent, and answers the exit code (cli.RunReached). notUnderstood answers
 	// in its place when the ze holds no such command either.
 	run func(reached sshclient.Reached, line, format string, notUnderstood func(message string) int) int
-	// declared answers the external plugins the stored config declares that
-	// this process holds no schema of (storedConfigExternalPlugins).
+	// declared answers the external plugins the stored config declares
+	// (storedConfigExternalPlugins).
 	declared func() ([]string, error)
 	// stderr receives every refusal of this route.
 	stderr io.Writer
@@ -168,9 +169,8 @@ func (r unheldRoute) refuseNotAvailable(args, plugins []string, unreached error)
 
 // storedConfigExternalPlugins answers the external plugins declared by the
 // config a bare `ze start` boots (the store's active config, named by the
-// instance), that this process holds no schema of, by the step every command
-// that parses a config with no daemon takes (config.PublishDeclaredSchemas).
-// It starts no program.
+// instance), each once. It reads them with the first pass alone
+// (config.FirstPass), which starts no program.
 //
 // A store that does not exist, and a store that holds no such config, declare
 // nothing: `ze start` would boot no external plugin from them. Every other

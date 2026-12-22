@@ -11,10 +11,13 @@
 # the daemon judges it with the schema it read from the plugin at start, and
 # that a refused config still carries its diagnostics back on the exec channel.
 #
-# What proves the daemon answered: this process holds no schema of acme-monitor
-# (ze starts no external plugin with no daemon), so alone it refuses the
-# section as an unknown keyword. Acceptance, and a refusal that names the
-# range, can only come from the ze that ran the plugin.
+# What proves the daemon answered: each judged file names a program that does
+# not exist on its run line. Alone, the local command runs that program in
+# declare mode to read its schema, cannot, and refuses the config with
+# "declaration query failed". The running ze holds the module acme-monitor
+# declared when it started, joins it to the endpoint by name, and runs no
+# program to judge a config. Acceptance, and a refusal that names the range, can
+# only come from that ze.
 #
 # The files are in the test's working directory, which the daemon route never
 # reads by path (command.CallerPath admits its config directories only): the
@@ -23,7 +26,8 @@
 # VALIDATES: the phase "ze config validate asks the running ze" of
 #   spec-plugin-external-yang-at-startup: acceptance, range refusal, exit codes.
 # PREVENTS: "not available" from the local command while a ze that can judge
-#   the section runs; a daemon refusal that arrives with no diagnostics.
+#   the section runs; a daemon refusal that arrives with no diagnostics; a local
+#   judgment taken for the daemon's.
 
 option=timeout:value=90s
 option=env:var=ze.ssh.username:value=admin
@@ -67,7 +71,7 @@ tmpfs=good.conf:terminator=EOF_GOOD
 bus {
 	endpoint acme-monitor {
 		external {
-			run "le test fixture plugin/external-yang valid";
+			run "/no/such/ze-plugin";
 		}
 		encoding json;
 	}
@@ -85,7 +89,7 @@ tmpfs=bad.conf:refused=config-yang-range:terminator=EOF_BAD
 bus {
 	endpoint acme-monitor {
 		external {
-			run "le test fixture plugin/external-yang valid";
+			run "/no/such/ze-plugin";
 		}
 		encoding json;
 	}
@@ -106,6 +110,8 @@ cmd=foreground:seq=2:exec=ze config validate good.conf:exit=0
 expect=stdout:contains=configuration valid: good.conf
 reject=stdout:contains=unknown top-level keyword
 reject=stdout:contains=none answered
+reject=stdout:contains=declaration query failed
+reject=stdout:contains=queried external plugins:
 
 # The running ze refuses the value with the plugin's own range, and the local
 # command prints the refusal and exits 1.
@@ -115,3 +121,5 @@ expect=stdout:contains=is outside the accepted range
 expect=stdout:contains=interval accepts a value in
 reject=stdout:contains=unknown top-level keyword
 reject=stdout:contains=none answered
+reject=stdout:contains=declaration query failed
+reject=stdout:contains=queried external plugins:

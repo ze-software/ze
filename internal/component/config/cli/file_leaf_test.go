@@ -47,6 +47,40 @@ func TestFileLeafKeyedFormReadsOneFile(t *testing.T) {
 	}
 }
 
+// TestFileLeafIsRequired proves a command that reads one config file is refused
+// by the model when no file is typed, whichever flag leaf is typed beside it.
+//
+// VALIDATES: the `file` leaf of show config dump and show config fmt is
+// mandatory, as it is on validation and graph, and the refusal of a dump still
+// names show config running, the command that answers with no file.
+// PREVENTS: help, completion and the published catalog showing `[file <file>]`,
+// a line that refuses when typed without the file.
+func TestFileLeafIsRequired(t *testing.T) {
+	for _, tc := range []struct {
+		path  string
+		words []string
+		names string
+	}{
+		{"show config validation", nil, "file <file>"},
+		{"show config graph", nil, "file <file>"},
+		{"show config dump", nil, "use show config running"},
+		{"show config dump", []string{"strip-private"}, "use show config running"},
+		{"show config fmt", nil, "file <file>"},
+		{"show config fmt", []string{"check"}, "file <file>"},
+	} {
+		_, err := command.ValidateModelArgs(tc.path, tc.words, nil)
+		if err == nil {
+			t.Errorf("%s %q: a line with no file was accepted", tc.path, tc.words)
+			continue
+		}
+		for _, want := range []string{"required argument missing: file", tc.names} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s %q: refusal %q does not hold %q", tc.path, tc.words, err, want)
+			}
+		}
+	}
+}
+
 // TestValidationKeyedFileWithSecondFileRefused proves the keyed form does not
 // hide a second file: `show config validation file a b` names two files and
 // is refused, as `show config validation a b` is.

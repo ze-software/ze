@@ -3,6 +3,7 @@ module ze-plugin-show-cmd {
     prefix plugshow;
     import ze-extensions { prefix ze; }
     description "show plugin command tree. Owned by internal/component/plugin because the handlers read the internal plugin registry. See ai/rules/plugins.md. The name ends in -cmd because that suffix is how a command tree is found: BuildCommandTree (internal/component/config/yang/command.go) merges only the modules whose name carries it, so a module outside that set puts no node in the CLI tree and no row in the command contract. It is ze-plugin-show-cmd rather than ze-plugin-cmd because internal/core/ipc/yang already declares a module of that name, for the plugin help, command and session trees. Two modules with one name is a collision a loader can accept quietly rather than refuse, which leaves nobody able to say which module a node came from.";
+    revision 2026-12-22 { description "Say that show plugin declarations config runs the program of each external plugin in declare mode."; }
     revision 2026-12-02 { description "Declare request plugin conformance for checking an accepted configured external plugin through the daemon."; }
     revision 2026-11-16 { description "Declare show plugin conformance run, which checks that a program behaves as a plugin."; }
     revision 2026-09-09 { description "Declare show plugin declarations, which answers what each plugin declares. show plugin list answers which plugins the binary carries, so the two actions sit on one noun."; }
@@ -57,7 +58,12 @@ carries and what each plugin's own init() recorded.";
                     description "The keyword types the value after it, so the reader of the
 command line knows the token is a config file and not a plugin name. The file is
 read with the daemon's own loader, so the answer covers the plugins the daemon
-would start from it.";
+would start from it.
+To learn what an external plugin declares, ze runs the program its 'run'
+command names in declare mode, as the user ze runs as, and stops a program that
+does not answer in time. With no daemon running that user is you, so name only a
+file whose programs you trust. A program that is missing, fails or does not
+answer keeps its row, and the reason says what happened.";
                     ze:help "Read the plugin blocks of a config file as well.";
                     leaf path {
                         type string { length "1..4096"; }

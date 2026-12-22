@@ -125,7 +125,7 @@ func messagesOf(result *validationResult, severity diagnostic.Severity) string {
 // VALIDATES: S-3 / AC-18 / S16 — declare-mode schema validation accepts valid
 // values and refuses out-of-range values without touching the run-loop marker,
 // while a non-declaring program is refused naming endpoint, run line, cause,
-// and `ze show plugin conformance run "<run>"`.
+// and `ze show plugin conformance run '<run>'`.
 // PREVENTS: offline validation starting an external program's run loop or
 // accepting a program that cannot declare.
 func TestValidateRefusesSectionOfExternalPluginWithoutStartingIt(t *testing.T) {
@@ -140,7 +140,7 @@ func TestValidateRefusesSectionOfExternalPluginWithoutStartingIt(t *testing.T) {
 		assert.Contains(t, result.Diagnostics[0].Message, `bus endpoint "acme"`)
 		assert.Contains(t, result.Diagnostics[0].Message, run)
 		assert.Contains(t, result.Diagnostics[0].Message, "without writing a Stage 1 declaration")
-		assert.Equal(t, `ze show plugin conformance run "`+run+`"`, result.Diagnostics[0].Fix)
+		assert.Equal(t, `ze show plugin conformance run '`+run+`'`, result.Diagnostics[0].Fix)
 		requireNotStarted(t, marker)
 	})
 

@@ -117,7 +117,7 @@ reject=stdout:contains=queried external plugins:
 cmd=foreground:seq=4:exec=ze config validate missing.conf:exit=1
 expect=stdout:contains=configuration invalid: missing.conf
 expect=stdout:contains=bus endpoint "acme-missing" (run "/no/such/ze-plugin"): declaration query failed: command not found (exit status 127)
-expect=stdout:contains=fix: ze show plugin conformance run "/no/such/ze-plugin"
+expect=stdout:contains=fix: ze show plugin conformance run '/no/such/ze-plugin'
 
 # Control: the conformance checker runs the same program in declare mode.
 cmd=foreground:seq=5:exec=ze show plugin conformance run "sh marker.run by-checker" name acme-shell:exit=0

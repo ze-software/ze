@@ -64,9 +64,9 @@ func (r *FirstPassResult) EarlyConfig() *Tree {
 //   - keep the outcome of a plugin that did not declare, with its reason, so
 //     the refusal of a root still unknown at the full parse can name it.
 //
-// A command with no daemon MUST NOT run a plugin of External (owner ruling):
-// it parses against the compiled-in set and says which plugins the config
-// declares beside the refusal of a name that set does not define.
+// A command with no daemon MUST run a plugin of External in declare mode only,
+// never its run loop (docs/architecture/plugin/plugin-system.md, "Design
+// decisions"), and parses against what each one declared.
 //
 // The caller MUST NOT take External for the plugins the daemon runs. The full
 // load answers that list (LoadConfigResult.Plugins): it adds the compiled-in
@@ -83,7 +83,7 @@ func (r *FirstPassResult) EarlyConfig() *Tree {
 // path uses it where it needs the `plugin` block before boot (cmd/ze
 // judgeConfigBeforeBoot, extractManagedClientConfig). The commands that parse
 // a config with no daemon call it through SchemaWithDeclaredPlugins
-// (declared_schemas.go), which runs no plugin and keeps the names it read.
+// (declared_schemas.go), which runs each plugin of External in declare mode.
 func FirstPass(input, configPath string, cliPlugins []string) (*FirstPassResult, error) {
 	schema, err := PluginOnlySchema()
 	if err != nil {

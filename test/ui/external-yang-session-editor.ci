@@ -8,8 +8,8 @@
 # proves the editor and the completer read the published module set. Only a
 # session on a real daemon proves the model it hosts is built after boot
 # published the module a live plugin declared. The headless editor runner
-# (.et) has no daemon and by the owner ruling of 2026-11-16 starts no external
-# program, so it never holds the module.
+# (.et) has no daemon: an editor with no daemon reads the module by running the
+# program in declare mode, which says nothing about the daemon's editor.
 #
 # What the screen shows, read from the producing code and not guessed:
 #   - Tab draws the completion box, which holds NAMES alone. The row under it

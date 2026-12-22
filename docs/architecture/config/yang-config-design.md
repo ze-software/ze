@@ -690,7 +690,7 @@ invalid, 2 for a file that cannot be read) are those of a local verdict.
 A config that declares no external plugin is not sent: every schema it needs
 is compiled into the binary, so the local verdict is complete, and it does not
 depend on which binary the daemon runs or on whether it can be reached. A
-process that holds a daemon's module set never asks (`DeclaredSchemas.Offline`
+process that holds a daemon's module set never asks (`DeclaredSchemas.offline`
 is false there), and the daemon serves the command through
 `suppliedValidation`, which judges the bytes with the producer of
 `show config validation` (`validationBytesAnswerWithContext`) and asks nobody.
@@ -712,9 +712,11 @@ A config over the bound that already lies inside the daemon's config
 directories is sent by path instead, as `show config validation file <path>`.
 
 The noninteractive completion command uses `completerForBytes` for both its
-file/stdin adapter and `show config supplied completion`. Schema selection
-reads declarations from the supplied configuration and uses modules already
-available to this process; it never starts a declared program. The supplied
+file/stdin adapter and `show config supplied completion`. Schema selection is
+the step every config command takes (`SchemaWithDeclaredPlugins`): with no
+daemon it runs each declared external program in declare mode, never its run
+loop, and refuses when a program gives no declaration; in a daemon it uses the
+modules the daemon joined and runs no program. The supplied
 operation carries the configuration and literal editing input in one bounded,
 masked JSON envelope. Context and ghost selection are modeled arguments. Only
 the standalone shell adapter interprets `+` in `--input` as a space.
@@ -787,6 +789,17 @@ A comparison passes each successfully read input, including stored revision
 bytes, before either full parse, so the plugins of both sides are remembered.
 File and supplied-content dump and graph readers use the same step and retain
 its explanation when a plugin's schema is unavailable.
+
+With no daemon, the program of a plugin declared in a file runs in the
+directory of that file, so a relative `run` command means the same thing here
+and in `ze start`. The fix of a refusal enters that directory first:
+`(cd '<directory>' && ze show plugin conformance run '<command>')`. Content
+with no file of its own (supplied content, standard input, a revision or a
+backup artifact) has no such directory: its programs run in the working
+directory of the command, and the fix is
+`ze show plugin conformance run '<command>'`. A file named with no directory
+is in the working directory already, and gets the same short form.
+<!-- source: internal/component/config/declared_schemas.go -- declaredExternalPlugins, externalWorkDir -->
 <!-- source: internal/component/config/cli/cmd_diff.go -- compareDiffInputs, readDiffSource -->
 <!-- source: internal/component/config/cli/config_supplied.go -- suppliedDiff -->
 <!-- source: internal/component/config/cli/cmd_dump.go -- resolveDumpBytes -->
@@ -797,23 +810,24 @@ The callers are the `ze config` commands (`validate`, `fmt`,
 `ze doctor`, the support report, the crash-capture readiness read, the TACACS+
 probe, `show plugin declarations config` and `ze plugin test`.
 
-One command still runs a program with no daemon, because running the program
-the operator names on its own command line is its purpose: `ze show plugin
-conformance run "<command>"`. `show plugin declarations config <file>` follows
-the rule of this section: with no daemon it starts no plugin, and the row of an
-external plugin reads `not-available` with the two commands that read its
-declaration. It asks this step which process it is in
-(`DeclaredSchemas.Offline`, through `readConfiguredPlugins`), so the parse and
-the command decide "no daemon" in one place. A running daemon answers the same
+Two commands report what a program answered rather than only using its schema.
+`ze show plugin conformance run '<command>'` runs the program named on its own
+command line. `show plugin declarations config <file>` follows the rule of this
+section: with no daemon this step runs each external program in declare mode, and
+`readConfiguredPlugins` hands each run to the command, failed runs included. The
+command builds the row from that run, so the program is started once. A program
+that gave no declaration does not fail the command: its row says why. When the
+config holds a section that no known schema defines, the refusal names each
+plugin ze got no schema from, with the cause. A running daemon answers the same
 command by running each external plugin of the file in declare mode
-(`plugin.QueryDeclaration`).
+(`plugin.QueryDeclaration`), from the directory of the config file.
 <!-- source: internal/component/config/declared_schemas.go -- SchemaWithDeclaredPlugins, PublishDeclaredSchemas, DeclaredSchemas, publishDeclaredSchemas -->
 <!-- source: internal/component/config/yang/publish.go -- ModuleSetFixed -->
 <!-- source: internal/component/config/declared_schemas.go -- RecordStartedPlugins, StartedPlugin, SchemaOutcome, startedWithoutSchemaLocked -->
 <!-- source: cmd/ze/hub/declared_plugins.go -- startedPlugins, schemaOutcome -->
 <!-- source: internal/component/config/declared_schemas_test.go -- TestDeclaredSchemasDoesNotNameAStartedPluginThatDeclaredNoModule, TestDeclaredSchemasNamesThePluginsThatCouldExplain, TestDeclaredSchemasWithoutARecordNamesEveryPlugin -->
 <!-- source: internal/component/command/local_data.go -- ServeLocal -->
-<!-- source: internal/component/plugin/declarations.go -- QueryDeclaration, configuredDeclarationRow, unavailableDeclarationRow -->
+<!-- source: internal/component/plugin/declarations.go -- QueryDeclaration, configuredDeclarationRow, declarationRowOf -->
 <!-- source: internal/component/config/register_plugin_declarations.go -- readConfiguredPlugins -->
 <!-- source: internal/component/config/declared_schemas_test.go -- TestDeclaredSchemasStartsNoDeclaredProgram, TestParseRefusalSaysTheSectionIsNotAvailableOffline, TestDeclaredSchemasNoExternalPluginRunsNothing, TestDeclaredSchemasRunsNothingOnceTheSetIsFixed, TestDeclaredSchemasAnswersFromThePublishedSet, TestDeclaredSchemasTakesPluginsOfEverySource -->
 <!-- source: internal/component/config/cli/cmd_validate.go -- runValidation -->

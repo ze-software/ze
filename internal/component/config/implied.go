@@ -8,6 +8,7 @@ package config
 
 import (
 	"cmp"
+	"context"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -367,7 +368,7 @@ func queryUnrecordedExternalEndpoints(tree *Tree, configFile string) error {
 		return nil
 	}
 
-	_, busDecls, _, err := queryExternalDeclarations(unrecorded, false)
+	_, busDecls, _, err := queryExternalDeclarations(context.Background(), unrecorded, false)
 	if err != nil {
 		return err
 	}

@@ -11,7 +11,6 @@ import (
 	"errors"
 	"os"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -107,6 +106,13 @@ type DeclaredSchemas struct {
 	// of, less the ones the daemon started with that declaration and that
 	// declared no module (RecordStartedPlugins).
 	plugins []string
+	// causes says why this process holds no schema of the plugin at the same
+	// index of plugins. The messages of a command with no daemon carry it.
+	causes []string
+	// runs holds, by plugin name, the declare-mode run of each external
+	// program this step made, whatever its outcome. It is nil when the step
+	// made none, as in a process whose module set was already fixed.
+	runs map[string]plugin.DeclarationQuery
 	// offline is true when a command fixed the module set by querying its
 	// declared plugins, including a command that declared none. It is false in a
 	// process whose set was fixed before this file read a config, as a
@@ -141,12 +147,6 @@ func (d *DeclaredSchemas) Queried() []string {
 // module: neither can explain a refused name.
 func (d *DeclaredSchemas) WithoutSchema() []string {
 	return slices.Clone(d.plugins)
-}
-
-// Offline reports whether a command fixed the module set without a daemon.
-// A running daemon already holds its external declarations.
-func (d *DeclaredSchemas) Offline() bool {
-	return d.offline
 }
 
 // Unanswered answers a copy of d for a command that asked a running ze to
@@ -255,14 +255,13 @@ func (d *DeclaredSchemas) why(path string) string {
 			"external plugin once, when it starts, from the plugins declared then. A section that such a " +
 			"plugin defines is refused until ze starts with the plugin declared and the plugin declares its schema"
 	}
-	lead := declares + "; the config schema of an external plugin is not compiled into ze: ze reads it " +
-		"from the plugin when `ze start` runs it. This command starts no plugin, so only a running ze " +
-		"that started with these plugins checks a section that such a plugin defines"
+	lead := declares + "; the config schema of an external plugin is not compiled into ze: ze runs the " +
+		"plugin's program in declare mode to read it, and this command got no schema from " + d.failedPlugins()
 	if d.unanswered == nil {
 		return lead + ". This command checked the config in its own process and asked no running ze; " +
 			"the command below asks one"
 	}
-	asked := lead + ", and none answered: " + d.unanswered.Why
+	asked := lead + ". This command asked a running ze to check the config, and none answered: " + d.unanswered.Why
 	if !d.unanswered.Rerun {
 		return asked
 	}
@@ -271,6 +270,19 @@ func (d *DeclaredSchemas) why(path string) string {
 		again = validateFile(path)
 	}
 	return asked + ". Run the command below, then `" + again + "` again"
+}
+
+// failedPlugins names each declared plugin this process holds no schema of,
+// with the reason: `"acme" (command not found (exit status 127))`.
+func (d *DeclaredSchemas) failedPlugins() string {
+	var text textbuf.Buffer
+	for index, name := range d.plugins {
+		if index > 0 {
+			text.Str(", ")
+		}
+		text.Byte('"').Str(name).Str(`" (`).Str(d.causes[index]).Byte(')')
+	}
+	return text.String()
 }
 
 // fix is the one command that reaches a ze holding the schema: inside a
@@ -343,6 +355,10 @@ var declaredStep struct {
 	// this process fixed its module set offline.
 	queried  []string
 	families []rpc.FamilyDecl
+	// failures says why a program run in query mode when this process fixed
+	// its module set offline gave no declaration, by the declaration the
+	// program was run for.
+	failures map[plugin.PluginConfig]string
 }
 
 // RecordCommandLinePlugins records the global --plugin selector list parsed for
@@ -457,7 +473,7 @@ func HasUnresolvedExternalPlugins(sources ...ConfigSource) bool {
 // The caller MUST call it before the first full parse of the process. Safe
 // for concurrent use.
 func SchemaWithDeclaredPlugins(sources ...ConfigSource) (*Schema, *DeclaredSchemas, error) {
-	declared, err := publishDeclaredSchemas(sources, false)
+	declared, err := publishDeclaredSchemas(context.Background(), sources, false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -472,17 +488,19 @@ func SchemaWithDeclaredPlugins(sources ...ConfigSource) (*Schema, *DeclaredSchem
 // through a function that takes the schema itself (ReadConfig,
 // ParseTreeForValidation): steps 1 and 2, with no schema answered.
 func PublishDeclaredSchemas(sources ...ConfigSource) (*DeclaredSchemas, error) {
-	return publishDeclaredSchemas(sources, false)
+	return publishDeclaredSchemas(context.Background(), sources, false)
 }
 
 // PublishDeclaredSchemasForInspection is PublishDeclaredSchemas for offline
 // diagnostic and inspection commands (doctor, support, show plugin
 // declarations) that must report on configs naming missing or non-executable
-// external binaries rather than aborting before their own checks run. External
-// endpoints whose declare-mode query fails remain unqueried in DeclaredSchemas
-// so the caller can inspect the config and diagnose the missing binary.
-func PublishDeclaredSchemasForInspection(sources ...ConfigSource) (*DeclaredSchemas, error) {
-	return publishDeclaredSchemas(sources, true)
+// external binaries rather than aborting before their own checks run. An
+// external endpoint whose declare-mode query fails is absent from Queried, and
+// the refusal Explain builds holds the cause, so the caller can inspect the
+// config and diagnose the missing binary. The end of ctx stops the program that
+// runs, and is an error.
+func PublishDeclaredSchemasForInspection(ctx context.Context, sources ...ConfigSource) (*DeclaredSchemas, error) {
+	return publishDeclaredSchemas(ctx, sources, true)
 }
 
 // publishDeclaredSchemas is steps 1 and 2 of SchemaWithDeclaredPlugins.
@@ -490,7 +508,7 @@ func PublishDeclaredSchemasForInspection(sources ...ConfigSource) (*DeclaredSche
 // started in query mode (ze.plugin.mode=declare, never its run loop) to read
 // its Stage 1 declaration, schemas, and bus declarations (S-3). When
 // bestEffort is false, any query or declaration refusal fails closed.
-func publishDeclaredSchemas(sources []ConfigSource, bestEffort bool) (*DeclaredSchemas, error) {
+func publishDeclaredSchemas(ctx context.Context, sources []ConfigSource, bestEffort bool) (*DeclaredSchemas, error) {
 	declared := &DeclaredSchemas{}
 	if len(sources) == 1 {
 		declared.path = sources[0].Path
@@ -500,7 +518,7 @@ func publishDeclaredSchemas(sources []ConfigSource, bestEffort bool) (*DeclaredS
 	declaredStep.mu.Lock()
 	defer declaredStep.mu.Unlock()
 	if !yang.ModuleSetFixed() {
-		modules, busDecls, queried, err := queryExternalDeclarations(externals, bestEffort)
+		modules, busDecls, queried, err := queryExternalDeclarations(ctx, externals, bestEffort)
 		if err != nil {
 			return nil, err
 		}
@@ -513,6 +531,10 @@ func publishDeclaredSchemas(sources []ConfigSource, bestEffort bool) (*DeclaredS
 		declaredStep.fixedHere = true
 		declaredStep.queried = queried.names
 		declaredStep.families = queried.families
+		declaredStep.failures = queried.failures
+		// The runs stay with the call that made them: a later call of this
+		// process reads another config, or the same one at a later time.
+		declared.runs = queried.runs
 	}
 	declared.offline = declaredStep.fixedHere
 	declared.queried = slices.Clone(declaredStep.queried)
@@ -538,6 +560,11 @@ func publishDeclaredSchemas(sources []ConfigSource, bestEffort bool) (*DeclaredS
 			continue
 		}
 		declared.plugins = append(declared.plugins, external.Name)
+		cause, asked := declaredStep.failures[external]
+		if !asked {
+			cause = "its program was not run, because this process already fixed the config schemas it uses"
+		}
+		declared.causes = append(declared.causes, cause)
 	}
 	return declared, nil
 }
@@ -562,13 +589,20 @@ type queriedDeclarations struct {
 	names    []string
 	families []rpc.FamilyDecl
 	wants    map[string][]string
+	// runs holds the run of each program by plugin name, whatever its outcome.
+	runs map[string]plugin.DeclarationQuery
+	// failures says why a run gave no declaration ze can use, by the
+	// declaration the program was run for. Only a best-effort query fills it.
+	failures map[plugin.PluginConfig]string
 }
 
 // queryExternalDeclarations asks each declared external program for its Stage 1
 // declaration in query mode (S-3). When bestEffort is false, any execution,
 // timeout, decode, or Stage 1 judgement error fails closed; when true, a failed
-// probe is skipped so inspection callers can still parse and diagnose the config.
-func queryExternalDeclarations(externals []plugin.PluginConfig, bestEffort bool) ([]yang.ExternalModule, []ExternalBusDecl, queriedDeclarations, error) {
+// probe is recorded with its cause and the next program is asked, so inspection
+// callers can still parse and diagnose the config. The end of ctx stops the
+// program that runs and fails the query in both modes.
+func queryExternalDeclarations(ctx context.Context, externals []plugin.PluginConfig, bestEffort bool) ([]yang.ExternalModule, []ExternalBusDecl, queriedDeclarations, error) {
 	if len(externals) == 0 {
 		return nil, nil, queriedDeclarations{}, nil
 	}
@@ -578,27 +612,27 @@ func queryExternalDeclarations(externals []plugin.PluginConfig, bestEffort bool)
 	}
 	var modules []yang.ExternalModule
 	busDecls := make([]ExternalBusDecl, 0, len(externals))
-	queried := queriedDeclarations{wants: make(map[string][]string, len(externals))}
+	queried := queriedDeclarations{
+		wants:    make(map[string][]string, len(externals)),
+		runs:     make(map[string]plugin.DeclarationQuery, len(externals)),
+		failures: make(map[plugin.PluginConfig]string),
+	}
 
 	for _, pc := range externals {
-		q := plugin.QueryDeclaration(context.Background(), pc, budget)
-		if !q.Declared {
-			if bestEffort {
-				continue
-			}
-			return nil, nil, queriedDeclarations{}, externalQueryRefusal(pc, queryFailureCause(&q, budget))
+		q := plugin.QueryDeclaration(ctx, pc, budget)
+		if err := ctx.Err(); err != nil {
+			return nil, nil, queriedDeclarations{}, opererr.Wrap(err,
+				"the config was not read: the command stopped while external plugin \""+pc.Name+"\" was asked for its declaration",
+				"ze reads a config that declares an external plugin only after it asked the plugin for its config schema",
+				"run the command again and let it finish")
 		}
-		if q.Refusal != nil {
-			if bestEffort {
-				continue
+		queried.runs[pc.Name] = q
+		if cause := declarationFailure(pc.Name, &q, budget); cause != "" {
+			if !bestEffort {
+				return nil, nil, queriedDeclarations{}, externalQueryRefusal(pc, cause)
 			}
-			return nil, nil, queriedDeclarations{}, externalQueryRefusal(pc, q.Refusal.Error())
-		}
-		if err := judgeQueriedDeclaration(pc, &q); err != nil {
-			if bestEffort {
-				continue
-			}
-			return nil, nil, queriedDeclarations{}, err
+			queried.failures[pc] = cause
+			continue
 		}
 		for i := range q.Declaration.Schemas {
 			s := &q.Declaration.Schemas[i]
@@ -625,29 +659,39 @@ func queryExternalDeclarations(externals []plugin.PluginConfig, bestEffort bool)
 	return modules, busDecls, queried, nil
 }
 
-func judgeQueriedDeclaration(pc plugin.PluginConfig, q *plugin.DeclarationQuery) error {
-	judgement, err := plugin.JudgeDeclaration(pc.Name, &q.Declaration)
+// declarationFailure says why the run q of the plugin name gave no declaration
+// ze can use, and "" when it gave one: the program wrote none, or Stage 1
+// refuses what it wrote. q MUST be non-nil.
+func declarationFailure(name string, q *plugin.DeclarationQuery, budget time.Duration) string {
+	if !q.Declared {
+		return queryFailureCause(q, budget)
+	}
+	if q.Refusal != nil {
+		return q.Refusal.Error()
+	}
+	if err := judgeQueriedDeclaration(name, q); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+func judgeQueriedDeclaration(name string, q *plugin.DeclarationQuery) error {
+	judgement, err := plugin.JudgeDeclaration(name, &q.Declaration)
 	if err == nil {
-		if refusal := judgement.Refusal(); refusal != nil {
-			return externalQueryRefusal(pc, refusal.Error())
-		}
-		return nil
+		return judgement.Refusal()
 	}
 	if !errors.Is(err, plugin.ErrNoDeclarationJudge) {
-		return externalQueryRefusal(pc, err.Error())
+		return err
 	}
 	// When no full Stage 1 judge is linked (for example in standalone config
 	// package unit tests), still validate the bus declaration fields directly.
-	if err := registry.CheckParticipantNodeDecls(pc.Name, q.Declaration.ParticipantNodes); err != nil {
-		return externalQueryRefusal(pc, err.Error())
+	if err := registry.CheckParticipantNodeDecls(name, q.Declaration.ParticipantNodes); err != nil {
+		return err
 	}
-	if err := registry.CheckMessageSendDecls(pc.Name, q.Declaration.Sends); err != nil {
-		return externalQueryRefusal(pc, err.Error())
+	if err := registry.CheckMessageSendDecls(name, q.Declaration.Sends); err != nil {
+		return err
 	}
-	if err := registry.CheckMessageReceiveDecls(pc.Name, q.Declaration.Receives); err != nil {
-		return externalQueryRefusal(pc, err.Error())
-	}
-	return nil
+	return registry.CheckMessageReceiveDecls(name, q.Declaration.Receives)
 }
 
 func queryFailureCause(q *plugin.DeclarationQuery, budget time.Duration) string {
@@ -688,23 +732,20 @@ func queryFailureCause(q *plugin.DeclarationQuery, budget time.Duration) string 
 }
 
 func externalQueryRefusal(pc plugin.PluginConfig, cause string) *opererr.Error {
-	var problem, fix textbuf.Buffer
+	var problem textbuf.Buffer
 	problem.Str("bus endpoint ").Quoted(pc.Name).Str(" (run ").Quoted(pc.Run).
 		Str("): declaration query failed: ").Str(cause)
-	fix.Str("ze show plugin conformance run ")
-	if strings.Contains(pc.Run, `"`) {
-		fix.Str(`"<the run string of this endpoint>"`)
-	} else {
-		fix.Byte('"').Str(pc.Run).Byte('"')
-	}
 	return opererr.New(
 		problem.String(),
 		"offline validation queries each declared external program in declare mode without starting its run loop, and refuses when a program cannot declare",
-		fix.String())
+		plugin.ConformanceFix(pc.Run, pc.WorkDir))
 }
 
 // declaredExternalPlugins answers each external plugin sources declare, as
-// the first pass answers it, each name once, in source then config order.
+// the first pass answers it, each name once, in source then config order. A
+// plugin of a source that names a file carries that file's directory as its
+// work directory, where its program is run and which the fix of a refusal
+// enters before it runs the program again (plugin.ConformanceFix).
 func declaredExternalPlugins(sources []ConfigSource) []plugin.PluginConfig {
 	var externals []plugin.PluginConfig
 	for _, source := range sources {
@@ -713,9 +754,10 @@ func declaredExternalPlugins(sources []ConfigSource) []plugin.PluginConfig {
 			// refuse-by-default: guards SchemaWithDeclaredPlugins -- a source the first pass refuses declares no plugin here, and the caller's full parse refuses the same block
 			continue
 		}
+		workDir := externalWorkDir(source.Path, firstPass.ConfigDir)
 		for _, external := range firstPass.External {
-			if external.WorkDir == "" && existingDir(firstPass.ConfigDir) {
-				external.WorkDir = firstPass.ConfigDir
+			if external.WorkDir == "" {
+				external.WorkDir = workDir
 			}
 			sameName := func(held plugin.PluginConfig) bool { return held.Name == external.Name }
 			if slices.ContainsFunc(externals, sameName) {
@@ -725,6 +767,20 @@ func declaredExternalPlugins(sources []ConfigSource) []plugin.PluginConfig {
 		}
 	}
 	return externals
+}
+
+// externalWorkDir answers the directory the programs of a config read from path
+// run in: configDir, the directory of that file. It answers "", the working
+// directory of this process, for a text with no file ("" and "-") and for a
+// directory that does not exist on this host.
+func externalWorkDir(path, configDir string) string {
+	if !namesFile(path) {
+		return ""
+	}
+	if !existingDir(configDir) {
+		return ""
+	}
+	return configDir
 }
 
 func existingDir(path string) bool {
@@ -754,12 +810,14 @@ func ResetDeclaredSchemasForTest() (restore func()) {
 	savedCommandLinePlugins := declaredStep.commandLinePlugins
 	savedQueried := declaredStep.queried
 	savedFamilies := declaredStep.families
+	savedFailures := declaredStep.failures
 	declaredStep.fixedHere = false
 	declaredStep.started = nil
 	declaredStep.unanswered = nil
 	declaredStep.commandLinePlugins = nil
 	declaredStep.queried = nil
 	declaredStep.families = nil
+	declaredStep.failures = nil
 	declaredStep.mu.Unlock()
 	return func() {
 		declaredStep.mu.Lock()
@@ -769,6 +827,7 @@ func ResetDeclaredSchemasForTest() (restore func()) {
 		declaredStep.commandLinePlugins = savedCommandLinePlugins
 		declaredStep.queried = savedQueried
 		declaredStep.families = savedFamilies
+		declaredStep.failures = savedFailures
 		declaredStep.mu.Unlock()
 		restoreBusDecls()
 		restorePublished()

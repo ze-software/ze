@@ -35,7 +35,7 @@ unregistered access (`env.MustRegister()`).
 | `ze help ai api` | Daemon API endpoints (`ze-bgp:*`, `ze-iface:*`, ...) with parameters |
 
 An in-tree plugin's declarations are in reach of both catalogs. `ze help command
---json` and `./le cli list` read the compiled command tree in their own
+'|' json` and `./le cli list` read the compiled command tree in their own
 process and start no plugin, but a registered plugin puts the same declarations
 on its `registry.Registration`: `Commands` for what each answer holds and
 `Pipes` for the aliases and the operations it puts on its commands. So both
@@ -70,18 +70,19 @@ answer. A block reading `bus { endpoint mrt { external { run "/opt/vendor/my-mrt
 is a vendor program that took a name Ze also uses, and Ze's own `mrt` declaration
 is never its answer.
 
-Whether that program is asked depends on where the command runs. With no
-daemon running, Ze starts no external plugin: `ze show plugin declarations
-config <path>` and `ze cli -c` answer in their own process, the row reads
-`not-available`, and its reason names the two commands that read the
-declaration. A running Ze starts the program in query mode
-(`ZE_PLUGIN_MODE=declare`), with every `ze.plugin.` variable removed from the
-child's environment, and reads the declaration it writes to stdout: type the
-same command in the session `ze cli` opens. Anything else the child writes is
-ignored, so a banner or a log line cannot corrupt the answer. With no daemon,
-`ze show plugin conformance run "<run string>"` starts the program you name.
+Ze asks that program by running it in query mode (`ZE_PLUGIN_MODE=declare`), as
+the user Ze runs as, with every `ze.plugin.` variable removed from its
+environment, and reads the declaration it writes to stdout. Anything else the
+program writes is ignored, so a banner or a log line cannot corrupt the answer.
+With no daemon running, `ze show plugin declarations config <path>` and `ze cli
+-c` do this in your own process, so name only a file whose programs you trust.
+Reading the file already takes one such run, because the file may use
+configuration that only the program's own schema describes, and the row is built
+from that run. A program that is missing, fails or does not answer keeps its
+row: the reason says what happened and ends with the command that checks the
+program.
 
-The state field carries one of seven values, so absence never stands in for an
+The state field carries one of six values, so absence never stands in for an
 answer:
 
 | State | What it means |
@@ -92,14 +93,13 @@ answer:
 | `unstartable` | the process could not be started, or it wrote a declaration the daemon refuses at Stage 1 |
 | `timeout` | the process started, wrote no declaration inside the budget, and was stopped |
 | `not-judged` | an answer arrived in a binary that holds no Stage 1 checks, so nobody judged the declaration |
-| `not-available` | the plugin is external and no daemon runs here, so its program was not started and nobody asked it |
 
 A declaration that was read is judged by the checks the daemon applies at
 Stage 1, so a row reads `declared` only when the daemon would start the plugin.
 `ze show plugin conformance run "<run string>"` judges one program against the
 same checks and writes one row for each check
 (`docs/plugin-development/testing.md`).
-<!-- source: internal/component/plugin/declarations.go -- configuredDeclarationRow, unavailableDeclarationRow, queriedDeclarationRow, stateUnjudged, stateNotAvailable -->
+<!-- source: internal/component/plugin/declarations.go -- configuredDeclarationRow, declarationRowOf, reasonWithCheck, stateUnjudged -->
 <!-- source: internal/component/plugin/conformance/register.go -- dataConformance -->
 
 The budget is 5 seconds, the same wait a startup stage gets, and
@@ -109,6 +109,7 @@ with everything it started: the run string is given to a shell, and a shell
 that runs more than one command holds the plugin as its own child.
 <!-- source: internal/component/plugin/declarations.go -- dataDeclarations, declarationRows, queriedDeclarationRow -->
 <!-- source: internal/component/config/register_plugin_declarations.go -- readConfiguredPlugins -->
+<!-- source: internal/component/config/declared_schemas.go -- queryExternalDeclarations -->
 <!-- source: internal/plugins/help/help_command.go -- collectCommands, pipeOperationsFor -->
 <!-- source: internal/component/command/declared.go -- DeclaredForCommand -->
 <!-- source: internal/plugins/meta/cmd/help.go -- commandHelp -->
@@ -151,5 +152,3 @@ The self-documenting property emerges from the registration architecture:
 
 The result: adding a plugin with a YANG schema automatically updates the CLI, web UI, tab
 completion, schema discovery, inventory, and environment variable listing. No manual wiring.
-
-No other open-source BGP daemon provides runtime introspection of its own capabilities.

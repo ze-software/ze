@@ -10,21 +10,19 @@
 // A plugin the binary carries declares into `registry.Registration`, which
 // this process already holds. A plugin only a config file names has its code
 // in another binary, so its declaration is reachable only by starting that
-// binary in query mode. A running daemon starts it. A command with no daemon
-// starts no external plugin (owner ruling: "plugin command requiring external
-// plugins which can not be started from the code when no daemon is running to
-// pass it to are not available"), so there the row says the declaration is not
-// available and names the two commands that read it. Both populations answer
-// here, one row each, and a row is never dropped: the state field says why a
-// row carries no declaration.
+// binary in query mode, and the row is built from what that run answered. A
+// running daemon starts the program for the row. A command with no daemon has
+// already run it, because the config reader needs the program's schema to parse
+// the file: that run comes back with the plugin (ConfiguredPlugins.Queries),
+// and the program is not started a second time. Both populations answer here,
+// one row each.
 //
 // A row is never dropped and never silently empty. The state says which
 // answer the row carries: the plugin declared something, it declared
 // nothing, it ran and wrote no declaration, it could not be started (which
 // covers a declaration the daemon refuses at Stage 1), it started and said
 // nothing inside the budget, it declared in a binary that cannot judge the
-// declaration, its program was not started because no daemon runs here, or
-// its caller stopped the query before it completed.
+// declaration, or its caller stopped the query before it completed.
 
 package plugin
 
@@ -35,9 +33,11 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"os/signal"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -89,26 +89,6 @@ const (
 	// Stage 1 check table (declaration_judge.go). It is a state of its own so
 	// an unjudged declaration is never listed as declared.
 	stateUnjudged = "not-judged"
-	// stateNotAvailable is an external plugin a config file declares, read by
-	// a command with no daemon: ze starts no external plugin then, so nobody
-	// asked the program what it declares. It is a state of its own because
-	// every other state says something about the program (it answered, it
-	// stayed silent, it could not start), and nothing is known of a program
-	// that was never started.
-	stateNotAvailable = "not-available"
-)
-
-// The two commands the reason of a stateNotAvailable row names. A running ze
-// starts the program in query mode, so the same command typed in a session it
-// serves reads the declaration. `ze cli -c "<command>"` is not that session:
-// it answers a local-data command in its own process (command.ServeLocal),
-// which is the process that starts nothing. The conformance checker starts the
-// program the operator names on its own command line, with no daemon, because
-// running that program is its purpose.
-const (
-	daemonSession       = "ze cli"
-	daemonDeclarations  = "show plugin declarations config "
-	conformanceCheckRun = "ze show plugin conformance run "
 )
 
 // envQueryTimeout names the budget one queried plugin has to write its
@@ -177,46 +157,29 @@ type declarationRow struct {
 	Reason   string            `json:"reason,omitempty"`
 }
 
-// ConfigProcess says which process read a config file for this command: a
-// command with no daemon, or a running daemon. The zero value is no answer,
-// and a reader that left it is refused (errNoConfigProcess).
-type ConfigProcess uint8
-
-const (
-	// ConfigProcessUnspecified is the zero value, which no reader answers.
-	ConfigProcessUnspecified ConfigProcess = iota
-	// ConfigProcessOffline is a command that runs with no daemon. It starts
-	// no external plugin, so the declaration of one is not available in it.
-	ConfigProcessOffline
-	// ConfigProcessDaemon is a running daemon, which starts each external
-	// plugin the file declares in query mode to read its declaration.
-	ConfigProcessDaemon
-)
-
 // ConfiguredPlugins is what a ConfiguredPluginReader answers: the plugin
-// blocks a config file declares, and the process that read the file.
+// blocks a config file declares, and the declare-mode runs the read made.
 type ConfiguredPlugins struct {
-	// Plugins holds one entry for each plugin the file declares.
+	// Plugins holds one entry for each plugin the file declares. An external
+	// entry MUST carry the directory its run string is read from in WorkDir,
+	// unless that directory does not exist on this host.
 	Plugins []PluginConfig
-	// Process says whether a daemon runs in the process that read the file.
-	// The reader MUST set it: it decides whether an external plugin's program
-	// is started.
-	Process ConfigProcess
+	// Queries holds, by plugin name, the declare-mode run of each external
+	// program the reader started to read the file, whatever its outcome. A
+	// plugin that is absent was not run by the read, as in a running daemon,
+	// and its program is started for the row.
+	Queries map[string]DeclarationQuery
 }
 
 // ConfiguredPluginReader answers the plugin blocks a config file declares, and
-// which process read it.
+// the declare-mode runs it made to read the file. The end of ctx MUST stop a
+// program the reader started.
 //
 // It is a seam rather than a call because the dependency runs the other way:
 // `internal/component/config` parses the file and already imports this
 // package, for `PluginConfig`, so this package cannot import it back. The
 // config component registers its reader from an init().
-//
-// The process comes through the same seam on purpose. The config component
-// already decides "this command runs with no daemon" for every command that
-// parses a config (config.DeclaredSchemas.Offline), so this command asks that
-// answer and keeps no second test of its own.
-type ConfiguredPluginReader func(path string) (ConfiguredPlugins, error)
+type ConfiguredPluginReader func(ctx context.Context, path string) (ConfiguredPlugins, error)
 
 var (
 	configuredPluginsMu sync.RWMutex
@@ -230,16 +193,6 @@ var (
 // parser in it says that it cannot read the file, rather than reporting that
 // the file names no plugin (`ai/rules/principles.md`).
 var errNoConfigReader = errors.New("this binary links no config parser, so the plugins a config file names cannot be listed")
-
-// errNoConfigProcess is what `show plugin declarations config <path>` answers
-// when the reader named no process (ConfigProcessUnspecified).
-//
-// It is a refusal because both readings of the missing answer are wrong: one
-// starts an operator's program in a process that MUST NOT, and the other
-// reports every external plugin as not available inside a daemon. Only a
-// defect in the reader produces it.
-var errNoConfigProcess = errors.New("BUG: the config reader did not say whether a daemon runs in this process, " +
-	"so ze cannot tell whether it may start the external plugins the file declares: report this as a defect of ze")
 
 // SetConfiguredPluginReader registers the function that answers which plugins
 // a config file names. The config component calls it once, from an init().
@@ -295,7 +248,16 @@ func dataDeclarationsConfig(validated command.ValidatedArgs) command.LocalAnswer
 		}
 		return declarationRefusal(err)
 	}
-	return answerDeclarations(validated.Context(), path)
+	ctx := validated.Context()
+	if validated.Route().CallerLocal() {
+		// Each queried program leads its own process group, so the interrupt
+		// the operator's terminal sends reaches ze alone. Ending ctx is what
+		// stops the program (QueryDeclaration).
+		interruptible, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		ctx = interruptible
+	}
+	return answerDeclarations(ctx, path)
 }
 
 // answerDeclarations builds the payload both handlers answer with, so the two
@@ -347,10 +309,8 @@ func declarationConfigPath(args []string) (string, error) {
 // name it gives that binary, so Ze's own declaration under that name is never
 // its answer: a block that reads `external mrt { run "/opt/vendor/my-mrt" }`
 // is a vendor's program and Ze's own mrt declaration would be a wrong answer
-// with the right shape. Only that program can answer, and the process that
-// read the file decides whether it is asked: a running daemon starts it in
-// query mode, and a command with no daemon starts nothing and says the
-// declaration is not available (configuredDeclarationRow).
+// with the right shape. Only that program can answer, in query mode
+// (configuredDeclarationRow).
 func declarationRows(ctx context.Context, configPath string) ([]declarationRow, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -369,7 +329,7 @@ func declarationRows(ctx context.Context, configPath string) ([]declarationRow, 
 	}
 
 	if configPath != "" {
-		configured, readErr := readConfiguredPlugins(configPath)
+		configured, readErr := readConfiguredPlugins(ctx, configPath)
 		if readErr != nil {
 			return nil, readErr
 		}
@@ -380,10 +340,7 @@ func declarationRows(ctx context.Context, configPath string) ([]declarationRow, 
 			if configuredPlugin.IsCompiled() && carried[configuredPlugin.CompiledIdentity()] {
 				continue
 			}
-			row, rowErr := configuredDeclarationRow(ctx, configuredPlugin, configured.Process, configPath, budget)
-			if rowErr != nil {
-				return nil, rowErr
-			}
+			row := configuredDeclarationRow(ctx, configuredPlugin, configured.Queries, budget)
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
@@ -500,30 +457,18 @@ func inTreeDeclarationRow(registration *registry.Registration) declarationRow {
 }
 
 // configuredDeclarationRow answers for a plugin a config file declares and the
-// registration walk did not answer, in the process that read the file.
-//
-// The process decides one thing: whether the program an external block names
-// is started. A running daemon starts it in query mode. A command with no
-// daemon starts no external plugin, so the row says the declaration is not
-// available there. A reader that named no process is refused: neither reading
-// of the missing answer is safe (errNoConfigProcess).
-func configuredDeclarationRow(ctx context.Context, configured PluginConfig, process ConfigProcess, configPath string, budget time.Duration) (declarationRow, error) {
-	switch process {
-	case ConfigProcessOffline:
-		return unavailableDeclarationRow(configured, configPath), nil
-	case ConfigProcessDaemon:
-		return queriedDeclarationRow(ctx, configured, budget), nil
-	case ConfigProcessUnspecified:
-		return declarationRow{}, errNoConfigProcess
+// registration walk did not answer. A program the config reader already ran in
+// query mode, to read the file, is answered from that run and is not started
+// again. Any other program is started here.
+func configuredDeclarationRow(ctx context.Context, configured PluginConfig, queries map[string]DeclarationQuery, budget time.Duration) declarationRow {
+	if query, ran := queries[configured.Name]; ran {
+		return declarationRowOf(configured, &query)
 	}
-	// A value outside the named set is the same defect as the zero value: a
-	// reader that did not answer.
-	return declarationRow{}, errNoConfigProcess
+	return queriedDeclarationRow(ctx, configured, budget)
 }
 
 // blockWithNoProgramRow answers for a config block that names no program to
-// start, and reports whether the block is one. Such a row needs no process in
-// either mode, so a daemon and a command with no daemon answer it alike.
+// start, and reports whether the block is one. Such a row needs no process.
 //
 // A config block that declares the plugin internal, for a plugin this binary
 // does not carry, has nothing to start and nothing to read: it names code that
@@ -542,63 +487,28 @@ func blockWithNoProgramRow(configured PluginConfig) (row declarationRow, answere
 	return declarationRow{}, false
 }
 
-// unavailableDeclarationRow answers for an external plugin a config file
-// declares, in a command with no daemon. The program is NOT started: with no
-// daemon running ze starts no external plugin, and inspecting a config someone
-// else wrote MUST NOT run the commands it names.
-//
-// The row keeps the plugin, says that its declaration was not read and why,
-// and names the two commands that read it: the same command in a session a
-// running ze serves, and the conformance checker for an author who wants the
-// program started now.
-func unavailableDeclarationRow(configured PluginConfig, configPath string) declarationRow {
-	if row, answered := blockWithNoProgramRow(configured); answered {
-		return row
-	}
-
-	// A config read from standard input has no name a daemon could be given.
-	file := "<config-file>"
-	if !cliio.IsStdin(configPath) {
-		file = configPath
-	}
-
-	var tb textbuf.Buffer
-	tb.Str("the declaration of this plugin is not available with no daemon running: its program is ").
-		Str("declared in the config and ze starts no external plugin here, so nobody asked it what it ").
-		Str("declares. A running ze reads it: type `").Str(daemonDeclarations).Str(file).
-		Str("` in the session `").Str(daemonSession).Str("` opens, with the file in the configuration ").
-		Str("directory of that ze. To start the program yourself, with no daemon: ").
-		Str(conformanceCheckRun).Str(quotedRunString(configured.Run))
-	return declarationRow{
-		Name:   configured.Name,
-		Kind:   kindExternal,
-		State:  stateNotAvailable,
-		Reason: tb.String(),
-	}
-}
-
-// quotedRunString writes a run string as the one quoted token the conformance
-// checker takes after `run`, for an operator to paste into a shell. A run
-// string that holds a double quote cannot sit inside double quotes unchanged,
-// so the row then names the value instead of spelling a command that would not
-// parse.
-func quotedRunString(run string) string {
-	if strings.Contains(run, `"`) {
-		return `"<the run string of this plugin's config block>"`
-	}
-	return `"` + run + `"`
-}
-
 // queriedDeclarationRow answers for a plugin whose code is in another binary,
-// by starting that binary in query mode and reading its declaration. Only a
-// running daemon calls it (configuredDeclarationRow).
+// by starting that binary in query mode and reading its declaration.
 func queriedDeclarationRow(ctx context.Context, configured PluginConfig, budget time.Duration) declarationRow {
 	if row, answered := blockWithNoProgramRow(configured); answered {
 		return row
 	}
-	row := declarationRow{Name: configured.Name, Kind: configuredKind(configured)}
-
 	query := QueryDeclaration(ctx, configured, budget)
+	return declarationRowOf(configured, &query)
+}
+
+// reasonWithCheck adds to reason, which says why a program gave no
+// declaration, how an operator checks the program.
+func reasonWithCheck(configured PluginConfig, reason string) string {
+	var tb textbuf.Buffer
+	return tb.Str(reason).Str(". To check the program: ").
+		Str(ConformanceFix(configured.Run, configured.WorkDir)).String()
+}
+
+// declarationRowOf builds the row of an external plugin from one declare-mode
+// run of its program, whichever reader made the run. query MUST be non-nil.
+func declarationRowOf(configured PluginConfig, query *DeclarationQuery) declarationRow {
+	row := declarationRow{Name: configured.Name, Kind: configuredKind(configured)}
 	if query.Exit == QueryExitCanceled {
 		row.State = query.silence.state
 		row.Reason = query.silence.reason
@@ -606,7 +516,7 @@ func queriedDeclarationRow(ctx context.Context, configured PluginConfig, budget 
 	}
 	if !query.Declared {
 		row.State = query.silence.state
-		row.Reason = query.silence.reason
+		row.Reason = reasonWithCheck(configured, query.silence.reason)
 		return row
 	}
 	// A declaration the daemon's decoder refuses, for a key ze does not know,
@@ -1027,16 +937,15 @@ func configuredKind(configuredPlugin PluginConfig) string {
 }
 
 // readConfiguredPlugins asks the registered reader which plugins a config file
-// names and which process read it, and refuses when no component registered
-// one.
-func readConfiguredPlugins(path string) (ConfiguredPlugins, error) {
+// names, and refuses when no component registered one.
+func readConfiguredPlugins(ctx context.Context, path string) (ConfiguredPlugins, error) {
 	configuredPluginsMu.RLock()
 	read := configuredPlugins
 	configuredPluginsMu.RUnlock()
 	if read == nil {
 		return ConfiguredPlugins{}, errNoConfigReader
 	}
-	return read(path)
+	return read(ctx, path)
 }
 
 // declarationRefusal is the answer of a declarations handler with nothing to

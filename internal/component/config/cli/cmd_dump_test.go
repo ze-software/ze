@@ -56,7 +56,7 @@ bgp {
 // bgp { } block", and a dump that shows a bgp block nobody wrote.
 func TestDumpConfigWithoutBGPBlock(t *testing.T) {
 	var diag textbuf.Buffer
-	res, refusal := resolveDumpBytes([]byte("environment { log { level debug; } }\n"), false, &diag)
+	res, refusal := resolveDumpBytes("", []byte("environment { log { level debug; } }\n"), false, &diag)
 	if refusal != nil {
 		t.Fatalf("a config with no bgp block was refused: %s", refusal.Error())
 	}
@@ -118,7 +118,7 @@ func TestDumpMaskFailureNeverPrintsTheSecret(t *testing.T) {
 		t.Cleanup(func() { dumpEncodeSecret = origEncode })
 
 		var diag textbuf.Buffer
-		res, refusal := resolveDumpBytes([]byte(dumpSecretConfig), false, &diag)
+		res, refusal := resolveDumpBytes("", []byte(dumpSecretConfig), false, &diag)
 		require.NotNil(t, refusal)
 		assert.Nil(t, res.dumpMap)
 		assert.Equal(t, "ze config dump --strip-private", refusal.Fix())
@@ -168,7 +168,7 @@ func TestDumpMaskFailureNeverPrintsTheSecret(t *testing.T) {
 		assert.Equal(t, config.SecretDataPlaceholder, gotStripped)
 
 		var diagEncode textbuf.Buffer
-		resEncode, refusal := resolveDumpBytes([]byte(dumpSecretConfig), false, &diagEncode)
+		resEncode, refusal := resolveDumpBytes("", []byte(dumpSecretConfig), false, &diagEncode)
 		require.Nil(t, refusal)
 		encodedJSON, err := json.Marshal(resEncode.dumpMap)
 		require.NoError(t, err)
@@ -176,7 +176,7 @@ func TestDumpMaskFailureNeverPrintsTheSecret(t *testing.T) {
 		assert.NotContains(t, string(encodedJSON), dumpMaskSecret)
 
 		var diagStrip textbuf.Buffer
-		resStrip, refusal := resolveDumpBytes([]byte(dumpSecretConfig), true, &diagStrip)
+		resStrip, refusal := resolveDumpBytes("", []byte(dumpSecretConfig), true, &diagStrip)
 		require.Nil(t, refusal)
 		strippedJSON, err := json.Marshal(resStrip.dumpMap)
 		require.NoError(t, err)

@@ -43,8 +43,8 @@ func TestSchemalessPluginsAreNamedBesideAnUnknownSection(t *testing.T) {
 	assert.Contains(t, lines, `error: external plugin "no-schema" declared no YANG module, so it defines no config section`)
 	assert.Contains(t, lines, `error: external plugin "no-text" declared no YANG module`)
 	assert.Contains(t, lines, "refused as an unknown keyword")
-	assert.Contains(t, lines, "fix: ze show plugin conformance run \"./no-schema\"\n")
-	assert.Contains(t, lines, "fix: ze show plugin conformance run \"./no-text --flag\"\n")
+	assert.Contains(t, lines, "fix: ze show plugin conformance run './no-schema'\n")
+	assert.Contains(t, lines, "fix: ze show plugin conformance run './no-text --flag'\n")
 	assert.NotContains(t, lines, "with-module")
 	assert.NotContains(t, lines, "silent")
 

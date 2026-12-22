@@ -51,22 +51,22 @@ EOF_CONF
 cmd=foreground:seq=1:exec=ze config dump ze.conf:exit=1
 expect=stderr:contains=bus endpoint "acme-shell" (run "sh marker.run"): declaration query failed: program exited without writing a Stage 1 declaration
 expect=stderr:contains=offline validation queries each declared external program in declare mode without starting its run loop
-expect=stderr:contains=fix: ze show plugin conformance run "sh marker.run"
+expect=stderr:contains=fix: ze show plugin conformance run 'sh marker.run'
 reject=stderr:contains=fix: ze config validate
 
 cmd=foreground:seq=2:exec=ze config fmt ze.conf:exit=2
 expect=stderr:contains=bus endpoint "acme-shell" (run "sh marker.run"): declaration query failed: program exited without writing a Stage 1 declaration
-expect=stderr:contains=fix: ze show plugin conformance run "sh marker.run"
+expect=stderr:contains=fix: ze show plugin conformance run 'sh marker.run'
 reject=stderr:contains=fix: ze config validate
 
 cmd=foreground:seq=3:exec=ze config graph ze.conf:exit=2
 expect=stderr:contains=bus endpoint "acme-shell" (run "sh marker.run"): declaration query failed: program exited without writing a Stage 1 declaration
-expect=stderr:contains=fix: ze show plugin conformance run "sh marker.run"
+expect=stderr:contains=fix: ze show plugin conformance run 'sh marker.run'
 reject=stderr:contains=fix: ze config validate
 
 cmd=foreground:seq=4:exec=ze config diff ze.conf ze.conf:exit=2
 expect=stderr:contains=bus endpoint "acme-shell" (run "sh marker.run"): declaration query failed: program exited without writing a Stage 1 declaration
-expect=stderr:contains=fix: ze show plugin conformance run "sh marker.run"
+expect=stderr:contains=fix: ze show plugin conformance run 'sh marker.run'
 reject=stderr:contains=fix: ze config validate
 
 cmd=foreground:seq=5:exec=ze config dump ze.conf:exit=1

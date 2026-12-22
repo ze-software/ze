@@ -1,63 +1,44 @@
-# Test: with no daemon, no Stage 1 verdict is given for a declaration nobody read
-# Spec: spec-plugin-external-yang-at-startup -- the owner ruling, applied to
+# Test: with no daemon, a declaration the daemon refuses at Stage 1 is not listed as declared
+# Spec: spec-explicit-plugin-and-attach-config S-3, applied to
 #   `show plugin declarations config <file>`.
 #
 # Question: when `ze show plugin declarations config <file>` runs with no daemon
-# on a config whose external plugins would write one declaration the daemon
-# accepts and one it refuses at Stage 1, does it give NEITHER verdict (both
-# rows read `not-available`, neither is listed as `declared` or `unstartable`,
-# neither command is offered, neither program is started), and does the
-# command its reason names still give the Stage 1 verdict with no daemon?
-# Why not a unit test: the unit tests prove the row builder over a reader the
-# test installs. This proves the `ze` binary: that with no daemon the command
-# an operator types reaches neither the fork nor the Stage 1 judge, so a row
-# never carries a verdict about a declaration that was not read, and that the
-# operator is sent to a command that does carry it.
+# on a config whose external plugins write one declaration the daemon accepts and
+# one it refuses at Stage 1, does the first read `declared` and the second
+# `unstartable` with the daemon's own reason and none of its commands, in
+# agreement with the conformance checker over the same two programs?
+# Why not a unit test: TestQueriedDeclarationRowReportsAStage1RefusalAsUnstartable
+# proves the row builder over a judge the test installs. This proves the `ze`
+# binary: that the check table is linked where the local command runs, and that a
+# refused declaration does not fail the read of the whole config.
 #
-# What this test used to prove, and where that proof is now: it proved that a
-# row read with no daemon carried the daemon's Stage 1 verdict, by running both
-# programs in declare mode. The owner ruled that out: with no daemon ze starts
-# no external plugin. The verdict is still given in a row where the program is
-# started, inside a running ze, and the unit tests hold it there
-# (TestQueriedDeclarationRowReportsAStage1RefusalAsUnstartable,
-# TestQueriedDeclarationRowKeepsAPluginTheDaemonKeeps,
-# TestDeclarationRowRefusesAnUnversionedAnswer). With no daemon the verdict
-# comes from `ze show plugin conformance run "<run>"`, which the last two steps
-# run over the same two programs: they are also the control that a start
-# leaves a marker where the test looks.
+# Source of the contract: the 2026-12-01 row of "Design decisions" in
+# docs/architecture/plugin/plugin-system.md. With no daemon running, a command
+# that parses a config starts each declared external program in query mode, never
+# its run loop, and judges its declaration.
 #
-# Source of the contract (Thomas): "plugin command requiring external plugins
-# which can not be started from the code when no daemon is running to pass it
-# to are not available, for command built-in then yes you should run them as
-# we can look them up in the yang hardcoded in the binary".
-#
-# VALIDATES: both rows are `external not-available`; neither program runs for
-#   the declarations command; the conformance checker passes the accepted
-#   declaration and fails the refused one with the daemon's own Stage 1 text.
+# VALIDATES: the accepted row is `external declared` with its command; the
+#   refused row is `external unstartable` with the Stage 1 text and no command;
+#   the conformance checker gives the same two verdicts; no run loop is started.
 # PREVENTS: an operator reading `declared` for a plugin the daemon will refuse,
-#   or `unstartable` for one it will accept, from a command that asked neither;
-#   and the Stage 1 verdict becoming unreachable with no daemon.
+#   or `unstartable` for one it will accept.
 #
 # No daemon runs here. Both commands are local-data commands, so `ze show ...`
 # serves them in its own process.
 #
 # Each plugin is a script, because a declaration holds double quotes and the
-# config's run string is itself double-quoted. Each leaves a marker named after
-# its first argument when it is started. Each declaration brings its own -cmd
-# module, whose ze:command node is the path of the command it declares, so the
-# commands-are-nodes entry of the Stage 1 table passes and the doctor-checks
+# config's run string is itself double-quoted. Each declaration brings its own
+# -cmd module, whose ze:command node is the path of the command it declares, so
+# the commands-are-nodes entry of the Stage 1 table passes and the doctor-checks
 # entry is the only one the refused declaration fails. Every container a module
-# adds carries its ze:help summary, as every command node owes one: a node with none
-# refuses the plugin at Stage 1 (the help-texts entry, refuseUnsummarizedCommandNodes,
-# internal/component/plugin/server/stage1_help.go), so a module without them is
-# the test's defect, not ze's.
+# adds carries its ze:help summary, as every command node owes one (the
+# help-texts entry, refuseUnsummarizedCommandNodes,
+# internal/component/plugin/server/stage1_help.go).
 
 # A doctor check whose diagnostic code lacks the doctor- prefix. The daemon
 # refuses it at Stage 1 (validateDoctorCheckDecls,
 # internal/component/plugin/server/startup.go), under the doctor-checks entry of
 # the Stage 1 table (internal/component/plugin/server/stage1_checks.go).
-# Under S-3, parsing the config queries external programs in declare mode
-# (ZE_PLUGIN_MODE=declare), never starting their run loop.
 tmpfs=refused-doctor-code.sh:terminator=EOF_REFUSED
 if [ "$ZE_PLUGIN_MODE" = "declare" ]; then
     echo declared > "declared-refused-$1.marker"
@@ -94,38 +75,39 @@ bus {
 }
 EOF_CONF
 
-# The command itself succeeds: a plugin whose declaration is not available is a
-# row, never an error.
+# The command itself succeeds: a refused declaration is a row, never an error.
 cmd=foreground:seq=1:exec=ze show plugin declarations config plugin-declarations-stage1-refusal.conf:exit=0
-
-# Both rows are kept and say the same thing: nobody read a declaration.
-expect=stdout:pattern=plugin-accepted +external +not-available
-expect=stdout:pattern=plugin-refused +external +not-available
-
-# Neither verdict is given, and neither command is offered.
-reject=stdout:pattern=plugin-accepted +external +declared
-reject=stdout:pattern=plugin-refused +external +unstartable
+expect=stdout:pattern=plugin-accepted +external +declared
+expect=stdout:pattern=plugin-refused +external +unstartable
 reject=stdout:pattern=plugin-refused +external +declared
-reject=stdout:contains=show accepted answer
-reject=stdout:contains=show refused answer
+
+# The accepted row carries its command.
+cmd=foreground:seq=2:exec=ze cli -c "show plugin declarations config plugin-declarations-stage1-refusal.conf | match plugin-accepted | json":exit=0
+expect=stdout:pattern="name": "show accepted answer"
 reject=stdout:contains=invalid doctor check
 
-# The command the row's reason names gives the verdict with no daemon. The
-# daemon accepts this declaration, so no Stage 1 row fails.
-cmd=foreground:seq=2:exec=ze show plugin conformance run "sh accepted.sh by-checker" name plugin-accepted:exit=0
+# The refused row carries the daemon's own reason, and offers no command.
+cmd=foreground:seq=3:exec=ze cli -c "show plugin declarations config plugin-declarations-stage1-refusal.conf | match plugin-refused | json":exit=0
+expect=stdout:contains=invalid doctor check
+expect=stdout:contains=must start with
+reject=stdout:contains=show refused answer
+
+# The conformance checker gives the same verdicts. The daemon accepts this
+# declaration, so no Stage 1 row fails.
+cmd=foreground:seq=4:exec=ze show plugin conformance run "sh accepted.sh by-checker" name plugin-accepted:exit=0
 expect=stdout:pattern=doctor-checks +1 +pass
 reject=stdout:pattern= (declare|1|5) +fail
 
 # The refused declaration fails the Stage 1 row, with the daemon's own text.
-cmd=foreground:seq=3:exec=ze show plugin conformance run "sh refused-doctor-code.sh by-checker" name plugin-refused:exit=1
+cmd=foreground:seq=5:exec=ze show plugin conformance run "sh refused-doctor-code.sh by-checker" name plugin-refused:exit=1
 expect=stdout:pattern=doctor-checks +1 +fail +invalid doctor check: invalid doctor check code
 expect=stdout:contains=must start with
 # Its command is the path of the node its module brings, so the refusal is the
 # doctor check alone.
 expect=stdout:pattern=commands-are-nodes +1 +pass
 
-# Both the declarations command (S-3 schema query) and the conformance checker
-# ran the scripts in declare mode; neither started a run loop.
+# Both the declarations command and the conformance checker ran the scripts in
+# declare mode; neither started a run loop.
 expect=file:path=declared-accepted-by-checker.marker:exists=true
 expect=file:path=declared-refused-by-checker.marker:exists=true
 expect=file:path=declared-accepted-by-ze.marker:exists=true

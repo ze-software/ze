@@ -135,7 +135,7 @@ func TestDeclaredSchemasStartsNoDeclaredProgram(t *testing.T) {
 // offline failure handling: when a declared external program cannot declare in
 // query mode (exits without a Stage 1 line, exits non-zero, or is missing),
 // SchemaWithDeclaredPlugins refuses closed naming the endpoint, its run line,
-// the cause, and `fix: ze show plugin conformance run "<run>"`. When a program
+// the cause, and `fix: ze show plugin conformance run '<run>'`. When a program
 // declares no schema, its query succeeds without starting its run loop and an
 // unknown root is refused as a plain unknown keyword.
 //
@@ -162,7 +162,7 @@ func TestParseRefusalSaysTheSectionIsNotAvailableOffline(t *testing.T) {
 		assert.Contains(t, msg, `bus endpoint "acme"`)
 		assert.Contains(t, msg, run)
 		assert.Contains(t, msg, "without writing a Stage 1 declaration")
-		assert.Equal(t, `fix: ze show plugin conformance run "`+run+`"`, lines[len(lines)-1])
+		assert.Equal(t, `fix: ze show plugin conformance run '`+run+`'`, lines[len(lines)-1])
 		assert.Equal(t, 1, strings.Count(msg, "\nfix: "), "one fix line: %s", msg)
 	})
 
@@ -177,7 +177,7 @@ func TestParseRefusalSaysTheSectionIsNotAvailableOffline(t *testing.T) {
 		assert.Contains(t, opErr.Error(), `bus endpoint "acme"`)
 		assert.Contains(t, opErr.Error(), run)
 		assert.Contains(t, opErr.Error(), "status 7")
-		assert.Equal(t, `ze show plugin conformance run "`+run+`"`, opErr.Fix())
+		assert.Equal(t, `ze show plugin conformance run '`+run+`'`, opErr.Fix())
 	})
 
 	t.Run("missing_binary", func(t *testing.T) {
@@ -191,7 +191,7 @@ func TestParseRefusalSaysTheSectionIsNotAvailableOffline(t *testing.T) {
 		assert.Contains(t, opErr.Error(), `bus endpoint "acme"`)
 		assert.Contains(t, opErr.Error(), run)
 		assert.Contains(t, opErr.Error(), "not found")
-		assert.Equal(t, `ze show plugin conformance run "`+run+`"`, opErr.Fix())
+		assert.Equal(t, `ze show plugin conformance run '`+run+`'`, opErr.Fix())
 	})
 
 	t.Run("declared_without_schema", func(t *testing.T) {
@@ -297,7 +297,7 @@ func TestDeclaredSchemasRunsNothingOnceTheSetIsFixed(t *testing.T) {
 	assert.Contains(t, refusal.Error(), `external plugin "acme"`)
 	assert.Contains(t, refusal.Error(), "this ze holds no config schema")
 	assert.Contains(t, refusal.Error(), "unknown top-level keyword: acme-monitor")
-	assert.NotContains(t, refusal.Error(), "starts no plugin", "a daemon answered with the wording of a command with no daemon")
+	assert.NotContains(t, refusal.Error(), "this command got no schema from", "a daemon answered with the wording of a command with no daemon")
 	assert.NotContains(t, refusal.Error(), "ze cli")
 }
 
@@ -396,7 +396,7 @@ func TestDeclaredSchemasSecondCallAnswersTheSame(t *testing.T) {
 	assert.Same(t, first, second)
 	assert.Equal(t, []string{"acme"}, declared.Queried())
 	assert.Empty(t, declared.WithoutSchema())
-	assert.True(t, declared.Offline(), "the second read answers as offline")
+	assert.True(t, declared.offline, "the second read answers as offline")
 	assert.Zero(t, runCount(t, runs))
 }
 

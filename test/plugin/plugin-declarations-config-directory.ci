@@ -1,0 +1,63 @@
+# Test: a relative run string is read from the config's directory, once, and the printed check command goes there
+#
+# Question: when `ze show plugin declarations config <file>` names a config
+# outside the working directory, whose run strings are relative, does ze run the
+# program that lies beside the config, one time, and does the row of a program it
+# cannot find print a check command that enters the config's directory and quotes
+# the run string for a shell?
+# Why not a unit test: TestConfiguredPluginReaderAnswersAFailedRun proves the
+# directory in the config reader, and TestConformanceFixIsSafeToPaste the printed
+# command. This proves the two joined in the `ze` binary, where a second run of
+# the program, by the row builder, is the regression neither can see.
+#
+# The program that is found refuses to declare a second time, so a second run for
+# the same command changes its row.
+#
+# VALIDATES: the row of the program beside the config is `declared`; that program
+#   ran once; the reason of the missing program holds `cd` to the config's
+#   directory and the run string between single quotes, `$(...)` unexpanded.
+# PREVENTS: a relative run string read from the operator's directory; one command
+#   that starts a program twice; a printed command whose `$(...)` the operator's
+#   shell would run.
+
+tmpfs=site/once.sh:terminator=EOF_ONCE
+if [ "$ZE_PLUGIN_MODE" != "declare" ]; then
+    echo started > started.marker
+    exit 1
+fi
+if [ -e first.marker ]; then
+    echo again > second.marker
+    exit 0
+fi
+echo declared > first.marker
+printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"schemas":[{"module":"ze-ci-plugin-declarations-directory-cmd","namespace":"urn:ze:test:ci:plugin-declarations-directory:cmd","yang-text":"module ze-ci-plugin-declarations-directory-cmd { namespace \"urn:ze:test:ci:plugin-declarations-directory:cmd\"; prefix ci; import ze-extensions { prefix ze; } container show { config false; container beside { config false; ze:help \"Show the results.\"; container answer { config false; ze:help \"Show the answer.\"; ze:command \"ze-ci-plugin-declarations-directory:show-beside-answer\"; } } } }"}],"commands":[{"name":"show beside answer"}]}'
+EOF_ONCE
+
+tmpfs=site/ze.conf:terminator=EOF_CONF
+bus {
+    endpoint plugin-beside {
+        external {
+            run "sh ./once.sh";
+        }
+        encoding json;
+    }
+    endpoint plugin-missing {
+        external {
+            run "./no-such-plugin $(echo expanded)";
+        }
+        encoding json;
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze cli -c "show plugin declarations config site/ze.conf | match external | json":exit=0
+expect=stdout:pattern="name": "show beside answer"
+expect=stdout:pattern="state": "unstartable"
+expect=stdout:contains=exited 127: no such command
+expect=stdout:pattern=\(cd '[^']+/site' (&&|\\u0026\\u0026) ze show plugin conformance run '\./no-such-plugin \$\(echo expanded\)'\)
+reject=stdout:contains=no-such-plugin expanded
+
+expect=file:path=site/first.marker:exists=true
+expect=file:path=site/second.marker:absent=true
+expect=file:path=site/started.marker:absent=true
+expect=file:path=first.marker:absent=true

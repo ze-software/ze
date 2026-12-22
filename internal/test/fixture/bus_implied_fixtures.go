@@ -663,7 +663,7 @@ func busAssertOfflineRefusal(ctx context.Context, args []string) error {
 	cfgFile, epName, runPath := args[0], args[1], args[2]
 
 	var confCmd textbuf.Buffer
-	wantFix := confCmd.Str(`ze show plugin conformance run "`).Str(runPath).Byte('"').String()
+	wantFix := confCmd.Str("ze show plugin conformance run '").Str(runPath).Byte('\'').String()
 
 	var srcCmd, dumpCmd textbuf.Buffer
 	commands := []string{

@@ -106,7 +106,7 @@ func dataConformance(validated command.ValidatedArgs) command.LocalAnswer {
 			"show plugin conformance run needs the run string as one quoted token",
 			"the words after run gave no single run string, so no program was named and nothing was started. "+
 				"Quote a run string that holds a space, and give the plugin name after the keyword name",
-			`ze show plugin conformance run "<run string>" name <plugin-name>`))
+			"ze show plugin conformance run '<run string>' name <plugin-name>"))
 	}
 	if refusal := refuseRemoteCaller(validated.Route(), run); refusal != nil {
 		return command.LocalRefusal(ExitNoRun, refusal)
@@ -154,5 +154,5 @@ func refuseRemoteCaller(route command.Route, run string) *opererr.Error {
 // the run string run, after prefix: the fix line of each refusal here.
 func localCommand(prefix, run string) string {
 	var tb textbuf.Buffer
-	return tb.Str(prefix).Str("ze show plugin conformance run ").Quoted(run).String()
+	return tb.Str(prefix).Str(plugin.ConformanceCommand(run)).String()
 }

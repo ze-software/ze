@@ -262,6 +262,7 @@ func TestSweepBrowserRuleStillChecksStandaloneFragment(t *testing.T) {
 
 func browserCorpusCase(t *testing.T, operation, fragment, before string) (*sweepContext, string) {
 	t.Helper()
+	t.Cleanup(diagnostic.SnapshotForTest())
 	diagnostic.ResetForTest()
 	diagnostic.RegisterBuiltinCodes()
 	schema, err := config.YANGSchema()

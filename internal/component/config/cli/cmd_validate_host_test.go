@@ -27,6 +27,7 @@ const xfrmConfig = "interface {\n\txfrm xfrm0 {\n\t}\n}\n"
 // as a defect in a config that is valid on the router it is written for, and
 // a host verdict hiding a real config error on the router itself.
 func TestValidateReportsNodeOfAnotherOS(t *testing.T) {
+	t.Cleanup(diagnostic.SnapshotForTest())
 	diagnostic.ResetForTest()
 	diagnostic.RegisterBuiltinCodes()
 
@@ -67,6 +68,7 @@ func TestValidateReportsNodeOfAnotherOS(t *testing.T) {
 // PREVENTS: "no backend configured and no OS default available" on a Mac
 // reading as a config defect, and a reader matching message text to tell.
 func TestValidateReportsHostBackendVerdict(t *testing.T) {
+	t.Cleanup(diagnostic.SnapshotForTest())
 	diagnostic.ResetForTest()
 	diagnostic.RegisterBuiltinCodes()
 

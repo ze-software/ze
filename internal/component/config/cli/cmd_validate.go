@@ -481,10 +481,11 @@ func runValidationUnansweredWithContext(input, path string, unanswered *config.D
 
 	// Parse with the YANG-derived schema of this process's module set
 	// (config.SchemaWithDeclaredPlugins). With no daemon that is the
-	// compiled-in set: ze starts no external plugin here, so a section only
-	// such a plugin's schema defines is refused below, with the command that
-	// gets a running ze to check it. Served by a daemon, it is the set the
-	// daemon joined from its plugins when it started.
+	// compiled-in set joined to the modules of the external plugins the config
+	// declares: this step runs each program in declare mode, never its run
+	// loop, and a program that gives no declaration is the refusal below.
+	// Served by a daemon, it is the set the daemon joined from its plugins when
+	// it started, and no program is run.
 	schema, declared, err := config.SchemaWithDeclaredPlugins(config.ConfigSource{Text: input, Path: path})
 	if err != nil {
 		if opErr, ok := errors.AsType[*opererr.Error](err); ok {

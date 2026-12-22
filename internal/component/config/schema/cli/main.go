@@ -435,8 +435,9 @@ func buildSchemaRegistry(extPlugins []string) (*pluginserver.SchemaRegistry, err
 
 	// Register the schemas of the plugins named on the command line that are
 	// compiled into ze. A spec that names an external program registers
-	// nothing: with no daemon running ze starts no external plugin's program
-	// (owner ruling), and commandLineRegistry says so beside the answer (writeExternalNotShown).
+	// nothing: `ze schema` reads no config and starts no external plugin's
+	// program, and commandLineRegistry says so beside the answer
+	// (writeExternalNotShown).
 	//
 	// A spec that names nothing is refused first: it is neither kind, and the
 	// loop would otherwise skip it as an external program with an empty name.
@@ -710,8 +711,9 @@ func externalPluginSpecs(plugins []string) []string {
 // which shows the module's nodes. test/ui/external-yang-daemon-schema.ci
 // sends both to a daemon that runs an external plugin.
 //
-// With no daemon running ze starts no external plugin's program (owner
-// ruling), so nothing here runs a spec to read its module.
+// `ze schema` parses no config, so nothing here runs a spec to read its module.
+// A command that parses a config with no daemon does run the program, in
+// declare mode (config.SchemaWithDeclaredPlugins).
 func externalNotShown(plugins []string) *opererr.Error {
 	external := externalPluginSpecs(plugins)
 	if len(external) == 0 {
@@ -730,7 +732,7 @@ func externalNotShown(plugins []string) *opererr.Error {
 	}
 	problem.Str(" is not available with no running ze")
 	return opererr.New(problem.String(),
-		"with no daemon running ze starts no external plugin's program, and such a plugin's module exists only in what its "+
+		"to answer `ze schema`, ze starts no external plugin's program, and such a plugin's module exists only in what its "+
 			"program declares; a running ze holds the module each external plugin declared when it started: typed in a "+
 			"`ze cli` session, `show schema list` lists that module and `show yang tree config` shows its nodes",
 		"ze cli")

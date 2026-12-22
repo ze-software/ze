@@ -49,7 +49,7 @@ A plugin that cannot be run, or that sends no declaration within its stage
 timeout, declares nothing: a config section only its module defines is then
 refused as `unknown top-level keyword: <root>`, and the refusal names the
 plugin, why it did not declare and the command that checks it
-(`ze show plugin conformance run "<command>"`). The same holds for a plugin
+(`ze show plugin conformance run '<command>'`). The same holds for a plugin
 that sends its declaration with no YANG module: it defines no config section,
 and a section written for it is refused with a message that says so.
 
@@ -103,7 +103,7 @@ declaration, joins its `schemas` and bus declarations, and validates sections
 under its roots offline. If a declared program cannot be asked (missing binary,
 non-zero exit, bad declaration, or timeout), the command fails closed naming
 the endpoint, its `run` line, the cause, and `ze show plugin conformance run
-"<command>"` — it never accepts or prints a partial config as complete.
+'<command>'` (run from the directory of the config file, when it has one). It never accepts or prints a partial config as complete.
 
 Offline diagnostic commands (`ze doctor`, the support report, and `ze show
 plugin declarations config <file>`) use `PublishDeclaredSchemasForInspection`,

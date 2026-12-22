@@ -95,7 +95,7 @@ func suppliedRefusal(path, problem string, cause error) command.LocalAnswer {
 
 func suppliedDump(args command.ValidatedArgs, data []byte, _ string) command.LocalAnswer {
 	var diag textbuf.Buffer
-	result, err := resolveDumpBytes(data, args.Flag(leafStripPrivate), &diag)
+	result, err := resolveDumpBytes("", data, args.Flag(leafStripPrivate), &diag)
 	if err != nil {
 		return warnedRefusal(exitError, diag.String(), err)
 	}
@@ -115,7 +115,7 @@ func suppliedFmt(args command.ValidatedArgs, data []byte, name string) command.L
 }
 
 func suppliedGraph(_ command.ValidatedArgs, data []byte, _ string) command.LocalAnswer {
-	return graphBytesAnswer(data)
+	return graphBytesAnswer("", data)
 }
 
 func suppliedDiff(_ command.ValidatedArgs, data []byte, _ string) command.LocalAnswer {

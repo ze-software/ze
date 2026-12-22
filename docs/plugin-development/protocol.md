@@ -684,11 +684,19 @@ Cross-plugin commands still belong in `OnAllPluginsReady`.
 ## Query Mode: Answering Without Starting
 
 Ze can start your plugin to ask what it declares, with no hub to connect to.
-Two commands do it: `ze show plugin conformance run "<run string>"`, which
-needs no daemon, and `show plugin declarations config <file>` typed in a
-session a running Ze serves. With no daemon the second one starts nothing and
-lists your plugin as `not-available`. Either way Ze sets
-`ZE_PLUGIN_MODE=declare` in your process's environment. Your plugin writes its Stage 1 declaration to stdout, exits 0, and
+These requests do it:
+
+- `ze show plugin conformance run '<run string>'`, which needs no daemon, and
+  `request plugin conformance name <endpoint>` in a running Ze.
+- `show plugin declarations config <file>`, with a running Ze or with none. Your
+  plugin's row carries the commands and pipes it declared, or why it gave no
+  declaration.
+- Every other command that parses a config with no daemon running, such as
+  `ze config validate`, which needs the config schema you declare.
+
+Each time, Ze sets `ZE_PLUGIN_MODE=declare` in your process's environment and
+starts it in the directory of the config file, or in your own directory for
+`conformance run`. Your plugin writes its Stage 1 declaration to stdout, exits 0, and
 does none of a live start's work: no data initialization, no connection, no
 bind, no listener, no timer.
 

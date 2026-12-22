@@ -45,5 +45,5 @@ expect=stderr:contains=acme-monitor
 expect=stderr:contains=doctor-plugin-schema-undeclared
 expect=stderr:contains=a config section that only plugin "absent-plugin" defines is an unknown keyword to ze
 expect=stderr:contains=external plugin "absent-plugin" could not be started, so it declared nothing
-expect=stderr:contains=fix: ze show plugin conformance run "./no-such-plugin-program"
+expect=stderr:pattern=fix: \(cd '[^']+' && ze show plugin conformance run '\./no-such-plugin-program'\)
 reject=stderr:contains=Ze running.

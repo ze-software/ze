@@ -203,7 +203,7 @@ func TestDeclaredPluginThatCannotRunIsKeptAsAnOutcome(t *testing.T) {
 
 	lines := undeclaredPluginLines(declarations)
 	assert.Contains(t, lines, `only plugin "absent-plugin" defines is an unknown keyword`)
-	assert.Contains(t, lines, `fix: ze show plugin conformance run "./no-such-plugin-program"`)
+	assert.Contains(t, lines, `fix: ze show plugin conformance run './no-such-plugin-program'`)
 }
 
 // TestPrepareFailureRefusesTheBoot proves a boot that cannot give the plugins

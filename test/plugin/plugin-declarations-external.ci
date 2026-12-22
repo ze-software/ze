@@ -1,64 +1,41 @@
-# Test: with no daemon, an external plugin's declaration is not available and its program is not started
-# Spec: spec-plugin-external-yang-at-startup -- the owner ruling, applied to
+# Test: with no daemon, an external plugin's row carries what its program declares
+# Spec: spec-explicit-plugin-and-attach-config S-3, applied to
 #   `show plugin declarations config <file>`; spec-plugin-query-mode AC-9 for the
 #   compiled-in rows.
 #
 # Question: when `ze show plugin declarations config <file>` runs with no daemon
-# on a config that declares an external plugin, does it keep that plugin's row,
-# say that its declaration is not available with no daemon, name the commands
-# that read it, and start nothing, while it still answers every compiled-in
-# plugin from the binary?
-# Why not a unit test: TestDeclarationRowsStartNoExternalProgramWithNoDaemon
-# proves the row builder over a reader the test installs, and
+# on a config that declares an external plugin, does that plugin's row carry the
+# command its program declared, with the program run in declare mode and never as
+# a plugin, while every compiled-in plugin is still answered from the binary?
+# Why not a unit test: TestDeclarationRowsReadTheRunTheConfigReaderMade proves
+# the row builder over a reader the test installs, and
 # TestConfiguredPluginReaderNamesACommandWithNoDaemon proves the reader. This
-# proves the `ze` binary an operator runs: that the real reader names this
-# process as one with no daemon, so no route from the command line reaches a
-# fork of the declared program, and the row as it is printed.
+# proves the two joined in the `ze` binary an operator runs, and the row as it is
+# printed.
 #
-# The declared program writes a marker file when it is started, in any mode,
-# and then answers a declaration query with one command, the way a conforming
-# plugin does. Under the behaviour the owner ruled out, this command ran it in
-# declare mode: the marker appeared and the row read `declared` with that
-# command. The last step is the control: the conformance checker, which the
-# row's reason names, starts the same program from the same directory, and its
-# marker shows that a start leaves one where the test looks.
+# The declared program writes one marker in declare mode and another outside it.
 #
-# Source of the contract (Thomas): "plugin command requiring external plugins
-# which can not be started from the code when no daemon is running to pass it
-# to are not available, for command built-in then yes you should run them as
-# we can look them up in the yang hardcoded in the binary".
+# Source of the contract: the 2026-12-01 row of "Design decisions" in
+# docs/architecture/plugin/plugin-system.md. With no daemon running, a command
+# that parses a config starts each declared external program in query mode, never
+# its run loop.
 #
-# VALIDATES: the external row is kept as `external not-available`, carries no
-#   command, and its reason names the daemon form, `ze cli` and the conformance
-#   checker; the compiled-in rows are still declared; the program is not started.
-# PREVENTS: inspecting a config someone else wrote running their command; an
-#   external plugin dropped from the answer; a row that reads as a plugin with
-#   nothing to declare.
+# VALIDATES: the external row is kept as `external declared` and carries the
+#   program's command; the compiled-in rows are still declared; the program's run
+#   loop is not started.
+# PREVENTS: a row that says a declaration is not available after ze read it; an
+#   external plugin dropped from the answer; a run loop started to read a config.
 #
 # No daemon runs here. The command is a local-data command, so `ze show ...`
 # and `ze cli -c` serve it in their own process.
 #
 # The program is a script, because a declaration holds double quotes and the
-# config's run string is itself double-quoted. It starts in the directory the
-# command runs in, which is the test's directory, where the runner writes these
-# files.
-
-# Under S-3 (spec-explicit-plugin-and-attach-config.md, AC-18), parsing the
-# config file offline queries each declared external program in declare mode
-# (`ZE_PLUGIN_MODE=declare`, never its run loop) via
-# PublishDeclaredSchemasForInspection, while `show plugin declarations config`
-# still reports offline external rows as `not-available`
-# (TestConfiguredPluginReaderNamesACommandWithNoDaemon).
-#
-# Honors ZE_PLUGIN_MODE=declare by writing a declare marker and printing the
-# Stage 1 declaration line; writes a run-loop marker only outside declare mode.
-# The declaration brings the -cmd module whose ze:command node is the path of
-# the command it declares, as Stage 1 requires of every declared command
-# (commands-are-nodes, refuseNodelessCommands). Every container the module adds
-# carries its ze:help summary, as every command node owes one: a node with none
-# refuses the plugin at Stage 1 (the help-texts entry, refuseUnsummarizedCommandNodes,
-# internal/component/plugin/server/stage1_help.go), so a module without them is
-# the test's defect, not ze's.
+# config's run string is itself double-quoted. The declaration brings the -cmd
+# module whose ze:command node is the path of the command it declares, as Stage 1
+# requires of every declared command (commands-are-nodes,
+# refuseNodelessCommands). Every container the module adds carries its ze:help
+# summary, as every command node owes one (the help-texts entry,
+# refuseUnsummarizedCommandNodes, internal/component/plugin/server/stage1_help.go).
 tmpfs=marker.sh:terminator=EOF_MARKER
 if [ "$ZE_PLUGIN_MODE" = "declare" ]; then
     echo declared > "declared-$1.marker"
@@ -83,14 +60,11 @@ EOF_CONF
 # from the compiled-in registration with no process started.
 cmd=foreground:seq=1:exec=ze show plugin declarations:exit=0
 expect=stdout:pattern=mrt +internal +declared
+reject=stdout:contains=acme-out-of-process
 
-# Naming the config adds the external plugin, under the name its block gives
-# it. Its declaration is not available: nobody started its program.
+# Naming the config adds the external plugin, under the name its block gives it.
 cmd=foreground:seq=2:exec=ze show plugin declarations config plugin-declarations.conf:exit=0
-expect=stdout:pattern=acme-out-of-process +external +not-available
-reject=stdout:pattern=acme-out-of-process +external +declared
-# The command the program would have declared is in no row.
-reject=stdout:contains=show query answer
+expect=stdout:pattern=acme-out-of-process +external +declared
 # What the binary carries is still answered. Its command is read in seq=4: the
 # bare table stops at depth 1 and prints a row's command list as a count
 # (`1 item`), never the names (summarizeSlice,
@@ -99,20 +73,16 @@ reject=stdout:contains=show query answer
 # summaries"), so a command name is not in this rendering for any row.
 expect=stdout:pattern=mrt +internal +declared
 
-# The row as a program reads it: the state is a field, and the reason says why
-# and names the daemon form, the session that reaches a running ze, and the
-# conformance checker with the block's own run string. `match` selects the
-# external row before the rendering, so this answer holds no in-tree row.
+# The row as a program reads it: the state is a field, the command is the one the
+# program declared, and a row that was read carries no reason. `match` selects
+# the external row before the rendering, so this answer holds no in-tree row.
 cmd=foreground:seq=3:exec=ze cli -c "show plugin declarations config plugin-declarations.conf | match acme-out-of-process | json":exit=0
-expect=stdout:pattern="state": "not-available"
-expect=stdout:contains=not available with no daemon running
-expect=stdout:contains=starts no external plugin
-expect=stdout:contains=show plugin declarations config plugin-declarations.conf
-expect=stdout:contains=`ze cli`
-expect=stdout:contains=ze show plugin conformance run
-expect=stdout:contains=sh marker.sh by-ze
-reject=stdout:contains="commands"
-reject=stdout:contains=show query answer
+expect=stdout:pattern="kind": "external"
+expect=stdout:pattern="state": "declared"
+expect=stdout:pattern="name": "show query answer"
+reject=stdout:contains="reason"
+reject=stdout:contains=not available
+reject=stdout:pattern="kind": "internal"
 
 # What the binary carries is still answered with its command when a config is
 # named: the mrt row as a program reads it holds the command mrt declares.
@@ -128,8 +98,8 @@ expect=stdout:pattern="name": "request mrt dump-rib"
 cmd=foreground:seq=5:exec=ze show plugin declarations config no-such-file.conf:exit=1
 expect=stderr:contains=no-such-file.conf
 
-# Control: the command the row's reason names starts the same program, with no
-# daemon, and that start leaves its marker in this directory.
+# The conformance checker, which reads the same declaration by the same query,
+# accepts it, so `declared` above is the daemon's own Stage 1 verdict.
 cmd=foreground:seq=6:exec=ze show plugin conformance run "sh marker.sh by-checker":exit=0
 expect=stdout:pattern=program-starts +declare +pass
 expect=stdout:pattern=declaration-line +declare +pass

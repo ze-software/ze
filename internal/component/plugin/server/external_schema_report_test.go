@@ -48,7 +48,7 @@ func TestReportUndeclaredSchemaRaisesTheWarning(t *testing.T) {
 	assert.Equal(t, "absent-plugin", issue.Subject)
 	assert.Contains(t, issue.Message, `external plugin "absent-plugin" could not be started, so it declared nothing`)
 	assert.Contains(t, issue.Message, "refused as an unknown keyword")
-	assert.Equal(t, `ze show plugin conformance run "./no-such-plugin-program"`, issue.Fix)
+	assert.Equal(t, `ze show plugin conformance run './no-such-plugin-program'`, issue.Fix)
 }
 
 // TestReportUndeclaredSchemaOfASchemalessPlugin proves the same code carries
@@ -67,7 +67,7 @@ func TestReportUndeclaredSchemaOfASchemalessPlugin(t *testing.T) {
 	ReportUndeclaredSchema(cfg.Name, refusal)
 
 	assert.Equal(t, `external plugin "no-schema" declared no YANG module, so it defines no config section`, refusal.Problem())
-	assert.Equal(t, `ze show plugin conformance run "./no-schema-plugin"`, refusal.Fix())
+	assert.Equal(t, `ze show plugin conformance run './no-schema-plugin'`, refusal.Fix())
 	issue := issueOf(t, report.Warnings(), CodeDoctorPluginSchemaUndeclared)
 	assert.Equal(t, "no-schema", issue.Subject)
 	assert.Contains(t, issue.Message, "declared no YANG module")

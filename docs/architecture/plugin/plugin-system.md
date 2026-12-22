@@ -383,8 +383,11 @@ config and imports `internal/component/plugin` for `PluginConfig`, so the plugin
 package cannot import it back; the plugin package declares the reader type and
 the config component registers a reader for it from an `init()`. A binary that
 links no config parser refuses the `config` keyword rather than reporting that
-the file names no plugin.
-<!-- source: internal/component/plugin/declarations.go -- declarationRows, queriedDeclarationRow, QueryDeclaration -->
+the file names no plugin. The reader answers, beside each plugin, the declare-mode
+run it made to read the file, whatever its outcome. The row is built from that
+run, so one command starts a program once. A reader that made no run, as in a
+daemon, leaves the start to the row builder.
+<!-- source: internal/component/plugin/declarations.go -- declarationRows, declarationRowOf, ConfiguredPlugins, QueryDeclaration -->
 <!-- source: internal/component/plugin/childenv.go -- ChildPathEnv, EngineBinDir -->
 <!-- source: internal/component/plugin/sysproc.go -- KillGroupOnCancel -->
 <!-- source: internal/component/plugin/process/exitwait_linux.go -- newPluginShell -->

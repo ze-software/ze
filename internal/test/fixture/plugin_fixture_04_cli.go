@@ -30,7 +30,7 @@ func captureInterface04(ctx context.Context, p *sdk.Plugin) error {
 		want    []string
 	}{
 		{"show capture interface nonexistent-iface-xyz-99", []string{"interface not found", "not available"}},
-		{"show capture interface", []string{"missing interface", "not available"}},
+		{"show capture interface", []string{"required argument missing: iface", "not available"}},
 	} {
 		status, value, err := command04(ctx, p, check.command)
 		if err != nil {
