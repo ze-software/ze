@@ -42,6 +42,60 @@ per-family static/default resend, and runtime doctor check
 `p.scheduleReadvertise` for AC-17 instead of building a second
 re-advertise path.
 
+### RFC 2545 Section 3 cases still open (2026-12-22)
+
+Not designed yet, and no AC covers them. Each needs a design and an AC before
+this spec moves to `ready`.
+
+RFC 2545 Section 3 asks for the link-local address when the speaker "shares a
+common subnet with the entity identified by the global IPv6 address carried in
+the Network Address of Next Hop field and the peer the route is being
+advertised to". `linkScope.sharesNextHopSubnet`
+(`internal/component/bgp/reactor/link_scope.go`) looks for one connected prefix
+that holds both the session address and the global. No prefix can hold an IPv4
+or `fe80::` session address and an IPv6 global, so on such a session Ze adds no
+link-local, and `applyEgressNextHopScope` trims a received pair to its global.
+The RFC does not say how to test the condition there. FRR and BIRD judge the
+peer by the link it is on, whatever address the session runs over (source
+reading in the RFC 2545 summary review, 2026-12-22).
+
+| Session, with the peer on the shared link | Next hop | State here |
+|-------------------------------------------|----------|------------|
+| IPv4, interface configured under `interface` | Ze's own global | Decided: AC-9 |
+| IPv4, interface not configured | Ze's own global | Decided, unchanged: AC-18 |
+| `fe80::` | Ze's own global, given explicitly | Open. AC-16 keeps the link-local transport session unchanged and does not discuss this next hop |
+| IPv4 or `fe80::` | A third party's global | Open |
+| IPv4 or `fe80::` | A received global and link-local pair, relayed | Open. Ze trims it to the global today |
+| A loopback or another global address that no connected prefix holds | Ze's own global over an IPv4 session | Decided: AC-12 treats the peer as multihop |
+| A loopback or another global address outside the shared subnet | Any other next hop, a relayed pair included | Open. See below |
+
+**A session on an address outside the shared subnet.** Both routers are on one
+subnet, and the session runs between other addresses, such as loopbacks.
+`linkScope` knows the peer by its session address alone, so it finds no common
+subnet. Ze adds no link-local, and trims a received pair. The Known Limitations
+put deriving one hop from a route lookup out of scope. The design must say
+whether that also holds for this case.
+
+**The interface address table cannot be read.** This case does not depend on the
+session address. `Reactor.readLinkTables` returns the error with an empty prefix
+list, and each publisher uses that list as if the host had no connected subnet:
+
+| Publisher | What it does with the error |
+|-----------|-----------------------------|
+| `Reactor.refreshPeerLinkScopes`, after an address or neighbor change | Logs it, then publishes the empty list to every peer |
+| `Peer.refreshForwardFactsIfLive`, on a configuration reload | Does not look at it, and publishes the empty list |
+| `Peer.refreshForwardFacts`, when a session comes up | Does not look at it, and publishes the empty list |
+
+The peer then counts as off the link. Ze sends the global alone and trims
+received pairs, until one of these publishers makes a read that succeeds. AC-19
+covers a failed read of the configured device's addresses for Ze's own next hop.
+It does not cover this list.
+
+VPN-IPv6 is not affected by an IPv4 or `fe80::` session: its condition names the
+peer alone (RFC 4659). The last two cases do affect it, because both make Ze
+count the peer as off the link. AC-12, AC-18 and AC-19 stand as written, and
+nothing here reopens them.
+
 ### Historical claims already superseded in HEAD
 
 | Earlier claim | What HEAD source and ledger say now |
@@ -743,6 +797,8 @@ Ze completes `draft-ietf-idr-linklocal-capability` across three connected areas:
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `gate-verdict-depends-on-the-machine.md` | 2026-10-30 | `TestRefreshPeerLinkScopesSkipsAnUnchangedTable` compares against the host's live neighbor table |
+| `rfc-extension-not-implemented.md` | 2026-12-22 | BGP `sharesNextHopSubnet`: no link-local next hop over an IPv4, `fe80::` or loopback session (RFC2545-3-3, RFC2545-3-6) |
+| `discarded-error-becomes-destructive.md` | 2026-12-22 | a failed read of the address table is published to live BGP peers as "no connected subnet" |
 
 ## Key Design Decisions
 

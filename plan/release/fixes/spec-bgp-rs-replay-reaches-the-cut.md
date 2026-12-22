@@ -82,6 +82,24 @@ Their fixes, the subsystems they change and the tests of AC-10 to AC-16 are
 still to be designed. The design, its judge and Thomas's approval cover them
 together with AC-1 to AC-9.
 
+### Scope added on 2026-12-22
+
+One more way a late client keeps a route its source no longer announces, found
+by the review of `standards/rfc/short/rfc7313.md`. It was read in the code and
+not run.
+
+| # | Defect | What the client ends up with |
+|---|--------|------------------------------|
+| 11 | `bgp-adj-rib-in` ignores a received BoRR and EoRR: both its structured handler and its JSON handler (`AdjRIBInManager.dispatch`) list them among the events that "do not change Adj-RIB-In". A source that ends an enhanced refresh without sending a route again has withdrawn it with no withdrawal message. `bgp-rib` removes the route at the EoRR, and the store keeps it. `walkReplayRoutes` has no test that would leave it out | A client that comes up after that EoRR is sent the route, by `bgp-rs` or by `bgp-rr`, and keeps it until the source withdraws it or the source's session ends |
+
+RFC 7313 Section 4 (`RFC7313-4-4`, `RFC7313-4-5`): "When a BGP speaker receives
+an EoRR message from a peer, it MUST immediately remove any routes from the peer
+that are still marked as stale for that <AFI, SAFI>."
+
+Waiting for the cut does not repair this: the store has seen every UPDATE and is
+still wrong. The fix is not designed yet, and it has no acceptance criterion or
+test. Both are owed before this spec is ready.
+
 ## Required Reading
 
 ### Architecture Docs
@@ -637,6 +655,7 @@ none
 | `session-up-before-its-subscriber.md` | 2026-12-18 | a reload tells and asks peer by peer (`applyHotSwappableSettingsTracked`) |
 | `message-for-a-peer-never-announced.md` | 2026-12-19 | `update-delay`: `bgp-rib` ignores the down of a session whose up was held back |
 | `message-for-a-peer-never-announced.md` | 2026-12-19 | BFD strict mode: an UPDATE is admitted before the session's up |
+| `retained-entry-still-answers-lookups.md` | 2026-12-22 | `bgp-adj-rib-in` ignores BoRR and EoRR, so it replays a route the refresh purged (RFC 7313 Section 4) |
 
 ## Key Design Decisions
 

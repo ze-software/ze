@@ -78,6 +78,31 @@ and forked) through a registered `policyview.Treatment`
 Related: `plan/post-release/features/spec-gr-advanced.md` designs RFC 8538 N-bit
 retention on top of the landed D1 `ReasonForbidsRetention` path.
 
+### Scope added on 2026-12-22 (D12)
+
+This spec also owns D12, found by the review of
+`standards/rfc/short/rfc7313.md`. It was read in the code and not run. It exists
+only on a session where Ze advertised Graceful Restart.
+
+RFC 7313 Section 4 (`RFC7313-4-6`): "For a BGP speaker that supports the BGP
+Graceful Restart, it MUST NOT send a BoRR for an <AFI, SAFI> to a neighbor before
+it sends the EoR for the <AFI, SAFI> to the neighbor." The engine obeys this: it
+refuses the BoRR (`Session.checkBoRRAllowedHeld`). Two callers mishandle the
+refusal when a refresh comes before that End-of-RIB:
+
+| Caller | What it does with the refusal | What the peer gets |
+|--------|-------------------------------|--------------------|
+| `bgp-rib`, for a destination it does not serve as the selecting owner: `RIBManager.replayLegacyRefresh` (the peer's request) and `RIBManager.resendFamiliesBracketed` (`clear bgp rib out`) | Both stop only when the session has ended (`isReplaySessionEnded`). They drop this refusal with no log line and go on | The routes, then an EoRR with no BoRR before them (`RFC7313-4-1`). The peer marked nothing stale, so it purges nothing |
+| The engine, for a peer with `rib from disable`: `Reactor.ResendDirectAndConfiguredForPeer` | It returns the error. `Session.handleRouteRefresh` logs a warning, and nothing asks again | No answer to its request (RFC 2918 Section 4, `RFC2918-4-3`) |
+
+The window is normally the short initial update. With `manual-eor` it lasts until
+an End-of-RIB is requested. Ze's ordinary refresh does not have this defect:
+`selectedDispatch.refreshStep` returns the refusal and keeps the refresh for a
+later attempt. FRR 10.5.3 postpones the answer too (`bgp_route_refresh_receive`).
+
+The fix is not designed yet, and D12 has no acceptance criterion or test. Both
+are owed before this spec is ready.
+
 ## Required Reading
 
 ### Architecture Docs
@@ -707,6 +732,7 @@ none
 | `false-synchronization-claim` | 2026-10-31 | `retainRoutes` (`rib/rib_commands.go`) -- `gr.go` now uses `source retain-routes` (`peerMeta` + `dispatchSourceAnswer`); verify and close row in Commit A |
 | `value-computed-once-never-refreshed` | 2026-12-04 | pending-desired rows (`rib/rib_replay_pending.go`) restored during LLGR without LLGR_STALE, RFC 9494 Section 4.3 -- open, fixed by D9 / AC-9 |
 | `normal-state-logged-at-error.md` | 2026-12-19 | A manual `request bgp rib purge-stale` can leave `bgp-gr` reporting `doctor-bgp-gr-rib-command-failed` when it later releases the same connection |
+| `silent-fall-through.md` | 2026-12-22 | a refresh before Ze's own End-of-RIB gets an EoRR with no BoRR, or no answer (RFC 7313 Section 4) -- open, D12 |
 
 ## Work Not Done
 
