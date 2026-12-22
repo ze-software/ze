@@ -79,6 +79,9 @@ func endpoint(ip, port string) []config.FieldDef {
 	}
 }
 
+// fixtureReason is the reason each exemption of a selftest case gives.
+const fixtureReason = "the operator names it"
+
 // selftestCases is the whole selftest.
 var selftestCases = []selftestCase{
 	{name: "both-defaults", schema: oneListener(endpoint("0.0.0.0", "100")...)},
@@ -100,18 +103,18 @@ var selftestCases = []selftestCase{
 	{name: "list-with-no-endpoint-leaves", schema: oneListener(config.Field("listen-port", config.Leaf(config.TypeUint16))),
 		want: "no-refine-default x ip ip= port=-1; no-refine-default x port ip= port=-1"},
 	{name: "exempt-leaf", schema: oneListener(endpoint("", "100")...),
-		exemptions: []exemption{{fixtureService, leafIP, "the operator names it"}}},
+		exemptions: []exemption{{fixtureService, leafIP, fixtureReason}}},
 	{name: "exemption-covers-one-leaf", schema: oneListener(endpoint("", "")...),
-		exemptions: []exemption{{fixtureService, leafIP, "the operator names it"}},
+		exemptions: []exemption{{fixtureService, leafIP, fixtureReason}},
 		want:       "no-refine-default x port ip= port=-1"},
 	{name: "exemption-does-not-excuse-an-invalid-default", schema: oneListener(endpoint("0.0.0.0", "0")...),
-		exemptions: []exemption{{fixtureService, leafPort, "the operator names it"}},
+		exemptions: []exemption{{fixtureService, leafPort, fixtureReason}},
 		want:       "invalid-endpoint x port ip=0.0.0.0 port=0; stale-exemption x port ip= port=-1"},
 	{name: "stale-exemption", schema: oneListener(endpoint("0.0.0.0", "100")...),
-		exemptions: []exemption{{fixtureService, leafIP, "the operator names it"}},
+		exemptions: []exemption{{fixtureService, leafIP, fixtureReason}},
 		want:       "stale-exemption x ip ip= port=-1"},
 	{name: "exemption-for-a-service-that-is-gone", schema: oneListener(endpoint("0.0.0.0", "100")...),
-		exemptions: []exemption{{"gone", leafPort, "the operator names it"}},
+		exemptions: []exemption{{"gone", leafPort, fixtureReason}},
 		want:       "stale-exemption gone port ip= port=-1"},
 	{name: "exemption-without-reason", schema: oneListener(endpoint("", "100")...),
 		exemptions: []exemption{{fixtureService, leafIP, " "}},
