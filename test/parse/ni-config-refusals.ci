@@ -20,7 +20,7 @@
 
 # --- AC-1: names ---
 
-stdin=name-default:refused=config-validator-unavailable:terminator=EOF_NAME_DEFAULT
+stdin=name-default:refused=config-network-instance:terminator=EOF_NAME_DEFAULT
 network {
 	instance default {
 		table 1001;
@@ -28,7 +28,7 @@ network {
 }
 EOF_NAME_DEFAULT
 
-stdin=name-all:refused=config-validator-unavailable:terminator=EOF_NAME_ALL
+stdin=name-all:refused=config-network-instance:terminator=EOF_NAME_ALL
 network {
 	instance all {
 		table 1001;
@@ -36,7 +36,7 @@ network {
 }
 EOF_NAME_ALL
 
-stdin=name-lo:refused=config-validator-unavailable:terminator=EOF_NAME_LO
+stdin=name-lo:refused=config-network-instance:terminator=EOF_NAME_LO
 network {
 	instance lo {
 		table 1001;
@@ -79,7 +79,7 @@ network {
 }
 EOF_TABLE_ABOVE
 
-stdin=table-twice:refused=config-validator-unavailable:terminator=EOF_TABLE_TWICE
+stdin=table-twice:refused=config-network-instance:terminator=EOF_TABLE_TWICE
 network {
 	instance blue {
 		table 1001;
@@ -92,7 +92,7 @@ EOF_TABLE_TWICE
 
 # --- AC-1: interfaces ---
 
-stdin=interface-twice:refused=config-validator-unavailable:terminator=EOF_INTERFACE_TWICE
+stdin=interface-twice:refused=config-network-instance:terminator=EOF_INTERFACE_TWICE
 interface {
 	backend kernel;
 	ethernet eth0 {
@@ -110,7 +110,7 @@ network {
 }
 EOF_INTERFACE_TWICE
 
-stdin=collide-ethernet:refused=config-validator-unavailable:terminator=EOF_COLLIDE_ETHERNET
+stdin=collide-ethernet:refused=config-network-instance:terminator=EOF_COLLIDE_ETHERNET
 interface {
 	backend kernel;
 	ethernet eth0 {
@@ -123,7 +123,7 @@ network {
 }
 EOF_COLLIDE_ETHERNET
 
-stdin=collide-peer:refused=config-validator-unavailable:terminator=EOF_COLLIDE_PEER
+stdin=collide-peer:refused=config-network-instance:terminator=EOF_COLLIDE_PEER
 interface {
 	backend kernel;
 	veth v0 {
@@ -137,7 +137,7 @@ network {
 }
 EOF_COLLIDE_PEER
 
-stdin=collide-unit:refused=config-validator-unavailable:terminator=EOF_COLLIDE_UNIT
+stdin=collide-unit:refused=config-network-instance:terminator=EOF_COLLIDE_UNIT
 interface {
 	backend kernel;
 	ethernet eth0 {
@@ -155,7 +155,7 @@ EOF_COLLIDE_UNIT
 
 # --- AC-2: a correct named instance ---
 
-stdin=named:refused=config-validator-unavailable:terminator=EOF_NAMED
+stdin=named:refused=config-network-instance:terminator=EOF_NAMED
 interface {
 	backend kernel;
 	ethernet eth0 {

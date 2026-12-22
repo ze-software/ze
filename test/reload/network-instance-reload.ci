@@ -66,7 +66,7 @@ environment {
 network { }
 EOF_BLOCK
 
-tmpfs=named.conf:refused=config-validator-unavailable:terminator=EOF_NAMED
+tmpfs=named.conf:refused=config-network-instance:terminator=EOF_NAMED
 system {
 	authentication {
 		user admin {

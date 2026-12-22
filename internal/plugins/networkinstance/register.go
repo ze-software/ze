@@ -31,6 +31,16 @@ func init() {
 	if err := config.RegisterTreeValidator(pluginName, validateNetworkInstanceTree); err != nil {
 		panic("BUG: network-instance: tree validator registration failed: " + err.Error())
 	}
+	if err := diagnostic.Register(diagnostic.CodeMeta{
+		Code:  codeConfigNetworkInstance,
+		Title: "Network instance refused",
+		Description: "The config declares a network instance that Ze refuses. The finding names the instance, the reason " +
+			"and the command that corrects it: a reserved name, a name an interface has, a table or an interface that " +
+			"two instances use, or a correct instance, because this version of Ze runs only the default one.",
+		Examples: []string{"ze show config validation ze.conf '|' json", "ze show diagnostic " + codeConfigNetworkInstance},
+	}); err != nil {
+		panic("BUG: network-instance: diagnostic code registration failed: " + err.Error())
+	}
 
 	command.RegisterChildBoundary(cmdShowNetworkInstance)
 	pluginserver.RegisterRPCs(

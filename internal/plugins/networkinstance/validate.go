@@ -17,11 +17,17 @@ import (
 // interfaceSection is the config container whose lists are interface kinds.
 const interfaceSection = "interface"
 
+// codeConfigNetworkInstance is the diagnostic code of a refused `network`
+// block. register.go registers its explanation.
+const codeConfigNetworkInstance = "config-network-instance"
+
 // validateNetworkInstanceTree judges the network instances of one config. It
 // runs on every config load, so a config that declares no instance passes.
 //
 // It refuses a wrong instance for what is wrong with it. It then refuses a
-// correct one too, because this version of Ze cannot run it.
+// correct one too, because this version of Ze cannot run it. Both refusals
+// carry codeConfigNetworkInstance. When the interface schema cannot be read, the
+// error carries no code, so it is reported as a validator that is unavailable.
 func validateNetworkInstanceTree(tree *config.Tree) error {
 	if tree.GetContainer(ni.ConfigRoot) == nil {
 		return nil
@@ -29,7 +35,7 @@ func validateNetworkInstanceTree(tree *config.Tree) error {
 	root := tree.ToPluginMap()
 	instances, err := ni.ParseMap(root)
 	if err != nil {
-		return err
+		return refusedInstance(err)
 	}
 	named := instances.Named()
 	if len(named) == 0 {
@@ -42,9 +48,15 @@ func validateNetworkInstanceTree(tree *config.Tree) error {
 			"ze doctor")
 	}
 	if err := ni.ValidateInterfaceCollisions(instances, root, kinds); err != nil {
-		return err
+		return refusedInstance(err)
 	}
-	return unsupportedInstanceRefusal(named[0].Name)
+	return refusedInstance(unsupportedInstanceRefusal(named[0].Name))
+}
+
+// refusedInstance puts codeConfigNetworkInstance on a refusal. Its text stays
+// the refusal's own.
+func refusedInstance(refusal error) error {
+	return &config.CodedError{Code: codeConfigNetworkInstance, Err: refusal}
 }
 
 // unsupportedInstanceRefusal refuses a correct named instance. ValidateName

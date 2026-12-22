@@ -66,6 +66,9 @@ func TestNetworkInstanceTreeValidatorWiring(t *testing.T) {
 			t.Run(door+"/"+tc.name, func(t *testing.T) {
 				_, err := load(tc.text, "test.conf", nil)
 				require.ErrorIs(t, err, config.ErrCustomValidation)
+				coded, ok := errors.AsType[*config.CodedError](err)
+				require.True(t, ok, "want a refusal with a code, got %v", err)
+				assert.Equal(t, "config-network-instance", coded.Code)
 				refusal, ok := errors.AsType[*opererr.Error](err)
 				require.True(t, ok, "want an operator refusal, got %v", err)
 				assert.Equal(t, tc.problem, refusal.Problem())
