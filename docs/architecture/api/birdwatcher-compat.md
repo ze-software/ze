@@ -60,12 +60,15 @@ In `user` mode, every underlying `show` command dispatched for an endpoint runs
 under the authenticated caller's `CallerIdentity` and authorization profile; a
 command the profile denies returns JSON `403 Forbidden` (Section 3.1).
 
-In `secret` and `user` modes, refused logins are rate-limited per remote IP
-(`internal/core/authlimit`, 10 failures per minute by default). Once the limit
+In `secret` and `user` modes, refused logins are rate-limited for each client
+(`internal/core/authlimit`, 10 failures per minute by default, attempts in flight
+included). Once the limit
 is exceeded, `/api/looking-glass/*` answers JSON `429 Too Many Requests` with
 `Retry-After` (delay-seconds) and `Cache-Control: no-store` headers and
-increments `ze_lg_login_refused_total{reason="limit"}`.
-<!-- source: internal/component/lg/auth.go -- authMiddleware, serveSecretAuth, serveUserAuth, writeUnauthorized, writeRateLimited, setRateLimitHeaders -->
+increments `ze_lg_login_refused_total{reason="limit"}`. A request that offers no
+credential is not counted.
+<!-- source: internal/component/lg/auth.go -- authMiddleware, serveSecretAuth, serveUserAuth, checkSecret, writeUnauthorized, writeRateLimited -->
+<!-- source: internal/core/authlimit/http.go -- SetRefusalHeaders -->
 
 ## 3. Endpoints
 

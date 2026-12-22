@@ -31,7 +31,7 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 
 - `anomalyevent` — Source-oriented behavioral anomaly detection event contract.
 - `audit` — Local append-only structured audit log, query engine, and action vocabulary.
-- `authlimit` — Stdlib-only fixed-window refused-login rate limiter keyed by client IP.
+- `authlimit` — Refused-login rate limiter: a fixed window per client (one IPv4 address, also when a NAT64 translator carries it, or one IPv6 /64), counting attempts still being checked. `authlimit/authlimittest` starts overlapping logins for the tests of a login surface.
 - `authorizedkeys` — OpenSSH public-key parser and validator for bootstrap login credentials.
 - `badpacket` — Fixed-size circular ring recording offending wire frames on malformed-message and panic paths.
 - `bufpool` — Fixed-size `sync.Pool` byte-slice pool seeded for multi-goroutine protocol paths.

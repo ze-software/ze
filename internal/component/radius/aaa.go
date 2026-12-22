@@ -21,7 +21,7 @@ type radiusBackend struct{}
 func (radiusBackend) Name() string  { return aaaName }
 func (radiusBackend) Priority() int { return aaaPriority }
 
-// Build authenticates operator/admin logins (SSH, web, MCP) against the RADIUS
+// Build authenticates operator/admin logins (SSH, web, gNMI, looking glass) against the RADIUS
 // servers under system/authentication/radius. It returns an empty Contribution
 // when no servers are configured, so boxes that use TACACS+ or local auth are
 // unaffected. This is entirely separate from the L2TP subscriber RADIUS path,

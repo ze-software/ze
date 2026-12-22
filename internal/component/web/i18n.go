@@ -30,6 +30,8 @@ var englishBase = map[string]string{
 	"login.password": "Password",
 	"login.submit":   "Sign in",
 	"login.failed":   "Invalid username or password.",
+	"login.limited":  "Too many failed login attempts from this address. Wait a minute, then sign in again.",
+	"login.busy":     "Too many login attempts at once from this address. Wait a second, then sign in again.",
 }
 
 // catalogs maps a non-English locale to its key->translation overrides.
@@ -41,6 +43,8 @@ var catalogs = map[string]map[string]string{
 		"login.password": "Mot de passe",
 		"login.submit":   "Se connecter",
 		"login.failed":   "Nom d'utilisateur ou mot de passe invalide.",
+		"login.limited":  "Trop de tentatives refusées depuis cette adresse. Attendez une minute, puis reconnectez-vous.",
+		"login.busy":     "Trop de tentatives simultanées depuis cette adresse. Attendez une seconde, puis reconnectez-vous.",
 	},
 }
 

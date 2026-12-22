@@ -81,6 +81,9 @@ type Client struct {
 	// It is guarded by mu and bounded by the servers this client addresses,
 	// because dispatchResponse reaches it only for a datagram a waiter matched.
 	unsignedLog map[string]*unsignedLogState
+	// silentUntil holds, by address, the servers serverOrder tries last and
+	// when each is asked again. It is guarded by mu.
+	silentUntil map[string]time.Time
 }
 
 type responseKey struct {
@@ -136,6 +139,7 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		wait:   make(map[responseKey][]*responseWaiter),
 
 		unsignedLog: make(map[string]*unsignedLogState),
+		silentUntil: make(map[string]time.Time),
 	}
 	go c.readLoop()
 	return c, nil
@@ -307,7 +311,7 @@ retryLoop:
 	if waiter.unsignedDiscarded.Load() {
 		return nil, unsignedResponseError(srv)
 	}
-	return nil, fmt.Errorf("radius: all %d retries exhausted for %s", c.config.Retries, serverAddr)
+	return nil, fmt.Errorf("radius: all %d retries exhausted for %s: %w", c.config.Retries, serverAddr, errServerSilent)
 }
 
 // unsignedResponseError names the server whose only answers were unsigned,
@@ -754,8 +758,9 @@ func prepareWirePacket(pkt *Packet, secret []byte) *Packet {
 	}
 }
 
-// SendToServers sends a request to RADIUS servers in failover order.
-// Returns the first successful response, or a serverFailures error naming
+// SendToServers sends a request to RADIUS servers in failover order: the
+// configured order, with a server that lately gave an Access-Request no usable
+// answer tried last (serverOrder). Returns the first successful response, or a serverFailures error naming
 // every server tried and why its answer was not used.
 func (c *Client) SendToServers(ctx context.Context, pkt *Packet) (*Packet, error) {
 	return c.sendToServers(ctx, pkt, nil)
@@ -763,7 +768,7 @@ func (c *Client) SendToServers(ctx context.Context, pkt *Packet) (*Packet, error
 
 func (c *Client) sendToServers(ctx context.Context, pkt *Packet, observe func(RequestWrite)) (*Packet, error) {
 	var failures serverFailures
-	for _, srv := range c.config.Servers {
+	for _, srv := range c.serverOrder(pkt) {
 		pkt.Identifier = c.NextID()
 
 		// RFC 2865 Section 4.1: "The Request Authenticator value MUST be changed
@@ -783,6 +788,9 @@ func (c *Client) sendToServers(ctx context.Context, pkt *Packet, observe func(Re
 		pkt.Authenticator = auth
 
 		resp, err := c.exchange(ctx, pkt, srv, observe)
+		if pkt.Code == CodeAccessRequest {
+			c.noteAnswer(srv.Address, err)
+		}
 		if err != nil {
 			c.logger.Warn("radius: no usable answer from server, trying the next",
 				"server", srv.Address, "error", err)

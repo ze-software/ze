@@ -6,7 +6,7 @@
 # resolveAPIListeners in cmd/ze/hub/api_infra.go).
 # PREVENTS: the round-4 headline symptom on a fifth service. Reading the
 # settings through the enable gate dropped both halves at once: the resolver
-# fell back to 0.0.0.0:8081 with an empty token, so checkMgmtListeners refused
+# fell back to the default address with an empty token, so checkMgmtListeners refused
 # to boot while telling the operator to set the very token they had written.
 # The same gate hid the gRPC tls-cert/tls-key pair, which is why the API is the
 # only surface that could serve an authenticated listener in clear.
@@ -43,6 +43,6 @@ await=stderr:contains=REST API server starting on http://127.0.0.1:18095/
 expect=stderr:contains=REST API server starting on http://127.0.0.1:18095/
 # The token half: with it discarded the daemon reported NONE and refused.
 expect=stderr:contains=API auth mode: single-token (shared bearer)
-# The wildcard default the discarded address fell back to.
+# The default port the discarded address fell back to.
 reject=stderr:pattern=REST API server starting on .*:8081
 reject=stderr:pattern=refusing to start API

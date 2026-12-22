@@ -26,6 +26,7 @@ import (
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/authlimit"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -155,25 +156,27 @@ func (s *Server) checkAuth(ctx context.Context) (context.Context, error) {
 }
 
 func (s *Server) checkUserAuth(ctx context.Context, remoteAddr string) (context.Context, error) {
-	now := s.currentTime()
-	if allowed, retryAfter := s.rateLimiter.Allow(remoteAddr, now); !allowed {
-		s.recordLoginRefused(loginRefusedReasonLimit)
-		return nil, gnmiRateLimitRefusal(retryAfter)
-	}
+	// The next two requests check no password, so neither counts against the
+	// client: nothing can check one, or the request offers none.
 	if s.config.Authenticator == nil {
-		s.rateLimiter.RecordFailure(remoteAddr, now)
 		s.recordAuthFailure(ctx, "")
 		s.recordLoginRefused(loginRefusedReasonCredential)
 		return nil, gnmiUserAuthRefusal()
 	}
-
 	user, pass, ok := extractUserMetadata(ctx)
 	if !ok {
-		s.rateLimiter.RecordFailure(remoteAddr, now)
 		s.recordAuthFailure(ctx, user)
 		s.recordLoginRefused(loginRefusedReasonCredential)
 		return nil, gnmiUserAuthRefusal()
 	}
+
+	attempt, refusal := s.rateLimiter.Begin(ctx, remoteAddr, s.currentTime())
+	if refusal != nil {
+		s.rateLimiter.LogRefusal(logger, audit.GNMI, user, remoteAddr, refusal)
+		s.recordLoginRefused(loginRefusedReasonLimit)
+		return nil, gnmiRateLimitRefusal(refusal)
+	}
+	defer attempt.Release()
 
 	res, err := s.config.Authenticator.Authenticate(aaa.AuthRequest{
 		Username:   user,
@@ -181,14 +184,15 @@ func (s *Server) checkUserAuth(ctx context.Context, remoteAddr string) (context.
 		RemoteAddr: remoteAddr,
 		Service:    loginServiceGNMI,
 	})
+	if aaa.Refused(res, err) {
+		attempt.Fail(s.currentTime())
+	}
 	if err != nil {
-		s.rateLimiter.RecordFailure(remoteAddr, now)
 		s.recordAuthFailure(ctx, user)
 		s.recordLoginRefused(loginRefusedReasonCredential)
 		return nil, gnmiUserAuthRefusal()
 	}
 	if !res.Authenticated {
-		s.rateLimiter.RecordFailure(remoteAddr, now)
 		s.recordAuthFailure(ctx, user)
 		s.recordLoginRefused(loginRefusedReasonCredential)
 		return nil, gnmiUserAuthRefusal()
@@ -215,46 +219,48 @@ func (s *Server) checkUserAuth(ctx context.Context, remoteAddr string) (context.
 }
 
 func (s *Server) checkSecretAuth(ctx context.Context, remoteAddr string) (context.Context, error) {
-	now := s.currentTime()
-	if allowed, retryAfter := s.rateLimiter.Allow(remoteAddr, now); !allowed {
-		s.recordLoginRefused(loginRefusedReasonLimit)
-		return nil, gnmiRateLimitRefusal(retryAfter)
-	}
+	// The next three requests check no secret, so none counts against the
+	// client: nothing can check one, or the request offers none.
 	if s.config.Secret == "" {
-		s.rateLimiter.RecordFailure(remoteAddr, now)
 		s.recordAuthFailure(ctx, "")
 		s.recordLoginRefused(loginRefusedReasonCredential)
 		return nil, gnmiSecretAuthRefusal("missing secret: this gNMI server has no configured secret")
 	}
-
 	md, ok := metadata.FromIncomingContext(ctx)
 	if !ok {
-		s.rateLimiter.RecordFailure(remoteAddr, now)
 		s.recordAuthFailure(ctx, "")
 		s.recordLoginRefused(loginRefusedReasonCredential)
 		return nil, gnmiSecretAuthRefusal("missing metadata: the gNMI request carries no gRPC metadata")
 	}
 	vals := md.Get("authorization")
 	if len(vals) == 0 {
-		s.rateLimiter.RecordFailure(remoteAddr, now)
 		s.recordAuthFailure(ctx, "")
 		s.recordLoginRefused(loginRefusedReasonCredential)
 		return nil, gnmiSecretAuthRefusal("missing authorization: the gNMI request carries no authorization metadata")
 	}
+
+	attempt, refusal := s.rateLimiter.Begin(ctx, remoteAddr, s.currentTime())
+	if refusal != nil {
+		// The secret names nobody until it is checked, so the line has no username.
+		s.rateLimiter.LogRefusal(logger, audit.GNMI, "", remoteAddr, refusal)
+		s.recordLoginRefused(loginRefusedReasonLimit)
+		return nil, gnmiRateLimitRefusal(refusal)
+	}
+	defer attempt.Release()
 	if len(vals) != 1 {
-		s.rateLimiter.RecordFailure(remoteAddr, now)
+		attempt.Fail(s.currentTime())
 		s.recordAuthFailure(ctx, "")
 		s.recordLoginRefused(loginRefusedReasonCredential)
 		return nil, gnmiSecretAuthRefusal("invalid authorization format: expected 'Bearer <secret>'")
 	}
 	if len(vals[0]) <= len(bearerSchemePrefix) {
-		s.rateLimiter.RecordFailure(remoteAddr, now)
+		attempt.Fail(s.currentTime())
 		s.recordAuthFailure(ctx, "")
 		s.recordLoginRefused(loginRefusedReasonCredential)
 		return nil, gnmiSecretAuthRefusal("invalid authorization format: expected 'Bearer <secret>'")
 	}
 	if !strings.EqualFold(vals[0][:len(bearerSchemePrefix)], bearerSchemePrefix) {
-		s.rateLimiter.RecordFailure(remoteAddr, now)
+		attempt.Fail(s.currentTime())
 		s.recordAuthFailure(ctx, "")
 		s.recordLoginRefused(loginRefusedReasonCredential)
 		return nil, gnmiSecretAuthRefusal("invalid authorization format: expected 'Bearer <secret>'")
@@ -263,7 +269,7 @@ func (s *Server) checkSecretAuth(ctx context.Context, remoteAddr string) (contex
 	got := sha256.Sum256([]byte(vals[0][len(bearerSchemePrefix):]))
 	want := sha256.Sum256([]byte(s.config.Secret))
 	if subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
-		s.rateLimiter.RecordFailure(remoteAddr, now)
+		attempt.Fail(s.currentTime())
 		s.recordAuthFailure(ctx, "")
 		s.recordLoginRefused(loginRefusedReasonCredential)
 		return nil, gnmiSecretAuthRefusal("invalid secret: the bearer secret does not match this server's secret")
@@ -437,13 +443,13 @@ func gnmiUserAuthRefusal() error {
 	return status.Error(codes.Unauthenticated, opererr.New(gnmiUserAuthProblem, gnmiUserAuthWhy, gnmiUserAuthFix).Error())
 }
 
-func gnmiRateLimitRefusal(retryAfter time.Duration) error {
-	waitSeconds := max(int64(math.Ceil(retryAfter.Seconds())), 1)
+func gnmiRateLimitRefusal(refusal *authlimit.Refusal) error {
+	waitSeconds := max(int64(math.Ceil(refusal.RetryAfter.Seconds())), 1)
 	var fix textbuf.Buffer
 	fix.Str("wait ").Int(waitSeconds).Str("s before retrying gNMI authentication with valid credentials")
 	return status.Error(codes.ResourceExhausted, opererr.New(
-		"too many failed gNMI login attempts",
-		"this remote address exceeded the refused-login rate limit",
+		refusal.Problem("gNMI login"),
+		"this client reached the limit of refused logins, counting the logins still being checked, so its credential was not checked",
 		fix.String(),
 	).Error())
 }

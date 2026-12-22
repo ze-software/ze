@@ -431,6 +431,15 @@ closed rather than acting as `none`. Failed authentication records an
 audit event with the remote address and denied outcome but no actor: an
 unverified credential, including a colon-separated prefix, is not an identity.
 
+In `secret` and `secret-list` modes, refused secrets are limited to 10 per
+minute for each client, secrets still being checked included
+(`internal/core/authlimit`; loopback clients are never limited). Past the limit
+the POST is answered HTTP 429 with `Retry-After` and `Cache-Control: no-store`,
+before the secret is checked, and no audit event is recorded. The refusal is
+logged under `doctor-login-limited`, one line a minute for each client. A request with no bearer token is not counted. Neither is an OAuth
+token: it is signed, so it cannot be guessed, and an expired one is routine.
+<!-- source: internal/component/mcp/streamable.go -- limitsLogin, writeLoginLimited, handlePOST -->
+
 For named principals (`secret-list` identity names and `oauth` JWT `sub` values
 where `Identity.Name != ""`), step 7 runs `StreamableConfig.LoginServiceGate`
 under the registered `"mcp"` service name right after credential validation. The hub

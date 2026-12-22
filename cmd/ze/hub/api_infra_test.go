@@ -70,7 +70,7 @@ func dormantAPIBlock(t *testing.T, withServers bool) *zeconfig.Tree {
 // env-started REST listener authenticates and binds where the config asked.
 // PREVENTS: a listener refusal an operator cannot act on. Reading the settings
 // through the enable gate discarded them, the resolver fell back to
-// 0.0.0.0:8081 with an empty token, and filterMgmtListener refused the
+// the default address with an empty token, and filterMgmtListener refused the
 // listener while telling the operator to set the very token they had written.
 func TestResolveAPIListenersKeepsSettingsFromDormantBlock(t *testing.T) {
 	clearAPIEnv(t)
@@ -132,7 +132,7 @@ func TestResolveAPIListenersDormantBlockStartsNothing(t *testing.T) {
 	assert.Equal(t, "api-s3cret", cfg.Token, "the token is read either way; nothing binds to use it")
 }
 
-// VALIDATES: the 0.0.0.0 defaults are unchanged for a block that names no
+// VALIDATES: the loopback defaults apply to a block that names no
 // server, which is what makes reading the address outside the enable gate a
 // strict narrowing: the settings path can only ever supply an address the
 // operator wrote.
@@ -146,9 +146,9 @@ func TestResolveAPIListenersDefaultsWhenBlockNamesNoServer(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, ok)
 	require.Len(t, cfg.REST, 1)
-	assert.Equal(t, "0.0.0.0:8081", cfg.REST[0].Listen())
+	assert.Equal(t, "127.0.0.1:8081", cfg.REST[0].Listen())
 	require.Len(t, cfg.GRPC, 1)
-	assert.Equal(t, "0.0.0.0:50051", cfg.GRPC[0].Listen())
+	assert.Equal(t, "127.0.0.1:50051", cfg.GRPC[0].Listen())
 }
 
 // VALIDATES: precedence is unchanged. The listen env var still replaces the

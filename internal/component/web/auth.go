@@ -6,13 +6,18 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"net/http"
+	"time"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/aaa/httpsession"
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/authlimit"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/errorfragment"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -103,6 +108,14 @@ const (
 	// webLoginFailedNoticeKey is the i18n key rendered on GET /login?failed=1.
 	webLoginFailedNoticeKey = "login.failed"
 
+	// webLoginLimitedNoticeKey is the i18n key rendered when a form login is
+	// refused because its client reached the refused-login limit.
+	webLoginLimitedNoticeKey = "login.limited"
+
+	// webLoginBusyNoticeKey is the i18n key rendered when a form login is
+	// refused because its client has too many logins still being checked.
+	webLoginBusyNoticeKey = "login.busy"
+
 	// RFC 7235 Section 2.2: "For historical reasons, a sender MUST only generate the quoted-string syntax."
 	// RFC 7617 Section 2: "The authentication parameter 'realm' is REQUIRED ([RFC7235], Section 2.2)."
 	webBasicChallenge = `Basic realm="ze web"`
@@ -118,6 +131,9 @@ type webSession = httpsession.Session
 // Safe for concurrent use.
 type SessionStore struct {
 	inner *httpsession.Store
+	// loginLimiter limits refused logins, form and Basic Auth together, per
+	// client.
+	loginLimiter *authlimit.Limiter
 }
 
 // AuthConfig holds configuration for authentication middleware.
@@ -140,7 +156,8 @@ type AuthConfig struct {
 // pass it.
 func NewSessionStore(localUsers func() ([]authz.UserConfig, error)) *SessionStore {
 	return &SessionStore{
-		inner: httpsession.NewStore(webSessionCookieName, loginServiceWeb, localUsers),
+		inner:        httpsession.NewStore(webSessionCookieName, loginServiceWeb, localUsers),
+		loginLimiter: authlimit.NewRemoteOnly(),
 	}
 }
 
@@ -160,6 +177,34 @@ func (s *SessionStore) invalidateSession(session *webSession) {
 	s.inner.Invalidate(session)
 }
 
+// checkLogin asks authenticator about one login offered to the web interface and
+// reports whether it was accepted. A non-nil refusal means the client filled its
+// budget and the credential was not checked.
+//
+// The attempt holds its slot for the check alone, never for the page served
+// after it: an event stream would keep the slot for hours.
+func (s *SessionStore) checkLogin(r *http.Request, authenticator authz.Authenticator, username, password string) (authz.AuthResult, bool, *authlimit.Refusal) {
+	attempt, refusal := s.loginLimiter.Begin(r.Context(), r.RemoteAddr, time.Now())
+	if refusal != nil {
+		s.loginLimiter.LogRefusal(logger, audit.Web, username, r.RemoteAddr, refusal)
+		return authz.AuthResult{}, false, refusal
+	}
+	defer attempt.Release()
+	result, err := authenticator.Authenticate(authz.AuthRequest{
+		Username:   username,
+		Password:   password,
+		RemoteAddr: r.RemoteAddr,
+		Service:    loginServiceWeb,
+	})
+	if err == nil && result.Authenticated {
+		return result, true, nil
+	}
+	if aaa.Refused(result, err) {
+		attempt.Fail(time.Now())
+	}
+	return authz.AuthResult{}, false, nil
+}
+
 // authMiddleware returns an http.Handler that wraps next with authentication.
 // It checks for a valid session cookie first, then falls back to Basic Auth
 // (no session is created for Basic Auth).
@@ -175,6 +220,11 @@ func (s *SessionStore) invalidateSession(session *webSession) {
 // header and no valid session cookie is redirected to /login?return_to=... via
 // 303 See Other (or HTTP 200 with HX-Redirect for HX-Request: true, reading
 // return_to from HX-Current-URL rather than the fragment URL).
+//
+// A client that reached the refused-login limit receives HTTP 429 to any Basic
+// Auth credential, unchecked, until its minute ends or a login still being
+// checked makes room. A request with a valid
+// cookie or with no credential is never counted or limited.
 func authMiddleware(store *SessionStore, authenticator authz.Authenticator, next http.Handler) http.Handler {
 	return AuthMiddlewareWithAudit(store, authenticator, next, nil)
 }
@@ -197,12 +247,19 @@ func AuthMiddlewareWithAudit(store *SessionStore, authenticator authz.Authentica
 
 		// Fall back to Basic Auth for script and JSON API requests.
 		if username, password, ok := httpsession.ParseBasicAuth(r); ok {
-			if result, err := authenticator.Authenticate(authz.AuthRequest{
-				Username:   username,
-				Password:   password,
-				RemoteAddr: r.RemoteAddr,
-				Service:    loginServiceWeb,
-			}); err == nil && result.Authenticated {
+			result, accepted, refusal := store.checkLogin(r, authenticator, username, password)
+			if refusal != nil {
+				addSecurityHeaders(w)
+				authlimit.SetRefusalHeaders(w.Header(), refusal.RetryAfter)
+				http.Error(w, opererr.New(
+					refusal.Problem("login"),
+					"this client reached the web interface limit of refused logins, counting the logins still being checked; wait before retrying, and read the refused logins with the command below",
+					"ze show audit | limit action auth-fail | limit surface web",
+				).Error(), http.StatusTooManyRequests)
+
+				return
+			}
+			if accepted {
 				logger.Debug("basic auth accepted", "username", username)
 				addSecurityHeaders(w)
 				ctx := withProfiles(withUsername(r.Context(), username), result.Profiles)
@@ -212,7 +269,7 @@ func AuthMiddlewareWithAudit(store *SessionStore, authenticator authz.Authentica
 				return
 			}
 
-			logger.Warn("basic auth failed", "username", username, "remote", r.RemoteAddr)
+			logger.Warn("basic auth failed", "username", slogutil.BoundText(username), "remote", r.RemoteAddr)
 			recordWebAuthFailure(recorder, username, r.RemoteAddr)
 			addSecurityHeaders(w)
 			// RFC 7235 Section 3.1: "The server generating a 401 response MUST send a WWW-Authenticate header field (Section 4.1) containing at least one challenge applicable to the target resource."
@@ -294,6 +351,40 @@ func writeWebLoginRedirect(w http.ResponseWriter, r *http.Request, returnTo stri
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
+// writeLoginLimited answers a form login over the limit with HTTP 429 and the
+// sign-in page, which says to wait. The page carries returnTo, so a sign-in
+// after the wait still lands on the page the operator asked for.
+func writeLoginLimited(w http.ResponseWriter, r *http.Request, returnTo string, refusal *authlimit.Refusal) {
+	locale := LocaleFromRequest(r)
+	notice := webLoginLimitedNoticeKey
+	if refusal.InFlight {
+		notice = webLoginBusyNoticeKey
+	}
+	addSecurityHeaders(w)
+	authlimit.SetRefusalHeaders(w.Header(), refusal.RetryAfter)
+	// Rendered before the status is sent, and never under the request's context:
+	// a page that does not render is then a defect in Ze and not a client that
+	// went away.
+	var page bytes.Buffer
+	if err := pageLogin(LoginData{
+		Error:    Translate(locale, notice),
+		ReturnTo: returnTo,
+		Locale:   locale,
+	}).Render(context.Background(), &page); err != nil {
+		logger.Error("cannot render the web login page, so a limited client gets the refusal as plain text; this is a defect in Ze: report it at https://github.com/ze-software/ze/issues",
+			"code", diagnostic.CodeDoctorInternalDefect, "remote", r.RemoteAddr, "error", err)
+		http.Error(w, opererr.New(
+			refusal.Problem("login"),
+			"this client reached the limit of refused logins, counting the logins still being checked, so its password was not checked",
+			"wait for the time in Retry-After, then sign in again",
+		).Error(), http.StatusTooManyRequests)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusTooManyRequests)
+	page.WriteTo(w) //nolint:errcheck // the client closed the connection, and nothing is left to answer
+}
+
 // loginHandler returns an http.HandlerFunc that processes POST /login requests.
 // On successful authentication, it creates a session, sets the ze-session cookie,
 // and redirects to the checked return_to target (default "/"). On failure, it
@@ -304,7 +395,9 @@ func loginHandler(store *SessionStore, authenticator authz.Authenticator) http.H
 }
 
 // LoginHandlerWithAudit returns a POST /login handler that records failed login
-// attempts and redirects refused form logins back to /login with failed=1.
+// attempts and redirects refused form logins back to /login with failed=1. A
+// client that reached the refused-login limit receives HTTP 429 and the sign-in
+// page, and its password is not checked.
 func LoginHandlerWithAudit(store *SessionStore, authenticator authz.Authenticator, recorder audit.Recorder) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -319,14 +412,14 @@ func LoginHandlerWithAudit(store *SessionStore, authenticator authz.Authenticato
 		password := r.FormValue("password")
 		target := sanitizeReturnTo(r.FormValue("return_to"))
 
-		result, err := authenticator.Authenticate(authz.AuthRequest{
-			Username:   username,
-			Password:   password,
-			RemoteAddr: r.RemoteAddr,
-			Service:    loginServiceWeb,
-		})
-		if err != nil || !result.Authenticated {
-			logger.Warn("login failed", "username", username, "remote", r.RemoteAddr)
+		result, accepted, refusal := store.checkLogin(r, authenticator, username, password)
+		if refusal != nil {
+			writeLoginLimited(w, r, target, refusal)
+
+			return
+		}
+		if !accepted {
+			logger.Warn("login failed", "username", slogutil.BoundText(username), "remote", r.RemoteAddr)
 			recordWebAuthFailure(recorder, username, r.RemoteAddr)
 			writeWebLoginRedirect(w, r, target, true)
 
@@ -376,7 +469,7 @@ func recordWebAuthFailure(recorder audit.Recorder, username, remoteAddr string) 
 		Action:     audit.ActionAuthFail,
 		Outcome:    audit.OutcomeDenied,
 	}); err != nil {
-		logger.Warn("audit record failed", "code", "doctor-audit-record-failed", "action", audit.ActionAuthFail, "user", username, "error", err)
+		logger.Warn("audit record failed", "code", "doctor-audit-record-failed", "action", audit.ActionAuthFail, "user", slogutil.BoundText(username), "error", err)
 	}
 }
 

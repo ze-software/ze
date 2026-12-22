@@ -7,8 +7,8 @@
 ## What it is
 `aaa` defines a pluggable AAA (Authentication, Authorization, Accounting)
 backend layer. A `BackendRegistry` composes self-registered backends (`authz`
-for local bcrypt, `tacacs` for RFC 8907, and `radius`, whose admin contribution
-is currently empty) into one `Bundle`. The hub wires that bundle into the SSH
+for local bcrypt, `tacacs` for RFC 8907, and `radius` for RFC 2865) into one
+`Bundle`. The hub wires that bundle into the SSH
 server and the plugin command `Dispatcher`.
 
 The hub owns the accepted local identity lifecycle separately from the backend
@@ -37,10 +37,9 @@ registry; the flow below shows where boot, request-time reads, and reload meet.
 4. **Backend priority order.** `orderedBackends` sorts registered backends ascending
    by `Priority()` (`aaa/types.go`): `radius` (50, `radius/aaa.go`),
    `tacacs` (100, `tacacs/register.go`), local bcrypt (200,
-   `authz/register.go`). `radius.Build` always returns an empty
-   `Contribution` (`radius/aaa.go`): it reserves the name/priority slot but
-   contributes no `Authenticator`. RADIUS auth in this codebase is wired
-   separately for L2TP subscriber sessions, not admin login (see Invariants).
+   `authz/register.go`). `radius.Build` contributes an
+   `Authenticator` when `system.authentication.radius` names a server, and an
+   empty `Contribution` when it names none or the client cannot start.
 5. **Chaining.** Each non-empty `Authenticator` is collected; one backend ->
    used directly, more than one -> wrapped in `ChainAuthenticator`
    (`aaa/types.go`). `LocalAuthenticator` is contributed unconditionally
@@ -122,9 +121,8 @@ registry; the flow below shows where boot, request-time reads, and reload meet.
     calls `Accountant.CommandStart`/`CommandStop` around the handler. When TACACS+ accounting is enabled
     (`tacacs/register.go`), `TacacsAccountant.CommandStart`/`CommandStop`
     (`tacacs/accounting.go`) enqueue START/STOP records to a buffered
-    channel drained by one worker goroutine; a full queue or a
-    stopped accountant drops the record and logs a warning, never blocking the
-    command.
+    channel drained by one worker goroutine. A full queue makes the command
+    wait for capacity; only a stopped accountant refuses a record.
 17. **Reload / shutdown.** `runReloadContext` uses the accepted state's
     candidate resolver after installing the candidate provider roots. It stages
     those users with `infra.ExtractAuthzStore(parsedTree)` and calls
@@ -144,12 +142,12 @@ registry; the flow below shows where boot, request-time reads, and reload meet.
 | `authz/auth.go` | `LocalAuthenticator`, `CheckPassword` (bcrypt / hash-as-token), timing-safe dummy hash |
 | `authz/authz.go` | `Profile`/`Section`/`Entry` RBAC model, `Store.Authorize` fail-closed evaluation |
 | `authz/register.go` | `localBackend` (priority 200), `StoreAuthorizer` adapter to `aaa.Authorizer` |
-| `radius/aaa.go` | `radiusBackend` registration (priority 50); empty `Contribution`, not wired to admin login |
-| `radius/client.go` | RADIUS UDP client (RFC 2865/2866); real consumer is `internal/component/l2tp/plugins/authradius`, not admin AAA |
+| `radius/aaa.go` | `radiusBackend` registration (priority 50); builds the operator login authenticator from config |
+| `radius/client.go` | RADIUS UDP client (RFC 2865/2866), used by operator login and by `internal/component/l2tp/plugins/authradius` |
 | `tacacs/register.go` | `tacacsBackend.Build`: wires authenticator, authorizer (+ fallback), accountant from config |
 | `tacacs/authenticator.go` | `TacacsAuthenticator`: PAP AUTHEN, priv-lvl -> profile mapping, AC-18 unmapped-level rejection |
 | `tacacs/authorizer.go` | `TacacsAuthorizer`: per-command AUTHOR REQUEST, local-RBAC fallback, `strictFallback` |
-| `tacacs/accounting.go` | `TacacsAccountant`: async START/STOP worker, drop-on-full-queue, idempotent `Stop` |
+| `tacacs/accounting.go` | `TacacsAccountant`: async START/STOP worker, waits on a full queue, idempotent `Stop` |
 | `tacacs/client.go` | TCP client, per-server connection pool, RFC 8907 wire send/receive |
 | `tacacs/config.go` | `ExtractConfig`/`ExtractedConfig`: reads `system.authentication.tacacs(-profile)` |
 | `ssh/ssh.go` | `Server`: wish password/public-key auth callbacks, exec middleware, audit-failure recording |
@@ -163,16 +161,9 @@ registry; the flow below shows where boot, request-time reads, and reload meet.
 | `pkg/zefs/keys.go` | `meta/auth/local/{username,password}` and `meta/instance/admin-disabled` key registration |
 
 ## Invariants & gotchas
-- **RADIUS is registered but not wired to admin login.** `radiusBackend.Build`
-  (`radius/aaa.go`) always returns an empty `Contribution` regardless of
-  config; it exists only to reserve the name and priority slot. The actual
-  RADIUS client (`radius/client.go`) is consumed by
-  `internal/component/l2tp/plugins/authradius` for L2TP subscriber
-  authentication, a completely separate concern from SSH/CLI admin auth. A
-  digest reader tracing "RADIUS backend" for admin login will find nothing to
-  chase past `radius/aaa.go`; the doc comment on `buildAAABundle`
-  (`cmd/ze/hub/infra_setup.go`) still calls RADIUS/LDAP "future," which
-  is stale relative to the registered-but-empty backend that already exists.
+- **Operator RADIUS and subscriber RADIUS are separate.** Both use
+  `radius/client.go`, each with its own client and its own configuration root:
+  `system.authentication.radius` for operator login, `l2tp` for subscribers.
 - **`ErrAuthRejected` vs. any other error is the whole chain-fallthrough
   contract.** Explicit rejection (bad password, unmapped TACACS+ priv-lvl)
   stops the chain; any other error (connection refused, server error) tries
@@ -204,11 +195,9 @@ registry; the flow below shows where boot, request-time reads, and reload meet.
   local backend only contributes an `Authorizer` when `params.LocalAuthorizer`
   is non-nil, specifically so "no RBAC configured" is never silently promoted
   to "allow all coming from a real backend" (`authz/register.go`).
-- **`liveAAABundleAuthorizer` fails open during startup.** Before `infraSetup`
-  has swapped in the first live bundle, `Authorize` returns `true`
-  (`cmd/ze/hub/aaa_lifecycle.go`). This is a narrow bootstrap window:
-  authentication is still required, but a session established in that window
-  would see RBAC as allow-all until the bundle is installed.
+- **`liveAAABundleAuthorizer` fails closed without a bundle.** `Authorize`
+  returns `false` until the first bundle is installed
+  (`cmd/ze/hub/aaa_lifecycle.go`). A bundle with no `Authorizer` allows.
 - **`strictFallback` changes TACACS+ authorization's fail mode.** Default
   (`false`) falls back to local RBAC when the TACACS+ server errors or is
   unreachable; `true` denies instead (`tacacs/authorizer.go`). This is
@@ -216,10 +205,10 @@ registry; the flow below shows where boot, request-time reads, and reload meet.
 - **Configured users override a same-named zefs super-admin during candidate
   assembly.** `liveLocalUsers` (`cmd/ze/hub/main_servers.go`) applies that
   precedence before the candidate can be published.
-- **Accounting never blocks command execution.** `TacacsAccountant` drops
-  records on a full queue or after `Stop` rather than backpressuring the
-  command path (`tacacs/accounting.go`); `Dispatcher.BeginAccounting`
-  is a no-op closure when no accountant is wired
+- **Accounting never refuses a command, and may delay one.** RFC 8907 Section
+  8.3 wants a start packet for every command, so `TacacsAccountant.enqueue`
+  waits on a full queue and refuses only after `Stop` (`tacacs/accounting.go`).
+  `Dispatcher.BeginAccounting` is a no-op closure when no accountant is wired
   (`internal/component/plugin/server/command.go`).
 - **Two authorization call shapes must stay consistent.** CLI-typed commands
   use the legacy string form (`isAuthorized`,

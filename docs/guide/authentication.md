@@ -198,7 +198,7 @@ written to disk. This matches Junos's `plain-text-password` behavior.
 An account copied from another system keeps the password its user already
 has. Put the system's stored hash on `password` as it is:
 
-```
+```ze-security-sha
 system {
     authentication {
         user alice {
@@ -367,7 +367,7 @@ Each surface registers its own name at startup. A build that compiles out a surf
 
 Omitting `login-service` on a user, `tacacs-profile`, or `radius` block admits that account on every door. Referencing a `login-service` set with no `service` entries denies every checked door.
 
-```
+```ze-security-password
 system {
     authorization {
         login-service api-only {
@@ -408,15 +408,76 @@ Editing a `login-service` set or changing an account's `login-service` reference
 <!-- source: internal/component/aaa/doctor.go -- checkAAAAllAccountsExcluded -->
 <!-- source: internal/component/aaa/login_profiles.go -- refuseLoginService, bindAAAMetrics -->
 
-### Refused-login rate limiting (gNMI and looking glass)
+### Refused-login rate limiting
 
-Both gNMI (`auth-mode user` and `secret`) and the looking glass (`auth-mode user` and `secret`) enforce a per-remote-IP refused-login rate limit (`internal/core/authlimit`, default 10 failures per minute per client IP, up to 4,096 tracked IPs). Successful logins do not consume failure budget. Once an IP exceeds the limit, subsequent attempts are rejected before calling the AAA chain:
+SSH password logins, the web interface, the gRPC API, MCP (`auth-mode secret` and `secret-list`), gNMI (`auth-mode user` and `secret`), the looking glass (`auth-mode user` and `secret`) and Prometheus HTTP Basic Authentication limit refused logins: 10 per minute for each client, with up to 4,096 clients tracked. An IPv4 client is one address. An IPv6 client is one /64 prefix, because a host chooses its own address inside that prefix; a link-local address counts alone. Clients that share one address, behind NAT for example, share one limit, so one of them can use it up for all.
 
-- **gNMI** answers gRPC `ResourceExhausted` and increments `ze_gnmi_login_refused_total{reason="limit"}` (invalid credentials increment `reason="credential"`).
-- **Looking glass** answers HTTP `429 Too Many Requests` with `Retry-After` and `Cache-Control: no-store` (on `/lg/login`, `/api/looking-glass/*`, and `/.well-known/looking-glass/*`) and increments `ze_lg_login_refused_total{reason="limit"}` (invalid credentials increment `reason="credential"`).
-<!-- source: internal/core/authlimit/limiter.go -- Limiter -->
+An IPv4 client that reaches Ze through a NAT64 translator on the standard prefix `64:ff9b::/96` is counted by its IPv4 address. A translator that uses another prefix makes all its clients share the limit of one /64. A client that holds a larger IPv6 block than a /64 can move to another /64 of it and start with a new limit there. To keep such a client out, restrict the service with a [source access list](source-access-lists.md).
+
+SSH, the web interface, gRPC, MCP and Prometheus never limit a loopback client, because every process on the router and every tunnel into it shares that address. gNMI and the looking glass limit loopback like any other address. REST listens on loopback only and has no limit of its own.
+
+**Behind a reverse proxy, limit logins on the proxy.** Ze sees the address of the proxy and not the address of the client behind it, and it does not read `X-Forwarded-For`. All the clients of a proxy on another host therefore share one limit, and refused logins from one of them can lock out all of them until the minute ends. A proxy or a tunnel that ends on the router connects from loopback. SSH, the web interface, gRPC, MCP and Prometheus do not limit the clients behind it, REST has no limit, and gNMI and the looking glass give them one shared limit. In each case, set a limit on refused logins for each client in the proxy, and let only the networks you manage the router from reach the proxy.
+
+A successful login does not count. Once a client reaches the limit, Ze refuses its next attempts without checking the credential, a correct one included, until the minute ends.
+
+A login that is still being checked holds a place in the limit until its check ends, so a client cannot try more passwords by sending them all at once. Its refused logins of the minute and its logins being checked together never pass 10. A login that finds every place held by logins still being checked waits up to 2 seconds for one. Each check that ends well makes room at once for the login that has waited longest. If no place becomes free, Ze refuses the login and asks the client to try again after 1 second instead of after the minute. Ze does the same at once when 64 logins of that client, or 1,024 of all clients, wait already. When refused logins reach the limit, Ze refuses every login of that client that still waits.
+
+Correct logins sent together can therefore be refused too, when there are too many of them or when their checks are slow. A script that sends many requests should log in once and reuse its session: one SSH connection, or the web session cookie. A script that gets a refusal should wait for the time in `Retry-After`, or in the gRPC message, before it tries again.
+
+A login counts when its password or secret was judged wrong. When a RADIUS or TACACS+ server does not answer, Ze asks the local user list. If the local list refuses the password, the login counts like any other refused login. If nothing could judge the password, for example because the local list cannot be read either, the login is refused and does not count.
+
+**While every RADIUS or TACACS+ server is silent, a busy address can be refused.** Ze asks each server before it asks the local user list, and the login holds its place in the limit all that time. With the default settings, each silent RADIUS server costs a login 21 seconds, up to 2 minutes for all servers together. Each silent TACACS+ server costs 5 seconds, and Ze sends one login at a time to a TACACS+ server, so logins sent together also wait for each other. Ten such logins from one address hold every place. The next login from that address to the same interface is refused after 2 seconds, even with a correct local password.
+
+These ways in still work:
+
+- An SSH public key of a local user. Ze asks no server about it.
+- SSH and the web interface over loopback, `ze cli` on the router included. The limit does not apply there, but a password still waits for the servers first.
+- A login from another client address. It waits for the servers too.
+
+To shorten the wait, lower `timeout` and `retries` for RADIUS, or `timeout` for TACACS+. These values cost a login 3 seconds for each silent RADIUS server and 2 seconds for each silent TACACS+ server. A server that needs longer than that to answer is then treated as silent.
+
+```ze
+set system authentication radius timeout 1
+set system authentication radius retries 2
+set system authentication tacacs timeout 2
+```
+
+When only some RADIUS servers are silent, Ze [asks them last](radius.md#server-order) for a minute. It keeps no such memory for TACACS+.
+<!-- source: internal/component/radius/client.go -- Client.exchange, Client.sendToServers -->
+<!-- source: internal/component/radius/authenticator.go -- authBudget -->
+<!-- source: internal/component/radius/config.go -- defaultTimeout, defaultRetries -->
+<!-- source: internal/component/tacacs/client.go -- TacacsClient.sendToServers, TacacsClient.sendReceive, TacacsClient.dial -->
+<!-- source: internal/component/ssh/pubkey.go -- authenticatePublicKeyResult -->
+
+When all 4,096 places are held by clients whose logins are being checked at that moment, Ze also asks a new client to try again after 1 second.
+
+Each interface keeps its own limit, and answers past it as follows:
+
+- **SSH** refuses the password. SSH has no message for the time left, so the client sees the same refusal as for a wrong password. Public keys are never counted or limited, so an SSH agent that offers several keys before the right one logs in, and so does a key from an address whose passwords are refused.
+- **gRPC** answers `ResourceExhausted` with the time to wait. A call with no `authorization` metadata is not counted.
+- **Web interface** answers HTTP `429 Too Many Requests` with `Retry-After` and `Cache-Control: no-store`. The sign-in form and Basic Auth share one count, and the form shows a notice to wait a minute, or a second when other logins are still being checked. An open session keeps working, and a browser that sends no credential still gets the sign-in page.
+- **MCP** answers HTTP `429` with the same two headers. A request with no bearer token is not counted, and neither is a refused OAuth token.
+- **Prometheus** answers HTTP `429` with the same two headers. A request with no credential is not counted.
+- **gNMI** answers gRPC `ResourceExhausted` and increments `ze_gnmi_login_refused_total{reason="limit"}` (invalid credentials increment `reason="credential"`). A request that offers no credential is refused but not counted.
+- **Looking glass** answers HTTP `429 Too Many Requests` with `Retry-After` and `Cache-Control: no-store` (on `/lg/login`, `/api/looking-glass/*`, and `/.well-known/looking-glass/*`) and increments `ze_lg_login_refused_total{reason="limit"}` (invalid credentials increment `reason="credential"`). A request that offers no credential is refused but not counted.
+
+Every interface in this list logs the logins it refuses this way with the code `doctor-login-limited`, the client, the time left, and the username when the login names one. Each writes at most one line a minute for each client. The next line for that client gives the number of refusals since the last line that were not logged, as `suppressed`. Clients that found no place among the 4,096 share one line. `show errors` lists the same code, at most once a minute for each interface.
+
+The refused logins that used up the limit are in the [audit log](audit.md), except those of Prometheus, which keeps no audit record. A login refused at the limit has no audit entry of its own on any interface.
+
+<!-- source: internal/core/authlimit/limiter.go -- Limiter.Begin, Attempt.Fail, Attempt.Release, InFlightWait, NewRemoteOnly, extractClientKey, nat64Prefix -->
+<!-- source: internal/core/authlimit/wait.go -- slotWait, maxClientWaiters, maxWaiters -->
+<!-- source: internal/component/aaa/types.go -- ChainAuthenticator.Authenticate -->
+<!-- source: internal/core/authlimit/report.go -- LogRefusal, LogUnauditedRefusal -->
+<!-- source: internal/component/aaa/aaa.go -- Refused -->
+<!-- source: internal/component/ssh/passwordauth.go -- authenticatePasswordResult -->
+<!-- source: internal/component/web/auth.go -- checkLogin, writeLoginLimited -->
+<!-- source: internal/component/api/grpc/server.go -- checkAuth, grpcRateLimitRefusal -->
+<!-- source: internal/component/api/rest/server.go -- NewRESTServer -->
+<!-- source: internal/component/mcp/streamable.go -- limitsLogin, authenticateLimited, writeLoginLimited -->
+<!-- source: internal/component/telemetry/exporter/server.go -- basicAuthMiddleware, checkBasicAuth -->
 <!-- source: internal/component/gnmi/auth.go -- checkUserAuth, checkSecretAuth -->
-<!-- source: internal/component/lg/auth.go -- serveSecretAuth, serveUserAuth, handleUILoginPost -->
+<!-- source: internal/component/lg/auth.go -- checkSecret, authenticateUser, writeRateLimited -->
 
 ## Logging in as a YANG user
 
@@ -445,17 +506,39 @@ The same flag works on `ze bgp plugin cli`, `ze signal`, `ze config set`,
 
 ### The stored hash is a credential only over a local connection
 
-The zefs-stored super-admin bcrypt hash may be presented directly as the SSH
-password (the on-box `ze` CLI does this), but **only over a local transport**: a
-loopback TCP peer (`127.0.0.1`/`::1`, the default `ze` dial) or a unix-socket
-peer. Over any remote transport (non-loopback SSH, all web logins, the REST/gRPC
-bearer path) the hash is **rejected** as a credential, so a leaked config backup
-or zefs copy cannot be replayed as a password from another machine. Remote
-logins must supply the real plaintext password (via `ze.ssh.password` or an
-interactive prompt); plaintext works from anywhere.
+Over a local SSH connection, Ze accepts the stored password hash itself as the
+password. This is by design: the on-box `ze` CLI logs in this way with the hash
+that `ze init` stored. It applies to **every local user**, the super-admin and
+each `system authentication user` alike, whether the stored value is a bcrypt or
+a SHA-crypt hash.
+
+A connection is local when its peer is a loopback TCP address (`127.0.0.1` or
+`::1`, the default `ze` dial) or a unix socket. Every other login refuses the
+hash: SSH from another address, all web logins, and the REST and gRPC bearer
+path. Those need the real password, which works from anywhere.
 
 <!-- source: internal/component/ssh/passwordauth.go -- isLocalTransport, authenticatePasswordResult -->
-<!-- source: internal/component/authz/auth.go -- CheckPassword allowHashToken gate -->
+<!-- source: internal/component/authz/auth.go -- LocalAuthenticator.Authenticate, CheckPassword -->
+
+The consequence is that a stored hash is a working credential on the router
+itself. Anyone who can read the hashes and open a connection to the SSH port
+from the router can log in as any local user. A tunnel or proxy that ends on
+the router's loopback address counts as local too. A copied hash alone is not a
+login from another machine.
+
+These measures protect the hashes:
+
+- Ze writes the configuration and the `database/` store with mode 0600, so
+  other accounts on the host cannot read them. A configuration file you create
+  yourself keeps the mode you gave it, so set it to 0600.
+- Read-only displays show `/* SECRET-DATA */` in place of the hash. An account
+  permitted to edit the configuration can read it, and so can a gNMI caller
+  permitted to `Get` the user's configuration.
+- Backups and exported copies carry the hashes. Store them as you store
+  passwords, and change the passwords if a copy leaks.
+
+<!-- source: internal/component/config/mask.go -- MaskBcrypt -->
+<!-- source: pkg/zefs/check_tree_unix.go -- checkFrameNode -->
 
 ### Copy or compare a login password in configuration mode
 
@@ -481,8 +564,8 @@ download is also available at `GET /config/download`.
 ### Remote management listener guard
 
 Ze refuses to start an unauthenticated management service on a non-loopback
-listener, and refuses to start gNMI or MCP on one without TLS. The guard runs
-before any covered listener binds:
+listener, and refuses to start gNMI, MCP or gRPC on one without TLS. REST has no
+TLS and stays on loopback. The guard runs before any covered listener binds:
 
 | Service | Authentication that permits a remote listener |
 |---------|------------------------------------------------|
@@ -490,7 +573,8 @@ before any covered listener binds:
 | MCP | Configure `auth-mode` (`secret` with `secret`, `secret-list` with `identity`, or `oauth`) and TLS (`environment mcp tls cert` and `key`). A secret alone does not permit a remote listener, whether it comes from the config, `--mcp-token`, or `ze.mcp.secret` |
 | gNMI | Configure an authenticating `auth-mode` (`user`, the default, or `secret` with `environment gnmi secret` / `ze.gnmi.secret`) and TLS (`ze.gnmi.tls.cert`/`key` or `environment gnmi tls`). `auth-mode none` is loopback-only, and authentication alone without TLS does not permit a remote listener |
 | Looking glass | Configure an explicit `auth-mode` (`open`, `secret` with `secret`, or `user`; no default). In `secret` or `user` mode, every non-loopback endpoint requires TLS (both `tls false` and storeless HTTP fallback are refused off loopback) |
-| REST and gRPC API | Configure an API token, run `ze init`, or configure a `system.authentication.user` |
+| REST API | None. REST carries credentials in clear text, so it listens on loopback only, with or without a token. For remote access, use a TLS reverse proxy or a tunnel on the router. REST does not limit refused logins, so [limit them on the proxy](#refused-login-rate-limiting) |
+| gRPC API | Configure an API token, run `ze init`, or configure a `system.authentication.user`, and configure TLS (`environment api-server grpc tls-cert` and `tls-key`). Authentication alone does not permit a remote listener |
 
 Literal addresses in `127.0.0.0/8` and `::1` count as loopback. Wildcard
 addresses (`0.0.0.0`, `::`, or `:port`), empty addresses, DNS names, and even
@@ -581,8 +665,9 @@ the TLS settings of a service that `ze.web.enabled`, `ze.gnmi.enabled`,
 `ze.looking-glass.enabled`, or `ze.api-server.rest.enabled` starts. Such a
 listener bound `0.0.0.0` yesterday and binds the address the block names today,
 so a service you reached from off-box through the wildcard default now answers
-only where the block says. Delete the `server` entry, or name the address you
-want, to publish on every interface again.
+only where the block says. Name the address you want in the `server` entry to
+publish the web, gNMI or looking-glass service off-box again. REST answers on
+loopback only, whatever address the block names.
 
 `environment.web insecure` is the one exclusion, because it removes
 authentication. The block decides web authentication only when the block also
@@ -684,7 +769,7 @@ ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtK... alice@laptop
 The three parts are: type, base64 data, comment. Configure the type and
 base64 data in the user's `public-keys` block:
 
-```
+```ze-security-keys
 system {
     authentication {
         user alice {
@@ -725,6 +810,11 @@ to run a command are separate checks.
 | `ecdsa-sha2-nistp256` | ECDSA P-256 |
 | `ecdsa-sha2-nistp384` | ECDSA P-384 |
 | `ecdsa-sha2-nistp521` | ECDSA P-521 |
+| `ssh-mldsa-44` | ML-DSA-44 (post-quantum) |
+| `ssh-mldsa-65` | ML-DSA-65 (post-quantum) |
+| `ssh-mldsa-87` | ML-DSA-87 (post-quantum) |
+
+<!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- public-keys type -->
 
 ### Connecting with a key
 
@@ -743,8 +833,11 @@ SSH-specific.
 
 ### Scope
 
-Public key configuration applies to YANG-configured users only. The zefs
-super-admin (created by `ze init`) authenticates with a password.
+The `public-keys` list applies to users in the configuration only. The
+super-admin created by `ze init` logs in with its password, or with a bootstrap
+public key if one is stored under `meta/auth/local/authorized-keys`.
+
+<!-- source: cmd/ze/hub/main_servers.go -- usersFromStore -->
 
 <!-- source: internal/component/ssh/pubkey.go -- matchPublicKey -->
 <!-- source: internal/component/ssh/ssh.go -- wish.WithPublicKeyAuth -->
@@ -758,7 +851,7 @@ mixing it with `$9$` would let an operator recover the password from the file.
 
 If you write a literal plaintext directly on `password`:
 
-```
+```text
 user alice {
     password "secret"     # WRONG -- not a password hash
 }
@@ -809,7 +902,7 @@ and continues.
 |---------|-------------|------------------|
 | `ze cli --user alice` from a non-TTY script with no `ZE_SSH_PASSWORD` | No password source, error message names the env var | Set `ZE_SSH_PASSWORD` in CI |
 | `--password` flag on `ze cli` | Not implemented -- passwords in argv leak to `ps` and shell history | Env var or interactive prompt |
-| Reading the YANG bcrypt hash and passing it as `ZE_SSH_PASSWORD` | The daemon's `CheckPassword` does plaintext-bcrypt comparison and timing-safe equality with the SAME hash; it works for the super-admin only because zefs stores the same bytes the daemon stores | Use the plaintext password; the daemon hashes on receive |
+| Passing a stored password hash as `ZE_SSH_PASSWORD` from another machine | Ze accepts a hash only over [a local connection](#the-stored-hash-is-a-credential-only-over-a-local-connection), where it works for every local user | Use the plaintext password |
 | Forgetting to add the user, then trying to log in as them | Daemon authenticator has no entry, returns `SSH auth failure source=local` | Add user, reload config |
 
 ## Reference

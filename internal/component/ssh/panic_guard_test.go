@@ -7,10 +7,12 @@ package ssh
 import (
 	"context"
 	"errors"
+	"net"
 	"strings"
 	"testing"
 	"time"
 
+	"charm.land/ssh"
 	"github.com/stretchr/testify/require"
 	gossh "golang.org/x/crypto/ssh"
 
@@ -156,4 +158,44 @@ func runPanicTest(t *testing.T, client *gossh.Client, command string) (string, e
 		t.Fatalf("session %q failed outside an exit status: %v", command, runErr)
 	}
 	return stderr.String(), runErr
+}
+
+// namedSession and namedLogin answer the user and the client of a session and
+// of a login check. The guard asks nothing else of either.
+type namedSession struct {
+	ssh.Session
+	user string
+}
+
+func (s namedSession) User() string       { return s.user }
+func (namedSession) RemoteAddr() net.Addr { return limitedPeer }
+
+type namedLogin struct {
+	ssh.Context
+	user string
+}
+
+func (l namedLogin) User() string       { return l.user }
+func (namedLogin) RemoteAddr() net.Addr { return limitedPeer }
+
+// TestPanicNamesABoundedUser contains a panic of a login check, and names a
+// session, of a user whose name is very long.
+//
+// VALIDATES: the guard keeps the start of the name and its length.
+// PREVENTS: a client choosing the size of a log line and of a crash record.
+func TestPanicNamesABoundedUser(t *testing.T) {
+	t.Cleanup(crashlog.SetCrashDirForTest(t.TempDir()))
+	user := strings.Repeat("u", 5000)
+
+	unit := sessionContext(namedSession{user: user}).Unit
+	require.Contains(t, unit, "5000 bytes total")
+	require.NotContains(t, unit, strings.Repeat("u", 1000))
+
+	granted := containAuth(namedLogin{user: user}, "password", func() bool { panic("boom: login check defect") })
+	require.False(t, granted)
+	crashes := crashlog.ListCrashes()
+	require.Len(t, crashes, 1)
+	record := crashlog.ReadCrash(crashes[0].Name)
+	require.Contains(t, record, "5000 bytes total")
+	require.NotContains(t, record, strings.Repeat("u", 1000))
 }

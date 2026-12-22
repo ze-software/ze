@@ -23,7 +23,7 @@ const (
 	// wrong password, unknown user, or login-service exclusion).
 	lgRefusedReasonCredential = "credential"
 
-	// lgRefusedReasonLimit labels a login rejected by the per-IP refused-login
+	// lgRefusedReasonLimit labels a login rejected by the per-client refused-login
 	// rate limiter before credential verification.
 	lgRefusedReasonLimit = "limit"
 )

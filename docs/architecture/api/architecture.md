@@ -970,6 +970,55 @@ configured.
 <!-- source: internal/component/api/rest/server.go -- NewRESTServer, RESTServer.Reconfigure -->
 <!-- source: internal/component/api/grpc/server.go -- NewGRPCServer, checkGRPCListenAddr -->
 
+With no `server` entry, both transports bind loopback: `127.0.0.1:8081` for REST
+and `127.0.0.1:50051` for gRPC. An enabled transport therefore starts, and gRPC
+reaches the network only on an address the operator wrote.
+<!-- source: internal/component/config/loader_extract.go -- APIDefaultRESTListen, APIDefaultGRPCListen -->
+
+gRPC limits refused logins through `internal/core/authlimit`: 10 per minute for
+each client. An attempt takes a slot before its credential is checked
+(`Limiter.Begin`) and keeps it only if the credential is refused (`Attempt.Fail`),
+so attempts that overlap share one budget; every other end gives the slot back
+(`Attempt.Release`, deferred by the caller). Past the limit `checkAuth` answers `ResourceExhausted` with the time
+to wait and checks no credential. A call with no `authorization` metadata is
+refused before it takes a slot. An IPv4 client is one address, and an IPv6
+client is one /64 prefix, because a host chooses its own address inside it. An
+address under the NAT64 prefix `64:ff9b::/96` is the IPv4 client it carries. A
+link-local address counts alone. A loopback client is never limited, so REST,
+which accepts loopback only, has no limiter. A client is the peer address of the
+socket: behind a reverse proxy it is the proxy, so the proxy must limit logins
+for each of its own clients.
+
+An attempt that finds only attempts in flight in its way waits in `Begin` for a
+slot, up to `slotWait` (2 seconds) or until its context ends, and holds no lock
+while it waits. Slots go to the oldest waiter under the limiter's lock, so
+refused logins and attempts in flight together never pass the budget. A refusal
+that spends the budget refuses every waiter of that client at once. At most
+`maxClientWaiters` (64) attempts of one client and `maxWaiters` (1,024) in all
+wait; one more is refused with a retry after `InFlightWait` (1 second).
+
+A refused login is one that `aaa.Refused` calls a judgement. When a remote
+backend does not answer, `ChainAuthenticator` asks the local user list, and its
+refusal counts. A login that no backend could judge gives its slot back. The
+slot is held while the remote backend is waited for, so slow logins fill the
+budget as refused ones do. gRPC, MCP and Prometheus ask no remote backend.
+
+Every surface with a limiter reports a refusal through `Limiter.LogRefusal`: one
+`doctor-login-limited` line per client in a window, and one report bus event per
+surface. Prometheus calls `LogUnauditedRefusal`, because it writes no audit
+record that the fix could list.
+
+One gRPC call may carry at most 16 KiB of metadata, which a client sends before
+its credential is checked (`grpc.MaxHeaderListSize`). The gRPC library refuses a
+larger call before `checkAuth` runs. The limit covers the gRPC API server alone:
+the gNMI server sets none.
+<!-- source: internal/component/api/grpc/server.go -- NewGRPCServer -->
+<!-- source: internal/core/authlimit/report.go -- LogRefusal, LogUnauditedRefusal -->
+<!-- source: internal/core/authlimit/wait.go -- await, queueLocked, grantLocked, refuseWaitersLocked, giveUpLocked -->
+<!-- source: internal/component/aaa/aaa.go -- Refused -->
+<!-- source: internal/component/api/grpc/server.go -- checkAuth, grpcRateLimitRefusal -->
+<!-- source: internal/core/authlimit/limiter.go -- Begin, Fail, Release, NewRemoteOnly, ipv6ClientBits, nat64Prefix -->
+
 Shared local users belong to `acceptedLocalIdentityState`.
 `SSHExtractedConfig` contains only SSH listener settings. An `environment.ssh`
 block does not produce API users or API AAA.
@@ -2323,7 +2372,7 @@ Non-loopback listeners require both an authenticating mode (`user` or `secret`) 
 
 Every RPC enforces per-operation authorization against the authenticated caller's authorizer before reading or editing configuration: `Get` and `Subscribe` require `show config running` (`api.CommandShowConfigRunning`), and `Set` checks every required `plugin.ConfigAuth*` permission (`config edit`, `config set` for updates/replaces, `config delete` for deletes, and `config commit`) through shared `api.AuthorizeConfigWrite` before opening a session with `Sessions.Enter`. Open `Subscribe` STREAM subscriptions for local users (and remote users carrying a `LoginSet`) periodically and before each notification re-verify `LocalUsers`, `UserGeneration`, and `aaa.CheckLoginSet(..., "gnmi")`, ending the stream with `Unauthenticated` when the local user is removed or edited or `"gnmi"` is withdrawn from its login-service set.
 
-Both `user` and `secret` modes apply per-remote-IP refused-login rate limiting (`internal/core/authlimit`, default 10 failures per minute), answering `ResourceExhausted` once exceeded and incrementing `ze_gnmi_login_refused_total{reason}` (`reason` in `{"credential", "limit"}`). Rejected credentials record `auth-fail` audit entries (naming the attempted username in `user` mode and never logging passwords or secrets), and committed `Set` operations record `config-commit` entries under surface `gnmi` with the authenticated caller's `Username` as actor.
+Both `user` and `secret` modes apply refused-login rate limiting for each client (`internal/core/authlimit`, default 10 failures per minute, attempts in flight included), answering `ResourceExhausted` once exceeded and incrementing `ze_gnmi_login_refused_total{reason}` (`reason` in `{"credential", "limit"}`). A request that offers no credential is refused without taking a slot, and a loopback client is limited like any other. A refusal at the limit is logged under `doctor-login-limited` and writes no audit entry. Rejected credentials record `auth-fail` audit entries (naming the attempted username in `user` mode and never logging passwords or secrets), and committed `Set` operations record `config-commit` entries under surface `gnmi` with the authenticated caller's `Username` as actor.
 <!-- source: internal/component/gnmi/server.go -- checkGNMIListenAddr -->
 <!-- source: internal/component/gnmi/auth.go -- Server.checkAuth, Server.authorizeConfigRead, Server.streamCallerAllowed, Server.recordAuthFailure -->
 <!-- source: internal/component/gnmi/set.go -- requiredConfigWriteOps, Server.Set -->

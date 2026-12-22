@@ -34,6 +34,8 @@ import (
 	"google.golang.org/grpc/status"
 
 	zepb "github.com/ze-software/ze/api/proto"
+	"github.com/ze-software/ze/internal/component/api"
+	apigrpc "github.com/ze-software/ze/internal/component/api/grpc"
 	"github.com/ze-software/ze/internal/component/command"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -247,4 +249,37 @@ system {
 	case <-time.After(time.Until(deadline)):
 		t.Fatal("runYANGConfig did not exit after its plugin server stopped")
 	}
+}
+
+// VALIDATES: a config that says no more about gRPC than `enabled true` resolves
+// to an address the management guard admits and the gRPC server serves.
+// PREVENTS: a default address the server refuses without authentication and TLS,
+// which left gRPC down for an operator who only enabled it.
+func TestGRPCStartsWithDefaultsAlone(t *testing.T) {
+	clearAPIEnv(t)
+	tree := zeconfig.NewTree()
+	tree.GetOrCreateContainer("environment").GetOrCreateContainer("api-server").
+		GetOrCreateContainer("grpc").Set("enabled", "true")
+
+	cfg, ok, err := resolveAPIListeners(tree)
+	require.NoError(t, err)
+	require.True(t, ok)
+	allowed, down := filterMgmtListener(mgmtListener{service: serviceNameGRPC, addrs: apiGuardAddrs(cfg)})
+	require.Empty(t, down, "the guard must not refuse the default address")
+	require.Equal(t, []string{zeconfig.APIDefaultGRPCListen}, allowed)
+
+	engine := api.NewAPIEngine(nil, nil, nil, nil)
+	unstarted, err := apigrpc.NewGRPCServer(apigrpc.GRPCConfig{ListenAddrs: allowed}, engine, nil)
+	require.NoError(t, err, "the server must accept the default address")
+	unstarted.Stop()
+
+	// Bound on a free port of the default host: another process of this machine
+	// may hold the default port.
+	cfg.GRPC[0].Port = "0"
+	srv, err := apigrpc.NewGRPCServer(apigrpc.GRPCConfig{ListenAddrs: apiGuardAddrs(cfg)}, engine, nil)
+	require.NoError(t, err)
+	_, err = srv.Start(t.Context())
+	require.NoError(t, err)
+	assert.NotEmpty(t, srv.Address())
+	srv.Stop()
 }

@@ -35,10 +35,12 @@ import (
 	"github.com/ze-software/ze/internal/component/api"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/authlimit"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 var logger = slogutil.Logger("api.grpc")
@@ -117,6 +119,7 @@ type GRPCServer struct {
 	sessions       *api.ConfigSessionManager
 	authentication api.AuthenticationProvider
 	auditRecorder  audit.Recorder
+	loginLimiter   *authlimit.Limiter // limits refused credentials per remote client
 	// requestCtx ends active RPCs before GracefulStop joins their handlers.
 	// Each interceptor preserves its caller context and links it to this lifetime.
 	requestCtx    context.Context
@@ -173,6 +176,7 @@ func NewGRPCServer(cfg GRPCConfig, engine *api.APIEngine, sessions *api.ConfigSe
 		sessions:       sessions,
 		authentication: authentication,
 		auditRecorder:  cfg.AuditRecorder,
+		loginLimiter:   authlimit.NewRemoteOnly(),
 		tlsConfigured:  hasTLS,
 		configured:     append([]string(nil), cfg.ListenAddrs...),
 		listeners:      make(map[string]*sourceaccess.Listener),
@@ -180,7 +184,15 @@ func NewGRPCServer(cfg GRPCConfig, engine *api.APIEngine, sessions *api.ConfigSe
 	s.accessCounts.Report = countGRPCSourceRefusal
 	s.sourceAccess.Store(normalizeGRPCSourceAccess(cfg.SourceAccess))
 
+	// headerOctetsMax bounds the metadata of one call, which a client sends
+	// before its credential is checked. grpc-go accepts 16 MB when nothing is
+	// set. Ze reads one key, "authorization", which holds a username and a
+	// password or a token. The other headers of a call (path, content type, user
+	// agent, timeout) take a few hundred octets, so 16 KiB leaves room for a
+	// long token and for what a proxy adds.
+	const headerOctetsMax = 16 << 10
 	opts := []grpc.ServerOption{
+		grpc.MaxHeaderListSize(headerOctetsMax),
 		grpc.ChainUnaryInterceptor(s.authUnaryInterceptor),
 		grpc.ChainStreamInterceptor(s.authStreamInterceptor),
 		grpc.StatsHandler(transportCompletionStatsHandler{}),
@@ -593,14 +605,37 @@ func (s *GRPCServer) checkAuth(ctx context.Context) (api.CallerIdentity, error) 
 		return api.CallerIdentity{}, status.Error(codes.Unauthenticated, "authentication unavailable")
 	}
 
+	attempt, refusal := s.loginLimiter.Begin(ctx, caller.RemoteAddr, time.Now())
+	if refusal != nil {
+		s.loginLimiter.LogRefusal(logger, audit.GRPC, attemptedBearerUser(tokens[0]), caller.RemoteAddr, refusal)
+		return api.CallerIdentity{}, grpcRateLimitRefusal(refusal)
+	}
+	defer attempt.Release()
+	// Authenticate reads the accepted configuration alone (buildAPIAuthentication
+	// in cmd/ze/hub), so a false answer is always a refused credential.
 	authenticated, ok := authentication.Authenticate(tokens[0], loginServiceGRPC)
 	if !ok {
+		attempt.Fail(time.Now())
 		s.recordAuthFailure(ctx, attemptedBearerUser(tokens[0]))
 		return api.CallerIdentity{}, status.Error(codes.Unauthenticated, "invalid credentials")
 	}
 	authenticated.RemoteAddr = caller.RemoteAddr
 	authenticated.Surface = audit.GRPC
 	return authenticated, nil
+}
+
+// grpcRateLimitRefusal answers a call whose client filled its budget of refused
+// logins and logins still being checked. The credential the call carries was not
+// checked.
+func grpcRateLimitRefusal(refusal *authlimit.Refusal) error {
+	waitSeconds := max(int64(math.Ceil(refusal.RetryAfter.Seconds())), 1)
+	var fix textbuf.Buffer
+	fix.Str("wait ").Int(waitSeconds).Str("s, then call again with a valid credential")
+	return status.Error(codes.ResourceExhausted, opererr.New(
+		refusal.Problem("gRPC API login"),
+		"this client reached the limit of refused logins, counting the logins still being checked, so its credential was not checked",
+		fix.String(),
+	).Error())
 }
 
 func (s *GRPCServer) recordAuthFailure(ctx context.Context, actor string) {
@@ -617,7 +652,7 @@ func (s *GRPCServer) recordAuthFailure(ctx context.Context, actor string) {
 		entry.RemoteAddr = p.Addr.String()
 	}
 	if err := s.auditRecorder.Record(entry); err != nil {
-		logger.Warn("gRPC audit record failed", "code", "doctor-audit-record-failed", "action", entry.Action, "actor", entry.Actor, "error", err)
+		logger.Warn("gRPC audit record failed", "code", "doctor-audit-record-failed", "action", entry.Action, "actor", slogutil.BoundText(entry.Actor), "error", err)
 	}
 }
 
@@ -1244,7 +1279,7 @@ func (s *zeConfigServiceImpl) recordAudit(entry audit.Entry) {
 		return
 	}
 	if err := s.auditRecorder.Record(entry); err != nil {
-		logger.Warn("gRPC audit record failed", "code", "doctor-audit-record-failed", "action", entry.Action, "actor", entry.Actor, "error", err)
+		logger.Warn("gRPC audit record failed", "code", "doctor-audit-record-failed", "action", entry.Action, "actor", slogutil.BoundText(entry.Actor), "error", err)
 	}
 }
 

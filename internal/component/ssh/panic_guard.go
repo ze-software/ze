@@ -86,7 +86,7 @@ func endSessionAfterPanic(sess ssh.Session, p *taskguard.Panic) {
 // sessionContext names the user and the client for the guard's log line and
 // crash record. It reads fields the session already holds, so it never blocks.
 func sessionContext(sess ssh.Session) taskguard.Context {
-	return taskguard.Context{Unit: "user " + sess.User() + " from " + sess.RemoteAddr().String()}
+	return taskguard.Context{Unit: "user " + slogutil.BoundText(sess.User()) + " from " + sess.RemoteAddr().String()}
 }
 
 // containAuth runs one login check under the auth boundary. A check that
@@ -95,7 +95,7 @@ func sessionContext(sess ssh.Session) taskguard.Context {
 func containAuth(ctx ssh.Context, method string, check func() bool) (granted bool) {
 	defer authTask.Contain(func() taskguard.Context {
 		return taskguard.Context{
-			Unit:        "login " + ctx.User() + " from " + ctx.RemoteAddr().String(),
+			Unit:        "login " + slogutil.BoundText(ctx.User()) + " from " + ctx.RemoteAddr().String(),
 			MessageType: method,
 		}
 	}, nil)

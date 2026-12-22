@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/loginservice"
 	_ "github.com/ze-software/ze/internal/component/tacacs/yang"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/authlimit"
 )
 
 // newHashUserServer returns a Server with a single user whose bcrypt hash is
@@ -28,7 +29,7 @@ func newHashUserServer(t *testing.T) (*Server, authz.Authenticator, string) {
 	t.Helper()
 	hash, err := bcrypt.GenerateFromPassword([]byte("realpass"), bcrypt.MinCost)
 	require.NoError(t, err)
-	srv := &Server{logger: slog.Default()}
+	srv := &Server{logger: slog.Default(), passwordLimiter: authlimit.NewRemoteOnly()}
 	auth := &authz.LocalAuthenticator{
 		Users: []authz.UserConfig{{Name: "admin", Hash: string(hash), Profiles: []string{"admin"}}},
 	}
@@ -36,7 +37,7 @@ func newHashUserServer(t *testing.T) (*Server, authz.Authenticator, string) {
 }
 
 func authenticateTestPassword(srv *Server, auth authz.Authenticator, pass string, peer net.Addr) bool {
-	ok, _ := srv.authenticatePasswordResult(auth, "admin", pass, peer)
+	ok, _ := srv.authenticatePasswordResult(context.Background(), auth, "admin", pass, peer)
 	return ok
 }
 
@@ -195,8 +196,8 @@ func TestRegisteredNamesMatchWireValues(t *testing.T) {
 	assert.True(t, slices.Contains(loginservice.Names(), "ssh"), "loginservice.Names must include ssh")
 
 	rec := &recordingPasswordAuthenticator{}
-	srv := &Server{logger: slog.Default()}
-	ok, _ := srv.authenticatePasswordResult(rec, "alice", "pass", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 2222})
+	srv := &Server{logger: slog.Default(), passwordLimiter: authlimit.NewRemoteOnly()}
+	ok, _ := srv.authenticatePasswordResult(t.Context(), rec, "alice", "pass", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 2222})
 	require.True(t, ok)
 	assert.Equal(t, "ssh", rec.request.Service, "SSH password auth must send the registered ssh service name")
 }

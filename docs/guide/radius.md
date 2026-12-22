@@ -1,6 +1,7 @@
 # RADIUS admin AAA
 
-Ze authenticates operator logins (SSH and web) against RADIUS servers
+Ze authenticates operator logins (SSH, web, and `auth-mode user` on gNMI and the
+looking glass) against RADIUS servers
 (RFC 2865) when the `system.authentication.radius` block is present. Local
 bcrypt users keep working as the fallback so an unreachable server cannot lock
 you out of the device.
@@ -22,7 +23,7 @@ Accounting-Request carries.
 
 | Function | Status | Notes |
 |----------|--------|-------|
-| Authentication | Production | PAP (RFC 2865 User-Password, hidden per §5.2 with the shared secret), CHAP (§5.3 CHAP-Password with a §5.40 CHAP-Challenge), or EAP with MD5-Challenge or MS-CHAPv2 inside EAP-Message attributes (RFC 3579 §3.1). `auth-method` selects one; the default is `pap`. |
+| Authentication | Experimental | PAP (RFC 2865 User-Password, hidden per §5.2 with the shared secret), CHAP (§5.3 CHAP-Password with a §5.40 CHAP-Challenge), or EAP with MD5-Challenge or MS-CHAPv2 inside EAP-Message attributes (RFC 3579 §3.1). `auth-method` selects one; the default is `pap`. |
 | Authorization | Via profiles | An Access-Accept reply attribute (default Filter-Id) maps the user to local RBAC profiles. |
 | Accounting | Not in MVP | Admin-session accounting is deferred; subscriber accounting stays in the L2TP path. |
 
@@ -31,7 +32,7 @@ Accounting-Request carries.
 
 ## Minimal config
 
-```
+```ze-security-radius-pair
 system {
     authentication {
         radius {
@@ -55,7 +56,8 @@ system {
 |------|------|---------|-------|
 | `radius.server <ip>` | list, ordered-by-user | - | IPv4 only (shared udp4 client); tried in declaration order on failure |
 | `radius.server <ip>.port` | uint16 (1-65535) | 1812 | UDP authentication port |
-| `radius.server <ip>.key` | string, length 1..max (`ze:sensitive`) | required | Shared secret, stored as `$9$` ciphertext. RFC 2865 §3 forbids an empty secret, so a zero-length key is refused at config load and the RADIUS backend is not built |
+| `radius.server <ip>.key` | string, length 1..max (`ze:sensitive`) | required | Shared secret. Ze writes it as a `$9$` value, which is reversible obfuscation (see [Operational notes](#operational-notes)). RFC 2865 §3 forbids an empty secret, so a zero-length key is refused at config load and the RADIUS backend is not built |
+| `radius.server <ip>.require-message-authenticator` | boolean | `true` | Discard an answer from this server that carries no Message-Authenticator. Set `false` only for a server that cannot sign its answers |
 | `radius.timeout` | uint16 (1-60) | 3 | Per-server request timeout in seconds |
 | `radius.retries` | uint8 (0-10) | 3 | Transmit attempts per server before failover |
 | `radius.source-address` | ip-address | none | Local source IP for outbound RADIUS UDP |
@@ -78,8 +80,9 @@ system {
    `ze cli` login, `web` for a web login, RFC 3579 §3, or omitted when unnamed), and
    (when a source-address is set) NAS-IP-Address. A login that carries no username
    sends no User-Name attribute, because RFC 2865 §5 forbids sending text of
-   length zero. It sends to the first configured server, retransmitting with
-   exponential backoff and failing over to the next server (RFC 2865 §2.5).
+   length zero. It sends to the first server of the [server order](#server-order),
+   retransmitting with exponential backoff and failing over to the next server
+   (RFC 2865 §2.5).
    Each server gets a new Identifier and, with it, a new Request Authenticator
    and a re-encoded User-Password (RFC 2865 §4.1).
 4. **Access-Accept** -- the login succeeds, unless the reply names a
@@ -109,10 +112,32 @@ system {
 7. **No usable answer from any server** (timeout, unreachable, or every answer
    discarded) -- treated as an infrastructure error, so the chain falls through
    to the next backend (local bcrypt). The error names each server and why its
-   answer was not used. An unreachable RADIUS server never locks the operator out.
+   answer was not used.
 
 The total time one login spends talking to RADIUS is bounded, so a slow or
-unreachable server falls through to local rather than hanging the login.
+unreachable server falls through to local rather than hanging the login. With
+the default `timeout` and `retries`, a silent server costs 3 + 6 + 12 = 21
+seconds, and one login never spends more than 2 minutes on RADIUS. Lower the two
+values to shorten the wait. While every server is silent, ten logins that wait
+like this use up the refused-login limit of their address, and Ze refuses a
+correct local password from there. See
+[refused-login rate limiting](authentication.md#refused-login-rate-limiting) for
+the ways in that still work.
+
+### Server order
+
+Ze tries the servers in the configured order. A server that did not answer an
+Access-Request is tried after the others for one minute, so the next logins do
+not wait for it first. A server whose answers Ze discarded because they carried
+no Message-Authenticator is treated the same way. After the minute, one login
+asks the server in its configured place again. If it still does not answer, it
+goes last for another minute. An answer returns it to its place at once.
+
+No server is left out: when every server is silent, the configured order stands
+and each login waits for all of them. Accounting always keeps the configured
+order. Subscriber RADIUS uses the same rule for its own servers and keeps its own
+memory of the silent ones.
+<!-- source: internal/component/radius/silent_server.go -- Client.serverOrder, Client.noteAnswer, serverSilentFor -->
 
 <!-- source: internal/component/aaa/types.go -- ChainAuthenticator.Authenticate -->
 <!-- source: internal/component/aaa/aaa.go -- ErrAuthRejected -->
@@ -122,7 +147,7 @@ unreachable server falls through to local rather than hanging the login.
 
 Admin and subscriber RADIUS use the same IPv4 UDP client.
 `Client.Exchange` retries one server, and `Client.SendToServers` tries the
-configured servers in order until one gives a usable response.
+servers in the [server order](#server-order) until one gives a usable response.
 The request context controls hostname resolution and response waits.
 If the context ends, the client stops retries and server failover.
 
@@ -306,7 +331,7 @@ when that lookup misses
 instance it loads, so `mschap` is already registered and the case-insensitive
 first lookup takes it. Name the section after the module instance:
 
-```
+```text
 authenticate {
     Auth-Type mschap {
         mschap
@@ -374,7 +399,7 @@ The `system authentication radius` block accepts an optional `login-service`
 leafref pointing at a `system authorization login-service` set. This restricts
 RADIUS-authenticated operators by door without local shadow accounts:
 
-```
+```ze-security-radius
 system {
     authorization {
         login-service ssh-only {
@@ -541,9 +566,13 @@ bcrypt user accepted the credentials.
 
 ## Operational notes
 
-- **Shared secrets** are stored as `$9$`-encoded ciphertext, never as
-  plaintext. The CLI never echoes them; `ze config dump --strip-private`
-  replaces them with `/* SECRET-DATA */`.
+- **Shared secrets** are written as `$9$` values when Ze saves or commits the
+  configuration. `$9$` is reversible obfuscation, not encryption: anyone who can
+  read the file can recover the secret, so protect it as you protect a password.
+  A secret you write in clear in a configuration file stays in clear on disk
+  until Ze next rewrites that file. `ze config dump --strip-private` replaces
+  secrets with `/* SECRET-DATA */`.
+  <!-- source: internal/component/config/secret_text.go -- encodeSecrets -->
 - **PAP, CHAP, EAP-MD5 or EAP-MSCHAPv2**, selected by `auth-method`, default
   `pap`. EAP-TLS is not offered: it needs an operator certificate and key. The
   L2TP subscriber path handles CHAP and MS-CHAPv2 for PPP sessions through its

@@ -1,9 +1,10 @@
 # TACACS+ AAA
 
-Ze authenticates SSH logins against TACACS+ servers (RFC 8907) when the
-`system.authentication.tacacs` block is present. Local bcrypt users keep
-working as the fallback so an unreachable server cannot lock you out of the
-device.
+Ze authenticates SSH and web logins, and `auth-mode user` logins on gNMI and the
+looking glass, against TACACS+ servers (RFC 8907) when the
+`system.authentication.tacacs` block is present. Local bcrypt users are the
+fallback when no server answers. That fallback is [slow while the servers are
+silent](#when-the-servers-are-silent).
 
 ## What it does
 
@@ -87,13 +88,17 @@ A commit is REFUSED rather than dropped, and only while a chain is already
 running. The same error already in the file at boot is logged and startup
 continues. So `ze config validate` before a reboot.
 
-The `ze:sensitive` marking hides the key from `show` and from the web editor. It
-does NOT encrypt what the commit path writes. Ze decodes a `$9$` value you write
-by hand, and the editor stores a key as you typed it. Only `ze config dump`
-encodes on the way out, so a dump round-trips and the key stays hidden.
+The `ze:sensitive` marking hides the key from `show` and from the web editor.
+When the editor saves or commits, Ze writes the key in its `$9$` form, whether
+you typed the key itself or a `$9$` value. A key you write in clear in a
+configuration file stays in clear on disk until Ze next rewrites that file.
 
-`$9$` is reversible obfuscation, so configuration storage needs credential-grade
-access protection. Diagnostic strings, structured logs and JSON configuration
+<!-- source: internal/component/config/secret_text.go -- encodeSecrets -->
+<!-- source: internal/component/cli/editor_commit.go -- CommitSession -->
+
+`$9$` is reversible obfuscation, not encryption: anyone who can read the file can
+recover the key, so configuration storage needs credential-grade access
+protection. Diagnostic strings, structured logs and JSON configuration
 rendering redact the extracted shared key. `ze doctor` warns when a key has fewer
 than sixteen characters; keys of thirty-two characters or longer are supported.
 
@@ -131,6 +136,25 @@ than sixteen characters; keys of thirty-two characters or longer are supported.
 6. **Connection error / ERROR status** -- the next server in the list is
    tried. When every server is unreachable (or all return ERROR) the
    chain falls through to the local bcrypt authenticator.
+
+### When the servers are silent
+
+A server that does not answer costs each login the whole `timeout`, 5 seconds by
+default. A server that refuses the connection costs no wait. Ze always tries the
+servers in the configured order and does not remember which one was silent, so
+every login waits for it again. Put the server that answers first, or lower
+`timeout`.
+
+Ze sends one request at a time to each server, so logins sent together wait for
+each other. With one silent server, the last of ten such logins reaches the local
+user list after about 50 seconds. Until then the ten logins use up the
+refused-login limit of their address, and Ze refuses a correct local password
+from there. See
+[refused-login rate limiting](authentication.md#refused-login-rate-limiting) for
+the ways in that still work.
+<!-- source: internal/component/tacacs/client.go -- TacacsClient.sendToServers, TacacsClient.sendReceive, TacacsClient.dial -->
+
+### Replies that end the login
 
 RESTART, FOLLOW and a reply whose unencrypted flag disagrees with the configured
 shared secret are terminal denials. A backup server or local password cannot
@@ -388,16 +412,20 @@ local bcrypt user accepted the credentials.
 
 ## Operational notes
 
-- **Shared secrets** are sensitive data. `$9$` values are obfuscated, not
-  encrypted; a committed configuration can contain the original text.
+- **Shared secrets** are sensitive data. A committed configuration holds them as
+  `$9$` values, which are obfuscated, not encrypted.
   `ze config dump --strip-private` replaces secrets with `/* SECRET-DATA */`.
-- **VRF**: when the SSH server runs in a non-default VRF, TACACS+ TCP
-  connections inherit the same VRF context.
+- **VRF**: TACACS+ has no VRF setting and does not follow the VRF of the SSH
+  server. Ze opens its connections in the daemon's own network namespace and
+  binds them to no VRF. `source-address` sets the source IP address only.
+  <!-- source: internal/component/tacacs/client.go -- TacacsClient.dial -->
 - **Single-connect mode** (RFC 8907 section 4.3) is tested via `tacacs-singleconnect.ci`.
 - **Operational tooling**: `ze tacacs show <config>` probes every TACACS+
   server the config names and reports whether it answers, with no daemon
-  running. Runtime `ze show aaa accounting` exposes local accounting queue
-  drops.
+  running. Runtime `ze show aaa accounting` counts the accounting records Ze
+  refused because the accountant had already stopped. A full queue drops
+  nothing: the command waits for space.
+  <!-- source: internal/component/tacacs/accounting.go -- enqueue, DropCount -->
 - **Transport security**: RFC 8907 section 10.5 requires privacy, integrity and
   separation from other traffic. The MD5 pseudo-pad does not provide these.
   A successful reachability probe does not establish a secure deployment.

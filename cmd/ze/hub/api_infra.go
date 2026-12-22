@@ -80,7 +80,7 @@ func planAPIListenersForStart(tree *zeconfig.Tree, excludedBlocks map[string]boo
 	// whatever said START. Gating them on `enabled` discarded the operator's
 	// instruction when ze.api-server.rest.enabled or ze.api-server.grpc.enabled
 	// started the transport: the daemon then refused to boot naming the token
-	// the operator had written, bound the 0.0.0.0 default over the loopback
+	// the operator had written, bound the default address over the
 	// address the block named, or served gRPC in clear while that token crossed
 	// the wire (ai/rules/protocol.md).
 	cfg, _ = zeconfig.ExtractAPISettings(tree)
@@ -99,11 +99,11 @@ func planAPIListenersForStart(tree *zeconfig.Tree, excludedBlocks map[string]boo
 			// default extractAPIServerList synthesizes for a transport that names
 			// no server.
 			if len(cfg.REST) == 0 {
-				cfg.REST = []zeconfig.APIListenConfig{{Host: "0.0.0.0", Port: "8081"}}
+				cfg.REST = []zeconfig.APIListenConfig{{Host: zeconfig.APIDefaultHost, Port: zeconfig.APIDefaultRESTPort}}
 			}
 		}
 		if listen := env.Get("ze.api-server.rest.listen"); listen != "" && cfg.RESTOn {
-			host, port, problem := splitListenHostPort(serviceNameREST, "ze.api-server.rest.listen", listen, "0.0.0.0:8081")
+			host, port, problem := splitListenHostPort(serviceNameREST, "ze.api-server.rest.listen", listen, zeconfig.APIDefaultRESTListen)
 			if problem == nil {
 				// Env-var override replaces the config-provided list with one entry.
 				cfg.REST = []zeconfig.APIListenConfig{{Host: host, Port: port}}
@@ -122,11 +122,11 @@ func planAPIListenersForStart(tree *zeconfig.Tree, excludedBlocks map[string]boo
 		if env.IsEnabled("ze.api-server.grpc.enabled") && !cfg.GRPCOn {
 			cfg.GRPCOn = true
 			if len(cfg.GRPC) == 0 {
-				cfg.GRPC = []zeconfig.APIListenConfig{{Host: "0.0.0.0", Port: "50051"}}
+				cfg.GRPC = []zeconfig.APIListenConfig{{Host: zeconfig.APIDefaultHost, Port: zeconfig.APIDefaultGRPCPort}}
 			}
 		}
 		if listen := env.Get("ze.api-server.grpc.listen"); listen != "" && cfg.GRPCOn {
-			host, port, problem := splitListenHostPort(serviceNameGRPC, "ze.api-server.grpc.listen", listen, "0.0.0.0:50051")
+			host, port, problem := splitListenHostPort(serviceNameGRPC, "ze.api-server.grpc.listen", listen, zeconfig.APIDefaultGRPCListen)
 			if problem == nil {
 				cfg.GRPC = []zeconfig.APIListenConfig{{Host: host, Port: port}}
 			} else {

@@ -9,20 +9,19 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
-	"math"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/aaa/httpsession"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/authlimit"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
 const (
@@ -50,6 +49,10 @@ const (
 
 	// lgRateLimitNotice is rendered on a rate-limited POST /lg/login response.
 	lgRateLimitNotice = "Too many failed login attempts. Please wait and try again."
+
+	// lgLoginBusyNotice is rendered on the same response when logins still
+	// being checked fill the client's budget.
+	lgLoginBusyNotice = "Too many login attempts at once. Please wait a second and try again."
 
 	// RFC 7235 Section 2.2: "For historical reasons, a sender MUST only generate the quoted-string syntax."
 	lgBearerChallenge = `Bearer realm="looking glass"` //nolint:gosec // G101: an RFC 7235 challenge naming the realm, no credential
@@ -148,25 +151,47 @@ func (s *LGServer) sharedCaller(remoteAddr string) plugin.CallerIdentity {
 	}
 }
 
-func (s *LGServer) rejectSecretAuth(w http.ResponseWriter, r *http.Request, now time.Time) {
-	s.rateLimiter.RecordFailure(r.RemoteAddr, now)
+func (s *LGServer) rejectSecretAuth(w http.ResponseWriter, r *http.Request) {
 	s.recordAuthFailure("", r.RemoteAddr)
 	countLGLoginRefused(lgRefusedReasonCredential)
 	s.writeUnauthorized(w, r, lgBearerChallenge)
 }
 
-func (s *LGServer) serveSecretAuth(w http.ResponseWriter, r *http.Request, next http.Handler) {
-	now := s.now()
-	if allowed, retryAfter := s.rateLimiter.Allow(r.RemoteAddr, now); !allowed {
-		s.writeRateLimited(w, r, retryAfter)
-		return
-	}
+// checkSecret checks the shared secret of one request. A non-nil refusal means
+// the client filled its budget and the secret was not checked. The attempt holds
+// its slot for the check alone, not for the page served after it.
+func (s *LGServer) checkSecret(r *http.Request) (bool, *authlimit.Refusal) {
+	// The next two requests check no secret, so neither counts against the
+	// client: nothing can check one, or the request offers none.
 	if !s.secretSet {
-		s.rejectSecretAuth(w, r, now)
+		return false, nil
+	}
+	offered := r.Header.Get("Authorization")
+	if offered == "" {
+		return false, nil
+	}
+	attempt, refusal := s.rateLimiter.Begin(r.Context(), r.RemoteAddr, s.now())
+	if refusal != nil {
+		// The secret names nobody until it is checked, so the line has no username.
+		s.rateLimiter.LogRefusal(s.logger, audit.LookingGlass, "", r.RemoteAddr, refusal)
+		return false, refusal
+	}
+	defer attempt.Release()
+	if bearerTokenMatches(offered, s.secretHash) {
+		return true, nil
+	}
+	attempt.Fail(s.now())
+	return false, nil
+}
+
+func (s *LGServer) serveSecretAuth(w http.ResponseWriter, r *http.Request, next http.Handler) {
+	accepted, refusal := s.checkSecret(r)
+	if refusal != nil {
+		s.writeRateLimited(w, r, refusal)
 		return
 	}
-	if !bearerTokenMatches(r.Header.Get("Authorization"), s.secretHash) {
-		s.rejectSecretAuth(w, r, now)
+	if !accepted {
+		s.rejectSecretAuth(w, r)
 		return
 	}
 	ctx := withLGCallerContext(r.Context(), lgCallerContext{
@@ -205,12 +230,11 @@ func (s *LGServer) serveUserAuth(w http.ResponseWriter, r *http.Request, next ht
 
 	// 2. Authorization: Basic credentials (per-request AAA; creates no cookie).
 	if username, password, ok := httpsession.ParseBasicAuth(r); ok {
-		now := s.now()
-		if allowed, retryAfter := s.rateLimiter.Allow(r.RemoteAddr, now); !allowed {
-			s.writeRateLimited(w, r, retryAfter)
+		result, accepted, refusal := s.authenticateUser(r.Context(), username, password, r.RemoteAddr)
+		if refusal != nil {
+			s.writeRateLimited(w, r, refusal)
 			return
 		}
-		result, accepted := s.authenticateUser(r.Context(), username, password, r.RemoteAddr)
 		if accepted {
 			isRecovery := result.Source == aaa.SourceLocal && slices.Contains(result.Profiles, aaa.ReservedRecoveryProfile)
 			ctx := withLGCallerContext(r.Context(), lgCallerContext{
@@ -229,7 +253,6 @@ func (s *LGServer) serveUserAuth(w http.ResponseWriter, r *http.Request, next ht
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}
-		s.rateLimiter.RecordFailure(r.RemoteAddr, now)
 		s.recordAuthFailure(username, r.RemoteAddr)
 		countLGLoginRefused(lgRefusedReasonCredential)
 		s.writeUnauthorized(w, r, lgBasicChallenge)
@@ -256,23 +279,37 @@ func (s *LGServer) serveUserAuth(w http.ResponseWriter, r *http.Request, next ht
 	writeLGLoginRedirect(w, r, returnTo, false)
 }
 
-func (s *LGServer) authenticateUser(ctx context.Context, username, password, remoteAddr string) (aaa.AuthResult, bool) {
+// authenticateUser checks one offered username and password. A non-nil refusal
+// means the client filled its budget and the credential was not checked. The
+// attempt holds its slot for the check alone, never for the event stream served
+// after it.
+func (s *LGServer) authenticateUser(ctx context.Context, username, password, remoteAddr string) (aaa.AuthResult, bool, *authlimit.Refusal) {
+	// Nothing can check this password, so it does not count against the client.
 	if s.authenticate == nil {
-		return aaa.AuthResult{}, false
+		return aaa.AuthResult{}, false, nil
 	}
+	attempt, refusal := s.rateLimiter.Begin(ctx, remoteAddr, s.now())
+	if refusal != nil {
+		s.rateLimiter.LogRefusal(s.logger, audit.LookingGlass, username, remoteAddr, refusal)
+		return aaa.AuthResult{}, false, refusal
+	}
+	defer attempt.Release()
 	result, err := s.authenticate(ctx, aaa.AuthRequest{
 		Username:   username,
 		Password:   password,
 		RemoteAddr: remoteAddr,
 		Service:    loginServiceLG,
 	})
+	if aaa.Refused(result, err) {
+		attempt.Fail(s.now())
+	}
 	if err != nil {
-		return aaa.AuthResult{}, false
+		return aaa.AuthResult{}, false, nil
 	}
 	if !result.Authenticated {
-		return aaa.AuthResult{}, false
+		return aaa.AuthResult{}, false, nil
 	}
-	return result, true
+	return result, true, nil
 }
 
 // handleUILoginPage serves GET /lg/login in auth-mode user. It always answers
@@ -306,20 +343,21 @@ func (s *LGServer) handleUILoginPost(w http.ResponseWriter, r *http.Request) {
 	password := r.FormValue("password")
 	target := httpsession.SanitizeReturnTo(r.FormValue("return_to"), lgDefaultReturnTo, lgLoginPath)
 
-	now := s.now()
-	if allowed, retryAfter := s.rateLimiter.Allow(r.RemoteAddr, now); !allowed {
+	result, accepted, refusal := s.authenticateUser(r.Context(), username, password, r.RemoteAddr)
+	if refusal != nil {
+		notice := lgRateLimitNotice
+		if refusal.InFlight {
+			notice = lgLoginBusyNotice
+		}
 		countLGLoginRefused(lgRefusedReasonLimit)
-		setRateLimitHeaders(w, retryAfter)
+		authlimit.SetRefusalHeaders(w.Header(), refusal.RetryAfter)
 		s.renderLoginPage(w, http.StatusTooManyRequests, loginView{
 			ReturnTo: target,
-			Error:    lgRateLimitNotice,
+			Error:    notice,
 		})
 		return
 	}
-
-	result, accepted := s.authenticateUser(r.Context(), username, password, r.RemoteAddr)
 	if !accepted {
-		s.rateLimiter.RecordFailure(r.RemoteAddr, now)
 		s.recordAuthFailure(username, r.RemoteAddr)
 		countLGLoginRefused(lgRefusedReasonCredential)
 		writeLGLoginRedirect(w, r, target, true)
@@ -447,43 +485,26 @@ func (s *LGServer) writeUnauthorized(w http.ResponseWriter, r *http.Request, cha
 	).Error(), http.StatusUnauthorized)
 }
 
-// setRateLimitHeaders writes the Retry-After (RFC 9110 Section 10.2.3
-// delay-seconds) and Cache-Control: no-store headers required on every
-// looking-glass 429 response.
-func setRateLimitHeaders(w http.ResponseWriter, retryAfter time.Duration) {
-	w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(retryAfter)))
-	// RFC 6585 Section 4: "Responses with the 429 status code MUST NOT be stored by a cache."
-	w.Header().Set("Cache-Control", "no-store")
-}
-
-func (s *LGServer) writeRateLimited(w http.ResponseWriter, r *http.Request, retryAfter time.Duration) {
+func (s *LGServer) writeRateLimited(w http.ResponseWriter, r *http.Request, refusal *authlimit.Refusal) {
 	countLGLoginRefused(lgRefusedReasonLimit)
-	setRateLimitHeaders(w, retryAfter)
+	authlimit.SetRefusalHeaders(w.Header(), refusal.RetryAfter)
 	if isRFC8522Path(r.URL.Path) {
-		writeRFC8522Error(w, http.StatusTooManyRequests, "too many failed login attempts; retry later", nil)
+		writeRFC8522Error(w, http.StatusTooManyRequests, refusal.Problem("login")+"; retry later", nil)
 		return
 	}
 	if isAPIPath(r.URL.Path) {
 		writeJSONError(w, http.StatusTooManyRequests, opererr.New(
-			"too many failed login attempts",
-			"this client IP exceeded the looking glass refused-login limit; wait before retrying, and read the refused logins with the command below",
+			refusal.Problem("login"),
+			"this client reached the looking glass limit of refused logins, counting the logins still being checked; wait before retrying, and read the refused logins with the command below",
 			"ze show audit | limit action auth-fail | limit surface looking-glass",
 		).Error())
 		return
 	}
 	http.Error(w, opererr.New(
-		"too many failed login attempts",
-		"this client IP exceeded the looking glass refused-login limit; wait before retrying, and read the refused logins with the command below",
+		refusal.Problem("login"),
+		"this client reached the looking glass limit of refused logins, counting the logins still being checked; wait before retrying, and read the refused logins with the command below",
 		"ze show audit | limit action auth-fail | limit surface looking-glass",
 	).Error(), http.StatusTooManyRequests)
-}
-
-func retryAfterSeconds(d time.Duration) int {
-	secs := int(math.Ceil(d.Seconds()))
-	if secs < 1 {
-		return 1
-	}
-	return secs
 }
 
 func (s *LGServer) recordAuthFailure(username, remoteAddr string) {
@@ -500,7 +521,7 @@ func (s *LGServer) recordAuthFailure(username, remoteAddr string) {
 		s.logger.Warn("looking glass audit record failed",
 			"code", "doctor-audit-record-failed",
 			"action", audit.ActionAuthFail,
-			"user", username,
+			"user", slogutil.BoundText(username),
 			"error", err)
 	}
 }

@@ -36,6 +36,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
 func ed25519Generate() (ed25519.PublicKey, ed25519.PrivateKey, error) {
@@ -920,17 +921,17 @@ func TestLoginWarningsPanicRecovery(t *testing.T) {
 	assert.Panics(t, func() { fn() })
 }
 
-// VALIDATES: truncateForLog bounds long SSH commands (e.g. show policy test with
+// VALIDATES: slogutil.BoundText bounds long SSH commands (e.g. show policy test with
 // a large hex payload) in the operational log while leaving short commands intact.
 // PREVENTS: dumping a full BGP UPDATE hex blob into the SSH exec log (security review).
 func TestTruncateForLog(t *testing.T) {
 	short := "show bgp"
-	if got := truncateForLog(short); got != short {
+	if got := slogutil.BoundText(short); got != short {
 		t.Errorf("short command altered: got %q, want %q", got, short)
 	}
 
 	long := "show policy test peer 10.0.0.1 export update " + strings.Repeat("FF", 70000)
-	got := truncateForLog(long)
+	got := slogutil.BoundText(long)
 	if len(got) >= len(long) {
 		t.Errorf("long command not truncated: len(got)=%d len(long)=%d", len(got), len(long))
 	}
@@ -944,7 +945,7 @@ func TestTruncateForLog(t *testing.T) {
 	// A multi-byte rune straddling the 256-byte cut must not be logged
 	// half-encoded: the result must remain valid UTF-8.
 	utf8cmd := strings.Repeat("a", 255) + "é" + strings.Repeat("b", 100)
-	gotUTF := truncateForLog(utf8cmd)
+	gotUTF := slogutil.BoundText(utf8cmd)
 	if !utf8.ValidString(gotUTF) {
 		t.Errorf("truncated form is not valid UTF-8: %q", gotUTF)
 	}

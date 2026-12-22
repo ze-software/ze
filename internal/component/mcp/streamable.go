@@ -24,9 +24,16 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/authlimit"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/slogutil"
 )
+
+// authLogger carries the line of a secret refused at the login limit.
+var authLogger = slogutil.Logger("mcp.auth")
 
 // ProtocolVersion is the MCP protocol version this server speaks.
 const ProtocolVersion = "2026-07-28"
@@ -119,9 +126,10 @@ type OAuthConfig struct {
 //
 // The server holds no per-client state. Identity and capabilities are rebuilt
 // from each request and passed by value into dispatch. Nothing keyed by
-// client, connection or session is therefore left to bound or expire. The task
-// registry is the one long-lived structure, and it is keyed by authenticated
-// principal with its own concurrency, retention and TTL caps.
+// connection or session is therefore left to bound or expire. Two structures
+// outlive a request. The task registry is keyed by authenticated principal with
+// its own concurrency, retention and TTL caps, and the refused-login limiter is
+// keyed by client and bounds its own table.
 //
 // Lifecycle: create with NewStreamable. Mount it on any net/http listener. And
 // the caller MUST call Close before process exit, so the task-GC goroutine
@@ -134,6 +142,8 @@ type Streamable struct {
 	auth             authenticator
 	authMode         AuthMode
 	loginServiceGate func(username, service string) error
+	// loginLimiter limits refused secrets per client (limitsLogin).
+	loginLimiter *authlimit.Limiter
 	// oauthIssuer is the AS-reported issuer, populated after a successful
 	// buildAuthForMode run. Used by the RFC 9728 metadata handler so the
 	// advertised authorization_servers[0] matches the value the token
@@ -191,6 +201,7 @@ func NewStreamable(cfg StreamableConfig) (*Streamable, error) {
 		auth:             authRes.auth,
 		authMode:         mode,
 		loginServiceGate: cfg.LoginServiceGate,
+		loginLimiter:     authlimit.NewRemoteOnly(),
 		oauthIssuer:      authRes.issuer,
 		metadataPath:     resourceMetadataPath(cfg.OAuth),
 		cachedResources:  resources,
@@ -267,13 +278,12 @@ func (s *Streamable) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // Response headers MCP clients need to read cross-origin. The fetch API only
 // exposes CORS-safelisted response headers unless they are listed here.
 // Without WWW-Authenticate a browser-based client cannot discover the OAuth
-// metadata URL on a 401.
+// metadata URL on a 401, and without Retry-After it cannot learn how long a 429
+// refused-login answer asks it to wait.
 //
-// No session-id header exists in this revision, so none is exposed. Retry-After
-// is not listed either. Its only emitter was the 429 session-limit response,
-// which went with the session registry. A header nothing sends tells a client
-// to look for something that never arrives.
-const corsExposeHeaders = "WWW-Authenticate"
+// No session-id header exists in this revision, so none is exposed. A header
+// nothing sends tells a client to look for something that never arrives.
+const corsExposeHeaders = "WWW-Authenticate, Retry-After"
 
 // Headers the server accepts on non-safelisted cross-origin requests: the
 // standard MCP request headers plus authentication and content negotiation.
@@ -448,6 +458,51 @@ func (s *Streamable) loginServiceAuthError() *authError {
 	}
 }
 
+// limitsLogin reports whether r presents a shared secret, the credential a
+// client can guess. An OAuth token is signed, and an expired one is routine, so
+// it is not counted. Neither is a request that presents no credential.
+func (s *Streamable) limitsLogin(r *http.Request) bool {
+	if extractBearerToken(r) == "" {
+		return false
+	}
+	return s.authMode == AuthSecret || s.authMode == AuthSecretList
+}
+
+// authenticateLimited is authenticate under the refused-login limit. A non-nil
+// refusal means the client filled its budget and its secret was not checked.
+//
+// The attempt holds its slot for the check alone, never for the tool that runs
+// after it.
+func (s *Streamable) authenticateLimited(r *http.Request) (Identity, *authError, *authlimit.Refusal) {
+	if !s.limitsLogin(r) {
+		identity, aerr := s.authenticate(r)
+		return identity, aerr, nil
+	}
+	attempt, refusal := s.loginLimiter.Begin(r.Context(), r.RemoteAddr, time.Now())
+	if refusal != nil {
+		// The secret names nobody until it is checked, so the line has no username.
+		s.loginLimiter.LogRefusal(authLogger, audit.MCP, "", r.RemoteAddr, refusal)
+		return Identity{}, nil, refusal
+	}
+	defer attempt.Release()
+	identity, aerr := s.authenticate(r)
+	if aerr != nil {
+		attempt.Fail(time.Now())
+	}
+	return identity, aerr, nil
+}
+
+// writeLoginLimited answers a secret presented by a client over the
+// refused-login limit. The secret was not checked.
+func writeLoginLimited(w http.ResponseWriter, refusal *authlimit.Refusal) {
+	authlimit.SetRefusalHeaders(w.Header(), refusal.RetryAfter)
+	http.Error(w, opererr.New(
+		refusal.Problem("login"),
+		"this client reached the MCP limit of refused logins, counting the logins still being checked; wait before retrying, and read the refused logins with the command below",
+		"ze show audit | limit action auth-fail | limit surface mcp",
+	).Error(), http.StatusTooManyRequests)
+}
+
 // handlePOST processes a client-initiated JSON-RPC message.
 //
 // The order below is the contract, not a convenience. Header validation is a
@@ -459,7 +514,7 @@ func (s *Streamable) loginServiceAuthError() *authError {
 //  3. validate the standard headers      -> -32020, HTTP 400
 //  4. parse the per-request `_meta`      -> -32602, HTTP 400
 //  5. check the declared version         -> -32022, HTTP 400
-//  6. authenticate                       -> 401
+//  6. authenticate                       -> 401, or 429 over the limit
 //  7. acknowledge a notification         -> 202
 //  8. dispatch
 func (s *Streamable) handlePOST(w http.ResponseWriter, r *http.Request) {
@@ -531,13 +586,17 @@ func (s *Streamable) handlePOST(w http.ResponseWriter, r *http.Request) {
 	// here, before dispatch, so no handler can ever see one.
 	if stateErr := rejectUnsolicitedRequestState(params); stateErr != nil {
 		mrtrLogger.Warn("rejected a request carrying an unsolicited requestState",
-			slog.String("method", req.Method), slog.String("remote", r.RemoteAddr))
+			slog.String("method", slogutil.BoundText(req.Method)), slog.String("remote", r.RemoteAddr))
 		writeJSONResponseStatus(w, http.StatusBadRequest,
 			s.fail(req.ID, rpcInvalidParams, stateErr.Error()))
 		return
 	}
 
-	identity, aerr := s.authenticate(r)
+	identity, aerr, refusal := s.authenticateLimited(r)
+	if refusal != nil {
+		writeLoginLimited(w, refusal)
+		return
+	}
 	if aerr != nil {
 		recordMCPAuthFailure(s.cfg.AuditRecorder, r.RemoteAddr)
 		writeAuthError(w, aerr)

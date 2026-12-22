@@ -46,6 +46,37 @@ fallback from admitting a non-recovery account. Only a local result carrying
 <!-- source: internal/component/aaa/login_profiles.go -- resultAuthorizingAuthenticator.Authenticate, CheckLoginService, CheckLoginSet -->
 <!-- source: cmd/ze/hub/aaa_lifecycle.go -- liveAAABundleAuthenticator.Authenticate -->
 
+## Server order while a server is silent
+
+A login holds a slot of its client's refused-login limit until the chain answers,
+so the wait for a silent server also decides how many logins one address can make
+(`docs/architecture/api/architecture.md`, "REST and gRPC authentication flow").
+
+The RADIUS client remembers a silent server. `Client.noteAnswer` marks a server
+for `serverSilentFor` (1 minute) when it answered none of the transmissions of an
+Access-Request, or sent only unsigned answers that Ze discarded. Both cost the
+whole retransmission schedule, 21 seconds by default. `Client.serverOrder` then
+puts the marked servers after the others, in the configured order. No server is
+left out, so when all are marked the configured order stands. When a mark
+expires, one request asks the server in its configured place and renews the mark,
+so the logins beside it do not wait for the same server. A usable answer removes
+the mark.
+
+- A request that carries a State attribute does not ask a server whose mark
+  expired in its configured place: it continues a conversation another server
+  started.
+- An Accounting-Request always follows the configured order and changes no mark.
+- Each `Client` holds its own marks, so the admin and the subscriber client do not
+  share them, and a reload that replaces the client starts with none.
+<!-- source: internal/component/radius/silent_server.go -- Client.serverOrder, Client.noteAnswer, serverSilentFor -->
+<!-- source: internal/component/radius/client.go -- Client.sendToServers -->
+
+The TACACS+ client remembers nothing: `sendToServers` walks the configured order
+for each request. `sendReceive` holds the mutex of a server for the whole
+exchange, so logins that overlap wait for a silent server one after the other,
+each for `timeout` (5 seconds by default).
+<!-- source: internal/component/tacacs/client.go -- TacacsClient.sendToServers, TacacsClient.sendReceive -->
+
 ## A backend that will not BUILD is dropped, and the chain carries on
 
 The section above is about a backend that ANSWERS. This one is about a backend

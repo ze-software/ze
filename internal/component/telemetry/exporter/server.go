@@ -27,12 +27,22 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/authlimit"
 	"github.com/ze-software/ze/internal/core/health"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/passhash"
 	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
+
+// loginLog writes the line of a scrape credential refused at the login limit.
+var loginLog = slogutil.Logger("telemetry.prometheus")
+
+// loginSurface names this server in that line. It is no audit surface: a
+// refused scrape credential has no audit record.
+const loginSurface = "prometheus"
 
 // endpoint is one parsed "address:port" listen entry for the metrics server.
 type endpoint struct {
@@ -257,21 +267,56 @@ func (cfg basicAuthConfig) validate() error {
 	return nil
 }
 
+// basicAuthMiddleware asks for the one configured credential on every request.
+//
+// A client whose refused credentials and credentials still being checked fill the
+// budget is answered HTTP 429, unchecked: the credential is fixed, and each
+// check costs a password hash. A request with no credential is challenged and never
+// counted, so a health probe that sends none does not use up the limit.
 func basicAuthMiddleware(auth basicAuthConfig, next http.Handler) http.Handler {
+	limiter := authlimit.NewRemoteOnly()
 	realm := auth.Realm
 	if realm == "" {
 		realm = defaultBasicAuthRealm
 	}
 	challenge := basicAuthChallenge(realm)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		username, password, ok := r.BasicAuth()
-		if ok && basicAuthAccepted(auth, username, password) {
-			next.ServeHTTP(w, r)
-			return
+		if username, password, ok := r.BasicAuth(); ok {
+			accepted, refusal := checkBasicAuth(r.Context(), limiter, auth, r.RemoteAddr, username, password)
+			if refusal != nil {
+				authlimit.SetRefusalHeaders(w.Header(), refusal.RetryAfter)
+				http.Error(w, opererr.New(
+					refusal.Problem("login"),
+					"this client reached the Prometheus limit of refused logins, counting the logins still being checked, so its credential was not checked",
+					"wait for the time in Retry-After, then send the user and password of telemetry prometheus basic-auth",
+				).Error(), http.StatusTooManyRequests)
+				return
+			}
+			if accepted {
+				next.ServeHTTP(w, r)
+				return
+			}
 		}
 		w.Header().Set("WWW-Authenticate", challenge)
 		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 	})
+}
+
+// checkBasicAuth checks one offered credential, or refuses to when its client
+// filled the limiter's budget. The attempt holds its slot for the check alone,
+// not for the scrape served after it.
+func checkBasicAuth(ctx context.Context, limiter *authlimit.Limiter, auth basicAuthConfig, remote, username, password string) (bool, *authlimit.Refusal) {
+	attempt, refusal := limiter.Begin(ctx, remote, time.Now())
+	if refusal != nil {
+		limiter.LogUnauditedRefusal(loginLog, loginSurface, username, remote, refusal)
+		return false, refusal
+	}
+	defer attempt.Release()
+	if basicAuthAccepted(auth, username, password) {
+		return true, nil
+	}
+	attempt.Fail(time.Now())
+	return false, nil
 }
 
 func basicAuthAccepted(auth basicAuthConfig, username, password string) bool {

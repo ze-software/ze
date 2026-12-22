@@ -1,5 +1,5 @@
 // Design: docs/architecture/web-interface.md -- RFC 6585 Section 4 looking-glass 429 Cache-Control: no-store tests
-// Related: auth.go -- setRateLimitHeaders sets Retry-After and Cache-Control: no-store on every looking-glass 429
+// Related: ../../core/authlimit/http.go -- SetRefusalHeaders sets Retry-After and Cache-Control: no-store on every looking-glass 429
 // RFC 6585 -- see standards/rfc/short/rfc6585.md
 
 package lg

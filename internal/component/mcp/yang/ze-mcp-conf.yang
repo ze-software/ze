@@ -155,7 +155,11 @@ list. An empty leaf-list accepts any valid token.";
                 description "An MCP listener outside loopback requires authentication and TLS.
 Set both cert and key. For a loopback listener, omit both to use HTTP.
 Use 'ze config validate <file>' to check the settings. Ze loads the certificate
-and private key when the server starts.";
+and private key when the server starts, so a new pair needs a restart. Ze refuses a key
+file that gives any permission to group or other, for every user including root. It
+follows a symbolic link to the key. It refuses the key when another local user could
+change the link, the file or a directory on the path. The MCP server does not start in
+these cases.";
                 ze:help "TLS certificate that serves the MCP endpoint over HTTPS.";
 
                 uses zt:tls-files;

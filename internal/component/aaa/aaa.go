@@ -23,6 +23,22 @@ type Authenticator interface {
 	Authenticate(request AuthRequest) (AuthResult, error)
 }
 
+// Refused reports whether an Authenticator's answer is a judgement that the
+// credentials are wrong. It is false for a login that was accepted, and for one
+// that no backend could judge: that login is refused too, and it says nothing
+// about the client's guess.
+//
+// A chain answers for all its backends. When a remote server does not answer,
+// ChainAuthenticator asks the next backend, and the local user list refuses a
+// name or a password it does not hold. That is a judgement, so the login is
+// Refused although the remote server was down.
+func Refused(result AuthResult, err error) bool {
+	if err != nil {
+		return errors.Is(err, ErrAuthRejected)
+	}
+	return !result.Authenticated
+}
+
 // Authorizer decides whether a user may run a command. The bool return
 // avoids a dependency from this package on authz.Action (authz imports aaa,
 // not the other way around).

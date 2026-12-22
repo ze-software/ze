@@ -12,6 +12,7 @@ import (
 	"log/slog"
 
 	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
 // tacacsAuthenticator implements aaa.Authenticator using a TACACS+ client.
@@ -159,7 +160,7 @@ func (a *tacacsAuthenticator) handlePass(request aaa.AuthRequest, port string) (
 	if !ok || len(profiles) == 0 {
 		// AC-18: an unmapped, empty, or all-reserved priv-lvl denies access.
 		a.logger.Warn("TACACS+ unmapped privilege level",
-			"username", request.Username, "priv-lvl", privLvl)
+			"username", slogutil.BoundText(request.Username), "priv-lvl", privLvl)
 		return aaa.AuthResult{Source: backendName}, aaa.ErrAuthRejected
 	}
 

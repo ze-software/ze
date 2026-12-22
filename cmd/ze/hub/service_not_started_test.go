@@ -125,7 +125,7 @@ func TestPlanAPIListenersLeavesOnlyTheUnreadableTransportDown(t *testing.T) {
 
 	require.Len(t, down, 1)
 	require.Equal(t, serviceNameREST, down[0].service)
-	for _, want := range []string{"ze.api-server.rest.listen", "no-port-here", "0.0.0.0:8081", "restart ze"} {
+	for _, want := range []string{"ze.api-server.rest.listen", "no-port-here", "127.0.0.1:8081", "restart ze"} {
 		require.Contains(t, down[0].problem.Error(), want)
 	}
 

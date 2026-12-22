@@ -88,7 +88,7 @@ self-signed certificate gives them a browser warning. Set `certificate` to the
 name of a `pki { certificate <name> }` entry and the listener serves that leaf
 and every intermediate the entry holds, on every endpoint that serves HTTPS:
 
-```
+```ze-guide-lan
 environment {
     looking-glass {
         enabled     true
@@ -132,12 +132,12 @@ The looking glass requires an explicit `auth-mode` whenever it is enabled (`open
   - **API & Basic Auth (`/api/looking-glass/*`, `/.well-known/looking-glass/*`)**: Accepts either a valid `ze-lg-session` cookie or per-request `Authorization: Basic <base64(user:pass)>` (which creates no cookie). Missing or refused credentials answer HTTP `401` with `WWW-Authenticate: Basic realm="looking glass"` and a JSON or JSend error body. HTTP Basic Auth is also accepted on `/lg/*` routes; refused Basic credentials return `401` with the Basic challenge.
   - **Per-command RBAC**: Every command the looking glass dispatches is checked against the authenticated caller's authorization profile. Denied commands return HTTP `403 Forbidden` across HTML pages, HTMX fragments, `/api/looking-glass/*` JSON, `/.well-known/looking-glass/*` JSend, and `/lg/events` SSE. One graceful exception: if `resolve cymru asn-name` is denied, the looking glass degrades cleanly to bare AS numbers without failing the page or graph.
   - **SSE stream revocation (`/lg/events`)**: Open `/lg/events` streams for local users are re-checked continuously against live local users (`UserGeneration`) and `login-service` sets. Removing a user, rotating its credentials/profiles, or excluding `looking-glass` from its `login-service` set (except for the exempt local recovery account) terminates the SSE stream promptly without delivering post-reload updates. Remote AAA streams are re-checked only against their `login-service` set.
-- **Refused-login rate limiting & audit**: In `secret` and `user` modes, refused logins record `auth-fail` audit entries under surface `looking-glass` (never logging passwords or secrets) and increment `ze_lg_login_refused_total{reason="credential"}`. After 10 failures per minute from one remote IP (`internal/core/authlimit`), subsequent attempts are rejected before calling AAA with HTTP `429 Too Many Requests`, `Retry-After`, and `Cache-Control: no-store`, incrementing `ze_lg_login_refused_total{reason="limit"}`.
+- **Refused-login rate limiting & audit**: In `secret` and `user` modes, refused logins record `auth-fail` audit entries under surface `looking-glass` (never logging passwords or secrets) and increment `ze_lg_login_refused_total{reason="credential"}`. After 10 failures per minute from one client (one IPv4 address, or one IPv6 `/64` prefix), counting logins still being checked, subsequent attempts are rejected before calling AAA with HTTP `429 Too Many Requests`, `Retry-After`, and `Cache-Control: no-store`, incrementing `ze_lg_login_refused_total{reason="limit"}`. Such a refusal has no audit entry. Ze logs it with the code `doctor-login-limited`, at most one line a minute for each client. A request that offers no credential is not counted. A loopback client is limited like any other. See [refused-login rate limiting](authentication.md#refused-login-rate-limiting).
 - **Reload**: Changing `auth-mode` or `secret` on a running looking glass is refused pre-apply and requires restarting `ze`. User, profile, and `login-service` edits take effect live on reload, and an unchanged `open`-mode looking glass can still migrate its listen addresses live.
 
 Example `auth-mode user` configuration:
 
-```
+```ze-guide-lan
 environment {
     looking-glass {
         enabled true
@@ -461,7 +461,7 @@ The looking glass exposes a birdwatcher-compatible JSON API for integration with
 | `GET /api/looking-glass/protocols/bgp` | Peer list with state and route counts. |
 | `GET /api/looking-glass/routes/protocol/{name}` | Routes from a named peer. |
 | `GET /api/looking-glass/routes/table/{family}` | Best routes by address family (URL-encode the `/` in family, e.g., `ipv4%2Funicast`). |
-| `GET /api/looking-glass/routes/filtered/{name}` | Filtered routes per peer. |
+| `GET /api/looking-glass/routes/filtered/{name}` | Compatibility endpoint. Returns an empty list. |
 | `GET /api/looking-glass/routes/search?prefix=X` | Prefix lookup across all peers: the routes of exactly one prefix given with its length, or every route covering a bare address, the most specific first for each peer. `routes/prefix` answers the same. |
 
 All API responses use `Content-Type: application/json` with birdwatcher-convention `snake_case` field names (not Ze's standard `kebab-case`).
@@ -478,9 +478,13 @@ row. `routes_received` is the row's `routes-received`: the routes the peer holds
 at Ze before import policy, counted by the BGP session itself. `routes_imported`
 is the row's `routes-accepted`, the `bgp-rib` plugin's Adj-RIB-In size after
 import policy, so it can be lower than `routes_received` when policy rejects
-routes. `routes_exported` is the Adj-RIB-Out size. `routes_filtered` is always `0`:
-Ze does not retain import-filtered routes (unlike BIRD's "import keep filtered"),
-so the `/routes/filtered/{name}` endpoint also returns an empty list.
+routes. `routes_exported` is the Adj-RIB-Out size.
+The peer summary supplies no filtered count, so `routes_filtered` defaults
+to zero. The `/routes/filtered/{name}` endpoint returns an empty list even
+when the route server retains rejected updates for a client. Neither value
+tells you how many routes import policy rejected.
+<!-- source: internal/component/lg/handler_api.go -- handleAPIRoutesFiltered -->
+<!-- source: internal/component/bgp/reactor/reactor_notify.go -- retainDeniedIngress, enqueueFilteredIngress -->
 
 Ze emits the four counts on every peer, whatever it knows. When it has no
 source, each count is `0` and `routes_counts_available` is `false`. That happens
@@ -552,7 +556,7 @@ Alice-LG's birdwatcher source has no bearer-token or credential configuration fi
 The looking glass is always read-only and requires an explicit `auth-mode` (`open`, `secret`, or `user`). Security measures include:
 
 - Non-loopback endpoints in `secret` and `user` modes require TLS (no plaintext credential exposure).
-- Per-IP refused-login rate limiting (10 failures/min, HTTP `429` with `Retry-After` and `Cache-Control: no-store`) and `auth-fail` audit logging under surface `looking-glass` without credential bytes.
+- Refused-login rate limiting for each client (10 failures/min, HTTP `429` with `Retry-After` and `Cache-Control: no-store`) and `auth-fail` audit logging under surface `looking-glass` without credential bytes.
 - Per-command RBAC in `auth-mode user` returning HTTP `403` on denied commands, plus live `/lg/events` SSE revocation on user removal or `login-service` exclusion.
 - Strict input validation on all query parameters (character allowlists, length limits).
 - `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` headers.

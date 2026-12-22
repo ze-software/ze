@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/core/eap"
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -122,7 +123,7 @@ func (a *radiusAuthenticator) authenticateEAP(ctx context.Context, request aaa.A
 				const fix = "inspect the RADIUS server EAP policy and run ze show log recent | limit level warn | limit component radius"
 				a.logger.Warn("RADIUS admin EAP concluding packet disagreed with encapsulated EAP; Ze followed the RADIUS packet code per RFC 3579 Section 2.6.3. Inspect the RADIUS server EAP policy",
 					"code", doctorCodeAdminEAPMismatch,
-					"username", username,
+					"username", slogutil.BoundText(username),
 					"radius-code", resp.Code,
 					"fix", fix,
 					"error", eapErr)
@@ -150,7 +151,7 @@ func (a *radiusAuthenticator) authenticateEAP(ctx context.Context, request aaa.A
 			// the RADIUS reply already arrived, so the login ends and the chain tries
 			// the next backend.
 			a.logger.Warn("RADIUS admin EAP login ended: the peer has no response to the challenge",
-				"username", username, "method", a.method.String())
+				"username", slogutil.BoundText(username), "method", a.method.String())
 			return aaa.AuthResult{}, errEAPNoResponse
 		}
 		outbound = result.Response.Encode()

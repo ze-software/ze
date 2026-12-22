@@ -19,11 +19,15 @@ package hub
 // functional tests, not removed.
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/api"
+	"github.com/ze-software/ze/internal/component/api/rest"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 )
 
@@ -34,4 +38,38 @@ func TestRESTBuildNotEnabled(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, h.Server, "REST disabled must yield a zero handle (nil Server)")
 	assert.Nil(t, h.Shutdown, "REST disabled must yield no shutdown")
+}
+
+// VALIDATES: a config that says no more about REST than `enabled true` resolves
+// to an address the management guard admits and the REST server serves.
+// PREVENTS: a default address the server itself refuses, which left REST down
+// for an operator who only enabled it.
+func TestRESTStartsWithDefaultsAlone(t *testing.T) {
+	clearAPIEnv(t)
+	tree := zeconfig.NewTree()
+	tree.GetOrCreateContainer("environment").GetOrCreateContainer("api-server").
+		GetOrCreateContainer("rest").Set("enabled", "true")
+
+	cfg, ok, err := resolveAPIListeners(tree)
+	require.NoError(t, err)
+	require.True(t, ok)
+	allowed, down := filterMgmtListener(mgmtListener{service: serviceNameREST, addrs: apiGuardAddrs(cfg)})
+	require.Empty(t, down, "the guard must not refuse the default address")
+	require.Equal(t, []string{zeconfig.APIDefaultRESTListen}, allowed)
+
+	engine := api.NewAPIEngine(nil, nil, nil, nil)
+	_, err = rest.NewRESTServer(rest.RESTConfig{ListenAddrs: allowed}, engine, nil, nil)
+	require.NoError(t, err, "the server must accept the default address")
+
+	// Bound on a free port of the default host: another process of this machine
+	// may hold the default port.
+	cfg.REST[0].Port = "0"
+	srv, err := rest.NewRESTServer(rest.RESTConfig{ListenAddrs: apiGuardAddrs(cfg)}, engine, nil, nil)
+	require.NoError(t, err)
+	_, err = srv.Start(t.Context())
+	require.NoError(t, err)
+	assert.NotEmpty(t, srv.Address())
+	stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, srv.Shutdown(stopCtx))
 }

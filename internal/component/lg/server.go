@@ -134,7 +134,7 @@ type LGConfig struct {
 	// AuditRecorder records authentication failures under audit.LookingGlass.
 	AuditRecorder audit.Recorder
 
-	// RateLimiter bounds refused logins per client IP in secret and user modes.
+	// RateLimiter limits refused logins per client in secret and user modes.
 	// If nil, NewLGServer constructs authlimit.NewDefault().
 	RateLimiter *authlimit.Limiter
 

@@ -4,7 +4,7 @@
 // RFC: standards/rfc/short/rfc2865.md -- Access-Request/Accept/Reject, User-Password (5.2)
 
 // radiusAuthenticator bridges the RADIUS client to aaa.Authenticator for
-// operator/admin login (SSH, web, MCP). It is entirely distinct from the L2TP
+// operator/admin login (SSH, web, gNMI, looking glass). It is entirely distinct from the L2TP
 // subscriber RADIUS path and shares only the transport-level radius.Client.
 package radius
 
@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
 const (
@@ -200,7 +201,11 @@ func (a *radiusAuthenticator) exchange(ctx context.Context, username, port strin
 // function therefore reads resp.Code and never an EAP-Message: the EAP peer has
 // already seen the encapsulated packet by the time the caller gets here, and
 // what the peer made of it changes nothing decided below.
+//
+// username is only logged here. The client chose it, so its length in a line is
+// bounded.
 func (a *radiusAuthenticator) result(resp *Packet, username string) (aaa.AuthResult, error) {
+	username = slogutil.BoundText(username)
 	switch resp.Code {
 	case CodeAccessAccept:
 		// An Accept that resolves to no profile names is a denial, not a

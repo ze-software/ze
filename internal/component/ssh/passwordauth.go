@@ -4,10 +4,15 @@
 package ssh
 
 import (
+	"context"
 	"net"
+	"time"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
 // loggedCommand sanitizes an SSH exec command for the operational log. It
@@ -17,16 +22,32 @@ import (
 // written verbatim at Info. The full, unredacted command still flows to the
 // executor; only this logged form is scrubbed.
 func loggedCommand(cmd string) string {
-	return truncateForLog(config.DisplayCommand(cmd))
+	return slogutil.BoundText(config.DisplayCommand(cmd))
 }
 
 // authenticatePasswordResult returns the successful authentication result so
 // the server can bind its authorizer to the accepted SSH connection.
-func (s *Server) authenticatePasswordResult(authenticator authz.Authenticator, username, pass string, peer net.Addr) (bool, authz.AuthResult) {
+//
+// A remote client whose refused logins and logins still being checked fill the
+// budget is refused before the password is checked. Only passwords are counted:
+// a client offers every key of its agent before the right one, and a key cannot
+// be guessed. The refusal writes no audit record, because the refusals that
+// spent the budget already have theirs. aaa.Refused says which answers count as
+// a refused password: with a server down, the local user list still judges it.
+//
+// It may wait for a login still being checked to end, for as long as ctx lives
+// and authlimit allows.
+func (s *Server) authenticatePasswordResult(ctx context.Context, authenticator authz.Authenticator, username, pass string, peer net.Addr) (bool, authz.AuthResult) {
 	remote := ""
 	if peer != nil {
 		remote = peer.String()
 	}
+	attempt, refusal := s.passwordLimiter.Begin(ctx, remote, time.Now())
+	if refusal != nil {
+		s.passwordLimiter.LogRefusal(s.logger, audit.SSH, username, remote, refusal)
+		return false, authz.AuthResult{}
+	}
+	defer attempt.Release()
 	result, err := authenticator.Authenticate(authz.AuthRequest{
 		Username:   username,
 		Password:   pass,
@@ -35,13 +56,12 @@ func (s *Server) authenticatePasswordResult(authenticator authz.Authenticator, u
 		Local:      isLocalTransport(peer),
 	})
 	if err == nil && result.Authenticated {
-		s.logger.Info("SSH auth success",
-			"username", username, "remote", remote,
-			"source", result.Source,
-			"profiles", truncateProfiles(result.Profiles))
 		return true, result
 	}
-	s.logger.Warn("SSH auth failure", "username", username, "remote", remote)
+	if aaa.Refused(result, err) {
+		attempt.Fail(time.Now())
+	}
+	s.logger.Warn("SSH auth failure", "username", slogutil.BoundText(username), "remote", remote)
 	s.recordAuthFailure(username, remote)
 	return false, authz.AuthResult{}
 }

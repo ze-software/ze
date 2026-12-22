@@ -25,7 +25,20 @@ environment {
 
 REST uses plaintext HTTP and only binds loopback addresses. Use authenticated
 gRPC with TLS for management from a non-loopback address.
+
+If you put a TLS reverse proxy in front of REST, set a limit on refused logins
+for each client in the proxy, because REST has none. Behind a proxy on another
+host, all gRPC clients share the limit of the proxy's address, so refused logins
+from one of them can lock out the others until the minute ends.
+
+gRPC checks the credential of every call. When 10 calls of one client are being
+checked already, the next one waits up to 2 seconds, and at most 64 wait. Ze
+answers the others `ResourceExhausted` with the time to wait, a correct
+credential included. A client should limit how many calls it starts at once and
+wait that long before it tries again. See
+[refused-login rate limiting](authentication.md#refused-login-rate-limiting).
 <!-- source: internal/component/api/rest/server.go -- NewRESTServer loopback check -->
+<!-- source: internal/component/api/grpc/server.go -- GRPCServer.checkAuth, grpcRateLimitRefusal -->
 
 Or via environment variable:
 
@@ -421,6 +434,10 @@ metadata = [('authorization', 'Bearer alice:password123')]
 stub.Execute(CommandRequest(command='show bgp peer'), metadata=metadata)
 ```
 
+The metadata of one call can hold up to 16 KiB in all. A call with more is
+refused before Ze reads its credential.
+<!-- source: internal/component/api/grpc/server.go -- NewGRPCServer -->
+
 `CommandRequest` carries the same optional pipe list as REST execute, as
 `repeated PipeOperation pipe`, each with a `name` and `repeated string args`;
 `Execute` and `Stream` both apply it:
@@ -456,6 +473,7 @@ environment {
             enabled true;
             tls-cert "/etc/ze/server.pem";
             tls-key "/etc/ze/server.key";
+            server main { ip 0.0.0.0; port 50051; }
         }
     }
 }
@@ -490,9 +508,9 @@ Preflight `OPTIONS` requests are handled automatically.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `ze.api-server.rest.enabled` | false | Enable REST API server |
-| `ze.api-server.rest.listen` | `0.0.0.0:8081` | REST listen address schema default; only loopback is accepted at server startup, so set this to `127.0.0.1:8081` or `::1:<port>` when enabling REST |
+| `ze.api-server.rest.listen` | `127.0.0.1:8081` | REST listen address. REST accepts a loopback address only, for example `127.0.0.1:8081` or `[::1]:8081` |
 | `ze.api-server.grpc.enabled` | false | Enable gRPC API server |
-| `ze.api-server.grpc.listen` | `0.0.0.0:50051` | gRPC listen address; non-loopback requires authentication and TLS |
+| `ze.api-server.grpc.listen` | `127.0.0.1:50051` | gRPC listen address; non-loopback requires authentication and TLS |
 | `ze.api-server.token` | (empty) | Single bearer token (if per-user auth not wanted) |
 
 Precedence: env > YANG config. Values set in env override YANG.
@@ -550,6 +568,7 @@ The transports are functionally equivalent. Pick based on client needs:
 | Tooling | curl, any HTTP client | grpcurl, any gRPC client |
 | Overhead | JSON | Protobuf (smaller wire format) |
 | TLS | via reverse proxy today | built-in |
+| Refused-login limit | None, [set one on the proxy](authentication.md#refused-login-rate-limiting) | 10 per minute for each client |
 <!-- source: internal/component/api/rest/server.go -- RESTServer.handleStream -->
 <!-- source: internal/component/api/grpc/server.go -- zeServiceImpl.Stream -->
 <!-- source: internal/component/api/engine.go -- APIEngine.Stream -->

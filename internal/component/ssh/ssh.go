@@ -26,7 +26,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/ssh"
@@ -44,7 +43,9 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/authlimit"
 	"github.com/ze-software/ze/internal/core/paths"
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -241,6 +242,7 @@ type Server struct {
 	addresses                  []string                    // configured address of listener, then of each extra listener, in order
 	sourceAccess               atomic.Pointer[sourceaccess.Policy]
 	accessCounts               sourceaccess.Counters
+	passwordLimiter            *authlimit.Limiter // refused password logins per remote client; public keys are never counted
 	logger                     *slog.Logger
 	activeSessions             atomic.Int32
 	executorFactory            CommandExecutorFactory     // set after reactor starts; creates per-session executors
@@ -312,6 +314,7 @@ func NewServer(cfg Config) (*Server, error) {
 		defaultedHostKey: defaultedHostKey,
 		logger:           logger,
 		modelDrainLimit:  modelDrainLimitDefault,
+		passwordLimiter:  authlimit.NewRemoteOnly(),
 	}
 	srv.accessCounts.Report = countSSHSourceRefusal
 	srv.sourceAccess.Store(normalizeSourceAccess(cfg.SourceAccess))
@@ -329,7 +332,7 @@ func (s *Server) recordAuthFailure(username, remote string) {
 		Action:     audit.ActionAuthFail,
 		Outcome:    audit.OutcomeDenied,
 	}); err != nil {
-		s.logger.Warn("audit record failed", "code", "doctor-audit-record-failed", "action", audit.ActionAuthFail, "user", username, "error", err)
+		s.logger.Warn("audit record failed", "code", "doctor-audit-record-failed", "action", audit.ActionAuthFail, "user", slogutil.BoundText(username), "error", err)
 	}
 }
 
@@ -562,7 +565,7 @@ func (s *Server) Start(ctx context.Context, _ ze.EventBus, _ ze.ConfigProvider) 
 	opts := make([]ssh.Option, 0, 7+len(subsystems))
 	opts = append(opts,
 		hostKeyOpt,
-		withCryptoServerConfig(),
+		s.withCryptoServerConfig(),
 		// Announce a distinctive "SSH-2.0-ze" identification banner. This is a
 		// positive ze marker that the `ze init` daemon-liveness probe requires
 		// to tell a live ze daemon apart from a generic SSH server (host
@@ -594,22 +597,14 @@ func (s *Server) Start(ctx context.Context, _ ze.EventBus, _ ze.ConfigProvider) 
 		wish.WithPublicKeyAuth(func(ctx ssh.Context, key ssh.PublicKey) bool {
 			return containAuth(ctx, "publickey", func() bool {
 				result := s.authenticatePublicKeyResult(ctx.User(), key, ctx.RemoteAddr())
-				if result.Authenticated {
-					setSessionAuthorizer(ctx, aaa.AuthorizerForResult(s.config.Authorizer, result))
-				}
+				s.holdLogin(ctx, loginMethodPublicKey, loginSourcePublicKey, result)
 				return result.Authenticated
 			})
 		}),
 		wish.WithPasswordAuth(func(ctx ssh.Context, pass string) bool {
 			return containAuth(ctx, "password", func() bool {
-				ok, result := s.authenticatePasswordResult(authenticator, ctx.User(), pass, ctx.RemoteAddr())
-				if ok {
-					authorizer := result.Authorizer
-					if authorizer == nil {
-						authorizer = aaa.AuthorizerForResult(s.config.Authorizer, result)
-					}
-					setSessionAuthorizer(ctx, authorizer)
-				}
+				ok, result := s.authenticatePasswordResult(ctx, authenticator, ctx.User(), pass, ctx.RemoteAddr())
+				s.holdLogin(ctx, loginMethodPassword, result.Source, result)
 				return ok
 			})
 		}),
@@ -892,11 +887,15 @@ func (s *Server) Stop(ctx context.Context) error {
 
 // withCryptoServerConfig returns an ssh.Option configuring KEX preference order
 // and public-key authentication algorithms while dropping legacy SHA-1 entries.
-func withCryptoServerConfig() ssh.Option {
+// It also has the library report each authentication attempt to completeLogin.
+func (s *Server) withCryptoServerConfig() ssh.Option {
 	return func(srv *ssh.Server) error {
-		srv.ServerConfigCallback = func(_ ssh.Context) *gossh.ServerConfig {
+		srv.ServerConfigCallback = func(ctx ssh.Context) *gossh.ServerConfig {
 			cfg := &gossh.ServerConfig{
 				PublicKeyAuthAlgorithms: slices.Clone(preferredSSHPublicKeyAuthAlgos),
+				AuthLogCallback: func(conn gossh.ConnMetadata, method string, err error) {
+					s.completeLogin(ctx, conn, method, err)
+				},
 			}
 			cfg.KeyExchanges = slices.Clone(preferredSSHKeyExchanges)
 			return cfg
@@ -1044,29 +1043,6 @@ func (s *Server) maxSessionsMiddleware() wish.Middleware {
 			next(sess)
 		}
 	}
-}
-
-// maxLoggedCommandLen bounds how much of an SSH exec command is written to the
-// operational log. Commands such as `show policy test ... update <HEX>` carry a
-// large hex payload (a full BGP UPDATE) that would otherwise bloat the log and
-// record route data in it.
-const maxLoggedCommandLen = 256
-
-// truncateForLog returns cmd unchanged when short, or a bounded prefix with a
-// byte-count suffix when it exceeds maxLoggedCommandLen. Used only for logging;
-// the full command is still passed to the executor.
-func truncateForLog(cmd string) string {
-	if len(cmd) <= maxLoggedCommandLen {
-		return cmd
-	}
-	// Back off to a UTF-8 rune boundary so a multi-byte rune straddling the cut
-	// is never logged half-encoded.
-	cut := maxLoggedCommandLen
-	for cut > 0 && !utf8.RuneStart(cmd[cut]) {
-		cut--
-	}
-	var b textbuf.Buffer
-	return b.Reset().Str(cmd[:cut]).Str("...(").Int(int64(len(cmd))).Str(" bytes total)").String()
 }
 
 // execMiddleware handles non-interactive SSH exec commands (e.g., "ssh daemon stop").

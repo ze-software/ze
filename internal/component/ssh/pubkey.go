@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/authz"
+	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
 var errMissingTypeOrKeyData = errors.New("missing type or key data")
@@ -28,13 +29,13 @@ func (s *Server) authenticatePublicKeyResult(username string, presented ssh.Publ
 	users, err := s.users()
 	if err != nil {
 		s.logger.Warn("SSH auth failure: cannot read the running config users",
-			"username", username, "remote", remote, "error", err)
+			"username", slogutil.BoundText(username), "remote", remote, "error", err)
 		s.recordAuthFailure(username, remote)
 		return aaa.AuthResult{}
 	}
 	user, matched := matchPublicKeyUser(users, username, presented)
 	if !matched {
-		s.logger.Warn("SSH auth failure", "username", username, "remote", remote, "source", "public-key")
+		s.logger.Warn("SSH auth failure", "username", slogutil.BoundText(username), "remote", remote, "source", "public-key")
 		s.recordAuthFailure(username, remote)
 		return aaa.AuthResult{}
 	}
@@ -47,14 +48,12 @@ func (s *Server) authenticatePublicKeyResult(username string, presented ssh.Publ
 	}
 	// refuse-by-default: guards Server.Start -- zero AuthResult (Authenticated=false) refuses the SSH public-key login.
 	if err := aaa.CheckLoginService(username, &result, loginServiceSSH); err != nil {
-		s.logger.Info("SSH auth failure", "username", username, "remote", remote, "source", "public-key")
+		s.logger.Info("SSH auth failure", "username", slogutil.BoundText(username), "remote", remote, "source", "public-key")
 		s.recordAuthFailure(username, remote)
 		return aaa.AuthResult{}
 	}
-	s.logger.Info("SSH auth success",
-		"username", username, "remote", remote,
-		"source", "public-key",
-		"profiles", truncateProfiles(user.Profiles))
+	// Not a login yet: a client may ask about a key it holds no private key
+	// for. completeLogin writes the success line once the signature is proven.
 	return result
 }
 
