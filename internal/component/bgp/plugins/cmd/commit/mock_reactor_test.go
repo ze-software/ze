@@ -3,6 +3,7 @@ package commit
 import (
 	"context"
 	"net/netip"
+	"slices"
 
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/selector"
 )
 
@@ -25,9 +27,10 @@ var _ bgptypes.BGPReactor = (*mockReactor)(nil)
 // mockReactor implements plugin.ReactorLifecycle and bgptypes.BGPReactor
 // with only the methods needed by commit handler tests.
 type mockReactor struct {
-	// commitResult, when set, is what SendRoutes answers verbatim. A test that
-	// renders a per-peer outcome states that outcome here rather than trying to
-	// provoke it through a reactor this package does not hold.
+	// commitResult, when set, holds in Peers the rows reportingReactor puts in the
+	// report of a commit. A test that renders a per-peer outcome states that outcome
+	// here rather than trying to provoke it through a reactor this package does not
+	// hold.
 	commitResult *bgptypes.TransactionResult
 }
 
@@ -177,8 +180,56 @@ func (m *mockReactor) ForwardUpdate(_ *selector.Selector, _ uint64, _ string, _ 
 	return nil
 }
 
-// newTestContext creates a CommandContext backed by a mock reactor.
+// reportingReactor is a mockReactor that states what each peer took, as the
+// reactor does. It is a type of its own so that a mock embedding mockReactor
+// and overriding its sends does not take these in their place.
+type reportingReactor struct{ *mockReactor }
+
+var _ bgptypes.EORReportReactor = (*reportingReactor)(nil)
+
+// peerResults are the rows of commitResult, or one established peer that took
+// everything.
+func (r *reportingReactor) peerResults(routes int) []bgptypes.PeerCommitResult {
+	if r.commitResult != nil {
+		return r.commitResult.Peers
+	}
+	return []bgptypes.PeerCommitResult{{
+		Address: mockCommitPeerAddress, State: "established", RoutesWithdrawn: routes, UpdatesSent: 1, EORSent: 1,
+	}}
+}
+
+func (r *reportingReactor) WithdrawNLRIBatch(_ context.Context, _ *selector.Selector, batch bgptypes.NLRIBatch, _ plugin.Sender) error {
+	for _, result := range r.peerResults(len(batch.NLRIs)) {
+		row := batch.Report.Offer(result.Address, result.Name, result.State, len(batch.NLRIs))
+		if slices.Contains(result.Reasons, bgptypes.CommitReasonNotEstablished) {
+			row.LoseWithdrawals(batch.NLRIs, bgptypes.CommitReasonNotEstablished)
+			continue
+		}
+		row.Wrote(result.UpdatesSent, 0, result.RoutesWithdrawn)
+		row.Sent(len(batch.NLRIs), result.RoutesWithdrawn)
+	}
+	return nil
+}
+
+func (r *reportingReactor) AnnounceEORReport(_ *selector.Selector, afi uint16, safi uint8, _ plugin.Sender, report *bgptypes.PeerReport) error {
+	fam := family.Family{AFI: family.AFI(afi), SAFI: family.SAFI(safi)}
+	for _, result := range r.peerResults(0) {
+		row := report.Offer(result.Address, result.Name, result.State, 0)
+		if slices.Contains(result.Reasons, bgptypes.CommitReasonEORRefused) {
+			row.LoseEOR(fam, bgptypes.CommitReasonEORRefused)
+			continue
+		}
+		row.TookEOR()
+	}
+	return nil
+}
+
+// newTestContext creates a CommandContext backed by a mock reactor. A plain
+// mockReactor states what each peer took.
 func newTestContext(reactor plugin.ReactorLifecycle) *pluginserver.CommandContext {
+	if base, ok := reactor.(*mockReactor); ok {
+		reactor = &reportingReactor{mockReactor: base}
+	}
 	server, _ := pluginserver.NewServer(&pluginserver.ServerConfig{}, reactor)
 	server.SetCommitManager(transaction.NewCommitManager())
 	return &pluginserver.CommandContext{Server: server}

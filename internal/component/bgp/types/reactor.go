@@ -169,3 +169,11 @@ type BatchResultReactor interface {
 	AnnounceNLRIBatchResult(context.Context, *selector.Selector, NLRIBatch, plugin.Sender) (*rpc.UpdateRouteOutput, error)
 	WithdrawNLRIBatchResult(context.Context, *selector.Selector, NLRIBatch, plugin.Sender) (*rpc.UpdateRouteOutput, error)
 }
+
+// EORReportReactor is AnnounceEOR for a caller that asks what became of the
+// marker at each peer. The rows of report MUST be read for the outcome: the
+// answer is an error only when no peer was asked, because none matches the
+// selector or the sender may not send to them.
+type EORReportReactor interface {
+	AnnounceEORReport(sel *selector.Selector, afi uint16, safi uint8, sender plugin.Sender, report *PeerReport) error
+}

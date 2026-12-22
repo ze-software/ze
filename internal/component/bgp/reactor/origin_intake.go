@@ -452,6 +452,11 @@ func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch *bgptype
 			if err != nil {
 				return originRails{}, err
 			}
+			if operation == rpc.OriginIntakeWithdraw {
+				// The owner answers that it took the withdrawal, and not what
+				// the peer was sent for it.
+				batch.Report.Row(peer.addrString).Decide(1)
+			}
 		}
 	}
 	return originRails{direct: direct, legacyFallback: legacyFallback, pathDirect: pathDirect, counted: counted}, nil

@@ -42,6 +42,7 @@
 | Thomas said (voice-transcribed) “we also want to be able to filter per the destination ip (ip)”. The main session reads this as `show bgp peer \| limit ip 127.0.0.2`, matching one remote IPv4 or IPv6 address. A peer must match every limit on the line. The default key stays `name`. | Matching the local address, accepting a name or prefix under `ip`, or dropping a preceding limit | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-19 |
 | On `show bgp peer`, `\| limit asn 65001` selects peers in remote AS 65001. `\| limit name as65001` and `show bgp peer as65001` select the peer named `as65001`. This clarifies the first decision of this date. Thomas said (voice-transcribed) “yes you can add limit asn” | Reading a configured peer name as an AS number or comparing the local AS | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-19 |
 | On `show bgp peer`, `name` selects a configured name only. A remote address, list or address pattern belongs to `ip`. The shorthand `show bgp peer Ze2` means `show bgp peer \| limit name Ze2`, while `show bgp peer 127.0.0.2` means `show bgp peer \| limit ip 127.0.0.2`. This supersedes the address handling in the first two decisions of this date. | Matching an address under `name` or resolving a named configuration row by its address | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-19 |
+| A named commit holds announcements through its own action, `request commit announce <name> peer <selector> text <update text>`. `send bgp` stays immediate whether a commit is open or not. The line is checked when it is typed, its sender needs the authorization `send bgp <selector> update text` needs both then and at `end`, and `end` and `eor` release it through the code that command runs. A peer whose session is down gets the route when the session establishes, as with `send bgp`. This is an agent's design, made under Thomas's order to fix the reported defects; he has not reviewed it and no word of it is his | `send bgp` reading an open commit and queueing in place of sending; an announcement leaving before `end` or `eor`; a caller denied `send bgp` announcing through a commit; a commit that holds without a bound; a second parser or a second send path for held announcements | internal/component/bgp/plugins/cmd/commit/announce.go | 2026-12-21 |
 
 <!-- source: internal/component/sysrib/show_rib_pipes.go -- showRIBSelectorChoices, showRIBPipeDecls -->
 <!-- source: internal/component/sysrib/register.go -- commandDecls -->
@@ -3096,8 +3097,8 @@ This explicit handoff does not infer lifecycle ownership from peer state.
 
 ### Named Commits (Batching)
 
-A named commit holds withdrawals and flushes them to every peer the selector
-matches. There is no `group start` or `group end`: this page published that pair
+A named commit holds announcements and withdrawals, and sends nothing before
+`end` or `eor`. There is no `group start` or `group end`: this page published that pair
 until 2026-09-05 and no handler ever answered either spelling. An ExaBGP script's
 `group start` and `group end` are the ExaBGP bridge's, which applies the block
 through ordinary update commands (`docs/architecture/exabgp-bridge.md`, "A group
@@ -3106,48 +3107,150 @@ is applied at its end").
 ```
 request commit start <name>                      # Open a named commit
 request commit withdraw <name> route <prefix>    # Queue one withdrawal
+request commit announce <name> peer <selector> text <update text>
+                                                 # Hold one line of announcements
 request commit show <name>                       # What the commit holds
-request commit end <name>                        # Flush it
-request commit eor <name>                        # Flush it, then End-of-RIB
-request commit rollback <name>                   # Discard the queue
+request commit end <name>                        # Send it
+request commit eor <name>                        # Send it, then End-of-RIB
+request commit rollback <name>                   # Discard it, sending nothing
 request commit list                              # The open commit names
 ```
 
-The grammar is declared as three leaves of `request commit`: `action`, an
-enumeration (`list`, `start`, `end`, `eor`, `rollback`, `show`, `withdraw`),
-`name`, and `route`, given only after its keyword. The handler reads those
+The grammar is declared as leaves of `request commit`: `action`, an
+enumeration (`list`, `start`, `end`, `eor`, `rollback`, `show`, `withdraw`,
+`announce`), `name`, and `route`, `peer` and `text`, each given only after its
+keyword. `text` takes the rest of the line. The handler reads those
 leaves in the order typed: the action, then the name. A first word that is no
 action is refused with the actions the grammar takes there. Refused, each with
 the spelling the action takes as its fix: a name after `list`, a missing name
-after any other action, `route` on any action but `withdraw`, a `withdraw`
-without `route <prefix>`, and any word past the action and the name.
-<!-- source: internal/component/bgp/plugins/cmd/commit/yang/ze-cli-commit-cmd.yang -- request commit leaves action, name, route -->
-<!-- source: internal/component/bgp/plugins/cmd/commit/commit.go -- handleCommit, commitCallOf, commitActionRefusal, commitWordRefusal, commitNameRefusal, commitRouteRefusal, commitGrammarOf, dispatchCommitAction -->
+after any other action, `route` on any action but `withdraw`, `peer` or `text`
+on any action but `announce`, a `withdraw` without `route <prefix>`, an
+`announce` without both `peer <selector>` and `text <update text>`, and any
+word past the action and the name.
+<!-- source: internal/component/bgp/plugins/cmd/commit/yang/ze-cli-commit-cmd.yang -- request commit leaves action, name, route, peer, text -->
+<!-- source: internal/component/bgp/plugins/cmd/commit/commit.go -- handleCommit, commitCallOf, commitActionRefusal, commitWordRefusal, commitNameRefusal, commitRouteRefusal, commitAnnounceRefusal, commitGrammarOf, dispatchCommitAction -->
 
-A named commit cannot carry an ANNOUNCEMENT. `(*Transaction).QueueAnnounce` has
-no non-test caller, so nothing queues one, and `send bgp <selector> update ...`
-announces immediately whether a commit is open or not
-(`plan/journal/unwired-feature.md`, 2026-09-05).
+`send bgp <selector> update ...` sends immediately whether a commit is open or
+not. `announce` is the one action that holds a route. It takes the update text
+`send bgp <selector> update text` takes and refuses it on the same faults when
+it is typed: text that does not parse, `watchdog`, an AS_SET, and a selector no
+configured peer of the family matches. `del` and `eor` in the text are refused
+too, because `withdraw` and `eor` are their own actions.
+<!-- source: internal/component/bgp/plugins/cmd/commit/announce.go -- handleNamedCommitAnnounce, refuseNonAnnouncement -->
+
+Holding an announcement or a withdrawal needs the authorization the matching
+`send bgp` line needs, and a configured peer that carries the family. Both are
+checked when the line is typed, and a line that fails is not held. Both are
+checked again at `end` or `eor`, for the caller of that action, with one
+`send bgp <selector> update text` line per family of withdrawals. If any held
+route is refused there, nothing is sent and the commit stays open. If another
+caller adds a route while `end` checks the commit, `end` is refused and nothing
+is sent.
+<!-- source: internal/component/bgp/plugins/cmd/commit/commit.go -- handleNamedCommitWithdraw -->
+<!-- source: internal/component/bgp/plugins/cmd/commit/send.go -- judgeHeld, judgeSend, maySend, withdrawalSends -->
+<!-- source: internal/component/bgp/plugins/cmd/commit/announce.go -- endRefusal -->
+<!-- source: internal/component/bgp/transaction/commit_manager.go -- EndAt -->
+
+`end` sends the withdrawals, then the held lines in the order they were typed.
+`eor` then sends one End-of-RIB per family to the peers the commit named. The
+UPDATEs are sent one after another, so a peer can see the first change before
+the last. A later line for the same route and selector replaces the earlier
+one, and a withdrawal cancels a held announcement of its route. A commit started
+for fewer than all peers refuses the withdrawal of a route it announces through
+another selector, because the withdrawal would leave before the announcement.
+`withdraw` names a prefix and no path identifier, so it is also refused while the
+commit announces that prefix with a path identifier. Both refusals name `end` as
+the fix, and `rollback` as the way to send nothing.
+<!-- source: internal/component/bgp/plugins/cmd/commit/announce.go -- releaseAnnouncements, releaseEOR -->
+<!-- source: internal/component/bgp/transaction/announcement.go -- QueueAnnounce, QueueWithdraw -->
+
+A held line is tied to its selector, not to a session. If the session is down
+or restarted when `end` runs, the route is queued for the next establishment,
+as `send bgp` does, and so is a withdrawal. A
+daemon restart loses every open commit. All open commits together hold at most
+65536 routes, announcements and withdrawals counted, and 16 MiB of update text,
+selectors and attributes.
+The line that passes either bound is refused whole. What a line replaces is
+released before the line is counted, so a replacement that fits is taken. At
+most 1024 commits can be open. `request commit list` names them, and `end` or
+`rollback` frees one.
+<!-- source: internal/component/bgp/transaction/announcement.go -- holdBudget, chargeLocked, heldRoutesMax, heldTextOctetsMax, openCommitsMax -->
+
+`show` answers the held lines under `announcements` (each with `peer`,
+`families`, `routes` and the `update` text) and the held withdrawals under
+`withdrawal-routes`.
+<!-- source: internal/component/bgp/plugins/cmd/commit/announce.go -- announcementRow, withdrawalRows -->
 
 `end` and `eor` answer what each peer took:
 
 | Key | What it states |
 |-----|----------------|
-| `routes-queued`, `withdrawals-queued` | What the commit HELD, offered to each matched peer |
-| `routes-announced`, `routes-withdrawn`, `updates-sent`, `eor-sent` | What LEFT, summed over the peer rows |
+| `routes-queued`, `withdrawals-queued` | What the commit HELD |
+| `routes-announced` | The routes of the held lines that were accepted, a route queued for a down session included |
+| `routes-withdrawn`, `updates-sent` | The withdrawals written to the peers and the UPDATEs that carried them, summed over the peer rows. A withdrawal that waits is not counted, and neither is the UPDATE of an announcement. `updates-sent` is absent when the commit held no withdrawal |
+| `eor-sent` | The End-of-RIB markers written, or queued behind the routes they close, summed over the peer rows |
 | `eor-requested` | The operator asked for an End-of-RIB, which is a different fact from one being sent |
-| `peers` | One row per matched peer, keyed by address, carrying `name`, `state`, that peer's four counters, and `reasons` |
+| `withdrawal-results` | One row per family of withdrawals, with `routes`, `routes-withdrawn` and, when they apply, `warnings` and `reasons` |
+| `announcements` | One row per held line, with `routes-announced` and, when a route was not accepted, `reasons` |
+| `peers` | One row per peer that a withdrawal or an End-of-RIB was for, in address order. Absent when there was neither |
 
-A `reasons` entry appears exactly when that peer took less than the commit
-offered it, and the vocabulary is closed: `not-established`, `announce-refused`,
-`routes-dropped`, `withdraw-refused`, `send-failed`, `eor-refused`. Any such peer
-makes the command answer `error`, and the error sentence names each one, because
-an error answer's payload is dropped in transit and the sentence is all a plugin
-receives. This rail drops the work for a peer with no established session rather
-than queueing it, so undelivered means dropped and `done` would be untrue.
-<!-- source: internal/component/bgp/plugins/cmd/commit/commit.go -- handleNamedCommitEnd, peerRows, shortfallSentence -->
-<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- SendRoutes, commitToPeer -->
-<!-- source: internal/component/bgp/types/types.go -- TransactionResult, PeerCommitResult -->
+A `peers` row carries `address`, `name` when the peer has one, `state` and
+`eor-sent`. When the commit held withdrawals, it also says where they are:
+
+| Key of a `peers` row | What it counts |
+|-----|----------------|
+| `routes-withdrawn`, `updates-sent` | Withdrawals written to the peer, and the UPDATEs that carried them |
+| `withdrawals-waiting` | Queued for the peer, and sent later: the session is down, in its initial sync, or behind earlier changes |
+| `withdrawals-decided-by-rib` | Handed to the RIB, which decides what the peer is sent. The command does not know what that was |
+| `withdrawals-not-owed` | Not sent, because the session has advertised no route to the peer |
+| `withdrawals-kept-by-rib` | Not sent, because the RIB's own route holds the prefix at the peer |
+| `withdrawals-lost` | Neither sent nor queued |
+
+`eor-lost` names the families whose End-of-RIB nothing will send. `reasons` says
+why the peer took less than the commit offered it:
+
+| Reason | Meaning |
+|--------|---------|
+| `not-established`, `initial-sync`, `forwards-pending` | The work waits. `not-established` is a loss when the session ended during the send, and for the End-of-RIB of a `manual-eor` peer, which its next initial sync does not send |
+| `rib-decides`, `rib-keeps-route`, `route-kept`, `nothing-to-withdraw`, `family-not-negotiated`, `routes-dropped` | Nothing is lost. `route-kept` says another announcer or the configuration still announces the route. `routes-dropped` says export policy changed what the withdrawal became |
+| `withdraw-refused`, `send-failed`, `queue-full`, `send-stopped`, `eor-refused` | The work is lost |
+
+Only a loss makes the command answer `error`. A peer whose session is down is no
+failure, because its queue holds the withdrawal. The error names each peer that
+lost work, with the reasons of the loss, because an error answer's payload is
+dropped in transit and the sentence is all a plugin receives.
+
+An announcement line that was not accepted in full also makes the command answer
+`error` naming it, and the lines after it are still sent. The commit is closed by
+then, so the error gives the `send bgp <selector> update text` command that sends
+the work again. For a lost withdrawal or End-of-RIB, the command names that peer
+alone, and the routes it lost. A withdrawal that failed part way can name a route
+that did leave: to withdraw it twice changes nothing.
+
+No command is given when a later line of the commit names one of the same
+routes, whatever its selector or path identifier, because the command could undo
+that line. The error then names the routes and gives
+`show rib bgp | advertised`, which shows what the peers were sent. The error
+holds at most 8 such entries and counts the rest. An entry names at most 64
+routes, and no line of an entry is longer than 1024 characters. Withdrawals past
+that length are split into several commands. An announcement past it is named by
+its routes, with no command.
+<!-- source: internal/component/bgp/plugins/cmd/commit/retry.go -- retryAdvice, announcementRetry, withdrawalRetries, namedAfter -->
+
+The withdrawals of one family leave in as many UPDATE messages as they need, each
+within the size the session negotiated. `withdraw-refused` says a route was too
+large for a message of its own. The routes before it in the family are sent, and
+it and the ones after it are lost.
+<!-- source: internal/component/bgp/plugins/cmd/commit/commit.go -- handleNamedCommitEnd, shortfallSentence -->
+<!-- source: internal/component/bgp/plugins/cmd/commit/peers.go -- peerRows, peerFailures, addWithdrawalRetries, addEORRetries -->
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- withdrawNLRIBatch, writeWithdrawNLRIBatch, withdrawBatchFromPeers -->
+<!-- source: internal/component/bgp/reactor/reactor_api_forward.go -- AnnounceEORReport, noteEORNotEstablished -->
+<!-- source: internal/component/bgp/types/peer_report.go -- PeerReport -->
+<!-- source: internal/component/bgp/types/reactor.go -- EORReportReactor -->
+<!-- source: internal/component/bgp/reactor/peer_queued_withdraw.go -- buildWithdrawRun -->
+<!-- source: internal/component/bgp/reactor/origin_direct.go -- the route-kept outcome -->
+<!-- source: internal/component/bgp/reactor/origin_intake.go -- the rib-decides outcome -->
+<!-- source: internal/component/bgp/types/types.go -- PeerCommitResult -->
 <!-- source: internal/component/bgp/transaction/commit_manager.go -- CommitManager -->
 
 ---
@@ -4568,7 +4671,8 @@ value "is"` against `code`. `ValidateArgs` places the leaf before the keyword
 phase (`restStart`): it starts at its own keyword (`text the code is wrong`, the
 form `command.WriteInvocation` writes for MCP and the web form), or at the
 first word typed once every mandatory leaf is filled, and the phases see only
-the tokens in front of it. `ValidatedArgs.Keyed` answers it, as it answers
+the tokens in front of it. A leaf that is `ze:keyword-only` too starts at its
+keyword alone, so `request commit show <name>` keeps its name. `ValidatedArgs.Keyed` answers it, as it answers
 every value typed after its keyword, and `ValidatedArgs.PositionalTokens`
 answers the tokens no keyword consumed and the leaf did not take, in the order
 typed, for a command whose leaves have a fixed order (`notify <code>
@@ -4607,7 +4711,8 @@ A handler whose argument parses into structured words a flat leaf list can
 state declares those leaves instead, never one rest-of-line leaf for them.
 `request subscribe` and `request unsubscribe` declare the `subscription`
 grouping ("Event Subscription Commands"), `request commit` its `action`,
-`name` and `route` leaves ("Named Commits (Batching)"), `show capture raw` its
+`name`, `route` and `peer` leaves beside the `text` leaf that holds update text
+("Named Commits (Batching)"), `show capture raw` its
 `action`, `protocol` and `format` enumerations, and `set debug module` and
 `delete debug module` their `module-name`, `level` and `flag` leaves beside
 the `scope` modifier group. Each handler reads what the model bound:

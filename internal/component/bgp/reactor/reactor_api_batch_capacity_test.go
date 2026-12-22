@@ -170,26 +170,29 @@ func TestAnnounceNLRIBatch_RejectsNLRIsTooLargeForBuildBuffer(t *testing.T) {
 	assert.ErrorIs(t, err, errAnnounceTooLarge)
 }
 
-// TestWithdrawNLRIBatch_RejectsNLRIsTooLargeForBuildBuffer is the same guard on
-// the withdraw rail, which carried an identical unbounded NLRI loop.
+// TestWithdrawNLRIBatch_RejectsNLRIsTooLargeForBuildBuffer is the refusal on the
+// withdraw rail, which splits a batch over as many messages as it needs. Only a
+// route that does not fit a message of its own has nowhere to go.
 //
 // A withdraw that cannot be encoded is not a lesser failure than an announce that
-// cannot: the peer keeps forwarding to prefixes it was never told about. Before
-// the guard this panicked in exactly the same place.
+// cannot: the peer keeps forwarding to prefixes it was never told about.
 //
-// VALIDATES: a withdraw whose NLRIs cannot fit the build buffer is rejected with
+// VALIDATES: a withdraw of one route larger than the build buffer is rejected with
 // errWithdrawTooLarge.
-// PREVENTS: the same index-out-of-range panic reached through
-// `update ... nlri del`.
+// PREVENTS: a withdrawal dropped without an error. A batch whose routes overflow
+// the buffer together, and once panicked, is
+// TestWithdrawNLRIBatchWithdrawsAFamilyInSeveralMessages.
 func TestWithdrawNLRIBatch_RejectsNLRIsTooLargeForBuildBuffer(t *testing.T) {
 	adapter := establishedIPv6Adapter(t)
 
+	tooLarge, err := nlri.NewWireNLRI(family.IPv6Unicast, make([]byte, 5000), false)
+	require.NoError(t, err)
 	batch := bgptypes.NLRIBatch{
 		Family: family.IPv6Unicast,
-		NLRIs:  manyIPv6Host(900),
+		NLRIs:  []nlri.NLRI{tooLarge},
 	}
 
-	err := adapter.WithdrawNLRIBatch(t.Context(), selector.All(), batch, plugin.OperatorSender())
+	err = adapter.WithdrawNLRIBatch(t.Context(), selector.All(), batch, plugin.OperatorSender())
 	require.Error(t, err, "a withdraw whose NLRIs cannot be encoded must not report success")
 	assert.ErrorIs(t, err, errWithdrawTooLarge)
 }

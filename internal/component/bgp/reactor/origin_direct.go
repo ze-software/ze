@@ -666,6 +666,8 @@ func (a *reactorAPIAdapter) withdrawDirectWithOwnership(ctx context.Context, pee
 				failures = append(failures, err)
 			}
 		}
+		// The peer keeps the route whether or not its re-announcement was sent.
+		batch.Report.Row(plan.peer.addrString).Skip(len(plan.survivors), bgptypes.CommitReasonRouteKept)
 		if len(plan.toWithdraw) > 0 {
 			peerBatch := *batch
 			peerBatch.NLRIs = plan.toWithdraw

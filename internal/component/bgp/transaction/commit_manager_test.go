@@ -1,22 +1,72 @@
 package transaction
 
 import (
+	"errors"
 	"net/netip"
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/bgp/rib"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
 )
 
-// testRoute creates a test route for a given prefix string.
-func testRoute(prefix string) *rib.Route {
-	p := netip.MustParsePrefix(prefix)
-	fam := family.IPv4Unicast
-	n := nlri.NewINET(fam, p, 0, false)
-	nh := netip.MustParseAddr("1.2.3.4")
-	return rib.NewRouteWithASPath(n, nh, nil, nil)
+// testRoute creates a one-route announcement to every peer.
+func testRoute(prefix string) Announcement {
+	return testPath(testNLRI(prefix), netip.MustParseAddr("1.2.3.4"))
+}
+
+// testPath creates an announcement of n to every peer.
+func testPath(n nlri.NLRI, nextHop netip.Addr) Announcement {
+	return testAnnouncement(allPeers, nextHop, n)
+}
+
+// testAnnouncement creates an announcement of routes sharing one next hop.
+func testAnnouncement(selector string, nextHop netip.Addr, routes ...nlri.NLRI) Announcement {
+	return Announcement{
+		Selector: selector,
+		Text:     "text",
+		Groups: []bgptypes.NLRIGroup{{
+			Family:   routes[0].Family(),
+			Announce: routes,
+			NextHop:  bgptypes.NewNextHopExplicit(nextHop),
+		}},
+	}
+}
+
+// mustAnnounce queues a, and fails the test when the transaction refuses it.
+func mustAnnounce(t *testing.T, tx *Transaction, a Announcement) {
+	t.Helper()
+	if err := tx.QueueAnnounce(a); err != nil {
+		t.Fatalf("QueueAnnounce: %v", err)
+	}
+}
+
+// mustWithdraw queues the withdrawal of n, and fails the test when it is refused.
+func mustWithdraw(t *testing.T, tx *Transaction, n nlri.NLRI) {
+	t.Helper()
+	if err := tx.QueueWithdraw(n); err != nil {
+		t.Fatalf("QueueWithdraw: %v", err)
+	}
+}
+
+// heldRoute is one route a transaction holds, with the next hop of its line.
+type heldRoute struct {
+	nlri    nlri.NLRI
+	nextHop netip.Addr
+}
+
+// heldRoutes flattens the held lines in send order.
+func heldRoutes(tx *Transaction) []heldRoute {
+	var routes []heldRoute
+	for _, line := range tx.Announcements() {
+		for i := range line.Groups {
+			for _, n := range line.Groups[i].Announce {
+				routes = append(routes, heldRoute{nlri: n, nextHop: line.Groups[i].NextHop.Addr})
+			}
+		}
+	}
+	return routes
 }
 
 // testNLRI creates a test NLRI for a given prefix string.
@@ -34,15 +84,15 @@ func TestTransaction_QueueAnnounce(t *testing.T) {
 	tx := NewTransaction("batch1", "*")
 
 	route := testRoute("10.0.0.0/24")
-	tx.QueueAnnounce(route)
+	mustAnnounce(t, tx, route)
 
 	if tx.Count() != 1 {
 		t.Errorf("expected 1 route, got %d", tx.Count())
 	}
 
-	routes := tx.Routes()
+	routes := heldRoutes(tx)
 	if len(routes) != 1 {
-		t.Errorf("expected 1 route from Routes(), got %d", len(routes))
+		t.Errorf("expected 1 route held, got %d", len(routes))
 	}
 }
 
@@ -54,7 +104,7 @@ func TestTransaction_QueueWithdraw(t *testing.T) {
 	tx := NewTransaction("batch1", "*")
 
 	n := testNLRI("10.0.0.0/24")
-	tx.QueueWithdraw(n)
+	mustWithdraw(t, tx, n)
 
 	if tx.WithdrawalCount() != 1 {
 		t.Errorf("expected 1 withdrawal, got %d", tx.WithdrawalCount())
@@ -69,13 +119,13 @@ func TestTransaction_AnnounceThenWithdraw(t *testing.T) {
 	tx := NewTransaction("batch1", "*")
 
 	route := testRoute("10.0.0.0/24")
-	tx.QueueAnnounce(route)
+	mustAnnounce(t, tx, route)
 	if tx.Count() != 1 {
 		t.Fatalf("expected 1 route after announce")
 	}
 
 	n := testNLRI("10.0.0.0/24")
-	tx.QueueWithdraw(n)
+	mustWithdraw(t, tx, n)
 
 	// Announce should be canceled, net result is just withdrawal
 	if tx.Count() != 0 {
@@ -96,8 +146,8 @@ func TestTransaction_ReplaceAnnounce(t *testing.T) {
 	route1 := testRoute("10.0.0.0/24")
 	route2 := testRoute("10.0.0.0/24") // Same prefix, different route object
 
-	tx.QueueAnnounce(route1)
-	tx.QueueAnnounce(route2)
+	mustAnnounce(t, tx, route1)
+	mustAnnounce(t, tx, route2)
 
 	if tx.Count() != 1 {
 		t.Errorf("expected 1 route after replacement, got %d", tx.Count())
@@ -122,25 +172,25 @@ func TestTransaction_AddPathPreservation(t *testing.T) {
 			tx := NewTransaction("paths", "*")
 			for _, pathID := range []uint32{0xffffffff, 256, 0, 7} {
 				n := nlri.NewINET(tt.family, prefix, pathID, true)
-				tx.QueueAnnounce(rib.NewRouteWithASPath(n, nextHop, nil, nil))
+				mustAnnounce(t, tx, testPath(n, nextHop))
 			}
 			replacement := nlri.NewINET(tt.family, prefix, 0, false)
-			tx.QueueAnnounce(rib.NewRouteWithASPath(replacement, replacementHop, nil, nil))
+			mustAnnounce(t, tx, testPath(replacement, replacementHop))
 
-			routes := tx.Routes()
-			wantIDs := []uint32{0, 7, 256, 0xffffffff}
+			routes := heldRoutes(tx)
+			wantIDs := []uint32{0xffffffff, 256, 7, 0}
 			if len(routes) != len(wantIDs) {
 				t.Fatalf("got %d paths, want %d", len(routes), len(wantIDs))
 			}
 			for i, route := range routes {
-				if got := route.NLRI().PathID(); got != wantIDs[i] {
+				if got := route.nlri.PathID(); got != wantIDs[i] {
 					t.Errorf("path %d: got ID %d, want %d", i, got, wantIDs[i])
 				}
 				wantHop := nextHop
 				if wantIDs[i] == 0 {
 					wantHop = replacementHop
 				}
-				if got := route.NextHop(); got != wantHop {
+				if got := route.nextHop; got != wantHop {
 					t.Errorf("path %d: got next hop %v, want %v", wantIDs[i], got, wantHop)
 				}
 			}
@@ -155,15 +205,15 @@ func TestTransaction_AddPathCancellation(t *testing.T) {
 	nextHop := netip.MustParseAddr("192.0.2.1")
 	for _, pathID := range []uint32{0, 7, 8} {
 		n := nlri.NewINET(family.IPv4Unicast, prefix, pathID, true)
-		tx.QueueAnnounce(rib.NewRouteWithASPath(n, nextHop, nil, nil))
+		mustAnnounce(t, tx, testPath(n, nextHop))
 	}
-	tx.QueueWithdraw(nlri.NewINET(family.IPv4Unicast, prefix, 7, true))
-	tx.QueueWithdraw(nlri.NewINET(family.IPv4Unicast, prefix, 9, true))
-	routes := tx.Routes()
+	mustWithdraw(t, tx, nlri.NewINET(family.IPv4Unicast, prefix, 7, true))
+	mustWithdraw(t, tx, nlri.NewINET(family.IPv4Unicast, prefix, 9, true))
+	routes := heldRoutes(tx)
 	if len(routes) != 2 {
 		t.Fatalf("got %d announcements after withdrawal, want 2", len(routes))
 	}
-	if routes[0].NLRI().PathID() != 0 || routes[1].NLRI().PathID() != 8 {
+	if routes[0].nlri.PathID() != 0 || routes[1].nlri.PathID() != 8 {
 		t.Fatal("withdrawal canceled a different path")
 	}
 	withdrawals := tx.Withdrawals()
@@ -175,14 +225,28 @@ func TestTransaction_AddPathCancellation(t *testing.T) {
 	}
 
 	reannounced := nlri.NewINET(family.IPv4Unicast, prefix, 7, true)
-	tx.QueueAnnounce(rib.NewRouteWithASPath(reannounced, nextHop, nil, nil))
-	tx.QueueWithdraw(nlri.NewINET(family.IPv4Unicast, prefix, 9, true))
-	tx.QueueWithdraw(nlri.NewINET(family.IPv4Unicast, prefix, 0, false))
-	routes = tx.Routes()
+	mustAnnounce(t, tx, testPath(reannounced, nextHop))
+	mustWithdraw(t, tx, nlri.NewINET(family.IPv4Unicast, prefix, 9, true))
+	// The commit sends its withdrawals first, and WriteNLRI writes one that
+	// carries no identifier as path zero, or as the bare prefix where the session
+	// has no ADD-PATH. Paths 8 and 7 would be announced after it either way, so it
+	// is refused and takes nothing.
+	_, _, before := tx.Held()
+	if err := tx.QueueWithdraw(nlri.NewINET(family.IPv4Unicast, prefix, 0, false)); !errors.Is(err, ErrWithdrawPath) {
+		t.Fatalf("withdrawal with no identifier beside paths 8 and 7: %v, want ErrWithdrawPath", err)
+	}
+	if _, _, after := tx.Held(); after != before {
+		t.Fatalf("the refused withdrawal changed the commit: revision %d to %d", before, after)
+	}
+	if routes = heldRoutes(tx); len(routes) != 3 {
+		t.Fatalf("the refused withdrawal left %d announcements, want 3", len(routes))
+	}
+	mustWithdraw(t, tx, nlri.NewINET(family.IPv4Unicast, prefix, 0, true))
+	routes = heldRoutes(tx)
 	if len(routes) != 2 {
 		t.Fatalf("got %d announcements after reannouncement, want 2", len(routes))
 	}
-	if routes[0].NLRI().PathID() != 7 || routes[1].NLRI().PathID() != 8 {
+	if routes[0].nlri.PathID() != 8 || routes[1].nlri.PathID() != 7 {
 		t.Fatal("reannouncement or path-zero withdrawal changed another path")
 	}
 	withdrawals = tx.Withdrawals()
@@ -192,9 +256,29 @@ func TestTransaction_AddPathCancellation(t *testing.T) {
 	if withdrawals[0].PathID() != 0 || withdrawals[1].PathID() != 9 {
 		t.Fatal("reannouncement canceled a different withdrawal")
 	}
+
+	// A withdrawal with no identifier names path zero, so it cancels an
+	// announcement that says path zero explicitly.
+	zero := NewTransaction("path-zero", "*")
+	mustAnnounce(t, zero, testPath(nlri.NewINET(family.IPv4Unicast, prefix, 0, true), nextHop))
+	mustWithdraw(t, zero, nlri.NewINET(family.IPv4Unicast, prefix, 0, false))
+	if routes = heldRoutes(zero); len(routes) != 0 {
+		t.Fatalf("got %d announcements after the plain withdrawal of path zero, want 0", len(routes))
+	}
+	withdrawals = zero.Withdrawals()
+	if len(withdrawals) != 1 {
+		t.Fatalf("got %d withdrawals of path zero, want 1", len(withdrawals))
+	}
+	if withdrawals[0].PathID() != 0 {
+		t.Fatalf("withdrawal names path %d, want 0", withdrawals[0].PathID())
+	}
 }
 
-// TestTransaction_RouteOrder makes path selection independent of map and insertion order.
+// TestTransaction_RouteOrder keeps the send order the order the lines were queued.
+//
+// VALIDATES: the held lines come back in queue order on every read.
+// PREVENTS: map iteration choosing which of two overlapping lines a peer keeps,
+// since the last one sent is the one it holds.
 func TestTransaction_RouteOrder(t *testing.T) {
 	for _, pathIDs := range [][]uint32{{2, 0, 1}, {1, 2, 0}, {0, 1, 2}} {
 		tx := NewTransaction("paths", "*")
@@ -202,15 +286,15 @@ func TestTransaction_RouteOrder(t *testing.T) {
 		nextHop := netip.MustParseAddr("192.0.2.1")
 		for _, pathID := range pathIDs {
 			n := nlri.NewINET(family.IPv4Unicast, prefix, pathID, true)
-			tx.QueueAnnounce(rib.NewRouteWithASPath(n, nextHop, nil, nil))
+			mustAnnounce(t, tx, testPath(n, nextHop))
 		}
 		for range 10 {
-			routes := tx.Routes()
+			routes := heldRoutes(tx)
 			if len(routes) != 3 {
 				t.Fatalf("got %d paths, want 3", len(routes))
 			}
 			for i, route := range routes {
-				if got := route.NLRI().PathID(); got != uint32(i) {
+				if got := route.nlri.PathID(); got != pathIDs[i] {
 					t.Fatalf("input %v: path %d has ID %d", pathIDs, i, got)
 				}
 			}
@@ -290,8 +374,8 @@ func TestCommitManager_ConcurrentCommits(t *testing.T) {
 	}
 
 	// Queue routes to each
-	tx1.QueueAnnounce(testRoute("10.0.0.0/24"))
-	tx2.QueueAnnounce(testRoute("10.1.0.0/24"))
+	mustAnnounce(t, tx1, testRoute("10.0.0.0/24"))
+	mustAnnounce(t, tx2, testRoute("10.1.0.0/24"))
 
 	// Verify routes stayed separate
 	if tx1.Count() != 1 || tx2.Count() != 1 {
@@ -301,7 +385,7 @@ func TestCommitManager_ConcurrentCommits(t *testing.T) {
 
 // TestCommitManager_End verifies commit removal.
 //
-// VALIDATES: End removes and returns commit.
+// VALIDATES: EndAt removes the commit and leaves its routes to the caller.
 // PREVENTS: Zombie commits, lost route data.
 func TestCommitManager_End(t *testing.T) {
 	cm := NewCommitManager()
@@ -316,16 +400,16 @@ func TestCommitManager_End(t *testing.T) {
 	}
 
 	// Queue a route
-	tx.QueueAnnounce(testRoute("10.0.0.0/24"))
+	mustAnnounce(t, tx, testRoute("10.0.0.0/24"))
 
-	// End should return the transaction with routes
-	endedTx, err := cm.End("batch1")
-	if err != nil {
-		t.Fatalf("End failed: %v", err)
+	// The ended transaction still answers its route
+	_, _, revision := tx.Held()
+	if err := cm.EndAt(tx, revision); err != nil {
+		t.Fatalf("EndAt failed: %v", err)
 	}
 
-	if endedTx.Count() != 1 {
-		t.Errorf("ended transaction should have 1 route, got %d", endedTx.Count())
+	if tx.Count() != 1 {
+		t.Errorf("ended transaction should have 1 route, got %d", tx.Count())
 	}
 
 	// Commit should no longer exist
@@ -346,7 +430,7 @@ func TestCommitManager_Rollback(t *testing.T) {
 	}
 
 	tx, _ := cm.Get("batch1")
-	tx.QueueAnnounce(testRoute("10.0.0.0/24"))
+	mustAnnounce(t, tx, testRoute("10.0.0.0/24"))
 
 	discarded, err := cm.Rollback("batch1")
 	if err != nil {
@@ -427,7 +511,7 @@ func TestTransaction_Families(t *testing.T) {
 	tx := NewTransaction("batch1", "*")
 
 	// Add IPv4 route
-	tx.QueueAnnounce(testRoute("10.0.0.0/24"))
+	mustAnnounce(t, tx, testRoute("10.0.0.0/24"))
 
 	families := tx.Families()
 	if len(families) != 1 {
@@ -455,8 +539,8 @@ func TestCommitManager_OpenCommits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get zeta: %v", err)
 	}
-	txZeta.QueueAnnounce(testRoute("10.0.0.0/24"))
-	txZeta.QueueWithdraw(testNLRI("10.0.1.0/24"))
+	mustAnnounce(t, txZeta, testRoute("10.0.0.0/24"))
+	mustWithdraw(t, txZeta, testNLRI("10.0.1.0/24"))
 
 	now = now.Add(90 * time.Second)
 	if err := cm.Start("alpha", "*"); err != nil {

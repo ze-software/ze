@@ -95,7 +95,15 @@ var errForwardNoSource = errors.New("forward: source peer is not an established 
 // just made, so the permission that let it announce is the permission that lets
 // it say the announce is complete.
 func (a *reactorAPIAdapter) AnnounceEOR(sel *selector.Selector, afi uint16, safi uint8, sender plugin.Sender) error {
-	return a.announceEOR(sel, family.Family{AFI: family.AFI(afi), SAFI: family.SAFI(safi)}, sender, false)
+	return a.announceEOR(sel, family.Family{AFI: family.AFI(afi), SAFI: family.SAFI(safi)}, sender, false, nil)
+}
+
+var _ bgptypes.EORReportReactor = (*reactorAPIAdapter)(nil)
+
+// AnnounceEORReport is AnnounceEOR that states in report what became of the
+// marker at each matched peer, and answers an error only when no peer was asked.
+func (a *reactorAPIAdapter) AnnounceEORReport(sel *selector.Selector, afi uint16, safi uint8, sender plugin.Sender, report *bgptypes.PeerReport) error {
+	return a.announceEOR(sel, family.Family{AFI: family.AFI(afi), SAFI: family.SAFI(safi)}, sender, false, report)
 }
 
 // AnnounceReplayEOR sends the End-of-RIB that closes a plugin's replay (the
@@ -106,14 +114,26 @@ func (a *reactorAPIAdapter) AnnounceEOR(sel *selector.Selector, afi uint16, safi
 // the session (claimInitialSyncEOR). An automatic request bound to a current
 // destination also stands down when that session did not negotiate the family.
 func (a *reactorAPIAdapter) AnnounceReplayEOR(sel *selector.Selector, afi uint16, safi uint8, sender plugin.Sender) error {
-	return a.announceEOR(sel, family.Family{AFI: family.AFI(afi), SAFI: family.SAFI(safi)}, sender, true)
+	return a.announceEOR(sel, family.Family{AFI: family.AFI(afi), SAFI: family.SAFI(safi)}, sender, true, nil)
+}
+
+// noteEORNotEstablished states in row that the session is down. The initial
+// sync of the next session sends the marker of fam, after the routes that wait
+// for it, except to a `manual-eor` peer, where nothing sends it.
+func noteEORNotEstablished(row *bgptypes.PeerCommitResult, peer *Peer, fam family.Family) {
+	if peer.settings.ManualEOR {
+		row.LoseEOR(fam, bgptypes.CommitReasonNotEstablished)
+		return
+	}
+	row.Because(bgptypes.CommitReasonNotEstablished)
 }
 
 // announceEOR is AnnounceEOR and AnnounceReplayEOR. once selects the replay
 // form, which sends the family's one automatic marker for the session or
 // nothing. Inlined peer iteration (not sendToMatchingPeers) to count, per peer,
-// a marker queued or written, or a replay's marker stood down.
-func (a *reactorAPIAdapter) announceEOR(sel *selector.Selector, fam family.Family, sender plugin.Sender, once bool) error {
+// a marker queued or written, or a replay's marker stood down. A report that is
+// not nil takes each peer's outcome in place of the error.
+func (a *reactorAPIAdapter) announceEOR(sel *selector.Selector, fam family.Family, sender plugin.Sender, once bool, report *bgptypes.PeerReport) error {
 	update := message.BuildEOR(fam)
 
 	a.r.mu.RLock()
@@ -123,18 +143,25 @@ func (a *reactorAPIAdapter) announceEOR(sel *selector.Selector, fam family.Famil
 	if err != nil {
 		return err
 	}
+	if len(peers) == 0 {
+		return eorNoPeerError(fam)
+	}
 
 	var errs []error
 	sentCount := 0
 
 	for _, peer := range peers {
-		if peer.State() != PeerStateEstablished {
+		state := peer.State()
+		row := report.Offer(peer.addrString, peer.Settings().Name, state.String(), 0)
+		if state != PeerStateEstablished {
+			noteEORNotEstablished(row, peer, fam)
 			continue
 		}
 		target := announceTarget{peer: peer, session: peer.currentSession()}
 		target.destinationOwner, target.destinationSession = sender.Destination()
 		if err := destinationCurrent(peer, target.session, sender); err != nil {
 			errs = append(errs, err)
+			row.LoseEOR(fam, bgptypes.CommitReasonEORRefused)
 			continue
 		}
 		// RFC 4760 Section 8: "A BGP speaker that uses Multiprotocol Extensions
@@ -149,6 +176,12 @@ func (a *reactorAPIAdapter) announceEOR(sel *selector.Selector, fam family.Famil
 					sentCount++
 				}
 			}
+			if nc == nil {
+				// The session ended after its state was read.
+				noteEORNotEstablished(row, peer, fam)
+				continue
+			}
+			row.Because(bgptypes.CommitReasonFamilyNotNegotiated)
 			continue
 		}
 		// The replay form stands down, answered as handled and with nothing
@@ -188,6 +221,7 @@ func (a *reactorAPIAdapter) announceEOR(sel *selector.Selector, fam family.Famil
 			}
 			if a.r.fwdPool == nil {
 				logEORSuppressed(peer, fam, once)
+				row.Because(bgptypes.CommitReasonInitialSync)
 				sentCount++
 				continue
 			}
@@ -207,6 +241,7 @@ func (a *reactorAPIAdapter) announceEOR(sel *selector.Selector, fam family.Famil
 		claimed, claimErr := target.claimEndOfRIB(fam)
 		if claimErr != nil {
 			errs = append(errs, claimErr)
+			row.LoseEOR(fam, bgptypes.CommitReasonEORRefused)
 			continue
 		}
 		if once && !claimed {
@@ -230,8 +265,10 @@ func (a *reactorAPIAdapter) announceEOR(sel *selector.Selector, fam family.Famil
 					target.releaseEndOfRIBClaim(fam)
 				}
 				errs = append(errs, errForwardPoolStopped)
+				row.LoseEOR(fam, bgptypes.CommitReasonEORRefused)
 				continue
 			}
+			row.TookEOR()
 			sentCount++
 			continue
 		}
@@ -256,13 +293,18 @@ func (a *reactorAPIAdapter) announceEOR(sel *selector.Selector, fam family.Famil
 				target.releaseEndOfRIBClaim(fam)
 			}
 			errs = append(errs, err)
+			row.LoseEOR(fam, bgptypes.CommitReasonEORRefused)
 		} else {
 			peer.noteMarkerReadiness(markerSession)
 			peer.incrEORSent()
+			row.TookEOR()
 			sentCount++
 		}
 	}
 
+	if report != nil {
+		return nil // The rows state each outcome, a failure included.
+	}
 	if sentCount == 0 && len(errs) == 0 {
 		return eorNoPeerError(fam)
 	}

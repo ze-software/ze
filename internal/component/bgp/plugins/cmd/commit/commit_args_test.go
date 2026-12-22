@@ -42,6 +42,7 @@ func TestCommitReadsTheDeclaredLeaves(t *testing.T) {
 		{"start", "shape"},
 		{"withdraw", "shape", "route", "10.0.0.0/24"},
 		{"route", "10.0.2.0/24", "withdraw", "shape"},
+		{"announce", "shape", "peer", "*", "text", "nhop", "192.0.2.1", "nlri", "add", "10.0.3.0/24"},
 		{"show", "shape"},
 		{"list"},
 		{"rollback", "shape"},
@@ -80,6 +81,8 @@ func TestCommitRefusesWordsItDoesNotDeclare(t *testing.T) {
 		{[]string{"held", "show"}, `unknown commit action "held"`, `show command help "request commit"`},
 		{[]string{"list", "held"}, `unexpected word "held" after commit list`, "request commit list"},
 		{[]string{"end", "held", "route", "10.0.0.0/24"}, `unexpected word "route" after commit end`, "request commit end <name>"},
+		{[]string{"end", "held", "peer", "192.0.2.9"}, `unexpected word "peer" after commit end`, "request commit end <name>"},
+		{[]string{"start", "other", "text", "nlri"}, `unexpected word "text" after commit start`, "request commit start <name>"},
 	} {
 		validated, err := command.ValidateModelArgs(cmdRequestCommit, tc.words, nil)
 		if err != nil {
@@ -128,6 +131,7 @@ func TestCommitRefusesAnActionWithNoName(t *testing.T) {
 		{"rollback", "request commit rollback <name>"},
 		{"show", "request commit show <name>"},
 		{"withdraw", "request commit withdraw <name> route <prefix>"},
+		{"announce", "request commit announce <name> peer <selector> text <update text>"},
 	} {
 		resp, err := handleCommit(ctx, commitArgs(t, tc.action))
 		require.Error(t, err, "%s", tc.action)

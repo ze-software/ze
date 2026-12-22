@@ -309,7 +309,7 @@ func TestCommitRefusesNameFirst(t *testing.T) {
 		refusal, isOperatorError := errors.AsType[*opererr.Error](err)
 		require.True(t, isOperatorError, "%q refused with %T: %v", words, err, err)
 		assert.Equal(t, `unknown commit action "my-commit"`, refusal.Problem())
-		assert.Equal(t, "request commit takes its action first, one of: list, start, end, eor, rollback, show, withdraw", refusal.Why())
+		assert.Equal(t, "request commit takes its action first, one of: list, start, end, eor, rollback, show, withdraw, announce", refusal.Why())
 		assert.Equal(t, `show command help "request commit"`, refusal.Fix())
 		assert.Equal(t, refusal.Error(), resp.Error, "%q", words)
 	}

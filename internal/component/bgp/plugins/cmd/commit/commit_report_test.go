@@ -1,7 +1,9 @@
 package commit
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"strings"
 	"testing"
@@ -14,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/selector"
 )
 
 // These tests cover what `request commit end` and `request commit eor` ANSWER.
@@ -22,8 +25,7 @@ import (
 // rows.
 
 // startAndWithdraw opens a named commit and queues one withdrawal, which is the
-// only way a named commit can hold work today ((*Transaction).QueueAnnounce has
-// no non-test caller). Every end test starts here.
+// work the peer rows are about. Every end test of this file starts here.
 func startAndWithdraw(t *testing.T, reactor *mockReactor, name string) *pluginserver.CommandContext {
 	t.Helper()
 	ctx := newTestContext(reactor)
@@ -80,12 +82,13 @@ func TestCommitEndAnswersErrorAndKeepsThePeerRows(t *testing.T) {
 
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok, "the payload survives on the response itself")
-	peers, ok := data[jsonKeyPeers].(map[string]any)
+	peers, ok := data[jsonKeyPeers].([]map[string]any)
 	require.True(t, ok)
 	require.Len(t, peers, 2, "every matched peer keeps its row")
 
-	down, ok := peers["10.0.0.3"].(map[string]any)
-	require.True(t, ok)
+	down := peers[1]
+	assert.Equal(t, "10.0.0.3", down[jsonKeyAddress])
+	assert.Equal(t, "down", down[jsonKeyName])
 	assert.Equal(t, 0, down[jsonKeyRoutesWdr])
 	assert.Equal(t, []string{bgptypes.CommitReasonNotEstablished}, down[jsonKeyReasons])
 }
@@ -109,14 +112,15 @@ func TestCommitEndAnswersDoneWhenEveryPeerTookEverything(t *testing.T) {
 	assert.Equal(t, 1, data[jsonKeyWithdrawalsQd])
 	assert.Equal(t, 1, data[jsonKeyRoutesWdr])
 
-	peers, ok := data[jsonKeyPeers].(map[string]any)
+	assert.Equal(t, 1, data[jsonKeyUpdatesSent])
+
+	peers, ok := data[jsonKeyPeers].([]map[string]any)
 	require.True(t, ok)
 	require.Len(t, peers, 1)
-	for address, row := range peers {
-		fields, fieldsOK := row.(map[string]any)
-		require.True(t, fieldsOK)
-		_, hasReasons := fields[jsonKeyReasons]
-		assert.False(t, hasReasons, "peer %s took everything, so it carries no reason", address)
+	assert.Equal(t, mockCommitPeerAddress, peers[0][jsonKeyAddress])
+	for _, row := range peers {
+		_, hasReasons := row[jsonKeyReasons]
+		assert.False(t, hasReasons, "peer %s took everything, so it carries no reason", row[jsonKeyAddress])
 	}
 }
 
@@ -154,13 +158,13 @@ func TestCommitEORReportsTheMarkersThatLeft(t *testing.T) {
 	assert.Equal(t, true, data[jsonKeyEORRequested], "the request is stated as a request")
 	assert.Equal(t, 1, data[jsonKeyEORSent], "one of the two markers left")
 
-	peers, ok := data[jsonKeyPeers].(map[string]any)
+	peers, ok := data[jsonKeyPeers].([]map[string]any)
 	require.True(t, ok)
-	accepted, ok := peers["10.0.0.2"].(map[string]any)
-	require.True(t, ok)
+	require.Len(t, peers, 2)
+	accepted, refused := peers[0], peers[1]
+	assert.Equal(t, "10.0.0.2", accepted[jsonKeyAddress])
 	assert.Equal(t, 1, accepted[jsonKeyEORSent])
-	refused, ok := peers["10.0.0.3"].(map[string]any)
-	require.True(t, ok)
+	assert.Equal(t, "10.0.0.3", refused[jsonKeyAddress])
 	assert.Equal(t, 0, refused[jsonKeyEORSent])
 	assert.Equal(t, []string{bgptypes.CommitReasonEORRefused}, refused[jsonKeyReasons])
 }
@@ -185,6 +189,7 @@ func TestCommitAnswerKeysAreKebabCase(t *testing.T) {
 		{"rollback", "other"},
 		{"end", "keys"},
 	}
+	rowsRead := 0
 	for _, args := range commands {
 		resp, _ := handleCommit(ctx, commitArgs(t, args...))
 		require.NotNil(t, resp, "%v", args)
@@ -194,21 +199,134 @@ func TestCommitAnswerKeysAreKebabCase(t *testing.T) {
 		}
 		for key, value := range data {
 			assert.Regexp(t, kebabKey, key, "top-level key of %v", args)
-			rows, isRows := value.(map[string]any)
+			rows, isRows := value.([]map[string]any)
 			if !isRows {
 				continue
 			}
 			for _, row := range rows {
-				fields, isFields := row.(map[string]any)
-				if !isFields {
-					continue
-				}
-				for field := range fields {
+				rowsRead++
+				for field := range row {
 					assert.Regexp(t, kebabKey, field, "row key of %v", args)
 				}
 			}
 		}
 	}
+	assert.GreaterOrEqual(t, rowsRead, 2, "the two peer rows were read")
+}
+
+// peerRowOf answers the row of the peers list that carries address.
+func peerRowOf(t *testing.T, data plugin.Map, address string) map[string]any {
+	t.Helper()
+	rows, ok := data[jsonKeyPeers].([]map[string]any)
+	require.True(t, ok, "peers is %T", data[jsonKeyPeers])
+	for _, row := range rows {
+		if row[jsonKeyAddress] == address {
+			return row
+		}
+	}
+	require.Fail(t, "no peer row", "address %s in %v", address, rows)
+	return nil
+}
+
+// outcomeReactor settles each withdrawal batch by the test's own function.
+type outcomeReactor struct {
+	*mockReactor
+	settle func(batch bgptypes.NLRIBatch) error
+}
+
+func (r *outcomeReactor) WithdrawNLRIBatch(_ context.Context, _ *selector.Selector, batch bgptypes.NLRIBatch, _ plugin.Sender) error {
+	return r.settle(batch)
+}
+
+// VALIDATES: a withdrawal lost at one peer fails the command, whose text gives
+// the command that withdraws the lost route, and only it, from that peer alone.
+// PREVENTS: a retry for every peer, or a loss that names no peer.
+func TestCommitEndOffersTheLostWithdrawalOfOnePeer(t *testing.T) {
+	ctx := newTestContext(&outcomeReactor{mockReactor: &mockReactor{}, settle: func(batch bgptypes.NLRIBatch) error {
+		// Offered out of address order: the rows are sorted as numbers.
+		failed := batch.Report.Offer("10.0.0.10", "edge10", "established", 2)
+		failed.Wrote(1, 0, 1)
+		failed.Sent(1, 1)
+		failed.LoseWithdrawals(batch.NLRIs[1:], bgptypes.CommitReasonSendFailed)
+		took := batch.Report.Offer("10.0.0.9", "edge9", "established", 2)
+		took.Wrote(1, 0, 2)
+		took.Sent(2, 2)
+		return nil
+	}})
+	commitDone(t, ctx, "start", "lost")
+	commitDone(t, ctx, "withdraw", "lost", "route", "10.1.0.0/24")
+	commitDone(t, ctx, "withdraw", "lost", "route", "10.2.0.0/24")
+
+	resp, err := handleCommit(ctx, commitArgs(t, "end", "lost"))
+	require.ErrorIs(t, err, errCommitNotCarriedInFull)
+	assert.Contains(t, err.Error(), "10.0.0.10 ("+bgptypes.CommitReasonSendFailed+")")
+	assert.NotContains(t, err.Error(), "10.0.0.9")
+
+	var fixes []string
+	for line := range strings.SplitSeq(err.Error(), "\n") {
+		if strings.HasPrefix(line, "fix: ") {
+			fixes = append(fixes, line)
+		}
+	}
+	require.Len(t, fixes, 1, err.Error())
+	assert.Contains(t, fixes[0], "send bgp 10.0.0.10 update text")
+	assert.Contains(t, fixes[0], "10.2.0.0/24")
+	assert.NotContains(t, fixes[0], "10.1.0.0/24", "the route that left is not withdrawn again")
+
+	data, ok := resp.Data.(plugin.Map)
+	require.True(t, ok)
+	assert.Equal(t, 3, data[jsonKeyRoutesWdr], "the sum of what the peers were sent")
+	assert.Equal(t, 2, data[jsonKeyUpdatesSent])
+	rows, ok := data[jsonKeyPeers].([]map[string]any)
+	require.True(t, ok)
+	require.Len(t, rows, 2)
+	assert.Equal(t, "10.0.0.9", rows[0][jsonKeyAddress], "rows are in address order")
+	assert.Equal(t, 1, rows[1][jsonKeyLost])
+}
+
+// VALIDATES: a withdrawal that waits, or that the RIB decides, is no loss: the
+// command answers done, and the row says where the withdrawal is.
+// PREVENTS: a peer whose session is down failing every commit, and a queued
+// withdrawal counted as sent.
+func TestCommitEndAnswersDoneForWorkThatWaits(t *testing.T) {
+	ctx := newTestContext(&outcomeReactor{mockReactor: &mockReactor{}, settle: func(batch bgptypes.NLRIBatch) error {
+		batch.Report.Offer("10.0.0.3", "down", "idle", 1).Wait(1, bgptypes.CommitReasonNotEstablished)
+		batch.Report.Offer("10.0.0.4", "", "established", 1).Decide(1)
+		return nil
+	}})
+	commitDone(t, ctx, "start", "waits")
+	commitDone(t, ctx, "withdraw", "waits", "route", "10.1.0.0/24")
+	data := commitDone(t, ctx, "end", "waits")
+
+	assert.Equal(t, 0, data[jsonKeyRoutesWdr], "nothing was sent yet")
+	waits := peerRowOf(t, data, "10.0.0.3")
+	assert.Equal(t, 1, waits[jsonKeyWaiting])
+	assert.Equal(t, 0, waits[jsonKeyLost])
+	assert.Equal(t, []string{bgptypes.CommitReasonNotEstablished}, waits[jsonKeyReasons])
+	decided := peerRowOf(t, data, "10.0.0.4")
+	assert.Equal(t, 1, decided[jsonKeyRIBDecides])
+	assert.NotContains(t, decided, jsonKeyName, "a peer with no configured name has no name field")
+}
+
+// VALIDATES: a send that stops with a route unsettled loses it, names the cause,
+// and offers each route of the send once.
+// PREVENTS: a stopped send answered as done.
+func TestCommitEndCountsAnUnsettledWithdrawalAsLost(t *testing.T) {
+	ctx := newTestContext(&outcomeReactor{mockReactor: &mockReactor{}, settle: func(batch bgptypes.NLRIBatch) error {
+		row := batch.Report.Offer("10.0.0.3", "", "established", 2)
+		row.LoseWithdrawals(batch.NLRIs[:1], bgptypes.CommitReasonSendFailed)
+		return errors.New("intake stopped")
+	}})
+	commitDone(t, ctx, "start", "stopped")
+	commitDone(t, ctx, "withdraw", "stopped", "route", "10.1.0.0/24")
+	commitDone(t, ctx, "withdraw", "stopped", "route", "10.2.0.0/24")
+
+	_, err := handleCommit(ctx, commitArgs(t, "end", "stopped"))
+	require.ErrorIs(t, err, errCommitNotCarriedInFull)
+	assert.Contains(t, err.Error(), bgptypes.CommitReasonSendStopped)
+	assert.Contains(t, err.Error(), "intake stopped")
+	assert.Equal(t, 1, strings.Count(err.Error(), "10.1.0.0/24"), err.Error())
+	assert.Equal(t, 1, strings.Count(err.Error(), "10.2.0.0/24"), err.Error())
 }
 
 // TestCommitEndAnswerRendersAsRows drives the answer through the renderer an

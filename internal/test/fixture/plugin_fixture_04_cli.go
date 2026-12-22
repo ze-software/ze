@@ -738,6 +738,147 @@ func commitEndPerPeerReport04(ctx context.Context, p *sdk.Plugin) error {
 	return nil
 }
 
+// commitEndPeerRows04 withdraws an announced route through a commit that matches
+// an established peer and one that never connects, and reads the row of each.
+//
+// The withdrawal toward the peer that is down waits, so the command answers
+// done. Whether the RIB or the peer's own queue takes a withdrawal depends on
+// the daemon's plugins, so each row is held to account for it once, and to lose
+// nothing. The .ci holds the withdrawal the established peer reads.
+func commitEndPeerRows04(ctx context.Context, p *sdk.Plugin) error {
+	if err := waitPeerEOR04(ctx, p); err != nil {
+		return err
+	}
+	if _, err := requireDone04(ctx, p, "send bgp "+peerAddress04+
+		" update text origin igp local-preference 100 nhop 101.1.101.1 nlri add 10.55.0.0/24"); err != nil {
+		return err
+	}
+	if err := waitPeerRoutes04(ctx, p, 1); err != nil {
+		return err
+	}
+
+	for _, line := range []string{
+		"request commit start peer-rows",
+		"request commit withdraw peer-rows route 10.55.0.0/24",
+	} {
+		if _, err := requireDone04(ctx, p, line); err != nil {
+			return err
+		}
+	}
+	ended, err := requireDone04(ctx, p, "request commit end peer-rows")
+	if err != nil {
+		return err
+	}
+
+	rows := mapSlice04(ended["peers"])
+	if len(rows) != 2 {
+		return fmt.Errorf("commit end answered %d peer rows, want 2: %v", len(rows), ended)
+	}
+	for i, want := range []struct{ address, name string }{
+		{peerAddress04, "peer1"},
+		{commitReportDownPeer04, "peer2"},
+	} {
+		row := rows[i]
+		if row["address"] != want.address {
+			return fmt.Errorf("peer row %d is for %v, want %s: %v", i, row["address"], want.address, rows)
+		}
+		if row["name"] != want.name {
+			return fmt.Errorf("the row of %s is named %v, want %s", want.address, row["name"], want.name)
+		}
+		settled := number04(row["routes-withdrawn"]) + number04(row["withdrawals-waiting"]) + number04(row["withdrawals-decided-by-rib"])
+		if settled != 1 {
+			return fmt.Errorf("the row of %s accounts for %v withdrawals, want 1: %v", want.address, settled, row)
+		}
+		if number04(row["withdrawals-lost"]) != 0 {
+			return fmt.Errorf("the row of %s lost a withdrawal: %v", want.address, row)
+		}
+	}
+	if number04(rows[1]["routes-withdrawn"]) != 0 {
+		return fmt.Errorf("a withdrawal is counted as sent to a peer that is down: %v", rows[1])
+	}
+	if err := waitPeerRoutes04(ctx, p, 2); err != nil {
+		return err
+	}
+
+	_, err = os.Stderr.WriteString("OK: commit end answered one row per peer\n")
+	return err
+}
+
+// commitAnnounceHeldUntilEnd04 holds one route in a commit it rolls back and
+// one in a commit it ends, and sends a third at once in between.
+//
+// The .ci asserts the wire: the route sent at once comes first and the ended
+// commit's route after it, so a held route that left early, or a rolled-back
+// one that left at all, breaks the sequence. This driver holds what the peer
+// cannot see: `show` names the held route, and `end` counts it as announced.
+func commitAnnounceHeldUntilEnd04(ctx context.Context, p *sdk.Plugin) error {
+	const attributes = "origin igp local-preference 100 nhop 101.1.101.1 nlri add "
+
+	if err := waitPeerEOR04(ctx, p); err != nil {
+		return err
+	}
+
+	for _, line := range []string{
+		"request commit start dropped",
+		"request commit announce dropped peer " + peerAddress04 + " text " + attributes + "10.56.0.0/24",
+		"request commit rollback dropped",
+		"request commit start released",
+		"request commit announce released peer " + peerAddress04 + " text " + attributes + "10.57.0.0/24",
+	} {
+		if _, err := requireDone04(ctx, p, line); err != nil {
+			return err
+		}
+	}
+
+	held, err := requireDone04(ctx, p, "request commit show released")
+	if err != nil {
+		return err
+	}
+	rows := mapSlice04(held["announcements"])
+	if len(rows) != 1 {
+		return fmt.Errorf("commit show lists %d announcements, want 1: %v", len(rows), held)
+	}
+	routes := stringSlice04(rows[0]["routes"])
+	if len(routes) != 1 {
+		return fmt.Errorf("commit show names %d routes, want 1: %v", len(routes), routes)
+	}
+	if !strings.Contains(routes[0], "10.57.0.0/24") {
+		return fmt.Errorf("commit show names route %s, want 10.57.0.0/24", routes[0])
+	}
+
+	if _, err := requireDone04(ctx, p, "send bgp "+peerAddress04+" update text "+attributes+"10.58.0.0/24"); err != nil {
+		return err
+	}
+	if err := waitPeerRoutes04(ctx, p, 1); err != nil {
+		return err
+	}
+
+	ended, err := requireDone04(ctx, p, "request commit end released")
+	if err != nil {
+		return err
+	}
+	if number04(ended["routes-announced"]) != 1 {
+		return fmt.Errorf("commit end announced %v routes, want 1: %v", ended["routes-announced"], ended)
+	}
+	if err := waitPeerRoutes04(ctx, p, 2); err != nil {
+		return err
+	}
+
+	_, err = os.Stderr.WriteString("OK: held announcement left only at commit end: " + routes[0] + "\n")
+	return err
+}
+
+// waitPeerRoutes04 waits until the peer was sent exactly want UPDATEs that are
+// not an End-of-RIB.
+func waitPeerRoutes04(ctx context.Context, p *sdk.Plugin, want float64) error {
+	_, _, err := pollCommand04(ctx, p, 20, "show bgp", func(status string, value any) bool {
+		data, _ := value.(map[string]any)
+		peer := findPeer04(data)
+		return status == statusDone && peer != nil && number04(peer["updates-sent"])-number04(peer["eor-sent"]) == want
+	})
+	return err
+}
+
 // commitReportDownPeer04 is the second configured peer of
 // test/plugin/commit-end-per-peer-report.ci. Nothing listens on it, so it is
 // matched by the selector and never establishes.

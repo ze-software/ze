@@ -278,6 +278,116 @@ func TestSendRoutesCountsOnlyTheWithdrawalsThatLeft(t *testing.T) {
 	assert.Equal(t, 1, result.RoutesWithdrawn, "the refused family is not delivered work")
 }
 
+// withdrawalsOnTheWire reads the UPDATE messages of written in order. It answers
+// the withdrawn prefixes of fam in the order sent, and the length of each message.
+func withdrawalsOnTheWire(t *testing.T, written []byte, fam family.Family) (prefixes []netip.Prefix, lengths []int) {
+	t.Helper()
+	for len(written) > 0 {
+		require.GreaterOrEqual(t, len(written), message.MinUpdateLen)
+		length := int(binary.BigEndian.Uint16(written[16:18]))
+		require.GreaterOrEqual(t, length, message.MinUpdateLen)
+		require.LessOrEqual(t, length, len(written))
+		require.Equal(t, byte(2), written[18], "an UPDATE")
+		lengths = append(lengths, length)
+
+		withdrawnLen := int(binary.BigEndian.Uint16(written[19:21]))
+		routes := written[21 : 21+withdrawnLen]
+		attrs := written[23+withdrawnLen : length]
+		if fam != family.IPv4Unicast {
+			require.Empty(t, routes, "only IPv4 unicast uses the Withdrawn Routes field")
+			require.Greater(t, len(attrs), 4)
+			require.Equal(t, byte(15), attrs[1], "MP_UNREACH_NLRI")
+			value := attrs[3:]
+			if attrs[0]&0x10 != 0 { // Extended length: two octets.
+				value = attrs[4:]
+			}
+			require.Equal(t, uint16(fam.AFI), binary.BigEndian.Uint16(value[:2]))
+			require.Equal(t, byte(fam.SAFI), value[2])
+			routes = value[3:]
+		}
+		for len(routes) > 0 {
+			var addr [16]byte
+			octets := (int(routes[0]) + 7) / 8
+			copy(addr[:], routes[1:1+octets])
+			ip := netip.AddrFrom16(addr)
+			if fam.AFI == family.IPv4Unicast.AFI {
+				ip = netip.AddrFrom4([4]byte(addr[:4]))
+			}
+			prefixes = append(prefixes, netip.PrefixFrom(ip, int(routes[0])))
+			routes = routes[1+octets:]
+		}
+		written = written[length:]
+	}
+	return prefixes, lengths
+}
+
+// TestWithdrawNLRIBatchWithdrawsAFamilyInSeveralMessages withdraws more routes
+// of one family than one build buffer holds, on the path `send bgp ... del` and
+// a named commit share.
+//
+// VALIDATES: 1,100 IPv4 /24 and 1,100 IPv6 /48 withdrawals to one peer that
+// packs its updates all leave, once each and in order, in two messages no
+// longer than 4096 octets. 900 IPv6 /128 withdrawals, which one halving does not
+// make fit, all leave the same way in five.
+// PREVENTS: a whole batch refused because it does not fit one build buffer, and
+// a batch refused because half of it does not fit either.
+func TestWithdrawNLRIBatchWithdrawsAFamilyInSeveralMessages(t *testing.T) {
+	const count = 1100
+	var ipv4, ipv6 []netip.Prefix
+	for i := range count {
+		high, low := byte(i>>8), byte(i)
+		ipv4 = append(ipv4, netip.PrefixFrom(netip.AddrFrom4([4]byte{10, high, low, 0}), 24))
+		ipv6 = append(ipv6, netip.PrefixFrom(netip.AddrFrom16([16]byte{0x20, 0x01, 0x0d, 0xb8, high, low}), 48))
+	}
+	hosts := make([]netip.Prefix, 0, 900)
+	for i := range 900 {
+		hosts = append(hosts, netip.PrefixFrom(netip.AddrFrom16([16]byte{0x20, 0x01, 0x0d, 0xb8, 14: byte(i >> 8), 15: byte(i)}), 128))
+	}
+	for _, tc := range []struct {
+		name     string
+		family   family.Family
+		prefixes []netip.Prefix
+		lengths  []int
+	}{
+		// 4 octets a route is 4400 octets, so the build halves the batch.
+		{"ipv4 /24", family.IPv4Unicast, ipv4, []int{23 + 550*4, 23 + 550*4}},
+		// 7 octets a route after 7 octets of attribute.
+		{"ipv6 /48", family.IPv6Unicast, ipv6, []int{30 + 550*7, 30 + 550*7}},
+		// 17 octets a route: each run halves what is left until it fits, so 900
+		// becomes 225, then 675 becomes 168, 507 becomes 126, 381 becomes 190,
+		// and the last 191 fit as they are.
+		{"ipv6 /128", family.IPv6Unicast, hosts, []int{30 + 225*17, 30 + 168*17, 30 + 126*17, 30 + 190*17, 30 + 191*17}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			adapter, conns := newCommitFixture(t,
+				commitPeerOption{address: "10.0.0.2", established: true, writesLeft: 8},
+			)
+			for _, peer := range adapter.r.peers {
+				// The YANG default, which packs a batch into one build.
+				peer.settings.GroupUpdates = true
+				// RFC 4271 Section 4.3: a connection that advertised nothing has
+				// no route to withdraw, and is written nothing.
+				peer.session.advertised.Store(true)
+			}
+			withdrawals := make([]nlri.NLRI, 0, len(tc.prefixes))
+			for _, prefix := range tc.prefixes {
+				withdrawals = append(withdrawals, nlri.NewINET(tc.family, prefix, 0, false))
+			}
+
+			err := adapter.WithdrawNLRIBatch(t.Context(), selector.All(),
+				bgptypes.NLRIBatch{Family: tc.family, NLRIs: withdrawals}, plugin.OperatorSender())
+			require.NoError(t, err)
+
+			prefixes, lengths := withdrawalsOnTheWire(t, conns[0].written(), tc.family)
+			assert.Equal(t, tc.prefixes, prefixes)
+			assert.Equal(t, tc.lengths, lengths)
+			for _, length := range lengths {
+				assert.LessOrEqual(t, length, 4096)
+			}
+		})
+	}
+}
+
 // TestSendRoutesReportsTheEORThatLeft covers the End-of-RIB half, which used to
 // be echoed from the operator's request rather than observed.
 //

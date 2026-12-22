@@ -1180,7 +1180,6 @@ Reactor.AnnounceRoute(peerSelector, RouteSpec)
     │ getMatchingPeers(), build NLRI
     ▼
 Per Peer:
-    ├─ Named commit?  → Transaction.QueueAnnounce()
     ├─ Established?   → SendUpdate()
     └─ Down?          → opQueue (send when up)
 ```
@@ -1203,9 +1202,6 @@ Reactor.AnnounceLabeledUnicast(peerSelector, LabeledUnicastRoute)
     │      - AS_PATH (empty for iBGP, LocalAS prepend for eBGP)
     ▼
 Per Peer:
-    ├─ Named commit?  → Transaction.QueueAnnounce(ribRoute)
-    │                   Queued for commit
-    │
     ├─ Established?   → buildLabeledUnicastParams() → BuildLabeledUnicast()
     │                   SendUpdate()
     │                   The bgp-rib plugin records the sent route and
@@ -1362,10 +1358,21 @@ Named-commit announcement and withdrawal results count the final writer's accept
 UPDATEs and route directions, not the offered input families. Export policy can
 replace a withdrawal with announcements or grow one input into several messages.
 If a later split section is refused, earlier accepted messages remain in both
-the peer row and aggregate totals. Withdrawal build refusals retain
-`withdraw-refused`; errors sending a built withdrawal retain `send-failed`.
+the peer row and aggregate totals. The withdrawals of a family that do not fit one
+build buffer together are refused whole with `withdraw-refused`; errors sending a
+built withdrawal retain `send-failed`.
 Announcement shortfall is judged against its own send results, not announcements
 produced by the withdrawal half.
+
+That paragraph is about `SendRoutes`. `request commit end` and `eor` send through
+`DispatchNLRIGroups` and `AnnounceEORReport`, and hand both one `PeerReport`. The
+reactor opens a row for each matched peer, and settles each withdrawal in it as
+sent, waiting, decided by the RIB, not owed, or lost. When a send fails, the row
+counts none of that message as sent and lists its routes as lost, because the
+flush can fail after the writer accepted the message. A send nobody asks about
+passes no report, and pays one nil test.
+<!-- source: internal/component/bgp/types/peer_report.go -- PeerReport, Offer, Close, Unwrite -->
+<!-- source: internal/component/bgp/types/reactor.go -- EORReportReactor -->
 
 The batch API retains final splitter encoding refusals (NLRI, attributes or MP
 overhead too large). They are not the soft warning that no peer negotiated the
@@ -1585,17 +1592,19 @@ mp ipv4/flowspec add destination-ipv4 10.0.0.0/24 protocol tcp destination-port 
 
 ## Transaction Support
 
-```go
-// Per-peer transactions via CommitManager
-BeginTransaction(peerSelector, label)  // Start batch
-CommitTransaction(peerSelector)        // Flush + EOR
-RollbackTransaction(peerSelector)      // Discard pending
+```
+request commit start <name>
+request commit announce <name> peer <selector> text <update text>
+request commit withdraw <name> route <prefix>
+request commit eor <name>              # or end, which sends no End-of-RIB
+request commit rollback <name>         # discards what the commit holds
 ```
 
 Transaction flow:
-1. `begin transaction batch1` - Mark peers in transaction mode
-2. Routes → `Transaction.QueueAnnounce()` (queued, not sent)
-3. `commit transaction` - Flush all queued, send EOR
+1. `start` opens a named transaction in `CommitManager`
+2. `announce` and `withdraw` hold routes in it (nothing is sent)
+3. `end` or `eor` sends the withdrawals, then the announcements in the order typed;
+   `eor` then sends one End-of-RIB for each family and selector
 <!-- source: internal/component/bgp/transaction/commit_manager.go -- CommitManager, Transaction -->
 
 ## The Reactor Interface
@@ -1851,12 +1860,12 @@ events the plugin publishes.
 
 `internal/component/bgp/rib/` is not that store and is not a reference
 implementation of one. It carries `rib.Route`, a 96-byte transient value the
-named-commit path hands to `CommitService`, and nothing retains it. Its
+reactor's `SendRoutes` hands to `CommitService`, and nothing retains it. Its
 Adj-RIB-In and Adj-RIB-Out types were deleted once every symbol they declared
 was shown to have no non-test caller.
 
 <!-- source: internal/component/bgp/plugins/rib/ribout_entry.go -- ribOutEntry, the per-peer sent-route record -->
-<!-- source: internal/component/bgp/rib/route.go -- Route, the transient the commit path builds -->
+<!-- source: internal/component/bgp/rib/route.go -- Route, the transient `SendRoutes` takes -->
 <!-- source: internal/component/bgp/transaction/commit_manager.go -- Transaction, QueueAnnounce -->
 
 See `docs/architecture/pool-architecture.md` for the per-route byte model and

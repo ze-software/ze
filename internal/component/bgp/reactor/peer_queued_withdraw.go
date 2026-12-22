@@ -174,38 +174,40 @@ func (p *Peer) sendQueuedWithdrawalRun(session *Session, op *peerOp, runLen int,
 }
 
 // buildRun builds the UPDATE withdrawing unit, a run of this command's queued
-// withdrawals, into attrBuf and nlriBuf, and narrows unit.NLRIs to the
-// withdrawals that UPDATE answers for. A nil answer is a build the buffers
-// refused, logged once (logWithdrawRefusal).
-//
-// A run whose attributes do not fit attrBuf, which an MP_UNREACH_NLRI carrying
-// its NLRIs can cause, is built again with its first withdrawal alone. When
-// that fails too, the attributes alone overflow, and every withdrawal of the
-// run carries them: the whole run is refused once, as the direct write refuses
-// a whole command. Otherwise the run is halved until it fits, and the
-// withdrawals left out stay queued for the drain to reach next, as a run of
-// their own.
+// withdrawals. The withdrawals it leaves out stay queued for the drain to reach
+// next, as a run of their own (buildWithdrawRun).
 func (w *queuedWithdrawal) buildRun(attrBuf, nlriBuf []byte, unit *bgptypes.NLRIBatch, facts announceFacts) *message.Update {
-	update, stage := w.adapter.writeBatchWithdrawUpdate(attrBuf, nlriBuf, unit, facts)
+	return w.adapter.buildWithdrawRun(attrBuf, nlriBuf, unit, facts)
+}
+
+// buildWithdrawRun builds the UPDATE withdrawing unit into attrBuf and nlriBuf,
+// and narrows unit.NLRIs to the withdrawals that UPDATE answers for, always at
+// least one. The caller MUST build the ones left out in a run of their own. A
+// nil answer is a build the buffers refused, logged once (logWithdrawRefusal).
+//
+// A run whose NLRIs do not fit nlriBuf, or whose attributes do not fit attrBuf,
+// is built again with its first withdrawal alone. When that fails too, no
+// UPDATE can carry that withdrawal, and the whole run is refused once.
+// Otherwise the run is halved until it fits.
+func (a *reactorAPIAdapter) buildWithdrawRun(attrBuf, nlriBuf []byte, unit *bgptypes.NLRIBatch, facts announceFacts) *message.Update {
+	update, stage := a.writeBatchWithdrawUpdate(attrBuf, nlriBuf, unit, facts)
 	if update != nil {
 		return update
 	}
 	run := unit.NLRIs
-	if stage != withdrawStageNLRI {
-		if len(run) > 1 {
-			unit.NLRIs = run[:1]
-			alone, _ := w.adapter.writeBatchWithdrawUpdate(attrBuf, nlriBuf, unit, facts)
-			unit.NLRIs = run
-			if alone != nil {
-				// Bounded by log2 of the run's length: each pass halves it, and
-				// the first withdrawal alone fits.
-				for update == nil && len(unit.NLRIs) > 1 {
-					unit.NLRIs = unit.NLRIs[:len(unit.NLRIs)/2]
-					update, stage = w.adapter.writeBatchWithdrawUpdate(attrBuf, nlriBuf, unit, facts)
-				}
-				if update != nil {
-					return update
-				}
+	if len(run) > 1 {
+		unit.NLRIs = run[:1]
+		alone, _ := a.writeBatchWithdrawUpdate(attrBuf, nlriBuf, unit, facts)
+		unit.NLRIs = run
+		if alone != nil {
+			// Bounded by log2 of the run's length: each pass halves it, and
+			// the first withdrawal alone fits.
+			for update == nil && len(unit.NLRIs) > 1 {
+				unit.NLRIs = unit.NLRIs[:len(unit.NLRIs)/2]
+				update, stage = a.writeBatchWithdrawUpdate(attrBuf, nlriBuf, unit, facts)
+			}
+			if update != nil {
+				return update
 			}
 		}
 	}

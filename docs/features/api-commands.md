@@ -79,16 +79,17 @@ Inject attributes: `origin <igp|egp|incomplete>`, `nhop|nexthop <ip>`, `aspath <
 
 ### Commit Workflow
 
-Named update windows for atomic route changes:
+Named update windows that hold route changes until you end them:
 
 | Command | Description |
 |---------|-------------|
 | `request commit start <name>` | Begin named update window |
-| `request commit end <name>` | End window and send updates |
+| `request commit end <name>` | End window, send updates and answer what each peer took of the withdrawals |
 | `request commit eor <name>` | End window, send updates, then End-of-RIB |
 | `request commit rollback <name>` | Discard changes |
 | `request commit show <name>` | Show commit status |
 | `request commit withdraw <name> route <prefix>` | Queue one prefix withdrawal in window |
+| `request commit announce <name> peer <selector> text <update text>` | Hold announcements in window until it ends |
 | `request commit list` | List named commits |
 
 <!-- source: internal/component/bgp/plugins/cmd/commit/commit.go -- commit workflow handlers -->

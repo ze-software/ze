@@ -1018,6 +1018,15 @@ func parseUpdateText(args []string, allowASSet bool) (*bgptypes.UpdateTextResult
 			if len(result.Announce) == 0 && len(result.Withdraw) == 0 && result.Family.AFI != 0 {
 				eorFamilies = append(eorFamilies, result.Family)
 			} else {
+				// Attributes precede every section, so the sections of one line
+				// usually carry the same block. An AttributesWire is immutable and
+				// a named commit keeps the groups, so equal blocks are kept once.
+				if len(groups) > 0 && wire != nil {
+					previous := groups[len(groups)-1].Wire
+					if previous != nil && string(previous.Packed()) == string(wire.Packed()) {
+						wire = previous
+					}
+				}
 				groups = append(groups, bgptypes.NLRIGroup{
 					Family:       result.Family,
 					Announce:     result.Announce,
@@ -1669,6 +1678,7 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 				DestinationOwner:    destinationOwner,
 
 				RestoreConfigured: group.RestoreConfigured,
+				Report:            group.Report,
 			}
 			output, withdrawErr := withdrawBatchResult(originCtx, bgpReactor, sel, &batch, ctx.Sender)
 			if output != nil {

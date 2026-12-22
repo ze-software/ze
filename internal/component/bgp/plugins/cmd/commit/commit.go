@@ -1,4 +1,8 @@
 // Design: docs/architecture/api/commands.md — BGP commit workflow handlers
+// Detail: announce.go — the announcements a commit holds and releases
+// Detail: send.go — the send bgp commands a commit stands for, and their judgment
+// Detail: retry.go — the commands offered for what a commit did not carry
+// Detail: peers.go — the rows that state what each peer took
 
 package commit
 
@@ -10,29 +14,20 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/transaction"
-	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // Keys of the response payload every commit handler returns.
-//
-// The peer identity and counter spellings are the ones every other multi-peer
-// answer publishes (internal/component/bgp/plugins/cmd/peer/fields.go), so an
-// operator who learned them at `show bgp` reads this answer already.
 const (
 	jsonKeyCommit  = "commit"
 	jsonKeyMessage = "message"
 	jsonKeyPeer    = "peer"
-	jsonKeyPeers   = "peers"
-	jsonKeyName    = "name"
-	jsonKeyState   = "state"
 	jsonKeyAction  = "action"
 
 	// What the commit HELD. Named apart from the delivered counts because a
@@ -41,11 +36,14 @@ const (
 	jsonKeyRoutesQueued  = "routes-queued"
 	jsonKeyWithdrawalsQd = "withdrawals-queued"
 
-	// What LEFT, per peer and summed over the peers.
-	jsonKeyRoutesAnn   = "routes-announced"
-	jsonKeyRoutesWdr   = "routes-withdrawn"
-	jsonKeyUpdatesSent = "updates-sent"
-	jsonKeyEORSent     = "eor-sent"
+	// What was HANDED OVER, as `send bgp` counts it: a route a peer's queue took
+	// for the establishment of its session is counted.
+	jsonKeyRoutesAnn = "routes-announced"
+
+	// What was SENT, summed over the peers: a withdrawal that waits in a queue is
+	// not counted. An End-of-RIB is, once it is queued behind the routes it closes.
+	jsonKeyRoutesWdr = "routes-withdrawn"
+	jsonKeyEORSent   = "eor-sent"
 
 	// What the operator ASKED for, which is a different fact from what left.
 	jsonKeyEORRequested = "eor-requested"
@@ -61,14 +59,14 @@ var (
 	// errCommitNotCarriedInFull is what a shortfall error unwraps to, so a Go
 	// caller can tell a shortfall from a command that could not run at all. It
 	// is never returned on its own: the text an operator reads is the sentence
-	// naming each peer, and shortfallError below says why that sentence has to
+	// naming each part, and shortfallError below says why that sentence has to
 	// be the error's own text rather than the response's.
 	errCommitNotCarriedInFull = errors.New("commit not carried in full by every matched peer")
 )
 
 // shortfallError is the error a shortfall answers with, and its text IS the
-// operator-facing sentence naming each peer that took less than the commit
-// queued.
+// operator-facing sentence naming each part of the commit that was not carried
+// in full, with its peers.
 //
 // The sentence cannot live in the response alone. Every layer above the handler
 // drops the response when the handler returns an error beside it:
@@ -81,7 +79,7 @@ type shortfallError struct {
 	sentence string
 }
 
-// Error answers the sentence naming each peer and its reason.
+// Error answers the sentence naming each part and its reason.
 func (e shortfallError) Error() string { return e.sentence }
 
 // Unwrap answers the sentinel, so errors.Is keeps telling a shortfall from a
@@ -135,12 +133,13 @@ const (
 	actionShow     = "show"
 	actionWithdraw = "withdraw"
 	actionList     = "list"
+	actionAnnounce = "announce"
 )
 
 // commitActions are the commit action keywords, in the order the YANG
 // enumeration of the action leaf declares them (ze-cli-commit-cmd).
 var commitActions = []string{
-	actionList, actionStart, actionEnd, actionEOR, actionRollback, actionShow, actionWithdraw,
+	actionList, actionStart, actionEnd, actionEOR, actionRollback, actionShow, actionWithdraw, actionAnnounce,
 }
 
 // commitActionFix is the fix of a first word that is no commit action: the
@@ -150,6 +149,13 @@ const commitActionFix = `show command help "request commit"`
 // leafRoute is the keyword-only leaf of request commit that carries the prefix
 // withdraw queues (ze-cli-commit-cmd).
 const leafRoute = "route"
+
+// leafPeer and leafText are the keyword-only leaves announce takes: the peers
+// the routes are for, and the update text, which takes the rest of the line.
+const (
+	leafPeer = "peer"
+	leafText = "text"
+)
 
 // handleCommit dispatches commit subcommands from the leaves the command model
 // bound (ze-cli-commit-cmd): the action and name leaves, which take the words
@@ -164,13 +170,12 @@ const leafRoute = "route"
 //	commit rollback <name>               - discard queued routes
 //	commit show <name>                   - show queued count
 //	commit withdraw <name> route <pfx>   - withdraw a route
+//	commit announce <name> peer <selector> text <update text>
+//	                                     - hold an announcement
 func handleCommit(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	words := validated.PositionalTokens()
 	if len(words) == 0 {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "usage: commit start|end|eor|rollback|show|withdraw <name> or commit list",
-		}, errMissingCommitArguments
+		return commitActionMissing()
 	}
 
 	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPConsequence)
@@ -186,6 +191,14 @@ func handleCommit(ctx *pluginserver.CommandContext, validated command.ValidatedA
 	if routeTyped && call.action != actionWithdraw {
 		return commitWordRefusal(leafRoute, call.action)
 	}
+	peer, peerTyped := validated.Keyed(leafPeer)
+	if peerTyped && call.action != actionAnnounce {
+		return commitWordRefusal(leafPeer, call.action)
+	}
+	text, textTyped := validated.Keyed(leafText)
+	if textTyped && call.action != actionAnnounce {
+		return commitWordRefusal(leafText, call.action)
+	}
 	if call.action == actionList {
 		if call.name != "" {
 			return commitWordRefusal(call.name, actionList)
@@ -197,6 +210,15 @@ func handleCommit(ctx *pluginserver.CommandContext, validated command.ValidatedA
 	}
 	if call.action == actionWithdraw && !routeTyped {
 		return commitRouteRefusal(call.name)
+	}
+	if call.action == actionAnnounce {
+		if !peerTyped {
+			return commitAnnounceRefusal(call.name, leafPeer)
+		}
+		if !textTyped {
+			return commitAnnounceRefusal(call.name, leafText)
+		}
+		return handleNamedCommitAnnounce(ctx, call.name, peer, text)
 	}
 	return dispatchCommitAction(ctx, call.action, call.name, route)
 }
@@ -228,6 +250,14 @@ func commitCallOf(words []string) (commitCall, *plugin.Response, error) {
 	return call, nil, nil
 }
 
+// commitActionMissing refuses request commit typed with no action.
+func commitActionMissing() (*plugin.Response, error) {
+	var why textbuf.Buffer
+	why.Str("request commit takes its action first, one of: ").Str(strings.Join(commitActions, ", "))
+	refusal := opererr.Wrap(errMissingCommitArguments, "missing action after commit", why.String(), commitActionFix)
+	return plugin.OperatorErrorResponse(refusal), refusal
+}
+
 // commitActionRefusal refuses a first word that is none of the commit
 // actions, naming the actions the grammar takes there. Its fix is the
 // command's help, a line the operator can run as written, and is built from
@@ -246,7 +276,7 @@ func commitWordRefusal(word, action string) (*plugin.Response, error) {
 	var problem textbuf.Buffer
 	problem.Str("unexpected word ").Quoted(word).Str(" after commit ").Str(action)
 	refusal := opererr.New(problem.String(),
-		"commit list takes no name, withdraw takes a name and route <prefix>, and every other action takes a name alone",
+		"commit list takes no name, withdraw takes a name and route <prefix>, announce takes a name, peer <selector> and text <update text>, and every other action takes a name alone",
 		commitGrammarOf(action))
 	return plugin.OperatorErrorResponse(refusal), refusal
 }
@@ -266,9 +296,25 @@ func commitNameRefusal(action string) (*plugin.Response, error) {
 func commitRouteRefusal(name string) (*plugin.Response, error) {
 	var problem, fix textbuf.Buffer
 	problem.Str("missing route after commit withdraw ").Str(name)
-	fix.Str("request commit withdraw ").Str(name).Str(" route <prefix>")
+	fix.Str("request commit withdraw ")
+	command.WriteInvocationValue(&fix, name)
+	fix.Str(" route <prefix>")
 	refusal := opererr.New(problem.String(),
 		"withdraw queues the withdrawal of one prefix, given after the route keyword",
+		fix.String())
+	return plugin.OperatorErrorResponse(refusal), refusal
+}
+
+// commitAnnounceRefusal refuses an announce typed without the peer or the text
+// leaf. An absent peer is never read as every peer.
+func commitAnnounceRefusal(name, leaf string) (*plugin.Response, error) {
+	var problem, fix textbuf.Buffer
+	problem.Str("missing ").Str(leaf).Str(" after commit announce ").Str(name)
+	fix.Str("request commit announce ")
+	command.WriteInvocationValue(&fix, name)
+	fix.Str(" peer <selector> text <update text>")
+	refusal := opererr.New(problem.String(),
+		"announce holds the routes of one update text for the peers named after the peer keyword, * for every peer",
 		fix.String())
 	return plugin.OperatorErrorResponse(refusal), refusal
 }
@@ -278,9 +324,13 @@ func commitRouteRefusal(name string) (*plugin.Response, error) {
 func commitGrammarOf(action string) string {
 	var grammar textbuf.Buffer
 	grammar.Str("request commit ").Str(action)
-	if action == actionWithdraw {
+	switch action {
+	case actionList:
+	case actionWithdraw:
 		grammar.Str(" <name> route <prefix>")
-	} else if action != actionList {
+	case actionAnnounce:
+		grammar.Str(" <name> peer <selector> text <update text>")
+	default:
 		grammar.Str(" <name>")
 	}
 	return grammar.String()
@@ -336,6 +386,9 @@ func handleNamedCommitStart(ctx *pluginserver.CommandContext, name string) (*plu
 	peerSelector := ctx.PeerSelector()
 
 	if err := cm.Start(name, peerSelector); err != nil {
+		if errors.Is(err, transaction.ErrTooManyCommits) {
+			return announceRefusal(startRefusal(name, err))
+		}
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  fmt.Sprintf("failed to start commit: %v", err),
@@ -352,31 +405,44 @@ func handleNamedCommitStart(ctx *pluginserver.CommandContext, name string) (*plu
 	}, nil
 }
 
-// handleNamedCommitEnd flushes the named commit.
-// If sendEOR is true, sends EOR for affected families after routes.
+// handleNamedCommitEnd sends what the named commit holds: the withdrawals first,
+// then the announcements in the order they were queued, then, if sendEOR is
+// true, an End-of-RIB for each affected family.
+//
+// Every held route, withdrawn or announced, is judged before anything is sent,
+// for the caller that ends the commit. A refusal leaves the commit open and
+// unsent.
 func handleNamedCommitEnd(ctx *pluginserver.CommandContext, name string, sendEOR bool) (*plugin.Response, error) {
 	cm, errResp, cmErr := requireCommitManager(ctx)
 	if cmErr != nil {
 		return errResp, cmErr
 	}
-	tx, err := cm.End(name)
+	tx, err := cm.Get(name)
 	if err != nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  fmt.Sprintf("commit failed: %v", err),
 		}, err
 	}
+	bgpReactor, errResp, bgpErr := requireBGPReactor(ctx)
+	if bgpErr != nil {
+		return errResp, bgpErr
+	}
 
-	// Get routes and withdrawals from transaction
-	routes := tx.Routes()
-	withdrawals := tx.Withdrawals()
+	announcements, withdrawals, revision := tx.Held()
+	if refusal := judgeHeld(ctx, bgpReactor, tx, announcements, withdrawals); refusal != nil {
+		return announceRefusal(refusal)
+	}
+	held := tx.Count()
+	if err := cm.EndAt(tx, revision); err != nil {
+		return announceRefusal(endRefusal(name, err))
+	}
 
-	if len(routes) == 0 && len(withdrawals) == 0 {
-		// No routes to send
-		action := actionEnd
-		if sendEOR {
-			action = actionEOR
-		}
+	action := actionEnd
+	if sendEOR {
+		action = actionEOR
+	}
+	if len(announcements) == 0 && len(withdrawals) == 0 {
 		return &plugin.Response{
 			Status: plugin.StatusDone,
 			Data: plugin.Map{
@@ -388,47 +454,47 @@ func handleNamedCommitEnd(ctx *pluginserver.CommandContext, name string, sendEOR
 		}, nil
 	}
 
-	// Send routes to matching peers via BGP Reactor
-	bgpReactor, errResp, bgpErr := requireBGPReactor(ctx)
-	if bgpErr != nil {
-		return errResp, bgpErr
-	}
-	result, err := bgpReactor.SendRoutes(selector.ParseDefault(tx.PeerSelector()), routes, withdrawals, sendEOR, ctx.Sender)
-	if err != nil {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  fmt.Sprintf("failed to send routes: %v", err),
-		}, err
-	}
-
-	action := actionEnd
+	sent := sentLines{lines: announcements}
+	var released releasedRoutes
+	releaseWithdrawals(ctx, tx.PeerSelector(), withdrawals, &sent, &released)
+	releaseAnnouncements(ctx, &sent, &released)
 	if sendEOR {
-		action = actionEOR
+		releaseEOR(ctx, bgpReactor, announcements, tx.PeerSelector(), withdrawals, &released)
 	}
 
 	data := plugin.Map{
-		jsonKeyCommit:        name,
-		jsonKeyAction:        action,
-		jsonKeyPeer:          tx.PeerSelector(),
-		jsonKeyRoutesQueued:  result.RoutesQueued,
-		jsonKeyWithdrawalsQd: result.WithdrawalsQueued,
-		jsonKeyRoutesAnn:     result.RoutesAnnounced,
-		jsonKeyRoutesWdr:     result.RoutesWithdrawn,
-		jsonKeyUpdatesSent:   result.UpdatesSent,
-		jsonKeyEORSent:       result.EORSent,
-		jsonKeyEORRequested:  result.EORRequested,
-		jsonKeyFamilies:      result.Families,
-		jsonKeyPeers:         peerRows(result.Peers),
+		jsonKeyCommit:            name,
+		jsonKeyAction:            action,
+		jsonKeyPeer:              tx.PeerSelector(),
+		jsonKeyRoutesQueued:      held,
+		jsonKeyWithdrawalsQd:     len(withdrawals),
+		jsonKeyRoutesAnn:         released.announced,
+		jsonKeyRoutesWdr:         released.withdrawn,
+		jsonKeyEORSent:           released.eorSent,
+		jsonKeyEORRequested:      sendEOR,
+		jsonKeyFamilies:          heldFamilies(announcements, withdrawals),
+		jsonKeyWithdrawalResults: released.withdrawalRows,
+		jsonKeyAnnouncements:     released.announcementRows,
 	}
 
-	// A peer that took less than the commit queued makes this an error, because
-	// this rail drops the work rather than queueing it for establishment
-	// (SendRoutes, reactor_api_batch.go). A `done` envelope over dropped work
-	// tells a script nothing, which is the defect this answer exists to remove.
-	short := shortfallSentence(name, action, result.Peers)
-	if short == "" {
+	// A commit that only announced asked the reactor about no peer, so it has no
+	// row: the rows of jsonKeyAnnouncements are its outcome.
+	peers := released.report.Peers
+	if len(peers) > 0 {
+		withdrew := len(withdrawals) > 0
+		data[jsonKeyPeers] = peerRows(peers, withdrew)
+		if withdrew {
+			data[jsonKeyUpdatesSent] = released.report.Totals().UpdatesSent
+		}
+	}
+
+	// Work the commit held and lost makes this an error. A `done` envelope over
+	// dropped work tells a script nothing. Work a peer's queue holds is not lost.
+	failures := append(peerFailures(peers), released.failures...)
+	if len(failures) == 0 {
 		return &plugin.Response{Status: plugin.StatusDone, Data: data}, nil
 	}
+	short := shortfallSentence(name, action, failures) + retryAdvice(released.retries)
 
 	// The sentence repeats what the rows already say, on purpose: every
 	// transport that carries an error answer drops Data with it
@@ -444,79 +510,59 @@ func handleNamedCommitEnd(ctx *pluginserver.CommandContext, name string, sendEOR
 	}, shortfallError{sentence: short}
 }
 
-// peerRows renders the reactor's per-peer rows as the answer's `peers` payload:
-// a map keyed by peer address, which is the shape every multi-peer answer here
-// already uses (handleBgpPeerList, internal/component/bgp/plugins/cmd/peer).
-// `| table` renders it as one row per peer with no other support needed.
-func peerRows(peers []bgptypes.PeerCommitResult) map[string]any {
-	rows := make(map[string]any, len(peers))
-	for i := range peers {
-		p := &peers[i]
-		row := map[string]any{
-			jsonKeyState:       p.State,
-			jsonKeyRoutesAnn:   p.RoutesAnnounced,
-			jsonKeyRoutesWdr:   p.RoutesWithdrawn,
-			jsonKeyUpdatesSent: p.UpdatesSent,
-			jsonKeyEORSent:     p.EORSent,
-		}
-		if p.Name != "" {
-			row[jsonKeyName] = p.Name
-		}
-		if len(p.Reasons) > 0 {
-			row[jsonKeyReasons] = p.Reasons
-		}
-		rows[p.Address] = row
-	}
-	return rows
-}
-
-// shortfallSentence names every peer that took less than the commit queued, with
-// the reason each one carries. It answers the empty string when every peer took
-// everything, which is what makes the command answer `done`.
-func shortfallSentence(name, action string, peers []bgptypes.PeerCommitResult) string {
+// shortfallSentence names each part of the commit that was not carried in full,
+// with its peers and its reason.
+func shortfallSentence(name, action string, failures []string) string {
 	var tb textbuf.Buffer
-	tb.Str("commit ").Str(action).Byte(' ').Str(name).Str(" not carried in full by: ")
-
-	written := 0
-	for i := range peers {
-		p := &peers[i]
-		if len(p.Reasons) == 0 {
-			continue
-		}
-		if written > 0 {
-			tb.Str(", ")
-		}
-		tb.Str(p.Address).Str(" (").Str(textbuf.Join(p.Reasons, " ")).Byte(')')
-		written++
-	}
-	if written == 0 {
-		return ""
-	}
+	tb.Str("commit ").Str(action).Byte(' ').Str(name).Str(" not carried in full by: ").Str(textbuf.Join(failures, ", "))
 	return tb.String()
 }
 
-// handleNamedCommitRollback discards all queued routes in the commit.
+// handleNamedCommitRollback discards all queued routes in the commit. The
+// caller needs the authorization to send every one of them, as at end, so that
+// a caller allowed `request commit` alone cannot discard the commit of another.
+// Whether the peers still exist is not asked: a commit for a removed peer has
+// no other way to be closed.
 func handleNamedCommitRollback(ctx *pluginserver.CommandContext, name string) (*plugin.Response, error) {
 	cm, errResp, cmErr := requireCommitManager(ctx)
 	if cmErr != nil {
 		return errResp, cmErr
 	}
-	discarded, err := cm.Rollback(name)
+	tx, err := cm.Get(name)
 	if err != nil {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  fmt.Sprintf("rollback failed: %v", err),
-		}, err
+		return rollbackFailure(err)
+	}
+	for {
+		announcements, withdrawals, revision := tx.Held()
+		if refusal := authorizeSends(ctx, heldSends(tx, announcements, withdrawals)); refusal != nil {
+			return announceRefusal(refusal)
+		}
+		err := cm.EndAt(tx, revision)
+		if err == nil {
+			break
+		}
+		// Another caller queued a route since, which is judged in its turn. Each
+		// pass needs one more such route, and the budget bounds those.
+		if !errors.Is(err, transaction.ErrCommitChanged) {
+			return rollbackFailure(err)
+		}
 	}
 
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
 			jsonKeyCommit:          name,
-			jsonKeyRoutesDiscarded: discarded,
+			jsonKeyRoutesDiscarded: tx.TotalCount(), // Closed, so nothing changes it.
 			jsonKeyMessage:         "commit rolled back",
 		},
 	}, nil
+}
+
+func rollbackFailure(err error) (*plugin.Response, error) {
+	return &plugin.Response{
+		Status: plugin.StatusError,
+		Error:  fmt.Sprintf("rollback failed: %v", err),
+	}, err
 }
 
 // handleNamedCommitShow returns info about a pending commit.
@@ -533,6 +579,7 @@ func handleNamedCommitShow(ctx *pluginserver.CommandContext, name string) (*plug
 		}, err
 	}
 
+	announcements, withdrawals, _ := tx.Held()
 	families := tx.Families()
 	familyStrs := make([]string, len(families))
 	for i, f := range families {
@@ -548,6 +595,9 @@ func handleNamedCommitShow(ctx *pluginserver.CommandContext, name string) (*plug
 			"queued":      tx.Count(),
 			"withdrawals": tx.WithdrawalCount(),
 			"families":    familyStrs,
+
+			jsonKeyAnnouncements:    announcementRows(announcements),
+			jsonKeyWithdrawalRoutes: withdrawalRows(withdrawals),
 		},
 	}, nil
 }
@@ -555,6 +605,11 @@ func handleNamedCommitShow(ctx *pluginserver.CommandContext, name string) (*plug
 // handleNamedCommitWithdraw queues a route withdrawal to a named commit.
 // Syntax: commit withdraw <name> route <prefix>; route is the value of the
 // route leaf.
+//
+// The withdrawal is judged as handleNamedCommitAnnounce judges an announcement:
+// one that could not be sent would keep the whole commit from ending.
+// handleNamedCommitEnd judges it again, because the answer can change while the
+// commit is open.
 func handleNamedCommitWithdraw(ctx *pluginserver.CommandContext, name, route string) (*plugin.Response, error) {
 	cm, errResp, cmErr := requireCommitManager(ctx)
 	if cmErr != nil {
@@ -577,6 +632,16 @@ func handleNamedCommitWithdraw(ctx *pluginserver.CommandContext, name, route str
 		}, err
 	}
 
+	if masked := prefix.Masked(); masked != prefix {
+		var problem, fix textbuf.Buffer
+		problem.Str(route).Str(" has bits set past its prefix length")
+		fix.Str("request commit withdraw ")
+		command.WriteInvocationValue(&fix, name)
+		fix.Str(" route ").Str(masked.String())
+		return announceRefusal(opererr.New(problem.String(),
+			"a route is named by its network prefix, and those bits are not part of it", fix.String()))
+	}
+
 	// Build NLRI
 	var n nlri.NLRI
 	if prefix.Addr().Is4() {
@@ -585,8 +650,22 @@ func handleNamedCommitWithdraw(ctx *pluginserver.CommandContext, name, route str
 		n = nlri.NewINET(family.IPv6Unicast, prefix, 0, false)
 	}
 
+	bgpReactor, errResp, err := requireBGPReactor(ctx)
+	if err != nil {
+		return errResp, err
+	}
+	var fix textbuf.Buffer
+	fix.Str("request commit withdraw ")
+	command.WriteInvocationValue(&fix, name)
+	fix.Str(" route <prefix>")
+	if refusal := judgeSends(ctx, bgpReactor, withdrawalSends(tx.PeerSelector(), []nlri.NLRI{n}), fix.String()); refusal != nil {
+		return announceRefusal(refusal)
+	}
+
 	// Queue withdrawal
-	tx.QueueWithdraw(n)
+	if err := tx.QueueWithdraw(n); err != nil {
+		return announceRefusal(queueRefusal(name, err))
+	}
 
 	return &plugin.Response{
 		Status: plugin.StatusDone,

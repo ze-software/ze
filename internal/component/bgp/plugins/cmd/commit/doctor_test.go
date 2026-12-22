@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/bgp/rib"
 	"github.com/ze-software/ze/internal/component/bgp/transaction"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
@@ -21,10 +21,12 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 )
 
-func doctorTestRoute(prefix string) *rib.Route {
-	p := netip.MustParsePrefix(prefix)
-	n := nlri.NewINET(family.IPv4Unicast, p, 0, false)
-	return rib.NewRouteWithASPath(n, netip.MustParseAddr("192.0.2.1"), nil, nil)
+func doctorTestRoute(prefix string) transaction.Announcement {
+	n := nlri.NewINET(family.IPv4Unicast, netip.MustParsePrefix(prefix), 0, false)
+	return transaction.Announcement{Selector: "192.0.2.1", Groups: []bgptypes.NLRIGroup{{
+		Family:   family.IPv4Unicast,
+		Announce: []nlri.NLRI{n},
+	}}}
 }
 
 // TestDoctorCommitOpenBoundaryAndHealthy proves AC-37: a named commit with
@@ -54,8 +56,8 @@ func TestDoctorCommitOpenBoundaryAndHealthy(t *testing.T) {
 	require.NoError(t, cm.Start("batch-a", "192.0.2.1"))
 	txA, err := cm.Get("batch-a")
 	require.NoError(t, err)
-	txA.QueueAnnounce(doctorTestRoute("198.51.100.0/24"))
-	txA.QueueWithdraw(nlri.NewINET(family.IPv4Unicast, netip.MustParsePrefix("203.0.113.0/24"), 0, false))
+	require.NoError(t, txA.QueueAnnounce(doctorTestRoute("198.51.100.0/24")))
+	require.NoError(t, txA.QueueWithdraw(nlri.NewINET(family.IPv4Unicast, netip.MustParsePrefix("203.0.113.0/24"), 0, false)))
 
 	// Commit with 0 queued routes is NOT reported even past 1 minute.
 	require.NoError(t, cm.Start("empty-batch", "*"))
@@ -75,8 +77,8 @@ func TestDoctorCommitOpenBoundaryAndHealthy(t *testing.T) {
 	assert.Equal(t, "ze request commit end batch-a", findings[0].Fix)
 
 	// Ending batch-a clears the finding.
-	_, err = cm.End("batch-a")
-	require.NoError(t, err)
+	_, _, revision := txA.Held()
+	require.NoError(t, cm.EndAt(txA, revision))
 	assert.Empty(t, diagnoseOpenCommits(cm))
 }
 
@@ -99,7 +101,7 @@ func TestDoctorCommitOpenLiveServerWiring(t *testing.T) {
 	require.NoError(t, cm.Start("live-tx", "*"))
 	tx, err := cm.Get("live-tx")
 	require.NoError(t, err)
-	tx.QueueAnnounce(doctorTestRoute("192.0.2.0/24"))
+	require.NoError(t, tx.QueueAnnounce(doctorTestRoute("192.0.2.0/24")))
 
 	now = now.Add(2*time.Minute + 15*time.Second)
 	findings := checkOpenCommits(diagnostic.DoctorCheckContext{})

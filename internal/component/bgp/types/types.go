@@ -57,9 +57,8 @@ const (
 	// does.
 	CommitReasonRoutesDropped = "routes-dropped"
 
-	// CommitReasonWithdrawRefused says a family's NLRIs, or the
-	// MP_UNREACH_NLRI wrapping them, did not fit the build buffer. That family
-	// was withdrawn from no peer.
+	// CommitReasonWithdrawRefused says a route does not fit a message of its own,
+	// so no UPDATE can carry its withdrawal.
 	CommitReasonWithdrawRefused = "withdraw-refused"
 
 	// CommitReasonSendFailed says the peer did not accept a withdrawal UPDATE.
@@ -67,22 +66,70 @@ const (
 
 	// CommitReasonEORRefused says the peer did not accept an End-of-RIB marker.
 	CommitReasonEORRefused = "eor-refused"
+
+	// CommitReasonInitialSync says the withdrawal waits in the peer's queue
+	// until its session has sent its first routes.
+	CommitReasonInitialSync = "initial-sync"
+
+	// CommitReasonForwardsPending says the withdrawal waits in the peer's
+	// forward queue, behind changes queued before it.
+	CommitReasonForwardsPending = "forwards-pending"
+
+	// CommitReasonNothingToWithdraw says the session has advertised no route to
+	// the peer, so there is none to withdraw (RFC 4271 Section 4.3).
+	CommitReasonNothingToWithdraw = "nothing-to-withdraw"
+
+	// CommitReasonRIBKeepsRoute says the RIB's own route holds the prefix at the
+	// peer, so the withdrawal was not sent.
+	CommitReasonRIBKeepsRoute = "rib-keeps-route"
+
+	// CommitReasonRouteKept says another announcer, or this router's
+	// configuration, still announces the route, so the peer keeps it.
+	CommitReasonRouteKept = "route-kept"
+
+	// CommitReasonRIBDecides says the RIB decides what the peer is sent for the
+	// route. What it sent is not known to the command.
+	CommitReasonRIBDecides = "rib-decides"
+
+	// CommitReasonFamilyNotNegotiated says the session does not carry the
+	// address family, so the peer can hold no route of it.
+	CommitReasonFamilyNotNegotiated = "family-not-negotiated"
+
+	// CommitReasonQueueFull says the peer's queue took no more, and the
+	// withdrawal was dropped.
+	CommitReasonQueueFull = "queue-full"
+
+	// CommitReasonSendStopped says the command stopped on an error before this
+	// peer was sent the withdrawal.
+	CommitReasonSendStopped = "send-stopped"
 )
 
 // PeerCommitResult states what ONE peer took from a named commit.
 //
 // Every count is what that peer's own sends returned, never what the commit
-// queued, so a peer that took nothing carries zeros. Reasons and the shortfall
-// agree in both directions: it is non-empty exactly when this peer took less
-// than the commit offered it.
+// queued, so a peer that took nothing carries zeros. Reasons names every cause
+// for which this peer was sent less than the commit offered it. RoutesLost
+// alone counts a loss: otherwise the work waits, or none is owed.
 type PeerCommitResult struct {
+	RoutesWaiting        int             // Routes a queue of the peer holds and will send.
+	RoutesDecidedByRIB   int             // Routes the RIB took: it decides what the peer is sent.
+	WithdrawalsNotOwed   int             // Withdrawals of routes the peer was never given.
+	WithdrawalsKeptByRIB int             // Withdrawals the RIB's own route held back.
+	RoutesLost           int             // Routes neither sent nor queued.
+	WithdrawalsLost      []nlri.NLRI     // What to withdraw again.
+	EORLost              []family.Family // Families whose End-of-RIB the session refused.
+	offered              int             // Routes offered (PeerReport.Offer).
+	settled              int             // Offered routes whose outcome is known.
+	lostBefore           int             // len(WithdrawalsLost) when the current send began.
+	LossReasons          []string        // The entries of Reasons that state a loss.
+
 	Name            string   // Configured peer name, empty when the peer has none.
 	Address         string   // Peer address, the key a multi-peer answer indexes rows by.
 	State           string   // Session state while the commit ran.
 	RoutesAnnounced int      // Routes carried by the UPDATEs this peer accepted.
 	RoutesWithdrawn int      // Withdrawals carried by the UPDATEs this peer accepted.
-	UpdatesSent     int      // UPDATE messages this peer accepted, End-of-RIB markers included.
-	EORSent         int      // End-of-RIB markers that left for this peer.
+	UpdatesSent     int      // UPDATE messages this peer accepted. SendRoutes counts End-of-RIB markers too, a PeerReport does not.
+	EORSent         int      // End-of-RIB markers that left for this peer, or that a PeerReport saw queued behind its routes.
 	Reasons         []string // Why this peer took less than the commit queued.
 }
 
@@ -253,6 +300,10 @@ type NLRIGroup struct {
 	// originated by a verified `ze exabgp plugin` process under RFC 9774 Section 3.
 	// Internal-only; never decoded from operator or external-plugin wire metadata.
 	AllowASSet bool
+	// Report, when not nil, is filled with what the withdrawal of this group came
+	// to at each matched peer. DispatchNLRIGroups carries it onto the withdrawal
+	// batch (NLRIBatch.Report). An announcement does not fill it.
+	Report *PeerReport `json:"-"`
 }
 
 // UpdateTextResult is the parsed result of an update text command.
@@ -515,6 +566,9 @@ type NLRIBatch struct {
 	// It carries no wire input and cannot be supplied by request metadata.
 	OriginRetirement *plugin.OriginRetirement `json:"-"`
 	NLRIs            []nlri.NLRI              // NLRIs to announce or withdraw
+	// Report, when set, is told what each peer took of a withdrawal. An
+	// announcement does not fill it. In-process only.
+	Report *PeerReport `json:"-"`
 	// RecoverySource marks source-DOWN reconciliation; zero source means
 	// ordinary API withdrawal. The RIB supplies replacement selection, and the
 	// writer owes a key only where the source's ended session owns it.

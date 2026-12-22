@@ -337,11 +337,29 @@ func (target announceTarget) sendBatchUpdate(ctx context.Context, update *messag
 	if err := target.initBatchOwner(ctx, &owner, batch); err != nil {
 		return err
 	}
-	err := target.session.sendUpdateOwnedWithSplit(ctx, update, maxSize, addPath, batch.Replay, &owner, (*Session).writeUpdate)
+	write := (*Session).writeUpdate
+	if row := batch.Report.Row(target.peer.addrString); row != nil {
+		write = countedWrite(row)
+	}
+	err := target.session.sendUpdateOwnedWithSplit(ctx, update, maxSize, addPath, batch.Replay, &owner, write)
 	if owner.expectedSkipped != 0 && target.expectedSkipped != nil {
 		*target.expectedSkipped += owner.expectedSkipped
 	}
 	return err
+}
+
+// countedWrite is writeUpdate that adds to row what the writer accepted. It runs
+// under writeMu, as writeUpdate does, so the difference is this write alone.
+func countedWrite(row *bgptypes.PeerCommitResult) func(*Session, *message.Update) error {
+	return func(s *Session, update *message.Update) error {
+		before := s.updateSendTotals
+		err := s.writeUpdate(update)
+		after := s.updateSendTotals
+		row.Wrote(int(after.updates-before.updates), //nolint:gosec // one write's own count
+			int(after.announcedRoutes-before.announcedRoutes), //nolint:gosec // one write's own count
+			int(after.withdrawnRoutes-before.withdrawnRoutes)) //nolint:gosec // one write's own count
+		return err
+	}
 }
 
 // initBatchOwner preserves the same local or captured receipt authority for
@@ -1150,29 +1168,33 @@ func (a *reactorAPIAdapter) withdrawBatchFromPeers(ctx context.Context, peers []
 		peer.adjOut.recordWithheld(len(batch.NLRIs))
 		logWithdrawWithheld(peer, batch)
 		withheld = append(withheld, peer.Settings().Address.String())
+		batch.Report.Row(peer.addrString).NotOwed(len(batch.NLRIs))
 	}
 
 	sent := len(unarmed)
 	unitLen := nlriUnitLen(len(batch.NLRIs), facts.groupUpdates)
 
-	for off := 0; ; off += unitLen {
+	for off := 0; ; {
 		if err := ctx.Err(); err != nil {
 			return sent, withheld, err
 		}
-		end := min(off+unitLen, len(batch.NLRIs))
 		unit := *batch
-		unit.NLRIs = batch.NLRIs[off:end]
+		unit.NLRIs = batch.NLRIs[off:min(off+unitLen, len(batch.NLRIs))]
 
-		update := a.buildBatchWithdrawUpdate(attrHandle.Buf, nlriHandle.Buf, &unit, facts)
+		update := a.buildWithdrawRun(attrHandle.Buf, nlriHandle.Buf, &unit, facts)
 		if update == nil {
-			// Build rejected (already logged). Every unit is written into the
-			// same buffers under the same facts, so the refusal repeats: stop
-			// here rather than withdraw part of the batch.
+			// Build rejected (already logged): the first withdrawal left does
+			// not fit the buffers even alone. Stop here, and charge the peers
+			// for every withdrawal that was not sent.
 			for _, peer := range writable {
 				peer.recordOriginFailure(errWithdrawTooLarge, len(batch.NLRIs)-off)
+				batch.Report.Row(peer.addrString).LoseWithdrawals(batch.NLRIs[off:], bgptypes.CommitReasonWithdrawRefused)
 			}
 			return sent, withheld, errWithdrawTooLarge
 		}
+		// The build kept the withdrawals that fit, so the next unit starts
+		// after them. It keeps at least one, so the loop ends.
+		off += len(unit.NLRIs)
 
 		for _, peer := range writable {
 			if err := ctx.Err(); err != nil {
@@ -1183,6 +1205,8 @@ func (a *reactorAPIAdapter) withdrawBatchFromPeers(ctx context.Context, peers []
 				return sent, withheld, err
 			}
 			target.destinationOwner, target.destinationSession = sender.Destination()
+			row := batch.Report.Row(peer.addrString)
+			before := row.Written()
 			var sendErr error
 			behind := false
 			if !accepted {
@@ -1196,12 +1220,22 @@ func (a *reactorAPIAdapter) withdrawBatchFromPeers(ctx context.Context, peers []
 			if err := sendErr; err != nil {
 				peer.recordOriginRefusal(err, len(unit.NLRIs), routeWriteFailed)
 				lastErr = err
+				// The writer counts a message it buffered, and the flush after it
+				// can fail. A route that did leave is safe to withdraw again, so
+				// the whole unit is lost and none of it is counted as sent.
+				row.Unwrite(before)
+				row.LoseWithdrawals(unit.NLRIs, bgptypes.CommitReasonSendFailed)
 				continue
 			}
 			sent++
+			if behind {
+				row.Wait(len(unit.NLRIs), bgptypes.CommitReasonForwardsPending)
+				continue
+			}
+			row.Sent(len(unit.NLRIs), row.Written().Withdrawn-before.Withdrawn)
 		}
 
-		if end >= len(batch.NLRIs) {
+		if off >= len(batch.NLRIs) {
 			break
 		}
 	}
@@ -1553,6 +1587,11 @@ func (a *reactorAPIAdapter) withdrawNLRIBatch(ctx context.Context, sel *selector
 	if len(peers) == 0 {
 		return route.ErrNoPeersMatch
 	}
+	if batch.Report != nil {
+		for _, peer := range peers {
+			batch.Report.Offer(peer.addrString, peer.Settings().Name, peer.State().String(), len(batch.NLRIs))
+		}
+	}
 	if batch.RecoverySource.IsValid() {
 		// RFC 4271 Section 6: select a survivor before admitting a withdrawal.
 		err := a.recoverNLRIBatch(ctx, &batch, peers, sender)
@@ -1655,6 +1694,7 @@ func (a *reactorAPIAdapter) writeWithdrawNLRIBatch(ctx context.Context, peers []
 		// left, which no update group shares.
 		peerBatch := *batch
 		partial := false
+		row := batch.Report.Row(peer.addrString)
 		queued := destinationBatchQueues(peer, destinationOwner, batch.SentOwnerMessage, batch.OriginAdmissionID)
 		if !queued && batch.SentOwnerMessage == 0 && batch.InitialReplay == 0 && !batch.RecoverySource.IsValid() {
 			if session := peer.currentSession(); session != nil {
@@ -1670,9 +1710,11 @@ func (a *reactorAPIAdapter) writeWithdrawNLRIBatch(ctx context.Context, peers []
 					}
 					acceptedCount++
 				}
+				row.Keep(len(peerHeld))
 				if len(handBacks) > 0 {
 					unreplaced := a.handBackDisplacedPrefixes(ctx, peer, session, peerBatch.Family, handBacks)
 					acceptedCount += len(handBacks) - len(unreplaced)
+					row.Keep(len(handBacks) - len(unreplaced))
 					if len(unreplaced) > 0 {
 						immediate = append(immediate, unreplaced...)
 					}
@@ -1692,6 +1734,7 @@ func (a *reactorAPIAdapter) writeWithdrawNLRIBatch(ctx context.Context, peers []
 			rest := peer.restoreConfigured(peerBatch.NLRIs)
 			if len(rest) != len(peerBatch.NLRIs) {
 				acceptedCount++ // The routes given back count as accepted.
+				row.Skip(len(peerBatch.NLRIs)-len(rest), bgptypes.CommitReasonRouteKept)
 				if len(rest) == 0 {
 					continue
 				}
@@ -1704,7 +1747,15 @@ func (a *reactorAPIAdapter) writeWithdrawNLRIBatch(ctx context.Context, peers []
 			// A dropped withdrawal is worse than a dropped announce: the peer
 			// keeps forwarding to a prefix this speaker has taken back. Same
 			// contract as the announce rail above.
-			_, queueErr := a.queueWithdrawForPeer(ctx, peer, &peerBatch)
+			// The queue outlives the caller's report, so it is handed none.
+			peerBatch.Report = nil
+			taken, queueErr := a.queueWithdrawForPeer(ctx, peer, &peerBatch)
+			peerBatch.Report = batch.Report
+			waitsFor := bgptypes.CommitReasonNotEstablished
+			if peer.State() == PeerStateEstablished {
+				waitsFor = bgptypes.CommitReasonInitialSync
+			}
+			row.Wait(taken, waitsFor)
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -1714,6 +1765,7 @@ func (a *reactorAPIAdapter) writeWithdrawNLRIBatch(ctx context.Context, peers []
 			}
 			if !errors.Is(queueErr, errQueueGateOpen) {
 				lastErr = queueErr
+				row.LoseWithdrawals(peerBatch.NLRIs[taken:], bgptypes.CommitReasonQueueFull)
 				continue
 			}
 			// The initial sync drained the queue and opened the gate after
@@ -1725,7 +1777,14 @@ func (a *reactorAPIAdapter) writeWithdrawNLRIBatch(ctx context.Context, peers []
 		}
 		// Check family negotiation
 		nc := peer.negotiated.Load()
-		if nc == nil || !nc.Has(peerBatch.Family) {
+		if nc == nil {
+			// The session ended after the queue was asked, so nothing holds
+			// the withdrawal.
+			row.LoseWithdrawals(peerBatch.NLRIs, bgptypes.CommitReasonNotEstablished)
+			continue
+		}
+		if !nc.Has(peerBatch.Family) {
+			row.Skip(len(peerBatch.NLRIs), bgptypes.CommitReasonFamilyNotNegotiated)
 			continue // Skip peer that doesn't support this family
 		}
 

@@ -333,30 +333,68 @@ unchanged. A successful raw command response does not prove policy admitted byte
 
 ## Commit Workflow
 
-A named commit collects WITHDRAWALS and sends them together:
+A named commit holds announcements and withdrawals. Nothing is sent until you
+end it:
 
 ```bash
 ze cli -c "request commit start my-batch"
+ze cli -c "request commit announce my-batch peer upstream1 text nhop 192.168.1.1 nlri add 10.0.2.0/24"
 ze cli -c "request commit withdraw my-batch route 10.0.0.0/24"
-ze cli -c "request commit withdraw my-batch route 10.0.1.0/24"
-ze cli -c "request commit end my-batch"    # Both withdrawals sent together
+ze cli -c "request commit show my-batch"   # What the commit holds
+ze cli -c "request commit end my-batch"    # Send it
 ```
 
-A named commit cannot collect an ANNOUNCEMENT. Nothing queues one:
-`(*Transaction).QueueAnnounce` has no non-test caller, so a `send bgp ... update
-text ... add` between `commit start` and `commit end` announces immediately and
-does not join the commit. This page showed that workflow until 2026-09-05
-(`plan/journal/unwired-feature.md`).
+`announce` takes a peer selector and the text `send bgp <selector> update text`
+takes. `withdraw` takes a prefix and applies to every peer. A bad line of either
+kind is refused when you type it. To discard everything the commit holds, use
+`request commit rollback my-batch` in place of `end`: nothing is sent.
 
-`end` and `eor` answer one row per matched peer, under `peers`, stating what
-that peer took. A peer that took less than the commit queued carries a `reasons`
-entry saying why, and makes the command answer `error` naming it, because this
-rail drops the work for a peer whose session is not established:
+`withdraw` cancels an announcement of the same prefix that the commit holds. It
+is refused when that announcement has a path identifier, because `withdraw`
+names a prefix alone. End the commit, then withdraw that path with
+`send bgp <selector> update text path-information <id> nlri del <prefix>`. To
+send nothing, roll the commit back.
 
-```bash
-ze cli -c "request commit end my-batch | table"
+`send bgp` always sends at once, even while a commit is open.
+
+`end` sends the withdrawals first, then the announcements in the order you
+typed them. They go out one after another, so a peer can briefly hold some of
+them and not the rest. Use `eor` in place of `end` to add an End-of-RIB after
+the last route.
+
+You need the authorization for `send bgp` to hold an announcement or a
+withdrawal, and again to end the commit that holds it. If no configured peer is
+left for one of its routes, `end` sends nothing and the commit stays open.
+<!-- source: internal/component/bgp/plugins/cmd/commit/announce.go -- handleNamedCommitAnnounce, releaseAnnouncements, releaseEOR -->
+<!-- source: internal/component/bgp/plugins/cmd/commit/commit.go -- handleNamedCommitWithdraw -->
+<!-- source: internal/component/bgp/plugins/cmd/commit/send.go -- judgeHeld -->
+
+When a session is down at `end`, its announcements and withdrawals are sent once
+the session establishes. That is no failure. When the commit held withdrawals,
+the answer has one row per peer under `peers`, which counts the withdrawals sent,
+waiting, left to the RIB and lost, and gives the `reasons`.
+
+```json
+{"address": "192.0.2.2", "name": "upstream2", "state": "connecting",
+ "routes-withdrawn": 0, "updates-sent": 0, "eor-sent": 0,
+ "withdrawals-waiting": 1, "withdrawals-decided-by-rib": 0,
+ "withdrawals-not-owed": 0, "withdrawals-kept-by-rib": 0,
+ "withdrawals-lost": 0, "reasons": ["not-established"]}
 ```
-<!-- source: internal/component/bgp/plugins/cmd/commit/ -- commit command RPCs; internal/component/bgp/transaction/ -- commit manager -->
+
+When an announcement or a withdrawal fails while it is sent, the command answers
+`error`, and the error gives the `send bgp` command that sends it again. For a
+withdrawal, the command names the one peer that lost it. If a later line of the commit names one
+of the same routes, that command could undo the later line, so the error names
+the routes and gives no command. Run `show rib bgp | advertised` to see what the
+peers were sent, then send only what you still want.
+<!-- source: internal/component/bgp/plugins/cmd/commit/retry.go -- retryAdvice, announcementRetry, withdrawalRetries -->
+
+All open commits together hold at most 65536 routes and 16 MiB of update text,
+and at most 1024 commits can be open. `request commit list` names them. End or
+roll back one to free its share. A daemon restart loses the open commits.
+<!-- source: internal/component/bgp/plugins/cmd/commit/commit.go -- handleNamedCommitEnd, peerRows, shortfallSentence -->
+<!-- source: internal/component/bgp/transaction/announcement.go -- heldRoutesMax, heldTextOctetsMax -->
 
 ## From Plugins
 

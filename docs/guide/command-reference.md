@@ -5979,21 +5979,24 @@ and a later change to the curated table cannot alter what that config does.
 | `show bmp \| collectors` | read-only | Show BMP sender collector connection status |
 | `show bmp \| rib` | read-only | Show BMP-monitored routes <!-- source: internal/component/bgp/plugins/bmp/cmd_show.go -- ForwardToPlugin proxy --> |
 
-### Commit (Atomic Updates)
+### Commit
 
 | Command | Access | Purpose |
 |---------|--------|---------|
 | `request commit start <name>` | write | Begin named update window |
-| `request commit end <name>` | write | Flush queued updates |
-| `request commit eor <name>` | write | Flush updates and send End-of-RIB |
+| `request commit end <name>` | write | Send what the commit holds, and answer which withdrawals each peer was sent, still waits for, or lost |
+| `request commit eor <name>` | write | Do what `end` does, then send End-of-RIB |
 | `request commit show <name>` | read-only | Show queue status |
 | `request commit rollback <name>` | write | Discard queued updates |
 | `request commit withdraw <name> route <prefix>` | write | Withdraw prefix from window |
+| `request commit announce <name> peer <selector> text <update text>` | write | Hold announcements for the selected peers, in the text `send bgp <selector> update text` takes |
 | `request commit list` | read-only | List active commits |
 
-The action (`list`, `start`, `end`, `eor`, `rollback`, `show`, `withdraw`)
-comes first and the name after it. A line whose first word is no action is
-refused, naming the actions.
+The action (`list`, `start`, `end`, `eor`, `rollback`, `show`, `withdraw`,
+`announce`) comes first and the name after it. A line whose first word is no
+action is refused, naming the actions. Nothing is sent before `end` or `eor`,
+and `rollback` sends nothing. `announce` also needs the authorization for
+`send bgp`. See [Commit Workflow](route-injection.md#commit-workflow).
 <!-- source: internal/component/bgp/plugins/cmd/commit/ -- commit command RPCs -->
 
 ### Cache Commands

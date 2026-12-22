@@ -281,12 +281,14 @@ A refusal is route-scoped: initial-sync queues,
 separate static groups and withdrawals, and originated forward-queue items
 continue to independent usable siblings. The forward worker still flushes
 accepted bytes, and API queue acceptance is not a claim of eventual delivery.
-Named commits continue usable groups and retain accepted final-writer counts
+`SendRoutes` continues usable groups and retains accepted final-writer counts
 beside a later refusal. Both input halves report actual announced and withdrawn
 routes and UPDATEs after policy and splitting: an announcement-half refusal keeps
 `AnnounceRefused`, a withdrawal send error keeps `SendFailed`, and a withdrawal
 build refusal keeps `WithdrawRefused`. A complete earlier split message is counted
-even when a later section cannot fit. The batch API preserves final splitter
+even when a later section cannot fit. `WithdrawNLRIBatch`, which a named commit
+uses, instead sends a family in as many messages as it needs, and refuses only from
+the first route that is too large for a message of its own. The batch API preserves final splitter
 NLRI, attribute and MP-overhead encoding errors rather than replacing them with
 a no-negotiated-family warning. Connection failures remain fail-fast; the
 first-error contract within one split UPDATE and all-or-nothing legacy
@@ -309,7 +311,7 @@ Session and parsed-relay splitting use the destination encoding context's
 `AddPath` selector. Legacy IPv4 and each MP section therefore retain their own
 negotiated framing in a mixed policy replacement.
 <!-- source: internal/component/bgp/message/update_split.go -- Split, SplitCompliant -->
-<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- queueBehindForwards, sendWithdrawals -->
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- queueBehindForwards, sendWithdrawals, withdrawBatchFromPeers -->
 <!-- test: internal/component/bgp/reactor/ordinary_withdraw_result_test.go TestOrdinaryWithdrawalFinalResult -->
 
 IPv6 default origination uses that peer resolution gate too. With automatic local
@@ -616,13 +618,17 @@ clients builds once and sends the result N times.
 <!-- source: internal/component/bgp/reactor/update_group.go -- GroupKey, UpdateGroupIndex -->
 <!-- source: internal/core/bgp/context/registry.go -- ContextID, Registry -->
 
-`rib.Route` takes no part in this path. It is the value a named commit and the
-route API hand to `CommitService`, and it holds NLRI, next hop, attributes and
+`rib.Route` takes no part in this path. It is the value the reactor's
+`SendRoutes` hands to `CommitService`, and it holds NLRI, next hop, attributes and
 AS-PATH only.
 <!-- source: internal/component/bgp/rib/route.go -- Route struct -->
 <!-- source: internal/component/bgp/rib/commit.go -- CommitService, NewCommitService -->
 
-**Flow example (named commit):**
+A named commit does not build one: it holds parsed NLRI groups and sends them
+through `DispatchNLRIGroups`, as `send bgp update` does
+(`docs/architecture/api/commands.md`).
+
+**Flow example (`SendRoutes`):**
 ```go
 // 1. Build the route from what the operator asked for.
 route := rib.NewRouteWithASPath(nlri, nextHop, attrs, asPath)
@@ -1041,16 +1047,18 @@ error does not leave earlier accepted chunks pending indefinitely: they are
 flushed before the error is returned, and a failed flush retires the connection.
 <!-- source: internal/component/bgp/reactor/session_write.go -- writeOrdinaryUpdateBody -->
 
-Named-commit message, announced-route and withdrawn-route totals come from the
+The message and withdrawn-route totals of a named commit's peer rows come from the
 final writer's accepted output, not the number or shape of original grouped send
 calls. Its existing ownership-record walk counts each final route in its actual
 direction, so a policy-generated withdrawal is not reported as an announcement.
 Suppressed and PATHS-LIMIT-withheld routes contribute no output count. A later
 error retains the earlier accepted counts beside the refusal reason. These are
-the same buffered-acceptance counts as sent callbacks, not a guarantee of TCP
-delivery after a failed flush.
+the same buffered-acceptance counts as sent callbacks. When the send then fails, the
+row takes its counts back and states every route of that message as lost, because a
+failed flush says nothing about which routes left.
 <!-- source: internal/component/bgp/reactor/session_paths_limit.go -- updateSendCounts, commitUpdateSender -->
-<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- commitToPeer -->
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- countedWrite, commitToPeer -->
+<!-- source: internal/component/bgp/types/peer_report.go -- Wrote, Unwrite -->
 <!-- source: internal/component/bgp/reactor/session_ownership.go -- recordSection -->
 <!-- source: internal/component/bgp/reactor/session_ownership_walk.go -- recordNLRI -->
 

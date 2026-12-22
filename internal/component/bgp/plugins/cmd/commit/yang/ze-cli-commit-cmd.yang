@@ -2,7 +2,9 @@ module ze-cli-commit-cmd {
     namespace "urn:ze:cli:commit:cmd";
     prefix clicommitcmd;
     import ze-extensions { prefix ze; }
-    description "Named commit groups for atomic route updates";
+    description "Named commits that hold route changes until they end";
+    revision 2026-12-22 { description "Bound the length of the commit name."; }
+    revision 2026-12-21 { description "Add the announce action, with its peer and text leaves: a commit holds announcements until it ends."; }
     revision 2026-12-11 { description "Declare the commit grammar as leaves: action, name and route."; }
     revision 2026-03-16 { description "Initial revision"; }
 
@@ -14,9 +16,11 @@ module ze-cli-commit-cmd {
             ze:command "ze-bgp:commit";
             ze:rpc "ze-bgp-api:commit";
             description "Actions: start (begin a commit), end (finalize), eor (signal end of
-RIB), rollback (undo), show (inspect), withdraw (queue a route withdrawal), list
-(show all commits). Grammar: request commit <action> [<name>] [route <prefix>].";
-            ze:help "Group route changes into named atomic commits.";
+RIB), rollback (undo), show (inspect), withdraw (queue a route withdrawal), announce
+(hold a route announcement), list (show all commits). Nothing is sent before end or eor.
+Grammar: request commit <action> [<name>] [route <prefix>], and
+request commit announce <name> peer <selector> text <update text>.";
+            ze:help "Hold route changes in a named commit and send them when it ends.";
             leaf action {
                 type enumeration {
                     enum list { ze:help "Answer the open commit names and their count."; }
@@ -26,13 +30,16 @@ RIB), rollback (undo), show (inspect), withdraw (queue a route withdrawal), list
                     enum rollback { ze:help "Discard what the commit queued."; }
                     enum show { ze:help "Answer what the commit holds."; }
                     enum withdraw { ze:help "Queue the withdrawal of the route given after route."; }
+                    enum announce { ze:help "Hold the announcement of the update text given after text."; }
                 }
                 mandatory true;
                 description "What to do with the commit. Every action except list needs a name.";
                 ze:help "Commit action.";
             }
+            // Bounded, because the name of an open commit is held outside the
+            // budget its routes are charged to.
             leaf name {
-                type string;
+                type string { length "1..128"; }
                 description "The name of the commit the action operates on. start is what first
 creates it. list takes none.";
                 ze:help "Commit name.";
@@ -43,6 +50,25 @@ creates it. list takes none.";
                 description "The IPv4 or IPv6 prefix whose withdrawal withdraw queues. Only
 withdraw takes it, and withdraw needs it.";
                 ze:help "Prefix to withdraw.";
+            }
+            leaf peer {
+                type string;
+                ze:keyword-only;
+                description "The peers announce holds the routes for: an IP address, a peer name, an
+AS pattern such as as65001, a glob, or * for every peer. Only announce takes it, and
+announce needs it.";
+                ze:help "* for every peer, or an address, a peer name or an AS pattern";
+            }
+            // Declared last, because it takes every word after its keyword. The
+            // length is the one send bgp update declares for its message.
+            leaf text {
+                type string { length "1..16777216"; }
+                ze:keyword-only;
+                ze:rest-of-line;
+                description "The update text announce holds, in the grammar send bgp <selector> update
+text reads: attributes, then sections that add routes. It is checked when it is typed.
+Only announce takes it, and announce needs it.";
+                ze:help "The routes to announce, as send bgp update text reads them";
             }
         }
     }
