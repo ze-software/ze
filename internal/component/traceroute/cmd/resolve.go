@@ -12,9 +12,13 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/probe"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
+
+// leafSource is the leaf of the address `resolve traceroute` binds its socket to.
+const leafSource = "source"
 
 // tracerouteRequest is the option set `resolve traceroute` parses out of its
 // arguments, before any of it reaches the network.
@@ -29,33 +33,27 @@ type tracerouteRequest struct {
 // handleResolveTraceroute is the RPC handler for `resolve traceroute`
 // (ze-traceroute:resolve-traceroute): ICMP traceroute with optional source binding.
 func handleResolveTraceroute(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	positional, _ := validated.Positional(probe.Destination)
-	args := probe.DestinationArgs(validated.Tokens(), positional)
-	if len(args) == 0 {
-		return errResolveResponse("usage: resolve traceroute <destination>"), nil
+	target, found := validated.Value(probe.Destination)
+	if !found {
+		return plugin.OperatorErrorResponse(opererr.New("resolve traceroute names no destination",
+			"The command probes one host name or IP address", "resolve traceroute <destination>")), nil
 	}
-	target := args[0]
 	if err := probe.ValidateTarget(target); err != nil {
 		return errResolveResponse(err.Error()), nil
 	}
 
-	req, errResp := parseResolveTracerouteArgs(args)
-	if errResp != nil {
-		return errResp, nil
+	req, err := parseResolveTracerouteArgs(validated)
+	if err != nil {
+		return refusalResponse(err), nil
 	}
 
-	// The source address decides the family the target resolves in. A source is
-	// bindable only on a socket of its own family, so a target resolved in the
-	// other family would fail at the bind naming neither argument.
-	family := probe.FamilyOf(req.source)
-	dest, err := probe.ResolveTarget(target, family)
+	// The source address decides the family the target resolves in.
+	dest, err := probe.ResolveTargetFrom(target, req.source)
 	if err != nil {
-		var tb textbuf.Buffer
-		if errors.Is(err, probe.ErrFamilyMismatch) {
-			tb.Str("traceroute: source ").Str(req.source.String()).Str(" is ").Str(family.String())
-			tb.Str(" but target ").Str(strconv.Quote(target)).Str(" has no ").Str(family.String()).Str(" address")
-			return errResolveResponse(tb.String()), nil
+		if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+			return plugin.OperatorErrorResponse(refusal), nil
 		}
+		var tb textbuf.Buffer
 		tb.Str("traceroute: invalid target ").Str(strconv.Quote(target)).Str(": ").Err(err)
 		return errResolveResponse(tb.String()), nil
 	}
@@ -69,107 +67,55 @@ func handleResolveTraceroute(ctx *pluginserver.CommandContext, validated command
 	}}, nil
 }
 
-// parseResolveTracerouteArgs reads the keyword-value options that follow the
-// target. It runs before the target is resolved, because the source it reads
-// decides which address family the target is resolved in.
-func parseResolveTracerouteArgs(args []string) (tracerouteRequest, *plugin.Response) {
+// parseResolveTracerouteArgs reads the options of `resolve traceroute` from
+// the leaves the model validated, through the readers `show traceroute` uses
+// for the same keywords. It runs before the target is resolved, because the
+// source it reads decides which address family the target is resolved in.
+func parseResolveTracerouteArgs(validated command.ValidatedArgs) (tracerouteRequest, error) {
 	req := tracerouteRequest{
 		maxHops: defaultTracerouteMaxHops,
 		timeout: defaultTracerouteTimeout,
 		probes:  defaultTracerouteProbes,
 		df:      probe.DFOff,
 	}
-
-	for i := 1; i < len(args); i++ {
-		switch args[i] {
-		case "source":
-			if i+1 >= len(args) {
-				return req, errResolveResponse("traceroute: \"source\" requires a value")
-			}
-			i++
-			source, err := parseSourceIP(args[i])
-			if err != nil {
-				return req, errResolveResponse(err.Error())
-			}
-			req.source = source
-		case "max-hops":
-			if i+1 >= len(args) {
-				return req, errResolveResponse("traceroute: \"max-hops\" requires a value")
-			}
-			i++
-			n, parseErr := strconv.Atoi(args[i])
-			if parseErr != nil {
-				return req, errResolveResponse("traceroute: max-hops requires a number")
-			}
-			if n < 1 || n > maxTracerouteMaxHops {
-				var tb textbuf.Buffer
-				tb.Str("traceroute: max-hops must be 1-").Int(int64(maxTracerouteMaxHops))
-				return req, errResolveResponse(tb.String())
-			}
-			req.maxHops = n
-		case argTimeout:
-			if i+1 >= len(args) {
-				return req, errResolveResponse("traceroute: \"timeout\" requires a value (e.g. 2s)")
-			}
-			i++
-			d, parseErr := time.ParseDuration(args[i])
-			if parseErr != nil {
-				return req, errResolveResponse("traceroute: timeout requires a duration (e.g. 2s)")
-			}
-			if d < time.Second || d > maxTracerouteTimeout {
-				var tb textbuf.Buffer
-				tb.Str("traceroute: timeout must be 1s-").Str(maxTracerouteTimeout.String())
-				return req, errResolveResponse(tb.String())
-			}
-			req.timeout = d
-		case "probes":
-			if i+1 >= len(args) {
-				return req, errResolveResponse("traceroute: \"probes\" requires a value")
-			}
-			i++
-			n, parseErr := strconv.Atoi(args[i])
-			if parseErr != nil {
-				return req, errResolveResponse("traceroute: probes requires a number")
-			}
-			if n < 1 || n > maxTracerouteProbes {
-				var tb textbuf.Buffer
-				tb.Str("traceroute: probes must be 1-").Int(int64(maxTracerouteProbes))
-				return req, errResolveResponse(tb.String())
-			}
-			req.probes = n
-		case probe.DFKeyword:
-			if i+1 >= len(args) {
-				return req, errResolveResponse(errTracerouteDFRequiresVal.Error())
-			}
-			i++
-			mode, err := probe.DFModeOfValue(args[i])
-			if err != nil {
-				return req, errResolveResponse("traceroute: " + err.Error())
-			}
-			req.df = mode
-		default:
-			var tb textbuf.Buffer
-			tb.Str("traceroute: unknown option ").Str(strconv.Quote(args[i]))
-			return req, errResolveResponse(tb.String())
+	var err error
+	if value, typed := validated.Keyed(leafSource); typed {
+		if req.source, err = probe.ParseSource(value); err != nil {
+			return req, err
+		}
+	}
+	if value, typed := validated.Keyed(leafMaxHops); typed {
+		if req.maxHops, err = tracerouteMaxHopsOf(value); err != nil {
+			return req, err
+		}
+	}
+	if value, typed := validated.Keyed(argTimeout); typed {
+		if req.timeout, err = tracerouteTimeoutOf(value); err != nil {
+			return req, err
+		}
+	}
+	if value, typed := validated.Keyed(leafProbes); typed {
+		if req.probes, err = tracerouteProbesOf(value); err != nil {
+			return req, err
+		}
+	}
+	if value, typed := validated.Keyed(probe.DFKeyword); typed {
+		if req.df, err = tracerouteDFOf(value); err != nil {
+			return req, err
 		}
 	}
 	return req, nil
 }
 
-func errResolveResponse(msg string) *plugin.Response {
-	return &plugin.Response{Status: plugin.StatusError, Error: msg}
+// refusalResponse answers err as it reads. An *opererr.Error keeps its why and
+// its fix, so a handler that returns one never flattens it.
+func refusalResponse(err error) *plugin.Response {
+	if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+		return plugin.OperatorErrorResponse(refusal)
+	}
+	return errResolveResponse(err.Error())
 }
 
-// parseSourceIP parses the source address the socket will bind. One parse both
-// validates the argument and produces the value, so a rejected address can
-// never reach the engine as an unset one. An IPv4-mapped IPv6 source is
-// unmapped, because it binds an IPv4 socket.
-func parseSourceIP(s string) (netip.Addr, error) {
-	addr, err := netip.ParseAddr(s)
-	if err != nil {
-		var tb textbuf.Buffer
-		tb.Str("source ").Str(strconv.Quote(s)).Str(": not a valid IP address")
-		return netip.Addr{}, errors.New(tb.String())
-	}
-	return addr.Unmap(), nil
+func errResolveResponse(msg string) *plugin.Response {
+	return &plugin.Response{Status: plugin.StatusError, Error: msg}
 }

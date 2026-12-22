@@ -34,10 +34,11 @@ type probeRoundArgs struct {
 	wait    time.Duration
 }
 
-// roundArgsOf reads `<target> [max-hops <n>] [timeout <dur>]`, the arguments of
-// `show probe-round` and `monitor traceroute`, from the leaves the model
-// validated (ze-traceroute-cmd.yang). maxHops is what the round probes when max-hops is absent. Each
-// value goes through the reader `show traceroute` uses for the same keyword.
+// roundArgsOf reads `<destination> [max-hops <n>] [timeout <dur>]`, the
+// arguments of `show probe-round` and `monitor traceroute`, from the leaves the
+// model validated (ze-traceroute-cmd.yang). maxHops is what the round probes
+// when max-hops is absent. Each value goes through the reader
+// `show traceroute` uses for the same keyword.
 func roundArgsOf(validated command.ValidatedArgs, maxHops int) (probeRoundArgs, error) {
 	req := probeRoundArgs{maxHops: maxHops, wait: defaultProbeWait}
 	target, found := validated.Value(probe.Destination)
@@ -77,7 +78,7 @@ func handleProbeRound(_ *pluginserver.CommandContext, validated command.Validate
 	}
 	req, err := roundArgsOf(validated, defaultProbeMaxHops)
 	if err != nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error in Response
+		return refusalResponse(err), nil
 	}
 	return probeRoundAnswer(req, probes), nil
 }

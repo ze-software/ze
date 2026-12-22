@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/probe"
 )
@@ -53,13 +52,13 @@ func recordingOpener(t *testing.T) *probe.DFMode {
 }
 
 // TestTracerouteDoNotFragmentReachesTheSocketOption is the wiring test for
-// `show traceroute <dest> do-not-fragment honor-cache`: the value word
+// `show traceroute <destination> do-not-fragment honor-cache`: the value word
 // resolves to probe.DFHonorCache and that mode is what the socket constructor
 // receives, through the same constructor ping calls. Before the wiring, the
 // keyword was swallowed by the target branch and the constructor saw DFOff.
 func TestTracerouteDoNotFragmentReachesTheSocketOption(t *testing.T) {
 	got := recordingOpener(t)
-	if _, err := handleTraceroute(nil, commandtest.Args("192.0.2.1", "max-hops", "1", "probes", "1", "timeout", "1s", probe.DFKeyword, "honor-cache")); err != nil {
+	if _, err := handleTraceroute(nil, probeArgs(t, "192.0.2.1", "max-hops", "1", "probes", "1", "timeout", "1s", probe.DFKeyword, "honor-cache")); err != nil {
 		t.Fatalf("handleTraceroute: %v", err)
 	}
 	if *got != probe.DFHonorCache {
@@ -68,23 +67,23 @@ func TestTracerouteDoNotFragmentReachesTheSocketOption(t *testing.T) {
 }
 
 // TestTracerouteDoNotFragmentWithoutValueIsRefused proves the handler agrees
-// with the RPC layer: the bare keyword, trailing or before another keyword,
-// and a word that is not one of the two values are each refused by name
-// before any socket opens.
+// with the RPC layer: the keyword before another keyword, and a word that is
+// not one of the two values, are each refused by name before any socket opens.
+// The keyword typed last is the binder's refusal
+// (TestTracerouteKeywordWithoutValueIsRefused).
 func TestTracerouteDoNotFragmentWithoutValueIsRefused(t *testing.T) {
 	cases := []struct {
 		name string
 		args []string
 		want string
 	}{
-		{"trailing", []string{"192.0.2.1", "max-hops", "1", probe.DFKeyword}, "requires a value"},
 		{"before-keyword", []string{"192.0.2.1", probe.DFKeyword, "max-hops", "1"}, "honor-cache or bypass-cache"},
 		{"unknown-value", []string{"192.0.2.1", probe.DFKeyword, "always"}, "honor-cache or bypass-cache"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := recordingOpener(t)
-			resp, err := handleTraceroute(nil, commandtest.Args(tc.args...))
+			resp, err := handleTraceroute(nil, probeArgs(t, tc.args...))
 			if err != nil {
 				t.Fatalf("handleTraceroute: %v", err)
 			}
@@ -102,7 +101,7 @@ func TestTracerouteDoNotFragmentWithoutValueIsRefused(t *testing.T) {
 // explicit value word after the keyword selects the bypass mode.
 func TestTracerouteDoNotFragmentBypassCacheReachesTheSocketOption(t *testing.T) {
 	got := recordingOpener(t)
-	if _, err := handleTraceroute(nil, commandtest.Args("192.0.2.1", "max-hops", "1", "probes", "1", "timeout", "1s", probe.DFKeyword, "bypass-cache")); err != nil {
+	if _, err := handleTraceroute(nil, probeArgs(t, "192.0.2.1", "max-hops", "1", "probes", "1", "timeout", "1s", probe.DFKeyword, "bypass-cache")); err != nil {
 		t.Fatalf("handleTraceroute: %v", err)
 	}
 	if *got != probe.DFBypassCache {
@@ -114,7 +113,7 @@ func TestTracerouteDoNotFragmentBypassCacheReachesTheSocketOption(t *testing.T) 
 // constructor: with no keyword the handler asks for DFOff, never the zero mode.
 func TestTracerouteWithoutDoNotFragmentOpensWithDFOff(t *testing.T) {
 	got := recordingOpener(t)
-	if _, err := handleTraceroute(nil, commandtest.Args("192.0.2.1", "max-hops", "1", "probes", "1", "timeout", "1s")); err != nil {
+	if _, err := handleTraceroute(nil, probeArgs(t, "192.0.2.1", "max-hops", "1", "probes", "1", "timeout", "1s")); err != nil {
 		t.Fatalf("handleTraceroute: %v", err)
 	}
 	if *got != probe.DFOff {

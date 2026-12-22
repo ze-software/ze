@@ -29,7 +29,7 @@ const monitorTracerouteRoundGap = time.Second
 func handleMonitorTraceroute(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	req, err := roundArgsOf(validated, defaultProbeMaxHops)
 	if err != nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error in Response
+		return refusalResponse(err), nil
 	}
 	return probeRoundAnswer(req, defaultHopProbes), nil
 }

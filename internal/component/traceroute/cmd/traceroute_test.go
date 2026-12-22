@@ -7,13 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/command/commandtest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/probe"
 	"github.com/ze-software/ze/internal/test/userns"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // failRefusedTrace fails a trace toward 127.0.0.1 that answered an error.
@@ -35,7 +34,7 @@ func TestTraceroute_Wiring(t *testing.T) {
 	if !userns.Enter(t) {
 		return
 	}
-	resp, err := handleTraceroute(nil, commandtest.Args("127.0.0.1", "max-hops", "1", "timeout", "1s", "probes", "1"))
+	resp, err := handleTraceroute(nil, probeArgs(t, "127.0.0.1", "max-hops", "1", "timeout", "1s", "probes", "1"))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	if resp.Status == "error" {
@@ -71,13 +70,10 @@ func TestTracerouteArgsParser(t *testing.T) {
 		{"probes-zero", []string{"8.8.8.8", "probes", "0"}, true},
 		{"probes-over", []string{"8.8.8.8", "probes", "11"}, true},
 		{"probes-max-valid", []string{"8.8.8.8", "probes", "10"}, false},
-		{"max-hops-missing-value", []string{"8.8.8.8", "max-hops"}, true},
-		{"timeout-missing-value", []string{"8.8.8.8", "timeout"}, true},
-		{"probes-missing-value", []string{"8.8.8.8", "probes"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := parseTracerouteArgs(tt.args)
+			_, err := parseTraceWords(t, tt.args)
 			if tt.wantErr {
 				assert.Error(t, err)
 			} else {
@@ -88,7 +84,7 @@ func TestTracerouteArgsParser(t *testing.T) {
 }
 
 func TestTracerouteArgsDefaults(t *testing.T) {
-	req, err := parseTracerouteArgs([]string{"127.0.0.1"})
+	req, err := parseTraceWords(t, []string{"127.0.0.1"})
 	require.NoError(t, err)
 	assert.Equal(t, "127.0.0.1", req.target.String())
 	assert.Equal(t, defaultTracerouteMaxHops, req.maxHops)
@@ -98,19 +94,19 @@ func TestTracerouteArgsDefaults(t *testing.T) {
 }
 
 func TestTracerouteArgsWithMaxHops(t *testing.T) {
-	req, err := parseTracerouteArgs([]string{"10.0.0.1", "max-hops", "10"})
+	req, err := parseTraceWords(t, []string{"10.0.0.1", "max-hops", "10"})
 	require.NoError(t, err)
 	assert.Equal(t, 10, req.maxHops)
 }
 
 func TestTracerouteArgsWithTimeout(t *testing.T) {
-	req, err := parseTracerouteArgs([]string{"10.0.0.1", "timeout", "2s"})
+	req, err := parseTraceWords(t, []string{"10.0.0.1", "timeout", "2s"})
 	require.NoError(t, err)
 	assert.Equal(t, 2*time.Second, req.timeout)
 }
 
 func TestTracerouteArgsWithProbes(t *testing.T) {
-	req, err := parseTracerouteArgs([]string{"10.0.0.1", "probes", "1"})
+	req, err := parseTraceWords(t, []string{"10.0.0.1", "probes", "1"})
 	require.NoError(t, err)
 	assert.Equal(t, 1, req.probes)
 }
@@ -126,7 +122,7 @@ func TestTracerouteParseArgsShellMeta(t *testing.T) {
 	}
 	for _, target := range bad {
 		t.Run(target, func(t *testing.T) {
-			_, err := parseTracerouteArgs([]string{target})
+			_, err := parseTraceWords(t, []string{target})
 			assert.Error(t, err)
 			assert.Contains(t, err.Error(), "invalid target")
 		})
@@ -134,7 +130,7 @@ func TestTracerouteParseArgsShellMeta(t *testing.T) {
 }
 
 func TestTracerouteIPv6(t *testing.T) {
-	req, err := parseTracerouteArgs([]string{"::1"})
+	req, err := parseTraceWords(t, []string{"::1"})
 	require.NoError(t, err)
 	assert.True(t, req.target.Is6())
 }

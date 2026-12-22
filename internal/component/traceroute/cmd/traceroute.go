@@ -38,13 +38,7 @@ const (
 	fieldRTT  = "rtt-ms"
 )
 
-var (
-	errTracerouteMissingTarget      = errors.New("traceroute: missing target address")
-	errTracerouteMaxHopsRequiresVal = errors.New("traceroute: max-hops requires a value")
-	errTracerouteTimeoutRequiresVal = errors.New("traceroute: timeout requires a value (e.g. 2s)")
-	errTracerouteProbesRequiresVal  = errors.New("traceroute: probes requires a value")
-	errTracerouteDFRequiresVal      = errors.New("traceroute: do-not-fragment requires a value (honor-cache or bypass-cache)")
-)
+var errTracerouteMissingTarget = errors.New("traceroute: missing target address")
 
 const (
 	defaultTracerouteMaxHops = 30
@@ -85,8 +79,13 @@ type tracerouteResult struct {
 // tracerouteResults is the one producer of `show traceroute`: the daemon RPC
 // and the local no-daemon route share both the result and the refusal.
 func tracerouteResults(validated command.ValidatedArgs) (tracerouteResult, *opererr.Error) {
-	req, err := parseTracerouteArgs(validated.Tokens())
+	req, err := parseTracerouteArgs(validated)
 	if err != nil {
+		// A refusal that already names its own fix (a zone that selects no
+		// interface) is the answer: the general fix below would replace it.
+		if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+			return tracerouteResult{}, refusal
+		}
 		return tracerouteResult{}, opererr.Wrap(err, showTraceroutePath+" could not read the request",
 			"The command needs an IP address and valid probe options", showTraceroutePath+" help")
 	}
@@ -128,11 +127,12 @@ type tracerouteArgs struct {
 	opts    tracerouteOpts
 }
 
-// parseTracerouteArgs parses `show traceroute <dest> [max-hops <n>]
-// [timeout <dur>] [probes <n>] [do-not-fragment honor-cache|bypass-cache]`.
-// opts carries the DF mode, DFOff when the keyword is absent; show traceroute
-// binds no source.
-func parseTracerouteArgs(args []string) (tracerouteArgs, error) {
+// parseTracerouteArgs reads `show traceroute <destination> [max-hops <n>]
+// [timeout <dur>] [probes <n>] [do-not-fragment honor-cache|bypass-cache]`
+// from the leaves the model validated, as roundArgsOf does, and never reads the
+// typed words again. opts carries the DF mode, DFOff when the keyword is
+// absent; show traceroute binds no source.
+func parseTracerouteArgs(validated command.ValidatedArgs) (tracerouteArgs, error) {
 	req := tracerouteArgs{
 		maxHops: defaultTracerouteMaxHops,
 		timeout: defaultTracerouteTimeout,
@@ -140,50 +140,35 @@ func parseTracerouteArgs(args []string) (tracerouteArgs, error) {
 		opts:    tracerouteOpts{df: probe.DFOff},
 	}
 
-	for i := 0; i < len(args); i++ {
-		var err error
-		switch args[i] {
-		case probe.Destination:
-			if i+1 >= len(args) {
-				return req, errTracerouteMissingTarget
-			}
-			req.target, err = tracerouteTargetOf(args[i+1])
-			i++
-		case leafMaxHops:
-			if i+1 >= len(args) {
-				return req, errTracerouteMaxHopsRequiresVal
-			}
-			req.maxHops, err = tracerouteMaxHopsOf(args[i+1])
-			i++
-		case argTimeout:
-			if i+1 >= len(args) {
-				return req, errTracerouteTimeoutRequiresVal
-			}
-			req.timeout, err = tracerouteTimeoutOf(args[i+1])
-			i++
-		case leafProbes:
-			if i+1 >= len(args) {
-				return req, errTracerouteProbesRequiresVal
-			}
-			req.probes, err = tracerouteProbesOf(args[i+1])
-			i++
-		case probe.DFKeyword:
-			if i+1 >= len(args) {
-				return req, errTracerouteDFRequiresVal
-			}
-			req.opts.df, err = tracerouteDFOf(args[i+1])
-			i++
-		default:
-			if !req.target.IsValid() {
-				req.target, err = tracerouteTargetOf(args[i])
-			}
-		}
-		if err != nil {
+	var err error
+	if value, typed := validated.Keyed(leafMaxHops); typed {
+		if req.maxHops, err = tracerouteMaxHopsOf(value); err != nil {
 			return req, err
 		}
 	}
-	if !req.target.IsValid() {
+	if value, typed := validated.Keyed(argTimeout); typed {
+		if req.timeout, err = tracerouteTimeoutOf(value); err != nil {
+			return req, err
+		}
+	}
+	if value, typed := validated.Keyed(leafProbes); typed {
+		if req.probes, err = tracerouteProbesOf(value); err != nil {
+			return req, err
+		}
+	}
+	if value, typed := validated.Keyed(probe.DFKeyword); typed {
+		if req.opts.df, err = tracerouteDFOf(value); err != nil {
+			return req, err
+		}
+	}
+	// The target is read last because it can ask a DNS server, and a line
+	// whose other values are refused asks nothing.
+	target, found := validated.Value(probe.Destination)
+	if !found {
 		return req, errTracerouteMissingTarget
+	}
+	if req.target, err = tracerouteTargetOf(target); err != nil {
+		return req, err
 	}
 	return req, nil
 }
@@ -208,6 +193,11 @@ func tracerouteTargetOf(value string) (netip.Addr, error) {
 	}
 	addr, err := probe.ResolveTarget(value, probe.FamilyAny)
 	if err != nil {
+		// A refusal that names its own fix (a zone that selects no interface) is
+		// the whole answer.
+		if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+			return netip.Addr{}, refusal
+		}
 		return netip.Addr{}, fmt.Errorf("traceroute: invalid target %q: %w", value, err)
 	}
 	return addr, nil

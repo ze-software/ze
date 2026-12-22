@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/probe"
@@ -16,31 +15,25 @@ import (
 )
 
 func TestHandleResolveTraceroute_InvalidTarget(t *testing.T) {
-	resp, err := handleResolveTraceroute(&pluginserver.CommandContext{}, commandtest.Args("foo;bar"))
+	resp, err := handleResolveTraceroute(&pluginserver.CommandContext{}, probeArgs(t, "foo;bar"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "invalid character")
 }
 
 func TestHandleResolveTraceroute_InvalidSource(t *testing.T) {
-	resp, err := handleResolveTraceroute(&pluginserver.CommandContext{}, commandtest.Args("192.168.1.1", "source", "not-ip"))
+	resp, err := handleResolveTraceroute(&pluginserver.CommandContext{}, probeArgs(t, "192.168.1.1", "source", "not-ip"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "not a valid IP address")
 }
 
 func TestHandleResolveTraceroute_UnknownOption(t *testing.T) {
-	resp, err := handleResolveTraceroute(&pluginserver.CommandContext{}, commandtest.Args("192.168.1.1", "bogus"))
-	require.NoError(t, err)
-	assert.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, resp.Error, "unknown option")
+	assert.Contains(t, modelRefusal(t, pathResolveTraceroute, "192.168.1.1", "bogus"), "does not take")
 }
 
 func TestHandleResolveTraceroute_SourceMissingValue(t *testing.T) {
-	resp, err := handleResolveTraceroute(&pluginserver.CommandContext{}, commandtest.Args("192.168.1.1", "source"))
-	require.NoError(t, err)
-	assert.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, resp.Error, "requires a value")
+	assert.Contains(t, modelRefusal(t, pathResolveTraceroute, "192.168.1.1", "source"), "requires a value")
 }
 
 func TestHandleResolveTraceroute_MaxHopsBoundary(t *testing.T) {
@@ -56,12 +49,11 @@ func TestHandleResolveTraceroute_MaxHopsBoundary(t *testing.T) {
 		{"zero", []string{"127.0.0.1", "max-hops", "0"}, true},
 		{"over", []string{"127.0.0.1", "max-hops", "65"}, true},
 		{"max-valid", []string{"127.0.0.1", "max-hops", "64"}, false},
-		{"missing-value", []string{"127.0.0.1", "max-hops"}, true},
 		{"not-a-number", []string{"127.0.0.1", "max-hops", "abc"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp, err := handleResolveTraceroute(&pluginserver.CommandContext{}, commandtest.Args(tt.args...))
+			resp, err := handleResolveTraceroute(&pluginserver.CommandContext{}, probeArgs(t, tt.args...))
 			require.NoError(t, err)
 			if tt.wantErr {
 				assert.Equal(t, plugin.StatusError, resp.Status)
@@ -85,12 +77,11 @@ func TestHandleResolveTraceroute_TimeoutBoundary(t *testing.T) {
 		{"under", []string{"127.0.0.1", "timeout", "500ms"}, true},
 		{"over", []string{"127.0.0.1", "timeout", "31s"}, true},
 		{"max-valid", []string{"127.0.0.1", "timeout", "30s"}, false},
-		{"missing-value", []string{"127.0.0.1", "timeout"}, true},
 		{"not-a-duration", []string{"127.0.0.1", "timeout", "abc"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp, err := handleResolveTraceroute(&pluginserver.CommandContext{}, commandtest.Args(tt.args...))
+			resp, err := handleResolveTraceroute(&pluginserver.CommandContext{}, probeArgs(t, tt.args...))
 			require.NoError(t, err)
 			if tt.wantErr {
 				assert.Equal(t, plugin.StatusError, resp.Status)
@@ -114,12 +105,11 @@ func TestHandleResolveTraceroute_ProbesBoundary(t *testing.T) {
 		{"zero", []string{"127.0.0.1", "probes", "0"}, true},
 		{"over", []string{"127.0.0.1", "probes", "11"}, true},
 		{"max-valid", []string{"127.0.0.1", "probes", "10"}, false},
-		{"missing-value", []string{"127.0.0.1", "probes"}, true},
 		{"not-a-number", []string{"127.0.0.1", "probes", "abc"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp, err := handleResolveTraceroute(&pluginserver.CommandContext{}, commandtest.Args(tt.args...))
+			resp, err := handleResolveTraceroute(&pluginserver.CommandContext{}, probeArgs(t, tt.args...))
 			require.NoError(t, err)
 			if tt.wantErr {
 				assert.Equal(t, plugin.StatusError, resp.Status)
@@ -171,23 +161,24 @@ func TestValidateResolveTarget_Invalid(t *testing.T) {
 	}
 }
 
-// --- parseSourceIP ---
+// --- probe.ParseSource ---
 
 func TestParseSourceIP_Valid(t *testing.T) {
+	scoped := "fe80::1%" + loopback(t).Name
 	for _, tt := range []struct{ input, want string }{
 		{"192.168.1.1", "192.168.1.1"},
 		{"::1", "::1"},
-		{"fe80::1%eth0", "fe80::1%eth0"},
+		{scoped, scoped},
 		{"::ffff:192.168.1.1", "192.168.1.1"},
 	} {
-		addr, err := parseSourceIP(tt.input)
+		addr, err := probe.ParseSource(tt.input)
 		require.NoError(t, err, tt.input)
 		assert.Equal(t, tt.want, addr.String())
 	}
 }
 
 func TestParseSourceIP_Invalid(t *testing.T) {
-	addr, err := parseSourceIP("not-an-ip")
+	addr, err := probe.ParseSource("not-an-ip")
 	require.Error(t, err)
 	assert.False(t, addr.IsValid(), "a rejected source must not come back as an address")
 	assert.Contains(t, err.Error(), "not a valid IP address")
@@ -216,7 +207,7 @@ func TestHandleResolveTraceroute_SourceFamilyDrivesResolution(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp, err := handleResolveTraceroute(&pluginserver.CommandContext{}, commandtest.Args(tt.args...))
+			resp, err := handleResolveTraceroute(&pluginserver.CommandContext{}, probeArgs(t, tt.args...))
 			require.NoError(t, err)
 			assert.Equal(t, plugin.StatusError, resp.Status)
 			for _, want := range tt.contains {
@@ -231,15 +222,15 @@ func TestHandleResolveTraceroute_SourceFamilyDrivesResolution(t *testing.T) {
 // before resolution still reads every keyword, and carries the source out as a
 // typed address the family hint is derived from.
 func TestParseResolveTracerouteArgs(t *testing.T) {
-	req, errResp := parseResolveTracerouteArgs([]string{"example.com", "source", "2001:db8::1", "max-hops", "5", "timeout", "2s", "probes", "1"})
-	require.Nil(t, errResp)
+	req, err := parseResolveTracerouteArgs(probeArgs(t, "example.com", "source", "2001:db8::1", "max-hops", "5", "timeout", "2s", "probes", "1"))
+	require.NoError(t, err)
 	assert.Equal(t, "2001:db8::1", req.source.String())
 	assert.Equal(t, 5, req.maxHops)
 	assert.Equal(t, 2*time.Second, req.timeout)
 	assert.Equal(t, 1, req.probes)
 
-	req, errResp = parseResolveTracerouteArgs([]string{"example.com"})
-	require.Nil(t, errResp)
+	req, err = parseResolveTracerouteArgs(probeArgs(t, "example.com"))
+	require.NoError(t, err)
 	assert.False(t, req.source.IsValid(), "no source keyword leaves the family unconstrained")
 	assert.Equal(t, defaultTracerouteMaxHops, req.maxHops)
 	assert.Equal(t, defaultTracerouteTimeout, req.timeout)

@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/probe"
 )
@@ -18,15 +17,15 @@ import (
 // compared: it needs raw sockets and live hops.
 func TestSameQuestionPairsOneProducer(t *testing.T) {
 	for _, words := range [][]string{
-		{"192.0.2.1", probe.DFKeyword},
+		{"192.0.2.1", probe.DFKeyword, "always"},
 		{"192.0.2.1", "max-hops", "0"},
 		{"not-an-address"},
 	} {
-		resp, err := handleTraceroute(nil, commandtest.Args(words...))
+		resp, err := handleTraceroute(nil, probeArgs(t, words...))
 		if err != nil {
 			t.Fatalf("handleTraceroute %q: %v", words, err)
 		}
-		local := tracerouteAnswer(commandtest.Args(words...))
+		local := tracerouteAnswer(probeArgs(t, words...))
 		if resp.Status != plugin.StatusError || local.Code != 1 {
 			t.Fatalf("%q: daemon status %q, local code %d, want both refused", words, resp.Status, local.Code)
 		}

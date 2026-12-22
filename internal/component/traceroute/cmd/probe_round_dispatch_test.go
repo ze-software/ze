@@ -472,12 +472,13 @@ func TestCanceledRoundEndsAtOnce(t *testing.T) {
 // PREVENTS: the keyword being resolved as a host name.
 func TestTracerouteDestKeywordIsNotTheTarget(t *testing.T) {
 	for _, words := range [][]string{{roundTarget}, {probe.Destination, roundTarget}} {
-		req, err := parseTracerouteArgs(words)
+		req, err := parseTraceWords(t, words)
 		var tb textbuf.Buffer
 		line := tb.Join(words, " ").String()
 		require.NoError(t, err, line)
 		assert.Equal(t, roundTarget, req.target.String(), line)
 	}
-	_, err := parseTracerouteArgs([]string{probe.Destination})
+	require.Contains(t, modelRefusal(t, showTraceroutePath, probe.Destination), "requires a value")
+	_, err := parseTraceWords(t, nil)
 	require.ErrorIs(t, err, errTracerouteMissingTarget)
 }

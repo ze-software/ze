@@ -70,8 +70,10 @@ func showTracerouteLocal(validated command.ValidatedArgs) int {
 func monitorTracerouteLocal(validated command.ValidatedArgs) int {
 	req, err := monitorTracerouteArgsOf(validated)
 	if err != nil {
+		// Each error of the reader names the command or is an operator error,
+		// so it is printed as it reads.
 		var tb textbuf.Buffer
-		tb.Str("monitor traceroute: ").Err(err).Byte('\n')
+		tb.Err(err).Byte('\n')
 		tb.StdErr() //nolint:errcheck // stderr
 		return 1
 	}
