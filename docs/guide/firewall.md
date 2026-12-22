@@ -991,6 +991,11 @@ firewall {
 
 ### SNAT Address Ranges
 
+A target may carry a port or a port range after a colon, from 1 to 65535. Ze refuses
+`10.0.0.1:0` and `10.0.0.1:` when the configuration is validated or committed. Write
+`10.0.0.1` to translate the address alone.
+<!-- source: internal/component/firewall/config.go -- parseNATSpec, refuseNATPort -->
+
 SNAT and DNAT accept address ranges for pool-based NAT:
 
 ```ze-security-snat

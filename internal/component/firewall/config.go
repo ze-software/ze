@@ -1355,6 +1355,14 @@ func ParseRateSpec(v string) (Limit, error) {
 	return Limit{Rate: n * mult, Unit: unit, Dimension: RateDimensionBytes}, nil
 }
 
+// refuseNATPort refuses a NAT target that writes a port Ze cannot translate to.
+// The model reads port 0 as "no port", so accepting one would install the rule
+// without the port the operator wrote.
+func refuseNATPort(spec, address, found string) error {
+	return fmt.Errorf("NAT target %q has %s, and a NAT port is 1 to 65535; fix: write %s to translate the address alone, or put a port from 1 to 65535 after the colon",
+		spec, found, address)
+}
+
 // parseNATSpec accepts the NAT target string the operator typed and
 // returns the components needed by the lowering path. The accepted
 // forms are:
@@ -1366,6 +1374,8 @@ func ParseRateSpec(v string) (Limit, error) {
 //	<addr>-<addr>:<port>              address range + single port
 //	<addr>-<addr>:<portLo>-<portHi>   address range + port range
 //
+// A port of 0, and a colon with no port after it, are refused.
+//
 // IPv6 bracketed syntax (`[::1]:80`) is accepted for single-address
 // forms via netip.ParseAddrPort; IPv6 address ranges are rejected as
 // "not supported" so a malformed IPv6 range does not silently parse
@@ -1376,10 +1386,20 @@ func parseNATSpec(v string) (addr, addrEnd netip.Addr, port, portEnd uint16, err
 	}
 	// Fast path for the two most common single-address forms.
 	if ap, perr := netip.ParseAddrPort(v); perr == nil {
+		if ap.Port() == 0 {
+			return netip.Addr{}, netip.Addr{}, 0, 0, refuseNATPort(v, ap.Addr().String(), "port 0")
+		}
 		return ap.Addr(), netip.Addr{}, ap.Port(), 0, nil
 	}
 	if a, perr := netip.ParseAddr(v); perr == nil {
 		return a, netip.Addr{}, 0, 0, nil
+	}
+	// A bare IPv6 address may end in a colon (2001:db8::), and it parsed above.
+	target, noPort := strings.CutSuffix(v, ":")
+	if noPort {
+		if a, perr := netip.ParseAddr(strings.Trim(target, "[]")); perr == nil {
+			return netip.Addr{}, netip.Addr{}, 0, 0, refuseNATPort(v, a.String(), "no port after the colon")
+		}
 	}
 
 	// Split addr-portion from port-portion. The colon separating port is
@@ -1425,10 +1445,16 @@ func parseNATSpec(v string) (addr, addrEnd netip.Addr, port, portEnd uint16, err
 		addr = a
 	}
 
+	if noPort {
+		return netip.Addr{}, netip.Addr{}, 0, 0, refuseNATPort(v, addrPart, "no port after the colon")
+	}
 	if portPart == "" {
 		return addr, addrEnd, 0, 0, nil
 	}
 	ranges, perr := ParsePortSpec(portPart)
+	if errors.Is(perr, errPortMustBe165535Got) {
+		return netip.Addr{}, netip.Addr{}, 0, 0, refuseNATPort(v, addrPart, "port 0")
+	}
 	if perr != nil {
 		return netip.Addr{}, netip.Addr{}, 0, 0, fmt.Errorf("invalid NAT port %q: %w", portPart, perr)
 	}

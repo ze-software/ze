@@ -2,6 +2,7 @@ package firewall
 
 import (
 	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -272,6 +273,54 @@ func TestParseNATSpecSingleAddressUnchanged(t *testing.T) {
 	}
 	if port != 80 || portEnd != 0 {
 		t.Errorf("port/portEnd = %d/%d, want 80/0", port, portEnd)
+	}
+}
+
+// VALIDATES: a NAT target that writes a port of 0, or a colon with no port, is
+// refused naming the value and the two corrections, in every address form.
+// PREVENTS: the rule being installed without the port the operator wrote.
+func TestParseNATSpecRefusesMissingPort(t *testing.T) {
+	tests := []struct {
+		spec    string
+		address string
+	}{
+		{"10.0.0.1:0", "10.0.0.1"},
+		{"10.0.0.1:", "10.0.0.1"},
+		{"10.0.0.1:0-80", "10.0.0.1"},
+		{"10.0.0.1-10.0.0.10:0", "10.0.0.1-10.0.0.10"},
+		{"10.0.0.1-10.0.0.10:", "10.0.0.1-10.0.0.10"},
+		{"[2001:db8::1]:0", "2001:db8::1"},
+		{"[2001:db8::1]:", "2001:db8::1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.spec, func(t *testing.T) {
+			_, _, _, _, err := parseNATSpec(tt.spec)
+			if err == nil {
+				t.Fatalf("parseNATSpec(%q) accepted a target with no usable port", tt.spec)
+			}
+			if !strings.Contains(err.Error(), strconv.Quote(tt.spec)) {
+				t.Errorf("error %q does not name the value %q", err, tt.spec)
+			}
+			if !strings.Contains(err.Error(), "fix: write "+tt.address+" to translate the address alone") {
+				t.Errorf("error %q does not give the correction for %s", err, tt.address)
+			}
+		})
+	}
+	// A target whose address is wrong too gets no correction built from it.
+	for _, spec := range []string{":", "10.0.0.1:80:", "[::1-::5]:", "wan:"} {
+		_, _, _, _, err := parseNATSpec(spec)
+		if err == nil {
+			t.Errorf("parseNATSpec(%q) accepted a malformed target", spec)
+			continue
+		}
+		if strings.Contains(err.Error(), "fix: write") {
+			t.Errorf("parseNATSpec(%q) = %q, which corrects to a value Ze refuses", spec, err)
+		}
+	}
+	for _, spec := range []string{"10.0.0.1:1", "10.0.0.1:65535", "[2001:db8::1]:1", "2001:db8::"} {
+		if _, _, _, _, err := parseNATSpec(spec); err != nil {
+			t.Errorf("parseNATSpec(%q) = %v, want it accepted", spec, err)
+		}
 	}
 }
 

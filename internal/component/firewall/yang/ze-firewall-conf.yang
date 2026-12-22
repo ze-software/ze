@@ -496,8 +496,9 @@ module ze-firewall-conf {
                 mandatory true;
                 description "The value is an address, or an address and a port after a colon, such as 1.2.3.4:80.
                     An address range and a port range are both accepted, and Ze programs each as a
-                    minimum and a maximum register. A comma list of ports is refused. With no port in
-                    the value Ze translates the address alone.";
+                    minimum and a maximum register. A comma list of ports, a port of 0, and a colon
+                    with no port after it are refused. With no port in the value Ze translates the
+                    address alone.";
                 ze:help "NAT target address:port";
             }
         }
