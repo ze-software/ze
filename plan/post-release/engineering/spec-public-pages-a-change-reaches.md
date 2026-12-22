@@ -61,7 +61,7 @@ Publishing the site and the wiki is outside this spec.
 - [ ] `internal/le/site/doctransform.go` - `stripSourceComments` removes source links from published Markdown
 
 **Behavior to preserve:** (unless the user explicitly said to change it)
-- Every refusal the fragment gate makes about `feature`, `pages` and `compare`, and the `site=` line.
+- Every refusal the fragment gate makes about `feature`, `pages` and `compare`, and the `site=` line. One changes: a comparison page counts as changed when the data file its tables come from changed.
 - A fragment written before this work still parses.
 - Lint, tests, internal refactors and documentation owe no fragment.
 - Nothing here publishes: the site and the wiki are pushed on Thomas's order.
@@ -91,6 +91,7 @@ Publishing the site and the wiki is outside this spec.
 | Pages of a path | `./le doc coverage path`, `internal/le/doc/coverage/coverage.go`, `InspectPath` | Lists the pages an agent must read before it edits one path | Does not apply: it answers what to read before a change, for one path, and names no feature page, website page or wiki page |
 | Anchored pages of a spec | `./le spec citation anchors`, `internal/le/spec/citation/anchors.go` | Lists the `docs/` pages whose source links name a file a spec declares, for the documentation checklist | Does not apply: it reads what a spec plans, before the work. The page list reads what the commits changed |
 | Wiki index | `internal/le/site/wiki/index.go` | Reads wiki pages from the committed `HEAD` | Extends: also answers which `docs/` and `features/` pages each wiki page says it follows |
+| Measure of fixes with no fragment | `plan/post-release/engineering/spec-weekly-fragment-measure-verdict.md` | Counts, over two weekly updates, the published fixes that carry no fragment, and designs a check on `fixed:` journal rows only if the count shows a need | Overlaps in part. This work asks now, and only when a command or a setting changed, which a commit shows by itself. A fix that changes neither, or that the detection does not see, stays with that measure |
 | Wiki sync procedure | `ai/skills/ze-doc-update.md`, "Phase 1: Enumerate" | An agent lists what changed since `.source-commit` and maps it to wiki pages by hand | Stays the procedure that updates the wiki. The page list gives it the pages behind, and the skill names the command |
 | Code and documentation consistency | `internal/le/doc/consistency`, `judgeDocRows` | Judges the decision and fact rows a commit adds, changes or removes | Does not apply: it judges rows of design pages, and finds no page a change reaches |
 | Site backlog | `internal/le/commit/newspages.go`, `sitePendingReport` | Prints what the published site lacks | Stays, and gains a `wiki=` line beside it |
@@ -228,6 +229,7 @@ Publishing the site and the wiki is outside this spec.
 | `docs/architecture/testing/interop.md` | Design decisions | source link of the site directory | "Repair the scoped VPN helper startup race" | agrees | Interop tests, untouched |
 | `docs/contributing/spec-workflow.md` | Design decisions | design page of the commit gates | "only writes in a choice Thomas himself made" | agrees | Design approval is untouched |
 | `docs/contributing/committing.md` | What the command refuses | design page of the commit gates | "`no-news` on a commit that closes no spec states nothing and is refused" | departs | A commit outside a spec that changes a command or a setting may give `no-news`, and it then states something. On any other commit it is still refused |
+| `docs/contributing/committing.md` | What the command refuses | design page of the commit gates | "or any of the last three reasons above" | departs | The last of the three, a page no work of the spec changed, no longer refuses a comparison page whose data file changed |
 | `docs/contributing/committing.md` | The keywords | design page of the commit gates | "The reason a spec closure carries no news fragment" | departs | A direct fix that changes a command or a setting gives it too |
 | `docs/contributing/committing.md` | What the command refuses | design page of the commit gates | "written by this spec's work, or the closure gives" | departs | The closure still gives a reason. When its work changed a command or a setting, the reason names it |
 | `docs/contributing/committing.md` | What the command refuses | design page of the commit gates | "both of `spec` and `journal`; no `topic`" | departs | A fragment names exactly one of three: `spec`, `journal` or `change` |
@@ -251,7 +253,7 @@ Publishing the site and the wiki is outside this spec.
 1. The subject becomes a set of changed paths: the paths of a spec's attributed commits, of one commit, or under one directory. The closure gate passes `closureChangeSet`, which adds the earlier blocks of the closure's own script and the closure itself. Until that script has run, `list spec` cannot see those blocks, so the gate prints the owed pages in full and says that the command gives the whole reading list once the script has run.
 2. The paths give the features whose `Components` hold them, and the source links that name them.
 3. Features and links give public pages, each with its tie. Each feature's own declaration is listed too.
-4. The pages divide into two groups. **Owed**: the `Page` and `Docs` of the feature the fragment names, and each website-only or comparison page whose source link names a changed file, where the site publishes the page (`sitePages`). A comparison page counts as changed when the data file it renders (`website/data/comparisons/`) changed, because the tables are in that file. A `#section` in a `Page` row is removed first, because `sitePages` compares whole paths. Before a fragment exists, the command shows the pages of every feature it found and says which feature gives each. **To read**: every other page tied to the change, published or not, those whose link names a changed symbol first. A link that names a directory ties its page to the files directly in it, as `directAnchorPages` reads it, and puts the page under To read only, because it says little about one file. An owed page that other work already updated is answered under `checked`, like any page that is right as it stands. `pages: none: <reason>` still says why this work changed no page, and answers for none.
+4. The pages divide into two groups. **Owed**: the `Page` and `Docs` of the feature the fragment names, and each website-only or comparison page whose source link names a changed file, where the site publishes the page (`sitePages`). A comparison page counts as changed when the data file it renders (`website/data/comparisons/`) changed, because the tables are in that file. The `compare` answer accepts the page on the same ground, where today it refuses it as unchanged. A `#section` in a `Page` row is removed first, because `sitePages` compares whole paths. Before a fragment exists, the command shows the pages of every feature it found and says which feature gives each. **To read**: every other page tied to the change, published or not, those whose link names a changed symbol first. A link that names a directory ties its page to the files directly in it, as `directAnchorPages` reads it, and puts the page under To read only, because it says little about one file. An owed page that other work already updated is answered under `checked`, like any page that is right as it stands. `pages: none: <reason>` still says why this work changed no page, and answers for none.
 5. The wiki pages that follow a `docs/` or `features/` page the work changed are added from the wiki's committed `HEAD`. A wiki page follows each `docs/` or `features/` page that a line of its text starting "Adapted from" links or names, and no other page it mentions. Publication on the site plays no part, because the wiki follows unpublished pages too. A page the closure's own script changes counts as changed now, because it has no commit yet.
 6. The command prints all three. The closure gate refuses on the owed group only, and prints how many remain to read with the command that lists them.
 7. When the fragment names no feature, or one whose `Components` hold none of the change, the closure prints that, with the features that hold most of it. It is printed for the reviewer and refuses nothing.
@@ -260,35 +262,41 @@ A changed command or setting is found by comparing two parses, before and
 after. For YANG the comparison is of statements, with descriptions, help text
 and revisions left out. For Go the question is whether a declaration changed
 and in which package, never which command it declares. Outside tests and
-outside `internal/le`, a declaration is one of four forms:
+outside `internal/le`, a declaration is one of three forms:
 
 | Form | How it is recognized |
 |------|----------------------|
 | A plugin's command or pipe | A `CommandDecl` or `PipeDecl` literal |
 | A command, root, local command, pipe, alias, default selector, column, shape or example compiled into Ze | A call of an exported function of `internal/component/command` or its `registry` whose name starts with `Register` or `MustRegister`. The functions are read from those packages, so a new one is judged with no edit here |
-| A value shared by several commands, such as a pipe or a column list held in a variable | A literal, anywhere in a file, of a type those two packages export and one of those functions takes: `PipeFilter`, `Alias`, `ColumnOrder`, `FlagSpec` and the like. The types are read from the functions' parameters |
 | A flag | A call that defines a flag on a `flag.FlagSet` |
 
 Two sides compare equal when they hold the same declarations, as Go prints
 them, in any order. Help and description fields, comments and the bodies of
-function literals are left out. A package-level string constant or variable
-whose value changed counts as a change of each declaration that names it
-directly, in its own package or in one that imports it. Users are looked for
-in the later of the two trees compared. The refusal prints each package and
-the declarations that differ.
+function literals are left out.
 
-The detection catches most changes and not all, which Thomas chose over
-building Ze twice in each commit (C-2). It does not see:
+A declaration also changes when a constant or a variable it names changes.
+The rule is one for every type, a pipe, a column list or a plain list of
+strings, and for a package-level name as for a local one. What is compared is
+the value the name is declared with. The names inside that value are followed
+in the same way, through any number of constants and variables, in the
+package and in the packages it imports. **It stops at a function call.** Uses
+are looked for in the later of the two trees compared. The refusal prints
+each package and the declarations that differ.
 
-- a value assembled by code, such as a view a protocol provider function builds
-- a registration made through a helper outside the two packages
-- an environment variable
-- a change of behavior behind an unchanged declaration
+So the detection is partial, which Thomas chose over building Ze twice in
+each commit (C-2). Everything it does not see is one of these:
+
+| Not seen | Example |
+|----------|---------|
+| What a function returns or assembles, and what is assigned to a variable after its declaration | A view a protocol provider function builds, `showRIBKeyValues` |
+| A registration that is none of the three forms | One made through a helper outside the two packages, or an environment variable |
+| What a command does behind an unchanged declaration | A handler that prints another value |
 
 A setting is judged in the two git trees compared, never on disk. A module
-counts as shipped when its path in that tree is a `.yang` file outside
-`internal/test/`, `testdata` and the isolated ExaBGP migration schema, the
-exclusions `DaemonSchemaPackages` states. So a module that an earlier commit
+counts as shipped by its path in that tree, under the rule
+`DaemonSchemaPackages` applies to the disk: a `.yang` file in a directory
+named `yang` or in the bootstrap directory, outside `internal/test/`,
+`testdata` and the isolated ExaBGP migration schema. So a module that an earlier commit
 removed is compared with nothing and reads as changed, and another session's
 uncommitted module is not seen.
 
@@ -350,7 +358,7 @@ repository, and it is listed because its writers and readers must agree.
 |----|------|--------------|----------------------|
 | R-1 | Agents list pages under `checked` without reading them | A review finds a `checked` page that is wrong | The reviewer reads each `checked` page against the change (`ai/skills/ze-review.md`). No gate can judge it |
 | R-2 | Moving a definition between YANG modules, or changing one no operator reaches, reads as a changed setting | A refactor is asked for a reason | One `no-news` sentence naming the modules answers it, at a closure and in a direct fix, and the refusal prints the names |
-| R-3 | The gate slows every commit | Time of `./le commit create` on a commit that changes one constant many packages import | Each carried product Go file is parsed twice, once for each side. Other files are read only when a string constant changed value: those of its package, and those that import it and name it, found by a text search first. A commit that carries no product Go and no YANG parses nothing |
+| R-3 | The gate slows every commit | Time of `./le commit create` on a commit that changes one constant many packages import | Each carried product Go file is parsed twice, once for each side. Other files are read only when a constant or a variable changed the value it is declared with: those of its package, and those that import it and name it, found by a text search first, and again for each constant or variable found to name it. A commit that carries no product Go and no YANG parses nothing |
 | R-4 | A declaration changes unseen, because it takes one of the shapes Data Flow lists as not seen | The replay finds a fragment about a command that the detection read as unchanged | Stated in Known Limitations. The reviewer reads the closure's change |
 | R-5 | A refactor that moves or rewrites a declaration, with no visible change, is asked for a reason | The replay lists it | Two sides compare as sets within a package, so a move inside one asks nothing. One sentence answers the rest |
 
@@ -360,7 +368,7 @@ repository, and it is listed because its writers and readers must agree.
 |----------|--------|
 | What breaks if this is wrong? | A commit is refused that owed nothing, or a page is missed as it is today. No shipped binary changes |
 | How is it reverted? | One commit revert per phase. Fragments written meanwhile hold keys the older parser refuses, so the parser commit is reverted last |
-| Who else touches this path? | `spec-weekly-fragment-measure-verdict` reads fragments through the same parser |
+| Who else touches this path? | `spec-weekly-fragment-measure-verdict` reads fragments through the same parser, and may design a check on `fixed:` journal rows (Existing Mechanisms) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -380,9 +388,9 @@ repository, and it is listed because its writers and readers must agree.
 | AC-4 | A spec closes with a fragment, and an owed page is neither changed nor named. Or `checked` names a page the resulting tree does not hold | The refusal names each such page, what ties it, and the `checked` line to write | A fragment that names no feature, or the wrong one, is asked only about website-only and comparison pages. The closure prints the mismatch and the reviewer judges it, because the features that hold a spec's files number nine at the median and asking about them all would bury the answer |
 | AC-5 | A spec whose work changed a command or a setting, in a landed commit or in the closure's own script, closes with `no-news` | It is accepted when the reason names each YANG module and each Go package whose declarations changed, and otherwise refused with those names, what differs, and the line to write | A spec that changed neither closes with any reason, as today. A reason names a module or package when it holds the whole name, so `ze-bgp-conf` does not name `ze-bgp`. A reason that names them and is false passes, because only a reader can judge it. A change in a shape the detection does not see passes with any reason, and Data Flow lists those shapes. A `no-news` closure is not asked about owed pages, because it carries no fragment to answer in: the website-only and comparison pages tied to its change are printed for the reviewer |
 | AC-6 | A commit outside a spec changes a command or a setting | It is accepted with a fragment it adds or edits, or with a `no-news` reason that names each module and package as AC-5 does, and otherwise refused with both lines ready to copy. A direct fix with no journal row writes `change: <name>` in `<name>.md`, and is refused when a spec or a fragment already has that name | A commit that changes neither, and a commit attributed to an open spec, owe nothing: the closure answers for the second. Editing an unrelated fragment passes, because correcting an earlier fragment is a true answer and the gate cannot tell the two apart. A change in a shape the detection does not see is asked nothing |
-| AC-7 | The finished gate is replayed over the closures and commits of the last month | The report gives how many it would have asked, and about how many pages. The median closure is asked about three pages or fewer | A closure above that is listed with its feature, because a declaration naming too many pages is then the thing to correct |
+| AC-7 | The finished gate is replayed over the closures and commits of the last month | The report gives how many it would have asked, and about how many pages. It also names each commit whose fragment describes a changed command or setting that the detection read as unchanged. The median closure is asked about three pages or fewer | A closure above that is listed with its feature, because a declaration naming too many pages is then the thing to correct |
 | AC-8 | A closure leaves wiki pages behind | A `wiki=` line beside `site=` names each wiki page that follows a `docs/` or `features/` page this work changed and is behind it. It then counts every wiki page that is behind, and those that name no page. A wiki page is behind when a page it follows changed after both the wiki page's own last commit and the commit `.source-commit` names | A targeted wiki commit clears its own page, and a full sync clears every page, those it left unchanged included. No record is edited by hand |
-| AC-9 | A website-only or comparison page describes a Ze capability | It carries a source link that the page list reads and `./le doc index check` validates, and the published page shows none, in HTML as in Markdown. `website/AI.md`, `website/changes/` and `website/blog/` stay outside that population | A page that makes no claim about Ze's behavior, such as an index of links, carries none, because it has no source |
+| AC-9 | A website-only or comparison page describes a Ze capability | It carries a source link that the page list reads and `./le doc index check` validates, and the published page shows none, in HTML as in Markdown. `website/AI.md`, `website/changes/`, `website/blog/` and the talk decks under `website/talks/` stay outside that population: a deck is frozen, and is published exactly as its author wrote it | A page that makes no claim about Ze's behavior, such as an index of links, carries none, because it has no source |
 
 ## 🧪 TDD Test Plan
 
@@ -405,7 +413,11 @@ repository, and it is listed because its writers and readers must agree.
 | `TestDetectionIgnoresProseAndSpelling` | AC-6: a reworded description, a changed handler body and a declaration moved to another file of its package change nothing | planned |
 | `TestDetectionReadsEachFormOfDeclaration` | AC-6: a plugin command, a plugin pipe, a compiled-in pipe, an alias, a default selector, a local command outside `register.go`, a root and a flag | planned |
 | `TestDetectionReadsEveryRegisteringFunction` | AC-6: the functions come from the two packages, and the test fails when the reader finds none | planned |
-| `TestDetectionReadsASharedPipeAndColumnList` | AC-6: a package variable and a local variable, with the registering calls unchanged | planned |
+| `TestDetectionFollowsAVariable` | AC-6: a shared pipe, a column list and a plain list of strings, each as a package variable and as a local one, with the registering calls unchanged | planned |
+| `TestDetectionFollowsNamesInsideAValue` | AC-6: a constant named only by a variable that a declaration names | planned |
+| `TestDetectionStopsAtAFunctionCall` | Pins the stated limit | planned |
+| `TestTalkDeckIsPublishedUnchanged` | AC-9 | planned |
+| `TestCompareAcceptsAPageWhoseDataChanged` | AC-3 | planned |
 | `TestDetectionJudgesAModuleAnEarlierCommitRemoved` | AC-5: the directory is gone from the disk | planned |
 | `TestDetectionIgnoresAnUncommittedModule` | AC-5 | planned |
 | `TestNoNewsMatchesWholeNames` | AC-5 | planned |
@@ -476,10 +488,13 @@ tooling asks about the few pages closest to the change, and shows the rest as
 reading. A fix made outside a spec is asked one question when it changes a
 command or a setting. Each closure prints which wiki pages are behind.
 
-Settings are all compared. Commands are not all caught: a pipe view that code
-assembles while Ze runs, such as OSPF's fast-reroute view, can change with no
-question asked, and so can what a command does behind an unchanged name. The
-reviewer looks for those.
+Settings are all compared. Commands are not all caught. Four kinds of change
+are asked nothing, and the reviewer looks for them:
+
+- a value a function builds, such as OSPF's fast-reroute view
+- a command registered through a helper outside Ze's two command packages
+- an environment variable
+- what a command does behind an unchanged declaration
 
 ### Before and after
 
@@ -529,6 +544,7 @@ All are descriptions of today's gate, and none is a decision of Thomas's.
 | Page and section | It says today | It says after this work |
 |------------------|---------------|-------------------------|
 | `docs/contributing/committing.md`, "What the command refuses" | `no-news` on a commit that closes no spec states nothing and is refused | A commit outside a spec that changes a command or a setting gives a fragment or `no-news`. On a commit that changes neither, `no-news` is refused |
+| `docs/contributing/committing.md`, "What the command refuses" | A comparison page is refused as an answer when the spec did not change that page | It is accepted when the spec changed the page or the data file its tables come from |
 | `docs/contributing/committing.md`, "The keywords" | `no-news` is the reason a spec closure carries no fragment | It is that reason for a closure or for such a direct fix |
 | `docs/contributing/committing.md`, "What the command refuses" | A closure carries a fragment or any reason | The reason names each YANG module and Go package whose commands or settings the work changed |
 | `docs/contributing/committing.md`, "What the command refuses" | A fragment names a spec or a journal row | It names one of a spec, a journal row or a change |
@@ -560,7 +576,7 @@ All are descriptions of today's gate, and none is a decision of Thomas's.
 |-------|------------------------------|
 | Correctness | The command and the gate answer from one function |
 | Honest absence | A missing wiki, a file that does not parse and an empty list of registering functions are each reported as not read |
-| Cost | R-3 holds: a commit with no product Go and no YANG parses nothing, and files the commit does not carry are read only after a constant changed value |
+| Cost | R-3 holds: a commit with no product Go and no YANG parses nothing, and files the commit does not carry are read only after a constant or a variable changed the value it is declared with |
 | Operator errors | Each refusal ends with the line to write |
 
 ### Deliverables Checklist
@@ -601,7 +617,7 @@ All are descriptions of today's gate, and none is a decision of Thomas's.
 ## Known Limitations
 - The gate proves that a page was answered for, never that it is right. That is the reviewer's work.
 - A page with no declared tie is not listed. The hand search in `ai/rules/documentation.md` stays for a subject no page declares.
-- The detection of a changed command is partial, by Thomas's choice (C-2). It does not see a value assembled by code, a registration made through a helper outside the two command packages, an environment variable, or a change of behavior behind an unchanged declaration. The reviewer looks for these, and `ai/skills/ze-review.md` lists them.
+- The detection of a changed command is partial, by Thomas's choice (C-2). It follows constants and variables and stops at a function call, and Data Flow holds the table of what it does not see. The reviewer looks for these, and `ai/skills/ze-review.md` lists them.
 - Commits are attributed by the spec's exact name, as the closure review does it. Work landed under an earlier name of a renamed spec, or under a spec later split into others, is not judged. Its author names those commits to `./le doc pages list commit` by hand.
 
 ## Checklist
