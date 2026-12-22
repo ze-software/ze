@@ -74,6 +74,10 @@ Publishing the site and the wiki is outside this spec.
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | Code-to-docs index | `internal/le/doc/index/codetodocs.go`, `AnchoredDocumentsByPath` | Maps a source file to the pages whose source links name it. The coverage gate, the read hooks, spec citation and design derivation all read this map | Extends the link reader and its validation to a second, separate population: the website-only and comparison pages, in Markdown and HTML. The existing map keeps its trees, so its other readers see no change |
+| Documentation drift check | `internal/le/doc/wiring/checks.go`, `checkDocDrift` and `touchedSymbolsIn`; `internal/le/doc/index/codetodocs_report.go`, `ClaimsByPath` | Over the unpushed commits and the working tree, refuses a changed Go symbol whose claiming page did not change. It reads the same trees as the index, so no website page, and it knows no feature, spec, YANG or wiki | Stays, and keeps its verdicts. The page list reuses its two readers for the symbol tie: `touchedSymbolsIn` moves beside `ClaimsByPath`, and both callers use it there. So a page listed under **To read** by a changed symbol is still refused by this check until it is edited or reviewed |
+| Reviewed-claim ledger | `plan/doc-reviewed/<session>.md`, read by `internal/le/doc/wiring/reviewed.go` | Accepts one claim about one symbol after one unpushed commit that preserved behavior. A row covers nothing once its commit is pushed | Stays, and does not serve here. `checked` answers for a whole page after a spec that changed behavior, for pages with no source link too, and it is read at closure, when most of the commits are pushed. A ledger row does not answer for an owed page, and `checked` does not excuse a claim |
+| Feature lookup | `internal/le/feature/owner.go`, `OwnersOf` | Answers the declarations whose `Components` hold a directory most closely | Reuses it to find the features of a change. Asked with the named feature alone, it also tells whether that feature holds any of the change |
+| Behaviour claims in prose | `plan/post-release/engineering/spec-prose-cites-symbols-not-facts.md`, shape F4 | Plans to refuse a commit that changes a cited symbol while the citing paragraph stands still | Does not overlap: that spec judges whether a claim still matches its code. This one asks which public pages a finished change must answer for. Both read claims through `ClaimsByPath` |
 | Feature declaration | `features/<id>.md`, rows `Components`, `Page` and `Docs` | Ties code directories to a feature and a feature to its pages | Extends its use: these rows name the pages a closure answers for. No new kind of row is added |
 | News fragment gate | `internal/le/commit/newsfragment.go`, `newsFragmentRefusal` | Asks a closure for a fragment or a reason | Extends: a `no-news` reason names what changed, and a direct fix is asked too |
 | Page answers | `internal/le/commit/newspages.go`, `newsPageAnswers` | Declares the keys that name pages. Each key is owed, and each page named must be one the spec changed | Stays. `checked` sits beside it, because it is optional and names pages the spec did not change |
@@ -184,6 +188,12 @@ Publishing the site and the wiki is outside this spec.
 | `docs/contributing/committing.md` | What the command refuses | design page of the commit gates | "both of `spec` and `journal`; no `topic`" | departs | A fragment names exactly one of three: `spec`, `journal` or `change` |
 | `docs/contributing/committing.md` | What the command refuses | design page of the commit gates | "The gate does not judge whether a reason is true" | agrees | The gate checks that a reason names what changed. Whether the reason is true stays with the reviewer |
 | `docs/contributing/spec-workflow.md` | What each closure gate reads | design page of the commit gates | "which a commit that closes no spec refuses" | departs | A split still carries no `no-news`. The general statement beside it becomes narrower |
+| `website/changes/fragments/README.md` | When one is owed | the format page of the fragments the commit gates read | "No check enforces it" | departs | The commit gate asks a fix that changes a command or a setting |
+| `website/changes/fragments/README.md` | Front matter | the format page of the fragments the commit gates read | "one of the two" | departs | One of three: `spec`, `journal` or `change` |
+| `plan/journal/README.md` | The Fix marker | the page on fixes the commit gates now ask about | "no check refuses a" | departs | The commit gate refuses such a fix when it changes a command or a setting and gives neither a fragment nor a reason |
+| `docs/contributing/documentation-testing.md` | How the tools find drift | design page of the drift check | "(`docs/`, `ai/patterns/`, `features/`, and `ai/doors/`) and refuses a missing" | departs | The check also validates the source links of the website-only and comparison pages |
+| `docs/contributing/documentation-testing.md` | How the tools find drift | design page of the drift check | "A row naming a pushed commit covers nothing" | agrees | The ledger is untouched, and is why `checked` is a separate answer |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "Every service that contacts a configured server" | agrees | Router configuration, untouched |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -196,7 +206,7 @@ Publishing the site and the wiki is outside this spec.
 2. The paths give the features whose `Components` hold them, and the source links that name them.
 3. Features and links give public pages, each with its tie. Each feature's own declaration is listed too.
 4. The pages divide into two groups. **Owed**: the `Page` and `Docs` of the feature the fragment names, and each website-only or comparison page whose source link names a changed file, where the site publishes the page (`sitePages`). A `#section` in a `Page` row is removed first, because `sitePages` compares whole paths. Before a fragment exists, the command shows the pages of every feature it found and says which feature gives each. **To read**: every other page tied to the change, published or not, those whose link names a changed symbol first.
-5. The wiki pages that follow a `docs/` or `features/` page the work changed are added from the wiki's committed `HEAD`. Publication on the site plays no part, because the wiki follows unpublished pages too. A page the closure's own script changes counts as changed now, because it has no commit yet.
+5. The wiki pages that follow a `docs/` or `features/` page the work changed are added from the wiki's committed `HEAD`. A wiki page follows each `docs/` or `features/` page that a line of its text starting "Adapted from" links or names, and no other page it mentions. Publication on the site plays no part, because the wiki follows unpublished pages too. A page the closure's own script changes counts as changed now, because it has no commit yet.
 6. The command prints all three. The closure gate refuses on the owed group only, and prints how many remain to read with the command that lists them.
 7. When the fragment names no feature, or one whose `Components` hold none of the change, the closure prints that, with the features that hold most of it. It is printed for the reviewer and refuses nothing.
 
@@ -310,6 +320,7 @@ repository, and it is listed because its writers and readers must agree.
 | `TestNoNewsNamesEachChangedCommandAndModule` | AC-5 | planned |
 | `TestNoNewsJudgesTheClosuresOwnFirstCommit` | AC-5: the setting is added by an earlier block of the same script | planned |
 | `TestCoverageAndReadHooksIgnoreWebsiteLinks` | The existing map keeps its trees | planned |
+| The existing drift check tests, unedited | The moved reader answers as before | planned |
 | `TestCreateAsksAFixOutsideASpecThatChangesACommand` | AC-6 | planned |
 | `TestCreateAsksNothingOfALintCommit` | AC-6 | planned |
 | `TestDetectionIgnoresProseAndSpelling` | AC-6: a reworded description, a moved line and a constant renamed with the same value change nothing | planned |
@@ -335,6 +346,7 @@ N-A: no numeric input.
 - `internal/le/doc/pages` - new: the command, at the path its name predicts
 - `internal/le/doc/reach` - new: the derivation the command and the gate share
 - `internal/le/doc/surface` - new: which commands and settings a change touches
+- `internal/le/doc/wiring` - calls the changed-symbol reader at its new place, with the same verdicts
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -356,7 +368,7 @@ N-A: no numeric input.
 |---|----------|----------|---------------|
 | 1 | New user-facing feature, or a feature's scope, evidence or level changed? | No | Development tooling has no declaration |
 | 3 | CLI command added/changed? | No | `le` commands are listed by `le help`, not by the operator reference |
-| 10 | Test infrastructure changed? | Yes | `docs/contributing/documentation-testing.md`: the index check reads the website pages |
+| 10 | Test infrastructure changed? | Yes | `docs/contributing/documentation-testing.md`: the index check also reads the website pages, and how the page list, the drift check and the reviewed-claim ledger divide the work |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/le-tooling.md`: the new packages and what each answers |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/contributing/committing.md` (the gate, `no-news`, the new keys), `docs/contributing/spec-workflow.md` (the closure's two commits, and what a split owes), `plan/journal/README.md` ("The Fix marker": a fix that changes a command or a setting is now asked), `website/changes/fragments/README.md` (when one is owed, and the front matter), `website/AI.md` (a page that describes a capability carries source links, and they are not published), and the help of `no-news` |
 
@@ -406,7 +418,8 @@ command or a setting. Each closure prints which wiki pages are behind.
 
 | Alternative | Why set aside |
 |-------------|---------------|
-| Refuse a closure until every tied page is answered, as first planned | Measured over 102 closures: the pages tied to a changed file number 15 at the median, and one in six needed a change. Narrowing to the changed symbols gives 7, and one in four. A gate that is wrong three times in four teaches agents to paste answers |
+| Refuse a closure until every tied page is answered, as first planned | Measured over 102 closures: the pages tied to a changed file number 15 at the median, and one in six needed a change. Narrowing to the changed symbols gives 7, and one in four. A gate that is wrong three times in four teaches agents to paste answers. The drift check already refuses a page of `docs/` whose claimed Go symbol changed, before the work is pushed, so a second refusal at closure would ask the same question twice |
+| Record `checked` in the reviewed-claim ledger | Its key is a source link, a symbol and an unpushed commit. A feature's page often has no such link, and a closure comes after the push |
 | A `wiki` line written in each fragment, as first planned | Which wiki pages are behind follows from the pages the work changed. A hand-written list would drift from that |
 | Also ask about the feature that holds most of the change | Measured over 81 closures: the median rises from 1 page to 3, and 39 closures are asked about more than three |
 | Accept a `no-news` that names another fragment | Any old fragment would satisfy it, and a true reason with no fragment to name would be refused, as the closure of `spec-show-rib-2-plugin-declaration` would have been |
@@ -427,6 +440,7 @@ All are descriptions of today's gate, and none is a decision of Thomas's.
 | `website/changes/fragments/README.md`, the table of when one is owed | No check enforces a fragment for a fix outside a spec | A fix that changes a command or a setting is asked for one or for a reason |
 | `website/changes/fragments/README.md`, the front matter table | `spec` or `journal`, one of the two | `spec`, `journal` or `change`, one of the three, and the optional `checked` |
 | `plan/journal/README.md`, "The Fix marker" | No check refuses a `fixed:` row without a fragment | It is refused when the fix changes a command or a setting and gives no reason |
+| `docs/contributing/documentation-testing.md`, "How the tools find drift" | The index check scans `docs/`, `ai/patterns/`, `features/` and `ai/doors/` | It also validates the source links of the website-only and comparison pages |
 
 ### Choices for Thomas
 
