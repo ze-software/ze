@@ -434,12 +434,27 @@ func matchDefersToLocal(refusal, daemonInput string) bool {
 }
 
 // matchUnquotedWords splits a fix line into the words it names, removing the
-// Go quoting around a quoted word. It answers false for a quote that does not
-// close, so a malformed fix is never read as the local command.
+// Go quoting, or the single quotes plugin.ShellQuoted writes, around a quoted
+// word. It answers false for a quote that does not close, so a malformed fix is
+// never read as the local command.
 func matchUnquotedWords(line string) ([]string, bool) {
 	var words []string
 	rest := strings.TrimLeft(line, " ")
 	for rest != "" {
+		if rest[0] == '\'' {
+			value, after, closed := strings.Cut(rest[1:], "'")
+			if !closed {
+				return nil, false
+			}
+			// No argument of this test holds a quote, so text that touches the
+			// closing one is not a word it can compare.
+			if after != "" && after[0] != ' ' {
+				return nil, false
+			}
+			words = append(words, strings.Fields(value)...)
+			rest = strings.TrimLeft(after, " ")
+			continue
+		}
 		if rest[0] != '"' {
 			word, after, _ := strings.Cut(rest, " ")
 			words = append(words, word)
