@@ -195,3 +195,21 @@ func TestIfaceOriginalMACKeyRegistered(t *testing.T) {
 		t.Fatalf("Lookup(%q).Pattern = %q, want %q", want, looked.Pattern, want)
 	}
 }
+
+func TestIfaceOriginalMTUKeyRegistered(t *testing.T) {
+	// VALIDATES: KeyIfaceOriginalMTU is registered with pattern
+	// meta/iface/original-mtu and resolves through Lookup.
+	// PREVENTS: Plugin state grant registration panicking on an unregistered
+	// key or Lookup missing the boot-scoped original MTU snapshot key.
+	const want = "meta/iface/original-mtu"
+	if KeyIfaceOriginalMTU.Pattern != want {
+		t.Fatalf("KeyIfaceOriginalMTU.Pattern = %q, want %q", KeyIfaceOriginalMTU.Pattern, want)
+	}
+	looked, ok := Lookup(want)
+	if !ok {
+		t.Fatalf("Lookup(%q) returned false", want)
+	}
+	if looked.Pattern != want {
+		t.Fatalf("Lookup(%q).Pattern = %q, want %q", want, looked.Pattern, want)
+	}
+}

@@ -383,6 +383,36 @@ and never prevents `ze start`.
 <!-- source: internal/component/iface/config_bond_apply.go -- releaseRemovedBondMembers, enslaveBondMembers -->
 <!-- source: pkg/zefs/keys.go -- KeyIfaceOriginalMAC -->
 
+### Restoring the original MTU
+
+Deleting `mtu`, or the entry that carries it, puts back the MTU the device had
+before Ze first changed it. For example, an `ethernet eth0` that came up at 1500:
+
+| Commit | `eth0` | VLAN `eth0.100` |
+|--------|--------|-----------------|
+| `mtu 9000` | 9000 | 9000 |
+| `mtu 4000` | 4000 | 4000 |
+| `mtu` deleted | 1500 | 1500 |
+
+Before its first MTU write to a device, Ze saves what the device and its configured
+VLAN units hold under the ZeFS runtime key `meta/iface/original-mtu`
+(`zefs.KeyIfaceOriginalMTU`), scoped to the kernel boot ID as the original MAC is.
+A VLAN that existed then gets its own MTU back, and a VLAN Ze created gets its
+parent's. A VLAN no unit names is not saved: when a lower `mtu` makes Linux cap it,
+it stays capped. Disabling the entry restores like deleting `mtu`. An `mtu` deleted while Ze is stopped is restored at the next start of
+the same boot.
+
+Ze leaves the MTU alone when it never changed it: the device already held the
+configured value, or the device was replaced by another of the same name (the
+saved kernel index differs). A bond member keeps its bond's MTU, and gets its own
+back on the first apply after the bond releases it. A commit that fails puts the
+configured MTU back and keeps the saved one. Without a ZeFS store nothing is saved,
+so nothing is restored.
+
+<!-- source: internal/component/iface/mtu_restore.go -- recordOriginalMTUs, restoreRemovedMTUs, planMTURestore -->
+<!-- source: internal/component/iface/device_snapshot.go -- deviceSnapshotTracker -->
+<!-- source: pkg/zefs/keys.go -- KeyIfaceOriginalMTU -->
+
 ### Unnumbered IPv4 units
 
 A unit can borrow the IPv4 address of another interface instead of holding a
@@ -719,17 +749,18 @@ one `dhcp-expired` for each, and solicits again.
   gives a VLAN its parent's MTU when it is created and keeps it when the parent's
   later rises (it caps it when the parent's falls), and VPP rewrites a
   sub-interface's MTU only when its parent's link MTU changes, not when the
-  parent takes a protocol MTU alone. An entry with no `mtu` leaf leaves its VLANs
-  alone; each backend still creates a VLAN at its parent's MTU. A commit that
+  parent takes a protocol MTU alone. An entry that never had an `mtu` leaf leaves
+  its VLANs alone; each backend still creates a VLAN at its parent's MTU. A commit that
   fails after changing a parent's MTU puts the parent's old MTU back first, then
   the MTU each existing VLAN held before the commit: Linux caps a VLAN when its
   parent falls and refuses a VLAN above its parent, so a VLAN restored first, or
   read after the parent changed, would stay capped.
-- **An omitted `mtu` leaves the device's MTU alone.** The schema declares no MTU
+- **An omitted `mtu` leaves the device's MTU alone, and a deleted one restores it**
+  ("Restoring the original MTU"). The schema declares no MTU
   default, because each kind has its own: a device ze creates keeps the kernel's
   value, 1500 for a dummy, veth or bridge, 1420 for wireguard, and the underlay
   MTU less the encapsulation for a tunnel (1476 for gre).
-<!-- source: internal/component/iface/config_apply.go -- applyConfig, applyVLANMTU, readVLANMTUs, restoreVLANMTUs -->
+<!-- source: internal/component/iface/config_apply.go -- applyConfig, applyVLANMTU, readVLANMTUs, restoreMTUs -->
 <!-- source: internal/component/iface/config.go -- parseIfaceEntry -->
 - **The first configured address is the primary.** A unit's `address` leaf-list is installed
   in the order it is written, IPv4 before IPv6, so the first address is added first and the

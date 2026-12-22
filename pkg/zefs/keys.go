@@ -313,3 +313,11 @@ var KeyIfaceOriginalMAC = MustRegister(KeyEntry{
 	Pattern:     "meta/iface/original-mac",
 	Description: "Boot-scoped pre-override MAC addresses for devices without IFLA_PERM_ADDRESS (JSON)",
 })
+
+// KeyIfaceOriginalMTU holds the MTU each device had before Ze first changed it,
+// scoped to one kernel boot. It has its own declaration for the reason
+// KeyIfaceOriginalMAC has.
+var KeyIfaceOriginalMTU = MustRegister(KeyEntry{
+	Pattern:     "meta/iface/original-mtu",
+	Description: "Boot-scoped MTU each device had before Ze changed it (JSON)",
+})

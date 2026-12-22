@@ -151,7 +151,7 @@ func GetEventBus() ze.EventBus {
 func init() {
 	registerDoctorCodes()
 	health.Register("iface", checkHealth)
-	statestore.RegisterPluginKeys(componentNameInterface, zefs.KeyIfaceOriginalMAC)
+	statestore.RegisterPluginKeys(componentNameInterface, zefs.KeyIfaceOriginalMAC, zefs.KeyIfaceOriginalMTU)
 
 	// RFC 2545 Section 3: BGP reads another router's Link-Local from this table,
 	// and hears when to read it again, through internal/core/network, never by
@@ -431,7 +431,7 @@ func runEngine(conn net.Conn) int {
 	// Install p as the SDK state handle only once the startup handshake ends
 	// (OnStarted below). Stage 2 OnConfigure runs before ready, where the
 	// engine refuses ze-plugin-engine:state-* RPCs; because interface declares
-	// RunsInProcessOnly, mac_restore.go falls back to statestore directly
+	// RunsInProcessOnly, device_snapshot.go falls back to statestore directly
 	// during OnConfigure and uses p.State* on every subsequent reload.
 	defer setIfaceStatePlugin(nil)
 

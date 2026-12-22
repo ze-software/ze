@@ -3609,6 +3609,12 @@ modifying device addresses. Changing `mac { address }` directly from one value t
 writes the new address without flashing through the permanent or recorded MAC, and a failed
 commit rolls back the restored MAC while keeping the snapshot intact.
 
+Deleting `mtu` works the same way: the device and its VLANs return to the MTU they had
+before Ze first changed it, including when `mtu` was deleted while Ze was stopped. See
+[Restoring the original MTU](../features/interfaces.md#restoring-the-original-mtu).
+
+<!-- source: internal/component/iface/mtu_restore.go -- restoreRemovedMTUs -->
+
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- unique "mac/address", container mac -->
 
 ### Discovery During Init

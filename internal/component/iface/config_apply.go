@@ -901,9 +901,11 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 	log := loggerPtr.Load()
 	journal := sdk.NewJournal()
 	macTracker := newMACSnapshotTracker()
+	mtuTracker := newMTUSnapshotTracker()
 
 	rollbackPartial := func() ([]error, bool) {
 		macTracker.rollback()
+		mtuTracker.rollback()
 		for _, err := range journal.Rollback() {
 			log.Warn("iface config: rollback partial apply", "err", err)
 			errs = append(errs, fmt.Errorf("rollback partial apply: %w", err))
@@ -1444,6 +1446,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 	// what creates its VLAN: enslaving it here named a device that did not
 	// exist yet on a fresh apply, and the apply rolled back.
 	macTracker.load()
+	mtuTracker.load()
 	targets := newInterfaceTargets(cfg, devices)
 	prevTargets := newInterfaceTargets(previous, previousDevices)
 	releasedBondMembers, stepErrs, deferred, stopped := releaseRemovedAggregatorMembers(cfg, previous, targets, prevTargets, infos, b, journal, record)
@@ -1463,6 +1466,13 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 	bondMembers := bondMemberDevices(cfg, targets)
 	if stepErrs, deferred, stopped := restoreRemovedMACAddresses(cfg, previous, devices, previousDevices, releasedBondMembers, infos, b, journal, macTracker, record); stopped {
 		return stepErrs, deferred
+	}
+	// A listing that failed says nothing about which devices exist, so the
+	// records wait for the next apply.
+	if listErr == nil {
+		if err := restoreRemovedMTUs(cfg, devices, bondMembers, infos, b, journal, mtuTracker); err != nil {
+			return record("restore mtu", err)
+		}
 	}
 
 	allEntries := allIfaceEntries(cfg)
@@ -1540,7 +1550,8 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		}
 		if e.MTU > 0 {
 			oldMTU := 0
-			if held := linkFacts(b, device); held != nil {
+			held := linkFacts(b, device)
+			if held != nil {
 				oldMTU = held.MTU
 			}
 			// The parent is written only when it holds another MTU, so an
@@ -1551,6 +1562,9 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			// afterwards the old VLAN MTU is gone.
 			parentWrite := oldMTU != e.MTU
 			oldVLANMTUs := readVLANMTUs(b, device, e.Units)
+			if err := recordOriginalMTUs(mtuTracker, device, held, oldVLANMTUs, e.MTU); err != nil {
+				return record(device+" record original mtu", err)
+			}
 			if err := applyBackendStep(journal, func() error {
 				if !parentWrite {
 					return nil
@@ -1565,7 +1579,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 						return err
 					}
 				}
-				return restoreVLANMTUs(b, oldVLANMTUs)
+				return restoreMTUs(b, oldVLANMTUs)
 			}); err != nil {
 				var bMtu textbuf.Buffer
 				return record(bMtu.Reset().Str(device).Str(" set mtu ").Int(int64(e.MTU)).String(), err)
@@ -1815,6 +1829,9 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 
 	if err := macTracker.commit(); err != nil {
 		log.Warn("iface config: could not persist original-mac snapshot", "err", err, "code", codeDoctorIfaceStateUnread)
+	}
+	if err := mtuTracker.commit(); err != nil {
+		log.Warn("iface config: could not persist original-mtu snapshot", "err", err, "code", codeDoctorIfaceStateUnread)
 	}
 	return errs, false
 }
@@ -2067,18 +2084,19 @@ func applyVLANMTU(journal *sdk.Journal, b Backend, vlanName string, mtu int) err
 	}, nil)
 }
 
-// vlanMTU is one VLAN sub-interface and the MTU it held before a commit.
-type vlanMTU struct {
-	name string
-	mtu  int
+// heldMTU is one device and the MTU it held before a commit.
+type heldMTU struct {
+	name  string
+	mtu   int
+	index int
 }
 
 // readVLANMTUs returns the MTU each existing VLAN sub-interface of device
 // holds now, for the parent's undo to put back. A VLAN the backend does not
 // report does not exist yet: the commit creates it, and the create's own undo
 // deletes it, so it has no MTU to restore.
-func readVLANMTUs(b Backend, device string, units []unitEntry) []vlanMTU {
-	var held []vlanMTU
+func readVLANMTUs(b Backend, device string, units []unitEntry) []heldMTU {
+	var held []heldMTU
 	for i := range units {
 		u := &units[i]
 		if u.Disable {
@@ -2095,16 +2113,16 @@ func readVLANMTUs(b Backend, device string, units []unitEntry) []vlanMTU {
 		if info.MTU <= 0 {
 			continue
 		}
-		held = append(held, vlanMTU{name: name, mtu: info.MTU})
+		held = append(held, heldMTU{name: name, mtu: info.MTU, index: info.Index})
 	}
 	return held
 }
 
-// restoreVLANMTUs writes back the MTUs readVLANMTUs read. It MUST run after
-// the parent's old MTU is back, so a VLAN can rise to its old value. A VLAN
-// read to hold its old MTU already gets no write. Every other VLAN is
+// restoreMTUs writes back held in order. A VLAN MUST come after its parent, in
+// held or in a write the caller made first, so it can rise to its old value. A
+// device read to hold its old MTU already gets no write. Every other one is
 // attempted, and the failures are returned together.
-func restoreVLANMTUs(b Backend, held []vlanMTU) error {
+func restoreMTUs(b Backend, held []heldMTU) error {
 	var errs []error
 	for _, v := range held {
 		if now := linkFacts(b, v.name); now != nil {
