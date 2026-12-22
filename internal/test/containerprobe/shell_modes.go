@@ -1,7 +1,7 @@
 // Design: docs/architecture/container/runtime.md -- the test store and its fixture image
 // Related: main.go -- dispatches argv[0] basename "sh" to runProbeShell
 // Related: register.go -- registers shell-run into extraModes
-// Related: confinement_linux.go -- callAnswer and callAboveTheProfile reused by confinement
+// Related: confinement_linux.go -- readTermios and filterAnswers, whose other half is confinement_other.go
 // Related: limits.go -- formatUint reused so no ze package is linked
 //
 // Container-side mini-shell for container-5 functional tests. When
@@ -100,7 +100,7 @@ func runProbeShell(args []string) int {
 // mean stdin is a pipe or file rather than a terminal; any other error is
 // returned so callers do not confuse a failed ioctl with a non-terminal.
 func stdinTTY() (bool, error) {
-	_, err := unix.IoctlGetTermios(0, unix.TCGETS)
+	_, err := unix.IoctlGetTermios(0, readTermios)
 	if err == nil {
 		return true, nil
 	}
@@ -234,8 +234,9 @@ func shellConfinement(stdout, stderr io.Writer) int {
 	out.WriteString("cap-bounding=" + capBnd + "\n")
 	out.WriteString("nnp=" + nnp + "\n")
 	out.WriteString("seccomp=" + seccomp + "\n")
-	out.WriteString("unshare=" + errnoLabel(callAnswer(syscall.SYS_UNSHARE)) + "\n")
-	out.WriteString("syscall470=" + errnoLabel(callAnswer(callAboveTheProfile)) + "\n")
+	unshare, above := filterAnswers()
+	out.WriteString("unshare=" + errnoLabel(unshare) + "\n")
+	out.WriteString("syscall470=" + errnoLabel(above) + "\n")
 
 	if cwd, err := os.Getwd(); err == nil {
 		out.WriteString("cwd=" + cwd + "\n")

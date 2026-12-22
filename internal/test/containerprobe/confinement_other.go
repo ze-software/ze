@@ -8,7 +8,18 @@ package main
 import (
 	"errors"
 	"fmt"
+	"syscall"
+
+	"golang.org/x/sys/unix"
 )
+
+// readTermios is the ioctl that reads the terminal settings.
+const readTermios = unix.TIOCGETA
+
+// filterAnswers needs Linux: no other system has the filter or the calls.
+func filterAnswers() (unshare, above syscall.Errno) {
+	return syscall.ENOSYS, syscall.ENOSYS
+}
 
 // observeConfinement needs Linux: a container runs only there.
 func observeConfinement() (string, error) {

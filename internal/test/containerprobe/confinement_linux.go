@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // defaultCapabilityMask is the effective and bounding mask of a container
@@ -29,6 +31,15 @@ const callAboveTheProfile = 470
 func callAnswer(number uintptr) syscall.Errno {
 	_, _, errno := syscall.RawSyscall(number, 0, 0, 0)
 	return errno
+}
+
+// readTermios is the ioctl that reads the terminal settings.
+const readTermios = unix.TCGETS
+
+// filterAnswers reports the errors of unshare(0) and of a call number above
+// the default profile.
+func filterAnswers() (unshare, above syscall.Errno) {
+	return callAnswer(syscall.SYS_UNSHARE), callAnswer(callAboveTheProfile)
 }
 
 // observeConfinement reads, from inside the container, the facts of its
