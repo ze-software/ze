@@ -138,6 +138,32 @@ func TestInterfaceCommandsReadANamedValue(t *testing.T) {
 	}
 }
 
+// TestInterfaceAddressNeedsItsPrefixLength types an address with no prefix length.
+//
+// VALIDATES: the model refuses a bare IPv4 or IPv6 address and quotes it, and accepts
+// the same address with its length, host bits included.
+// PREVENTS: a bare address reaching the handler, whose CIDR parse error names neither
+// the argument nor the form that works.
+func TestInterfaceAddressNeedsItsPrefixLength(t *testing.T) {
+	backend := &recordingBackend{}
+	d := commandDispatcher(t, backend, "")
+	for _, address := range []string{"10.0.0.1", "2001:db8::1"} {
+		for _, line := range []string{
+			"create interface name eth0 address " + address,
+			"delete interface name eth0 address " + address,
+		} {
+			_, err := d.Dispatch(&pluginserver.CommandContext{}, line)
+			require.Error(t, err, line)
+			assert.Contains(t, err.Error(), `"`+address+`"`, line)
+			assert.Empty(t, backend.calls, line)
+		}
+	}
+
+	_, err := d.Dispatch(&pluginserver.CommandContext{}, "create interface name eth0 address 2001:db8::1/64")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"address eth0 2001:db8::1/64"}, backend.calls)
+}
+
 // TestCreateInterfaceNameIsReadInItsPlace asks whether an entry that denies the
 // commands on one interface covers every line that could act on it.
 //

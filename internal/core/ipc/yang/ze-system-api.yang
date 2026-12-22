@@ -27,15 +27,12 @@ system dispatch command declares it, in place of the leaf-list args.";
 
     rpc help {
         description "The built-in commands come first, then the commands each running plugin
-registered. A plugin command marked hidden is left out.";
+registered. A plugin command marked hidden is left out. Each entry is one line in the
+form name - summary. A plugin command that declared arguments shows them between the
+name and the dash.";
         ze:help "List the subcommands the system verb accepts.";
         output {
-            leaf-list subcommands {
-                type string;
-                description "Each entry is one line in the form name - summary. A plugin command
-that declared arguments shows them between the name and the dash.";
-                ze:help "Available subcommands";
-            }
+            uses zt:subcommand-list;
         }
     }
 
@@ -182,13 +179,7 @@ registry. Both return the usage line from the command's node. A plugin command
 also returns its timeout.";
         ze:help "Show the detailed help for one command.";
         input {
-            leaf name {
-                type string;
-                mandatory true;
-                description "The full command name, as command-list prints it. A name in
-neither registry fails with unknown command.";
-                ze:help "Command name";
-            }
+            uses zt:command-name-argument;
         }
         output {
             leaf command {
@@ -328,18 +319,13 @@ neither registry fails with unknown command.";
     }
 
     rpc command-complete {
-        description "The candidates match on a case-insensitive prefix. The form args <command>
-<partial> completes one command's arguments instead, and it answers empty when the plugin
-does not declare that command completable.";
+        description "The candidates are built-in and plugin command names, matched on a
+case-insensitive prefix. The form args <command> <partial> completes one command's
+arguments instead, and it answers empty when the plugin does not declare that command
+completable.";
         ze:help "List the completion candidates for a partial command.";
         input {
-            leaf partial {
-                type string;
-                mandatory true;
-                description "The text the operator typed so far. Built-in and plugin command
-names that start with it, in any letter case, are the candidates.";
-                ze:help "Partial command string";
-            }
+            uses zt:partial-command;
             leaf arg {
                 type string;
                 description "The partial word of an argument, used with the args form. The

@@ -16,6 +16,11 @@ module ze-telemetry-conf {
         description "Initial revision";
     }
 
+    typedef collector-interval {
+        type uint16 { range "1..60"; }
+        description "The time between two samples of a Netdata-compatible OS collector.";
+    }
+
     grouping netdata-collector-settings {
         description "Netdata-compatible OS collector settings";
 
@@ -29,9 +34,7 @@ module ze-telemetry-conf {
         }
 
         leaf interval {
-            type uint16 {
-                range "1..60";
-            }
+            type collector-interval;
             default 1;
             description "Each Netdata-compatible OS collector samples the operating
                          system once in this interval. The range is 1 to 60 seconds, and
@@ -63,9 +66,7 @@ module ze-telemetry-conf {
             }
 
             leaf interval {
-                type uint16 {
-                    range "1..60";
-                }
+                type collector-interval;
                 description "When this leaf is not set, the collector uses the global
                              Netdata interval.";
                 ze:help "Override the sampling interval of this collector, in seconds.";
@@ -174,10 +175,7 @@ module ze-telemetry-conf {
 
             container netdata {
                 description "The default of enabled is true, so an absent container still runs
-                             the collectors. The three settings under it replace the deprecated
-                             prefix, interval and collector leaves beside this container. Ze
-                             reads a deprecated leaf only when the matching leaf here is absent,
-                             and it logs the path it read.";
+                             the collectors.";
                 ze:help "Netdata-compatible OS collector metrics. These settings do not affect Ze-native metrics.";
 
                 leaf enabled {
@@ -189,66 +187,6 @@ module ze-telemetry-conf {
                 }
 
                 uses netdata-collector-settings;
-            }
-
-            leaf prefix {
-                type string;
-                default "netdata";
-                status deprecated;
-                description "The leaf sets the metric name prefix for Netdata-compatible
-                             OS collector metrics only.";
-                ze:help "Deprecated: use netdata/prefix.";
-            }
-
-            leaf interval {
-                type uint16 {
-                    range "1..60";
-                }
-                default 1;
-                status deprecated;
-                description "Write netdata/interval instead. Ze reads this leaf only when the
-                             netdata container carries no interval leaf, and it then logs the
-                             deprecated path it read. The range is 1 to 60 seconds and the
-                             default is 1.";
-                ze:help "Deprecated: use netdata/interval. Netdata-compatible OS collector sampling interval in seconds.";
-            }
-
-            list collector {
-                key "name";
-                status deprecated;
-                description "Write netdata/collector instead. Ze reads this list only when the
-                             netdata container carries no collector list, and it then logs the
-                             deprecated path it read. A netdata collector list replaces this one
-                             whole, and the two are never merged.";
-                ze:help "Deprecated: use netdata/collector. Per-Netdata-collector overrides (enable/disable, interval).";
-
-                leaf name {
-                    type string;
-                    description "The collector names are cpu, memory, loadavg, netdev,
-                                 diskstats, stat, snmp, snmp6, conntrack, vmstat,
-                                 sockstat, sockstat6, softnet, softirqs, pressure,
-                                 entropy, filenr, uptime and diskspace.";
-                    ze:help "Collector name.";
-                }
-
-                leaf enabled {
-                    type boolean;
-                    default true;
-                    description "With false, Ze runs every other collector and stops this
-                                 one. The default is true.";
-                    ze:help "Enable or disable this collector.";
-                }
-
-                leaf interval {
-                    type uint16 {
-                        range "1..60";
-                    }
-                    description "The range is 1 to 60 seconds. An absent leaf gives the
-                                 collector the interval of the netdata container. The leaf lives
-                                 under a deprecated list, so write netdata/collector/interval
-                                 instead.";
-                    ze:help "Override sampling interval for this collector (seconds). Inherits global interval if not set.";
-                }
             }
         }
     }

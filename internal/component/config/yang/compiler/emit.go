@@ -44,6 +44,7 @@ func emitSchemaDeclarations(resolved *rawResolved) ([]*model.Module, error) {
 		modules:          make(map[string]*model.Module, len(names)),
 		namespaces:       make(map[string]string, len(names)),
 		extensionSources: indexExtensionSources(set),
+		refined:          set.refined,
 	}
 	modules := make([]*model.Module, 0, len(names))
 	sources := make(map[string][]*gyang.Module, len(names))
@@ -92,6 +93,9 @@ type schemaEmitter struct {
 	modules          map[string]*model.Module
 	namespaces       map[string]string
 	extensionSources map[*gyang.Statement]*gyang.Module
+	// refined holds the properties a refine gave an entry, whose own statement
+	// declares none of them.
+	refined map[*gyang.Entry]model.PropertySet
 }
 
 // emitModuleMetadata records the selected source and its include closure. Each

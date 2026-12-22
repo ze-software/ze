@@ -96,6 +96,25 @@ module ze-policy-conf {
                      A MAC group's own mac list holds literal MAC addresses and cannot reference another group.";
     }
 
+    grouping prefix-length-bounds {
+        leaf ge {
+            type uint8 { range "0..128"; }
+            description "Minimum prefix length (inclusive). Must be at least the entry prefix length and at
+                         most 32 for IPv4 or 128 for IPv6, and never greater than le. When ge is set
+                         without le, the upper bound is 32 for IPv4 or 128 for IPv6.";
+            ze:help "Minimum matching prefix length (greater-than-or-equal).";
+        }
+
+        leaf le {
+            type uint8 { range "0..128"; }
+            description "Maximum prefix length (inclusive). Must be at least ge, or the entry prefix length
+                         when ge is omitted, and at most 32 for IPv4 or 128 for IPv6. When le is set
+                         without ge, matching starts at the entry prefix length. When neither ge nor
+                         le is set, the entry matches only its exact prefix length.";
+            ze:help "Maximum matching prefix length (less-than-or-equal).";
+        }
+    }
+
     grouping source-access {
         description "Source address policy shared by all endpoints of one service.";
 
@@ -377,20 +396,7 @@ module ze-policy-conf {
                             ze:help "Prefix, host address, or @group to match.";
                         }
 
-                        leaf ge {
-                            type uint8 { range "0..128"; }
-                            description "Minimum prefix length (inclusive). Must be at least the entry prefix
-                                         length and at most 32 for IPv4 or 128 for IPv6. When ge is set without
-                                         le, the upper bound is the family maximum.";
-                            ze:help "Minimum matching prefix length (greater-than-or-equal).";
-                        }
-
-                        leaf le {
-                            type uint8 { range "0..128"; }
-                            description "Maximum prefix length (inclusive). Must be at least ge (or the entry
-                                         prefix length when ge is omitted) and at most 32 for IPv4 or 128 for IPv6.";
-                            ze:help "Maximum matching prefix length (less-than-or-equal).";
-                        }
+                        uses prefix-length-bounds;
                     }
 
                     leaf-list family {
@@ -475,10 +481,7 @@ module ze-policy-conf {
                     }
 
                     leaf metric-type {
-                        type enumeration {
-                            enum type-1 { ze:help "External metric in OSPF cost units, added to the internal distance."; }
-                            enum type-2 { ze:help "External metric larger than any internal path, compared alone."; }
-                        }
+                        type zt:ospf-external-metric-type;
                         description "RFC 2328 Section 2.3 states that a Type 1 external metric is in the same
                                      units as the OSPF cost, and a Type 2 metric is larger than any internal
                                      path. Valid on OSPF export chains only.";

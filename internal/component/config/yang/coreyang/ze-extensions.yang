@@ -107,11 +107,22 @@ module ze-extensions {
                      like 'bgp.routes debug;' for ze.log.bgp.routes=debug.";
     }
 
+    // Extension: refinable
+    // Marks another extension as one a refine statement may replace on the
+    // nodes a uses copies (RFC 7950 Section 7.13.2 leaves the permission to the
+    // extension). The YANG compiler reads it inside an extension statement and
+    // refuses a refine that carries an extension without it.
+    extension refinable {
+        description "Written inside an extension statement. It lets a refine
+                     statement replace that extension on the nodes a uses copies.";
+    }
+
     // Extension: sensitive
     // Marks a leaf as containing sensitive data (passwords, keys).
     // Sensitive values are displayed as $9$-encoded in config output
     // and can be replaced with /* SECRET-DATA */ when private data is stripped.
     extension sensitive {
+        ze:refinable;
         description "Marks a leaf as containing sensitive data.
                      Values are obfuscated in display output using
                      JunOS-compatible $9$ encoding.";
@@ -124,6 +135,7 @@ module ze-extensions {
     // The argument is the validator function name registered via ValidatorRegistry.
     extension validate {
         argument name;
+        ze:refinable;
         description "References a custom validator function for runtime validation.
                      The function provides both Validate(path, value) and Complete()
                      for CLI tab-completion of valid values.";
@@ -221,6 +233,7 @@ module ze-extensions {
     // (internal/component/config/yang/command.go, GetHelpExtension).
     extension help {
         argument text;
+        ze:refinable;
         description "Declares the one-line summary of a command node, an rpc, a
                      notification, a config node or an enum value. The YANG
                      description statement declares the long explanation. This
@@ -288,7 +301,8 @@ module ze-extensions {
     // "code" was refused under a command declaring a leaf named code. The leaf
     // starts at its own keyword, or at the first word typed once every
     // mandatory leaf is filled, and no word after that is read as a keyword
-    // (command.ValidateArgs). Declare it last among the command's leaves: a
+    // (command.ValidateArgs). A leaf that carries keyword-only too starts at its
+    // keyword alone. Declare it last among the command's leaves: a
     // client writes the arguments in declaration order
     // (command.WriteInvocation), and every word after the leaf's keyword is
     // the leaf's.
@@ -465,6 +479,7 @@ module ze-extensions {
     // Hidden command paths remain executable when typed in full.
     extension hidden {
         argument value;
+        ze:refinable;
         description "Hides a config node from display views and the web editor;
                      configured values remain in serialized configuration.
                      On a command or grouping, hides that path and its
@@ -480,6 +495,7 @@ module ze-extensions {
     // obtain supplementary display text (e.g., AS number -> org name).
     extension decorate {
         argument name;
+        ze:refinable;
         description "Attaches a display-time decorator to a leaf.
                      The argument names a registered decorator function
                      that resolves supplementary display text for the value.";

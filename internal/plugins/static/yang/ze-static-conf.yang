@@ -71,12 +71,14 @@ module ze-static-conf {
                 type uint32;
                 default 0;
                 description
-                    "Ze writes the value into the netlink route priority. The kernel prefers the
-                    lower priority when two routes cover the same prefix. 0 leaves the attribute
-                    out, so the kernel applies its own default. The redistribute event carries the
-                    same value.";
-                ze:help "Route metric. Used as kernel route priority
-                         (lower is preferred) and carried in redistribute.";
+                    "In a named table Ze writes the value into the netlink route priority, and the
+                    kernel prefers the lower one when two routes cover the same prefix; 0 leaves
+                    the attribute out, so the kernel applies its own default. In the main table
+                    the kernel priority is the route's administrative distance, and the metric
+                    only decides between routes of equal distance. The redistribute event carries
+                    the metric.";
+                ze:help "Route metric (lower is preferred). In the main table it only
+                         decides between routes of equal distance.";
             }
 
             leaf distance {

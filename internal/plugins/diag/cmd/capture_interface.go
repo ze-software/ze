@@ -6,22 +6,16 @@ package cmd
 
 import (
 	"encoding/binary"
-	"errors"
-	"fmt"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/pcap"
 	"github.com/ze-software/ze/internal/core/textbuf"
-)
-
-var (
-	errCaptureIfaceMissing      = errors.New("capture: missing interface name")
-	errCaptureDurRequiresVal    = errors.New("capture: duration requires a value (e.g. 5s)")
-	errCaptureSnapRequiresVal   = errors.New("capture: snap-len requires a value")
-	errCaptureFormatRequiresVal = errors.New("capture: format requires a value (pcap or text)")
 )
 
 const (
@@ -31,8 +25,14 @@ const (
 	maxCaptureDur         = 60 * time.Second
 	minCaptureDur         = time.Second
 	defaultCaptureSnapLen = 65535
-	minCaptureSnapLen     = 64
 	maxCaptureSnapLen     = 65535
+
+	// The leaves of show capture interface (ze-diag-cmd), with
+	// captureFormatKey.
+	leafCaptureIface    = "iface"
+	leafCaptureDuration = "duration"
+	leafCaptureSnapLen  = "snap-len"
+	leafCaptureFilter   = "filter"
 
 	captureFormatPcap = "pcap"
 	captureFormatText = "text"
@@ -52,70 +52,116 @@ type captureArgs struct {
 	format  string
 }
 
-func parseCaptureArgs(args []string) (captureArgs, error) {
+// parseCaptureArgs reads the leaves of show capture interface as the model
+// bound them, the interface and the filter the same whether typed bare or after
+// their keyword. The filter leaf takes the rest of the line (ze:rest-of-line),
+// so an option typed after it is a word of the expression, and is refused: the
+// filter compiler drops some words it does not know, and the capture would run
+// without the option the operator typed.
+func parseCaptureArgs(validated command.ValidatedArgs) (captureArgs, *opererr.Error) {
+	iface, given := validated.Value(leafCaptureIface)
+	if !given {
+		return captureArgs{}, opererr.New(cmdCaptureInterface+": no interface given",
+			"a capture reads the frames of one interface", fixShowInterface)
+	}
 	ca := captureArgs{
+		iface:   iface,
 		count:   defaultCaptureCount,
 		dur:     defaultCaptureDur,
 		snapLen: defaultCaptureSnapLen,
 		format:  captureFormatPcap,
 	}
-
-	filterParts := make([]string, 0)
-	i := 0
-	for i < len(args) {
-		switch args[i] {
-		case "duration":
-			if i+1 >= len(args) {
-				return ca, errCaptureDurRequiresVal
-			}
-			d, err := time.ParseDuration(args[i+1])
-			if err != nil || d < minCaptureDur || d > maxCaptureDur {
-				return ca, fmt.Errorf("capture: duration must be %s-%s", minCaptureDur, maxCaptureDur)
-			}
-			ca.dur = d
-			i += 2
-		case "snap-len":
-			if i+1 >= len(args) {
-				return ca, errCaptureSnapRequiresVal
-			}
-			n, err := strconv.Atoi(args[i+1])
-			if err != nil || n < minCaptureSnapLen || n > maxCaptureSnapLen {
-				return ca, fmt.Errorf("capture: snap-len must be %d-%d", minCaptureSnapLen, maxCaptureSnapLen)
-			}
-			ca.snapLen = n
-			i += 2
-		case captureFormatKey:
-			if i+1 >= len(args) {
-				return ca, errCaptureFormatRequiresVal
-			}
-			switch args[i+1] {
-			case captureFormatPcap, captureFormatText:
-				ca.format = args[i+1]
-			default:
-				return ca, fmt.Errorf("capture: unknown format %q (use pcap or text)", args[i+1])
-			}
-			i += 2
-		case "protocol":
-			i++
-		default:
-			if ca.iface == "" {
-				ca.iface = args[i]
-			} else {
-				filterParts = append(filterParts, args[i])
-			}
-			i++
+	if value, typed := validated.Value(leafCaptureDuration); typed {
+		dur, err := time.ParseDuration(value)
+		if err != nil {
+			return ca, captureDurationRefusal(iface, value)
 		}
+		if dur < minCaptureDur {
+			return ca, captureDurationRefusal(iface, value)
+		}
+		if dur > maxCaptureDur {
+			return ca, captureDurationRefusal(iface, value)
+		}
+		ca.dur = dur
 	}
-
-	if ca.iface == "" {
-		return ca, errCaptureIfaceMissing
+	if value, typed := validated.Value(leafCaptureSnapLen); typed {
+		// The model judged the range (64 to 65535) before the handler ran.
+		octets, err := strconv.Atoi(value)
+		if err != nil {
+			return ca, opererr.Wrap(err, cmdCaptureInterface+": invalid snap-len "+value,
+				"snap-len is the number of bytes kept from the start of each packet",
+				cmdCaptureInterface+" "+iface+" snap-len 128")
+		}
+		ca.snapLen = octets
 	}
-	if len(filterParts) > 0 {
-		ca.filter = joinFilterParts(filterParts)
+	if value, typed := validated.Value(captureFormatKey); typed {
+		ca.format = value
+	}
+	if value, typed := validated.Value(leafCaptureFilter); typed {
+		if refusal := captureOptionInFilter(validated, iface, value); refusal != nil {
+			return ca, refusal
+		}
+		ca.filter = value
 	}
 	return ca, nil
 }
 
+// captureDurationRefusal answers the refusal of a duration outside the time one
+// capture may hold its socket.
+func captureDurationRefusal(iface, value string) *opererr.Error {
+	return opererr.New(cmdCaptureInterface+": invalid duration "+value,
+		"a capture runs for 1s to 60s, written with its unit",
+		cmdCaptureInterface+" "+iface+" duration 10s")
+}
+
+// captureOptionLeaves are the options of show capture interface, in the order a
+// fix line prints them.
+var captureOptionLeaves = []string{leafCaptureDuration, leafCaptureSnapLen, captureFormatKey}
+
+// captureOptionInFilter refuses a filter that holds the keyword of an option,
+// with every option of the line in front of the filter as the fix. It answers
+// nil for a filter that holds none. An option given twice keeps the value typed
+// last. No option keyword is a word of a pcap filter.
+func captureOptionInFilter(validated command.ValidatedArgs, iface, filter string) *opererr.Error {
+	words := strings.Fields(filter)
+	var option string
+	var expression []string
+	chosen := make(map[string]string)
+	for _, leaf := range captureOptionLeaves {
+		if value, typed := validated.Value(leaf); typed {
+			chosen[leaf] = value
+		}
+	}
+	for i := 0; i < len(words); i++ {
+		switch words[i] {
+		case leafCaptureDuration, leafCaptureSnapLen, captureFormatKey:
+			if option == "" {
+				option = words[i]
+			}
+			if i+1 < len(words) {
+				chosen[words[i]] = words[i+1]
+				i++
+			}
+		default:
+			expression = append(expression, words[i])
+		}
+	}
+	if option == "" {
+		return nil
+	}
+	fix := []string{cmdCaptureInterface, iface}
+	for _, leaf := range captureOptionLeaves {
+		if value, typed := chosen[leaf]; typed {
+			fix = append(fix, leaf, value)
+		}
+	}
+	fix = append(fix, expression...)
+	return opererr.New(cmdCaptureInterface+": "+option+" is typed after the filter",
+		"the filter takes every word to the end of the line, so an option goes before it", joinFilterParts(fix))
+}
+
+// joinFilterParts joins the words of a filter, or of a line that holds one,
+// with one space.
 func joinFilterParts(parts []string) string {
 	var b textbuf.Buffer
 	for i, p := range parts {

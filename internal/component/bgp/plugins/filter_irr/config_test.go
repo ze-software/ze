@@ -58,7 +58,7 @@ func TestParsePeerIRRRefusesASNPast32Bits(t *testing.T) {
 }
 
 // VALIDATES: AC-8 -- explicit AS-SET parsed from config.
-// VALIDATES: AC-14 -- irr enable disable parsed.
+// VALIDATES: AC-14 -- irr enabled false parsed.
 // PREVENTS: Config parsing silently ignores IRR settings.
 func TestParseIRRConfigPeerEntries(t *testing.T) {
 	bgpCfg := map[string]any{
@@ -112,14 +112,14 @@ func TestParseIRRConfigPeerEntries(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-14 -- peer with irr enable disable is excluded.
+// VALIDATES: AC-14 -- peer with irr enabled false is excluded.
 func TestParseIRRConfigDisabledPeer(t *testing.T) {
 	bgpCfg := map[string]any{
 		"peer": map[string]any{
 			"10.0.0.1": map[string]any{
 				"session": map[string]any{
 					"asn": map[string]any{"remote": "65001"},
-					"irr": map[string]any{"enable": "disable"},
+					"irr": map[string]any{"enabled": "false"},
 				},
 			},
 			"10.0.0.2": map[string]any{

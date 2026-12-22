@@ -507,7 +507,7 @@ probe sends the query the resolver itself sends, through the same exchange, and
 any reply counts, whatever its RCODE.
 
 <!-- source: internal/plugins/dnsresolver/doctor.go -- doctorChecks, listenerDiagnostics, upstreamDiagnostics, probeUpstream -->
-<!-- source: internal/plugins/dnsresolver/register.go -- RegisterListenerProtocols, RegisterListenerFreebind, RegisterListenerEntryDefault -->
+<!-- source: internal/plugins/dnsresolver/register.go -- RegisterListenerProtocols, RegisterListenerFreebind -->
 <!-- source: internal/plugins/dnsresolver/doctor.go -- probeBindable -->
 <!-- source: internal/component/doctor/checks_listener.go -- probeListener, bindProbe -->
 <!-- test: internal/plugins/dnsresolver/doctor_test.go -- TestDoctorListenerPortUnavailable, TestDoctorUpstreamUnreachable -->

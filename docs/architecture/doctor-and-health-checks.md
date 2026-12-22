@@ -165,6 +165,7 @@ environment and command line as well as its config.
 | `ze.api-server.rest.listen` or `ze.api-server.grpc.listen` does not parse | That transport is not started, and the other one serves |
 | The `environment mcp` block is inconsistent for a listener that would bind | MCP is not started |
 | The REST or gRPC listener cannot be built | That transport is not started, and the other one serves |
+| A server entry omits `ip` or `port`, or a list is empty, and the schema of this ze build declares no default for the leaf | That endpoint is not started. The loader logs the list, the entry, the cause and the fix under `doctor-service-not-started`. The log line is the only report: the hub's check holds no entry for it <!-- source: internal/component/config/loader_extract.go -- completeServerEntry, extractServerList --> |
 | The looking-glass next-hop range list cannot be used | The looking glass serves without the range names |
 | A definition such as `policy address-group bad` fails validation | Ze leaves out that entry. The report gives the definition's problem and fix. Other entries remain available. |
 | A service block names a definition left out at startup | The service stays down. Its report names the block and the reference, such as `@bad`, and gives the same fix as the definition's report. |
@@ -287,6 +288,7 @@ plugin's process:
 | `fib-vpp-label-entries` | `fib-vpp` | label entries installed without their path MTU; a label route a previous run left in VPP that could not be removed | `doctor-fib-vpp-mpls-path-mtu`, `doctor-fib-vpp-mpls-stale-label` |
 | `fib-vpp-stale-routes` | `fib-vpp` | an IP route or labeled push a previous run left in VPP that could not be removed, IP tables that could not be read, or no FIB source to mark routes with | `doctor-fib-vpp-stale-route` |
 | `fib-vpp-srv6` | `fib-vpp` | an SRv6 ownership reconciliation failure blocking mutations, or an SRv6 service route refused because durable daemon state is unavailable or VPP steering failed; silent while no SRv6 route is refused | `doctor-fib-vpp-srv6-refused` |
+| `fib-vpp-table-id` | `fib-vpp` | a committed `fib vpp table-id` the current VPP writer does not use yet, with both tables and a restart of Ze as fix (warning) | `doctor-fib-vpp-table-id-pending` |
 | `ipsec-state-scope` | `ike` | a missing, partial or unreadable complete state-scope receipt with configured IPsec peers, before a Child SA attempt; the finding retains the shared installation validator's cause and native kernel-build repair commands | `doctor-ipsec-state-scope` |
 | `ipsec-spd-install` | `ike` | the SPD catch-all (`vpn ipsec unmatched`), or a bound XFRM interface's own final entry, the dataplane refused at start, so that default discard is not in force; an if_id 0 exemption of a bound XFRM interface the dataplane refused on the last install pass, so the traffic routed into that interface is dropped; an operator SPD entry the dataplane refused at start; a selector where a failed undo or removal left the dataplane disagreeing with the running configuration, with its direction, selector, priority and the dataplane's answer | `doctor-ipsec-spd-catch-all-missing`, `doctor-ipsec-spd-exemption-missing`, `doctor-ipsec-spd-install-refused`, `doctor-ipsec-spd-undo-incomplete` |
 | `ipsec-source-guard` | `ike` | an IPv6 address of a bound XFRM interface whose tunnel-source guard the kernel refused, its source rule or the publish of the nft table `ze_ipsec_source_guard`, so its if_id 0 source exemption stays uninstalled and IPv6 host traffic from it routed into the interface is dropped at the DISCARD catch-all, with the interface, the address, the refused step, the cause the kernel's answer gives and that cause's fix | `doctor-ipsec-source-guard-missing` |
@@ -1346,8 +1348,13 @@ of an explicit candidate configuration still reports occupied endpoints.
 ## Discovery beats enumeration
 
 Listener checks are derived from the YANG schema, through
-`RegisterListenerDefault` and `CollectListenersWithDefaults`. A new
-`ze:listener` service is then covered by doctor with no doctor code change.
+`CollectListenersWithDefaults`, which reads the default `ip` and `port` each
+module refines on `zt:listener`. `CollectListeners`, which the conflict check of
+`ze config validate` and of a commit reads, completes each entry from the same
+defaults, so doctor probes the endpoint that check judged. A new `ze:listener`
+service is then covered by doctor with no doctor code change. A service that listens although its server
+list is empty says so with `RegisterListenerWhenListEmpty`, since the schema
+cannot.
 There is no second list: when the schema fails to load, doctor reports
 `doctor-listener-set-unknown` (an error naming the cause) and probes no schema
 listener. The schema is compiled into ze, so a load failure means a broken
@@ -1355,8 +1362,7 @@ binary, and a guessed list would report the services it misses as checked. A
 schema that loads and declares no `ze:listener` service is an answer: the
 linked modules carry no listener, so there is no schema listener to probe. The protocol listeners that come
 from Go extractors (BGP, BFD, IPsec, TFTP, image server, NTP) do not depend on
-the schema and are still probed. The alternative, extending the YANG compiler to
-propagate `refine` defaults, would have touched every consumer of the compiler.
+the schema and are still probed.
 
 A probe that fails reports the refusal the daemon reports for the same bind,
 built by the same producer (`network.ListenError`, the one the BGP listener
@@ -1374,22 +1380,16 @@ finding names the pid and uid the probe ran as, which is the daemon only when
 the daemon answered the request. The probe reports occupied ports when it checks
 a candidate configuration or runs offline.
 
-<!-- source: internal/component/config/listener_defaults.go -- builtin listener defaults -->
+<!-- source: internal/component/config/listener_defaults.go -- RegisterBuiltinListenerDefaults -->
+<!-- source: internal/component/config/listener.go -- CollectListenersWithDefaults, RegisterListenerWhenListEmpty -->
 <!-- source: internal/component/doctor/checks_listener.go -- collectSchemaListeners, listenerSetUnknown, listenerProbeFinding -->
 <!-- source: internal/core/network/listen_error.go -- ListenError, IsPortPermissionRefusal -->
 <!-- test: internal/component/doctor/checks_listener_test.go TestListenerProbeFindingNamesTheCapability -->
-<!-- source: internal/le/config/ports/actions.go -- Answer -->
 
-Two constraints hold this together:
-
-- The ze YANG compiler does not process `refine`, so `LeafNode.Default` is
-  always empty for a `uses zt:listener` child. Every schema-driven default
-  lookup has to allow for that, not only the listener one.
-- `config.YANGSchema()` succeeds with an empty schema when no YANG module is
-  registered, which is the context of a test run without the feature tags.
-  Doctor then probes no schema listener and reports nothing about it, so a
-  doctor test that asserts a schema listener's probe runs with the full tag
-  set.
+`config.YANGSchema()` succeeds with an empty schema when no YANG module is
+registered, which is the context of a test run without the feature tags. Doctor
+then probes no schema listener and reports nothing about it, so a doctor test
+that asserts a schema listener's probe runs with the full tag set.
 
 `ze doctor` and the daemon's `show doctor` read one request (`answerDoctor`)
 and run one set of checks. The local route asks the running daemon for its
@@ -1738,6 +1738,21 @@ not this event: it raises a `doctor-ppp-cleanup` warning, which `show warnings`
 lists beside the cleanup failures that hold the slots.
 <!-- source: internal/component/l2tp/register_admission_diagnostic.go -- reportSessionLimit, reportTunnelLimit -->
 <!-- source: internal/component/l2tp/session_retirement.go -- reportCleanupHeldSessionSlots, reportCleanupHeldTunnelSlots -->
+
+A login refused because its client filled its budget of refused logins raises
+`doctor-login-limited` from `login`, the subject the surface, at most once a
+minute per surface through `report.RaiseErrorFixOnce`. Every surface with the
+limit raises it: SSH passwords, the web interface, the gRPC API, MCP, gNMI, the
+looking glass and Prometheus. The fix is the `ze show audit` query that lists the
+refused logins of that surface (`LogRefusal`). Prometheus keeps no audit record,
+so its fix is `ze show diagnostic doctor-login-limited` (`LogUnauditedRefusal`).
+The surface writes one warning line that carries the code for each client in a
+window of one minute, and `suppressed` counts the refusals of that client since
+its last line that got none.
+<!-- source: internal/core/authlimit/report.go -- LogRefusal, LogUnauditedRefusal -->
+<!-- source: internal/component/telemetry/exporter/server.go -- checkBasicAuth -->
+<!-- test: internal/core/authlimit/report_test.go TestLogRefusalIsBoundedAndCoded -->
+<!-- test: internal/core/authlimit/report_test.go TestRefusalsOfOneClientShareALine -->
 
 An L2TP subscriber that the IPv6 prefix pool refuses a delegated prefix raises
 `doctor-l2tp-prefix-not-delegated` from `l2tp`, the subject the subscriber ID,
@@ -2314,7 +2329,7 @@ remains owned by that original resource until its recovery is confirmed.
 | `recent-events` | runtime | `doctor-fib-dummy-invalid-change` (warning event, raised once via `RaiseIssue`) | `fib-dummy` received a `(system-rib, best-change)` entry carrying an invalid prefix, counted it in `invalid-changes`, and held it nowhere | `ze show fib dummy \| counters` |
 | `plugin-removal-recovery` | runtime | `doctor-plugin-removal-unrecovered` (error) | each `pluginRemoval` whose restore after a refused reload failed (`recoveryErr`), with plugin and cause | `ze request reload`, which retries the restore first |
 | `plugin-capability-restore` | runtime | `doctor-plugin-capabilities-not-restored` (error) | the latest failed `restoreCapabilities` after a refused reload, kept until a reload commits | `ze request reload` |
-| `audit-record` | runtime | `doctor-audit-record-failed` (error) | the published audit log's last failed write (`audit.PublishedWriteFailure`): file, error, time, count, last surface; cleared by a write that lands | `ls -ld <dir> && df -h <dir>`, then make it writable |
+| `audit-record` | runtime | `doctor-audit-record-failed` (error) | the published audit log's last failed write (`audit.PublishedWriteFailure`): file, error, time, count, last surface, and how many refused logins of an older ze still wait in the changes file (`Unmoved`); cleared by a write that lands. A damaged refused-logins file that Ze replaced and kept under a second name raises an error event under the same code, and so does a directory that could not be synced after a write landed | `ls -ld <dir> && df -h <dir>`, then make it writable |
 
 One command event goes through `recent-events`: a parent an ensure-exists chain
 created and could not delete again (`doctor-command-ensure-rollback-failed`,
@@ -2420,7 +2435,7 @@ apply, in the `managed-client-rejected` row above.
 
 | Check | Phase | Code | Reports | Fix |
 |-------|-------|------|---------|-----|
-| `hub-unreachable` | post-config | `doctor-hub-unreachable` (warning) | a configuration whose first hub `client` block names a hub that does not answer a TCP probe | start the hub at that address, or correct the `host` and `port` of the block on the hub |
+| `hub-unreachable` | post-config | `doctor-hub-unreachable` (warning) | a configuration whose first hub `client` block names a hub that does not answer a TCP probe | start the hub at that address, or correct the `address` and `port` of the block on the hub |
 | `hub-session` | runtime | `doctor-hub-certificate-unverified` (warning) | the running hub client refused the hub's certificate (unknown issuer, wrong host name, outside its validity dates, a certificate on the hub's chain that breaks a rule of RFC 5280, or another verification failure) or its configuration names a `pki ca` that `pki` does not define | the repair the RFC 5280 rule names, such as reissuing a CA certificate; otherwise chosen by cause and trust anchor (`ze init --managed --force --hub-ca <file>`, `pki ca <name>`, `bus hub server <block> certificate`, or renewing `pki certificate <name>`) |
 | `hub-session` | runtime | `doctor-hub-handshake-failed` (warning) | the running hub client reached the hub's TCP port and the TLS handshake failed without a certificate verification error | `ze show doctor` on the hub at that address, or correct `host` and `port` |
 | `hub-session` | runtime | `doctor-hub-auth-rejected` (warning) | the running hub client completed TLS and the hub refused its authentication | `ze show doctor` on the hub (`doctor-managed-client-rejected`), then correct the `client` entry on the hub or the device's secret |

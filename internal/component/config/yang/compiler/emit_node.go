@@ -49,13 +49,15 @@ func (e *schemaEmitter) node(entry *gyang.Entry, module *model.Module, parent []
 		node.EffectiveConfig = model.False
 	}
 	// The artificial case shares the member's statement and copies its config,
-	// but only the member declared those properties.
+	// but only the member declared those properties. A refine can give the case
+	// a config of its own.
 	statement := entry.Node.Statement()
 	if kind != model.NodeCase || statement.Keyword == keywordCase {
 		node.Declared = emitDeclaredProperties(statement)
-	} else {
+	} else if e.refined[entry]&model.PropertyConfig == 0 {
 		node.Config = model.Unspecified
 	}
+	node.Declared |= e.refined[entry]
 	if entry.ListAttr != nil {
 		node.List = &model.List{
 			Key:           entry.Key,

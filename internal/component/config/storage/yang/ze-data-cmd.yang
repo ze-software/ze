@@ -9,6 +9,28 @@ config as a new version, each through the store handle the daemon owns.";
     revision 2026-11-14 { description "Added delete data key, the removal of one runtime-state key through the daemon, refused while a plugin granted the key runs, request data repair, a salvage copy of the live store, update data key, the write of one runtime-state key from base64 content, and update data config, the import of one config as a new version from base64 content, through the reload when it is the daemon's own config."; }
     revision 2026-11-17 { description "Add complete stored-configuration rename and indexed rollback through owner transactions, preserving version pointers, history and saved editor work."; }
 
+    grouping state-key {
+        description "The one key a key command acts on.";
+        leaf key {
+            type string { length "1..512"; }
+            mandatory true;
+            description "The key, as show data list prints it.";
+            ze:help "Store key, as show data list prints it";
+        }
+    }
+
+    grouping host-path {
+        description "The store file a command writes or reads on the daemon's host.";
+        leaf path {
+            type string { length "1..4096"; }
+            mandatory true;
+            description "Absolute path on the daemon's host. A relative path, a '..' element, a
+symlink, and every name the store owns in its folder are refused, each naming the
+rule it broke.";
+            ze:help "Absolute path on the daemon's host";
+        }
+    }
+
     container delete {
         config false;
 
@@ -31,12 +53,7 @@ daemon has started its plugins, such a key is refused, because the daemon
 cannot tell yet whether the plugin runs. A key the store does not hold is an
 error.";
                 ze:help "Remove one runtime-state key from the daemon's store.";
-                leaf key {
-                    type string { length "1..512"; }
-                    mandatory true;
-                    description "The key to remove, as show data list prints it.";
-                    ze:help "Store key, as show data list prints it";
-                }
+                uses state-key;
             }
         }
     }
@@ -67,12 +84,7 @@ yet whether the plugin runs. The content is never recorded: the audit log, the
 accounting record, the SSH exec log and the session transcript hold a
 placeholder in its place.";
                 ze:help "Write one runtime-state key into the daemon's store.";
-                leaf key {
-                    type string { length "1..512"; }
-                    mandatory true;
-                    description "The key to write, as show data list prints it.";
-                    ze:help "Store key, as show data list prints it";
-                }
+                uses state-key;
                 leaf content {
                     // RFC 7950 Section 7.5.4.1: "If the constraint evaluates to "false", the
                     // string is passed as <error-message> in the <rpc-error> in NETCONF."
@@ -227,14 +239,7 @@ No mirror, pointer, version or saved editor state may already belong to it.";
 commit that lands meanwhile is in the backup whole or not at all. The file holds
 credentials and private keys and is written 0600.";
                 ze:help "Write a backup of the whole store to a file on the daemon's host.";
-                leaf path {
-                    type string { length "1..4096"; }
-                    mandatory true;
-                    description "Absolute path of the artifact. A relative path, a '..' element, a symlink, and
-every name the store owns in its folder are refused, each naming the rule it
-broke.";
-                    ze:help "Absolute artifact path";
-                }
+                uses host-path;
                 leaf spare {
                     type uint8 { range "0..100"; }
                     default 0;
@@ -260,13 +265,7 @@ before answering, then requests restart only after response delivery. A failed
 shutdown prevents replacement. With config and client, a hub updates that served
 client's configuration without reloading its own.";
                 ze:help "Restore a configuration now or accept full-store recovery after shutdown.";
-                leaf path {
-                    type string { length "1..4096"; }
-                    mandatory true;
-                    description "Absolute path of the artifact, checked before it is read by the same rules as a
-backup path.";
-                    ze:help "Absolute artifact path";
-                }
+                uses host-path;
                 leaf config {
                     type empty;
                     description "Restore one selected configuration through the normal reload. Select
@@ -304,17 +303,11 @@ the restore replaces this daemon's own config through the reload.";
 entry that reads, while the daemon runs. The daemon holds its own writes for
 the walk, so the copy is one moment of the store. The history of the copy is
 then repaired the way ze data repair repairs it. The answer carries the
-recovered and skipped counts and the path. The live store is not changed:
-installing the copy needs ze stopped.";
+recovered and skipped counts and the path. A path that exists and a path inside
+the live tree are refused. The live store is not changed: installing the copy
+needs ze stopped.";
                 ze:help "Write a salvage copy of the store to a new path on the daemon's host.";
-                leaf path {
-                    type string { length "1..4096"; }
-                    mandatory true;
-                    description "Absolute path of the new store. A relative path, a '..' element, a symlink, a
-path that exists, every name the store owns in its folder and a path inside
-the live tree are refused, each naming the rule it broke.";
-                    ze:help "Absolute path of the new store";
-                }
+                uses host-path;
             }
         }
     }

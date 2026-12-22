@@ -93,7 +93,7 @@ func windowPolicies() []windowPolicy {
 		}
 		return map[string]any{"peer": map[string]any{"one": peer}}
 	}
-	disable := func(session map[string]any) { session["irr"] = map[string]any{"enable": "disable"} }
+	disable := func(session map[string]any) { session["irr"] = map[string]any{"enabled": "false"} }
 	return []windowPolicy{
 		{name: "peer set", filter: filterDefault, lists: prefixOne, root: with("AS-ONE", pluginName, nil)},
 		{name: "other peer set", filter: filterDefault, lists: prefixTwo, root: with("AS-TWO", pluginName, nil)},

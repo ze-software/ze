@@ -48,9 +48,7 @@ entry for each of the eight values.";
                     ze:help "Map one received PCP value to an internal priority.";
 
                     leaf value {
-                        type uint8 {
-                            range "0..7";
-                        }
+                        type zt:vlan-pcp;
                         description "IEEE 802.1Q defines the Priority Code Point field, which
 is 3 bits wide and holds a value from 0 to 7.";
                         ze:help "PCP value in the 802.1Q header of the received frame.";
@@ -72,87 +70,67 @@ most one entry for each of the eight priorities.";
                     ze:help "Map one internal priority to a transmitted PCP value.";
 
                     leaf value {
-                        type uint8 {
-                            range "0..7";
-                        }
+                        type zt:internal-priority;
                         description "The value runs from 0 to 7.";
                         ze:help "Internal priority of the outgoing packet.";
                     }
 
-                    leaf pcp {
-                        type uint8 {
-                            range "0..7";
-                        }
-                        mandatory true;
-                        description "IEEE 802.1Q defines the Priority Code Point field, which
-is 3 bits wide and holds a value from 0 to 7.";
-                        ze:help "PCP value Ze stamps in the 802.1Q header.";
-                    }
+                    uses zt:egress-pcp;
                 }
             }
         }
     }
 
-    grouping cos-unit-leaves {
-        description "Adds a class-of-service profile reference to an interface unit.";
+    grouping cos-profile {
+        description "Adds a class-of-service profile reference to an interface or a unit.";
 
         leaf class-of-service {
             type string;
-            description "The value is the name of a profile. The value 'none' stops the unit
-from inheriting the profile of the parent interface.";
-            ze:help "Class-of-service profile of this unit.";
-        }
-    }
-
-    grouping cos-interface-leaves {
-        description "Adds a class-of-service profile reference to an interface.";
-
-        leaf class-of-service {
-            type string;
-            description "The value 'none' disables inheritance. When this leaf is set on the
-interface, every VLAN unit inherits the profile. A unit that sets its own profile keeps
-that one.";
+            description "The value is the name of an ieee-802.1p profile. An interface passes
+its profile to every VLAN unit that sets none, and a unit that sets its own profile keeps
+that one. The value 'none' applies no profile: on a unit, it stops the unit from
+inheriting the profile of the parent interface.";
             ze:help "Name of a class-of-service ieee-802.1p profile, or 'none'.";
         }
     }
 
     augment "/iface:interface/iface:ethernet" {
-        uses cos-interface-leaves;
+        uses cos-profile;
     }
 
     augment "/iface:interface/iface:ethernet/iface:unit" {
-        uses cos-unit-leaves;
+        uses cos-profile;
     }
 
     augment "/iface:interface/iface:dummy" {
-        uses cos-interface-leaves;
+        uses cos-profile;
     }
 
     augment "/iface:interface/iface:dummy/iface:unit" {
-        uses cos-unit-leaves;
+        uses cos-profile;
     }
 
     augment "/iface:interface/iface:veth" {
-        uses cos-interface-leaves;
+        uses cos-profile;
     }
 
     augment "/iface:interface/iface:veth/iface:unit" {
-        uses cos-unit-leaves;
+        uses cos-profile;
     }
 
     augment "/iface:interface/iface:bridge" {
-        uses cos-interface-leaves;
+        uses cos-profile;
     }
 
     augment "/iface:interface/iface:bridge/iface:unit" {
-        uses cos-unit-leaves;
+        uses cos-profile;
     }
 
     augment "/iface:interface/iface:bond" {
-        uses cos-interface-leaves;
+        uses cos-profile;
     }
 
     augment "/iface:interface/iface:bond/iface:unit" {
-        uses cos-unit-leaves;
+        uses cos-profile;
     }
 }

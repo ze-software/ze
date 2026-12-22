@@ -15,9 +15,7 @@ import (
 // Groupings and nested fields must describe every public value exactly, rather
 // than accepting a callback name whose raw accepted source facts are missing.
 func TestOriginAdmissionLookupSchemaMatchesPublicValues(t *testing.T) {
-	statements, err := goyang.Parse(ZePluginCallback.SourceText(), "ze-plugin-callback.yang")
-	require.NoError(t, err)
-	module := identitySchemaChild(t, statements, "module", "ze-plugin-callback")
+	module := resolvedSchema(t, ZePluginCallback.SourceText(), "ze-plugin-callback")
 	identity := identitySchemaChild(t, module.SubStatements(), "grouping", "origin-admission-identity")
 	fields := originSchemaFields(t, identity)
 	require.ElementsMatch(t, append(fields, "deadline-ms"), originSchemaJSONFields(reflect.TypeFor[rpc.OriginAdmissionLookupInput]()))
@@ -38,9 +36,7 @@ func TestOriginAdmissionLookupSchemaMatchesPublicValues(t *testing.T) {
 // and multicast families and rejects other family strings.
 // PREVENTS: YANG schema drifting back to unicast-only length or pattern bounds.
 func TestOriginAdmissionLookupFamilySchemaAdmitsMulticast(t *testing.T) {
-	statements, err := goyang.Parse(ZePluginCallback.SourceText(), "ze-plugin-callback.yang")
-	require.NoError(t, err)
-	module := identitySchemaChild(t, statements, "module", "ze-plugin-callback")
+	module := resolvedSchema(t, ZePluginCallback.SourceText(), "ze-plugin-callback")
 	identity := identitySchemaChild(t, module.SubStatements(), "grouping", "origin-admission-identity")
 	famLeaf := identitySchemaChild(t, identity.SubStatements(), "leaf", "family")
 	famType := identitySchemaChild(t, famLeaf.SubStatements(), "type", "string")

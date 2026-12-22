@@ -75,8 +75,8 @@ const readErrorsMax = 32
 // closed when the context is canceled. Cancel stops the session.
 //
 // count bounds the number of probes; 0 streams until the context is canceled,
-// which is the `monitor ping <dest>` default. size is the ICMP echo payload in
-// bytes; 0 sends the small default payload.
+// which is the `monitor ping <destination>` default. size is the ICMP echo
+// payload in bytes; 0 sends the small default payload.
 func NewPingSession(ctx context.Context, target string, interval, timeout time.Duration, count, size int) (<-chan map[string]any, context.CancelFunc, error) {
 	addr, err := probe.ResolveTarget(target, probe.FamilyAny)
 	if err != nil {

@@ -1568,6 +1568,16 @@ with `network instance <name>: named network instances are not supported in this
 version of Ze`. Any other key inside an instance (`bgp`, `ospf`, `isis`,
 `static`, `import`, `route-distinguisher`, `route-target`) is an unknown field,
 and the refusal names the two keys an instance accepts, `interface` and `table`.
+
+`ze config validate` prints the problem, the reason and the fix of a refused
+instance. `show config validation <file> | json` reports it under the code
+`config-network-instance`, with the reason in `help` and the correction in
+`fix`, and `ze show diagnostic config-network-instance` explains the code. A
+value outside its length, characters or range has the YANG code of
+that check (`config-yang-length`, `config-yang-pattern`, `config-yang-range`),
+and an unknown field has `config-parse`.
+<!-- source: internal/plugins/networkinstance/validate.go -- refusedInstance, codeConfigNetworkInstance -->
+<!-- test: internal/component/config/cli/cmd_validate_network_instance_test.go TestValidationNamesTheRefusedNetworkInstance -->
 <!-- source: internal/plugins/networkinstance/yang/ze-network-instance-conf.yang -- container network, list instance -->
 <!-- source: internal/plugins/networkinstance/validate.go -- validateNetworkInstanceTree -->
 <!-- source: internal/core/networkinstance/validate.go -- ValidateName, ValidateTableID, ValidateInterfaceCollisions -->
@@ -2214,7 +2224,7 @@ Route filtering via named filter instances. Appears in `peer-fields` grouping
 
 ```text
 filter {
-    import { filters [ rpki:validate community:scrub ]; final accept; }
+    import { filters [ bgp-filter-community:ingress ]; final accept; }
     export { filters [ PREPEND-OUT ]; final deny; }
 }
 ```
@@ -2869,7 +2879,7 @@ Ze defines custom extensions in `ze-extensions.yang` that control config parsing
 | `ze:decorate` | name | leaf | Attaches display-time decorator for web UI |
 | `ze:required` | path | list | Descendant field must have value after config inheritance resolution. Path argument is mandatory; bare `ze:required;` is rejected at schema load (use `mandatory true` for leaf-level required). Enforced generically for any list at validate, editor, and startup. |
 | `ze:suggest` | path | list | Field shown in creation form with inherited defaults |
-| `ze:listener` | -- | list | Marks a named `list server { key "name"; }` as a network listener. `CollectListeners` walks every enabled service with this extension at parse time, appends endpoints from functions registered with `config.RegisterListenerContributor` (in sorted name order), and feeds `ValidateListenerConflicts`, which rejects overlapping `ip:port` bindings or inclusive `EndPort` ranges with a message naming both services. `::` on a service that did not call `config.RegisterListenerV6Only` is dual-stack and overlaps every IPv4 address of its port and protocol; L2TP and web register, because their IPv6 sockets are IPv6-only. Covers web, ssh, mcp, looking-glass, prometheus, plugin hub, and api-server rest/grpc. |
+| `ze:listener` | -- | list | Marks a named `list server { key "name"; }` as a network listener. `CollectListeners` walks every enabled service with this extension at parse time, completes an entry that omits `ip` or `port` from the defaults its list declares, appends endpoints from functions registered with `config.RegisterListenerContributor` (in sorted name order), and feeds `ValidateListenerConflicts`, which rejects overlapping `ip:port` bindings or inclusive `EndPort` ranges with a message naming both services. `::` on a service that did not call `config.RegisterListenerV6Only` is dual-stack and overlaps every IPv4 address of its port and protocol; L2TP and web register, because their IPv6 sockets are IPv6-only. Covers web, ssh, mcp, looking-glass, prometheus, plugin hub, and api-server rest/grpc. |
 <!-- source: internal/component/config/listener.go -- RegisterListenerContributor -->
 | `ze:command` | handler | container | Marks a config-false container as executable CLI command |
 | `ze:edit-shortcut` | -- | command | Available in edit mode as shortcut |

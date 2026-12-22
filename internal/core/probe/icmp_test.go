@@ -6,28 +6,11 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"slices"
+	"strings"
 	"testing"
-)
 
-// VALIDATES: the same destination and source bind in either argument order.
-// PREVENTS: a resolver looking up an option name or consuming a source as the target.
-func TestDestinationArgs(t *testing.T) {
-	want := []string{"::1", "source", "::1", "count", "2"}
-	for _, tc := range []struct {
-		args       []string
-		positional string
-	}{
-		{want, "::1"},
-		{[]string{"source", "::1", "::1", "count", "2"}, "::1"},
-		{[]string{"source", "::1", "count", "2", "::1"}, "::1"},
-		{[]string{"source", "::1", "destination", "::1", "count", "2"}, ""},
-	} {
-		if got := DestinationArgs(tc.args, tc.positional); !slices.Equal(got, want) {
-			t.Errorf("DestinationArgs(%q, %q) = %q, want %q", tc.args, tc.positional, got, want)
-		}
-	}
-}
+	"github.com/ze-software/ze/internal/core/opererr"
+)
 
 // TestBuildICMPEchoChecksum verifies the built packet carries the type, id, and
 // sequence in the right offsets and a checksum that makes the full packet sum to
@@ -71,6 +54,20 @@ func TestResolveTargetLiteral(t *testing.T) {
 		if got != want {
 			t.Errorf("ResolveTarget(%q) = %v, want %v", lit, got, want)
 		}
+	}
+}
+
+// TestValidateTargetUnderscore gives the target check a name with an underscore,
+// which the probe-destination grouping of ze-types.yang accepts too.
+//
+// VALIDATES: a host name with an underscore passes, and a shell character does not.
+// PREVENTS: the model accepting `show ping my_host` and the handler refusing it.
+func TestValidateTargetUnderscore(t *testing.T) {
+	if err := ValidateTarget("web_1.internal"); err != nil {
+		t.Errorf("ValidateTarget(web_1.internal): %v", err)
+	}
+	if err := ValidateTarget("web;1"); err == nil {
+		t.Error("ValidateTarget accepted a semicolon")
 	}
 }
 
@@ -122,6 +119,43 @@ func TestResolveTargetLiteralFamilyMismatch(t *testing.T) {
 		got, err := ResolveTarget(tc.target, tc.family)
 		if !errors.Is(err, ErrFamilyMismatch) {
 			t.Errorf("ResolveTarget(%q, %v) = %v, %v; want ErrFamilyMismatch", tc.target, tc.family, got, err)
+		}
+	}
+}
+
+// TestResolveTargetFrom verifies the source decides the family of the target.
+//
+// VALIDATES: a conflict is an operator error that names both arguments and
+// still wraps ErrFamilyMismatch; an unset source accepts either family.
+// PREVENTS: a probe command that reports a conflict in words of its own.
+func TestResolveTargetFrom(t *testing.T) {
+	v4, v6 := netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::1")
+	for _, tc := range []struct{ target, source netip.Addr }{{v4, v4}, {v6, v6}, {v4, netip.Addr{}}, {v6, netip.Addr{}}} {
+		got, err := ResolveTargetFrom(tc.target.String(), tc.source)
+		if err != nil || got != tc.target {
+			t.Errorf("ResolveTargetFrom(%v, %v) = %v, %v; want the target", tc.target, tc.source, got, err)
+		}
+	}
+	for _, tc := range []struct {
+		target, source netip.Addr
+		problem        string
+	}{
+		{v4, v6, `source 2001:db8::1 is IPv6 but target "192.0.2.1" has no IPv6 address`},
+		{v6, v4, `source 192.0.2.1 is IPv4 but target "2001:db8::1" has no IPv4 address`},
+	} {
+		got, err := ResolveTargetFrom(tc.target.String(), tc.source)
+		if got.IsValid() {
+			t.Errorf("a refused target came back as %v", got)
+		}
+		if !errors.Is(err, ErrFamilyMismatch) {
+			t.Errorf("ResolveTargetFrom(%v, %v): %v; want ErrFamilyMismatch", tc.target, tc.source, err)
+		}
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		if !ok {
+			t.Fatalf("ResolveTargetFrom(%v, %v): %T, want *opererr.Error", tc.target, tc.source, err)
+		}
+		if !strings.HasPrefix(refusal.Error(), tc.problem+"\n") {
+			t.Errorf("refusal %q; want it to start with %q", refusal, tc.problem)
 		}
 	}
 }

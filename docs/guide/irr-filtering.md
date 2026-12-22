@@ -275,10 +275,10 @@ A listen range with no member listed has no row. If its group or its filter name
 
 ### Take a peer out of IRR filtering
 
-```
+```ze-routing-session
 session {
     irr {
-        enable disable
+        enabled false
     }
 }
 ```
@@ -337,7 +337,7 @@ Ze accepts a change of case.
 |-------|-------|
 | `filter` | The filter as you write it in the chain. `none` when the peer sets an `as-set` and no chain names the filter |
 | `selected-by` | `peer`, `group`, `peeringdb`, `as-number`, `unconfirmed` or `filter` ([How Ze finds the AS-SET](#how-ze-finds-the-as-set)). Absent for an opted-out peer |
-| `status` | `ok`: the list is loaded. `pending`: no list yet, so the filter rejects every route. `error`: the stored list cannot be used, and the list read before it, if any, stays in force. `opted-out`: `session irr enable disable` |
+| `status` | `ok`: the list is loaded. `pending`: no list yet, so the filter rejects every route. `error`: the stored list cannot be used, and the list read before it, if any, stays in force. `opted-out`: `session irr enabled false` |
 | `reason` | Why the filter refuses nothing. Present on an `opted-out` row and on a `filter: none` row |
 | `ipv4-count`, `ipv6-count` | The prefixes in the list |
 | `server`, `generation`, `checked-at`, `refreshed-at` | Which stored copy is enforced, and how old it is |
@@ -428,7 +428,7 @@ A route rejected because its session had no list yet, or because the list did no
 
 The ROUTE-REFRESH needs two things. Route Refresh must be negotiated with the peer: Ze advertises it only when the peer's `capability` block, or its group's, says `route-refresh enable`, and the peer must advertise it too. `bgp-filter-irr` registers `bgp:refresh` on the message bus by default, so no per-peer attachment is required unless a peer or endpoint `bus` block narrows delivery:
 
-```text
+```ze-routing-capability
 capability {
     route-refresh enable
 }

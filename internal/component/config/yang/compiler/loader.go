@@ -1,4 +1,5 @@
 // Design: docs/architecture/config/yang-config-design.md — YANG schema handling
+// Related: refine.go -- the refine statements process applies after goyang resolved the uses
 // RFC: standards/rfc/short/rfc7950.md -- Sections 5.1 and 6.3.1, extension prefix resolution
 //
 // Package yang provides YANG schema loading and validation for ze.
@@ -17,6 +18,7 @@ import (
 	"github.com/openconfig/goyang/pkg/yang"
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // Loader collects YANG modules before resolution. It holds the loading
@@ -66,6 +68,9 @@ type sourcedModules struct {
 	// module is checked.
 	judged         map[*yang.Module]bool
 	judgedPatterns compiledPatterns
+	// refined holds the properties the refine statements gave each entry. The
+	// emitter reads it, since the entry's own statement declares none of them.
+	refined map[*yang.Entry]model.PropertySet
 	// resolved is set by the first Resolve, successful or not. Every load
 	// after it is refused, so a Resolved reading this set never sees a module
 	// that the checks did not.
@@ -233,13 +238,23 @@ func (l *Loader) resolveRaw() (*rawResolved, error) {
 // process runs Ze's pre-process cycle guards and then goyang's import and type
 // resolution over every loaded module. If checkPreProcess finds a grouping or
 // identity cycle, goyang's Process is skipped so it cannot overflow the stack.
+// goyang drops every refine statement, so the deviations are held back until
+// applyRefines has run: a deviation changes the node the refines left.
 func (l *Loader) process() error {
 	if err := l.checkPreProcess(); err != nil {
 		return err
 	}
+	deviations := l.modules.detachDeviations()
 	errs := l.modules.Process()
+	attachDeviations(deviations)
 	if len(errs) == 0 {
 		errs = l.modules.augmentErrors()
+	}
+	if len(errs) == 0 {
+		errs = l.modules.applyRefines()
+	}
+	if len(errs) == 0 {
+		errs = l.modules.applyDeviations()
 	}
 	if len(errs) > 0 {
 		return &processError{text: fmt.Errorf("resolve YANG modules: %v", errs), errs: errs}
@@ -474,44 +489,50 @@ func moduleExtensionErrors(mod *yang.Module) []error {
 	return errs
 }
 
-// declaresExtension reports whether the module that owns mod's prefix carries
-// an `extension keyword` statement, in its own body or in a submodule it
-// includes. When mod is a submodule, the owner is the module it belongs to.
+// declaresExtension reports whether findExtension finds a declaration.
+func declaresExtension(mod *yang.Module, keyword string) bool {
+	return findExtension(mod, keyword) != nil
+}
+
+// findExtension answers the `extension keyword` statement of the module that
+// owns mod's prefix, from its own body or from a submodule it includes, nil
+// when none declares it. When mod is a submodule, the owner is the module it
+// belongs to.
 //
 // RFC 7950 Section 5.1: "A submodule can reference any definition in the
 // module it belongs to and in all submodules included by the module." So the
 // owner's body and every submodule it includes are searched.
-func declaresExtension(mod *yang.Module, keyword string) bool {
+func findExtension(mod *yang.Module, keyword string) *yang.Extension {
 	owner := mod
 	if mod.BelongsTo != nil {
 		if parent := mod.Modules.Modules[mod.BelongsTo.Name]; parent != nil {
 			owner = parent
 		}
 	}
-	if moduleDeclaresExtension(owner, keyword) {
-		return true
+	if extension := moduleExtension(owner, keyword); extension != nil {
+		return extension
 	}
 	for _, include := range owner.Include {
 		submodule := owner.Modules.FindModule(include)
 		if submodule == nil {
 			continue
 		}
-		if moduleDeclaresExtension(submodule, keyword) {
-			return true
+		if extension := moduleExtension(submodule, keyword); extension != nil {
+			return extension
 		}
 	}
-	return false
+	return nil
 }
 
-// moduleDeclaresExtension reports whether mod's own body carries an
-// `extension keyword` statement.
-func moduleDeclaresExtension(mod *yang.Module, keyword string) bool {
+// moduleExtension answers the `extension keyword` statement of mod's own body,
+// nil when it carries none.
+func moduleExtension(mod *yang.Module, keyword string) *yang.Extension {
 	for _, extension := range mod.Extension {
 		if extension.Name == keyword {
-			return true
+			return extension
 		}
 	}
-	return false
+	return nil
 }
 
 // getModule returns a resolved module by name.

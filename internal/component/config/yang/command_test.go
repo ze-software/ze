@@ -1429,17 +1429,17 @@ func TestArgDefsPopulated(t *testing.T) {
 		"show system kernel-log":       0, // level and count moved to | limit level and | first
 		"show system profile":          2, // type, duration
 		"show audit":                   0, // action, actor, surface, since, until moved to | limit; count to | first
-		"show ping":                    5, // dest, count, size, timeout, do-not-fragment
+		"show ping":                    5, // destination, count, size, timeout, do-not-fragment
 		"show mtu":                     2, // host, search (view moved to | recursive)
-		"show traceroute":              5, // dest, max-hops, timeout, probes, do-not-fragment
+		"show traceroute":              5, // destination, max-hops, timeout, probes, do-not-fragment
 		"show tcp-check":               4, // host, port, source, timeout
-		"show probe-round":             4, // dest, probes, max-hops, timeout
+		"show probe-round":             4, // destination, probes, max-hops, timeout
 		"show dns lookup":              2, // hostname, type
 		"show dns cache record":        0, // name moved to | limit name <name>
-		"clear dns cache record":       2, // name, type
+		"clear dns cache record":       2, // hostname, type
 		"show capture":                 2, // protocol, tunnel-id (count and peer moved to pipes)
 		"show capture raw":             3, // action, protocol, format (count moved to | first)
-		"show capture interface":       5, // iface, duration, snap-len, format, protocol (count moved to | first)
+		"show capture interface":       5, // iface, duration, snap-len, format, filter (count moved to | first)
 		"show route":                   0, // prefix and limit moved to | limit prefix and | first
 		"show neighbor":                0, // family moved to | limit family
 		"show crashes":                 0, // name moved to | limit name

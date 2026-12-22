@@ -236,24 +236,42 @@ both families. IPv6 works through the same path, selected by `dest.Is6()`.
 
 ## The source address decides the family
 
-`resolve traceroute <target> source <address>` binds the probe socket to that
-address, and one socket carries one family. So the source is read before the
+`resolve ping` and `resolve traceroute` take `source <address>`, which binds the
+probe socket to that address, and one socket carries one family. So the source is read before the
 target is resolved, and the family of the source is the family the target
 resolves in: an IPv6 source resolves a name to its AAAA record, an IPv4 source
 to its A record. With no source the resolution stays family-agnostic and the
 first answer wins.
 
 A target with no address in the source family is refused by name, before any
-socket is opened: `traceroute: source ::1 is IPv6 but target "192.0.2.1" has no
-IPv6 address`. The older order resolved the target first and bound second, so
-the operator got a bind failure that named the socket and neither argument.
+socket is opened: `source ::1 is IPv6 but target "192.0.2.1" has no IPv6
+address`, with `show interface` as the fix. Both commands resolve through
+`ResolveTargetFrom`, so the refusal reads the same in each. A target resolved
+without regard to the source would fail at the bind, with an error that names
+the socket and neither argument.
 
 `ResolveTarget` unmaps the address it answers with. `LookupNetIP` returns an
 IPv4 answer in the IPv4-mapped IPv6 form, that form reports `Is6`, and the
 socket family is read off that address.
 
-<!-- source: internal/core/probe/icmp.go -- ResolveTarget, Family -->
+<!-- source: internal/core/probe/icmp.go -- ResolveTargetFrom, ResolveTarget, Family -->
+<!-- source: internal/component/ping/cmd/resolve.go -- handleResolvePing -->
 <!-- source: internal/component/traceroute/cmd/resolve.go -- handleResolveTraceroute -->
+
+## The zone of a link-local address
+
+An operator can write the zone of `fe80::1%eth0` as the interface index,
+`fe80::1%2`. Go reports the zone of a received datagram as the interface name,
+and ping drops a reply whose zone is not the destination's. So `ResolveTarget`
+answers a destination with its zone spelled as the name, once, before anything
+is sent, and `ParseSource` does the same for a source address. A name wins over
+an index, as it does in Go. A zone that selects no interface is refused with
+`show interface` as the fix, because Go would send it with no scope and the
+operator would read only a socket error or a timeout. Every ping, traceroute and
+probe-round command answers that refusal whole, with no prefix of its own.
+
+<!-- source: internal/core/probe/zone.go -- interfaceZone, ParseSource -->
+<!-- source: internal/component/ping/cmd/stream.go -- runPingSession -->
 
 ## Reply matching
 

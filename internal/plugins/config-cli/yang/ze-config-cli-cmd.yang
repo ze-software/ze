@@ -2,9 +2,11 @@ module ze-config-cli-cmd {
     namespace "urn:ze:config:cli:cmd";
     prefix configclicmd;
     import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
     // These handlers inspect, compare, and format configuration files through
     // the config backend. See ai/rules/plugin-self-containment.md.
     description "The show config command tree, owned by the config CLI.";
+    revision 2026-12-21 { description "Mark the file of show config dump and show config fmt mandatory: both commands refuse a line without it."; }
     revision 2026-12-11 { description "Declare the file show config dump and show config fmt read, and the two sides of show config diff, so every word they take is a leaf the model states."; }
     revision 2026-12-06 { description "Select the stored snapshot of show config cat through | limit id <id>."; }
     revision 2026-11-17 { description "Expose supplied conversion, repair plans and masked source inspection through shared producers."; }
@@ -22,12 +24,9 @@ module ze-config-cli-cmd {
     grouping supplied-content {
         description "One command-packet-sized caller input, shared by every supplied inspection.";
         leaf content {
-            type string {
+            type zt:base64-content {
                 length "4..261120" {
                     error-message "content is 4 to 261,120 padded base64 characters, at most 195,840 input bytes in one SSH command packet. Use a smaller input or inspect the file with the local ze config command.";
-                }
-                pattern "([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?" {
-                    error-message "content must be padded base64. Encode the input bytes as base64 and give the result after content.";
                 }
             }
             mandatory true;
@@ -41,31 +40,36 @@ module ze-config-cli-cmd {
         description "A single supplied source with an optional diagnostic label.";
         uses supplied-content;
         leaf name {
-            type string {
-                length "1..255";
-                pattern '[^/\\]+' {
-                    error-message "name is a filename label without a directory. Give the filename alone.";
-                }
-            }
+            type zt:filename-label;
             description "An optional filename label for diagnostics, without a directory or control
 characters. The default is supplied.conf. No file is opened or written.";
             ze:help "Filename label for diagnostics; no file is opened.";
         }
     }
 
+    typedef config-source {
+        type string { length "1..4096"; }
+        description "The configuration a command reads, given as one word.";
+    }
+
+    typedef config-path {
+        type string { length "1..4096"; }
+        description "Configuration path words, quoted as one argument. It never names a file.";
+    }
+
     grouping source-file {
         leaf file {
-            type string { length "1..4096"; }
+            type config-source;
             mandatory true;
-            description "A configuration filename on the answering host. The local route also
-accepts - for stdin. Daemon routes confine the path to configured directories.";
+            description "A configuration filename on the answering host. Daemon routes confine
+the path to configured directories.";
             ze:help "Configuration filename on the answering host.";
         }
     }
 
     grouping source-path {
         leaf path {
-            type string { length "1..4096"; }
+            type config-path;
             description "A quoted sequence of configuration path words, including quoted list
 keys where needed. It selects a subtree and never names a file.";
             ze:help "Configuration path, such as bgp peer edge.";
@@ -82,6 +86,15 @@ keys where needed. It selects a subtree and never names a file.";
             description "The output form. Both forms preserve values and hash plaintext
 passwords through the same producer used by ze config migrate.";
             ze:help "Output form: set or hierarchical.";
+        }
+    }
+
+    grouping private-stripping {
+        leaf strip-private {
+            type empty;
+            description "Replace every sensitive value in the answer with a marker, so the tree
+can be shared without its secrets.";
+            ze:help "Replace sensitive values with a marker.";
         }
     }
 
@@ -113,7 +126,8 @@ Every form remains detached and never publishes into a file or live candidate.";
                 config false;
                 ze:command "ze-config-cli:show-config-set";
                 description "Read a confined source file and apply one base64-encoded set command.
-The transformed text is returned without changing the source or live candidate.";
+The transformed text is returned without changing the source or live candidate.
+The local route also reads stdin when file is -.";
                 ze:help "Return a detached file transformed by one set command.";
                 uses source-file;
                 uses detached-change;
@@ -123,7 +137,8 @@ The transformed text is returned without changing the source or live candidate."
                 config false;
                 ze:command "ze-config-cli:show-config-activate";
                 description "Read a confined source file and apply one base64-encoded activate command.
-The transformed text is returned without changing the source or live candidate.";
+The transformed text is returned without changing the source or live candidate.
+The local route also reads stdin when file is -.";
                 ze:help "Return a detached file transformed by one activate command.";
                 uses source-file;
                 uses detached-change;
@@ -133,7 +148,8 @@ The transformed text is returned without changing the source or live candidate."
                 config false;
                 ze:command "ze-config-cli:show-config-deactivate";
                 description "Read a confined source file and apply one base64-encoded deactivate command.
-The transformed text is returned without changing the source or live candidate.";
+The transformed text is returned without changing the source or live candidate.
+The local route also reads stdin when file is -.";
                 ze:help "Return a detached file transformed by one deactivate command.";
                 uses source-file;
                 uses detached-change;
@@ -143,7 +159,8 @@ The transformed text is returned without changing the source or live candidate."
                 config false;
                 ze:command "ze-config-cli:show-config-replace";
                 description "Read a confined source file and validate base64-encoded replacement bytes
-against it. Return shared-editor serialization without publishing the replacement.";
+against it. Return shared-editor serialization without publishing the replacement.
+The local route also reads stdin when file is -.";
                 ze:help "Return a validated detached replacement of a file.";
                 uses source-file;
                 uses detached-change;
@@ -153,7 +170,8 @@ against it. Return shared-editor serialization without publishing the replacemen
                 config false;
                 ze:command "ze-config-cli:show-config-migrate";
                 description "Read a confined configuration file and convert its written form.
-The result is returned as text; the source file is never rewritten.";
+The result is returned as text; the source file is never rewritten.
+The local route also reads stdin when file is -.";
                 ze:help "Convert a configuration file between its two written forms.";
                 uses source-file;
                 uses output-form;
@@ -163,7 +181,8 @@ The result is returned as text; the source file is never rewritten.";
                 config false;
                 ze:command "ze-config-cli:show-config-fix-plan";
                 description "Read a confined configuration file and return its validation
-diagnostics and repair candidates without applying a repair.";
+diagnostics and repair candidates without applying a repair.
+The local route also reads stdin when file is -.";
                 ze:help "Plan configuration repairs without applying them.";
                 uses source-file;
             }
@@ -172,7 +191,8 @@ diagnostics and repair candidates without applying a repair.";
                 config false;
                 ze:command "ze-config-cli:show-config-source";
                 description "Read a confined configuration file and display its unexpanded
-source tree with parsed secret leaves masked, optionally at a selected path.";
+source tree with parsed secret leaves masked, optionally at a selected path.
+The local route also reads stdin when file is -.";
                 ze:help "Display a file's masked source tree at an optional path.";
                 uses source-file;
                 uses source-path;
@@ -268,12 +288,7 @@ secret leaves masked. An unparseable whole source is returned for repair.";
 as show config dump. Sensitive values retain its encoded or stripped display.";
                     ze:help "Show the resolved tree from supplied configuration bytes.";
                     uses supplied-source;
-                    leaf strip-private {
-                        type empty;
-                        description "Replace sensitive values with the same placeholder as the file-based
-dump, so the resolved tree can be shared without its secrets.";
-                        ze:help "Replace sensitive values with a marker.";
-                    }
+                    uses private-stripping;
                 }
                 container validation {
                     config false;
@@ -330,21 +345,16 @@ envelope, not each individual source, has the content byte limit.";
                 ze:command "ze-config-cli:show-config-dump";
                 description "Parses the config and outputs it after includes, defaults, and group
 inheritance have been applied. It reads the file you name, so it shows what the
-daemon would load from it. To see what a running daemon applied, use
-show config running.";
+daemon would load from it.";
                 ze:help "Show the fully resolved configuration tree of a file.";
-                leaf file {
-                    type string { length "1..4096"; }
-                    description "The config file to resolve, or - to read it on stdin. Without it the
-command is refused with show config running, which answers what the daemon applied.";
-                    ze:help "Config file path, or - for stdin.";
+                uses source-file {
+                    refine file {
+                        description "The configuration file to resolve, on the answering host. Daemon routes
+confine the path to configured directories, and the local route reads stdin when
+it is -. To see what a running daemon applied, use show config running.";
+                    }
                 }
-                leaf strip-private {
-                    type empty;
-                    description "Replace every sensitive value in the answer with a marker, so the tree
-can be shared without its secrets.";
-                    ze:help "Replace sensitive values with a marker.";
-                }
+                uses private-stripping;
             }
 
             container running {
@@ -364,13 +374,13 @@ are replaced with a placeholder.";
 revisions to review what changed before you roll back.";
                 ze:help "Compare two configuration versions side by side.";
                 leaf from {
-                    type string { length "1..4096"; }
+                    type config-source;
                     mandatory true;
                     description "The older side of the comparison: a configuration file, or the number of a stored revision of the file named by to (see show config history).";
                     ze:help "Configuration file or revision number to compare from.";
                 }
                 leaf to {
-                    type string { length "1..4096"; }
+                    type config-source;
                     mandatory true;
                     description "The newer side of the comparison: a configuration file.";
                     ze:help "Configuration file to compare to.";
@@ -381,14 +391,9 @@ revisions to review what changed before you roll back.";
                 config false;
                 ze:command "ze-config-cli:show-config-history";
                 description "Shows revisions with timestamps and commit metadata. Pair with 'show config
-diff' to review changes before rolling back.";
+diff' to review changes before rolling back. Standard input has no revision history.";
                 ze:help "List available configuration rollback points.";
-                leaf file {
-                    type string { length "1..4096"; }
-                    mandatory true;
-                    description "The configuration whose stored revision history is listed. Standard input has no revision history.";
-                    ze:help "Configuration file whose revisions are listed.";
-                }
+                uses source-file;
             }
 
             container list {
@@ -410,15 +415,11 @@ printed by show config list using | limit id <id>.";
                 config false;
                 ze:command "ze-config-cli:show-config-fmt";
                 description "Normalizes indentation and ordering. Output goes to stdout (read-only). To
-rewrite the file in place, use 'ze config fmt -w' from the CLI.";
+rewrite the file in place, use 'ze config fmt -w' from the CLI. The local route
+also reads stdin when file is -.";
                 ze:help "Pretty-print the configuration with consistent formatting.";
 
-                leaf file {
-                    type string { length "1..4096"; }
-                    description "The config file to format, or - to read it on stdin. Without it the
-command is refused with its usage.";
-                    ze:help "Config file path, or - for stdin.";
-                }
+                uses source-file;
                 leaf check {
                     type empty;
                     description "Answers whether the file needs formatting instead of the formatted text:
@@ -437,14 +438,10 @@ text.";
                 config false;
                 ze:command "ze-config-cli:show-config-graph";
                 description "Prints the dependency graph of a config file as JSON. Inactive blocks
-are left out, so the graph is the one the daemon would build.";
+are left out, so the graph is the one the daemon would build. The local route also
+reads stdin when file is -.";
                 ze:help "Show how components and peers depend on each other, as JSON.";
-                leaf file {
-                    type string { length "1..4096"; }
-                    mandatory true;
-                    description "The config file to read, or - to read it on stdin.";
-                    ze:help "Config file path, or - for stdin.";
-                }
+                uses source-file;
             }
 
             container validation {
@@ -452,14 +449,9 @@ are left out, so the graph is the one the daemon would build.";
                 ze:command "ze-config-cli:show-config-validation";
                 description "Both the grammar of the file and the meaning of its values are checked,
 and each problem is reported with the diagnostic code that explains it. Nothing is
-applied.";
+applied. The local route also reads stdin when file is -.";
                 ze:help "Check a config for errors without applying it.";
-                leaf file {
-                    type string { length "1..4096"; }
-                    mandatory true;
-                    description "The config file to check, or - to read it on stdin.";
-                    ze:help "Config file path, or - for stdin.";
-                }
+                uses source-file;
                 leaf pending {
                     type empty;
                     description "Check the saved <file>.draft source instead of the committed file. The daemon confines the draft path itself, including symbolic links.";

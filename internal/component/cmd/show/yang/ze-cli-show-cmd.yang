@@ -2,6 +2,7 @@ module ze-cli-show-cmd {
     namespace "urn:ze:cli:show:cmd";
     prefix clishowcmd;
     import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
     description "Show command tree for read-only inspection of system and protocol state";
     revision 2026-12-21 { description "State that show event namespaces counts the events the ring holds now."; }
     revision 2026-12-07 { description "Document process-mode and pid fields on show system subsystem list."; }
@@ -145,11 +146,9 @@ kernel names (ESTABLISHED, LISTEN, TIME_WAIT).
 Linux only. Good for confirming listeners or spotting stuck connections.";
                 ze:help "Show open TCP and UDP sockets on this box.";
                 leaf protocol {
-                    type enumeration {
-                        enum tcp { ze:help "List only TCP sockets, IPv4 and IPv6."; }
-                        enum udp { ze:help "List only UDP sockets, IPv4 and IPv6."; }
-                    }
-                    description "The word is optional. Absent, the list carries both protocols. Ze reads
+                    type zt:transport-protocol;
+                    description "The word is optional. Absent, the list carries both protocols. Either
+protocol lists its IPv4 and its IPv6 sockets. Ze reads
 /proc/net/tcp and /proc/net/tcp6 for tcp, and the udp pair for udp.";
                     ze:help "Filter by protocol.";
                 }
@@ -201,14 +200,7 @@ and block (instant snapshots). Bare output is pprof format you can open with
 'go tool pprof'; pipe through '| summary' for top functions in JSON.";
                 ze:help "Capture a runtime profile for performance analysis.";
                 leaf type {
-                    type enumeration {
-                        enum cpu { ze:help "Sample the CPU for the duration, then return the profile."; }
-                        enum heap { ze:help "Snapshot the live heap objects at the last garbage collection."; }
-                        enum goroutine { ze:help "Snapshot the stack of every goroutine now."; }
-                        enum allocs { ze:help "Sample the allocations made since the daemon started."; }
-                        enum mutex { ze:help "Snapshot contended mutex wait stacks sampled since startup."; }
-                        enum block { ze:help "Snapshot goroutine blocking wait stacks sampled since startup."; }
-                    }
+                    type zt:runtime-profile-type;
                     description "The word is optional and the default is heap. Only cpu runs for a time
 and reads duration. The five others return at once. Bare output carries pprof
 bytes as base64 in data with format pprof-base64; pipe through '| summary' for
@@ -216,9 +208,7 @@ top functions in JSON.";
                     ze:help "Profile type.";
                 }
                 leaf duration {
-                    type string {
-                        pattern '\d+[smh]?';
-                    }
+                    type zt:single-unit-duration;
                     description "The value is a Go duration with a unit, from 1s to 60s, and the default
 is 10s. Only a cpu profile reads it. A second cpu profile is refused while one runs.";
                     ze:help "Profile duration.";

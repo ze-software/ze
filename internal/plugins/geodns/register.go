@@ -89,16 +89,16 @@ func init() {
 
 	// parseListeners (config.go) returns 127.0.0.1:5300 AND ::1:5300 for an empty
 	// listener list, so an enabled geodns with no listener block binds both. The
-	// YANG refine that says the same never reaches the schema, so
-	// config.CollectListenersWithDefaults saw nothing and ze doctor probed
-	// neither. geodns-listen-capability does not close that: it skips any port at
+	// schema defaults one address per entry and cannot say that an empty list
+	// binds two, so ze doctor learns the addresses here and the port from the
+	// schema. geodns-listen-capability does not close that: it skips any port at
 	// or above 1024, so it is silent on the unprivileged default.
 	//
 	// Registered from the plugin's own package rather than the shared
 	// listener_defaults.go, for the same self-containment reason as as112. The
 	// name is the schema-path-derived one config.DiscoverListenerServices builds,
 	// not a name chosen here.
-	config.RegisterListenerDefaultIPs("service-geodns-listener", []string{loopbackIPv4, loopbackIPv6}, "5300")
+	config.RegisterListenerWhenListEmpty("service-geodns-listener", loopbackIPv4, loopbackIPv6)
 
 	// DNS binds BOTH transports on every endpoint: dnsserver.Manager.bind
 	// (internal/core/dnsserver/manager.go) calls ListenPacket for udp and Listen

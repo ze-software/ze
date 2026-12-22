@@ -12,6 +12,42 @@ module ze-ipsec-conf {
         description "Initial IPsec data model: ESP/IKE groups, site-to-site peers.";
     }
 
+    typedef secret-encoding {
+        type enumeration {
+            enum ascii {
+                ze:help "Read the secret as ASCII text, one octet for each character.";
+            }
+            enum hex {
+                ze:help "Read the secret as hexadecimal digit pairs, two digits for each octet.";
+            }
+        }
+        description "How Ze reads a configured IKE shared secret.";
+    }
+
+    typedef ike-id-type {
+        type enumeration {
+            enum ipv4-address {
+                ze:help "ID_IPV4_ADDR, an IPv4 address in four octets.";
+            }
+            enum ipv6-address {
+                ze:help "ID_IPV6_ADDR, an IPv6 address in sixteen octets.";
+            }
+            enum fqdn {
+                ze:help "ID_FQDN, a fully qualified domain name.";
+            }
+            enum rfc822-address {
+                ze:help "ID_RFC822_ADDR, a mail address such as user@example.com.";
+            }
+            enum key-id {
+                ze:help "ID_KEY_ID, an opaque octet string no certificate field can bind.";
+            }
+            enum der-asn1-dn {
+                ze:help "ID_DER_ASN1_DN, the DER-encoded subject name of a certificate.";
+            }
+        }
+        description "The IKE identification types Ze can compare (RFC 7296 Section 3.5).";
+    }
+
     grouping selector-endpoint {
         leaf prefix {
             type policy:address-member;
@@ -49,14 +85,14 @@ module ze-ipsec-conf {
         leaf mode {
             type enumeration {
                 enum pre-shared-secret {
-                    ze:help "Prove the secret taken from the pre-shared-secret leaf of this round.";
+                    ze:help "Prove the secret that the pre-shared-secret leaf of this round holds.";
                 }
                 enum x509 {
-                    ze:help "Sign AUTH with the certificate named in this round.";
+                    ze:help "Prove possession of the private key of an X.509 certificate.";
                 }
             }
             mandatory true;
-            description "Choose the proof for this direction. X.509 uses the local certificate or the CA that verifies the remote certificate. EAP is unavailable in this round.";
+            description "Choose the proof for this direction. An EAP method cannot run in a second round.";
             ze:help "Authentication method for the second round.";
         }
         leaf pre-shared-secret {
@@ -68,14 +104,7 @@ module ze-ipsec-conf {
             ze:help "Pre-shared key of the second round ($9$-encoded).";
         }
         leaf pre-shared-secret-encoding {
-            type enumeration {
-                enum ascii {
-                    ze:help "Read the secret as ASCII text, one octet for each character.";
-                }
-                enum hex {
-                    ze:help "Read the secret as hexadecimal digit pairs, two digits for each octet.";
-                }
-            }
+            type secret-encoding;
             default ascii;
             description "The encoding is stated here and never guessed from the value, as for the
                 first round. A hex value with an odd length or a non-hexadecimal character is
@@ -84,7 +113,7 @@ module ze-ipsec-conf {
         }
         leaf id {
             type string;
-            description "The local endpoint sends this identity. On the remote side this value restricts the accepted identities, as for remote-id.";
+            description "The identity asserted in this direction. The enclosing block states the values it takes.";
             ze:help "Identity for this direction of the second round.";
         }
     }
@@ -473,7 +502,13 @@ module ze-ipsec-conf {
                 container local {
                     description "Local is Ze's own side of the IPsec boundary. It is the source of an
                         outbound packet and the destination of an inbound one, which is the swap
-                        direction both performs.";
+                        direction both performs. The prefix is a CIDR prefix, a host, an address
+                        group or none, and none makes the entry inert. Ze refuses a prefix with host
+                        bits set. The two sides must share an address family, and one entry holds at
+                        most 256 local and remote pairs of the same family. The port is one exact
+                        port or any. Ze refuses a port range, because a wider match would bypass or
+                        discard traffic the entry does not name. A port other than any needs the
+                        protocol leaf.";
                     ze:help "The local side of the selector.";
 
                     uses selector-endpoint;
@@ -481,7 +516,9 @@ module ze-ipsec-conf {
 
                 container remote {
                     description "Remote is the far side of the IPsec boundary. It is the destination of an
-                        outbound packet and the source of an inbound one.";
+                        outbound packet and the source of an inbound one. Its prefix and its port
+                        follow the rules the local container states, the shared address family and
+                        the limit of 256 pairs included.";
                     ze:help "The remote side of the selector.";
 
                     uses selector-endpoint;
@@ -864,7 +901,7 @@ module ze-ipsec-conf {
                             takes effect. A commit still refuses a name the PKI store does
                             not hold, and the editor completes the store's entries. The
                             leaves a handshake reads are the site-to-site peer ones.";
-                        ze:help "Server certificate references for EAP.";
+                        ze:help "Server certificate references for EAP. They have no effect today.";
 
                         uses x509-credentials;
                     }
@@ -1324,7 +1361,20 @@ module ze-ipsec-conf {
                         container local {
                             description "The prefix under it is mandatory once a traffic-selector entry exists,
                                 and commit refuses an entry that leaves it out. The port under it takes
-                                any unless the protocol leaf names a protocol that carries ports.";
+                                any unless the protocol leaf names a protocol that carries ports.
+
+                                Ze refuses a prefix with host bits set. The entries of one peer expand
+                                to at most 64 distinct pairs of a local and a remote prefix of the same
+                                address family, and a list that expands to no pair is refused. With mode
+                                transport, an entry must resolve to one host pair, /32 or /128 (RFC 7296
+                                Section 2.23.1).
+
+                                RFC 7296 Section 3.13.1 encodes the port any as start 0 and end 65535.
+                                For ICMP, the port number is the type times 256 plus the code. For the
+                                Mobility Header, protocol 135, it is the type times 256, so type 5 is
+                                1280. Ze refuses a specific Mobility Header type and a specific DCCP
+                                port, because Linux cannot select either one exactly; the port any stays
+                                usable. The vpp backend also refuses a specific UDP-Lite port.";
                             ze:help "The local side of the selector pair (TSi when Ze
                                 initiates, TSr when Ze responds).";
 
@@ -1332,7 +1382,8 @@ module ze-ipsec-conf {
                         }
 
                         container remote {
-                            description "It obeys the rules the local container states. Ze narrows the peer's
+                            description "It obeys the rules the local container states, the pair limit, the
+                                single host of mode transport and the port encoding included. Ze narrows the peer's
                                 proposal against the pair of prefixes, and it answers TS_UNACCEPTABLE
                                 when no non-empty subset remains.";
                             ze:help "The remote side of the selector pair (TSr when Ze
@@ -1402,14 +1453,7 @@ module ze-ipsec-conf {
                         }
 
                         leaf pre-shared-secret-encoding {
-                            type enumeration {
-                                enum ascii {
-                                    ze:help "Read the secret as ASCII text, one octet for each character.";
-                                }
-                                enum hex {
-                                    ze:help "Read the secret as hexadecimal digit pairs, two digits for each octet.";
-                                }
-                            }
+                            type secret-encoding;
                             default ascii;
                             description "RFC 7296
                                          Section 2.15 requires the management interface to
@@ -1473,26 +1517,7 @@ module ze-ipsec-conf {
                         }
 
                         leaf remote-id-type {
-                            type enumeration {
-                                enum ipv4-address {
-                                    ze:help "ID_IPV4_ADDR, an IPv4 address in four octets.";
-                                }
-                                enum ipv6-address {
-                                    ze:help "ID_IPV6_ADDR, an IPv6 address in sixteen octets.";
-                                }
-                                enum fqdn {
-                                    ze:help "ID_FQDN, a fully qualified domain name.";
-                                }
-                                enum rfc822-address {
-                                    ze:help "ID_RFC822_ADDR, a mail address such as user@example.com.";
-                                }
-                                enum key-id {
-                                    ze:help "ID_KEY_ID, an opaque octet string no certificate field can bind.";
-                                }
-                                enum der-asn1-dn {
-                                    ze:help "ID_DER_ASN1_DN, the DER-encoded subject name of a certificate.";
-                                }
-                            }
+                            type ike-id-type;
                             description "The one IKE ID type the remote endpoint CAN assert, and when
                                          absent any type Ze CAN compare, which is the historical behavior.
                                          When it is set Ze refuses every other type, so a peer asserting
@@ -1737,7 +1762,12 @@ module ze-ipsec-conf {
                                 presence "Ze authenticates itself a second time to this peer.";
                                 description "The credential Ze proves in its second round, with the identity it
                                     asserts for that round. Commit refuses mode x509 with no certificate and mode
-                                    pre-shared-secret with no pre-shared-secret.";
+                                    pre-shared-secret with no pre-shared-secret. With mode x509, Ze signs AUTH
+                                    with the certificate this block names. The id is required, because a peer
+                                    such as strongSwan selects the pre-shared key of the round by it. An IP
+                                    address goes out as ID_IPV4_ADDR or ID_IPV6_ADDR, and every other value as
+                                    ID_FQDN. Commit refuses a distinguished name, a subtree and an address
+                                    range.";
                                 ze:help "The credential Ze proves to this peer in its second round.";
 
                                 uses second-round-credentials;
@@ -1755,32 +1785,17 @@ module ze-ipsec-conf {
                                 presence "Ze requires this peer to authenticate a second time.";
                                 description "The credential the peer must prove in its second round, with the identity
                                     it must assert. Commit refuses mode x509 with no ca-certificate and mode
-                                    pre-shared-secret with no pre-shared-secret.";
+                                    pre-shared-secret with no pre-shared-secret. With mode x509, the peer
+                                    signs AUTH, and Ze accepts only a certificate that chains to
+                                    ca-certificate. The id follows the rules of remote-id: one identity, or a
+                                    set written with the hierarchy separator in front, such as '.example.com'
+                                    or an address prefix. With no id, Ze checks no identity in this round.";
                                 ze:help "The credential this peer must prove in its second round.";
 
                                 uses second-round-credentials;
 
                                 leaf id-type {
-                                    type enumeration {
-                                        enum ipv4-address {
-                                            ze:help "ID_IPV4_ADDR, an IPv4 address in four octets.";
-                                        }
-                                        enum ipv6-address {
-                                            ze:help "ID_IPV6_ADDR, an IPv6 address in sixteen octets.";
-                                        }
-                                        enum fqdn {
-                                            ze:help "ID_FQDN, a fully qualified domain name.";
-                                        }
-                                        enum rfc822-address {
-                                            ze:help "ID_RFC822_ADDR, a mail address such as user@example.com.";
-                                        }
-                                        enum key-id {
-                                            ze:help "ID_KEY_ID, an opaque octet string no certificate field can bind.";
-                                        }
-                                        enum der-asn1-dn {
-                                            ze:help "ID_DER_ASN1_DN, the DER-encoded subject name of a certificate.";
-                                        }
-                                    }
+                                    type ike-id-type;
                                     description "The one IKE ID type the peer can assert in its second round, under the
                                         rules of remote-id-type. When it is absent any type Ze can compare is accepted.";
                                     ze:help "The one IKE ID type the peer can assert in the second round.";

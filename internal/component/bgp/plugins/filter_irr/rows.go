@@ -283,7 +283,7 @@ func (row *policyRow) status() string {
 // reason says why no route is filtered by the row, empty when one is.
 func (row *policyRow) reason() string {
 	if row.state == nil {
-		return "session irr enable disable takes these peers out of IRR filtering, so the filter accepts all their routes"
+		return "session irr enabled false takes these peers out of IRR filtering, so the filter accepts all their routes"
 	}
 	if !row.policy.enforced() {
 		return "no import filter of these peers names bgp-filter-irr, so the list is fetched and no route is filtered by it"

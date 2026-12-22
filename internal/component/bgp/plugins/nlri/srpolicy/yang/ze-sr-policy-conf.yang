@@ -53,9 +53,7 @@ module ze-sr-policy-conf {
                     description "Bind this policy to a nonreserved MPLS label.";
                     ze:help "MPLS binding SID";
                     leaf binding-label {
-                        type uint32 {
-                            range "16..1048575";
-                        }
+                        type zt:unreserved-mpls-label;
                         description "Bind this policy to the specified nonreserved MPLS label.";
                         ze:help "MPLS binding label";
                     }

@@ -100,7 +100,12 @@ continues to use the authenticated caller.";
             ze:help "RADIUS Disconnect-Cause audit value.";
         }
         leaf reason {
-            type l2tpapi:audit-text;
+            // Not l2tpapi:audit-text, whose 256-character bound is on the reason
+            // alone. This leaf takes the rest of the line, so its value here also
+            // holds the cause and actor words typed after the reason, and a bound
+            // would count them. The handler splits those words off and refuses a
+            // reason over 256 characters (validateDisconnectText).
+            type string;
             ze:keyword-only;
             ze:rest-of-line;
             description "The free-text disconnect reason. The handler reads it up to the next

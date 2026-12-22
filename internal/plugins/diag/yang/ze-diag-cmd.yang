@@ -4,6 +4,7 @@ module ze-diag-cmd {
     import ze-extensions { prefix ze; }
     import ze-types { prefix zt; }
     description "Diagnostic command tree: capture (control-plane, raw, interface), tcp-check, and request wireguard keypair. Owned by the diag component. See ai/rules/plugin-self-containment.md.";
+    revision 2026-12-21 { description "Mark the iface of show capture interface and the action of show capture raw mandatory: both commands refuse a line without them. Replace the protocol of show capture interface with filter, which takes the rest of the line."; }
     revision 2026-11-14 { description "request wireguard keypair makes the keys in process; the wg binary is no longer needed."; }
     revision 2026-10-12 { description "Rename generate wireguard keypair to request wireguard keypair: the first word of a command is its verb."; }
     revision 2026-10-08 { description "Declare generate wireguard keypair, which the diag plugin already served."; }
@@ -41,9 +42,7 @@ the host does not hold makes the dial fail. Absent, the kernel picks the source.
                 ze:help "Source IP address.";
             }
             leaf timeout {
-                type string {
-                    pattern '\d+[smh]?';
-                }
+                type zt:single-unit-duration;
                 description "How long the dial waits before it reports timeout, from 1s to 30s. The
 default is 5s.";
                 ze:help "Connection timeout.";
@@ -91,8 +90,9 @@ entries with '| first <N>'.";
                         enum stop { ze:help "Turn raw capture off and answer with the protocols it stopped for."; }
                         enum dump { ze:help "Return the captured bytes in the chosen format without changing the capture state."; }
                     }
-                    description "The verb the command performs. It is required, and a call without one is
-refused with the usage line.";
+                    mandatory true;
+                    description "The verb the command performs: start, stop or dump a capture of
+protocol messages.";
                     ze:help "Capture action.";
                 }
                 leaf protocol {
@@ -119,21 +119,21 @@ protocol with a raw capture, and the answer carries one key for each.";
             container interface {
                 config false;
                 ze:command "ze-diag:show-capture-interface";
-                description "Uses AF_PACKET for zero-copy capture. Filter by protocol and port. Limit
-packets with '| first <1..10000>' or duration. Output as pcap (for Wireshark) or
+                description "Uses AF_PACKET for zero-copy capture. A pcap filter such as tcp port 179,
+typed last, selects the packets. Limit them with '| first <1..10000>' or duration. Output as pcap (for Wireshark) or
 text. Snap-len controls how many bytes per packet are captured.";
                 ze:help "Capture live packets on an interface (like tcpdump).";
                 leaf iface {
                     type string;
-                    description "The interface name as the configuration spells it. Ze resolves it to the
-kernel device before it opens the socket. One capture at a time runs per interface, and a
-second call on the same name is refused.";
+                    mandatory true;
+                    description "The interface name as the configuration spells it, which show interface
+lists. Ze resolves it to the kernel device before it opens the socket. One capture at a
+time runs per interface, and a second call on the same name is refused.";
                     ze:help "Interface name.";
                 }
                 leaf duration {
-                    type string {
-                        pattern '\d+[smh]?';
-                    }
+                    type zt:single-unit-duration;
+                    ze:keyword-only;
                     description "The time the socket stays open, from 1s to 60s. The default is 10s. The
 capture ends earlier when the packet count is reached.";
                     ze:help "Capture duration.";
@@ -142,6 +142,7 @@ capture ends earlier when the packet count is reached.";
                     type uint32 {
                         range "64..65535";
                     }
+                    ze:keyword-only;
                     description "The number of bytes kept from the start of each packet. The default is
 65535, which keeps whole packets. The value is written into the pcap file header.";
                     ze:help "Snap length in bytes.";
@@ -151,15 +152,17 @@ capture ends earlier when the packet count is reached.";
                         enum pcap { ze:help "Return the packets as a base64 pcap file, ready for Wireshark."; }
                         enum text { ze:help "Return one decoded line per packet, in the style of tcpdump."; }
                     }
+                    ze:keyword-only;
                     description "The default is pcap. Both forms carry a packets count with the data.";
                     ze:help "Output format.";
                 }
-                leaf protocol {
+                leaf filter {
                     type string;
-                    description "A pcap-filter word such as tcp or udp. Ze joins it to every other word
-after the interface name and compiles the whole expression to a BPF program on the
-socket.";
-                    ze:help "Protocol filter.";
+                    ze:rest-of-line;
+                    description "A pcap filter expression, such as tcp port 179. It takes every word left
+on the line, so duration, snap-len and format go before it. Ze compiles it to a BPF
+program on the socket. Absent, every packet is captured.";
+                    ze:help "Pcap filter expression, last on the line.";
                 }
             }
         }

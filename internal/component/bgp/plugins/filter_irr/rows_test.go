@@ -86,11 +86,11 @@ func checked(t *testing.T, plug *irrPlugin, peer, prefix string) shownCheck {
 	return decoded
 }
 
-// optedOutPeer is testPeer with `session irr enable disable`.
+// optedOutPeer is testPeer with `session irr enabled false`.
 func optedOutPeer(address, number string, entries ...string) map[string]any {
 	peer := testPeer(address, number, "", entries...)
 	peer["session"] = map[string]any{
-		"asn": map[string]any{"remote": number}, "irr": map[string]any{"enable": "disable"},
+		"asn": map[string]any{"remote": number}, "irr": map[string]any{"enabled": "false"},
 	}
 	return peer
 }

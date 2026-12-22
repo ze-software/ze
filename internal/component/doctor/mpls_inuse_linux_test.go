@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/kernelcap"
@@ -92,14 +93,15 @@ func TestMPLSInUse(t *testing.T) {
 	ubgp.AddListEntry("peer", "p1", upeer)
 	assert.False(t, kernelcap.MPLSInUse(unlabeled), "a plain unicast peer needs no MPLS")
 
-	// The shape the YANG produces: `interface` is a container of per-kind
-	// lists, and the enable lives on a unit. TestMPLSInUseCountsInterfaceUnitEnable
-	// drives the same case from a parsed config.
-	iface := kernelFIB(config.NewTree())
-	unit := config.NewTree()
-	unit.GetOrCreateContainer("mpls").Set("enable", "true")
-	ifEntry := config.NewTree()
-	ifEntry.AddListEntry("unit", "0", unit)
-	iface.GetOrCreateContainer("interface").AddListEntry("ethernet", "eth0", ifEntry)
+	// Parsed through the schema, never built by hand: a hand-built leaf name
+	// agrees with the predicate after the YANG renames the leaf, and the test
+	// then passes over a predicate that reads no real config.
+	schema, err := config.YANGSchema()
+	require.NoError(t, err)
+	iface, err := config.NewParser(schema).Parse(`
+interface { ethernet eth0 { unit 0 { mpls { enabled true; } } } }
+fib { kernel { } }
+`)
+	require.NoError(t, err, "fixture config must parse")
 	assert.True(t, kernelcap.MPLSInUse(iface), "an interface with MPLS enabled needs MPLS")
 }

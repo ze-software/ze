@@ -47,6 +47,24 @@ module ze-ospf-cmd {
         description "Initial revision: show ip ospf neighbor/interface/database/route/border-routers/spf (spec-ospf-13).";
     }
 
+    typedef flooding-scope {
+        type enumeration {
+            enum link { ze:help "Flooded on one link only."; }
+            enum area { ze:help "Flooded inside the area."; }
+            enum as { ze:help "Flooded across the AS."; }
+        }
+        description "How far OSPF floods an LSA (RFC 5250 Section 3, RFC 5340 Appendix A.4.2.1).";
+    }
+
+    grouping scope-word {
+        leaf scope {
+            type flooding-scope;
+            mandatory true;
+            description "The flooding scope of the injected LSA. Any other word is refused.";
+            ze:help "Link-local, area, or AS flooding scope.";
+        }
+    }
+
     grouping hex-body {
         leaf body {
             type string {
@@ -379,21 +397,11 @@ standards-track consumer. Requires `debug ospf inject enable`.";
                         container scope {
                             config false;
                             ze:modifier "required";
-                            description "The keyword is required and takes link, area or as. Any other word is
-refused. For link scope Ze injects on the first OSPF interface, in name order, that is up and
+                            description "The keyword is required. The word selects the opaque LSA type Ze
+originates: 9 for link, 10 for area and 11 for as. For link scope Ze injects on the first OSPF interface, in name order, that is up and
 neither passive nor a loopback, and refuses the command when there is none.";
                             ze:help "Flooding scope of the injected LSA.";
-                            leaf scope {
-                                type enumeration {
-                                    enum link { ze:help "Opaque type 9, flooded on one link only."; }
-                                    enum area { ze:help "Opaque type 10, flooded inside the area."; }
-                                    enum as { ze:help "Opaque type 11, flooded across the AS."; }
-                                }
-                                mandatory true;
-                                description "The word selects the opaque LSA type Ze originates. Any other word is
-refused with the three accepted words in the message.";
-                                ze:help "Link-local, area, or AS flooding scope.";
-                            }
+                            uses scope-word;
                         }
                         container id {
                             config false;
@@ -535,20 +543,11 @@ LSA header, where OSPFv3 gives it no address meaning.";
                         container scope {
                             config false;
                             ze:modifier "once";
-                            description "Supplying a scope that disagrees with the LS Type is refused; supplying none
-accepts the LS Type.";
+                            description "Ze compares the word with the scope the S2/S1 bits of the LS Type
+state: 00 for link, 01 for area and 10 for as. A word that disagrees with the LS Type is
+refused; supplying none accepts the LS Type. The word never sets the scope by itself.";
                             ze:help "Cross-check on the scope the LS Type states.";
-                            leaf scope {
-                                type enumeration {
-                                    enum link { ze:help "Expect S2/S1 bits 00, flooded on one link only."; }
-                                    enum area { ze:help "Expect S2/S1 bits 01, flooded inside the area."; }
-                                    enum as { ze:help "Expect S2/S1 bits 10, flooded across the AS."; }
-                                }
-                                mandatory true;
-                                description "Ze compares the word with the scope the LS Type bits state and refuses
-the command when the two disagree. The word never sets the scope by itself.";
-                                ze:help "Link-local, area, or AS flooding scope.";
-                            }
+                            uses scope-word;
                         }
                         container hex {
                             config false;

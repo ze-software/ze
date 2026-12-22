@@ -27,7 +27,7 @@ module ze-radius-conf {
                 "This block is separate from the L2TP subscriber RADIUS
                  path, which lives under the l2tp root.";
             ze:help
-                "RADIUS servers for operator login over SSH, web and MCP (RFC 2865).";
+                "RADIUS servers for operator login over SSH, web, gNMI and the looking glass (RFC 2865).";
 
             list server {
                 key "address";
@@ -201,10 +201,7 @@ module ze-radius-conf {
             }
 
             leaf login-service {
-                type leafref {
-                    path "/sys:system/authz:authorization/authz:login-service/authz:name";
-                    require-instance true;
-                }
+                type authz:login-service-name;
                 description
                     "Optional named login-service set restricting which login doors
                      a RADIUS-authenticated operator may use. A commit rejects a name

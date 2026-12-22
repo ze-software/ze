@@ -5,7 +5,6 @@ import (
 	"reflect"
 	"testing"
 
-	goyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -15,9 +14,7 @@ import (
 // refresh flag and declares every numeric outcome, including unchanged and
 // held-back.
 func TestSelectedRoutesSchemaMatchesPublicValues(t *testing.T) {
-	statements, err := goyang.Parse(ZePluginEngine.SourceText(), "ze-plugin-engine.yang")
-	require.NoError(t, err)
-	module := identitySchemaChild(t, statements, "module", "ze-plugin-engine")
+	module := resolvedSchema(t, ZePluginEngine.SourceText(), "ze-plugin-engine")
 	operation := identitySchemaChild(t, module.SubStatements(), "rpc", "select-routes")
 	identitySchemaChild(t, operation.SubStatements(), "ze:method", rpc.MethodSelectRoutes)
 	input := identitySchemaChild(t, operation.SubStatements(), "input", "")

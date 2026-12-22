@@ -12,15 +12,17 @@ module ze-resolve-cmd {
     revision 2026-09-02 { description "Add show resolve rir and update resolve rir: which Regional Internet Registry holds an AS number, and the operator order that refreshes the delegation table."; }
     revision 2026-10-17 { description "Clear dns cache needs all, record or stats, so the bare form flushes nothing. Add clear peeringdb cache, clear irr cache and clear cymru cache, each taking all or one key, answered by every owner of a resolver client."; }
 
+    // A lookup asks for these records and clear dns cache record evicts them, so
+    // each help names the records and neither action.
     typedef dns-record-type {
         type enumeration {
-            enum A { ze:help "Ask for the IPv4 addresses of the name."; }
-            enum AAAA { ze:help "Ask for the IPv6 addresses of the name."; }
-            enum MX { ze:help "Ask for the mail exchanger hosts of the name."; }
-            enum NS { ze:help "Ask for the name servers of the name."; }
-            enum TXT { ze:help "Ask for the text strings published under the name."; }
-            enum CNAME { ze:help "Ask for the canonical name the name is an alias of."; }
-            enum PTR { ze:help "Ask for the host name a reverse name points to."; }
+            enum A { ze:help "IPv4 address records of the name."; }
+            enum AAAA { ze:help "IPv6 address records of the name."; }
+            enum MX { ze:help "Mail exchanger records of the name."; }
+            enum NS { ze:help "Name server records of the name."; }
+            enum TXT { ze:help "Text records of the name."; }
+            enum CNAME { ze:help "Canonical name record of the name."; }
+            enum PTR { ze:help "Host name record of a reverse name."; }
         }
     }
 

@@ -79,7 +79,7 @@ const (
 	selectionDiscovered
 	// selectionFilter: the reference itself names the set.
 	selectionFilter
-	// selectionOptedOut: `session irr enable disable` under the bare form. No
+	// selectionOptedOut: `session irr enabled false` under the bare form. No
 	// list stands behind the policy, and it accepts every route unjudged.
 	selectionOptedOut
 )

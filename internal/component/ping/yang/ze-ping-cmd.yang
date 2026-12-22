@@ -45,7 +45,7 @@ module ze-ping-cmd {
             config false;
             ze:command "ze-ping:monitor-ping";
             ze:task-support required;
-            description "Pings <target> until you stop it. Adjust interval and timeout as needed. Shows
+            description "Pings <destination> until you stop it. Adjust interval and timeout as needed. Shows
 running min/avg/max RTT and packet loss.";
             ze:help "Continuous ping with live loss and RTT statistics.";
             uses zt:probe-destination;

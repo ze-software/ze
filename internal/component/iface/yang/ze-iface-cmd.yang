@@ -12,6 +12,37 @@ module ze-iface-cmd {
     revision 2026-07-03 { description "Typed name selector on create/delete interface (create interface dummy name <n>, delete interface name <n>) per cli-grammar.md Typed Selectors."; }
     revision 2026-06-04 { description "Verb-first grammar: create/delete/request interface"; }
 
+    grouping compound-create {
+        description "The unit and address commands under the name of an interface type. Both
+create the interface first when it is absent.";
+
+        container unit {
+            config false;
+            ze:command "ze-iface:interface-unit-add";
+            ze:rpc "ze-iface-api:interface-unit-add";
+            ze:backend "kernel";
+            description "For a VLAN unit, give the parent interface name. The
+VLAN id is 1 to 4094, and the new interface is named <name>.<vid>. The parent interface is
+created first when it is absent, and deleted again when this step fails.";
+            ze:help "Add a VLAN sub-interface to the interface.";
+            uses zt:interface-name-argument;
+            uses zt:interface-vid-argument;
+        }
+
+        container address {
+            config false;
+            ze:command "ze-iface:interface-addr-add";
+            ze:rpc "ze-iface-api:interface-addr-add";
+            ze:backend "kernel";
+            description "The address is written in CIDR form, for example
+10.0.0.1/32. The interface is created first when it is absent, and deleted again when
+this step fails.";
+            ze:help "Add an IP address to the interface.";
+            uses zt:interface-name-argument;
+            uses zt:interface-prefix-argument;
+        }
+    }
+
     container create {
         config false;
         description "The interface commands create a dummy, veth or bridge interface, a VLAN unit,
@@ -42,31 +73,7 @@ it fails, and this command created the interface, the interface is deleted again
                     ze:help "Create a dummy (loopback-style) interface.";
                     uses zt:interface-name-argument;
 
-                    container unit {
-                        config false;
-                        ze:command "ze-iface:interface-unit-add";
-                        ze:rpc "ze-iface-api:interface-unit-add";
-                        ze:backend "kernel";
-                        description "The VLAN id is 1 to 4094, and the new interface is named
-<name>.<vid>. The dummy is created first when it is absent, and deleted again when this step
-fails.";
-                        ze:help "Add a VLAN sub-interface to the dummy.";
-                        uses zt:interface-name-argument;
-                        uses zt:interface-vid-argument;
-                    }
-
-                    container address {
-                        config false;
-                        ze:command "ze-iface:interface-addr-add";
-                        ze:rpc "ze-iface-api:interface-addr-add";
-                        ze:backend "kernel";
-                        description "The address is written in CIDR form, for example
-10.0.0.1/32. The dummy is created first when it is absent, and deleted again when this step
-fails.";
-                        ze:help "Add an IP address to the dummy.";
-                        uses zt:interface-name-argument;
-                        uses zt:interface-prefix-argument;
-                    }
+                    uses compound-create;
                 }
             }
 
@@ -111,31 +118,7 @@ it fails, and this command created the bridge, the bridge is deleted again.";
                     ze:help "Create a Linux bridge for L2 forwarding.";
                     uses zt:interface-name-argument;
 
-                    container unit {
-                        config false;
-                        ze:command "ze-iface:interface-unit-add";
-                        ze:rpc "ze-iface-api:interface-unit-add";
-                        ze:backend "kernel";
-                        description "The VLAN id is 1 to 4094, and the new interface is named
-<name>.<vid>. The bridge is created first when it is absent, and deleted again when this
-step fails.";
-                        ze:help "Add a VLAN sub-interface to the bridge.";
-                        uses zt:interface-name-argument;
-                        uses zt:interface-vid-argument;
-                    }
-
-                    container address {
-                        config false;
-                        ze:command "ze-iface:interface-addr-add";
-                        ze:rpc "ze-iface-api:interface-addr-add";
-                        ze:backend "kernel";
-                        description "The address is written in CIDR form, for example
-10.0.0.1/32. The bridge is created first when it is absent, and deleted again when this step
-fails.";
-                        ze:help "Add an IP address to the bridge.";
-                        uses zt:interface-name-argument;
-                        uses zt:interface-prefix-argument;
-                    }
+                    uses compound-create;
                 }
             }
 
@@ -191,8 +174,8 @@ An interface it created is deleted when the unit or address step after it fails.
                     config false;
                     ze:command "ze-iface:interface-unit-del";
                     ze:rpc "ze-iface-api:interface-unit-del";
-                    description "The VLAN id is 1 to 4094. The interface deleted is
-<name>.<vid>, so the parent interface stays.";
+                    description "For a VLAN unit, give the parent interface name. The
+VLAN id is 1 to 4094. The interface deleted is <name>.<vid>, so the parent interface stays.";
                     ze:help "Remove a VLAN sub-interface.";
                     uses zt:interface-name-argument;
                     uses zt:interface-vid-argument;

@@ -137,6 +137,7 @@ standard YANG tools ignore but ze interprets at runtime.
 | `ze:os` | Restricts a node to one operating system. The schema drops the node elsewhere, and records its name on the parent, so the parser refuses it as a node of that OS (`NodeOfAnotherOSError`, reported by `ze config validate` under the host-verdict code `config-node-other-os`) rather than as an unknown field. The build still converts the pruned node and keeps it on the parent, so `Schema.LookupDeclared` answers what the module declares about it, such as its defaults, on every host; `Lookup` and the parsers never reach it | GOOS value |
 | `ze:positional-only` | Marks a required command leaf as one value in a fixed sequence after the command path, in declaration order; leaf names identify fields in structured requests while the CLI consumes only their values | (none) |
 | `ze:rest-of-line` | Marks a command's string leaf as taking every word left on the line, with no word in it read as a keyword. At most one leaf per command, declared last. Every command whose handler takes free text, or a line in a grammar of its own, declares it, because the dispatcher refuses a word left past the declared grammar; the handler reads the leaf, never the raw tokens. Where the command names an rpc (`ze:rpc`) whose input declares the same argument, as the help and complete commands of `system command`, `plugin command` and `show command` do, that input leaf carries the rest-of-line leaf's name, so the command parameters REST and MCP publish (`buildParamMeta`, from the command's leaves) and the rpc documentation `ze help ai` and `ze yang doc` print (from the rpc's input) name one parameter (`docs/architecture/api/commands.md`, "Every route validates") | (none) |
+| `ze:refinable` | Written inside an `extension` statement: a `refine` may replace that extension on the nodes a `uses` copies. `ze:help`, `ze:validate`, `ze:decorate`, `ze:hidden` and `ze:sensitive` carry it. A refine of any other extension is refused | (none) |
 | `ze:related` | workbench: declares an operator tool descriptor on a config node | descriptor string |
 | `ze:reference` | Leaf, leaf-list, or typedef names a configured entry that no leafref path can express. The argument names a source a component registers with `yang.RegisterReferenceSource` or `yang.RegisterContextReferenceSource` (which receives `yang.ReferenceContext`: the leaf's extensions, sibling values, key status, and left-out startup definitions); the source answers, as a `yang.ReferenceAnswer`, the names offered at the leaf's position, optionally a `Check` that judges a value, and optionally an `EmptyList` refusal for a present leaf-list with no members. A `ze:reference` declared on a typedef applies to every leaf or union branch deriving from that typedef (including external modules); a leaf carrying one reference while its type carries another is refused at schema build. Editor completion offers those names beside the choices of other union branches (`Validator.ReferenceInstances`). Commit (`Validator.ValidateReferences`) refuses a value the `Check` refuses, with its message, or, with no `Check`, any value not among the names, naming the leaf, the value and the configured choices. A `Check` MUST accept every name offered; it exists for an owner that accepts spellings it does not offer, such as a qualified `prefix-list:NAME` or an external plugin's `<plugin>:<filter>` (the `policy-filter` source, `internal/component/policy/reference_source.go`). A source no component registered refuses every value, so `ze start` refuses a module that names one ("Joining a module that no `init()` registered", below). The owner of the names learns which of them the configuration names from `Validator.ReferenceSourceValues`, which answers each value that selects the source, whichever module declares it, so the owner never lists the modules that refer to it (the `authz-profile` source, `internal/component/authz/profile_reference.go`, whose names include the built-in profiles no configuration defines, and `extractAuthzConfig` in `internal/component/config/infra/authz.go`). Use a standard `leafref` wherever a path fits, and `ze:reference` where the names include entries the configuration does not hold | source name |
 | `ze:replace-whole` | Marks a container, list, or leaf-list whose value replaces the inherited value wholesale during config inheritance instead of deep-merging key by key | (none) |
@@ -2384,7 +2385,9 @@ from a shared grouping. A combined `"host:port"` string is never used.
 that may be a name. The two field names encode that difference on purpose.
 `host` is not used, and `ip` is not used for a remote target.
 
-`refine` sets the per-service defaults for `ip` and `port`.
+`refine` sets the per-service defaults for `ip` and `port`. The daemon, `ze
+doctor` and the editor read them from the schema; "Refining a grouping" in
+section 12 states what `refine` can change.
 
 | Listener pattern | When |
 |------------------|------|
@@ -2420,128 +2423,71 @@ A grouping can use other groupings. For example, `zt:key-lifetimes`
 uses `key-window` for both send and accept times. Keep imports acyclic.
 When two features can be built separately, put the shared declaration
 in a module available to both. Test the resulting schema at each consumer.
-Ze does not apply `refine` defaults when compiling a grouping, so the
-`dns-tls` and `dns-https` groupings declare their own `listen-port`
-defaults and share the transport switch.
 
-<!-- source: internal/component/api/grpc/yang/ze-grpc-conf.yang -- zt:listener-name -->
-<!-- source: internal/component/api/rest/yang/ze-rest-conf.yang -- zt:listener-name -->
-<!-- source: internal/component/authz/yang/ze-authz-conf.yang -- access-rules, enumeration, uint32 -->
-<!-- source: internal/component/bfd/config.go -- parseProfile -->
-<!-- source: internal/component/bfd/yang/ze-bfd-conf.yang -- profile-interval, uint32, session-addresses -->
-<!-- source: internal/component/bgp/cli/yang/ze-bgp-tools-cmd.yang -- family-name, string, zt:asn -->
-<!-- source: internal/component/bgp/plugins/bmp/yang/ze-bmp-conf.yang -- zt:listener-name, zt:collector-address, zt:collector-source-address -->
-<!-- source: internal/component/bgp/plugins/cmd/announce/yang/ze-cli-announce-cmd.yang -- prefix-text, string, tag-part -->
-<!-- source: internal/component/bgp/plugins/cmd/cache/yang/ze-cli-cache-cmd.yang -- cache-entry-ids, string -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-bgp-reset-cmd.yang -- reset-group, group-name -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- bgpapi:peer-session-settings, bgpapi:peer-restart-time, bgpapi:peer-endpoints -->
-<!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- route-path-id, decimal-id, withdraw-protocol -->
-<!-- source: internal/component/bgp/plugins/filter_community/yang/ze-filter-community.yang -- community-set-name, string -->
-<!-- source: internal/component/bgp/plugins/filter_irr/yang/ze-filter-irr.yang -- zt:irr-as-set -->
-<!-- source: internal/component/bgp/plugins/hostname/yang/ze-hostname.yang -- hostname-field, string, hostname-config -->
-<!-- source: internal/component/bgp/plugins/nlri/evpn/yang/ze-evpn-conf.yang -- zt:mpls-label -->
-<!-- source: internal/component/bgp/plugins/nlri/flowspec/yang/ze-flowspec-cmd.yang -- protocol-value, string, numeric-comparison -->
-<!-- source: internal/component/bgp/plugins/nlri/flowspec/yang/ze-flowspec-conf.yang -- ipv6-prefix-offset, string, match-term -->
-<!-- source: internal/component/bgp/plugins/nlri/srpolicy/yang/ze-sr-policy-conf.yang -- zt:mpls-label -->
-<!-- source: internal/component/bgp/plugins/nlri/vpls/yang/ze-vpls-conf.yang -- zt:mpls-label -->
-<!-- source: internal/component/bgp/plugins/rib/yang/ze-rib-api.yang -- scoped-peer-address, union, zt:ip-address -->
-<!-- source: internal/component/bgp/plugins/rib/yang/ze-rib.yang -- adj-rib-peer, string, uint32 -->
-<!-- source: internal/component/bgp/plugins/role/yang/ze-role-asn-set.yang -- zt:asn -->
-<!-- source: internal/component/bgp/plugins/rpki/yang/ze-rpki.yang -- 323, zt:endpoint, zt:pki-ca -->
-<!-- source: internal/component/cmd/show/yang/ze-cli-show-api.yang -- zt:ping-input -->
-<!-- source: internal/component/config/infra/diff.go -- NewDiffSide -->
-<!-- source: internal/component/config/loader_extract.go -- extractAPIServerList -->
-<!-- source: internal/component/config/redistribute/yang/ze-redistribute-conf.yang -- zt:filter-references, zt:filter-decision -->
-<!-- source: internal/component/config/system/yang/ze-system-conf.yang -- device-interface, string, conntrack-timeout -->
-<!-- source: internal/component/firewall/config.go -- parseThenBlockForTable -->
-<!-- source: internal/component/firewall/plugins/irr/yang/ze-firewall-irr.yang -- zt:irr-as-set -->
-<!-- source: internal/component/firewall/validate.go -- validateAction, validateClampTCPMSSToPMTU -->
-<!-- source: internal/component/firewall/yang/ze-firewall-cmd.yang -- for, zt:port -->
-<!-- source: internal/component/gnmi/yang/ze-gnmi-conf.yang -- zt:tls-files, zt:listener-name -->
-<!-- source: internal/component/iface/backend.go -- Backend -->
-<!-- source: internal/component/iface/mplsinput.go -- desiredMPLSInput -->
-<!-- source: internal/component/iface/yang/ze-iface-api.yang -- zt:interface-name-argument, zt:interface-prefix-argument, zt:interface-vid-argument -->
-<!-- source: internal/component/iface/yang/ze-iface-cmd.yang -- zt:interface-name-argument, zt:interface-vid-argument, zt:interface-prefix-argument -->
-<!-- source: internal/component/iface/yang/ze-iface-show-cmd.yang -- zt:ip-with-zone -->
-<!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- selector-endpoint, policy:address-member, union -->
-<!-- source: internal/component/kernelcap/predicate.go -- mplsConfigured -->
-<!-- source: internal/component/l2tp/cmd/yang/ze-l2tp-cmd.yang -- tunnel-id-text, string, l2tpapi:listener-name -->
-<!-- source: internal/component/l2tp/plugins/authradius/config.go -- parseConfigFromTreeWithGroups -->
-<!-- source: internal/component/l2tp/plugins/authradius/doctor.go -- checkRADIUSServers -->
-<!-- source: internal/component/l2tp/plugins/authradius/yang/ze-l2tp-auth-radius-conf.yang -- accounting-packet-types, enumeration, zt:port -->
-<!-- source: internal/component/l2tp/plugins/pool/yang/ze-l2tp-pool-conf.yang -- pool-dns, zt:ipv4-address -->
-<!-- source: internal/component/l2tp/ppp/yang/ze-ppp-lcp.yang -- auth-method, enumeration, allow-no-auth -->
-<!-- source: internal/component/l2tp/pppoe/yang/ze-pppoe-conf.yang -- plcp:auth-method, plcp:allow-no-auth, zt:configured-interface -->
-<!-- source: internal/component/l2tp/yang/ze-l2tp-api.yang -- state-history, string, assigned-id -->
-<!-- source: internal/component/l2tp/yang/ze-l2tp-conf.yang -- plcp:auth-method, plcp:allow-no-auth, zt:port -->
-<!-- source: internal/component/lg/yang/ze-lg-conf.yang -- zt:listener-name, zt:pki-certificate -->
-<!-- source: internal/component/managed/doctor.go -- diagnoseHubReachability -->
-<!-- source: internal/component/managed/session_failure.go -- Diagnostic, ReconnectMeta -->
-<!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- managed-client-name, string, held-client -->
-<!-- source: internal/component/mcp/yang/ze-mcp-conf.yang -- zt:tls-files, zt:listener-name -->
-<!-- source: internal/component/ping/cmd/monitor.go -- handleMonitorPing -->
-<!-- source: internal/component/ping/cmd/ping.go -- monitorPingArgsOf, parsePingArgs, summarizePingReplies -->
-<!-- source: internal/component/ping/cmd/register.go -- init -->
-<!-- source: internal/component/ping/cmd/resolve.go -- handleResolvePing -->
-<!-- source: internal/component/ping/cmd/stream.go -- runPingSession -->
-<!-- source: internal/component/ping/yang/ze-ping-cmd.yang -- zt:ping-input, zt:probe-destination, zt:probe-duration -->
-<!-- source: internal/component/pki/yang/ze-pki-conf.yang -- zt:pki-name -->
-<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- message-tag, string, rib-directions -->
-<!-- source: internal/component/radius/yang/ze-radius-conf.yang -- zt:radius-auth-port, zt:radius-authentication -->
-<!-- source: internal/component/resolve/cmd/clear_caches.go -- handleClearIRRCacheAll -->
-<!-- source: internal/component/resolve/cmd/dns.go -- handleClearDNSCacheStats -->
-<!-- source: internal/component/resolve/cmd/resolve.go -- lookupWords -->
-<!-- source: internal/component/resolve/cmd/show_dns.go -- unknownCacheRecord -->
-<!-- source: internal/component/resolve/yang/ze-resolve-api.yang -- zt:dns-hostname, zt:reverse-dns-address, zt:asn-argument -->
-<!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- zt:listener-name -->
-<!-- source: internal/component/storage/yang/ze-storage-conf.yang -- self-test-interval, string, self-test-time -->
-<!-- source: internal/component/sysrib/yang/ze-sysrib-api.yang -- path-distance, uint8, segment-id -->
-<!-- source: internal/component/tacacs/yang/ze-tacacs-conf.yang -- zt:port -->
-<!-- source: internal/component/telemetry/exporter/yang/ze-telemetry-conf.yang -- zt:listener-name -->
-<!-- source: internal/component/traceroute/cmd/monitor.go -- handleMonitorTraceroute -->
-<!-- source: internal/component/traceroute/cmd/probe_round.go -- handleProbeRound, doProbeRound -->
-<!-- source: internal/component/traceroute/cmd/resolve.go -- parseResolveTracerouteArgs -->
-<!-- source: internal/component/traceroute/cmd/stream.go -- streamProbeRound -->
-<!-- source: internal/component/traceroute/cmd/traceroute.go -- parseTracerouteArgs, doTracerouteCtx -->
-<!-- source: internal/component/traceroute/yang/ze-traceroute-cmd.yang -- trace-options, hop-limit, zt:probe-duration -->
-<!-- source: internal/component/web/fleetui/handler_admin.go -- deviceNameRefused -->
-<!-- source: internal/component/web/yang/ze-web-conf.yang -- zt:listener-name, zt:pki-certificate -->
-<!-- source: internal/core/ipc/yang/ze-plugin-api.yang -- zt:peer-session-id -->
-<!-- source: internal/core/ipc/yang/ze-plugin-callback.yang -- active-session, string, zt:positive-deadline -->
-<!-- source: internal/core/probe/icmp.go -- DestinationArgs -->
-<!-- source: internal/plugins/addressgroup/yang/ze-address-group-cmd.yang -- address-group-name, string -->
-<!-- source: internal/plugins/anomaly/observe/yang/ze-anomaly-observe-conf.yang -- zt:incident-observation -->
-<!-- source: internal/plugins/as112/yang/ze-as112-conf.yang -- anycast-listener-name, string, zt:dns-tls -->
-<!-- source: internal/plugins/config-cli/yang/ze-config-artifact-cmd.yang -- transfer-total, uint64, artifact-digest -->
-<!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- container-argument, zt:container-name -->
-<!-- source: internal/plugins/container/yang/ze-container-conf.yang -- absolute-path, string, zt:container-name -->
-<!-- source: internal/plugins/copp/yang/ze-copp-conf.yang -- zt:rate-spec, zt:rate-burst, zt:port -->
-<!-- source: internal/plugins/ddos/observe/yang/ze-ddos-observe-conf.yang -- zt:incident-observation -->
-<!-- source: internal/plugins/debug/yang/ze-debug-cmd.yang -- debug-profile-name, string, scope-fields -->
-<!-- source: internal/plugins/diag/yang/ze-diag-cmd.yang -- zt:port -->
-<!-- source: internal/plugins/firewall/nft/lower_linux.go -- errTcpMssSetValueMustBe -->
-<!-- source: internal/plugins/firewall/vpp/verify.go -- verifyAction -->
-<!-- source: internal/plugins/flowexport/yang/ze-flowexport-conf.yang -- zt:collector-address, zt:port, zt:collector-source-address -->
-<!-- source: internal/plugins/geodns/yang/ze-geodns-conf.yang -- zt:dns-tls, zt:dns-https -->
-<!-- source: internal/plugins/imageserver/yang/ze-image-server-conf.yang -- zt:port -->
-<!-- source: internal/plugins/irr/yang/ze-irr-cmd.yang -- zt:asn-argument, zt:irr-set-argument -->
-<!-- source: internal/plugins/isis/auth_keystore.go -- keyStore -->
-<!-- source: internal/plugins/isis/config.go -- applyTree, parseLevelInterface, validateConfig -->
-<!-- source: internal/plugins/isis/server.go -- circuitParamsEqual -->
-<!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- routing-level, enumeration, circuit-metric -->
-<!-- source: internal/plugins/mrt/yang/ze-mrt-conf.yang -- geopriv-rules, boolean, uint32 -->
-<!-- source: internal/plugins/ospf/config.go -- parseGracefulRestart, parseRouterInformation, parseInterface -->
-<!-- source: internal/plugins/ospf/gr_restarter.go -- errGRTooSoon -->
-<!-- source: internal/plugins/ospf/sr_config.go -- parseSegmentRouting -->
-<!-- source: internal/plugins/ospf/te_config.go -- parseTE -->
-<!-- source: internal/plugins/ospf/yang/ze-ospf-cmd.yang -- hex-body, string -->
-<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- ospf-id, string, dotted-router-id -->
-<!-- source: internal/plugins/policyroute/yang/ze-policyroute-conf.yang -- fw:transport-match, zt:operator-table-id, fw:tcp-mss-action -->
-<!-- source: internal/plugins/resolve-cmd/yang/ze-resolve-cmd.yang -- dns-record-type, enumeration, zt:dns-hostname -->
-<!-- source: internal/plugins/routingtable/yang/ze-routing-table-conf.yang -- zt:operator-table-id -->
-<!-- source: internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang -- explicit-hop, uint16, string -->
-<!-- source: internal/plugins/static/yang/ze-static-conf.yang -- next-hop-weight, uint16 -->
-<!-- source: internal/plugins/vrrp/yang/ze-vrrp-conf.yang -- group-identity, zt:node-name, uint8 -->
+`./le yang duplicates check` refuses a declaration written twice in the shipped
+modules, and a typedef that only renames another. Copies that must stay apart
+need an entry with its reason in `internal/le/yang/duplicates/allowlist.go`.
+<!-- source: internal/le/yang/duplicates/duplicates.go -- duplicates -->
+
+### Refining a grouping
+
+A `refine` statement changes one node of the copy its `uses` makes. The grouping
+and every other use of it stay as declared. Write one grouping and refine the
+default per use, as `dns-tls` and `dns-https` do for the `listen-port` of
+`dns-transport`, rather than a second grouping that differs by a default.
+
+The compiler applies every substatement RFC 7950 Section 7.13.2 admits, and
+refuses the module for one the target's kind does not take:
+
+| Substatement | Target | Effect |
+|--------------|--------|--------|
+| `default` | leaf, leaf-list, choice | Replaces the defaults |
+| `description`, `reference`, `config` | any node | Replaces it |
+| `mandatory` | leaf, anydata, anyxml, choice | Replaces it |
+| `presence` | container | Replaces it |
+| `min-elements`, `max-elements` | leaf-list, list | Replaces it |
+| `must` | leaf, leaf-list, list, container, anydata, anyxml | Adds a condition |
+| `if-feature` | any of these, choice or case, except a list key | Adds a condition |
+| An extension declared with `ze:refinable` | any node | Replaces the uses of that extension on the target. A refine that carries the extension more than once puts every use on the target, in the order written |
+
+The argument is the path of the target from the grouping's top level, choice and
+case names included. A path that names no node of the grouping is refused, even
+when an augment put a node of that name beside the copy. When a grouping refines
+a grouping it uses, the inner refine applies first and the outer one wins.
+Refines apply after the augments and before the deviations, so a deviation reads
+the refined property. One `refine` takes one `default`: the parser refuses a
+second, so a leaf-list with several refined defaults cannot be written.
+
+Once every refine has applied, a refined `config` is judged against the nodes
+above and below its target (RFC 7950 Section 7.21.1), however many refines name
+that target. A choice member written without its `case` gives that case no
+config, so `config true` refined onto a `config false` member is judged against
+the choice.
+
+goyang parses the statement and applies nothing. `Loader.process` therefore holds
+the deviations back, lets goyang resolve the uses and augments, applies the
+refines to the resolved entries, and then runs goyang's deviation step.
+
+The daemon, `ze doctor` and the listener conflict check all complete a server
+entry that omits `ip` or `port` from these defaults, so the check judges the
+endpoint the daemon binds. Where the schema declares no address default, an entry
+that writes its port alone is checked as `0.0.0.0`, and one that writes neither
+`ip` nor `port` is not checked.
+
+An empty `ze:listener` list has no entry for its defaults to complete. A service
+that listens then registers that fact with
+`config.RegisterListenerWhenListEmpty`, and the port still comes from the schema.
+`./le config ports check` refuses a `ze:listener` list whose `ip` or `port`
+resolves no usable default, unless a reasoned exemption covers the leaf
+([le-tooling.md](../le-tooling.md), "The listener default check").
+
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- key-lifetimes, key-window, dns-transport, dns-tls, dns-https -->
+<!-- source: internal/component/config/yang/compiler/refine.go -- applyRefines, refinePath, applyDeviations -->
+<!-- source: internal/component/config/yang/compiler/refine_property.go -- refineKinds, applyProperties, clearInventedCase, refineExtensions, allowsRefinement, checkRefined -->
+<!-- source: internal/component/config/yang/compiler/loader.go -- Loader.process -->
+<!-- source: internal/component/config/loader_extract.go -- CompleteServerEndpoint, ExtractServerEntries -->
+<!-- source: internal/component/config/listener.go -- parseListenerEntry, RegisterListenerWhenListEmpty -->
+<!-- test: internal/component/config/yang/compiler/refine_test.go TestRefineAppliesEverySubstatement -->
 
 An on/off setting has one shape:
 `leaf enabled { type boolean; default false; }`.

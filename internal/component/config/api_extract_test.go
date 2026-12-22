@@ -25,7 +25,7 @@ func parseAPITree(t *testing.T, input string) *Tree {
 // operator's instruction away.
 // PREVENTS: three failures at once. The dropped token made the daemon refuse to
 // boot naming the very token the operator had written; the dropped address bound
-// the 0.0.0.0 default over a loopback address; the dropped TLS pair served
+// the default address over the one the block named; the dropped TLS pair served
 // management gRPC in clear while that token crossed the wire. Same defect as
 // environment.mcp, environment.looking-glass and environment.gnmi
 // (plan/journal/enabled-gate-discards-settings.md).

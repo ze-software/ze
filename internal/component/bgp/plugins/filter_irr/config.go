@@ -55,7 +55,7 @@ type peerIRRConfig struct {
 	RemoteASN uint32
 
 	// ASSet is the effective `session irr as-set`, ASSetFrom the level that
-	// states it, and Disabled the effective `session irr enable disable`.
+	// states it, and Disabled the effective `session irr enabled false`.
 	ASSet     string
 	ASSetFrom selection
 	Disabled  bool
@@ -533,8 +533,10 @@ func parsePeerIRR(peerAddr string, levels [2]map[string]any) peerIRRConfig {
 				"fix", fixSetPeerIRRASSet(peerAddr))
 		}
 	}
-	if enable, ok := effectiveSessionLeaf(levels, "irr", "enable").(string); ok && enable == "disable" {
-		p.Disabled = true
+	// A leaf neither level states reads as ok == false, and the peer keeps the
+	// schema default: filtered.
+	if enabled, ok := configvalue.Bool(effectiveSessionLeaf(levels, "irr", "enabled")); ok {
+		p.Disabled = !enabled
 	}
 
 	return p

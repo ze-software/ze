@@ -100,9 +100,13 @@ module ze-sysrib-api {
         }
         description "An IP address, including scoped IPv6; the receiver also validates it with netip.";
     }
-    typedef label {
-        type zt:mpls-label;
-        description "A twenty-bit MPLS label.";
+    typedef afi-number {
+        type uint16 { range "1..max"; }
+        description "An address family number.";
+    }
+    typedef safi-number {
+        type uint8 { range "1..max"; }
+        description "A subsequent address family number.";
     }
     typedef action {
         type enumeration {
@@ -131,14 +135,14 @@ module ze-sysrib-api {
         leaf limit { type uint32 { range "1..4096"; } mandatory true; }
     }
     grouping family {
-        leaf afi { type uint16 { range "1..max"; } mandatory true; }
-        leaf safi { type uint8 { range "1..max"; } mandatory true; }
+        leaf afi { type afi-number; mandatory true; }
+        leaf safi { type safi-number; mandatory true; }
     }
     grouping next-hop-details {
         uses outgoing-interface;
         leaf on-link { type boolean; }
         leaf weight { type uint8; }
-        leaf-list labels { type label; ordered-by user; }
+        leaf-list labels { type zt:mpls-label; ordered-by user; }
     }
     grouping next-hop {
         uses next-hop-address;
@@ -187,7 +191,7 @@ module ze-sysrib-api {
             uses segment-id;
         }
         leaf backup-next-hop { type route-address; }
-        leaf-list backup-repair-labels { type label; ordered-by user; }
+        leaf-list backup-repair-labels { type zt:mpls-label; ordered-by user; }
         leaf backup-interface { type string { length "1..255"; } }
         leaf backup-on-link { type boolean; }
     }
@@ -275,8 +279,8 @@ module ze-sysrib-api {
             uses optional-snapshot;
             uses cursor;
             uses page-limit;
-            leaf afi { type uint16 { range "1..max"; } }
-            leaf safi { type uint8 { range "1..max"; } }
+            leaf afi { type afi-number; }
+            leaf safi { type safi-number; }
             leaf prefix { type zt:ip-prefix; }
         }
         output {

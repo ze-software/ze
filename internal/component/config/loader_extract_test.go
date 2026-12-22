@@ -312,7 +312,7 @@ environment {
 	require.True(t, ok)
 	require.True(t, cfg.RESTOn)
 	require.Len(t, cfg.REST, 1)
-	assert.Equal(t, "0.0.0.0", cfg.REST[0].Host)
+	assert.Equal(t, "127.0.0.1", cfg.REST[0].Host)
 	assert.Equal(t, "8081", cfg.REST[0].Port)
 }
 
@@ -338,7 +338,7 @@ environment {
 	require.True(t, ok)
 	require.True(t, cfg.GRPCOn)
 	require.Len(t, cfg.GRPC, 1)
-	assert.Equal(t, "0.0.0.0", cfg.GRPC[0].Host)
+	assert.Equal(t, "127.0.0.1", cfg.GRPC[0].Host)
 	assert.Equal(t, "50051", cfg.GRPC[0].Port)
 }
 
@@ -388,7 +388,7 @@ environment {
 	require.True(t, ok)
 	assert.Equal(t, "secret-123", cfg.Token)
 	require.Len(t, cfg.REST, 1)
-	assert.Equal(t, "0.0.0.0", cfg.REST[0].Host) // YANG refine default
+	assert.Equal(t, "127.0.0.1", cfg.REST[0].Host) // YANG refine default
 	assert.Equal(t, "8091", cfg.REST[0].Port)
 }
 

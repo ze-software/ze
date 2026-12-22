@@ -5,7 +5,6 @@
 package infra
 
 import (
-	"net"
 	"strconv"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -28,26 +27,14 @@ func ExtractSSHConfig(tree *config.Tree) SSHExtractedConfig {
 	cfg.HasConfig = true
 
 	if servers := sshContainer.GetListOrdered("server"); len(servers) > 0 {
-		for _, s := range servers {
-			ip := "0.0.0.0"
-			port := "2222"
-			// A present-but-EMPTY leaf keeps the default, matching
-			// extractServerList (internal/component/config/loader_extract.go).
-			// Without the emptiness test an empty port produced "<ip>:", which
-			// the kernel binds on an ephemeral port while ze doctor probes 2222:
-			// the daemon and its readiness check disagreed about the endpoint.
-			if v, ok := s.Value.Get("ip"); ok && v != "" {
-				ip = v
-			}
-			if v, ok := s.Value.Get("port"); ok && v != "" {
-				port = v
-			}
-			// JoinHostPort brackets an IPv6 address: "::" and "22" joined
-			// by hand give ":::22", which net.Listen refuses as "too many
-			// colons in address", so an IPv6 entry never bound.
-			cfg.ListenAddrs = append(cfg.ListenAddrs, net.JoinHostPort(ip, port))
+		// Listen brackets an IPv6 address: "::" and "22" joined by hand give
+		// ":::22", which net.Listen refuses.
+		for _, ep := range config.ExtractServerEntries(sshContainer, "environment/ssh/server") {
+			cfg.ListenAddrs = append(cfg.ListenAddrs, ep.Listen())
 		}
-		cfg.Listen = cfg.ListenAddrs[0]
+		if len(cfg.ListenAddrs) > 0 {
+			cfg.Listen = cfg.ListenAddrs[0]
+		}
 	} else if addrs := sshContainer.GetSlice("listen"); len(addrs) > 0 {
 		cfg.Listen = addrs[0]
 		cfg.ListenAddrs = addrs

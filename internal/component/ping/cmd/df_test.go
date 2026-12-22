@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/probe"
@@ -30,7 +29,7 @@ func recordingOpener(t *testing.T, conn pingConn) *probe.DFMode {
 }
 
 // TestPingDoNotFragmentReachesTheSocketOption is the wiring test for
-// `show ping <dest> do-not-fragment honor-cache`: the value word resolves to
+// `show ping <destination> do-not-fragment honor-cache`: the value word resolves to
 // probe.DFHonorCache and that mode is what the socket constructor receives.
 // The fake conn answers the one probe so the batch completes on the real
 // clock. Before the wiring, the keyword was swallowed by the destination
@@ -43,7 +42,7 @@ func TestPingDoNotFragmentReachesTheSocketOption(t *testing.T) {
 		fc.injectReply(testPID(), w.seq)
 	}()
 
-	resp, err := handleShowPing(nil, commandtest.Args("192.0.2.1", "count", "1", "timeout", "1s", probe.DFKeyword, "honor-cache"))
+	resp, err := handleShowPing(nil, probeArgs(t, "192.0.2.1", "count", "1", "timeout", "1s", probe.DFKeyword, "honor-cache"))
 	if err != nil {
 		t.Fatalf("handleShowPing: %v", err)
 	}
@@ -97,7 +96,7 @@ func TestPingDoNotFragmentSummaryCarriesTheKernelEstimate(t *testing.T) {
 			fixedPathMTU(t, tc.mtu)
 			go answerOne(fc)
 
-			resp, err := handleShowPing(nil, commandtest.Args(tc.args...))
+			resp, err := handleShowPing(nil, probeArgs(t, tc.args...))
 			if err != nil {
 				t.Fatalf("handleShowPing: %v", err)
 			}
@@ -124,15 +123,15 @@ func TestPingDoNotFragmentSummaryCarriesTheKernelEstimate(t *testing.T) {
 
 // TestPingDoNotFragmentWithoutValueIsRefused proves the handler agrees with
 // the RPC layer, which reads every leaf as keyword-then-value: the keyword
-// standing bare, trailing or before another keyword, and a word that is not
-// one of the two values are each refused by name before any socket opens.
+// before another keyword, and a word that is not one of the two values, are
+// each refused by name before any socket opens. The keyword typed last is the
+// binder's refusal (TestPingKeywordWithoutValueIsRefused).
 func TestPingDoNotFragmentWithoutValueIsRefused(t *testing.T) {
 	cases := []struct {
 		name string
 		args []string
 		want string
 	}{
-		{"trailing", []string{"192.0.2.1", "count", "1", probe.DFKeyword}, "requires a value"},
 		{"before-keyword", []string{"192.0.2.1", probe.DFKeyword, "count", "1"}, "honor-cache or bypass-cache"},
 		{"unknown-value", []string{"192.0.2.1", probe.DFKeyword, "always"}, "honor-cache or bypass-cache"},
 	}
@@ -140,7 +139,7 @@ func TestPingDoNotFragmentWithoutValueIsRefused(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fc := newFakePingConn(clock.RealClock{})
 			got := recordingOpener(t, fc)
-			resp, err := handleShowPing(nil, commandtest.Args(tc.args...))
+			resp, err := handleShowPing(nil, probeArgs(t, tc.args...))
 			if err != nil {
 				t.Fatalf("handleShowPing: %v", err)
 			}
@@ -164,7 +163,7 @@ func TestPingDoNotFragmentBypassCacheReachesTheSocketOption(t *testing.T) {
 		fc.injectReply(testPID(), w.seq)
 	}()
 
-	resp, err := handleShowPing(nil, commandtest.Args("192.0.2.1", "count", "1", "timeout", "1s", probe.DFKeyword, "bypass-cache"))
+	resp, err := handleShowPing(nil, probeArgs(t, "192.0.2.1", "count", "1", "timeout", "1s", probe.DFKeyword, "bypass-cache"))
 	if err != nil {
 		t.Fatalf("handleShowPing: %v", err)
 	}
@@ -187,7 +186,7 @@ func TestPingWithoutDoNotFragmentOpensWithDFOff(t *testing.T) {
 		fc.injectReply(testPID(), w.seq)
 	}()
 
-	resp, err := handleShowPing(nil, commandtest.Args("192.0.2.1", "count", "1", "timeout", "1s"))
+	resp, err := handleShowPing(nil, probeArgs(t, "192.0.2.1", "count", "1", "timeout", "1s"))
 	if err != nil {
 		t.Fatalf("handleShowPing: %v", err)
 	}

@@ -373,7 +373,8 @@ module ze-geodns-conf {
                 description "DNS-over-TLS (DoT, RFC 7858) listener and the certificate material shared with DoH. When the
                     listener is enabled, DoT binds the configured listener IPs on 'listen-port'. When cert-file and
                     key-file are unset, Ze uses an ephemeral self-signed certificate, which a strict client cannot
-                    validate.";
+                    validate. While DoT is enabled, a commit that puts a `listener` on 'listen-port' is refused,
+                    because that listener would answer cleartext DNS on the DoT port.";
                 ze:help "DNS-over-TLS listener and the certificate material shared with DoH.";
 
                 uses zt:dns-tls;

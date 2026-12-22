@@ -540,10 +540,7 @@ module ze-container-conf {
                 }
 
                 leaf protocol {
-                    type enumeration {
-                        enum tcp;
-                        enum udp;
-                    }
+                    type zt:transport-protocol;
                     default tcp;
                     description "The transport protocol the port is published for.";
                     ze:help "Transport protocol of the published port.";

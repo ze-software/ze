@@ -39,17 +39,10 @@ not read this leaf.";
                 ze:validate "irr-as-set";
             }
 
-            leaf enable {
-                type enumeration {
-                    enum enable {
-                        ze:help "Enable IRR filtering for this peer (default).";
-                    }
-                    enum disable {
-                        ze:help "Disable IRR filtering for this peer.";
-                    }
-                }
-                default "enable";
-                description "disable takes the peer out of the filter bgp-filter-irr: its routes pass to the rest of
+            leaf enabled {
+                type boolean;
+                default true;
+                description "false takes the peer out of the filter bgp-filter-irr: its routes pass to the rest of
                     the filter chain, and the filter does not ask the irr plugin to fetch a list for it. The other
                     peers of the same remote ASN keep their list. A filter that names its AS-SET, such as
                     bgp-filter-irr:AS-TEST, still applies to the peer.";

@@ -320,10 +320,11 @@ var positionalMeaningChangesReviewed = map[string]string{
 		"config writes a positional server line under environment/looking-glass",
 }
 
-// These lists now reuse declarations at their original positions. The old
-// converter would have moved the grouped fields behind all direct children.
-// Check the actual slots as well as the census, so moving a uses statement
-// cannot silently change the meaning of an existing positional entry.
+// These lists reuse declarations at their original positions. The old converter
+// would have moved most of the grouped fields behind all direct children, so
+// the comparison with it cannot judge them. Each pin states the slots the list
+// had before it shared a declaration, so moving a uses statement cannot
+// silently change the meaning of an existing positional entry.
 var sharedListSlots = map[string]string{
 	"bfd/single-hop-session":                            "peer local interface vrf profile last:shutdown",
 	"bfd/multi-hop-session":                             "peer local vrf min-ttl profile last:shutdown",
@@ -331,6 +332,11 @@ var sharedListSlots = map[string]string{
 	"bgp/group/session/capability/add-path/family":      addPathSlots,
 	"bgp/group/peer/session/capability/add-path/family": addPathSlots,
 	"bgp/rpki/cache-server":                             "port preference source-address trusted-network last:tls",
+	"bgp/group/bus/send/message":                        "to",
+	"bgp/group/peer/bus/send/message":                   "to",
+	"bgp/peer/bus/send/message":                         "to",
+	"bus/endpoint/send/message":                         "to",
+	"bus/participant/send/message":                      "to",
 	"bus/endpoint":                                      "internal process external encoding delivery-queue-max rib receive last:send",
 	"bus/participant":                                   "rib receive last:send",
 	"bus/hub/client":                                    "address port secret source-address last:ca",
@@ -398,10 +404,14 @@ func TestPositionalListOrderChangesInShippedLists(t *testing.T) {
 		if prunedForThisSystem(schema, path) {
 			continue
 		}
-		reviewed = append(reviewed, path)
-		_, got, found := strings.Cut(changed[path], " -> ")
-		require.True(t, found, "missing comparison for %s", path)
-		assert.Equal(t, slots, got, path)
+		node, err := schema.Lookup(path)
+		require.NoError(t, err, path)
+		list, isList := node.(*ListNode)
+		require.True(t, isList, "%s is not a list", path)
+		assert.Equal(t, slots, strings.Join(positionalSlots(list, list.Children()), " "), path)
+		// The pin above states the whole meaning of a line in this list, so
+		// whether the old rule also reaches it says nothing more.
+		delete(changed, path)
 	}
 	slices.Sort(reviewed)
 	require.NotEmpty(t, reviewed, "no reviewed list is in this schema, so the comparison would prove nothing")

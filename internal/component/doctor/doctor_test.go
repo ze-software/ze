@@ -1099,7 +1099,7 @@ var doctorDependencyCovered = map[string]string{
 	"config/semantic":         "config-mcp-invalid",
 
 	// prometheus is the telemetry exporter's own ze:listener service, and it
-	// carries a registered default (internal/component/config/listener_defaults.go),
+	// carries a schema default for its ip and port,
 	// so the schema path probes it.
 	"listener/prometheus": "doctor-listen-unavailable",
 
@@ -1111,10 +1111,15 @@ var doctorDependencyCovered = map[string]string{
 
 	// l2tp starts one listener per server entry and applies its own
 	// DefaultListenPort to an entry that omits the port
-	// (internal/component/l2tp/config.go, ParseParameters), which
-	// RegisterListenerEntryDefault mirrors, so every config that starts an L2TP
-	// listener yields an endpoint to probe.
+	// (internal/component/l2tp/config.go, ParseParameters), which equals the
+	// schema default doctor reads, so every config that starts an L2TP listener
+	// yields an endpoint to probe.
 	"listener/l2tp": "doctor-listen-unavailable",
+
+	// wantedListeners (internal/component/bgp/plugins/bmp/receiver.go) completes
+	// an entry that omits ip or port with the schema default, and an empty list
+	// starts nothing.
+	"listener/bmp": "doctor-listen-unavailable",
 
 	// geodns binds 127.0.0.1:5300 AND ::1:5300 for an empty listener list
 	// (parseListeners, internal/plugins/geodns/config.go), so its plugin
@@ -1151,8 +1156,6 @@ var doctorDependencyExcluded = map[string]string{
 	"listener/wireguard": "buildWireguardConfig (internal/plugins/iface/netlink/wireguard_linux.go) sends no ListenPort unless the interface names one, so the kernel picks the port and there is no endpoint to probe",
 	"listener/bus-hub": "extractHubServerConfig (internal/component/config/loader_extract.go) reads ip and port verbatim and fills in no default, " +
 		"so an entry without a port carries none, and an empty server list starts no hub server",
-	"listener/bmp": "(*bmpPlugin).startReceiver (internal/component/bgp/plugins/bmp/bmp.go) joins ip and port verbatim, so an entry without a port binds an ephemeral one, " +
-		"and it iterates cfg.Servers so an empty list starts nothing at all",
 }
 
 // listenerProbeNetworks records the transports each schema-declared listener
@@ -1171,6 +1174,7 @@ var listenerProbeNetworks = map[string][]string{
 	"mcp":             {"tcp"}, // startMCPServer (cmd/ze/hub/service_mcp.go) calls lc.Listen with "tcp"
 	"looking-glass":   {"tcp"},
 	"api-server-rest": {"tcp"},
+	"bmp":             {"tcp"}, // bindReceiverListeners (internal/component/bgp/plugins/bmp/receiver.go)
 	"api-server-grpc": {"tcp"},
 	"prometheus":      {"tcp"},
 	"ssh":             {"tcp"},
@@ -1342,17 +1346,15 @@ func TestDoctorDependencyInventory(t *testing.T) {
 // TestDoctorProbesEveryCoveredListener closes the direction the inventory's name
 // check cannot see. That loop proves every schema-declared service is CLASSIFIED;
 // it says nothing about whether a service classified `covered` is still probed.
-// Deleting one RegisterListenerDefault line
-// (internal/component/config/listener_defaults.go) stops ze doctor probing that
-// service entirely and left the inventory green.
+// A listener list whose schema loses its port default stops ze doctor probing
+// that service entirely and left the inventory green.
 //
 // The tree it drives is also the shape ISSUE-5 named: an entry that gives an ip
-// and omits the port, which the daemon binds at the service's default port and
-// which parseListenerEntry drops.
+// and omits the port, which the daemon binds at the service's default port.
 //
 // VALIDATES: every `doctor-listen-unavailable` listener row names a probe that
 // collectSchemaListeners actually produces.
-// PREVENTS: a covered row outliving the registration that produces its endpoint,
+// PREVENTS: a covered row outliving the schema default that produces its endpoint,
 // and the ip-only entry falling through both default fills.
 func TestDoctorProbesEveryCoveredListener(t *testing.T) {
 	schema, err := config.YANGSchema()
@@ -1383,7 +1385,7 @@ func TestDoctorProbesEveryCoveredListener(t *testing.T) {
 		listeners, err := collectSchemaListeners(listenerEntryWithoutPortTree(svc))
 		require.NoErrorf(t, err, "the schema-discovered listener set must be derivable for %q", name)
 		require.NotEmptyf(t, listeners,
-			"ze doctor probes nothing at all for %q with an ip-only entry; the inventory says %s reports it, so either its listener default is gone (internal/component/config/listener_defaults.go) or the entry fill in CollectListenersWithDefaults is", name, code)
+			"ze doctor probes nothing at all for %q with an ip-only entry; the inventory says %s reports it, so either its schema port default is gone (the refine of zt:listener in its module) or the entry fill in CollectListeners is", name, code)
 		// The entry's ip identifies its own probe. A sibling service under the
 		// same container (as112 declares one list per family) contributes its
 		// default endpoint to the same call, and that endpoint is not evidence
@@ -1397,7 +1399,7 @@ func TestDoctorProbesEveryCoveredListener(t *testing.T) {
 			gotNetworks = append(gotNetworks, l.network)
 		}
 		assert.NotEmptyf(t, gotNetworks,
-			"the ip-only entry for %q produced no probe at the ip it names; the entry fill in CollectListenersWithDefaults did not run for it", name)
+			"the ip-only entry for %q produced no probe at the ip it names; the entry fill in CollectListeners did not run for it", name)
 		// The TRANSPORT is the half a presence check cannot see. probeListener
 		// calls ListenPacket only for "udp", so a UDP service probed as TCP binds
 		// a socket nothing contends for: the probe passes whatever holds the port

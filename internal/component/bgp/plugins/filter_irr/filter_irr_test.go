@@ -139,7 +139,7 @@ func TestMultiplePeersSameASN(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-14 -- peer with irr enable disable is excluded from filter evaluation.
+// VALIDATES: AC-14 -- peer with irr enabled false is excluded from filter evaluation.
 // METHOD: the real configure step (newDatasets). Both peers run the filter, by
 // the global chain, so only the opt-out keeps AS 65001 out.
 func TestHandleConfigureDisabledPeerSkipped(t *testing.T) {
@@ -149,7 +149,7 @@ func TestHandleConfigureDisabledPeerSkipped(t *testing.T) {
 			"10.0.0.1": map[string]any{
 				"session": map[string]any{
 					"asn": map[string]any{"remote": "65001"},
-					"irr": map[string]any{"enable": "disable"},
+					"irr": map[string]any{"enabled": "false"},
 				},
 			},
 			"10.0.0.2": map[string]any{

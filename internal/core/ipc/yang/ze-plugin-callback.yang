@@ -19,11 +19,94 @@ module ze-plugin-callback {
         description "Initial revision";
     }
 
-    grouping active-session {
-        leaf session-id {
-            type string { length "1..128"; }
+    grouping transaction-identity {
+        leaf transaction-id {
+            type string { length "1..256"; }
             mandatory true;
-            ze:help "Active interactive session identifier.";
+            ze:help "Original transaction identity";
+            description "Names the retained transaction and never a newer one. The answer echoes it, and a receipt with another identity is refused.";
+        }
+    }
+
+    grouping settlement-outcome {
+        description "The outcome of an operation the plugin settles before it answers.";
+        leaf status {
+            type enumeration {
+                enum ok { ze:help "The work completed"; }
+                enum error { ze:help "The work failed"; }
+            }
+            mandatory true;
+            ze:help "Actual operation outcome";
+            description "Only ok with no error acknowledges completed work. A failed outcome carries its cause.";
+        }
+        leaf error {
+            type string { length "0..4096"; }
+            ze:help "Failure cause";
+            description "Names the work that failed. Absent on success and required beside status error.";
+        }
+    }
+
+    grouping config-completion {
+        description "The transaction a completion settles and the decision it settles with.";
+        uses transaction-identity;
+        leaf accepted {
+            type boolean;
+            mandatory true;
+            ze:help "Whether publication is irreversible";
+            description "True releases undo without rollback; false completes a restored transaction. The answer echoes the decision.";
+        }
+    }
+
+    grouping origin-operation {
+        leaf operation {
+            type uint8 { range "1..2"; }
+            mandatory true;
+            ze:help "One announces; two removes";
+            description "Numeric rpc.OriginIntakeOperation: one announce, two withdraw; zero and unknown values are refused.";
+        }
+    }
+
+    grouping endpoint-name {
+        leaf endpoint-name {
+            type string { length "1..128"; }
+            ze:help "Endpoint process name";
+            description "Process name of the participant when it is an endpoint.";
+        }
+    }
+
+    grouping inspection-kind {
+        leaf kind {
+            type enumeration {
+                enum goroutines { ze:help "Bounded Go goroutine stack dump"; }
+                enum profile { ze:help "Bounded runtime/pprof profile"; }
+                enum log-recent { ze:help "Recent structured log entries from the plugin log ring"; }
+                enum runtime-stats { ze:help "Go runtime memory and scheduler statistics"; }
+            }
+            mandatory true;
+            ze:help "Runtime inspection kind";
+            description "The bounded read-only runtime snapshot to capture. The answer echoes the requested kind.";
+        }
+    }
+
+    grouping drift-subsystem {
+        leaf subsystem {
+            type string;
+            mandatory true;
+            ze:help "Declared drift subsystem name";
+            description "One of the drift-subsystems names this plugin declared at Stage 1. The answer echoes the checked name.";
+        }
+    }
+
+    grouping terminal-size {
+        leaf cols {
+            type uint16 { range "1..1000"; }
+            mandatory true;
+            ze:help "Terminal width in columns.";
+        }
+        leaf rows {
+            type uint16 { range "1..1000"; }
+            mandatory true;
+            ze:help "Terminal height in rows.";
         }
     }
 
@@ -41,12 +124,7 @@ module ze-plugin-callback {
 
     grouping source-policy-receipt {
         description "Exact identity shared by a source-policy request and its receipt.";
-        leaf transaction-id {
-            type string { length "1..256"; }
-            mandatory true;
-            ze:help "Original transaction identity";
-            description "Must match the retained transaction.";
-        }
+        uses transaction-identity;
         leaf operation {
             type enumeration {
                 enum prepare { ze:help "Pin original source state"; }
@@ -67,12 +145,7 @@ module ze-plugin-callback {
                 ze:help "Source peer identity";
                 description "The source peer selected by the coordinator.";
             }
-            leaf peer-owner {
-                type uint64 { range "1..max"; }
-                mandatory true;
-                ze:help "Peer incarnation";
-                description "Stable across reconnects of this peer object.";
-            }
+            uses engine:peer-owner;
             leaf session-generation {
                 type uint64 { range "1..max"; }
                 mandatory true;
@@ -114,38 +187,17 @@ module ze-plugin-callback {
             ze:help "Destination peer address";
             description "The exact selecting connection answers for this destination address.";
         }
-        leaf destination-session {
-            type uint64 { range "1..max"; }
-            mandatory true;
-            ze:help "Destination session token";
-            description "The original destination UP event's initial-replay token, never a newer session.";
-        }
+        uses engine:destination-session;
     }
 
     grouping current-selection-key {
         description "Native advertisement key and the revision being checked.";
-        leaf family {
-            type string { length "1..max"; }
-            mandatory true;
-            ze:help "Registered native family";
-            description "Family of the native advertisement key; not necessarily an IP prefix.";
-        }
-        leaf key-nlri {
-            type binary { length "1..max"; }
-            mandatory true;
-            ze:help "Native advertisement key bytes";
-            description "Advertisement framing with the source ADD-PATH identifier removed, encoded as base64.";
-        }
-        leaf revision {
-            type uint64 { range "1..max"; }
-            mandatory true;
-            ze:help "Requested selection revision";
-            description "Echoed without substituting the current revision.";
-        }
+        uses engine:native-route-key;
+        uses engine:selection-revision;
     }
 
     grouping origin-admission-identity {
-        description "Exact original accepted-record query identity.";
+        description "Exact original accepted-record query identity. The engine derives the peer owner, so the producer asserts no authority with it. An exact retiring record can answer a withdrawal only.";
         leaf admission-id {
             type uint64 { range "1..max"; }
             mandatory true;
@@ -170,18 +222,8 @@ module ze-plugin-callback {
             ze:help "Concrete destination peer address";
             description "The caller resolves and separately authenticates the original configured Peer.";
         }
-        leaf peer-owner {
-            type uint64 { range "1..max"; }
-            mandatory true;
-            ze:help "Concrete configured Peer identity";
-            description "Engine-derived Peer incarnation, never an authority asserted by the producer.";
-        }
-        leaf operation {
-            type uint8 { range "1..2"; }
-            mandatory true;
-            ze:help "One announces; two removes";
-            description "The existing OriginIntakeOperation values. An exact retiring record can answer withdrawal only.";
-        }
+        uses engine:peer-owner;
+        uses origin-operation;
     }
 
     grouping origin-admission-snapshot {
@@ -287,15 +329,10 @@ module ze-plugin-callback {
     rpc origin-admission-lookup {
         ze:method "ze-plugin-callback:origin-admission-lookup";
         ze:help "Read one original accepted redistribution record.";
-        description "The exact original accepting connection answers on an independent bounded read-only worker. The caller separately authenticates publisher, process, accepted lifetime and send grants. Stage 1 and supplied JSON facts grant no route authority.";
+        description "The exact original accepting connection answers on an independent bounded read-only worker. The caller separately authenticates publisher, process, accepted lifetime and send grants. Stage 1 and supplied JSON facts grant no route authority. The deadline is at most thirty seconds after admission.";
         input {
             uses origin-admission-identity;
-            leaf deadline-ms {
-                type zt:positive-deadline;
-                mandatory true;
-                ze:help "Absolute bounded read deadline";
-                description "Unix milliseconds, no later than thirty seconds from admission.";
-            }
+            uses zt:operation-deadline;
         }
         output {
             uses origin-admission-identity;
@@ -317,38 +354,23 @@ module ze-plugin-callback {
     rpc origin-intake {
         ze:method "ze-plugin-callback:origin-intake";
         ze:help "Admit or remove one exact engine-authorized local contribution.";
-        description "The exact registered deciding connection owns candidate mutation. One bounded independent worker may call the engine; CurrentSelection remains read-only. Cancellation joins mutation and reply completion. The engine validates original sender, native syntax and concrete scope before offering, and checks issued receipt freshness before and after the callback. The plugin serializes source/key/scope and refuses older generations. No received-source reference or forwarding authority is manufactured.";
+        description "The exact registered deciding connection owns candidate mutation. One bounded independent worker may call the engine; CurrentSelection remains read-only. Cancellation joins mutation and reply completion. The engine validates original sender, native syntax and concrete scope before offering, and checks issued receipt freshness before and after the callback. The plugin serializes source/key/scope and refuses older generations. No received-source reference or forwarding authority is manufactured. The deadline is at most thirty seconds after admission.";
         input {
-            leaf operation {
-                type uint8 { range "1..2"; }
-                mandatory true;
-                ze:help "One announces; two removes the exact contribution";
-                description "Numeric rpc.OriginIntakeOperation: one announce, two withdraw; zero and unknown values are refused.";
-            }
+            uses origin-operation;
             leaf destination {
                 type string { length "1..max"; }
                 mandatory true;
                 ze:help "Concrete authorized destination peer address";
                 description "An IP address, including scoped IPv6, resolved by the engine's existing selector and send grants.";
             }
-            leaf peer-owner {
-                type uint64 { range "1..max"; }
-                mandatory true;
-                ze:help "Exact original configured Peer identity";
-                description "Distinguishes same-address siblings; it is engine-derived, not a selector supplied by a plugin.";
-            }
+            uses engine:peer-owner;
             leaf origin-receipt {
                 type uint64 { range "1..max"; }
                 mandatory true;
                 ze:help "Issued generation reused by SelectedRouteOrigin";
                 description "The existing SelectedRoute.OriginReceipt binds producer, original source, native key, concrete Peer and deciding process incarnation.";
             }
-            leaf deadline-ms {
-                type zt:positive-deadline;
-                mandatory true;
-                ze:help "Absolute mutation deadline in Unix milliseconds";
-                description "No later than thirty seconds; queued and active mutation must honor cancellation and join before acknowledgment.";
-            }
+            uses zt:operation-deadline;
             container producer {
                 ze:help "Original authenticated local producer";
                 description "Descriptive engine provenance. Its name does not authorize a replacement process.";
@@ -386,8 +408,7 @@ module ze-plugin-callback {
             container route {
                 ze:help "Owned original local build data";
                 description "Contains native advertisement bytes without ADD-PATH framing, original attribute bytes and portable ASN-width facts. SourceContext is only an engine-local handle; a forked reader must not look it up in its own registry or assume unknown means ASN4.";
-                leaf family { type string { length "1..max"; } mandatory true; ze:help "Registered native route family"; }
-                leaf key-nlri { type binary { length "1..max"; } mandatory true; ze:help "Native advertisement key without source path identifier"; }
+                uses engine:native-route-key;
                 leaf source-path-id { type uint32; mandatory true; ze:help "Original path identifier, including legal zero"; }
                 leaf source-add-path { type boolean; mandatory true; ze:help "Original path-ID presence independent of its value"; }
                 leaf attributes { type binary; mandatory true; ze:help "Owned original attribute block"; }
@@ -413,15 +434,10 @@ module ze-plugin-callback {
     rpc current-selection {
         ze:method "ze-plugin-callback:current-selection";
         ze:help "Read current desired selection independently of ordinary callbacks.";
-        description "Runs on one bounded independent connection worker before the ordinary callback queue. Reads only a published desired-selection snapshot, with no engine RPC, I/O, election locks or candidate payload. The exact authenticated selecting connection supplies process identity; the reply grants no forwarding permission.";
+        description "Runs on one bounded independent connection worker before the ordinary callback queue. Reads only a published desired-selection snapshot, with no engine RPC, I/O, election locks or candidate payload. The exact authenticated selecting connection supplies process identity; the reply grants no forwarding permission. The deadline is at most thirty seconds after admission.";
         input {
             uses current-selection-scope;
-            leaf deadline-ms {
-                type zt:positive-deadline;
-                mandatory true;
-                ze:help "Absolute lookup deadline";
-                description "Unix milliseconds, bounded to thirty seconds. Expired requests do not invoke the handler.";
-            }
+            uses zt:operation-deadline;
             list keys {
                 min-elements 1;
                 ordered-by user;
@@ -468,46 +484,20 @@ module ze-plugin-callback {
             ze:help "Captured destination peer owner";
             description "Engine-derived configured Peer incarnation; never rebound by address.";
         }
-        leaf destination-session {
-            type uint64 { range "1..max"; }
-            mandatory true;
-            ze:help "Captured destination session token";
-            description "Original destination UP token; never a successor session.";
-        }
-        leaf tx-id {
-            type uint64 { range "1..max"; }
-            mandatory true;
-            ze:help "Replay transaction identifier";
-            description "Finite replay transaction binding for this fresh-offer enrollment.";
-        }
-        leaf cut {
-            type uint64;
-            mandatory true;
-            ze:help "Candidate destination output cut";
-            description "Destination session output cut captured when requesting renewed authority.";
-        }
-        leaf family {
-            type string { length "1..max"; }
-            mandatory true;
-            ze:help "Registered native route family";
-            description "Address family of key-nlri.";
-        }
-        leaf key-nlri {
-            type binary { length "1..max"; }
-            mandatory true;
-            ze:help "Native advertisement key bytes";
-            description "Native advertisement framing with the source ADD-PATH identifier removed, encoded as base64.";
-        }
+        uses engine:destination-session;
+        uses engine:replay-transaction;
+        uses engine:output-cut;
+        uses engine:native-route-key;
     }
 
     rpc current-export-offer {
         ze:method "ze-plugin-callback:current-export-offer";
         ze:help "Request renewed current owner authority for one native key after a cut gap.";
-        description "Runs on one bounded independent worker on the original exporting connection that declared current-export-offer. Keeps current-selection read-only and separate. May enroll finite source authority for tx-id through completion, cancellation, deadline or connection loss; no physical write is awaited here and the reply grants no peer send permission on its own.";
+        description "Runs on one bounded independent worker on the original exporting connection that declared current-export-offer. Keeps current-selection read-only and separate. May enroll finite source authority for tx-id through completion, cancellation, deadline or connection loss; no physical write is awaited here and the reply grants no peer send permission on its own. The deadline is at most thirty seconds after admission.";
         input {
             uses current-export-offer-scope;
             leaf stale-level {
-                type uint8 { range "0..3"; }
+                type engine:stale-level;
                 mandatory true;
                 ze:help "Requested stale treatment level";
                 description "Zero ordinary/fresh, one fresh, two stale, three LLGR.";
@@ -517,12 +507,7 @@ module ze-plugin-callback {
                 ze:help "Optional excluded owner name";
                 description "Nonempty when renewing authority for an owner-excluded auxiliary refresh.";
             }
-            leaf deadline-ms {
-                type zt:positive-deadline;
-                mandatory true;
-                ze:help "Absolute offer deadline";
-                description "Unix milliseconds, bounded to thirty seconds. Expired requests do not invoke the handler.";
-            }
+            uses zt:operation-deadline;
         }
         output {
             uses current-export-offer-scope;
@@ -547,41 +532,18 @@ module ze-plugin-callback {
                 ze:help "Self-contained renewed route offer";
                 description "Descriptive source receipt, issuance facts and stored wire route. The engine separately verifies actual peer grants, source receipts and destination cuts.";
                 uses engine:selection-receipts;
-                leaf source-add-path {
-                    type boolean;
-                    default false;
-                    ze:help "Source negotiated ADD-PATH for this family";
-                }
-                leaf retained {
-                    type boolean;
-                    default false;
-                    ze:help "Plugin-owned received retention authorization";
-                }
-                leaf stale-level {
-                    type uint8 { range "0..3"; }
-                    default 0;
-                    ze:help "Explicit offered stale treatment";
-                }
+                uses engine:selected-treatment;
                 leaf expires-ms {
                     type int64 { range "0..max"; }
                     ze:help "Optional enrollment expiry in Unix milliseconds";
                 }
                 container route {
                     ze:help "Stored announcement wire value";
-                    leaf source-peer {
-                        type engine:route-install-address;
-                        ze:help "Original received peer, absent for origins";
-                    }
+                    uses engine:stored-source-peer;
                     uses engine:stored-route-source;
                     uses engine:stored-route-attributes;
                     uses engine:stored-path-id;
-                    leaf nlri-framing {
-                        type enumeration {
-                            enum prefix-only;
-                            enum source-wire;
-                        }
-                        ze:help "Explicit stored NLRI framing";
-                    }
+                    uses engine:stored-nlri-framing;
                 }
             }
         }
@@ -592,12 +554,7 @@ module ze-plugin-callback {
         ze:help "Await asynchronous work after event application.";
         description "The engine first awaits its applied event FIFO. The callback then acknowledges downstream work on an independent worker, while ordinary callbacks remain live.";
         input {
-            leaf deadline-ms {
-                type zt:positive-deadline;
-                mandatory true;
-                ze:help "Absolute settlement deadline in Unix milliseconds";
-                description "The handler and queue waiting honor this bound. Expired requests do not invoke the handler.";
-            }
+            uses zt:operation-deadline;
         }
         output {
             leaf deadline-ms {
@@ -606,20 +563,7 @@ module ze-plugin-callback {
                 ze:help "Exact request deadline";
                 description "Echoes the request deadline so the caller can verify the completed receipt.";
             }
-            leaf status {
-                type enumeration {
-                    enum ok { ze:help "Downstream work completed"; }
-                    enum error { ze:help "Settlement failed"; }
-                }
-                mandatory true;
-                ze:help "Actual settlement outcome";
-                description "Only ok with no error acknowledges completed work. A failed outcome carries its cause.";
-            }
-            leaf error {
-                type string { length "0..4096"; }
-                ze:help "Settlement failure cause";
-                description "Names failed downstream work. Absent on success and required for a failed receipt.";
-            }
+            uses settlement-outcome;
         }
     }
 
@@ -629,29 +573,11 @@ module ze-plugin-callback {
         description "Prepare follows strict event application drain. The owner fences asynchronous work and downstream settlement before returning. It retains pins until abort or finalize; this is not shutdown drain.";
         input {
             uses source-policy-receipt;
-            leaf deadline-ms {
-                type zt:positive-deadline;
-                mandatory true;
-                ze:help "Absolute operation deadline in Unix milliseconds";
-                description "Expired requests never invoke the handler; all owner work must honor this bound.";
-            }
+            uses zt:operation-deadline;
         }
         output {
             uses source-policy-receipt;
-            leaf status {
-                type enumeration {
-                    enum ok { ze:help "Owner work settled"; }
-                    enum error { ze:help "Owner work failed"; }
-                }
-                mandatory true;
-                ze:help "Actual operation outcome";
-                description "Only ok acknowledges completed work for the exact echoed identity.";
-            }
-            leaf error {
-                type string { length "0..4096"; }
-                ze:help "Owner failure";
-                description "Explains failed application or settlement; absent on success.";
-            }
+            uses settlement-outcome;
         }
     }
 
@@ -660,63 +586,18 @@ module ze-plugin-callback {
         ze:help "Complete retained config undo after whole-reload acceptance or abort.";
         description "An acknowledged completion for the captured plugin lifetime. Accepted follows irreversible publication; rejection follows original operation undo and old configuration restoration. A receipt means cleanup finished, not queued.";
         input {
-            leaf transaction-id {
-                type string { length "1..256"; }
-                mandatory true;
-                ze:help "Original transaction identity";
-                description "Must match retained work; never selects a newer transaction.";
-            }
-            leaf accepted {
-                type boolean;
-                mandatory true;
-                ze:help "Whether publication is irreversible";
-                description "True releases undo without rollback; false completes a restored transaction.";
-            }
-            leaf deadline-ms {
-                type zt:positive-deadline;
-                mandatory true;
-                ze:help "Absolute completion deadline in Unix milliseconds";
-                description "The handler must finish cleanup within this deadline.";
-            }
+            uses config-completion;
+            uses zt:operation-deadline;
         }
         output {
-            leaf transaction-id {
-                type string { length "1..256"; }
-                mandatory true;
-                ze:help "Completed transaction identity";
-                description "Echoes the request identity; mismatched receipts are refused.";
-            }
-            leaf accepted {
-                type boolean;
-                mandatory true;
-                ze:help "Completed decision";
-                description "Echoes the request decision.";
-            }
-            leaf status {
-                type enumeration {
-                    enum ok { ze:help "Cleanup completed"; }
-                    enum error { ze:help "Cleanup failed"; }
-                }
-                mandatory true;
-                ze:help "Actual completion outcome";
-                description "Only ok acknowledges completed cleanup.";
-            }
-            leaf error {
-                type string { length "0..4096"; }
-                ze:help "Cleanup failure";
-                description "Names the failed owner operation without claiming rollback after acceptance.";
-            }
+            uses config-completion;
+            uses settlement-outcome;
         }
     }
 
     grouping bus-filter-rule {
         description "Compiled send or receive message rule with its resolved target participants.";
-        leaf message {
-            type string { length "3..256"; }
-            mandatory true;
-            ze:help "Canonical message name";
-            description "Qualified bus message name (namespace:name or cli:<prefix>) governed by this rule.";
-        }
+        uses engine:bus-message-name;
         leaf allowed {
             type boolean;
             ze:help "Whether this message is permitted";
@@ -742,11 +623,7 @@ module ze-plugin-callback {
                 ze:help "Canonical bus participant path";
                 description "Short canonical bus path of the resolved target participant.";
             }
-            leaf endpoint-name {
-                type string { length "1..128"; }
-                ze:help "Target endpoint name";
-                description "Endpoint process name when the target participant is an endpoint.";
-            }
+            uses endpoint-name;
             leaf address {
                 type string { length "1..128"; }
                 ze:help "Target remote IP address";
@@ -770,11 +647,7 @@ module ze-plugin-callback {
                 ze:help "Canonical path of this participant";
                 description "Canonical bus path assigned to the receiving participant.";
             }
-            leaf endpoint-name {
-                type string { length "1..128"; }
-                ze:help "Endpoint process name";
-                description "Process or endpoint name of this participant.";
-            }
+            uses endpoint-name;
             leaf send-all {
                 type boolean;
                 ze:help "All declared sends admitted";
@@ -876,12 +749,7 @@ module ze-plugin-callback {
                     "Complete catalog of messages registered on the daemon's bus (compiled-in
                      and declared external sends), delivered at Stage 2 beside claims.";
                 ze:help "Registered bus message catalog.";
-                leaf message {
-                    type string { length "3..256"; }
-                    mandatory true;
-                    ze:help "Canonical message name (namespace:name or cli:<prefix>)";
-                    description "Registered message identifier on the bus.";
-                }
+                uses engine:bus-message-name;
                 leaf-list sender-kinds {
                     type string { length "1..128"; }
                     ze:help "Participant kinds that declared sending this message";
@@ -980,13 +848,7 @@ so the family it claims stays unencodable and the engine has nothing to send.";
             uses engine:encode-nlri-params;
         }
         output {
-            leaf hex {
-                type string;
-                description
-                    "The text is the NLRI body as hex with no separator. The engine decodes it
-                     and writes the bytes into the UPDATE.";
-                ze:help "Hex-encoded NLRI wire bytes";
-            }
+            uses engine:encoded-nlri;
         }
     }
 
@@ -995,19 +857,14 @@ so the family it claims stays unencodable and the engine has nothing to send.";
         description "The plugin answers a value, and the SDK marshals it ONCE into the json
 field rather than encoding a string that holds encoded JSON. This is the
 receive direction of encode-nlri, and a plugin that claims a family declares
-both or the family works in one direction only.";
+both or the family works in one direction only. The bytes are the NLRI field
+alone, without the MP_REACH_NLRI header.";
         ze:help "Engine requests NLRI decoding from the plugin.";
         input {
             uses engine:decode-nlri-params;
         }
         output {
-            leaf json {
-                type string;
-                description
-                    "The value is the plugin's decoded NLRI as one JSON document. The engine
-                     places it in the event it delivers to subscribers.";
-                ze:help "JSON-encoded decoded NLRI";
-            }
+            uses engine:decoded-nlri-document;
         }
     }
 
@@ -1238,34 +1095,12 @@ to the single document the record path would have carried.";
     rpc runtime-inspect {
         ze:method "ze-plugin-callback:runtime-inspect";
         ze:help "Inspect plugin Go runtime diagnostics independently of ordinary callbacks.";
-        description "Runs on one SDK-owned bounded independent connection worker before the ordinary callback queue so inspection keeps answering even when a plugin event loop is blocked. Diagnostic saturation, deadline expiry, or collector errors never close the production connection.";
+        description "Runs on one SDK-owned bounded independent connection worker before the ordinary callback queue so inspection keeps answering even when a plugin event loop is blocked. Diagnostic saturation, deadline expiry, or collector errors never close the production connection. The deadline is at most 65 seconds after admission.";
         input {
-            leaf kind {
-                type enumeration {
-                    enum goroutines { ze:help "Capture bounded Go goroutine stack dump"; }
-                    enum profile { ze:help "Capture bounded runtime/pprof profile"; }
-                    enum log-recent { ze:help "Capture recent structured log entries from the plugin log ring"; }
-                    enum runtime-stats { ze:help "Capture Go runtime memory and scheduler statistics"; }
-                }
-                mandatory true;
-                ze:help "Runtime inspection kind";
-                description "Selects which bounded read-only runtime snapshot to capture.";
-            }
-            leaf deadline-ms {
-                type zt:positive-deadline;
-                mandatory true;
-                ze:help "Absolute inspection deadline in Unix milliseconds";
-                description "Bounded to 65 seconds from admission. Expired requests are refused without invoking collectors.";
-            }
+            uses inspection-kind;
+            uses zt:operation-deadline;
             leaf profile-type {
-                type enumeration {
-                    enum cpu { ze:help "CPU execution profile"; }
-                    enum heap { ze:help "Heap memory allocation profile"; }
-                    enum goroutine { ze:help "Goroutine stack profile"; }
-                    enum allocs { ze:help "Past memory allocations profile"; }
-                    enum mutex { ze:help "Mutex contention profile"; }
-                    enum block { ze:help "Goroutine blocking profile"; }
-                }
+                type zt:runtime-profile-type;
                 ze:help "Profile type when kind is profile";
                 description "Required when kind is profile; selects the runtime/pprof profile to capture.";
             }
@@ -1291,17 +1126,7 @@ to the single document the record path would have carried.";
             }
         }
         output {
-            leaf kind {
-                type enumeration {
-                    enum goroutines { ze:help "Bounded Go goroutine stack dump"; }
-                    enum profile { ze:help "Bounded runtime/pprof profile"; }
-                    enum log-recent { ze:help "Recent structured log entries"; }
-                    enum runtime-stats { ze:help "Go runtime memory and scheduler statistics"; }
-                }
-                mandatory true;
-                ze:help "Echoed inspection kind";
-                description "Must match the requested input kind.";
-            }
+            uses inspection-kind;
             leaf pid {
                 type int32 { range "1..max"; }
                 mandatory true;
@@ -1390,20 +1215,10 @@ to the single document the record path would have carried.";
         ze:help "Inspect intended versus actual dataplane state for one declared subsystem.";
         description "Called by the daemon to compare a plugin's intended configuration or in-memory state against programmed kernel or dataplane state. The callback is strictly read-only and must not mutate runtime state or raise report warnings.";
         input {
-            leaf subsystem {
-                type string;
-                mandatory true;
-                ze:help "Declared drift subsystem name";
-                description "One of the drift-subsystems names declared by this plugin at Stage 1.";
-            }
+            uses drift-subsystem;
         }
         output {
-            leaf subsystem {
-                type string;
-                mandatory true;
-                ze:help "Checked drift subsystem name";
-                description "Echoes the checked subsystem name.";
-            }
+            uses drift-subsystem;
             leaf status {
                 type enumeration {
                     enum clean { ze:help "Intended and actual dataplane state match"; }
@@ -1481,12 +1296,7 @@ to the single document the record path would have carried.";
         ze:help "Open one interactive command session in the plugin.";
         description "Starts a bidirectional interactive session identified by session-id. The plugin returns the idle and absolute timeout limits it holds, or refuses with an error.";
         input {
-            leaf session-id {
-                type string { length "1..128"; }
-                mandatory true;
-                ze:help "Engine-assigned session identifier.";
-                description "Unique identifier scoped to this plugin connection.";
-            }
+            uses engine:active-session;
             leaf command {
                 type string { length "1..256"; }
                 mandatory true;
@@ -1525,16 +1335,7 @@ to the single document the record path would have carried.";
                     ze:help "Terminal type.";
                     description "Terminal name such as xterm-256color.";
                 }
-                leaf cols {
-                    type uint16 { range "1..1000"; }
-                    mandatory true;
-                    ze:help "Initial terminal width in columns.";
-                }
-                leaf rows {
-                    type uint16 { range "1..1000"; }
-                    mandatory true;
-                    ze:help "Initial terminal height in rows.";
-                }
+                uses terminal-size;
             }
         }
         output {
@@ -1558,7 +1359,7 @@ to the single document the record path would have carried.";
         ze:help "Deliver one ordered input chunk to an active interactive session.";
         description "Carries 1 to 16384 raw bytes encoded as standard base64, or empty data only when eof is true. The engine waits for acknowledgment before sending the next chunk.";
         input {
-            uses active-session;
+            uses engine:active-session;
             leaf data {
                 type string { length "0..21848"; }
                 ze:help "Base64-encoded input bytes.";
@@ -1578,17 +1379,8 @@ to the single document the record path would have carried.";
         ze:help "Update terminal dimensions for an active interactive session.";
         description "Sent when the caller terminal window changes size.";
         input {
-            uses active-session;
-            leaf cols {
-                type uint16 { range "1..1000"; }
-                mandatory true;
-                ze:help "New terminal width in columns.";
-            }
-            leaf rows {
-                type uint16 { range "1..1000"; }
-                mandatory true;
-                ze:help "New terminal height in rows.";
-            }
+            uses engine:active-session;
+            uses terminal-size;
         }
     }
 
@@ -1597,7 +1389,7 @@ to the single document the record path would have carried.";
         ze:help "Deliver one signal from the closed set to an active interactive session.";
         description "Forwards the named signal to the session process.";
         input {
-            uses active-session;
+            uses engine:active-session;
             leaf signal {
                 type engine:interactive-signal;
                 mandatory true;
@@ -1611,7 +1403,7 @@ to the single document the record path would have carried.";
         ze:help "Close an active interactive session and end its process.";
         description "Instructs the plugin to stop the session for the stated reason and release its resources.";
         input {
-            uses active-session;
+            uses engine:active-session;
             leaf reason {
                 type engine:interactive-end-reason;
                 mandatory true;

@@ -208,10 +208,7 @@ module ze-tacacs-conf {
             }
 
             leaf login-service {
-                type leafref {
-                    path "/sys:system/authz:authorization/authz:login-service/authz:name";
-                    require-instance true;
-                }
+                type authz:login-service-name;
                 description "Optional named login-service set restricting which login doors a TACACS+
                              session at this privilege level may use. A commit rejects a name that no
                              login-service under system authorization defines, naming the sets that

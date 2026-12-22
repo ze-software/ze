@@ -14,7 +14,7 @@ module ze-bgp-reset-cmd {
             type group-name;
             mandatory true;
             ze:positional-only;
-            description "The exact name of the configured peer group to refresh.";
+            description "The exact name of the configured peer group to reset or refresh.";
             ze:help "Configured peer group name.";
         }
     }
@@ -57,13 +57,7 @@ module ze-bgp-reset-cmd {
                         ze:task-support forbidden;
                         description "Select group members configured for the family and reset their whole sessions.";
                         ze:help "Hard reset group members for one family.";
-                        leaf group {
-                            type group-name;
-                            mandatory true;
-                            ze:positional-only;
-                            description "The exact name of the configured peer group to reset.";
-                            ze:help "Configured peer group name.";
-                        }
+                        uses reset-group;
                         uses bgpapi:overview-family-input;
                     }
                     container soft {

@@ -254,7 +254,7 @@ func TestDoctorIRRNoRefresh(t *testing.T) {
 			"10.0.0.4": map[string]any{
 				"session": map[string]any{
 					"asn": map[string]any{"remote": "65004"},
-					"irr": map[string]any{"as-set": "AS-DISABLED", "enable": "disable"},
+					"irr": map[string]any{"as-set": "AS-DISABLED", "enabled": "false"},
 				},
 			},
 		},

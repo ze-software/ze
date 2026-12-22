@@ -159,6 +159,16 @@ module ze-firewall-conf {
         description "NAT target: address with optional port (1.2.3.4:80 or 1.2.3.4:1024-2048)";
     }
 
+    // A leafref path in a typedef is evaluated at the leaf that uses the type,
+    // so this type fits only a leaf of a term's then container.
+    typedef chain-target {
+        type leafref {
+            path "../../../../chain/name";
+            require-instance true;
+        }
+        description "The name of a chain declared in the same table.";
+    }
+
     grouping transport-match {
         description "Packet matches shared by firewall terms and policy routing rules.";
 
@@ -462,20 +472,14 @@ module ze-firewall-conf {
             ze:help "In a NAT chain term, skip NAT for the matching traffic.";
         }
         leaf jump {
-            type leafref {
-                path "../../../../chain/name";
-                require-instance true;
-            }
+            type chain-target;
             description "The target chain MUST be declared in the same table. The editor completes the chains the
                 table holds, and a commit naming any other chain is refused. Evaluation comes back to the term after this one when the target chain
                 ends or returns.";
             ze:help "Jump to target chain";
         }
         leaf goto {
-            type leafref {
-                path "../../../../chain/name";
-                require-instance true;
-            }
+            type chain-target;
             description "The target chain MUST be declared in the same table. The editor completes the chains the
                 table holds, and a commit naming any other chain is refused. Evaluation does not come back, so the terms after this one never run for
                 that packet.";
@@ -867,17 +871,7 @@ module ze-firewall-conf {
             }
 
             leaf source-validation {
-                type enumeration {
-                    enum disable {
-                        ze:help "No source address validation (rp_filter=0)";
-                    }
-                    enum strict {
-                        ze:help "Strict reverse path filtering (rp_filter=1)";
-                    }
-                    enum loose {
-                        ze:help "Loose reverse path filtering (rp_filter=2)";
-                    }
-                }
+                type zt:source-address-check;
                 description "The keyword writes net.ipv4.conf.all.rp_filter. The value disable writes 0, strict
                     writes 1, and loose writes 2. Strict drops a packet when the best route back to its
                     source does not use the interface it arrived on. Loose drops it only when no route

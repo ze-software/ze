@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redact"
@@ -78,9 +79,10 @@ func DisplayValueAtPath(schema *Schema, path []string, value string) string {
 }
 
 // DisplayCommand masks configuration assignments using the same schema as
-// DisplayValueAtPath. It recognizes set, config set and ze config set, including
-// peer-scoped display forms. The latter two forms may carry a config-file
-// argument before the tree path. Unknown paths and unavailable schemas fail closed.
+// DisplayValueAtPath. It recognizes set, config set and ze config set, the same
+// three forms of delete, and their peer-scoped display forms
+// (configStatement.display). The config forms may carry a config-file argument
+// before the tree path. Unknown paths and unavailable schemas fail closed.
 // Only a display copy is changed; execution retains the original arguments.
 func DisplayCommand(input string) string {
 	return DisplayCommandAtPath(input, nil)
@@ -89,10 +91,13 @@ func DisplayCommand(input string) string {
 // DisplayCommandAtPath masks an editor command at its relative configuration
 // address. Leading top/run words reset that address without changing the text
 // the operator recalls. Unknown addresses retain DisplayCommand's closed mask.
+//
+// A line that starts with another command and holds a set or delete word is read
+// by maskStatedSecrets. Without that word, or with a misspelled one (`sett`),
+// only redact.Command masks the line, so a secret after a path is shown.
 func DisplayCommandAtPath(input string, contextPath []string) string {
-	tokens, ctxPath, hasFile, isSet := parseSetCommandPrefix(input, contextPath)
-	if !isSet {
-		// Non-set commands never consult the YANG schema; avoid acquiring the
+	if _, isConfig := parseConfigStatementPrefix(input, contextPath); !isConfig && !holdsStatementVerb(input) {
+		// Other commands never consult the YANG schema; avoid acquiring the
 		// global DefaultLoader lock and cloning plugin registrations on every
 		// operational RPC dispatched through command accounting.
 		return redact.Command(input)
@@ -101,84 +106,528 @@ func DisplayCommandAtPath(input string, contextPath []string) string {
 	if err != nil {
 		// An unavailable schema is deliberately passed to the closed mask;
 		// operational commands still use the credential-keyword producer.
-		return displaySetCommandWithSchema(input, tokens, ctxPath, hasFile, nil)
+		schema = nil
 	}
-	return displaySetCommandWithSchema(input, tokens, ctxPath, hasFile, schema)
+	return DisplayCommandWithSchema(input, contextPath, schema)
 }
 
 // DisplayCommandWithSchema uses the owning editor's schema rather than the
 // process-wide schema. A nil schema masks configuration assignments closed.
 func DisplayCommandWithSchema(input string, contextPath []string, schema *Schema) string {
-	tokens, ctxPath, hasFile, isSet := parseSetCommandPrefix(input, contextPath)
-	if !isSet {
-		return redact.Command(input)
+	statement, isConfig := parseConfigStatementPrefix(input, contextPath)
+	if isConfig {
+		return statement.display(input, schema)
 	}
-	return displaySetCommandWithSchema(input, tokens, ctxPath, hasFile, schema)
+	holdsVerb := holdsStatementVerb(input)
+	if schema != nil {
+		// Without a verb no one-line entry is stated: in `show ... user alice | json`
+		// the word after the key is no value, and recall must keep it.
+		return maskStatedSecrets(input, contextPath, schema, holdsVerb)
+	}
+	if holdsVerb {
+		return redact.Placeholder
+	}
+	return redact.Command(input)
 }
 
-func parseSetCommandPrefix(input string, contextPath []string) (*tokenizer, []string, bool, bool) {
-	tokens := newTokenizer(input)
+// holdsStatementVerb reports whether set or delete is a word of input, wherever
+// it stands: after another command, a line break or a quote.
+func holdsStatementVerb(input string) bool {
+	for word := range strings.FieldsFuncSeq(input, func(r rune) bool {
+		return r >= utf8.RuneSelf || !isNameByte(byte(r))
+	}) {
+		switch strings.ToLower(word) {
+		case "set", "delete":
+			return true
+		}
+	}
+	return false
+}
+
+// configStatement is a set or delete line read up to its verb.
+type configStatement struct {
+	tokens      *tokenizer // stands after the verb
+	contextPath []string   // the editor address the path is relative to
+	hasFile     bool       // a config form, whose path a file argument may precede
+	isDelete    bool
+}
+
+// display answers the statement as a record may hold it. It resolves the path
+// word by word, and what follows the last word the schema answers for decides:
+//
+//   - After a leaf that holds a secret, everything is masked. A delete needs no
+//     value, so one that ends on the leaf is shown whole.
+//   - After any other leaf, its one value is shown. The rest of the line belongs
+//     to no path, so it is masked unless harmlessTail accepts it.
+//   - A path that ends on a container or a list entry is shown: secretAtPath
+//     says why such a node holds no secret. A block, a line break or a comment
+//     after it is masked.
+//   - A path the schema does not resolve is masked closed, the positional values
+//     of a one-line list entry included.
+//
+// The bare delete verb also starts operational commands (`delete bgp peer`),
+// which no config path describes. An unresolved one is masked after an entry
+// that holds a secret leaf, and is otherwise shown.
+//
+// maskStatedSecrets reads every text shown here, so a secret inside a value or
+// an operational command is still found by the names before it.
+func (s configStatement) display(input string, schema *Schema) string {
+	if !s.tokens.readWhole() {
+		return redact.Placeholder // a comment before the verb is text of any kind
+	}
+	verbEnd := s.tokens.pos
+	closed := input[:verbEnd] + " " + redact.Placeholder
+	if schema == nil {
+		return closed
+	}
+	if strings.TrimSpace(input[verbEnd:]) == "" {
+		return input
+	}
+	show := func(text string) string {
+		return maskStatedSecrets(text, s.contextPath, schema, true)
+	}
+	hideAfter := func(end int) string {
+		return strings.TrimSuffix(show(input[:end]), " "+redact.Placeholder) + " " + redact.Placeholder
+	}
+
+	node, end, resolved := s.resolvePath(schema)
+	bareDelete := s.isDelete && !s.hasFile
+	if node == nil && bareDelete {
+		return show(input)
+	}
+	if !s.tokens.readWhole() {
+		return closed
+	}
+	if leaf, isLeaf := node.(*LeafNode); isLeaf && LeafHoldsSecret(leaf) {
+		if s.isDelete && strings.TrimSpace(input[end:]) == "" {
+			return input
+		}
+		// RFC 8907 Section 10.5.1: "TACACS+ servers and clients MUST
+		// treat shared secrets as sensitive data to be managed securely,
+		// as would be expected for other sensitive data such as identity
+		// credential information."
+		return hideAfter(end)
+	}
+	if _, hasChildren := node.(ChildProvider); node != nil && !hasChildren {
+		end = valueEnd(s.tokens, end)
+	}
+	if s.harmlessTail(input[end:]) {
+		return show(input[:end]) + input[end:] // a flag is no field of a one-line entry
+	}
+	switch {
+	case resolved:
+		return hideAfter(end)
+	case !bareDelete:
+		return closed
+	case holdsSecretLeaf(node):
+		return hideAfter(end)
+	}
+	return show(input)
+}
+
+// resolvePath reads the path words after the verb. It answers the node the
+// longest resolved path names, nil when none does, and where that path ends.
+// resolved is false when a word after it names nothing. It stops after a node
+// with no children, whose next word is a value.
+func (s configStatement) resolvePath(schema *Schema) (node Node, end int, resolved bool) {
+	end = s.tokens.pos
+	path := slices.Clone(s.contextPath)
+	for {
+		token := s.tokens.next()
+		if token.kind != tokenWord && token.kind != tokenString {
+			return node, end, resolved
+		}
+		path = append(path, token.value)
+		found := schema.LookupTokenPath(path)
+		if found == nil && s.hasFile && len(path) > 1 {
+			found = schema.LookupTokenPath(path[1:])
+		}
+		resolved = found != nil
+		if !resolved {
+			continue
+		}
+		node, end = found, s.tokens.pos
+		if _, hasChildren := node.(ChildProvider); !hasChildren {
+			return node, end, resolved
+		}
+	}
+}
+
+// harmlessTail reports whether what follows a statement can hold no secret:
+// nothing at all, or the flags of `config set` that take no value.
+func (s configStatement) harmlessTail(tail string) bool {
+	words := strings.Fields(strings.Trim(tail, " \t\r\n;"))
+	if len(words) == 0 {
+		return true
+	}
+	takesFlags := s.hasFile && !s.isDelete
+	return takesFlags && !slices.ContainsFunc(words, func(word string) bool {
+		return word != "--dry-run" && word != "--reload"
+	})
+}
+
+// readWhole reports whether every byte the tokenizer passed is in a token as
+// the operator meant it. A comment is in none, and a quote with no end swallows
+// the rest of the line into one word, so neither can be shown.
+func (t *tokenizer) readWhole() bool {
+	return t.unterminated == nil && len(t.taken) == 0
+}
+
+// valueEnd answers where the one value after a leaf ends: a word, a quoted
+// string or a bracketed list of them. It answers leafEnd when no value it can
+// show follows.
+func valueEnd(tokens *tokenizer, leafEnd int) int {
 	first := tokens.next()
+	switch first.kind {
+	case tokenWord, tokenString:
+	case tokenLBracket:
+		member := tokens.next()
+		for member.kind == tokenWord || member.kind == tokenString {
+			member = tokens.next()
+		}
+		if member.kind != tokenRBracket {
+			return leafEnd
+		}
+	case tokenEOF, tokenLBrace, tokenRBrace, tokenRBracket, tokenLParen, tokenRParen, tokenSemicolon:
+		return leafEnd
+	}
+	if !tokens.readWhole() {
+		return leafEnd
+	}
+	return tokens.pos
+}
+
+// holdsSecretLeaf reports whether a secret leaf sits directly under node.
+func holdsSecretLeaf(node Node) bool {
+	parent, hasChildren := node.(ChildProvider)
+	if !hasChildren {
+		return false
+	}
+	return slices.ContainsFunc(parent.Children(), func(name string) bool {
+		leaf, isLeaf := parent.Get(name).(*LeafNode)
+		return isLeaf && LeafHoldsSecret(leaf)
+	})
+}
+
+// parseConfigStatementPrefix reads input up to its set or delete verb. The
+// second return is false for any other command. A line break between two words
+// reads as a space, so it cannot hide the verb.
+func parseConfigStatementPrefix(input string, contextPath []string) (configStatement, bool) {
+	tokens := newTokenizer(input)
+	next := func() token {
+		word := tokens.next()
+		for word.kind == tokenSemicolon {
+			word = tokens.next()
+		}
+		return word
+	}
+	first := next()
 	for strings.EqualFold(first.value, "top") || strings.EqualFold(first.value, "run") {
 		contextPath = nil
-		first = tokens.next()
+		first = next()
 	}
 	if strings.EqualFold(first.value, "peer") {
-		first = tokens.next()
+		first = next()
 		// Typed accounting omits the selector value; command transcripts retain
 		// it. Neither form may hide an assignment from schema-based masking.
 		switch strings.ToLower(first.value) {
-		case "set", "config", "ze":
+		case "set", "delete", "config", "ze":
 		default:
-			first = tokens.next()
+			first = next()
 		}
 	}
 	if strings.EqualFold(first.value, "ze") {
-		first = tokens.next()
+		first = next()
 	}
 	hasFile := false
 	if strings.EqualFold(first.value, "config") {
 		hasFile = true
 		contextPath = nil
-		first = tokens.next()
+		first = next()
 	}
-	if !strings.EqualFold(first.value, "set") {
-		return nil, nil, false, false
+	isDelete := strings.EqualFold(first.value, "delete")
+	if !isDelete && !strings.EqualFold(first.value, "set") {
+		return configStatement{}, false
 	}
-	return tokens, contextPath, hasFile, true
+	return configStatement{tokens: tokens, contextPath: contextPath, hasFile: hasFile, isDelete: isDelete}, true
 }
 
-func displaySetCommandWithSchema(input string, tokens *tokenizer, contextPath []string, hasFile bool, schema *Schema) string {
-	prefix := tokens.pos
-	if schema == nil {
-		return input[:prefix] + " " + redact.Placeholder
+// DisplayText masks the config secrets stated inside free text: an AI prompt,
+// a tool line, any text that can hold a statement without being one.
+// maskStatedSecrets is the walk, and it also reads each statement DisplayCommand
+// shows.
+//
+// It cannot see a secret whose place the text does not state:
+//
+//   - a value described in prose, or put before the name of its leaf;
+//   - a leaf named without its parents, or below a misspelled one;
+//   - a schema name that holds a dot, because a dot separates two words;
+//   - a name glued to other letters, as in the `\nkey` of an escaped string;
+//   - the values of a one-line list entry with no space between them;
+//   - the rest of a one-line list entry after a value spelled like one of the
+//     list's own leaves, which reads as an entry that names its leaves.
+//
+// An unavailable schema answers a bare placeholder.
+func DisplayText(text string) string {
+	if strings.TrimSpace(text) == "" {
+		return text
 	}
-	path := slices.Clone(contextPath)
-	// Every iteration consumes a token from input. Stop before reading a
-	// secret's value: quoted or malformed values are masked in their entirety.
-	for {
-		token := tokens.next()
-		if token.kind != tokenWord && token.kind != tokenString {
-			return input[:prefix] + " " + redact.Placeholder
+	schema, err := YANGSchema()
+	if err != nil {
+		return redact.Placeholder
+	}
+	return displayTextWithSchema(text, schema)
+}
+
+func displayTextWithSchema(text string, schema *Schema) string {
+	return maskStatedSecrets(text, nil, schema, true)
+}
+
+// maskStatedSecrets hides everything after the first secret a config path
+// inside text introduces. Nothing marks where a secret ends in free text, so
+// the rest goes with it. redact.Command masks what is left. contextPath is the
+// editor address the text is relative to. byPosition also finds the secret a
+// one-line list entry gives without its name.
+func maskStatedSecrets(text string, contextPath []string, schema *Schema, byPosition bool) string {
+	cut, found := statedSecretStart(text, contextPath, schema, byPosition)
+	if !found {
+		return redact.Command(text)
+	}
+	if strings.TrimSpace(text[cut:]) == "" {
+		return redact.Command(text) // it names the leaf and gives no value
+	}
+	return redact.Command(text[:cut]) + " " + redact.Placeholder
+}
+
+// openNode is a schema node the text has named.
+type openNode struct {
+	node ChildProvider
+	// rowSecret is the field of a one-line entry of this list that holds a
+	// secret (rowSecretField), 0 when none does.
+	rowSecret int
+	fields    int  // fields of the entry read so far, its key included
+	named     bool // the entry names its leaves, so its fields do not count
+	depth     int  // braces open since the `{` after the list name; entries stand at 1
+}
+
+// statedSecretStart answers where the words that introduce a secret end. It
+// reads each word as the possible child of every node the text named before it,
+// the schema root included, and never closes one. The leaves after an address
+// or a `}` are therefore still read, in whatever order and nesting the text
+// gives them, and a word that names nothing (a list key, a value, prose) is
+// passed over. A stated path can hide more than its secret, never less.
+//
+// Three things introduce a secret: the name of a leaf LeafHoldsSecret marks,
+// the position of that leaf in a one-line list entry, and a credential keyword
+// of redact.Command joined to its value by `=` or `:`, which redact.Command
+// reads as one word.
+//
+// The first word after a list name is the key, whatever it spells. A leaf name
+// alone in a later field says the entry names its leaves, and stops the count
+// until the entry ends. A list named again starts a second count beside the
+// first, because the name can be a value of the entry in progress.
+func statedSecretStart(text string, contextPath []string, schema *Schema, byPosition bool) (end int, found bool) {
+	open := []openNode{{node: schema}}
+	for i := range contextPath {
+		if node, hasChildren := schema.LookupTokenPath(contextPath[:i+1]).(ChildProvider); hasChildren {
+			open = append(open, openNode{node: node})
 		}
-		path = append(path, token.value)
-		node := schema.LookupTokenPath(path)
-		if node == nil && hasFile && len(path) > 1 {
-			node = schema.LookupTokenPath(path[1:])
+	}
+	previousEnd := 0
+	for _, word := range statedWords(text) {
+		if word.assigned && redact.IsCredentialKeyword(word.name) {
+			return word.end, true
 		}
-		leaf, ok := node.(*LeafNode)
-		if !ok {
+		if word.name != "" && endsField(word.name[0]) {
+			for i := range open {
+				open[i].readSeparator(word.name)
+			}
 			continue
 		}
-		if LeafHoldsSecret(leaf) {
-			// RFC 8907 Section 10.5.1: "TACACS+ servers and clients MUST
-			// treat shared secrets as sensitive data to be managed securely,
-			// as would be expected for other sensitive data such as identity
-			// credential information."
-			return input[:tokens.pos] + " " + redact.Placeholder
+		var named []ChildProvider // opened after the loop, so none reads its own name
+		for i := range open {
+			child := open[i].node.Get(word.name)
+			if leaf, isLeaf := child.(*LeafNode); isLeaf && LeafHoldsSecret(leaf) {
+				return word.end, true
+			}
+			if node, hasChildren := child.(ChildProvider); hasChildren {
+				named = append(named, node)
+			}
+			if !byPosition {
+				continue
+			}
+			if open[i].readField(word, child != nil) {
+				return previousEnd, true
+			}
 		}
-		return redact.Command(input)
+		for _, node := range named {
+			open = openStated(open, node)
+		}
+		previousEnd = word.end
 	}
+	return 0, false
+}
+
+// readField counts word in the entry in progress and reports whether it is the
+// field that holds a secret. isChild says word is the name of a child.
+func (n *openNode) readField(word statedWord, isChild bool) bool {
+	if n.rowSecret == 0 {
+		return false
+	}
+	if n.named {
+		return false
+	}
+	if n.fields > 0 {
+		if isChild && word.fillsField {
+			n.named = true
+			return false
+		}
+		if !word.startsField {
+			return false
+		}
+	}
+	n.fields++
+	return n.fields == n.rowSecret
+}
+
+// readSeparator follows the block of entries a `{` after the list name opens.
+// An entry of that block ends at a `;`, a line break or its own `}`, and the
+// count starts again there when the entry had named its leaves. A count in
+// progress goes on, which only hides a later field sooner.
+func (n *openNode) readSeparator(separator string) {
+	switch separator {
+	case "{":
+		if n.depth > 0 || n.fields == 0 {
+			n.depth++
+		}
+		return
+	case "}":
+		n.depth = max(n.depth-1, 0)
+	}
+	if n.named && n.depth == 1 {
+		n.named, n.fields = false, 0
+	}
+}
+
+// openStated adds node to open. A count in progress is kept beside the new one,
+// and a stopped one is started again. A list holds at most rowSecret counts: more
+// would stand at a field another already reached, and the text sets their number.
+func openStated(open []openNode, node ChildProvider) []openNode {
+	counts := 0
+	for i := range open {
+		if open[i].node != node {
+			continue
+		}
+		if open[i].named {
+			open[i].named, open[i].fields = false, 0
+		}
+		if open[i].fields == 0 {
+			return open
+		}
+		counts++
+		if counts == open[i].rowSecret {
+			return open
+		}
+	}
+	return append(open, openNode{node: node, rowSecret: rowSecretField(node)})
+}
+
+// rowSecretField answers which field after a list name holds a secret when the
+// entry is written on one line: the key is field 1, and the leaves follow in
+// schema order (parseListInlineEntry). It answers 0 when none does. A child
+// with children of its own ends the leaves a one-line entry can reach.
+func rowSecretField(node ChildProvider) int {
+	list, isList := node.(*ListNode)
+	// refuse-by-default: guards statedSecretStart -- only a list has one-line entries, and 0 turns its field count off.
+	if !isList {
+		return 0
+	}
+	for i, name := range list.Children() {
+		child := list.Get(name)
+		if _, hasChildren := child.(ChildProvider); hasChildren {
+			return 0
+		}
+		if leaf, isLeaf := child.(*LeafNode); isLeaf && LeafHoldsSecret(leaf) {
+			return i + 2
+		}
+	}
+	return 0
+}
+
+// statedWord is one word of free text as a config path element.
+type statedWord struct {
+	name        string // lower case; empty for a field no schema name can spell; `{`, `}`, `;` or a line break for itself
+	end         int    // where the word ends in the text, a closing quote included
+	startsField bool   // the first word of its field (endsField)
+	fillsField  bool   // the only word of its field, quotes aside
+	assigned    bool   // `=` or `:` follows it
+}
+
+// statedWords splits text on every byte a schema name does not hold, so
+// `key=x`, `a/b`, `a.b`, `"a":{"b":1}` and `KEY:` all name what the operator
+// meant. The parts of an address name nothing, so splitting one is harmless.
+// A field with no such name (`""`, a word in another script) is one empty word,
+// so the fields of a one-line entry still count right.
+func statedWords(text string) []statedWord {
+	var words []statedWord
+	startsField := true
+	for i := 0; i < len(text); {
+		if endsField(text[i]) {
+			if strings.IndexByte("{};\n", text[i]) >= 0 {
+				words = append(words, statedWord{name: text[i : i+1], end: i + 1})
+			}
+			startsField = true
+			i++
+			continue
+		}
+		if !isNameByte(text[i]) {
+			next := i
+			for next < len(text) && !endsField(text[next]) && !isNameByte(text[next]) {
+				next++
+			}
+			if startsField && (next == len(text) || endsField(text[next])) {
+				words = append(words, statedWord{end: next, startsField: true})
+			}
+			i = next
+			continue
+		}
+		start := i
+		for i < len(text) && isNameByte(text[i]) {
+			i++
+		}
+		name := strings.ToLower(strings.Trim(text[start:i], "-_")) // `--key` names key
+		for i < len(text) && strings.IndexByte("\"'`", text[i]) >= 0 {
+			i++
+		}
+		after := strings.TrimLeft(text[i:], " \t")
+		words = append(words, statedWord{
+			name:        name,
+			end:         i,
+			startsField: startsField,
+			fillsField:  startsField && (i == len(text) || endsField(text[i])),
+			assigned:    strings.HasPrefix(after, "=") || strings.HasPrefix(after, ":"),
+		})
+		startsField = false
+	}
+	return words
+}
+
+// endsField reports whether c separates two fields of a one-line list entry:
+// white space, or the punctuation that is no value by itself.
+func endsField(c byte) bool {
+	switch c {
+	case '{', '}', ';', '|':
+		return true
+	}
+	return c <= ' '
+}
+
+func isNameByte(c byte) bool {
+	switch {
+	case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		return true
+	}
+	return c == '-' || c == '_'
 }
 
 // DisplayMessageAtPath answers the refusal text a command may publish about the

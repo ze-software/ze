@@ -107,12 +107,9 @@ func init() {
 	// must not report it as unavailable.
 	config.RegisterListenerFreebind(listenerService)
 	// A listener entry that omits its port binds port 53 (parseListener,
-	// config.go), so the listener conflict check and ze doctor's probe see
-	// the endpoint the resolver binds. parseListener refuses an entry with
-	// no ip, so the default address only fills what a probe needs; it is
-	// loopback because a wildcard is refused. An empty listener list binds
-	// nothing, so there is no list default.
-	config.RegisterListenerEntryDefault(listenerService, "127.0.0.1", "53")
+	// config.go), which the schema's refine of zt:listener tells ze doctor. An
+	// empty listener list binds nothing, so RegisterListenerWhenListEmpty is
+	// not called.
 
 	const cmdShowDNSResolver = "show dns resolver"
 	command.RegisterShape([]string{cmdShowDNSResolver}, command.ShapeDoc)

@@ -76,25 +76,7 @@ module ze-filter-prefix {
                     ze:help "Prefix, host address, @group, or none to match.";
                 }
 
-                leaf ge {
-                    type uint8 {
-                        range "0..128";
-                    }
-                    description "Minimum match length (inclusive). Must be at least the entry prefix length
-                        and at most 32 for IPv4 or 128 for IPv6, and never greater than le. When ge is set
-                        without le, the upper bound defaults to 32 for IPv4 or 128 for IPv6.";
-                    ze:help "Minimum matching prefix length (greater-than-or-equal).";
-                }
-
-                leaf le {
-                    type uint8 {
-                        range "0..128";
-                    }
-                    description "Maximum match length (inclusive). When neither ge nor le is set, the entry
-                        matches only its exact prefix length. When le is set without ge, the lower bound is
-                        the entry prefix length. Refused above 32 for IPv4 or 128 for IPv6.";
-                    ze:help "Maximum matching prefix length (less-than-or-equal).";
-                }
+                uses policy:prefix-length-bounds;
             }
         }
     }

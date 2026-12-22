@@ -27,11 +27,7 @@ import (
 // PREVENTS: Stage 1 IPC YANG schema drifting from rpc.PipeDecl or reintroducing
 // identity-key on list command.
 func TestPluginEngineSchemaModelsPipeArgumentAndKeys(t *testing.T) {
-	statements, err := goyang.Parse(ZePluginEngine.SourceText(), "ze-plugin-engine.yang")
-	if err != nil {
-		t.Fatal(err)
-	}
-	module := identitySchemaChild(t, statements, "module", "ze-plugin-engine")
+	module := resolvedSchema(t, ZePluginEngine.SourceText(), "ze-plugin-engine")
 	registration := identitySchemaChild(t, module.SubStatements(), "rpc", "declare-registration")
 	input := identitySchemaChild(t, registration.SubStatements(), "input", "")
 
@@ -208,11 +204,7 @@ func requireSameMembers(t *testing.T, node *goyang.Statement, value any) {
 // rpc.RedirectEntryDecl or rpc.CommandDecl, or a Stage 1 member the engine
 // reads that the module never declares (default-selector-choices was one).
 func TestEngineModuleDeclaresProviderAndRedirect(t *testing.T) {
-	statements, err := goyang.Parse(ZePluginEngine.SourceText(), "ze-plugin-engine.yang")
-	if err != nil {
-		t.Fatal(err)
-	}
-	module := identitySchemaChild(t, statements, "module", "ze-plugin-engine")
+	module := resolvedSchema(t, ZePluginEngine.SourceText(), "ze-plugin-engine")
 	registration := identitySchemaChild(t, module.SubStatements(), "rpc", "declare-registration")
 	input := identitySchemaChild(t, registration.SubStatements(), "input", "")
 	pipeList := identitySchemaChild(t, input.SubStatements(), "list", "pipe")

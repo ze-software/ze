@@ -68,6 +68,229 @@ module ze-plugin-engine {
         leaf destination { type zt:ip-address; mandatory true; ze:help "Destination peer address"; }
     }
 
+    grouping destination-session {
+        leaf destination-session {
+            type uint64 { range "1..max"; }
+            mandatory true;
+            ze:help "Captured destination session token.";
+            description "The replay token of the destination peer's UP event. A later session of that peer has another token and never matches.";
+        }
+    }
+
+    grouping peer-owner {
+        leaf peer-owner {
+            type uint64 { range "1..max"; }
+            mandatory true;
+            ze:help "Configured Peer identity.";
+            description "The identity of one configured Peer object. It stays the same when the peer reconnects, and it tells apart peers that share an address.";
+        }
+    }
+
+    grouping refresh-marker {
+        description "The destination session, the family and the action of one refresh marker.";
+        uses route-destination;
+        uses peer-owner;
+        uses destination-session;
+        leaf family { type string { length "1..64"; } mandatory true; ze:help "Registered negotiated family"; }
+        leaf action { type uint8 { range "1..2"; } mandatory true; description "1 begins, 2 ends the refresh."; ze:help "Marker action"; }
+    }
+
+    grouping ended-session-cause {
+        leaf failure-cause {
+            type uint8 { range "0..1"; }
+            description "Why the call has no outcome. 1: no established session carries the requested destination and session token any more, so nothing was delivered and the destination is owed nothing. 0 or absent: the outcome stands.";
+            ze:help "Failure classification: 1 ended destination session.";
+        }
+    }
+
+    grouping active-session {
+        leaf session-id {
+            type string { length "1..128"; }
+            mandatory true;
+            ze:help "Active interactive session identifier.";
+            description "The identifier the engine assigned in interactive-open. It is unique on this plugin connection.";
+        }
+    }
+
+    grouping native-route-key {
+        leaf family {
+            type string { length "1..max"; }
+            mandatory true;
+            ze:help "Registered native route family";
+            description "The family of the native advertisement key. It need not carry IP prefixes.";
+        }
+        leaf key-nlri {
+            type binary { length "1..max"; }
+            mandatory true;
+            ze:help "Native advertisement key bytes";
+            description "Advertisement framing with the source ADD-PATH identifier removed, encoded as base64.";
+        }
+    }
+
+    grouping selection-revision {
+        leaf revision {
+            type uint64 { range "1..max"; }
+            mandatory true;
+            ze:help "Selection revision";
+            description "It rises with each change of the key inside one selecting incarnation. An answer echoes the requested revision and never the current one in its place.";
+        }
+    }
+
+    grouping replay-transaction {
+        leaf tx-id {
+            type uint64 { range "1..max"; }
+            mandatory true;
+            ze:help "Replay transaction identifier";
+            description "Monotonic transaction identifier scoped to the original process connection and destination session.";
+        }
+    }
+
+    grouping output-cut {
+        leaf cut {
+            type uint64;
+            mandatory true;
+            ze:help "Destination session output cut";
+            description "Monotonic output cut of the destination session's writer.";
+        }
+    }
+
+    typedef stale-level {
+        type uint8 { range "0..3"; }
+        description "1 fresh, 2 stale, 3 LLGR. The leaf states what 0 means.";
+    }
+
+    grouping selected-treatment {
+        description "How the engine treats the stored route of one selection.";
+        leaf source-add-path {
+            type boolean;
+            default false;
+            description "Preserves identifier presence independently from a legal identifier zero.";
+            ze:help "Source negotiated ADD-PATH for this family";
+        }
+        leaf retained {
+            type boolean;
+            default false;
+            description "The selecting owner authorizes retained use; the engine validates revocation.";
+            ze:help "Plugin-owned received retention authorization";
+        }
+        leaf stale-level {
+            type stale-level;
+            default 0;
+            description "0 means that the selection recorded no level.";
+            ze:help "Explicit selected stale treatment";
+        }
+    }
+
+    typedef nlri-framing {
+        type enumeration {
+            enum prefix-only { ze:help "Native NLRI without a path identifier"; }
+            enum source-wire { ze:help "Original source-framed NLRI bytes"; }
+        }
+        description "How a stored route frames its NLRI bytes.";
+    }
+
+    grouping stored-nlri-framing {
+        leaf nlri-framing {
+            type nlri-framing;
+            ze:help "Explicit stored NLRI framing";
+        }
+    }
+
+    grouping stored-source-peer {
+        leaf source-peer {
+            type route-install-address;
+            ze:help "Original received peer, absent for origins";
+        }
+    }
+
+    grouping stored-initial-update {
+        leaf initial-update {
+            type boolean;
+            default false;
+            ze:help "Part of the captured session initial update";
+        }
+    }
+
+    grouping bus-message-name {
+        leaf message {
+            type string { length "3..256"; }
+            mandatory true;
+            ze:help "Canonical message name, such as namespace:name";
+            description "The name of a message registered on the bus. A command message has the form cli:<prefix>.";
+        }
+    }
+
+    typedef pipe-argument-kind {
+        type enumeration {
+            enum none { ze:help "Takes no argument words."; }
+            enum optional { ze:help "Takes optional argument text."; }
+            enum text { ze:help "Takes argument text."; }
+            enum count { ze:help "Takes a positive whole number."; }
+            enum fields { ze:help "Takes one or more field names."; }
+            enum path { ze:help "Takes a path expression."; }
+        }
+        description "The argument a pipe operation accepts after its name.";
+    }
+
+    grouping answer-view {
+        leaf replaces-answer {
+            type boolean;
+            description "Marks a view that replaces the command's answer rather than narrowing the data the answer is built from.";
+            ze:help "The operation is a view that replaces the command's answer.";
+        }
+    }
+
+    grouping request-identity {
+        leaf request-id {
+            type uint64 { range "1..max"; }
+            mandatory true;
+            ze:help "Correlation ID of the request to cancel";
+            description "The correlation ID of an earlier request on this connection.";
+        }
+    }
+
+    grouping wire-decode-params {
+        description "Wire bytes to decode, with the framing they do not state. The RPC says where the bytes start.";
+        leaf hex {
+            type string;
+            mandatory true;
+            description "The wire bytes as hex text with no separator. Text that is not valid hex is refused.";
+            ze:help "Hex-encoded wire bytes";
+        }
+        leaf add-path {
+            type boolean;
+            default false;
+            description
+                "True when the session negotiated a four-octet Path Identifier before each
+                 NLRI, identifiers of zero included. The bytes alone do not say so.";
+            ze:help "NLRI carries negotiated ADD-PATH identifiers";
+        }
+    }
+
+    grouping decoded-nlri-list {
+        leaf nlri {
+            type string;
+            description "Each entry is one NLRI decoded by the family decoder. A family with no decoder fails the whole call.";
+            ze:help "JSON array of decoded NLRI entries";
+        }
+    }
+
+    grouping encoded-nlri {
+        leaf hex {
+            type string;
+            description "The NLRI wire form the family encoder produced, as hex text with no separator.";
+            ze:help "Hex-encoded NLRI wire bytes";
+        }
+    }
+
+    grouping decoded-nlri-document {
+        leaf json {
+            type string;
+            description "The family decoder's NLRI value as one JSON document, passed through without a second encoding.";
+            ze:help "JSON-encoded decoded NLRI";
+        }
+    }
+
     grouping selection-receipts {
         leaf source-receipt {
             type uint64 { range "1..max"; }
@@ -168,22 +391,7 @@ module ze-plugin-engine {
                  to find the decoder, and a family with no registered decoder fails.";
             ze:help "Address family (e.g., ipv4/unicast, l2vpn/evpn)";
         }
-        leaf hex {
-            type string;
-            mandatory true;
-            description
-                "The bytes are the NLRI field alone, without the MP_REACH_NLRI header.
-                 Text that is not valid hex fails before the decoder runs.";
-            ze:help "Hex-encoded NLRI wire bytes";
-        }
-        leaf add-path {
-            type boolean;
-            default false;
-            description
-                "The session negotiated a four-octet Path Identifier before each NLRI,
-                 including identifiers of zero. The bytes alone do not specify framing.";
-            ze:help "NLRI carries negotiated ADD-PATH identifiers";
-        }
+        uses wire-decode-params;
         leaf withdraw {
             type boolean;
             default false;
@@ -1063,10 +1271,7 @@ module ze-plugin-engine {
                     ze:help "Chain reference to insert";
                 }
                 leaf direction {
-                    type enumeration {
-                        enum import { ze:help "Insert into the import list"; }
-                        enum export { ze:help "Insert into the export list"; }
-                    }
+                    type zt:policy-direction;
                     description "Exactly one list; declare a second insertion for the other.";
                     ze:help "Which list receives the member";
                 }
@@ -1141,7 +1346,11 @@ module ze-plugin-engine {
                      plugin's own commands: either a pipe alias (stating expansion) or a
                      command-owned pipe operation (stating argument, and optionally keys
                      when argument is text). Each entry must state exactly one of expansion
-                     and argument.";
+                     and argument. With replaces-answer, the daemon hands the command no
+                     operation of its own name typed after the view, refusing the line with the
+                     fixed one, and runs a generic operator typed after it over the view's
+                     answer. replaces-answer is permitted only on an operation, never on an
+                     alias, an override of a generic operator or limit.";
                 ze:help
                     "Pipe aliases and operations this plugin offers for its own commands.";
                 leaf command {
@@ -1174,19 +1383,12 @@ module ze-plugin-engine {
                     ze:help "Operator chain the alias stands for, for example: select kind vrp-count.";
                 }
                 leaf argument {
-                    type enumeration {
-                        enum none { ze:help "Takes no argument words."; }
-                        enum optional { ze:help "Takes optional argument text."; }
-                        enum text { ze:help "Takes argument text, or key and value when keys is declared."; }
-                        enum count { ze:help "Takes a positive whole number."; }
-                        enum fields { ze:help "Takes one or more field names."; }
-                        enum path { ze:help "Takes a path expression."; }
-                    }
+                    type pipe-argument-kind;
                     description
                         "An operation: states the argument kind accepted after the pipe word.
                          The daemon validates typed words against this kind and delivers the
                          operation to the plugin in execute-command pipe. Mutually exclusive
-                         with expansion.";
+                         with expansion. With keys, text is a key and its value.";
                     ze:help "Argument kind for a command-owned pipe operation.";
                 }
                 leaf-list keys {
@@ -1217,18 +1419,7 @@ module ze-plugin-engine {
                     }
                     uses registered-kind;
                 }
-                leaf replaces-answer {
-                    type boolean;
-                    description
-                        "Marks an operation of the command's own name as a view that replaces
-                         the command's answer, rather than narrowing the data the answer is
-                         built from. The daemon hands the command no operation of its own name
-                         typed after it, refusing the line with the fixed one, and runs a generic
-                         operator typed after it over the view's answer. Permitted only on an
-                         operation, never on an alias, an override of a generic operator or
-                         limit.";
-                    ze:help "The operation is a view that replaces the command's answer.";
-                }
+                uses answer-view;
             }
             list protocol-provider {
                 key "command protocol";
@@ -1305,25 +1496,12 @@ module ze-plugin-engine {
                         ze:help "One-line summary of the view.";
                     }
                     leaf argument {
-                        type enumeration {
-                            enum none { ze:help "Takes no argument words."; }
-                            enum optional { ze:help "Takes optional argument text."; }
-                            enum text { ze:help "Takes argument text."; }
-                            enum count { ze:help "Takes a positive whole number."; }
-                            enum fields { ze:help "Takes one or more field names."; }
-                            enum path { ze:help "Takes a path expression."; }
-                        }
+                        type pipe-argument-kind;
                         mandatory true;
                         description "The argument kind accepted after the view's name.";
                         ze:help "Argument kind of the view.";
                     }
-                    leaf replaces-answer {
-                        type boolean;
-                        description
-                            "Marks a view that replaces the command's answer rather than narrowing
-                             the data the answer is built from.";
-                        ze:help "The view replaces the command's answer.";
-                    }
+                    uses answer-view;
                 }
                 leaf-list families {
                     type string {
@@ -1391,12 +1569,7 @@ module ze-plugin-engine {
                     "Bus messages (namespace:name or cli:<command prefix>) this participant
                      may send, along with their tags and default destinations.";
                 ze:help "Bus messages this participant may send.";
-                leaf message {
-                    type string { length "3..256"; }
-                    mandatory true;
-                    ze:help "Canonical message name (namespace:name or cli:<prefix>)";
-                    description "Message identifier declared in the bus message registry.";
-                }
+                uses bus-message-name;
                 list tags {
                     key "name";
                     max-elements 32;
@@ -1418,12 +1591,7 @@ module ze-plugin-engine {
                     "Bus messages (namespace:name) this participant is willing to receive,
                      along with default senders and registered tag filters.";
                 ze:help "Bus messages this participant receives.";
-                leaf message {
-                    type string { length "3..256"; }
-                    mandatory true;
-                    ze:help "Canonical message name (namespace:name)";
-                    description "Message identifier this participant registers to receive.";
-                }
+                uses bus-message-name;
                 leaf-list from {
                     type string { length "1..256"; }
                     max-elements 64;
@@ -1607,25 +1775,10 @@ module ze-plugin-engine {
                 ze:help "Replay transaction phase";
                 description "Explicit phase of the bounded replay transaction.";
             }
-            leaf tx-id {
-                type uint64 { range "1..max"; }
-                mandatory true;
-                ze:help "Replay transaction identifier";
-                description "Monotonic transaction identifier scoped to the original process connection and destination session.";
-            }
+            uses replay-transaction;
             uses route-destination;
-            leaf destination-session {
-                type uint64 { range "1..max"; }
-                mandatory true;
-                ze:help "Destination session token";
-                description "Captured destination UP session token; never rebound to a successor.";
-            }
-            leaf cut {
-                type uint64;
-                mandatory true;
-                ze:help "Destination session output cut";
-                description "Monotonic writer output cut bound to this transaction phase.";
-            }
+            uses destination-session;
+            uses output-cut;
             leaf digest {
                 type string { length "2..128"; pattern '[0-9a-fA-F]+'; }
                 mandatory true;
@@ -1878,7 +2031,7 @@ is not forwarding authority. The peer selector defaults to every peer.";
                 max-elements 4096;
                 must "not(../destinations) and ../deadline-ms > 0";
                 leaf destination-owner { type uint64 { range "1..max"; } ze:help "Original configured Peer owner"; }
-                leaf destination-session { type uint64 { range "1..max"; } mandatory true; ze:help "Original UP token"; }
+                uses destination-session;
                 leaf destination { type string { length "1..128"; } mandatory true; ze:help "Original destination address or address:port"; }
             }
             leaf-list ids { type uint64; ze:help "Retained engine UPDATE identifiers"; }
@@ -1897,20 +2050,12 @@ is not forwarding authority. The peer selector defaults to every peer.";
                 description "Original stored route facts; copied scalars grant no authority.";
                 leaf source-peer { type zt:ip-address; mandatory true; ze:help "Original source display address"; }
                 uses stored-route-source;
-                leaf family { type string; mandatory true; ze:help "Registered address family"; }
-                leaf attr-hex { type string; ze:help "Original path attribute bytes"; }
-                leaf next-hop-hex { type string; ze:help "Original next hop bytes"; }
-                leaf nlri-hex { type string; mandatory true; ze:help "Native route NLRI bytes"; }
-                leaf msg-id { type uint64; ze:help "Original received UPDATE generation"; }
-                leaf source-policy-epoch { type uint64; ze:help "Original import-policy admission"; }
+                uses stored-route-attributes;
                 leaf withdraw { type boolean; default false; ze:help "Retire this source-owned path"; }
-                leaf initial-update { type boolean; default false; ze:help "Part of the captured destination initial replay"; }
+                uses stored-initial-update;
                 leaf validation-change { type boolean; default false; ze:help "Relay made because the import validation of the path changed"; }
-                leaf path-id { type uint32; ze:help "Original source ADD-PATH identifier, including zero"; }
-                leaf nlri-framing {
-                    type enumeration { enum prefix-only { ze:help "Native NLRI without a path identifier"; } enum source-wire { ze:help "Original source-framed NLRI bytes"; } }
-                    ze:help "Recorded framing of the native NLRI";
-                }
+                uses stored-path-id;
+                uses stored-nlri-framing;
             }
         }
         output { uses cached-write-completion; }
@@ -2043,19 +2188,13 @@ unsubscribes and subscribes again with the set it wants.";
 
     rpc decode-nlri {
         ze:method "ze-plugin-engine:decode-nlri";
-        description "Engine routes to the compile-time plugin registry for decoding.";
+        description "Engine routes to the compile-time plugin registry for decoding. The bytes are the NLRI field alone, without the MP_REACH_NLRI header.";
         ze:help "Decode NLRI hex for a specific address family.";
         input {
             uses decode-nlri-params;
         }
         output {
-            leaf json {
-                type string;
-                description
-                    "The value is the JSON the family decoder produced, passed through without a
-                     second encoding.";
-                ze:help "JSON-encoded decoded NLRI";
-            }
+            uses decoded-nlri-document;
         }
     }
 
@@ -2067,38 +2206,18 @@ unsubscribes and subscribes again with the set it wants.";
             uses encode-nlri-params;
         }
         output {
-            leaf hex {
-                type string;
-                description
-                    "The value is the wire form the family encoder produced, as hex text with
-                     no separator.";
-                ze:help "Hex-encoded NLRI wire bytes";
-            }
+            uses encoded-nlri;
         }
     }
 
     rpc decode-mp-reach {
         ze:method "ze-plugin-engine:decode-mp-reach";
-        description "Engine extracts address family, next-hop, and decoded NLRI.";
+        description "Engine extracts address family, next-hop, and decoded NLRI.
+The bytes start at the AFI field, after the attribute header: AFI, SAFI, next-hop length,
+next-hop, reserved byte, then NLRI. Fewer than 5 bytes is refused.";
         ze:help "Decode a full MP_REACH_NLRI attribute value (RFC 4760 Section 3).";
         input {
-            leaf hex {
-                type string;
-                mandatory true;
-                description
-                    "The bytes start at the AFI field: AFI, SAFI, next-hop length, next-hop,
-                     reserved byte, then NLRI. Fewer than 5 bytes is refused.";
-                ze:help "Hex-encoded MP_REACH_NLRI value (after TLV header)";
-            }
-            leaf add-path {
-                type boolean;
-                default false;
-                description
-                    "When true, the decoder reads a 4-byte path identifier before each NLRI
-                     entry. Set it to match what the session negotiated, because the engine
-                     cannot tell from the bytes.";
-                ze:help "Whether NLRI includes ADD-PATH path-id (RFC 7911)";
-            }
+            uses wire-decode-params;
         }
         output {
             uses decoded-family;
@@ -2109,73 +2228,35 @@ unsubscribes and subscribes again with the set it wants.";
                      holds no valid address.";
                 ze:help "Decoded next-hop address";
             }
-            leaf nlri {
-                type string;
-                description
-                    "Each entry is one NLRI decoded by the family decoder. A family with no
-                     decoder fails the whole call.";
-                ze:help "JSON array of decoded NLRI entries";
-            }
+            uses decoded-nlri-list;
         }
     }
 
     rpc decode-mp-unreach {
         ze:method "ze-plugin-engine:decode-mp-unreach";
-        description "Engine extracts address family and decoded withdrawn NLRI.";
+        description "Engine extracts address family and decoded withdrawn NLRI.
+The bytes start at the AFI field, after the attribute header: AFI, SAFI, then the
+withdrawn NLRI. There is no next-hop in this attribute.";
         ze:help "Decode a full MP_UNREACH_NLRI attribute value (RFC 4760 Section 4).";
         input {
-            leaf hex {
-                type string;
-                mandatory true;
-                description
-                    "The bytes start at the AFI field: AFI, SAFI, then the withdrawn NLRI.
-                     There is no next-hop in this attribute.";
-                ze:help "Hex-encoded MP_UNREACH_NLRI value (after TLV header)";
-            }
-            leaf add-path {
-                type boolean;
-                default false;
-                description
-                    "When true, the decoder reads a 4-byte path identifier before each
-                     withdrawn entry. Set it to match what the session negotiated.";
-                ze:help "Whether NLRI includes ADD-PATH path-id (RFC 7911)";
-            }
+            uses wire-decode-params;
         }
         output {
             uses decoded-family;
-            leaf nlri {
-                type string;
-                description
-                    "Each entry is one withdrawn NLRI decoded by the family decoder. A family
-                     with no decoder fails the whole call.";
-                ze:help "JSON array of decoded withdrawn NLRI entries";
-            }
+            uses decoded-nlri-list;
         }
     }
 
     rpc decode-update {
         ze:method "ze-plugin-engine:decode-update";
         description "Engine parses attributes, NLRI, and withdrawn routes.
-Returns ze-bgp JSON format (same structure as deliver-event).";
+Returns ze-bgp JSON format (same structure as deliver-event).
+The bytes start at the withdrawn routes length field, after the 19-byte BGP header.
+Fewer than 4 bytes is refused. The decode uses no session state, so a 4-byte AS number
+is read where the message carries one.";
         ze:help "Decode a full UPDATE message body (RFC 4271 Section 4.3).";
         input {
-            leaf hex {
-                type string;
-                mandatory true;
-                description
-                    "The bytes start at the withdrawn routes length field. Fewer than 4 bytes
-                     is refused. The decode uses no session state, so a 4-byte AS number is
-                     read where the message carries one.";
-                ze:help "Hex-encoded UPDATE body (after 19-byte BGP header)";
-            }
-            leaf add-path {
-                type boolean;
-                default false;
-                description
-                    "When true, the formatter reads a 4-byte path identifier before each NLRI
-                     entry. Set it to match what the session negotiated.";
-                ze:help "Whether NLRI includes ADD-PATH path-id (RFC 7911)";
-            }
+            uses wire-decode-params;
         }
         output {
             leaf json {
@@ -2300,11 +2381,7 @@ matching namespace and event-type.";
              a stored completion history. Unknown methods and self/future IDs are refused.";
         ze:help "Cancel and join one admitted request.";
         input {
-            leaf request-id {
-                type uint64 { range "1..max"; }
-                mandatory true;
-                ze:help "Earlier correlation ID on this connection";
-            }
+            uses request-identity;
             leaf method {
                 type string { length "1..128"; pattern '[a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+'; }
                 mandatory true;
@@ -2312,11 +2389,7 @@ matching namespace and event-type.";
             }
         }
         output {
-            leaf request-id {
-                type uint64 { range "1..max"; }
-                mandatory true;
-                ze:help "Target correlation ID";
-            }
+            uses request-identity;
             leaf outcome {
                 type uint8 { range "1..2"; }
                 mandatory true;
@@ -2335,25 +2408,13 @@ matching namespace and event-type.";
             Begin precedes replay and End follows all final route receipts.";
         ze:help "Settle a captured selected-output refresh marker.";
         input {
-            leaf destination { type zt:ip-address; mandatory true; ze:help "Captured destination address"; }
-            leaf peer-owner { type uint64 { range "1..max"; } mandatory true; ze:help "Captured destination peer owner"; }
-            leaf destination-session { type uint64 { range "1..max"; } mandatory true; ze:help "Captured UP session token"; }
-            leaf family { type string { length "1..64"; } mandatory true; ze:help "Registered negotiated family"; }
-            leaf action { type uint8 { range "1..2"; } mandatory true; description "1 begins, 2 ends the refresh."; ze:help "Marker action"; }
-            leaf deadline-ms { type zt:positive-deadline; mandatory true; ze:help "Absolute bounded deadline"; }
+            uses refresh-marker;
+            uses zt:operation-deadline;
         }
         output {
-            leaf destination { type zt:ip-address; mandatory true; ze:help "Settled destination address"; }
-            leaf peer-owner { type uint64 { range "1..max"; } mandatory true; ze:help "Settled destination peer owner"; }
-            leaf destination-session { type uint64 { range "1..max"; } mandatory true; ze:help "Settled destination session"; }
-            leaf family { type string { length "1..64"; } mandatory true; ze:help "Settled negotiated family"; }
-            leaf action { type uint8 { range "1..2"; } mandatory true; ze:help "Settled marker action"; }
+            uses refresh-marker;
             leaf outcome { type uint8 { range "0..2"; } mandatory true; description "1 written, 2 enhanced markers were not negotiated. 0 only beside failure-cause 1."; ze:help "Final marker outcome."; }
-            leaf failure-cause {
-                type uint8 { range "0..1"; }
-                description "Why no marker outcome exists. 1: no established session carries the requested destination and session token any more, so nothing was written and the destination is owed nothing. 0 or absent: the outcome stands.";
-                ze:help "Failure classification: 1 ended destination session.";
-            }
+            uses ended-session-cause;
         }
     }
 
@@ -2366,25 +2427,15 @@ matching namespace and event-type.";
              Success follows final writer completion, never queue admission or sent-event delivery.
              Both the encoded request and its widest complete final receipt, including RPC
              envelopes, are bounded by rpc.MaxMessageSize before admission. Socket cancellation
-             propagates through cancel-request and joins the admitted writer.";
+             propagates through cancel-request and joins the admitted writer. The SDK derives
+             the deadline from the caller context, capped at thirty seconds, and the receiver
+             applies the same ceiling. Cancellation has a separate five-second settlement
+             budget. A failure-cause of 1 leaves results empty.";
         ze:help "Settle selected routes at one destination writer.";
         input {
             uses route-destination;
-            leaf destination-session {
-                type uint64 { range "1..max"; }
-                mandatory true;
-                description "Exact initial-replay token from this destination's UP event.";
-                ze:help "Captured destination session receipt";
-            }
-            leaf deadline-ms {
-                type zt:positive-deadline;
-                mandatory true;
-                description
-                    "Absolute Unix-millisecond work deadline. The SDK derives it from the
-                     caller context, capped at thirty seconds; the receiver applies the same
-                     ceiling. Cancellation has a separate five-second settlement budget.";
-                ze:help "Absolute selected-operation deadline";
-            }
+            uses destination-session;
+            uses zt:operation-deadline;
             leaf refresh {
                 type boolean;
                 default false;
@@ -2413,42 +2464,10 @@ matching namespace and event-type.";
                     description "1 received, 2 admitted origin, 3 selected absence; zero is invalid.";
                     ze:help "Selected payload variant";
                 }
-                leaf family {
-                    type string { length "1..max"; }
-                    mandatory true;
-                    ze:help "Registered address family";
-                }
-                leaf key-nlri {
-                    type binary { length "1..max"; }
-                    mandatory true;
-                    description "Native advertisement NLRI with source ADD-PATH identifier stripped.";
-                    ze:help "Native selected key bytes";
-                }
-                leaf revision {
-                    type uint64 { range "1..max"; }
-                    mandatory true;
-                    description "Monotonic per-key/scoped revision within the selecting incarnation.";
-                    ze:help "Selected revision";
-                }
+                uses native-route-key;
+                uses selection-revision;
                 uses selection-receipts;
-                leaf source-add-path {
-                    type boolean;
-                    default false;
-                    description "Preserves identifier presence independently from a legal identifier zero.";
-                    ze:help "Source negotiated ADD-PATH for this family";
-                }
-                leaf retained {
-                    type boolean;
-                    default false;
-                    description "The selecting owner authorizes retained use; the engine validates revocation.";
-                    ze:help "Plugin-owned received retention authorization";
-                }
-                leaf stale-level {
-                    type uint8 { range "0..3"; }
-                    default 0;
-                    description "0 unrecorded/absence only, 1 fresh, 2 stale, 3 LLGR.";
-                    ze:help "Explicit selected stale treatment";
-                }
+                uses selected-treatment;
                 leaf flowspec-redirect-refused {
                     type boolean;
                     default false;
@@ -2461,22 +2480,12 @@ matching namespace and event-type.";
                 container route {
                     presence "Stored announcement wire value";
                     description "The existing StoredRoute wire carrier, without selected authority.";
-                    leaf source-peer {
-                        type route-install-address;
-                        ze:help "Original received peer, absent for origins";
-                    }
+                    uses stored-source-peer;
                     uses stored-route-attributes;
-                    leaf initial-update {
-                        type boolean;
-                        default false;
-                        ze:help "Part of the captured session initial update";
-                    }
+                    uses stored-initial-update;
                     uses stored-path-id;
                     leaf nlri-framing {
-                        type enumeration {
-                            enum prefix-only;
-                            enum source-wire;
-                        }
+                        type nlri-framing;
                         mandatory true;
                         ze:help "Explicit stored NLRI framing";
                     }
@@ -2496,11 +2505,7 @@ matching namespace and event-type.";
                     mandatory true;
                     ze:help "Requested native key bytes";
                 }
-                leaf revision {
-                    type uint64 { range "1..max"; }
-                    mandatory true;
-                    ze:help "Requested selected revision";
-                }
+                uses selection-revision;
                 leaf current-revision {
                     type uint64 { range "1..max"; }
                     mandatory true;
@@ -2513,11 +2518,7 @@ matching namespace and event-type.";
                     ze:help "Final selected-output outcome";
                 }
             }
-            leaf failure-cause {
-                type uint8 { range "0..1"; }
-                description "Why results is empty. 1: no established session carries the requested destination and session token any more, so nothing of the batch was delivered and the destination is owed nothing. 0 or absent: every requested route has its receipt.";
-                ze:help "Failure classification: 1 ended destination session.";
-            }
+            uses ended-session-cause;
         }
     }
 
@@ -2585,12 +2586,7 @@ matching namespace and event-type.";
         ze:help "Send one ordered output chunk for an active interactive session.";
         description "Carries 1 to 16384 raw output bytes encoded as standard base64 on one stream. The plugin waits for acknowledgment before sending the next chunk.";
         input {
-            leaf session-id {
-                type string { length "1..128"; }
-                mandatory true;
-                ze:help "Active interactive session identifier.";
-                description "Identifier assigned by the engine in interactive-open.";
-            }
+            uses active-session;
             leaf stream {
                 type enumeration {
                     enum pty { ze:help "Merged terminal stream."; }
@@ -2615,12 +2611,7 @@ matching namespace and event-type.";
         ze:help "Report that an interactive session has ended.";
         description "Sent once when the session's underlying process or handler finishes. No further session messages follow for this session-id.";
         input {
-            leaf session-id {
-                type string { length "1..128"; }
-                mandatory true;
-                ze:help "Interactive session identifier.";
-                description "Identifier assigned by the engine in interactive-open.";
-            }
+            uses active-session;
             leaf exit-status {
                 type int32;
                 ze:help "Process exit status.";

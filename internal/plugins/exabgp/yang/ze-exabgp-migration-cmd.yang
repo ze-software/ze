@@ -2,6 +2,7 @@ module ze-exabgp-migration-cmd {
     namespace "urn:ze:exabgp:migration:cmd";
     prefix exabgp-migration-cmd;
     import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
 
     description "Caller-supplied ExaBGP conversion, owned by the ExaBGP migration tools.";
     revision 2026-11-17 { description "Expose configuration and INI environment conversion through the shared local-data command bridge."; }
@@ -9,12 +10,9 @@ module ze-exabgp-migration-cmd {
     grouping migration-source {
         description "One bounded caller input and an optional diagnostic label.";
         leaf content {
-            type string {
+            type zt:base64-content {
                 length "4..261120" {
                     error-message "content is 4 to 261,120 padded base64 characters, at most 195,840 input bytes. Use a smaller input or the local ze exabgp migrate command.";
-                }
-                pattern "([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?" {
-                    error-message "content must be padded base64. Encode the ExaBGP input bytes as base64 and give the result after content.";
                 }
             }
             mandatory true;
@@ -23,12 +21,7 @@ Content is withheld from command history and accounting. No file is opened or wr
             ze:help "ExaBGP input bytes in padded base64, at most 195,840 bytes.";
         }
         leaf name {
-            type string {
-                length "1..255";
-                pattern '[^/\\]+' {
-                    error-message "name is a filename label without a directory. Give the filename alone.";
-                }
-            }
+            type zt:filename-label;
             description "Optional filename label without a directory or control characters. Used
 only in diagnostics; it never selects a daemon file.";
             ze:help "Filename label for diagnostics; no file is opened.";

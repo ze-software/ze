@@ -39,10 +39,9 @@ const fixShowInterface = "show interface"
 const capNetRaw = "CAP_NET_RAW"
 
 func handleCaptureInterface(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	ca, err := parseCaptureArgs(args)
-	if err != nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error in Response
+	ca, refusal := parseCaptureArgs(validated)
+	if refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), nil
 	}
 	// The bare capture of this interface: the fix of a refusal the filter, the
 	// count or a concurrent capture caused.
@@ -90,13 +89,14 @@ func handleCaptureInterface(_ *pluginserver.CommandContext, validated command.Va
 
 	var rawInsns []bpf.RawInstruction
 	if ca.filter != "" {
+		var err error
 		rawInsns, err = compileBPF(ca.filter)
 		if err != nil {
 			var fix textbuf.Buffer
 			problem.Str(cmdCaptureInterface).Str(": invalid filter ").Quoted(ca.filter)
 			fix.Str(bare.String()).Str(" tcp port 179")
 			return plugin.OperatorErrorResponse(opererr.Wrap(err, problem.String(),
-				"the words after the interface name are a pcap filter expression", fix.String())), nil
+				"the words after the interface and its options are a pcap filter expression", fix.String())), nil
 		}
 	}
 

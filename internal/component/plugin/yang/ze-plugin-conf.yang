@@ -24,23 +24,75 @@ module ze-plugin-conf {
         list tag {
             key "name";
             ze:replace-whole;
-            description "Inbound tag filters for this message. Multiple tag entries must all match.
+            description "Tag filters for this message, in the direction of the enclosing receive or
+                send block. Multiple tag entries must all match.
                 Writing a tag entry replaces an inherited entry for the same tag name whole.";
-            ze:help "Tag filter narrowing inbound delivery of this message.";
+            ze:help "Tag filter narrowing which messages of this name pass.";
 
             leaf name {
                 type string;
-                description "Tag name declared on this message by its sending participant kinds.";
+                description "Tag name declared on this message by the participant kind that sends it.";
                 ze:help "Tag name to filter on.";
             }
 
             leaf-list value {
                 type string;
                 ze:replace-whole;
-                description "Allowed values for this tag. The participant receives the message only
-                    when the message carries one of the listed values.";
+                description "Allowed values for this tag. The bus passes the message only when it carries
+                    one of the listed values.";
                 ze:help "Allowed tag values.";
             }
+        }
+    }
+
+    grouping message-allow {
+        leaf-list allow {
+            type string;
+            ze:validate "bus-message-or-none";
+            ze:replace-whole;
+            description "Message names allowed in the direction of the enclosing receive or send block.
+                Absent allows every message the participant kind declared for that direction. A listed
+                set narrows to those message names only. Writing 'none' allows no message and cannot be
+                combined with other names.";
+            ze:help "Allowed message names, or 'none' to block all messages in this direction.";
+        }
+    }
+
+    grouping message-name {
+        leaf name {
+            type string;
+            ze:validate "bus-message-name";
+            description "Qualified message name in '<namespace>:<message>' form (or 'cli:<path>')
+                that this participant kind declared for the direction of the enclosing block.";
+            ze:help "Message name to filter.";
+        }
+    }
+
+    grouping message-senders {
+        leaf-list from {
+            type string;
+            ze:validate "bus-path-or-none";
+            ze:replace-whole;
+            description "Participant paths (short form) allowed to address this participant. A listed
+                set narrows to those senders and their descendants. Writing 'none' allows nobody and
+                cannot be combined with other paths. Under receive it covers every message, and absent
+                allows every sender. Under one message it covers that message alone and overrides the
+                receive list.";
+            ze:help "Allowed sender participant paths, or 'none' to accept from nobody.";
+        }
+    }
+
+    grouping message-destinations {
+        leaf-list to {
+            type string;
+            ze:validate "bus-path-or-none";
+            ze:replace-whole;
+            description "Destination participant paths (short form). A listed set replaces the registered
+                destinations entirely. Writing 'none' sends to nobody and cannot be combined with other
+                paths. Under send it covers every message this participant sends, and absent uses the
+                destinations registered by the participant kind. Under one message it covers that message
+                alone and overrides the send list.";
+            ze:help "Destination participant paths replacing defaults, or 'none' to send to nobody.";
         }
     }
 
@@ -95,25 +147,9 @@ module ze-plugin-conf {
                 which senders may address it, and optional per-message sender or tag filters.";
             ze:help "Inbound message bus delivery and filtering rules.";
 
-            leaf-list allow {
-                type string;
-                ze:validate "bus-message-or-none";
-                ze:replace-whole;
-                description "Message names this participant is allowed to receive. Absent allows every message
-                    the participant kind declared receiving. A listed set narrows to those message names only.
-                    Writing 'none' allows no inbound messages and cannot be combined with other names.";
-                ze:help "Allowed inbound message names, or 'none' to block all inbound messages.";
-            }
+            uses message-allow;
 
-            leaf-list from {
-                type string;
-                ze:validate "bus-path-or-none";
-                ze:replace-whole;
-                description "Participant paths (short form) allowed to address this participant for every
-                    message. Absent allows every sender. A listed set narrows to those senders and their
-                    descendants. Writing 'none' allows nobody and cannot be combined with other paths.";
-                ze:help "Allowed sender participant paths, or 'none' to accept from nobody.";
-            }
+            uses message-senders;
 
             list message {
                 key "name";
@@ -122,22 +158,9 @@ module ze-plugin-conf {
                     same message name whole while sibling message entries remain inherited.";
                 ze:help "Per-message inbound sender and tag filters.";
 
-                leaf name {
-                    type string;
-                    ze:validate "bus-message-name";
-                    description "Qualified message name in '<namespace>:<message>' form (or 'cli:<path>')
-                        declared as receivable by this participant kind.";
-                    ze:help "Message name to filter inbound.";
-                }
+                uses message-name;
 
-                leaf-list from {
-                    type string;
-                    ze:validate "bus-path-or-none";
-                    ze:replace-whole;
-                    description "Sender participant paths allowed for this message alone, overriding the
-                        block-level receive > from list. Writing 'none' blocks every sender for this message.";
-                    ze:help "Allowed sender paths for this message, or 'none'.";
-                }
+                uses message-senders;
 
                 uses message-tag;
             }
@@ -149,26 +172,9 @@ module ze-plugin-conf {
                 where its messages go, and optional per-message destination or tag filters.";
             ze:help "Outbound message bus delivery and filtering rules.";
 
-            leaf-list allow {
-                type string;
-                ze:validate "bus-message-or-none";
-                ze:replace-whole;
-                description "Message names this participant is allowed to send. Absent allows every message
-                    the participant kind declared sending. A listed set narrows to those message names only.
-                    Writing 'none' allows no outbound messages and cannot be combined with other names.";
-                ze:help "Allowed outbound message names, or 'none' to block all outbound messages.";
-            }
+            uses message-allow;
 
-            leaf-list to {
-                type string;
-                ze:validate "bus-path-or-none";
-                ze:replace-whole;
-                description "Destination participant paths (short form) for every message this participant
-                    sends. Absent uses the destinations registered by the participant kind. A listed set
-                    replaces the registered destinations entirely. Writing 'none' sends to nobody and cannot
-                    be combined with other paths.";
-                ze:help "Destination participant paths replacing defaults, or 'none' to send to nobody.";
-            }
+            uses message-destinations;
 
             list message {
                 key "name";
@@ -177,22 +183,9 @@ module ze-plugin-conf {
                     same message name whole while sibling message entries remain inherited.";
                 ze:help "Per-message outbound destination and tag filters.";
 
-                leaf name {
-                    type string;
-                    ze:validate "bus-message-name";
-                    description "Qualified message name in '<namespace>:<message>' form (or 'cli:<path>')
-                        declared as sendable by this participant kind.";
-                    ze:help "Message name to filter outbound.";
-                }
+                uses message-name;
 
-                leaf-list to {
-                    type string;
-                    ze:validate "bus-path-or-none";
-                    ze:replace-whole;
-                    description "Destination participant paths for this message alone, overriding the
-                        block-level send > to list. Writing 'none' sends this message to nobody.";
-                    ze:help "Destination paths for this message, or 'none'.";
-                }
+                uses message-destinations;
 
                 uses message-tag;
             }

@@ -49,9 +49,6 @@ func Start(tree map[string]any, log *slog.Logger) (*metrics.PrometheusRegistry, 
 		return nil, nil
 	}
 
-	for _, path := range cfg.DeprecatedAliases {
-		log.Warn("deprecated prometheus telemetry config; move setting under telemetry.prometheus.netdata", "path", path)
-	}
 	for _, ep := range cfg.Endpoints {
 		log.Info("prometheus metrics enabled", "address", ep.Host, "port", ep.Port, "path", cfg.Path)
 	}

@@ -137,6 +137,44 @@ func TestClearL2TPIDOutsideOneTo65535IsRefused(t *testing.T) {
 	}
 }
 
+// TestClearL2TPReasonBoundIsOnTheReasonAlone gives each session form a reason
+// near its 256-character bound with the cause and the actor typed after it, so
+// the words behind the reason keyword are more than 256 characters together.
+//
+// VALIDATES: a 240- and a 256-character reason followed by `cause 6 actor
+// operator` pass the model and reach the handler's parser as three values, and
+// a 257-character reason passes the model and is refused by the parser.
+// PREVENTS: the model bounding the whole tail of the line, which refused a
+// reason the handler accepts.
+func TestClearL2TPReasonBoundIsOnTheReasonAlone(t *testing.T) {
+	line := func(length int) []string {
+		return []string{"5", "reason", strings.Repeat("r", length), "cause", "6", "actor", "operator"}
+	}
+	for _, length := range []int{240, 256} {
+		validated, err := command.ValidateModelArgs(pathClearSessionID, line(length), nil)
+		require.NoError(t, err, "a reason of %d characters", length)
+		request, refusal := parseSessionTeardownRequest(validated.Tokens())
+		require.Nil(t, refusal, "a reason of %d characters", length)
+		assert.Equal(t, strings.Repeat("r", length), request.reason)
+		assert.Equal(t, uint32(6), request.cause)
+		assert.Equal(t, "operator", request.actor)
+	}
+
+	for path, selector := range map[string]string{
+		pathClearSessionID:      "5",
+		pathClearSessionUser:    "alice@example.net",
+		pathClearSessionAddress: "192.0.2.10",
+	} {
+		words := line(257)
+		words[0] = selector
+		validated, err := command.ValidateModelArgs(path, words, nil)
+		require.NoError(t, err, "%s: the model leaves the bound to the handler", path)
+		refusal := parseClearLine(t, path, validated.Tokens())
+		require.Error(t, refusal, path)
+		assert.Contains(t, refusal.Error(), "longer than 256 characters", path)
+	}
+}
+
 // TestClearL2TPStrayWordIsRefused proves a word typed after a clear l2tp
 // line's grammar never reaches a teardown silently: the dispatcher refuses it
 // after a tunnel ID, and after a session form, whose free-text reason takes

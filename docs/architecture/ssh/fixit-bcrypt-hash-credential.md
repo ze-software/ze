@@ -122,9 +122,19 @@ leaf package any tier may import. The fourth reads the YANG SCHEMA to decide
 whether the leaf at that path is marked, so it cannot live below the config
 component.
 
-The config command-display producer judges a `set` line by the schema first
-and hands every other line, and a `set` line whose leaf holds no secret, to
-`redact.Command`. History uses the keyword producer directly for operational
+The config command-display producer judges a line that starts with `set` or
+`delete`, or a prefix of one such as `config`, by the schema. When either word
+stands later in the line, after another command or inside a quote, the walk over
+free text below reads the whole line. Every other line goes to `redact.Command`
+without a schema lookup, so a misspelled verb (`sett`) leaves a secret after a
+path in clear. For a `set` or `delete` line, the producer resolves the path word
+by word and shows a statement that ends on a node with no secret: a leaf and its
+one value, a container or a list entry. Whatever follows such a node belongs to
+no path, so it is masked, whether a space, a `;`, a line break, a pipe or a
+block separates it. Only the `config set` flags `--dry-run` and `--reload` stay.
+A path that does not resolve is masked closed. A bare `delete` also starts
+operational commands, so an unresolved one is masked only after an entry that
+holds a secret leaf. History uses the keyword producer directly for operational
 CLI-format settings, which are not configuration assignments. Other command
 records reach it through `DisplayCommand`: the accounting record
 (`Dispatcher.BeginAccounting`, and `beginAccountingArgs` for a typed
@@ -136,6 +146,26 @@ SSH exec log (`loggedCommand`), the CLI session transcript
 lines and the TACACS+ authorization log lines. The transcript is the one that
 writes to a FILE, so a credential typed at the prompt outlived the session until
 `Record` was routed through it.
+
+**Free text is masked by the config paths inside it.** An AI audit record holds
+an operator prompt or a tool line, which can state a config assignment without
+being one. `config.DisplayText` splits the text on every byte a schema name does
+not hold, so `key=x`, `a/b`, `a.b` and JSON read as paths. It reads each word as
+a child of every node the text named before it, and hides everything after a
+secret leaf or after the words before that leaf's position in a one-line list
+entry. A named node stays open to the end of the text, so a leaf after an
+address or a `}` is still read; the cost is that a prompt can lose more than its
+secret. In a one-line entry, the first word after the list name is the key even
+when it spells a schema name, and a field with no ASCII letter or digit counts.
+A leaf name alone in a later field stops the count until the entry ends. A
+credential keyword joined to its value by `=` or `:` is hidden the same
+way. The AI bridge asks it for the prompt, and after `DisplayCommand` for each
+tool line. `DisplayCommand` runs the same walk over every statement it shows. The
+walk cannot see a secret in prose, a leaf named without its parents or below a
+misspelled one, a one-line entry with no space between its values, or the rest
+of a one-line entry after a value spelled like one of the list's leaves.
+<!-- source: internal/component/config/mask.go -- DisplayText, maskStatedSecrets, statedSecretStart -->
+<!-- source: cmd/ze/hub/view_ai.go -- recordTool, runAISessionTurn -->
 
 **Private-key PEM blocks are scrubbed fail-closed.** `redact.PrivateKeyPEM`
 replaces any `-----BEGIN ... PRIVATE KEY-----` block (PKCS#8, RSA, EC, or

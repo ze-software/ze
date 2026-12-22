@@ -59,6 +59,12 @@ module ze-bgp-conf {
             declares this type, so the set is spelled once and parseCapMode in the reactor reads it.";
     }
 
+    typedef community-match-value {
+        type string { length "1..max"; }
+        description "Any text that is not empty. The type checks no notation, because standard,
+            large and extended communities each have their own, which the leaf states.";
+    }
+
     typedef add-path-direction {
         type enumeration {
             enum send { ze:help "Send multiple paths"; }
@@ -1619,7 +1625,7 @@ module ze-bgp-conf {
         description "BGP community match conditions for policy statement rules. Present when BGP is built.";
 
         leaf-list community {
-            type string { length "1..max"; }
+            type community-match-value;
             description "The COMMUNITIES attribute is RFC 1997, type 8. The value takes the form ASN:VAL,
                 for example 65001:666, or a well-known name (blackhole, no-export, no-advertise,
                 no-export-subconfed, nopeer). Any listed value present on the route satisfies this condition.";
@@ -1627,7 +1633,7 @@ module ze-bgp-conf {
         }
 
         leaf-list large-community {
-            type string { length "1..max"; }
+            type community-match-value;
             description "The LARGE COMMUNITIES attribute is RFC 8092, type 32. The value takes the form
                 GA:LD1:LD2, for example 65001:100:200. Ze validates the value at configure time and
                 compares its canonical decimal form.";
@@ -1635,7 +1641,7 @@ module ze-bgp-conf {
         }
 
         leaf-list extended-community {
-            type string { length "1..max"; }
+            type community-match-value;
             description "The EXTENDED COMMUNITIES attribute is RFC 4360, type 16. The value takes the form
                 target:ASN:NN or origin:ASN:NN, or a 16-hex-digit string. Ze validates the value at
                 configure time and compares its eight-octet canonical form.";

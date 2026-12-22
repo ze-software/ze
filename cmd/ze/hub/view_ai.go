@@ -17,10 +17,10 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -157,7 +157,7 @@ func (b *hubAIToolBridge) Execute(ctx context.Context, cmdline string) (string, 
 
 func (b *hubAIToolBridge) CandidateSet(ctx context.Context, stmt string) (string, error) {
 	if b.candidate.Set == nil {
-		b.recordTool("candidate_set", stmt, audit.OutcomeError)
+		b.recordTool("candidate_set", "config set "+stmt, audit.OutcomeError)
 		return "", unavailableCandidateOpError("candidate_set")
 	}
 	if err := b.authorizeCandidateMutation("config set", stmt); err != nil {
@@ -171,7 +171,7 @@ func (b *hubAIToolBridge) CandidateSet(ctx context.Context, stmt string) (string
 
 func (b *hubAIToolBridge) CandidateDelete(ctx context.Context, stmt string) (string, error) {
 	if b.candidate.Delete == nil {
-		b.recordTool("candidate_delete", stmt, audit.OutcomeError)
+		b.recordTool("candidate_delete", "config delete "+stmt, audit.OutcomeError)
 		return "", unavailableCandidateOpError("candidate_delete")
 	}
 	if err := b.authorizeCandidateMutation("config delete", stmt); err != nil {
@@ -222,7 +222,10 @@ func (b *hubAIToolBridge) recordTool(tool, rawDetail, outcome string) {
 	if b.aiSess.Recorder == nil {
 		return
 	}
-	detail := redact.Command(strings.TrimSpace(rawDetail))
+	// DisplayCommand masks a line that is a config statement, and masks it closed
+	// when its path resolves to nothing. DisplayText then masks a statement inside
+	// a line that starts with another command.
+	detail := config.DisplayText(config.DisplayCommand(strings.TrimSpace(rawDetail)))
 	_ = audit.RecordAIToolCall( //nolint:errcheck // best-effort audit recording never blocks tool response
 		b.aiSess.Recorder,
 		b.aiSess.Username,
@@ -469,7 +472,7 @@ func runAISessionTurn(
 		DialContext: aiSess.DialAI,
 		Tools:       bridge,
 	}, adaptEmit)
-	recordAITurn(aiSess, mode, aiAuditOutcome(runErr), redact.Command(prompt))
+	recordAITurn(aiSess, mode, aiAuditOutcome(runErr), config.DisplayText(prompt))
 	return runErr
 }
 

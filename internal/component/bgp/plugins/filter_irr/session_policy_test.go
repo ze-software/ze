@@ -128,7 +128,7 @@ func TestPolicySelectionOrder(t *testing.T) {
 		if !ok {
 			settings = map[string]any{}
 		}
-		settings["enable"] = "disable"
+		settings["enabled"] = "false"
 		session["irr"] = settings
 		return peer
 	}
@@ -187,7 +187,7 @@ func TestPolicySelectionOrder(t *testing.T) {
 func TestOptedOutSessionPassesUnjudged(t *testing.T) {
 	peer := testPeer(addressOne, "65001", "", pluginName, pluginName+":AS-TWO")
 	peer["session"] = map[string]any{
-		"asn": map[string]any{"remote": "65001"}, "irr": map[string]any{"enable": "disable"},
+		"asn": map[string]any{"remote": "65001"}, "irr": map[string]any{"enabled": "false"},
 	}
 	plug := configured(twoSets(t), map[string]any{"peer": map[string]any{"one": peer}})
 	assert.Equal(t, sdk.FilterAccept, bareVerdict(plug, "one", addressOne, "203.0.113.0/24"))

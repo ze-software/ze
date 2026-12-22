@@ -79,6 +79,52 @@ module ze-bgp-api {
         }
     }
 
+    grouping source-lease-identity {
+        description "The lifecycle action and the original source receipt it acts on.";
+        leaf action {
+            type uint8 { range "1..3"; }
+            mandatory true;
+            ze:help "The lifecycle action: 1 acquires, 2 retains, 3 releases.";
+            description "One explicit lifecycle action. Zero and unknown values are refused.";
+        }
+        leaf source-receipt {
+            type uint64 { range "1..max"; }
+            mandatory true;
+            ze:help "The original engine-issued source receipt.";
+            description "The source Session identity from its received event, never the identity of a replacement Session.";
+        }
+    }
+
+    grouping source-peer-owner {
+        leaf peer-owner {
+            type uint64;
+            mandatory true;
+            ze:help "The engine Peer identity from the original event.";
+            description "The original Peer incarnation. Zero names an unrecorded identity.";
+        }
+    }
+
+    grouping target-peers {
+        leaf peer-selector {
+            type zt:peer-selector;
+            mandatory true;
+            description "The peers the message goes to, as a peer address, a peer name, '*', or a
+comma-separated list of them.";
+            ze:help "Target peers";
+        }
+    }
+
+    grouping refresh-target {
+        description "The peers and the family of one RFC 7313 refresh marker.";
+        uses target-peers;
+        leaf family {
+            type zt:address-family;
+            mandatory true;
+            description "The address family whose Adj-RIB-Out the re-advertisement covers.";
+            ze:help "Address family";
+        }
+    }
+
     rpc source-lease {
         ze:method "ze-bgp:source-lease";
         ze:help "Acquire, retain or release the selecting process's original source lease.";
@@ -86,52 +132,24 @@ module ze-bgp-api {
             "Authenticate one engine-issued original source receipt against this
              process incarnation and the exact source peer's explicit receive
              grants. Release revokes authority before joining final writes.
-             Both native and JSON calls use the same evaluator.";
+             Both native and JSON calls use the same evaluator. The deadline is
+             at most thirty seconds in the future, and a cancelled release still
+             revokes its authority. Acquire and retain require a nonzero peer
+             owner that matches the receipt. Release may use zero for an
+             unrecorded identity and never grants authority. The answer echoes
+             the action, the receipt and the owner once the action completed:
+             release waits for outstanding writes. The caller refuses an answer
+             in which the receipt is absent or zero, or in which the receipt or
+             the owner differs from the request. For an absent receipt, release
+             echoes correlation only and attests no identity.";
         input {
-            leaf action {
-                type uint8 { range "1..3"; }
-                mandatory true;
-                ze:help "Use 1 to acquire, 2 to retain, or 3 to release.";
-                description "Select one explicit lifecycle action; zero and unknown values are refused.";
-            }
-            leaf source-receipt {
-                type uint64 { range "1..max"; }
-                mandatory true;
-                ze:help "Name the original engine-issued source receipt.";
-                description "Preserve the source Session identity from its received event; never use a replacement Session's identity.";
-            }
-            leaf deadline-ms {
-                type zt:positive-deadline;
-                mandatory true;
-                ze:help "Bound this call by an absolute Unix deadline in milliseconds.";
-                description "The deadline must be live and no more than thirty seconds in the future. Release cancellation still revokes its authority.";
-            }
-            leaf peer-owner {
-                type uint64;
-                mandatory true;
-                ze:help "Preserve the original event's engine Peer identity.";
-                description "Acquire and retain require a nonzero original Peer incarnation matching the source receipt. Release may use zero for unrecorded identity and never grants authority.";
-            }
+            uses source-lease-identity;
+            uses zt:operation-deadline;
+            uses source-peer-owner;
         }
         output {
-            leaf action {
-                type uint8 { range "1..3"; }
-                mandatory true;
-                ze:help "Report the completed lifecycle action.";
-                description "Echo the requested action only after its final completion; release waits for outstanding writes.";
-            }
-            leaf source-receipt {
-                type uint64 { range "1..max"; }
-                mandatory true;
-                ze:help "Echo the settled original source receipt.";
-                description "The caller refuses an absent, zero or different receipt rather than treating it as successful settlement.";
-            }
-            leaf peer-owner {
-                type uint64;
-                mandatory true;
-                ze:help "Echo the requested original Peer identity.";
-                description "The caller refuses a missing, null or different peer owner. For an absent receipt, release echoes correlation only and attests no identity.";
-            }
+            uses source-lease-identity;
+            uses source-peer-owner;
         }
     }
 
@@ -142,12 +160,7 @@ command registry and not in the builtin table, so command-help is the RPC that
 reaches it.";
         ze:help "List BGP subcommands.";
         output {
-            leaf-list subcommands {
-                type string;
-                description "One entry for each builtin command. Each entry joins the command name to its
-summary with a hyphen. A plugin command is not in the list.";
-                ze:help "Available subcommands";
-            }
+            uses zt:subcommand-list;
         }
     }
 
@@ -181,21 +194,10 @@ candidate carries its summary beside the name. A prefix that matches nothing
 answers an empty list and not an error.";
         ze:help "Complete BGP command/args.";
         input {
-            leaf partial {
-                type string;
-                mandatory true;
-                description "The start of a command name. The match is a case-insensitive prefix over the
-builtin command names.";
-                ze:help "Partial command string";
-            }
+            uses zt:partial-command;
         }
         output {
-            leaf-list completions {
-                type string;
-                description "One candidate for each builtin command whose name starts with the partial
-string, with its summary beside the name. The list is empty when nothing matches.";
-                ze:help "Completion candidates";
-            }
+            uses zt:completion-list;
         }
     }
 
@@ -844,13 +846,7 @@ carries announce, withdraw and End-of-RIB in one command, and the answer counts
 the NLRIs each way.";
         ze:help "Batch UPDATE with text/hex/b64 encoding.";
         input {
-            leaf peer-selector {
-                type zt:peer-selector;
-                mandatory true;
-                description "The peers the UPDATE goes to, as a peer address, a peer name, '*', or a
-comma-separated list of them.";
-                ze:help "Target peers";
-            }
+            uses target-peers;
             leaf encoding {
                 type zt:encoding-mode;
                 mandatory true;
@@ -891,20 +887,7 @@ the peer. The family names which Adj-RIB-Out the re-advertisement covers. Send
 peer-eorr once that re-advertisement is complete.";
         ze:help "Send Beginning of Route Refresh.";
         input {
-            leaf peer-selector {
-                type zt:peer-selector;
-                mandatory true;
-                description "The peers that receive the BoRR message, as a peer address, a peer name, '*',
-or a comma-separated list of them.";
-                ze:help "Target peers";
-            }
-            leaf family {
-                type zt:address-family;
-                mandatory true;
-                description "The address family the BoRR names. It is the Adj-RIB-Out the re-advertisement
-that follows covers.";
-                ze:help "Address family";
-            }
+            uses refresh-target;
         }
     }
 
@@ -915,20 +898,7 @@ be the one peer-borr opened. RFC 7313 Section 4 applies the procedure only after
 the peer sent the Enhanced Route Refresh Capability.";
         ze:help "Send End of Route Refresh.";
         input {
-            leaf peer-selector {
-                type zt:peer-selector;
-                mandatory true;
-                description "The peers that receive the EoRR message, as a peer address, a peer name, '*',
-or a comma-separated list of them.";
-                ze:help "Target peers";
-            }
-            leaf family {
-                type zt:address-family;
-                mandatory true;
-                description "The address family the EoRR closes. It MUST be the family the matching
-peer-borr opened.";
-                ze:help "Address family";
-            }
+            uses refresh-target;
         }
     }
 
@@ -942,13 +912,7 @@ encodings are hex and b64. Nothing validates the bytes, so this RPC can put a
 malformed message on the wire.";
         ze:help "Send raw bytes to peer (no validation).";
         input {
-            leaf peer-selector {
-                type zt:peer-selector;
-                mandatory true;
-                description "The peers the bytes go to, as a peer address, a peer name, '*', or a
-comma-separated list of them.";
-                ze:help "Target peers";
-            }
+            uses target-peers;
             leaf type {
                 type string;
                 description "One of open, update, notification, keepalive and route-refresh. With a type
@@ -1005,9 +969,10 @@ a comma-separated list of them. Only the forward action reads it.";
     // Commit operations
 
     rpc commit {
-        description "The actions are start, end, eor, rollback, show, withdraw and list. Each one
-except list takes a name. 'withdraw' takes a route prefix after the name. 'list'
-answers the open commit names and their count.";
+        description "The actions are start, end, eor, rollback, show, withdraw, announce and list. Each
+one except list takes a name. 'withdraw' takes a route prefix after the name. 'announce'
+takes the peers and the update text to hold until the commit ends. 'list' answers the open
+commit names and their count.";
         ze:help "Named commit operations.";
         input {
             leaf name {
@@ -1015,6 +980,16 @@ answers the open commit names and their count.";
                 description "The name of the commit the action operates on. Every action except list needs
 it, and start is what first creates the name.";
                 ze:help "Commit name";
+            }
+            leaf peer {
+                type string;
+                description "The peer selector announce holds the routes for.";
+                ze:help "Peer selector";
+            }
+            leaf text {
+                type string;
+                description "The update text announce holds, as send bgp update text reads it.";
+                ze:help "Update text";
             }
         }
     }

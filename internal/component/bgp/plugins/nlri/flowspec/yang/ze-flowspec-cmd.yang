@@ -43,23 +43,46 @@ module ze-flowspec-cmd {
         description "A decimal or hexadecimal number with an optional comparison operator.";
     }
 
-    grouping port-value {
-        leaf value {
-            type numeric-comparison;
+    // One grouping for each form a component value takes. The container around a
+    // use says which packet field the value matches and how it is bounded.
+    grouping prefix-match {
+        leaf prefix {
+            type cliannouncecmd:prefix-text;
             mandatory true;
-            description "A transport port number, in decimal or as 0x hexadecimal. The
-operator, when given, sits in front of the number with no space.";
-            ze:help "Port, optionally with a comparison operator";
+            description "An address and its prefix length, for example 192.0.2.0/24 or
+2001:db8::/32. The keyword in front of it names the address family.";
+            ze:help "Prefix in CIDR form";
         }
     }
 
-    grouping dscp-value {
+    grouping protocol-match {
+        leaf value {
+            type protocol-value;
+            mandatory true;
+            description "One of the names the parser knows, or a number from 0 to 255. Several
+values are read until the next component keyword.";
+            ze:help "Protocol name such as tcp, or a number, optionally with a leading =";
+        }
+    }
+
+    grouping numeric-match {
         leaf value {
             type numeric-comparison;
             mandatory true;
-            description "The DSCP code point, 0 to 63, in decimal or as 0x hexadecimal. The
-operator, when given, sits in front of the number with no space.";
-            ze:help "DSCP, optionally with a comparison operator";
+            description "The value to match, in decimal or as 0x hexadecimal. The operator,
+when given, sits in front of the number with no space.";
+            ze:help "Number, optionally with a comparison operator";
+        }
+    }
+
+    grouping bitmask-match {
+        leaf value {
+            type string { length "1..32"; }
+            mandatory true;
+            description "One term of the bitmask match. Names joined by '&' set several bits
+in one term, a leading '!' negates the term, and a leading '=' asks for an exact match
+of the mask.";
+            ze:help "Flag name, or a bitmask, optionally with an operator";
         }
     }
 
@@ -76,13 +99,7 @@ FlowSpec family, so an IPv6 prefix under an IPv4 FlowSpec is refused. One NLRI
 carries one destination prefix, so a second destination-ipv4 is refused as a
 duplicate component type.";
             ze:help "Destination prefix to match (RFC 8955 type 1).";
-            leaf prefix {
-                type cliannouncecmd:prefix-text;
-                mandatory true;
-                description "An IPv4 address and its prefix length, for example 192.0.2.0/24. The
-packet's destination address must fall inside it.";
-                ze:help "IPv4 prefix in CIDR form";
-            }
+            uses prefix-match;
         }
 
         container destination-ipv6 {
@@ -93,13 +110,7 @@ IPv4. RFC 8956 gives the IPv6 form an offset field that RFC 8955 has not, which
 is why this keyword and destination-ipv4 are two words rather than one word and
 a qualifier.";
             ze:help "Destination prefix to match (RFC 8956 type 1).";
-            leaf prefix {
-                type cliannouncecmd:prefix-text;
-                mandatory true;
-                description "An IPv6 address and its prefix length, for example 2001:db8::/32.
-The packet's destination address must fall inside it.";
-                ze:help "IPv6 prefix in CIDR form";
-            }
+            uses prefix-match;
         }
 
         container source-ipv4 {
@@ -110,13 +121,7 @@ FlowSpec family, so an IPv6 prefix under an IPv4 FlowSpec is refused. One NLRI
 carries one source prefix, so a second source-ipv4 is refused as a duplicate
 component type.";
             ze:help "Source prefix to match (RFC 8955 type 2).";
-            leaf prefix {
-                type cliannouncecmd:prefix-text;
-                mandatory true;
-                description "An IPv4 address and its prefix length, for example 198.51.100.0/24.
-The packet's source address must fall inside it.";
-                ze:help "IPv4 prefix in CIDR form";
-            }
+            uses prefix-match;
         }
 
         container source-ipv6 {
@@ -126,13 +131,7 @@ The packet's source address must fall inside it.";
 IPv4. One NLRI carries one source prefix, so a second source-ipv6 is refused as
 a duplicate component type.";
             ze:help "Source prefix to match (RFC 8956 type 2).";
-            leaf prefix {
-                type cliannouncecmd:prefix-text;
-                mandatory true;
-                description "An IPv6 address and its prefix length, for example 2001:db8:1::/48.
-The packet's source address must fall inside it.";
-                ze:help "IPv6 prefix in CIDR form";
-            }
+            uses prefix-match;
         }
 
         container protocol {
@@ -142,13 +141,7 @@ The packet's source address must fall inside it.";
 accepted, so 'protocol =6' and 'protocol 6' parse the same way. Values are read
 until the next component keyword, and each one is an equality match.";
             ze:help "IP protocol to match, by name or number (RFC 8955 type 3).";
-            leaf value {
-                type protocol-value;
-                mandatory true;
-                description "The IP protocol field, given as one of the names the parser knows or
-as 0 to 255. Several values are read until the next component keyword.";
-                ze:help "Protocol name such as tcp, or a number, optionally with a leading =";
-            }
+            uses protocol-match;
         }
 
         container next-header {
@@ -158,13 +151,7 @@ as 0 to 255. Several values are read until the next component keyword.";
 'protocol' build the same component, and the two words exist because RFC 8956
 names the IPv6 field Next Header. A leading '=' is accepted.";
             ze:help "IPv6 Next Header to match, by name or number (RFC 8956 type 3).";
-            leaf value {
-                type protocol-value;
-                mandatory true;
-                description "The IPv6 Next Header field, given as one of the names the parser
-knows or as 0 to 255. Several values are read until the next component keyword.";
-                ze:help "Header name such as tcp, or a number, optionally with a leading =";
-            }
+            uses protocol-match;
         }
 
         container port {
@@ -175,7 +162,7 @@ Without an operator the match is equality. The value is bounded at 65535. This
 component matches either side of the flow, and destination-port and source-port
 name one side each.";
             ze:help "Source or destination port to match (RFC 8955 type 4).";
-            uses port-value;
+            uses numeric-match;
         }
 
         container destination-port {
@@ -185,7 +172,7 @@ name one side each.";
 Without an operator the match is equality. The value is bounded at 65535. Use
 'port' to match either side of the flow with one component.";
             ze:help "Destination port to match (RFC 8955 type 5).";
-            uses port-value;
+            uses numeric-match;
         }
 
         container source-port {
@@ -195,7 +182,7 @@ Without an operator the match is equality. The value is bounded at 65535. Use
 Without an operator the match is equality. The value is bounded at 65535. Use
 'port' to match either side of the flow with one component.";
             ze:help "Source port to match (RFC 8955 type 6).";
-            uses port-value;
+            uses numeric-match;
         }
 
         container icmp-type {
@@ -205,13 +192,7 @@ Without an operator the match is equality. The value is bounded at 65535. Use
 The value is bounded at 255. The ICMP type and the ICMP code are two components,
 so pair this keyword with icmp-code when both MUST match.";
             ze:help "ICMP type to match (RFC 8955 type 7).";
-            leaf value {
-                type numeric-comparison;
-                mandatory true;
-                description "The ICMP type number, 0 to 255, in decimal or as 0x hexadecimal. The
-operator, when given, sits in front of the number with no space.";
-                ze:help "ICMP type, optionally with a comparison operator";
-            }
+            uses numeric-match;
         }
 
         container icmp-code {
@@ -221,13 +202,7 @@ operator, when given, sits in front of the number with no space.";
 The value is bounded at 255. This component carries no ICMP type, so pair it
 with icmp-type when both MUST match.";
             ze:help "ICMP code to match (RFC 8955 type 8).";
-            leaf value {
-                type numeric-comparison;
-                mandatory true;
-                description "The ICMP code number, 0 to 255, in decimal or as 0x hexadecimal. The
-operator, when given, sits in front of the number with no space.";
-                ze:help "ICMP code, optionally with a comparison operator";
-            }
+            uses numeric-match;
         }
 
         container tcp-flags {
@@ -238,30 +213,17 @@ urgent are accepted aliases. A bitmask number is accepted in place of a name. A
 leading '&' makes the term AND with the term before it, and without the '&' the
 terms are OR.";
             ze:help "TCP flags to match (RFC 8955 type 9).";
-            leaf value {
-                type string { length "1..32"; }
-                mandatory true;
-                description "One term of the bitmask match. Flag names joined by '&' set several
-bits in one term, a leading '!' negates the term, and a leading '=' asks for an exact
-match of the mask.";
-                ze:help "Flag name such as syn, or a bitmask, optionally with an operator";
-            }
+            uses bitmask-match;
         }
 
         container packet-length {
             config false;
             ze:modifier "repeat";
-            description "The length is the total IP packet length and it excludes the layer 2 header. A
-value takes an optional operator, one of '>=', '<=', '!=', '>', '<' and '='. The
+            description "The length is the total IP packet length and it excludes the layer 2 header, in
+octets. A value takes an optional operator, one of '>=', '<=', '!=', '>', '<' and '='. The
 value is bounded at 65535.";
             ze:help "Packet length to match (RFC 8955 type 10).";
-            leaf value {
-                type numeric-comparison;
-                mandatory true;
-                description "The IP packet length in octets, in decimal or as 0x hexadecimal.
-The operator, when given, sits in front of the number with no space.";
-                ze:help "Length in octets, optionally with a comparison operator";
-            }
+            uses numeric-match;
         }
 
         container dscp {
@@ -270,7 +232,7 @@ The operator, when given, sits in front of the number with no space.";
             description "A value takes an optional operator, one of '>=', '<=', '!=', '>', '<' and '='.
 The DSCP field is 6 bits, so the parser refuses a value over 63.";
             ze:help "DSCP value to match (RFC 8955 type 11).";
-            uses dscp-value;
+            uses numeric-match;
         }
 
         container traffic-class {
@@ -278,9 +240,10 @@ The DSCP field is 6 bits, so the parser refuses a value over 63.";
             ze:modifier "repeat";
             description "The word ExaBGP writes for the container above. RFC 8956 Section 8 registers
 component type 11 under one name for both families, so Ze writes dscp and accepts this word beside it.
-A value takes an optional operator, one of '>=', '<=', '!=', '>', '<' and '='.";
+A value takes an optional operator, one of '>=', '<=', '!=', '>', '<' and '='.
+The field is 6 bits, so the parser refuses a value over 63.";
             ze:help "DSCP value to match, under the ExaBGP spelling.";
-            uses dscp-value;
+            uses numeric-match;
         }
 
         container fragment {
@@ -290,14 +253,7 @@ A value takes an optional operator, one of '>=', '<=', '!=', '>', '<' and '='.";
 df, isf, ff and lf are accepted aliases. A leading '&' makes the term AND with
 the term before it. RFC 8955 Section 4.2.2.12 defines the four bits.";
             ze:help "Fragment bits to match (RFC 8955 type 12).";
-            leaf value {
-                type string { length "1..32"; }
-                mandatory true;
-                description "One term of the bitmask match. Names joined by '&' set several bits
-in one term, a leading '!' negates the term, and a leading '=' asks for an exact match
-of the mask.";
-                ze:help "Fragment name such as is-fragment, or a bitmask";
-            }
+            uses bitmask-match;
         }
 
         container flow-label {
@@ -307,13 +263,7 @@ of the mask.";
 IPv6 FlowSpec alone. A value takes an optional operator, one of '>=', '<=',
 '!=', '>', '<' and '='. The parser bounds the value at 32 bits.";
             ze:help "IPv6 Flow Label to match (RFC 8956 type 13).";
-            leaf value {
-                type numeric-comparison;
-                mandatory true;
-                description "The Flow Label value, in decimal or as 0x hexadecimal. The operator,
-when given, sits in front of the number with no space.";
-                ze:help "Flow label, optionally with a comparison operator";
-            }
+            uses numeric-match;
         }
 
         container rd {

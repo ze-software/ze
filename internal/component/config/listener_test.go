@@ -457,7 +457,7 @@ func TestParseListenerEntry(t *testing.T) {
 			if tt.port != "" {
 				entry.Set("port", tt.port)
 			}
-			ep := parseListenerEntry("test", ProtocolTCP, "main", entry)
+			ep := parseListenerEntry(ListenerService{Name: "test"}, ProtocolTCP, "main", entry)
 			if tt.wantNil {
 				assert.Nil(t, ep)
 			} else {
@@ -642,8 +642,8 @@ func TestValidateListenerConflicts_WireguardDuplicatePort(t *testing.T) {
 func TestCollectListenersWithDefaults_EmptyServerList(t *testing.T) {
 	schema := listenerTestSchema(t)
 
-	RegisterListenerDefault("ssh", "127.0.0.1", "2222")
-	RegisterListenerDefault("web", "0.0.0.0", "3443")
+	RegisterListenerWhenListEmpty("ssh", "127.0.0.1")
+	RegisterListenerWhenListEmpty("web")
 
 	tree := NewTree()
 	env := NewTree()
@@ -670,9 +670,9 @@ func TestCollectListenersWithDefaults_EmptyServerList(t *testing.T) {
 //
 // The daemon does exactly this -- extractAPIServerList (loader_extract.go) seeds
 // each entry with the default host and port and overwrites only what the entry
-// names -- while parseListenerEntry returns nil for a port of 0 and the
-// empty-list fill is skipped whenever the list has entries. So `ze doctor`
-// probed NOTHING for a config that binds a real port.
+// names -- while the empty-list fill is skipped whenever the list has entries.
+// Without the entry fill `ze doctor` probed NOTHING for a config that binds a
+// real port.
 //
 // VALIDATES: an ip-only entry yields a probe at the registered default port.
 // PREVENTS: the one config shape between "all defaults" and "fully spelled out"
@@ -680,7 +680,7 @@ func TestCollectListenersWithDefaults_EmptyServerList(t *testing.T) {
 func TestCollectListenersWithDefaults_EntryWithoutPort(t *testing.T) {
 	schema := listenerTestSchema(t)
 
-	RegisterListenerDefault("ssh", "127.0.0.1", "2222")
+	RegisterListenerWhenListEmpty("ssh", "127.0.0.1")
 
 	tree := NewTree()
 	env := NewTree()
@@ -706,18 +706,20 @@ func TestCollectListenersWithDefaults_EntryWithoutPort(t *testing.T) {
 }
 
 // TestCollectListenersWithDefaults_EntryDefaultNotUsedForEmptyList verifies the
-// two registrations stay separate: a service registered with
-// RegisterListenerEntryDefault gets its per-entry fallback and NO endpoint for
-// an empty list, because it starts no listener then.
+// two facts stay separate: a service that did not call
+// RegisterListenerWhenListEmpty gets its per-entry fallback from the schema and
+// NO endpoint for an empty list, because it starts no listener then.
 //
-// VALIDATES: ListenerDefault.WhenListEmpty gates the empty-list fill alone.
-// PREVENTS: doctor probing a port the daemon never binds, which is what a plain
-// RegisterListenerDefault for l2tp or bmp would produce.
+// VALIDATES: the registration gates the empty-list fill alone.
+// PREVENTS: doctor probing a port the daemon never binds, which is what the
+// registration of l2tp or bmp would produce.
 func TestCollectListenersWithDefaults_EntryDefaultNotUsedForEmptyList(t *testing.T) {
 	schema := listenerTestSchema(t)
 
-	RegisterListenerEntryDefault("ssh", "127.0.0.1", "2222")
-	t.Cleanup(func() { RegisterListenerDefault("ssh", "127.0.0.1", "2222") })
+	listenersWhenEmptyMu.Lock()
+	delete(listenersWhenEmpty, "ssh")
+	listenersWhenEmptyMu.Unlock()
+	t.Cleanup(func() { RegisterListenerWhenListEmpty("ssh", "127.0.0.1") })
 
 	empty := NewTree()
 	envEmpty := NewTree()
@@ -754,14 +756,11 @@ func TestCollectListenersWithDefaults_EntryDefaultNotUsedForEmptyList(t *testing
 // the extraction that decides where an mcp listener binds.
 //
 // ze-mcp-conf.yang declares `refine port { default 8080; }` for
-// environment/mcp/server and the Ze YANG compiler drops refine defaults, so
-// extractMCPBlock applies that port itself and listener_defaults.go registers the
-// same endpoint for the probe.
+// environment/mcp/server, and extractMCPBlock and the probe both read it from
+// the schema. listener_defaults.go registers that mcp listens for an empty list.
 //
-// Both halves are asserted together on purpose. Taking the default out of
-// extractMCPBlock, and taking the registration out of listener_defaults.go, each
-// break one half, and either leaves the daemon and its readiness check
-// disagreeing about where MCP listens.
+// Both halves are asserted together on purpose: either one alone leaves the
+// daemon and its readiness check disagreeing about where MCP listens.
 // VALIDATES: an mcp server entry that names no port binds 8080, and ze doctor
 // probes that same endpoint.
 // PREVENTS: the schema promising a port the daemon ignores, and a listener the
@@ -887,13 +886,13 @@ func TestMCPPortDefaultFollowsTheEnabledGate(t *testing.T) {
 // geodns is the case: parseListeners (internal/plugins/geodns/config.go) returns
 // 127.0.0.1:5300 AND ::1:5300, so probing only the first would pass a config
 // whose other half cannot bind.
-// VALIDATES: RegisterListenerDefaultIPs yields one endpoint per address.
+// VALIDATES: RegisterListenerWhenListEmpty yields one endpoint per address.
 // PREVENTS: a dual-stack default silently collapsing to its first address.
 func TestCollectListenersWithDefaults_DualStackEmptyList(t *testing.T) {
 	schema := listenerTestSchema(t)
 
-	RegisterListenerDefaultIPs("ssh", []string{"127.0.0.1", "::1"}, "2222")
-	t.Cleanup(func() { RegisterListenerDefault("ssh", "127.0.0.1", "2222") })
+	RegisterListenerWhenListEmpty("ssh", "127.0.0.1", "::1")
+	t.Cleanup(func() { RegisterListenerWhenListEmpty("ssh", "127.0.0.1") })
 
 	tree := NewTree()
 	env := NewTree()
@@ -912,52 +911,69 @@ func TestCollectListenersWithDefaults_DualStackEmptyList(t *testing.T) {
 	assert.Contains(t, got, "::1", "the second default address must be probed too")
 }
 
-// TestRegisterListenerDefaultRefusesUnusable verifies a registration that cannot
-// produce an endpoint is DROPPED rather than half-stored.
+// TestRegisterListenerWhenListEmptyRefusesUnusable verifies a registration that
+// names an unparseable address is DROPPED whole rather than half-stored.
 //
-// Stored, it was worse than absent: the empty-list path yielded nothing while the
-// per-entry path still produced an endpoint at a fallback address nobody
-// registered, so the service looked probed from one direction and was not from
-// the other, and neither said anything.
-// VALIDATES: a default with no usable address or port registers nothing, so the
-// covered-row assertion in TestDoctorProbesEveryCoveredListener fails for it.
-// PREVENTS: a silent registration bug leaving a listener unprobed while its
-// inventory row claims coverage.
-func TestRegisterListenerDefaultRefusesUnusable(t *testing.T) {
+// VALIDATES: such a registration registers nothing, so the empty list yields no
+// endpoint.
+// PREVENTS: a silent registration bug leaving part of a listener unprobed.
+func TestRegisterListenerWhenListEmptyRefusesUnusable(t *testing.T) {
 	schema := listenerTestSchema(t)
-	t.Cleanup(func() { RegisterListenerDefault("ssh", "127.0.0.1", "2222") })
+	t.Cleanup(func() { RegisterListenerWhenListEmpty("ssh", "127.0.0.1") })
 
 	tree := NewTree()
 	env := NewTree()
 	ssh := NewTree()
 	ssh.Set("enabled", "true")
-	srv := NewTree()
-	srv.Set("ip", "10.0.0.1") // no port: only a registered default can complete it
-	ssh.AddListEntry("server", "s1", srv)
 	env.SetContainer("ssh", ssh)
 	tree.SetContainer("environment", env)
 
 	for _, tc := range []struct {
 		name string
-		def  func()
+		ips  []string
 	}{
-		{"no addresses", func() { RegisterListenerDefaultIPs("ssh", nil, "2222") }},
-		{"unparseable address", func() { RegisterListenerDefault("ssh", "not-an-ip", "2222") }},
-		{"unparseable port", func() { RegisterListenerDefault("ssh", "127.0.0.1", "http") }},
-		{"port zero", func() { RegisterListenerDefault("ssh", "127.0.0.1", "0") }},
+		{"unparseable address", []string{"not-an-ip"}},
+		{"empty address", []string{""}},
+		{"one of two unparseable", []string{"127.0.0.1", "not-an-ip"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Start from a GOOD registration, so this also proves a refused
-			// RE-registration clears the previous default instead of leaving the
+			// RE-registration clears the previous one instead of leaving the
 			// service probed at an endpoint its owner has just tried to replace.
-			RegisterListenerDefault("ssh", "127.0.0.1", "2222")
-			tc.def()
+			RegisterListenerWhenListEmpty("ssh", "127.0.0.1")
+			RegisterListenerWhenListEmpty("ssh", tc.ips...)
 			for _, ep := range CollectListenersWithDefaults(tree, schema) {
 				assert.NotContains(t, ep.Service, "ssh",
-					"an unusable registration must yield NO endpoint, not one at an address nobody registered and not the previous one")
+					"an unusable registration must yield NO endpoint, not the previous one")
 			}
 		})
 	}
+}
+
+// TestDefaultListenerEndpointRefusesUnusable verifies a schema default no
+// socket can bind makes no endpoint.
+//
+// VALIDATES: an empty address and an empty, non-numeric or zero port each
+// answer no endpoint, and a usable pair answers one.
+// PREVENTS: ze doctor probing an endpoint the schema never stated.
+func TestDefaultListenerEndpointRefusesUnusable(t *testing.T) {
+	for _, tc := range []struct {
+		name, ip, port string
+	}{
+		{"empty address", "", "2222"},
+		{"port is not a number", "127.0.0.1", "http"},
+		{"port zero", "127.0.0.1", "0"},
+		{"empty port", "127.0.0.1", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Nil(t, defaultListenerEndpoint("ssh", "tcp", "", tc.ip, tc.port))
+		})
+	}
+
+	usable := defaultListenerEndpoint("ssh", "tcp", "", "127.0.0.1", "2222")
+	require.NotNil(t, usable, "a usable pair must make an endpoint, or the cases above prove nothing")
+	assert.Equal(t, "127.0.0.1", usable.IP.String())
+	assert.Equal(t, uint16(2222), usable.Port)
 }
 
 // TestRegisterListenerProtocolsRefusesUnknownTransport verifies a transport ze
@@ -966,7 +982,7 @@ func TestRegisterListenerDefaultRefusesUnusable(t *testing.T) {
 // probeListener (internal/component/doctor/checks_listener.go) hands the network
 // string to net.Listen for anything that is not "udp", so an unknown one errors
 // and doctor reports doctor-listen-unavailable against a listener that is
-// healthy. That is worse than the silent case storeListenerDefault guards: it
+// healthy. That is worse than the silent case RegisterListenerWhenListEmpty guards: it
 // fabricates a failure rather than hiding one, and the operator is sent after a
 // port that was never in trouble.
 //
@@ -1039,7 +1055,7 @@ func TestRegisterListenerProtocolsRefusesUnknownTransport(t *testing.T) {
 func TestCollectListenersWithDefaults_ExplicitOverridesDefault(t *testing.T) {
 	schema := listenerTestSchema(t)
 
-	RegisterListenerDefault("ssh", "127.0.0.1", "2222")
+	RegisterListenerWhenListEmpty("ssh", "127.0.0.1")
 
 	tree := NewTree()
 	env := NewTree()

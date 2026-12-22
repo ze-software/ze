@@ -14,6 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/ze-software/ze/internal/component/config"
+	_ "github.com/ze-software/ze/internal/component/telemetry/exporter/yang" // registers telemetry prometheus
 	"github.com/ze-software/ze/internal/core/metrics"
 )
 
@@ -459,7 +461,7 @@ func TestExtractTelemetryConfig_MultipleServers(t *testing.T) {
 }
 
 // TestExtractTelemetryConfig_NetdataPrefix verifies the Netdata-compatible OS
-// metric prefix defaults to "netdata" and supports deprecated aliases.
+// metric prefix defaults to "netdata" and is read from the netdata container.
 func TestExtractTelemetryConfig_NetdataPrefix(t *testing.T) {
 	// Default prefix when not specified.
 	cfg := extractTelemetryConfig(map[string]any{
@@ -469,27 +471,52 @@ func TestExtractTelemetryConfig_NetdataPrefix(t *testing.T) {
 	})
 	assert.Equal(t, "netdata", cfg.Netdata.Prefix)
 
-	// Deprecated root alias.
-	cfg = extractTelemetryConfig(map[string]any{
-		"telemetry": map[string]any{
-			"prometheus": map[string]any{"enabled": "true", "prefix": "node"},
-		},
-	})
-	assert.Equal(t, "node", cfg.Netdata.Prefix)
-	assert.Equal(t, []string{"telemetry.prometheus.prefix"}, cfg.DeprecatedAliases)
-
-	// New netdata container takes precedence over the deprecated alias.
 	cfg = extractTelemetryConfig(map[string]any{
 		"telemetry": map[string]any{
 			"prometheus": map[string]any{
 				"enabled": "true",
-				"prefix":  "node",
-				"netdata": map[string]any{"prefix": "netdata"},
+				"netdata": map[string]any{"prefix": "node"},
 			},
 		},
 	})
-	assert.Equal(t, "netdata", cfg.Netdata.Prefix)
-	assert.Equal(t, []string{"telemetry.prometheus.prefix"}, cfg.DeprecatedAliases)
+	assert.Equal(t, "node", cfg.Netdata.Prefix)
+}
+
+// TestDeprecatedTelemetryAliasesRemoved verifies the collector settings have one
+// place in the configuration, the netdata container.
+//
+// VALIDATES: prefix, interval and collector directly under telemetry prometheus
+// are refused at parse by name, and the extractor does not read them.
+// PREVENTS: a second spelling of the netdata settings coming back.
+func TestDeprecatedTelemetryAliasesRemoved(t *testing.T) {
+	schema, err := config.YANGSchema()
+	require.NoError(t, err)
+
+	for name, line := range map[string]string{
+		"prefix":    "prefix node;",
+		"interval":  "interval 10;",
+		"collector": "collector cpu { interval 2; }",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := config.NewParser(schema).Parse("telemetry { prometheus { enabled true; netdata { " + line + " } } }")
+			require.NoError(t, err, "the netdata container must accept the setting")
+
+			_, err = config.NewParser(schema).Parse("telemetry { prometheus { enabled true; " + line + " } }")
+			require.ErrorContains(t, err, "unknown field in prometheus: "+name)
+		})
+	}
+
+	cfg := extractTelemetryConfig(map[string]any{
+		"telemetry": map[string]any{
+			"prometheus": map[string]any{
+				"enabled":   "true",
+				"prefix":    "node",
+				"interval":  "10",
+				"collector": map[string]any{"cpu": map[string]any{"interval": "2"}},
+			},
+		},
+	})
+	assert.Equal(t, defaultNetdataConfig(), cfg.Netdata)
 }
 
 // TestExtractTelemetryConfig_NetdataInterval verifies the Netdata-compatible OS
@@ -514,25 +541,6 @@ func TestExtractTelemetryConfig_NetdataInterval(t *testing.T) {
 	assert.Equal(t, 1, extract("61"))
 	assert.Equal(t, 1, extract("-1"))
 	assert.Equal(t, 1, extract("abc"))
-
-	legacy := extractTelemetryConfig(map[string]any{
-		"telemetry": map[string]any{
-			"prometheus": map[string]any{"enabled": "true", "interval": "10"},
-		},
-	})
-	assert.Equal(t, 10, legacy.Netdata.Interval)
-	assert.Equal(t, []string{"telemetry.prometheus.interval"}, legacy.DeprecatedAliases)
-
-	precedence := extractTelemetryConfig(map[string]any{
-		"telemetry": map[string]any{
-			"prometheus": map[string]any{
-				"enabled":  "true",
-				"interval": "5",
-				"netdata":  map[string]any{"interval": "10"},
-			},
-		},
-	})
-	assert.Equal(t, 10, precedence.Netdata.Interval)
 }
 
 // TestExtractTelemetryConfig_NetdataCollectors verifies per-collector overrides
@@ -581,37 +589,6 @@ func TestExtractTelemetryConfig_NetdataCollectors(t *testing.T) {
 		},
 	})
 	assert.Empty(t, cfg2.Netdata.Collectors)
-
-	legacy := extractTelemetryConfig(map[string]any{
-		"telemetry": map[string]any{
-			"prometheus": map[string]any{
-				"enabled": "true",
-				"collector": map[string]any{
-					"cpu": map[string]any{"interval": "2"},
-				},
-			},
-		},
-	})
-	assert.Equal(t, 2, legacy.Netdata.Collectors["cpu"].Interval)
-	assert.Equal(t, []string{"telemetry.prometheus.collector"}, legacy.DeprecatedAliases)
-
-	precedence := extractTelemetryConfig(map[string]any{
-		"telemetry": map[string]any{
-			"prometheus": map[string]any{
-				"enabled": "true",
-				"collector": map[string]any{
-					"cpu": map[string]any{"interval": "2"},
-				},
-				"netdata": map[string]any{
-					"collector": map[string]any{
-						"snmp6": map[string]any{"interval": "10"},
-					},
-				},
-			},
-		},
-	})
-	assert.NotContains(t, precedence.Netdata.Collectors, "cpu")
-	assert.Equal(t, 10, precedence.Netdata.Collectors["snmp6"].Interval)
 }
 
 // TestExtractTelemetryConfig_BasicAuth verifies Basic Auth settings are parsed

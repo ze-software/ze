@@ -40,10 +40,10 @@ module ze-ppp-lcp {
     grouping lcp {
         description "The LCP settings copied into each newly admitted PPP session.";
         container lcp {
-            description "LCP retransmission settings for new sessions. Established sessions retain their admitted values.";
+            description "LCP retransmission settings for new sessions. Established sessions retain their admitted values. The Restart timer also runs after each Terminate-Request, and after LCP zeroes the Restart counter.";
             ze:help "LCP retransmission timer and limits for new sessions.";
 
-            uses zt:lcp-restart;
+            uses zt:ppp-restart;
             leaf max-terminate {
                 type uint8 { range "1..255"; }
                 default 2;

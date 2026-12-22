@@ -219,7 +219,7 @@ module ze-as112-conf {
             // internal/component/config's tree walk stops at the first
             // GetContainer() that returns nil), which silently made the
             // former ipv4-anycast/ipv6-anycast wrapper-container shape a
-            // permanent no-op regardless of RegisterListenerDefault calls.
+            // permanent no-op whatever Go registered for the service.
             // container as112 itself always materializes once `enabled` is
             // committed, so anchoring the lists there -- one level up --
             // fixes materialization. As a side effect the derived
@@ -234,9 +234,9 @@ module ze-as112-conf {
                 ze:listener;
                 description
                     "as112 always occupies port 53 on its fixed IPv4 anycast
-                     addresses while it is enabled. The Go-level default,
-                     RegisterListenerDefault, fills in the representative address,
-                     because no operator-facing command populates this list.";
+                     addresses while it is enabled. No operator-facing command
+                     populates this list, so its defaults name one representative
+                     address and the port.";
                 ze:help
                     "Presence-only anchor for port 53 on the fixed IPv4 anycast addresses.";
 

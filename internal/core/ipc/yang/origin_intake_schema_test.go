@@ -41,7 +41,8 @@ func TestOriginIntakeSchemaMatchesPublicValues(t *testing.T) {
 	callbackModule := identitySchemaChild(t, callback, "module", "ze-plugin-callback")
 	operation := identitySchemaChild(t, callbackModule.SubStatements(), "rpc", "origin-intake")
 	identitySchemaChild(t, operation.SubStatements(), "ze:method", rpc.MethodOriginIntake)
-	input := identitySchemaChild(t, operation.SubStatements(), "input", "")
+	resolvedOperation := identitySchemaChild(t, resolvedSchema(t, ZePluginCallback.SourceText(), "ze-plugin-callback").SubStatements(), "rpc", "origin-intake")
+	input := identitySchemaChild(t, resolvedOperation.SubStatements(), "input", "")
 	require.ElementsMatch(t, originSchemaJSONFields(reflect.TypeFor[rpc.OriginIntakeInput]()), originSchemaFields(t, input))
 	for _, contract := range []struct {
 		name string

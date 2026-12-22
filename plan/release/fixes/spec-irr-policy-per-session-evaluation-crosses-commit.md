@@ -36,7 +36,7 @@ filter { import { filters [ acme-check:origin bgp-filter-irr ]; final accept; } 
 One commit takes the peer out of IRR filtering and adds the statement:
 
 ```
-session { irr { enable disable; } }
+session { irr { enabled false; } }
 filter { import { filters [ acme-check:origin bgp-filter-irr NO-TEST-NETS ]; final accept; } }
 ```
 

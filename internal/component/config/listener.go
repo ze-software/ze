@@ -70,6 +70,12 @@ type ListenerService struct {
 	// ServerList is true when the list uses the zt:listener grouping (ip and port
 	// children) and false for a flat list carrying listen-port.
 	ServerList bool
+	// DefaultIP and DefaultPort are the schema defaults of the list's ip and port
+	// leaves, which the service's module states with a refine of zt:listener. An
+	// entry that omits the leaf binds the default. Each is "" when the schema
+	// declares none, and always for a flat list.
+	DefaultIP   string
+	DefaultPort string
 	// HasEnabledLeaf is true when the schema parent container declares an
 	// "enabled" child, which gates collection.
 	HasEnabledLeaf bool
@@ -164,14 +170,32 @@ func buildListenerService(ln *ListNode, fullPath []string, parentNode Node) List
 		}
 	}
 
+	var defaultIP, defaultPort string
+	if serverList {
+		defaultIP = leafDefault(ln, "ip")
+		defaultPort = leafDefault(ln, "port")
+	}
+
 	return ListenerService{
 		Name:           name,
 		Protocols:      listenerProtocolsFor(name, fallback),
 		Containers:     containers,
 		ListName:       listName,
 		ServerList:     serverList,
+		DefaultIP:      defaultIP,
+		DefaultPort:    defaultPort,
 		HasEnabledLeaf: hasEnabled,
 	}
+}
+
+// leafDefault answers the schema default of the list's leaf called name, "" when
+// the schema declares none.
+func leafDefault(list *ListNode, name string) string {
+	leaf, ok := list.Get(name).(*LeafNode)
+	if !ok {
+		return ""
+	}
+	return leaf.Default
 }
 
 var listenerProtocolsMu sync.RWMutex
@@ -403,9 +427,10 @@ func collectContributedListeners(tree *Tree, schema *Schema) []ListenerEndpoint 
 // returned by functions registered through RegisterListenerContributor. Services
 // with enabled=false are skipped.
 //
-// Note: YANG refine defaults (ip/port) are not present in the raw Tree.
-// Conflict detection only covers endpoints with explicitly configured ip+port.
-// Services relying solely on YANG defaults with empty server entries are not checked.
+// The raw Tree carries no schema default, so an entry that omits its address or
+// its port is completed from the service's defaults, as the daemon completes it
+// before the bind. A service whose list is empty contributes nothing here;
+// CollectListenersWithDefaults adds it for ze doctor.
 func CollectListeners(tree *Tree, schema *Schema) []ListenerEndpoint {
 	services := DiscoverListenerServices(schema)
 	var endpoints []ListenerEndpoint
@@ -438,7 +463,7 @@ func CollectListeners(tree *Tree, schema *Schema) []ListenerEndpoint {
 			// Standard shape: list server { ip ...; port ...; }
 			for _, entry := range container.GetListOrdered(svc.ListName) {
 				for _, protocol := range svc.Protocols {
-					ep := parseListenerEntry(svc.Name, protocol, entry.Key, entry.Value)
+					ep := parseListenerEntry(svc, protocol, entry.Key, entry.Value)
 					if ep != nil {
 						endpoints = append(endpoints, *ep)
 					}
@@ -486,41 +511,26 @@ func listenerEndpointName(service, key string) string {
 	return tb.Str(service).Byte(' ').Str(key).String()
 }
 
-// parseListenerEntry extracts a ListenerEndpoint from a server list entry tree.
-func parseListenerEntry(service, protocol, key string, entry *Tree) *ListenerEndpoint {
-	ipStr, _ := entry.Get("ip")
-	portStr, _ := entry.Get("port")
-
-	if ipStr == "" && portStr == "" {
-		return nil
+// parseListenerEntry answers the endpoint one entry of svc's server list binds.
+// A leaf the entry omits, or leaves empty, takes the service's schema default.
+//
+// Where the schema defaults no address, an entry that writes its port alone is
+// read as every IPv4 address. One that writes neither leaf, or an address with
+// no port to go with it, answers nil: nothing states where it would bind. An
+// address or a port that does not parse, and port 0, also answer nil.
+func parseListenerEntry(svc ListenerService, protocol, key string, entry *Tree) *ListenerEndpoint {
+	ip, _ := entry.Get("ip")
+	port, _ := entry.Get("port")
+	if ip == "" {
+		ip = svc.DefaultIP
 	}
-
-	ip := net.ParseIP(ipStr)
-	if ip == nil && ipStr != "" {
-		return nil // Malformed IP, skip entry.
+	if ip == "" && port != "" {
+		ip = net.IPv4zero.String()
 	}
-	if ip == nil {
-		ip = net.IPv4zero // Missing IP = wildcard (binds all interfaces).
+	if port == "" {
+		port = svc.DefaultPort
 	}
-	var port uint16
-	if portStr != "" {
-		if v, err := strconv.ParseUint(portStr, 10, 16); err == nil {
-			port = uint16(v) //nolint:gosec // Validated by ParseUint range
-		}
-	}
-
-	if port == 0 {
-		return nil
-	}
-
-	return &ListenerEndpoint{
-		Service:  listenerEndpointName(service, key),
-		Protocol: protocol,
-		IP:       ip,
-		Port:     port,
-		Freebind: listenerFreebindFor(service),
-		V6Only:   listenerV6OnlyFor(service),
-	}
+	return defaultListenerEndpoint(svc.Name, protocol, key, ip, port)
 }
 
 // ListenerConflict describes a pair of conflicting listener endpoints.
@@ -710,124 +720,50 @@ func ipsConflict(a, b net.IP) bool {
 	return a.Equal(net.IPv6zero) || b.Equal(net.IPv6zero)
 }
 
-// ListenerDefault holds the endpoint a ze:listener service falls back to when
-// the config does not spell it out. The YANG refine that declares the same
-// values never reaches the schema (the Ze YANG compiler drops refine
-// statements), so the values are registered in Go instead.
-//
-// The registration must mirror the SERVICE's own config extraction, never the
-// YANG refine. mcp refines port 8080 and its extraction passes an empty default
-// port (extractMCPBlock, loader_extract.go), so ExtractMCPConfig starts no
-// listener at all unless the operator names a port: registering 8080 for it made
-// doctor warn about a listener that does not exist.
-type ListenerDefault struct {
-	// IPs are the addresses the service binds by default. Most services bind
-	// one; geodns binds a dual-stack pair (127.0.0.1 and ::1) on the same port.
-	IPs  []string
-	Port string
-	// WhenListEmpty reports whether the service listens on IPs:Port when its
-	// ze:listener list is EMPTY. It is false for a service that starts NO
-	// listener then, where the values describe only the per-ENTRY fallback:
-	// registering such a service as WhenListEmpty would make doctor probe a
-	// port the daemon never binds.
-	WhenListEmpty bool
-}
+var listenersWhenEmptyMu sync.RWMutex
 
-var listenerDefaultsMu sync.RWMutex
-var listenerDefaults = map[string]ListenerDefault{}
-
-// RegisterListenerDefault registers the endpoint a named ze:listener service
-// listens on when its server list is EMPTY. The same port is the per-entry
-// fallback: an entry that names an ip and omits the port binds it.
-//
-// Register a service here only when its own config extraction synthesizes an
-// endpoint from an empty list (ExtractAPIConfig and its siblings in
-// loader_extract.go do). A service that starts nothing on an empty list belongs
-// in RegisterListenerEntryDefault, and one that starts nothing either way belongs
-// in neither.
-func RegisterListenerDefault(serviceName, ip, port string) {
-	RegisterListenerDefaultIPs(serviceName, []string{ip}, port)
-}
-
-// RegisterListenerDefaultIPs is RegisterListenerDefault for a service whose empty
-// list yields SEVERAL endpoints on one port. parseListeners
-// (internal/plugins/geodns/config.go) returns 127.0.0.1 and ::1 together, and
-// probing only the first would pass a config whose other half cannot bind.
-func RegisterListenerDefaultIPs(serviceName string, ips []string, port string) {
-	storeListenerDefault(serviceName, ListenerDefault{IPs: ips, Port: port, WhenListEmpty: true})
-}
-
-// RegisterListenerEntryDefault registers the ip and port an ENTRY of a named
-// ze:listener list falls back to when it omits them, for a service that starts
-// NO listener when the list is empty.
-//
-// l2tp is the shape: ParseParameters (internal/component/l2tp/config.go) appends
-// one listen address per server entry and applies DefaultListenPort to an entry
-// that omits the port, and appends nothing at all for an empty list.
-func RegisterListenerEntryDefault(serviceName, ip, port string) {
-	storeListenerDefault(serviceName, ListenerDefault{IPs: []string{ip}, Port: port})
-}
+// listenersWhenEmpty maps each ze:listener service that listens although its
+// list is EMPTY to the addresses it binds then. No addresses means the schema
+// default of the list's ip leaf.
+var listenersWhenEmpty = map[string][]string{}
 
 // listenerDefaultLogger reports a registration that cannot produce an endpoint.
 var listenerDefaultLogger = slogutil.LazyLogger("config.listener")
 
-// storeListenerDefault records a default only when it can produce an endpoint,
-// and says so when it cannot.
+// RegisterListenerWhenListEmpty registers a named ze:listener service that
+// listens although its server list is EMPTY. The schema cannot state that: an
+// empty list has no entry for its defaults to complete, and several services
+// (l2tp, bmp) start nothing then. Registering such a service would make doctor
+// probe a port the daemon never binds.
 //
-// A registration that yields nothing is the failure this whole inventory exists
-// to remove: doctor probes nothing for the service, the covered row goes on
-// claiming it does, and nothing says so. Dropping it here rather than storing it
-// makes that consequence VISIBLE instead of partial -- a stored default with no
-// usable IP still filled the per-entry path, so the service looked probed from
-// one direction and was not from the other, and TestDoctorProbesEveryCoveredListener
-// now fails for it (ai/rules/evidence.md: fail closed or say something).
+// The port, and the address of an entry that omits one, always come from the
+// schema. Name ips only when the service binds other addresses for an empty
+// list than its schema default: ssh binds 127.0.0.1 where an entry defaults to
+// 0.0.0.0, and geodns binds 127.0.0.1 and ::1 together.
 //
-// Every caller is an init() or a registration function with literal arguments, so
-// this is a compile-desk error, never something an operator can trigger.
-func storeListenerDefault(serviceName string, def ListenerDefault) {
-	if reason := unusableListenerDefault(def); reason != "" {
+// A registration with an address that does not parse is refused and logged, and
+// it clears an earlier one: the caller was restating the service, and the old
+// addresses would go on being probed. Every caller passes literals, so this is a
+// programming error and never an operator's.
+func RegisterListenerWhenListEmpty(serviceName string, ips ...string) {
+	listenersWhenEmptyMu.Lock()
+	defer listenersWhenEmptyMu.Unlock()
+	for _, ip := range ips {
+		if net.ParseIP(ip) != nil {
+			continue
+		}
 		listenerDefaultLogger().Error("listener default is unusable; not registered",
-			"service", serviceName, "reason", reason, "port", def.Port, "addresses", def.IPs)
-		// CLEAR rather than leave. A refused RE-registration that returned early
-		// would leave the previous default in place, so the service would keep
-		// being probed at an endpoint its owner has just tried to change, and the
-		// log line would describe a state the map does not hold.
-		listenerDefaultsMu.Lock()
-		delete(listenerDefaults, serviceName)
-		listenerDefaultsMu.Unlock()
+			"service", serviceName, "reason", "unparseable IP address", "addresses", ips)
+		delete(listenersWhenEmpty, serviceName)
 		return
 	}
-	listenerDefaultsMu.Lock()
-	listenerDefaults[serviceName] = def
-	listenerDefaultsMu.Unlock()
+	listenersWhenEmpty[serviceName] = ips
 }
 
-// unusableListenerDefault returns why a default cannot produce an endpoint, or
-// "" when it can.
-func unusableListenerDefault(def ListenerDefault) string {
-	if len(def.IPs) == 0 {
-		return "no IP address"
-	}
-	for _, ip := range def.IPs {
-		if net.ParseIP(ip) == nil {
-			return "unparseable IP address"
-		}
-	}
-	if port, err := strconv.ParseUint(def.Port, 10, 16); err != nil || port == 0 {
-		return "unusable port"
-	}
-	return ""
-}
-
-// CollectListenersWithDefaults extends CollectListeners with the registered
-// defaults, which the raw Tree does not carry. It fills two shapes
-// CollectListeners drops:
-//
-//   - an EMPTY server list, for a service that listens on its default endpoint
-//     then (ListenerDefault.WhenListEmpty).
-//   - an ENTRY that omits the port, for any service with a registered default.
-//     parseListenerEntry returns nil there because the port is 0, while the
-//     daemon binds the default port, so this is the endpoint doctor must probe.
+// CollectListenersWithDefaults adds to CollectListeners the endpoints of an
+// EMPTY server list, for a service that listens on its default endpoint then
+// (RegisterListenerWhenListEmpty). CollectListeners has already completed every
+// entry a list holds.
 //
 // The endpoints of registered listener contributors come from CollectListeners
 // once; adding them again here would hand each one to doctor twice.
@@ -835,8 +771,8 @@ func CollectListenersWithDefaults(tree *Tree, schema *Schema) []ListenerEndpoint
 	endpoints := CollectListeners(tree, schema)
 
 	services := DiscoverListenerServices(schema)
-	listenerDefaultsMu.RLock()
-	defer listenerDefaultsMu.RUnlock()
+	listenersWhenEmptyMu.RLock()
+	defer listenersWhenEmptyMu.RUnlock()
 
 	for _, svc := range services {
 		container := tree
@@ -857,50 +793,19 @@ func CollectListenersWithDefaults(tree *Tree, schema *Schema) []ListenerEndpoint
 			}
 		}
 
-		def, ok := listenerDefaults[svc.Name]
-		if !ok {
+		if len(container.GetListOrdered(svc.ListName)) > 0 {
 			continue
 		}
-
-		entries := container.GetListOrdered(svc.ListName)
-		if len(entries) == 0 {
-			if !def.WhenListEmpty {
-				continue
-			}
-			for _, ip := range def.IPs {
-				for _, protocol := range svc.Protocols {
-					if ep := defaultListenerEndpoint(svc.Name, protocol, "", ip, def.Port); ep != nil {
-						endpoints = append(endpoints, *ep)
-					}
-				}
-			}
+		ips, listens := listenersWhenEmpty[svc.Name]
+		if !listens {
 			continue
 		}
-
-		// A flat list (wireguard) has no ip/port pair to complete: an entry
-		// without listen-port gets an ephemeral port from the kernel, which is
-		// not an endpoint anything can probe.
-		if !svc.ServerList {
-			continue
+		if len(ips) == 0 {
+			ips = []string{svc.DefaultIP}
 		}
-		for _, entry := range entries {
-			// CollectListeners already produced the endpoint for an entry that
-			// names its port, and deliberately drops one whose ip is malformed.
-			if portStr, _ := entry.Value.Get("port"); portStr != "" {
-				continue
-			}
-			ipStr, _ := entry.Value.Get("ip")
-			if ipStr != "" && net.ParseIP(ipStr) == nil {
-				continue
-			}
-			// The entry names one address, so its own ip wins over the whole
-			// default set; a dual-stack default only applies to the empty list.
-			entryIP := ipStr
-			if entryIP == "" && len(def.IPs) > 0 {
-				entryIP = def.IPs[0]
-			}
+		for _, ip := range ips {
 			for _, protocol := range svc.Protocols {
-				if ep := defaultListenerEndpoint(svc.Name, protocol, entry.Key, entryIP, def.Port); ep != nil {
+				if ep := defaultListenerEndpoint(svc.Name, protocol, "", ip, svc.DefaultPort); ep != nil {
 					endpoints = append(endpoints, *ep)
 				}
 			}
@@ -910,13 +815,10 @@ func CollectListenersWithDefaults(tree *Tree, schema *Schema) []ListenerEndpoint
 	return endpoints
 }
 
-// defaultListenerEndpoint builds one endpoint from a registered default.
-//
-// Both refusals below are unreachable through the registered defaults, because
-// storeListenerDefault already refuses an unusable address or port, and the
-// per-entry path parses the entry's own ip before calling. They stay as the
-// fail-closed shape: a probe of 0.0.0.0 or of port 0 is a wrong answer, and no
-// answer is the safer one (ai/rules/evidence.md).
+// defaultListenerEndpoint builds one endpoint once its schema defaults are
+// filled in. It answers nil when they name no usable address or port: the bus
+// hub defaults neither, and the LAN resolver only the port, because it refuses
+// an entry with no ip. A probe of a guessed address would be a wrong answer.
 func defaultListenerEndpoint(service, protocol, key, defIP, defPort string) *ListenerEndpoint {
 	ip := net.ParseIP(defIP)
 	if ip == nil {

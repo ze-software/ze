@@ -1,7 +1,7 @@
 # Test: one bare IRR reference in a group chain enforces each member's own policy, or none for a member that opted out
 # QUESTION: under one group chain [ bgp-filter-irr ] and one group as-set, which
 #   set judges a member that inherits it, a member that states its own, and a
-#   member with `irr { enable disable; }`? A unit test cannot decide it: the
+#   member with `irr { enabled false; }`? A unit test cannot decide it: the
 #   three answers must hold at once, on live sessions of one AS.
 # VALIDATES: spec-irr-policy-per-session AC-4, AC-5 and AC-14
 # PREVENTS: the group's set overriding the member's own, and an opted-out peer
@@ -89,7 +89,7 @@ bgp {
 		}
 		peer opted-out {
 			connection { remote { ip 127.0.0.3; } local { ip 127.0.0.3; accept false; } }
-			session { asn { local 65000; remote 65001; } router-id 1.2.3.4; irr { enable disable; } }
+			session { asn { local 65000; remote 65001; } router-id 1.2.3.4; irr { enabled false; } }
 		}
 	}
 }

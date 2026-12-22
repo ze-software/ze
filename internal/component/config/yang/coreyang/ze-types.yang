@@ -5,6 +5,10 @@ module ze-types {
 
     description "Common types for ZeBGP configuration";
 
+    revision 2026-12-22 {
+        description "Add route-table-id.";
+    }
+
     revision 2026-12-21 {
         description "Share configuration and command types across service and protocol modules.";
     }
@@ -38,15 +42,42 @@ module ze-types {
         }
     }
 
+    typedef vlan-pcp {
+        type uint8 { range "0..7"; }
+        description "The Priority Code Point field of an IEEE 802.1Q header, which is 3 bits wide.";
+    }
+
+    typedef internal-priority {
+        type uint8 { range "0..7"; }
+        description "The priority Ze carries for a frame inside the router.";
+    }
+
     grouping ingress-priority {
         leaf priority {
-            type uint8 {
-                range "0..7";
-            }
+            type internal-priority;
             mandatory true;
             description "The value runs from 0 to 7.";
             ze:help "Internal priority Ze gives to a matching frame.";
         }
+    }
+
+    grouping egress-pcp {
+        leaf pcp {
+            type vlan-pcp;
+            mandatory true;
+            description "IEEE 802.1Q defines the Priority Code Point field, which is
+                3 bits wide and holds a value from 0 to 7.";
+            ze:help "PCP value Ze stamps in the 802.1Q header.";
+        }
+    }
+
+    typedef source-address-check {
+        type enumeration {
+            enum disable { ze:help "No source address validation."; }
+            enum strict { ze:help "Drop a packet whose source address does not route back through the interface it arrived on."; }
+            enum loose { ze:help "Drop a packet whose source address has no route at all."; }
+        }
+        description "How Ze checks that the source address of a received packet is reachable.";
     }
 
     grouping asn-argument {
@@ -59,13 +90,13 @@ module ze-types {
         }
     }
 
-    grouping lcp-restart {
+    grouping ppp-restart {
         leaf restart-timer {
             type uint16 { range "100..60000"; }
             units milliseconds;
             default 3000;
-            description "Wait after each Configure-Request or Terminate-Request, and after zeroing the Restart counter. A shorter interval increases per-session wakeups. Changes apply to new sessions only.";
-            ze:help "LCP Restart timer in milliseconds, 100 to 60000, default 3000.";
+            description "Ze waits this long after each Configure-Request before it sends the next one. The default of three seconds follows RFC 1661 Section 4.6. A shorter timer can exhaust the retries on a lossy link and wakes each session more often. A change applies to new sessions only.";
+            ze:help "PPP Restart timer in milliseconds, 100 to 60000, default 3000.";
         }
     }
 
@@ -146,7 +177,7 @@ module ze-types {
         leaf name {
             type string;
             mandatory true;
-            description "The name identifies the interface on the local system. For a VLAN unit, give the parent interface name.";
+            description "The name identifies the interface on the local system.";
             ze:help "Interface name.";
         }
     }
@@ -162,7 +193,7 @@ module ze-types {
 
     grouping interface-prefix-argument {
         leaf prefix {
-            type interface-address;
+            type ip-prefix;
             mandatory true;
             description "Supply the interface address and prefix length, for example 10.0.0.1/24. Use the same value to remove it.";
             ze:help "Interface address in CIDR form.";
@@ -299,7 +330,9 @@ module ze-types {
     typedef irr-as-set {
         type string {
             length "1..255";
-            pattern '[A-Za-z0-9_.:\-]+';
+            pattern '[A-Za-z0-9_.:\-]+' {
+                error-message "IRR AS-SET names may contain only letters, digits, hyphens, underscores, colons and periods, for example AS-EXAMPLE or AS64500:AS-CUSTOMERS.";
+            }
         }
     }
 
@@ -364,14 +397,6 @@ module ze-types {
         units bytes;
     }
 
-    typedef interface-address {
-        type union {
-            type string { pattern '([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2})?'; }
-            type string { pattern '[0-9a-fA-F:.]+(%[a-zA-Z0-9_.-]+)?(/[0-9]{1,3})?'; }
-        }
-        description "An IPv4 or IPv6 address, with an optional prefix length.";
-    }
-
     typedef container-name {
         type string {
             length "1..63";
@@ -382,6 +407,72 @@ module ze-types {
     typedef positive-deadline {
         type int64 { range "1..max"; }
         description "A positive operation deadline in milliseconds.";
+    }
+
+    grouping operation-deadline {
+        leaf deadline-ms {
+            type positive-deadline;
+            mandatory true;
+            description "The absolute Unix time, in milliseconds, by which the operation
+                         must finish. A request that has expired is refused.";
+            ze:help "Absolute operation deadline in Unix milliseconds.";
+        }
+    }
+
+    typedef single-unit-duration {
+        type string { pattern '\d+[smh]?'; }
+        description "A whole number followed by one unit: s for seconds, m for minutes or
+                     h for hours. The command refuses a number with no unit, and its
+                     refusal gives the range it accepts.";
+    }
+
+    typedef base64-content {
+        type string {
+            length "0..261120";
+            pattern "([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?" {
+                error-message "content must be padded base64. Encode the input bytes as base64 and give the result after content.";
+            }
+        }
+        description "Bytes in padded base64, at most 195,840 decoded bytes. One SSH command
+                     packet carries at most 256 KiB, and the bound leaves room for the command.";
+    }
+
+    typedef filename-label {
+        type string {
+            length "1..255";
+            pattern '[^/\\]+' {
+                error-message "name is a filename label without a directory. Give the filename alone.";
+            }
+        }
+        description "A filename used only as a label. It never selects a file to open.";
+    }
+
+    typedef transport-protocol {
+        type enumeration {
+            enum tcp { ze:help "Transmission Control Protocol."; }
+            enum udp { ze:help "User Datagram Protocol."; }
+        }
+        description "A transport protocol that has port numbers.";
+    }
+
+    typedef policy-direction {
+        type enumeration {
+            enum import { ze:help "Routes the peer sends."; }
+            enum export { ze:help "Routes sent to the peer."; }
+        }
+        description "The direction of a peer's filter list.";
+    }
+
+    typedef runtime-profile-type {
+        type enumeration {
+            enum cpu { ze:help "Sample the CPU for a time."; }
+            enum heap { ze:help "Snapshot the live heap objects at the last garbage collection."; }
+            enum goroutine { ze:help "Snapshot the stack of every goroutine now."; }
+            enum allocs { ze:help "Sample the allocations made since the process started."; }
+            enum mutex { ze:help "Snapshot contended mutex wait stacks sampled since startup."; }
+            enum block { ze:help "Snapshot goroutine blocking wait stacks sampled since startup."; }
+        }
+        description "A profile that the Go runtime can capture.";
     }
 
     grouping interface-key-chain {
@@ -517,15 +608,20 @@ module ze-types {
             description "Enable this transport on the addresses where the service listens.";
             ze:help "Enable this DNS transport.";
         }
+        leaf listen-port {
+            type port;
+            description "Use a separate TCP port for each DNS transport.";
+            ze:help "TCP port for this DNS transport.";
+        }
     }
 
     grouping dns-tls {
-        uses dns-transport;
-        leaf listen-port {
-            type port;
-            default 853;
-            description "Use a separate TCP port for each DNS transport.";
-            ze:help "TCP port for DNS over TLS.";
+        uses dns-transport {
+            refine listen-port {
+                default 853;
+                description "Use a separate TCP port for each DNS transport. A commit with the value 53 is refused, because RFC 7858 Section 3.1 forbids DNS over TLS on the cleartext DNS port.";
+                ze:help "TCP port for DNS over TLS.";
+            }
         }
         leaf cert-file {
             type string;
@@ -535,23 +631,22 @@ module ze-types {
         leaf key-file {
             type string;
             ze:sensitive;
-            description "Path to the PEM private key that matches cert-file. Restrict access to the account that runs Ze.";
+            description "Path to the PEM private key that matches cert-file. Restrict access to the account that runs Ze. Ze reads both files again on each commit, so a rotated pair needs no restart.";
             ze:help "Path to the PEM private key.";
         }
         leaf certificate {
             type pki-certificate;
-            description "Name of a certificate in the PKI store for both encrypted DNS transports. Use this instead of the file pair.";
+            description "Name of a certificate in the PKI store for both encrypted DNS transports. Use this instead of the file pair: a commit that sets both is refused. The PKI store lives in the hub process, so a plugin started as an external process cannot resolve the name. The encrypted listeners then do not start, Ze logs the error, and cleartext DNS still runs.";
             ze:help "PKI certificate to serve over TLS and HTTPS.";
         }
     }
 
     grouping dns-https {
-        uses dns-transport;
-        leaf listen-port {
-            type port;
-            default 443;
-            description "Use a separate TCP port for each DNS transport.";
-            ze:help "TCP port for DNS over HTTPS.";
+        uses dns-transport {
+            refine listen-port {
+                default 443;
+                ze:help "TCP port for DNS over HTTPS.";
+            }
         }
         leaf path {
             type string;
@@ -570,6 +665,13 @@ module ze-types {
         description "Operator-assigned kernel table ID. The platform can impose a smaller upper bound.";
     }
 
+    typedef route-table-id {
+        type uint32;
+        description "The number of a route table: 254 is the main table, and a network instance has a
+                     table of its own. The type sets no range. The Go check
+                     networkinstance.ValidateRouteTable judges the table a route names.";
+    }
+
     typedef rate-spec {
         type string {
             pattern '[0-9]+(bytes|kbytes|mbytes|gbytes)?/(second|minute|hour|day)';
@@ -580,6 +682,19 @@ module ze-types {
     typedef mpls-label {
         type uint32 { range "0..1048575"; }
         description "The 20-bit label value, including special-purpose labels.";
+    }
+
+    typedef unreserved-mpls-label {
+        type mpls-label { range "16..max"; }
+        description "A label outside the special-purpose range 0 to 15 of RFC 7274.";
+    }
+
+    typedef ospf-external-metric-type {
+        type enumeration {
+            enum type-1 { ze:help "Add the internal distance to the ASBR to the external metric."; }
+            enum type-2 { ze:help "Compare the external metric alone and break a tie on the internal distance."; }
+        }
+        description "The two OSPF external metric types of RFC 2328 Section 2.3.";
     }
 
     typedef key-chain-name {
@@ -1141,6 +1256,47 @@ module ze-types {
             description "Present and true when the daemon offers live argument suggestions
                          through system command complete args.";
             ze:help "Supports tab completion";
+        }
+    }
+
+    grouping subcommand-list {
+        description "The answer of a help RPC.";
+        leaf-list subcommands {
+            type string;
+            description "One entry for each subcommand. The RPC states the form of an entry.";
+            ze:help "Available subcommands";
+        }
+    }
+
+    grouping command-name-argument {
+        description "The command a command-help RPC describes.";
+        leaf name {
+            type string;
+            mandatory true;
+            description "The full command name, as command-list prints it. A name in
+none of the registries this RPC reads fails with an unknown command error.";
+            ze:help "Command name";
+        }
+    }
+
+    grouping partial-command {
+        description "The input of a command-complete RPC.";
+        leaf partial {
+            type string;
+            mandatory true;
+            description "The text the operator typed so far. The commands whose name starts
+with it are the candidates.";
+            ze:help "Partial command string";
+        }
+    }
+
+    grouping completion-list {
+        description "The answer of a command-complete RPC that lists one text for each candidate.";
+        leaf-list completions {
+            type string;
+            description "One entry for each candidate, with its summary beside the name. The
+list is empty when nothing matches.";
+            ze:help "Completion candidates";
         }
     }
 

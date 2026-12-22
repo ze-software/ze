@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/probe"
@@ -22,15 +21,15 @@ import (
 // compared.
 func TestSameQuestionPairsOneProducer(t *testing.T) {
 	for _, words := range [][]string{
-		{"192.0.2.1", probe.DFKeyword},
+		{"192.0.2.1", probe.DFKeyword, "always"},
 		{"192.0.2.1", "count", "0"},
 		{"not-an-address"},
 	} {
-		resp, err := handleShowPing(nil, commandtest.Args(words...))
+		resp, err := handleShowPing(nil, probeArgs(t, words...))
 		if err != nil {
 			t.Fatalf("handleShowPing %q: %v", words, err)
 		}
-		local := pingAnswer(commandtest.Args(words...))
+		local := pingAnswer(probeArgs(t, words...))
 		if resp.Status != plugin.StatusError || local.Code != 1 {
 			t.Fatalf("%q: daemon status %q, local code %d, want both refused", words, resp.Status, local.Code)
 		}
@@ -52,13 +51,13 @@ func TestSameQuestionPairsOneProducer(t *testing.T) {
 		}()
 	}
 	answered()
-	resp, err := handleShowPing(nil, commandtest.Args("192.0.2.1", "count", "1", "timeout", "1s"))
+	resp, err := handleShowPing(nil, probeArgs(t, "192.0.2.1", "count", "1", "timeout", "1s"))
 	if err != nil || resp.Status != plugin.StatusDone {
 		t.Fatalf("daemon route: %v %q %s", err, resp.Status, resp.Error)
 	}
 	daemon, _ := resp.Data.(plugin.Map)
 	answered()
-	local := pingAnswer(commandtest.Args("192.0.2.1", "count", "1", "timeout", "1s"))
+	local := pingAnswer(probeArgs(t, "192.0.2.1", "count", "1", "timeout", "1s"))
 	if local.Code != 0 {
 		t.Fatalf("local route refused: %s", local.Diagnostic)
 	}

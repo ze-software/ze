@@ -18,6 +18,7 @@ import (
 	"slices"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/configvalue"
@@ -30,6 +31,8 @@ const (
 	listenerPhaseBind   = "bind"
 	listenerPhaseAccept = "accept"
 	bmpSourceAccessPath = "environment bmp"
+	// receiverListPath is the schema path of the receiver's ze:listener list.
+	receiverListPath = "environment/bmp/server"
 )
 
 // listenerHealthError records a bind failure or unexpected accept-loop exit for
@@ -132,16 +135,25 @@ func parseReceiverConfig(data string, groups policygroup.Lookup) (*receiverConfi
 //
 // A receiver that is not enabled wants none, so `enabled false` and a removed
 // `server` reach applyReceiverConfig by the one route and close the same way.
-func wantedListeners(cfg *receiverConfig) map[string]string {
-	if cfg == nil || cfg.Enabled != yangTrue {
-		return nil
+//
+// An entry that omits ip or port takes the schema default ze-bmp-conf.yang
+// refines. Joined without it, an omitted port bound an ephemeral one.
+func wantedListeners(cfg *receiverConfig) (map[string]string, error) {
+	if cfg == nil {
+		return nil, nil
+	}
+	if cfg.Enabled != yangTrue {
+		return nil, nil
 	}
 	wanted := make(map[string]string, len(cfg.Servers))
 	for name, srv := range cfg.Servers {
-		addr := net.JoinHostPort(srv.IP, srv.Port)
-		wanted[addr] = name
+		endpoint, err := config.CompleteServerEndpoint(receiverListPath, srv.IP, srv.Port)
+		if err != nil {
+			return nil, fmt.Errorf("environment bmp server %s: %w", name, err)
+		}
+		wanted[net.JoinHostPort(endpoint.Host, endpoint.Port)] = name
 	}
-	return wanted
+	return wanted, nil
 }
 
 // applyReceiverConfig makes the bound listeners equal to what cfg asks for.
@@ -164,7 +176,10 @@ func wantedListeners(cfg *receiverConfig) map[string]string {
 // max-sessions changes only after all binds succeed; acceptLoop reads it per
 // accept, so a cap-only change still needs no rebind.
 func (bp *bmpPlugin) applyReceiverConfig(cfg *receiverConfig) error {
-	wanted := wantedListeners(cfg)
+	wanted, err := wantedListeners(cfg)
+	if err != nil {
+		return err
+	}
 	pol := receiverAccessPolicy(cfg)
 
 	bp.mu.Lock()

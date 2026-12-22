@@ -1,4 +1,5 @@
 // Design: docs/architecture/api/commands.md — shared ICMP probe primitives
+// Related: zone.go -- the interface an IPv6 zone selects
 //
 // Package probe holds the low-level ICMP echo and target-resolution helpers
 // shared by the active-probe commands (ping, traceroute, probe-round, and the
@@ -14,6 +15,10 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"strconv"
+
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // Destination is the common argument name in the probe command schemas.
@@ -21,38 +26,15 @@ const Destination = "destination"
 
 var errTargetEmpty = errors.New("target must not be empty")
 
-// DestinationArgs puts the destination before the option pairs the probe
-// parsers consume. A bound positional destination can follow any pair, even
-// a source with the same address. Only examine keyword positions.
-func DestinationArgs(args []string, positional string) []string {
-	for i := 0; i < len(args); i += 2 {
-		value := i
-		switch {
-		case args[i] == Destination:
-			value++
-		case positional == "" || args[i] != positional:
-			continue
-		}
-		if value == len(args) {
-			return nil
-		}
-		if i == 0 {
-			return args[value:]
-		}
-		ordered := make([]string, 0, len(args))
-		ordered = append(ordered, args[value])
-		ordered = append(ordered, args[:i]...)
-		return append(ordered, args[value+1:]...)
-	}
-	return args
-}
-
 // SocketAddress preserves the outgoing interface of a link-local address.
 func SocketAddress(dest netip.Addr) *net.IPAddr {
 	return &net.IPAddr{IP: dest.AsSlice(), Zone: dest.Zone()}
 }
 
-// ValidateTarget checks the input before a command asks the resolver.
+// ValidateTarget checks the input before a command asks the resolver. A host
+// name can hold an underscore: RFC 2181 Section 11 restricts the length of a DNS
+// label and not its octets, and container and service names in /etc/hosts carry
+// one. The probe-destination grouping of ze-types.yang accepts it too.
 func ValidateTarget(s string) error {
 	if s == "" {
 		return errTargetEmpty
@@ -64,7 +46,7 @@ func ValidateTarget(s string) error {
 		return nil
 	}
 	for _, c := range s {
-		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' && c != '.' {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' && c != '.' && c != '_' {
 			return fmt.Errorf("target %q: invalid character %q", s, c)
 		}
 	}
@@ -216,14 +198,16 @@ var ErrFamilyMismatch = errors.New("no address in the requested family")
 // returns the first address found. family holds both routes to one address
 // family; a target with no address in it returns ErrFamilyMismatch. An
 // IPv4-mapped IPv6 literal is unmapped, so the address that comes back always
-// names the socket family the probe opens.
+// names the socket family the probe opens. An IPv6 zone comes back as the name
+// of its interface, the form a reply's source carries, and a zone that selects
+// no interface is refused with an *opererr.Error.
 func ResolveTarget(s string, family Family) (netip.Addr, error) {
 	if addr, err := netip.ParseAddr(s); err == nil {
 		addr = addr.Unmap()
 		if !family.holds(addr) {
 			return netip.Addr{}, familyMismatch(s)
 		}
-		return addr, nil
+		return interfaceZone(addr)
 	}
 	ips, err := net.DefaultResolver.LookupNetIP(context.Background(), family.network(), s)
 	if err != nil {
@@ -238,7 +222,27 @@ func ResolveTarget(s string, family Family) (netip.Addr, error) {
 		}
 		return netip.Addr{}, fmt.Errorf("no addresses for %q", s)
 	}
-	return ips[0].Unmap(), nil
+	return interfaceZone(ips[0].Unmap())
+}
+
+// ResolveTargetFrom resolves target in the family of source, the address the
+// probe socket will bind, or in any family when source is unset. A socket
+// carries one family, so a target resolved in the other one would fail at the
+// bind naming neither argument. A target with no address in the family of
+// source is refused with an *opererr.Error naming both, and it wraps
+// ErrFamilyMismatch.
+func ResolveTargetFrom(target string, source netip.Addr) (netip.Addr, error) {
+	family := FamilyOf(source)
+	addr, err := ResolveTarget(target, family)
+	if !errors.Is(err, ErrFamilyMismatch) {
+		return addr, err
+	}
+	var tb textbuf.Buffer
+	tb.Str("source ").Str(source.String()).Str(" is ").Str(family.String())
+	tb.Str(" but target ").Str(strconv.Quote(target)).Str(" has no ").Str(family.String()).Str(" address")
+	return netip.Addr{}, opererr.Wrap(err, tb.String(),
+		"Ze sent nothing, because a probe socket sends only in the address family of its source",
+		"show interface")
 }
 
 // familyAbsent reports whether a family-constrained lookup failed because the
@@ -257,9 +261,9 @@ func familyAbsent(err error) bool {
 }
 
 // familyMismatch is the one error every family conflict answers with, so a
-// literal target and a resolved hostname are classified the same way. The
-// caller names the family it asked for, and the source address behind it, in
-// the message it writes for the operator.
+// literal target and a resolved hostname are classified the same way.
+// ResolveTargetFrom names the family it asked for, and the source address
+// behind it, in the message it writes for the operator.
 func familyMismatch(s string) error {
 	return fmt.Errorf("%q: %w", s, ErrFamilyMismatch)
 }

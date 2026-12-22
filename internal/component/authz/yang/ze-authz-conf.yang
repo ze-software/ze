@@ -11,6 +11,14 @@ module ze-authz-conf {
         description "Initial revision";
     }
 
+    typedef login-service-name {
+        type leafref {
+            path "/sys:system/authz:authorization/authz:login-service/authz:name";
+            require-instance true;
+        }
+        description "The name of a login-service set under system authorization.";
+    }
+
     grouping access-rules {
         leaf default-action {
             type enumeration {

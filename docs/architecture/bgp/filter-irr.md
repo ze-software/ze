@@ -92,7 +92,7 @@ peer. It needs no AS number and no variable, because the session decides.
 |-----------|---------|---------------|
 | `bgp-filter-irr` | states `as-set`, or its group does | That AS-SET, the peer's before the group's |
 | `bgp-filter-irr` | states none | The set bound to its remote AS: the one PeeringDB registers, else `AS<asn>` |
-| `bgp-filter-irr` | `session irr enable disable` | None: its routes pass to the rest of the chain, unjudged |
+| `bgp-filter-irr` | `session irr enabled false` | None: its routes pass to the rest of the chain, unjudged |
 | `bgp-filter-irr:AS-TEST` | any | AS-TEST, whatever the session states, its opt-out included |
 
 Chains add up, global then group then peer, and each reference is judged on its
@@ -103,7 +103,7 @@ own, so a prefix passes only when the list of every reference holds it.
 fetched is the `irr` plugin's `system irr { server; source-address;
 refresh-interval }` and `system peeringdb url`. `ze-filter-irr.yang` no longer
 augments the policy root, and `parseIRRConfig` reads the bgp root alone: a peer
-names only its `irr { as-set; enable }` and its import chain. A static member
+names only its `irr { as-set; enabled }` and its import chain. A static member
 inherits the group's remote ASN and IRR settings for leaves the peer omits. A
 peer that states an `as-set` and names no IRR filter has its list fetched and
 enforced nowhere, so `show bgp irr check` is a dry run.

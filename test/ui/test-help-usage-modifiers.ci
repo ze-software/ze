@@ -29,4 +29,4 @@ expect=stdout:pattern="group": \[\s*\{\s*"kind": "value",\s*"text": "key"\s*\},\
 expect=stdout:pattern="group": \[\s*\{\s*"kind": "value",\s*"text": "duration"\s*\}\s*\],\s*"kind": "group",\s*"text": "for"
 
 cmd=foreground:seq=4:exec=ze resolve ping help:exit=0
-expect=stderr:pattern=(?m)^  ze resolve ping <target> \[source <source>\] \[count <count>\] \[size <size>\] \[do-not-fragment <honor-cache\|bypass-cache>\]$
+expect=stderr:pattern=(?m)^  ze resolve ping <destination> \[source <source>\] \[count <count>\] \[size <size>\] \[do-not-fragment <honor-cache\|bypass-cache>\]$

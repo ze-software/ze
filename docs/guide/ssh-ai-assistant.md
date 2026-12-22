@@ -1,68 +1,90 @@
 # SSH-Forwarded AI Assistant
 
-The SSH-forwarded AI assistant lets you run `request ai prompt <text>` or open a
-multi-turn `request ai chat` overlay inside an interactive `ze cli` SSH session
-against an air-gapped Ze router. The router needs zero `ai {}` configuration,
-zero API keys, zero internet access, zero external DNS, zero private CA trust
-stores, and zero extra listening TCP ports. When you invoke `request ai prompt` or
-`request ai chat`, the router opens a reverse SSH channel
-(`ze-ai-forward@ze-software.com`) back to your laptop's `ze cli` process, which
-attaches your local credentials and forwards the request to your chosen LLM
-endpoint.
+Ask a question with `request ai prompt` or start a conversation with
+`request ai chat` inside an interactive `ze cli` session. Your laptop connects
+to the model, so you can use the assistant even when the router has no
+internet access. The router opens a channel back through your SSH session.
+Your laptop supplies any API key and handles DNS and TLS for the model
+connection. The router needs no extra listener or AI configuration.
 <!-- source: internal/component/cli/sshclient/ai_relay.go -- ChannelTypeAIForward, RegisterAIRelay -->
 <!-- source: internal/component/ssh/ai_forward.go -- newReverseAIChannelDialer -->
 
-The assistant is opt-in behind the `ze_ai` build tag. Default shipped `ze` and
-appliance builds omit `charm.land/fantasy` and the agent runner completely. For
-design internals, see
+Standard Ze and appliance builds include the assistant. For details of
+custom builds that omit the runner, see
 [SSH-Forwarded AI Assistant Architecture](../architecture/ai-assistant.md).
 <!-- source: cmd/ze/hub/register_ai.go -- build tag ze_ssh && ze_ai -->
+<!-- source: feature-gates.txt -- ze_ai -->
+
+## Ask your first question
+
+Use a lab router you can already reach over SSH. Your account needs permission
+to run `request ai`. Prompts and tool results can include router data, so
+choose a model endpoint approved to receive it.
+<!-- source: cmd/ze/hub/ssh_monitor_session.go -- admitSSHAILiveView -->
+<!-- source: internal/component/cli/sshclient/ai_relay.go -- handleAIChannel -->
+
+1. Start with an OpenAI-compatible model running on your laptop that accepts
+   requests without a key. This example assumes you have no `ai.conf`. Replace
+   the SSH address, endpoint and model name with your own. If you already
+   have a [profile](#laptop-configuration), use `--ai-profile` instead.
+
+   ```bash
+   ze cli --remote router.mgmt:2222 --ai-endpoint http://127.0.0.1:11434/v1 --ai-model qwen2.5:32b
+   ```
+
+2. At the router prompt, ask for a read-only explanation.
+
+   ```text
+   request ai prompt Explain what the states in show bgp peer mean. Do not make changes.
+   ```
+
+3. Look for `AI thinking` and then the reply. Press `Ctrl+C` to cancel.
+   If Ze asks to run an action, press `n` to decline. For follow-up
+   questions, start `request ai chat`.
+<!-- source: internal/component/cli/client/ai_config.go -- resolveAIWithoutFile -->
+<!-- source: internal/component/cli/model_ai.go -- aiStatusThinking, aiStatusConfirm -->
+<!-- source: internal/component/ai/yang/ze-ai-cmd.yang -- prompt, chat -->
+
+## Troubleshoot the connection
+
+| Symptom | What to check |
+|---|---|
+| Ze asks for an interactive session | Reconnect with `ze cli` and forwarding enabled. A one-shot `-c` command cannot open the assistant. |
+| The client asks for a model or endpoint | With no active profile, pass both `--ai-model` and `--ai-endpoint`. |
+| Ze names a profile that denies the request | Check the profile's `edit` rules for `request ai`. Ze checks them before it contacts the model. |
+| SSH works but the model cannot be reached | Check the endpoint from your laptop. In this example `127.0.0.1` refers to the laptop. |
+<!-- source: internal/component/ai/seam.go -- InteractiveRequiredError -->
+<!-- source: internal/component/cli/client/ai_config.go -- resolveAIWithoutFile -->
+<!-- source: cmd/ze/hub/ssh_monitor_session.go -- admitSSHAILiveView -->
+<!-- source: internal/component/cli/sshclient/ai_relay.go -- rewriteAIRelayURL -->
 
 ## Architecture
 
-```text
-  ENGINEER'S LAPTOP                         AIR-GAPPED ZE ROUTER
-  (has keys, DNS, TLS roots, LLM access)    (no internet, no ai{} config, no keys)
-  ---------------------------------------   -------------------------------------------
-
-  ~/.config/ze/ai.conf
-  (profiles: local / corporate / cloud)
-         |
-         v
-  +-------------------------------------+   +-----------------------------------------+
-  | ze cli --remote router.mgmt:2222    |   | Ze Daemon                               |
-  |                                     |   |                                         |
-  |  +---------------+                  |   |  +-----------------------------------+  |
-  |  | Terminal PTY  |<===== SSH PTY ====== |->| SSH Server (charm.land/ssh)       |  |
-  |  +---------------+   (port 22/2222) |   |  |  - SSH auth + operator RBAC       |  |
-  |                                     |   |  +-----------------+-----------------+  |
-  |                                     |   |                    |                    |
-  |                                     |   |                    v                    |
-  |                                     |   |  +-----------------------------------+  |
-  |                                     |   |  | Session CLI & Config Editor       |  |
-  |                                     |   |  |  - per-session candidate config   |  |
-  |                                     |   |  |  - diff, validate, commit confirm |  |
-  |                                     |   |  +--------+-----------------+--------+  |
-  |                                     |   |           |                 |           |
-  |                                     |   |           v                 v           |
-  |  +---------------+                  |   |  +---------------+  +---------------+   |
-  |  | AI Relay      |<== SSH reverse ======|==| Fantasy Agent |  | Ze Command    |   |
-  |  | Handler       |    channel       |   |  | (ze_ai tag)   |->| Dispatcher &  |   |
-  |  | - sets real   |  (ze-ai-forward) |   |  | - tool loop   |  | Candidate API |   |
-  |  |   auth header |  (no TCP port    |   |  | - custom HTTP |  | - RBAC check  |   |
-  |  | - dials LLM   |   on router)     |   |  |   DialContext |  | - Audit log   |   |
-  |  +-------+-------+                  |   |  +---------------+  +---------------+   |
-  +----------|--------------------------+   |                                         |
-             |                              +-----------------------------------------+
-             | HTTP / HTTPS (from laptop)
-             v
-  +-------------------------------------+
-  | LLM Backend (chosen by laptop)      |
-  | - Local Ollama / llama.cpp          |
-  | - Internal OOB corporate LLM        |
-  | - Cloud API (Anthropic / OpenAI)    |
-  +-------------------------------------+
-```
+<figure class="doc-diagram">
+  <div class="blog-theme-image has-dark">
+    <a class="blog-theme-image-light" href="https://ze-software.net/assets/ssh-ai-architecture.svg">
+      <img
+        src="/assets/ssh-ai-architecture.svg"
+        alt="SSH-forwarded AI assistant architecture. On the left, the engineer's laptop holds ~/.config/ze/ai.conf and runs ze cli, which opens an SSH PTY to the router and hosts an AI Relay Handler that strips router headers, injects local API keys, and dials the chosen LLM backend over HTTP or HTTPS. On the right, the air-gapped Ze router holds zero AI configuration, keys, or internet access; its built-in AI agent opens a reverse ze-ai-forward@ze-software.com SSH channel back to the laptop relay and executes tools through the operator's RBAC-checked command dispatcher and staging-only candidate editor."
+        width="900"
+        height="640"
+        loading="lazy"
+        decoding="async"
+      />
+    </a>
+    <a class="blog-theme-image-dark" href="https://ze-software.net/assets/ssh-ai-architecture-dark.svg">
+      <img
+        src="/assets/ssh-ai-architecture-dark.svg"
+        alt="SSH-forwarded AI assistant architecture. On the left, the engineer's laptop holds ~/.config/ze/ai.conf and runs ze cli, which opens an SSH PTY to the router and hosts an AI Relay Handler that strips router headers, injects local API keys, and dials the chosen LLM backend over HTTP or HTTPS. On the right, the air-gapped Ze router holds zero AI configuration, keys, or internet access; its built-in AI agent opens a reverse ze-ai-forward@ze-software.com SSH channel back to the laptop relay and executes tools through the operator's RBAC-checked command dispatcher and staging-only candidate editor."
+        width="900"
+        height="640"
+        loading="lazy"
+        decoding="async"
+      />
+    </a>
+  </div>
+  <figcaption>SSH-forwarded AI architecture across the air-gap boundary. The router holds no AI configuration, credentials, or listening TCP port; prompts and SSE streams travel over a reverse <code>ze-ai-forward@ze-software.com</code> SSH channel back to the laptop relay. Open the diagram for a full-size view.</figcaption>
+</figure>
 
 ## How Reverse SSH Forwarding Works
 
@@ -90,7 +112,7 @@ Every turn follows five steps:
    evaluates the operator's `authz` profile under `edit` rules
    (`isReadOnly false`) before any reverse channel is opened.
 3. **In-process HTTP over SSH channel:** For each model request, the router's
-   `ze_ai` runner opens a `ze-ai-forward@ze-software.com` channel on that
+   AI runner opens a `ze-ai-forward@ze-software.com` channel on that
    session's `gossh.Conn` and writes an HTTP/1.1 request targeting the
    unroutable placeholder host `ze-ai-relay.invalid` (with a dummy API key).
 4. **Laptop relay rewrite and credential injection:** `handleAIChannel`
@@ -109,37 +131,6 @@ Every turn follows five steps:
 <!-- source: internal/component/cli/sshclient/ai_relay.go -- RegisterAIRelay, handleAIChannel, rewriteAIRelayURL, injectAIAPIKey -->
 <!-- source: internal/component/ssh/ai_forward.go -- newReverseAIChannelDialer -->
 
-## Building with `ze_ai`
-
-`ze_ai` stays outside `feature-gates.txt` so default builds never link
-`charm.land/fantasy` or `internal/component/ai/runner`. The always-on
-`internal/component/ai` seam, its command-only `ze-ai-cmd.yang` schema (zero
-`ai {}` router config root), and the `ze-ai:request` and `ze-ai:chat` RPC stubs
-stay linked with zero Fantasy imports.
-<!-- source: internal/component/ai/seam.go -- RegisterRunner, RegisteredRunner -->
-<!-- source: internal/component/ai/register.go -- handleAIRequest -->
-<!-- source: internal/component/ai/yang/ze-ai-cmd.yang -- container ai, container chat -->
-<!-- source: cmd/ze/hub/build_tag_ai_absent_test.go -- TestBuildTag_AI_AbsentBinaryDropsFantasySymbols -->
-
-To enable the router-side agent runner, include both `ze_ssh` and `ze_ai` in
-`-tags` when building `ze`:
-
-```bash
-go build -tags "ze_core ze_ssh ze_ai" ./cmd/ze
-```
-<!-- source: cmd/ze/hub/register_ai.go -- build tag ze_ssh && ze_ai -->
-<!-- source: cmd/ze/hub/build_tag_ai_present_test.go -- TestBuildTag_AI_PresentLinksAgent -->
-
-On a default `!ze_ai` build, `ze cli` connects normally and `request ai`
-refuses cleanly with:
-
-```text
-request ai is unavailable in this build of ze
-  why: the opt-in ze_ai agent runner is not compiled into this binary
-  fix: rebuild ze with ze_ai added to -tags (for example: go build -tags "... ze_ai" ./cmd/ze)
-```
-<!-- source: internal/component/ai/seam.go -- AbsentFeatureError -->
-
 ## Laptop Configuration
 
 `ze cli` reads AI profiles from `$XDG_CONFIG_HOME/ze/ai.conf` (default
@@ -155,7 +146,7 @@ chmod 0600 ~/.config/ze/ai.conf
 
 Example `~/.config/ze/ai.conf`:
 
-```text
+```ze-ai-client
 ai {
     forward-by-default true;
     default-profile local;
@@ -298,8 +289,8 @@ mode that matches both your billing model and your network topology:
 | Mode | Auth & billing | How it connects | Best for |
 |------|----------------|-----------------|----------|
 | **Local AI agent with a subscription plan** (`ze create agent skill` + Claude Code, Codex CLI, Gemini CLI, OpenCode, or Pi) | Consumer OAuth login (Claude Pro/Max, ChatGPT Plus/Pro, Google AI Pro) — no separate API key needed | External agent runs on your workstation and calls local `ze` or connects inbound over MCP / SSH exec | Lab and dev work using an existing monthly plan, where your workstation can reach Ze directly |
-| **SSH-forwarded assistant with a cloud API key** (`ze cli` + `ze_ai`) | Static pay-per-token API key (`OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`) exported on the laptop | Reverse SSH channel (`ze-ai-forward@ze-software.com`) inside one authenticated `ze cli` session | Air-gapped routers where you want zero router config, keys, internet, or extra ports, plus staging-only edits, `[y/N]` confirmation, RBAC, and audit logs |
-| **SSH-forwarded assistant with a local / on-prem LLM** (`ze cli` + `ze_ai` + Ollama / llama.cpp / vLLM) | No account, no API key, no per-token cloud cost | Same reverse SSH channel back to `127.0.0.1` or an internal management-network server | Strict air-gapped or data-sovereignty environments where router output must never leave your laptop or management network |
+| **SSH-forwarded assistant with a cloud API key** (`ze cli` + `request ai`) | Static pay-per-token API key (`OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`) exported on the laptop | Reverse SSH channel (`ze-ai-forward@ze-software.com`) inside one authenticated `ze cli` session | Air-gapped routers where you want zero router config, keys, internet, or extra ports, plus staging-only edits, `[y/N]` confirmation, RBAC, and audit logs |
+| **SSH-forwarded assistant with a local / on-prem LLM** (`ze cli` + `request ai` + Ollama / llama.cpp / vLLM) | No account, no API key, no per-token cloud cost | Same reverse SSH channel back to `127.0.0.1` or an internal management-network server | Strict air-gapped or data-sovereignty environments where router output must never leave your laptop or management network |
 
 ### Why consumer subscription plans cannot back SSH forwarding directly
 
@@ -458,7 +449,14 @@ Audit entries record every AI turn and tool call through
 - `ActionAIToolCall` (`ai-tool-call`) records each tool invocation with
   `Surface: audit.SSH`, `Actor`, `RemoteAddr`, `Outcome`, and a single-line
   redacted `Detail` (`via=ai tool=... ...`). Prompt text and tool details pass
-  through `redact.Command` before recording.
+  through the config mask before recording. It hides the rest of the text once
+  the names in it lead to a secret leaf, whether they are written as a command,
+  a `{ }` block, JSON, or with `/`, `.` or `=`. It also hides a `config set` or
+  `config delete` whose path does not resolve. It cannot recognize a secret
+  described in prose, a leaf named without its path or under a misspelled one, or
+  an unnamed value in a one-line list entry when an earlier value is spelled like
+  one of the list's leaves, so do not paste a secret into a prompt.
+  <!-- source: internal/component/config/mask.go -- DisplayCommand, DisplayText -->
 - `ze_execute` dispatches through the session's shared command executor, so it
   also passes through Ze's existing command accounting hook.
 <!-- source: internal/core/audit/action_ai.go -- ActionAITurn, ActionAIToolCall, FormatAITurnDetail, FormatAIToolDetail, RecordAITurn, RecordAIToolCall -->
@@ -576,8 +574,8 @@ through `authz` RBAC profiles.
 | Prompt-injected or malicious LLM response | Zero auto-commit (`commit`/`set`/`delete`/`monitor`/local pipes permanently refused); operational `RoleAction` commands pause for `[y/N]` interactive confirmation (fail-closed on `n`/`Esc`/`Enter`); every tool call runs under the operator's `authz` profile (fail-closed on nil authorizer) | The model can read any `show` output the operator is authorized to view and stage plausible-looking edits; always read `[confirm]` prompts and `show config diff` before running `commit` or `commit confirmed` |
 | Other local users, processes, or containers on the router | No TCP listener is bound on the router (unlike `ssh -R`); the `ze-ai-forward@ze-software.com` channel exists strictly inside one authenticated `gossh.Conn` | None for unauthenticated or sibling router sessions |
 | Laptop credential theft or accidental exposure | `ai.conf` refuses group/world-readable modes (`perm & 0o077 != 0`), non-regular files, and files over `1 MiB`, and stores environment variable names only — never literal API keys | Standard host-security protections apply to the operator's laptop environment variables and process memory |
-| Secret leakage to LLM or audit logs | `maskToolSecrets` scrubs bearer tokens and credential-like assignments in tool output/errors; `redact.Command` redacts audit entries and `[confirm]` prompts; candidate diffs keep secret leaves masked | Arbitrary free-text secrets pasted into a prompt outside recognized credential patterns may still reach the configured LLM; do not paste raw keys or passwords into prompts |
-| Unauthorized or unwanted organization-wide use | Default shipped and appliance builds compile out `ze_ai` completely; on `ze_ai` builds, `authz` `edit` denial (`read-only` or custom profile) blocks `request ai` and `request ai chat` before any reverse channel opens | No router `ai {}` toggle exists by design; manage policy centrally via `authz` profiles |
+| Secret leakage to LLM or audit logs | `maskToolSecrets` scrubs bearer tokens and credential-like assignments in tool output/errors; `config.DisplayCommand` and `config.DisplayText` mask audit entries: they hide what follows a config path that ends on a leaf the schema marks secret, and credential keywords and hashes; `redact.Command` masks `[confirm]` prompts; candidate diffs keep secret leaves masked | A prompt reaches the configured LLM as typed. The audit masks cannot recognize a secret described in prose, a leaf named without its path or under a misspelled one, or an unnamed value in a one-line list entry when an earlier value is spelled like one of the list's leaves; do not paste raw keys or passwords into prompts |
+| Unauthorized or unwanted organization-wide use | `authz` `edit` denial (`read-only` or custom profile) blocks `request ai` and `request ai chat` before any reverse channel opens; custom builds can also omit `ze_ai` from `-tags` to compile the runner out completely | No router `ai {}` toggle exists by design; manage policy centrally via `authz` profiles |
 
 ### Technical Enforcement Details
 
@@ -617,6 +615,6 @@ through `authz` RBAC profiles.
 
 - [SSH-Forwarded AI Assistant Architecture](../architecture/ai-assistant.md)
 - [Use Ze with an AI agent](ai-agent.md)
-- [Command Reference](command-reference.md#request-ai)
+- [Command reference for `request ai prompt`](command-reference.md#request-ai-prompt)
 - [Config Editor](config-editor.md)
 - [AI-First Design](../features/ai-first.md)

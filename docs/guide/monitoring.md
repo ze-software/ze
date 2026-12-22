@@ -186,12 +186,13 @@ All events follow the ze-bgp JSON envelope:
 
 Plugins declare the messages they receive via the SDK and receive them by
 default once declared under `bus { endpoint ... }`. Add a `receive` filter only
-when narrowing which messages or senders reach the endpoint:
+when narrowing which messages or senders reach the endpoint. Replace
+`./my-plugin` with your installed plugin's path.
 
-```
+```ze-bus-external
 bus {
     endpoint my-plugin {
-        external { run "/usr/local/bin/my-plugin"; }
+        external { run "./my-plugin"; }
         encoding json;
         receive {
             allow [ bgp:update bgp:state ];
@@ -288,11 +289,15 @@ telemetry {
 | `netdata/interval` | 1 | Netdata-compatible OS collector sampling interval (1-60s) |
 | `netdata/collector` | -- | Per-Netdata-collector enable and interval overrides |
 
-Deprecated compatibility aliases remain accepted: `prefix`, `interval`, and `collector` directly under `prometheus`. Prefer `netdata/prefix`, `netdata/interval`, and `netdata/collector` in new config.
-
 ### HTTP Basic Authentication
 
 When `basic-auth/enabled` is true, Ze requires HTTP Basic Authentication for every handler on the Prometheus service, including both `/metrics` and `/health`. The password is stored as a bcrypt hash in the persisted config. Use `plaintext-password` when you edit the config and Ze replaces it with `password` at commit. If automation already has a hash from `ze passwd`, set `password` directly. A SHA-crypt hash (`$6$` or `$5$`) copied from another system is also accepted as given (see `docs/guide/authentication.md`, "Migrated accounts keep their SHA-crypt hash").
+
+After 10 refused credentials in a minute from one client, Ze answers that client HTTP `429` with `Retry-After` until the minute ends, the right password included. A credential still being checked counts too. One more from the same client waits up to 2 seconds for a check to end, and is refused with a `Retry-After` of 1 second if none does. At most 64 requests of one client wait. A request with no credential is not counted, and a loopback client is never limited.
+
+Ze logs these refusals with the code `doctor-login-limited`, at most one line a minute for each client. The Prometheus service writes no audit record, neither for a wrong credential nor for a request refused at the limit, so that log line is the only trace of them. See [refused-login rate limiting](authentication.md#refused-login-rate-limiting).
+<!-- source: internal/component/telemetry/exporter/server.go -- basicAuthMiddleware, checkBasicAuth -->
+<!-- source: internal/core/authlimit/report.go -- LogUnauditedRefusal -->
 
 A config file loaded at daemon start or at SIGHUP gets the same transform. Ze hashes the leaf in memory and leaves your file as you wrote it. It warns that the plaintext is still on disk.
 <!-- source: internal/component/config/loader.go -- LoadConfig, warnPlaintextOnDisk -->
@@ -313,10 +318,14 @@ Basic Auth does not provide transport encryption. Keep the listener on loopback,
 
 Per-collector overrides:
 
-```
-netdata {
-    collector diskspace { enabled false; }
-    collector snmp6 { interval 10; }
+```ze
+telemetry {
+    prometheus {
+        netdata {
+            collector diskspace { enabled false; }
+            collector snmp6 { interval 10; }
+        }
+    }
 }
 ```
 <!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics, metricsUpdateLoop -->
@@ -574,8 +583,8 @@ Ze counts every login attempt refused by `system authorization login-service` as
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
 | `ze_aaa_login_service_refused_total` | counter | `service` | Login attempts refused by `system/authorization/login-service`, labeled by target login service (`ssh`, `web`, `looking-glass`, `rest`, `grpc`, `gnmi`, `mcp`, or `unknown` when unnamed) |
-| `ze_gnmi_login_refused_total` | counter | `reason` | Total gNMI login attempts refused, labeled by `reason` (`credential` for missing/malformed/invalid credentials or login-service exclusion, `limit` for per-IP refused-login rate limit `ResourceExhausted`) |
-| `ze_lg_login_refused_total` | counter | `reason` | Total looking-glass login attempts refused, labeled by `reason` (`credential` for wrong secret/password, unknown user, or login-service exclusion, `limit` for per-IP refused-login rate limit HTTP `429`) |
+| `ze_gnmi_login_refused_total` | counter | `reason` | Total gNMI login attempts refused, labeled by `reason` (`credential` for missing/malformed/invalid credentials or login-service exclusion, `limit` for the refused-login limit of one client, answered `ResourceExhausted`) |
+| `ze_lg_login_refused_total` | counter | `reason` | Total looking-glass login attempts refused, labeled by `reason` (`credential` for wrong secret/password, unknown user, or login-service exclusion, `limit` for the refused-login limit of one client, answered HTTP `429`) |
 <!-- source: internal/component/aaa/login_profiles.go -- registerAAAMetrics, bindAAAMetrics, countLoginServiceRefused, refuseLoginService -->
 <!-- source: internal/component/gnmi/metrics.go -- initGNMIMetrics, loginRefusedTotal -->
 <!-- source: internal/component/lg/metrics.go -- bindLGMetrics, countLGLoginRefused -->

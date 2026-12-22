@@ -131,7 +131,7 @@ func interfaceMPLSEnabled(iface *config.Tree) bool {
 				if mpls == nil {
 					continue
 				}
-				if enable, _ := mpls.Get("enable"); enable == "true" {
+				if enabled, _ := mpls.Get("enabled"); enabled == "true" {
 					return true
 				}
 			}

@@ -79,9 +79,8 @@ module ze-iface-conf {
             type uint32;
             description "Ze writes the value into the rtnetlink IKey field and the
                          rtnetlink OKey field, so one key covers the input direction
-                         and the output direction. 0 is a key like any other: the
-                         packet carries the Key field, and a packet with no key does
-                         not match the tunnel.";
+                         and the output direction. 0 is a key like any other, and the
+                         packet carries the Key field.";
             ze:help "32-bit GRE key (RFC 2890). Symmetric: same
                      value used for input and output";
         }
@@ -139,13 +138,10 @@ module ze-iface-conf {
         }
     }
 
-    grouping learned-route-priority {
-        leaf route-priority {
-            type uint32 { range "0..4294966271"; }
-            default 254;
-            description "A lower metric wins. The default ranks the learned default route below static and protocol routes. Leave room for a penalty of 1024 when the link goes down.";
-            ze:help "Metric for the default route learned on this interface.";
-        }
+    typedef learned-route-metric {
+        type uint32 { range "0..4294966271"; }
+        description "The metric of a default route Ze learned on an interface. The upper bound leaves
+                     room for the 1024 Ze adds to a route whose link went down.";
     }
 
     grouping interface-common {
@@ -425,9 +421,7 @@ priority 0.";
             ze:help "Map the 802.1p PCP value of a received tagged frame to an internal priority.";
 
             leaf pcp {
-                type uint8 {
-                    range "0..7";
-                }
+                type zt:vlan-pcp;
                 description "IEEE 802.1Q defines the Priority Code Point field, which is
 3 bits wide and holds a value from 0 to 7.";
                 ze:help "PCP value in the 802.1Q header of the received frame.";
@@ -443,22 +437,12 @@ Ze sends a priority with no entry as PCP 0.";
             ze:help "Map the internal priority of an outgoing packet to the 802.1p PCP value.";
 
             leaf priority {
-                type uint8 {
-                    range "0..7";
-                }
+                type zt:internal-priority;
                 description "The value runs from 0 to 7.";
                 ze:help "Internal priority of the outgoing packet.";
             }
 
-            leaf pcp {
-                type uint8 {
-                    range "0..7";
-                }
-                mandatory true;
-                description "IEEE 802.1Q defines the Priority Code Point field, which is
-3 bits wide and holds a value from 0 to 7.";
-                ze:help "PCP value Ze stamps in the 802.1Q header.";
-            }
+            uses zt:egress-pcp;
         }
     }
 
@@ -528,7 +512,20 @@ Ze sends a priority with no entry as PCP 0.";
                 ze:help "Administratively disable this unit";
             }
 
-            uses learned-route-priority;
+            leaf route-priority {
+                type learned-route-metric;
+                default 254;
+                description "A lower value is preferred. The default 254 ranks a learned default below a
+                             static default and below a protocol-learned one, the way rib distance
+                             ranks connected 5, static 10 and ebgp 20. When the link goes down, Ze adds
+                             1024 to the metric of the default routes it learned here, and takes it off
+                             when the link is back. Write 0 to put a learned default on the kernel
+                             metric that an operator's static default also uses. The two then share one
+                             kernel route, and the last writer owns it. A value above 0 also makes Ze
+                             own the IPv6 default routes of the interface: Ze sets accept_ra_defrtr=0
+                             and installs the ::/0 routes itself.";
+                ze:help "Route metric for default routes learned on this unit through DHCP or router advertisement.";
+            }
 
             leaf vrf {
                 type string;
@@ -646,11 +643,7 @@ Ze sends a priority with no entry as PCP 0.";
                 }
 
                 leaf rpf-check {
-                    type enumeration {
-                        enum disable { ze:help "No source address check, rp_filter 0."; }
-                        enum strict { ze:help "Drop a packet whose source does not route back through this interface, rp_filter 1."; }
-                        enum loose { ze:help "Drop a packet whose source address has no route at all, rp_filter 2."; }
-                    }
+                    type zt:source-address-check;
                     description "Ze writes the value to net.ipv4.conf.<iface>.rp_filter, where disable
                                  is 0, strict is 1 and loose is 2. strict drops a packet whose source
                                  address would not route back through this interface. loose drops a
@@ -759,11 +752,7 @@ Ze sends a priority with no entry as PCP 0.";
                 }
 
                 leaf rpf-check {
-                    type enumeration {
-                        enum disable { ze:help "No source address validation."; }
-                        enum strict { ze:help "Drop a packet whose source address does not route back through this interface."; }
-                        enum loose { ze:help "Drop a packet whose source address has no route at all."; }
-                    }
+                    type zt:source-address-check;
                     description "strict drops a packet whose source address would not be routed back
                                  through this interface. loose drops a packet whose source address has
                                  no route at all. disable performs no source address validation.";
@@ -1527,7 +1516,8 @@ Ze sends a priority with no entry as PCP 0.";
                             description "Ze builds an rtnetlink Gretun link over IPv4 endpoints. The kind
                                          is L3, so a unit that carries a vlan-id on this tunnel is
                                          refused. Use the gretap kind where the tunnel must carry
-                                         Ethernet frames.";
+                                         Ethernet frames. A tunnel with a key, key 0 included,
+                                         refuses a received packet that carries no key.";
                             ze:help "GRE-over-IPv4 parameters";
                             uses tunnel-v4-endpoints;
 
@@ -1550,7 +1540,8 @@ Ze sends a priority with no entry as PCP 0.";
                             description "Ze builds an rtnetlink Gretap link over IPv4 endpoints. The
                                          kernel selects the GRE protocol type 0x6558, Transparent
                                          Ethernet Bridging, from the link kind alone, so no leaf sets
-                                         it.";
+                                         it. A tunnel with a key, key 0 included, refuses a
+                                         received packet that carries no key.";
                             ze:help "GRETAP-over-IPv4 parameters";
                             uses tunnel-v4-endpoints;
 
@@ -1574,7 +1565,8 @@ Ze sends a priority with no entry as PCP 0.";
                             description "The endpoints are IPv6, so this container carries hoplimit
                                          and tclass where an IPv4 kind carries ttl and tos. The kind
                                          is L3, so a unit that carries a vlan-id on this tunnel is
-                                         refused.";
+                                         refused. On receive, Linux takes a packet with no key as
+                                         key 0 on this kind.";
                             ze:help "GRE-over-IPv6 parameters";
                             uses tunnel-v6-endpoints;
 
@@ -1592,7 +1584,9 @@ Ze sends a priority with no entry as PCP 0.";
                         container ip6gretap {
                             description "Ze builds an rtnetlink Gretap link over IPv6 endpoints. The
                                          endpoints are IPv6, so the container carries hoplimit and
-                                         tclass where the gretap case carries ttl and tos.";
+                                         tclass where the gretap case carries ttl and tos. On
+                                         receive, Linux takes a packet with no key as key 0 on
+                                         this kind.";
                             ze:help "GRETAP-over-IPv6 parameters";
                             uses tunnel-v6-endpoints;
 
@@ -1614,7 +1608,10 @@ Ze sends a priority with no entry as PCP 0.";
                             ze:backend "kernel vpp";
                             description "Ze builds an rtnetlink Iptun link and sets Proto to
                                          IPPROTO_IPIP. The kind is L3, so a unit that carries a
-                                         vlan-id on this tunnel is refused at parse time.";
+                                         vlan-id on this tunnel is refused at parse time. Linux
+                                         clears the Don't Fragment bit on an ipip tunnel only with
+                                         ttl 0, so a commit with no-pmtu-discovery and any other
+                                         ttl, the default 64 included, is refused.";
                             ze:help "IPv4-in-IPv4 tunnel parameters (RFC 2003). Minimal overhead, no key support.";
                             uses tunnel-v4-endpoints;
 
@@ -1634,7 +1631,10 @@ Ze sends a priority with no entry as PCP 0.";
                             description "Ze builds an rtnetlink Sittun link. The endpoints are IPv4 and
                                          the payload is IPv6, so the container carries no key leaf.
                                          The kind is L3, so a unit that carries a vlan-id on this
-                                         tunnel is refused.";
+                                         tunnel is refused. Linux clears the Don't Fragment bit on
+                                         a sit tunnel only with ttl 64, which is the default, or
+                                         ttl 0, so a commit with no-pmtu-discovery and another ttl
+                                         is refused.";
                             ze:help "SIT (6in4) parameters";
                             uses tunnel-v4-endpoints;
 
@@ -2018,7 +2018,16 @@ Ze sends a priority with no entry as PCP 0.";
                 ze:help "Do not install a default route through the PPP interface.";
             }
 
-            uses learned-route-priority;
+            leaf route-priority {
+                type learned-route-metric;
+                default 254;
+                description "A lower value is preferred. The default 254 ranks this learned default
+                             below a static default and below a protocol-learned one, and it matches the
+                             route-priority default on a unit. Write 0 to put the route on the kernel
+                             metric that an operator's static default also uses. The two then share one
+                             kernel route, and the last writer owns it.";
+                ze:help "Route metric of the default route installed after IPCP completes.";
+            }
 
             container lcp {
                 description "LCP retransmits an unanswered Configure-Request after restart-timer
@@ -2030,7 +2039,7 @@ Ze sends a priority with no entry as PCP 0.";
                              next session, including its later LCP renegotiations.";
                 ze:help "LCP retransmission timer and negotiation limits.";
 
-                uses zt:lcp-restart;
+                uses zt:ppp-restart;
 
                 uses zt:lcp-configure-limits;
             }
@@ -2042,17 +2051,7 @@ Ze sends a priority with no entry as PCP 0.";
                              The setting is retained even while IPv6 is disabled.";
                 ze:help "IPv6CP Configure-Request retransmission timer.";
 
-                leaf restart-timer {
-                    type uint16 {
-                        range "100..60000";
-                    }
-                    units milliseconds;
-                    default 3000;
-                    description "After each IPv6CP Configure-Request, wait this many milliseconds
-                                 before retrying. The default of three seconds follows RFC 1661
-                                 Section 4.6. A shorter timer can exhaust retries on a lossy link.";
-                    ze:help "Milliseconds before retrying an unanswered IPv6CP request.";
-                }
+                uses zt:ppp-restart;
             }
 
             container keepalive {

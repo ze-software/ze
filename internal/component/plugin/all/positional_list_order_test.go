@@ -202,11 +202,100 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 	},
 }
 
+// sharedListSlots pins, for each list that takes some of its children from a
+// grouping placed among its own leaves, the slots a positional one-line entry
+// reaches. Each value was read from the YANG as it stood before those children
+// moved into groupings (commit 5916dd6dc3). The previous-order rule puts every
+// grouped child after the list's own, so the census reports these lists although no
+// line changed meaning. Moving a uses statement, or a leaf inside its grouping,
+// fails here with the list named.
+var sharedListSlots = map[string]string{
+	"bfd/multi-hop-session":                                      "peer local vrf min-ttl profile last:shutdown",
+	"bfd/single-hop-session":                                     "peer local interface vrf profile last:shutdown",
+	"bgp/bmp/sender/collector":                                   "address port last:source-address",
+	"bgp/group/bus/send/message":                                 "to",
+	"bgp/group/peer/bus/send/message":                            "to",
+	"bgp/group/peer/session/capability/add-path/family":          addPathSlots,
+	"bgp/group/session/capability/add-path/family":               addPathSlots,
+	"bgp/peer/bus/send/message":                                  "to",
+	"bgp/peer/session/capability/add-path/family":                addPathSlots,
+	"bgp/rpki/cache-server":                                      "port preference source-address trusted-network last:tls",
+	"bgp/route-server/bus/send/message":                          "to",
+	"bus/endpoint":                                               "internal process external encoding delivery-queue-max rib receive last:send",
+	"bus/endpoint/send/message":                                  "to",
+	"bus/hub/client":                                             "address port secret source-address last:ca",
+	"bus/participant":                                            "rib receive last:send",
+	"bus/participant/send/message":                               "to",
+	"flow-export/collector":                                      flowCollectorSlots,
+	"interface/bond/unit":                                        interfaceUnitSlots,
+	"interface/bond/unit/ipv4/vrrp/group":                        vrrpIPv4Slots,
+	"interface/bond/unit/ipv6/vrrp/group":                        vrrpIPv6Slots,
+	"interface/bridge/unit":                                      interfaceUnitSlots,
+	"interface/bridge/unit/ipv4/vrrp/group":                      vrrpIPv4Slots,
+	"interface/bridge/unit/ipv6/vrrp/group":                      vrrpIPv6Slots,
+	"interface/dummy/unit":                                       interfaceUnitSlots,
+	"interface/dummy/unit/ipv4/vrrp/group":                       vrrpIPv4Slots,
+	"interface/dummy/unit/ipv6/vrrp/group":                       vrrpIPv6Slots,
+	"interface/ethernet/unit":                                    interfaceUnitSlots,
+	"interface/ethernet/unit/ipv4/vrrp/group":                    vrrpIPv4Slots,
+	"interface/ethernet/unit/ipv6/vrrp/group":                    vrrpIPv6Slots,
+	"interface/loopback/unit":                                    interfaceUnitSlots,
+	"interface/tunnel/unit":                                      interfaceUnitSlots,
+	"interface/veth/unit":                                        interfaceUnitSlots,
+	"interface/veth/unit/ipv4/vrrp/group":                        vrrpIPv4Slots,
+	"interface/veth/unit/ipv6/vrrp/group":                        vrrpIPv6Slots,
+	"interface/wireguard/unit":                                   interfaceUnitSlots,
+	"interface/xfrm/unit":                                        interfaceUnitSlots,
+	"isis/key-chains/key":                                        "algorithm secret",
+	"l2tp/auth/radius/server":                                    "address port accounting-port key last:require-message-authenticator",
+	"mrt/routes/geo/peer":                                        geoPeerSlots,
+	"ospf/address-family/ipv4-multicast/areas/area":              "area-type",
+	"ospf/address-family/ipv4-multicast/areas/area/virtual-link": ospfVirtualLinkSlots,
+	"ospf/address-family/ipv4-multicast/interfaces/interface":    ospfInterfaceSlots,
+	"ospf/address-family/ipv4-unicast/areas/area":                "area-type",
+	"ospf/address-family/ipv4-unicast/areas/area/virtual-link":   ospfVirtualLinkSlots,
+	"ospf/address-family/ipv4-unicast/interfaces/interface":      ospfInterfaceSlots,
+	"ospf/address-family/ipv6-multicast/areas/area":              "area-type",
+	"ospf/address-family/ipv6-multicast/areas/area/virtual-link": ospfVirtualLinkSlots,
+	"ospf/address-family/ipv6-multicast/interfaces/interface":    ospfInterfaceSlots,
+	"ospf/address-family/ipv6-unicast/areas/area":                "area-type",
+	"ospf/address-family/ipv6-unicast/areas/area/virtual-link":   ospfVirtualLinkSlots,
+	"ospf/address-family/ipv6-unicast/interfaces/interface":      ospfInterfaceSlots,
+	"ospf/address-family/ipv6/areas/area":                        "area-type",
+	"ospf/address-family/ipv6/areas/area/virtual-link":           ospfVirtualLinkSlots,
+	"ospf/address-family/ipv6/interfaces/interface":              ospfInterfaceSlots,
+	"ospf/areas/area":                                            "area-type no-summary default-cost",
+	"ospf/areas/area/virtual-link":                               ospfVirtualLinkSlots,
+	"ospf/interfaces/interface":                                  ospfInterfaceSlots,
+	"ospf/key-chains/key":                                        "algorithm secret",
+	"redistribute/destination/import":                            "filters last:final",
+	"routing/table/static/route/next/hop":                        staticHopSlots,
+	"static/table/route/next/hop":                                staticHopSlots,
+	"system/authentication/radius/server":                        "port key last:require-message-authenticator",
+}
+
+const (
+	addPathSlots       = "direction last:mode"
+	flowCollectorSlots = "address port source-address max-datagram-size protocol polling-interval " +
+		"template-refresh sub-agent-id observation-domain last:agent-address"
+	geoPeerSlots = "latitude longitude retransmission-allowed retention-years ruleset-reference " +
+		"note-well last:non-technical-measures"
+	interfaceUnitSlots   = "vlan-id description disable route-priority vrf sysctl-profile"
+	ospfInterfaceSlots   = "area enabled network-type cost hello-interval dead-interval poll-interval priority"
+	ospfVirtualLinkSlots = "hello-interval dead-interval retransmit-interval last:transmit-delay"
+	staticHopSlots       = "interface weight last:bfd-profile"
+	vrrpIPv4Slots        = "vrid virtual-address priority preempt preempt-delay-seconds " +
+		"advertise-interval-milliseconds version checksum accept-mode"
+	vrrpIPv6Slots = "vrid virtual-address priority preempt preempt-delay-seconds " +
+		"advertise-interval-milliseconds accept-mode"
+)
+
 // TestPositionalListOrderChangesInFullBuild: every keyed list of the full
 // build that reads its one-line entry by slot (parseListInlineEntry; a list
 // with a ze:row-codec hands the line to its codec instead), sends each value of such a line to the same child
 // under the definition order as under the rule it replaced, or is named in
-// positionalMeaningChangesReviewed with exactly the slots it changes. Method:
+// positionalMeaningChangesReviewed with exactly the slots it changes, or is
+// pinned in sharedListSlots to the slots it had before a grouping. Method:
 // walk the production schema beside goyang entries rebuilt independently
 // from the selected modules' exact YANG, then derive each list's previous order
 // from those entries
@@ -235,7 +324,28 @@ func TestPositionalListOrderChangesInFullBuild(t *testing.T) {
 	for _, name := range schema.Children() {
 		probe.meaningChanges(schema.Get(name), definersOf(roots, name), name, changed)
 	}
+	for _, path := range slices.Sorted(maps.Keys(sharedListSlots)) {
+		node, lookupErr := schema.Lookup(path)
+		if lookupErr != nil {
+			if _, declaredErr := schema.LookupDeclared(path); declaredErr == nil {
+				continue // pruned for this system, as below
+			}
+			t.Errorf("%s: sharedListSlots names it and the schema does not hold it: %v", path, lookupErr)
+			continue
+		}
+		list, isList := node.(*config.ListNode)
+		if !isList {
+			t.Errorf("%s: sharedListSlots names it and it is not a list", path)
+			continue
+		}
+		if got := strings.Join(probe.positionalSlots(list, list.Children()), " "); got != sharedListSlots[path] {
+			t.Errorf("%s: a positional line reaches %q, sharedListSlots pins %q", path, got, sharedListSlots[path])
+		}
+	}
 	for _, path := range slices.Sorted(maps.Keys(changed)) {
+		if _, pinned := sharedListSlots[path]; pinned {
+			continue
+		}
 		review, named := positionalMeaningChangesReviewed[path]
 		if !named {
 			t.Errorf("%s: positional slots change (%s) and positionalMeaningChangesReviewed does not name it", path, changed[path])

@@ -45,8 +45,13 @@ It does not enable schemas for other optional plugins.
 Commands that assign a schema-marked secret are masked before they enter a CLI
 transcript, command accounting, or the dispatcher's refusal and audit output.
 The mask covers the entire value, including quoted words, while execution and
-authorization receive the original arguments. A configuration path the schema
-cannot resolve is redacted in full after `set`.
+authorization receive the original arguments. Words after a complete `set` or
+`delete` statement are masked too. A configuration path the schema cannot resolve
+is redacted in full after `set` and `config delete`. A `set` or `delete` later in
+the line, as in `show version; set ...`, is masked from its path to a secret. A
+line with neither word, or with a misspelled one such as `sett`, is masked only
+after credential words such as `password`, so a value typed after `key` is
+recorded in clear.
 <!-- source: internal/component/config/mask.go -- DisplayCommand -->
 <!-- source: internal/component/cli/transcript.go -- TranscriptWriter.Record -->
 <!-- source: internal/component/plugin/server/command.go -- BeginAccounting, unauthorizedError, recordCommandAudit -->
@@ -84,12 +89,12 @@ bgp {
             family {
                 ipv4/unicast {
                     prefix {
-                        maximum 1000000;
+                        maximum 1300000;
                     }
                 }
                 ipv6/unicast {
                     prefix {
-                        maximum 250000;
+                        maximum 300000;
                     }
                 }
             }
@@ -151,9 +156,14 @@ bgp {
             family {
                 ipv4/unicast {
                     prefix {
-                        maximum 1000000;
+                        maximum 1300000;
                     }
                 }
+            }
+        }
+        filter {
+            export {
+                final accept;    # send learned routes to this IBGP peer
             }
         }
     }
@@ -162,10 +172,14 @@ bgp {
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- bgp, peer-fields, filter-policy -->
 
 The upstream group deliberately permits route exchange in both directions.
-Its peers inherit those explicit policies. Without an import or export policy
+With two transit providers, replace its export policy with one that names your
+own prefixes, or Ze offers each provider the routes of the other. The peers
+inherit the group's explicit policies. Without an import or export policy
 at any level, EBGP rejects routes in that direction, but the session can still
-establish. The internal peer needs no policy to preserve its existing behavior.
+establish. An IBGP peer accepts received routes without a policy, but Ze sends
+it a route learned from another peer only when it has an export policy.
 <!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsAtEnd -->
+<!-- source: internal/component/bgp/filterapi/export_kind.go -- UnconfiguredExportAccepts -->
 <!-- source: internal/component/policy/chain.go -- ConcatChains -->
 
 By default, every peer sends the global `router-id` as its BGP Identifier.
@@ -1142,6 +1156,10 @@ bgp {
     peer transit-a {
         connection { local { ip 198.51.100.1; } remote { ip 198.51.100.2; } }
         session { asn { remote 65546; } }   # asplain
+        filter {
+            import { final accept; }
+            export { final accept; }
+        }
     }
 }
 ```
@@ -1665,8 +1683,8 @@ Each family requires a `prefix { maximum N; }` block.
 
 ```ze-routing-family
 family {
-    ipv4/unicast { prefix { maximum 1000000; } }
-    ipv6/unicast { prefix { maximum 200000; } }
+    ipv4/unicast { prefix { maximum 1300000; } }
+    ipv6/unicast { prefix { maximum 300000; } }
     ipv4/mpls-vpn { prefix { maximum 500; } }
     l2vpn/evpn { prefix { maximum 10000; } }
 }
@@ -1685,8 +1703,8 @@ and a peer daemon that follows RFC 4271 reads it as IPv4 unicast.
 Ze sends the End-of-RIB marker for ipv4/unicast once it completes the initial
 routing update, as RFC 4724 Section 4 requires. The initial routing update is
 the one Ze itself owns: static routes, `default-originate` and the peer's
-`update {}` block. A process attached to the peer does not hold the marker back
-(owner ruling, 2026-09-18), and routes it pushes after the marker are delivered
+`update {}` block. A process attached to the peer does not hold the marker
+back, and routes it pushes after the marker are delivered
 as ordinary updates.
 
 A decode plugin attached to the peer changes what Ze advertises. When the
@@ -1704,12 +1722,12 @@ peer transit-a {
         family {
             ipv4/unicast {
                 prefix {
-                    maximum 1000000;
+                    maximum 1300000;
                 }
             }
             ipv6/unicast {
                 prefix {
-                    maximum 200000;
+                    maximum 300000;
                 }
             }
         }
@@ -1748,12 +1766,19 @@ family name is unavailable.
 family {
     ipv4/unicast {
         prefix {
-            maximum 1000000
-            warning 900000
+            maximum 1300000
+            warning 1170000
         }
     }
 }
 ```
+
+These limits sit above a full table. On 10 October 2026 the weekly routing
+table reports counted
+[1,083,585 IPv4 entries](https://seclists.org/nanog/2026/Oct/13) and
+[253,727 IPv6 entries](https://thyme.apnic.net/ipv6/au/2026/10/10/weekly).
+Both tables grow, so check the current size before you set a limit for a
+full-table peer.
 
 Warning defaults to 90% of maximum when not set. Enforcement behavior is set in
 the same per-family `prefix` block, so each family gets its own policy:
@@ -1764,14 +1789,14 @@ peer transit-a {
         family {
             ipv4/unicast {
                 prefix {
-                    maximum 1000000
+                    maximum 1300000
                     teardown false
                     idle-timeout 30
                 }
             }
             ipv6/unicast {
                 prefix {
-                    maximum 200000
+                    maximum 300000
                     teardown true
                 }
             }
@@ -1804,7 +1829,7 @@ peer transit-a {
         family {
             ipv4/unicast {
                 prefix {
-                    maximum 1000000
+                    maximum 1300000
                     teardown false
                     count installed
                 }
@@ -1873,8 +1898,8 @@ withdrawals never reach consumers, so neither may change the installed count.
 > peer sending N of them frees N slots Ze is still using, and the Adj-RIB-In can
 > then pass the maximum. Ze accepts this: RFC 4271 Section 9 scopes the receiver's
 > obligation to previously advertised routes, so a withdrawal naming anything else
-> removes nothing and the RFC prescribes no counting rule for it (owner ruling,
-> 2026-09-03, recorded above `applyPrefixDelta`). State `count installed` for the
+> removes nothing and the RFC prescribes no counting rule for it.
+> State `count installed` for the
 > family when the maximum must bound the RIB against a peer that breaks that rule:
 > it counts a set, so a withdrawal of something the set does not hold moves
 > nothing.
@@ -1896,13 +1921,13 @@ peer transit-a {
         family {
             ipv4/unicast {
                 prefix {
-                    maximum 1000000
+                    maximum 1300000
                     reconnect backoff
                 }
             }
             ipv6/unicast {
                 prefix {
-                    maximum 200000
+                    maximum 300000
                     idle-timeout 30
                 }
             }
@@ -2104,7 +2129,7 @@ Every participant on Ze's message bus — BGP peers and groups, bus endpoints
 (`bus { endpoint <name> { ... } }`), and plugins with their own configuration
 section — declares which messages it sends and receives. With nothing written
 by the operator, every configured participant sends and receives what it
-registered for, and `show configuration | implied` displays those defaults
+registered for, and `show config running | implied` displays those defaults
 beside what you wrote.
 
 Write a `bus { ... }` block on a peer, a group, a plugin's configuration
@@ -2228,19 +2253,39 @@ Route filtering is configured via `filter` blocks at bgp, group, or peer level.
 Each direction is a presence container with an ordered `filters` list and a
 required `final accept` or `final deny`. References name instances from
 the top-level `policy` block or explicit `<plugin>:<filter>` plugin filters.
-The example assumes the plugins provide `rpki:validate`, `community:scrub` and
-`aspath:prepend`. Substitute your own filter names before loading it.
+A reference to a plugin that is not configured rejects every route in that
+direction, so name only filters you have. RPKI origin validation is not a chain
+member: configure it under `bgp { rpki { } }` ([RPKI](rpki.md)).
+<!-- source: internal/component/plugin/server/server.go -- FilterOnError -->
 
 ```ze
+policy {
+    prefix-list BOGONS {
+        entry ten { prefix 10.0.0.0/8; le 32; }
+    }
+    prefix-list CUSTOMERS {
+        entry customer-a { prefix 198.51.100.0/24; }
+    }
+    statement REJECT-BOGONS {
+        rule drop { when { prefix-list BOGONS; } action deny; }
+    }
+    statement CUSTOMERS-IN {
+        rule allow { when { prefix-list CUSTOMERS; } action accept; }
+    }
+    statement PREPEND-2 {
+        rule prepend { set { as-path-prepend 2; } action continue; }
+    }
+}
+
 bgp {
     router-id 192.0.2.1;
     session { asn { local 65000; } }
     filter {
-        import { filters [ rpki:validate ]; final accept; }
+        import { filters [ REJECT-BOGONS ]; final accept; }
     }
     group customers {
         filter {
-            import { filters [ community:scrub ]; final accept; }
+            import { filters [ CUSTOMERS-IN ]; final deny; }
         }
         peer customer-a {
             connection {
@@ -2255,7 +2300,7 @@ bgp {
                 }
             }
             filter {
-                export { filters [ aspath:prepend ]; final accept; }
+                export { filters [ PREPEND-2 ]; final accept; }
             }
         }
     }
@@ -2276,8 +2321,11 @@ all filters receives the final decision. An empty policy such as
 <!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsAtEnd -->
 
 Without a configured policy at any level, EBGP rejects announcements in that
-direction under RFC 8212. The session can still establish. IBGP keeps its
-existing behavior when policy is absent. Automatic `loop-detection` import
+direction under RFC 8212. The session can still establish. An example below that
+configures one direction leaves the other one closed. IBGP accepts received
+routes when policy is absent, but Ze sends a learned route to an IBGP peer only
+under an export policy or through a route-server or reflector role.
+Automatic `loop-detection` import
 filters, auto-appended trailing `next-hop:auto` export steps, and inactive
 references do not establish operator policy.
 <!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsAtEnd, Policy.Append, InternalPolicy -->
@@ -2527,7 +2575,7 @@ the members of a dynamic group are filtered too.
 If the IRR server does not answer, the stored prefix-list stays in force and
 `show irr` reports the set as `failing`. With nothing stored yet, `show bgp irr`
 reports `pending` and the session's announcements are rejected.
-With `session { irr { enable disable; } }`, `bgp-filter-irr` passes all routes of
+With `session { irr { enabled false; } }`, `bgp-filter-irr` passes all routes of
 that peer to the rest of the chain.
 
 For a complete configuration, verification workflow, troubleshooting table,
@@ -3805,7 +3853,7 @@ Inspect live bond state and health with:
 
 ```
 ze show interface bond0
-ze show interface | limit type bond
+ze cli -c "show interface | limit type bond"
 ze doctor
 ```
 <!-- source: internal/component/iface/show_interface.go -- ShowInterfaceCommand, NewShowInterfaceQuery -->
@@ -3820,9 +3868,8 @@ config selects a backend that does not implement a used feature, commit and
 `ze config validate` reject the config before any Apply call runs.
 
 For `traffic/control` today the gate enforces only the "no backend configured"
-case (non-Linux startup, or an explicit empty `backend` leaf); per-feature
-annotations for kernel-specific qdiscs and filter types land with
-`spec-fw-7-traffic-vpp` when a second backend exists to reject against.
+case (non-Linux startup, or an explicit empty `backend` leaf). It has no
+per-feature annotations for kernel-specific qdiscs and filter types yet.
 
 Example: the `bridge`, `tunnel`, `wireguard`, `veth`, and `mirror` nodes are
 annotated `ze:backend "kernel"`. Selecting `backend vpp` while using any of
@@ -3962,7 +4009,7 @@ The full example is in [PPPoE](pppoe.md), "PPPoE client IPv6".
 ### Route Priority
 
 The `route-priority` leaf on a unit sets the Linux route metric for default routes
-on that interface. Lower values are preferred by the kernel. When a link goes down,
+on that interface, or on the VLAN when the unit has a `vlan-id`. Lower values are preferred by the kernel. When a link goes down,
 the metric is increased by 1024 to deprioritize the interface, allowing traffic to
 shift to an alternative uplink. When the link comes back up, the original metric is
 restored.
@@ -5203,7 +5250,11 @@ family; cross-family entries (`0.0.0.0` vs `::1`) never conflict. The check
 covers `web`, `ssh`, `mcp`, `looking-glass`, `prometheus`, `plugin.hub`,
 `api-server.rest`, and `api-server.grpc`.
 
-<!-- source: internal/component/config/listener.go — knownListenerServices, CollectListeners, ValidateListenerConflicts -->
+An entry that omits `ip` or `port` is checked with the default the service
+binds. Two entries of one service that both omit `ip` and `port` therefore name
+one endpoint and are refused: give one of them its own address or port.
+
+<!-- source: internal/component/config/listener.go — DiscoverListenerServices, CollectListeners, parseListenerEntry, ValidateListenerConflicts -->
 
 #### Environment Variable Override
 
@@ -5217,7 +5268,7 @@ an IPv6 address.
 | `ze.looking-glass.listen` | `0.0.0.0:8443` | Replaces the looking-glass server list |
 | `ze.mcp.listen` | `127.0.0.1:8080,127.0.0.1:18080` | Replaces the MCP server list unless the command line specifies the address. A non-loopback listener requires authentication and TLS |
 | `ze.api-server.rest.listen` | `127.0.0.1:8081` | Replaces the enabled REST transport’s server list with one loopback endpoint |
-| `ze.api-server.grpc.listen` | `0.0.0.0:50051` | Replaces the enabled gRPC transport’s server list with one endpoint. Off loopback it requires authentication and TLS |
+| `ze.api-server.grpc.listen` | `127.0.0.1:50051` | Replaces the enabled gRPC transport’s server list with one endpoint. Off loopback it requires authentication and TLS |
 
 <!-- source: internal/component/config/environment.go — ParseCompoundListen -->
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->

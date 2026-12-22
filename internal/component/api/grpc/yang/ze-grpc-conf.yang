@@ -47,7 +47,7 @@ module ze-grpc-conf {
                 description "The ze:listener extension marks this list, so config validation
                              collects each endpoint and refuses a second listener that binds
                              the same protocol, port and address. An empty list still binds
-                             one endpoint, 0.0.0.0 port 50051, from the refine defaults
+                             one endpoint, 127.0.0.1 port 50051, from the refine defaults
                              under it.";
                 ze:help "gRPC API listen endpoints";
 
@@ -55,7 +55,7 @@ module ze-grpc-conf {
 
                 uses zt:listener {
                     refine ip {
-                        default "0.0.0.0";
+                        default "127.0.0.1";
                     }
                     refine port {
                         default 50051;

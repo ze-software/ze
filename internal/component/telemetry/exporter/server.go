@@ -50,15 +50,14 @@ func (e endpoint) joinHostPort() string {
 // Entries are returned in YANG list key order (sorted alphabetically when
 // the configuration tree does not preserve order, e.g. after ToMap()).
 type telemetryConfig struct {
-	Enabled           bool
-	Endpoints         []endpoint
-	Path              string
-	BasicAuth         basicAuthConfig
-	Netdata           netdataConfig
-	DeprecatedAliases []string
-	AllowFrom         []string
-	DenyFrom          []string
-	SourceAccess      *sourceaccess.Policy
+	Enabled      bool
+	Endpoints    []endpoint
+	Path         string
+	BasicAuth    basicAuthConfig
+	Netdata      netdataConfig
+	AllowFrom    []string
+	DenyFrom     []string
+	SourceAccess *sourceaccess.Policy
 }
 
 // basicAuthConfig holds optional HTTP Basic Authentication settings for the
@@ -321,7 +320,7 @@ func extractTelemetryConfig(tree map[string]any) telemetryConfig {
 	}
 
 	cfg.BasicAuth = extractBasicAuthConfig(prom)
-	cfg.Netdata, cfg.DeprecatedAliases = extractNetdataConfig(prom)
+	cfg.Netdata = extractNetdataConfig(prom)
 	cfg.AllowFrom = sourceaccess.Members(prom, "allow-from")
 	cfg.DenyFrom = sourceaccess.Members(prom, "deny-from")
 
@@ -386,47 +385,25 @@ func extractBasicAuthConfig(prom map[string]any) basicAuthConfig {
 	return cfg
 }
 
-func extractNetdataConfig(prom map[string]any) (netdataConfig, []string) {
+// extractNetdataConfig reads the netdata container. An absent container runs the
+// collectors with the defaults that ze-telemetry-conf.yang declares.
+func extractNetdataConfig(prom map[string]any) netdataConfig {
 	cfg := defaultNetdataConfig()
-	deprecated := deprecatedNetdataAliases(prom)
-	netdata, hasNetdata := prom["netdata"].(map[string]any)
-
-	if hasNetdata {
-		if enabled, ok := netdata["enabled"].(string); ok && enabled == "false" {
-			cfg.Enabled = false
-		}
+	netdata, ok := prom["netdata"].(map[string]any)
+	if !ok {
+		return cfg
 	}
-
-	if hasNetdata {
-		if prefix, ok := netdata["prefix"].(string); ok && prefix != "" {
-			cfg.Prefix = prefix
-		} else if prefix, ok := prom["prefix"].(string); ok && prefix != "" {
-			cfg.Prefix = prefix
-		}
-	} else if prefix, ok := prom["prefix"].(string); ok && prefix != "" {
+	if enabled, ok := netdata["enabled"].(string); ok && enabled == "false" {
+		cfg.Enabled = false
+	}
+	if prefix, ok := netdata["prefix"].(string); ok && prefix != "" {
 		cfg.Prefix = prefix
 	}
-
-	if hasNetdata {
-		cfg.Interval = parseCollectorInterval(netdata["interval"], cfg.Interval)
-		if _, ok := netdata["interval"]; !ok {
-			cfg.Interval = parseCollectorInterval(prom["interval"], cfg.Interval)
-		}
-	} else {
-		cfg.Interval = parseCollectorInterval(prom["interval"], cfg.Interval)
-	}
-
-	if hasNetdata {
-		if collMap, ok := netdata["collector"].(map[string]any); ok {
-			cfg.Collectors = parseCollectorConfigs(collMap)
-		} else if collMap, ok := prom["collector"].(map[string]any); ok {
-			cfg.Collectors = parseCollectorConfigs(collMap)
-		}
-	} else if collMap, ok := prom["collector"].(map[string]any); ok {
+	cfg.Interval = parseCollectorInterval(netdata["interval"], cfg.Interval)
+	if collMap, ok := netdata["collector"].(map[string]any); ok {
 		cfg.Collectors = parseCollectorConfigs(collMap)
 	}
-
-	return cfg, deprecated
+	return cfg
 }
 
 func defaultNetdataConfig() netdataConfig {
@@ -436,20 +413,6 @@ func defaultNetdataConfig() netdataConfig {
 		Interval:   defaultNetdataSeconds,
 		Collectors: make(map[string]collectorConfig),
 	}
-}
-
-func deprecatedNetdataAliases(prom map[string]any) []string {
-	var deprecated []string
-	if _, ok := prom["prefix"]; ok {
-		deprecated = append(deprecated, "telemetry.prometheus.prefix")
-	}
-	if _, ok := prom["interval"]; ok {
-		deprecated = append(deprecated, "telemetry.prometheus.interval")
-	}
-	if _, ok := prom["collector"]; ok {
-		deprecated = append(deprecated, "telemetry.prometheus.collector")
-	}
-	return deprecated
 }
 
 func parseCollectorInterval(value any, fallback int) int {

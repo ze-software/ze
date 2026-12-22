@@ -49,8 +49,7 @@ module ze-rib-cmd {
         type string { pattern '[0-9]+'; }
     }
 
-    grouping physical-source {
-        description "The original connection a source command acts on, named by its owner and connection numbers.";
+    grouping owner-number {
         leaf owner {
             type uint64;
             mandatory true;
@@ -58,6 +57,21 @@ module ze-rib-cmd {
             description "The owner number of the peer.";
             ze:help "Peer owner";
         }
+    }
+
+    grouping json-query {
+        description "The request of a command one process sends another. The command states what it asks.";
+        leaf query {
+            type string { length "1..16777216"; }
+            mandatory true;
+            description "The JSON request, as one word.";
+            ze:help "JSON request";
+        }
+    }
+
+    grouping physical-source {
+        description "The original connection a source command acts on, named by its owner and connection numbers.";
+        uses owner-number;
         leaf connection {
             type uint64;
             mandatory true;
@@ -93,13 +107,7 @@ module ze-rib-cmd {
             description "The destination peer.";
             ze:help "Peer address";
         }
-        leaf owner {
-            type uint64;
-            mandatory true;
-            ze:keyword-only;
-            description "The owner number of the destination.";
-            ze:help "Peer owner";
-        }
+        uses owner-number;
         leaf session {
             type uint64;
             mandatory true;
@@ -734,12 +742,7 @@ family, or, after the prefix keyword, for the keys listed only.";
                     description "Answers the FlowSpec lookup another process asks for, as one JSON request.";
                     ze:help "Answer the FlowSpec lookup for another process.";
 
-                    leaf query {
-                        type string { length "1..16777216"; }
-                        mandatory true;
-                        description "The JSON request, as one word.";
-                        ze:help "FlowSpec lookup request";
-                    }
+                    uses json-query;
                 }
 
                 container query-selected {
@@ -750,12 +753,7 @@ family, or, after the prefix keyword, for the keys listed only.";
                     description "Answers whether each queried received path is currently in BGP's selection (winner or multipath sibling), for bgp-adj-rib-in. The query is one JSON word.";
                     ze:help "Answer BGP selection state for a batch of received paths.";
 
-                    leaf query {
-                        type string { length "1..16777216"; }
-                        mandatory true;
-                        description "The JSON selection query batch, as one word.";
-                        ze:help "Selection query batch";
-                    }
+                    uses json-query;
                 }
 
                 container query-retained {
@@ -1129,12 +1127,7 @@ advertisement, for a route reflector or route server that relays them. The query
 JSON word.";
                     ze:help "Answer the eligibility of stored paths.";
 
-                    leaf query {
-                        type string { length "1..16777216"; }
-                        mandatory true;
-                        description "The JSON eligibility query, as one word.";
-                        ze:help "Eligibility query";
-                    }
+                    uses json-query;
                 }
 
                 container batch-validate {

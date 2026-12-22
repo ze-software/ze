@@ -59,7 +59,7 @@ var captureRawFormats = map[string]bool{
 
 // captureRawCall is what one show capture raw line asks for.
 type captureRawCall struct {
-	action   string // empty when none was typed
+	action   string // empty only on a call the model did not judge
 	protocol string // empty for every protocol
 	format   string
 }
@@ -82,9 +82,9 @@ func handleCaptureRaw(ctx *pluginserver.CommandContext, validated command.Valida
 	case captureRawActionDump:
 		return captureRawDump(ctx, call.protocol, call.format, limit)
 	default:
-		// captureRawLeaves takes an action only from its enumeration, so an
-		// empty action is the only value that reaches here: the operator typed
-		// none.
+		// captureRawLeaves takes an action only from its enumeration, and the
+		// model makes the leaf mandatory, so every route refuses a line with
+		// no action first. Only a call built without the model reaches here.
 		return plugin.OperatorErrorResponse(opererr.New(
 			"show capture raw: no action given",
 			"the command starts, stops or dumps a capture of protocol messages "+

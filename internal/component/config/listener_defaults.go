@@ -2,9 +2,10 @@
 
 package config
 
-// RegisterBuiltinListenerDefaults registers the default IP and port for all
-// ze:listener services whose YANG refine defaults are not propagated by the
-// Ze YANG compiler.
+// RegisterBuiltinListenerDefaults registers the built-in ze:listener services
+// that listen on their default endpoint when their server list is EMPTY. The
+// endpoint itself is the schema's: each module refines the ip and port defaults
+// of zt:listener.
 //
 // Its only non-test caller is registerListenerDefaultsOnce.Do in
 // collectSchemaListeners (internal/component/doctor/checks_listener.go), so it
@@ -15,24 +16,19 @@ package config
 // where conflict detection runs, and a listener with the wrong transport there
 // misses a real port clash silently.
 //
-// Membership is decided by the SERVICE's own config extraction, not by the YANG
-// refine: a service is registered here only when it listens on the default
-// endpoint with an EMPTY server list, and in RegisterListenerEntryDefault when
-// an empty list starts nothing.
+// Membership is decided by the SERVICE's own config extraction: a service is
+// registered here only when it listens with an empty server list. l2tp and bmp
+// start nothing then, so they are absent.
 func RegisterBuiltinListenerDefaults() {
-	RegisterListenerDefault("web", "0.0.0.0", "3443")
-	RegisterListenerDefault("ssh", "127.0.0.1", "2222")
-	RegisterListenerDefault("gnmi", "0.0.0.0", "9339")
-	RegisterListenerDefault("mcp", loopbackIP, mcpDefaultPort)
-	RegisterListenerDefault("looking-glass", "0.0.0.0", "8443")
-	RegisterListenerDefault("api-server-rest", "0.0.0.0", "8081")
-	RegisterListenerDefault("api-server-grpc", "0.0.0.0", "50051")
-	RegisterListenerDefault("prometheus", "127.0.0.1", "9273")
+	RegisterListenerWhenListEmpty("web")
+	RegisterListenerWhenListEmpty("gnmi")
+	RegisterListenerWhenListEmpty("mcp")
+	RegisterListenerWhenListEmpty("looking-glass")
+	RegisterListenerWhenListEmpty("api-server-rest")
+	RegisterListenerWhenListEmpty("api-server-grpc")
+	RegisterListenerWhenListEmpty("prometheus")
 
-	// l2tp appends one listen address per server entry and applies
-	// DefaultListenIP/DefaultListenPort to an entry that omits them, and appends
-	// nothing for an empty list (internal/component/l2tp/config.go,
-	// ParseParameters). So the entry fallback is real and the empty-list
-	// endpoint does not exist.
-	RegisterListenerEntryDefault("l2tp", "0.0.0.0", "1701")
+	// An ssh block with no server list listens on loopback, while an entry that
+	// omits its ip binds the schema default, every address.
+	RegisterListenerWhenListEmpty("ssh", loopbackIP)
 }

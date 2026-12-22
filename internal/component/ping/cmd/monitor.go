@@ -23,7 +23,7 @@ const fieldReplies = "replies"
 // errPingSessionShort is the one-shot refusal when the session ended before
 // every requested probe produced a row: the ICMP socket did not open, or the
 // session was canceled. A partial list read as the answer would hide that.
-var errPingSessionShort = errors.New("the ping session ended before every probe answered: the daemon could not open its ICMP socket (it needs CAP_NET_RAW) or the request was canceled; the streaming form `ze cli -c \"monitor ping <dest>\"` shows each probe")
+var errPingSessionShort = errors.New("the ping session ended before every probe answered: the daemon could not open its ICMP socket (it needs CAP_NET_RAW) or the request was canceled; the streaming form `ze cli -c \"monitor ping <destination>\"` shows each probe")
 
 // handleMonitorPing is the one-shot answer of `monitor ping`
 // (ze-ping:monitor-ping), for the surfaces that cannot show a stream (MCP,
@@ -33,7 +33,7 @@ var errPingSessionShort = errors.New("the ping session ended before every probe 
 func handleMonitorPing(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	mp, err := monitorPingArgsOf(validated)
 	if err != nil {
-		return monitorPingRefusal(err), nil //nolint:nilerr // operational error in Response
+		return refusalResponse(err), nil //nolint:nilerr // operational error in Response
 	}
 	count := mp.Count
 	if count == 0 {
@@ -62,8 +62,9 @@ func handleMonitorPing(ctx *pluginserver.CommandContext, validated command.Valid
 	}, nil
 }
 
-// monitorPingRefusal is the one-shot refusal: an operational error travels in
-// the Response, as every handler of this package answers one.
+// monitorPingRefusal is the one-shot refusal of a session that failed, whose
+// error does not name the command. An error of monitorPingArgsOf names it
+// already, so handleMonitorPing answers that one through refusalResponse.
 func monitorPingRefusal(err error) *plugin.Response {
 	var tb textbuf.Buffer
 	tb.Str("monitor ping: ").Err(err)

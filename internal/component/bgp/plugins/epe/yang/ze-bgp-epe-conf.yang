@@ -34,13 +34,13 @@ module ze-bgp-epe-conf {
                 description "Local SRGB reserved for EPE PeerNode segments.";
                 ze:help "Reserve the local label range for EPE PeerNode segments.";
                 leaf lower-bound {
-                    type uint32 { range "16..1048575"; }
+                    type zt:unreserved-mpls-label;
                     mandatory true;
                     description "Inclusive lower label bound; labels below 16 are reserved by MPLS.";
                     ze:help "First label in the EPE SRGB.";
                 }
                 leaf upper-bound {
-                    type uint32 { range "16..1048575"; }
+                    type zt:unreserved-mpls-label;
                     mandatory true;
                     description "Inclusive upper label bound, which must be at least the lower bound.";
                     ze:help "Last label in the EPE SRGB.";

@@ -35,6 +35,30 @@ func TestReceiverBindFailureClosesStagedListeners(t *testing.T) {
 	closeLog(rebound, "test-rebound")
 }
 
+// TestReceiverEntryTakesTheSchemaDefaults reads the endpoints wanted for
+// entries that omit the port, the address, or both.
+//
+// VALIDATES: an omitted leaf takes the default ze-bmp-conf.yang refines.
+// PREVENTS: an entry with no port binding an ephemeral one.
+func TestReceiverEntryTakesTheSchemaDefaults(t *testing.T) {
+	wanted, err := wantedListeners(&receiverConfig{Enabled: yangTrue, Servers: map[string]listenerConfig{
+		"bare":    {},
+		"address": {IP: "127.0.0.1"},
+		"port":    {Port: "4000"},
+		"both":    {IP: "127.0.0.1", Port: "4000"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for address, name := range map[string]string{
+		"0.0.0.0:11019": "bare", "127.0.0.1:11019": "address", "0.0.0.0:4000": "port", "127.0.0.1:4000": "both",
+	} {
+		if wanted[address] != name {
+			t.Errorf("wanted[%s] = %q, want entry %q; all: %v", address, wanted[address], name, wanted)
+		}
+	}
+}
+
 // TestReceiverFailedApplyPreservesListenersAndCap checks that an unavailable
 // addition cannot retire an old listener or publish a candidate session cap.
 func TestReceiverFailedApplyPreservesListenersAndCap(t *testing.T) {

@@ -29,7 +29,7 @@ func TestIRRRestoreEffectivePeerReference(t *testing.T) {
 						},
 					},
 					"disabled": map[string]any{
-						"session": map[string]any{"irr": map[string]any{"enable": "disable"}},
+						"session": map[string]any{"irr": map[string]any{"enabled": "false"}},
 					},
 				},
 			},

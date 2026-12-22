@@ -41,15 +41,33 @@ var loaderLogger = slogutil.LazyLogger("config.loader")
 
 const loopbackIP = "127.0.0.1"
 
-// mcpDefaultPort is the port an environment.mcp server entry binds when it names
-// none. It repeats `refine port { default 8080; }` from
-// internal/component/mcp/yang/ze-mcp-conf.yang because the Ze YANG compiler
-// drops refine defaults, so the daemon applies them itself, as it does for
-// environment.web, environment.gnmi and environment.api-server.
+// codeDoctorServiceNotStarted is spelled here because cmd/ze/hub, which
+// registers the code and the check that declares it, imports this package.
+const codeDoctorServiceNotStarted = "doctor-service-not-started"
+
+// fixListenerWithoutDefault clears a listener the schema gives no default: an
+// entry that writes both leaves needs none. The missing default is itself a
+// defect of the build, because each service's module declares one.
+const fixListenerWithoutDefault = "write both ip and port on a server entry of this list, or install a complete ze build"
+
+// The endpoint a REST or gRPC transport binds when nothing names one. Both are
+// loopback: REST has no TLS and refuses any other address, and gRPC refuses one
+// without authentication and TLS, so a wider default would leave an enabled
+// transport down. An operator who wants gRPC on the network writes the address.
 //
-// listener_defaults.go registers the same endpoint for `ze doctor`, so an
-// operator who omits the port gets a listener that is also probed.
-const mcpDefaultPort = "8080"
+// A transport the config describes takes them from the schema, where
+// ze-rest-conf.yang and ze-grpc-conf.yang refine the same values. The constants
+// serve the listen variables, which are registered before any schema exists and
+// can start a transport no config block describes
+// (TestAPIDefaultsAgreeWithTheModel).
+const (
+	APIDefaultHost     = loopbackIP
+	APIDefaultRESTPort = "8081"
+	APIDefaultGRPCPort = "50051"
+
+	APIDefaultRESTListen = APIDefaultHost + ":" + APIDefaultRESTPort
+	APIDefaultGRPCListen = APIDefaultHost + ":" + APIDefaultGRPCPort
+)
 
 // MCP auth-mode YANG enumeration values. These are the raw string forms
 // parsed from YANG; typed enum lives in internal/component/mcp/auth.go.
@@ -87,31 +105,81 @@ func (e ServerEndpoint) Listen() string {
 	return tb.HostPort(e.Host, e.Port).String()
 }
 
-// extractServerList reads the `server` list under a service container and
-// returns every entry as a ServerEndpoint. When the list is empty, a single
-// entry using the given YANG refine defaults is synthesized so callers always
-// see at least one endpoint.
-func extractServerList(svc *Tree, defaultHost, defaultPort string) []ServerEndpoint {
-	entries := svc.GetListOrdered("server")
-	if len(entries) == 0 {
-		return []ServerEndpoint{{Host: defaultHost, Port: defaultPort}}
+// CompleteServerEndpoint answers the endpoint an entry of the ze:listener list
+// at listPath (for example "environment/web/server") binds. An empty host or
+// port takes the default the schema declares for that leaf, which the service's
+// module states with a refine of zt:listener. It is an error when the schema
+// declares none, or holds no such list because the build leaves the service out:
+// an endpoint with an empty port would bind an ephemeral one.
+func CompleteServerEndpoint(listPath, host, port string) (ServerEndpoint, error) {
+	if host != "" && port != "" {
+		return ServerEndpoint{Host: host, Port: port}, nil
 	}
+	schema, err := YANGSchema()
+	if err != nil {
+		return ServerEndpoint{}, fmt.Errorf("load the YANG schema: %w", err)
+	}
+	if host == "" {
+		if host, err = SchemaDefaultString(schema, listPath+"/ip"); err != nil {
+			return ServerEndpoint{}, err
+		}
+	}
+	if port == "" {
+		if port, err = SchemaDefaultString(schema, listPath+"/port"); err != nil {
+			return ServerEndpoint{}, err
+		}
+	}
+	return ServerEndpoint{Host: host, Port: port}, nil
+}
+
+// ExtractServerEntries reads the `server` list under a service container, in
+// the order written, completing each entry with the schema defaults of the list
+// at listPath. A present but empty leaf counts as omitted. An entry no default
+// can complete is logged and left out, so nothing binds it.
+func ExtractServerEntries(svc *Tree, listPath string) []ServerEndpoint {
+	entries := svc.GetListOrdered("server")
 	out := make([]ServerEndpoint, 0, len(entries))
 	for _, entry := range entries {
-		ep := ServerEndpoint{Host: defaultHost, Port: defaultPort}
-		if v, ok := entry.Value.Get("ip"); ok && v != "" {
-			ep.Host = v
+		if ep, usable := completeServerEntry(entry.Key, entry.Value, listPath); usable {
+			out = append(out, ep)
 		}
-		if v, ok := entry.Value.Get("port"); ok && v != "" {
-			ep.Port = v
-		}
-		out = append(out, ep)
 	}
 	return out
 }
 
+// completeServerEntry completes one entry of the list at listPath, and answers
+// false after logging why when no schema default can.
+func completeServerEntry(key string, entry *Tree, listPath string) (ServerEndpoint, bool) {
+	host, _ := entry.Get("ip")
+	port, _ := entry.Get("port")
+	ep, err := CompleteServerEndpoint(listPath, host, port)
+	if err != nil {
+		loaderLogger().Error("listener entry has no usable endpoint; not started",
+			"code", codeDoctorServiceNotStarted, "list", listPath, "entry", key, "error", err, "fix", fixListenerWithoutDefault)
+		return ServerEndpoint{}, false
+	}
+	return ep, true
+}
+
+// extractServerList is ExtractServerEntries for a service that listens on the
+// schema's default endpoint when the list is empty. It then answers that one
+// endpoint, which an empty list has no entry to carry.
+func extractServerList(svc *Tree, listPath string) []ServerEndpoint {
+	if len(svc.GetListOrdered("server")) > 0 {
+		return ExtractServerEntries(svc, listPath)
+	}
+	ep, err := CompleteServerEndpoint(listPath, "", "")
+	if err != nil {
+		loaderLogger().Error("service has no default endpoint; not started",
+			"code", codeDoctorServiceNotStarted, "list", listPath, "error", err, "fix", fixListenerWithoutDefault)
+		return nil
+	}
+	return []ServerEndpoint{ep}
+}
+
 // WebListenConfig holds parsed environment.web settings.
-// Servers is guaranteed non-empty when ExtractWebConfig returns ok=true.
+// Servers is non-empty when ExtractWebConfig returns ok=true, unless the schema
+// declares no default for environment/web/server.
 type WebListenConfig struct {
 	Servers  []ServerEndpoint // One entry per YANG `server <name> {}` block (defaults synthesized if empty)
 	Insecure bool             // Disable authentication (forces every entry to 127.0.0.1)
@@ -178,7 +246,7 @@ func extractWebBlock(tree *Tree) (WebListenConfig, bool, bool) {
 	enabledLeaf, _ := web.Get("enabled")
 	enabled := enabledLeaf == configTrue
 
-	cfg := WebListenConfig{Servers: extractServerList(web, "0.0.0.0", "3443")}
+	cfg := WebListenConfig{Servers: extractServerList(web, "environment/web/server")}
 
 	if v, ok := web.Get("insecure"); ok && v == configTrue {
 		cfg.Insecure = true
@@ -519,7 +587,7 @@ func extractMCPBlock(tree *Tree) (MCPListenConfig, bool, bool) {
 	enabledLeaf, _ := mcp.Get("enabled")
 	enabled := enabledLeaf == configTrue
 
-	cfg := MCPListenConfig{Servers: extractServerList(mcp, loopbackIP, mcpDefaultPort)}
+	cfg := MCPListenConfig{Servers: extractServerList(mcp, "environment/mcp/server")}
 
 	if bindRemote, ok := mcp.Get("bind-remote"); ok && bindRemote == configTrue {
 		cfg.BindRemote = true
@@ -719,22 +787,32 @@ const (
 )
 
 // extractLGServerList reads the `server` list of the looking-glass block with
-// the tls leaf of each entry. extractServerList answers the endpoints, in list
-// order, and synthesizes the default endpoint for an empty list: that one has
-// no entry, so no tls leaf, and is read as inherited.
+// the tls leaf of each entry, in list order. extractServerList synthesizes the
+// default endpoint for an empty list: that one has no entry, so no tls leaf, and
+// is read as inherited.
 //
 // The raw tree carries no YANG defaults, so an absent tls leaf is the default,
 // true, and is kept apart from a written true (LGServerTLSInherited).
 func extractLGServerList(lg *Tree) []LGServerEndpoint {
-	endpoints := extractServerList(lg, "0.0.0.0", "8443")
+	const listPath = "environment/looking-glass/server"
 	entries := lg.GetListOrdered("server")
-	out := make([]LGServerEndpoint, 0, len(endpoints))
-	for i, endpoint := range endpoints {
+	if len(entries) == 0 {
+		endpoints := extractServerList(lg, listPath)
+		out := make([]LGServerEndpoint, 0, len(endpoints))
+		for _, endpoint := range endpoints {
+			out = append(out, LGServerEndpoint{ServerEndpoint: endpoint, TLS: LGServerTLSInherited})
+		}
+		return out
+	}
+	out := make([]LGServerEndpoint, 0, len(entries))
+	for _, entry := range entries {
+		endpoint, usable := completeServerEntry(entry.Key, entry.Value, listPath)
+		if !usable {
+			continue
+		}
 		server := LGServerEndpoint{ServerEndpoint: endpoint, TLS: LGServerTLSInherited}
-		if i < len(entries) {
-			if v, ok := entries[i].Value.Get("tls"); ok {
-				server.TLS = lgServerTLSWritten(v)
-			}
+		if v, ok := entry.Value.Get("tls"); ok {
+			server.TLS = lgServerTLSWritten(v)
 		}
 		out = append(out, server)
 	}
@@ -1111,7 +1189,7 @@ func extractGNMIBlock(tree *Tree) (GNMIListenConfig, bool, bool) {
 	enabledLeaf, _ := gnmi.Get("enabled")
 	enabled := enabledLeaf == configTrue
 
-	cfg := GNMIListenConfig{Servers: extractServerList(gnmi, "0.0.0.0", "9339")}
+	cfg := GNMIListenConfig{Servers: extractServerList(gnmi, "environment/gnmi/server")}
 
 	if v, ok := gnmi.Get("auth-mode"); ok {
 		cfg.AuthMode = v
@@ -1635,7 +1713,7 @@ type APIConfig struct {
 // Gating the settings on that leaf discarded the shared token, the addresses
 // each transport named, and the gRPC TLS pair, so an env-started API server
 // refused to boot naming the very token the operator had written, bound the
-// 0.0.0.0 default over the loopback address the block named, and served
+// default address over the loopback address the block named, and served
 // management gRPC in clear with that token crossing the wire
 // (ai/rules/protocol.md; the same defect as environment.mcp,
 // environment.looking-glass and environment.gnmi).
@@ -1691,7 +1769,7 @@ func extractAPIBlock(tree *Tree) (APIConfig, bool, bool) {
 	if rest := apiBlock.GetContainer("rest"); rest != nil {
 		enabled, _ := rest.Get("enabled")
 		cfg.RESTOn = enabled == configTrue
-		cfg.REST = extractAPIServerList(rest, "0.0.0.0", "8081")
+		cfg.REST = extractAPIServerList(rest, "environment/api-server/rest/server")
 		if v, ok := rest.Get("cors-origin"); ok {
 			cfg.RESTCORSOrigin = v
 		}
@@ -1702,7 +1780,7 @@ func extractAPIBlock(tree *Tree) (APIConfig, bool, bool) {
 	if grpcBlock := apiBlock.GetContainer("grpc"); grpcBlock != nil {
 		enabled, _ := grpcBlock.Get("enabled")
 		cfg.GRPCOn = enabled == configTrue
-		cfg.GRPC = extractAPIServerList(grpcBlock, "0.0.0.0", "50051")
+		cfg.GRPC = extractAPIServerList(grpcBlock, "environment/api-server/grpc/server")
 		if v, ok := grpcBlock.Get("tls-cert"); ok {
 			cfg.GRPCTLSCert = v
 		}
@@ -1716,25 +1794,13 @@ func extractAPIBlock(tree *Tree) (APIConfig, bool, bool) {
 	return cfg, cfg.RESTOn || cfg.GRPCOn, true
 }
 
-// extractAPIServerList reads the `server` list under a transport container
-// (rest or grpc) and returns every entry as an APIListenConfig. When the
-// list is empty, a single entry using the given YANG refine defaults is
-// synthesized so callers always see at least one endpoint.
-func extractAPIServerList(transport *Tree, defaultHost, defaultPort string) []APIListenConfig {
-	entries := transport.GetListOrdered("server")
-	if len(entries) == 0 {
-		return []APIListenConfig{{Host: defaultHost, Port: defaultPort}}
-	}
-	out := make([]APIListenConfig, 0, len(entries))
-	for _, entry := range entries {
-		ep := APIListenConfig{Host: defaultHost, Port: defaultPort}
-		if v, ok := entry.Value.Get("ip"); ok && v != "" {
-			ep.Host = v
-		}
-		if v, ok := entry.Value.Get("port"); ok && v != "" {
-			ep.Port = v
-		}
-		out = append(out, ep)
+// extractAPIServerList is extractServerList for a transport container (rest or
+// grpc) of the API server.
+func extractAPIServerList(transport *Tree, listPath string) []APIListenConfig {
+	endpoints := extractServerList(transport, listPath)
+	out := make([]APIListenConfig, 0, len(endpoints))
+	for _, ep := range endpoints {
+		out = append(out, APIListenConfig{Host: ep.Host, Port: ep.Port})
 	}
 	return out
 }

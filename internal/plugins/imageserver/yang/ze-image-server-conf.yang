@@ -122,12 +122,14 @@ module ze-image-server-conf {
                 }
                 default refuse;
                 description "Ze emits this value on the installer kernel cmdline as
-                             ze.reformat. It selects what the installer does when an
-                             existing persistent partition cannot be used: refuse stops
-                             without writing, accept reformats it after announcing why,
-                             and ask prompts only on an interactive TTY (refusing
-                             immediately without hanging otherwise). Default is refuse.";
-                ze:help "Persistent partition reformat policy emitted as ze.reformat.";
+                             ze.reformat. It selects what the installer does when
+                             installing would erase a disk that holds other data (another
+                             operating system included), or an existing persistent partition
+                             that cannot be used: refuse stops without writing, accept erases
+                             it after announcing what is lost, and ask prompts only on an
+                             interactive TTY (refusing immediately without hanging
+                             otherwise). Default is refuse.";
+                ze:help "Whether an install may erase existing data on the disk, emitted as ze.reformat.";
             }
         }
     }

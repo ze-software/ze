@@ -188,17 +188,17 @@ func init() {
 	// Finding L3: as112's ipv4-anycast/ipv6-anycast schema anchors
 	// (yang/ze-as112-conf.yang) are `config false` lists a real operator
 	// config commit never populates, so config.CollectListeners alone would
-	// never contribute an endpoint for them. Registering one representative
-	// address per family here (own package, not the shared
-	// listener_defaults.go, per plugin-self-containment) is what actually
-	// makes config.CollectListenersWithDefaults fill in a fallback endpoint,
-	// so a parse-time cross-service conflict (e.g. another service
-	// wildcard-binding :53) is caught. Names are schema-path-derived by
+	// never contribute an endpoint for them. Each list refines its ip and port
+	// to one representative address of the family. Registering here (own
+	// package, not the shared listener_defaults.go, per
+	// plugin-self-containment) that the service listens although the list is
+	// empty makes config.CollectListenersWithDefaults answer that endpoint,
+	// so ze doctor probes it. Names are schema-path-derived by
 	// config.DiscoverListenerServices, not chosen freely -- verified
 	// empirically against the built schema, not hand-traced (see spec
 	// Mistake Log).
-	config.RegisterListenerDefault("service-as112-ipv4-anycast-listener", anycastV4DirectDelegationAddr, "53")
-	config.RegisterListenerDefault("service-as112-ipv6-anycast-listener", anycastV6DirectDelegationAddr, "53")
+	config.RegisterListenerWhenListEmpty("service-as112-ipv4-anycast-listener")
+	config.RegisterListenerWhenListEmpty("service-as112-ipv6-anycast-listener")
 
 	// as112 serves DNS through dnsserver.Manager, whose bind
 	// (internal/core/dnsserver/manager.go) takes BOTH a udp PacketConn and a tcp

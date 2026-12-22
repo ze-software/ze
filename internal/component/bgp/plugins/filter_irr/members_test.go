@@ -249,7 +249,7 @@ func TestMemberCapRejectsAndHoldsNothing(t *testing.T) {
 // MUTATION: answer memberKnown from meetSession when the member waits for no list.
 func TestEveryFilteredMemberIsFollowed(t *testing.T) {
 	optedOut := listenRange("")
-	optedOut["session"] = map[string]any{"irr": map[string]any{"enable": "disable"}}
+	optedOut["session"] = map[string]any{"irr": map[string]any{"enabled": "false"}}
 	state := twoSets(t)
 	bindTo(t, state, 65010, "AS-TWO")
 	ix := rangeOn(t, state, ranges(map[string]map[string]any{
@@ -413,7 +413,7 @@ func TestListenRangeWithoutRefreshIsReported(t *testing.T) {
 	assert.Empty(t, irrConfigFindings(group(nil)))
 	assert.Empty(t, irrConfigFindings(group(func(_, session map[string]any) {
 		delete(session, "capability")
-		session["irr"] = map[string]any{"enable": "disable"}
+		session["irr"] = map[string]any{"enabled": "false"}
 	})))
 
 	for _, tc := range []struct {

@@ -27,31 +27,22 @@ module ze-plugin-api {
 
     rpc help {
         description "The answer names two subcommands, session and command. The
-plugin verb accepts nothing else, so a third word is a mistake.";
+plugin verb accepts nothing else, so a third word is a mistake. The list is fixed at
+build time and reads no registry.";
         ze:help "List the subcommands the plugin verb accepts.";
         output {
-            leaf-list subcommands {
-                type string;
-                description "The list is fixed at build time and holds the two words session
-and command. It reads no registry.";
-                ze:help "Available subcommands";
-            }
+            uses zt:subcommand-list;
         }
     }
 
     rpc command-help {
         description "The answer carries command, short-help, description, usage and
-source. The source names the plugin process that registered the command. An
+source. The source names the plugin process that registered the command. The lookup
+reads the plugin registry alone, so a built-in name is unknown here. An
 unknown name fails with 'unknown plugin command: <name>'.";
         ze:help "Show one plugin command's summary, explanation, arguments, and source plugin.";
         input {
-            leaf name {
-                type string;
-                mandatory true;
-                description "The full command name, as system command list prints it. The lookup
-reads the plugin registry alone, so a built-in name is unknown here.";
-                ze:help "Command name";
-            }
+            uses zt:command-name-argument;
         }
         output {
             leaf help {
@@ -69,21 +60,10 @@ registry only, so a built-in command never appears here. The answer carries a
 completions list, and an empty list means no plugin command matched.";
         ze:help "List the completion candidates for a partial plugin command.";
         input {
-            leaf partial {
-                type string;
-                mandatory true;
-                description "The text the operator typed so far. Plugin command names that start
-with it are the candidates.";
-                ze:help "Partial command string";
-            }
+            uses zt:partial-command;
         }
         output {
-            leaf-list completions {
-                type string;
-                description "Each entry is one candidate with its summary. The answer succeeds
-with an empty list when nothing matched.";
-                ze:help "Completion candidates";
-            }
+            uses zt:completion-list;
         }
     }
 

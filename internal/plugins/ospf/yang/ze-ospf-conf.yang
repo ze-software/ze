@@ -37,10 +37,6 @@ module ze-ospf-conf {
         type uint32 { range "1..10000"; }
     }
 
-    typedef sr-label {
-        type zt:mpls-label { range "16..max"; }
-    }
-
     grouping ospf-hello-timers {
         leaf hello-interval {
             type link-interval;
@@ -83,7 +79,11 @@ to the age of every LSA in a Link State Update before it sends the packet on thi
         }
     }
 
-    grouping ospf-area {
+    // OSPFv2 and OSPFv3 share these area and interface settings. They are split
+    // where one version declares a child of its own between them: a one-line list
+    // entry gives its values to the children in schema order, so each `uses`
+    // stands where its children belong in the list.
+    grouping ospf-area-identity {
         leaf area-id {
             type ospf-id;
             ze:validate "ospf-area-id";
@@ -102,6 +102,9 @@ names the backbone area.";
 must be a normal area. A virtual link must cross a normal area outside the backbone.";
             ze:help "Area type.";
         }
+    }
+
+    grouping ospf-virtual-link {
         list virtual-link {
             key "remote-router-id";
             description "The virtual link belongs to the backbone. Ze computes its cost
@@ -131,7 +134,7 @@ and never elects it.";
         }
     }
 
-    grouping ospf-interface {
+    grouping ospf-interface-identity {
         leaf name {
             type string { length "1..255"; }
             description "The value MUST be the system interface name, for example eth0.
@@ -154,6 +157,9 @@ ID.";
 then sends no Hello on the link, and this router advertises no link for it.";
             ze:help "OSPF enabled on this interface.";
         }
+    }
+
+    grouping ospf-interface-link {
         leaf cost {
             type uint16 { range "1..65535"; }
             description "An explicit cost overrides the cost that Ze derives from reference-bandwidth
@@ -175,6 +181,9 @@ that stays silent (RFC 2328 Appendix C.5).";
             description "The value 0 makes the interface ineligible.";
             ze:help "Priority of this interface in the DR election and the BDR election.";
         }
+    }
+
+    grouping ospf-interface-passive {
         leaf passive {
             type boolean;
             default false;
@@ -183,6 +192,9 @@ and forms no adjacency. The interface stays enrolled in its area, so this router
 advertising the link.";
             ze:help "Advertise the interface but form no adjacency.";
         }
+    }
+
+    grouping ospf-interface-ldp-sync {
         container ldp-sync {
             description "RFC 5443 and RFC 6138 define LDP-IGP synchronization. Ze holds
 a point-to-point link at maximum cost, and withholds the transit link of a broadcast link
@@ -209,6 +221,9 @@ permitted and not advised.";
                 ze:help "Seconds Ze waits before it declares the link synchronized.";
             }
         }
+    }
+
+    grouping ospf-interface-bfd {
         container bfd {
             description "RFC 5880 and RFC 5881 define single-hop BFD. When this
 container enables it, a Full adjacency opens a single-hop BFD session. OSPFv3 uses the
@@ -253,13 +268,13 @@ detection time is this value multiplied by the agreed transmit interval.";
 
     grouping sr-label-block {
         leaf lower-bound {
-            type sr-label;
+            type zt:unreserved-mpls-label;
             description "Ze uses the block when both bounds are set and upper-bound is
 at least lower-bound. The size is upper-bound minus lower-bound plus one.";
             ze:help "First MPLS label of this block, inclusive.";
         }
         leaf upper-bound {
-            type sr-label;
+            type zt:unreserved-mpls-label;
             description "The value must be at least lower-bound.";
             ze:help "Last MPLS label of this block, inclusive.";
         }
@@ -292,7 +307,8 @@ An area declared here belongs to that instance alone.";
 the configuration of that area. RFC 2328 Appendix C.2 states that a disagreement stops an
 adjacency from forming between two routers.";
                 ze:help "Per-area OSPFv3 configuration.";
-                uses ospf-area;
+                uses ospf-area-identity;
+                uses ospf-virtual-link;
             }
         }
         container interfaces {
@@ -306,7 +322,7 @@ exception. An interface listed here takes part in this family only.";
 appear in the list of another address family, with its own cost and its own
 adjacencies.";
                 ze:help "Per-interface OSPFv3 configuration.";
-                uses ospf-interface;
+                uses ospf-interface-identity;
                 leaf network-type {
                     type enumeration {
                         enum broadcast { ze:help "Multi-access link that elects a DR and a BDR with multicast Hellos."; }
@@ -321,6 +337,7 @@ Hellos (RFC 5340). point-to-multipoint treats the link as a set of point-to-poin
 with one /128 host route for each neighbor and no DR.";
                     ze:help "Network type of this interface.";
                 }
+                uses ospf-interface-link;
                 list nbma-neighbor {
                     key "router-id";
                     description "RFC 2328 Appendix C.6 defines the neighbor list. The list is
@@ -344,6 +361,8 @@ it from the first Hello of the neighbor when this leaf is absent.";
                     }
                     uses nbma-priority;
                 }
+                uses ospf-interface-passive;
+                uses ospf-interface-ldp-sync;
                 container ipsec {
                     description "RFC 4552 defines manual IPsec, with AH or with ESP, for an
 OSPFv3 interface. When the interface comes up, Ze installs a transport-mode kernel
@@ -435,6 +454,7 @@ takes 32 hex characters, and aes256 takes 64.";
                         ze:help "ESP encryption key, written in hex characters.";
                     }
                 }
+                uses ospf-interface-bfd;
             }
         }
         uses ospf-segment-routing;
@@ -699,10 +719,7 @@ attracts the traffic of the whole AS.";
                 ze:help "Default LSA metric.";
             }
             leaf metric-type {
-                type enumeration {
-                    enum type-1 { ze:help "Add the internal distance to the ASBR to the external metric."; }
-                    enum type-2 { ze:help "Compare the external metric alone and break a tie on the internal distance."; }
-                }
+                type zt:ospf-external-metric-type;
                 default "type-2";
                 description "RFC 2328 section 2.3 adds the distance to the ASBR for a Type 1
 metric. A Type 2 metric is compared alone, and the internal distance only breaks a tie.";
@@ -916,7 +933,7 @@ to two or more areas is an area border router.";
                 description "The list is keyed by area-id. Ze holds one link-state database for
 each area this router joins. An interface joins the area that its area leaf names.";
                 ze:help "Per-area configuration.";
-                uses ospf-area;
+                uses ospf-area-identity;
                 leaf no-summary {
                     type boolean;
                     default false;
@@ -1012,6 +1029,7 @@ cost of any component network. This leaf replaces that cost with a fixed value."
                         }
                     }
                 }
+                uses ospf-virtual-link;
             }
         }
 
@@ -1026,7 +1044,7 @@ adjacency when they differ.";
                 description "The list is keyed by the interface name. Ze enrolls an entry only
 when its enabled leaf is true and the areas container declares its area.";
                 ze:help "Per-interface OSPF configuration.";
-                uses ospf-interface;
+                uses ospf-interface-identity;
                 leaf network-type {
                     type enumeration {
                         enum broadcast { ze:help "Multi-access link that elects a DR and a BDR with multicast Hellos."; }
@@ -1042,6 +1060,7 @@ Hellos (RFC 2328). point-to-multipoint treats the link as a set of point-to-poin
 with one host route for each neighbor and no DR.";
                     ze:help "Network type of this interface.";
                 }
+                uses ospf-interface-link;
                 list nbma-neighbor {
                     key "address";
                     description "RFC 2328 Appendix C.6 defines the neighbor list. The list is
@@ -1057,6 +1076,7 @@ unicast Hello to it.";
                     }
                     uses nbma-priority;
                 }
+                uses ospf-interface-passive;
                 leaf mtu-ignore {
                     type boolean;
                     default false;
@@ -1104,6 +1124,7 @@ and gets no usable key. A commit, a reload and a start all refuse such a configu
                     }
                     uses zt:interface-key-chain;
                 }
+                uses ospf-interface-ldp-sync;
                 container traffic-engineering {
                     description "RFC 3630 and RFC 5392 define the attributes. Ze advertises
 them in a Type 10 opaque TE LSA, and in a Type 10 or a Type 11 LSA for an inter-as link.
@@ -1185,6 +1206,7 @@ AS.";
                         }
                     }
                 }
+                uses ospf-interface-bfd;
             }
         }
 

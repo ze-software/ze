@@ -1,5 +1,5 @@
 # Test: no route outside both configurations is accepted while a commit swaps an IRR policy for a stricter chain
-# QUESTION: one commit sets `session irr enable disable` and adds the filter
+# QUESTION: one commit sets `session irr enabled false` and adds the filter
 #   STRICT to the same chain, and a second commit undoes both, while the peer
 #   never stops sending. Does a route that neither configuration accepts ever
 #   reach the Adj-RIB-In? A unit test cannot decide it: the leak is between two
@@ -110,7 +110,7 @@ bgp {
 			router-id 1.2.3.4;
 			family { ipv4/unicast { prefix { maximum 10000; } } }
 			capability { graceful-restart disable; }
-			irr { as-set AS-TEST; enable disable; }
+			irr { as-set AS-TEST; enabled false; }
 		}
 		filter { import { filters [ bgp-filter-irr STRICT ]; final accept; } export { final deny; } }
 	}

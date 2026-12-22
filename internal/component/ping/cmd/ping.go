@@ -41,10 +41,6 @@ const (
 )
 
 var (
-	errPingCountRequiresAValue       = errors.New("ping: count requires a value")
-	errPingSizeRequiresAValue        = errors.New("ping: size requires a value (bytes)")
-	errPingTimeoutRequiresAValueE    = errors.New("ping: timeout requires a value (e.g. 5s)")
-	errPingDFRequiresAValue          = errors.New("ping: do-not-fragment requires a value (honor-cache or bypass-cache)")
 	errPingMissingDestinationAddress = errors.New("ping: missing destination address")
 	// errPingNoProbesSent is returned when a count>0 batch put no probe on the
 	// wire at all (e.g. the first WriteTo failed with ENETUNREACH/EPERM). The
@@ -99,7 +95,7 @@ const (
 	leafMonitorSize     = "size"
 )
 
-// monitorPingArgsOf reads `monitor ping <dest> [interval <dur>] [timeout <dur>]
+// monitorPingArgsOf reads `monitor ping <destination> [interval <dur>] [timeout <dur>]
 // [count <n>] [size <bytes>]` from the leaves the model validated
 // (ze-ping-cmd.yang). The model judges each value's spelling and the count and
 // size ranges; this function adds what YANG cannot state: the duration bounds
@@ -108,7 +104,7 @@ const (
 // The bounds match the interactive CLI's own monitor parser
 // (internal/component/cli/model_ping.go parsePingMonitorArgs) so the command
 // behaves the same with and without a daemon. The interval is read here, not
-// by parsePingArgs, which has no interval: `monitor ping <dest> interval
+// by parsePingArgs, which has no interval: `monitor ping <destination> interval
 // 500ms` once fell through to a hardcoded 1s.
 func monitorPingArgsOf(validated command.ValidatedArgs) (monitorPingArgs, error) {
 	out := monitorPingArgs{
@@ -124,6 +120,11 @@ func monitorPingArgsOf(validated command.ValidatedArgs) (monitorPingArgs, error)
 	}
 	addr, err := probe.ResolveTarget(target, probe.FamilyAny)
 	if err != nil {
+		// A refusal that names its own fix (a zone that selects no interface) is
+		// the whole answer, as every other ping command gives it.
+		if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+			return out, refusal
+		}
 		return out, fmt.Errorf("monitor ping: invalid destination %q: %w", target, err)
 	}
 	out.Dest = addr
@@ -176,8 +177,13 @@ const showPingPath = "show ping"
 // pingResults is the one producer of `show ping`: the daemon RPC and the
 // local no-daemon route (showPingLocal) share the same operator error.
 func pingResults(validated command.ValidatedArgs) (plugin.Map, *opererr.Error) {
-	dest, count, timeout, opts, err := parsePingArgs(validated.Tokens())
+	dest, count, timeout, opts, err := parsePingArgs(validated)
 	if err != nil {
+		// A refusal that already names its own fix (a zone that selects no
+		// interface) is the answer: the general fix below would replace it.
+		if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+			return nil, refusal
+		}
 		return nil, opererr.Wrap(err, showPingPath+" could not read the request",
 			"The command needs an IP address and valid probe options", showPingPath+" help")
 	}
@@ -209,75 +215,61 @@ func renderPing(path string, payload any) int {
 	return 0
 }
 
-// parsePingArgs parses `show ping <dest> [count <n>] [size <bytes>]
-// [timeout <dur>] [do-not-fragment honor-cache|bypass-cache]`. The returned
-// pingOpts carries the optional ICMP payload size, whose zero value means the
-// engine picks its default, and the DF mode, which is DFOff when the keyword
-// is absent.
-func parsePingArgs(args []string) (netip.Addr, int, time.Duration, pingOpts, error) {
+// parsePingArgs reads `show ping <destination> [count <n>] [size <bytes>]
+// [timeout <dur>] [do-not-fragment honor-cache|bypass-cache]` from the leaves
+// the model validated, as monitorPingArgsOf does. It never reads the typed
+// words again: the binder has already decided which word is a keyword and which
+// is a value, so a host named timeout is a destination and COUNT is count.
+// The returned pingOpts carries the optional ICMP payload size, whose zero
+// value means the engine picks its default, and the DF mode, which is DFOff
+// when the keyword is absent.
+func parsePingArgs(validated command.ValidatedArgs) (netip.Addr, int, time.Duration, pingOpts, error) {
 	var dest netip.Addr
 	opts := pingOpts{df: probe.DFOff}
 	count := defaultPingCount
 	timeout := defaultPingTimeout
-	args = probe.DestinationArgs(args, "")
 
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case argCount:
-			if i+1 >= len(args) {
-				return dest, 0, 0, opts, errPingCountRequiresAValue
-			}
-			n, err := strconv.Atoi(args[i+1])
-			if err != nil || n < 1 || n > maxPingCount {
-				return dest, 0, 0, opts, fmt.Errorf("ping: count must be 1-%d", maxPingCount)
-			}
-			count = n
-			i++
-		case argSize:
-			if i+1 >= len(args) {
-				return dest, 0, 0, opts, errPingSizeRequiresAValue
-			}
-			n, err := strconv.Atoi(args[i+1])
-			if err != nil || n < 1 || n > maxPingSize {
-				return dest, 0, 0, opts, fmt.Errorf("ping: size must be 1-%d", maxPingSize)
-			}
-			opts.size = n
-			i++
-		case argTimeout:
-			if i+1 >= len(args) {
-				return dest, 0, 0, opts, errPingTimeoutRequiresAValueE
-			}
-			d, err := time.ParseDuration(args[i+1])
-			if err != nil || d < time.Second || d > maxPingTimeout {
-				return dest, 0, 0, opts, fmt.Errorf("ping: timeout must be 1s-%s", maxPingTimeout)
-			}
-			timeout = d
-			i++
-		case probe.DFKeyword:
-			if i+1 >= len(args) {
-				return dest, 0, 0, opts, errPingDFRequiresAValue
-			}
-			mode, err := probe.DFModeOfValue(args[i+1])
-			if err != nil {
-				return dest, 0, 0, opts, fmt.Errorf("ping: %w", err)
-			}
-			opts.df = mode
-			i++
-		default:
-			if !dest.IsValid() {
-				if err := probe.ValidateTarget(args[i]); err != nil {
-					return dest, 0, 0, opts, fmt.Errorf("ping: invalid destination %q: %w", args[i], err)
-				}
-				addr, err := probe.ResolveTarget(args[i], probe.FamilyAny)
-				if err != nil {
-					return dest, 0, 0, opts, fmt.Errorf("ping: invalid destination %q: %w", args[i], err)
-				}
-				dest = addr
-			}
+	if value, typed := validated.Keyed(argCount); typed {
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 1 || n > maxPingCount {
+			return dest, 0, 0, opts, fmt.Errorf("ping: count must be 1-%d", maxPingCount)
 		}
+		count = n
 	}
-	if !dest.IsValid() {
+	if value, typed := validated.Keyed(argSize); typed {
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 1 || n > maxPingSize {
+			return dest, 0, 0, opts, fmt.Errorf("ping: size must be 1-%d", maxPingSize)
+		}
+		opts.size = n
+	}
+	if value, typed := validated.Keyed(argTimeout); typed {
+		d, err := time.ParseDuration(value)
+		if err != nil || d < time.Second || d > maxPingTimeout {
+			return dest, 0, 0, opts, fmt.Errorf("ping: timeout must be 1s-%s", maxPingTimeout)
+		}
+		timeout = d
+	}
+	if value, typed := validated.Keyed(probe.DFKeyword); typed {
+		mode, err := probe.DFModeOfValue(value)
+		if err != nil {
+			return dest, 0, 0, opts, fmt.Errorf("ping: %w", err)
+		}
+		opts.df = mode
+	}
+
+	// The destination is read last because it can ask a DNS server, and a line
+	// whose other values are refused asks nothing.
+	target, found := validated.Value(probe.Destination)
+	if !found {
 		return dest, 0, 0, opts, errPingMissingDestinationAddress
+	}
+	if err := probe.ValidateTarget(target); err != nil {
+		return dest, 0, 0, opts, fmt.Errorf("ping: invalid destination %q: %w", target, err)
+	}
+	dest, err := probe.ResolveTarget(target, probe.FamilyAny)
+	if err != nil {
+		return dest, 0, 0, opts, fmt.Errorf("ping: invalid destination %q: %w", target, err)
 	}
 	return dest, count, timeout, opts, nil
 }
