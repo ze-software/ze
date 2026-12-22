@@ -579,7 +579,7 @@ tests, RFC corpus, plans, agent rules, documentation, website, schemas and
 other. The table is declared there once, and the file carries its identifiers
 and labels, so the page reads them from the file. A day is measured at a commit
 of its own time, so a section names every folder its files have lived in: the
-RFC corpus covers `rfc/` and `reference/` and also their later homes under
+RFC corpus covers `rfc/` and `reference/` and also their later homes under <!-- doc-links: ignore (former folders, kept to name past homes) -->
 `standards/`. The rules identifier is a
 digest of the table, of the third-party trees and of the two counting-rule
 versions (`CountingRulesVersion`, `GoLineRulesVersion`); a test pins it, so a

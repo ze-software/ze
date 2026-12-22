@@ -1,6 +1,6 @@
 //go:build linux
 
-// Design: docs/architecture/iface/README.md -- netlink backend
+// Design: docs/architecture/iface/README.md -- the Linux interface backend
 // Related: manage_linux.go -- linkLookupError
 
 package ifacenetlink

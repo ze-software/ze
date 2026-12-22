@@ -99,7 +99,7 @@ var retiredSelectorNetlinkWords = [...]string{
 	"round-trip", "reply", "write", "read", "operation", "protocol", "link",
 	"route", "address", "neighbor", "neighbour", //nolint:misspell // UK spelling is matched intentionally in mechanism prose
 	"notification", "update",
-	"deadline", "timeout", "failure",
+	"deadline", "timeout", "failure", "overflow",
 	"batch", "batching", "buffer", "send", "writer", "exchange", "dial",
 	"group",
 }
@@ -108,6 +108,7 @@ var retiredSelectorNFTWords = [...]string{
 	"table", "chain", "rule", "ruleset", "set", "expression", retiredKindCommand,
 	"program", "binary", "tool", "list", "map", "element", "counter",
 	"flowtable", "verdict", "syntax", "output",
+	"delete", // The nft(8) subcommand an operator runs, as in `nft delete table`.
 }
 
 var retiredSelectorTCWords = [...]string{
@@ -618,6 +619,18 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 		old:   selectorValNetlink,
 		lines: []string{`Dependencies: []string{dependencyConfigTree, "netlink"},`},
 		why:   selectorDoctorDepWhy,
+	},
+	{
+		file:  "internal/plugins/policyroute/register_doctor_codes.go",
+		old:   selectorValNetlink,
+		lines: []string{`Dependencies: []string{"netlink"},`},
+		why:   selectorDoctorDepWhy,
+	},
+	{
+		file:  "internal/plugins/iface/netlink/monitor_linux.go",
+		old:   selectorValNetlink,
+		lines: []string{"dmesg | grep -i netlink"},
+		why:   "the command an operator runs to find the kernel's own netlink messages, not a selector value",
 	},
 	{
 		file: "internal/plugins/policyroute/doctor_linux.go",
@@ -1933,6 +1946,12 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 		old:   selectorValTC,
 		lines: []string{"expect=stderr:contains=OK: tc consumer restored operational state from selected tree without config-dir pin"},
 		why:   selectorStorageTCWhy,
+	},
+	{
+		file:  "test/draft/ui/doctor-procfs-netlink.ci",
+		old:   selectorValNetlink,
+		lines: []string{"expect=stdout:contains=doctor-policyroute-netlink"},
+		why:   selectorPolicyRouteCodeWhy,
 	},
 	{
 		file:  "test/ui/doctor-procfs-netlink.ci",
