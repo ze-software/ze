@@ -795,7 +795,7 @@ reached while it looked up the table. The local Loc-RIB has no such state, so
 the internal placement answers as it is. `show rib rpf` judges its family and
 address before it asks the consumer, so a line no lookup can answer is
 refused in every consumer state.
-<!-- source: internal/component/sysrib/show_rib_children.go -- readConsumer, consumerResolver, resolverReadable, routeViewClient.withoutResolver, rpfLookupOf, showRIBRPF, rpfLooksUp, rpfAnswer, nhResolver.showRIBNexthop, nextHopRowOf -->
+<!-- source: internal/component/sysrib/show_rib_children.go -- readConsumer, consumerResolvers, resolversReadable, routeViewClient.withoutResolver, rpfLookupOf, showRIBRPF, rpfLooksUp, rpfAnswer, nhResolver.showRIBNexthop, nextHopRowOf -->
 <!-- source: internal/component/sysrib/route_view_worker_operations.go -- routeViewWorker.reopenOnce, routeViewNotStartedRetry -->
 <!-- source: internal/component/sysrib/route_view_worker.go -- routeViewProjectionReader.LPM, routeViewProjectionReader.Synchronized -->
 <!-- source: internal/component/sysrib/register.go -- init, routeViewCommandHandler -->

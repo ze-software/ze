@@ -1918,7 +1918,8 @@ was shown to have no non-test caller.
 
 <!-- source: internal/component/bgp/plugins/rib/ribout_entry.go -- ribOutEntry, the per-peer sent-route record -->
 <!-- source: internal/component/bgp/rib/route.go -- Route, the transient `SendRoutes` takes -->
-<!-- source: internal/component/bgp/transaction/commit_manager.go -- Transaction, QueueAnnounce -->
+<!-- source: internal/component/bgp/transaction/commit_manager.go -- Transaction -->
+<!-- source: internal/component/bgp/transaction/announcement.go -- QueueAnnounce -->
 
 See `docs/architecture/pool-architecture.md` for the per-route byte model and
 `docs/architecture/bgp/replay-cursor.md` for the replay.

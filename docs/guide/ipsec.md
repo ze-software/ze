@@ -2851,7 +2851,7 @@ same fix applies to it: match UDP to port 4500 from the peer as well as ESP.
   peer's IKE ahead of the UDP drop, as the IKE SA needs anyway.
 
 <!-- source: internal/core/iprule/iprule.go -- IPsecSourceGuardPriority, the rules Ze adds behind the local rule -->
-<!-- source: internal/plugins/policyroute/translate.go -- allocator.steer, the fwmark rule priorities from 10000 -->
+<!-- source: internal/plugins/policyroute/translate.go -- allocator.translate, the fwmark rule priorities from 10000 -->
 <!-- source: internal/plugins/fib/kernel/mplscontext_linux.go -- ensureMPLSSelector, the local rule kept at priority 0 -->
 <!-- source: internal/component/firewall/commit_observer.go -- CommitObserver, the hold's window -->
 <!-- source: internal/component/ike/dataplane/espform_program_linux.go -- espFormFastPathPorts -->

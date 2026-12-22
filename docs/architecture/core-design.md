@@ -3861,7 +3861,8 @@ callback MUST NOT call `Wait`: the receive goroutine waits on the callback, the 
 waits on the receive goroutine, and `Wait` waits on the drain.
 <!-- source: internal/core/routewatch/routewatch.go -- Watcher, Register, deliver -->
 <!-- source: internal/core/routewatch/routewatch_linux.go -- subscribe, keepSubscribed, subscribeOnce, stopping, subscribeSetupTries, reportSetupGaveUp, openSubscription, namespaceToEnter, ListRoutes -->
-<!-- source: internal/plugins/iface/ra/wan_defaults.go -- defaultsFollower, defaultsReader, openDefaultsTable -->
+<!-- source: internal/plugins/iface/ra/wan_defaults.go -- defaultsFollower, defaultsReader -->
+<!-- source: internal/plugins/iface/ra/sender_linux.go -- openDefaultsTable -->
 <!-- source: internal/plugins/fib/kernel/monitor_linux.go -- the error callback that logs it -->
 
 ### FIB Kernel
@@ -3949,7 +3950,7 @@ refused another source's add. On stop, `flush-on-stop true` removes live
 failed deletes in `doctor-fib-flush-incomplete`), while `flush-on-stop false`
 removes nothing and flushes any dirty store buckets once.
 <!-- source: internal/plugins/fib/kernel/backend_linux.go -- listZeRoutes -->
-<!-- source: internal/plugins/fib/kernel/fibkernel.go -- startupSweep, sweepStale, sweepPrefixLocked, delListedLocked -->
+<!-- source: internal/plugins/fib/kernel/fibkernel.go -- startupSweep, sweepStale, sweepRouteLocked, delListedLocked -->
 <!-- source: internal/plugins/fib/kernel/mplsowner.go -- writeLabelBucketsLocked, flushLabelBucketsLocked, flushDirtyLabelOwnerBuckets -->
 <!-- source: internal/plugins/fib/kernel/mplsstale.go -- mplsListBackend, startupMPLSSweep, sweepStaleMPLSLocked, emitPostSweepLabelReplay, flushMPLSLocked -->
 <!-- source: internal/plugins/fib/kernel/mplsentry_linux.go -- listZeMPLSSwaps -->

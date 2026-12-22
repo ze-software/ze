@@ -2940,7 +2940,7 @@ process or forked; the `show rib rpf` proxy forwards its two leaves, keyword
 before value.
 <!-- source: internal/component/sysrib/register.go -- init, commandDecls, routeViewCommandHandler -->
 <!-- source: internal/component/sysrib/show_rib_pipes.go -- showRIBSelectorChoices, showRIBKeyValues, showRIBPipeDecls -->
-<!-- source: internal/component/sysrib/show_rib_children.go -- consumerResolver, showRIBRPF, rpfLooksUp, nhResolver.showRIBNexthop -->
+<!-- source: internal/component/sysrib/show_rib_children.go -- consumerResolvers, showRIBRPF, rpfLooksUp, nhResolver.showRIBNexthop -->
 <!-- source: internal/component/sysrib/cmd_show.go -- forwardShow, forwardShowRIBRPF -->
 <!-- source: internal/core/rib/ribrows/row.go -- Core, Row -->
 
@@ -3164,7 +3164,7 @@ route is refused there, nothing is sent and the commit stays open. If another
 caller adds a route while `end` checks the commit, `end` is refused and nothing
 is sent.
 <!-- source: internal/component/bgp/plugins/cmd/commit/commit.go -- handleNamedCommitWithdraw -->
-<!-- source: internal/component/bgp/plugins/cmd/commit/send.go -- judgeHeld, judgeSend, maySend, withdrawalSends -->
+<!-- source: internal/component/bgp/plugins/cmd/commit/send.go -- judgeHeld, judgeSends, maySend, withdrawalSends -->
 <!-- source: internal/component/bgp/plugins/cmd/commit/announce.go -- endRefusal -->
 <!-- source: internal/component/bgp/transaction/commit_manager.go -- EndAt -->
 

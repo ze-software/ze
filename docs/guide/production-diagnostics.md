@@ -364,7 +364,7 @@ between two routers that are neither the DR nor the BDR. For OSPFv3, use
 - **A drop counter rises**. The `reason` label names the setting to compare.
   Examples are `hello-interval`, `dead-interval` and `network-mask`.
 - **The state stays at `exstart`**. Compare the interface MTU on both routers.
-<!-- source: internal/plugins/ospf/iface/iface.go -- InterfaceSnapshot, validateHelloLocked -->
+<!-- source: internal/plugins/ospf/iface/iface.go -- Snapshot, validateHelloLocked -->
 <!-- source: internal/plugins/ospf/transport/metrics.go -- newTransportMetrics -->
 <!-- source: internal/plugins/ospf/neighbor/dd.go -- mtu-mismatch -->
 
