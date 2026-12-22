@@ -131,14 +131,20 @@ func unheldAuditName(fn func(zeaudit.Filter) []zeaudit.Entry, filter zeaudit.Fil
 		}
 	}
 	all := fn(zeaudit.Filter{})
+	// A client chooses the actor of a refused login by trying to log in, so the
+	// fix is built only from an actor that another record names.
 	actors := make([]string, 0, len(all))
+	knownActors := make([]string, 0, len(all))
 	opIDs := make([]string, 0, len(all))
 	for i := range all {
 		actors = append(actors, all[i].Actor)
 		opIDs = append(opIDs, all[i].OpID)
+		if all[i].Action != zeaudit.ActionAuthFail {
+			knownActors = append(knownActors, all[i].Actor)
+		}
 	}
 	if filter.Actor != "" {
-		if refusal := unheldNameRefusal(cmdShowAudit, limitKeyActor, filter.Actor, actors, false); refusal != nil {
+		if refusal := unheldNameRefusalWithFix(cmdShowAudit, limitKeyActor, filter.Actor, actors, knownActors, false); refusal != nil {
 			return refusal
 		}
 	}

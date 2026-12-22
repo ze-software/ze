@@ -9,9 +9,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -104,6 +107,14 @@ const heldNamesShownMax = 16
 // held names still answers. fold matches without regard to case, as the
 // owner's filter does. It answers nil when held holds value.
 func unheldNameRefusal(command, key, value string, held []string, fold bool) *plugin.Response {
+	return unheldNameRefusalWithFix(command, key, value, held, held, fold)
+}
+
+// unheldNameRefusalWithFix is unheldNameRefusal for an owner that holds names a
+// client chose without logging in. The fix, a command the operator pastes, is
+// built from the names of fixable alone, and is the bare command when none can
+// be typed. The refusal still lists every held name, quoted.
+func unheldNameRefusalWithFix(command, key, value string, held, fixable []string, fold bool) *plugin.Response {
 	names := make([]string, 0, len(held))
 	for _, name := range held {
 		if name == "" {
@@ -131,12 +142,48 @@ func unheldNameRefusal(command, key, value string, held []string, fold bool) *pl
 		why.Str(command).Str(" holds no ").Str(key).Str(" value now, so | limit ").Str(key).Str(" selects nothing")
 		return plugin.OperatorErrorResponse(opererr.New(what.String(), why.String(), fix.String()))
 	}
-	why.Str("the ").Str(key).Str(" values it holds are ").Str(strings.Join(names[:min(len(names), heldNamesShownMax)], ", "))
+	why.Str("the ").Str(key).Str(" values it holds are ")
+	for i, name := range names[:min(len(names), heldNamesShownMax)] {
+		if i > 0 {
+			why.Str(", ")
+		}
+		if isPlainText(name) {
+			why.Str(configtext.QuoteCommandWord(name))
+		} else {
+			why.Quoted(name)
+		}
+	}
 	if len(names) > heldNamesShownMax {
 		why.Str(" and ").Int(int64(len(names) - heldNamesShownMax)).Str(" more")
 	}
-	fix.Str(" | ").Str(pipeOpLimit).Byte(' ').Str(key).Byte(' ').Str(names[0])
+	if name, ok := firstFixable(names, fixable); ok {
+		fix.Str(" | ").Str(pipeOpLimit).Byte(' ').Str(key).Byte(' ').Str(configtext.QuoteCommandWord(name))
+	}
 	return plugin.OperatorErrorResponse(opererr.New(what.String(), why.String(), fix.String()))
+}
+
+// firstFixable answers the first of the sorted names that is in fixable and can
+// be typed at a prompt.
+func firstFixable(names, fixable []string) (string, bool) {
+	for _, name := range names {
+		if !slices.Contains(fixable, name) {
+			continue
+		}
+		if isPlainText(name) {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+// isPlainText reports whether a terminal prints text as it is. A control
+// character can move the cursor or change what the operator sees, and command
+// quoting keeps it, so such a name is shown escaped and never put in a command.
+func isPlainText(text string) bool {
+	if !utf8.ValidString(text) {
+		return false
+	}
+	return !strings.ContainsFunc(text, func(r rune) bool { return !unicode.IsPrint(r) })
 }
 
 func extractLimitOperationTarget(validated command.ValidatedArgs, example string) (opID string, present bool, refusal *plugin.Response) {
