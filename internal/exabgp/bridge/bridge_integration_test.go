@@ -88,7 +88,13 @@ func setupTestBinaries(t *testing.T) {
 			return
 		}
 		testZeTestPath = filepath.Join(testTmpDir, "le")
-		testSetupErr = buildTestBinary(ctx, projectRoot, "ze_le", testZeTestPath)
+		if testSetupErr = buildTestBinary(ctx, projectRoot, "ze_le", testZeTestPath); testSetupErr != nil {
+			return
+		}
+		if testSetupErr = startOnce(ctx, t, testZePath, "version"); testSetupErr != nil {
+			return
+		}
+		testSetupErr = startOnce(ctx, t, testZeTestPath, "help")
 	})
 
 	if testSetupErr != nil {
@@ -108,6 +114,26 @@ func buildTestBinary(ctx context.Context, projectRoot, tags, path string) error 
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("build %s: %w\n%s", filepath.Base(path), errors.Join(err, context.Cause(ctx)), output)
+	}
+	return nil
+}
+
+// startOnce runs a linked binary to its end, so that the cost only its first
+// start pays is spent before any test's wait. On a loaded machine the first
+// start of a cold ze took 18 seconds and later ones 0.2, against the 2 seconds
+// a test gives the bridge for its first line. Every bridge a test starts is
+// still timed, so a bridge that is slow on each start still fails. The log
+// line says what the first start took, which a later red is judged against.
+func startOnce(ctx context.Context, t *testing.T, path, command string) error {
+	t.Helper()
+	began := time.Now()
+	//nolint:gosec // Test code, paths from temp dir.
+	cmd := exec.CommandContext(ctx, path, command)
+	cmd.WaitDelay = 5 * time.Second
+	output, err := cmd.CombinedOutput()
+	t.Logf("first start of %s took %s", filepath.Base(path), time.Since(began).Round(time.Millisecond))
+	if err != nil {
+		return fmt.Errorf("start %s %s: %w\n%s", filepath.Base(path), command, errors.Join(err, context.Cause(ctx)), output)
 	}
 	return nil
 }
