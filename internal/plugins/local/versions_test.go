@@ -44,6 +44,9 @@ func (s *stubVersionService) Stop(string, string) (install.StoppedService, error
 func (s *stubVersionService) Uninstall(string, string) int      { return 0 }
 func (s *stubVersionService) Running() (bool, error)            { return s.running, s.runningErr }
 func (s *stubVersionService) ActiveExecutable() (string, error) { return s.activeExe, s.activeErr }
+func (s *stubVersionService) UnitStarting(string) (string, error) {
+	return "", errors.New("unused in version tests")
+}
 
 type noopCloser struct{}
 
@@ -469,6 +472,28 @@ func TestVerifyReleaseTarball(t *testing.T) {
 		if err := rt.verifyRelease([]string{tarPath}); err == nil {
 			t.Fatal("symlink member accepted")
 		}
+	})
+
+	// The member past the limit is one the checks above refuse, so a check that
+	// stops silently at the limit accepts this archive.
+	t.Run("refuses more members than it checks", func(t *testing.T) {
+		members := append([]tarMember{}, validMembers...)
+		for len(members) < maxTarEntries {
+			members = append(members, tarMember{name: "usr/local/lib/ze/26.49.41/LICENSE", mode: 0o644, typeflag: tar.TypeReg})
+		}
+		if err := rt.verifyRelease([]string{makeSignedTarball(t, "26.49.41", members)}); err != nil {
+			t.Fatalf("an archive at the limit is refused: %v", err)
+		}
+		members = append(members, tarMember{name: "usr/local/lib/ze/26.49.41/link", linkname: "/etc/passwd", mode: 0o777, typeflag: tar.TypeSymlink})
+		err := rt.verifyRelease([]string{makeSignedTarball(t, "26.49.41", members)})
+		assertOperErrFix(t, err, "download an official release archive", "holds more than 4096 files and directories")
+	})
+
+	// The launcher takes no key file, so the fix must be a command that does.
+	t.Run("without release keys names a command that takes a key file", func(t *testing.T) {
+		keyless := newTestVersionRuntime(prefix, "26.48.61")
+		err := keyless.verifyRelease([]string{makeSignedTarball(t, "26.49.41", validMembers)})
+		assertOperErrFix(t, err, "ze install verify-release --trusted-keys <keys-file> <tarball>", "'ze install release' takes no key file")
 	})
 
 	t.Run("refuses setuid member", func(t *testing.T) {

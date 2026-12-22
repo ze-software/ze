@@ -24,14 +24,15 @@ var prefixChoices = []struct {
 	path string
 	desc string
 }{
-	{"/usr/local", "recommended"},
-	{"/usr", "system"},
+	{defaultPrefix, "recommended"},
+	{distributionPrefix, "system"},
 	{"/opt/ze", "self-contained"},
 }
 
 // cmdInstall prepares the configuration directory for a local installation.
 // Release binaries and the launcher are placed by extracting a release tarball
-// or via `ze install release <tarball>` (Q-1 (a), AC-52).
+// or via `ze install release <tarball>` (Q-1 (a), AC-52), so a prefix that
+// holds no launcher or no version is refused before anything changes.
 func cmdInstall(args []string) int {
 	fs := flag.NewFlagSet("install local", flag.ContinueOnError)
 
@@ -79,10 +80,14 @@ func cmdInstall(args []string) int {
 	configDir := paths.ConfigDirFromBinary(binPath)
 
 	if *dryRun {
-		return dryRunInstall(binPath, configDir)
+		return dryRunInstall(selectedPrefix, binPath, configDir)
 	}
 	if err := packageOwnership(binPath, resolved); err != nil {
 		fmt.Fprintln(os.Stderr, opererr.Wrap(err, "Local installation cannot modify this prefix", "Resolve package ownership before changing the selected installation.", "ze help install"))
+		return exitError
+	}
+	if err := requirePlacedZe(selectedPrefix); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return exitError
 	}
 
@@ -118,7 +123,7 @@ func cmdInstall(args []string) int {
 	}
 
 	var doneMsg textbuf.Buffer
-	doneMsg.Str("\nconfig directory ready. extract a release tarball or run 'ze install release <tarball>' to place versions.\n").
+	doneMsg.Str("\nconfig directory ready for ").Str(binPath).Str(".\n").
 		Str("next: run 'ze init' to bootstrap the database, then 'sudo ze install systemd' for service management.\n")
 	_, _ = os.Stdout.WriteString(doneMsg.String())
 	return exitOK
@@ -159,7 +164,7 @@ func promptPrefix(r io.Reader, w io.Writer) (string, error) {
 	return prefixChoices[n-1].path, nil
 }
 
-func dryRunInstall(binPath, configDir string) int {
+func dryRunInstall(prefix, binPath, configDir string) int {
 	var msg textbuf.Buffer
 	msg.Str("launcher path: ").Str(binPath).Str(" (placed by release tarball)\n")
 	_, _ = os.Stdout.WriteString(msg.String())
@@ -184,13 +189,14 @@ func dryRunInstall(binPath, configDir string) int {
 			return exitError
 		}
 	}
+	_, _ = os.Stdout.WriteString(placementNote(prefix))
 	return exitOK
 }
 
 func installUsage() {
 	p := helpfmt.Page{
 		Command:   "ze install local",
-		ShortHelp: "Create config directory for a local installation prefix",
+		ShortHelp: "Create the config directory for a prefix that already holds Ze",
 		Usage:     []string{"ze install local [options]"},
 		Sections: []helpfmt.HelpSection{
 			{Title: "Options", Entries: []helpfmt.HelpEntry{

@@ -20,6 +20,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -43,7 +44,10 @@ const (
 	serviceStartCommand = "sudo systemctl start ze.service"
 	manualDaemonStopFix = "ze signal stop"
 	versionListFix      = "ze show version list"
-	maxTarEntries       = 256
+
+	// maxTarEntries is far above a release archive, which holds a launcher and
+	// one version. It is the bound self-update puts on the same archive.
+	maxTarEntries = 4096
 )
 
 type daemonStatusKind uint8
@@ -121,7 +125,7 @@ func RunCheckUninstallVersion(args []string) int {
 // and removes the directory itself; calling the binary directly reaches here.
 func RunUninstallVersion(args []string) int {
 	rt := defaultVersionRuntime()
-	if len(args) > 0 && isHelpToken(args[0]) {
+	if slices.ContainsFunc(args, isHelpToken) {
 		_, _ = fmt.Fprintln(rt.stderr, "usage: ze uninstall version <release>")
 		return exitOK
 	}
@@ -155,11 +159,16 @@ func RunInstallVerifyRelease(args []string) int {
 	return exitOK
 }
 
-// RunInstallReleaseHint answers `ze install release --help` or direct binary
-// invocation without the launcher.
+// RunInstallReleaseHint answers a request for help anywhere on an `ze install
+// release` line, which the launcher passes on, or direct binary invocation
+// without the launcher.
 func RunInstallReleaseHint(args []string) int {
-	if len(args) > 0 && isHelpToken(args[0]) {
-		_, _ = os.Stdout.WriteString("usage: ze install release <tarball>\n")
+	if slices.ContainsFunc(args, isHelpToken) {
+		_, _ = os.Stdout.WriteString("usage: ze install release <tarball>\n\n" +
+			"Adds the version in a release archive beside the installed ones.\n" +
+			"The installed Ze first checks the signature files, which must be in the\n" +
+			"directory of the archive. Without an installed version nothing is checked,\n" +
+			"and a warning says so.\n")
 		return exitOK
 	}
 	_, _ = fmt.Fprintln(os.Stderr, opererr.New(
@@ -702,6 +711,11 @@ func missingVersionError(given, zeHome string, entries []installlayout.VersionEn
 // removeVersionDir atomically hides <zeHome>/<release> under a dot-prefixed
 // name and removes it so a half-removed directory is never visible as a version.
 func removeVersionDir(zeHome, release string) error {
+	return removeVersionDirWith(zeHome, release, os.RemoveAll)
+}
+
+// removeVersionDirWith is removeVersionDir with remove deleting each directory.
+func removeVersionDirWith(zeHome, release string, remove func(string) error) error {
 	if !version.IsValidRelease(release) {
 		return opererr.New(
 			"invalid release name '"+release+"'",
@@ -720,6 +734,9 @@ func removeVersionDir(zeHome, release string) error {
 	if !info.IsDir() {
 		return opererr.New("refusing to remove non-directory "+target, "a valid release entry must be a directory", versionListFix)
 	}
+	if err := removeReplaced(zeHome, release, remove); err != nil {
+		return err
+	}
 
 	var hiddenName textbuf.Buffer
 	hiddenName.Str(".removing-").Str(release).Byte('-').Int(int64(os.Getpid()))
@@ -732,13 +749,39 @@ func removeVersionDir(zeHome, release string) error {
 			"sudo ze uninstall version "+release,
 		)
 	}
-	if err := os.RemoveAll(hidden); err != nil {
+	if err := remove(hidden); err != nil {
 		return opererr.Wrap(
 			err,
 			"cannot delete hidden release directory "+hidden,
 			"the release is already hidden from the launcher; clean up the directory manually",
 			"sudo rm -rf "+hidden,
 		)
+	}
+	return nil
+}
+
+// removeReplaced deletes every copy of release that an interrupted installation
+// left as .replaced-<release>.<pid>. The launcher would put such a copy back as
+// the release once the release is gone (restore_replaced in launcher.sh), so a
+// copy that stays refuses the removal.
+func removeReplaced(zeHome, release string, remove func(string) error) error {
+	entries, err := os.ReadDir(zeHome)
+	if err != nil {
+		return opererr.Wrap(err, "cannot look for older copies of release "+release+" in "+zeHome,
+			"a copy that stays would come back when the release is removed", "sudo ls -A "+shellArgument(zeHome))
+	}
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), ".replaced-"+release+".") {
+			continue
+		}
+		older := filepath.Join(zeHome, entry.Name())
+		if err := remove(older); err != nil {
+			launcher := installlayout.LauncherPath(filepath.Dir(filepath.Dir(zeHome)))
+			return opererr.Wrap(err,
+				"release "+release+" was not removed, because its older copy "+older+" could not be deleted",
+				"an interrupted installation left that copy, and a later start would put it back as release "+release,
+				"sudo rm -rf "+shellArgument(older)+" && sudo "+shellArgument(launcher)+" uninstall version "+release)
+		}
 	}
 	return nil
 }
@@ -866,8 +909,8 @@ func (rt *versionRuntime) loadTrustedKeys(keysFile string) ([]updatesig.PublicKe
 	if len(keys) == 0 {
 		return nil, opererr.New(
 			"no trusted release signing keys are compiled into this build",
-			"verification fails closed without trusted "+updatesig.SupportedKeyTypesSummary+" release keys",
-			"pass --trusted-keys <keys-file> or use an official release build",
+			"without a trusted "+updatesig.SupportedKeyTypesSummary+" key Ze cannot check a release, and 'ze install release' takes no key file. The command below checks the archive against a key file and installs nothing. An official release build carries the keys",
+			"ze install verify-release --trusted-keys <keys-file> <tarball>",
 		)
 	}
 	return keys, nil
@@ -963,13 +1006,18 @@ func verifyReleaseArchiveMembers(tarballPath, release string) error {
 	allowedDirPrefix := "usr/local/lib/ze/" + release + "/"
 	foundBin := false
 
-	for range maxTarEntries {
+	for members := 0; ; members++ { // Ends at the end of the archive, or at maxTarEntries.
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
 			return opererr.Wrap(err, "cannot read tar member in "+tarballPath, "archive is corrupted", "re-download "+filepath.Base(tarballPath))
+		}
+		if members == maxTarEntries {
+			var problem textbuf.Buffer
+			problem.Str("release archive ").Str(tarballPath).Str(" holds more than ").Int(maxTarEntries).Str(" files and directories")
+			return opererr.New(problem.String(), "Ze checks every member before extraction, and a release archive holds far fewer", "download an official release archive")
 		}
 		if err := validateTarHeader(hdr, tarballPath, allowedDirPrefix); err != nil {
 			return err

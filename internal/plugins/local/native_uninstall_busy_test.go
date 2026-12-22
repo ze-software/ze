@@ -42,8 +42,8 @@ func TestNativeUninstallBusyStorePreservesServicePolicy(t *testing.T) {
 		}
 		service := &policyNativeService{recoveringNativeService: &recoveringNativeService{fakeNativeService: fake, running: wasRunning}, unitPresent: true, enabled: true}
 		rt.service = service
-		if code := rt.uninstallAll([]string{"--prefix", prefix, "--yes"}); code == 0 {
-			t.Fatalf("busy removal succeeded: %s", output)
+		if code := rt.uninstallAll([]string{"--prefix", prefix, "--yes"}); code != exitError {
+			t.Fatalf("busy removal=%d, want a refusal: %s", code, output)
 		}
 		if !service.unitPresent || !service.enabled {
 			t.Fatalf("busy removal changed service policy (prior active=%v)", wasRunning)

@@ -20,7 +20,14 @@ installed layout:
   symlink, selecting the newest valid release under `<prefix>/lib/ze/` unless
   `ZE_VERSION` names another installed release, and carrying the file-work
   hooks `ze install release <tarball>`, `ze uninstall version <release>`, and
-  `ze uninstall all`.
+  `ze uninstall all`. `install release` extracts into the launcher's own prefix,
+  dropping the archive's `usr/local`. That prefix is found from the launcher's
+  real path, after every symbolic link. The check and the extraction read one
+  private copy of the archive. The version goes into a hidden directory
+  first, and only a complete one is renamed into place. `uninstall all`
+  deletes only when the version answers exit status 10, "removal completed", and
+  tells the version so in `ZE_REMOVAL_REPORT`
+  (`docs/architecture/cli/plugin-modes.md`, "Native installation commands").
 - `<prefix>/lib/ze/<release>/ze` -- real `ze` executable per release
   (`YY.WW.DR`, validated by `internal/core/version`; every field has a fixed
   width, so the launcher and Go order names field by field and that order
@@ -104,6 +111,15 @@ news-fragment `CHANGELOG.md` generation (`changelog.go`), GitHub `draft`/`publis
 + Contents API Homebrew tap update (`github.go`), and Debian 12 / Fedora 45 /
 macOS formula smoke verification (`smoke.go`). Maintainer runbook:
 [docs/contributing/releasing.md](../../contributing/releasing.md).
+
+The nightly preview (`internal/le/build/preview`) writes its Linux archives
+with the same `WriteTarGzArchive`, so a nightly unpacks at `/` into the release
+layout, under the numeric release name of its build day. It carries no
+signature and no update statement, so `ze install release` refuses it when a
+version is installed. In an empty prefix nothing can check an archive, so the
+launcher installs a nightly there with a warning.
+<!-- source: internal/le/build/preview/archive.go -- writeArchive, membersOf -->
+<!-- source: internal/plugins/local/versions.go -- versionRuntime.verifyRelease, readReleaseSidecars -->
 
 `internal/le/site/build.go` (`publishReleaseKey`) stages
 `website/release/ze-release.asc` atomically into `<out>/release/ze-release.asc`

@@ -16,9 +16,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	coreenv "github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/version"
@@ -398,14 +400,14 @@ func TestLauncherRefusals(t *testing.T) {
 			method  string
 			wantFix string
 		}{
-			{name: "direct", method: "", wantFix: "tar -C / -xzf"},
+			{name: "direct", method: ""},
 			{name: "deb", method: installlayout.InstallMethodDeb, wantFix: "apt install --reinstall ze"},
 			{name: "rpm", method: installlayout.InstallMethodRPM, wantFix: "dnf reinstall ze"},
 			{name: "homebrew", method: installlayout.InstallMethodHomebrew, wantFix: "brew reinstall ze"},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				prefix := filepath.Join(t.TempDir(), "usr", "local")
+				prefix := filepath.Join(realTempDir(t), "usr", "local")
 				launcherPath, zeHome := placeLauncher(t, prefix)
 				if tc.method != "" {
 					marker := installlayout.InstallMethodPath(prefix)
@@ -423,10 +425,19 @@ func TestLauncherRefusals(t *testing.T) {
 				if !strings.Contains(res.stderr, zeHome) {
 					t.Errorf("stderr missing ze home %q:\n%s", zeHome, res.stderr)
 				}
+				wantFix := tc.wantFix
+				if tc.method == "" {
+					// This prefix is not /usr/local, so extracting at / would
+					// place the version where this launcher never looks.
+					wantFix = "tar -C '" + prefix + "' --strip-components=2 -xzf"
+					if _, err := installlayout.SelectVersion(zeHome, ""); err == nil || !strings.Contains(err.Error(), wantFix) {
+						t.Errorf("SelectVersion error = %v, want %q", err, wantFix)
+					}
+				}
 				lines := strings.Split(strings.TrimSpace(res.stderr), "\n")
 				lastLine := lines[len(lines)-1]
-				if !strings.Contains(lastLine, tc.wantFix) {
-					t.Errorf("last line = %q, want %q", lastLine, tc.wantFix)
+				if !strings.Contains(lastLine, wantFix) {
+					t.Errorf("last line = %q, want %q", lastLine, wantFix)
 				}
 			})
 		}
@@ -551,12 +562,24 @@ func TestInstallReleaseVerifiesFirst(t *testing.T) {
 		tarball := filepath.Join(t.TempDir(), "ze_26.49.41_linux_amd64.tar.gz")
 		writeReleaseTarball(t, tarball, "26.49.41", "NEW=26.49.41")
 
-		res := runLauncher(t, launcherPath, nil, []string{"install", "release", tarball})
+		tarRan := filepath.Join(t.TempDir(), "tar-ran")
+		recordingTar := []string{stubTar(t, "echo yes >'"+tarRan+"'\n")}
+		res := runLauncher(t, launcherPath, recordingTar, []string{"install", "release", tarball})
 		if res.exitCode != 1 {
 			t.Fatalf("exit = %d, want 1; stderr=%s", res.exitCode, res.stderr)
 		}
 		if !strings.Contains(res.stderr, "signature check failed") {
 			t.Errorf("stderr = %q, want signature failure message", res.stderr)
+		}
+		if _, err := os.Stat(tarRan); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("tar ran on an archive that the check refused: %v", err)
+		}
+		// The same stub does run once the check accepts, so its silence above
+		// comes from the refusal.
+		writeStubVersion(t, zeHome, "26.48.61", "#!/bin/sh\nexit 0\n")
+		runLauncher(t, launcherPath, recordingTar, []string{"install", "release", tarball})
+		if _, err := os.Stat(tarRan); err != nil {
+			t.Errorf("the stub tar did not run after an accepted check: %v", err)
 		}
 		if _, err := os.Stat(filepath.Join(zeHome, "26.49.41")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("26.49.41 was placed despite failed verification: err=%v", err)
@@ -588,11 +611,20 @@ func TestInstallReleaseVerifiesFirst(t *testing.T) {
 		if err != nil {
 			t.Fatalf("verification stub did not run: %v", err)
 		}
-		if strings.TrimSpace(string(logged)) != tarball {
-			t.Fatalf("verify-release received %q, want %q", strings.TrimSpace(string(logged)), tarball)
+		// The check reads a private copy of the archive, under the same name
+		// (TestInstallReleaseExtractsTheCopyItChecked).
+		checked := strings.TrimSpace(string(logged))
+		if checked == tarball {
+			t.Errorf("verify-release received the original %q, which another user may replace", checked)
+		}
+		if filepath.Base(checked) != filepath.Base(tarball) {
+			t.Fatalf("verify-release received %q, want a copy of %q", checked, tarball)
 		}
 		if _, err := os.Stat(filepath.Join(zeHome, "26.49.41", "ze")); err != nil {
 			t.Fatalf("extracted 26.49.41/ze missing: %v", err)
+		}
+		if strings.Contains(res.stderr, "not verified") {
+			t.Errorf("a verified archive is reported as not verified:\n%s", res.stderr)
 		}
 	})
 
@@ -610,6 +642,42 @@ func TestInstallReleaseVerifiesFirst(t *testing.T) {
 		}
 		if _, err := os.Stat(filepath.Join(zeHome, "26.48.61", "ze")); err != nil {
 			t.Fatalf("extracted 26.48.61/ze missing: %v", err)
+		}
+		if !strings.Contains(res.stderr, "this archive was not verified") {
+			t.Errorf("stderr does not say that nothing was verified:\n%s", res.stderr)
+		}
+	})
+
+	// A prefix whose path does not end in usr/local gets the version and the
+	// launcher itself, and nothing is written beside it.
+	t.Run("a prefix of its own receives the release", func(t *testing.T) {
+		root := t.TempDir()
+		prefix := filepath.Join(root, "opt", "ze")
+		launcherPath, zeHome := placeLauncher(t, prefix)
+		writeStubVersion(t, zeHome, "26.48.61", "#!/bin/sh\nexit 0\n")
+
+		tarball := filepath.Join(t.TempDir(), "ze_26.49.41_linux_amd64.tar.gz")
+		writeReleaseTarball(t, tarball, "26.49.41", "NEW=26.49.41")
+
+		res := runLauncher(t, launcherPath, nil, []string{"install", "release", tarball})
+		if res.exitCode != 0 {
+			t.Fatalf("exit = %d, want 0; stderr=%s", res.exitCode, res.stderr)
+		}
+		if ran := runLauncher(t, launcherPath, nil, []string{"version"}); ran.stdout != "NEW=26.49.41\n" {
+			t.Fatalf("the launcher of %s ran %q, want the release it extracted; stderr=%s", prefix, ran.stdout, ran.stderr)
+		}
+		for dir, want := range map[string][]string{root: {"opt"}, prefix: {"bin", "lib"}} {
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var names []string
+			for _, entry := range entries {
+				names = append(names, entry.Name())
+			}
+			if !slices.Equal(names, want) {
+				t.Errorf("%s holds %v, want %v", dir, names, want)
+			}
 		}
 	})
 }
@@ -667,8 +735,9 @@ func TestVersionDeleteRemovesDirectory(t *testing.T) {
 }
 
 // VALIDATES: spec-release-build AC-43 and AC-52. `ze uninstall all` delegates
-// refusal checks and service removal to the installed ze first; only on exit 0
-// does it delete every version directory, the empty Ze home, and the launcher last.
+// refusal checks and service removal to the installed ze first; only on
+// ExitRemovalComplete does it delete every version directory, the empty Ze home,
+// and the launcher last.
 // PREVENTS: partial uninstall or removing files while a daemon still runs.
 func TestUninstallRemovesEveryVersion(t *testing.T) {
 	t.Run("refused check leaves all versions and launcher intact", func(t *testing.T) {
@@ -707,7 +776,7 @@ func TestUninstallRemovesEveryVersion(t *testing.T) {
 		acceptingStub := "#!/bin/sh\n" +
 			"if [ \"$1\" = \"uninstall\" ] && [ \"$2\" = \"all\" ]; then\n" +
 			"  printf '%s\\n' \"$*\" >'" + argsLog + "'\n" +
-			"  exit 0\n" +
+			"  exit " + strconv.Itoa(installlayout.ExitRemovalComplete) + "\n" +
 			"fi\n" +
 			"exit 1\n"
 		writeStubVersion(t, zeHome, "26.48.61", acceptingStub)
@@ -730,6 +799,193 @@ func TestUninstallRemovesEveryVersion(t *testing.T) {
 			}
 		}
 	})
+}
+
+// realTempDir is a temporary directory by its real path, which is how the
+// launcher names every file.
+func realTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// placeRemovable places a launcher over one version whose `uninstall all`
+// prints its arguments and answers code. Its prefix holds a single quote.
+func placeRemovable(t *testing.T, code int) (launcherPath, program string) {
+	t.Helper()
+	const release = "26.49.41"
+	launcherPath, zeHome := placeLauncher(t, filepath.Join(realTempDir(t), "it's", "ze"))
+	writeStubVersion(t, zeHome, release, "#!/bin/sh\necho \"asked: $*\"\nexit "+strconv.Itoa(code)+"\n")
+	return launcherPath, filepath.Join(zeHome, release, installlayout.BinaryName)
+}
+
+func assertRemovalKept(t *testing.T, paths ...string) {
+	t.Helper()
+	for _, path := range paths {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("the launcher removed %s: %v", path, err)
+		}
+	}
+}
+
+// assertNoRemovalCommand checks that the launcher prints no command that deletes
+// files, which an operator could paste after a dry run.
+func assertNoRemovalCommand(t *testing.T, res launcherResult) {
+	t.Helper()
+	for _, stream := range []string{res.stdout, res.stderr} {
+		if strings.Contains(stream, "rm ") {
+			t.Errorf("the launcher prints an rm command:\n%s", stream)
+		}
+	}
+	if !strings.Contains(res.stderr, "deleted nothing") {
+		t.Errorf("stderr does not say that nothing was deleted:\n%s", res.stderr)
+	}
+}
+
+// VALIDATES: `ze uninstall all` reaches the installed ze with its flags as they
+// were typed, and the launcher acts on the exit status alone: success removes
+// nothing and prints no rm command, and ExitRemovalComplete removes, whatever
+// the flags say.
+// PREVENTS: a preview or a request for help deleting the installation or
+// printing a command that would, and the launcher and the program reading one
+// spelling of a flag in two ways.
+func TestUninstallPreviewRemovesNothing(t *testing.T) {
+	for _, flags := range [][]string{
+		{"--dry-run"}, {"-dry-run"}, {"--dry-run=true"}, {"-dry-run=1"},
+		{"--dry-run=false", "--dry-run"},
+		{"--help"}, {"-help"}, {"-h"}, {"--h"},
+		{"--help=true"}, {"-help=x"}, {"-h=1"}, {"--h=x"}, {"--help=false"},
+	} {
+		t.Run(strings.Join(flags, " "), func(t *testing.T) {
+			launcherPath, program := placeRemovable(t, 0)
+			args := append([]string{"uninstall", "all", "--yes"}, flags...)
+			res := runLauncher(t, launcherPath, nil, args)
+			if res.exitCode != 0 {
+				t.Fatalf("exit = %d, want 0; stderr=%s", res.exitCode, res.stderr)
+			}
+			if want := "asked: " + strings.Join(args, " "); !strings.Contains(res.stdout, want) {
+				t.Errorf("stdout = %q, want %q", res.stdout, want)
+			}
+			assertRemovalKept(t, program, launcherPath)
+			assertNoRemovalCommand(t, res)
+		})
+	}
+	for _, flags := range [][]string{{"--dry-run=false"}, {"--dry-run", "--dry-run=false"}} {
+		t.Run(strings.Join(flags, " ")+" removes", func(t *testing.T) {
+			launcherPath, program := placeRemovable(t, installlayout.ExitRemovalComplete)
+			res := runLauncher(t, launcherPath, nil, append([]string{"uninstall", "all", "--yes"}, flags...))
+			if res.exitCode != 0 {
+				t.Fatalf("exit = %d, want 0; stderr=%s", res.exitCode, res.stderr)
+			}
+			for _, path := range []string{program, launcherPath} {
+				if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("the removal kept %s: %v", path, err)
+				}
+			}
+		})
+	}
+}
+
+// VALIDATES: a version older than ExitRemovalComplete, which answers success
+// after a real removal, keeps every file, and the launcher names the check and
+// the command for each release, quoted for the shell. Any other failure passes
+// through and keeps the files too.
+// PREVENTS: an installation deleted on an answer that does not say it was asked,
+// and a service left enabled without its program.
+func TestUninstallDeletesOnlyOnTheRemovalReport(t *testing.T) {
+	t.Run("older version", func(t *testing.T) {
+		launcherPath, program := placeRemovable(t, 0)
+		res := runLauncher(t, launcherPath, nil, []string{"uninstall", "all", "--yes"})
+		if res.exitCode != 0 {
+			t.Fatalf("exit = %d, want 0; stderr=%s", res.exitCode, res.stderr)
+		}
+		assertRemovalKept(t, program, launcherPath)
+		assertNoRemovalCommand(t, res)
+		quoted := "'" + strings.ReplaceAll(launcherPath, "'", `'\''`) + "'"
+		for _, want := range []string{
+			"systemctl status ze.service",
+			"run " + quoted + " uninstall version <release> for each release: 26.49.41.",
+		} {
+			if !strings.Contains(res.stderr, want) {
+				t.Errorf("stderr lacks %q:\n%s", want, res.stderr)
+			}
+		}
+	})
+	for _, code := range []int{1, 2, installlayout.ExitRemovalComplete - 1, installlayout.ExitRemovalComplete + 1, 137} {
+		t.Run("status "+strconv.Itoa(code), func(t *testing.T) {
+			launcherPath, program := placeRemovable(t, code)
+			res := runLauncher(t, launcherPath, nil, []string{"uninstall", "all", "--yes"})
+			if res.exitCode != code {
+				t.Errorf("exit = %d, want the program's %d", res.exitCode, code)
+			}
+			assertRemovalKept(t, program, launcherPath)
+		})
+	}
+}
+
+// VALIDATES: the launcher waits for the status Go answers, and names it in
+// ZE_REMOVAL_REPORT on its `uninstall all` call and on no other.
+// PREVENTS: the two spellings of the status drifting apart, and a version taking
+// another call for one that ends in a removal.
+func TestLauncherAwaitsTheRemovalReport(t *testing.T) {
+	want := "\nze_removal_complete=" + strconv.Itoa(installlayout.ExitRemovalComplete) + "\n"
+	if !strings.Contains(string(installlayout.LauncherScript), want) {
+		t.Errorf("launcher.sh does not hold %q", want)
+	}
+
+	launcherPath, zeHome := placeLauncher(t, filepath.Join(t.TempDir(), "usr", "local"))
+	calls := filepath.Join(t.TempDir(), "calls.log")
+	writeStubVersion(t, zeHome, "26.48.61", "#!/bin/sh\nprintf '%s %s report=%s\\n' \"$1\" \"${2:-}\" \"${ZE_REMOVAL_REPORT-unset}\" >>'"+calls+"'\n")
+	writeStubVersion(t, zeHome, "26.40.41", "")
+	tarball := filepath.Join(t.TempDir(), "ze_26.47.41_linux_amd64.tar.gz")
+	writeReleaseTarball(t, tarball, "26.47.41", "NEW=26.47.41")
+	for _, args := range [][]string{
+		{"uninstall", "all", "--dry-run"},
+		{"uninstall", "version", "26.40.41"},
+		{"install", "release", tarball},
+		{"show", "version"},
+	} {
+		if res := runLauncher(t, launcherPath, nil, args); res.exitCode != 0 {
+			t.Fatalf("%v exit = %d: %s", args, res.exitCode, res.stderr)
+		}
+	}
+	got, err := os.ReadFile(calls) //nolint:gosec // test log in temp dir
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCalls := "uninstall all report=" + strconv.Itoa(installlayout.ExitRemovalComplete) + "\n" +
+		"uninstall check-version report=unset\n" +
+		"install verify-release report=unset\n" +
+		"show version report=unset\n"
+	if string(got) != wantCalls {
+		t.Errorf("the versions were called with\n%swant\n%s", got, wantCalls)
+	}
+}
+
+// VALIDATES: only the status Go answers counts as the launcher's report, and
+// reading it takes the variable out of the environment.
+// PREVENTS: a program that this process starts inheriting the permission.
+func TestLauncherAwaitsRemovalReadsTheVariableOnce(t *testing.T) {
+	const name = "ZE_REMOVAL_REPORT"
+	t.Cleanup(coreenv.ResetCache)
+	for value, want := range map[string]bool{
+		strconv.Itoa(installlayout.ExitRemovalComplete): true,
+		"": false, "0": false, "1": false, "true": false,
+	} {
+		t.Run("value "+value, func(t *testing.T) {
+			t.Setenv(name, value)
+			coreenv.ResetCache()
+			if got := installlayout.LauncherAwaitsRemoval(); got != want {
+				t.Errorf("LauncherAwaitsRemoval with %q = %v, want %v", value, got, want)
+			}
+			if left, ok := os.LookupEnv(name); ok {
+				t.Errorf("the environment still holds %s=%q", name, left)
+			}
+		})
+	}
 }
 
 // VALIDATES: PrefixFromBinary recognizes both versioned (<prefix>/lib/ze/<release>/ze)

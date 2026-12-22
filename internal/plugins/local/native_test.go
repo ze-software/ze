@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/cmd/ze/install"
 	"github.com/ze-software/ze/internal/component/host"
+	"github.com/ze-software/ze/internal/core/installlayout"
 )
 
 type fakeNativeService struct {
@@ -24,7 +25,11 @@ type fakeNativeService struct {
 	runningErr   error
 	activeExe    string
 	activeErr    error
+	unit         string // The unit file that starts the installation.
+	unitErr      error
 }
+
+func (f *fakeNativeService) UnitStarting(string) (string, error) { return f.unit, f.unitErr }
 
 func (f *fakeNativeService) Available() (bool, error) { return f.available, nil }
 func (f *fakeNativeService) Preflight(string, string) error {
@@ -65,7 +70,20 @@ func (f *fakeNativeService) ActiveExecutable() (string, error) {
 	return f.activeExe, f.activeErr
 }
 
+// placedRelease is the version nativeFixture stages under its prefix.
+const placedRelease = "26.49.41"
+
+// nativeFixture answers a runtime whose prefix already holds the launcher and
+// one version, which is how a release archive leaves a host.
 func nativeFixture(t *testing.T) (*nativeRuntime, *fakeNativeService, string, *[]string, *bytes.Buffer) {
+	t.Helper()
+	rt, service, _, calls, output := nativeUnplacedFixture(t)
+	prefix, _ := stageVersionedPrefix(t, placedRelease)
+	return rt, service, prefix, calls, output
+}
+
+// nativeUnplacedFixture answers a runtime whose prefix does not exist.
+func nativeUnplacedFixture(t *testing.T) (*nativeRuntime, *fakeNativeService, string, *[]string, *bytes.Buffer) {
 	t.Helper()
 	prefix := filepath.Join(t.TempDir(), "prefix")
 	source := filepath.Join(t.TempDir(), "ze")
@@ -81,6 +99,7 @@ func nativeFixture(t *testing.T) (*nativeRuntime, *fakeNativeService, string, *[
 		stdout:         &output,
 		stderr:         &output,
 		service:        service,
+		awaitsReport:   true,
 		detectPlatform: func() (*host.PlatformInfo, error) { return &host.PlatformInfo{Type: host.PlatformPlainLinux}, nil },
 		bootstrap: func(dir string) int {
 			*calls = append(*calls, "bootstrap")
@@ -108,9 +127,39 @@ func TestNativeInstallBootstrapsThenStartsService(t *testing.T) {
 	if !reflect.DeepEqual(*calls, want) {
 		t.Fatalf("calls=%v want=%v", *calls, want)
 	}
-	// Go `ze install` no longer copies a binary to <prefix>/bin/ze (Q-1 (a), AC-52).
-	if _, err := os.Stat(filepath.Join(prefix, "bin", "ze")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("install unexpectedly wrote %s: err=%v", filepath.Join(prefix, "bin", "ze"), err)
+	// Go `ze install` copies no binary (Q-1 (a), AC-52): the launcher and the
+	// one version stay exactly what the archive placed.
+	launcher, err := os.ReadFile(installlayout.LauncherPath(prefix))
+	if err != nil || !bytes.Equal(launcher, installlayout.LauncherScript) {
+		t.Fatalf("install changed the launcher: %q: %v", launcher, err)
+	}
+	program, err := os.ReadFile(filepath.Join(installlayout.VersionDir(prefix, placedRelease), installlayout.BinaryName))
+	if err != nil || string(program) != "#!/bin/sh\n" {
+		t.Fatalf("install changed the version's program: %q: %v", program, err)
+	}
+	entries, err := os.ReadDir(installlayout.ZeHome(prefix))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("install changed the installed versions: %v: %v", entries, err)
+	}
+}
+
+// VALIDATES: `ze install` refuses a prefix that lacks the launcher or a version
+// before it creates state or touches the service, and names both the missing
+// path and the command that places it.
+// PREVENTS: an install that succeeds and announces a command nobody placed.
+func TestNativeInstallRefusesPrefixWithoutZe(t *testing.T) {
+	for name, remove := range missingPlacements {
+		t.Run(name, func(t *testing.T) {
+			rt, _, prefix, calls, output := nativeFixture(t)
+			missing := remove(t, prefix)
+			if code := rt.install([]string{"--prefix", prefix}); code != exitError {
+				t.Fatalf("install=%d, want a refusal: %s", code, output)
+			}
+			assertPlacementRefusal(t, output.String(), prefix, missing)
+			if len(*calls) != 0 {
+				t.Fatalf("refused install ran lifecycle: %v", *calls)
+			}
+		})
 	}
 }
 
@@ -232,8 +281,9 @@ func TestNativeUninstallRemovesServiceWhenStoppedAndPreservesStore(t *testing.T)
 		t.Fatalf("install=%d: %s", code, output)
 	}
 	*calls = nil
-	if code := rt.uninstallAll([]string{"--prefix", prefix, "--yes"}); code != 0 {
-		t.Fatalf("uninstall all=%d: %s", code, output)
+	rt.source = filepath.Join(installlayout.VersionDir(prefix, placedRelease), installlayout.BinaryName)
+	if code := rt.uninstallAll([]string{"--prefix", prefix, "--yes"}); code != installlayout.ExitRemovalComplete {
+		t.Fatalf("uninstall all=%d, want %d: %s", code, installlayout.ExitRemovalComplete, output)
 	}
 	if !reflect.DeepEqual(*calls, []string{"preflight", "running", "service-uninstall"}) {
 		t.Fatalf("uninstall calls=%v", *calls)
@@ -265,8 +315,8 @@ func TestUninstallAllRefusesRunningService(t *testing.T) {
 	output.Reset()
 	service.running = true
 
-	if code := rt.uninstallAll([]string{"--prefix", prefix, "--yes"}); code == 0 {
-		t.Fatal("uninstall all succeeded while service was running")
+	if code := rt.uninstallAll([]string{"--prefix", prefix, "--yes"}); code != exitError {
+		t.Fatalf("uninstall all=%d while service was running, want a refusal", code)
 	}
 	if !reflect.DeepEqual(*calls, []string{"preflight", "running"}) {
 		t.Fatalf("running refusal mutated service: calls=%v", *calls)
@@ -280,6 +330,36 @@ func TestUninstallAllRefusesRunningService(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(prefix, "etc", "ze", "database", "credentials")); err != nil {
 		t.Fatalf("running refusal removed state: %v", err)
+	}
+}
+
+// VALIDATES: `ze uninstall all` refuses a --prefix other than the one the
+// running version is installed under, before it asks, stops or removes anything.
+// PREVENTS: the launcher of /usr/local deleting its own versions after a
+// removal that named /opt/ze.
+func TestUninstallAllRefusesAnotherPrefix(t *testing.T) {
+	for _, flags := range [][]string{{"--yes", "--purge"}, {"--dry-run"}} {
+		rt, _, prefix, calls, output := nativeFixture(t)
+		if code := rt.install([]string{"--prefix", prefix}); code != exitOK {
+			t.Fatalf("install=%d: %s", code, output)
+		}
+		*calls = nil
+		output.Reset()
+		own, _ := stageVersionedPrefix(t, placedRelease)
+		rt.source = filepath.Join(installlayout.VersionDir(own, placedRelease), installlayout.BinaryName)
+
+		if code := rt.uninstallAll(append([]string{"--prefix", prefix}, flags...)); code != exitError {
+			t.Fatalf("uninstall all %v=%d, want a refusal: %s", flags, code, output)
+		}
+		if want := "fix: sudo " + installlayout.LauncherPath(prefix) + " uninstall all --prefix " + prefix; !strings.Contains(output.String(), want) {
+			t.Errorf("refusal lacks %q:\n%s", want, output)
+		}
+		if len(*calls) != 0 {
+			t.Errorf("refused removal reached the service: %v", *calls)
+		}
+		if _, err := os.Stat(filepath.Join(prefix, "etc", "ze", "database", "credentials")); err != nil {
+			t.Errorf("refused removal changed the store: %v", err)
+		}
 	}
 }
 
@@ -339,9 +419,12 @@ func TestNativeInstallWithoutSystemdPrintsForegroundCommand(t *testing.T) {
 }
 
 func TestNativeDryRunLeavesTargetAbsent(t *testing.T) {
-	rt, _, prefix, calls, output := nativeFixture(t)
+	rt, _, prefix, calls, output := nativeUnplacedFixture(t)
 	if code := rt.install([]string{"--prefix", prefix, "--dry-run"}); code != 0 {
 		t.Fatalf("dry-run=%d: %s", code, output)
+	}
+	if want := "would refuse: Ze is not in place under " + prefix; !strings.Contains(output.String(), want) {
+		t.Fatalf("dry-run hides the refusal %q:\n%s", want, output)
 	}
 	if _, err := os.Stat(prefix); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("dry-run created target: %v", err)
@@ -351,8 +434,12 @@ func TestNativeDryRunLeavesTargetAbsent(t *testing.T) {
 	}
 }
 
+// VALIDATES: a prefix that a package owns is refused by its marker, with the
+// package manager's command, and its launcher stays as it was. The prefix holds
+// a launcher and a version, so no other refusal can answer.
+// PREVENTS: an install that takes over the files of a package.
 func TestNativePackageMarkerRefusesBeforeReplacingBinary(t *testing.T) {
-	rt, _, prefix, calls, _ := nativeFixture(t)
+	rt, _, prefix, calls, output := nativeFixture(t)
 	marker := filepath.Join(prefix, "share", "ze", "install-method")
 	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
 		t.Fatal(err)
@@ -363,8 +450,14 @@ func TestNativePackageMarkerRefusesBeforeReplacingBinary(t *testing.T) {
 	if code := rt.install([]string{"--prefix", prefix}); code == 0 {
 		t.Fatal("package-owned install succeeded")
 	}
-	if _, err := os.Stat(filepath.Join(prefix, "bin", "ze")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("package conflict mutated binary: %v", err)
+	for _, want := range []string{marker, "sudo apt remove ze"} {
+		if !strings.Contains(output.String(), want) {
+			t.Errorf("refusal lacks %q:\n%s", want, output)
+		}
+	}
+	launcher, err := os.ReadFile(installlayout.LauncherPath(prefix))
+	if err != nil || !bytes.Equal(launcher, installlayout.LauncherScript) {
+		t.Fatalf("package conflict changed the launcher: %q: %v", launcher, err)
 	}
 	if len(*calls) != 0 {
 		t.Fatalf("package conflict invoked lifecycle: %v", *calls)

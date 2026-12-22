@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -56,16 +57,38 @@ const (
 	// InstallMethodHomebrew identifies a Homebrew formula install.
 	InstallMethodHomebrew = "homebrew"
 
+	// ExitRemovalComplete is the exit status `ze uninstall all` answers after a
+	// real removal, and the only one on which the launcher deletes the versions
+	// and itself. Success also answers a dry run and a request for help, so it
+	// deletes nothing. launcher.sh holds the same value (ze_removal_complete).
+	// Installed launchers and versions of different ages rely on the number, so
+	// it MUST NOT change.
+	ExitRemovalComplete = 10
+
+	// EnvRemovalReport is the Ze env key (ZE_REMOVAL_REPORT) that the launcher
+	// sets on its `uninstall all` call alone, to the status it waits for.
+	EnvRemovalReport = "ze.removal.report"
+
 	binDirName = "bin"
 	libDirName = "lib"
 
-	defaultInstallFix = "sudo tar -C / -xzf ze_<release>_linux_<arch>.tar.gz"
+	releaseArchive = "ze_<release>_" + runtime.GOOS + "_<arch>.tar.gz"
 )
 
 var _ = env.MustRegister(env.EnvEntry{
 	Key:         EnvVersion,
 	Type:        env.TypeString,
 	Description: "Select a specific installed Ze release through the launcher",
+})
+
+// Secret is set for its effect: the first read clears the variable from the
+// environment, so no program this process starts inherits it.
+var _ = env.MustRegister(env.EnvEntry{
+	Key:         EnvRemovalReport,
+	Type:        env.TypeInt,
+	Description: "Exit status the launcher waits for before it deletes an installation (set by the launcher)",
+	Private:     true,
+	Secret:      true,
 })
 
 // LauncherScript holds the exact bytes of the POSIX sh launcher placed at
@@ -96,6 +119,14 @@ func VersionDir(prefix, release string) string {
 // LauncherPath returns the launcher path (<prefix>/bin/ze) for prefix.
 func LauncherPath(prefix string) string {
 	return filepath.Join(prefix, filepath.FromSlash(LauncherRelPath))
+}
+
+// LauncherAwaitsRemoval reports whether the launcher that started this process
+// deletes the installation only on ExitRemovalComplete. A launcher older than
+// that contract deletes on success and does not say so, and a version started by
+// its own path has no launcher that could.
+func LauncherAwaitsRemoval() bool {
+	return env.GetInt(EnvRemovalReport, 0) == ExitRemovalComplete
 }
 
 // InstallMethodPath returns the install-method marker path
@@ -321,7 +352,7 @@ func missingRequestedError(zeHome, requested string, versions []VersionEntry) *o
 		return opererr.New(
 			problem.String(),
 			"no Ze version is installed in "+zeHome,
-			defaultInstallFix,
+			installFix(zeHome),
 		)
 	}
 
@@ -344,12 +375,28 @@ func noVersionInstalledError(zeHome string) *opererr.Error {
 	return opererr.New(
 		"no Ze version is installed in "+zeHome,
 		"the launcher needs at least one release directory holding an executable ze binary",
-		defaultInstallFix,
+		installFix(zeHome),
 	)
 }
 
+// installFix is the command that places a version in zeHome, spelled as the
+// launcher's print_no_version_fix spells it. An archive stores its members
+// below usr/local, so any other prefix drops those two parts.
+func installFix(zeHome string) string {
+	var fix textbuf.Buffer
+	prefix := filepath.Dir(filepath.Dir(zeHome))
+	switch prefix {
+	case "/", "/usr", "/usr/local":
+		return fix.Str("sudo tar -C / -xzf ").Str(releaseArchive).String()
+	}
+	return fix.Str("sudo tar -C ").Str(quoteValue(prefix)).
+		Str(" --strip-components=2 -xzf ").Str(releaseArchive).String()
+}
+
+// quoteValue answers s as one shell word, spelled as the launcher's quote_path
+// spells it.
 func quoteValue(s string) string {
 	var tb textbuf.Buffer
-	tb.Byte('\'').Str(s).Byte('\'')
+	tb.Byte('\'').Str(strings.ReplaceAll(s, "'", `'\''`)).Byte('\'')
 	return tb.String()
 }

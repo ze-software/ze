@@ -4,7 +4,7 @@ package install
 
 import "github.com/ze-software/ze/internal/core/subdispatch"
 
-var dispatcher = subdispatch.New("install", "Install ze binary, systemd service, or provision remote devices")
+var dispatcher = subdispatch.New("install", "Set up a placed ze on this host, its systemd service, or remote devices")
 
 // Register adds an install action, and makes `install` a root command the
 // first time one is added (registerRoot).

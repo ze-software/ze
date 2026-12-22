@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/cmd/ze/install"
+	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -56,6 +57,14 @@ func (service nativeService) Preflight(binary, configDir string) error {
 		}
 		if containsUnitPathUnsafeChar(path) {
 			return errors.New("service path contains unsafe characters; select a path without shell characters or whitespace")
+		}
+	}
+	// A service of another installation is reported as such, before any check of
+	// what a unit for this one may hold. When its files cannot be read,
+	// compatibleUnit reads the same ones and reports why.
+	if unit, program, err := service.startedProgram(); err == nil {
+		if _, _, installed := installlayout.PrefixFromBinary(program); installed && !startsInstallation(program, binary) {
+			return &install.OtherInstallationError{Unit: unit, Program: program, Binary: binary}
 		}
 	}
 	if err := service.trustedExecutable(binary); err != nil {
@@ -140,6 +149,78 @@ func (service nativeService) Uninstall(binary, configDir string) int {
 		return service.refuse(err)
 	}
 	return service.rt.cmdUninstall(nil)
+}
+
+// UnitStarting answers the path of the ze.service definition systemd would load
+// when it starts binary or a version installed beside it.
+func (service nativeService) UnitStarting(binary string) (string, error) {
+	unit, program, err := service.startedProgram()
+	if err != nil {
+		return "", err
+	}
+	if !startsInstallation(program, binary) {
+		return "", nil
+	}
+	return unit, nil
+}
+
+// startedProgram reads the ze.service definition systemd would load, with its
+// drop-ins, and answers its path and the program it starts, or two empty strings
+// without one. An administrator's unit hides a runtime one, which hides a vendor
+// one, and a mask starts nothing.
+func (service nativeService) startedProgram() (path, program string, err error) {
+	ops := service.rt.ops
+	for _, path := range []string{
+		service.rt.unitPath,
+		"/run/systemd/system/ze.service",
+		"/usr/local/lib/systemd/system/ze.service",
+		"/usr/lib/systemd/system/ze.service",
+		"/lib/systemd/system/ze.service",
+	} {
+		if _, err := ops.lstat(path); errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return "", "", err
+		}
+		resolved, err := ops.evalSymlinks(path)
+		if err != nil {
+			return "", "", err
+		}
+		if resolved == os.DevNull {
+			return "", "", nil
+		}
+		data, err := ops.readFile(resolved)
+		if err != nil {
+			return "", "", err
+		}
+		dropins, err := service.dropins()
+		if err != nil {
+			return "", "", err
+		}
+		unit := parseServiceUnit(data)
+		for _, dropin := range dropins {
+			fragment, err := ops.readFile(dropin)
+			if err != nil {
+				return "", "", err
+			}
+			parseServiceUnitInto(&unit, fragment)
+		}
+		return path, unit.execStart, nil
+	}
+	return "", "", nil
+}
+
+// startsInstallation reports whether program is the launcher binary or a
+// version under the same prefix.
+func startsInstallation(program, binary string) bool {
+	if program == binary {
+		return true
+	}
+	prefix, _, ok := installlayout.PrefixFromBinary(program)
+	if !ok {
+		return false
+	}
+	return installlayout.LauncherPath(prefix) == binary
 }
 
 // Running reports whether ze.service is currently active or transitioning.
@@ -297,7 +378,7 @@ func (service nativeService) compatibleUnit(binary, configDir string) error {
 
 func matchNativeUnit(unit serviceUnitInfo, binary, configDir string) error {
 	if unit.execStart != binary {
-		return fmt.Errorf("ze.service starts %s instead of %s; preserve that installation or select its --prefix", unit.execStart, binary)
+		return fmt.Errorf("ze.service starts %s instead of %s; keep that service and add --no-service", unit.execStart, binary)
 	}
 	if unit.user != serviceUser {
 		return errors.New("ze.service uses another account; preserve the administrator unit or select --no-service")

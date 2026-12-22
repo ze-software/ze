@@ -189,6 +189,7 @@ func TestNativePurgeWorker(t *testing.T) {
 			args = append(args, "--dry-run")
 		}
 		var code int
+		want := exitOK
 		switch {
 		case test.explicitLocal:
 			args = []string{"--prefix", test.prefix, "--yes"}
@@ -207,19 +208,21 @@ func TestNativePurgeWorker(t *testing.T) {
 		case test.install:
 			code = rt.install(args)
 		default:
+			// No launcher started /download/ze, so no launcher waits for
+			// installlayout.ExitRemovalComplete.
 			code = rt.uninstallAll(args)
 		}
 		if test.refused {
-			if code == exitOK {
-				t.Fatalf("package-owned shared state mutation succeeded: %s", &output)
+			if code != exitError {
+				t.Fatalf("package-owned shared state mutation=%d, want a refusal: %s", code, &output)
 			}
 			if !strings.Contains(output.String(), test.marker) {
 				t.Fatalf("refusal did not name package ownership %s: %s", test.marker, &output)
 			}
 			return
 		}
-		if code != exitOK {
-			t.Fatalf("standalone operation=%d: %s", code, &output)
+		if code != want {
+			t.Fatalf("standalone operation=%d, want %d: %s", code, want, &output)
 		}
 		return
 	}

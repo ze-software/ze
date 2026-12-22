@@ -69,6 +69,22 @@ func nativeInstallLifecycle(ctx context.Context, args []string) (lifecycleErr er
 	if resolved, rErr := filepath.EvalSymlinks(zeSource); rErr == nil {
 		zeSource = resolved
 	}
+	// The installer copies no program, so a prefix no archive was extracted
+	// into is refused whole, before it creates any state.
+	unplaced := nativeInstallCommand(ctx, started, nil, "", zeSource, "install", "--prefix", prefix, "--no-service")
+	if unplaced.code == 0 {
+		return fmt.Errorf("install succeeded with no launcher at %s: %s", binary, unplaced.stdout)
+	}
+	if !strings.Contains(unplaced.stderr, "no launcher at "+binary) {
+		return fmt.Errorf("install refused without naming the missing launcher %s: %s%s", binary, unplaced.stdout, unplaced.stderr)
+	}
+	_, statErr := os.Lstat(filepath.Join(prefix, "etc"))
+	if statErr == nil {
+		return fmt.Errorf("refused install left state under %s", prefix)
+	}
+	if !errors.Is(statErr, os.ErrNotExist) {
+		return fmt.Errorf("inspect %s after the refused install: %w", prefix, statErr)
+	}
 	if err := stageLauncherAndRealVersions(prefix, zeSource, []string{pkgManagedRelease}); err != nil {
 		return err
 	}
@@ -100,6 +116,9 @@ func nativeInstallLifecycle(ctx context.Context, args []string) (lifecycleErr er
 		return errors.New("reinstall changed the initial configuration")
 	}
 	if err := nativeInstalledLogin(ctx, started, binary, remote); err != nil {
+		return err
+	}
+	if err := nativePreviewKeepsEverything(ctx, started, prefix, binary, configDir); err != nil {
 		return err
 	}
 	removed := nativeInstallCommand(ctx, started, nil, "", binary, "uninstall", "all", "--prefix", prefix, "--no-service", "--yes")
@@ -134,6 +153,38 @@ func nativeInstallLifecycle(ctx context.Context, args []string) (lifecycleErr er
 		return fmt.Errorf("purge removed an unrelated installation directory: %w", err)
 	}
 	fmt.Fprintln(os.Stderr, "OK: native install boots authenticated SSH, reinstall retains login/config, and uninstall retains state")
+	return nil
+}
+
+// nativePreviewKeepsEverything asks for a dry run and for help. Neither deletes a
+// file nor prints a command that would. No --prefix is given, so the dry run also
+// shows that the program selects the prefix it is installed under.
+func nativePreviewKeepsEverything(ctx context.Context, started time.Time, prefix, binary, configDir string) error {
+	versions := filepath.Join(prefix, "lib", "ze")
+	for _, preview := range []struct{ option, stdout string }{
+		{option: "--dry-run", stdout: "remove versions: " + versions + "\n"},
+		{option: "--help=true"},
+	} {
+		result := nativeInstallCommand(ctx, started, nil, "", binary, "uninstall", "all", "--no-service", "--yes", preview.option)
+		if result.code != 0 {
+			return fmt.Errorf("uninstall all %s exited %d: %s%s", preview.option, result.code, result.stdout, result.stderr)
+		}
+		if !strings.Contains(result.stdout, preview.stdout) {
+			return fmt.Errorf("uninstall all %s lacks %q: %s", preview.option, preview.stdout, result.stdout)
+		}
+		if strings.Contains(result.stdout+result.stderr, "rm -") {
+			return fmt.Errorf("uninstall all %s printed an rm command: %s%s", preview.option, result.stdout, result.stderr)
+		}
+		for _, path := range []string{
+			binary,
+			filepath.Join(versions, pkgManagedRelease, "ze"),
+			filepath.Join(configDir, "database"),
+		} {
+			if _, err := os.Stat(path); err != nil {
+				return fmt.Errorf("uninstall all %s removed %s: %w", preview.option, path, err)
+			}
+		}
+	}
 	return nil
 }
 

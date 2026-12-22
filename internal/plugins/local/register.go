@@ -41,7 +41,7 @@ func init() {
 		{Name: "--trusted-keys", Description: "OpenSSH authorized_keys file with trusted release keys", ValueHint: registry.FlagValueFile},
 	})
 	registry.RegisterCommandFlags("uninstall all", []registry.FlagSpec{
-		{Name: flagPrefix, Description: "installation prefix (default /usr/local)", ValueHint: registry.FlagValueFile},
+		{Name: flagPrefix, Description: "installation prefix (default: the one this ze is installed under)", ValueHint: registry.FlagValueFile},
 		{Name: "--no-service", Description: "remove a foreground installation", ValueHint: registry.FlagValueNone},
 		{Name: flagYes, Description: "confirm removal", ValueHint: registry.FlagValueNone},
 		{Name: flagPurge, Description: "also remove selected state", ValueHint: registry.FlagValueNone},

@@ -98,14 +98,41 @@ CGO_ENABLED=0 go build -tags 'ze_core ze_distro ze_ssh ze_lg ze_web' -o ze-custo
 ```
 <!-- source: internal/le/go/stdpatch/gen/stdpatch.go -- patched standard library -->
 
-Install that custom build with `sudo ./ze-custom install`. The `ze_distro` base
-keeps native installation and service management available in the smaller build.
+The `ze_distro` base keeps native installation and service management available
+in the smaller build. The installer copies no program, so put the launcher and
+the custom binary in place yourself. The version directory needs a release name,
+`YY.WW.DR`; this one names today:
+
+```bash
+RELEASE="$(date -u +%g.%V.%u0)"
+sudo install -D -m 0755 internal/core/installlayout/launcher.sh /usr/local/bin/ze &&
+sudo install -D -m 0755 ze-custom "/usr/local/lib/ze/$RELEASE/ze" &&
+/usr/local/bin/ze version
+```
+
+Then continue with section 3, and leave out the `./le build preview` and `tar`
+commands, which install the default build.
 <!-- source: cmd/ze/setup_features_distro.go -- native local and systemd imports -->
+<!-- source: internal/core/installlayout/layout.go -- LauncherPath, VersionDir, ListVersions -->
+<!-- source: internal/core/version/version.go -- ParseRelease -->
 
 ## 3. Install and start Ze
 
-The default install command copies the binary to `/usr/local/bin/ze`, initializes
-absent state, and installs and starts its systemd service. Choose your operator
+Build an installable archive from the checkout, then extract it at `/`. It holds
+the launcher `/usr/local/bin/ze` and this version's directory under
+`/usr/local/lib/ze/`. The output directory must not exist yet. The command
+builds both architectures, and the second command picks yours.
+<!-- source: internal/le/build/preview/preview.go -- prepare -->
+<!-- source: internal/le/build/preview/archive.go -- writeArchive, membersOf -->
+
+```bash
+./le build preview run output tmp/ze-preview &&
+sudo tar -C / -xzf tmp/ze-preview/ze-nightly-*-linux-"$(dpkg --print-architecture)".tar.gz
+```
+
+The install command copies no program and refuses when the launcher or the
+version is missing. It initializes absent state, and installs and starts the
+systemd service. Choose your operator
 username and password when prompted. Keep the default loopback address and port
 `2222` for initial access. This installs a daemon on the host; it does not take
 over the host's network interfaces.
@@ -113,7 +140,7 @@ over the host's network interfaces.
 <!-- source: internal/plugins/init/main.go -- runInstallInit and runInitPublishedProfile -->
 
 ```bash
-sudo ./ze install
+sudo /usr/local/bin/ze install
 systemctl status ze.service --no-pager
 sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze /usr/local/bin/ze status
 sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze /usr/local/bin/ze cli -c "help"
@@ -129,13 +156,26 @@ use [SSH and RBAC](operator-access-rbac.md).
 
 ### Update Ze
 
-To update a standalone installation, retain the previous binary and a compatible
-configuration backup, build the selected revision, then repeat the install
-command during a maintenance window. Existing state and credentials remain.
-Verify login and routing after the restart. Package-managed binaries must be
-updated through their package manager. [Upgrading](ze-install.md#upgrading)
-gives the command, what the installer refuses, and the checks to run after it.
-<!-- source: internal/plugins/local/native.go -- nativeRuntime.install -->
+To update a standalone installation, keep a configuration backup, check out the
+revision you want, then build and extract it during a maintenance window. Use a
+new output directory for each build:
+
+```bash
+./le build preview run output tmp/ze-update &&
+sudo tar -C / -xzf tmp/ze-update/ze-nightly-*-linux-"$(dpkg --print-architecture)".tar.gz &&
+sudo systemctl restart ze.service
+```
+
+The version is named after the UTC day of the build. For another build on the
+same day, add `index 1` (up to `index 9`) to the build command, or it replaces
+the first one. Earlier versions stay installed, and the launcher runs the
+newest. Existing state and credentials remain. Verify login and routing after
+the restart. A build has no signature, so `ze install release` refuses it.
+Package-managed binaries must be updated through their package manager.
+[Upgrading](ze-install.md#upgrading) gives the rollback commands and the checks
+to run after the restart.
+<!-- source: internal/le/build/preview/preview.go -- previewVersion, prepare -->
+<!-- source: internal/plugins/local/versions.go -- versionRuntime.verifyRelease, readReleaseSidecars -->
 
 ### Remove Ze
 
@@ -161,10 +201,13 @@ initialized service store.
 <!-- source: internal/plugins/local/cmd_install.go -- local-only installation -->
 <!-- source: internal/plugins/init/main.go -- refusal to replace an existing store -->
 
-Install the built binary into `/usr/local/bin/ze` and create the default config directory.
+Extract the archive that [section 3](#3-install-and-start-ze) builds, then create
+the default config directory.
 
 ```bash
-sudo ./ze install local --prefix /usr/local
+./le build preview run output tmp/ze-manual &&
+sudo tar -C / -xzf tmp/ze-manual/ze-nightly-*-linux-"$(dpkg --print-architecture)".tar.gz &&
+sudo /usr/local/bin/ze install local --prefix /usr/local &&
 /usr/local/bin/ze version
 ```
 
@@ -208,7 +251,7 @@ it with one `ze config import` command.
 
 Hash the configured user passwords before writing the candidate. This keeps plaintext out of shell history, process arguments, and stored command history.
 
-```bash
+```ze-password-shell
 ADMIN_HASH="$(printf '%s\n' 'CHANGE_ME_BOOTSTRAP' | /usr/local/bin/ze passwd)"
 NOC_HASH="$(printf '%s\n' 'CHANGE_ME_NOC' | /usr/local/bin/ze passwd)"
 
@@ -307,7 +350,7 @@ a candidate, then stops the owning daemon for an offline import as the store
 owner. The shell supplies the candidate through stdin so its temporary-file
 permissions do not need widening.
 
-```bash
+```ze-shell
 set -euo pipefail
 
 umask 077
@@ -341,12 +384,14 @@ Use the pages below as feature-specific starting points:
 
 ```bash
 sudo systemctl stop ze.service
-sudo /usr/local/bin/ze uninstall systemd
-sudo /usr/local/bin/ze uninstall local
+sudo /usr/local/bin/ze uninstall all
 ```
 
-Use `--purge` only when you want to remove `/etc/ze` and its `database/` tree.
+The second command removes the service, every installed version and the
+launcher. Leave it out to stop Ze without removing it. Use `--purge` only when
+you want to remove `/etc/ze` and its `database/` tree too.
+<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstallAll -->
 
-To return to an earlier build, install it as [Upgrading](ze-install.md#upgrading)
-describes. To roll back configuration, see
+To return to an earlier build that is still installed, remove the newer version
+as [Upgrading](ze-install.md#upgrading) describes. To roll back configuration, see
 [Lifecycle](lifecycle.md#archive-and-rollback).

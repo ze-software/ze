@@ -148,8 +148,11 @@ with exit 2, lists the installed releases, and prints the command with
 ### Quick Start
 
 For a nightly build, use the [nightly installation instructions](https://nightly.ze-software.net/ze/#verify-and-install).
+A nightly has no signature, so `ze install release` refuses it once a version is
+installed. To update a nightly, [extract the newer archive](#upgrading) as you did the first one.
 The steps below apply to signed release archives.
 <!-- source: third_party/unkernel/nightly.py -- ze_index -->
+<!-- source: internal/plugins/local/versions.go -- versionRuntime.verifyRelease, readReleaseSidecars -->
 
 Extract a release tarball at `/` to place the launcher and version directory,
 then run `sudo ze install` to initialize `/etc/ze` and configure `ze.service`:
@@ -168,7 +171,8 @@ sudo ze install release ze_26.50.31_linux_amd64.tar.gz
 
 `ze install release` asks the installed `ze` (`ze install verify-release`) to
 verify the tarball's signed statement, SHA-256 digest, size, and safe archive
-members before extracting anything. A plain `sudo tar -C / -xzf` remains
+members before extracting anything. It checks and extracts a private copy beside
+the launcher and deletes it afterwards, so the disk needs room for that copy. A plain `sudo tar -C / -xzf` remains
 available for the first install (verify `checksums.txt.asc` with `gpgv` and
 `sha256sum` before extracting).
 
@@ -180,13 +184,24 @@ interfaces. Follow the connection command printed by the installer, then run
 <!-- source: internal/plugins/local/versions.go -- RunInstallVerifyRelease -->
 <!-- source: internal/plugins/init/main.go -- runInstallInit -->
 
-Choose a prefix or foreground operation explicitly:
+To see the selected paths without changing anything, or to install without a
+service, use one of these commands instead:
 
 ```bash
-sudo ze install --prefix /opt/ze
-sudo ze install --no-service
 sudo ze install --dry-run
+sudo ze install --no-service
 ```
+
+The installer copies no program, so another prefix needs its own copy of the
+archive. The archive stores its files under `usr/local/`, which
+`--strip-components=2` drops:
+
+```bash
+sudo mkdir -p /opt/ze &&
+sudo tar -C /opt/ze --strip-components=2 -xzf ze_26.48.61_linux_amd64.tar.gz &&
+sudo /opt/ze/bin/ze install --prefix /opt/ze
+```
+<!-- source: internal/plugins/local/placement.go -- requirePlacedZe, placementFix -->
 
 ### Flags
 
@@ -225,9 +240,12 @@ transfers. Existing parent permissions are preserved.
 <!-- source: internal/plugins/local/native.go -- nativeRuntime.install -->
 
 The explicit `ze install local` command creates the config directory scaffold
-without service setup. Run `ze init` and `sudo ze install systemd` as separate
+without service setup. It copies no program. When the prefix holds no launcher
+or no version, it refuses, changes nothing, and prints the `tar` command that
+places them. Run `ze init` and `sudo ze install systemd` as separate
 steps when configuring manually.
 <!-- source: internal/plugins/local/cmd_install.go -- cmdInstall -->
+<!-- source: internal/plugins/local/placement.go -- requirePlacedZe -->
 
 ### Ownership and Security Model
 
@@ -413,9 +431,20 @@ sudo ze install release ze_26.50.31_linux_amd64.tar.gz
 sudo systemctl restart ze.service
 ```
 
+`ze install release` needs a signed release. A nightly has no signature, so
+extract the newer nightly archive instead, then restart the service:
+
+```bash
+sudo tar -C / -xzf ze-linux-amd64.tar.gz &&
+sudo systemctl restart ze.service
+```
+<!-- source: internal/plugins/local/versions.go -- versionRuntime.verifyRelease, readReleaseSidecars -->
+
 Older versions remain under `/usr/local/lib/ze/`. A running daemon stays on
 the version it started with until it restarts, when the launcher runs the new
-latest version. Configuration and credentials in `/etc/ze` are untouched.
+latest version. When `ze install release` replaces the version the service runs
+with a build of the same number, `ze show version list` prints `unknown` for the
+daemon until you restart the service. Configuration and credentials in `/etc/ze` are untouched.
 Inspect installed versions and which one the daemon runs with:
 
 ```bash
@@ -446,6 +475,7 @@ and changes nothing in these cases:
 | Condition | The message says |
 |-----------|------------------|
 | A component of the launcher, Ze home, or configuration path is a symbolic link | `selected path <path> is a symbolic link; select a real installation path` |
+| The prefix holds no launcher or no version | `Ze is not in place under <prefix>`, each missing path, and the `tar` command that places them |
 | The launcher path is not a regular file, or the Ze home or configuration path is not a directory | `... is not a regular file` or `... is not a directory; select a real installation path` |
 | A `ze init --from` import did not finish | `existing import artifact <path> requires recovery; complete ze init --from before installing` |
 | The store is not a private directory | `store <path> is not private; restore its mode to 0700 before installing` |
@@ -453,8 +483,9 @@ and changes nothing in these cases:
 | The command runs without root while a service is in use | `service installation requires root; run sudo ze install or use --no-service with a writable --prefix` |
 | `ze.service` is masked, differs from the policy systemd loaded, or another service definition supplies Ze | the problem and the `systemctl cat`, `systemctl show` or `systemctl daemon-reload` command to run |
 
-Each refusal starts with `Ze install did not finish` and names the `ze doctor`
-command for the selected configuration directory.
+A refusal that has no command of its own starts with `Ze install did not
+finish` and names the `ze doctor` command for the selected configuration
+directory.
 <!-- source: internal/plugins/local/native.go -- nativeTarget.preflight, nativePath, packageOwnership, packageMarkerOwnership, nativeRuntime.refuse -->
 <!-- source: internal/plugins/systemd/native.go -- nativeService.Preflight, nativeService.compatibleUnit -->
 
@@ -490,8 +521,10 @@ sudo systemctl stop ze.service
 sudo ze uninstall all
 ```
 
-`ze uninstall all` refuses while `ze.service` or a manual daemon is running,
-changes nothing, and ends with `sudo systemctl stop ze.service`. Once stopped,
+`ze uninstall all` refuses while `ze.service` is running, or while a manual daemon
+holds the store of this prefix (`/etc/ze` for `/usr/local`). It does not find a
+manual daemon that uses another configuration directory, so stop such a daemon
+yourself. A refusal changes nothing and ends with `sudo systemctl stop ze.service`. Once stopped,
 ordinary removal removes the service unit, every version directory under
 `<prefix>/lib/ze/`, and `<prefix>/bin/ze`, while keeping `/etc/ze`, credentials,
 and the `ze` service account. Pass `--purge` only when `/etc/ze` should also be
@@ -514,7 +547,7 @@ Choose a matching alternative instead of the ordinary removal above when the
 installation uses another prefix or its state must also be removed:
 
 ```bash
-sudo /opt/ze/bin/ze uninstall all --prefix /opt/ze
+sudo /opt/ze/bin/ze uninstall all
 # Or, for the default prefix with all selected installation state removed:
 sudo ze uninstall all --purge
 ```
@@ -523,8 +556,8 @@ sudo ze uninstall all --purge
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--prefix` | `/usr/local` | Select the installation prefix |
-| `--no-service` | | Remove a foreground installation without a service |
+| `--prefix` | the prefix of the launcher you ran | Confirm the installation prefix; any other is refused |
+| `--no-service` | | Remove a foreground installation without a service. Refused while a `ze.service` file still starts it |
 | `--purge` | | Also remove config directory and database |
 | `--dry-run` | | Print what would be done without making changes |
 | `--yes` | | Skip confirmation prompt |

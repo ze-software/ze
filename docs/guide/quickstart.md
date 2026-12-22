@@ -243,7 +243,12 @@ policy, readiness and upgrades.
 
 For an unsigned Linux nightly archive, use the
 [nightly installation instructions](https://nightly.ze-software.net/ze/#verify-and-install).
+A nightly has no signature, so `ze install release` refuses it once a version is
+installed. To update, extract the newer nightly archive the same way: it goes
+beside an installed version with another number and replaces a build with the
+same number, and `ze` runs the newest one after a restart.
 The steps below apply to signed releases.
+<!-- source: internal/plugins/local/versions.go -- versionRuntime.verifyRelease, readReleaseSidecars -->
 <!-- source: third_party/unkernel/nightly.py -- ze_index -->
 
 Release archives contain final paths under `usr/local/` (`usr/local/bin/ze`
@@ -254,9 +259,9 @@ On a fresh host with no Ze installed yet, download the release archive,
 signature and SHA-256 before extracting:
 
 ```bash
-curl -fsSLO https://ze-software.net/release/ze-release.asc
-gpg --dearmor -o ze-release.gpg ze-release.asc
-gpgv --keyring ./ze-release.gpg checksums.txt.asc checksums.txt
+curl -fsSLO https://ze-software.net/release/ze-release.asc &&
+gpg --dearmor -o ze-release.gpg ze-release.asc &&
+gpgv --keyring ./ze-release.gpg checksums.txt.asc checksums.txt &&
 sha256sum --ignore-missing -c checksums.txt
 ```
 
@@ -275,17 +280,25 @@ the launcher so the installed `ze` verifies the release before placing it:
 sudo ze install release ze_<new>_linux_amd64.tar.gz
 ```
 
+The release goes into the prefix of the launcher you run. If no version is
+installed there, nothing can check the signature: the launcher says that the
+archive was not verified and installs it.
+
 Multiple releases stay side by side under `/usr/local/lib/ze/`; `ze` always
 runs the newest release unless `ZE_VERSION=<release>` selects another installed
 release. To set up the `ze` service account, systemd unit, and writable Ze home
 for automatic updates, run `sudo ze init` followed by `sudo ze install systemd`.
 
 > **macOS note:** Direct macOS tarball downloads are not notarized by Apple and
-> are quarantined by macOS Gatekeeper when fetched via a browser. Prefer
-> Homebrew below, or clear the quarantine attribute after verifying the
+> are quarantined by macOS Gatekeeper when fetched via a browser. Once
+> the Homebrew tap below exists, prefer it. Otherwise clear the quarantine attribute after verifying the
 > checksum (`xattr -dr com.apple.quarantine /usr/local/lib/ze/<release>/ze`).
 
 ### Homebrew (macOS and Linux)
+
+The `ze-software/tap` tap does not exist yet. These commands apply once Ze
+publishes its first release there:
+<!-- source: internal/le/build/release/github.go -- Publish -->
 
 ```bash
 brew install ze-software/tap/ze
@@ -482,7 +495,7 @@ a prefix into BGP:
 - **Direct announcement** (`192.168.1.0/24`): a prefix declared inline on the peer in its
   `update {}` block, sent when the session establishes. The automatic End-of-RIB
   marker follows Ze's own routes and the separate peer-up registration barrier,
-  not a plugin's session-ready route report (owner ruling, 2026-09-18).
+  not a plugin's session-ready route report.
   `behavior { manual-eor true }` suppresses that automatic marker, not the routes.
   <!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- sendInitialRoutes, the marker follows the routes the peer owns -->
 

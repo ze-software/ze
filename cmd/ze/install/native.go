@@ -8,7 +8,8 @@ package install
 // Callers MUST release storage maintenance locks before Install takes ownership.
 // Running reports whether ze.service is currently active. ActiveExecutable
 // returns the resolved executable path of ze.service's main process, or empty
-// when the service is inactive.
+// when the service is inactive. Preflight answers an *OtherInstallationError when
+// the unit starts the Ze of another prefix.
 type NativeService interface {
 	Available() (bool, error)
 	Preflight(binary, configDir string) error
@@ -16,6 +17,24 @@ type NativeService interface {
 	Uninstall(binary, configDir string) int
 	Running() (bool, error)
 	ActiveExecutable() (string, error)
+
+	// UnitStarting answers the path of the unit file on disk that starts the
+	// installation of the launcher binary, or "" when no unit does. It reads
+	// files alone, so it also answers where no service manager runs.
+	UnitStarting(binary string) (string, error)
+}
+
+// OtherInstallationError reports that the service on this host belongs to the Ze
+// installed under another prefix. The operation that met it knows which command
+// leaves that service alone, so it adds the fix.
+type OtherInstallationError struct {
+	Unit    string // The unit file systemd would load.
+	Program string // What that unit starts.
+	Binary  string // The launcher the operation is for.
+}
+
+func (e *OtherInstallationError) Error() string {
+	return "the service unit " + e.Unit + " starts " + e.Program + ", not " + e.Binary
 }
 
 // StoppedService retains the prior service state across a binary replacement.

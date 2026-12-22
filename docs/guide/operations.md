@@ -565,11 +565,19 @@ ze env get ze.log              # details for one var
 
 ## Install and remove a standalone Linux daemon
 
-From the directory containing the selected Ze executable, run:
+Download and check an archive as the
+[nightly installation instructions](https://nightly.ze-software.net/ze/#verify-and-install)
+describe, or [build one](ubuntu-build-install.md#3-install-and-start-ze). Extract
+it at `/`, which places the launcher and the version, then run the installer:
 
 ```bash
-sudo ./ze install
+sudo tar -C / -xzf ze-linux-amd64.tar.gz &&
+sudo /usr/local/bin/ze install
 ```
+
+The installer copies no program. When the launcher or a version is missing, it
+refuses before it changes the host.
+<!-- source: internal/plugins/local/placement.go -- requirePlacedZe -->
 
 The default prefix is `/usr/local`. The installer prompts for the initial
 username, password, SSH address, SSH port and instance name. Keep the SSH
@@ -588,18 +596,29 @@ sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze ze doctor
 
 An existing private store, credentials and compatible administrator unit are
 preserved during repeat installation. Conflicting services, package ownership
-markers and symlink paths refuse installation before executable replacement.
+markers and symlink paths refuse installation before it changes the host.
 <!-- source: internal/plugins/systemd/native.go -- nativeService.Preflight, nativeService.Install, nativeService.compatibleUnit -->
 <!-- source: internal/plugins/local/native.go -- nativeTarget.preflight, nativePath -->
 
-Choose another prefix or foreground operation with:
+Another prefix needs its own copy of the archive. The archive stores its files
+under `usr/local/`, which `--strip-components=2` drops:
 
 ```bash
-./ze install --dry-run --prefix /opt/ze
-sudo ./ze install --prefix /opt/ze
-./ze install --prefix "$HOME/ze" --no-service
+sudo mkdir -p /opt/ze &&
+sudo tar -C /opt/ze --strip-components=2 -xzf ze-linux-amd64.tar.gz &&
+/opt/ze/bin/ze install --dry-run --prefix /opt/ze &&
+sudo /opt/ze/bin/ze install --prefix /opt/ze
+```
+
+For foreground operation from a prefix you own, without root or a service:
+
+```bash
+mkdir -p "$HOME/ze" &&
+tar -C "$HOME/ze" --strip-components=2 -xzf ze-linux-amd64.tar.gz &&
+"$HOME/ze/bin/ze" install --prefix "$HOME/ze" --no-service &&
 "$HOME/ze/bin/ze" start
 ```
+<!-- source: internal/plugins/local/placement.go -- placementFix -->
 
 Without a running systemd manager, the installer also prints the foreground
 start command. A foreground daemon must be stopped before replacement or
@@ -627,9 +646,40 @@ sudo ze uninstall all
 Removal asks for confirmation, removes the selected service, every installed
 version directory, and the launcher. It retains `/etc/ze` and the service
 account. Use `ze uninstall version <release>` to remove a single installed
-release instead, and pass `--prefix` when targeting a custom installation.
+release instead. For another prefix, run that prefix's own launcher: it removes
+the prefix it stands in, and refuses any other. When `ze.service` starts the Ze
+of another prefix, add `--no-service`: the service stays with its installation,
+and the refusal without that option prints the command.
 `--yes` confirms removal in scripts.
-<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstallAll -->
+
+The launcher deletes the files only when the installed Ze reports that it
+completed the removal. After `--dry-run` or `--help` it deletes nothing and says
+so.
+
+The launcher and the installed version can differ in age. A newer version refuses
+complete removal under an older launcher, and gives the command that replaces the
+launcher.
+An older version under a newer launcher may remove only its service. The launcher
+then keeps the files and says so. Check with `systemctl status ze.service` that
+the service is gone, then run `sudo ze uninstall version <release>` for each
+release that `ze show version list` prints. Delete the launcher file last, for
+example `/usr/local/bin/ze`.
+
+Removal refuses while a `ze.service` file on this host still starts this
+installation and Ze would leave that file behind, because the service would then
+fail at every boot. This happens with `--no-service`: run the command without it.
+It also happens where no systemd runs, as in a chroot. Remove the unit there
+first, then run the removal again:
+
+```bash
+sudo systemctl disable ze.service
+sudo rm -f /etc/systemd/system/ze.service
+```
+
+If a file that is not part of Ze is in `/usr/local/lib/ze`, the removal keeps
+that directory and names the file.
+<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstallAll, removalPrefix, requireReportingLauncher -->
+<!-- source: internal/core/installlayout/launcher.sh -- handle_uninstall_all -->
 <!-- source: internal/plugins/systemd/cmd_uninstall.go -- serviceRuntime.cmdUninstall -->
 
 A running service or a foreground process that still owns the selected store
@@ -641,16 +691,18 @@ Explicit purge also removes the selected config directory, including its
 backups. Copy required backups elsewhere first. The service account remains.
 
 ```bash
-sudo ze uninstall all --prefix /opt/ze --purge
+sudo systemctl stop ze.service
+sudo /opt/ze/bin/ze uninstall all --purge
 ```
 <!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstallAll -->
 
 ### Upgrade and recover a standalone installation
 
-Keep the previous executable and a live store backup before upgrading:
+Take a live store backup before upgrading. A version with another number stays
+installed, so it needs no copy. A build with the same number replaces the
+installed one:
 
 ```bash
-sudo install -m 0755 /usr/local/bin/ze /var/tmp/ze-before-upgrade
 sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze \
   ze cli -c "request data backup path /etc/ze/pre-upgrade.zefs"
 ```
@@ -659,43 +711,63 @@ Choose a new backup filename when that file already exists. The backup
 command runs on the daemon and preserves the complete store in a private blob.
 <!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataBackup -->
 
-Run the new executable's native installer, then verify the running version
-and diagnostic results:
+Extract the new archive beside the installed version and restart the service.
+Then verify the running version and diagnostic results:
 
 ```bash
-sudo ./ze install
+sudo tar -C / -xzf ze-linux-amd64.tar.gz &&
+sudo systemctl restart ze.service
 sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze \
   ze cli -c "show version"
 sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze ze doctor
 ```
 
-The launcher keeps previous releases under `/usr/local/lib/ze/`. Install a new
-release tarball beside existing versions, restart `ze.service`, and verify
-routes; if a service install step fails after stopping an active service,
-recovery resumes the previously active service. To roll back to the previous
-release, stop `ze.service`, run `sudo ze uninstall version <bad-release>`, and
-start `ze.service`.
+Versions with other numbers stay under `/usr/local/lib/ze/`, and the launcher
+runs the newest. For a signed release, `sudo ze install release <tarball>` checks the
+signature and extracts the archive into the prefix of that launcher in one step.
+It checks and extracts a private copy of the archive, which it deletes afterwards,
+so the disk needs room for that copy and for the new version.
+An interrupted run leaves the versions with other numbers as they were. When it
+was replacing a version of the same number, that version can stay hidden. The
+next `ze` command run by an account that can write to `/usr/local/lib/ze` puts it
+back, once the interrupted run has ended. Until then `ze` starts the newest
+version that is not hidden. If the hidden one is newer, it also prints a warning
+with the command that puts it back. When no other version is installed, or
+`ZE_VERSION` names the hidden one, `ze` starts nothing and prints that command.
+
+An archive older than an installed version adds its version and keeps the launcher
+that is there. Once a version is installed, `sudo ze install release` refuses a
+nightly, which has no signature. An empty prefix has no Ze that could check one,
+so it installs the nightly with a warning.
+
+When `ze install release` replaces the version that the service runs with a build
+of the same number, `ze show version list` prints `unknown` for the daemon, and
+`ze uninstall version` refuses every version, until you restart the service.
+Verify routes after the restart.
 <!-- source: internal/plugins/local/native.go -- nativeRuntime.install -->
 <!-- source: internal/plugins/local/versions.go -- RunUninstallVersion -->
 <!-- source: internal/plugins/systemd/native.go -- nativeService.Stop, nativeService.Install -->
 <!-- source: internal/plugins/local/native_replace.go -- nativeRuntime.recoverInstall -->
 
-To restore the previous executable with the current configuration, run its
-installer:
-
-```bash
-sudo /var/tmp/ze-before-upgrade install
-```
-<!-- source: internal/plugins/local/native.go -- nativeRuntime.install -->
-
-If configuration restoration is also required, stop the service first.
-Restore the saved store as its owner, then install the previous executable:
+To return to the previous version with the current configuration, remove the new
+one. `ze show version list` prints the installed versions. This example removes
+`26.51.20`:
 
 ```bash
 sudo systemctl stop ze.service
-sudo -u ze env ZE_CONFIG_DIR=/etc/ze \
-  /var/tmp/ze-before-upgrade data restore /etc/ze/pre-upgrade.zefs full
-sudo /var/tmp/ze-before-upgrade install
+sudo ze uninstall version 26.51.20
+sudo systemctl start ze.service
+```
+<!-- source: internal/plugins/local/versions.go -- RunUninstallVersion -->
+
+If configuration restoration is also required, restore the saved store as its
+owner while the service is stopped, after the new version is removed:
+
+```bash
+sudo systemctl stop ze.service
+sudo ze uninstall version 26.51.20
+sudo -u ze env ZE_CONFIG_DIR=/etc/ze ze data restore /etc/ze/pre-upgrade.zefs full
+sudo systemctl start ze.service
 ```
 
 Full restoration retains the replaced tree as a recovery directory. Verify
@@ -825,7 +897,7 @@ Symptom: peer stays in Connect/Active state
 
 3. **Enable debug logging and watch live state transitions:**
    ```bash
-   ze cli -c "request log level bgp.fsm debug"
+   ze cli -c "request log level bgp.reactor.peer debug"
    ```
    Then run the live event stream or BGP dashboard inside an interactive `ze cli` session:
    ```
@@ -917,7 +989,7 @@ If Ze started and then exited, [check the exit status and kernel log](production
 
 2. **Check bus delivery for the peer:** Run `ze cli -c "show event delivery"` and confirm no `bus { send { ... } receive { ... } }` override excludes the endpoint or peer
 
-3. **Check plugin logs:** Set `ZE_LOG_PLUGIN_RELAY=debug` to see plugin stderr output
+3. **Check plugin logs:** Set `ZE_LOG_RELAY=debug` and `ZE_LOG_PLUGIN_RELAY=debug` to see plugin stderr output
 
 4. **Plugin not reaching Ready state:** Enable `ZE_LOG_PLUGIN=debug` and look for startup stage failures
 <!-- source: internal/component/plugin/server/server.go -- plugin stage timeout; internal/component/plugin/registry/registry.go -- plugin registration -->

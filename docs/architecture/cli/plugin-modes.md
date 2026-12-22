@@ -268,13 +268,23 @@ the shell, and `ze doctor` reports the same dependency under
 <!-- source: internal/component/plugin/shell.go -- Shell, ShellAvailable -->
 <!-- source: internal/component/plugin/declarations.go -- unstartableOutcome -->
 
-Two callers start an external plugin's program in this mode: the conformance
-check (`ze show plugin conformance run "<run string>"`), with no daemon, and
-`show plugin declarations config <file>` inside a running daemon. With no
-daemon, `show plugin declarations config <file>` starts no external plugin and
-its row reads `not-available`. A plugin the `ze` binary carries is answered
-from its registration in every case.
-<!-- source: internal/component/plugin/declarations.go -- configuredDeclarationRow, unavailableDeclarationRow, QueryDeclaration -->
+Ze starts an external plugin's program in this mode for four requests:
+
+| Request | Where it runs |
+|---------|---------------|
+| `ze show plugin conformance run '<run string>'` | In the process you typed it in, with no daemon |
+| `request plugin conformance name <endpoint>` | In a running daemon, for a plugin its configuration declares |
+| `show plugin declarations config <file>` | In a running daemon, or in your own process with no daemon |
+| Any other command that parses a config with no daemon | In your own process, because the config may need the schema the plugin declares |
+
+With no daemon, one run of `show plugin declarations config <file>` serves both
+needs. The config reader runs each program for its schema, and the row of the
+plugin is built from what that same run answered. A program that gave no
+declaration keeps its row, with the cause. An interrupt stops the program with
+the command. A plugin the `ze` binary carries is answered from its registration
+in every case.
+<!-- source: internal/component/plugin/declarations.go -- configuredDeclarationRow, declarationRowOf, QueryDeclaration -->
+<!-- source: internal/component/plugin/conformance/request.go -- the daemon conformance request -->
 
 ### The answer
 
@@ -508,7 +518,65 @@ Native installation (`ze install`) selects `/usr/local` unless `--prefix`
 supplies another absolute prefix. Go `ze install` no longer copies or replaces
 any executable: release versions arrive by extracting a release tarball or via
 `ze install release <tarball>` through the launcher (which runs `ze install
-verify-release` first when a `ze` is installed). `ze install` refuses symlink
+verify-release` first when a `ze` is installed, and extracts into the launcher's
+own prefix). The launcher follows the symbolic links that lead to it, so its
+prefix is the one the real file stands in. When no version is installed, nothing
+can check the signature: the launcher says that the archive was not verified and
+installs it. It refuses `/` and `/usr`, which belong to the distribution, and a
+prefix whose marker names a package manager. A marker that is empty, unreadable or
+names anything else is refused too, in the words of
+`installlayout.InstallMethod`. The launcher reads a symbolic link through, as
+that function does.
+
+The launcher first copies the archive and its signature files into
+`<prefix>/bin/.ze-installing-<pid>`, which only the caller can enter, and both
+the check and the extraction read that copy. Another user who can write the
+original therefore cannot change it between the two. The copy is not in the Ze
+home, because the `ze` account owns that directory. The archive is extracted into
+`<prefix>/lib/ze/.installing-<pid>` under umask 022, written to disk with `sync`,
+and then renamed, so an interrupted extraction is never chosen as a version. The
+next `ze install release` deletes such a leftover once the process that made it
+has ended.
+
+The version is staged in the Ze home because a rename needs one file system. The
+launcher is not taken from there, because the `ze` account could change it and
+root runs it: it is extracted from the private copy into the private directory,
+and renamed from there. The launcher in place stays when the archive holds none,
+and when any installed release, hidden ones included, is newer than the archive.
+An older launcher could lack the exit status contract below.
+
+A version of the same number is renamed to `.replaced-<release>.<pid>` before the
+new one takes its name. A stop between the two renames leaves neither visible, so
+every start of the launcher puts such a version back when its release is absent
+and its process has ended. This happens before the launcher looks for versions,
+so the next install still has a program that verifies the archive.
+
+A version stays hidden while the process number in its name is in use, or when the
+caller may not write the Ze home. The launcher then runs the newest visible
+version. It prints the `mv` command that puts the newest hidden one back in three
+cases: as a warning when that one is newer than the version it runs, and as a
+refusal when no version is visible or `ZE_VERSION` names a hidden release. The
+warning belongs to a start alone, so `install release` and the removals do not
+print it. An install deletes a `.replaced-` directory only when its release is
+installed and its process has ended.
+
+When a step fails, the launcher says what is installed now. A directory it cannot
+write gets the `sudo` command only when a permission is missing, and otherwise the
+command that shows the file system. A failed rename of the version changes
+nothing. If the old version cannot be renamed back either, the message holds the
+`mv` command. If only the launcher cannot be placed, the version is installed and
+the message holds the command that installs both again.
+
+The launcher refuses to install or remove when its Ze home is reached through a
+symbolic link, because the versions there can belong to another launcher. It
+still runs them.
+<!-- source: internal/core/installlayout/launcher.sh -- read_install_method, copy_archive, stage_launcher, place_release, restore_replaced, find_hidden, warn_hidden_version, clear_leftovers, refuse_linked_home -->
+
+An archive is the only source of the program files. `ze install` and `ze install
+local` therefore refuse a prefix that holds no executable launcher or no
+runnable version, before they change the host. The refusal names each missing
+path and the `tar` command that places an archive under that prefix. A dry run
+prints the same refusal after the selected paths and exits 0. `ze install` also refuses symlink
 paths on the launcher, Ze home, or configuration directory, package ownership
 markers (resolved via `installlayout.PrefixFromBinary` for both `<prefix>/bin/ze`
 and `<prefix>/lib/ze/<release>/ze`), and conflicting services before
@@ -516,6 +584,7 @@ initializing absent state or updating the service. A fresh private store
 contains prompted credentials and a loopback SSH listener, without discovered
 host interfaces, so it asks no interface question: `ze init --confirm` has no
 counterpart there. An existing store is retained.
+<!-- source: internal/plugins/local/placement.go -- requirePlacedZe, placementFix, placementNote -->
 <!-- source: internal/plugins/local/native.go -- nativeRuntime.install, selectNativeTarget, nativeTarget.preflight, nativePath, packageOwnership -->
 <!-- source: internal/plugins/local/versions.go -- RunInstallVerifyRelease, RunUninstallVersion, RunCheckUninstallVersion -->
 <!-- source: internal/plugins/init/main.go -- runInstallInit, runInitPublishedProfile -->
@@ -599,22 +668,80 @@ Complete removal (`ze uninstall all`) never stops a running service. It checks
 `NativeService.Running()` and the store lifetime lock (`AcquireMaintenance`)
 before making any change: while `ze.service` is active it refuses, leaves the
 service and all files untouched, and prints `sudo systemctl stop ze.service` on
-its last line; while a manual daemon holds the store lock it refuses with the
-stop command. Once stopped, Go removes the systemd unit and preserves `/etc/ze`
+its last line; while a manual daemon holds the store lock of this prefix it
+refuses with the stop command. Once stopped, Go removes the systemd unit and preserves `/etc/ze`
 and the service account unless `--purge` is passed, and the launcher removes
 every version directory (atomically renamed to `.removing-*` first) and then
-itself. Single-version removal (`ze uninstall version <release>`) refuses only
+itself. The launcher deletes only its own prefix, so `--prefix` defaults to the
+one the running version is installed under. A version refuses any other prefix and
+names the launcher to run instead. A prefix typed through a symbolic link is
+refused with the command for the directory the link leads to. A prefix that a
+package owns, and `/` or `/usr` in any case, is refused with a package manager
+command. When the launcher was started through a symbolic link, the removal
+deletes the real launcher and leaves the link.
+
+`--no-service`, and a host where systemd does not answer, leave the unit alone.
+The removal then asks `NativeService.UnitStarting()`, which reads the unit files
+and their drop-ins from disk, and refuses when one starts this installation. The
+fix is the removal without `--no-service`, or in a chroot the command that
+disables and deletes the unit.
+
+A host has one `ze.service`, and it can start the Ze of another prefix. The
+service check then answers `install.OtherInstallationError` before it judges the
+unit. `ze uninstall all` and `ze install` refuse, say which installation owns the
+service, and print this prefix's own launcher with the same command and
+`--no-service`. `UnitStarting` answers no unit for this prefix, so that command
+goes on and leaves the service alone.
+<!-- source: cmd/ze/install/native.go -- OtherInstallationError -->
+<!-- source: internal/plugins/systemd/native.go -- nativeService.Preflight, nativeService.startedProgram -->
+
+The removal also deletes what a stopped self-update left (`.staging-*` and
+`.update-archive-*`), because no daemon runs by then. When a file that is not a
+version keeps the Ze home, the launcher names it and still exits 0.
+
+The launcher deletes on one answer alone: exit status 10
+(`installlayout.ExitRemovalComplete`), which `ze uninstall all` returns after a
+real removal. Success also answers a dry run, a request for help and a removal by
+a version older than this contract, so on success the launcher deletes nothing and
+prints no command that deletes files. For an operator who did ask for the
+removal, it says to check that the service is gone and then to run
+`ze uninstall version <release>` for each release, and to delete the launcher file
+last. The launcher never reads the program's flags. A binary outside any version
+directory was started by no launcher, so its removal exits 0 and prints the
+command that deletes the files.
+
+The reverse pairing exists because a self-update places a version and keeps the
+launcher, and a launcher older than the contract deletes on success. On its
+`uninstall all` call alone, the launcher therefore sets `ZE_REMOVAL_REPORT` to
+the status it waits for. A program in a version directory that does not find that
+value refuses `ze uninstall all`, its dry run and its help. When the launcher file
+is the one this program carries and can be executed, the program was started by
+its own path, and the fix is to run that launcher. Otherwise the fix is the command that extracts an
+archive of this release or newer and so replaces the launcher. The
+program clears the variable when it reads it, so nothing it starts inherits it.
+
+Single-version removal (`ze uninstall version <release>`) refuses only
 a version used by a running daemon (checked via `AcquireMaintenance` and
-`NativeService.ActiveExecutable()`), a package-managed install, an appliance, a
+`NativeService.ActiveExecutable()`), every version when a daemon runs and its
+version cannot be told, a package-managed install, an appliance, a
 missing or unknown release, or an unwritable directory; removing the latest or
-only stopped version is allowed. The default `/usr/local` prefix shares
+only stopped version is allowed. The version of a running service cannot be told
+after `ze install release` replaced its release, until the service restarts. The removal first deletes
+every `.replaced-<release>.*` of that release, whatever process number it carries,
+because a later start would put it back. If one cannot be deleted, the release
+stays and the message holds the command that deletes both. Copies of other
+releases stay. The launcher and the program do this alike. The default `/usr/local` prefix shares
 `/etc/ze` with distribution packages: before installation or purge, the local
 owner checks `/usr/share/ze/install-method` independently of the selected
 binary's presence or the service manager, refusing adoption or deletion of
 package-owned state. Explicit `ze uninstall local --purge` uses the same state
 ownership check.
-<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstallAll, RunBareUninstallRefusal, RunUninstallAll, packageStateOwnership -->
-<!-- source: internal/plugins/local/versions.go -- RunCheckUninstallVersion, RunUninstallVersion -->
+<!-- source: internal/core/installlayout/launcher.sh -- handle_uninstall_all -->
+<!-- source: internal/core/installlayout/layout.go -- ExitRemovalComplete, EnvRemovalReport, LauncherAwaitsRemoval -->
+<!-- source: internal/core/installlayout/launcher.sh -- handle_install_release, place_release, clear_leftovers -->
+<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstallAll, removalPrefix, requireOwnPrefix, requireReportingLauncher, packageRemoval, RunBareUninstallRefusal, RunUninstallAll, packageStateOwnership -->
+<!-- source: internal/plugins/local/versions.go -- RunCheckUninstallVersion, RunUninstallVersion, removeReplaced -->
+<!-- source: internal/core/installlayout/launcher.sh -- remove_replaced -->
 <!-- source: internal/plugins/local/cmd_uninstall.go -- cmdUninstall -->
 <!-- source: internal/plugins/systemd/cmd_uninstall.go -- serviceRuntime.cmdUninstall -->
 <!-- source: internal/plugins/systemd/native.go -- nativeStoppedService.Restore -->

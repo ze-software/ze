@@ -182,9 +182,9 @@ from stdin (`ze -`) is unaffected.
 | Command | Purpose |
 |---------|---------|
 | `ze show version list` | List installed Ze releases (`release`, `latest`, `selected`, `daemon-running`, `owner`, `path`); works locally and over the daemon RPC (`\| json` and `\| table` render identical rows). Shows one row on package installs and appliances. |
-| `ze install release <tarball>` | Verify a signed release tarball via the installed `ze` binary (`install verify-release`) and extract its version directory and launcher. |
+| `ze install release <tarball>` | Verify a signed release tarball via the installed `ze` binary (`install verify-release`) and extract its version directory and launcher into the prefix of the launcher you ran. An archive older than an installed release keeps the launcher that is there. If that prefix holds no version, the archive is installed with a warning that it was not verified. `/`, `/usr` and a prefix that a package owns are refused. A nightly archive has no signature, so it is refused once a version is installed: extract it with `sudo tar -C / -xzf <archive>`. |
 | `ze uninstall version <release>` | Remove one installed release directory. Refuses if a running daemon uses that release (naming `sudo systemctl stop ze.service`), on package installs (naming `apt`/`dnf`/`brew`), or on appliances (naming `ze appliance push <name>`). Removing the latest stopped release is allowed for rollback. |
-| `ze uninstall all` | Remove every installed release directory, the launcher, and the systemd service while preserving `/etc/ze` (pass `--purge` to also delete `/etc/ze`). Refuses while the service or a manual daemon runs. Bare `ze uninstall` is refused. |
+| `ze uninstall all` | Remove every installed release directory, the launcher, and the systemd service while preserving `/etc/ze` (pass `--purge` to also delete `/etc/ze`). Refuses while the service runs, while a manual daemon holds the store of this prefix, and on package installs (naming `apt`/`dnf`/`brew`). `--prefix` defaults to the prefix of the launcher you ran, and any other is refused. `--dry-run` prints the paths and removes nothing. The launcher deletes files only when `ze` reports a completed removal. Bare `ze uninstall` is refused. |
 <!-- source: internal/component/cmd/show/version_list.go -- handleShowVersionList, showVersionListLocal -->
 <!-- source: internal/plugins/local/versions.go -- RunCheckUninstallVersion, RunUninstallVersion, RunInstallVerifyRelease -->
 <!-- source: internal/plugins/local/native.go -- RunBareUninstallRefusal, RunUninstallAll -->
@@ -4462,10 +4462,12 @@ Run maintenance as the store owner, including when you have root access.
 
 ### ze install
 
-Install ze binary, systemd service, or provision remote devices.
+Set up a Ze that a release archive placed, its systemd service, or provision
+remote devices. No form of this command copies a program: extract an archive
+first ([installation](ze-install.md#quick-start)).
 
 ```
-ze install local                     # copy binary and create config directory
+ze install local                     # create the config directory of an extracted Ze
 ze install local --prefix /usr/local # non-interactive prefix selection
 ze install local --dry-run           # preview what would be done
 sudo ze install systemd              # write and enable ze.service
@@ -4482,6 +4484,12 @@ ze install remote --interface eth0 --network 10.0.0.0/24 \
 |------|---------|
 | `--prefix` | Installation prefix (default: interactive selection) |
 | `--dry-run` | Print what would be done without making changes |
+
+The command refuses, and changes nothing, when the prefix holds no launcher
+(`<prefix>/bin/ze`) or no version (`<prefix>/lib/ze/<release>/ze`). The message
+names what is missing and the `tar` command that places it. Bare `ze install`
+refuses the same way.
+<!-- source: internal/plugins/local/placement.go -- requirePlacedZe, placementFix -->
 
 #### ze install systemd
 
@@ -4531,23 +4539,24 @@ forks `ze -` to start DHCP+PXE, TFTP, and HTTP servers for PXE-booting
 target machines with a gokrazy image. The DHCP pool range scales with
 subnet size. Requires root on Linux.
 <!-- source: cmd/ze/install/dispatch.go -- dispatch -->
-<!-- source: internal/plugins/local/ -- binary copy -->
+<!-- source: internal/plugins/local/cmd_install.go -- cmdInstall -->
 <!-- source: internal/plugins/systemd/ -- unit file -->
 <!-- source: internal/plugins/provision/ -- PXE provisioning -->
 <!-- source: internal/plugins/systemd/ -- shared service runtime -->
 
 ### ze uninstall
 
-Remove ze binary or systemd service.
+Remove the systemd service or the local state. To remove the program, use
+`ze uninstall version <release>` or `ze uninstall all`.
 
 ```
 sudo ze uninstall systemd            # stop, disable, and remove the unit
 sudo ze uninstall systemd --purge    # also remove the ze user and group
-ze uninstall local                   # remove binary
-ze uninstall local --purge           # also remove config directory and database
+ze uninstall local                   # remove nothing; name the commands that do
+ze uninstall local --purge           # remove the config directory and database
 ```
 <!-- source: cmd/ze/uninstall/dispatch.go -- dispatch -->
-<!-- source: internal/plugins/local/ -- binary removal -->
+<!-- source: internal/plugins/local/cmd_uninstall.go -- cmdUninstall -->
 <!-- source: internal/plugins/systemd/ -- unit removal -->
 
 ### ze kernel
