@@ -2,6 +2,11 @@ package all
 
 import (
 	"bufio"
+	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -222,6 +227,10 @@ func repoRoot(t *testing.T) string {
 // package; internal/le/yang/glue/yangglue.go gates <pkg>/yang alongside <pkg>, so a
 // gated package's .yang files are exactly the modules that disappear with the
 // tag. The module name is read from the .yang source.
+//
+// A package that hands its modules to a parser of its own is left out
+// (linkedByOwnParser): no tag set brings them to the loader, and no operator
+// writes config under them.
 func gatedYANGModules(t *testing.T, root string) map[string]string {
 	t.Helper()
 
@@ -238,6 +247,9 @@ func gatedYANGModules(t *testing.T, root string) map[string]string {
 		if err != nil {
 			continue // no yang/ sibling: nothing gated to enumerate
 		}
+		if linkedByOwnParser(t, yangDir) {
+			continue
+		}
 		for _, e := range entries {
 			if e.IsDir() || !strings.HasSuffix(e.Name(), ".yang") {
 				continue
@@ -249,6 +261,87 @@ func gatedYANGModules(t *testing.T, root string) map[string]string {
 		}
 	}
 	return out
+}
+
+// linkedByOwnParser reports whether the schema package in yangDir hands its
+// modules to a parser of its own instead of registering them with the loader.
+//
+// The answer is read from register.go, which the YANG generator writes in one
+// of two shapes (internal/le/yang/glue): an init() that registers each module
+// with the loader, or an exported CompiledModules() that a parser links itself.
+// Only the second shape, with no init(), answers true. A package with no
+// register.go answers false, so a module the generator dropped is still
+// expected in the loader and still reported missing.
+func linkedByOwnParser(t *testing.T, yangDir string) bool {
+	t.Helper()
+
+	path := filepath.Join(yangDir, "register.go")
+	source, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	file, err := parser.ParseFile(token.NewFileSet(), path, source, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatalf("parse %s: %v", path, err)
+	}
+	exported := false
+	for _, decl := range file.Decls {
+		fn, isFunc := decl.(*ast.FuncDecl)
+		if !isFunc {
+			continue
+		}
+		if fn.Name.Name == "init" {
+			return false
+		}
+		if fn.Name.Name == "CompiledModules" {
+			exported = true
+		}
+	}
+	return exported
+}
+
+// TestLinkedByOwnParserNeedsThatExactShape proves the one reason a gated
+// module may be absent from the loader is that its package hands it to a
+// parser, and that no other state of register.go excuses an absence.
+//
+// VALIDATES: linkedByOwnParser answers true for CompiledModules() with no
+// init(), and false for a registering package, for one that does both, for one
+// that does neither, and for a package with no register.go.
+// PREVENTS: TestFeatureGatedModulesEnumerated passing over a module the
+// daemon should load because its registration was lost.
+func TestLinkedByOwnParserNeedsThatExactShape(t *testing.T) {
+	const (
+		registers = "func init() { register(Module) }\n"
+		exports   = "func CompiledModules() []any { return []any{Module} }\n"
+	)
+	for _, tc := range []struct {
+		name   string
+		source string
+		want   bool
+	}{
+		{name: "linked by its own parser", source: exports, want: true},
+		{name: "registered with the loader", source: registers},
+		{name: "registered and exported", source: exports + registers},
+		{name: "registration lost", source: "var Module any\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "register.go"), []byte("package yang\n\n"+tc.source), 0o600); err != nil {
+				t.Fatalf("write register.go: %v", err)
+			}
+			if got := linkedByOwnParser(t, dir); got != tc.want {
+				t.Fatalf("linkedByOwnParser = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	t.Run("no register.go", func(t *testing.T) {
+		if linkedByOwnParser(t, t.TempDir()) {
+			t.Fatal("a package with no register.go was excused from the loader")
+		}
+	})
 }
 
 // yangModuleName reads the module name from a .yang file's module statement.
