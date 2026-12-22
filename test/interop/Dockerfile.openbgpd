@@ -14,7 +14,7 @@ ARG OPENBGPD_SHA256=b43c172edc380f87171ef1cd137b4fce1cb8eec650b54b64f189a1ae52d2
 RUN apk add --no-cache build-base bison libevent-dev libmnl-dev linux-headers curl
 
 WORKDIR /src
-RUN curl -fsSLo openbgpd.tar.gz "https://cdn.openbsd.org/pub/OpenBSD/OpenBGPD/openbgpd-${OPENBGPD_VERSION}.tar.gz" && \
+RUN curl --retry 5 --retry-delay 10 --retry-all-errors -fsSLo openbgpd.tar.gz "https://cdn.openbsd.org/pub/OpenBSD/OpenBGPD/openbgpd-${OPENBGPD_VERSION}.tar.gz" && \
     echo "${OPENBGPD_SHA256}  openbgpd.tar.gz" | sha256sum -c - && \
     tar -xzf openbgpd.tar.gz --strip-components=1 && \
     ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var && \

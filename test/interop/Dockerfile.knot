@@ -22,7 +22,7 @@ ARG KNOT_SHA256=2916ac117ac77d1f2341a6562e47d797493521b791b414960a382cb5bc113e21
 RUN apk add --no-cache build-base curl linux-headers pkgconf gnutls-dev userspace-rcu-dev lmdb-dev libedit-dev
 
 WORKDIR /src
-RUN curl -fsSL -o knot.tar.xz "https://secure.nic.cz/files/knot-dns/knot-${KNOT_VERSION}.tar.xz" \
+RUN curl --retry 5 --retry-delay 10 --retry-all-errors -fsSL -o knot.tar.xz "https://secure.nic.cz/files/knot-dns/knot-${KNOT_VERSION}.tar.xz" \
     && echo "${KNOT_SHA256}  knot.tar.xz" | sha256sum -c - \
     && tar -xJf knot.tar.xz --strip-components=1 \
     && ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var --disable-documentation --disable-static \

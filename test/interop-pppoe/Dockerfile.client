@@ -21,7 +21,7 @@ ARG PPP_SHA256=5d27c1c048480139de3ba7cdca89cf455da312930473b25205a994e5fa20ef4f
 RUN apk add --no-cache autoconf automake build-base curl libpcap-dev libtool linux-headers openssl-dev pkgconf scanelf
 
 WORKDIR /src/ppp
-RUN curl -fsSL -o /src/ppp.tar.gz "https://api.github.com/repos/ppp-project/ppp/tarball/v${PPP_VERSION}" \
+RUN curl --retry 5 --retry-delay 10 --retry-all-errors -fsSL -o /src/ppp.tar.gz "https://api.github.com/repos/ppp-project/ppp/tarball/v${PPP_VERSION}" \
     && echo "${PPP_SHA256}  /src/ppp.tar.gz" | sha256sum -c - \
     && tar -xzf /src/ppp.tar.gz --strip-components=1 \
     && ./autogen.sh --prefix=/usr --sysconfdir=/etc --localstatedir=/var \

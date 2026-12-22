@@ -9,8 +9,11 @@
 FROM alpine:3.22@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f AS build
 
 RUN apk add --no-cache build-base autoconf automake git linux-headers
-RUN git clone --branch tftp-hpa-7.2 --depth 1 https://git.kernel.org/pub/scm/network/tftp/tftp-hpa.git /src \
-    && test "$(git -C /src rev-parse HEAD)" = af23362c585b4904e51354d1e3faacc01ee85296 \
+RUN for attempt in 1 2 3 4 5; do \
+        git clone --branch tftp-hpa-7.2 --depth 1 https://git.kernel.org/pub/scm/network/tftp/tftp-hpa.git /src && break; \
+        sleep 10; \
+    done; \
+    test "$(git -C /src rev-parse HEAD)" = af23362c585b4904e51354d1e3faacc01ee85296 \
     && cd /src \
     && sh autogen.sh \
     && ./configure --prefix=/usr \

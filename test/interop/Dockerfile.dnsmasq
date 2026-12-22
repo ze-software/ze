@@ -25,7 +25,7 @@ ARG DNSMASQ_SHA256=0c00d4e5c97c8306e5fb932b348b34269c9c29a0e7df0e8e82958b407092b
 RUN apk add --no-cache build-base coreutils curl linux-headers
 
 WORKDIR /src
-RUN curl -fsSL -o dnsmasq.tar.xz "https://thekelleys.org.uk/dnsmasq/dnsmasq-${DNSMASQ_VERSION}.tar.xz" \
+RUN curl --retry 5 --retry-delay 10 --retry-all-errors -fsSL -o dnsmasq.tar.xz "https://thekelleys.org.uk/dnsmasq/dnsmasq-${DNSMASQ_VERSION}.tar.xz" \
     && echo "${DNSMASQ_SHA256}  dnsmasq.tar.xz" | sha256sum -c - \
     && tar -xJf dnsmasq.tar.xz --strip-components=1 \
     && make -j"$(nproc)" PREFIX=/usr \

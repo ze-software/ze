@@ -10,7 +10,11 @@ RUN apt-get update && apt-get install -y protobuf-compiler && rm -rf /var/lib/ap
 # needs about 16 GB in the Docker VM. Only the daemon binary is built, the one
 # artifact copied out.
 WORKDIR /src
-RUN git clone --depth 1 --branch v0.81.0 https://github.com/lance0/rustbgpd.git . && \
+RUN for attempt in 1 2 3 4 5; do \
+        git clone --depth 1 --branch v0.81.0 https://github.com/lance0/rustbgpd.git . && break; \
+        sleep 10; \
+    done; \
+    test -d .git && \
     cargo build --release --locked -p rustbgpd --bin rustbgpd
 
 FROM debian:trixie-slim

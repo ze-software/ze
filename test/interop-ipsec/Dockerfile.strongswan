@@ -42,7 +42,7 @@ RUN apk add --no-cache build-base curl curl-dev gmp-dev linux-headers openssl-de
 # own package does. On arm64 the openssl plugin is the only AES CCM provider.
 WORKDIR /src
 RUN case "$(uname -m)" in x86_64|i?86) aesni=--enable-aesni ;; *) aesni= ;; esac \
-    && curl -fsSL -o strongswan.tar.bz2 \
+    && curl --retry 5 --retry-delay 10 --retry-all-errors -fsSL -o strongswan.tar.bz2 \
         "https://download.strongswan.org/strongswan-${STRONGSWAN_VERSION}.tar.bz2" \
     && echo "${STRONGSWAN_SHA256}  strongswan.tar.bz2" | sha256sum -c - \
     && tar -xjf strongswan.tar.bz2 --strip-components=1 \

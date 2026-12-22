@@ -7,7 +7,11 @@ FROM rust:1.99.1-alpine3.24 AS builder
 RUN apk add --no-cache musl-dev protobuf-dev git make
 
 WORKDIR /src
-RUN git clone --depth 1 --branch v0.2.0 https://github.com/osrg/rustybgp.git . && \
+RUN for attempt in 1 2 3 4 5; do \
+        git clone --depth 1 --branch v0.2.0 https://github.com/osrg/rustybgp.git . && break; \
+        sleep 10; \
+    done; \
+    test -d .git && \
     cargo build --release
 
 FROM alpine:3.24.3

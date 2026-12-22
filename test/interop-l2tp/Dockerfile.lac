@@ -22,7 +22,7 @@ ARG XL2TPD_SHA256=3db95450c5e1efaeea7547af344b5621f4453af3c227f26ec43bcbc79087b0
 RUN apk add --no-cache autoconf automake build-base curl libpcap-dev libtool linux-headers openssl-dev pkgconf scanelf
 
 WORKDIR /src/ppp
-RUN curl -fsSL -o /src/ppp.tar.gz "https://api.github.com/repos/ppp-project/ppp/tarball/v${PPP_VERSION}" \
+RUN curl --retry 5 --retry-delay 10 --retry-all-errors -fsSL -o /src/ppp.tar.gz "https://api.github.com/repos/ppp-project/ppp/tarball/v${PPP_VERSION}" \
     && echo "${PPP_SHA256}  /src/ppp.tar.gz" | sha256sum -c - \
     && tar -xzf /src/ppp.tar.gz --strip-components=1 \
     && ./autogen.sh --prefix=/usr --sysconfdir=/etc --localstatedir=/var \
@@ -30,7 +30,7 @@ RUN curl -fsSL -o /src/ppp.tar.gz "https://api.github.com/repos/ppp-project/ppp/
     && make install DESTDIR=/out
 
 WORKDIR /src/xl2tpd
-RUN curl -fsSL -o /src/xl2tpd.tar.gz \
+RUN curl --retry 5 --retry-delay 10 --retry-all-errors -fsSL -o /src/xl2tpd.tar.gz \
         "https://github.com/xelerance/xl2tpd/archive/refs/tags/v${XL2TPD_VERSION}.tar.gz" \
     && echo "${XL2TPD_SHA256}  /src/xl2tpd.tar.gz" | sha256sum -c - \
     && tar -xzf /src/xl2tpd.tar.gz --strip-components=1 \
