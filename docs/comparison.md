@@ -10,7 +10,7 @@ These notes explain the BGP, OSPF and IS-IS comparisons and the limits of the ev
 **Ze is pre-release.** A **Yes** for Ze means the code does it today. It does not mean that production use has proven it.
 Treat a Ze feature as Experimental unless the [feature status page](features.md) says Supported.
 
-**Last reviewed 21 December 2026.** The tables use the versions below. A project may have changed since its snapshot.
+**Last reviewed 22 December 2026.** The tables use the versions below. A project may have changed since its snapshot.
 We reviewed documentation and source without running the daemons.
 For an unclear finding, the explanation identifies what the sources leave unresolved.
 A scenario describes the operation its authors intended to exercise. We name a result only where the project reports one.
@@ -48,7 +48,7 @@ management access, DNS, flow export and system diagnostics. [IGP](#ospf-standard
 <!-- source: docs/contributing/feature-maturity.md -- Scope and Level, the ceiling -->
 <!-- source: features/README.md -- canonical feature declarations -->
 
-Last updated: 2026-12-21
+Last updated: 2026-12-22
 
 ## Overview
 
