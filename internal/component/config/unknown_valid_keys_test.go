@@ -14,32 +14,49 @@ import (
 // with any of them.
 const unknownFarKey = "qqqqqqqq"
 
+// hiddenLeaf is a leaf the schema marks ze:hidden.
+func hiddenLeaf() *LeafNode {
+	leaf := Leaf(TypeString)
+	leaf.Hidden = true
+	return leaf
+}
+
 // validKeysSchema holds each kind of block an unknown key can be written in.
-// Each block declares its keys out of alphabetical order.
+// Each block declares its keys out of alphabetical order, with one ze:hidden
+// key among them: a container in the root, a list in site, a leaf elsewhere.
 func validKeysSchema() *Schema {
-	entry := List(TypeString, Field("zone", Leaf(TypeString)), Field("area", Leaf(TypeString)))
+	entry := List(TypeString, Field("zone", Leaf(TypeString)), Field("internal", hiddenLeaf()), Field("area", Leaf(TypeString)))
 	entry.KeyName = "name"
+	hiddenList := List(TypeString, Field("zone", Leaf(TypeString)))
+	hiddenList.KeyName = "name"
+	hiddenList.Hidden = true
+	hiddenContainer := Container(Field("zone", Leaf(TypeString)))
+	hiddenContainer.Hidden = true
 
 	schema := NewSchema()
 	schema.Define("site", Container(
 		Field("metric", Leaf(TypeString)),
+		Field("internal", hiddenList),
 		Field("entry", entry),
 	))
-	schema.Define("flexible", Flex(Field("rd", Leaf(TypeString)), Field("label", Leaf(TypeString))))
-	schema.Define("inline", InlineList(TypeString, Field("next-hop", Leaf(TypeString)), Field("med", Leaf(TypeString))))
+	schema.Define("internal", hiddenContainer)
+	schema.Define("flexible", Flex(Field("rd", Leaf(TypeString)), Field("internal", hiddenLeaf()), Field("label", Leaf(TypeString))))
+	schema.Define("inline", InlineList(TypeString, Field("next-hop", Leaf(TypeString)), Field("internal", hiddenLeaf()), Field("med", Leaf(TypeString))))
 	return schema
 }
 
 // TestUnknownKeyListsValidKeys proves every parser path that refuses an
 // unknown key close to no valid one lists the keys valid at that position.
-// Method: a hand-built schema with one block of each kind, and one unknown key
-// in each block through each parser; the whole text after the key is compared.
+// Method: a hand-built schema with one block of each kind, each holding a
+// ze:hidden key too, and one unknown key in each block through each parser; the
+// whole text after the key is compared.
 //
 // VALIDATES: the hierarchical parser (root, container, list entry, flex block,
 // inline list entry, editor context), the set parser and the set-meta parser
-// all print the keys of the block, sorted.
+// all print the keys of the block, sorted, without its ze:hidden key.
 // PREVENTS: one parser path naming the refused key alone, which leaves the
-// operator with no way to learn what the block accepts.
+// operator with no way to learn what the block accepts, and a refusal showing a
+// key the schema hides from every display.
 func TestUnknownKeyListsValidKeys(t *testing.T) {
 	const (
 		rootKeys      = " (valid keys: flexible, inline, site)"
@@ -91,30 +108,37 @@ func TestUnknownKeyListsValidKeys(t *testing.T) {
 
 // TestUnknownKeyValidKeysAreBounded proves the list is bounded and says when
 // it is cut. Method: a block of exactly the bound and one of a key more, their
-// keys given in reverse order; the whole hint is compared.
+// keys given in reverse order beside a ze:hidden key that sorts first; the whole
+// hint is compared.
 //
 // VALIDATES: a block at the bound lists every key, a larger one lists the first
-// keys in alphabetical order with the total, and the caller's slice, which is
-// the schema's own order, stays as it was.
-// PREVENTS: a list cut in silence, read as everything the block accepts, and a
-// hint that reorders the schema.
+// keys in alphabetical order with the total, a ze:hidden key counts toward
+// neither the bound nor the total, and the schema's own order stays as it was.
+// PREVENTS: a list cut in silence, read as everything the block accepts, a
+// total that counts a key the list leaves out, and a hint that reorders the
+// schema.
 func TestUnknownKeyValidKeysAreBounded(t *testing.T) {
 	names := make([]string, 0, validKeysShownMax+1)
 	for i := range validKeysShownMax + 1 {
 		names = append(names, fmt.Sprintf("key-%02d", i))
 	}
 	shown := strings.Join(names[:validKeysShownMax], ", ")
+	block := func(names []string) *ContainerNode {
+		fields := []FieldDef{Field("hidden", hiddenLeaf())}
+		for _, name := range slices.Backward(names) {
+			fields = append(fields, Field(name, Leaf(TypeString)))
+		}
+		return Container(fields...)
+	}
 
-	atBound := slices.Clone(names[:validKeysShownMax])
-	slices.Reverse(atBound)
+	atBound := block(names[:validKeysShownMax])
 	assert.Equal(t, " (valid keys: "+shown+")", UnknownKeywordHint(unknownFarKey, atBound))
 
-	overBound := slices.Clone(names)
-	slices.Reverse(overBound)
-	before := slices.Clone(overBound)
+	overBound := block(names)
+	before := slices.Clone(overBound.Children())
 	assert.Equal(t, fmt.Sprintf(" (first %d of %d valid keys: %s)", validKeysShownMax, validKeysShownMax+1, shown),
 		UnknownKeywordHint(unknownFarKey, overBound))
-	assert.Equal(t, before, overBound, "the hint reordered the caller's keys")
+	assert.Equal(t, before, overBound.Children(), "the hint reordered the schema's keys")
 }
 
 // TestUnknownKeyWithABetterAnswerListsNoKeys proves the list is the last
@@ -123,11 +147,17 @@ func TestUnknownKeyValidKeysAreBounded(t *testing.T) {
 // name.
 //
 // VALIDATES: a retired keyword, a compiled-out plugin's root and a near miss
-// carry no list of valid keys, and a block with no keys adds nothing.
-// PREVENTS: the one replacement an operator needs buried in a list of keys, and
-// an empty list printed as an answer.
+// carry no list of valid keys, a near miss of a ze:hidden key names that key,
+// and a block with no key to list adds nothing.
+// PREVENTS: the one replacement an operator needs buried in a list of keys, a
+// typo of a documented hidden block (redistribute) that never names it, and an
+// empty list printed as an answer.
 func TestUnknownKeyWithABetterAnswerListsNoKeys(t *testing.T) {
-	known := []string{"router-id", "system"}
+	block := Container(
+		Field("router-id", Leaf(TypeString)),
+		Field("system", Leaf(TypeString)),
+		Field("redistribute", hiddenLeaf()),
+	)
 	for _, tc := range []struct {
 		name    string
 		keyword string
@@ -136,12 +166,15 @@ func TestUnknownKeyWithABetterAnswerListsNoKeys(t *testing.T) {
 		{"retired", "certificate-fingerprint", "certificate-fingerprint is retired: write "},
 		{"compiled out", "mrt", "fix: rebuild ze with build tag ze_bgp"},
 		{"near miss", "router-idd", "(did you mean router-id?)"},
+		{"near miss of a hidden key", "redistribut", "(did you mean redistribute?)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			hint := KeywordHint(nil, tc.keyword, known)
+			hint := KeywordHint(nil, tc.keyword, block)
 			assert.Contains(t, hint, tc.want)
 			assert.NotContains(t, hint, "valid keys")
 		})
 	}
 	assert.Empty(t, UnknownKeywordHint(unknownFarKey, nil))
+	assert.Empty(t, UnknownKeywordHint(unknownFarKey, Container()))
+	assert.Empty(t, UnknownKeywordHint(unknownFarKey, Container(Field("internal", hiddenLeaf()))))
 }

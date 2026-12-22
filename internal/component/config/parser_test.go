@@ -1118,8 +1118,9 @@ func TestParserSensitiveLeafStillDecodesSecret(t *testing.T) {
 // or mrt module, so both roots are unknown here, and the generated gated table
 // says ze_bgp carries each; `bgpp` is owned by nothing.
 func TestCompiledOutRootNamesItsBuildTag(t *testing.T) {
+	block := Container(Field("system", Container()))
 	for _, root := range []string{"bgp", "mrt"} {
-		got := KeywordHint(nil, root, []string{"system"})
+		got := KeywordHint(nil, root, block)
 		if !strings.Contains(got, root+" is configured by a plugin this build of ze was compiled without") {
 			t.Errorf("%s hint does not say why:\n%s", root, got)
 		}
@@ -1127,7 +1128,7 @@ func TestCompiledOutRootNamesItsBuildTag(t *testing.T) {
 			t.Errorf("%s hint does not end with the fix naming ze_bgp:\n%s", root, got)
 		}
 	}
-	if got, want := KeywordHint(nil, "systen", []string{"system"}), UnknownKeywordHint("systen", []string{"system"}); got != want {
+	if got, want := KeywordHint(nil, "systen", block), UnknownKeywordHint("systen", block); got != want {
 		t.Errorf("typo hint = %q, want the unknown-keyword hint %q", got, want)
 	}
 }
@@ -1223,7 +1224,7 @@ func TestParserStrayBraceNamesTheFix(t *testing.T) {
 // root fib-vpp owns under ze_vpp in the generated table; `anomaly` holds only
 // gated roots below it; `fib vppp` and `fib peer x vpp` match no root.
 func TestKeywordHintNamesNestedCompiledOutRoot(t *testing.T) {
-	got := KeywordHint([]string{"fib"}, "vpp", []string{"kernel"})
+	got := KeywordHint([]string{"fib"}, "vpp", Container(Field("kernel", Container())))
 	want := "\n  vpp is configured by a plugin this build of ze was compiled without, so the keyword is unknown here\n" +
 		"  fix: rebuild ze with build tag ze_vpp added to its -tags list, or remove the vpp block from the config"
 	if got != want {

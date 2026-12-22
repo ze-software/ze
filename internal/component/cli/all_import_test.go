@@ -11,5 +11,6 @@ import (
 	_ "github.com/ze-software/ze/internal/component/ssh/yang"
 	_ "github.com/ze-software/ze/internal/plugins/firewall/nft"
 	_ "github.com/ze-software/ze/internal/plugins/iface/netlink"
+	_ "github.com/ze-software/ze/internal/plugins/networkinstance"
 	_ "github.com/ze-software/ze/internal/plugins/static"
 )

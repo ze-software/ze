@@ -54,30 +54,37 @@ expect=stdout:contains="table-id": 254
 expect=stdout:contains="state": "active"
 reject=stdout:contains="interfaces"
 
+# `| table` draws a single row as a box of key and value cells.
+cmd=foreground:seq=5:exec=ze cli -c "show network instance | table":exit=0
+expect=stdout:pattern=\S name +\S default +\S
+expect=stdout:pattern=\S table-id +\S +254 +\S
+expect=stdout:pattern=\S state +\S active +\S
+reject=stdout:contains=interfaces
+
 # Each filter, then the shorthand, which must answer the bytes of its long form.
-cmd=foreground:seq=5:exec=ze cli -c "show network instance | limit name default | json compact":exit=0
+cmd=foreground:seq=6:exec=ze cli -c "show network instance | limit name default | json compact":exit=0
 expect=stdout:contains="name":"default"
 expect=stdout:contains="table-id":254
 
-cmd=foreground:seq=6:exec=ze cli -c "show network instance | limit table 254 | json compact":exit=0
+cmd=foreground:seq=7:exec=ze cli -c "show network instance | limit table 254 | json compact":exit=0
 expect=stdout:contains="name":"default"
 expect=stdout:contains="table-id":254
 
-cmd=foreground:seq=7:exec=le test fixture daemon/same-answer '"name":"default"' "show network instance | limit name default | json compact" "show network instance default | json compact":exit=0
+cmd=foreground:seq=8:exec=le test fixture daemon/same-answer '"name":"default"' "show network instance | limit name default | json compact" "show network instance default | json compact":exit=0
 expect=stdout:contains=OK:
 
 # A value no instance holds is refused, and the refusal lists the held one. The
 # held value must follow the refused one, so the echoed command cannot match.
-cmd=foreground:seq=8:exec=ze cli -c "show network instance | limit name red":exit=1
+cmd=foreground:seq=9:exec=ze cli -c "show network instance | limit name red":exit=1
 expect=stderr:pattern=(?s)show network instance: [^\n]*"red".*\bdefault\b.*fix: show network instance
 reject=stdout:contains=active
 
-cmd=foreground:seq=9:exec=ze cli -c "show network instance | limit table 1001":exit=1
+cmd=foreground:seq=10:exec=ze cli -c "show network instance | limit table 1001":exit=1
 expect=stderr:pattern=(?s)show network instance: [^\n]*\b1001\b.*\b254\b.*fix: show network instance
 reject=stdout:contains=active
 
-cmd=foreground:seq=10:exec=ze cli -c "show network instance red":exit=1
+cmd=foreground:seq=11:exec=ze cli -c "show network instance red":exit=1
 expect=stderr:pattern=(?s)show network instance: [^\n]*"red".*\bdefault\b.*fix: show network instance
 reject=stdout:contains=active
 
-cmd=stop:seq=11:name=daemon:signal=term
+cmd=stop:seq=12:name=daemon:signal=term

@@ -78,6 +78,7 @@ l2tp-shaper
 ldp
 loop
 mrt
+network-instance
 ntp
 ospf
 policy

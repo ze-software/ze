@@ -377,6 +377,7 @@ ze-meta:event-monitor
 ze-mpls:show-forwarding
 ze-mrt:dump-rib
 ze-mtu:show-mtu
+ze-networkinstance:show-instance
 ze-ntp:show-system-ntp
 ze-ntp:show-system-ntp-peers
 ze-ospf:clear-counters

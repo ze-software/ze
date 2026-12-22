@@ -76,7 +76,10 @@ order: `line 3: unknown field in instance: mpls (valid keys: interface, table)`.
 The list holds at most 20 keys. A block with more shows the first 20 and the
 total, for example `(first 20 of 43 valid keys: ...)`. The keys come from the schema of the
 running build, so the list always matches what that build accepts. A list
-entry's own key is not in it, because it is written before the `{`.
+entry's own key is not in it, because it is written before the `{`. A key marked
+`ze:hidden` is in neither the list nor the total, although the block accepts it.
+A name close to a hidden key still gets that key as its closest match, so
+`redistribut` answers `did you mean redistribute?`.
 
 A name with an answer of its own gets that answer alone, with no list: a retired
 keyword, a block that moved or is not allowed there, and a keyword whose plugin

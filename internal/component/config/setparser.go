@@ -1271,17 +1271,18 @@ func parentLabel(schema *Schema, parent Node) string {
 // (keywordsBefore), the position is unknown and the hint names no build tag
 // (UnknownKeywordHint): a guessed position could name a tag for a plugin that
 // does not own the keyword. A block that moved or a leaf that retired answers
-// its own hint first (movedFieldHint).
+// its own hint first (movedFieldHint). parent is the schema root at the top
+// level, never nil (unknownField).
 func (p *SetParser) unknownFieldHint(name string, parent Node, rest []string) string {
 	if hint := movedFieldHint(name, parent); hint != "" {
 		return hint
 	}
-	known := schemaChildNames(p.schema, parent)
+	block, _ := parent.(ChildProvider) // nil: a leaf holds no keys
 	before, ok := p.keywordsBefore(name, rest)
 	if !ok {
-		return UnknownKeywordHint(name, known)
+		return UnknownKeywordHint(name, block)
 	}
-	return KeywordHint(before, name, known)
+	return KeywordHint(before, name, block)
 }
 
 // movedFieldHint answers the hint of a block that moved from parent, a leaf
@@ -1319,19 +1320,6 @@ func (p *SetParser) keywordsBefore(name string, rest []string) ([]string, bool) 
 		return nil, false
 	}
 	return p.lineTokens[:at], true
-}
-
-// schemaChildNames lists the keys valid under parent (the schema root when
-// parent is nil), for the hint of an unknown-field refusal. A node
-// with no children answers nil, and the refusal then carries no hint.
-func schemaChildNames(schema *Schema, parent Node) []string {
-	if parent == nil {
-		return schema.Children()
-	}
-	if c, ok := parent.(ChildProvider); ok {
-		return c.Children()
-	}
-	return nil
 }
 
 // NormalizeLeafValue rewrites an accepted leaf value into the one spelling the

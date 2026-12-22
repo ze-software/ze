@@ -135,7 +135,7 @@ func (p *Parser) parseFlex(tree *Tree, name string, node *FlexNode) error {
 			fieldNode := node.Get(fieldName)
 			if fieldNode == nil {
 				return unknownNodeLinef(tok.line, "unknown field in %s: %s%s", name, fieldName,
-					KeywordHint(p.path, fieldName, node.Children()))
+					KeywordHint(p.path, fieldName, node))
 			}
 
 			if err := p.parseNode(child, fieldName, fieldNode); err != nil {
@@ -336,7 +336,7 @@ func (p *Parser) parseInlineList(tree *Tree, name string, node *InlineListNode) 
 			fieldNode := node.Get(fieldName)
 			if fieldNode == nil {
 				return unknownNodeLinef(tok.line, "unknown field in %s: %s%s", name, fieldName,
-					KeywordHint(p.path, fieldName, node.Children()))
+					KeywordHint(p.path, fieldName, node))
 			}
 
 			if err := p.parseNode(entry, fieldName, fieldNode); err != nil {

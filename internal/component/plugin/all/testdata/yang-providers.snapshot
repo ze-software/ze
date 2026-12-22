@@ -58,6 +58,7 @@ l2tp-pool
 l2tp-shaper
 ldp
 mrt
+network-instance
 ntp
 ospf
 policy

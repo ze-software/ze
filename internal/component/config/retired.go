@@ -50,31 +50,43 @@ const validKeysShownMax = 20
 
 // UnknownKeywordHint returns the sentence a parse error carries for an unknown
 // field: the retired-keyword sentence when name was once a keyword, else the
-// closest name in known, the keys valid at that position, else those keys
-// (validKeysHint), because no key is close enough to be the one the operator
-// meant.
-func UnknownKeywordHint(name string, known []string) string {
+// closest key of block, the schema node name was written in, else the keys of
+// block (validKeysHint), because no key is close enough to be the one the
+// operator meant. block is nil at a position that holds no keys.
+//
+// The closest key can be a ze:hidden one: the parser accepts it, and an
+// operator who nearly typed it knows it already.
+func UnknownKeywordHint(name string, block ChildProvider) string {
 	if hint := RetiredKeywordHint(name); hint != "" {
 		return hint
 	}
-	closest := suggest.Command(name, known)
+	if block == nil {
+		return ""
+	}
+	closest := suggest.Command(name, block.Children())
 	if closest == "" {
-		return validKeysHint(known)
+		return validKeysHint(block)
 	}
 	var b textbuf.Buffer
 	return b.Str(" (did you mean ").Str(closest).Str("?)").String()
 }
 
-// validKeysHint lists known in alphabetical order, on the refusal's own line.
-// More than validKeysShownMax keys are cut to the first ones, and the hint then
-// gives the total, so a cut list is never read as the whole one. A position
-// with no keys has nothing to list and answers "".
-func validKeysHint(known []string) string {
-	if len(known) == 0 {
+// validKeysHint lists the keys of block in alphabetical order, on the refusal's
+// own line. More than validKeysShownMax keys are cut to the first ones, and the
+// hint then gives the total, so a cut list is never read as the whole one. A
+// ze:hidden key is in neither the list nor the total. A block with no key to
+// list answers "".
+func validKeysHint(block ChildProvider) string {
+	var keys []string
+	for _, key := range block.Children() {
+		if !isHiddenNode(block.Get(key)) {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) == 0 {
 		return ""
 	}
-	// A copy: known is the schema's own order.
-	keys := slices.Sorted(slices.Values(known))
+	slices.Sort(keys)
 	var b textbuf.Buffer
 	if len(keys) <= validKeysShownMax {
 		return b.Str(" (valid keys: ").Join(keys, ", ").Str(")").String()
@@ -88,6 +100,7 @@ func validKeysHint(known []string) string {
 // accepted.
 func RetiredKeywordHint(name string) string {
 	replacement, ok := retiredKeywords[name]
+	// refuse-by-default: guards UnknownKeywordHint -- "" says the name was never a keyword, and the closest match or the valid keys answer next
 	if !ok {
 		return ""
 	}

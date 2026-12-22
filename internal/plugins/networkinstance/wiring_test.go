@@ -33,11 +33,6 @@ const defaultInstanceRows = `[{"name":"default","table-id":254,"state":"active"}
 // and a valid one is refused as unsupported.
 // PREVENTS: a config door that accepts a named instance and does nothing.
 func TestNetworkInstanceTreeValidatorWiring(t *testing.T) {
-	doors := map[string]func(string, string, []string) (*config.LoadConfigResult, error){
-		"LoadConfig":         config.LoadConfig,
-		"LoadConfigForStart": config.LoadConfigForStart,
-		"ReadConfig":         config.ReadConfig,
-	}
 	refused := []struct {
 		name, text, problem, why, fix string
 	}{
@@ -66,7 +61,7 @@ func TestNetworkInstanceTreeValidatorWiring(t *testing.T) {
 			"delete network instance red",
 		},
 	}
-	for door, load := range doors {
+	for door, load := range configDoors {
 		for _, tc := range refused {
 			t.Run(door+"/"+tc.name, func(t *testing.T) {
 				_, err := load(tc.text, "test.conf", nil)

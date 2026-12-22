@@ -26,8 +26,9 @@ import (
 //
 // parent holds the keywords from the top level down, list keys left out, the
 // form the table's roots take; a path that crosses a list matches no root, so
-// a typo inside a list entry is never answered as a compiled-out plugin.
-func KeywordHint(parent []string, name string, known []string) string {
+// a typo inside a list entry is never answered as a compiled-out plugin. block
+// is the schema node at that place, nil where no key is valid.
+func KeywordHint(parent []string, name string, block ChildProvider) string {
 	if hint := RetiredKeywordHint(name); hint != "" {
 		return hint
 	}
@@ -39,7 +40,7 @@ func KeywordHint(parent []string, name string, known []string) string {
 	path.WriteString(name)
 	requirements, gated := registry.GatedConfigRootRequirements(path.String())
 	if !gated {
-		return UnknownKeywordHint(name, known)
+		return UnknownKeywordHint(name, block)
 	}
 
 	var b strings.Builder

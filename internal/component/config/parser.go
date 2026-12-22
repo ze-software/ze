@@ -130,14 +130,11 @@ func (p *Parser) ParseAt(input string, contextPath []string) (*Tree, error) {
 	p.statements = nil
 	context := slices.Clip(slices.Clone(contextPath))
 	p.path = slices.Clone(context)
-	var known []string
-	if parent, ok := p.schema.LookupTokenPath(context).(ChildProvider); ok {
-		known = parent.Children()
-	}
+	block, _ := p.schema.LookupTokenPath(context).(ChildProvider) // nil: a leaf holds no keys
 	// A fragment never skips, even when its schema comes from the first pass.
-	tree, err := p.refuseUnterminated(p.parseBody("unknown keyword", func(name string, known []string) string {
-		return KeywordHint(context, name, known)
-	}, known, func(name string) Node {
+	tree, err := p.refuseUnterminated(p.parseBody("unknown keyword", func(name string) string {
+		return KeywordHint(context, name, block)
+	}, func(name string) Node {
 		return p.schema.LookupTokenPath(append(context, name))
 	}, false))
 	if err != nil {
@@ -150,17 +147,17 @@ func (p *Parser) ParseAt(input string, contextPath []string) (*Tree, error) {
 // that a compiled-out plugin owns is refused naming the build tag that carries
 // it (KeywordHint), unless the parser skips unknown roots (SkipUnknownRoots).
 func (p *Parser) parseRoot() (*Tree, error) {
-	topLevelHint := func(name string, known []string) string { return KeywordHint(nil, name, known) }
-	return p.parseBody("unknown top-level keyword", topLevelHint, p.schema.Children(), p.schema.Get, p.skipUnknownRoots)
+	topLevelHint := func(name string) string { return KeywordHint(nil, name, p.schema) }
+	return p.parseBody("unknown top-level keyword", topLevelHint, p.schema.Get, p.skipUnknownRoots)
 }
 
 // parseBody parses statements until EOF, resolving each keyword through
-// lookup: the schema root for a whole file, a context node for ParseAt. known
-// lists the keywords valid there, and hint answers what a refusal of an unknown
-// keyword adds after its name (KeywordHint).
+// lookup: the schema root for a whole file, a context node for ParseAt. hint
+// answers what a refusal of an unknown keyword adds after its name
+// (KeywordHint).
 // With skipUnknown, a statement whose keyword lookup does not answer is
 // consumed whole and left out of the tree (skipStatement) instead of refused.
-func (p *Parser) parseBody(unknown string, hint func(name string, known []string) string, known []string, lookup func(name string) Node, skipUnknown bool) (*Tree, error) {
+func (p *Parser) parseBody(unknown string, hint func(name string) string, lookup func(name string) Node, skipUnknown bool) (*Tree, error) {
 	tree := NewTree()
 	comments := p.newCommentScope(tree)
 
@@ -210,7 +207,7 @@ func (p *Parser) parseBody(unknown string, hint func(name string, known []string
 				comments.drop()
 				continue
 			}
-			return nil, unknownNodeLinef(tok.line, "%s: %s%s", unknown, name, hint(name, known))
+			return nil, unknownNodeLinef(tok.line, "%s: %s%s", unknown, name, hint(name))
 		}
 
 		if markInactive {
@@ -746,7 +743,7 @@ func (p *Parser) parseContainer(tree *Tree, name string, node *ContainerNode) er
 				hint = node.misplacedHint(fieldName)
 			}
 			if hint == "" {
-				hint = KeywordHint(p.path, fieldName, node.Children())
+				hint = KeywordHint(p.path, fieldName, node)
 			}
 			return unknownNodeLinef(tok.line, "unknown field in %s: %s%s", name, fieldName, hint)
 		}
