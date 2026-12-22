@@ -10,7 +10,8 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-09-06 |
+| Updated | 2026-12-21 |
+| RFC gaps | RFC3948-3.1.2-1 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -36,10 +37,21 @@ reaches the SA payload, including `original-tsi` and `original-tsr`, but its two
 sit on loopback with no translation between them, so every substitution there is the
 identity.
 
+**The third gap.** Behind a NAT, the UDP checksum of a packet that comes out of
+transport-mode ESP-in-UDP is wrong, because the peer computed it over its own address.
+RFC 3948 Section 3.1.2 asks the receiver to recompute it or to set the field to zero.
+Linux skips the check and leaves the field alone (LL-XFRM-ESPINUDP-UDP-CHECKSUM,
+`docs/architecture/linux-limitations.md`), so the UDP half of RFC3948-3.1.2-1 is unmet. An
+application still gets its data; a program that reads the decrypted packet from a raw
+socket sees the wrong checksum. Two routes are open, and neither has been tried: an nftables rule that sets the UDP checksum of
+a decrypted packet to zero, or a patch to `esp_input_done2` (`net/ipv4/esp4.c`) in
+`deploy/kernel/runtime/patches/`.
+
 **Goals.**
 
 | ID | Goal |
 |----|------|
+| G-4 | A UDP datagram that comes out of transport-mode ESP-in-UDP carries a checksum that is zero, or right for the addresses it arrives with |
 | G-1 | Ze establishes a transport-mode Child SA with strongSwan across a masquerading network namespace, on Ze's own runtime kernel, and carries traffic over it |
 | G-2 | A demotion of the netfilter NAT kernel symbols fails the appliance build rather than the feature |
 | G-3 | An operator path through the daemon asserts the substituted selectors and the pre-substitution originals |
@@ -114,6 +126,7 @@ identity.
 | AC-1 | `./le test qemu ipsec-nat-transport-test` on Ze's runtime kernel | Ze and strongSwan establish transport mode across a masquerading namespace, traffic crosses it, and a tunnel-mode control over the same topology stays green |
 | AC-2 | `./le test qemu` with no arguments, and the lab table in `docs/architecture/testing/qemu-integration.md` | The action is listed in both, a workflow job names it, and `gokrazy/kernel/runtime.require` names `CONFIG_IP_NF_NAT` and `CONFIG_IP_NF_TARGET_MASQUERADE` so a demotion to `=m` fails the build |
 | AC-3 | `test/ipsec/ipsec-transport-nat-selectors.ci` | An operator brings up a transport-mode peer across a translation and reads the substituted `ts-local` and `ts-remote` plus the pre-substitution `original-tsi` and `original-tsr` from `show vpn ipsec sa` |
+| AC-4 | The packet of `TestEncapTransportLeavesInnerUDPChecksum` (`internal/component/ike/dataplane/`), received on the state Ze installs on its runtime kernel | A raw socket reads a UDP checksum field of zero or the right value, the test asserts that instead of the wrong value, and RFC3948-3.1.2-1 loses its `{partial}` |
 
 ## End-to-End User Stories
 
@@ -263,7 +276,7 @@ requirement the engine already carries.
 - [ ] AC-N rows carry testable assertions
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-3 all demonstrated
+- [ ] AC-1..AC-4 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] `./le verify worktree` passes

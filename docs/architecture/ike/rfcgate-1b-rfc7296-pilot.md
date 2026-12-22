@@ -162,9 +162,11 @@ SA rekey. `show vpn ipsec` reports both beside `nat-detected`.
 The originals are stored before the substitution, on both roles, in
 `OriginalTSiAddr` and `OriginalTSrAddr`. Section 2.23.1 requires them for the
 [UDPENCAPS] "real source and destination address" and for the TCP/UDP checksum
-fixup. Ze installs no `XfrmStateEncap.OriginalAddress` from them today: the kernel
-takes RFC 3948 Section 3.1.2's third alternative for transport mode, which
-`natt-transport-inner-checksum` measures.
+fixup. Ze installs no `XfrmStateEncap.OriginalAddress` from them today. Linux
+skips the check of the inner checksum in transport mode and leaves the field as
+it came, which RFC 3948 Section 3.1.2 allows for TCP and not for UDP: the UDP half
+of RFC3948-3.1.2-1 is a gap (LL-XFRM-ESPINUDP-UDP-CHECKSUM,
+`docs/architecture/linux-limitations.md`).
 
 The proof is `real-nat-transport-ze-initiator` and `real-nat-transport-ze-responder`,
 which run against strongSwan across a netfilter box that really rewrites both

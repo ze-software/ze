@@ -1,0 +1,46 @@
+[
+  {
+    "rid": "RFC3948-3.1.2-1",
+    "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go::TestRFC3948TransportChildInstallsTransportStateOverUDP",
+    "unit-sha": "fc916537f844b7ad",
+    "claim-sha": "45c5f895d3cd0b44",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::createFirstChildSA",
+    "producer-sha": "2494b50d7e92ff78",
+    "break": "line 378: \"modeTransport\" -\u003e \"modeTunnel\""
+  },
+  {
+    "rid": "RFC3948-3.1.2-1",
+    "polarity": "negative",
+    "unit": "internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go::TestRFC3948TunnelChildInstallsTunnelStateOverUDP",
+    "unit-sha": "e1d61cd4ce49b23e",
+    "claim-sha": "8c9303964f6153ff",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::createFirstChildSA",
+    "producer-sha": "2494b50d7e92ff78",
+    "break": "line 376: \"modeTunnel\" -\u003e \"modeTransport\""
+  },
+  {
+    "rid": "RFC3948-3.1.2-1",
+    "polarity": "positive",
+    "unit": "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum",
+    "unit-sha": "dc109f3f68da7c03",
+    "claim-sha": "f22bbc3db92dec4d",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/transport_mode.go::wantsTransportMode",
+    "producer-sha": "06d3026f908bd008",
+    "break": "line 24: \"==\" -\u003e \"!=\"",
+    "citation": "2"
+  },
+  {
+    "rid": "RFC3948-3.1.2-1",
+    "polarity": "negative",
+    "unit": "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum",
+    "unit-sha": "652da48fdb7efa20",
+    "claim-sha": "bde336a7640b794c",
+    "route": "no-break",
+    "citation": "2",
+    "reason": "foreign-producer"
+  }
+]

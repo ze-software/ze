@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC3948-3.1.2-2",
+    "polarity": "negative",
+    "unit": "internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go::TestRFC3948TransportChildInstallsTransportStateOverUDP",
+    "unit-sha": "fc916537f844b7ad",
+    "claim-sha": "1e422a75c569101d",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::createFirstChildSA",
+    "producer-sha": "2494b50d7e92ff78",
+    "break": "line 378: \"modeTransport\" -\u003e \"modeTunnel\""
+  },
+  {
+    "rid": "RFC3948-3.1.2-2",
+    "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go::TestRFC3948TunnelChildInstallsTunnelStateOverUDP",
+    "unit-sha": "e1d61cd4ce49b23e",
+    "claim-sha": "83d2f8a6d651b6fa",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::createFirstChildSA",
+    "producer-sha": "2494b50d7e92ff78",
+    "break": "line 376: \"modeTunnel\" -\u003e \"modeTransport\""
+  }
+]

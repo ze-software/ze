@@ -1808,9 +1808,11 @@ var (
 	errTCPChecksumVerdict = errors.New("opposite TCP checksum verdict")
 )
 
+// TCP goes first. The RFC 3948 Section 3.1.2 tags speak of TCP, and the first opposite
+// verdict ends the scenario, so UDP in front would hide the TCP verdict behind its own.
 var innerChecksumProbes = [...]innerChecksumProbe{
-	{protocol: protocolUDP, port: 5555, accepted: "Udp.NoPorts", refused: "Udp.InCsumErrors", wrongVerdict: errUDPChecksumVerdict},
 	{protocol: "tcp", port: 5556, accepted: "Tcp.OutRsts", refused: "Tcp.InCsumErrors", wrongVerdict: errTCPChecksumVerdict},
+	{protocol: protocolUDP, port: 5555, accepted: "Udp.NoPorts", refused: "Udp.InCsumErrors", wrongVerdict: errUDPChecksumVerdict},
 }
 
 // checkNATTTransportInnerChecksum measures inner TCP and UDP delivery after
@@ -1824,8 +1826,9 @@ var innerChecksumProbes = [...]innerChecksumProbe{
 // Ze selects the Child SA mode and encapsulation in createFirstChildSA
 // (internal/component/ike/engine/child.go). xfrmStateFromParams builds the
 // state Ze installs in Linux XFRM (internal/component/ike/dataplane/xfrm_linux.go).
-// The checker reads back the inbound mode and ESP-in-UDP template, then
-// verifies that TCP and UDP flows carry their application payloads intact.
+// The checker reads back the ESP-in-UDP template, verifies that TCP and UDP
+// flows carry their application payloads intact, sends the probes, and reads
+// back the inbound mode last.
 //
 // The lab keeps the IP addresses unchanged. strongSwan forces encapsulation
 // with encap = yes, and rawprobe supplies correct and deliberately incorrect
@@ -1834,8 +1837,9 @@ var innerChecksumProbes = [...]innerChecksumProbe{
 // tunnel scenario sends the same probes and expects the incorrect checksums
 // to advance the error counters.
 //
-// RFC requirement: RFC3948-3.1.2-1 positive -- a UDP datagram sent with an incorrect
-// inner checksum reaches the UDP layer after transport-mode ESP-in-UDP decapsulation.
+// RFC requirement: RFC3948-3.1.2-1 positive -- a TCP segment sent with an incorrect
+// inner checksum reaches the TCP layer after transport-mode ESP-in-UDP decapsulation:
+// Tcp.OutRsts advances while Tcp.InCsumErrors stays unchanged.
 // RFC requirement: RFC3948-3.1.2-2 negative -- outside the RFC's tunnel-mode condition,
 // a TCP segment sent with an incorrect inner checksum reaches the transport layer.
 // natt-tunnel-inner-checksum checks the required tunnel-mode verification.
@@ -1844,12 +1848,7 @@ func checkNATTTransportInnerChecksum(ctx context.Context, lab *scenarioLab) erro
 	fail := func(assertion int, cause error) error {
 		return fmt.Errorf("scenario %s assertion %d: %w", name, assertion, cause)
 	}
-	state, err := establishNATT(ctx, lab, "mode transport")
-	if err != nil {
-		return err
-	}
-	if err := requireContains(state, "mode transport",
-		"ze's INBOUND state is not transport mode, so RFC 3948 Section 3.1.2 never applies: "+state); err != nil {
+	if _, err := establishNATT(ctx, lab, "mode transport"); err != nil {
 		return err
 	}
 	if err := lab.deliverMarker(ctx, "tcp", 5001); err != nil {
@@ -1858,15 +1857,23 @@ func checkNATTTransportInnerChecksum(ctx context.Context, lab *scenarioLab) erro
 	if err := lab.deliverMarker(ctx, "udp", 5002); err != nil {
 		return err
 	}
-	err = lab.checkInnerChecksums(ctx, true)
+	err := lab.checkInnerChecksums(ctx, true)
 	switch {
 	case errors.Is(err, errUDPChecksumVerdict):
 		return fail(1, err)
 	case errors.Is(err, errTCPChecksumVerdict):
 		return fail(2, err)
-	default:
+	case err != nil:
 		return err
 	}
+	// The mode is judged last and read again. A Child SA in the other mode then fails on
+	// the checksum verdict the tags claim, and not on this text.
+	state, err := lab.inboundXFRMState(ctx, zePeer, swanIP, zeIP)
+	if err != nil {
+		return err
+	}
+	return requireContains(state, "mode transport",
+		"ze's INBOUND state is not transport mode, so RFC 3948 Section 3.1.2 never applies: "+state)
 }
 
 // checkNATTTunnelInnerChecksum measures the tunnel-mode control for
@@ -1879,9 +1886,9 @@ func checkNATTTransportInnerChecksum(ctx context.Context, lab *scenarioLab) erro
 // RFC requirement: RFC3948-3.1.2-2 positive -- the correct TCP probe reaches the
 // transport layer. The incorrect TCP checksum advances Tcp.InCsumErrors while
 // Tcp.OutRsts stays unchanged after tunnel-mode ESP-in-UDP decapsulation.
-// RFC requirement: RFC3948-3.1.2-1 negative -- in tunnel mode the correct UDP probe
-// reaches the UDP layer. The incorrect UDP checksum advances Udp.InCsumErrors
-// while Udp.NoPorts stays unchanged. The transport-mode control accepts both.
+// RFC requirement: RFC3948-3.1.2-1 negative -- in tunnel mode the correct TCP probe
+// reaches the TCP layer, and the TCP segment with an incorrect inner checksum is
+// refused: Tcp.InCsumErrors advances while Tcp.OutRsts stays unchanged.
 func checkNATTTunnelInnerChecksum(ctx context.Context, lab *scenarioLab) error {
 	const name = "natt-tunnel-inner-checksum"
 	fail := func(assertion int, cause error) error {

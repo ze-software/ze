@@ -1,13 +1,17 @@
 {
-  "note": "RFC 3948 section 3.1.2 requires tunnel-mode TCP checksum verification. With inbound tunnel-mode ESP-in-UDP state and a working TCP flow, a correctly checksummed SYN to a closed port must increment Tcp.OutRsts without a checksum error. The corrupt SYN must increment Tcp.InCsumErrors without a reset. Accepting it instead reaches the tunnel checker's TCP assertion 2. Missing or mixed counters and failures of the correct-probe control are separate errors. The matching transport-mode run accepts the corrupt SYN, demonstrating that the two modes are distinguished. Both named scenarios passed on the Ze 7.3.0-ze guest. No same-mode producer-break record exists.",
+  "note": "Re-judged 2026-12-21 (independent judge) against RFC 3948 Section 3.1.2 in standards/rfc/full/rfc3948.txt: 'Tunnel mode TCP checksums MUST be verified.' checkNATTTunnelInnerChecksum observes the behaviour: with inbound tunnel-mode ESP-in-UDP state, a correct SYN to a closed port draws a reset, and a corrupt one raises Tcp.InCsumErrors and draws none. checkNATTTransportInnerChecksum sends the same corrupt SYN in transport mode, where it is accepted, so the corruption is real and the check is tied to the mode. The new tests prove Ze's part, the value the kernel reads: TestRFC3948TunnelChildInstallsTunnelStateOverUDP requires the kernel to hold the inbound state of a Child SA that negotiated no transport mode in tunnel mode with an ESP-in-UDP template, and TestRFC3948TransportChildInstallsTransportStateOverUDP requires transport mode when that was negotiated, so the mode follows the negotiation and is not fixed. Their recorded breaks supply the break of Ze's own code the earlier note said was missing.",
   "requirement_sha": "a44120a027aeaa0c",
   "tests": {
-    "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum": "53052aaf5426d000",
-    "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum": "53052aaf5426d000"
+    "internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go::TestRFC3948TransportChildInstallsTransportStateOverUDP": "e52e8862d8a28370",
+    "internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go::TestRFC3948TunnelChildInstallsTunnelStateOverUDP": "e52e8862d8a28370",
+    "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum": "21218b08f2cb284f",
+    "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum": "21218b08f2cb284f"
   },
   "units": {
-    "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum": "ff01d1d468300d3e",
-    "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum": "ec8bf752a5e7b496"
+    "internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go::TestRFC3948TransportChildInstallsTransportStateOverUDP": "4186579f1648aa16",
+    "internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go::TestRFC3948TunnelChildInstallsTunnelStateOverUDP": "2310171d5f4c02f9",
+    "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum": "f610e82a743a2f27",
+    "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum": "75a3deab07216a5f"
   },
   "verdict": "enforced"
 }

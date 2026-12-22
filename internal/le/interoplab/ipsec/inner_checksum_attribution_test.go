@@ -92,11 +92,12 @@ func scriptInnerChecksumSetup(fake *fakeCheckerLab, mode string) {
 // polls see the same last measurement until the checker's virtual deadline.
 func innerChecksumSnapshots(mode, outcome, oppositeProtocol string) []string {
 	var snapshots []string
-	for _, protocol := range []string{"udp", "tcp"} {
-		header := "Udp: NoPorts InCsumErrors\nUdp: "
-		if protocol == "tcp" {
-			header = "Tcp: OutRsts InCsumErrors\nTcp: "
+	for _, protocol := range []string{"tcp", "udp"} {
+		stack, delivered := "Tcp: ", "OutRsts"
+		if protocol == "udp" {
+			stack, delivered = "Udp: ", "NoPorts"
 		}
+		header := stack + delivered + " InCsumErrors\n" + stack
 		snapshots = append(snapshots, header+"10 10")
 		if outcome == "failed control" {
 			return append(snapshots, header+"10 11")
@@ -112,14 +113,14 @@ func innerChecksumSnapshots(mode, outcome, oppositeProtocol string) []string {
 			return append(snapshots, header+opposite)
 		case outcome == "missing expected counter":
 			if mode == "transport" {
-				return append(snapshots, "Udp: InCsumErrors\nUdp: 11")
+				return append(snapshots, stack+"InCsumErrors\n"+stack+"11")
 			}
-			return append(snapshots, "Udp: NoPorts\nUdp: 12")
+			return append(snapshots, stack+delivered+"\n"+stack+"12")
 		case outcome == "missing forbidden counter":
 			if mode == "transport" {
-				return append(snapshots, "Udp: NoPorts\nUdp: 12")
+				return append(snapshots, stack+delivered+"\n"+stack+"12")
 			}
-			return append(snapshots, "Udp: InCsumErrors\nUdp: 11")
+			return append(snapshots, stack+"InCsumErrors\n"+stack+"11")
 		case outcome == "quiet counters":
 			return append(snapshots, header+"11 10")
 		case outcome == "both counters":

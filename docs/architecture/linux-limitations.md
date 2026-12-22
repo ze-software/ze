@@ -414,6 +414,35 @@ For a `library` entry, read the module in the module cache:
 <!-- source: internal/component/ike/dataplane/espform_fastpath_linux.go -- the fast path's attach lifecycle -->
 <!-- source: internal/component/ike/dataplane/xfrm_linux.go -- InstallSA, the IPv6 dual-form refusal -->
 
+### LL-XFRM-ESPINUDP-UDP-CHECKSUM
+
+- **Kind:** kernel
+- **Effect:** constrains design
+- **Status:** verified
+- **Checked:** Linux 7.3, 2026-12-21
+- **Limitation:** After it decapsulates ESP-in-UDP in transport mode, Linux
+  tells its own stack not to check the inner TCP or UDP checksum, and leaves
+  the checksum field as the peer wrote it. Behind an address-translating NAT
+  that value is wrong for the addresses the packet now carries. RFC 3948
+  Section 3.1.2 allows the skip for TCP. For UDP it asks for the checksum to be
+  recomputed or for the field to be set to zero.
+- **Blocks:** the UDP half of RFC3948-3.1.2-1 with an XFRM state alone.
+- **Evidence:** `net/ipv4/esp4.c` `esp_input_done2`, under `if (x->encap) {`:
+  `if (x->props.mode == XFRM_MODE_TRANSPORT)` then
+  `skb->ip_summed = CHECKSUM_UNNECESSARY;`. The function reads the ports
+  through its `th` and `uh` pointers, and writes no field of either header.
+- **Re-check:** read `esp_input_done2`; lifted if it zeroes or recomputes the
+  UDP checksum. `TestEncapTransportLeavesInnerUDPChecksum` reads the field on a
+  real kernel and fails when that happens.
+- **Ze meanwhile:** carries the gap, owned by
+  `plan/post-release/features/spec-ipsec-nat-transport-runs-on-the-runtime-kernel.md`.
+  A UDP application on the host still gets its data, so its operator notices
+  nothing. A program that reads the decrypted packet from a raw socket sees the
+  wrong checksum.
+
+<!-- source: internal/component/ike/dataplane/encap_inner_checksum_integration_linux_test.go -- TestEncapTransportLeavesInnerUDPChecksum -->
+<!-- source: internal/component/ike/dataplane/xfrm_linux.go -- xfrmStateFromParams, the ESP-in-UDP template -->
+
 ### LL-NETLINK-XFRM-PORT-MASK
 
 - **Kind:** library

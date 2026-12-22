@@ -128,9 +128,17 @@ result.
 Transport mode is why that is enough. There is exactly one IP header, the NAT
 translates it, and ESP authenticates the ESP header and payload rather than the
 IP header, so the translated header reaches the peer and matches the substituted
-selectors. `XfrmStateEncap.OriginalAddress` stays unset: the kernel takes RFC 3948
-Section 3.1.2's third alternative for transport mode, which
-`natt-transport-inner-checksum` measures.
+selectors. `XfrmStateEncap.OriginalAddress` stays unset.
+
+The inner checksum is another matter. After it decapsulates ESP-in-UDP in
+transport mode, Linux skips the check of the inner TCP or UDP checksum and leaves
+the field as the peer wrote it, which is wrong once a NAT has changed an address.
+RFC 3948 Section 3.1.2 allows that for TCP. For UDP it asks for a recomputed
+checksum or a field set to zero, so that half of RFC3948-3.1.2-1 is a gap, under
+the Linux limitation LL-XFRM-ESPINUDP-UDP-CHECKSUM (`linux-limitations.md`).
+`natt-transport-inner-checksum` shows that both protocols are delivered with a
+wrong checksum and does not read the field.
+`TestEncapTransportLeavesInnerUDPChecksum` reads it.
 
 <!-- source: internal/component/ike/engine/child.go -- createFirstChildSA -->
 
