@@ -14,8 +14,8 @@
 
 ## Task
 
-Ze sends IPv6 Router Advertisements on two paths, and neither RFC behind them is
-on the public conformance ledger.
+Ze sends IPv6 Router Advertisements on two paths. When this spec was written,
+neither RFC behind them was on the public conformance ledger.
 
 `BuildRA` (`internal/core/ndp/ra.go`) encodes the RFC 4861 Section 4.2 message,
 the Section 4.6.1 Source Link-layer Address option, the Section 4.6.2 Prefix
@@ -27,10 +27,12 @@ unit, and `raSenderLoop` (`internal/component/l2tp/ppp/ra_send.go`) drives them
 for a PPP subscriber. `raValidate` (`internal/component/iface/config_ra.go`)
 enforces the Section 6.2.1 bounds on the router configuration variables.
 
-`rfc/short/rfc4861.md` and `rfc/short/rfc8106.md` do not exist, so no requirement
-of either RFC is extracted, no tagged test carries either id, and `./le rfc check`
-names neither. `rfc/full/rfc8106.txt` is also absent and has to be fetched first.
-`rfc/short/rfc4862.md` is enrolled and covers the SLAAC receive side only.
+When this spec was written neither RFC had a summary. Both do now:
+`standards/rfc/short/rfc4861.md` and `standards/rfc/short/rfc8106.md` declare
+`enrolled`, each has an extraction sign-off under `standards/rfc/extraction/` and
+discrimination records under `standards/rfc/discrimination/`, and
+`standards/rfc/full/rfc8106.txt` is in the tree.
+`standards/rfc/short/rfc4862.md` is enrolled and covers the SLAAC receive side only.
 
 This spec enrols both. It is the home the closure of `spec-router-advertisement`
 points at, and it is the only live record of the item: that spec's Known
@@ -40,8 +42,7 @@ Limitations section went with it on 2026-09-07.
 
 That spec enrols the summaries that EXIST and are marked "not enrolled" in
 `ai/RFC-REQUIREMENTS.md`, ranked nearest-to-enrollable. RFC 4861 and RFC 8106
-have no summary at all, so they appear in no rollup and no ranking reaches them.
-Nothing about them is visible to the program that spec runs.
+had no summary when this spec was written, so no ranking reached them.
 
 ## What the work is
 
@@ -109,11 +110,10 @@ whether the enrolment happens.
   judged against
 
 ### RFC Summaries (MUST for protocol work)
-- [ ] RFC 4861: no `rfc/short/rfc4861.md` exists (checked 2026-09-07). The full
-  text is `rfc/full/rfc4861.txt`. The summary is the first deliverable, written
-  with `/ze-rfc`, and no requirement is quoted from anywhere else until it does.
-- [ ] RFC 8106: no summary and no full text (checked 2026-09-07). Fetch
-  `rfc/full/rfc8106.txt` first.
+- [ ] `standards/rfc/short/rfc4861.md` - exists and is enrolled (checked
+  2026-12-22). The full text is `standards/rfc/full/rfc4861.txt`.
+- [ ] `standards/rfc/short/rfc8106.md` - exists and is enrolled (checked
+  2026-12-22). The full text is `standards/rfc/full/rfc8106.txt`.
 - [ ] `rfc/short/rfc4862.md` - enrolled, covers the SLAAC receive side, and
   bounds what this spec adds.
 
@@ -126,14 +126,15 @@ whether the enrolment happens.
   reference in a comment and none carrying a requirement id.
 - [ ] `internal/core/ndp/schedule.go` - `UnsolicitedInterval`, `SolicitedDelay`,
   `SolicitedSendTime`, `CeaseWait`. The Section 6.2 and Section 10 arithmetic,
-  shared by both senders. Its header states that RFC 4861 is not enrolled.
+  shared by both senders. Its header names `standards/rfc/short/rfc4861.md`.
 - [ ] `internal/component/iface/config_ra.go` - `raValidate` enforces the
   Section 6.2.1 bounds on the router configuration variables.
 - [ ] `internal/plugins/iface/ra/sender_linux.go` - `openRASocket`, `Sender.run`,
   `Sender.sendFinal`: the LAN send side.
 - [ ] `internal/component/l2tp/ppp/ra_send.go` - `raSender.send`, `raSenderLoop`,
   `stopRASender`: the PPP subscriber send side.
-- [ ] `rfc/enrolled.txt` - neither stem appears.
+- [ ] `standards/rfc/enrolled.txt` - generated from the `## Meta` table of each
+  summary, and both summaries declare `enrolled`.
 
 **Behavior to preserve:** every wire behavior above. This spec adds evidence, and
 a requirement it finds unmet is a defect fixed at its producer.

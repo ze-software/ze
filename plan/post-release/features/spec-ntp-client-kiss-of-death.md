@@ -17,11 +17,15 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Ze's NTP client never reads a kiss code. `syncWorker.doSync`
+Ze's NTP client acts on no kiss code: `serverUnsynchronized` reads the code only
+to tell an unsynchronized server from a kiss-of-death packet. `syncWorker.doSync`
 (`internal/plugins/ntp/ntp.go`) reads `resp.Time`, derived from the
 transmit timestamp, for its absurd-year check before `resp.Validate` refuses a
 stratum-0 packet as a generic error. A server answering DENY or RSTR stays in
-the list and is queried every round, and RATE never changes polling.
+the list and is queried every round, and RATE never changes polling. Until the
+first successful sync a round starts about every second (`syncWorker.run`), so a
+server that answers DENY, RSTR or RATE before then is still queried about every
+second; after it, every `IntervalSec`.
 
 RFC 5905 text, `rfc/full/rfc5905.txt` Section 7.4:
 

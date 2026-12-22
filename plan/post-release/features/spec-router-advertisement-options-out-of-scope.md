@@ -15,8 +15,9 @@
 ## Task
 
 Ze sends Router Advertisements. `BuildRA` (`internal/core/ndp/ra.go`) writes the
-Source Link-Layer Address option, the Prefix Information options, and RDNSS.
-It writes nothing else, because the delivering spec scoped the rest out on
+Source Link-Layer Address option, the Prefix Information options, the Route
+Information options (RFC 4191, for a delegated prefix), and RDNSS. It writes
+no DNSSL and no MTU option, because the delivering spec scoped the rest out on
 2026-07-10 and shipped what an operator needs to give a link SLAAC and a
 resolver.
 
@@ -39,7 +40,8 @@ do without, so a host on a Ze link autoconfigures today.
 
 **The rest of the same decision, recorded so it is not rediscovered.**
 
-- RFC 4191 route information and router preference.
+- RFC 4191 router preference, and route information for a prefix other than a
+  delegated one.
 - Unicast RAs to an individual host.
 - The VPP backend. The YANG container is `ze:backend "kernel"`, and a VPP path
   would drive VPP's own ip6-ra feature, which is a different design.

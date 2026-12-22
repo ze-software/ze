@@ -77,7 +77,7 @@ this spec.
 ### Transformation Path
 1. `parseNTPConfig` reads the exponents and validates minimum not above maximum
 2. The worker starts each server at its minimum exponent and schedules the next query at 2^tau seconds
-3. A selection round uses each server's latest sample; a server not yet due keeps its last sample's age
+3. A selection round uses a server's latest sample only when that server answered its last query; a server not yet due keeps its last sample's age, and an offset measured before a clock adjustment is never applied after it
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
