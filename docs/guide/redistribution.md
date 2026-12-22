@@ -646,9 +646,9 @@ A replay reflects what the producer holds NOW rather than what it once sent. A
 route withdrawn before the consumer registered is therefore absent. A route the
 producer removes while its replay is under way is not revived either: the
 orchestrator drops a replayed route whose removal reached it after the request,
-whichever producer sent it. Static, connected, L2TP, AS112 and BGP also publish
-their replay under the lock that orders their own announcements, so the removal
-follows the replay.
+whichever producer sent it. Static, connected, kernel, L2TP, AS112 and BGP also
+publish their replay under the lock that orders their own announcements, so the
+removal follows the replay.
 
 The same mechanism covers a BGP peer that establishes after an injection, where
 the replay reaches that one peer, and a reload of the import rules, where every
@@ -657,6 +657,7 @@ consumer is replayed under the new rules.
 <!-- source: internal/plugins/redistribute/replay.go -- onPeerUp, onConsumerRegistered, noteIncremental, removedSince -->
 <!-- source: internal/plugins/redistribute/redistribute.go -- watchConsumers -->
 <!-- source: internal/plugins/static/inject.go -- reemitAll -->
+<!-- source: internal/plugins/kernel/kernel.go -- subscribeReplay, reemitAll -->
 
 ### When Redistribution Cannot Work
 

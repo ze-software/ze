@@ -25,14 +25,30 @@ const (
 type routeObserver struct {
 	bus ze.EventBus
 
-	mu        sync.Mutex
-	announced map[netip.Prefix]struct{}
+	// mu orders everything the importer publishes: a route change, a replay and
+	// the final withdraw each hold it from their change of announced until their
+	// last emit returns, so subscribers see them in the order announced changed.
+	// The bus calls engine subscribers inside Emit, so a subscriber MUST NOT
+	// call back into the importer on the same goroutine.
+	mu sync.Mutex
+	// announced holds the main-table routes announced and not yet withdrawn.
+	announced map[netip.Prefix]announcedRoute
+	// stopped is set by withdrawAll. A route event that arrives after it is
+	// dropped, because nothing would withdraw its announcement.
+	stopped bool
+}
+
+// announcedRoute is what the importer last announced for a prefix, and what a
+// replay states again.
+type announcedRoute struct {
+	nextHop netip.Addr
+	metric  uint32
 }
 
 func newRouteObserver(bus ze.EventBus) *routeObserver {
 	return &routeObserver{
 		bus:       bus,
-		announced: make(map[netip.Prefix]struct{}),
+		announced: make(map[netip.Prefix]announcedRoute),
 	}
 }
 
@@ -53,24 +69,27 @@ func (o *routeObserver) handleRouteEvent(ev routewatch.RouteEvent) {
 		return
 	}
 
+	route := announcedRoute{nextHop: ev.NextHop, metric: ev.Metric}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.stopped {
+		return
+	}
 	switch ev.Action {
 	case routewatch.ActionAdd:
-		o.mu.Lock()
-		o.announced[ev.Prefix] = struct{}{}
-		o.mu.Unlock()
-		o.emit(redistevents.ActionAdd, ev.Prefix, ev.NextHop, ev.Metric)
-
+		o.announced[ev.Prefix] = route
+		o.emit(redistevents.ActionAdd, ev.Prefix, route, 0)
 	case routewatch.ActionRemove:
-		o.mu.Lock()
 		delete(o.announced, ev.Prefix)
-		o.mu.Unlock()
-		o.emit(redistevents.ActionRemove, ev.Prefix, ev.NextHop, ev.Metric)
+		o.emit(redistevents.ActionRemove, ev.Prefix, route, 0)
 	default:
 		panic("BUG: invalid normalized kernel route action")
 	}
 }
 
-func (o *routeObserver) emit(action redistevents.RouteAction, prefix netip.Prefix, nextHop netip.Addr, metric uint32) {
+// emit publishes one route. replayID is zero for a route change, and the token
+// of the request for a replay. The caller MUST hold mu.
+func (o *routeObserver) emit(action redistevents.RouteAction, prefix netip.Prefix, route announcedRoute, replayID uint64) {
 	if o.bus == nil {
 		return
 	}
@@ -85,36 +104,68 @@ func (o *routeObserver) emit(action redistevents.RouteAction, prefix netip.Prefi
 	b.Protocol = kernelevents.ProtocolID
 	b.AFI = uint16(fam.AFI)
 	b.SAFI = uint8(fam.SAFI)
+	b.ReplayID = replayID
 	b.Entries = append(b.Entries, redistevents.RouteChangeEntry{
 		// The routewatch projection owns one aggregate per prefix.
 		SourceInstance: 0,
 		Action:         action,
 		Prefix:         prefix,
-		NextHop:        nextHop,
-		Metric:         metric,
+		NextHop:        route.nextHop,
+		Metric:         route.metric,
 	})
 	if _, err := kernelevents.RouteChange.Emit(o.bus, b); err != nil {
 		logger().Warn("kernel: route-change emit failed", "error", err)
 	}
 }
 
+// subscribeReplay answers the replay requests the redistribute orchestrator
+// sends for a consumer or a BGP peer that arrived after the routes were
+// announced. The caller MUST call the returned function before withdrawAll. A
+// nil bus subscribes nothing.
+func (o *routeObserver) subscribeReplay() (unsubscribe func()) {
+	if o.bus == nil {
+		return func() {}
+	}
+	return redistevents.ReplayRequestEvent.Subscribe(o.bus, func(r *redistevents.ReplayRequest) {
+		o.reemitAll(r.ReplayID)
+	})
+}
+
+// reemitAll announces every route in announced again, tagged with replayID, the
+// token of the request it answers. It holds mu across the emits: released
+// between reading a route and emitting it, a removal of that route could reach
+// the consumer first, and the replay would then revive it. A zero replayID is a
+// no-op, because zero marks a route change.
+func (o *routeObserver) reemitAll(replayID uint64) {
+	if replayID == 0 {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for prefix, route := range o.announced {
+		o.emit(redistevents.ActionAdd, prefix, route, replayID)
+	}
+}
+
+// withdrawAll withdraws every announced route and stops the importer: a route
+// event or a replay request still under way when it runs announces nothing
+// after it.
 func (o *routeObserver) withdrawAll() {
 	o.mu.Lock()
-	prefixes := make([]netip.Prefix, 0, len(o.announced))
-	for p := range o.announced {
-		prefixes = append(prefixes, p)
+	defer o.mu.Unlock()
+	o.stopped = true
+	for prefix := range o.announced {
+		o.emit(redistevents.ActionRemove, prefix, announcedRoute{}, 0)
 	}
-	o.announced = make(map[netip.Prefix]struct{})
-	o.mu.Unlock()
-
-	for _, p := range prefixes {
-		o.emit(redistevents.ActionRemove, p, netip.Addr{}, 0)
-	}
+	clear(o.announced)
 }
 
 func (o *routeObserver) run(ctx context.Context) {
 	w := routewatch.Global()
 
+	// Before the first route is announced, so that a request which arrives in
+	// between is not missed.
+	unsubscribeReplay := o.subscribeReplay()
 	unreg := w.Register(o.handleRouteEvent)
 
 	w.Start(func(err error) {
@@ -126,6 +177,7 @@ func (o *routeObserver) run(ctx context.Context) {
 	<-ctx.Done()
 
 	unreg()
+	unsubscribeReplay()
 	o.withdrawAll()
 
 	logger().Info("kernel: route observer stopped")

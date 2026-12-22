@@ -3964,9 +3964,11 @@ Ze protocols (250–252) to prevent FIB output from becoming external candidates
 It also excludes RTPROT_KERNEL (2), which the `connected` plugin handles, and
 RTPROT_REDIRECT (1), which represents transient ICMP redirects. Routes from DHCP
 (16), PPP/manual (BOOT=3), and admin static (STATIC=4) are redistributed. The
-plugin tracks announced prefixes and withdraws all on shutdown. Configured via
+plugin keeps the next hop and metric it last announced for each prefix, states
+them again when the orchestrator requests a replay, and withdraws every prefix
+on shutdown. Configured via
 `redistribute { destination bgp { import kernel; } }`.
-<!-- source: internal/plugins/kernel/kernel.go -- routeObserver, handleRouteEvent, withdrawAll -->
+<!-- source: internal/plugins/kernel/kernel.go -- routeObserver, handleRouteEvent, reemitAll, withdrawAll -->
 <!-- source: internal/plugins/kernel/events/events.go -- redistevents producer registration -->
 
 ### Redistribution Bus Requirements (Replacing Derived Bindings)
@@ -4067,10 +4069,10 @@ The redistribute orchestrator subscribes to peer `state`
 events (like the watchdog). On a peer's down->up edge it allocates a monotonic
 `ReplayID`, records `ReplayID -> peer` in a bounded, TTL-evicted map, and emits
 `redistevents.ReplayRequest{ReplayID}` (only when an import feeds BGP). Each producer
-(static, connected, l2tp, as112, the BGP RIB, IS-IS, OSPF) re-emits its current
+(static, connected, kernel, l2tp, as112, the BGP RIB, IS-IS, OSPF) re-emits its current
 route set as a `RouteChangeBatch` with `ReplayID` echoed -- the producer never learns
-the peer, so the batch stays peer-agnostic. Static, as112, connected, l2tp, the
-BGP RIB, IS-IS and OSPF emit their replay under the lock that orders their incremental emits (static's route lock, as112's producer lock,
+the peer, so the batch stays peer-agnostic. Static, kernel, as112, connected, l2tp, the
+BGP RIB, IS-IS and OSPF emit their replay under the lock that orders their incremental emits (static's route lock, the kernel importer's `routeObserver.mu`, as112's producer lock,
 an `emitMu` read-write lock in connected, l2tp and the BGP RIB's redistribution
 hop, the redistribution `Source.mu` in IS-IS and OSPF), so a Remove of a snapshotted route is published after the replay's Add.
 A producer holds that ordering lock across a synchronous engine-bus emit, so a
