@@ -39,6 +39,12 @@ const SeqUnsavedCode = "doctor-bfd-auth-seq-unsaved"
 // registers it as an event code.
 const SendFailedCode = "doctor-bfd-send-failed"
 
+// ClientBehindCode is the doctor code of a session whose client did not read its
+// state changes in time, so Ze discarded one. The Warn lines warnClientBehindLocked
+// and publishLocked write and the error event the first one raises carry it; the
+// bfd plugin describes it and registers it as an event code.
+const ClientBehindCode = "doctor-bfd-client-behind"
+
 // engineLogFix is where an operator reads what a report that did not reach
 // the report bus said: the engine's own Warn lines.
 const engineLogFix = "ze show log recent | limit level warn | limit component bfd.engine"
@@ -386,6 +392,22 @@ func sendFailedFix(key api.Key) string {
 // cleared on its own.
 func sendSubject(entry *sessionEntry, kind sendKind) string {
 	return sessionSubject(entry) + " packet " + sendKinds[kind].label
+}
+
+// clientBehindFix is the command that shows the session key with its state.
+func clientBehindFix(key api.Key) string {
+	var fix textbuf.Buffer
+	fix.Reset().Str("ze show bfd | limit address ").Addr(key.Peer)
+	return fix.String()
+}
+
+// clientBehindReportFailed is the failed callback of a ClientBehindCode event: the
+// daemon did not take it, so only the log holds what happened.
+func clientBehindReportFailed(subject string) func(error) {
+	return func(err error) {
+		engineLog().Warn("bfd could not report a client that is behind on the report bus, so show errors does not list it",
+			"code", ClientBehindCode, "subject", subject, "error", err, "fix", engineLogFix)
+	}
 }
 
 // sendReportFailed is the failed callback of a SendFailedCode raise or clear:

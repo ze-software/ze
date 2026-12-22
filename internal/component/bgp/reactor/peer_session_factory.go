@@ -5,6 +5,8 @@
 package reactor
 
 import (
+	"context"
+
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -42,6 +44,12 @@ func (p *Peer) newSessionWithEpoch(epoch negotiationEpoch) *Session {
 	session.setOpenValidator(func(address string, local, remote *message.Open) error {
 		return p.validateOpen(session, address, remote)
 	})
+	session.filterHolds = p.holdsForFilterData
+	session.filterMustAnswer = func() bool { return p.holdsForFilterData(false) }
+	session.filterAsk = p.wakeRecheck
+	session.filterAwait = func(ctx context.Context, remoteAS uint32) bool {
+		return p.awaitSessionFilterData(ctx, session, remoteAS)
+	}
 	session.setBFDStateReader(p.bfdSessionState)
 	session.adjOut = &p.adjOut
 	session.asMigrationFallback = &p.asMigrationFallback

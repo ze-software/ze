@@ -64,7 +64,7 @@ report `state: idle` and `peer-state: connecting` at the same time.
 | `PeerStateConnecting` | `connecting` | The peer is attempting an outbound session or waiting to retry. |
 | `PeerStatePassive` | `passive` | The peer waits for an inbound connection. The session FSM reports `active` while listening. |
 | `PeerStateEstablished` | `established` | The session is Established and Ze has published its encoding and forwarding information. |
-| `PeerStateIdleHold` | `idle-hold` | The operator has held the peer down or a prefix limit stopped the session with no reconnect configured. |
+| `PeerStateIdleHold` | `idle-hold` | The operator has held the peer down, a prefix limit stopped the session with no reconnect configured, or an import filter waits for its data. |
 
 <!-- source: internal/component/bgp/reactor/peer.go — PeerState enum (PeerStateStopped, PeerStateConnecting, PeerStatePassive, PeerStateEstablished, PeerStateIdleHold) -->
 
@@ -79,7 +79,9 @@ The peer state transitions are driven from `peer_run.go`:
 - Set to `PeerStateConnecting` before entering the backoff window after
   a session error.
 - Set to `PeerStateIdleHold` in `holdDownAfterPrefixTeardown` when a prefix
-  limit stopped the session and the offending family asks for no reconnect.
+  limit stopped the session and the offending family asks for no reconnect, in
+  `holdAdminDown`, and in `awaitFilterData` and `awaitRetry` while an import
+  filter waits for its data.
 - Set to `PeerStateStopped` in `cleanup()` on context cancellation.
 
 <!-- source: internal/component/bgp/reactor/peer_run.go — setState calls -->
@@ -96,7 +98,8 @@ dial error; an Established session reports `none`.
 |--------|-----------------|-----------------|
 | `operator-shutdown` | An administrative hold is active. | The exact message supplied with the hold, if one was supplied. |
 | `prefix-limit` | A family has exceeded its maximum and the peer is held or waiting on that family's reconnect timer. | The family, such as `ipv4/unicast`. |
-| `bfd-wait` | A session in Connect, Active, OpenSent or OpenConfirm is waiting on a BFD sub-state. | The BFD sub-state name. |
+| `filter-data-wait` | An import filter holds the peer back until its plugin has the data to judge the peer's routes ([the wait for a filter's data](#the-wait-for-a-filters-data)). | The plugin's reason, then `; fix: ` and the command to run. |
+| `bfd-wait` | A session in Connect, Active or OpenSent is waiting on a BFD sub-state, or a session in OpenConfirm serves the BFD `hold-down` interval ([BFD Hold-Down Timer](fsm.md#bfd-hold-down-timer)). | The BFD sub-state name, or `hold-down`. |
 | `notification-received` or `notification-sent` | The peer has a NOTIFICATION record at least as recent as its last dial failure. | The recorded code and subcode names, with ` (not sent)` if the write failed. |
 | `connect-refused`, `connect-timeout`, `connect-unreachable` or `connect-failed` | The outbound TCP dial failed. | The OS error, limited to 256 bytes. |
 | `passive-wait` | The passive session is Active and waiting for the remote peer to connect. | |
@@ -138,15 +141,141 @@ steps in order:
 
 | # | Step | What happens |
 |---|------|--------------|
-| 1 | Stop checks | Return when the peer is stopping or its context ended. A peer held administratively down parks in `holdAdminDown`, then `delay` is reset to `reconnectMin` |
+| 1 | Stop checks | Return when the peer is stopping or its context ended. A peer held administratively down parks in `holdAdminDown`, then `delay` is reset to `reconnectMin`. A peer whose import filters lack their data then parks in `awaitFilterData` ([below](#the-wait-for-a-filters-data)) |
 | 2 | One cycle | `err := safeRunOnce()`, one session lifecycle. The context is checked again after it |
 | 3 | Stable session | When `err` is not nil and `cycleStayedEstablished` holds (the cycle reached Established and stayed there at least `reconnectMax`), `delay` is reset to `reconnectMin` and `prefixTeardownCount` to 0 |
 | 4 | Local teardown | `ErrTeardown`: `delay` is reset to `reconnectMin` and the loop redials at once, with no wait |
 | 5 | Prefix teardown | The mode of the family that overflowed decides. `never` (the default) holds the peer down until it stops. `timer` increments `prefixTeardownCount` and waits `idle-timeout * 2^(count-1)`, capped at one hour; an administrative hold ends the wait early and parks in `holdAdminDown`, while a no-op `Enable` leaves the wait running. `backoff` goes on to step 6 |
-| 6 | Any other error | A transport failure in Active, or in Connect while DelayOpen holds its socket, waits only the remainder of its actual restarted FSM retry deadline. Other errors wait `fsm.Jitter(delay)` and double `delay` after a full wait, capped at `reconnectMax`. Administrative wake or inbound connection ends either wait early and resets `delay` to `reconnectMin` |
+| 6 | Any other error | A transport failure in Active, or in Connect while DelayOpen holds its socket, waits only the remainder of its actual restarted FSM retry deadline. Other errors wait `fsm.Jitter(delay)` and double `delay` after a full wait, capped at `reconnectMax`. Administrative wake or inbound connection ends either wait early and resets `delay` to `reconnectMin`. So does the data of an import filter, for a peer that filter holds back ([below](#the-wait-for-a-filters-data)) |
 | 7 | No error | `runOnce` returns nil only when the peer is stopping or held administratively down when it would publish the session. `delay` is reset to `reconnectMin` and `prefixTeardownCount` to 0, and step 1 ends or parks the loop |
 
 <!-- source: internal/component/bgp/reactor/peer_run.go — run, cycleStayedEstablished -->
+
+### The wait for a filter's data
+
+Before each start, a retry included, the loop asks the plugins of the peer's
+import chain whether the peer may start (`process-protocol.md`, "Peer
+readiness"). A chain with no external filter asks nothing and changes nothing.
+
+On `ready` the peer starts. On `wait` it dials nothing: it enters
+`PeerStateIdleHold` with the reason `filter-data-wait`, and asks again when a
+plugin sends `bgp:peer-readiness-changed` for it, when a commit changes a
+setting it takes live, and every 10 seconds. The first `ready` starts it at
+once, with `delay` back at `reconnectMin`. A stop, a removal, a disable and a
+commit also end a question no plugin has answered yet.
+
+A connection that arrives during the wait starts the peer on that connection
+alone, with no dial. On `needs-as` the peer starts too, because only its OPEN
+gives the AS number. In both cases the connection holds Ze's OPEN instead.
+
+A neighbor can close a held connection before its OPEN. The wait of step 6 then
+runs as for any other peer, and the RFC 4271 ConnectRetryTimer keeps its
+deadline. `awaitRetry` shows `filter-data-wait` meanwhile and asks on the same
+notice and the same 10 seconds. The first `ready` ends the wait. A peer that no
+plugin holds back reads no notice there.
+<!-- source: internal/component/bgp/reactor/peer_readiness.go -- awaitRetry, filterDataArrived, resumeFilterWait -->
+<!-- test: internal/component/bgp/reactor/peer_wait_end_test.go TestPeerRetryWaitAsksOn, TestPeerRetryWaitUnheldReadsNoNotice -->
+
+The filter names of a listen range can contain the AS number, so before the OPEN
+Ze can judge only their plugins, from what each declared. The peer needs its AS
+number when one of them declared a `peers-wait` filter. It waits when one of them
+declared no filter at all, because Ze then cannot tell. The fix is
+`ze request plugin restart <name>`.
+
+`Peer.filterWait` holds the reason during both waits, and the gauge
+`ze_peer_filter_data_wait` follows it. `Peer.filterHeld` holds the time a plugin
+first held the peer back. Entering Established clears both. `Peer.filterHeld`
+outlives a connection, and `ze show doctor` reports the peer as `doctor-bgp-peer-awaits-filter-data` when that time is more than one
+minute ago. A start, a stop, a disable and a commit that changes the import
+chain clear it. Any other commit leaves the minute running. A peer that only owes
+its OPEN is not reported.
+
+A listen-range member can leave while it waits. `Peer.filterHeld` keeps the AS
+number of its last OPEN, so the next notice leads to one question with that
+number, and `ready` ends the report.
+<!-- source: internal/component/bgp/reactor/peer_readiness.go -- setFilterWaitLocked, reportFilterWait, filterWaitFinding -->
+<!-- source: internal/component/bgp/reactor/peer_filter_recheck.go -- recheckDepartedMember -->
+<!-- test: internal/component/bgp/reactor/peer_filter_recheck_test.go TestPeerWaitReportSpansCommits, TestPeerWaitReportEndsForDepartedMember -->
+<!-- source: internal/component/bgp/server/peer_ready.go -- PluginPeersWait, HoldForUndeclaredPlugin -->
+<!-- source: internal/component/bgp/reactor/peer_readiness.go -- awaitFilterData, askFilterData, readinessQuestionLocked, filterVerdict, parkForFilterData -->
+<!-- source: internal/component/bgp/reactor/peer_run.go -- runOnce -->
+
+#### A connection that holds its OPEN
+
+Every connection the neighbor opens holds Ze's OPEN while a filter that declares
+`peers-wait` is on the import chain, and Ze asks the plugins at once. A
+connection Ze dialed holds it unless the plugins answered `ready` just before
+the dial and no commit changed the configuration since. A peer with no such
+filter holds nothing.
+
+A held session stays in Connect or Active with the DelayOpen timer running, as
+with `timer delay-open` ([DelayOpen Timer](fsm.md#delayopen-timer)), and shows
+`filter-data-wait`.
+
+| What happens | What Ze does |
+|--------------|--------------|
+| The data arrives before the peer's OPEN | Sends its OPEN at once, or when the configured `delay-open` has passed since the connection was made |
+| The peer's OPEN arrives | Checks it first: a bad OPEN gets its NOTIFICATION at once (RFC 4271 Section 6.2). Then asks the plugins again, now with the AS number, and answers with OPEN and KEEPALIVE when they are `ready` |
+| No OPEN from the peer within the open-wait time (`ze.bgp.openwait`, 120 seconds) | Closes the connection with no NOTIFICATION, as FSM Event 8 |
+| The data is missing for half the hold time of the peer's OPEN, at most 30 seconds (30 when that hold time is 0) | The same |
+| A plugin changed the capabilities it offers | The same, and the next connection carries the new offer |
+| A newer connection of the peer delivers its OPEN | Closes the held one with no NOTIFICATION and keeps the newer one |
+| The daemon stops, or the peer is disabled | Ends the wait at once, sends Cease / Administrative Shutdown and closes. A stop for a restart sends nothing. `Session.Run` returns only after that close, so it never cuts the NOTIFICATION off |
+| A commit changes the peer | Asks again about the new chain. An answer that came just before the commit can still let Ze's OPEN out, but never lets the session establish |
+
+A disable also ends a second connection that waits beside the peer's session,
+with the same Cease, whether it holds Ze's OPEN or the neighbor's KEEPALIVE (the
+last question, below).
+
+**The last question before Established.** A `ready` answer lets Ze's OPEN out, and no more. A commit can make the filter need
+data it does not have after that answer. So when the KEEPALIVE that would bring the
+session to Established arrives, Ze holds it and asks the plugins once more, with
+the AS number of the peer's OPEN. It always asks, for each connection of a peer
+whose import chain has a filter that declares `peers-wait`. Any other peer holds no
+KEEPALIVE.
+
+| Answer | What Ze does |
+|--------|--------------|
+| `ready` | Moves the session to Established |
+| Any other | Ends the session with Cease / Other Configuration Change (Event 8, `AutomaticStop`), and the peer waits as above |
+| A commit changed the peer since the question | Asks again |
+
+During the hold the session stays in OpenConfirm and has restarted its HoldTimer.
+Ze still reads each KEEPALIVE that follows, and leaves an UPDATE unread.
+`Peer.filterRecheckWorker` asks, one goroutine per peer, so the read loop does not
+wait for a plugin. A commit and a `bgp:peer-readiness-changed` notice put no
+question about a connection that has sent its OPEN: the last question covers it.
+
+When BFD left Up during the hold and came back, the BFD hold-down interval runs
+first, counted from the new Up. Its end leads to another question.
+
+Each plugin has 5 seconds to answer, and Ze asks them in turn. A hold time of 3 to 4
+seconds, a slow plugin and an UPDATE behind the held KEEPALIVE end in Hold Timer
+Expired: that UPDATE keeps Ze from reading the KEEPALIVEs behind it. The peer then
+connects again.
+
+An Established session stays up, and Ze asks nothing about it. When a filter loses
+its data between its answer and Established, the session counts as one that was
+already up.
+<!-- source: internal/component/bgp/reactor/peer_readiness.go -- holdsForFilterData, currentReadinessConfig -->
+<!-- source: internal/component/bgp/reactor/peer_filter_recheck.go -- filterRecheckWorker, recheckSession, restartUnfiltered -->
+<!-- source: internal/component/bgp/reactor/session_filter_wait.go -- awaitEnd, holdKeepaliveForFilterLocked, resumeAfterRecheck, endUnfiltered, shutDownHeld -->
+<!-- test: internal/component/bgp/reactor/peer_wait_end_test.go TestPeerWaitStopSendsCease, TestPeerWaitCommitAddsFilter -->
+<!-- test: internal/component/bgp/reactor/peer_filter_last_question_test.go TestPeerLastQuestion, TestPeerLastQuestionAfterCommit, TestPeerLastQuestionOnlyForWaitingFilters, TestPeerLastQuestionWaitsForOpen, TestSessionLastQuestionAskedOnce, TestSessionLastQuestionRestartsHoldTimer, TestSessionLastQuestionAfterTeardownBegan -->
+<!-- test: internal/component/bgp/reactor/peer_filter_recheck_test.go TestPeerCommitWaitsForNoPlugin, TestPeerRecheckLeavesEstablished, TestPeerRecheckCountsHoldDownFromNewUp, TestPeerDisableEndsHeldCandidate, TestPeerDisableEndsCandidateHoldingKeepalive -->
+
+The two bounds of the wait for Ze's OPEN have a timer of their own. The DelayOpen timer is armed ten
+minutes longer than each of them, because Event 12 would send the OPEN.
+
+The OPEN of an adopted connection, and one read before the session took the
+connection, is answered inside `Session.Run`, so the run loop released the
+collision reservation before the wait. During that part of the wait Ze does not
+read, so a neighbor that leaves after its OPEN is noticed at the end of the
+bound.
+<!-- source: internal/component/bgp/reactor/session_filter_wait.go -- beginFilterHoldLocked, watchFilterHold, filterHoldBound, filterHoldExpired, advanceOrHand -->
+<!-- source: internal/component/bgp/reactor/peer_readiness.go -- holdsForFilterData, awaitSessionFilterData -->
+<!-- source: internal/component/bgp/reactor/session_open_admission.go -- advance -->
+<!-- test: internal/component/bgp/reactor/peer_wait_test.go TestPeerWaitEveryOpenPath, TestPeerWaitExpiryIsAutomaticStop, TestPeerWaitSecondConnectionReplaces -->
 
 **Backoff defaults:**
 
@@ -174,15 +303,15 @@ The run loop records timing metrics per attempt:
 The `timing: backoff starting` debug message records the ordinary backoff
 base in `delay` and the jittered duration passed to the timer in `wait`.
 When the FSM has already restarted ConnectRetry, both fields show the time
-remaining on that deadline. An inbound connection or administrative wake
-can end the wait early.
+remaining on that deadline. An inbound connection, an administrative wake or the
+data of an import filter that holds the peer can end the wait early.
 
 <!-- source: internal/component/bgp/reactor/peer_run.go — run, runOnce metric calls -->
 
 ## `safeRunOnce` and panic recovery
 
-Two nested boundaries contain a panic in one peer's session, both through the
-BGP subsystem's `taskguard` (`bgpPanics` in `panic_guard.go`). Each contained
+Two nested boundaries contain a panic in one peer's session, and a third covers the
+worker that asks its import filters, all through the BGP subsystem's `taskguard` (`bgpPanics` in `panic_guard.go`). Each contained
 panic is counted in `ze_task_panics_total{component="bgp",task}`, written as a
 crash record that `ze show crashes` lists with kind `recovered`, and logged at
 ERROR with the peer, the message type being processed and the stack.
@@ -191,8 +320,14 @@ ERROR with the peer, the message type being processed and the stack.
 |----------|------|---------------------|-----|
 | `Session.Run`, around the read loop | `read` | The session | `ceaseAfterPanic`: Cease / Unspecific to the peer within the hold-expiry notify deadline, then Event 8 (AutomaticStop). `Run` returns the contained panic as its error |
 | `safeRunOnce`, around `runOnce` | `connect` | The connection cycle | What runs outside `Run` (dial, OPEN setup, teardown) returns the contained panic as the cycle's error |
+| `recheckSession`, around the last question about one connection | `filter` | That session | `ceaseAfterPanic`, as for `read`. The panic is the session's close reason, and the worker goes on |
+<!-- source: internal/component/bgp/reactor/peer_filter_recheck.go -- recheckSession, recheckDepartedMember -->
+<!-- test: internal/component/bgp/reactor/peer_filter_last_question_test.go TestPeerLastQuestionPanicEndsOneSession, TestPeerDepartedMemberPanicIsContained -->
 
-Either error feeds the run loop's normal backoff: the peer reconnects after
+A panic while the same worker asks about a listen-range member that left ends
+nothing.
+
+Each of these errors feeds the run loop's normal backoff: the peer reconnects after
 the usual delay and the rest of the daemon keeps running. The read boundary
 names the message type it was processing (`UPDATE` when an UPDATE panicked,
 including one flushed from the coalescing buffer).
@@ -326,7 +461,8 @@ includes configured peers, dynamic members and runtime-created peers that the
 configuration keeps. A stale offer captured through an incoming receipt receives
 Connection Rejected (6/5);
 a stale current-only connection takes the ordinary configuration-change
-teardown. Retirement seals that exact connection, even if its receipt moved,
+teardown. A connection that waits for a filter's data closes with no NOTIFICATION
+in both cases. Retirement seals that exact connection, even if its receipt moved,
 and leaves the selected Run owner responsible for its resources.
 <!-- source: internal/component/bgp/reactor/incoming_plugin_capabilities.go -- snapshotOpenSessions, reconcilePluginOffers, discardStaleInbound -->
 <!-- source: internal/component/bgp/reactor/reactor_api.go -- reconcilePeersJournaled -->
@@ -696,9 +832,14 @@ A peer that leaves Established is dropped from both sets by
 `updateDelayPeerDown`, so the condition reads "is Established and has
 finished" rather than "has been Established".
 
-Best-path selection is NOT deferred. The hold defers the initial routing
-update and the End-of-RIB marker that closes it (owner decision,
-2026-09-08).
+The hold itself defers the initial routing update and the End-of-RIB
+marker that closes it. Best-path selection is deferred beside it: when
+`max-delay` is above zero, `bgp-rib` holds selection for each address
+family until every peer it waits for has sent its End-of-RIB for that
+family, or until `max-delay` expires (RFC 4724 Section 4.1). The two run
+separately, each with its own timer.
+<!-- source: internal/component/bgp/plugins/rib/selection_deferral.go -- selectionDeferral, evaluateReleasesLocked, reselectDeferredFamily -->
+<!-- source: internal/component/bgp/plugins/rib/config_tx.go -- installConfig -->
 
 Nothing else on the outbound path changes, and that is the design. Step
 8 above already closed the initial-sync gate, so a held peer keeps the
@@ -803,7 +944,7 @@ receiver sends Cease / Out of Resources.
 | `ErrTeardown` (API-initiated stop) | Reset `delay` to `reconnectMin`, continue loop immediately. No wait. `prefixTeardownCount` is kept, unless the torn-down session was stable (row above). |
 | Cycle returns nil (err == nil) | Reset `delay` to `reconnectMin` and `prefixTeardownCount` to 0. This arm runs only when `runOnce` published no session (the peer is stopping or administratively down). |
 | Administrative hold or wake | Reset `delay` to `reconnectMin`: `Disable` parks the loop and `Enable` retries at once. |
-| Prefix teardown, family mode `never` (the default) | No delay, because there is no next attempt. The peer enters `PeerStateIdleHold`, raises a `doctor-bgp-prefix-hold` warning, refuses inbound connections and waits for the peer context to end. Only an operator recreating the peer brings it back. |
+| Prefix teardown, family mode `never` (the default) | No delay, because there is no next attempt. The peer enters `PeerStateIdleHold`, raises a `doctor-bgp-prefix-hold` warning, refuses each inbound connection with Cease / Connection Rejected (RFC 4486 Section 4, `refuseHeldInbound`, which the administrative hold shares) and waits for the peer context to end. Only an operator recreating the peer brings it back. |
 | Prefix teardown, family mode `timer` (`idle-timeout > 0`) | Separate backoff: `PrefixIdleTimeout * 2^(teardownCount-1)`, capped at 1 hour. `prefixTeardownCount` capped at 60 to prevent `time.Duration` overflow. Per RFC 4486. |
 | Prefix teardown, family mode `backoff` | The normal exponential backoff of the first row. This is the explicit opt-in, and it was the accidental behavior of every zero `idle-timeout` until 2026-08-03. |
 | Inbound connection arrives during backoff | Reset `delay` to `reconnectMin` and continue immediately. `inboundNotify` is a buffered channel (size 1) signaled by `setInboundConnection`. |
@@ -1193,8 +1334,12 @@ Reserved-handoff and shutdown closures remain silent.
 The incoming candidate does not publish a second peer-up event. If the existing
 session is OpenConfirm, collision resolution compares identifiers under Section
 6.8. If it is Established, the completed incoming OPEN causes rejection with
-Cease / Connection Collision, and the established session remains in place.
+Cease / Connection Collision, and the established session remains in place,
+with one exception. If the peer advertised Graceful Restart for an address
+family on the established session, the new connection is accepted and the
+established one is closed (RFC 4724 Section 4.2).
 An incomplete or failed incoming OPEN cannot retire that established session.
+<!-- source: internal/component/bgp/reactor/session.go -- detectCollision, peerAdvertisedGRFamilies -->
 
 Plugin OPEN validation is provisional until that incoming connection is
 selected. Validators check policy without publishing peer-scoped learned state,
@@ -1678,8 +1823,8 @@ Ze schedules reconnects at the Peer level, with two policies:
   without another jitter sample or another full interval after cleanup. No
   destination-clock sample can add time to the original deadline. A canceled
   timer has no transferable budget; an expired but uncanceled arm transfers a
-  due retry. Inbound connections and
-  administrative wake retain their existing early-interruption behavior.
+  due retry. Inbound connections, administrative wake and the data of an import
+  filter that holds the peer end the Peer's wait early.
 - The `EventConnectRetryTimerExpires` FSM handlers in `handleConnect` and
   `handleActive` are tested, but the timer's expiry callback is not wired to
   that event in a production Session. Its arm can expire during cleanup; the
@@ -1823,8 +1968,8 @@ closes a connection that waited too long for filter data.
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
-| When the other side closes TCP before it answers FRR's OPEN, FRR moves from OpenSent to Active and dials again when its connect timer expires, 30 seconds by default. A hold timer expiry in OpenSent moves it to Idle instead | https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_fsm.c FSM, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_fsm.c bgp_timer_set, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_io.c bgp_read, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.h BGP_DEFAULT_CONNECT_RETRY | verified: read the OpenSent rows of the table, both functions and the constant at the frr-10.7.1 tag, the version the labs run, and at frr-10.5.3 | 2026-12-22 |
-| When the other side closes TCP before it answers BIRD's OPEN, BIRD dials again after its connect delay time, 5 seconds by default, and does not apply the longer delay it keeps for protocol errors | https://gitlab.nic.cz/labs/bird v3.4.0 proto/bgp/bgp.c bgp_sock_err, https://gitlab.nic.cz/labs/bird v3.4.0 proto/bgp/bgp.c bgp_conn_enter_idle_state, https://gitlab.nic.cz/labs/bird v3.4.0 proto/bgp/bgp.c bgp_decision, https://gitlab.nic.cz/labs/bird v3.4.0 proto/bgp/bgp.c bgp_active, https://gitlab.nic.cz/labs/bird v3.4.0 proto/bgp/config.Y connect_delay_time | verified: read the four functions and the default at the v3.4.0 tag, the version the labs run, and four commits after v2.19.0 | 2026-12-22 |
+| When the other side closes TCP before it answers FRR's OPEN, FRR moves from OpenSent to Active and dials again when its connect timer expires, with no jitter. With `neighbor <x> timers connect 1` that is 1 second after each close. Without the command the timer is 30 seconds in the traditional profile, and each expiry doubles the next one up to 120 seconds, until the session establishes. A hold timer expiry in OpenSent moves FRR to Idle instead | https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_fsm.c FSM, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_fsm.c bgp_timer_set, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_fsm.c bgp_connect_timer, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_fsm.c bgp_fsm_change_status, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_io.c bgp_read, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.c bgp_process_conn_error, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.c peer_timers_connect_set, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.h BGP_DEFAULT_CONNECT_RETRY, https://github.com/FRRouting/frr frr-10.7.1 lib/event.c _event_add_timer | verified: read the OpenSent rows of the table, the functions and the constant at the frr-10.7.1 tag, the version the labs run. A clean close and a socket error both lead from OpenSent to Active. The doubling is skipped when the neighbor has a configured connect time | 2026-12-22 |
+| When the other side closes TCP before it answers BIRD's OPEN, BIRD dials again after its connect delay time, 5 seconds by default, less a random part of up to a quarter of it, and does not apply the longer delay it keeps for protocol errors. With `connect delay time 1` that is 0.75 to 1 second after each close, and it does not grow | https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_sock_err, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_conn_enter_idle_state, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_decision, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_active, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_start_timer, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/config.Y connect_delay_time | verified: read the five functions and the default at the v3.4.1 commit the lab pins (55eefb619e), and compared both files with v3.4.0: one comment in bgp_sock_err changed, and no code of the five functions or the default did | 2026-12-22 |
 | The FSM event a session leaves Established on is read in two places only: the FSM's ConnectRetryCounter action, and `sessionCloseFor`, which turns it into the close reason and the event number the plugins receive | internal/component/bgp/fsm/fsm.go handleEstablished, internal/component/bgp/reactor/peer_session_end.go leaveSession, internal/component/bgp/reactor/peer_close.go sessionCloseFor | verified: read the three functions and searched the non-test files of `internal/component/bgp/reactor` for every function taking the leave event, which found the leave arm and `sessionCloseFor` alone | 2026-12-07 |
 | A session whose teardown recorded a stop event leaves Established on that event, whichever goroutine reaches the FSM first; a session with none recorded leaves on Event 18 | internal/component/bgp/reactor/session_connection.go endEvent, internal/component/bgp/reactor/session_connection.go beginTeardown, internal/component/bgp/reactor/peer_session_end.go sessionDown | verified: read the three functions | 2026-12-07 |
 | The context a session runs under is its peer's, which is cancelled only when the reactor stops (`Stop`, `StopForRestart`) and by `Peer.Stop`, called when a peer is removed from the configuration or a failed peer addition is undone: each is the operator stopping the peer, never a transport event | internal/component/bgp/reactor/peer_run.go, internal/component/bgp/reactor/peer.go Stop, internal/component/bgp/reactor/reactor.go stop | verified: read `Peer.Stop` and `Reactor.stop`, and searched the non-test files of `internal/component/bgp/reactor` for every call of the peer's cancel function and of `Peer.Stop` | 2026-12-07 |

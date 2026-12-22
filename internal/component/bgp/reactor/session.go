@@ -192,7 +192,11 @@ var (
 	ErrSendHoldTimerExpired = errors.New("send hold timer expired")
 )
 
-// sendHoldTimerMin is the minimum Send Hold Timer duration per RFC 9687.
+// sendHoldTimerMin is the shortest automatic Send Hold Timer duration, the
+// "8 minutes" of the default RFC 9687 Section 6 recommends (sendHoldDuration).
+// Ze also refuses a configured send-hold-time below it (parsePeerFromTree).
+// That floor is Ze's own limit: RFC 9687 Section 4.4 asks only for a non-zero
+// value greater than the HoldTime.
 const sendHoldTimerMin = 8 * time.Minute
 
 // Session manages a single BGP peer connection.
@@ -296,6 +300,34 @@ type Session struct {
 	// closeClearWait of a close that got the path.
 	openMu sync.Mutex
 
+	// filterHolds says whether a new connection must hold its OPEN because an
+	// import filter lacks its data, and filterAwait blocks until the filters
+	// have it (peer_readiness.go). dial is true for a connection Ze opened. The
+	// Peer's factory sets both before TCP starts; a Session with no Peer holds
+	// nothing.
+	filterHolds func(dial bool) bool
+	filterAwait func(ctx context.Context, remoteAS uint32) bool
+	// filterMustAnswer says, under openMu, that an import filter has to say ready
+	// before the session enters Established. It asks no plugin. filterAsk then
+	// wakes Peer.filterRecheckWorker, which asks, and never blocks. The Peer's
+	// factory sets both; a Session with no Peer holds no KEEPALIVE.
+	filterMustAnswer func() bool
+	filterAsk        func()
+	// filterAnswered says the filters just said ready, so the KEEPALIVE that
+	// resumeAfterRecheck acts on is not held again. Guarded by openMu.
+	filterAnswered bool
+	// filterKeepalive says the session holds the peer's KEEPALIVE until that
+	// question is answered. It is set under openMu, and
+	// cleared only after the transition and its callback, because the read loop
+	// leaves an UPDATE unread while it is set (bfdHoldsReader).
+	filterKeepalive atomic.Bool
+	// filterHold is the hold on Ze's OPEN, nil on a connection that never had one.
+	// Guarded by openMu (session_filter_wait.go).
+	filterHold *filterHold
+	// pendingOpen is a held admission that Run answers before it reads. Only
+	// the goroutine that calls Run touches it.
+	pendingOpen *openAdmission
+
 	// transportFailed is guarded by openMu. A failed delayed OPEN write and
 	// the reader it wakes share one non-idempotent Event 18 delivery.
 	transportFailed bool
@@ -383,20 +415,41 @@ type Session struct {
 	// session_bfd_strict.go.
 	bfdState bfdStateReader
 
-	// bfdHoldDownKeepalive says a KEEPALIVE arrived in OpenConfirm while the
-	// Section 10 hold-down interval was still being served, so the transition
-	// to Established is owed once the interval ends. Without it the interval's
-	// expiry would have nothing to complete and the session would sit in
-	// OpenConfirm until its hold timer expired.
+	// bfdHoldDownKeepalive says the peer's KEEPALIVE arrived and the Section 10
+	// hold-down interval is still being served, so the transition to
+	// Established is owed once the interval ends. The KEEPALIVE arrived in
+	// OpenConfirm (handleKeepalive), or in OpenSent before BFD came Up
+	// (handleBFDEvent). Without it the interval's expiry would have nothing to
+	// complete and the session would sit in OpenConfirm until its hold timer
+	// expired. It is set under openMu, and cleared only after the transition
+	// and its callback, because the read loop leaves an UPDATE unread while it
+	// is set, whatever the FSM state (awaitBFDHoldDownRelease).
 	bfdHoldDownKeepalive atomic.Bool
+
+	// bfdReleasing says a BFD event is moving the session from OpenSent to
+	// Established with no hold-down left. The read loop leaves an UPDATE unread
+	// while it is set, for the same reason. It is set under openMu before Ze's
+	// KEEPALIVE goes out, and cleared after the transition and its callback.
+	bfdReleasing atomic.Bool
+
+	// bfdMayHoldReader says one of the two flags above or filterKeepalive can be
+	// set, so the read loop must look at them. Strict-mode negotiation sets it,
+	// and so does a held filterKeepalive. The read loop clears it once the
+	// session is Established with none of them set. Any other session reads this
+	// flag and nothing else.
+	bfdMayHoldReader atomic.Bool
 
 	// bfdHoldDownObserved says the Section 10 hold-down interval has elapsed
 	// with the BFD session Up, so the next release does not wait again. It is
 	// per CONNECTION, because the Session is: a new connection cycle builds a
-	// new Session and owes a fresh interval. Atomic rather than under mu
-	// because the hold-down timer goroutine writes it while the read loop
-	// reads it.
+	// new Session and owes a fresh interval. It is written under openMu.
 	bfdHoldDownObserved atomic.Bool
+
+	// bfdHoldDownWhole says the hold-down timer was armed for the whole interval
+	// on a BFD session that was Up since an unknown time. A timer that no longer
+	// runs then served it. It is false again after Ze saw BFD leave Up. openMu
+	// guards it.
+	bfdHoldDownWhole bool
 
 	// transport is immutable socket metadata captured before OPEN. Atomic, so
 	// sent event callbacks and Peer.holdsConnection read it without mu.
@@ -1003,8 +1056,13 @@ type Session struct {
 	// Updated atomically after successful emission and flush (zero-alloc hot path).
 	// A single timer checks expiry and reschedules if writes pushed it forward.
 	sendHoldDeadline atomic.Int64
-	sendHoldTimer    clock.Timer
-	sendHoldMu       sync.Mutex // protects sendHoldTimer start/stop lifecycle
+	// sendHoldArmed is the duration the timer was last armed with, in
+	// nanoseconds. startSendHoldTimer computes it once per arming, so a flush
+	// adds it to the clock and takes no lock. It has a meaning only while
+	// sendHoldDeadline is non-zero, and in the expiry that follows.
+	sendHoldArmed atomic.Int64
+	sendHoldTimer clock.Timer
+	sendHoldMu    sync.Mutex // protects sendHoldTimer start/stop lifecycle
 	// sendHoldRetired seals the Send Hold Timer once the session is over
 	// (retireSendHoldTimer). Guarded by sendHoldMu; startSendHoldTimer reads
 	// it under that lock and arms nothing.
@@ -1490,10 +1548,10 @@ func (s *Session) startDamped() error {
 	return s.fsm.Event(fsm.EventAutomaticStartWithDampPeerOscillations)
 }
 
-// SetConnectRetryCounter hands the peer's RFC 4271 §8.1.1 ConnectRetryCounter
-// to this session's FSM, so the §8.2.2 handlers can apply that section's
-// increment and zero clauses to a value that outlives the session. Call it
-// before Start.
+// SetConnectRetryCounter hands the peer's RFC 4271 Section 8
+// ConnectRetryCounter to this session's FSM, so the §8.2.2 handlers can apply
+// that section's increment and zero clauses to a value that outlives the
+// session. Call it before Start.
 func (s *Session) SetConnectRetryCounter(c *fsm.ConnectRetryCounter) {
 	s.fsm.SetConnectRetryCounter(c)
 }
@@ -1707,6 +1765,10 @@ func (s *Session) Run(ctx context.Context) (runErr error) {
 
 	defer s.resetCoalesce()
 
+	if err := s.answerPendingOpen(); err != nil {
+		return err
+	}
+
 	for {
 		// Backpressure pause gate: if paused, block until resumed or shutdown.
 		// Fast path: atomic load returns false, zero overhead when not paused.
@@ -1736,12 +1798,17 @@ func (s *Session) Run(ctx context.Context) (runErr error) {
 			continue
 		}
 
+		// A peer that is Established while Ze serves the BFD hold-down may send an
+		// UPDATE. It stays in the reader until this session is Established too.
+		err := s.awaitBFDHoldDownRelease(bufReader)
+
 		// ReadFull blocks until data arrives or conn is closed by cancel goroutine.
-		var err error
-		if s.coalesceEnabled {
-			err = s.readAndProcessCoalesced(conn, bufReader)
-		} else {
-			err = s.readAndProcessMessage(conn, bufReader)
+		if err == nil {
+			if s.coalesceEnabled {
+				err = s.readAndProcessCoalesced(conn, bufReader)
+			} else {
+				err = s.readAndProcessMessage(conn, bufReader)
+			}
 		}
 
 		// Flush RS fast path writes when no more source data is available.

@@ -8,6 +8,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
+	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/statestore"
@@ -18,8 +19,10 @@ import (
 func filterIRRBusSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
 		{Message: "bgp:refresh"},
+		{Message: bgpevents.Namespace + ":" + bgpevents.EventPeerReadinessChanged},
 		{Message: events.NamespaceCLI + ":show bgp peer"},
 		{Message: events.NamespaceCLI + ":request peer"},
+		{Message: events.NamespaceCLI + ":" + cmdShowFetches},
 		{Message: store.NoticeNamespace + ":" + store.EventInterestChanged},
 	}
 }

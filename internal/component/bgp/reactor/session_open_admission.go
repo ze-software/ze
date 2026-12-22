@@ -1,9 +1,11 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md -- validated OPEN ownership.
 // Related: session_handlers.go -- the only semantic OPEN constructor.
+// Related: session_filter_wait.go -- the wait for a filter's data before the answer
 // RFC 4271 Sections 6.2 and 8.2.2 -- collision arbitration requires a valid OPEN.
 package reactor
 
 import (
+	"errors"
 	"net"
 
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
@@ -22,9 +24,37 @@ type openAdmission struct {
 	open       *message.Open
 	negotiated *capability.Negotiated
 	localCaps  []capability.Capability
+	// waited says advance waited for a filter's data. Only advance uses it.
+	waited bool
 }
 
+// advance publishes the negotiation and answers the OPEN. It first waits, with no
+// lock held, while an import filter lacks its data (session_filter_wait.go), so
+// a held session answers with OPEN and KEEPALIVE only once it has them.
+//
+// RFC 4271 Section 8.2.2, Connect: "If an OPEN message is received while the
+// DelayOpenTimer is running (Event 20), the local system:" includes "stops and
+// clears the DelayOpenTimer (sets the value to zero), - sends an OPEN message,
+// - sends a KEEPALIVE message,". Active asks for the same. Ze delivers the event
+// when the wait ends, and its checks of Section 6.2 ran before the wait.
 func (a *openAdmission) advance() error {
+	if err := a.awaitFilterHold(); err != nil {
+		return err
+	}
+	err := a.answer()
+	if !errors.Is(err, ErrNotConnected) {
+		return err
+	}
+	if a.waited {
+		// The wait ended with the session, just before answer looked.
+		return a.session.awaitEnd()
+	}
+	// Or it ended before advance, during the handoff to the run loop.
+	return a.session.notConnected()
+}
+
+// answer is the part of advance that follows the wait.
+func (a *openAdmission) answer() error {
 	s := a.session
 	s.openMu.Lock()
 	defer s.unlockOpen()
@@ -40,6 +70,9 @@ func (a *openAdmission) advance() error {
 	}
 	if s.Conn() != a.conn {
 		return ErrNotConnected
+	}
+	if err := s.finishFilterHoldLocked(); err != nil {
+		return err
 	}
 	s.publishNegotiation(a.proposal, a.open, a.localCaps, a.negotiated)
 	s.applyBFDStrictNegotiation()
@@ -75,8 +108,7 @@ func (s *Session) selectNegotiationEpoch() error {
 		return nil
 	}
 	if !s.pluginCapabilitiesKept() {
-		s.refuseStalePluginOffer()
-		return ErrNotConnected
+		return s.refuseChangedOfferLocked()
 	}
 	s.mu.RLock()
 	remote := s.peerOpen
@@ -113,17 +145,16 @@ func (s *Session) selectedOpenReady() error {
 		return ErrHoldTimerExpired
 	}
 	if s.tearingDown.Load() {
-		return ErrNotConnected
+		return s.notConnectedLocked()
 	}
 	if s.State() == fsm.StateIdle {
-		return ErrNotConnected
+		return s.notConnectedLocked()
 	}
 	if s.Conn() == nil {
-		return ErrNotConnected
+		return s.notConnectedLocked()
 	}
 	if !s.pluginCapabilitiesKept() {
-		s.refuseStalePluginOffer()
-		return ErrNotConnected
+		return s.refuseChangedOfferLocked()
 	}
 	return nil
 }

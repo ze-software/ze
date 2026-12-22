@@ -1,37 +1,50 @@
-# Test: an UPDATE judged before its ASN's first IRR resolution
+# Test: an UPDATE judged while the IRR fetch of its missing list is in flight
 #
 # VALIDATES: spec-filter-wire-0-umbrella AC-32 (FR-10, D-12): the IRR filter
-# never waits for a list. An UPDATE that arrives while the irr plugin's first
-# fetch of the ASN's AS-SET is still unanswered, so nothing is stored, is
+# never waits for a list. An UPDATE that arrives while the irr plugin's fetch of
+# the ASN's AS-SET is still unanswered, and nothing is stored, is
 # judged at once: its
 # announced 10.0.0.0/24 takes the filter's on-error verdict (reject), its
 # withdrawal of 10.9.0.0/24 still applies (RFC 4271 Section 9), and
 # `show bgp irr` still reports the ASN pending. Once the mock answers, the
 # readmitter sends a ROUTE-REFRESH (RFC 2918 Section 4) and the route the peer
 # sends again is accepted.
-# PREVENTS: a first-resolution wait inside the evaluator stalling every route
+# PREVENTS: a wait for the list inside the evaluator stalling every route
 # behind it, a rejected announcement taking its UPDATE's withdrawals with it,
 # and a route rejected for a missing list staying rejected.
 #
 # Flow:
-# 1. The mock IRR holds its first answer 7 s (-delay-first), so the irr
-#    plugin's first fetch is still in flight when the UPDATE arrives and the
-#    filter has no stored list; 7 s stays within the IRR client's 10 s query
-#    timeout, so the fetch then succeeds.
-# 2. The peer sends one UPDATE announcing 10.0.0.0/24 and withdrawing
+# 1. ze starts on a store that holds a fresh copy of AS-TEST, so the peer starts
+#    and no IRR query is sent: ze starts no session without its list.
+# 2. The observer (internal/test/fixture/plugin_fixture_07_irr.go,
+#    filterIRRUnresolved07) runs `clear irr as-set AS-TEST` under the session, waits
+#    for `show bgp irr` to report pending, and starts `update irr as-set AS-TEST`
+#    in the background. The mock IRR holds that first query 7 s (--delay-first),
+#    3 s inside the IRR client's 10 s query timeout. It logs a query before it holds it,
+#    so the first line of irr-queries.log proves the fetch is in flight. The
+#    observer then writes irr-list-gone.
+# 3. The peer sends one UPDATE announcing 10.0.0.0/24 and withdrawing
 #    10.9.0.0/24, then an End-of-RIB.
-# 3. The observer (internal/test/fixture/plugin_fixture_07_irr.go,
-#    filterIRRUnresolved07) waits for eor-received, checks the ASN is still
-#    pending, and that the first UPDATE it saw carries the withdrawal alone.
-# 4. The list resolves, the peer's script checks the ROUTE-REFRESH and sends
+# 4. The observer waits for eor-received, checks that the ASN is still pending and
+#    the `update` still unanswered, and that the first UPDATE it saw carries the
+#    withdrawal alone.
+# 5. The list is stored, the peer's script checks the ROUTE-REFRESH and sends
 #    the route again, and the observer receives it accepted.
+#
+# HOW IT GOES RED: the engine gives up on a filter call after 5 s
+# (rpc.FilterUpdateTimeout), before the mock answers. A filter that waits for the
+# fetch is cut there and never logs that it keeps the withdrawals, so the first
+# stderr pattern below is missing. A host so slow that the peer's script takes 7 s
+# fails on the `update`, which has answered by then.
 
+option=storage:value=disk
 option=env:var=ze.log.bgp.filter.irr:value=info
 
 stdin=peer:terminator=EOF_PEER
 option=linger:value=true
 option=tcp_connections:value=1
-option=timeout:value=40s
+option=timeout:value=60s
+option=await-file:path=irr-list-gone:timeout=30s
 # UPDATE from AS 65001: Withdrawn 10.9.0.0/24, ORIGIN IGP, AS_PATH [65001],
 # NEXT_HOP 1.1.1.1, NLRI 10.0.0.0/24
 # Marker(16) + Len=0x0033(51) + Type=02 + WdLen=0004 + 180A0900 + AttrLen=0014
@@ -93,9 +106,10 @@ bgp {
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=le mock irr --port $PORT2 --delay-first 7s:ready=le mock irr: listening on port
-cmd=background:seq=2:exec=le test peer --port $PORT:stdin=peer
-cmd=foreground:seq=3:exec=ze --plugin ze.bgp-filter-irr -:stdin=ze-bgp:timeout=40s
+cmd=foreground:seq=1:exec=le test fixture plugin/irr-stale-list-doctor/seed $PORT2 0s:exit=0
+cmd=background:seq=2:exec=le mock irr --port $PORT2 --delay-first 7s --query-log irr-queries.log:ready=le mock irr: listening on port
+cmd=background:seq=3:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=4:exec=ze --plugin ze.bgp-filter-irr -:stdin=ze-bgp:timeout=60s
 expect=exit:code=0
 expect=stderr:pattern=irr filter keeps the withdrawals.*reason=no-prefix-list
 expect=stderr:pattern=irr: asked the peer to send again routes the IRR list now authorizes

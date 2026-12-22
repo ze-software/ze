@@ -387,8 +387,8 @@ func TestSessionRunStopsTimersOnValidationTeardown(t *testing.T) {
 			client, _, _ := pipeSession(t, session)
 			defer func() { _ = client.Close() }()
 
-			// Arm the keepalive timer the way handleKeepalive does on the
-			// OpenConfirm -> Established transition.
+			// Arm the keepalive timer the way advanceAfterOpen does on the
+			// OpenSent -> OpenConfirm transition.
 			session.timers.SetKeepaliveTime(30 * time.Second)
 			session.timers.OnKeepaliveTimerExpires(func() {})
 			session.timers.StartKeepaliveTimer()

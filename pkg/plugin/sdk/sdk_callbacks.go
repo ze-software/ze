@@ -97,6 +97,9 @@ type ConfigOperationCommitHandler func(ConfigOperationCommitInput) error
 // ValidateOpenHandler handles OPEN validation requests. Returns accept/reject decision.
 type ValidateOpenHandler func(*ValidateOpenInput) *ValidateOpenOutput
 
+// PeerReadyHandler answers whether a peer may start (OnPeerReady).
+type PeerReadyHandler func(*PeerReadyInput) *PeerReadyOutput
+
 // FilterEvaluator judges one route for a filter, on either transport: the
 // verdict and the sets, or an error that fails the route under the filter's
 // on-error (OnFilter).
@@ -902,6 +905,57 @@ func (p *Plugin) OnValidateOpen(fn ValidateOpenHandler) {
 		}
 		return json.Marshal(fn(&input))
 	}
+}
+
+// OnPeerReady sets the handler that says whether a peer may start. The engine
+// calls it for each peer whose import chain runs a filter of this plugin that
+// declared FilterDecl.PeersWait. A plugin that declares PeersWait MUST call
+// OnPeerReady before Run, which refuses to start it otherwise.
+//
+// The handler runs on the plugin's event loop and has rpc.PeerReadyTimeout, so
+// it MUST answer from what the plugin holds and MUST NOT fetch or call the
+// engine. A nil or malformed answer reaches the engine as an error, and the
+// peer waits. Once the plugin has the data a waiting peer lacked, it emits
+// bgp:peer-readiness-changed. A ready answer it can no longer give needs no
+// notice: the engine asks again just before a session is Established.
+func (p *Plugin) OnPeerReady(fn PeerReadyHandler) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.callbacks[rpc.MethodPeerReady] = func(params json.RawMessage) (json.RawMessage, error) {
+		var input rpc.PeerReadyInput
+		if err := json.Unmarshal(params, &input); err != nil {
+			return nil, fmt.Errorf("unmarshal peer-ready: %w", err)
+		}
+		out := fn(&input)
+		if out == nil {
+			return nil, errors.New("the peer-ready handler returned no answer")
+		}
+		if err := out.Check(&input); err != nil {
+			return nil, fmt.Errorf("peer-ready handler: %w", err)
+		}
+		return json.Marshal(out)
+	}
+}
+
+// refuseUnansweredPeersWait refuses a declaration whose filters hold peers back
+// while the plugin has no handler that could ever release them: every such
+// peer would stay down.
+func (p *Plugin) refuseUnansweredPeersWait(filters []rpc.FilterDecl) error {
+	if p.getCallback(rpc.MethodPeerReady) != nil {
+		return nil
+	}
+	for i := range filters {
+		if !filters[i].PeersWait {
+			continue
+		}
+		name := filters[i].Name
+		if name == "" {
+			name = filters[i].NamePattern
+		}
+		return fmt.Errorf("filter %q declares peers-wait and the plugin has no peer-ready handler, "+
+			"so its peers would never start: call OnPeerReady before Run, or drop PeersWait", name)
+	}
+	return nil
 }
 
 // OnFilter installs the plugin's filter evaluator, the one registration a

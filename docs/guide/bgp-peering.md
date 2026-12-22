@@ -632,7 +632,7 @@ ConnectRetryCounter is RFC 4271 Section 8.1.1 mandatory session attribute 2. Rea
 
 ### A second OPEN is refused
 
-An OPEN that arrives while the connection is already in Established or OpenConfirm is refused with NOTIFICATION Cease (error 6). Ze does not process it, so a peer cannot rewrite the negotiated capability set of a live session. The `ze_bgp_open_in_established_total` counter names the peer that tried.
+An OPEN that arrives while the connection is already in Established or OpenConfirm is refused with NOTIFICATION Finite State Machine Error (error 5), subcode 2 in OpenConfirm or 3 in Established (RFC 6608). Ze does not process it, so a peer cannot rewrite the negotiated capability set of a live session. The `ze_bgp_open_in_established_total` counter names the peer that tried.
 
 ### The session always ends when the read loop ends
 
@@ -705,6 +705,24 @@ If the session is down, run `show bgp peer | limit name transit-a | json` and re
 `state-reason`. For example, `connect-refused` includes the socket error and
 the deadline while Ze waits to retry. `operator-shutdown` includes the
 message supplied when the hold began, when one was supplied.
+`filter-data-wait` means that an import filter does not have the data to judge
+the peer's routes yet, so Ze brings up no session. `reason-detail` says what is
+missing and the command that fetches it. The peer starts by itself once the
+data is there. If the neighbor connects meanwhile, Ze keeps the connection and
+sends its OPEN when the data arrives. After the neighbor's own OPEN it waits at
+most 30 seconds, then closes the connection without a NOTIFICATION, and the
+neighbor connects again. When the wait lasts more than one minute, `show doctor`
+reports `doctor-bgp-peer-awaits-filter-data` with the same reason and command.
+The gauge `ze_peer_filter_data_wait` is 1 for as long as the peer waits.
+A commit can add such a filter to a running peer, or make the filter need other
+data, for example another `session irr as-set`. An Established session stays up.
+Ze asks the filter once more just before each new session is Established. When the
+filter has no data for the peer, the session ends with Cease / Other Configuration
+Change, and the peer then waits. The commit does not wait for the filter's answer.
+With a hold time of 3 to 4 seconds and a filter plugin that answers slowly, that last
+question can end in Hold Timer Expired instead, and the neighbor connects again.
+<!-- source: internal/component/bgp/reactor/peer_readiness.go -- awaitFilterData, awaitSessionFilterData, filterWaitFinding, setFilterWaitLocked -->
+<!-- source: internal/component/bgp/reactor/session_filter_wait.go -- filterHoldBound, filterHoldExpired, holdKeepaliveForFilterLocked, endUnfiltered -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, buildBgpOverviewResponse -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- addPeerDetailFields -->
 <!-- source: internal/component/bgp/reactor/peer_reason.go -- stateReasonLocked -->

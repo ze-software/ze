@@ -90,17 +90,7 @@ func (s *Session) readFrame(conn net.Conn, bufReader *bufio.Reader) (receivedFra
 	// Read header -- through bufio.Reader to batch kernel read syscalls.
 	_, err := io.ReadFull(bufReader, buf.Buf[:message.HeaderLen])
 	if err != nil {
-		// Handle connection close: EOF or connection reset by peer.
-		// Clean close does not increment wireReadErrors (not an error).
-		if errors.Is(err, io.EOF) || isConnectionReset(err) {
-			s.handleConnectionClose()
-			return receivedFrame{}, ErrConnectionClosed
-		}
-		// Actual read error (timeout, network failure): count it.
-		if s.prefixMetrics != nil {
-			s.prefixMetrics.wireReadErrors.With(s.addrLabel).Inc()
-		}
-		return receivedFrame{}, err
+		return receivedFrame{}, s.headerReadFailed(err)
 	}
 
 	if s.onRead != nil {
@@ -148,6 +138,23 @@ func (s *Session) readFrame(conn net.Conn, bufReader *bufio.Reader) (receivedFra
 
 	transferred = true
 	return receivedFrame{header: hdr, buffer: buf}, nil
+}
+
+// headerReadFailed handles err, a failed read of a message header, and answers
+// the error the read loop returns. The first reader to meet the error MUST call
+// it, because a socket reports a pending error once and end-of-file after it.
+func (s *Session) headerReadFailed(err error) error {
+	// Handle connection close: EOF or connection reset by peer.
+	// Clean close does not increment wireReadErrors (not an error).
+	if errors.Is(err, io.EOF) || isConnectionReset(err) {
+		s.handleConnectionClose()
+		return ErrConnectionClosed
+	}
+	// Actual read error (timeout, network failure): count it.
+	if s.prefixMetrics != nil {
+		s.prefixMetrics.wireReadErrors.With(s.addrLabel).Inc()
+	}
+	return err
 }
 
 // observeReceivedFrame tees only complete original frames. Pre-read buffered
@@ -696,6 +703,17 @@ func (s *Session) processValidatedMessage(hdr *message.Header, body []byte, buf 
 		body = s.normalizeReceivedRouteRefresh(body)
 		// RFC 7313 Section 4
 		s.applyReceivedRefreshMarker(body)
+	}
+
+	// Refuse an unexpected OPEN before callback delivery. A plugin that stored it
+	// would hold capabilities this session never negotiated: bgp-gr replaces the
+	// peer's Graceful Restart capability on every OPEN it is given, and reads it
+	// back when the session ends.
+	if hdr.Type == msgtype.TypeOPEN {
+		// RFC 6608 Section 4
+		if openErr := s.refuseUnexpectedOpen(); openErr != nil {
+			return openErr, false
+		}
 	}
 
 	// Notify callback after pre-delivery validation for rejectable messages.

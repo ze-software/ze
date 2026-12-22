@@ -337,6 +337,9 @@ type Reactor struct {
 	// removalEvents is eventDispatcher seen through the removal down alone
 	// (peerRemovalEvents, peer_removal.go). Set beside it.
 	removalEvents peerRemovalEvents
+	// readiness is eventDispatcher seen through the peer-ready question alone
+	// (peerReadinessSource, peer_readiness.go). Set beside it.
+	readiness peerReadinessSource
 
 	// modifyFailLog bounds the modify-failure warning to one line per reason
 	// per second. The failure is peer-influenceable and fires once per
@@ -1595,7 +1598,7 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 			routerID, textbuf.StringUint(uint64(r.config.LocalAS)))
 		r.rmetrics.peersConfigured.Set(float64(len(r.peers)))
 		for key, peer := range r.peers {
-			r.rmetrics.bindPeerFSMStateGauge(key, peer)
+			r.rmetrics.bindPeerGauges(key, peer)
 		}
 		// ze_task_panics_total{component="bgp"}: the BGP panic boundary's count.
 		bgpPanics().guard.SetMetricsRegistry(r.metricsRegistry)
@@ -1630,6 +1633,8 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 	// Before the listeners and peers start, so every active export policy is
 	// covered by a filter plugin's definition notice.
 	r.subscribeFilterDefinitions()
+	// Before the peers start, so no notice about a waiting peer is missed.
+	r.subscribePeerReadiness()
 	r.subscribeLocatorOrigins()
 	// The neighbor table watch needs no event bus and no interface config:
 	// RFC 2545 Section 3's third-party Link-Local must follow the table in a
@@ -1914,6 +1919,7 @@ func (r *Reactor) startAPIServer() error {
 	r.eventDispatcher = bgpserver.NewEventDispatcher(r.api)
 	r.bindEvents = r.eventDispatcher
 	r.removalEvents = r.eventDispatcher
+	r.readiness = r.eventDispatcher
 	if r.eventBus != nil {
 		r.eventDispatcher.SetEventBus(r.eventBus)
 	}
@@ -2065,7 +2071,7 @@ func (r *Reactor) abortStartup() {
 	}
 	if r.rmetrics != nil {
 		for key, peer := range r.peers {
-			r.rmetrics.deletePeerFSMStateGauge(key, peer)
+			r.rmetrics.deletePeerGauges(key, peer)
 		}
 	}
 	r.recentUpdates.Stop()
@@ -2789,7 +2795,7 @@ func (r *Reactor) finishStop() {
 
 	if r.rmetrics != nil {
 		for key, peer := range r.peers {
-			r.rmetrics.deletePeerFSMStateGauge(key, peer)
+			r.rmetrics.deletePeerGauges(key, peer)
 		}
 	}
 	r.recentUpdates.Stop()

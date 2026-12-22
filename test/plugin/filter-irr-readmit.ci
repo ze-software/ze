@@ -1,17 +1,22 @@
-# Test: a route rejected while its ASN's IRR list was missing is accepted once the list arrives
+# Test: a route rejected while its ASN's IRR list was missing is accepted once the list is stored again
 # VALIDATES: the IRR filter asks the peer to send the route again (ROUTE-REFRESH,
 #   RFC 2918 Section 4) when a list it was waiting for resolves, and accepts it
 # PREVENTS: a valid route staying rejected until the peer happens to send it again
 #
 # Flow:
-# 1. The mock IRR fails its first query, so the irr plugin's first fetch of
-#    AS-TEST fails and nothing is stored for AS65001's set.
-# 2. The peer sends 10.0.0.0/24; the filter rejects it as no-prefix-list and
-#    holds it for re-evaluation.
-# 3. The peer sends an End-of-RIB after that UPDATE. The observer waits for
-#    `show irr` to report AS-TEST failing and for eor-received, which proves the
-#    preceding filter decision and hold completed, then runs `update irr all`;
-#    the irr plugin stores AS-TEST and notifies the filter.
+# 1. The mock IRR fails its first query, so the irr plugin's first fetch of AS-TEST
+#    fails and nothing is stored. The observer waits for `show irr` to report
+#    AS-TEST failing, then runs `update irr all`, which stores the list.
+# 2. ze starts the peer only once its list is stored, and the peer sends nothing
+#    before the file irr-list-gone. The observer runs `clear irr as-set AS-TEST`
+#    under the session, waits for `show bgp irr` to report the peer's policy as
+#    pending, and writes irr-list-gone. `clear irr` also stops the fetches of the
+#    set until an `update irr`.
+# 3. The peer sends 10.0.0.0/24; the filter rejects it as no-prefix-list and
+#    holds it for re-evaluation. It then sends an End-of-RIB. The observer waits
+#    for eor-received, which proves the preceding filter decision and hold
+#    completed, then runs `update irr all`; the irr plugin stores AS-TEST and
+#    notifies the filter.
 # 4. The filter sees that the held prefix is in the new list and sends a
 #    ROUTE-REFRESH for ipv4/unicast; the peer answers by sending the route again.
 # 5. The observer receives the accepted 10.0.0.0/24 (internal/test/fixture/
@@ -22,7 +27,8 @@ option=env:var=ze.log.bgp.filter.irr:value=info
 stdin=peer:terminator=EOF_PEER
 option=linger:value=true
 option=tcp_connections:value=1
-option=timeout:value=25s
+option=timeout:value=45s
+option=await-file:path=irr-list-gone:timeout=30s
 # UPDATE from AS 65001: ORIGIN IGP, AS_PATH [65001], NEXT_HOP 1.1.1.1, NLRI 10.0.0.0/24
 action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
 # This later frame cannot be counted until the preceding filter verdict and
@@ -95,7 +101,7 @@ EOF_CONF
 
 cmd=background:seq=1:exec=le mock irr --port $PORT2 --fail-first 1:ready=le mock irr: listening on port
 cmd=background:seq=2:exec=le test peer --port $PORT:stdin=peer
-cmd=foreground:seq=3:exec=ze --plugin ze.bgp-filter-irr -:stdin=ze-bgp:timeout=25s
+cmd=foreground:seq=3:exec=ze --plugin ze.bgp-filter-irr -:stdin=ze-bgp:timeout=45s
 expect=exit:code=0
 expect=stderr:pattern=reason=no-prefix-list
 expect=stderr:pattern=irr: asked the peer to send again routes the IRR list now authorizes

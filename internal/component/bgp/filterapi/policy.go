@@ -109,10 +109,45 @@ type LibraryChain interface {
 	// of its external members, the member a bgp:filter-definition-changed
 	// notice names.
 	NamesExternalFilter(plugin, filter string) bool
+	// ExternalFilters answers the external members the chain runs, in chain
+	// order: every filter NamesExternalFilter is true for. The caller owns the
+	// answer.
+	ExternalFilters() []ExternalFilter
 	// CanAcceptEarly reports whether any member can accept a route before the
 	// chain reaches its final disposition (for example a policy statement rule
 	// with action accept or default accept).
 	CanAcceptEarly() bool
+}
+
+// ExternalFilter names one active external member of a chain, split from its
+// "<plugin>:<filter>" reference.
+type ExternalFilter struct {
+	Plugin string
+	Filter string
+}
+
+// ExternalFilters answers the active external members of the policy, in chain
+// order: every filter NamesExternalFilter is true for. A policy with no library
+// chain answers from its text refs: in a template (Templated) a filter name can
+// still hold a variable, and a ref of the form "<type>:<instance>" is answered
+// as if its type were a plugin. The caller owns the answer.
+func (p Policy) ExternalFilters() []ExternalFilter {
+	if p.library != nil {
+		return p.library.ExternalFilters()
+	}
+	var filters []ExternalFilter
+	refs := p.chain.Refs()
+	for i := range refs {
+		if !p.ActiveExternal(i) {
+			continue
+		}
+		plugin, filter, named := strings.Cut(refs[i].Name, ":")
+		if !named {
+			continue
+		}
+		filters = append(filters, ExternalFilter{Plugin: plugin, Filter: filter})
+	}
+	return filters
 }
 
 // NewPolicy constructs a configured policy and refuses a missing or unknown final.

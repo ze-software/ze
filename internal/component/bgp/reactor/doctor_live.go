@@ -124,6 +124,11 @@ func (p *Peer) livePeerFindings(settings *PeerSettings, state PeerState) []diagn
 	if hold := p.prefixHold.Load(); hold != nil {
 		rows = append(rows, p.prefixHoldFinding(settings, hold))
 	}
+	if state != PeerStateEstablished {
+		if row, waits := p.filterWaitFinding(settings); waits {
+			rows = append(rows, row)
+		}
+	}
 	p.mu.RLock()
 	missingReceive := p.recvCtx != nil && p.recvCtxID == 0
 	missingSend := p.sendCtx.Load() != nil && p.sendCtxID == 0

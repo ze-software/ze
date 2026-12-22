@@ -1,5 +1,6 @@
 // Design: docs/architecture/api/process-protocol.md — Stage 1 per-command declarations (protocol providers, leftover-word redirect)
 // Related: command_declarations.go — ValidateCommandDeclarations, which judges a command's leftover-redirect
+// Related: peer_ready.go — PeerReadyOutput.Check, which shares controlCharacterAt
 // Related: types.go — DeclareRegistrationInput.ProtocolProviders and CommandDecl.LeftoverRedirect
 
 package rpc

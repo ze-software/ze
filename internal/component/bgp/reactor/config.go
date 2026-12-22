@@ -289,9 +289,11 @@ func parsePeerSettings(name string, tree map[string]any, ip netip.Addr, peerAS, 
 			ps.ReceiveHoldTime = time.Duration(v) * time.Second
 		}
 		if v, ok := mapUint32(timerMap, "send-hold-time"); ok {
-			// RFC 9687: Send Hold Timer. 0 = auto (max(8min, 2x receive-hold-time)).
+			// RFC 9687: Send Hold Timer. 0 = auto: max(8min, 2x the negotiated hold
+			// time), see Session.sendHoldDuration. The 480-second floor on a
+			// configured value is Ze's own limit (sendHoldTimerMin), not the RFC's.
 			if v != 0 && v < 480 {
-				return nil, peerRefusalf(name, "invalid send-hold-time %d: RFC 9687 requires 0 (auto) or >= 480 seconds", v)
+				return nil, peerRefusalf(name, "invalid send-hold-time %d: Ze's minimum is 480 seconds, so that a short stall does not end the session; set timer send-hold-time to 0 (automatic) or 480..65535", v)
 			}
 			// RFC 9687 Section 4.4: "If SendHoldTime is non-zero, then it MUST be
 			// greater than the value of HoldTime". HoldTime is the negotiated
@@ -719,9 +721,12 @@ func parseBFDSettings(peerName string, bfdMap map[string]any) (*BFDSettings, err
 // validateBFDHoldDown refuses a hold-down interval the peer's own hold time
 // cannot cover.
 //
-// While the interval is served the session sits in OpenConfirm sending nothing,
-// so the far end's hold timer is what runs out. draft-ietf-idr-bgp-bfd-strict-mode
-// Section 10 states the requirement and leaves it to the operator: "the
+// While the interval is served the session sits in OpenConfirm. It sends
+// KEEPALIVEs, so the far end's hold timer does not run out. Ze's own can: an
+// UPDATE from an Established peer stays unread until the interval ends
+// (awaitBFDHoldDownRelease), and so do the KEEPALIVEs behind it.
+// draft-ietf-idr-bgp-bfd-strict-mode Section 10 states the requirement and
+// leaves it to the operator: "the
 // negotiated BGP holdtime SHOULD be long enough to account for the time between
 // the BGP FSM reaching the OpenConfirm state, the BFD hold-down interval, and
 // any delay for the BFD session being initiated. Failure to do so can result in
@@ -731,11 +736,13 @@ func parseBFDSettings(peerName string, bfdMap map[string]any) (*BFDSettings, err
 // The NEGOTIATED hold time is not knowable at config time, and the configured
 // one is its ceiling: the negotiated value is the smaller of the two ends (RFC
 // 4271 Section 4.2), so an interval that already exceeds the local configured
-// value cannot fit whatever is negotiated. That makes this a decidable half,
-// and it refuses only a configuration that is certainly starved.
+// value cannot fit any non-zero negotiated value. That is the part a config
+// check can decide.
 //
-// A hold time of zero is not a ceiling at all -- RFC 4271 Section 4.2 makes it
-// "never expire" -- so it bounds nothing and is accepted.
+// A hold time of zero is the exception: the HoldTimer is then not started (RFC
+// 4271 Section 8.2.2), so it bounds nothing. A configured zero is accepted. A
+// peer can also offer zero when the configured value is not zero. Ze cannot know
+// that here, so it refuses an interval that such a peer would allow.
 func validateBFDHoldDown(peerName string, bfd *BFDSettings, holdTime time.Duration) error {
 	if bfd == nil || !bfd.Enabled || !bfd.Strict || bfd.HoldDown == 0 || holdTime == 0 {
 		return nil
@@ -744,7 +751,7 @@ func validateBFDHoldDown(peerName string, bfd *BFDSettings, holdTime time.Durati
 	if holdDown < holdTime {
 		return nil
 	}
-	return peerRefusalf(peerName, "bfd hold-down %s is not shorter than the hold time %s, so the peer sends nothing for the whole interval and the far end times out", holdDown, holdTime)
+	return peerRefusalf(peerName, "bfd hold-down %s is not shorter than the hold time %s, so Ze's own hold timer can end the session before the interval does; set hold-down below the hold time, or raise the hold time", holdDown, holdTime)
 }
 
 // Globals holds the BGP-wide defaults a configuration declares: the global

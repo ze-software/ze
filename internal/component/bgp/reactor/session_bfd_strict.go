@@ -16,12 +16,16 @@
 package reactor
 
 import (
+	"bufio"
+	"errors"
+	"io"
 	"net"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bfd/api"
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 )
 
 // bfdStateReader answers the draft's bfd.SessionState session attribute
@@ -71,6 +75,7 @@ func (s *Session) applyBFDStrictNegotiation() {
 	if !strict {
 		return
 	}
+	s.bfdMayHoldReader.Store(true)
 	s.timers.SetBfdHoldTime(time.Duration(bfd.HoldTime) * time.Second)
 	s.timers.SetBfdHoldDown(time.Duration(bfd.HoldDown) * time.Millisecond)
 
@@ -78,7 +83,7 @@ func (s *Session) applyBFDStrictNegotiation() {
 	// fires into a nil callback and the three Event 34 arms in fsm.go are
 	// unreachable from the wire, which is a HANG: RFC 4271's own HoldTimer
 	// bounds the wait only while the negotiated hold time is non-zero, and
-	// ResetHoldTimer returns without arming anything when it is zero. The
+	// ResetHoldTimer stops the timer when it is zero. The
 	// BfdHoldTimer is the whole bound in that case, which is what draft
 	// Section 3 attribute 19 says it is for: "Hold timer used when the BGP
 	// HoldTime has been negotiated to zero to ensure the BGP session terminates
@@ -106,30 +111,165 @@ func (s *Session) raiseBFDHoldTimerExpired() {
 	}
 }
 
-// releaseBFDHoldDown runs when the BFD session has been Up for the whole
-// hold-down interval of draft-ietf-idr-bgp-bfd-strict-mode Section 10. It
-// completes whichever transition the interval was holding: the OpenConfirm
-// KEEPALIVE that was withheld, or the OpenSentConfirmedBfdUpPending release.
-// It MUST enter without openMu: handleKeepalive and handleBFDEvent acquire
-// that lock themselves to serialize their pre-establishment action lists.
+// releaseBFDHoldDown runs when the hold-down timer of
+// draft-ietf-idr-bgp-bfd-strict-mode Section 10 fires. When the BFD session has
+// been Up for the whole interval, it acts on the peer's KEEPALIVE that the
+// interval held, which moves the session from OpenConfirm to Established. The
+// interval starts either when that KEEPALIVE arrives in OpenConfirm
+// (handleKeepalive), or at the BFD Up that follows a KEEPALIVE received in
+// OpenSent (handleBFDEvent). Both record the KEEPALIVE.
+//
+// The timer was armed for the Up time of that moment. BFD can have left Up and
+// come back since with the session still here: a neighbor that switches BFD off
+// raises BfdAdminDown (runBFDSubscriber), and OpenConfirm ignores that event and
+// the BfdUp that follows. So the state and the Up time are read again here, and
+// the timer runs again for what is still owed. A neighbor whose BFD is still off
+// owes nothing (bfdHoldDownPending).
+// It MUST enter without openMu: handleKeepalive acquires that lock itself.
 func (s *Session) releaseBFDHoldDown() {
-	s.bfdHoldDownObserved.Store(true)
-	sessionLogger().Info("bfd strict-mode: hold-down interval observed, establishing",
-		"peer", s.settings.Address, "hold-down", s.timers.BfdHoldDown())
-
-	if s.bfdHoldDownKeepalive.Swap(false) {
+	// Read under openMu: the caller that armed this timer can still be recording
+	// the KEEPALIVE it holds, or moving the session to OpenConfirm. A teardown
+	// that held the lock left the session outside OpenConfirm, where nothing may
+	// arm a timer.
+	s.openMu.Lock()
+	held := s.bfdHoldDownKeepalive.Load()
+	confirming := s.fsm.State() == fsm.StateOpenConfirm
+	waiting := false
+	if held && confirming {
+		waiting = s.bfdHoldDownPending()
+	}
+	if !waiting {
+		s.bfdHoldDownObserved.Store(true)
+	}
+	s.unlockOpen()
+	if !held {
+		// An earlier release already acted on the KEEPALIVE.
+		return
+	}
+	if waiting {
+		sessionLogger().Debug("bfd strict-mode: the BFD session has not been up for the hold-down interval, waiting on",
+			"peer", s.settings.Address, "hold-down", s.timers.BfdHoldDown())
+		return
+	}
+	if confirming {
+		sessionLogger().Info("bfd strict-mode: hold-down interval observed, establishing",
+			"peer", s.settings.Address, "hold-down", s.timers.BfdHoldDown())
 		// refuse-by-default: guards Session.handleKeepalive -- hold-down timer callback cannot propagate an error if the session closed concurrently
 		if err := s.handleKeepalive(); err != nil {
 			sessionLogger().Debug("bfd hold-down keepalive release failed",
 				"peer", s.settings.Address, "err", err)
 		}
-		return
 	}
-	// refuse-by-default: guards Session.handleBFDEvent -- hold-down timer callback cannot propagate an error if the session already left the pending state
-	if err := s.handleBFDEvent(fsm.EventBfdUp); err != nil {
-		sessionLogger().Debug("bfd hold-down release failed",
-			"peer", s.settings.Address, "err", err)
+	s.releaseHeldReader()
+}
+
+// releaseHeldReader clears the two flags that hold the read loop, then wakes it.
+// It MUST run after the transition to Established and its callback, never before
+// them: the read loop would otherwise see OpenConfirm with nothing held and
+// refuse the UPDATE, or read it before the callback installed the receive
+// context.
+func (s *Session) releaseHeldReader() {
+	s.bfdHoldDownKeepalive.Store(false)
+	s.bfdReleasing.Store(false)
+	s.pauseMu.Lock()
+	s.signalAdmissionLocked()
+	s.pauseMu.Unlock()
+}
+
+// awaitBFDHoldDownRelease keeps an UPDATE or a ROUTE-REFRESH unread while Ze holds
+// the peer's KEEPALIVE for the hold-down interval. Ze sent its own KEEPALIVE
+// before it reached OpenConfirm, so the peer can be Established and may send
+// either one, and reading it in OpenConfirm would end the session with an FSM
+// Error.
+//
+// RFC 4271 Section 9: "An UPDATE message may be received only in the
+// Established state." Ze therefore reads it once it is Established itself.
+//
+// The same hold covers a BFD release that goes straight from OpenSent to
+// Established (bfdReleasing). In both cases it lasts until the callback of the
+// transition returned, because that callback installs what the UPDATE is read
+// with (Peer.setEncodingContexts).
+//
+// Only the type octet is looked at, and nothing is consumed. Every other type
+// is left to the ordinary read, so the FSM answers it as in any OpenConfirm
+// session. A message behind the one that is held waits with it, a NOTIFICATION
+// or a close included. The wait ends when releaseHeldReader runs, or with an
+// error when the session closes: every close ends in stopAdmission, after its
+// NOTIFICATION. The hold timer bounds the wait, because the peer's KEEPALIVEs
+// behind the UPDATE are unread too. With a negotiated hold time of zero no hold
+// timer runs, and the wait ends with the hold-down interval or with a close. The
+// interval starts again for as long as BFD stays in Init (bfdHoldDownPending),
+// so nothing bounds the wait then.
+// Only the read loop calls it, with no session lock held.
+//
+// The header is looked at BEFORE the hold is checked. A BFD Up can start the
+// hold-down while the read loop already waits for the next message, and a
+// message that arrives after that must meet the hold.
+func (s *Session) awaitBFDHoldDownRelease(bufReader *bufio.Reader) error {
+	if !s.bfdMayHoldReader.Load() {
+		return nil
 	}
+	if !s.bfdHoldsReader() {
+		if !s.bfdHoldCanStart() {
+			return nil
+		}
+	}
+	header, err := bufReader.Peek(message.HeaderLen)
+	if err != nil {
+		// This is the one report of the failure, so its close and its count are
+		// owed here. io.ReadFull names an end inside the header this way.
+		if len(header) > 0 && errors.Is(err, io.EOF) {
+			err = io.ErrUnexpectedEOF
+		}
+		return s.headerReadFailed(err)
+	}
+	received := msgtype.MessageType(header[message.HeaderLen-1])
+	if received != msgtype.TypeUPDATE && received != msgtype.TypeROUTEREFRESH {
+		return nil
+	}
+	for {
+		// The channel is taken before the condition is read, so a release
+		// between the two wakes this wait.
+		s.pauseMu.Lock()
+		closed := s.admissionClosed
+		changed := s.admissionChangedLocked()
+		s.pauseMu.Unlock()
+		if closed {
+			if reason := s.closeReason.Load(); reason != nil {
+				return *reason
+			}
+			return ErrConnectionClosed
+		}
+		if !s.bfdHoldsReader() {
+			return nil
+		}
+		<-changed
+	}
+}
+
+// bfdHoldsReader reports whether an UPDATE must stay unread now. The FSM state
+// is no part of the answer. handleBFDEvent sets its flag in OpenSent, before Ze's
+// KEEPALIVE goes out, and the state reads Established before the callback of
+// that transition has set the session up. A KEEPALIVE held for an import filter
+// (holdKeepaliveForFilterLocked) keeps the UPDATE behind it unread in the same way.
+func (s *Session) bfdHoldsReader() bool {
+	return s.bfdHoldDownKeepalive.Load() || s.bfdReleasing.Load() || s.filterKeepalive.Load()
+}
+
+// bfdHoldCanStart reports whether a hold can still start on a strict-mode
+// session that holds nothing now. Each hold starts before Established, so an
+// Established session starts none, and the read loop stops asking.
+func (s *Session) bfdHoldCanStart() bool {
+	if s.fsm.State() != fsm.StateEstablished {
+		return true
+	}
+	// Read again after the state: a hold that started, and a transition that
+	// followed, between the caller's test and that read must still be met.
+	if s.bfdHoldsReader() {
+		return true
+	}
+	s.bfdMayHoldReader.Store(false)
+	return false
 }
 
 // bfdHoldDownPending answers whether the transition to Established must wait
@@ -157,10 +297,25 @@ func (s *Session) releaseBFDHoldDown() {
 // session down (Section 8.7.2), the BFD session stays open, and the next
 // attempt must serve the interval before it establishes again.
 //
-// It answers true only when it armed a timer, so a zero interval, an interval
-// already served, and an unknown entry time each fall through to the release
+// A BFD session that either end holds in AdminDown gates nothing, so the
+// interval ends there, as events 30 and 33 end the wait of OpenSent. RFC 5882
+// Section 4.1: "If the session state on either the local or remote system (if
+// known) is AdminDown, BFD has been administratively disabled, and the
+// establishment of a control protocol adjacency MUST be allowed." The reader
+// answers AdminDown for both ends (Peer.bfdSessionState). A disabled BFD
+// session, or one that is gone, gates nothing either.
+//
+// In any other state but Up the session has been Up for no time, so the whole
+// interval is owed and the timer runs for one more look. That is Init, while a
+// neighbor that switched BFD on again completes the handshake, or a Down whose
+// BfdDown is about to close this session (bfdTeardown).
+//
+// It answers true only when a timer runs, or when the session is over, so a
+// zero interval and an interval already served fall through to the release
 // rather than stalling the session on a timer that will never fire
 // (ai/rules/principles.md: a value that is silently wrong must not be reachable).
+//
+// The caller MUST hold openMu.
 func (s *Session) bfdHoldDownPending() bool {
 	if s.bfdHoldDownObserved.Load() {
 		return false
@@ -169,6 +324,14 @@ func (s *Session) bfdHoldDownPending() bool {
 	if interval <= 0 {
 		return false
 	}
+	if s.timers.IsBfdHoldDownTimerRunning() {
+		// The interval is being served in OpenConfirm. A later KEEPALIVE from the
+		// peer must not start it again, or end it early after BFD left Up:
+		// draft-ietf-idr-bgp-bfd-strict-mode Section 8.6.1, "The BfdAdminDown,
+		// BfdDisabled, and BfdUp events are ignored in the OpenConfirm state."
+		// BFD Down closes the session instead (bfdTeardown).
+		return true
+	}
 
 	s.mu.RLock()
 	read := s.bfdState
@@ -176,15 +339,34 @@ func (s *Session) bfdHoldDownPending() bool {
 	if read == nil {
 		return false
 	}
-	state, since, live := read()
-	if !live || state != api.StateUp {
-		// Not Up, so there is no Up time to measure. The session is held by
-		// bfdStrictHolds rather than by the interval.
+	bfd := s.bfdOptIn()
+	if bfd == nil {
 		return false
 	}
+	if !bfd.Enabled {
+		return false
+	}
+	state, since, live := read()
+	if !live {
+		return false
+	}
+	if state == api.StateAdminDown {
+		return false
+	}
+	if state != api.StateUp {
+		s.bfdHoldDownWhole = false
+		return s.timers.StartBfdHoldDownTimer()
+	}
 	if since.IsZero() {
-		// The entry time is unknown, so the whole interval is owed: a wait that
-		// is too long is safe, and skipping it is the thing this damps.
+		// The entry time is unknown, so the whole interval is owed from here: a
+		// wait that is too long is safe, and skipping it is the thing this damps.
+		// It is owed once. The timer does not run at this point, so when it was
+		// armed for this, it fired.
+		if s.bfdHoldDownWhole {
+			s.bfdHoldDownObserved.Store(true)
+			return false
+		}
+		s.bfdHoldDownWhole = true
 		return s.timers.StartBfdHoldDownTimer()
 	}
 	// s.clock, not time.Since: the timer this arms runs on the same injected
@@ -258,6 +440,11 @@ func bfdStrictConfigChanged(current, next *PeerSettings) bool {
 // because the BFD session of a strict peer is opened before the FSM starts
 // (Section 7) and can have reached Up before the peer's OPEN arrived.
 //
+// AdminDown here is that of either end (Peer.bfdSessionState), because RFC 5882
+// Section 4.1 says: "If the session state on either the local or remote system
+// (if known) is AdminDown, BFD has been administratively disabled, and the
+// establishment of a control protocol adjacency MUST be allowed."
+//
 // A strict session whose BFD session does not exist HOLDS. Nothing else is
 // safe: the operator asked for a BGP session gated on a forwarding-path check,
 // and no check is running, so establishing would deliver the opposite of what
@@ -270,10 +457,12 @@ func (s *Session) bfdStrictHolds() bool {
 	s.mu.RLock()
 	read := s.bfdState
 	s.mu.RUnlock()
+	// refuse-by-default: guards advanceAfterOpen -- a strict session that nothing can answer for BFD waits, it does not establish
 	if read == nil {
 		return true
 	}
 	state, _, live := read()
+	// refuse-by-default: guards advanceAfterOpen -- a strict session with no BFD session open waits, it does not establish
 	if !live {
 		return true
 	}
@@ -322,6 +511,11 @@ func (s *Session) advanceAfterOpen(conn net.Conn) error {
 	if err := s.sendKeepalive(conn); err != nil {
 		return err
 	}
+	// RFC 4271 Section 8.2.2, OpenSent, Event 19: "sets a KeepaliveTimer (via
+	// the text below)". The timer runs through OpenConfirm, so a peer that is
+	// already Established keeps hearing from Ze while a BFD hold-down delays
+	// Ze's own move. A negotiated hold time of zero starts neither timer.
+	s.timers.StartKeepaliveTimer()
 	s.timers.ResetHoldTimer()
 	return nil
 }
@@ -349,6 +543,36 @@ func (s *Session) handleBFDEvent(event fsm.Event) error {
 	// must release that entry, not disappear in the non-pending Connect state.
 	s.openMu.Lock()
 	defer s.unlockOpen()
+	return s.handleBFDEventLocked(event)
+}
+
+// handleBFDBringUpFailure delivers the BfdDown of a BFD session that was not Up
+// before: its handshake did not complete, or BFD was switched on again.
+//
+// An Established session takes no action. RFC 5882 Section 3.3: "The BFD state
+// machine transitions that occur in the process of bringing up a BFD session in
+// such situations SHOULD NOT cause a connectivity failure notification to the
+// clients." draft-ietf-idr-bgp-bfd-strict-mode Section 8.7.2 closes the session
+// on every BfdDown, and Ze follows the RFC there (docs/architecture/bfd.md,
+// "When a Down closes an adjacency").
+//
+// In every other state it is an ordinary BfdDown, which Sections 8.5.2 and 8.6.2
+// of the draft answer: a strict session that is not Established depends on that
+// handshake. The state is read under openMu, so a session cannot reach
+// Established between the test and the answer.
+func (s *Session) handleBFDBringUpFailure() error {
+	s.openMu.Lock()
+	defer s.unlockOpen()
+	if s.fsm.State() == fsm.StateEstablished {
+		sessionLogger().Debug("bfd session did not come up; the established BGP session is left alone",
+			"peer", s.settings.Address)
+		return nil
+	}
+	return s.handleBFDEventLocked(fsm.EventBfdDown)
+}
+
+// handleBFDEventLocked is handleBFDEvent for a caller that holds openMu.
+func (s *Session) handleBFDEventLocked(event fsm.Event) error {
 	state := s.fsm.State()
 	pending := s.fsm.BfdSubState()
 
@@ -377,37 +601,88 @@ func (s *Session) handleBFDEvent(event fsm.Event) error {
 	// before leaving a pending sub-state. The FSM chooses the next state.
 	advancing := pending != fsm.SubStateNone &&
 		(event == fsm.EventBfdUp || event == fsm.EventBfdAdminDown || event == fsm.EventBfdDisabled)
-	// draft-ietf-idr-bgp-bfd-strict-mode Section 10 gates the transition to
-	// ESTABLISHED, and only ONE of the two release paths goes there: Section
-	// 8.5.1's OpenSentConfirmedBfdUpPending branch, where the peer's KEEPALIVE
-	// already arrived. The OpenSentBfdUpPending branch goes to OpenConfirm, and
-	// the interval is served at that state's own KEEPALIVE instead
-	// (handleKeepalive), so no session serves it twice.
-	if advancing && pending == fsm.SubStateOpenSentConfirmedBfdUpPending && s.bfdHoldDownPending() {
+	// draft-ietf-idr-bgp-bfd-strict-mode Section 10: "the BGP state machine is
+	// permitted to transition to the Established state from the OpenConfirm
+	// state after the locally configured BFD hold-down interval is observed."
+	//
+	// In OpenSentConfirmedBfdUpPending the peer's KEEPALIVE already arrived, so
+	// the interval starts here and is served in OpenConfirm. That KEEPALIVE is
+	// held, and releaseBFDHoldDown acts on it when the interval ends. From
+	// OpenSentBfdUpPending the interval starts at the KEEPALIVE that arrives in
+	// OpenConfirm (handleKeepalive), so no session serves it twice. AdminDown
+	// and Disabled say nothing about time spent Up, so they skip it.
+	holdDown := false
+	if event == fsm.EventBfdUp && pending == fsm.SubStateOpenSentConfirmedBfdUpPending {
+		holdDown = s.bfdHoldDownPending()
+	}
+	if holdDown {
+		// Before the KEEPALIVE goes out: the peer is Established when it reads
+		// that KEEPALIVE, and its first UPDATE must find the hold in place.
+		s.bfdHoldDownKeepalive.Store(true)
 		sessionLogger().Info("bfd strict-mode: BFD is up, observing the hold-down interval before establishing",
 			"peer", s.settings.Address,
 			"hold-down", s.timers.BfdHoldDown())
-		return nil
-	}
-	if advancing {
+	} else if advancing {
 		// The wait is over however it ended, so the interval stops with it: a
 		// timer left armed here fires later on an Established session and
 		// re-enters a release nothing is waiting for.
 		s.timers.StopBfdHoldDownTimer()
+	}
+	// From this sub-state with nothing left to serve the FSM goes straight to
+	// Established, and the peer is Established as soon as it reads the KEEPALIVE
+	// below. Its first UPDATE must wait until this session is set up too.
+	establishing := false
+	if advancing && !holdDown {
+		establishing = pending == fsm.SubStateOpenSentConfirmedBfdUpPending
+	}
+	// Unless an import filter has to be asked about the peer again: OpenConfirm
+	// then holds that KEEPALIVE, and resumeAfterRecheck acts on it.
+	recheck := false
+	if establishing {
+		recheck = s.holdKeepaliveForFilterLocked()
+		establishing = !recheck
+	}
+	if establishing {
+		s.bfdReleasing.Store(true)
+	}
+	if advancing {
+		// draft-ietf-idr-bgp-bfd-strict-mode Section 8.5.1: "sends a KEEPALIVE
+		// message, and". A hold-down does not delay it: it delays Established.
 		s.mu.RLock()
 		conn := s.conn
 		s.mu.RUnlock()
 		if err := s.sendKeepalive(conn); err != nil {
+			// No transition follows, so nothing else would end the hold.
+			s.timers.StopBfdHoldDownTimer()
+			s.filterKeepalive.Store(false)
+			s.releaseHeldReader()
 			return err
 		}
 	}
 
-	err := s.fsm.Event(event)
+	var err error
+	confirming := holdDown || recheck
+	if confirming {
+		err = s.fsm.EnterBfdHoldDown(event)
+	} else {
+		err = s.fsm.Event(event)
+	}
+	if establishing {
+		s.releaseHeldReader()
+	}
 
 	// draft-ietf-idr-bgp-bfd-strict-mode Section 8.5.1: "sets a KeepaliveTimer
-	// (via the text below)". On the OpenSentConfirmedBfdUpPending path no
-	// KEEPALIVE is received in OpenConfirm, so handleKeepalive never runs and
-	// this is the only place the two send-side timers start.
+	// (via the text below)". The two OpenSent releases set it here. The two
+	// DelayOpen releases do not reach this: the FSM starts their timer
+	// (releaseDelayOpenBfdPending).
+	if (confirming || pending == fsm.SubStateOpenSentBfdUpPending) && advancing &&
+		s.fsm.State() == fsm.StateOpenConfirm {
+		s.timers.StartKeepaliveTimer()
+	}
+	// With no hold-down to serve, the OpenSentConfirmedBfdUpPending path goes
+	// straight to Established. No KEEPALIVE is received in OpenConfirm, so
+	// handleKeepalive never runs and the Send Hold Timer starts here too. After
+	// a hold-down, releaseBFDHoldDown runs handleKeepalive, which starts it.
 	if advancing && s.fsm.State() == fsm.StateEstablished {
 		s.timers.StartKeepaliveTimer()
 		s.startSendHoldTimer()
@@ -430,8 +705,10 @@ func (s *Session) bfdTeardown(event fsm.Event, state fsm.State) (uint8, string, 
 	switch event {
 	case fsm.EventBfdDown:
 		// draft-ietf-idr-bgp-bfd-strict-mode Section 8.7.2 closes an
-		// Established session unconditionally: that is the RFC 5882 Section
-		// 4.2 failure detector ze has always run. Sections 8.5.2 and 8.6.2
+		// Established session unconditionally. The Down of a BFD session that
+		// was not Up never gets here in Established (handleBFDBringUpFailure),
+		// so what is left is the failure RFC 5882 Section 4.2.1 asks a client
+		// to act on. Sections 8.5.2 and 8.6.2
 		// close an OpenSent or OpenConfirm one only "if BfdEnabled is TRUE,
 		// and BfdStrictNegotiated is TRUE"; otherwise the local system "stays
 		// in the OpenSent State". Sections 8.3.2 and 8.4.2 ignore it outright

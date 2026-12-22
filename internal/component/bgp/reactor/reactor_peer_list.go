@@ -15,7 +15,7 @@ import "net/netip"
 func (r *Reactor) putPeerLocked(key netip.AddrPort, peer *Peer) {
 	r.peers[key] = peer
 	if r.rmetrics != nil {
-		r.rmetrics.bindPeerFSMStateGauge(key, peer)
+		r.rmetrics.bindPeerGauges(key, peer)
 	}
 	r.publishPeersLocked()
 }
@@ -27,7 +27,7 @@ func (r *Reactor) putPeerLocked(key netip.AddrPort, peer *Peer) {
 func (r *Reactor) dropPeerLocked(key netip.AddrPort) {
 	if r.rmetrics != nil {
 		if peer, exists := r.peers[key]; exists {
-			r.rmetrics.deletePeerFSMStateGauge(key, peer)
+			r.rmetrics.deletePeerGauges(key, peer)
 		}
 	}
 	delete(r.peers, key)

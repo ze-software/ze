@@ -16,11 +16,10 @@
 //  3. Subscribes to state changes on the returned handle.
 //  4. Runs a per-peer subscriber goroutine that turns each BFD state
 //     change into one of FSM events 30 to 32 and delivers it to the
-//     live session (session_bfd_strict.go, handleBFDEvent). A Down in
-//     Established becomes a teardown carrying RFC 9384 Cease subcode
-//     10 ("BFD Down"), which is what ze has always done; the other
-//     states now have the answers draft-ietf-idr-bgp-bfd-strict-mode
-//     Section 8 gives them.
+//     live session (session_bfd_strict.go, handleBFDEvent). A move from
+//     Up to Down in Established becomes a teardown carrying RFC 9384
+//     Cease subcode 10 ("BFD Down"); the other states have the answers
+//     draft-ietf-idr-bgp-bfd-strict-mode Section 8 gives them.
 //
 // WHEN the session opens depends on strict mode, and this is the whole
 // difference draft-ietf-idr-bgp-bfd-strict-mode Section 7 asks for:
@@ -126,6 +125,34 @@ type bfdReading struct {
 	// open across a teardown, so a link that has been up for a minute owes
 	// no hold-down on the next attempt.
 	since time.Time
+
+	// remoteAdminDown says the neighbor's own session was AdminDown at that
+	// reading (api.StateChange.RemoteAdminDown). A Down with it and a Down
+	// without it have opposite answers (bfdClientState).
+	remoteAdminDown bool
+}
+
+// reports answers whether r already holds what change says.
+func (r *bfdReading) reports(change api.StateChange) bool {
+	return r.state == change.State && r.remoteAdminDown == change.RemoteAdminDown
+}
+
+// bfdClientState answers the BFD state BGP acts on, which is AdminDown when
+// either end switched BFD off. RFC 5880 Section 6.8.6 records the neighbor's
+// AdminDown as a local Down, so the state alone does not say it.
+//
+// RFC 5882 Section 4.1: "If the session state on either the local or remote
+// system (if known) is AdminDown, BFD has been administratively disabled, and
+// the establishment of a control protocol adjacency MUST be allowed."
+//
+// BGP answers the two AdminDowns alike: neither holds a session
+// (bfdStrictHolds, bfdHoldDownPending), and BfdAdminDown releases one that
+// waits and closes none.
+func bfdClientState(state api.State, remoteAdminDown bool) api.State {
+	if state == api.StateDown && remoteAdminDown {
+		return api.StateAdminDown
+	}
+	return state
 }
 
 // bfdStrict reports whether this peer runs the strict-mode procedures of
@@ -170,8 +197,9 @@ func (p *Peer) bfdOptIn() (*BFDSettings, api.SessionRequest) {
 }
 
 // bfdSessionState answers the draft's bfd.SessionState session attribute for
-// this peer. The second return is false when no BFD session is open, which is
-// the fact bfdStrictHolds needs and which no api.State can carry.
+// this peer. It answers AdminDown when the neighbor switched BFD off too
+// (bfdClientState). The last return is false when no BFD session is open, which
+// is the fact bfdStrictHolds needs and which no api.State can carry.
 func (p *Peer) bfdSessionState() (api.State, time.Time, bool) {
 	if !p.bfd.live.Load() {
 		return api.StateAdminDown, time.Time{}, false
@@ -179,7 +207,7 @@ func (p *Peer) bfdSessionState() (api.State, time.Time, bool) {
 	// startBFDClient publishes a reading before it sets live, so a live
 	// session always has one.
 	reading := p.bfd.reading.Load()
-	return reading.state, reading.since, true
+	return bfdClientState(reading.state, reading.remoteAdminDown), reading.since, true
 }
 
 // bfdSubState answers the draft-ietf-idr-bgp-bfd-strict-mode Section 8.1
@@ -379,7 +407,8 @@ func (p *Peer) endBFDStart(failure string) {
 }
 
 // runOpenedBFDClient seeds the peer's reading from the session
-// openBFDSession stored and starts the subscriber worker.
+// openBFDSession stored and starts the subscriber worker. It does neither when a
+// stop released that session in between.
 func (p *Peer) runOpenedBFDClient(opened *openedBFD) {
 	cfg, handle, sub, stop, done := opened.cfg, opened.handle, opened.sub, opened.stop, opened.done
 
@@ -395,18 +424,20 @@ func (p *Peer) runOpenedBFDClient(opened *openedBFD) {
 	// Read before live is published, so no reader can ever observe a live
 	// session with no reading: api.StateAdminDown is 0, and bfdStrictHolds
 	// reads AdminDown as "proceed" (ai/rules/principles.md).
-	state, since := api.StateDown, p.clock.Now()
+	opening := bfdReading{state: api.StateDown, since: p.clock.Now()}
+	openedOnFailure := false
 	select {
 	case snapshot := <-sub:
+		opening.state = snapshot.State
+		opening.remoteAdminDown = snapshot.RemoteAdminDown
 		if snapshot.Initial {
-			state = snapshot.State
-			since = bfdChangeTime(snapshot, since)
-			break
+			opening.since = bfdChangeTime(snapshot, opening.since)
 		}
-		// Not a snapshot: a real transition arrived first, which means this
-		// Service does not deliver one. Apply it and carry on rather than
-		// dropping a state change on the floor.
-		state = snapshot.State
+		// Without Initial, a real transition arrived first: this Service delivers
+		// no snapshot, or the engine discarded it because the buffer filled before
+		// this read. It is applied all the same, and the worker acts on a path
+		// failure it reports. A snapshot never reports one.
+		openedOnFailure = snapshot.PathFailed()
 	default:
 		// No snapshot at all. A Service that predates the Initial contract
 		// leaves the opening state unknown, and RFC 5880 Section 6.8.1's own
@@ -415,8 +446,18 @@ func (p *Peer) runOpenedBFDClient(opened *openedBFD) {
 		peerLogger().Debug("bfd service delivered no initial state; assuming down",
 			"peer", p.settings.Address)
 	}
-	p.bfd.reading.Store(&bfdReading{state: state, since: since})
+	p.bfd.mu.Lock()
+	if p.bfd.handle != handle {
+		// A stop released this session after openBFDSession stored it. A live
+		// published now would name no session. The worker is not started, so done
+		// is closed here: the stop can be waiting for it (awaitBFDRelease).
+		p.bfd.mu.Unlock()
+		close(done)
+		return
+	}
+	p.bfd.reading.Store(&opening)
 	p.bfd.live.Store(true)
+	p.bfd.mu.Unlock()
 
 	peerLogger().Info("bfd session opened for peer",
 		"peer", p.settings.Address,
@@ -424,7 +465,26 @@ func (p *Peer) runOpenedBFDClient(opened *openedBFD) {
 		"strict", cfg.Strict,
 		"profile", cfg.Profile)
 
-	go p.runBFDSubscriber(handle, sub, stop, done)
+	go p.runBFDClient(handle, sub, stop, done, openedOnFailure)
+}
+
+// runBFDClient is the goroutine of one open BFD client: runBFDSubscriber, until
+// stop or a closed channel ends it. openedOnFailure says that the first value
+// runOpenedBFDClient read was a path failure. That failure is delivered here and
+// not there, because the caller there can be the FSM callback, which must not
+// enter the session again.
+func (p *Peer) runBFDClient(
+	handle api.SessionHandle,
+	sub <-chan api.StateChange,
+	stop <-chan struct{},
+	done chan<- struct{},
+	openedOnFailure bool,
+) {
+	if openedOnFailure {
+		// RFC 5882 Section 4.2.1
+		p.deliverBFDEvent(fsm.EventBfdDown)
+	}
+	p.runBFDSubscriber(handle, sub, stop, done)
 }
 
 // runBFDSubscriber is the per-peer subscriber worker. It drains the
@@ -438,6 +498,13 @@ func (p *Peer) runOpenedBFDClient(opened *openedBFD) {
 //	BFD AdminDown -> Event 30, BfdAdminDown
 //	BFD Init      -> no event: the draft names none, because Init is a
 //	                 handshake step rather than a verdict on the path.
+//
+// A Down that the neighbor's own AdminDown caused counts as AdminDown here
+// (bfdClientState). A Down of a session that was not Up before has its own entry
+// point, because an Established session does not act on it
+// (Session.handleBFDBringUpFailure). The engine says which one it is
+// (api.StateChange.PathFailed). The stored reading cannot, because it misses a
+// state whose change was discarded.
 //
 // What each event DOES is the FSM's decision, state by state (fsm/fsm.go),
 // and the NOTIFICATION each one owes is the session's (session_bfd_strict.go).
@@ -469,10 +536,16 @@ func (p *Peer) runBFDSubscriber(
 			//
 			// This goroutine is the only writer once live is set, so no other
 			// store can land between the load and the store below.
-			if p.bfd.reading.Load().state != change.State {
+			//
+			// A change that entered its state is stored even when the reading
+			// already names that state: the engine can discard the changes in
+			// between (engine.publishLocked), and a second Up is a new entry
+			// time, not a repeat of the first.
+			if change.Entered() || !p.bfd.reading.Load().reports(change) {
 				p.bfd.reading.Store(&bfdReading{
-					state: change.State,
-					since: bfdChangeTime(change, p.clock.Now()),
+					state:           change.State,
+					since:           bfdChangeTime(change, p.clock.Now()),
+					remoteAdminDown: change.RemoteAdminDown,
 				})
 			}
 			if change.Initial {
@@ -495,8 +568,9 @@ func (p *Peer) runBFDSubscriber(
 				//
 				// Recording it is the whole job; the OPEN rail reads it.
 				p.bfd.reading.Store(&bfdReading{
-					state: change.State,
-					since: bfdChangeTime(change, p.clock.Now()),
+					state:           change.State,
+					since:           bfdChangeTime(change, p.clock.Now()),
+					remoteAdminDown: change.RemoteAdminDown,
 				})
 				continue
 			}
@@ -518,18 +592,26 @@ func (p *Peer) runBFDSubscriber(
 			// path that really failed takes the session down on the hold time
 			// rather than not at all.
 			//
-			// The recording above is deliberately left to run. p.bfd.reading
-			// is read by the OPEN rail, and bfdStrictHolds then
-			// sees Down, which is correct: the session genuinely is not Up.
-			// What this suppresses is the FSM event, which is the "control
-			// protocol action" the RFC names.
-			if change.State == api.StateDown && change.RemoteAdminDown {
-				peerLogger().Debug("bfd neighbor signaled AdminDown; no FSM event",
+			// So the neighbor's AdminDown raises BfdAdminDown and not BfdDown.
+			// Established and OpenConfirm ignore that event
+			// (draft-ietf-idr-bgp-bfd-strict-mode Sections 8.7.1 and 8.6.1),
+			// which is the "no action" above. A session that waits for BFD is
+			// released by it, as RFC 5882 Section 4.1 requires
+			// (bfdClientState): the adjacency "MUST be allowed".
+			//
+			// A path failure comes first, whatever state the change names: it can
+			// stand for a failure this peer was too far behind to read
+			// (api.StateChange.MissedPathFailure). RFC 5882 Section 4.2.1 asks for
+			// an action on it, and the newest state then applies to what is left.
+			if change.PathFailed() {
+				peerLogger().Debug("bfd path failure",
 					"peer", p.settings.Address,
-					"bfd-diag", change.Diag.String())
-				continue
+					"bfd-state", change.State.String(),
+					"bfd-diag", change.Diag.String(),
+					"missed-earlier", change.MissedPathFailure)
+				p.deliverBFDEvent(fsm.EventBfdDown)
 			}
-			event, mapped := bfdEventFor(change.State)
+			event, mapped := bfdEventFor(bfdClientState(change.State, change.RemoteAdminDown))
 			if !mapped {
 				peerLogger().Debug("bfd state change with no FSM event",
 					"peer", p.settings.Address,
@@ -541,7 +623,15 @@ func (p *Peer) runBFDSubscriber(
 				"bfd-state", change.State.String(),
 				"bfd-diag", change.Diag.String(),
 				"fsm-event", event.String())
-			p.deliverBFDEvent(event)
+			if event != fsm.EventBfdDown {
+				p.deliverBFDEvent(event)
+				continue
+			}
+			// A path failure was delivered above.
+			if !change.PathFailed() {
+				// RFC 5882 Section 3.3
+				p.deliverToBFDSessions((*Session).handleBFDBringUpFailure)
+			}
 		}
 	}
 }
@@ -670,6 +760,12 @@ func bfdEventFor(state api.State) (fsm.Event, bool) {
 // peer is between connection attempts. The state was already stored, and the
 // next OPEN reads it (bfdStrictHolds).
 func (p *Peer) deliverBFDEvent(event fsm.Event) {
+	p.deliverToBFDSessions(func(session *Session) error { return session.handleBFDEvent(event) })
+}
+
+// deliverToBFDSessions runs deliver on the peer's live session and on the
+// incoming connection that competes with it, when there is one.
+func (p *Peer) deliverToBFDSessions(deliver func(*Session) error) {
 	p.mu.RLock()
 	session := p.session
 	var pendingSession *Session
@@ -682,23 +778,23 @@ func (p *Peer) deliverBFDEvent(event fsm.Event) {
 	p.mu.RUnlock()
 	if pendingSession != nil {
 		if pendingSession != session {
-			deliverSessionBFDEvent(pendingSession, event)
+			deliverToBFDSession(pendingSession, deliver)
 		}
 	}
 	if session != nil {
-		deliverSessionBFDEvent(session, event)
+		deliverToBFDSession(session, deliver)
 	}
 }
 
-// deliverSessionBFDEvent gives failed BFD release work to this connection's
+// deliverToBFDSession gives failed BFD release work to this connection's
 // failure owner. A write failure already records and closes its socket through
 // retireWrite (including a doctor event for write-budget expiry); a connection
 // retired concurrently can instead return ErrNotConnected. Neither outcome
 // leaves a useful KEEPALIVE to retry on this socket. Closing and delivering
 // Event 18 wakes its reader/bridge and completes the ordinary down, whose
 // close reason remains this error. The peer's next Session is unaffected.
-func deliverSessionBFDEvent(session *Session, event fsm.Event) {
-	if err := session.handleBFDEvent(event); err != nil {
+func deliverToBFDSession(session *Session, deliver func(*Session) error) {
+	if err := deliver(session); err != nil {
 		session.setCloseReason(err)
 		session.closeConn()
 		session.handleConnectionClose()
@@ -753,12 +849,16 @@ func (p *Peer) releaseBFDClient() bfdRelease {
 	p.bfd.sub = nil
 	p.bfd.stop = nil
 	p.bfd.done = nil
+	if handle != nil {
+		// Under the lock, with the handle: an open that lands after the unlock
+		// publishes its own live (runOpenedBFDClient), and must not lose it here.
+		p.bfd.live.Store(false)
+	}
 	p.bfd.mu.Unlock()
 
 	if handle == nil {
 		return bfdRelease{}
 	}
-	p.bfd.live.Store(false)
 	if stop != nil {
 		close(stop)
 	}

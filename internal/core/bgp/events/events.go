@@ -36,6 +36,13 @@ const (
 	// commit phase (or empty phase for third-party plugins) it reconciles
 	// matching established peers. It is tagless: no direction and no peer.
 	EventFilterDefinitionChanged = "filter-definition-changed"
+	// EventPeerReadinessChanged is emitted by a filter plugin that declared
+	// rpc.FilterDecl.PeersWait, with a PeerReadinessChanged payload, once it has
+	// the data a waiting peer lacked. The reactor then asks about each named peer
+	// again. A plugin that loses such data owes no notice, because the reactor asks
+	// once more before a session is Established. It is tagless: the payload names
+	// the peers.
+	EventPeerReadinessChanged = "peer-readiness-changed"
 )
 
 // FilterDefinitionPhase values identify which config-transaction phase emitted
@@ -64,6 +71,14 @@ type FilterDefinitionChanged struct {
 	Phase  string   `json:"phase,omitempty"`
 	Peers  []string `json:"peers,omitempty"`
 	Groups []string `json:"groups,omitempty"`
+}
+
+// PeerReadinessChanged is the JSON payload of EventPeerReadinessChanged:
+// {"peers":["<name>", ...]}, each a peer name as the peer-ready question gave
+// it (rpc.PeerReadyInput.Peer), or a peer address. It says ask again, never
+// that the peer may start. A name no peer has changes nothing.
+type PeerReadinessChanged struct {
+	Peers []string `json:"peers"`
 }
 
 // Built-in BGP send message kinds. Under the unified bus message registry

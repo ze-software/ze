@@ -180,9 +180,10 @@ var irrDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  codeIRRMembersFull,
 		Title: "bgp-filter-irr follows as many listen-range members as it can",
 		Description: "`bgp-filter-irr` follows at most 4096 members of listen ranges, because a remote peer chooses its own AS " +
-			"number and each one can cost a PeeringDB question and an IRR fetch. Past that number every route of a new member " +
-			"is rejected and not kept for another evaluation, so the member has to send it again once there is room. A place " +
-			"is free again within about a minute of the end of a member's session. Remedy: find the members you do not expect with " +
+			"number and each one can cost a PeeringDB question and an IRR fetch. Past that number a new member waits, and " +
+			"ze starts its session once there is room. A member whose session is already up has every route rejected and not " +
+			"kept for another evaluation. A place is free again once a member has no session and ze has not asked about it " +
+			"for 10 minutes. Remedy: find the members you do not expect with " +
 			"`ze show bgp irr` and narrow the listen range that admits them, or configure a peer you do expect by its " +
 			"address: a configured peer takes no place.",
 		Examples: []string{exampleShowDoctor, cmdShowIRR, exampleShowDiagPref + codeIRRMembersFull},
@@ -508,8 +509,8 @@ func (plug *irrPlugin) membersFullFinding() (sdk.DoctorCheckDiagnostic, bool) {
 	var tb textbuf.Buffer
 	tb.Str("bgp-filter-irr: it follows ").Int(memberMax).
 		Str(" members of listen ranges, the most it can, and refused ").Uint(refused).
-		Str(" since it last had room. Every route of a refused member is rejected and not kept for another evaluation. ").
-		Str("A place is free again within about a minute of the end of a member's session.")
+		Str(" since it last had room. A refused member waits, and one whose session is already up has every route rejected. ").
+		Str("A place is free again once a member has no session and ze has not asked about it for 10 minutes.")
 	return sdk.DoctorCheckDiagnostic{
 		Code:     codeIRRMembersFull,
 		Severity: string(diagnostic.SeverityError),

@@ -1029,6 +1029,8 @@ optional overrides of default filters.
 | `filters[].overrides` | list | Accepted and stored, with no effect today: nothing reads it, so a filter cannot replace another |
 | `filters[].readvertise` | bool | The export filter runs on the stale readvertise rail (default false): when a graceful-restart retention re-advertises its stale routes, the destination's export chain runs only the members whose filter declares it, with the route's `stale` metadata set, and a route reaching the end of those members is sent. A member whose plugin no longer declares its filter runs there and fails the route closed. Its answer MUST be safe to repeat on bytes it already judged, because the rail's body is what Ze already sent. Stage 1 refuses it on an import-only filter |
 | `filters[].judges-final` | bool | The export filter runs once more over any body the export chain rewrote (default false), with `raw` holding the route as the chain received it and every other field the rewritten body, so its answer MUST be safe to repeat on bytes it already judged. Its answer holds only against a member that does not declare it: the pass runs the declaring members in chain order, so a later one can undo an earlier one. A raw answer is refused when the pass runs over a body that differs from the chain's input. On the stale readvertise rail a member must also declare `readvertise` to run in the pass, except after a change of the export policy, and the rail skips the pass when its one member is the chain's only declaring member. Stage 1 refuses it on an import-only filter |
+| `filters[].peers-wait` | bool | A peer whose import chain runs the filter starts only once the plugin says it has the data to judge the peer's routes (default false). The plugin MUST answer `peer-ready` ("Peer readiness", which states what is in effect). Stage 1 refuses it on an export-only filter |
+<!-- source: internal/component/plugin/registry/filter_declaration.go -- PeersWait on an export-only filter -->
 <!-- source: internal/component/bgp/policychain/chain.go -- readvertiseRuns, Readvertises, judgesFinalRuns, HoldsFinalJudge, RailEndsOnFinalJudge -->
 <!-- source: internal/component/bgp/reactor/filter_library.go -- runFinalJudges -->
 <!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- runStaleChain -->
@@ -2794,6 +2796,7 @@ site.
 | `routing-activate` | `RoutingActivateInput` (empty) | `RoutingActivateOutput` (empty) | Activate a deferred routing protocol in ascending `rib distance` order after Stage 2 management and Stage 3 handshakes finish |
 | `post-startup` | None | `ok` | Report that all plugin startup phases are complete |
 | `validate-open` | `ValidateOpenInput` | `ValidateOpenOutput` | Validate an OPEN message |
+| `peer-ready` | `PeerReadyInput` | `PeerReadyOutput` | Say whether a peer may start, for a filter that declared `peers-wait` ("Peer readiness") |
 | `encode-nlri` | `EncodeNLRIInput` | `{"hex":"..."}` | Encode NLRI |
 | `decode-nlri` | `DecodeNLRIInput` | `{"json":<raw JSON>}` | Decode NLRI |
 | `bye` | `ByeInput` | `ok` or error | Acknowledged cleanup; an error leaves the plugin running |
@@ -6781,6 +6784,97 @@ To reject:
 ```
 #7 ok {"accept":false,"notify-code":2,"notify-subcode":6,"reason":"unacceptable hold time"}
 ```
+
+---
+
+## Peer readiness
+
+A filter that judges routes against data it fetches (a prefix list, an AS list)
+judges them wrongly until that data is stored. Such a filter declares
+`peers-wait` in Stage 1, and its plugin answers `peer-ready`: may this peer
+start, as far as these filters are concerned.
+
+Ze asks before each start of the peer. While the answer is `wait` the peer dials
+nothing, shows the reason `filter-data-wait`, and asks again on the notice below
+and every 10 seconds.
+
+Ze also asks for each connection the peer opens, and sends no OPEN on it until
+the answer is `ready`. Once it has read the peer's OPEN it asks again, with the
+AS number that OPEN gave, so a filter that answered `needs-as` can judge a peer
+of a listen range. The peer waits at most half the hold time of its OPEN, and
+never more than 30 seconds, before Ze closes the connection. A fetch that takes
+longer MUST go on: the peer connects again and needs the data then
+(`docs/architecture/behavior/peer-lifecycle.md`, "The wait for a filter's data").
+
+Ze always asks once more just before the session is Established, with the AS number.
+`ready` lets the session establish. Any other answer ends it with Cease / Other
+Configuration Change, and the peer waits. An Established session is never asked about.
+<!-- source: internal/component/bgp/reactor/peer_readiness.go -- awaitFilterData, awaitSessionFilterData -->
+<!-- source: internal/component/bgp/reactor/session_filter_wait.go -- filterHoldBound, holdKeepaliveForFilterLocked, endUnfiltered -->
+<!-- source: internal/component/bgp/reactor/peer_filter_recheck.go -- recheckSession -->
+
+```
+#7 ze-plugin-callback:peer-ready {"peer":"edge1","address":"192.0.2.7","remote-as":65001,"filters":["import"]}
+#7 ok {"answer":"wait","reason":"no prefix list is stored for AS65001","fix":"<the command that fetches it>"}
+```
+
+| Question field | Meaning |
+|----------------|---------|
+| `peer` | The peer's name, and the name the plugin puts in the notice |
+| `group` | The enclosing group, omitted for a peer that stands alone. A peer created from a dynamic group is in the plugin's config under this name only |
+| `address` | The peer's address |
+| `remote-as` | The peer's AS number, omitted while Ze does not know it |
+| `filters` | The filters of this plugin on the peer's import chain that declared `peers-wait`, in chain order, without the plugin prefix |
+
+| Answer | Meaning |
+|--------|---------|
+| `ready` | The filters hold everything they need for the peer |
+| `wait` | The peer must not start. `reason` and `fix` are required: each is one line of at most 512 bytes with no control character. `fix` is the command to run |
+| `needs-as` | The answer depends on the AS number the question left out. It is no answer when the question carried `remote-as` |
+
+Everything else means wait, unlike `validate-open`, where a plugin with no
+handler accepts. The peer waits when the plugin does not run, has no connection,
+sends nothing within 5 seconds, or answers an error or anything outside the
+table. The reason then names the plugin, and the fix is
+`ze request plugin restart <name>`. A plugin therefore answers from what it
+already holds and never fetches inside the callback.
+
+Ze asks each plugin of the chain in turn. One `wait` makes the peer wait, else
+one `needs-as` makes the answer `needs-as`, else the peer may start. A chain
+with no `peers-wait` filter is ready with no question asked. Ze reads the
+declaration from the running plugin, then from the plugin's last Stage 1, then
+from its compiled registration. A filter none of them declares also means wait.
+So does a plugin that declared no filter, on a listen range whose filter names
+need the AS number.
+<!-- source: internal/component/bgp/server/peer_ready.go -- PluginPeersWait, HoldForUndeclaredPlugin -->
+
+The SDK handler is `OnPeerReady`. The SDK refuses to start a plugin that
+declares `peers-wait` and registers no handler, before it contacts Ze.
+<!-- source: pkg/plugin/rpc/peer_ready.go -- PeerReadyInput, PeerReadyOutput.Check, PeerReadyTimeout, PeerReadyTextLenMax -->
+<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnPeerReady, refuseUnansweredPeersWait -->
+<!-- source: internal/component/plugin/server/peer_ready.go -- FilterPeersWait, CallPeerReady -->
+<!-- source: internal/component/bgp/server/peer_ready.go -- PeerReady -->
+
+### Peer readiness change
+
+Once it has the data a waiting peer lacked, the plugin emits the tagless message
+`bgp:peer-readiness-changed`, declared in Stage 1 `Sends`, with empty direction and
+peer. A plugin that loses such data owes no notice, because of the last question
+before Established:
+
+```json
+{"peers": ["edge1", "192.0.2.8"]}
+```
+
+Each entry is a peer name as the question gave it, or a peer address. The notice
+says ask again. It never says the peer may start. A name no peer has changes
+nothing, and JSON that does not decode refuses the emit to its emitter.
+
+The reactor's subscriber runs inside the emit. It leaves one wake for each named
+peer and returns: it calls no plugin and never waits on `r.mu`, so a plugin can
+emit while a reload waits on that lock.
+<!-- source: internal/core/bgp/events/events.go -- EventPeerReadinessChanged, PeerReadinessChanged -->
+<!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- subscribePeerReadiness, onPeerReadinessChanged -->
 
 ---
 

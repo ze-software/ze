@@ -93,6 +93,10 @@ type irrPlugin struct {
 	// literal, where nothing is held.
 	readmit *readmitter
 
+	// waits holds the peers the filter told to wait for a list, and names them once
+	// it is stored (peer_waits.go). Nil in tests that ask no question.
+	waits *peerWaits
+
 	// invalidPeerCount counts filter UPDATE verdicts whose peer identifier
 	// could not be parsed as an IP address. invalidPeerWarned rate-limits
 	// warnings per sanitized peer string, capped at invalidPeerWarnMax.
@@ -119,6 +123,8 @@ func runFilterIRR(conn net.Conn) int {
 	engine := dispatchEngine{plugin: p}
 	plug.readmit = newReadmitter(engine, plug, readmitInterval)
 	plug.readmit.watch = &memberWatch{plug: plug, engine: engine}
+	plug.waits = newPeerWaits(plug, sdkWaitEngine{commands: engine, events: p})
+	p.OnPeerReady(plug.answerPeerReady)
 
 	// A plugin holding OnConfigure alone answers every config-apply OK and
 	// changes nothing, so a live IRR edit was accepted and ignored. The reload
@@ -171,9 +177,10 @@ func runFilterIRR(conn net.Conn) int {
 		plug.mu.Lock()
 		plug.started = true
 		plug.mu.Unlock()
-		// Both workers live as long as the plugin, across every configure
-		// cycle: the readmitter stops with stop, the reader with ctx.
+		// The three workers live as long as the plugin, across every configure
+		// cycle: the readmitter stops with stop, the others with ctx.
 		workers.Go(func() { plug.readmit.run(stop) })
+		workers.Go(func() { plug.waits.run(ctx) })
 		plug.reader.start(ctx, &workers)
 		return nil
 	})
@@ -660,12 +667,13 @@ func oversizedListError(family string, pl irr.PrefixList) error {
 // reference against it. The filter reads which session the route came from, and
 // the announced and the withdrawn NLRI; it answers a rejected prefix as a prefix
 // remove, which needs no set declared (docs/plugin-development/protocol.md, "The
-// Sets of a filter-update answer").
+// Sets of a filter-update answer"). Both hold a peer back until its list is stored
+// (answerPeerReady, readiness.go).
 func filterDecls() []sdk.FilterDecl {
 	reads := []string{fieldPrefix, fieldWithdrawn, fieldPeerName, fieldPeerGroup}
 	return []sdk.FilterDecl{
-		{Name: filterDefault, Direction: sdk.FilterImport, Reads: reads, OnError: sdk.OnErrorReject},
-		{NamePattern: store.ReferenceASSetPattern, Direction: sdk.FilterImport, Reads: reads, OnError: sdk.OnErrorReject},
+		{Name: filterDefault, Direction: sdk.FilterImport, Reads: reads, OnError: sdk.OnErrorReject, PeersWait: true},
+		{NamePattern: store.ReferenceASSetPattern, Direction: sdk.FilterImport, Reads: reads, OnError: sdk.OnErrorReject, PeersWait: true},
 	}
 }
 

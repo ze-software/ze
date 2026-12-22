@@ -21,6 +21,11 @@ import (
 var filterDefinitionChanged = events.Register[bgpevents.FilterDefinitionChanged](
 	bgpevents.Namespace, bgpevents.EventFilterDefinitionChanged)
 
+// peerReadinessChanged is the typed handle of bgp:peer-readiness-changed. An
+// emit whose payload does not decode is refused to its emitter, as above.
+var peerReadinessChanged = events.Register[bgpevents.PeerReadinessChanged](
+	bgpevents.Namespace, bgpevents.EventPeerReadinessChanged)
+
 // filterDefinitionRef is one "<plugin>:<filter>" ref of a definition notice.
 type filterDefinitionRef struct {
 	plugin, filter string
@@ -39,6 +44,78 @@ func (r *Reactor) subscribeFilterDefinitions() {
 	}
 	unsubscribe := filterDefinitionChanged.Subscribe(r.eventBus, r.onFilterDefinitionChanged)
 	r.eventBusUnsubs = append(r.eventBusUnsubs, unsubscribe)
+}
+
+// subscribePeerReadiness makes a filter plugin's readiness notice reach the
+// peers it names. It has the same ordering contract as
+// subscribeFilterDefinitions: after SetEventBus, before the peers start.
+func (r *Reactor) subscribePeerReadiness() {
+	if r.eventBus == nil {
+		return
+	}
+	unsubscribe := peerReadinessChanged.Subscribe(r.eventBus, r.onPeerReadinessChanged)
+	r.eventBusUnsubs = append(r.eventBusUnsubs, unsubscribe)
+}
+
+// onPeerReadinessChanged leaves a wake for each peer the notice names, so a
+// peer that waits for a filter's data asks its plugins again. The notice never
+// starts or ends a session: only an answer to the peer-ready question does. A
+// peer that does not wait needs no notice, because its plugins are asked once
+// more before its session is Established.
+//
+// It runs inside the emit, so it calls no plugin and writes to no session, and
+// like onFilterDefinitionChanged it NEVER takes r.mu.
+func (r *Reactor) onPeerReadinessChanged(notice bgpevents.PeerReadinessChanged) {
+	named := peerScopeOf(notice.Peers)
+	if len(named) == 0 {
+		return
+	}
+	for _, peer := range r.publishedPeers() {
+		if peer.namedIn(named) {
+			peer.wakeReadiness()
+		}
+	}
+}
+
+// namedIn reports whether scope (peerScopeOf) holds p's name or address.
+// Safe for concurrent use: it takes p.mu alone.
+func (p *Peer) namedIn(scope map[string]struct{}) bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.matchesDefinitionScopeLocked(scope, nil)
+}
+
+// wakeReadiness tells p that a filter's answer about it may have changed: the run
+// loop through a channel that holds one token, where a token already waiting
+// carries the same news, each connection that holds its OPEN through
+// readinessNotice, and filterRecheckWorker, which asks about a member of a listen
+// range that left. It takes no lock, because a commit calls it with p.mu held.
+func (p *Peer) wakeReadiness() {
+	next := make(chan struct{})
+	if notice := p.readinessNotice.Swap(&next); notice != nil {
+		close(*notice)
+	}
+	select {
+	case p.readinessWake <- struct{}{}:
+	default: // a wake is already pending
+	}
+	p.wakeRecheck()
+}
+
+// peerScopeOf answers the set of peer identities a notice names: each name as
+// written, and an address in its canonical form too. An empty name is dropped.
+func peerScopeOf(names []string) map[string]struct{} {
+	scope := make(map[string]struct{}, len(names))
+	for _, raw := range names {
+		if raw == "" {
+			continue
+		}
+		scope[raw] = struct{}{}
+		if addr, err := netip.ParseAddr(raw); err == nil {
+			scope[addr.Unmap().String()] = struct{}{}
+		}
+	}
+	return scope
 }
 
 // onFilterDefinitionChanged handles bgp:filter-definition-changed notices:
@@ -106,16 +183,7 @@ func (r *Reactor) onFilterDefinitionChanged(notice bgpevents.FilterDefinitionCha
 	var peerScope, groupScope map[string]struct{}
 	if scoped {
 		if len(notice.Peers) > 0 {
-			peerScope = make(map[string]struct{}, len(notice.Peers))
-			for _, raw := range notice.Peers {
-				if raw == "" {
-					continue
-				}
-				peerScope[raw] = struct{}{}
-				if addr, err := netip.ParseAddr(raw); err == nil {
-					peerScope[addr.Unmap().String()] = struct{}{}
-				}
-			}
+			peerScope = peerScopeOf(notice.Peers)
 		}
 		if len(notice.Groups) > 0 {
 			groupScope = make(map[string]struct{}, len(notice.Groups))

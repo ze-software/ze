@@ -23,6 +23,7 @@ p.OnConfigApply(func(diffs []sdk.ConfigDiffSection) error { ... })
 // A plugin that applies nothing uses this call in place of OnConfigApply.
 // p.DeclareAppliesNothing("why a reload has nothing for this plugin to apply")
 p.OnValidateOpen(func(input *sdk.ValidateOpenInput) *sdk.ValidateOpenOutput { ... })
+p.OnPeerReady(func(input *sdk.PeerReadyInput) *sdk.PeerReadyOutput { ... })
 p.OnBye(func(reason string) error { ... })
 
 // Post-startup callbacks (safe to make engine calls here)
@@ -402,6 +403,48 @@ p.OnValidateOpen(func(input *sdk.ValidateOpenInput) *sdk.ValidateOpenOutput {
 | `Reason` | `string` | Human-readable reason (on reject) |
 
 If no handler is registered, OPEN validation returns `{accept: true}` (no-op).
+
+### OnPeerReady
+
+Says whether a peer may start. Register it when a filter of the plugin declares
+`PeersWait`, because it judges routes against data it has to fetch first. `Run`
+refuses a plugin that declares `PeersWait` without it. Ze asks before it dials a
+peer, for each connection a peer opens, and again with the AS number once it has
+read the peer's OPEN. It sends no OPEN while the answer is wait. It always asks once
+more just before the session is Established, and ends the session when the answer is
+not `PeerReadyStart`: `docs/architecture/api/process-protocol.md`, "Peer readiness".
+
+```go
+p.OnPeerReady(func(input *sdk.PeerReadyInput) *sdk.PeerReadyOutput {
+    if input.RemoteAS == 0 {
+        return &sdk.PeerReadyOutput{Answer: sdk.PeerReadyNeedsAS}
+    }
+    if lists.stored(input.RemoteAS) {
+        return &sdk.PeerReadyOutput{Answer: sdk.PeerReadyStart}
+    }
+    return &sdk.PeerReadyOutput{
+        Answer: sdk.PeerReadyWait,
+        Reason: "the prefix list of this AS is not stored yet",
+        Fix:    "ze request my-filter update", // the command that fetches it
+    }
+})
+```
+
+Answer from what the plugin holds. The handler runs on the plugin's event loop
+and has 5 seconds, so it MUST NOT fetch. No answer, a nil answer and a wait
+without a reason and a fix all make the peer wait.
+
+Once the plugin has the data a waiting peer lacked, tell Ze to ask again. An answer
+that was `PeerReadyStart` and is now a wait, for example after a commit, needs no
+notice: the last question gets it. Declare
+`{Message: "bgp:peer-readiness-changed"}` in Stage 1 `Sends`, and name each peer
+as `input.Peer` gave it:
+
+```go
+_, err := p.EmitEvent(ctx, "bgp", "peer-readiness-changed", "", "", `{"peers":["edge1"]}`)
+```
+<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnPeerReady, refuseUnansweredPeersWait -->
+<!-- source: pkg/plugin/rpc/peer_ready.go -- PeerReadyInput, PeerReadyOutput -->
 
 ### Route filters
 

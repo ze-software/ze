@@ -1,14 +1,14 @@
 // Design: docs/architecture/behavior/fsm.md — BGP finite state machine
-// RFC: standards/rfc/short/rfc4271.md — mandatory session attributes (Section 8.1.1)
+// RFC: standards/rfc/short/rfc4271.md — mandatory session attributes (Section 8)
 // Related: fsm.go — the handlers that increment and reset this counter
 
 package fsm
 
 import "sync/atomic"
 
-// ConnectRetryCounter is RFC 4271 Section 8.1.1 mandatory session attribute 2.
+// ConnectRetryCounter is RFC 4271 Section 8 mandatory session attribute 2.
 //
-// RFC 4271 Section 8.1.1: "The ConnectRetryCounter indicates the number of
+// RFC 4271 Section 8: "The ConnectRetryCounter indicates the number of
 // times a BGP peer has tried to establish a peer session."
 //
 // # Why it is a separate type, and not a field of FSM

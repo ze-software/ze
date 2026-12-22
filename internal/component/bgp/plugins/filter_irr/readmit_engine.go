@@ -41,6 +41,11 @@ const (
 	// RPC error string, so the worker recognizes it by this text.
 	sendNotPermittedText = "send refused: no peer this selector names attaches this process"
 
+	// familyNotNegotiatedText is the text of the reactor's ErrFamilyNotNegotiated
+	// (reactor/session.go), the cause of the refusal of a refresh for a family the
+	// session does not carry. TestFamilyRefusalTextIsTheEnginesOwn compares the two.
+	familyNotNegotiatedText = "address family not negotiated"
+
 	// peersUnsettledText opens every refusal errReadmitUnsettled marks. It is
 	// peerInspectionUnsettledProblem of bgp/plugins/cmd/peer/session_facts.go,
 	// recognized by its text for the same reason.

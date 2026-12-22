@@ -365,7 +365,7 @@ state.
 | `meta/irr-set/{as-set}` | owner | consumers, owner, doctor | Which dataset is enforced now; written only after that dataset |
 | `meta/irr-asn/{asn}` | owner | consumers, owner, doctor | The AS-SET bound to a bare ASN, the PeeringDB URL asked and when, and `unconfirmed` when PeeringDB did not answer |
 | `meta/irr-generation` | owner (`StateIncrement`) | consumers | Raised once per pointer write or removal, and per binding written outside one |
-| `meta/irr-interest/{consumer}` | that consumer | owner | The AS-SETs and ASNs the consumer enforces |
+| `meta/irr-interest/{consumer}` | that consumer | owner | The AS-SETs and ASNs the consumer enforces. `bgp-filter-irr` adds the AS number of a listen-range member when BGP asks about that member, before it has a session, and drops it 10 minutes after the last question if no session came up |
 | event `irr/dataset-stored` | owner | consumers | AS-SET, server, generation, digest, removed |
 | event `irr/interest-changed` | consumers | owner | The consumer that rewrote its interest |
 
@@ -516,3 +516,17 @@ dispatcher bound. `schedule_test.go` proves the due times.
 the editor's `Completer.Complete` and the command completer over a daemon store
 it wrote; `test/plugin/irr-as-set-completion.ci` asks a daemon whose owner runs
 forked to complete both AS-SET commands.
+
+## Facts
+
+What the public whois servers that Ze may ask run. Ze sends the queries of the
+IRRd program, `!a` for the prefixes of an AS-SET among them.
+<!-- source: internal/component/resolve/irr/client.go -- NewIRR -->
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| The IRRd query `!a<as-set-name>` "recursively resolves an *as-set*, then resolves all combined unique prefixes", IPv4 and IPv6 both, and `!a4` and `!a6` limit it to one family. | https://irrd.readthedocs.io/en/stable/users/queries/whois/ 2026-12-22 whois queries | verified: the page read on 2026-12-22 through an extract of the fetched text | 2026-12-22 |
+| `whois.radb.net` runs IRRd: RADb's help page calls it "the IRRd WHOIS server" and lists the commands `!g`, `!6`, `!i`, `!j`, `!m`, `!n`, `!o`, `!q`, `!r`, `!s` and `!v`. | https://radb.atlassian.net/wiki/spaces/RADb/pages/46105167/Querying+RADb+via+WHOIS 2026-12-22 IRRd Specific Commands | verified: the page read on 2026-12-22 through an extract of the fetched text | 2026-12-22 |
+| `whois.radb.net` answers `!a`. | https://radb.atlassian.net/wiki/spaces/RADb/pages/46105167/Querying+RADb+via+WHOIS 2026-12-22 IRRd Specific Commands | unverified: the page does not list `!a`; one `!a` query typed to the server settles it | 2026-12-22 |
+| `rr.ntt.net` runs IRRd version 4. NTT's page calls it the primary server, "authoritative for the NTTCOM Registry database". | https://www.gin.ntt.net/support-center/policies-procedures/routing-registry/ 2026-12-22 routing registry | verified: the page read on 2026-12-22 through an extract of the fetched text; no query was sent | 2026-12-22 |
+| `rr.arin.net` runs IRRd version 4 and answers IRRd-style and RIPE-style queries: ARIN's page gives `whois -h rr.arin.net \!iAS-EXAMPLE`. | https://www.arin.net/resources/manage/irr/ 2026-12-22 ARIN IRR | verified: the page read on 2026-12-22 through an extract of the fetched text; no query was sent | 2026-12-22 |

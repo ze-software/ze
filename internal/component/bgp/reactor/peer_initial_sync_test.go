@@ -1087,6 +1087,9 @@ func (s stubLibraryChain) SameMembers(other filterapi.LibraryChain) bool {
 // NamesExternalFilter answers false: the stub runs no member.
 func (stubLibraryChain) NamesExternalFilter(_, _ string) bool { return false }
 
+// ExternalFilters answers none: the stub runs no member.
+func (stubLibraryChain) ExternalFilters() []filterapi.ExternalFilter { return nil }
+
 // CanAcceptEarly answers false: the stub runs no early-accepting statement.
 func (stubLibraryChain) CanAcceptEarly() bool { return false }
 

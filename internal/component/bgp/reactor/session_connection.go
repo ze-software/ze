@@ -65,7 +65,7 @@ func (s *Session) Connect(ctx context.Context) error {
 		return fmt.Errorf("connect to %s: %w", addr, err)
 	}
 
-	if err := s.connectionEstablished(conn); err != nil {
+	if err := s.installConnection(conn, true); err != nil {
 		closeConnQuietly(conn)
 		return err
 	}
@@ -130,7 +130,9 @@ drainLoop2:
 }
 
 // acceptWithOpen accepts a connection and processes a pre-received OPEN.
-// RFC 4271 §6.8: Used for collision resolution when we've already read the peer's OPEN.
+// Peer.consumeInbound calls it for a bufferedIncoming receipt, which only tests
+// build. A second inbound connection keeps its own Session instead, and its OPEN
+// is admitted before RFC 4271 Section 6.8 collision resolution (incomingCandidate).
 func (s *Session) acceptWithOpen(conn net.Conn, peerOpen *message.Open, wire []byte) error {
 	s.mu.Lock()
 	if s.conn != nil {
@@ -149,14 +151,14 @@ func (s *Session) acceptWithOpen(conn net.Conn, peerOpen *message.Open, wire []b
 	return s.processOpen(peerOpen)
 }
 
-// processOpen handles a pre-parsed OPEN message.
-// Used by acceptWithOpen for collision resolution.
+// processOpen handles a pre-parsed OPEN message for acceptWithOpen. A session
+// that waits for a filter's data answers it from Run (advanceOrHand).
 func (s *Session) processOpen(open *message.Open) error {
 	admitted, err := s.admitParsedOpen(open)
 	if err != nil {
 		return err
 	}
-	return admitted.advance()
+	return admitted.advanceOrHand()
 }
 
 func (s *Session) tuneTCPConnection(tcp *net.TCPConn) error {
@@ -224,17 +226,26 @@ func tuneTCPConnectionForSettings(tcp *net.TCPConn, settings *PeerSettings) erro
 	return nil
 }
 
-// connectionEstablished handles a new TCP connection (incoming or outgoing).
+// connectionEstablished handles a new TCP connection that the peer opened.
 func (s *Session) connectionEstablished(conn net.Conn) error {
+	return s.installConnection(conn, false)
+}
+
+// installConnection handles a new TCP connection. dial is true for one Ze
+// opened, whose peer the run loop asked about just before (peer_readiness.go).
+func (s *Session) installConnection(conn net.Conn, dial bool) error {
+	// Asked with no lock held: the answer reads the Peer under its own lock.
+	hold := s.filterHolds != nil && s.filterHolds(dial)
 	s.openMu.Lock()
 	defer s.unlockOpen()
 	// Tune TCP socket for BGP:
 	// - TCP_NODELAY: BGP messages are application-framed and flushed
 	//   explicitly via bufio.Writer, so Nagle only adds latency.
 	// - IP_TOS/IPV6_TCLASS = 0xC0 (DSCP CS6, Internet Control):
-	//   RFC 4271 §5.1 recommends IP precedence for BGP. Network devices
-	//   with QoS policies prioritize CS6 traffic over regular data,
-	//   reducing hold timer expiry risk under network congestion.
+	//   RFC 4271 Appendix E: BGP's TCP connection SHOULD be opened with
+	//   DSCP bits 0-2 set to 110. Network devices with QoS policies
+	//   prioritize CS6 traffic over regular data, reducing hold timer
+	//   expiry risk under network congestion.
 	// - IP_MINTTL/IPV6_MINHOPCOUNT: RFC 5082 GTSM receive-side filtering
 	//   drops packets below the configured minimum TTL or Hop Limit.
 	if tcp, ok := conn.(*net.TCPConn); ok {
@@ -315,9 +326,10 @@ func (s *Session) connectionEstablished(conn net.Conn) error {
 		s.onTCPConnected()
 	}
 
-	// Prepare the local proposal without publishing bytes while DelayOpen
-	// holds. Both OPEN receive rails negotiate against this exact proposal.
-	if s.settings.DelayOpen != 0 {
+	// Prepare the local proposal without publishing bytes while DelayOpen, or
+	// the wait for a filter's data, holds. Both OPEN receive rails negotiate
+	// against this exact proposal.
+	if hold || s.settings.DelayOpen != 0 {
 		if err := s.prepareOpen(); err != nil {
 			s.closeConn()
 			return err
@@ -325,10 +337,11 @@ func (s *Session) connectionEstablished(conn net.Conn) error {
 	}
 
 	// Signal FSM.
-	if err := s.fsm.Event(fsm.EventTCPConnectionConfirmed); err != nil {
+	unsent, err := s.connectedLocked(hold)
+	if err != nil {
 		return err
 	}
-	if s.timers.IsDelayOpenTimerRunning() {
+	if unsent {
 		return nil
 	}
 
@@ -343,8 +356,7 @@ func (s *Session) connectionEstablished(conn net.Conn) error {
 	// large value" for the OpenSent hold timer; we borrow the hold-timer
 	// plumbing to enforce openwait. processOpen/Established state resets the
 	// hold timer to the negotiated value once the peer's OPEN arrives.
-	openWait := env.GetDuration("ze.bgp.openwait", 120*time.Second)
-	s.timers.SetHoldTime(openWait)
+	s.timers.SetHoldTime(openWaitTime())
 	s.timers.StartHoldTimer()
 
 	return nil
@@ -601,10 +613,13 @@ func (s *Session) beginTeardown(stopEvent fsm.Event) net.Conn {
 	// The first teardown wins, as the first close reason does.
 	s.stopEvent.CompareAndSwap(nil, &stopEvent)
 
-	// Seal first: a conn published after this point would carry a session the
-	// caller believes it has just ended.
-	s.seal()
+	// Recorded before the seal, which cancels the session's context: Run can wait
+	// on that context for a filter's data, and reads the reason when it wakes
+	// (awaitEnd).
 	s.setCloseReason(ErrTeardown)
+	// Sealed before the connection is read: a conn published after this point
+	// would carry a session the caller believes it has just ended.
+	s.seal()
 
 	s.timers.StopAll()
 

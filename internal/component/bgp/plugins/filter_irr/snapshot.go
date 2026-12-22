@@ -54,7 +54,9 @@ type snapshotPolicy struct {
 	// byMember says the member's AS number names the list
 	// (irrSnapshot.datasets), so stored is not set.
 	byMember bool
-	stored   snapshotList
+	// ref names the list, and is zero for an opt-out and with byMember.
+	ref    datasetRef
+	stored snapshotList
 }
 
 // snapshotList is a dataset as a verdict reads it.
@@ -121,7 +123,8 @@ func policiesOf(cfg *irrConfig, datasets map[datasetRef]snapshotList) configPoli
 			}
 			entry := snapshotPolicy{reference: policy.reference, optedOut: policy.optedOut()}
 			if !entry.optedOut {
-				entry.stored = datasets[policy.dataset(peer.RemoteASN)]
+				entry.ref = policy.dataset(peer.RemoteASN)
+				entry.stored = datasets[entry.ref]
 			}
 			policies = append(policies, entry)
 		}
@@ -133,10 +136,11 @@ func policiesOf(cfg *irrConfig, datasets map[datasetRef]snapshotList) configPoli
 		group := &cfg.Groups[i]
 		policies := make([]snapshotPolicy, len(group.Policies))
 		for j, policy := range group.Policies {
+			ref := datasetRef{asSet: policy.asSet}
 			policies[j] = snapshotPolicy{
 				reference: policy.reference, optedOut: policy.optedOut(),
 				byMember: policy.selected == selectionDiscovered,
-				stored:   datasets[datasetRef{asSet: policy.asSet}],
+				ref:      ref, stored: datasets[ref],
 			}
 		}
 		enforced.groups[group.Name] = policies

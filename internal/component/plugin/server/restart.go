@@ -2,6 +2,7 @@
 // Overview: startup.go — runPluginPhase, the same handshake under a tier barrier
 // Related: ../process/manager.go — ProcessManager.Respawn, which spawns the replacement process
 // Related: reload_tx.go — restartPlugin, which a broken-plugin rollback reaches
+// Related: peer_ready.go — filterDeclarationRecord, which outlives the process
 // Related: failure_policy.go — superviseProcess, which decides what a plugin's exit means
 
 package server
@@ -451,6 +452,7 @@ func (s *Server) releasePluginRegistrationsWithOpenPolicy(proc *process.Process,
 		s.releaseOrKeepOpenPolicyCapabilities(proc)
 	} else {
 		s.releaseOpenPolicyCapabilitiesImmediately(proc.Name())
+		s.filterDeclarations.forget(filterReferencePrefix(proc))
 	}
 	s.removePluginFamilies(proc.Name())
 }

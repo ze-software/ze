@@ -129,6 +129,11 @@ func compileFilterDeclaration(pluginName string, f *rpc.FilterDecl) (DeclaredFil
 			"rewritten body runs export chains, so declare direction export or both, or drop judges-final " +
 			"(docs/architecture/api/process-protocol.md)").String())
 	}
+	if f.PeersWait && f.Direction == rpc.FilterExport {
+		return DeclaredFilter{}, errors.New(tb.Str("with peers-wait on an export-only filter; a peer waits for " +
+			"the filters that judge the routes it sends, so declare direction import or both, or drop peers-wait " +
+			"(docs/architecture/api/process-protocol.md)").String())
+	}
 	d := DeclaredFilter{
 		Name: f.Name, Direction: f.Direction,
 		Reads: append([]string(nil), f.Reads...), Sets: append([]string(nil), f.Sets...),

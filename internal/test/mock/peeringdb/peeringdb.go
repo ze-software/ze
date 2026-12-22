@@ -22,9 +22,11 @@ func Run(args []string) int {
 	fs := flag.NewFlagSet("le mock peeringdb", flag.ContinueOnError)
 
 	var port int
+	var bind string
 	var servedCount bool
 
 	fs.IntVar(&port, "port", 0, "HTTP listen port (0 = auto)")
+	fs.StringVar(&bind, "bind", "127.0.0.1", "HTTP bind address")
 	fs.BoolVar(&servedCount, "served-count", false,
 		"answer irr_as_set as AS-SERVED-<n>, n counting the requests served for that ASN")
 
@@ -42,7 +44,8 @@ With --served-count, irr_as_set is AS-SERVED-<n>, where n counts the requests
 served for that ASN: 1 on the first, 2 on the next. A client that answers
 AS-SERVED-1 twice served the second answer from its cache.
 
-The server listens on 127.0.0.1 and prints the actual port to stderr.
+The server listens on 127.0.0.1, or on the --bind address, and prints the
+actual port to stderr.
 Point ze config system peeringdb url at http://127.0.0.1:<port> to use.
 
 Flags:
@@ -59,7 +62,7 @@ Flags:
 	mux.HandleFunc("/api/net", func(w http.ResponseWriter, r *http.Request) { handleNet(w, r, served) })
 
 	lc := &net.ListenConfig{}
-	ln, err := lc.Listen(context.Background(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	ln, err := lc.Listen(context.Background(), "tcp", net.JoinHostPort(bind, strconv.Itoa(port)))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: listen: %v\n", err)
 		return 1

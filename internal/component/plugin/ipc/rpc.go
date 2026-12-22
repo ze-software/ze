@@ -795,6 +795,21 @@ func (pc *PluginConn) SendValidateOpen(ctx context.Context, input *rpc.ValidateO
 	return &out, nil
 }
 
+// SendPeerReady asks the plugin whether a peer may start. The caller MUST pass
+// the output through PeerReadyOutput.Check before it reads the answer: this
+// decodes what the plugin wrote and judges nothing.
+func (pc *PluginConn) SendPeerReady(ctx context.Context, input *rpc.PeerReadyInput) (*rpc.PeerReadyOutput, error) {
+	result, err := pc.CallRPC(ctx, rpc.MethodPeerReady, input)
+	if err != nil {
+		return nil, err
+	}
+	var out rpc.PeerReadyOutput
+	if err := json.Unmarshal(result, &out); err != nil {
+		return nil, fmt.Errorf("unmarshal peer-ready result: %w", err)
+	}
+	return &out, nil
+}
+
 // SendEnrichShow requests show enrichment from the plugin.
 func (pc *PluginConn) SendEnrichShow(ctx context.Context, input *rpc.EnrichShowInput) (*rpc.EnrichShowOutput, error) {
 	result, err := pc.CallRPC(ctx, "ze-plugin-callback:enrich-show", input)

@@ -341,11 +341,21 @@ func (t *Timers) fireHold(gen uint64) {
 //	 local system:
 //	   - restarts its HoldTimer, if the negotiated HoldTime value is
 //	     non-zero"
+//
+// With a negotiated hold time of zero it stops the timer instead. The timer
+// that guards the wait for the peer's OPEN (ze.bgp.openwait) is this same
+// timer, and it still runs when the OPEN negotiates zero.
 func (t *Timers) ResetHoldTimer() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	if t.holdTime == 0 || !t.holdRunning {
+	// RFC 4271 Section 8.2.2: "If the negotiated hold time value is zero, then
+	// the HoldTimer and KeepaliveTimer are not started."
+	if t.holdTime == 0 {
+		t.stopHoldTimerLocked()
+		return
+	}
+	if !t.holdRunning {
 		return
 	}
 

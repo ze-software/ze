@@ -30,6 +30,8 @@ func (c finalLibraryChain) SameMembers(other LibraryChain) bool {
 
 func (finalLibraryChain) NamesExternalFilter(_, _ string) bool { return false }
 
+func (finalLibraryChain) ExternalFilters() []ExternalFilter { return nil }
+
 func (finalLibraryChain) CanAcceptEarly() bool { return false }
 
 // TestSameMembersLeavesTheFinalAside asks whether SameMembers separates a

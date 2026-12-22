@@ -65,11 +65,12 @@ const (
 	// PeerStateEstablished means the BGP session is established.
 	PeerStateEstablished
 	// PeerStateIdleHold means the peer is deliberately down and is trying
-	// nothing, and waits for an operator. Two holds set it: a prefix limit
+	// nothing. Two holds wait for an operator: a prefix limit
 	// stopped the session and the offending family asked for no reconnect
 	// (ze-bgp-conf.yang, prefix reconnect never), or the peer is held
 	// administratively down (the shutdown container or request peer disable,
-	// peer_admin.go). It is distinct from PeerStateStopped, which
+	// peer_admin.go). A third ends by itself: an import filter waits for its
+	// data (peer_readiness.go). It is distinct from PeerStateStopped, which
 	// means the peer is not running at all.
 	//
 	// New values go at the END: plugin.PeerState mirrors this list and
@@ -265,6 +266,7 @@ type Peer struct {
 	dialer               network.Dialer
 	session              *Session
 	fsmStateGauge        metrics.Gauge // Protected by mu. Nil when the peer owns no series.
+	filterWaitGauge      metrics.Gauge // Protected by mu. Nil when the peer owns no series.
 
 	// defaultOriginateRefusalLog bounds the Warn for a default-originate route
 	// the builder refuses to one line per second for this peer. The refusal
@@ -424,7 +426,7 @@ type Peer struct {
 	// no error. Read and written by the run goroutine only.
 	prefixTeardownCount uint32
 
-	// connectRetryCounter is RFC 4271 §8.1.1 mandatory session attribute 2:
+	// connectRetryCounter is RFC 4271 Section 8 mandatory session attribute 2:
 	// "the number of times a BGP peer has tried to establish a peer session".
 	// The FSM §8.2.2 handlers own every mutation; the Peer owns the VALUE,
 	// because runOnce builds a new Session and a new FSM per cycle and the
@@ -504,6 +506,37 @@ type Peer struct {
 	shutdownMessage string
 	// adminWake carries one token to the run loop when adminDown changes.
 	adminWake chan struct{}
+	// readinessWake carries one token when a filter plugin says its answer
+	// about this peer may have changed (onPeerReadinessChanged). A token left
+	// from before a wait costs that wait one extra question.
+	readinessWake chan struct{}
+	// recheckWake carries one token to filterRecheckWorker when a connection
+	// waits for the last answer of the import filters, or a wait may have ended.
+	recheckWake chan struct{}
+	// readinessNotice is closed and replaced by wakeReadiness. It wakes every
+	// session that holds its OPEN for a filter's data, where readinessWake
+	// wakes the run loop.
+	readinessNotice atomic.Pointer[chan struct{}]
+	// readinessConfig covers the peer-ready questions asked under the present
+	// configuration, and readinessInterrupt ends it. An answer about a
+	// configuration that ended lets no session into Established. Both are nil
+	// until the first question after a change. Guarded by p.mu.
+	readinessConfig    context.Context
+	readinessInterrupt context.CancelFunc
+	// readyToDial says the last answer let the peer start, and its configuration
+	// did not change since. Guarded by p.mu.
+	readyToDial bool
+	// inboundOnly makes the next runOnce take the connection in the inbound
+	// slot and never dial, because the peer still waits for a filter's data.
+	// Only the run loop reads and writes it.
+	inboundOnly bool
+	// filterWait says why an import filter holds the peer back and how to
+	// repair it, empty when none does (peer_readiness.go). It covers the wait
+	// before a dial and the one before Ze's OPEN. setFilterWaitLocked writes it.
+	// Guarded by p.mu.
+	filterWait string
+	// filterHeld is the wait show doctor reports. Guarded by p.mu.
+	filterHeld filterHeld
 
 	// prefixHold is the limit decision that still holds the peer down. The peer
 	// publishes it for doctor during the wait in holdDownAfterPrefixTeardown.
@@ -929,6 +962,8 @@ func NewPeer(settings *PeerSettings) *Peer {
 		sourceOwner:     sourceOwner,
 		inboundNotify:   make(chan struct{}, 1),
 		adminWake:       make(chan struct{}, 1),
+		readinessWake:   make(chan struct{}, 1),
+		recheckWake:     make(chan struct{}, 1),
 		readvertiseWake: make(chan struct{}, 1),
 		refreshWake:     make(chan struct{}, 1),
 		addrString:      addrStr,
@@ -937,6 +972,8 @@ func NewPeer(settings *PeerSettings) *Peer {
 		health:          newSessionHealth(addrStr, clk),
 	}
 	p.advanceSourcePolicyEpoch()
+	readinessNotice := make(chan struct{})
+	p.readinessNotice.Store(&readinessNotice)
 
 	p.adminDown.Store(settings.AdminShutdown.Held)
 	if settings.AdminShutdown.Held {
@@ -2596,12 +2633,13 @@ func (p *Peer) StartWithContext(ctx context.Context) {
 	// during plugin startup used to be answered by re-opening the outbound rail
 	// on a peer the stop had already marked and notified.
 
-	p.wg.Add(2)
+	p.wg.Add(3)
 	go p.run()
 	go p.readvertiseWorker(runCtx)
+	go p.filterRecheckWorker(runCtx)
 }
 
-// ConnectRetryCounter returns RFC 4271 §8.1.1 mandatory session attribute 2:
+// ConnectRetryCounter returns RFC 4271 Section 8 mandatory session attribute 2:
 // "the number of times a BGP peer has tried to establish a peer session".
 //
 // It counts across connection cycles, not within one: the FSM §8.2.2 handlers

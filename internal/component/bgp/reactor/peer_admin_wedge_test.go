@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- the write deadline of a refusal on a raw connection
-// Related: peer_admin.go -- rejectAdminDownConnection
+// Related: peer_admin.go -- rejectInboundConnection
 // Related: reactor_connection.go -- rejectConnectionCollision, the bounded sibling
 
 package reactor
@@ -41,7 +41,7 @@ func TestAdminDownRefusalIsBounded(t *testing.T) {
 	returned := make(chan struct{})
 	go func() {
 		defer close(returned)
-		rejectAdminDownConnection(server, clk)
+		rejectInboundConnection(server, clk)
 	}()
 
 	select {

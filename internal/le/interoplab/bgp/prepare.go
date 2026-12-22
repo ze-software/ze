@@ -74,6 +74,7 @@ var containerRoles = []string{
 	"ze", peerFRR, peerBIRD, peerGoBGP, peerBMP, peerRPKI, peerInject, peerSpeaker,
 	peerSpeaker2, peerKeepalived, peerStayRTR, peerStayRTRStandby, peerPMACCT, peerFRRTransit, peerFRRSink,
 	peerDnsmasq, peerDnsmasqB, peerKea, peerNginx, peerZePeer, peerFreeRtr, peerTeraplane,
+	peerIRR, peerPeeringDB,
 }
 
 // scenarioKernelCapabilities declares the kernel capabilities needed by
@@ -557,6 +558,11 @@ func scenarioPeers(producer, scenario, suffix string, network interoplab.Network
 		command := append([]string{leMockWord, peerRPKI, "--bind", "0.0.0.0"}, arguments...)
 		peers = append(peers, interoplab.PeerConfig{Name: peerRPKI, Container: containerName(peerRPKI, suffix), Image: "ze", Host: 7,
 			Arguments: []string{dockerEntrypointFlag, leBinary}, Command: command})
+	}
+
+	peers, err = addRegistryServers(peers, scenario, suffix)
+	if err != nil {
+		return nil, err
 	}
 
 	// A scenario carrying nginx.conf runs an HTTPS file server peer ahead of Ze

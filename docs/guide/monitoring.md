@@ -416,6 +416,7 @@ at zero from the moment the component has a metrics registry.
 | `bgp` | `connect` | One connection cycle of a peer (dial, OPEN setup): the peer retries after its backoff |
 | `bgp` | `delivery` | One BGP session whose received UPDATEs could not reach the plugins: Cease / Unspecific |
 | `bgp` | `accept` | One accepted TCP connection: the listener keeps accepting |
+| `bgp` | `filter` | One BGP session whose import filters are asked the last question before Established: Cease / Unspecific, and the peer reconnects after its backoff |
 <!-- source: internal/component/bgp/reactor/panic_guard.go -- bgpPanics -->
 | `rpki` | `rtr-read` | One RTR sync with one cache: the cache is sent an Error Report Internal Error, the connection closes, the next cache in preference order takes the load, and this cache is asked again after its Retry Interval |
 <!-- source: internal/component/bgp/plugins/rpki/panic_guard.go -- rpkiPanics -->
@@ -652,14 +653,20 @@ suppression counts as a completed batch because its old output was retired.
 |--------|------|--------|-------------|
 | `ze_peer_state` | gauge | `peer` | Peer lifecycle (0=stopped, 1=connecting, 2=passive, 3=established, 4=idle-hold) |
 | `ze_peer_fsm_state` | gauge | `peer` | BGP session state using RFC 4273 numbering (1=Idle, 2=Connect, 3=Active, 4=OpenSent, 5=OpenConfirm, 6=Established) |
+| `ze_peer_filter_data_wait` | gauge | `peer` | 1 while an import filter without its data keeps the peer from starting, before Ze dials or before it sends its OPEN; 0 otherwise |
 | `ze_peer_messages_received_total` | counter | `peer`, `type` | Messages received (type: update, keepalive, open, notification, refresh, eor) |
 | `ze_peer_messages_sent_total` | counter | `peer`, `type` | Messages sent (type: update, keepalive, open, notification, refresh, eor) |
 
-The `ze_peer_fsm_state` label identifies the remote endpoint, including the BGP
-port (`192.0.2.7:179` or `[2001:db8::7]:179`). A configured or learned peer
-without an attached session reports Idle. Ze removes its series when the peer
-leaves the reactor.
-<!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics, bindPeerFSMStateGauge, deletePeerFSMStateGauge -->
+The label of `ze_peer_fsm_state` and `ze_peer_filter_data_wait` identifies the
+remote endpoint, including the BGP port (`192.0.2.7:179` or
+`[2001:db8::7]:179`). A configured or learned peer without an attached session
+reports Idle. Ze removes both series when the peer leaves the reactor.
+
+A new peer can wait for a short time while its lists are fetched. After one
+minute `ze show doctor` also reports it as `doctor-bgp-peer-awaits-filter-data`, with
+the reason and the command that repairs it.
+<!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics, bindPeerGauges, deletePeerGauges -->
+<!-- source: internal/component/bgp/reactor/peer_readiness.go -- setFilterWaitLocked, filterWaitFinding -->
 <!-- source: internal/core/bgp/fsmstate/fsmstate.go -- State.Number -->
 
 #### Session Lifecycle
@@ -679,7 +686,8 @@ leaves the reactor.
 Match `passive` in lifecycle transition queries that used to match `active`.
 
 A non-zero `ze_bgp_open_in_established_total` names a peer that tried to
-re-negotiate mid-session. Ze answers it with a Cease and closes the connection.
+re-negotiate mid-session. Ze answers it with a Finite State Machine Error
+(code 5, subcode 2 or 3) and closes the connection.
 
 A nonzero `ze_bgp_open_rejected_bad_peer_as_total` means Ze refused the AS in a peer's OPEN.
 Check the remote AS on both routers. For example, with
@@ -690,8 +698,8 @@ After a refusal, Ze closes the connection and the peer retries.
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- session asn -->
 <!-- source: internal/component/bgp/reactor/session_open_as.go -- rejectOpenPeerAS -->
 
-`ze_bgp_connect_retry_counter` is RFC 4271 Section 8.1.1 mandatory session
-attribute 2, "the number of times a BGP peer has tried to establish a peer
+`ze_bgp_connect_retry_counter` is mandatory session attribute 2 of RFC 4271
+Section 8, "the number of times a BGP peer has tried to establish a peer
 session". The BGP FSM raises it by one on each teardown RFC 4271 Section 8.2.2
 gives an increment clause: a hold-timer expiry, a header or OPEN error, a
 NOTIFICATION, an UPDATE error, a mid-session TCP failure, and any event the

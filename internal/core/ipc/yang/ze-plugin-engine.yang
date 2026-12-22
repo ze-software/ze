@@ -1232,6 +1232,15 @@ module ze-plugin-engine {
                          it on an import-only filter.";
                     ze:help "Run this export filter again over a body the chain rewrote";
                 }
+                leaf peers-wait {
+                    type boolean;
+                    default false;
+                    description
+                        "A peer whose import chain runs the filter starts only once the plugin
+                         says it may. The engine asks with ze-plugin-callback:peer-ready, and no
+                         answer means the peer waits. Stage 1 refuses it on an export-only filter.";
+                    ze:help "Hold a peer back until this filter has the data to judge its routes";
+                }
                 leaf-list attributes {
                     type string;
                     description

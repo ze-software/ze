@@ -2,6 +2,7 @@
 // Related: session.go -- Session.Run, the read task's boundary
 // Related: peer_run.go -- safeRunOnce and the delivery worker
 // Related: listener.go -- safeHandle, the accepted connection's handler
+// Related: peer_filter_recheck.go -- filterRecheckWorker, the filter task's boundary
 
 package reactor
 
@@ -35,6 +36,10 @@ type bgpPanicTasks struct {
 	// accept is the listener's handler of one accepted connection: its panic
 	// closes that connection and the listener keeps accepting.
 	accept taskguard.Task
+	// filter is Peer.filterRecheckWorker, which asks the import filters about a
+	// connection and can run its whole move to Established: its panic ends that
+	// session with a Cease / Unspecific, and the worker goes on.
+	filter taskguard.Task
 }
 
 // bgpPanics answers the BGP panic boundary. It is built on first use, so the
@@ -48,5 +53,6 @@ var bgpPanics = sync.OnceValue(func() *bgpPanicTasks {
 		connect:  guard.Task("connect", sessionRestart),
 		delivery: guard.Task("delivery", sessionRestart),
 		accept:   guard.Task("accept", "the peer's next connection is accepted as usual"),
+		filter:   guard.Task("filter", sessionRestart),
 	}
 })

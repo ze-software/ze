@@ -662,6 +662,9 @@ func (p *Plugin) Run(ctx context.Context, declaration *Registration) (runErr err
 	// no other, so an engine answering any other version is refused here
 	// rather than spoken to in a contract neither side checked (D-2).
 	reg.ProtocolVersion = rpc.ProtocolVersion
+	if err := p.refuseUnansweredPeersWait(reg.Filters); err != nil {
+		return startupFailure(1, "declare-registration", err)
+	}
 	answer, err := p.callEngineWithResult(ctx, rpc.MethodDeclareRegistration, &reg)
 	if err != nil {
 		return startupFailure(1, "declare-registration", err)

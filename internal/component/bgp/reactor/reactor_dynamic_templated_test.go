@@ -36,6 +36,9 @@ func (m compiledMarker) SameMembers(other filterapi.LibraryChain) bool {
 // and runs no member.
 func (compiledMarker) NamesExternalFilter(_, _ string) bool { return false }
 
+// ExternalFilters answers none: the marker runs no member.
+func (compiledMarker) ExternalFilters() []filterapi.ExternalFilter { return nil }
+
 // CanAcceptEarly answers false: the marker stands for a compiled chain with no
 // early-accepting statement.
 func (compiledMarker) CanAcceptEarly() bool { return false }

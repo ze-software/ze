@@ -3,10 +3,49 @@
 package filterapi
 
 import (
+	"slices"
 	"testing"
 
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 )
+
+// TestPolicyExternalFilters asks which members of a chain Ze has to ask a
+// plugin about.
+//
+// VALIDATES: the active external refs in chain order, variables of a template
+// included, and the library's own members once a library exists.
+// PREVENTS: a peer that starts because a filter that holds it back was left out.
+func TestPolicyExternalFilters(t *testing.T) {
+	text, err := NewPolicy([]routepolicy.Ref{
+		{Name: "second:b"},
+		{Name: "second:OFF", Inactive: true},
+		{Name: "loop-detection"},
+		{Name: "second:BOUND"},
+		{Name: "first:AS$remote_as"},
+	}, routepolicy.FinalAccept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text = text.WithBoundFilters(text.Filters(), []bool{false, false, false, true, false})
+	fromText := []ExternalFilter{{Plugin: "second", Filter: "b"}, {Plugin: "first", Filter: "AS$remote_as"}}
+	cases := []struct {
+		name   string
+		policy Policy
+		want   []ExternalFilter
+	}{
+		{"text refs", text, fromText},
+		{"template", text.WithTemplated(stubTemplatedChain{id: 1}), fromText},
+		{"library", text.WithLibrary(namingLibraryChain{"third", "c"}), []ExternalFilter{{Plugin: "third", Filter: "c"}}},
+		{"absent policy", Policy{}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.policy.ExternalFilters(); !slices.Equal(got, tc.want) {
+				t.Fatalf("ExternalFilters() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
 
 // TestPolicyConstruction proves only named finals create configured policies,
 // while zero/internal values retain absence and the IBGP acceptance contract.

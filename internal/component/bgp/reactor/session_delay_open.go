@@ -1,12 +1,8 @@
 // Design: docs/architecture/behavior/fsm.md — RFC 4271 DelayOpen wire lifecycle.
+// Related: session_filter_wait.go -- the wait for a filter's data, which holds the OPEN the same way
 package reactor
 
-import (
-	"time"
-
-	"github.com/ze-software/ze/internal/component/bgp/fsm"
-	"github.com/ze-software/ze/internal/core/env"
-)
+import "github.com/ze-software/ze/internal/component/bgp/fsm"
 
 // delayOpenExpired owns Event 12's wire action. openMu orders it against OPEN
 // receipt and collision retirement, so a canceled callback cannot send a second
@@ -15,6 +11,11 @@ func (s *Session) delayOpenExpired() {
 	s.openMu.Lock()
 	defer s.unlockOpen()
 	if !s.holdsOpen() {
+		return
+	}
+	if s.filterHoldActiveLocked() {
+		// This expiry belongs to a timer that was armed again while the
+		// callback waited for openMu: a waiting connection sends no OPEN.
 		return
 	}
 	if s.tearingDown.Load() {
@@ -34,7 +35,7 @@ func (s *Session) delayOpenExpired() {
 		s.handleConnectionCloseLocked()
 		return
 	}
-	s.timers.SetHoldTime(env.GetDuration("ze.bgp.openwait", 120*time.Second))
+	s.timers.SetHoldTime(openWaitTime())
 	s.timers.StartHoldTimer()
 	s.logFSMEvent(fsm.EventDelayOpenTimerExpires)
 }
@@ -86,6 +87,7 @@ func (s *Session) retireTimers() {
 		// RFC 4271 Section 8.2.2: deliver Event 18 before clearing DelayOpen.
 		s.handleConnectionCloseLocked()
 	}
+	s.endFilterHoldLocked()
 	s.timers.Retire()
 	s.retireSendHoldTimer()
 }
@@ -95,7 +97,14 @@ func (s *Session) retireTimers() {
 // rearm a timer after this finalizer returns. The Peer that owns the session
 // MUST call it only after the negotiated publication is joined
 // (endNegotiatedSession): that publication can hold openMu until it returns.
+// The caller MUST NOT hold openMu or Peer.mu: the goroutine of a wait for a
+// filter's data takes both, and is joined here.
 func (s *Session) stopSessionTimers() {
+	s.retireTimersOwned()
+	s.joinFilterHold()
+}
+
+func (s *Session) retireTimersOwned() {
 	s.openMu.Lock()
 	defer s.unlockOpen()
 	s.retireTimers()

@@ -262,6 +262,7 @@ The Go SDK (`pkg/plugin/sdk`) provides:
 | `OnConfigVerify` | `ConfigVerifyHandler` | Reload: validate candidate config |
 | `OnConfigApply` | `ConfigApplyHandler` | Reload: apply config diff. A plugin with `WantsConfig` registers it or calls `DeclareAppliesNothing(reason)`; with neither, every reload that reaches it is refused |
 | `OnValidateOpen` | `ValidateOpenHandler` | Runtime: validate OPEN messages |
+| `OnPeerReady` | `PeerReadyHandler` | Runtime: say whether a peer may start, required with a filter that declares `PeersWait` |
 | `OnBye` | `ByeHandler` | Live removal (reason `removed`) or a subsystem stop. A daemon stop sends no `bye`: it closes the connection and `Run` returns |
 | `OnStarted` | `StartedHandler` | Post-startup: safe to make engine calls |
 

@@ -63,7 +63,12 @@ func describeSessionKey(key api.Key) string {
 // guard has contained a defect: Machine.DefectDown. Its state was being changed
 // when the defect hit, so it can no longer be trusted, and Down is the state
 // the BFD handshake rebuilds from. A session released or removed meanwhile is
-// left alone. It runs on the express-loop goroutine after the failing frames
+// left alone.
+//
+// DefectDown does nothing when the defect hit after the machine had reached Down
+// and before the clients were told. entry.lastState is the state they were last
+// told (makeNotify), so a difference is published here: without it a client
+// would keep an adjacency over a path that failed. It runs on the express-loop goroutine after the failing frames
 // unwound, so l.mu, which they hold only under defer, is free.
 func (l *Loop) endServedSession() {
 	entry := l.serving
@@ -78,5 +83,9 @@ func (l *Loop) endServedSession() {
 	if l.byDiscr[entry.machine.LocalDiscriminator()] != entry {
 		return
 	}
-	entry.machine.DefectDown()
+	m := entry.machine
+	m.DefectDown()
+	if state := m.State(); state != entry.lastState {
+		l.makeNotify(m.Key(), entry)(state, m.LocalDiag())
+	}
 }

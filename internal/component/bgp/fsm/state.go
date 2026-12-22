@@ -71,8 +71,10 @@ const (
 // (AutomaticStart) for a restart after a session that reached Established,
 // Event 6 (AutomaticStart_with_DampPeerOscillations) for a damped retry,
 // Event 8 (AutomaticStop) for a teardown the system chose, and Event 23
-// (OpenCollisionDump) for a connection lost to collision resolution. The
-// remaining optional events (4, 5, 7, 12-15, 20) are not implemented.
+// (OpenCollisionDump) for a connection lost to collision resolution. A peer
+// configured with DelayOpen adds Events 12 (DelayOpenTimer_Expires) and 20
+// (BGPOpen with DelayOpenTimer running). The remaining optional events (4, 5,
+// 7, 13-15) are not implemented.
 //
 // Six further events come from draft-ietf-idr-bgp-bfd-strict-mode Section 4,
 // registered as FSM events 30 to 35 by its Section 13.3. They are declared at
@@ -290,7 +292,8 @@ const (
 	// draft-ietf-idr-bgp-bfd-strict-mode Section 8.1
 	// "OpenSentConfirmedBfdUpPending". The peer's KEEPALIVE arrived
 	// while the local system was still waiting for BFD, so the next BFD Up
-	// event advances the session straight to Established (Section 8.5.6).
+	// event advances the session straight to Established (Section 8.5.6), or
+	// to OpenConfirm while a hold-down is left to serve (Section 10).
 	SubStateOpenSentConfirmedBfdUpPending
 
 	// SubStateConnectDelayOpenBfdUpPending holds Event 20 in Connect until

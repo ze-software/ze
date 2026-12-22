@@ -429,6 +429,20 @@ func (c *Chain) NamesExternalFilter(plugin, filter string) bool {
 	return false
 }
 
+// ExternalFilters answers the external members of c in chain order. The caller
+// owns the answer.
+func (c *Chain) ExternalFilters() []filterapi.ExternalFilter {
+	var filters []filterapi.ExternalFilter
+	for i := range c.members {
+		external := c.members[i].external
+		if external == nil {
+			continue
+		}
+		filters = append(filters, filterapi.ExternalFilter{Plugin: external.plugin, Filter: external.filter})
+	}
+	return filters
+}
+
 // CanAcceptEarly reports whether any member of c can return DecisionAccept and
 // accept a route before the chain reaches its final disposition.
 func (c *Chain) CanAcceptEarly() bool {

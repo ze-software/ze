@@ -607,6 +607,7 @@ func (p *Peer) applyHotSwappableSettingsTracked(next *PeerSettings, copy setting
 	// RFC 8212 Section 3.
 	acceptedBefore := exportFinalDisposition(p.settings.ExportPolicy, p.settings.IsEBGP(), ordinary)
 	exportBefore := p.settings.ExportPolicy
+	importBefore := p.importTemplateLocked()
 	bfd := bfdOptInChange{before: p.settings.BFD, requestBefore: bfdRequestFor(p.settings)}
 	// The copy compares the bus blocks to decide whether it delivers Bus. A
 	// rebound endpoint is absent from the block step 2 left, and when the peer
@@ -620,6 +621,15 @@ func (p *Peer) applyHotSwappableSettingsTracked(next *PeerSettings, copy setting
 	p.opQueueMax = p.settings.operationQueueLimit()
 	if p.settings.IsDynamic {
 		p.writeDynamicTemplateLocked(next)
+	}
+	// A peer that waits for a filter's data asks again, about the new chain. A
+	// connection the old chain let through is asked about before it is
+	// Established. The commit itself asks no plugin.
+	p.interruptReadinessLocked()
+	p.wakeReadiness()
+	if !policiesEqual(importBefore, p.importTemplateLocked()) {
+		// The wait show doctor reports was for the old chain's data.
+		p.filterHeld = filterHeld{}
 	}
 	settingsAfter := *p.settings
 	settingsAfter.Bus = p.settings.Bus.Clone()

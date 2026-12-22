@@ -3,8 +3,11 @@ package fsm
 
 import "time"
 
-// SetDelayOpenTime sets the configured delay. The owner MUST call this before
-// starting the session; zero preserves immediate OPEN transmission.
+// SetDelayOpenTime sets the delay of the next StartDelayOpenTimer; a running
+// timer keeps its deadline. The owner MUST set the configured delay before it
+// starts the session, and zero preserves immediate OPEN transmission. A session
+// that waits for a filter's data sets a longer one for a single start, and puts
+// the configured one back.
 func (t *Timers) SetDelayOpenTime(d time.Duration) {
 	t.mu.Lock()
 	defer t.mu.Unlock()

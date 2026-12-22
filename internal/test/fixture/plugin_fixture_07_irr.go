@@ -120,12 +120,14 @@ func filterIRRDecision07(ctx context.Context, _ []string) error {
 // filterIRRReadmit07 observes test/plugin/filter-irr-readmit.ci. Its goal is
 // to prove that a route rejected because its ASN's IRR list could not be
 // resolved is accepted once the list arrives, with no action by the peer's
-// operator. Method: the mock IRR fails the first query, so the irr plugin's
-// first fetch of AS-TEST fails, nothing is stored, and the peer's UPDATE is
-// rejected as no-prefix-list. Once `show irr` reports AS-TEST failing and the
-// peer's following End-of-RIB is counted, the initial filter verdict and
-// held-route tracking have completed. The observer refreshes the set the way
-// an operator does (`update irr all`); the filter must then send a
+// operator. Method: the mock IRR fails the first query, so AS-TEST is failing
+// until the observer runs `update irr all`, which stores it. ze starts the peer
+// only then, so the observer removes the list under the session, and only after
+// that does the peer send its UPDATE, which is
+// rejected as no-prefix-list. Once the peer's following End-of-RIB is counted,
+// the initial filter verdict and held-route tracking have completed. The
+// observer refreshes the set the way an operator does (`update irr all`, which
+// also ends the hold of `clear irr`); the filter must then send a
 // ROUTE-REFRESH (the peer's script checks it before sending the route again).
 // Shutdown waits for that route here, announced (an add entry) only after the
 // import chain accepted it (reactor_notify.go). The rejection reaches the
@@ -168,6 +170,16 @@ func filterIRRReadmit07(ctx context.Context, _ []string) error {
 			return failedErr == nil && failed["status"] == "failing"
 		}) {
 			return fmt.Errorf("AS-TEST never reported its initial IRR failure: row=%s error=%w", text07(failed), failedErr)
+		}
+		if result := done07(ctx, p, "update irr all"); result.status != statusDone {
+			return fmt.Errorf("update irr all after the failed fetch: status=%s error=%w", result.status, result.err)
+		}
+		// The peer sends nothing before irr-list-gone, so its route meets no list.
+		if err := irrClearUnderSession(ctx, p); err != nil {
+			return err
+		}
+		if err := writeAtomicFile(irrListGone, []byte("ok"), 0o600); err != nil {
+			return err
 		}
 		// updates-received advances before the import filter runs. The next
 		// frame's EOR counter advances only after that verdict and hold finish.
@@ -248,6 +260,8 @@ func filterIRRReadmit07(ctx context.Context, _ []string) error {
 // refusal of a fetch that stored nothing (command.go fetchAnswer), then
 // requires `show irr` to still report AS65100 failing with no prefix and
 // `show bgp irr` to report ASN 65100 pending: nothing stored, nothing enforced.
+// The peer must then be waiting for that list, with the failed fetch as its
+// reason and the command that repeats it.
 func filterIRRFail07(ctx context.Context, p *sdk.Plugin) error {
 	failing := func() (map[string]any, bool) {
 		row, err := irrStoredRow(ctx, p, "AS65100")
@@ -285,7 +299,8 @@ func filterIRRFail07(ctx context.Context, p *sdk.Plugin) error {
 		if entry["status"] != "pending" {
 			return fmt.Errorf("show bgp irr reports ASN 65100 %s, want pending: nothing is stored to enforce", text07(entry))
 		}
-		return nil
+		_, err := irrAwaitDataWait(ctx, p, addrLoopback, "AS65100", "did not answer", "fix: ze update irr as")
+		return err
 	}
 	return fmt.Errorf("show bgp irr has no row for ASN 65100: %s", text07(result.data))
 }
@@ -572,15 +587,21 @@ func firewallIRRUpdate07(ctx context.Context, p *sdk.Plugin) error {
 	return nil
 }
 
+// irrUnresolvedUpdate is the fetch filterIRRUnresolved07 keeps in flight.
+const irrUnresolvedUpdate = "update irr as-set " + irrTestASSet
+
 // filterIRRUnresolved07 observes test/plugin/filter-wire-irr-unresolved.ci
 // (spec-filter-wire-0-umbrella AC-32). Its goal is to prove that an UPDATE
-// arriving before its ASN's first IRR resolution is judged from what the
-// plugin holds: its announced prefix takes the filter's on-error verdict
+// arriving while the IRR fetch of its missing list is in flight is judged from
+// what the plugin holds: its announced prefix takes the filter's on-error verdict
 // (reject), its withdrawal still applies, and the prefix is accepted once the
-// list arrives. Method: the mock IRR holds its first answer longer than
-// rpc.FilterUpdateTimeout. The observer waits for the End-of-RIB that follows
-// the UPDATE, which the session counts only after the import verdict, and
-// requires `show bgp irr` to still report the ASN pending then: the verdict
+// list arrives. Method: the daemon starts on a stored list, which the observer
+// removes under the session. It then runs `update irr as-set` in the background;
+// the mock IRR logs that first query and holds it longer than
+// rpc.FilterUpdateTimeout, and only the logged query releases the peer's script.
+// The observer waits for the End-of-RIB that follows the UPDATE, which the
+// session counts only after the import verdict, and requires `show bgp irr` to
+// still report the ASN pending and the update to be unanswered then: the verdict
 // came before the list. The UPDATE event that carries the withdrawal of
 // 10.9.0.0/24 must not announce 10.0.0.0/24: the rejection reaches the
 // observer as the withdrawal of 10.0.0.0/24 (readUpdateRoutes), beside it or in
@@ -629,6 +650,29 @@ func filterIRRUnresolved07(ctx context.Context, _ []string) error {
 		return nil
 	}
 	scenario := func(ctx context.Context, p *sdk.Plugin) error {
+		if err := irrClearUnderSession(ctx, p); err != nil {
+			return err
+		}
+		before, err := irrCountQueries("")
+		if err != nil {
+			return fmt.Errorf("count the IRR queries before the update: %w", err)
+		}
+		if before != 0 {
+			return fmt.Errorf("the IRR server got %d queries before the update, want none", before)
+		}
+		fetched := make(chan commandResult07, 1)
+		go sendCommand07(ctx, p, irrUnresolvedUpdate, fetched)
+		// The mock logs a query before it holds it, so one line is one held fetch.
+		sent, countErr := 0, error(nil)
+		if !Poll(ctx, 40, 100*time.Millisecond, func() bool {
+			sent, countErr = irrCountQueries("")
+			return countErr == nil && sent > 0
+		}) {
+			return fmt.Errorf("%s sent the IRR server no query: %w", irrUnresolvedUpdate, countErr)
+		}
+		if err := writeAtomicFile(irrListGone, []byte("ok"), 0o600); err != nil {
+			return err
+		}
 		var received commandResult07
 		if !Poll(ctx, 40, 250*time.Millisecond, func() bool {
 			received = command07(ctx, p, "show bgp peer | limit ip 127.0.0.1")
@@ -666,6 +710,11 @@ func filterIRRUnresolved07(ctx context.Context, _ []string) error {
 		}
 		if !listed {
 			return fmt.Errorf("show bgp irr does not list ASN 65001: data=%s", text07(pending.data))
+		}
+		select {
+		case answer := <-fetched:
+			return fmt.Errorf("%s had answered when the UPDATE was judged (status=%s error=%w): the filter waited for the list, or this host took longer than the mock's delay", irrUnresolvedUpdate, answer.status, answer.err)
+		default:
 		}
 		wait := WaitBudget(50, 20*time.Second)
 		deadline := time.After(wait)
@@ -708,6 +757,16 @@ func filterIRRUnresolved07(ctx context.Context, _ []string) error {
 			// End-of-RIB before the ROUTE-REFRESH that brought the route back.
 			if markers.Load() == 0 {
 				return errors.New("the End-of-RIB the session counted never reached the plugin as an UPDATE event")
+			}
+			select {
+			case answer := <-fetched:
+				if answer.status != statusDone {
+					return fmt.Errorf("%s: status=%s error=%w", irrUnresolvedUpdate, answer.status, answer.err)
+				}
+			case <-deadline:
+				return fmt.Errorf("%s stored the list and never answered", irrUnresolvedUpdate)
+			case <-ctx.Done():
+				return ctx.Err()
 			}
 			return nil
 		}

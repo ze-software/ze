@@ -33,8 +33,9 @@ import (
 // The delay doubles after every wait that ran to its end, up to reconnectMax.
 // It returns to reconnectMin after a session that stayed in Established at
 // least reconnectMax (cycleStayedEstablished), and on a local teardown
-// (ErrTeardown), the administrative hold or wake, and an inbound connection
-// during the wait. prefixTeardownCount, which sizes the `reconnect timer` wait
+// (ErrTeardown), the administrative hold or wake, a wait for the data of an
+// import filter (awaitFilterData), and an inbound connection during the wait.
+// prefixTeardownCount, which sizes the `reconnect timer` wait
 // of a prefix-limit teardown, restarts on the same stable session only.
 func (p *Peer) run() {
 	defer p.wg.Done()
@@ -73,6 +74,18 @@ func (p *Peer) run() {
 		if p.adminDown.Load() {
 			p.holdAdminDown()
 			delay = p.reconnectMin
+			continue
+		}
+
+		// Every start asks, a retry included: the import chain and the data of
+		// its filters can have changed since the last one (peer_readiness.go).
+		// A peer that waited starts with no backoff, and one that connected to
+		// Ze meanwhile starts on that connection alone.
+		mayStart, waited := p.awaitFilterData()
+		if waited {
+			delay = p.reconnectMin
+		}
+		if !mayStart {
 			continue
 		}
 
@@ -203,28 +216,27 @@ func (p *Peer) run() {
 				"wait", wait,
 			)
 
-			waitDone := p.startRetryWait(wait, nil)
-			select {
-			case <-p.ctx.Done():
-				p.clearRetryWait()
+			ended := p.awaitRetry(p.startRetryWait(wait, nil))
+			p.clearRetryWait()
+			switch ended {
+			case retryStopped:
 				return
-			case <-waitDone:
-			case <-p.adminWake:
-				p.clearRetryWait()
+			case retryAdminChanged:
 				// Disable during the backoff parks now; Enable retries now.
 				delay = p.reconnectMin
 				continue
-			case <-p.inboundNotify:
-				p.clearRetryWait()
-				// Inbound connection arrived while session was nil.
+			case retryConnected, retryFilterReady:
+				// An inbound connection arrived while session was nil, or the
+				// filters that held the peer have their data.
 				// Restart runOnce immediately without doubling delay.
 				if p.reactor != nil && p.reactor.rmetrics != nil {
 					p.reactor.rmetrics.peerBackoffSeconds.With(peerLabel).Observe(p.clock.Now().Sub(backoffStart).Seconds())
 				}
 				delay = p.reconnectMin
 				continue
+			case retryUnspecified, retryElapsed:
+				// The wait ran its whole length.
 			}
-			p.clearRetryWait()
 
 			if p.reactor != nil && p.reactor.rmetrics != nil {
 				p.reactor.rmetrics.peerBackoffSeconds.With(peerLabel).Observe(p.clock.Now().Sub(backoffStart).Seconds())
@@ -372,11 +384,19 @@ func (p *Peer) runOnce() (runErr error) {
 
 		transitionReason := from.String() + " -> " + to.String()
 
-		// The OPENs are exchanged on entry to OpenConfirm, and the KEEPALIVE
-		// that answers the peer's OPEN is sent after this callback returns
-		// (Session.advanceAfterOpen), so the negotiated event precedes every
-		// message of the session that it describes (Peer.announceNegotiated).
-		if to == fsm.StateOpenConfirm {
+		// The OPENs are exchanged on entry to OpenConfirm. When the peer's OPEN
+		// makes that move, the KEEPALIVE that answers it is sent after this
+		// callback returns (Session.advanceAfterOpen), so the negotiated event
+		// precedes it. A BFD release sends that KEEPALIVE first
+		// (Session.handleBFDEvent), and it goes straight from OpenSent to
+		// Established when the peer's KEEPALIVE came before it and no hold-down
+		// is left. The event is owed there too, before the up below. It is
+		// published once per session (Peer.announceNegotiated).
+		exchanged := to == fsm.StateOpenConfirm
+		if from == fsm.StateOpenSent && to == fsm.StateEstablished {
+			exchanged = true
+		}
+		if exchanged {
 			p.mu.RLock()
 			reactor := p.reactor
 			p.mu.RUnlock()
@@ -405,6 +425,10 @@ func (p *Peer) runOnce() (runErr error) {
 			}
 			// This connection resolved any previously recorded dial failure.
 			p.clearDialFailure(session)
+			// So does a wait of the run loop that this session never took part in:
+			// a commit removed the filter, or the connection was let through before
+			// the run loop was told to wait.
+			p.clearSessionFilterWait(session)
 			// Pre-compute negotiated capabilities for O(1) access during route sending
 			neg := session.Negotiated()
 			p.negotiated.Store(NewNegotiatedCapabilities(neg))
@@ -540,6 +564,11 @@ func (p *Peer) runOnce() (runErr error) {
 		}
 		p.setSessionLocked(session)
 		published = true
+		if session.filterKeepalive.Load() {
+			// filterRecheckWorker may have looked for it while this connection
+			// was between the inbound slot and here, where nothing finds it.
+			p.wakeRecheck()
+		}
 		// Both candidate receipts already own a validated remote
 		// identifier; advancement does not validate it a second time.
 		switch arrival := p.inbound.(type) {
@@ -628,6 +657,9 @@ func (p *Peer) runOnce() (runErr error) {
 		p.resetInitialSyncEOR()
 		p.mu.Lock()
 		p.setSessionLocked(nil)
+		// A connection that waited for a filter's data waits no longer. The run
+		// loop asks again before the next one.
+		p.setFilterWaitLocked("")
 		// The phase belongs to the session that ended. A reload compares the
 		// session pointer as well, so this write needs no reactor lock.
 		p.upSession = nil
@@ -674,6 +706,13 @@ func (p *Peer) runOnce() (runErr error) {
 		"port", p.settings.Port,
 		"elapsed_since_runOnce", p.clock.Now().Sub(runOnceStart),
 	)
+
+	if p.inboundOnly && candidate == nil && session.Conn() == nil {
+		// The peer still waits for a filter's data and started only for a
+		// connection that is gone. ErrTeardown sends the run loop back to the
+		// wait with no backoff.
+		return ErrTeardown
+	}
 
 	// A retained collision winner takes precedence in ConnectionBoth too.
 	if candidate == nil && p.settings.Connection.IsActive() && session.Conn() == nil {
@@ -821,7 +860,9 @@ func (p *Peer) runOnce() (runErr error) {
 				if err := session.adoptIncoming(publishTransition, leave, false); err != nil {
 					return err
 				}
-				return openIncoming.openAdmission.advance()
+				// A connection that waits for a filter's data is answered by
+				// Run, after this function released the reservation.
+				return openIncoming.openAdmission.advanceOrHand()
 			}
 			if readyIncoming != nil {
 				return session.adoptIncoming(publishTransition, leave, true)
@@ -859,6 +900,7 @@ func (p *Peer) cleanup() {
 	// the other clears here -- ClearWarning on an unraised subject is a no-op.
 	clearPrefixHold(p.peerAddrLabel())
 	p.clearOpQueueFull()
+	p.setFilterWait("")
 	p.stopReplayFenceTimer()
 	// RFC 6286 Section 2.1: a stopped peer holds no BGP Identifier. Safe under any caller's
 	// locks -- the claim registry never takes r.mu or p.mu.
@@ -977,7 +1019,8 @@ func prefixReconnectDecision(settings *PeerSettings, err error, count uint32) (p
 // The wait is a blocking select, never a loop with a timer: a held peer costs
 // nothing and reconnects on no schedule. Inbound connections are refused while
 // the hold lasts, because a peer that gets back in through its own retry is not
-// held down at all.
+// held down at all. Each one is told Cease, Connection Rejected, as the
+// administrative hold tells it (refuseHeldInbound).
 //
 // The peer state reads `idle-hold`. The log and `ze show warnings` name the
 // family. Doctor reads the decision for as long as the hold lasts.
@@ -1007,8 +1050,8 @@ func (p *Peer) holdDownAfterPrefixTeardown(cause *prefixLimitError) {
 			return
 		case <-p.inboundNotify:
 			if inbound := p.takeInboundConnection(); inbound != nil {
-				p.reportInboundRefused(inboundConn(inbound), inboundRefusedHeldDown, nil)
-				discardInbound(inbound)
+				// RFC 4486 Section 4
+				p.refuseHeldInbound(inbound, inboundRefusedHeldDown)
 			}
 		}
 	}

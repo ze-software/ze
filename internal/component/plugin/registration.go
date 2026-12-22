@@ -196,6 +196,9 @@ type FilterRegistration struct {
 	// JudgesFinal is set when the filter runs again over a body the export chain
 	// rewrote (rpc.FilterDecl.JudgesFinal).
 	JudgesFinal bool
+	// PeersWait is set when a peer importing through the filter starts only
+	// once the plugin says it may (rpc.FilterDecl.PeersWait).
+	PeersWait bool
 }
 
 // DoctorCheckRegistration holds a doctor check declaration from Stage 1.

@@ -898,9 +898,9 @@ func TestSessionBFDStrictHoldDownRestartsOnAFlapInsideTheInterval(t *testing.T) 
 // refused at config parse, and one below it is accepted; a zero hold time
 // bounds nothing and is accepted.
 //
-// PREVENTS: A configuration that starves its own peer. While the interval runs
-// the session sends nothing, so an interval as long as the hold time guarantees
-// the far end times out, and Section 10 names that outcome exactly.
+// PREVENTS: An interval that Ze's own hold timer can cut short. While it runs,
+// an UPDATE from an Established peer stays unread, and so do the KEEPALIVEs
+// behind it, so nothing restarts the hold timer.
 func TestBFDHoldDownStarvationIsRefused(t *testing.T) {
 	bfd := func(holdDown uint32) *BFDSettings {
 		return &BFDSettings{Enabled: true, Strict: true, HoldDown: holdDown}

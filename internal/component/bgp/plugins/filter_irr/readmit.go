@@ -594,6 +594,14 @@ func (r *readmitter) ask(ctx context.Context, pf peerFamily, keys []heldKey, ses
 				"fix", r.permissionFix(pf.peer, from))
 			return
 		}
+		if strings.Contains(err.Error(), familyNotNegotiatedText) {
+			// The keys are left from a session that carried the family. This one
+			// does not, so the peer holds no such route here, and the next session
+			// that carries it sends every route again.
+			logger().Debug("irr: dropped held prefixes of a family the session no longer carries",
+				"peer", pf.peer, "family", pf.family, "prefixes", len(keys))
+			return
+		}
 		r.restore(taken)
 		r.warnOnce(pf.peer, "refresh", "irr: a route the IRR list now authorizes stays rejected for now: ze could not ask the peer to send it again",
 			"code", codeIRRNoRefresh,

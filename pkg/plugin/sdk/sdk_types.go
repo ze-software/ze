@@ -256,6 +256,19 @@ type ValidateOpenMessage = rpc.ValidateOpenMessage
 // ValidateOpenCapability is a single capability from an OPEN message.
 type ValidateOpenCapability = rpc.ValidateOpenCapability
 
+// PeerReadyInput is the input for peer-ready (may this peer start).
+type PeerReadyInput = rpc.PeerReadyInput
+
+// PeerReadyOutput is the output for peer-ready.
+type PeerReadyOutput = rpc.PeerReadyOutput
+
+// The answers a PeerReadyHandler gives.
+const (
+	PeerReadyStart   = rpc.PeerReadyStart
+	PeerReadyWait    = rpc.PeerReadyWait
+	PeerReadyNeedsAS = rpc.PeerReadyNeedsAS
+)
+
 // DecodeNLRIOutput is the output for decode-nlri (plugin→engine).
 type DecodeNLRIOutput = rpc.DecodeNLRIOutput
 

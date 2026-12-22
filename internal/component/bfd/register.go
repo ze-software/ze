@@ -47,6 +47,16 @@ var bfdDiagnosticCodes = []diagnostic.CodeMeta{{
 		"ze doctor, which reports why the state store cannot be written (permissions, integrity, disk space).",
 	Examples: []string{"ze doctor", "ze show errors", "ze show diagnostic " + engine.SeqUnsavedCode},
 }, {
+	Code:  engine.ClientBehindCode,
+	Title: "A BFD client did not read its state changes in time",
+	Description: "A protocol that follows this BFD session (BGP, OSPF or static routes) read its state changes more " +
+		"slowly than they came, so Ze discarded the oldest one. The client still gets the newest state, and it is " +
+		"told when a discarded change was a path failure. This happens when the session goes up and down many " +
+		"times in a short time, or when the router is overloaded. Raised at most once a minute per session. Remedy: " +
+		"run ze show bfd | limit address <peer>, find why the session changes state so often, and look at the CPU " +
+		"load of the router.",
+	Examples: []string{"ze show errors", "ze show bfd", "ze show diagnostic " + engine.ClientBehindCode},
+}, {
 	Code:  engine.SendFailedCode,
 	Title: "BFD could not send a session's packets",
 	Description: "The transport refused a BFD packet of a session: a Control packet, an Echo packet, or the " +
@@ -69,8 +79,8 @@ func init() {
 	// A client opting into BFD asks this at commit (api.CheckOptIns), so BFD
 	// cannot be removed or disabled from under a protected client.
 	api.SetEnabledChecker(checkClientsEnabled)
-	// The engine raises engine.AuthFailedCode, engine.SeqUnsavedCode and
-	// engine.SendFailedCode on the report bus. Each is described first,
+	// The engine raises engine.AuthFailedCode, engine.SeqUnsavedCode,
+	// engine.SendFailedCode and engine.ClientBehindCode on the report bus. Each is described first,
 	// because RegisterEventCode refuses a code `ze show diagnostic` cannot
 	// describe.
 	for _, meta := range bfdDiagnosticCodes {
@@ -86,6 +96,9 @@ func init() {
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: engine.SendFailedCode}); err != nil {
 		panic("BUG: register bfd send-failed event code: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: engine.ClientBehindCode}); err != nil {
+		panic("BUG: register bfd client-behind event code: " + err.Error())
 	}
 
 	reg := registry.Registration{

@@ -138,6 +138,41 @@ func TestBFDStopBetweenClaimAndPass(t *testing.T) {
 	}
 }
 
+// TestBFDStopBetweenStoreAndReading stops the client after openBFDSession stored
+// the handle and before runOpenedBFDClient publishes the reading.
+//
+// VALIDATES: the peer reports no live BFD session, and the stop's wait ends
+// although no subscriber worker ran.
+// PREVENTS: a peer that reports a live BFD session it no longer holds, until the
+// next open.
+// Method: the test runs the two halves of startBFDClient itself, with the release
+// between them.
+// MUTATION: publish live without comparing the handle.
+func TestBFDStopBetweenStoreAndReading(t *testing.T) {
+	svc := &swapBFDService{}
+	api.SetService(svc)
+	defer api.SetService(nil)
+	p := NewPeer(minimalPeerSettings(nonStrictBFD("fast")))
+	p.bfd.mu.Lock()
+	p.bfd.starting = true // The claim of startBFDClient.
+	p.bfd.mu.Unlock()
+
+	opened, _ := p.openBFDSession()
+	if opened == nil {
+		t.Fatal("openBFDSession stored no session, so the case proves nothing")
+	}
+	release := p.releaseBFDClient()
+	p.runOpenedBFDClient(opened)
+	p.awaitBFDRelease(release)
+
+	if _, _, live := p.bfdSessionState(); live {
+		t.Fatal("the peer reports a live BFD session after the stop released it")
+	}
+	if live, _ := svc.state(); live != 0 {
+		t.Fatalf("live %d after the stop, want 0", live)
+	}
+}
+
 // releaseGatedBFDService is a gatedBFDService whose first ReleaseSession
 // signals releasing and then waits for released, so a test can act while a
 // canceled pass releases its session.

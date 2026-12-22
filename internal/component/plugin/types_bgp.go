@@ -99,6 +99,9 @@ const (
 	PeerStateReasonConnectUnreachable
 	PeerStateReasonConnectFailed
 	PeerStateReasonPassiveWait
+	// PeerStateReasonFilterDataWait is a peer that an import filter holds back
+	// until the filter's plugin has the data to judge its routes.
+	PeerStateReasonFilterDataWait
 )
 
 // String returns the stable code used by peer inspection commands.
@@ -126,6 +129,8 @@ func (r PeerStateReason) String() string {
 		return "connect-failed"
 	case PeerStateReasonPassiveWait:
 		return "passive-wait"
+	case PeerStateReasonFilterDataWait:
+		return "filter-data-wait"
 	case PeerStateReasonUnspecified:
 		panic("BUG: unspecified BGP peer state reason")
 	default:

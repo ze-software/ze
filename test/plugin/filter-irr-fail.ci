@@ -13,29 +13,16 @@
 #    naming the fetch that stored nothing
 # 5. Observer verifies "show irr" still reports AS65100 failing with no prefix,
 #    and "show bgp irr" reports ASN 65100 pending: no list, so none enforced
+# 6. Observer verifies "show bgp peer" says the peer waits for that list, that the
+#    server did not answer, and which command fetches it
+#
+# No peer is scripted: ze never dials one whose list is not stored.
 #
 # ASN 65100 chosen because: (a) 65100 % 3 == 0, so mock PeeringDB returns empty
 # irr_as_set; (b) no other filter-irr test uses this ASN, so no cache interference.
 
 option=env:var=ze.log.bgp.filter.irr:value=info
 option=env:var=ze.log.irr:value=info
-
-# Peer UPDATE carries AS_PATH with AS 65100 so the filter name resolves.
-# Marker(16) + Len=0x002F(47) + Type=02 + WdLen=0000 + AttrLen=0x0014(20)
-#   ORIGIN: 40010100 (IGP)
-#   AS_PATH: 40020602010000FE4C (AS_SEQ [65100=0xFE4C])
-#   NEXT_HOP: 40030401010101
-#   NLRI: 180A0000 (10.0.0.0/24)
-stdin=peer:terminator=EOF_PEER
-# The peer has no expectation left once it sends, so without linger it closes
-# the instant its write lands. ze reads that as session-down and purges the
-# peer's routes, which is the state this test's observer polls for.
-option=linger:value=true
-option=tcp_connections:value=1
-option=timeout:value=20s
-action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FE4C40030401010101180A0000
-EOF_PEER
-
 
 stdin=ze-bgp:terminator=EOF_CONF
 bus {
@@ -88,7 +75,6 @@ bgp {
 EOF_CONF
 
 cmd=background:seq=1:exec=le mock peeringdb --port $PORT2:ready=le mock peeringdb: listening on port
-cmd=background:seq=2:exec=le test peer --port $PORT:stdin=peer
-cmd=foreground:seq=3:exec=ze --plugin ze.bgp-filter-irr --plugin ze.bgp-adj-rib-in -:stdin=ze-bgp:timeout=20s
+cmd=foreground:seq=2:exec=ze --plugin ze.bgp-filter-irr --plugin ze.bgp-adj-rib-in -:stdin=ze-bgp:timeout=60s
 expect=exit:code=0
 expect=stderr:pattern=irr: the IRR server did not answer

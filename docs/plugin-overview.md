@@ -78,6 +78,14 @@ the bus is a boundary that a forked plugin is meant to cross.
 <!-- source: internal/component/plugin/registry/registry.go -- Registration.RunsInProcessOnly -->
 <!-- source: internal/component/config/bus_validate.go -- ValidateBusConfig -->
 <!-- source: internal/component/plugin/cli/main.go -- inProcessOnlyError -->
+
+A filter plugin that needs fetched data before it can judge a peer's routes
+declares `peers-wait`, answers `peer-ready`, and emits
+`bgp:peer-readiness-changed` once it has the data a waiting peer lacked. All three
+work for an internal and an external plugin. What Ze does with them today is in
+[architecture/api/process-protocol.md](architecture/api/process-protocol.md),
+"Peer readiness".
+<!-- source: pkg/plugin/rpc/peer_ready.go -- PeerReadyInput, PeerReadyOutput -->
 <!-- source: internal/component/plugin/doctor/check_external.go -- checkExternalInProcess -->
 <!-- source: pkg/plugin/rpc/bridge.go -- DirectBridge implementation -->
 <!-- source: pkg/plugin/rpc/mux.go -- MuxConn concurrent RPC multiplexer -->

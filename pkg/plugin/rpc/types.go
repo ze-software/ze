@@ -2,6 +2,7 @@
 // Design: docs/architecture/api/commands.md — PipeDecl and the pipe list of execute-command
 // RFC: standards/rfc/short/rfc7911.md — ADD-PATH; Section 3 is the NLRIFraming contract below
 // Related: message.go — RPC wire message types
+// Related: peer_ready.go — the question FilterDecl.PeersWait asks for
 //
 // Package rpc defines the canonical wire-format types for the ze plugin RPC protocol.
 //
@@ -1012,6 +1013,14 @@ type FilterDecl struct {
 	// except after a policy change, when the whole chain runs. An import-only filter
 	// cannot declare it.
 	JudgesFinal bool `json:"judges-final,omitempty"`
+	// PeersWait holds back the peers whose import chain runs the filter until
+	// the plugin says it has the data to judge their routes. The engine asks
+	// about each such peer with MethodPeerReady and starts it on
+	// PeerReadyStart. No answer means wait, so a plugin that declares it MUST
+	// answer that callback. Once it has the data waiting peers lacked, the
+	// plugin emits bgp:peer-readiness-changed naming them. An export-only filter
+	// cannot declare it: a peer that waits has no route to send.
+	PeersWait bool `json:"peers-wait,omitempty"`
 }
 
 // FilterFieldRaw is the declarable read that asks for the raw UPDATE body

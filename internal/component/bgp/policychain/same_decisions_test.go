@@ -5,12 +5,37 @@ package policychain
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/policyview"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+// TestChainExternalFilters asks which members of a compiled chain a plugin
+// judges.
+//
+// VALIDATES: every external member in chain order, and no in-process one.
+// PREVENTS: a peer that starts because a filter that holds it back was left out.
+func TestChainExternalFilters(t *testing.T) {
+	reg, err := policy.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain, err := Compile(testAttachment, reg, []Member{{Name: "SECOND", Plugin: "p"}, {Name: "FIRST", Plugin: "q"}}, policy.FinalAccept, Bases{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []filterapi.ExternalFilter{{Plugin: "p", Filter: "SECOND"}, {Plugin: "q", Filter: "FIRST"}}
+	if got := chain.ExternalFilters(); !slices.Equal(got, want) {
+		t.Fatalf("ExternalFilters() = %v, want %v", got, want)
+	}
+	if got := sameResolvesChain(t, map[string]any{"k": "v"}).ExternalFilters(); len(got) != 0 {
+		t.Fatalf("an in-process member reads as an external one: %v", got)
+	}
+}
 
 const (
 	typeSameResolves = "test-same-resolves"

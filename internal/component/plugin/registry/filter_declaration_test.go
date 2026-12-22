@@ -78,3 +78,26 @@ func TestCheckFilterDeclarationsNeedsAJudge(t *testing.T) {
 		t.Fatalf("want a refusal naming the build tag, got %v", err)
 	}
 }
+
+// TestFilterDeclPeersWaitRefusedOnExportOnly proves Stage 1 refuses peers-wait
+// on a filter that never judges a route a peer sends.
+//
+// VALIDATES: an export-only filter declaring peers-wait is refused with the
+// plugin and the fix named; import, both and an unspecified direction pass.
+// PREVENTS: a peer held down for the data of a filter its routes never meet.
+func TestFilterDeclPeersWaitRefusedOnExportOnly(t *testing.T) {
+	_, err := CompileFilterDeclarations("p", []rpc.FilterDecl{{Name: "a", Direction: rpc.FilterExport, PeersWait: true}})
+	if err == nil {
+		t.Fatal("an export-only filter declaring peers-wait was accepted")
+	}
+	for _, want := range []string{`plugin "p"`, "peers-wait on an export-only filter", "declare direction import or both"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal does not name %q: %v", want, err)
+		}
+	}
+	for _, direction := range []rpc.FilterDirection{rpc.FilterImport, rpc.FilterBoth, rpc.FilterDirectionUnspecified} {
+		if _, err := CompileFilterDeclarations("p", []rpc.FilterDecl{{Name: "a", Direction: direction, PeersWait: true}}); err != nil {
+			t.Errorf("direction %s declaring peers-wait was refused: %v", direction, err)
+		}
+	}
+}

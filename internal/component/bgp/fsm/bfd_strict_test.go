@@ -322,6 +322,68 @@ func TestEnterBfdUpPendingRefusesOutsideOpenSent(t *testing.T) {
 	}
 }
 
+// TestEnterBfdHoldDownMovesToOpenConfirm is each event that ends the wait for BFD
+// after the peer's KEEPALIVE was received, with a hold-down still to serve (draft
+// Section 10) or a question still to ask.
+//
+// VALIDATES: OpenSentConfirmedBfdUpPending moves to OpenConfirm with that event
+// as the cause, and the next KEEPALIVE event establishes.
+//
+// PREVENTS: A session that waits out the hold-down in OpenSent, and a BFD session
+// that was taken down reported as Up.
+func TestEnterBfdHoldDownMovesToOpenConfirm(t *testing.T) {
+	for _, event := range []Event{EventBfdUp, EventBfdAdminDown, EventBfdDisabled} {
+		t.Run(event.String(), func(t *testing.T) {
+			f, crc := bfdStrictFSM(t, StateOpenSent, true)
+			require.NoError(t, f.EnterBfdUpPending())
+			require.NoError(t, f.Event(EventKeepaliveMsg))
+			var from, to State
+			var cause Event
+			f.SetCallback(func(a, b State, reported Event) { from, to, cause = a, b, reported })
+
+			require.NoError(t, f.EnterBfdHoldDown(event))
+			require.Equal(t, StateOpenConfirm, f.State())
+			require.Equal(t, SubStateNone, f.BfdSubState())
+			require.Equal(t, StateOpenSent, from)
+			require.Equal(t, StateOpenConfirm, to)
+			require.Equal(t, event, cause)
+
+			require.NoError(t, f.Event(EventKeepaliveMsg))
+			require.Equal(t, StateEstablished, f.State())
+			require.Equal(t, uint32(0), crc.Load())
+		})
+	}
+}
+
+// TestEnterBfdHoldDownRefusesOtherSubStates guards its one entry.
+//
+// VALIDATES: EnterBfdHoldDown returns ErrFSMError and changes nothing outside
+// OpenSentConfirmedBfdUpPending, and for an event that does not end the wait.
+//
+// PREVENTS: Reaching OpenConfirm for a hold-down before the peer's KEEPALIVE.
+func TestEnterBfdHoldDownRefusesOtherSubStates(t *testing.T) {
+	for _, state := range []State{StateIdle, StateConnect, StateActive, StateOpenSent, StateOpenConfirm, StateEstablished} {
+		t.Run(state.String(), func(t *testing.T) {
+			f, _ := bfdStrictFSM(t, state, true)
+			require.ErrorIs(t, f.EnterBfdHoldDown(EventBfdUp), ErrFSMError)
+			require.Equal(t, state, f.State())
+		})
+	}
+	t.Run("before-keepalive", func(t *testing.T) {
+		f, _ := bfdStrictFSM(t, StateOpenSent, true)
+		require.NoError(t, f.EnterBfdUpPending())
+		require.ErrorIs(t, f.EnterBfdHoldDown(EventBfdUp), ErrFSMError)
+		require.Equal(t, SubStateOpenSentBfdUpPending, f.BfdSubState())
+	})
+	t.Run("other-event", func(t *testing.T) {
+		f, _ := bfdStrictFSM(t, StateOpenSent, true)
+		require.NoError(t, f.EnterBfdUpPending())
+		require.NoError(t, f.Event(EventKeepaliveMsg))
+		require.ErrorIs(t, f.EnterBfdHoldDown(EventBfdDown), ErrFSMError)
+		require.Equal(t, SubStateOpenSentConfirmedBfdUpPending, f.BfdSubState())
+	})
+}
+
 // TestBfdHoldTimerFiresAtBfdHoldTime is the timer half of draft Section 3
 // attribute 18 and Section 8.5.5.
 //

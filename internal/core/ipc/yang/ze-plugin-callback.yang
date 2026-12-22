@@ -11,6 +11,10 @@ module ze-plugin-callback {
          The engine uses these RPCs during startup to deliver config and
          registry, and at runtime to deliver events and request encoding.";
 
+    revision 2026-12-22 {
+        description "Add peer-ready, which asks a filter plugin whether a peer may start";
+    }
+
     revision 2026-11-27 {
         description "Add runtime-inspect and drift-check read-only diagnostic callback RPCs";
     }
@@ -1204,6 +1208,66 @@ to the single document the record path would have carried.";
                 leaf num-cpu { type int32; ze:help "Logical CPU count"; }
                 leaf max-procs { type int32; ze:help "Active GOMAXPROCS value"; }
                 leaf go-version { type string; ze:help "Go runtime version string"; }
+            }
+        }
+    }
+
+    // Runtime: Ask a filter plugin whether a peer may start.
+
+    rpc peer-ready {
+        ze:method "ze-plugin-callback:peer-ready";
+        ze:help "Ask whether a peer may start, as far as this plugin's filters are concerned.";
+        description "Called for a peer whose import chain runs a filter of this plugin that declared peers-wait. No answer within 5 seconds, an error or a malformed answer makes the peer wait.";
+        input {
+            leaf peer {
+                type string;
+                mandatory true;
+                ze:help "Peer name";
+                description "The name the plugin puts in the bgp:peer-readiness-changed notice once a peer it told to wait may start.";
+            }
+            leaf group {
+                type string;
+                ze:help "Enclosing peer group";
+                description "Absent for a peer that stands alone. A peer created from a dynamic group is in the plugin's config under this name only.";
+            }
+            leaf address {
+                type zt:ip-address;
+                mandatory true;
+                ze:help "Peer address";
+            }
+            leaf remote-as {
+                type uint32 { range "1..4294967295"; }
+                ze:help "Peer AS number";
+                description "Absent while the AS number is not known.";
+            }
+            leaf-list filters {
+                type string;
+                min-elements 1;
+                ordered-by user;
+                ze:help "Filters of this plugin that hold the peer back";
+                description "Filter names without the plugin prefix, in chain order.";
+            }
+        }
+        output {
+            leaf answer {
+                type enumeration {
+                    enum ready { ze:help "The filters hold everything they need for the peer"; }
+                    enum wait { ze:help "The peer must not start yet"; }
+                    enum needs-as { ze:help "The answer depends on the AS number the question left out"; }
+                }
+                mandatory true;
+                ze:help "Whether the peer may start";
+                description "needs-as is refused when the question carried remote-as.";
+            }
+            leaf reason {
+                type string { length "1..512"; }
+                ze:help "Why the peer waits";
+                description "One line without control characters. Required with wait.";
+            }
+            leaf fix {
+                type string { length "1..512"; }
+                ze:help "Command that lets the peer start";
+                description "One line without control characters. Required with wait.";
             }
         }
     }

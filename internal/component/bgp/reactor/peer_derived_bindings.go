@@ -644,9 +644,14 @@ func (p *Peer) markSessionUp(r *Reactor, session *Session, phase sessionUpPhase)
 // the peer's OPEN is sent, so every message of the session after the OPENs
 // reaches a process after the negotiated event that describes it: ExaBGP
 // states that block on the packet line of the OpenConfirm KEEPALIVEs too
-// (docs/architecture/exabgp-bridge.md). The mark comes first, so a reload
-// racing the delivery restarts the session rather than leave an attached
-// process without the event (Peer.applyHotSwappableSettings).
+// (docs/architecture/exabgp-bridge.md). A session that waited for BFD is the
+// exception: the KEEPALIVE that BFD releases goes out before this runs, and one
+// the peer sent during the wait came before it. When that release goes from
+// OpenSent to Established, this runs there, before announceEstablished.
+//
+// The mark comes first, so a reload racing the delivery restarts the session
+// rather than leave an attached process without the event
+// (Peer.applyHotSwappableSettings).
 // The caller MUST hold neither r.mu nor p.mu.
 func (p *Peer) announceNegotiated(r *Reactor, session *Session, neg *capability.Negotiated) {
 	if !session.beginNegotiatedPublication() {
@@ -662,9 +667,9 @@ func (p *Peer) announceNegotiated(r *Reactor, session *Session, neg *capability.
 
 // announceEstablished tells the plugins that session reached Established: the
 // state up, to the processes the delivery graph feeds when it is read. The
-// negotiated event went out on entry to OpenConfirm (announceNegotiated). The
-// phase marks around the delivery are what lets a reload racing it give each
-// attached process exactly one up.
+// negotiated event went out before it (announceNegotiated). The phase marks
+// around the delivery are what lets a reload racing it give each attached
+// process exactly one up.
 // The caller MUST hold neither r.mu nor p.mu.
 func (p *Peer) announceEstablished(r *Reactor, session *Session) {
 	p.markSessionUp(r, session, sessionUpDelivering)

@@ -118,9 +118,11 @@ of each UPDATE select its list, so a member needs no state to be judged. The
 filter records it for two other reasons: its AS number must reach the interest
 key so that its list is fetched, and `show bgp irr` and the check must know it.
 
-1. The first UPDATE of a member the snapshot does not hold records it, under the
-   lock that guards the held prefixes. If no list of its AS number is followed,
-   its prefixes are rejected and held. If one is, that list judges the UPDATE.
+1. The engine's question about a member records it, before it has a session ("A peer
+   starts once its lists are stored"). The first UPDATE of a member the snapshot does
+   not hold records it too, under the lock that guards the held prefixes. If no list
+   of its AS number is followed, its prefixes are rejected and held. If one is, that
+   list judges the UPDATE.
 2. The re-admission worker promotes it into `irrPlugin.members` and publishes. The
    AS number enters the interest key, and later UPDATEs of the member take no
    lock to be recorded.
@@ -128,8 +130,9 @@ key so that its list is fetched, and `show bgp irr` and the check must know it.
    address therefore never has two members, and the first AS number leaves the
    interest key at once.
 4. Once a minute the worker reads `show bgp peer` once. It drops each member that no
-   established row shows, with every prefix it held, its place under the cap and its
-   AS number in the interest key. Its session ended, or the address has another AS
+   established row shows and that the engine has not asked about in the last 10
+   minutes (`memberUnusedMax`), with every prefix it held, its place under the cap and
+   its AS number in the interest key. Its session ended, or the address has another AS
    number or a configured peer now. A failed read drops nothing.
 
 The sweep judges the member and not its address: the engine refuses a question about
@@ -155,13 +158,55 @@ such. The second member of an AS keeps the list when the first one leaves.
 
 A remote peer picks its own AS number, and each new one costs a PeeringDB question
 and a fetch, so the filter follows at most `memberMax` members (4096). Past that, a
-member with no list behind it has every route rejected and none held. The first one
-logs a WARN, and `memberRefused` counts them until there is room. A member whose
-list is known is still judged by it: it is only missing from the rows, and it makes
-room for one that waits for a list.
+new member with no list behind it waits, and its reason says so: it starts when a
+place is free or its list is stored. A session that is already up and has no list has
+every route rejected and none held. The first member past the limit logs a WARN, and
+`memberRefused` counts them until there is room. A member whose list is known is
+still judged by it: it is only missing from the rows, and it makes room for one that
+waits for a list.
 
 A commit that keeps the listen range keeps its members. One that removes the range,
 or its IRR reference, drops them when it completes.
+
+**A peer starts once its lists are stored.** The filter declares `PeersWait`, so the
+engine asks it about each peer whose import chain names it before that peer opens a
+session, and asks again every 10 seconds while the peer waits. It asks once more just
+before a session is Established. The answer comes from memory: it reads no store and
+asks no server.
+
+| What the filter holds | Answer |
+|-----------------------|--------|
+| A list for every reference of the peer, in every configuration in play | `ready` |
+| A reference with no list | `wait`, with the AS-SET or AS number, what the `irr` plugin last reported about it, and the command that fetches it |
+| A listen-range member whose set follows its AS number, and no AS number yet | `needs-as`: the engine asks again when the member's OPEN names it |
+
+An opted-out reference needs no list. A list that is stored and old answers `ready`,
+so an IRR server that is down keeps no peer waiting that has a list.
+
+The reason comes from `show irr`, which a worker of its own (`peerWaits.run`) asks
+while a peer waits, at most once in 5 seconds (`fetchReportInterval`). The answer
+itself never waits for that command. When a list or a configuration was published,
+the same worker emits `bgp:peer-readiness-changed` with the waiting peers whose
+every list is now there and no other, so the engine asks again at once.
+
+The worker does not remember a peer it answered `ready`. When a commit makes such a
+peer need a list that is not stored, the filter sends no notice: the engine's
+question just before Established gets `wait`, the session ends, and the peer waits.
+
+The worker remembers a waiting peer for 10 minutes after its last question
+(`peerAnswerKept`), at most 16384 peers (`peerWaitsMax`). That is as long as the
+filter goes on fetching the list of a listen-range member that left. A later question
+with no AS number leaves the member's record as it is. A lost notice costs a waiting
+peer at most the 10 seconds to the next question.
+
+A session that is up is never stopped for a missing list. A commit that adds the
+filter or names another set, and `clear irr`, leave it running, and its UPDATEs are
+rejected and held as below.
+<!-- source: internal/component/bgp/plugins/filter_irr/readiness.go -- answerPeerReady, readinessOf, readyUnder, explainWait, explainMissing -->
+<!-- source: internal/component/bgp/plugins/filter_irr/peer_waits.go -- peerWaits.record, peerWaits.forget, peerWaits.run, peerWaits.settle, peerWaits.announce -->
+<!-- source: internal/component/bgp/plugins/filter_irr/members.go -- askMember, recordMember, memberUnusedMax -->
+<!-- test: internal/component/bgp/plugins/filter_irr/readiness_test.go TestPeerReadyAnswers -->
+<!-- test: internal/component/bgp/plugins/filter_irr/peer_waits_test.go TestPeerReadyWithdrawnByCommit, TestPeerReadyForgetsReadyPeer, TestPeerReadyNoNoticeDuringRestore, TestPeerReadyNoticeAfterPeerLeft, TestPeerReadyNoticeAfterQuestionWithNoASNumber -->
 <!-- source: internal/component/bgp/plugins/filter_irr/members.go -- meetSession, queueMember, memberWatch.promote, memberWatch.sweep, keepMembersLocked -->
 
 **A commit reaches the filter through the reload pair, not through
@@ -306,7 +351,8 @@ that cannot be used (a failed digest or decode, a store error, a family over
 the 500,000-prefix bound) keeps the list enforced before, logs a WARN and reports
 `doctor-bgp-irr-stored-copy-unreadable`; a copy read is installed.
 
-An UPDATE that arrives before its session has a list is judged at once, with no
+A session can be up with no list only after it started: a commit gave it a filter or
+another set, or `clear irr` removed the list. Its UPDATE is judged at once, with no
 wait: its announcements take the filter's on-error verdict, reject, its
 withdrawals still apply (`keepWithdrawals`), and the announced prefixes are
 held. The re-admission path below asks the peer for them by ROUTE-REFRESH once
@@ -466,7 +512,10 @@ asked for forever. The fix in it comes from the configuration of the session
 of a listen-range member, because the peer list takes no address as its key. When the
 configuration has the setting already, or no configuration names the session any more,
 the fix is the command that shows the peer. Warnings are remembered for at most 256
-peers. Any other refresh failure, a timeout for one, holds the
+peers. A refresh refused with `ErrFamilyNotNegotiated`, because the session no
+longer carries the family, drops the prefixes too, with no warning: the next
+session that carries it sends every route again. Any other refresh failure, a
+timeout for one, holds the
 prefixes again for the next pass, except one an UPDATE judged while the
 request was in flight. The reactor's refresh command skips a peer without the
 capability in silence, which is why the worker asks first, and it answers
@@ -524,9 +573,6 @@ Removing the `filter_irr/` directory removes every IRR filter feature. The
 plugin self-containment test proves it.
 
 ## Design decisions
-
-The first row below is not implemented yet: the sections above describe what Ze
-does today.
 
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|

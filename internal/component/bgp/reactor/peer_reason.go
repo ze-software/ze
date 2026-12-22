@@ -21,6 +21,10 @@ import (
 // dialErrorDetailBytesMax bounds the OS diagnostic retained per peer.
 const dialErrorDetailBytesMax = 256
 
+// bfdHoldDownDetail is the bfd-wait detail while the hold-down interval runs.
+// The other details are BFD sub-state names (fsm.BfdSubState).
+const bfdHoldDownDetail = "hold-down"
+
 type peerDialFailure struct {
 	reason plugin.PeerStateReason
 	detail string
@@ -43,7 +47,11 @@ func (p *Peer) stateReasonLocked(state PeerState, sessionState fsm.State, bfdSub
 	if hold := p.prefixHold.Load(); hold != nil {
 		return plugin.PeerStateReasonPrefixLimit, hold.Family, time.Time{}
 	}
-	if sessionState == fsm.StateEstablished {
+	if p.filterWait != "" {
+		return plugin.PeerStateReasonFilterDataWait, p.filterWait, time.Time{}
+	}
+	holdDown := p.bfdHoldDownLocked(state, sessionState)
+	if sessionState == fsm.StateEstablished && !holdDown {
 		return plugin.PeerStateReasonNone, "", time.Time{}
 	}
 	retry := p.retryWait.deadline
@@ -60,6 +68,9 @@ func (p *Peer) stateReasonLocked(state PeerState, sessionState fsm.State, bfdSub
 		case fsm.StateConnect, fsm.StateActive, fsm.StateOpenSent, fsm.StateOpenConfirm:
 			return plugin.PeerStateReasonBFDWait, bfdSubState, retry
 		}
+	}
+	if holdDown {
+		return plugin.PeerStateReasonBFDWait, bfdHoldDownDetail, retry
 	}
 	if !stats.LastNotifTime.Before(p.dialFailure.at) {
 		notification := message.Notification{
@@ -87,6 +98,27 @@ func (p *Peer) stateReasonLocked(state PeerState, sessionState fsm.State, bfdSub
 		}
 	}
 	return plugin.PeerStateReasonNone, "", retry
+}
+
+// bfdHoldDownLocked reports whether the selected session holds the peer's
+// KEEPALIVE for the BFD hold-down interval. OpenConfirm has no BFD sub-state to
+// say so. The flag outlives a session that closed in the interval, so Idle is no
+// wait, and neither is a peer whose Established state is published. The caller
+// MUST hold p.mu.
+func (p *Peer) bfdHoldDownLocked(state PeerState, sessionState fsm.State) bool {
+	if p.session == nil {
+		return false
+	}
+	if state == PeerStateEstablished {
+		return false
+	}
+	switch sessionState {
+	case fsm.StateOpenSent, fsm.StateOpenConfirm, fsm.StateEstablished:
+		return p.session.bfdHoldDownKeepalive.Load()
+	case fsm.StateIdle, fsm.StateConnect, fsm.StateActive:
+		return false
+	}
+	return false
 }
 
 // sessionTransportConnectedLocked reports whether the selected session already

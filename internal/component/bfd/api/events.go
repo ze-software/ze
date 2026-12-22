@@ -197,6 +197,12 @@ func (r SessionRequest) Key() Key {
 // StateChange is the event a subscriber receives when a session crosses a
 // state boundary. Subscribers receive the change after the engine has
 // updated its own bookkeeping; the State field is the new state.
+//
+// One event crosses none. When the neighbor goes to AdminDown while the session
+// is already Down, the engine sends that Down again with RemoteAdminDown set and
+// the When of the entry into Down. A client that keeps its adjacency back
+// because of the Down would otherwise never learn that RFC 5882 Section 4.1 now
+// asks it to allow the adjacency.
 type StateChange struct {
 	Key   Key
 	State packet.State
@@ -262,4 +268,81 @@ type StateChange struct {
 	// claim the neighbor had disabled its session and would suppress a real
 	// failure (ai/rules/principles.md).
 	RemoteAdminDown bool
+
+	// Previous is the state the session left. It comes from the engine's own
+	// record, so it is right even when the event that announced that state was
+	// discarded (engine.publishLocked). A client MUST NOT work it out from the
+	// last event it read, for the same reason. The zero value means unknown, and
+	// PathFailed then answers as for a session that was Up.
+	Previous PreviousState
+
+	// MissedPathFailure reports that the engine discarded an earlier change that
+	// was a path failure, because this subscriber was behind
+	// (engine.publishLocked). State is still the newest state, so a client acts
+	// on the failure first and on State second.
+	MissedPathFailure bool
+}
+
+// PreviousState is the state a session held before a change. The zero value is
+// "unknown" and not AdminDown, which is 0 on the wire.
+type PreviousState struct {
+	state State
+	known bool
+}
+
+// PreviousStateOf returns the PreviousState of a session that was in state.
+func PreviousStateOf(state State) PreviousState {
+	// refuse-by-default: guards StateChange.PathFailed -- the caller names the state, so it is known; the zero value stays unknown
+	return PreviousState{state: state, known: true}
+}
+
+// Entered reports whether the session is known to have changed state with this
+// event. It is false for a snapshot, and for a Down that is sent again because
+// the neighbor went to AdminDown.
+func (c StateChange) Entered() bool {
+	if !c.Previous.known {
+		return false
+	}
+	return c.Previous.state != c.State
+}
+
+// PathFailed reports whether this change says that a working path was lost,
+// which is what a client with an adjacency acts on. BGP and OSPF ask it. The
+// static-route tracker does not: it uses a next hop only while State is Up.
+//
+// A change in any state answers true when it stands for a failure that was
+// discarded (MissedPathFailure).
+//
+// RFC 5882 Section 4.2.1: "Therefore, when a BFD session transitions from Up to
+// Down, action SHOULD be taken in the control protocol to signal the lack of
+// connectivity for the path over which BFD is running."
+//
+// RFC 5882 Section 3.3: "The BFD state machine transitions that occur in the
+// process of bringing up a BFD session in such situations SHOULD NOT cause a
+// connectivity failure notification to the clients." So a move to Down from
+// Init (the handshake did not complete) or from AdminDown (BFD was switched on
+// again) is no failure.
+//
+// RFC 5882 Section 4.2 excludes the Down that the neighbor's AdminDown caused
+// (RemoteAdminDown).
+//
+// A Down whose previous state is unknown counts as a failure: missing a real
+// one is the worse error.
+func (c StateChange) PathFailed() bool {
+	if c.MissedPathFailure {
+		return true
+	}
+	if c.State != StateDown {
+		return false
+	}
+	if c.Initial {
+		return false
+	}
+	if c.RemoteAdminDown {
+		return false
+	}
+	if !c.Previous.known {
+		return true
+	}
+	return c.Previous.state == StateUp
 }

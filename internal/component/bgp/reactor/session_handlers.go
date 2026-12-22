@@ -82,8 +82,34 @@ func (s *Session) admitParsedOpen(open *message.Open) (*openAdmission, error) {
 	return s.validateOpenLocked(open)
 }
 
-// checkOpenState MUST run under openMu before decoding or validation.
+// checkOpenState MUST run under openMu before decoding or validation. It counts
+// the OPEN once the session state admits it.
+// RFC 6608 Section 4: refuseUnexpectedOpenLocked owns the refusal.
 func (s *Session) checkOpenState() error {
+	if err := s.refuseUnexpectedOpenLocked(); err != nil {
+		return err
+	}
+	if s.onOpenRecv != nil {
+		s.onOpenRecv()
+	}
+	// Before the checks, which ask the plugins: a slow answer about this OPEN
+	// must not run into the bound that only covers its arrival.
+	s.filterHoldOpenArrivedLocked()
+	return nil
+}
+
+// refuseUnexpectedOpen is the read loop's screen, before the OPEN reaches a
+// plugin. The caller MUST NOT hold openMu.
+// RFC 6608 Section 4: refuseUnexpectedOpenLocked owns the refusal.
+func (s *Session) refuseUnexpectedOpen() error {
+	s.openMu.Lock()
+	defer s.unlockOpen()
+	return s.refuseUnexpectedOpenLocked()
+}
+
+// refuseUnexpectedOpenLocked answers an OPEN the session is not waiting for with
+// an FSM Error and ends the session. It MUST run under openMu.
+func (s *Session) refuseUnexpectedOpenLocked() error {
 	// An OPEN is only legitimate while we are WAITING for the peer's OPEN. Once
 	// we have one, a further OPEN on the SAME connection must not be processed:
 	// without this gate handleOpen runs the whole path again on a live session,
@@ -147,10 +173,6 @@ func (s *Session) checkOpenState() error {
 		s.logFSMEvent(fsm.EventBGPOpen)
 		s.closeConn()
 		return fmt.Errorf("%w: OPEN received in %s", ErrInvalidState, state)
-	}
-
-	if s.onOpenRecv != nil {
-		s.onOpenRecv()
 	}
 	return nil
 }
@@ -288,6 +310,11 @@ func (s *Session) validateOpenLocked(open *message.Open) (*openAdmission, error)
 	s.mu.Lock()
 	s.peerOpen = open
 	s.mu.Unlock()
+	// RFC 4271 Section 6.2: "All errors detected while processing the OPEN
+	// message MUST be indicated by sending the NOTIFICATION message with the
+	// Error Code OPEN Message Error." So every check above ran, and answered a
+	// bad OPEN, before the wait for a filter's data.
+	s.boundFilterHoldLocked(open)
 	return &openAdmission{session: s, conn: conn, proposal: proposal, open: open, negotiated: negotiated, localCaps: localCaps}, nil
 }
 
@@ -314,8 +341,8 @@ func (s *Session) rejectOpenCapabilityError(err error) error {
 // RFC 4271 §8.2.2 Event 26: the HoldTimer restart is done by the FSM
 // inside handleOpenConfirm / handleEstablished when EventKeepaliveMsg
 // fires. This function only drives the OpenConfirm -> Established
-// side-effects (start keepalive + send hold timers) that the FSM
-// layer deliberately does not own.
+// side-effects (the BFD hold-down and the RFC 9687 Send Hold Timer) that
+// the FSM layer deliberately does not own.
 func (s *Session) handleKeepalive() error {
 	// Callers MUST NOT hold openMu: the read dispatcher and the independent
 	// hold-down callback enter here without it. A BFD release sends its
@@ -330,27 +357,41 @@ func (s *Session) handleKeepalive() error {
 	// Established is the steady-state fast path: no extra lock or State read.
 	// A Session is retired, not reused, when that connection ends.
 	if state == fsm.StateOpenConfirm {
-		// draft-ietf-idr-bgp-bfd-strict-mode Section 10: "the BGP state machine
-		// is permitted to transition to the Established state from the
-		// OpenConfirm state after the locally configured BFD hold-down interval
-		// is observed". This is that transition, so this is where the interval
-		// is served. The session stays in OpenConfirm, and RFC 4271 Section
-		// 8.2.2 Event 26's "restarts the HoldTimer" is applied here rather than
-		// by the FSM, because the FSM event is withheld with it.
-		if s.bfdHoldDownPending() {
-			s.bfdHoldDownKeepalive.Store(true)
-			s.timers.ResetHoldTimer()
-			sessionLogger().Info("bfd strict-mode: observing the hold-down interval before establishing",
-				"peer", s.settings.Address, "hold-down", s.timers.BfdHoldDown())
-			return nil
-		}
-		// Start keepalive timer for sending our keepalives.
-		s.timers.StartKeepaliveTimer()
-		// Start RFC 9687 Send Hold Timer: detects when we cannot send
-		// any data to the peer (stuck TCP). Resets on every successful write.
-		s.startSendHoldTimer()
+		return s.confirmKeepaliveLocked()
 	}
 
+	return s.fsmMessageEvent(fsm.EventKeepaliveMsg, msgtype.TypeKEEPALIVE)
+}
+
+// confirmKeepaliveLocked acts on the peer's KEEPALIVE in OpenConfirm: it moves
+// the session to Established, or holds the KEEPALIVE while a BFD hold-down or an
+// import filter does not permit that yet. The caller MUST hold openMu.
+func (s *Session) confirmKeepaliveLocked() error {
+	// draft-ietf-idr-bgp-bfd-strict-mode Section 10: "the BGP state machine
+	// is permitted to transition to the Established state from the
+	// OpenConfirm state after the locally configured BFD hold-down interval
+	// is observed". This is that transition, so this is where the interval
+	// is served. The session stays in OpenConfirm, and RFC 4271 Section
+	// 8.2.2 Event 26's "restarts the HoldTimer" is applied here rather than
+	// by the FSM, because the FSM event is withheld with it.
+	if s.bfdHoldDownPending() {
+		s.bfdHoldDownKeepalive.Store(true)
+		s.timers.ResetHoldTimer()
+		sessionLogger().Info("bfd strict-mode: observing the hold-down interval before establishing",
+			"peer", s.settings.Address, "hold-down", s.timers.BfdHoldDown())
+		return nil
+	}
+	if s.holdKeepaliveForFilterLocked() {
+		// RFC 4271 Section 8.2.2, Event 26: "restarts the HoldTimer".
+		s.timers.ResetHoldTimer()
+		return nil
+	}
+	// The KeepaliveTimer already runs: every path into OpenConfirm started
+	// it. Starting it again here would put off the next KEEPALIVE.
+	//
+	// Start RFC 9687 Send Hold Timer: detects when we cannot send
+	// any data to the peer (stuck TCP). Resets on every successful write.
+	s.startSendHoldTimer()
 	return s.fsmMessageEvent(fsm.EventKeepaliveMsg, msgtype.TypeKEEPALIVE)
 }
 

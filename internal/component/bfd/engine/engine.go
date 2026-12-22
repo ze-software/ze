@@ -45,8 +45,9 @@ import (
 // resolution at modest CPU cost.
 const PollInterval = 5 * time.Millisecond
 
-// SubscribeBuffer is the per-subscriber channel depth. State changes are
-// dropped if a subscriber falls behind; the engine never blocks on a
+// SubscribeBuffer is the per-subscriber channel depth. A subscriber that falls
+// this far behind loses the oldest queued state change, and never the newest one
+// or the fact that the path failed (publishLocked); the engine never blocks on a
 // slow consumer.
 const SubscribeBuffer = 8
 
@@ -350,6 +351,11 @@ type sessionEntry struct {
 	// for warningQuiet (expireQuietWarnings): a peer that stopped sending
 	// sends no packet that could verify and clear it.
 	authFailedAt time.Time
+	// behindWarnAt is when a queued change of this session was last discarded
+	// for a client that is behind and logged at Warn, the zero time when none
+	// has been. It rate-limits warnClientBehindLocked to one line per
+	// sendWarnInterval per session.
+	behindWarnAt time.Time
 	// issues is the loop's report-bus reporter, nil for an entry built
 	// outside createSessionLocked.
 	issues *issueSink
@@ -975,8 +981,8 @@ func (l *Loop) closeSubscribersLocked(entry *sessionEntry) {
 // subscribe registers a channel for the session h names and seeds it with that
 // session's current state, as ONE critical section.
 //
-// The two steps cannot be split. makeNotify writes entry.lastState under l.mu
-// and then copies the entry's subscribers under subsMu, so a transition that lands
+// The two steps cannot be split. makeNotify copies the entry's subscribers under
+// subsMu and moves entry.lastState, both under l.mu, so a transition that lands
 // between a released snapshot and the append is written to a subscriber list
 // that does not yet hold this channel: the subscriber keeps a stale snapshot
 // and never learns it was superseded. For a BGP peer running
@@ -1027,23 +1033,20 @@ func (l *Loop) subscribe(h *handle) chan api.StateChange {
 }
 
 // makeNotify returns a notify callback bound to a session key and its
-// engine-side bookkeeping entry. The callback runs from the express
-// loop goroutine while l.mu is held; it appends a TransitionRecord to
-// the entry's ring buffer, forwards the event to any metrics hook, and
-// acquires l.subsMu briefly to read the subscriber list, then delivers
-// outside the lock so a slow consumer cannot stall the loop.
+// engine-side bookkeeping entry. The callback runs while l.mu is held, on the
+// express loop goroutine or on that of a caller of Shutdown, Enable,
+// ReleaseSession or EnsureSession. It publishes the change (publishLocked),
+// appends a TransitionRecord to the entry's ring buffer, and forwards the event
+// to any metrics hook.
+//
+// The order matters when one of those steps panics. entry.lastState moves only
+// after the change was published, so a lastState that differs from the machine's
+// state means that the clients were not told, and endServedSession tells them.
+// The metrics hook is code from outside the engine and runs last.
 func (l *Loop) makeNotify(key api.Key, entry *sessionEntry) func(packet.State, packet.Diag) {
 	return func(state packet.State, diag packet.Diag) {
 		now := l.clk.Now()
 		from := entry.lastState
-		entry.recordTransition(from, state, diag, now)
-		entry.lastState = state
-		entry.lastDiag = diag
-		entry.lastChange = now
-
-		if hook := l.metricsHook.Load(); hook != nil {
-			(*hook).OnStateChange(from, state, diag, key.Mode.String(), key.VRF)
-		}
 
 		// RFC 5880 Section 6.8.6: "Set bfd.RemoteState to the value of the
 		// State (Sta) field." Receive does that before it runs the transition
@@ -1051,40 +1054,145 @@ func (l *Loop) makeNotify(key api.Key, entry *sessionEntry) func(packet.State, p
 		// change, and the local Down the neighbor's AdminDown produced is
 		// still separable from the Down a dead path produced
 		// (api.StateChange.RemoteAdminDown). The read is safe here for the
-		// same reason entry.lastState is: this callback runs on the express
-		// loop goroutine with l.mu held, which is the only writer.
+		// same reason entry.lastState is: this callback runs with l.mu held,
+		// and so does every write of the machine.
 		change := api.StateChange{
 			Key:             key,
 			State:           state,
 			Diag:            diag,
 			When:            now,
 			RemoteAdminDown: entry.machine.RemoteState() == packet.StateAdminDown,
+			Previous:        api.PreviousStateOf(from),
 		}
-		l.subsMu.Lock()
-		subs := append([]chan api.StateChange(nil), l.subscribers[entry]...)
-		l.subsMu.Unlock()
-		for _, ch := range subs {
-			// Non-blocking send: a slow subscriber must never stall
-			// the express loop. trySendStateChange reports whether
-			// the enqueue succeeded; a full channel is logged but
-			// the loop continues.
-			if !trySendStateChange(ch, change) {
-				engineLog().Debug("subscriber channel full, dropping state change", "key", key)
-			}
+		l.publishLocked(entry, change)
+		// Directly after the publication: a panic in between would make
+		// endServedSession publish the same change again.
+		entry.lastState = state
+
+		entry.recordTransition(from, state, diag, now)
+		entry.lastDiag = diag
+		entry.lastChange = now
+
+		if hook := l.metricsHook.Load(); hook != nil {
+			(*hook).OnStateChange(from, state, diag, key.Mode.String(), key.VRF)
 		}
 	}
 }
 
+// publishLocked sends change to every subscriber of entry, and never waits for
+// one. The caller MUST hold l.mu. Several goroutines publish: the express loop,
+// and the callers of Shutdown, Enable, ReleaseSession and EnsureSession. l.mu
+// makes them one writer at a time, which keeps the changes in order and the
+// capacity check of trySendStateChange true.
+//
+// A subscriber that is SubscribeBuffer changes behind loses the oldest queued
+// one (discardOldest), and never the newest: the machine reports each state
+// once, so a client that missed the last change would act on a wrong state until
+// the next one.
+func (l *Loop) publishLocked(entry *sessionEntry, change api.StateChange) {
+	l.subsMu.Lock()
+	subs := append([]chan api.StateChange(nil), l.subscribers[entry]...)
+	l.subsMu.Unlock()
+	for _, ch := range subs {
+		// Each subscriber gets its own copy: one may have missed a failure that
+		// another one read.
+		own := change
+		if len(ch) == cap(ch) {
+			own.MissedPathFailure = discardOldest(ch)
+			l.warnClientBehindLocked(entry, change.Key)
+		}
+		if !trySendStateChange(ch, own) {
+			engineLog().Warn("bfd state change not delivered to a client", "code", ClientBehindCode,
+				"key", change.Key, "state", change.State.String(), "fix", clientBehindFix(change.Key))
+		}
+	}
+}
+
+// warnClientBehindLocked reports that a client of entry is behind and lost its
+// oldest queued change. The neighbor's packets drive the changes, so the first
+// one of a session, and the first after each sendWarnInterval, is logged at Warn
+// and raised as an error event under ClientBehindCode, and the rest go to Debug: a
+// neighbor must not set the rate of the log. The
+// caller MUST hold l.mu.
+func (l *Loop) warnClientBehindLocked(entry *sessionEntry, key api.Key) {
+	const message = "bfd client is behind, its oldest queued state change was discarded"
+	now := l.clk.Now()
+	if !entry.behindWarnAt.IsZero() {
+		if now.Sub(entry.behindWarnAt) < sendWarnInterval {
+			engineLog().Debug(message, "key", key)
+			return
+		}
+	}
+	entry.behindWarnAt = now
+	subject := sessionSubject(entry)
+	fix := clientBehindFix(key)
+	raiseErr := entry.issues.raiseError(ClientBehindCode, subject, message, fix, clientBehindReportFailed(subject))
+	engineLog().Warn(message, "code", ClientBehindCode, "key", key, "fix", fix, reportOutcome(raiseErr))
+}
+
+// discardOldest takes the oldest change out of ch and reports whether it was a
+// path failure. The caller MUST hold l.mu, so nothing else sends on ch, and MUST
+// put the answer on the change it sends next (StateChange.MissedPathFailure).
+//
+// RFC 5882 Section 4.2.1: "Therefore, when a BFD session transitions from Up to
+// Down, action SHOULD be taken in the control protocol to signal the lack of
+// connectivity for the path over which BFD is running." No later change says
+// that a path failed before it, so the fact moves to the newest one. PathFailed
+// is then true for that one too, so discarding it moves the fact again.
+//
+// Nothing is ever put back: the subscriber can read at the same time, and would
+// then get the changes out of order. When it emptied ch first there is nothing
+// to discard and there is room.
+func discardOldest(ch chan api.StateChange) bool {
+	select {
+	case oldest := <-ch:
+		return oldest.PathFailed()
+	default:
+		return false
+	}
+}
+
+// publishRemoteAdminDownLocked tells the subscribers that the neighbor went to
+// AdminDown while this session was already Down. The local state does not move
+// then, so makeNotify does not run: RFC 5880 Section 6.8.6 changes the state on
+// a received AdminDown only "If bfd.SessionState is not Down".
+//
+// RFC 5882 Section 4.1: "If the session state on either the local or remote
+// system (if known) is AdminDown, BFD has been administratively disabled, and
+// the establishment of a control protocol adjacency MUST be allowed." A client
+// that holds its adjacency because the session is Down has to learn of it.
+//
+// It is no transition: the state, the diagnostic and When are those of the last
+// one, and neither the history nor the metrics count it. The opposite change is
+// never published this way, because a client reads a Down without
+// RemoteAdminDown as a path failure when nothing says what it left. The caller
+// MUST hold l.mu.
+func (l *Loop) publishRemoteAdminDownLocked(entry *sessionEntry) {
+	when := entry.lastChange
+	if when.IsZero() {
+		when = entry.createdAt
+	}
+	l.publishLocked(entry, api.StateChange{
+		Key:             entry.machine.Key(),
+		State:           entry.lastState,
+		Diag:            entry.lastDiag,
+		When:            when,
+		RemoteAdminDown: true,
+		Previous:        api.PreviousStateOf(entry.lastState),
+	})
+}
+
 // trySendStateChange attempts a non-blocking send onto ch and returns
 // true on success, false when the channel is full or closed. The
-// capacity check is not racy for the full-channel case because the
-// express loop is the only writer.
+// capacity check is not racy for the full-channel case because every
+// sender holds l.mu.
 //
-// The recover guard handles a concurrent Unsubscribe closing the
-// channel between the makeNotify snapshot (taken under subsMu) and
-// this send (running outside subsMu). Without the guard the express
-// loop panics on send-to-closed-channel when a subscriber tears
-// down while a state transition is in flight.
+// The recover guard handles Loop.Stop closing the channel between the
+// publishLocked snapshot (taken under subsMu) and this send (running
+// outside subsMu): Stop closes the channels without l.mu. Without the
+// guard a Shutdown or Enable that runs during Stop would panic on
+// send-to-closed-channel. Unsubscribe closes nothing, and
+// closeSubscribersLocked runs under l.mu, so neither can race this send.
 func trySendStateChange(ch chan api.StateChange, change api.StateChange) (sent bool) {
 	defer func() {
 		if r := recover(); r != nil {

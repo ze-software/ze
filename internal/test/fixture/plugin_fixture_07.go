@@ -91,6 +91,12 @@ func command07(ctx context.Context, p *sdk.Plugin, command string) commandResult
 	return commandResult07{status: status, data: data, err: err}
 }
 
+// sendCommand07 runs one command and sends its answer to answers, which MUST have
+// room for it. It ends with the command, which ctx bounds.
+func sendCommand07(ctx context.Context, p *sdk.Plugin, command string, answers chan<- commandResult07) {
+	answers <- command07(ctx, p, command)
+}
+
 func until07(ctx context.Context, p *sdk.Plugin, command string, attempts int, delay time.Duration, accept func(commandResult07) bool) commandResult07 {
 	var result commandResult07
 	Poll(ctx, attempts, delay, func() bool {

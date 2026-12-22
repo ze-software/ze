@@ -333,6 +333,7 @@ func TestReadmitCannotAskDrops(t *testing.T) {
 	}{
 		{name: "no capability", sess: peerSession{established: true}},
 		{name: "refused", sess: peerSession{established: true, routeRefresh: true}, err: errors.New(sendNotPermittedText + " (peers=127.0.0.1)")},
+		{name: "family not carried", sess: peerSession{established: true, routeRefresh: true}, err: errors.New("no route refresh was sent: " + familyNotNegotiatedText)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			engine := newFakeReadmitEngine()

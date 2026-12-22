@@ -388,14 +388,24 @@ func (s *Session) controlWriteDeadline() time.Duration {
 	return min(d, fwdWriteDeadlineDefault)
 }
 
-// sendHoldDuration returns the Send Hold Timer duration per RFC 9687.
-// If SendHoldTime is explicitly configured (>0), use that value.
-// Otherwise use the RFC 9687 recommendation: max(8 minutes, 2x ReceiveHoldTime).
+// sendHoldDuration computes the SendHoldTime this session arms its timer with:
+// the configured value when there is one, otherwise the automatic value.
+//
+// RFC 9687 Section 6: "The default value of SendHoldTime for a BGP connection
+// SHOULD be the greater of:
+//
+// *  8 minutes or
+//
+// *  2 times the negotiated HoldTime"
+//
+// Timers.HoldTime is the negotiated value only once the OPEN exchange is over
+// (startSendHoldTimer). It takes the timers' lock, so the write path never calls
+// this: startSendHoldTimer stores the answer and resetSendHoldTimer reads it.
 func (s *Session) sendHoldDuration() time.Duration {
 	if s.settings.SendHoldTime > 0 {
 		return s.settings.SendHoldTime
 	}
-	return max(sendHoldTimerMin, 2*s.settings.ReceiveHoldTime)
+	return max(sendHoldTimerMin, 2*s.timers.HoldTime())
 }
 
 // startSendHoldTimer starts the RFC 9687 Send Hold Timer.
@@ -427,16 +437,20 @@ func (s *Session) startSendHoldTimer() {
 	if s.sendHoldRetired {
 		return
 	}
+	// The duration is stored before the deadline, so a writer that reads a
+	// non-zero deadline (resetSendHoldTimer) always finds the duration too.
+	s.sendHoldArmed.Store(int64(d))
 	s.sendHoldDeadline.Store(s.clock.Now().Add(d).UnixNano())
 	s.sendHoldTimer = s.clock.AfterFunc(d, s.sendHoldTimerCheck)
 }
 
 // resetSendHoldTimer resets the Send Hold Timer after successful emission and flush.
-// Zero-allocation: stores the new deadline atomically. The timer callback
-// checks the deadline on expiry and reschedules if writes pushed it forward.
+// Zero-allocation and lock-free: it stores the new deadline atomically, from the
+// duration the timer was armed with. The timer callback checks the deadline on
+// expiry and reschedules if writes pushed it forward.
 func (s *Session) resetSendHoldTimer() {
 	if s.sendHoldDeadline.Load() != 0 {
-		s.sendHoldDeadline.Store(s.clock.Now().Add(s.sendHoldDuration()).UnixNano())
+		s.sendHoldDeadline.Store(s.clock.Now().UnixNano() + s.sendHoldArmed.Load())
 	}
 }
 
@@ -491,7 +505,7 @@ func (s *Session) stopSendHoldTimerLocked() {
 
 // sendHoldTimerExpired is called when the RFC 9687 Send Hold Timer expires.
 // This means the local side has been unable to send any data for the
-// configured duration. Try to send NOTIFICATION, then close.
+// duration the timer was armed with. Try to send NOTIFICATION, then close.
 //
 // A writer is stuck by definition when this timer fires, and it usually holds
 // the write path. So the NOTIFICATION and the close each take the one-second
@@ -499,7 +513,7 @@ func (s *Session) stopSendHoldTimerLocked() {
 // wait again behind a writer the NOTIFICATION already waited for.
 func (s *Session) sendHoldTimerExpired() {
 	peerAddr := s.settings.Address.String()
-	duration := s.sendHoldDuration()
+	duration := time.Duration(s.sendHoldArmed.Load())
 	sessionLogger().Warn("send hold timer expired (RFC 9687)",
 		"peer", s.settings.Address,
 		"duration", duration,

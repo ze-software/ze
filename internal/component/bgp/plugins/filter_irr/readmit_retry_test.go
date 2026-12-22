@@ -131,3 +131,11 @@ func TestUnsettledTextIsTheEnginesOwn(t *testing.T) {
 	require.ErrorIs(t, unsettledOr(errors.New(peersUnsettledText+"a config transaction is in flight")), errReadmitUnsettled)
 	assert.NotErrorIs(t, unsettledOr(context.DeadlineExceeded), errReadmitUnsettled)
 }
+
+// VALIDATES: the text the worker recognizes a refused family by is the reactor's own.
+// PREVENTS: a reworded refusal that makes the worker ask for the family again every pass.
+func TestFamilyRefusalTextIsTheEnginesOwn(t *testing.T) {
+	source, err := os.ReadFile("../../reactor/session.go")
+	require.NoError(t, err)
+	assert.Regexp(t, `ErrFamilyNotNegotiated\s+= errors\.New\("`+familyNotNegotiatedText+`"\)`, string(source))
+}

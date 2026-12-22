@@ -1113,6 +1113,83 @@ func TestBFDNegotiatedPublicationJoinsSessionEnd(t *testing.T) {
 	}
 }
 
+// TestBFDReleaseToEstablishedPublishesNegotiatedFirst delivers the peer's
+// KEEPALIVE before BFD is Up, with no hold-down, so the BFD release moves the
+// session from OpenSent straight to Established.
+//
+// VALIDATES: a process hears the negotiated event once, and before the up.
+// PREVENTS: a peer that comes up with no negotiated capabilities for plugins
+// and ExaBGP scripts, because the session never entered OpenConfirm.
+// MUTATION: publish the negotiated event on entry to OpenConfirm only.
+func TestBFDReleaseToEstablishedPublishesNegotiatedFirst(t *testing.T) {
+	svc := &fakeBFDService{}
+	api.SetService(svc)
+	t.Cleanup(func() { api.SetService(nil) })
+	settings := lowLiveSettings("192.0.2.1", 65000, 65002)
+	settings.BFD = &BFDSettings{Enabled: true, Strict: true, HoldTime: 90}
+	settings.Capabilities = append(settings.Capabilities, &capability.BFDStrictMode{})
+	p, log, _ := newNegotiatedLifetimePeer(t, settings)
+	t.Cleanup(p.stopBFDClient)
+	done := make(chan error, 1)
+	go func() { done <- p.runOnce() }()
+	lowEventually(t, func() bool { return p.SessionState() == fsm.StateActive }, "strict passive session")
+	session := p.currentSession()
+	server, remote := net.Pipe()
+	v := &lowLivePeer{peer: p, remote: remote, stopped: make(chan struct{})}
+	v.startCapture(t)
+	t.Cleanup(func() {
+		_ = remote.Close()
+		_ = server.Close()
+		<-v.stopped
+	})
+	require.NoError(t, p.acceptConnection(server))
+	open := &message.Open{Version: 4, MyAS: 65002, HoldTime: 90, BGPIdentifier: 0x0a000001,
+		OptionalParams: []byte{2, 8, 65, 4, 0, 0, 0xfd, 0xea, 74, 0}}
+	v.send(t, message.PackTo(open, nil))
+	v.send(t, message.PackTo(message.NewKeepalive(), nil))
+	lowEventually(t, func() bool {
+		return session.fsm.BfdSubState() == fsm.SubStateOpenSentConfirmedBfdUpPending
+	}, "KEEPALIVE received before BFD is up")
+	p.bfd.mu.Lock()
+	handle, ok := p.bfd.handle.(*fakeBFDHandle)
+	p.bfd.mu.Unlock()
+	require.True(t, ok, "strict peer did not start the BFD subscriber")
+	handle.emit(t, packet.StateUp, packet.DiagNone)
+
+	kinds := func() []string {
+		var heard []string
+		for _, payload := range log.recorded() {
+			var batch struct {
+				Events []string `json:"events"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(payload), &batch))
+			for _, line := range batch.Events {
+				var data map[string]any
+				require.NoError(t, json.Unmarshal([]byte(line), &data))
+				event := bridge.ReadEvent(data)
+				switch event.Kind {
+				case "negotiated":
+					heard = append(heard, "negotiated")
+				case "state":
+					state, isText := event.Payload["state"].(string)
+					require.True(t, isText)
+					heard = append(heard, state)
+				}
+			}
+		}
+		return heard
+	}
+	lowEventually(t, func() bool { return slices.Contains(kinds(), "up") }, "the up event")
+	require.Equal(t, []string{"negotiated", "up"}, kinds())
+
+	require.NoError(t, remote.Close())
+	select {
+	case <-done: //nolint:errcheck // The remote socket was closed to end the session; its read error is not what this case judges.
+	case <-time.After(5 * time.Second):
+		t.Fatal("the session did not end")
+	}
+}
+
 // requireNegotiatedLifetimeEnd feeds the actual IPC events through the bridge,
 // proving positive cache population, ordered down, and an empty reconnect OPEN.
 func requireNegotiatedLifetimeEnd(t *testing.T, log *stateLog, peer string) {

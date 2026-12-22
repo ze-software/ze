@@ -224,7 +224,7 @@ func (r *Reactor) refuseInbound(conn net.Conn, peer *Peer, outcome inboundOutcom
 	}
 	if outcome == inboundRefusedSuperseded {
 		// The neighbor can have gone already, so a failed write is no fault.
-		rejectAdminDownConnection(conn, r.clock)
+		rejectInboundConnection(conn, r.clock)
 		return
 	}
 	closeConnQuietly(conn)

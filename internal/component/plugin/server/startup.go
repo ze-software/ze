@@ -2,6 +2,7 @@
 // Design: docs/architecture/api/commands.md — a plugin declares a pipe alias or a pipe operation
 // Overview: server.go — Server struct and lifecycle
 // Detail: startup_autoload.go — auto-loading plugins for config paths, families, data planes, and dependencies
+// Related: peer_ready.go — filterDeclarationRecord, which onRegistration writes
 // Detail: startup_failure.go — the error reported when a plugin never reaches StageRunning
 
 package server
@@ -1127,6 +1128,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	reg.Name = proc.Config().Name
 	joinConfigReads(reg, registryConfigReads(proc.Config()))
 	proc.SetRegistration(reg)
+	s.filterDeclarations.record(filterReferencePrefix(proc), reg.Filters)
 	if !e.shouldDeferDisseminationValidation() {
 		if err := s.runStage1DisseminationValidation(proc); err != nil {
 			return fmt.Errorf("dissemination grants: %w", err)
@@ -1947,6 +1949,7 @@ func registrationFromRPC(input *rpc.DeclareRegistrationInput) *plugin.PluginRegi
 			Overrides:      f.Overrides,
 			Readvertise:    f.Readvertise,
 			JudgesFinal:    f.JudgesFinal,
+			PeersWait:      f.PeersWait,
 		})
 	}
 

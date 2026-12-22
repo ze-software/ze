@@ -1,6 +1,7 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md -- incoming offers across reload.
 // Related: peer_settings_negotiation.go -- the existing declaration judgment.
 // Related: incoming_candidate.go -- typed admission and handoff ownership.
+// Related: session_filter_wait.go -- closeHeldForChangedOffer, the close with no message.
 // RFC 5492 Section 1 -- see standards/rfc/short/rfc5492.md.
 package reactor
 
@@ -32,6 +33,12 @@ type peerOpenSnapshot struct {
 func (p *Peer) snapshotOpenSessions() peerOpenSnapshot {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
+	return p.snapshotOpenSessionsLocked()
+}
+
+// snapshotOpenSessionsLocked is snapshotOpenSessions for a caller that holds
+// p.mu, for reading or writing.
+func (p *Peer) snapshotOpenSessionsLocked() peerOpenSnapshot {
 	snapshot := peerOpenSnapshot{peer: p, current: p.session, sessions: make([]openSessionSnapshot, 0, 3)}
 	add := func(session *Session, candidate *incomingCandidate) {
 		if session == nil {
@@ -71,6 +78,8 @@ func (p *Peer) snapshotOpenSessions() peerOpenSnapshot {
 // Session is sealed rather than looking up whichever Session is current now.
 // Current-only epochs use the ordinary configuration-change teardown; typed
 // incoming receipts use Connection Rejected. Both retain their existing owner.
+// A connection that waits for a filter's data closes with no message instead:
+// Ze sent no OPEN on it, and the next one carries the new offer.
 //
 // A pending incoming candidate whose OPEN proposal has not been published yet
 // (for example, while Accept is inside prepareOpen) is left to its own OPEN
@@ -85,6 +94,12 @@ func (snapshot peerOpenSnapshot) reconcilePluginOffers() {
 			}
 		}
 		if epoch.session.pluginCapabilitiesKept() {
+			continue
+		}
+		if epoch.session.closeHeldForChangedOffer() {
+			if epoch.candidate != nil {
+				snapshot.peer.discardStaleInbound(epoch.candidate)
+			}
 			continue
 		}
 		if epoch.candidate == nil {

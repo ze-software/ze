@@ -13,6 +13,7 @@ import (
 	"maps"
 	"net/netip"
 	"sync/atomic"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -20,15 +21,25 @@ import (
 // memberMax bounds the members of listen ranges the filter follows. A remote peer
 // picks its own AS number, and each new one costs a PeeringDB question and a
 // fetch, so this bounds what a listen range can make ze ask for. Past it a member
-// whose AS number has no list has every route rejected, and none held.
+// whose AS number has no list waits, and one with a session has every route
+// rejected, and none held.
 const memberMax = 4096
 
-// recordedMember is a member a verdict met, until the worker promotes it.
+// memberUnusedMax is how long a member stays followed after the engine last asked
+// whether it may start (readiness.go), while it has no session. A member that waits
+// for its list has none, and its AS number must stay in the interest key until the
+// list is fetched.
+const memberUnusedMax = 10 * time.Minute
+
+// recordedMember is a member a verdict met, or a question named, until the worker
+// promotes it.
 type recordedMember struct {
 	session session
 	address netip.Addr
 	// naming: the member's own AS number names one of its lists.
 	naming bool
+	// askedAt is memberMark.askedAt, 0 for a member only a verdict met.
+	askedAt int64
 }
 
 // memberQueue is what the verdict path writes about members. readmitter.mu, which
@@ -97,6 +108,18 @@ func (snap *irrSnapshot) mayHold(from session, asn uint32, standing memberStandi
 // for concurrent use.
 type memberMark struct {
 	state atomic.Uint32
+	// askedAt is when the engine last asked whether the member may start, in Unix
+	// nanoseconds, and 0 when it never did.
+	askedAt atomic.Int64
+}
+
+// askedWithin reports whether the engine asked about the member less than age ago.
+func (m *memberMark) askedWithin(age time.Duration) bool {
+	asked := m.askedAt.Load()
+	if asked == 0 {
+		return false
+	}
+	return time.Since(time.Unix(0, asked)) < age
 }
 
 const (
@@ -167,11 +190,47 @@ func (plug *irrPlugin) meetSession(snap *irrSnapshot, from session, peer string)
 	if !known.waits && r.members.crowded.Load() {
 		return memberKnown
 	}
+	return plug.recordMember(from, peer, known, 0)
+}
+
+// askMember follows the AS number of the listen-range member the engine asks about,
+// so that its list is fetched before its session is up. A member whose group states
+// its AS-SET needs none, and is followed from its first UPDATE (meetSession).
+func (plug *irrPlugin) askMember(from session, peer string) memberStanding {
+	if !from.dynamic() {
+		return memberKnown
+	}
+	if plug.readmit == nil {
+		return memberKnown
+	}
+	snap := plug.snapshot.Load()
+	known := snap.memberOf(from)
+	if !known.naming {
+		return memberKnown
+	}
+	now := time.Now().UnixNano()
+	if mark := snap.markOf(from); mark != nil {
+		// The time goes in before the mark is met: a sweep either sees one of them
+		// and keeps the member, or ended it already, and it is recorded again.
+		mark.askedAt.Store(now)
+		if mark.meet() {
+			return memberKnown
+		}
+	}
+	return plug.recordMember(from, peer, known, now)
+}
+
+// recordMember queues a member for the worker to promote, and says what that means
+// for its list. askedAt is 0 for a member a verdict met. The caller MUST have found
+// plug.readmit set.
+func (plug *irrPlugin) recordMember(from session, peer string, known snapshotMember, askedAt int64) memberStanding {
+	r := plug.readmit
 	address, err := netip.ParseAddr(peer)
 	if err != nil {
 		return memberKnown // trackVerdict parses the same text and reports it
 	}
-	if r.queueMember(recordedMember{session: from, address: address, naming: known.naming}, known.waits) {
+	met := recordedMember{session: from, address: address, naming: known.naming, askedAt: askedAt}
+	if r.queueMember(met, known.waits) {
 		r.notify()
 		if known.waits {
 			return memberAwaited
@@ -195,6 +254,9 @@ func (r *readmitter) queueMember(met recordedMember, waits bool) bool {
 	defer r.mu.Unlock()
 	q := &r.members
 	before, again := q.recorded[met.session.name]
+	if before.session == met.session {
+		met.askedAt = max(met.askedAt, before.askedAt)
+	}
 	if again && before == met {
 		return true
 	}
@@ -232,12 +294,18 @@ func (plug *irrPlugin) refuseMember(from session, address netip.Addr) {
 	if !first {
 		return
 	}
-	var fix textbuf.Buffer
-	logger().Warn("irr: too many members of listen ranges to filter each by the AS-SET of its own AS number, so a new member has every route rejected",
+	logger().Warn("irr: too many members of listen ranges to filter each by the AS-SET of its own AS number, so a new member waits, or has every route rejected when its session is up",
 		"code", codeIRRMembersFull,
 		"limit", memberMax, "peer", address, "group", from.group, "as", from.asn,
-		"effect", "the member is judged again when it sends a route after another member has left",
-		"fix", fix.Str("set bgp group ").Str(from.group).Str(" session irr as-set <as-set>").String())
+		"effect", "a member that waits starts once another member has left, and one with a session is judged again when it sends a route after that",
+		"fix", fixGroupASSet(from.group))
+}
+
+// fixGroupASSet is the config command that gives every member of a listen range one
+// AS-SET, so that no list depends on a member's AS number.
+func fixGroupASSet(group string) string {
+	var fix textbuf.Buffer
+	return fix.Str("set bgp group ").Str(group).Str(" session irr as-set <as-set>").String()
 }
 
 // rangesOf names the listen ranges of configs, and says for each whether a
@@ -355,6 +423,14 @@ func (w *memberWatch) promote() {
 		plug.members[met.session] = met.address
 	}
 	plug.followLocked()
+	snap := plug.snapshot.Load()
+	for _, met := range recorded {
+		mark := snap.markOf(met.session)
+		if mark == nil {
+			continue // a commit removed the listen range since the member was recorded
+		}
+		mark.askedAt.Store(max(met.askedAt, mark.askedAt.Load()))
+	}
 	plug.mu.Unlock()
 	plug.readAgain()
 }
@@ -423,9 +499,9 @@ func (plug *irrPlugin) unmeetMembers() int {
 	return len(plug.members)
 }
 
-// dropEnded drops the record of each member that live does not name and no verdict
-// met since unmeetMembers, with the warnings about it. It reports whether there was
-// one.
+// dropEnded drops the record of each member that live does not name, no verdict met
+// since unmeetMembers and no question named for memberUnusedMax, with the warnings
+// about it. It reports whether there was one.
 func (plug *irrPlugin) dropEnded(live map[session]netip.Addr) bool {
 	plug.mu.Lock()
 	defer plug.mu.Unlock()
@@ -433,6 +509,9 @@ func (plug *irrPlugin) dropEnded(live map[session]netip.Addr) bool {
 	var ended []netip.Addr
 	for member, address := range plug.members {
 		if _, up := live[member]; up {
+			continue
+		}
+		if snap.members[member].askedWithin(memberUnusedMax) {
 			continue
 		}
 		if !snap.members[member].end() {

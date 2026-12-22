@@ -40,9 +40,16 @@ func (p *Peer) Disable(shutdownMsg string) error {
 	p.mu.Lock()
 	p.shutdownMessage = shutdownMsg
 	p.adminDown.Store(true)
+	p.interruptReadinessLocked()
+	p.filterHeld = filterHeld{}
 	session := p.session
+	second, _ := p.pending.(*incomingCandidate)
 	p.mu.Unlock()
 	p.wakeAdmin()
+
+	if second != nil {
+		p.shutDownHeldCandidate(second.session)
+	}
 
 	if session == nil {
 		return nil
@@ -53,6 +60,21 @@ func (p *Peer) Disable(shutdownMsg string) error {
 	// "Administrative Shutdown"."
 	// RFC 9003 Section 2 (the communication is carried by sessionTeardown).
 	return p.Teardown(message.NotifyCeaseAdminShutdown, shutdownMsg)
+}
+
+// shutDownHeldCandidate ends a second connection that waits for a filter's data
+// beside the peer's session, as Disable ends that session: it would keep its
+// slot for the whole wait, and the peer opens no session. Any other connection,
+// the peer's own session included, is left to its owner. The caller MUST hold no
+// lock.
+func (p *Peer) shutDownHeldCandidate(session *Session) {
+	p.mu.RLock()
+	selected, shutdownMsg := p.session == session, p.shutdownMessage
+	p.mu.RUnlock()
+	if selected {
+		return
+	}
+	session.shutDownHeld(shutdownMsg)
 }
 
 // Enable releases an administrative hold, so the peer connects straight away.
@@ -99,12 +121,8 @@ func (p *Peer) holdAdminDown() {
 		case <-p.adminWake:
 		case <-p.inboundNotify:
 			if inbound := p.takeInboundConnection(); inbound != nil {
-				p.reportInboundRefused(inboundConn(inbound), inboundRefusedShutdown, nil)
-				rejectAdminDownConnection(inboundConn(inbound), p.clock)
-				discardInbound(inbound)
-				p.mu.Lock()
-				p.collisionHandoff = false
-				p.mu.Unlock()
+				// RFC 4486 Section 4
+				p.refuseHeldInbound(inbound, inboundRefusedShutdown)
 			}
 		}
 	}
@@ -112,9 +130,42 @@ func (p *Peer) holdAdminDown() {
 	peerLogger().Info("peer administrative hold released", "peer", p.settings.Address)
 }
 
-// rejectAdminDownConnection answers a connection that reached a held peer, or
-// one that its neighbor replaced by a later one (refuseInbound). In neither case
-// is a NOTIFICATION that cannot be written a fault to report.
+// refuseHeldInbound refuses a connection that reached a held peer, and closes
+// it. The administrative hold and the one that follows a prefix-limit teardown
+// call it. The wait for a filter's data does not: it keeps the connection. The
+// caller took inbound from the slot (takeInboundConnection) and MUST NOT hold
+// p.mu: closing a candidate runs callbacks that take it.
+//
+// A candidate's Session owns its socket and can write a KEEPALIVE from a timer,
+// so the Cease goes through that Session, whose write path admits one writer.
+// The Session ends with the collision event, which is private to the candidate:
+// the peer reads Connection Rejected. Any other connection has no writer yet,
+// so the Cease is written to it directly. Both writes are bounded.
+func (p *Peer) refuseHeldInbound(inbound inboundConnection, outcome inboundOutcome) {
+	conn := inboundConn(inbound)
+	p.reportInboundRefused(conn, outcome, nil)
+	if candidate := inboundCandidate(inbound); candidate != nil {
+		// RFC 4486 Section 4: "If a BGP speaker decides to disallow a BGP
+		// connection (e.g., the peer is not configured locally) after the speaker
+		// accepts a transport protocol connection, then the BGP speaker SHOULD send
+		// a NOTIFICATION message with the Error Code Cease and the Error Subcode
+		// "Connection Rejected"."
+		// CloseWithNotification always answers nil: it logs a failed write itself.
+		_ = candidate.session.CloseWithNotification(message.NotifyCease, message.NotifyCeaseConnectionRejected)
+		candidate.retire()
+	} else {
+		// RFC 4486 Section 4
+		rejectInboundConnection(conn, p.clock)
+	}
+	p.mu.Lock()
+	p.collisionHandoff = false
+	p.mu.Unlock()
+}
+
+// rejectInboundConnection answers a connection that reached a held peer
+// (refuseHeldInbound), or one that its neighbor replaced by a later one
+// (refuseInbound). In neither case is a NOTIFICATION that cannot be written a
+// fault to report. No Session may own conn: a Session's timers write to it too.
 //
 // RFC 4486 Section 4: "If a BGP speaker decides to disallow a BGP connection
 // (e.g., the peer is not configured locally) after the speaker accepts a
@@ -124,8 +175,9 @@ func (p *Peer) holdAdminDown() {
 //
 // The write is bounded by the normal control-write maximum, as the collision
 // refusal is (rejectConnectionCollision): a peer that connects and reads
-// nothing cannot hold the calling goroutine for longer. The connection is closed whether or not the NOTIFICATION left.
-func rejectAdminDownConnection(conn net.Conn, clk clock.Clock) {
+// nothing cannot hold the calling goroutine for longer. The connection is closed
+// whether or not the NOTIFICATION left.
+func rejectInboundConnection(conn net.Conn, clk clock.Clock) {
 	defer closeConnQuietly(conn)
 	if err := conn.SetWriteDeadline(clk.Now().Add(fwdWriteDeadlineDefault)); err != nil {
 		// A socket that refuses a deadline is already closed: there is no

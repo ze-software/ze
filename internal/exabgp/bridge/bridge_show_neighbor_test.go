@@ -844,6 +844,24 @@ func sampleTwoLivePeers(t *testing.T) []ShowNeighborPeer {
 	return peers
 }
 
+// TestBridgeNeighborFilterDataWait answers show neighbor for a peer that an
+// import filter holds back.
+//
+// VALIDATES: the peer reads IDLE on both API versions.
+// PREVENTS: an ExaBGP script reading DISABLED, which means the operator shut the
+// peer down.
+func TestBridgeNeighborFilterDataWait(t *testing.T) {
+	for _, version := range []APIVersion{APIV4, APIV6} {
+		peers := sampleRichPeers(t)
+		peers[2].StateReason = "filter-data-wait"
+		reply, err := ShowNeighborReply(version, &ShowNeighborQuery{API6: version == APIV6, JSON: true}, peers)
+		require.NoError(t, err)
+		var rows []map[string]any
+		require.NoError(t, json.Unmarshal(reply, &rows))
+		assert.Equal(t, "IDLE", rows[2]["fsm"], "API version %v", version)
+	}
+}
+
 // sampleRichPeers exercises all 4 peer kinds:
 // 0: Established with distinct OPENs, ADD-PATH, prefixes, SAFI translation.
 // 1: Ordinary Idle after prior establishment (downtime 42s) with configured ADD-PATH pre-OPEN.

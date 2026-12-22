@@ -3,6 +3,7 @@
 // Detail: dispatch.go — command dispatch routing
 // Detail: events.go — event delivery to plugins
 // Detail: monitor.go — CLI monitor client management
+// Detail: peer_ready.go — whether a filter holds its peers back, and the question to its plugin
 
 package server
 
@@ -279,6 +280,9 @@ type Server struct {
 	// per-peer capability declarations remain injected while no running
 	// generation answers validate-open (restart.go).
 	openPolicyOwed openPolicyOwedRecord
+	// filterDeclarations keeps the filters each plugin last declared, so a
+	// plugin that stopped still says whether its peers wait (peer_ready.go).
+	filterDeclarations filterDeclarationRecord
 	// declarationStopHooks holds, per process, the func() that withdraws the
 	// Stop hook its Stage 1 registered, until the process's registrations are
 	// released (releasePluginRegistrations).

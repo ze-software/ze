@@ -3123,6 +3123,8 @@ runs retry successive subnets. Use `ZE_INTEROP_SUBNET_INDEX=N` or
 enables BMP gets the compiled collector personality on the run's `.6` address
 before Ze starts.
 `rpki-server` starts `le mock rpki --bind 0.0.0.0` on the run's `.7` address.
+`irr-server` starts `le mock irr` on `.16`, and `peeringdb-server` starts
+`le mock peeringdb` on `.17`, in the same way.
 
 The tree is not BGP-only. A scenario that includes `keepalived.conf` gets a real
 keepalived on the run's `.8` address, and `vrrp-mastership-keepalived` is the
@@ -4330,8 +4332,10 @@ requires at least as many peers as the `.ci` scripts. The guard credits
 <!-- source: internal/test/fixture/plugin_fixture_peer_wait_test.go -- observerWalk.readWait, scriptedPeer.waitedOnBy -->
 <!-- source: internal/test/fixture/plugin_fixture_04_route_server.go -- rsObserver04 -->
 
-`plugin/filter-irr-readmit` sends an End-of-RIB after its initial announcement
-and waits for `eor-received` before refreshing the missing IRR list. The session
+`plugin/filter-irr-readmit` removes the IRR list under the running session and
+then releases the peer's script. The peer sends an End-of-RIB after its initial
+announcement, and the fixture waits for `eor-received` before refreshing the
+missing list. The session
 finishes the preceding UPDATE's synchronous filter decision and held-route
 tracking before it counts that marker; `updates-received` alone advances before
 the filter decides. The peer then checks the ROUTE-REFRESH bytes before sending
@@ -5275,20 +5279,23 @@ is empty and the next one is good.
 
 `--fail-first N` answers the first N queries with `F` (query failed) and every
 later one normally. It models an IRR server that is down when ze starts and
-then recovers, which is how `test/plugin/filter-irr-readmit.ci` gets a route
-rejected for a missing list.
+then recovers. `test/plugin/filter-irr-readmit.ci` uses it: its peer waits until
+`update irr all` stores the list the first query failed to give.
 
 `--delay-first D` holds the answer to the first query for D, then answers it
-normally. It models an IRR server that is slow when ze starts, which is how
-`test/plugin/filter-wire-irr-unresolved.ci` gets an UPDATE judged before the
-first resolution completes.
+normally. It models a slow IRR server, which is how
+`test/plugin/filter-wire-irr-unresolved.ci` gets an UPDATE judged while the
+fetch of its missing list is in flight.
 
 `--query-log FILE` appends every query the mock receives to FILE, one line
 each, before it answers. A relative FILE lands in the test's work directory,
 where an observer counts the lines: it is how `test/plugin/irr-restart-keeps-bgp-list.ci`
 proves a restart sent no whois query (`internal/test/fixture/irr_owner_fixture.go`).
 
-Usage: `le mock irr --port 4343 [--empty-after-first] [--empty-first N] [--fail-first N] [--delay-first D] [--query-log FILE]`
+`--bind ADDRESS` sets the listen address, `127.0.0.1` by default. An interop
+container passes `0.0.0.0`, because Ze runs in another one.
+
+Usage: `le mock irr --port 4343 [--bind 127.0.0.1] [--empty-after-first] [--empty-first N] [--fail-first N] [--delay-first D] [--query-log FILE]`
 
 <!-- source: internal/test/mock/irr/irr.go -- IRR mock whois subcommand -->
 

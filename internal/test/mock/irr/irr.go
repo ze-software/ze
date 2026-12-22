@@ -21,12 +21,14 @@ func Run(args []string) int {
 	fs := flag.NewFlagSet("le mock irr", flag.ContinueOnError)
 
 	var port int
+	var bind string
 	var emptyAfterFirst bool
 	var emptyFirst int
 	var failFirst int
 	var delayFirst time.Duration
 
 	fs.IntVar(&port, "port", 0, "TCP listen port (0 = auto)")
+	fs.StringVar(&bind, "bind", "127.0.0.1", "TCP bind address")
 	fs.BoolVar(&emptyAfterFirst, "empty-after-first", false,
 		"answer each query with its data once, then with \"D\" (key not found) forever after")
 
@@ -114,7 +116,7 @@ Flags:
 	defer queries.close()
 
 	lc := &net.ListenConfig{}
-	ln, err := lc.Listen(context.Background(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	ln, err := lc.Listen(context.Background(), "tcp", net.JoinHostPort(bind, strconv.Itoa(port)))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: listen: %v\n", err)
 		return 1

@@ -19,6 +19,7 @@ func (s stubLibraryChain) SameDecisions(other LibraryChain) bool {
 }
 func (s stubLibraryChain) SameMembers(other LibraryChain) bool  { return s.SameDecisions(other) }
 func (s stubLibraryChain) NamesExternalFilter(_, _ string) bool { return false }
+func (s stubLibraryChain) ExternalFilters() []ExternalFilter    { return nil }
 func (s stubLibraryChain) CanAcceptEarly() bool                 { return false }
 
 // namingLibraryChain is a library chain whose only external member is
@@ -31,10 +32,14 @@ func (namingLibraryChain) SameMembers(other LibraryChain) bool   { return false 
 func (n namingLibraryChain) NamesExternalFilter(plugin, filter string) bool {
 	return n.plugin == plugin && n.filter == filter
 }
+func (n namingLibraryChain) ExternalFilters() []ExternalFilter {
+	return []ExternalFilter{{Plugin: n.plugin, Filter: n.filter}}
+}
 func (namingLibraryChain) CanAcceptEarly() bool { return false }
 
 type earlyAcceptLibraryChain struct{}
 
+func (earlyAcceptLibraryChain) ExternalFilters() []ExternalFilter     { return nil }
 func (earlyAcceptLibraryChain) Refused() uint64                       { return 0 }
 func (earlyAcceptLibraryChain) SameDecisions(other LibraryChain) bool { return false }
 func (earlyAcceptLibraryChain) SameMembers(other LibraryChain) bool   { return false }

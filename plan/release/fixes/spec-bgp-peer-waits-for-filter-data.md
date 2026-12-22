@@ -9,7 +9,7 @@
 | Release reason | IRR import filtering ships in the first release. A session that starts before its list is stored has its first routes rejected, and gets them back only if the peer negotiated Route Refresh. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 1/6 |
+| Phase | 6/6 |
 | Handoff | - |
 | Updated | 2026-12-22 |
 
@@ -84,7 +84,7 @@ plugin means the peer waits.
 
 **Key insights:**
 - The peer's OPEN is checked, then kept unanswered. The FSM stays in Connect or Active until Ze answers
-- One question, one notice, and one slow repeat of the question cover a lost notice, a restarted plugin and a silent plugin
+- One question, one notice, and one slow repeat of the question cover a lost notice, a restarted plugin and a silent plugin. The same question is asked once more just before Established, which covers a commit or a lost list while the session comes up
 - Ze holds a received OPEN only when the AS number is unknown or the peer connected first
 
 ## Current Behavior (MANDATORY)
@@ -137,13 +137,15 @@ plugin means the peer waits.
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | docs/architecture/bgp/filter-irr.md | Design decisions | filter_irr | "A peer filtered by IRR does not start until its list is downloaded." | agrees | Goal 1 implements it |
 | docs/architecture/bgp/filter-irr.md | Design decisions | filter_irr | "Lists refresh at the configured interval." | agrees | Goal 2 implements it: the list stays, and both missing warnings are added |
-| docs/architecture/behavior/peer-lifecycle.md | Facts | reactor | "When the other side closes TCP before it answers FRR's OPEN, FRR moves from OpenSent to Active and dials again when its connect timer expires, 30 seconds by default. A hold timer expiry in OpenSent moves it to Idle instead" | agrees | Ze closes before the peer's hold timer can expire |
-| docs/architecture/behavior/peer-lifecycle.md | Facts | reactor | "When the other side closes TCP before it answers BIRD's OPEN, BIRD dials again after its connect delay time, 5 seconds by default, and does not apply the longer delay it keeps for protocol errors" | agrees | The close sends no NOTIFICATION, so BIRD sees no protocol error |
+| docs/architecture/behavior/peer-lifecycle.md | Facts | reactor | "When the other side closes TCP before it answers FRR's OPEN, FRR moves from OpenSent to Active and dials again when its connect timer expires, with no jitter. With `neighbor <x> timers connect 1` that is 1 second after each close. Without the command the timer is 30 seconds in the traditional profile, and each expiry doubles the next one up to 120 seconds, until the session establishes. A hold timer expiry in OpenSent moves FRR to Idle instead" | agrees | Ze closes before the peer's hold timer can expire, so FRR dials again by itself. Its first retry comes after 30 seconds by default, and no later than 120 |
+| docs/architecture/behavior/peer-lifecycle.md | Facts | reactor | "When the other side closes TCP before it answers BIRD's OPEN, BIRD dials again after its connect delay time, 5 seconds by default, less a random part of up to a quarter of it, and does not apply the longer delay it keeps for protocol errors. With `connect delay time 1` that is 0.75 to 1 second after each close, and it does not grow" | agrees | The close sends no NOTIFICATION, so BIRD sees no protocol error |
 | docs/architecture/behavior/fsm.md | DelayOpen Timer | reactor | "retain the socket in Connect or Active, and write no OPEN" | agrees | The wait keeps the socket the same way, with the same timer running |
 | docs/architecture/behavior/fsm.md | DelayOpen Timer | reactor | "send OPEN, start the OPEN-wait HoldTimer, enter OpenSent" | agrees | Event 12 keeps this meaning. The wait has a timer of its own, which always ends before the DelayOpen timer of a held connection can expire |
 | docs/architecture/behavior/fsm.md | DelayOpen Timer | reactor | "validate and negotiate against the prepared local" | agrees | Event 20 takes the same actions in the same order. Ze delivers it when the list is stored, as Thomas's decision of 2026-12-22 requires. The page gains that sentence |
 | standards/rfc/short/rfc4271.md | Compliance Checklist | reactor | "[RFC4271-8.2.2-15] [MUST] In response to any other events (Events 8, 10-11, 13, 19, 23, 25-28), the local system: - if the ConnectRetryTimer is running, stops and resets the ConnectRetryTimer (sets to zero), - if the DelayOpenTimer is running, stops and resets the DelayOpenTimer (sets to zero), - releases all BGP resources, - drops the TCP connection, - increments the ConnectRetryCounter by 1 (§8.2.2)" | agrees | The end of a long wait in Connect is Event 8, with these actions |
 | standards/rfc/short/rfc4271.md | Compliance Checklist | reactor | "[RFC4271-8.2.2-21] [MUST] In response to any other event (Events 8, 10-11, 13, 19, 23, 25-28), the local system: - sets the ConnectRetryTimer to zero, - releases all BGP resources, - drops the TCP connection, - increments the ConnectRetryCounter by one (§8.2.2)" | agrees | The end of a long wait in Active is Event 8, with these actions |
+| standards/rfc/short/rfc4271.md | Compliance Checklist | reactor | "[RFC4271-8.2.2-40] [MUST] In response to the AutomaticStop event initiated by the system (Event 8), the local system: - sends the NOTIFICATION message with a Cease, - sets the ConnectRetryTimer to zero, - releases all BGP resources, - drops the TCP connection, - increments the ConnectRetryCounter by 1 (§8.2.2)" | agrees | When the last question in OpenConfirm gets no `ready`, Ze itself ends the session, which is Event 8, with these actions |
+| standards/rfc/full/rfc4271.txt | 8.2.2 | reactor | "If the local system receives a KEEPALIVE message (KeepAliveMsg" | agrees | Event 26 in OpenConfirm restarts the HoldTimer and changes the state to Established. Ze restarts the timer when the KEEPALIVE arrives and delivers the event when the filters answer `ready`, as Thomas's decision of 2026-12-22 requires. A strict BFD hold-down already holds the same KEEPALIVE the same way |
 | standards/rfc/short/rfc4271.md | Compliance Checklist | reactor | "[RFC4271-6.2-3] [MUST] All errors detected while processing the OPEN message MUST be indicated by sending the NOTIFICATION message with the Error Code OPEN Message Error. (§6.2)" | agrees | A bad OPEN is refused before the wait starts |
 | docs/architecture/plugin/plugin-system.md | Design decisions | pkg/plugin | "With no daemon running, a command that parses a config starts each declared external program in query mode" | agrees | The new field is part of the declaration a query answers |
 | docs/architecture/config/yang-config-design.md | Design decisions | coreyang | "we should use/store the hash of the yang we pre-compiled" | agrees | The two YANG edits go through the generator; the cache check is untouched |
@@ -184,6 +186,8 @@ plugin means the peer waits.
 | docs/architecture/config/yang-config-design.md | Design decisions | coreyang | "The two 2026-12-18 rows above are superseded where they add" | agrees | No group changes |
 | docs/architecture/config/yang-config-design.md | Design decisions | coreyang | "When the same YANG structure or type is needed in two places" | agrees | The declaration field exists once, in the plugin protocol model |
 | docs/architecture/config/yang-config-design.md | Design decisions | coreyang | "for the fixed MSS in firewall and policy routing rules" | agrees | No such leaf changes |
+| docs/architecture/config/yang-config-design.md | Design decisions | coreyang | "Every service that contacts a configured server states the source address of its packets" | agrees | This work adds no server and no server setting, and changes neither how the `irr` plugin reaches the IRR server nor what its configuration accepts |
+| docs/architecture/config/yang-config-design.md | Design decisions | coreyang | "is set on each server, not once for the service" | agrees | No server setting changes |
 | docs/architecture/update-building.md | Design decisions | reactor | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission" | agrees | No UPDATE building changes |
 | docs/architecture/update-building.md | Design decisions | reactor | "A condition-flip rebuild of a direct row" | agrees | No UPDATE building changes |
 | docs/architecture/bgp/structural-forwarding.md | Design decisions | reactor | "Record the exact count, latest reason and time for each peer and route refusal class." | agrees | A waiting peer has no routes to refuse, and the record is untouched |
@@ -212,6 +216,8 @@ plugin means the peer waits.
 | docs/architecture/core-design.md | Design decisions | reactor | "Table-0 MPLS ingress pushes flow through" | agrees | MPLS is untouched |
 | docs/architecture/core-design.md | Design decisions | reactor | "Ze provides the built-in" | agrees | Authorization is untouched |
 | docs/architecture/core-design.md | Design decisions | reactor | "A BGP prefix-list entry may name an address group" | agrees | Prefix lists are untouched |
+| docs/architecture/core-design.md | Design decisions | reactor | "Ze accepts by default a second BGP session whose neighbor presents a router-id" | agrees | The router-id is judged with the other OPEN checks, before the wait, and its rule is unchanged |
+| docs/architecture/provisioning/image-server.md | Design decisions | plugin | "An enabled image server names the interfaces it listens on" | agrees | The image server is untouched |
 | docs/architecture/plugin/rib-storage-design.md | Design decisions | reactor | "The RIB owes no order between different prefixes it sends together" | agrees | The RIB is untouched |
 | docs/architecture/route-selection.md | Design decisions | reactor | "The BGP RIB resolves next hops against directly connected networks" | agrees | Route selection is untouched |
 | docs/architecture/api/architecture.md | Design decisions | reactor, plugin | "it keeps the line intact and places an inline" | agrees | No implied configuration is added |
@@ -358,7 +364,9 @@ plugin means the peer waits.
 9. The admission checks that the OPEN it prepared still matches what the plugins offer (`pluginCapabilitiesKept`), under `openMu` and with the answer, so the offer cannot change in between. It does not use `refuseStalePluginOffer`, which sends "Connection Rejected". It then answers as Event 20: OPEN and KEEPALIVE, then OpenConfirm. If the offer changed during the wait, the connection ends as in step 10 and the next attempt carries the new offer.
 10. When the wait timer expires first, the session takes Event 8: TCP closes, no NOTIFICATION, Idle. The peer parks again with no backoff, and an inbound connection is accepted at once.
 
-Once satisfied, a session is never asked again. A second inbound connection
+11. The KEEPALIVE that would move the session from OpenConfirm to Established is held while the filters are asked once more. It restarts the hold timer (Event 26). Only a `ready` about the configuration then in force lets the session establish. After any other answer the session takes Event 8: Cease, Other Configuration Change, Idle, and the peer waits as in step 4. A commit made while a session comes up, or a list the filter lost meanwhile, therefore cannot establish a session without its list, and no commit waits for a plugin.
+
+An Established session is never asked again. A second inbound connection
 whose OPEN arrives while the first is held replaces it through the existing
 collision path (Event 23).
 
@@ -431,11 +439,11 @@ of `.ci` tests. No non-Go program answers `validate-open`.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | FRR and BIRD dial again after a TCP close with no NOTIFICATION, at the versions the labs run (FRR 10.7.1, BIRD 3.4.0) | read in both sources at the lab versions, `docs/architecture/behavior/peer-lifecycle.md` `## Facts` | the close after a long wait needs another form | both sources read at the lab versions on 2026-12-22, then `bgp-filter-data-wait-frr` and `bgp-filter-data-wait-bird` | confirmed in source, scenarios owed |
+| A-1 | FRR and BIRD dial again after a TCP close with no NOTIFICATION, at the versions the labs run (FRR 10.7.1, BIRD 3.4.1) | read in both sources at the lab versions, `docs/architecture/behavior/peer-lifecycle.md` `## Facts` | the close after a long wait needs another form | both sources read at the lab versions on 2026-12-22, then `bgp-filter-data-wait-frr` and `bgp-filter-data-wait-bird` | confirmed in source, scenarios owed |
 | A-2 | Every OPEN path ends in `openAdmission.advance` | read `session_handlers.go`, `session_connection.go`, `incoming_candidate.go`, `peer_run.go` | one path would answer without waiting | `TestPeerWaitEveryOpenPath` | unvalidated |
 | A-3 | Blocking the read loop between the OPEN check and the answer loses nothing: the peer sends nothing useful before it has Ze's OPEN | RFC 4271 Section 8.2.2 | a KEEPALIVE or NOTIFICATION is read late | `TestPeerWaitPeerLeavesDuringWait` | unvalidated |
 | A-4 | Event 8 in Connect and Active already takes the actions of RFC 4271 Section 8.2.2 | `internal/component/bgp/fsm/fsm.go` | the FSM package changes too | `TestPeerWaitExpiryIsAutomaticStop` | unvalidated |
-| A-5 | The readers of `state-reason` accept a value they do not know | read as text in each reader | one of them needs an edit | the four reader tests named in the test plan | unvalidated |
+| A-5 | The readers of `state-reason` accept a value they do not know | read as text in each reader | one of them needs an edit | the four reader tests named in the test plan | confirmed by reading each reader, tests written and not run |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -489,6 +497,7 @@ of `.ci` tests. No non-Go program answers `validate-open`.
 | AC-14 | PeeringDB does not answer | The AS-SET chosen before stays enforced, `ze doctor` warns, and `ze_irr_refresh_outcomes_total` counts `discovery-failed` | A first question with nothing chosen before still falls back to the AS number itself, as today |
 | AC-15 | More than 4096 AS numbers are followed on listen ranges | The next new member waits with that reason, and starts when room is made | Members already followed keep their sessions and lists |
 | AC-16 | A peer has waited more than one minute | `ze doctor` reports the peer with the plugin's reason and fix, and the gauge for that peer reads 1, then 0 once it starts | A shorter wait shows only in `show bgp peer` and the gauge: it is normal at first start |
+| AC-17 | After Ze's OPEN and before Established, a commit gives the peer a filter whose list is not stored, or the filter loses the list | The session does not establish. It ends with Cease, Other Configuration Change, and the peer waits with the plugin's reason until the list is stored | A session already Established stays up (AC-8) |
 
 ## End-to-End User Stories
 
@@ -520,7 +529,13 @@ of `.ci` tests. No non-Go program answers `validate-open`.
 | `TestPeerWaitDelayOpenOutlastsWait` | Event 12 sends no OPEN during the longest wait, with `delay-open` 0, 5 and 240 | |
 | `TestPeerWaitReadyBeforeOpen` | An answer that becomes ready before the peer's OPEN sends Ze's OPEN at once, or when the configured `delay-open` has passed | |
 | `TestPeerWaitOfferChanged` | A plugin offer that changed during the wait closes the connection with no NOTIFICATION, and the next one carries the new offer | |
+| `TestPeerLastQuestion` | On each path into Established, a filter that lost its data keeps the session from establishing | |
+| `TestPeerLastQuestionAfterCommit` | An answer about the configuration before a commit does not establish the session | |
+| `TestPeerRecheckLeavesEstablished` | A running session stays up when its filter has no data | |
+| `TestPeerDisableEndsCandidateHoldingKeepalive` | A shutdown closes at once a second connection that waits for the last answer | |
 | `TestStateReasonFilterDataWait` | The reason and the plugin's text appear, and clear when the peer starts | |
+| `TestPeerAwaitsFilterDataFinding` | `ze doctor` reports a peer that has waited more than a minute, with the plugin's reason and fix | |
+| `TestPeerFilterDataWaitGauge` | The gauge reads 1 while the peer waits and 0 once it starts | |
 | `TestPeerReadyAnswers` | `filter_irr` answers ready, wait and needs-as for each kind of reference | |
 | `TestPeerReadyRecordsMember` | The question puts the AS number in the interest key, and an unused one leaves after 10 minutes | |
 | `TestPeerReadyNamesOnlyReadyPeers` | A stored list wakes the peers it completes and no other | |
@@ -593,7 +608,7 @@ of `.ci` tests. No non-Go program answers `validate-open`.
 | 6 | Has a user guide page? | Yes | `docs/guide/irr-filtering.md`, `docs/guide/bgp-peering.md` for the reason |
 | 7 | Wire format changed? | No | No BGP message changes |
 | 8 | Plugin SDK/protocol changed? | Yes | `docs/architecture/api/process-protocol.md`, `docs/plugin-development/protocol.md`, `docs/plugin-development/handlers.md` |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc4271.md`, the tests of the two Event 8 rows (Connect and Active), and the SendNOTIFICATIONwithoutOPEN attribute, which the summary does not mention today |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc4271.md`, the tests of the three Event 8 rows (Connect, Active and OpenConfirm), and the SendNOTIFICATIONwithoutOPEN attribute, which the summary does not mention today |
 | 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/interop.md`: the scenarios run the mock IRR and PeeringDB servers |
 | 11 | Adds, completes or removes something a comparison with other router software lists? | No | The comparison lists IRR filtering, not the order it starts in |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/behavior/peer-lifecycle.md`, `docs/architecture/behavior/fsm.md`, `docs/architecture/bgp/filter-irr.md`, `docs/architecture/irr-owner.md` |
@@ -637,7 +652,7 @@ warning.
 | Alternative | Why set aside |
 |-------------|---------------|
 | Establish, and hold the peer's routes inside Ze until the list arrives | Thomas ruled that the session does not start. It also needs memory for a full table per peer |
-| Refuse the OPEN with a NOTIFICATION and let the peer retry | BIRD treats it as a protocol error and waits longer before it dials again, and RFC 4486 asks the receiver to damp its retries |
+| Refuse the OPEN with a NOTIFICATION and let the peer retry | RFC 4486 asks a peer that receives "Connection Rejected" to damp its retries, so it could stay away long after the list is stored |
 | Let the engine read the IRR store itself | The engine would name one feature. Another filter could not use it |
 | Extend `validate-open` with a "wait" answer | It needs an OPEN, so a configured peer would dial first, and it accepts when a plugin does not answer |
 | Send Ze's OPEN and withhold only the KEEPALIVE | The peer would have an OPEN whose hold time runs, and Ze would have promised a session it may not start |
@@ -668,7 +683,7 @@ refresh rule of goal 2 the same day.
 5. **Phase: Goal 2, findings and metrics** -- the stale finding, the PeeringDB count, the finding and the gauge of a waiting peer
    - Tests: `TestIRRStaleFindingRaisedAndCleared`, `TestIRRDiscoveryFailedCounted`, `irr-stale-list-doctor`
    - Verify: tests fail → implement → tests pass
-6. **Phase: Interop** -- both scenarios, after reading FRR 10.7.1 and BIRD 3.4.0
+6. **Phase: Interop** -- both scenarios, after reading FRR 10.7.1 and BIRD 3.4.1
    - Tests: `bgp-filter-data-wait-frr`, `bgp-filter-data-wait-bird`
    - Verify: each goes red with the wait removed, then green
 
@@ -677,7 +692,7 @@ refresh rule of goal 2 the same day.
 |-------|------------------------------|
 | Completeness | Every AC-N has an implementation at file:line |
 | Feature completeness | Every user story has a working path, no broken links |
-| Correctness | The OPEN checks run before the wait; the close sends no NOTIFICATION; a satisfied session is never asked again |
+| Correctness | The OPEN checks run before the wait; the close after a long wait sends no NOTIFICATION; every path into Established asks the waiting filters once more, and an Established session is never asked again |
 | Naming | `peers-wait`, `peer-ready`, `peer-readiness-changed`, `filter-data-wait` are spelled the same on every surface |
 | Data flow | No engine package names IRR, and the filter fetches nothing |
 | Operator errors and doctor codes | The reason names the AS-SET, what the server did and the command that asks again; both doctor codes carry a fix |
@@ -733,7 +748,8 @@ refresh rule of goal 2 the same day.
 | Wait inside the OPEN admission | Wait in each of the four OPEN paths | One place cannot be forgotten |
 | A question, a notice and a 10-second repeat | A notice alone | A lost notice would leave a peer down for ever |
 | Half the hold time, at most 30 seconds | A setting | The peer's own hold time says how long it will wait. Nothing needs configuring |
-| Event 8 at the end of the wait | A NOTIFICATION | RFC 4271 asks for none in Connect and Active, and BIRD connects again sooner |
+| Event 8 at the end of the wait | A NOTIFICATION | RFC 4271 asks for none in Connect and Active, and RFC 4486 asks a peer that receives "Connection Rejected" to damp its retries |
+| One last question at the KEEPALIVE that would establish the session | Track every commit and withdrawn answer while the session comes up | One place on every path into Established, and no commit waits for a plugin |
 
 ## Known Limitations
 
@@ -749,6 +765,7 @@ answer to a held OPEN (Event 20).
 | RFC / section | Default configuration and required behavior | Explicit options / extensions to preserve | Tests of default behavior | Tests preserving options / extensions |
 |---------------|---------------------------------------------|-------------------------------------------|---------------------------|---------------------------------------|
 | RFC 4271 Section 8.2.2, Events 8 and 20 in Connect and Active | A peer with no waiting filter sends its OPEN at once. A waiting peer holds it, then sends OPEN and KEEPALIVE, or closes with no NOTIFICATION | `timer delay-open`, strict BFD, `session irr enabled false` | `TestPeerWaitExpiryIsAutomaticStop`, `TestPeerWaitEveryOpenPath` | the existing DelayOpen tests, `TestPeerWaitStrictBFD`, `filter-irr-peer-waits-unreachable` |
+| RFC 4271 Section 8.2.2, Events 8 and 26 in OpenConfirm | A peer with no waiting filter establishes at its KEEPALIVE. A waiting peer restarts its HoldTimer, asks once more, then establishes or ends with a Cease and one more in ConnectRetryCounter | strict BFD hold-down | `TestPeerLastQuestion`, `TestPeerLastQuestionAfterCommit`, `TestPeerLastQuestionOnlyForWaitingFilters`, `TestSessionLastQuestionRestartsHoldTimer` | `TestPeerRecheckCountsHoldDownFromNewUp` |
 | RFC 4271 Sections 6.2 and 8.2.2 | A bad OPEN gets its NOTIFICATION even before Ze sent an OPEN: Section 6.2 requires it, and Section 8.2.2 permits it with SendNOTIFICATIONwithoutOPEN, which Ze behaves as if set | none: Ze has no setting for the attribute | `TestPeerWaitBadOpenNotified` | none |
 
 ## Checklist
@@ -767,7 +784,7 @@ answer to a held OPEN (Event 20).
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-16 all demonstrated
+- [ ] AC-1..AC-17 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: `./le test unit pkg path ./internal/component/bgp/reactor/`, the same for each other directory of Subsystems changed, `./le test functional plugin` for the tests named above, `./le test integration` for the two scenarios, the scoped package tests, the component groups and functional suites `./le repo changed scope print both` reaches. No agent runs any `./le verify` command: GitHub CI verifies the pushed commit, and the full verification is Thomas's release check. A red CI reports gets a fix commit

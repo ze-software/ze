@@ -336,10 +336,19 @@ and keeps it across every retry, releasing it only when the peer itself stops
 (draft-ietf-idr-bgp-bfd-strict-mode Section 7). "BFD strict mode" below
 carries the whole difference.
 
-BFD AdminDown does NOT tear the BGP session down, in either mode. RFC 5882
-Section 4.2 says a client "SHOULD NOT take any control protocol action" on
-that transition, because Section 3.2 makes AdminDown say nothing about the
-data path.
+BFD AdminDown does NOT tear the BGP session down, in either mode, whether BFD
+was switched off here or on the neighbor. RFC 5882 Section 4.2 says a client
+"SHOULD NOT take any control protocol action" on that transition, because
+Section 3.2 makes AdminDown say nothing about the data path. AdminDown on either
+side does not hold a new BGP session back either: Section 4.1 says the
+establishment of the adjacency "MUST be allowed". Ze knows of the neighbor's
+AdminDown once it has heard it in a BFD packet. A neighbor that sends no BFD
+packet at all looks like a failed path, and a strict peer keeps waiting.
+
+Switching BFD on again does not close an Established BGP session. Ze closes it
+only when the BFD session was Up and goes Down, not when a BFD session that is
+still coming up fails to do so. OSPF treats a full neighbor the same way.
+<!-- source: internal/component/bgp/reactor/peer_bfd.go -- bfdClientState, bfdSessionState, runBFDSubscriber -->
 
 Authenticate the BFD session of an EBGP peer. RFC 5882 Section 10.2 says
 "BFD authentication SHOULD be used and is strongly encouraged" for a BFD
@@ -559,7 +568,7 @@ bgp {
 |------|--------|
 | Advertises capability 74 | The BFD Strict-Mode Capability, code 74, length 0, in every OPEN. Draft Section 6 makes this a MUST for a speaker with strict mode enabled |
 | Opens the BFD session early | Before the BGP FSM starts, and keeps it open while BGP is down. Draft Section 7 asks for both, so the BFD handshake is not serialized behind the BGP one |
-| Withholds KEEPALIVE while BFD is pending | When both OPENs negotiate strict mode and BFD is neither Up nor AdminDown, Ze waits in OpenSent, or in Connect/Active if the OPEN arrived during DelayOpen. `show bgp peer` carry the corresponding `bfd-sub-state` while it waits |
+| Withholds KEEPALIVE while BFD is pending | When both OPENs negotiate strict mode, BFD is not Up and neither side is AdminDown, Ze waits in OpenSent, or in Connect/Active if the OPEN arrived during DelayOpen. `show bgp peer` carry the corresponding `bfd-sub-state` while it waits |
 
 A fourth leaf, `hold-down`, is optional and described below.
 
@@ -584,7 +593,7 @@ On expiry Ze sends a NOTIFICATION with Cease and subcode 10 ("BFD Down"), and
 the peer returns to Idle and retries. The default is 30 seconds, which is the
 draft's own.
 
-**Nothing waits forever.** Where the negotiated BGP hold time is non-zero, the
+**The wait for the first BFD Up is bounded.** Where the negotiated BGP hold time is non-zero, the
 ordinary RFC 4271 hold timer is what ends a wait for a BFD session that never
 comes up: Ze arms it at the negotiated value on the way into the wait, and its
 expiry sends NOTIFICATION code 4 (Hold Timer Expired) and returns the peer to
@@ -596,16 +605,32 @@ before Ze lets the BGP session establish, in milliseconds, and it is zero by
 default: without it Ze establishes on the first BFD Up, which is what a peer
 did before the leaf existed. A BFD session that goes down again inside the
 interval never completes it, so a link that flaps carries no BGP session.
+The interval counts from the last time BFD came Up. A neighbor that switches BFD
+off inside the interval does not end the BGP session, which establishes when the
+running interval ends. If the neighbor switches BFD on again before that, Ze
+counts the interval from the new BFD Up. With a negotiated BGP hold time of zero
+no hold timer runs, and the session establishes when the interval ends. If BFD is
+in Init at that moment, the interval starts again, so with a hold time of zero
+the session waits for as long as BFD stays in Init.
+`show bgp peer` shows `state-reason` `bfd-wait` with
+`reason-detail` `hold-down` during the interval.
 draft-ietf-idr-bgp-bfd-strict-mode Section 10 recommends the BFD hold-down and
-BGP hold time "use similar values"; set the BGP hold time long enough to cover
-the interval, or the far end times out waiting for you.
+BGP hold time "use similar values", but keep the interval shorter than the
+negotiated BGP hold time. Ze sends KEEPALIVEs during the interval, so the far end
+does not time out. It leaves an UPDATE from the peer unread until the interval
+ends, and the KEEPALIVEs behind that UPDATE too, so Ze's own hold timer can end
+the session. Ze refuses a `hold-down` that is not shorter than the hold time you
+configure, but it cannot check the hold time the peer offers. When the peer
+offers one shorter than the interval, the session establishes only if the peer's
+KEEPALIVEs keep arriving and no UPDATE stands in front of them. Otherwise the
+hold timer ends the session with NOTIFICATION code 4 (Hold Timer Expired).
 
 Two operational notes, both from the draft.
 
 - **Give the BGP hold time room** (Section 10). It has to cover the time
   between OpenConfirm, the BFD hold-down interval, and the delay before the
-  BFD session starts. Too short and the speaker that reached Established
-  first times out waiting for the other to follow.
+  BFD session starts. Too short and a hold timer ends the session before both
+  sides are Established.
 - **Authenticate BFD** (Section 12). A BGP session now depends on a BFD
   session, so anything that can stop BFD coming Up can stop BGP. The `auth`
   block above is the answer.

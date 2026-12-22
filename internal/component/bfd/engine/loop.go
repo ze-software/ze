@@ -191,10 +191,18 @@ func (l *Loop) handleInbound(in transport.Inbound) {
 		clearAuthWarning(entry)
 	}
 
+	stateBefore, remoteBefore := entry.machine.State(), entry.machine.RemoteState()
 	if err := entry.machine.Receive(c); err != nil {
 		return
 	}
 	entry.remoteSendsTo = in.Local
+	// From Init or Up, a neighbor's AdminDown is a change to Down, and Receive
+	// published it with the same answer (makeNotify).
+	if stateBefore == packet.StateDown && c.State == packet.StateAdminDown {
+		if remoteBefore != packet.StateAdminDown {
+			l.publishRemoteAdminDownLocked(entry)
+		}
+	}
 
 	// RFC 5880 Section 6.8.6: respond to a Poll with a Final immediately.
 	if c.Poll {
@@ -347,6 +355,8 @@ func (l *Loop) sendLocked(entry *sessionEntry, c packet.Control) {
 // its packets that fail authentication, are logged at Warn and raised. A
 // failure that does not clear repeats on every transmit interval, up to 300
 // times a second; one line a minute names the cause without burying the log.
+// It bounds the Warn for a client that is behind in the same way
+// (warnClientBehindLocked).
 const sendWarnInterval = time.Minute
 
 // warningQuiet is how long a session's raised send or authentication warning
@@ -404,8 +414,10 @@ func (h *handle) Key() api.Key { return h.key }
 // The alternative, a State() accessor, leaves the race in every caller: a
 // transition between the read and the subscription is either missed or seen
 // twice, and each caller has to order the two calls correctly. Delivering it on
-// the channel means the first value a subscriber reads is the truth, and one
-// place can be wrong instead of three.
+// the channel means the first value a subscriber reads is a state the session
+// really held, and one place can be wrong instead of three. A subscriber that
+// lets its buffer fill before it reads can lose the snapshot (publishLocked).
+// What it reads first is then a later transition.
 //
 // Loop.subscribe takes the snapshot and registers the channel as ONE critical
 // section, in makeNotify's own lock order, so no transition can land in the gap

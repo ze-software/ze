@@ -1,6 +1,7 @@
 // Design: docs/architecture/bgp/README.md — BGP event dispatch to plugins
 // Detail: events.go — event delivery functions (onMessageReceived, onPeerStateChange, etc.)
 // Detail: validate.go — OPEN validation via plugins (broadcastStampedValidateOpen)
+// Detail: peer_ready.go — whether a peer whose filters hold it back may start (PeerReady)
 // Detail: codec.go — codec RPC handlers (CodecRPCHandlers)
 
 package server

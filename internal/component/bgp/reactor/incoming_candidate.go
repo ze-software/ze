@@ -440,7 +440,8 @@ func (c *incomingCandidate) resolve(arrival inboundConnection, remoteID uint32) 
 		return incomingRejected
 	}
 	if !c.session.pluginCapabilitiesKept() {
-		c.session.refuseStalePluginOffer()
+		// The reader returns on the rejection, and reads no reason.
+		_ = c.session.refuseChangedOfferLocked()
 		return incomingRejected
 	}
 	decision := c.peer.resolveIncoming(c, arrival, remoteID)
@@ -522,18 +523,18 @@ func (s *Session) adoptIncoming(publish func(fsm.State, fsm.State, fsm.Event), l
 	defer s.unlockOpen()
 	state := s.State()
 	if s.tearingDown.Load() {
-		return ErrNotConnected
+		return s.notConnectedLocked()
 	}
 	// RFC 4271 Section 8.2.2, Event10: joining old cleanup cannot renew it.
 	if s.rejectExpiredHold() {
 		return ErrHoldTimerExpired
 	}
 	if state == fsm.StateIdle {
-		return ErrNotConnected
+		return s.notConnectedLocked()
 	}
 	conn := s.Conn()
 	if conn == nil {
-		return ErrNotConnected
+		return s.notConnectedLocked()
 	}
 	// An address event that ran while this connection was a private candidate
 	// refreshed the peer's incumbent session, not this one. Peer.runOnce has

@@ -70,6 +70,7 @@ const (
 	codeDoctorBGPTeardownNotQueued    = "doctor-bgp-session-teardown-not-queued"
 	codeDoctorBGPContextExhausted     = "doctor-bgp-context-exhausted"
 	codeDoctorBGPCaptureStopped       = "doctor-bgp-capture-stopped"
+	codeDoctorBGPPeerAwaitsFilterData = "doctor-bgp-peer-awaits-filter-data"
 
 	codeDoctorBGPAddressReadFailed   = "doctor-bgp-address-read-failed"
 	codeDoctorBGPLinkLocalOmitted    = "doctor-bgp-link-local-omitted"
@@ -141,6 +142,15 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{Code: codeDoctorBGPCaptureStopped, Title: "A running BGP capture stopped recording",
 		Description: "The configured file exceeded its size limit or a write or rotation failed. Check the named file, free disk space or adjust the maximum size and rotation policy, then start a fresh capture.", Examples: []string{exampleShowDoctor}},
 
+	{
+		Code:  codeDoctorBGPPeerAwaitsFilterData,
+		Title: "A BGP peer waits for the data of an import filter",
+		Description: "An import filter of the peer needs data it does not hold yet, such as a prefix list, or its plugin does not answer. " +
+			"Ze brings up no session with the peer meanwhile, because the filter would judge its routes wrongly. " +
+			"The warning appears when the peer has waited more than one minute. The peer starts by itself once the data is there, and the warning clears when it starts, stops or is removed. " +
+			"Remedy: run the command the finding gives, which fetches the data or restarts the plugin. ze show bgp peer gives the same reason in reason-detail.",
+		Examples: []string{exampleShowDoctor, exampleShowBGPPeerList, "ze show diagnostic " + codeDoctorBGPPeerAwaitsFilterData},
+	},
 	{
 		Code:        CodeDoctorBGPGRMarker,
 		Title:       "BGP graceful restart marker unavailable",

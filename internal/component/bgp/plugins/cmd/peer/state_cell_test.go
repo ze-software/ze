@@ -110,6 +110,25 @@ func lineOf(t *testing.T, out, name string) string {
 	return ""
 }
 
+// TestStateCellFilterDataWait renders a peer that an import filter holds back.
+//
+// VALIDATES: the summary cell reads idle (filter-data-wait).
+// PREVENTS: a reason the cell does not know showing as a bare idle.
+func TestStateCellFilterDataWait(t *testing.T) {
+	require.NoError(t, command.RegisterCommandPath(cmdBgp))
+	row := projectSummaryPeerRow(buildPeerRow(&plugin.PeerInfo{
+		Name: "wait1", Address: netip.MustParseAddr("192.0.2.9"), PeerAS: rpc.RemoteASOf(65009),
+		State: plugin.PeerStateIdleHold, FSMState: fsmstate.Idle,
+		StateReason: plugin.PeerStateReasonFilterDataWait, ReasonDetail: "no list; fix: fetch it",
+	}, &ribSummary{}, family.Family{}))
+	data := speakerFigures(plugin.ReactorStats{RouterID: 0xc00002fe, LocalAS: 65000})
+	data[fieldPeersConfigured] = 1
+	data[fieldPeers] = plugin.Slice[plugin.Map]{plugin.Map(row)}
+	answer, err := json.Marshal(data)
+	require.NoError(t, err)
+	assert.Contains(t, renderBGPLine(t, cmdBgp+" | summary | table", string(answer)), "idle (filter-data-wait)")
+}
+
 func peerHeading(key string) string {
 	return key
 }

@@ -98,7 +98,7 @@ $ ze config cat ze.conf |
 $ sudo systemctl start ze.service
 ```
 
-The import replaces the stored `ze.conf` only because `--yes` confirms it; the previous version stays available to `ze config rollback`. Nothing here contacts the daemon, which is stopped anyway. Starting Ze loads the plugin; the `irr` plugin fetches the AS-SET in the background the first time and stores it. An UPDATE that arrives before the list is rejected at once and kept for another evaluation, as [After a restart](#after-a-restart) describes. Replace `ze.conf`, `customer-a` and `AS-CUSTOMER` with the stored configuration key, peer name and AS-SET for your deployment.
+The import replaces the stored `ze.conf` only because `--yes` confirms it; the previous version stays available to `ze config rollback`. Nothing here contacts the daemon, which is stopped anyway. Starting Ze loads the plugin; the `irr` plugin fetches the AS-SET in the background the first time and stores it. The peer starts once the list is stored, as [After a restart](#after-a-restart) describes. Replace `ze.conf`, `customer-a` and `AS-CUSTOMER` with the stored configuration key, peer name and AS-SET for your deployment.
 <!-- source: internal/component/config/cli/editor_stdin.go -- openOfflineConfig, openStdinConfig -->
 <!-- source: internal/component/config/cli/cmd_import.go -- cmdImportWithStorage -->
 
@@ -246,7 +246,9 @@ bgp {
 }
 ```
 
-Ze learns the AS of a member when it connects, so the list of that AS can be missing at first. Ze then rejects the member's first routes, keeps them, and asks the member for them again once the list is stored. Ze remembers at most 4096 members. Past that number, the routes of a new member whose AS has no list yet are rejected and not kept. A new member whose list Ze already has is filtered by it, and is only missing from `show bgp irr`. When Ze rejects a member for this reason, it logs a warning, and `ze show doctor` reports `doctor-bgp-irr-members-full`. A member's place is free again within about a minute of the end of its session, and the routes kept for it go with it. A peer you configure by its address takes no place.
+Ze learns the AS of a member when it connects, so the list of that AS can be missing at first. The session of the member then comes up once the list is stored, and its first routes are judged by it. If the list takes longer than the member waits, the connection closes, and Ze keeps fetching the list for the member's next attempt.
+
+Ze remembers at most 4096 members. Past that number, a new member whose AS has no list yet waits until a place is free. Ze logs a warning, and `ze show doctor` reports `doctor-bgp-irr-members-full`. A new member whose list Ze already has is filtered by it, and is only missing from `show bgp irr`. The place of a member with no session is free 10 minutes after the member last tried to connect. The routes Ze kept for it go with it. A peer you configure by its address takes no place.
 
 Ze learns that a member left from the peers it shows to the filter. Do not narrow the `send > to` of `bus endpoint bgp-filter-irr`, or a group's `bus receive`, so that it hides the members: the filter then takes a hidden member for one that left, and its kept routes are not asked for again.
 
@@ -405,7 +407,9 @@ The filter waits up to half of `ze.plugin.stage.timeout` (2.5 seconds by default
 
 A refresh happens only when `system irr refresh-interval` says it is due, counted from the last time the server answered (`show irr` gives the next refresh), or when you run `update irr all`, `update irr as-set <name>` or `update irr asn <asn>`. When the IRR server cannot be reached, the stored list stays enforced.
 
-A configuration reload keeps the lists already enforced. Only a session whose AS-SET changed starts from no list, until the new set's stored list is read. A set that is not stored yet, on the first start or after a commit that names a new one, is fetched by the `irr` plugin at once. Until it arrives, an UPDATE from its peer has its announced routes rejected at once, with no wait, and they are kept for another evaluation; its withdrawals still apply. `show bgp irr` reports `pending` meanwhile. When the list arrives, the filter asks the peer for them again by ROUTE-REFRESH, as described in the next section, so the peer needs Route Refresh negotiated and the `refresh` permission. A peer without them keeps those routes rejected until it sends them again.
+A configuration reload keeps the lists already enforced. Only a session whose AS-SET changed starts from no list, until the new set's stored list is read. A set that is not stored yet, on the first start or after a commit that names a new one, is fetched by the `irr` plugin at once. Until it arrives, `show bgp irr` reports `pending`, and a peer that has no session yet does not start: `show bgp peer` gives it the `state-reason` `filter-data-wait`, and `reason-detail` names the AS-SET, says what the IRR server did and gives the command that asks again. The peer starts by itself once the list is stored.
+
+A session that is already up stays up. Its announced routes are rejected at once, with no wait, and they are kept for another evaluation; its withdrawals still apply. When the list arrives, the filter asks the peer for them again by ROUTE-REFRESH, as described in the next section, so the peer needs Route Refresh negotiated and the `refresh` permission. A peer without them keeps those routes rejected until it sends them again.
 
 `clear irr as-set <name>` removes the stored list: the filter then rejects and holds that set's announcements, as for a set not stored yet, until `update irr as-set <name>` stores it again. A stored list the filter cannot read, for example one that failed its integrity check, is reported by `ze show doctor` under `doctor-bgp-irr-stored-copy-unreadable`, and the filter keeps the list it read before.
 
@@ -459,6 +463,7 @@ Last, the other session of AS 65001, `transit`, gets `filters [ bgp-filter-irr:A
 | `show bgp irr` has no row for the peer | The import filters of the peer, its group and `bgp` | Add `filter { import { filters [ bgp-filter-irr ]; final accept; } }` at one of them. |
 | A row says `filter: none` | `reason` in the row | The list is fetched and refuses nothing. Add `bgp-filter-irr` to the peer's import filters. |
 | A commit refuses the name after `bgp-filter-irr:` | [The names a filter takes](#name-the-as-set-in-the-filter) | Write `bgp-filter-irr` alone for the session's own AS-SET, or `bgp-filter-irr:AS-CUSTOMER` for one you name. |
+| A peer stays down with `state-reason` `filter-data-wait` | `reason-detail` in `show bgp peer` | No list is stored for the AS-SET it names. Permit outbound TCP to the `system irr server`, then run the command it gives, such as `update irr as-set <name>`. To start the peer with no IRR filtering, set `session irr enabled false`. |
 | Status stays `pending` | IRR connectivity | Permit outbound TCP to the `system irr server` and run `update irr as-set <name>`. |
 | Status is `error` | `error` field in `show bgp irr` | Correct the AS-SET or server, then refresh. The last known good list remains active. |
 | `selected-by` is `unconfirmed` | `ze show doctor` | PeeringDB did not answer. Permit outbound HTTPS to the `system peeringdb url`, or set the peer's `as-set`. |

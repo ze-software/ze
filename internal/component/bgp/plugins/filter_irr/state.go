@@ -112,6 +112,9 @@ func (plug *irrPlugin) readAgain() {
 // The caller MUST hold plug.mu for writing.
 func (plug *irrPlugin) publishLocked() {
 	plug.snapshot.Store(snapshotOf(plug.judgingLocked(), plug.datasets, plug.memberMarksLocked()))
+	// A list or a configuration that changed can be the one a peer waits for
+	// (peer_waits.go).
+	plug.waits.poke()
 }
 
 // copyKey names one stored copy: an AS-SET, and the server and digest its

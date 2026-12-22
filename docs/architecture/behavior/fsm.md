@@ -59,7 +59,7 @@ starts at Idle for a peer without a session. Once the reactor attaches a
 session, its observer samples that session's current FSM state when each
 callback runs. On release the gauge returns to Idle, and peer removal deletes
 the series.
-<!-- source: internal/component/bgp/reactor/reactor_metrics.go -- bindPeerFSMStateGauge, deletePeerFSMStateGauge, observeSessionFSMState -->
+<!-- source: internal/component/bgp/reactor/reactor_metrics.go -- bindPeerGauges, deletePeerGauges, observeSessionFSMState -->
 
 ---
 
@@ -126,7 +126,7 @@ transition = {
 | To State | Valid From States |
 |----------|-------------------|
 | IDLE | Any state (error/shutdown) |
-| ACTIVE | IDLE, ACTIVE, OPENSENT |
+| ACTIVE | IDLE, ACTIVE, OPENSENT after a TCP failure, or CONNECT after a TCP failure while DelayOpenTimer runs |
 | CONNECT | IDLE, CONNECT, ACTIVE |
 | OPENSENT | CONNECT or ACTIVE after immediate OPEN or DelayOpen expiry |
 | OPENCONFIRM | OPENSENT, or CONNECT/ACTIVE after OPEN received during DelayOpen |
@@ -179,9 +179,11 @@ these later states.
 ### Error Events
 
 - **Trigger:** NOTIFICATION, TCP error, hold timer expired
-- **From:** Any
-- **To:** IDLE
-<!-- source: internal/component/bgp/fsm/state.go -- EventHoldTimerExpires, EventTCPConnectionFails, EventNotifMsg -->
+- **From:** Any state but IDLE, which ignores them
+- **To:** IDLE, except for a TCP failure in OPENSENT, or in CONNECT while
+  DelayOpenTimer runs: those go to ACTIVE
+<!-- source: internal/component/bgp/fsm/fsm.go -- handleIdle, handleConnect, handleOpenSent, EventTCPConnectionFails -->
+<!-- source: internal/component/bgp/fsm/delay_open.go -- handleDelayOpen -->
 
 ### Optional events ze implements
 
@@ -239,8 +241,8 @@ and each is implemented, because ze runs the strict-mode procedures of Section 8
 
 | Event | Ze name | Ze producer | What it does |
 |-------|---------|-------------|--------------|
-| 30 `BfdAdminDown` | `EventBfdAdminDown` | `Peer.runBFDSubscriber`; `Peer.endVanishedBFDSession` when the BFD engine stops and closes the subscription; `Session.raiseBFDStrictConfigChanged` when the peer's BFD block is absent or disabled | Releases a pending sub-state; ignored everywhere else. AdminDown says nothing about the data path (RFC 5882 Section 3.2) |
-| 31 `BfdDown` | `EventBfdDown` | `Peer.runBFDSubscriber` | Closes the session with Cease / BFD Down in Established always, and in OpenSent or OpenConfirm when strict mode is negotiated. Ignored in Connect and Active |
+| 30 `BfdAdminDown` | `EventBfdAdminDown` | `Peer.runBFDSubscriber`, also for a Down that the neighbor's AdminDown caused (`bfdClientState`); `Peer.endVanishedBFDSession` when the BFD engine stops and closes the subscription; `Session.raiseBFDStrictConfigChanged` when the peer's BFD block is absent or disabled | Releases a pending sub-state; ignored everywhere else. AdminDown says nothing about the data path (RFC 5882 Section 3.2) |
+| 31 `BfdDown` | `EventBfdDown` | `Peer.runBFDSubscriber` | Closes the session with Cease / BFD Down in Established when the BFD session was Up before (`Session.handleBFDBringUpFailure`, [bfd.md](../bfd.md#when-a-down-closes-an-adjacency)), and in OpenSent or OpenConfirm when strict mode is negotiated. Ignored in Connect and Active |
 | 32 `BfdUp` | `EventBfdUp` | `Peer.runBFDSubscriber` | Releases a pending sub-state: the withheld KEEPALIVE goes out and the session advances |
 | 33 `BfdDisabled` | `EventBfdDisabled` | No production producer; the handler is exercised directly by tests. Disabling BFD through `Session.raiseBFDStrictConfigChanged` produces event 30, as Section 4 requires | Same release as event 30 |
 | 34 `BfdHoldTimerExpires` | `EventBfdHoldTimerExpires` | the BfdHoldTimer below | Closes the session with Cease / BFD Down and increments the ConnectRetryCounter |
@@ -260,12 +262,14 @@ Event 31 ZEROES the counter in OpenSent and OpenConfirm (Sections 8.5.2 and
 draft-ietf-idr-bgp-bfd-strict-mode Section 8.1 names four sub-states. Ze uses
 the two DelayOpen sub-states when an OPEN arrives before the configured delay
 expires and negotiated strict mode is waiting for BFD. DelayOpen zero preserves
-the OpenSent path.
+the OpenSent path. AdminDown in this table is that of either side: RFC 5882
+Section 4.1 allows the adjacency when "either the local or remote system (if
+known) is AdminDown" (`Peer.bfdSessionState`).
 
 | Sub-state | Entered when | Left by |
 |-----------|--------------|---------|
 | `OpenSentBfdUpPending` | the peer's OPEN arrives, strict mode is negotiated and the BFD session is neither Up nor AdminDown. The KEEPALIVE is withheld (Section 8.5.5) | events 30, 32 or 33: KEEPALIVE sent, state becomes OpenConfirm |
-| `OpenSentConfirmedBfdUpPending` | the peer's KEEPALIVE arrives while the wait is on. The remote BFD session can come Up first (Section 8.5.6) | events 30, 32 or 33: KEEPALIVE sent, state becomes Established |
+| `OpenSentConfirmedBfdUpPending` | the peer's KEEPALIVE arrives while the wait is on. The remote BFD session can come Up first (Section 8.5.6) | events 30, 32 or 33: KEEPALIVE sent, state becomes Established. Event 32 with a `hold-down` left to serve: KEEPALIVE sent, state becomes OpenConfirm until the interval ends (Section 10) |
 | `ConnectDelayOpenBfdUpPending` | Event 20 in Connect sends OPEN, but BFD is neither Up nor AdminDown; KEEPALIVE is withheld (Section 8.3.5) | events 30, 32 or 33: KEEPALIVE sent, state becomes OpenConfirm |
 | `ActiveDelayOpenBfdUpPending` | the corresponding accepted-connection Event 20 in Active (Section 8.4.5) | events 30, 32 or 33: KEEPALIVE sent, state becomes OpenConfirm |
 
@@ -291,7 +295,12 @@ the sending goroutine has finished its write. That reply waits until the
 release has applied OpenConfirm, rather than reaching Connect/Active's Event26
 catchall. The wire KEEPALIVE still precedes the state transition. Established
 KEEPALIVEs keep their existing fast path without this additional lock.
-<!-- source: internal/component/bgp/reactor/session_handlers.go -- handleKeepalive, fsmMessageEvent -->
+
+When an import filter of the peer declares `peers-wait`, a KEEPALIVE in OpenConfirm
+is also held while Ze asks the filters once more about the peer. The HoldTimer
+restarts, and Event 26 is delivered when they answer `ready`
+([the wait for a filter's data](peer-lifecycle.md#the-wait-for-a-filters-data)).
+<!-- source: internal/component/bgp/reactor/session_handlers.go -- handleKeepalive, confirmKeepaliveLocked, fsmMessageEvent -->
 <!-- source: internal/component/bgp/reactor/bfd_delay_open_release_race_test.go -- TestSessionBFDStrictDelayOpenImmediatePeerKeepalive -->
 
 <!-- source: internal/component/bgp/fsm/delay_open.go -- EnterDelayOpenBfdUpPending, releaseDelayOpenBfdPending -->
@@ -311,7 +320,7 @@ KEEPALIVEs keep their existing fast path without this additional lock.
 
 ## ConnectRetryCounter
 
-RFC 4271 Section 8.1.1 makes the ConnectRetryCounter a MANDATORY session
+RFC 4271 Section 8 makes the ConnectRetryCounter a MANDATORY session
 attribute and defines it as "the number of times a BGP peer has tried to
 establish a peer session". Section 8.2.2 says exactly when it moves: a small
 set of events set it to zero, and every teardown the RFC counts as a failed
@@ -377,9 +386,16 @@ zeroing clauses make the value go down, which a Prometheus counter may not do.
 
 ### Connect Retry Timer
 
-- **Purpose:** Delay between connection attempts
-- **Default:** 120 seconds
-- **Behavior:** Start on IDLE, fire triggers reconnect
+- **Purpose:** Delay before the next attempt after a TCP failure in ACTIVE, or in
+  CONNECT while DelayOpenTimer runs
+- **Default:** 120 seconds, the RFC 4271 suggestion. No configuration changes it
+- **Behavior:** `Peer.run` waits the time that remains on it. Every other failure
+  waits the peer's backoff, 5 seconds doubling to 60 seconds, instead
+- **The `timer { connect-retry; }` leaf is another value:** Ze reads it for
+  dynamic peers alone, as the time a disconnected one is kept
+<!-- source: internal/component/bgp/reactor/peer_run.go -- run -->
+<!-- source: internal/component/bgp/fsm/timer.go -- DefaultConnectRetryTime, ConnectRetryBudget -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- connect-retry -->
 
 ### DelayOpen Timer
 
@@ -393,6 +409,9 @@ zeroing clauses make the value go down, which a Prometheus counter may not do.
   KEEPALIVE; negotiated hold zero leaves both ordinary timers off. With a strict
   wait, retain the corresponding Connect/Active pending sub-state and withhold
   KEEPALIVE until BFD releases it, bounded by HoldTimer or BfdHoldTimer.
+  While an import filter lacks its data the OPEN is checked at once and Event 20
+  is delivered when the data is stored
+  ([the wait for a filter's data](peer-lifecycle.md#the-wait-for-a-filters-data)).
 - **Expiry (Event 12):** send OPEN, start the OPEN-wait HoldTimer, enter OpenSent.
 - **Failure and collision:** Connect Event 18 clears the delay and moves to
   Active without incrementing; Active Event 18 clears it and moves to Idle with
@@ -403,7 +422,8 @@ zeroing clauses make the value go down, which a Prometheus counter may not do.
   that clock when it starts
   its wait, with cleanup time deducted, rather than substituting exponential
   backoff or sampling another interval. An
-  inbound connection can still end the wait early. An inbound OPEN may retire
+  inbound connection can still end the wait early, and so can the data of an
+  import filter that holds the peer. An inbound OPEN may retire
   an OPEN-less held socket with Event 23 and no NOTIFICATION. Two OPEN-less
   sockets are not compared by ID.
 - **Ownership:** the Session serializes expiry, OPEN receipt, and OPEN-less
@@ -442,6 +462,7 @@ zeroing clauses make the value go down, which a Prometheus counter may not do.
 <!-- source: internal/component/bgp/fsm/timer_delay_open.go -- StartDelayOpenTimer, StopDelayOpenTimer -->
 <!-- source: internal/component/bgp/fsm/delay_open.go -- handleDelayOpen -->
 <!-- source: internal/component/bgp/reactor/session_delay_open.go -- delayOpenExpired, closeHeldForCollision, stopSessionTimers -->
+<!-- source: internal/component/bgp/reactor/session_open_admission.go -- advance -->
 <!-- source: internal/component/bgp/reactor/session_read.go -- handleConnectionCloseLocked -->
 
 ### Hold Timer
@@ -455,18 +476,26 @@ zeroing clauses make the value go down, which a Prometheus counter may not do.
 - **Purpose:** Send periodic KEEPALIVEs
 - **Value:** Hold Timer / 3
 - **Behavior:** Fire sends KEEPALIVE
+- **Runs from:** the KEEPALIVE that answers the peer's OPEN, so it already runs
+  in OPENCONFIRM and through a BFD hold-down (RFC 4271 Section 8.2.2, Events 19
+  and 11). A negotiated hold time of zero never starts it
+<!-- source: internal/component/bgp/reactor/session_bfd_strict.go -- advanceAfterOpen, handleBFDEvent -->
+<!-- source: internal/component/bgp/fsm/delay_open.go -- handleDelayOpen, releaseDelayOpenBfdPending -->
+<!-- test: internal/component/bgp/reactor/openconfirm_keepalive_test.go TestOpenConfirmSendsKeepalivePerInterval, TestOpenConfirmSendsKeepaliveDuringBFDHoldDown, TestBFDUpAfterPeerKeepaliveSendsDuringHoldDown, TestBFDHoldDownIsServedOnce, TestBFDHoldDownIgnoresTheThreeUpEvents, TestBFDHoldDownCloseCleansUp, TestPeerKeepaliveDoesNotDelayOurs, TestOpenConfirmZeroHoldTimeSendsNoPeriodicKeepalive, TestOpenConfirmCloseStopsKeepalive -->
 
 ### Open Wait Timer
 
 - **Purpose:** Timeout waiting for OPEN
 - **Default:** 120 seconds (`ze.bgp.openwait`)
-- **Behavior:** Fire in OPENSENT triggers disconnect
+- **Behavior:** Fire in OPENSENT triggers disconnect. It is the Hold Timer with another duration, so the peer's OPEN restarts it with the negotiated hold time, or stops it when that is zero (`Timers.ResetHoldTimer`)
 
 ### BFD Hold-Down Timer
 
 - **Purpose:** Delay the release until the BFD session has been Up for the configured interval (draft-ietf-idr-bgp-bfd-strict-mode Section 10)
 - **Default:** 0, meaning no hold-down, set by the peer's `connection bfd { hold-down }` leaf in milliseconds
-- **Behavior:** It is armed on the step into ESTABLISHED, which is where Section 10 puts the gate, and the expiry re-enters the transition it held. That is one of two places, never both for one session. From `OpenSentConfirmedBfdUpPending`, where the peer's KEEPALIVE already arrived, a BFD Up arms it instead of establishing. From `OpenSentBfdUpPending` a BFD Up does NOT arm it: that release goes to OpenConfirm, and the interval is served when the peer's KEEPALIVE arrives there (`Session.handleKeepalive`). `EventBfdAdminDown` and `EventBfdDisabled` skip it, because neither says the session has been Up for any time at all
+- **Behavior:** It runs in OPENCONFIRM and holds the step into ESTABLISHED, which is where Section 10 puts the gate. Ze sends KEEPALIVEs while it runs. Its expiry acts on the peer's KEEPALIVE, which has already arrived, so no second one is needed. One of two events arms it, never both for one session. From `OpenSentConfirmedBfdUpPending`, where the peer's KEEPALIVE already arrived, a BFD Up sends Ze's KEEPALIVE, moves the session to OPENCONFIRM and arms it (`FSM.EnterBfdHoldDown`). From `OpenSentBfdUpPending` a BFD Up does not arm it: that release goes to OPENCONFIRM, and the peer's KEEPALIVE arms it when it arrives there (`Session.handleKeepalive`). `EventBfdAdminDown` and `EventBfdDisabled` release a pending sub-state without it, because neither says the session has been Up for any time at all. Once it runs, those two and a second BFD Up are ignored (Section 8.6.1), a later KEEPALIVE from the peer does not start it again, and BFD Down closes the session (Section 8.6.2)
+- **At expiry:** Ze reads the BFD state and its Up time again, under the lock that guards the OPEN state (`Session.releaseBFDHoldDown`). A Down that the neighbor's AdminDown caused raises `EventBfdAdminDown`, which OPENCONFIRM ignores (RFC 5882 Section 4.2), so BFD can have left Up and come back while the timer ran. The timer then runs again for what is left of the interval, counted from the last Up. With BFD AdminDown on either side (RFC 5882 Section 4.1), disabled or gone, the session establishes. In Init, while a neighbor that switched BFD on again completes the handshake, the timer runs again for the whole interval. The hold timer ends a wait in which Ze reads no KEEPALIVE from the peer. With a negotiated hold time of zero no hold timer runs, and the end of the interval establishes the session. In Init nothing bounds that wait: the interval starts again each time it ends. `show bgp peer` reports `bfd-wait` with the detail `hold-down` meanwhile
+- **Reading meanwhile:** the peer can already be ESTABLISHED, so an UPDATE or a ROUTE-REFRESH that follows its KEEPALIVE stays unread until this session is ESTABLISHED and its receive context is installed (`Session.awaitBFDHoldDownRelease`). The same holds for a BFD release that goes straight to ESTABLISHED. KEEPALIVE, NOTIFICATION and OPEN are read as usual when no such message is in front of them. Behind one they wait too, and so does the end of the connection
 - **Measured from:** when the BFD session entered Up, not when the BGP session noticed. A strict peer's BFD session outlives every BGP connection (Section 7), so a link that has been Up for a minute owes nothing on the next attempt, and only the part of the interval still outstanding is armed
 
 ### BFD Hold Timer
@@ -576,7 +605,12 @@ def check_collision(self, remote_id):
         self.close_outgoing()
         return True
 ```
-<!-- source: internal/component/bgp/reactor/reactor_connection.go -- handleConnection, collision detection -->
+Against an ESTABLISHED session Ze compares nothing. It rejects the new
+connection, unless the peer advertised Graceful Restart for an address family on
+the established session. Then the new connection replaces it (RFC 4724 Section
+4.2).
+<!-- source: internal/component/bgp/reactor/session.go -- detectCollision, peerAdvertisedGRFamilies -->
+<!-- source: internal/component/bgp/reactor/incoming_candidate.go -- handlePendingCollision, resolveIncoming -->
 
 ---
 
@@ -600,9 +634,12 @@ const (
 
 ### Reactor Notification
 
-The FSM callback in `peer_run.go` publishes negotiated capabilities on entry
-to OpenConfirm, before the answering KEEPALIVE, with identity from the current
-negotiation. Established transitions separately notify lifecycle observers.
+The FSM callback in `peer_run.go` publishes negotiated capabilities once per
+session, with identity from the current negotiation. It does so on entry to
+OpenConfirm, before the KEEPALIVE that answers the peer's OPEN. A BFD
+strict-mode release sends that KEEPALIVE first. When such a release goes from
+OpenSent straight to Established, the callback publishes them there, before the
+up. Established transitions separately notify lifecycle observers.
 A callback runs on whichever goroutine drains the FSM's pending queue: the
 read goroutine, a teardown caller, the hold timer, the BFD subscriber or a
 forward-pool worker. So the leave arm waits on nothing, and the down is
@@ -610,11 +647,16 @@ announced later, by `runOnce` itself:
 
 ```go
 session.fsm.SetCallback(func(from, to fsm.State, event fsm.Event) {
-    if to == fsm.StateOpenConfirm {
+    exchanged := to == fsm.StateOpenConfirm
+    if from == fsm.StateOpenSent && to == fsm.StateEstablished {
+        exchanged = true
+    }
+    if exchanged {
         if reactor != nil {
             p.announceNegotiated(reactor, session, session.Negotiated())
         }
-    } else if to == fsm.StateEstablished {
+    }
+    if to == fsm.StateEstablished {
         // ... set negotiated capabilities ...
         // startEstablishedSession, in this order:
         //   startBFDClient: BFD depends on no plugin

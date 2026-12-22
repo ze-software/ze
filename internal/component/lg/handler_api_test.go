@@ -279,6 +279,38 @@ func TestAPIBGPProtocolsCarryFSMStateAndReason(t *testing.T) {
 	}
 }
 
+// TestLookingGlassFilterDataWait publishes a peer that an import filter holds
+// back.
+//
+// VALIDATES: both adapters answer the reason code in info.
+// PREVENTS: the plugin's reason and fix, which can name internal lists, reaching
+// the public API.
+func TestLookingGlassFilterDataWait(t *testing.T) {
+	const private = "no list for AS65001"
+	summary := map[string]any{"peers": []any{map[string]any{
+		"name": "wait1", "address": "192.0.2.9", "remote-as": float64(65001),
+		"state": "idle", "peer-state": "idle-hold", "state-reason": "filter-data-wait", "reason-detail": private,
+	}}}
+	for name, answer := range map[string]map[string]any{
+		"full": transformProtocols(summary), "short": transformProtocolsShort(summary),
+	} {
+		protocols, ok := answer["protocols"].(map[string]any)
+		if !ok {
+			t.Fatalf("%s: missing protocols object in %#v", name, answer)
+		}
+		if got := lgProtocol(t, protocols, "wait1")["info"]; got != "idle filter-data-wait" {
+			t.Errorf("%s: info = %#v", name, got)
+		}
+		body, err := json.Marshal(answer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(body), private) {
+			t.Errorf("%s: the reason detail is published: %s", name, body)
+		}
+	}
+}
+
 func bgpSummaryReasonInput(t *testing.T) map[string]any {
 	t.Helper()
 	var summary map[string]any

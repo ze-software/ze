@@ -399,8 +399,10 @@ list. Subscriber delivery happens outside `subsMu` via a non-blocking
 capacity check (`trySendStateChange`) so a slow consumer cannot stall the
 loop.
 
-`Loop.subscribe` is the second writer to a subscriber channel, and the only
-other one. It takes both locks in the same `mu → subsMu` order and, inside
+Several goroutines write to a subscriber channel: the express loop, the callers
+of `Shutdown`, `Enable`, `ReleaseSession` and `EnsureSession`, and
+`Loop.subscribe`. Each holds `mu`.
+`Loop.subscribe` takes both locks in the same `mu → subsMu` order and, inside
 them, enqueues the session's current state and appends the channel to the
 registry. Both halves are needed: the snapshot is what lets a client that joins
 an already-Up session learn the state at all, since `EnsureSession` on an
@@ -408,11 +410,8 @@ existing key only bumps a refcount, and doing them together is what stops a
 transition landing in the gap and being written to a subscriber list the new
 channel is not yet in.
 
-That leaves the `len/cap` precheck race-free for a different reason than the
-old single-writer invariant gave. The express loop is still the only writer to
-a PUBLISHED channel: `subscribe` writes only while it holds both locks, before
-the append, so `makeNotify` cannot hold that channel yet and cannot run at all
-meanwhile.
+`mu` is what makes the `len/cap` precheck race-free: only one writer runs at a
+time, and a reader can only make room.
 
 <!-- source: internal/component/bfd/engine/engine.go -- Loop, subscribe, makeNotify, trySendStateChange -->
 
@@ -481,13 +480,14 @@ ambiguous.
 ### What a state change tells a client
 
 `api.StateChange` carries the session key, the new state, the local
-diagnostic, the moment the engine stamped it, and two fields that answer
+diagnostic, the moment the engine stamped it, and three fields that answer
 questions the state itself cannot.
 
 | Field | The question it answers |
 |-------|-------------------------|
 | `Initial` | is this the state the session already held when I subscribed, or a transition into it? |
 | `RemoteAdminDown` | was the NEIGHBOR's own session state AdminDown at this change? |
+| `Previous` | which state did the session leave? The zero value means unknown |
 
 `RemoteAdminDown` exists because `StateDown` otherwise answers two opposite
 questions with one value. RFC 5880 §6.8.6 records a neighbor's AdminDown as a
@@ -501,6 +501,72 @@ signal the lack of connectivity on every other Up to Down transition.
 The engine reads the answer from `bfd.RemoteSessionState`, which
 `session.Machine` maintains to run its own state machine. False is the safe
 default: a client that does not read the field acts on the path failure.
+
+One event is no transition. RFC 5880 §6.8.6 leaves a Down session in Down when
+the neighbor signals AdminDown, but RFC 5882 §4.1 says the adjacency then "MUST
+be allowed", and a strict BGP session can be waiting for BFD at that moment. So
+on the first AdminDown packet the engine sends the Down again, with
+`RemoteAdminDown` set and the time of the entry into Down. The transition
+history and the metrics do not count it. The opposite change is never sent this
+way: no client waits to learn that a neighbor left AdminDown.
+<!-- source: internal/component/bfd/engine/engine.go -- publishRemoteAdminDownLocked -->
+<!-- source: internal/component/bfd/engine/loop.go -- handleInbound -->
+
+A subscriber that is eight changes behind loses the oldest queued change. The
+engine logs a warning at most once a minute per session, and the rest at Debug,
+because the neighbor's packets drive the changes. Three things hold for a client, also when it reads while
+the engine publishes:
+
+- It reads the changes in order. The engine takes one change out of a full channel
+  and never puts one back.
+- It gets the newest change.
+- It learns that the path failed. When the discarded change was a path failure, the
+  newest change carries `MissedPathFailure`, and `PathFailed` answers true for it
+  whatever its state is. If that change is discarded too, the fact moves on again.
+  Several failures can arrive as one, and later than they happened.
+
+The snapshot is discarded like any other change, so the first value a slow client
+reads can be a transition. A client never works out the previous state from the
+last change it read. It asks `PathFailed` before it looks at the state.
+<!-- source: internal/component/bfd/engine/engine.go -- publishLocked, warnClientBehindLocked, discardOldest -->
+<!-- source: internal/component/bfd/api/events.go -- MissedPathFailure -->
+<!-- source: internal/component/bgp/reactor/peer_bfd.go -- runBFDClient, runBFDSubscriber -->
+
+### When a Down closes an adjacency
+
+BGP in Established and OSPF with a full neighbor act on a Down only when the BFD
+session was Up before it. Both ask `api.StateChange.PathFailed`. The static-route
+tracker does not: it uses a next hop only while its BFD session is Up.
+
+| The session goes from | To | BGP in Established | OSPF, neighbor Full |
+|-----------------------|----|--------------------|---------------------|
+| Up | Down | closes with Cease / BFD Down | neighbor down |
+| Up | Down, caused by the neighbor's AdminDown | nothing | nothing |
+| Init | Down | nothing | nothing |
+| AdminDown | Down | nothing | nothing |
+| unknown | Down | as from Up | as from Up |
+
+AdminDown to Down is what an operator causes by removing `shutdown true`. Init to
+Down is a handshake that did not complete. Neither says that a working path was
+lost.
+
+A strict BGP session that is not Established yet does act on Init to Down and
+AdminDown to Down: Sections 8.5.2 and 8.6.2 of draft-ietf-idr-bgp-bfd-strict-mode
+close it. In OpenSent it waits for that handshake. In OpenConfirm it waits no
+longer, also when an AdminDown released it, and it closes all the same.
+
+In Established Ze follows RFC 5882 and not the draft. Section 8.7.2 of the draft
+closes the session on every BfdDown event, and its Section 4 defines that event
+as any move to Down. RFC 5882 §3.3 says that the transitions of a BFD session
+that is coming up "SHOULD NOT cause a connectivity failure notification to the
+clients", and §4.2.1 asks for an action "when a BFD session transitions from Up
+to Down". An Established BGP session has already exchanged messages over the
+path, so a BFD session that never came up is no evidence against it. If the path
+does fail, the BGP hold timer closes the session. With a negotiated hold time of
+zero there is no hold timer, and BFD protects the session only once it is Up.
+<!-- source: internal/component/bfd/api/events.go -- PathFailed, PreviousState -->
+<!-- source: internal/component/bgp/reactor/session_bfd_strict.go -- handleBFDBringUpFailure -->
+<!-- source: internal/plugins/ospf/bfd_client.go -- runBFDSubscriber -->
 
 <!-- source: internal/component/bfd/api/events.go -- StateChange -->
 <!-- source: internal/component/bfd/session/session.go -- RemoteState -->
@@ -717,7 +783,7 @@ deliberate:
 |-----------|---------------|
 | `type Machine struct` instead of `type Session struct` in `session/` | `Machine` names the BFD state machine directly and avoids a second `Session` identity beside `internal/component/bgp/reactor.Session`. |
 | `type Loop struct` instead of `type Engine struct` in `engine/` | `Loop` names the scheduled express loop and distinguishes it from `internal/component/engine.Engine`. |
-| `trySendStateChange` uses a `len/cap` precheck instead of `select { case ch <- ...: default: }` | The precheck is race-free because the express loop is the only writer, and the invariant is documented on `Loop`. If a future refactor adds a second writer, use an explicit non-blocking send and document how a full channel is handled. |
+| `trySendStateChange` uses a `len/cap` precheck instead of `select { case ch <- ...: default: }` | The precheck is race-free because every writer holds `Loop.mu`. A writer that does not hold it needs an explicit non-blocking send. `publishLocked` takes the oldest change out of a full channel before it sends. |
 | `packet.Buf` wraps `*[]byte` in a struct instead of using raw `[]byte` | `sync.Pool.Put(&buf)` escapes a fresh 24-byte slice header per call if you pass `[]byte`. Wrapping in a struct carried as a value lets the same `*[]byte` round-trip through the pool. The benchmark `BenchmarkRoundTrip` measures 0 B/op; any refactor that returns to raw `[]byte` will regress it. |
 | `firstPacketKey` includes `Local` and `Interface` | Per RFC 5880 §6.8.6 the session is selected on "some combination of other fields", and the fields have to be ones the receiver can observe. It cannot observe the peer's chosen SOURCE address, but the destination address and the ingress interface are its own, and the kernel reports both in `IP_PKTINFO`. Two sessions to one peer address on two links, which is what an IPv6 link-local peer looks like, are distinguishable only by those two fields. The socket binds the wildcard, so `readLoop` takes them from the control message and never from `Bind`. |
 | `allocateDiscriminatorLocked` walks the counter instead of using a random value | Deterministic for tests and trivially debuggable. Swap to CSPRNG seeding only if a deployment asks for it. |

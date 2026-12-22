@@ -1,6 +1,6 @@
 // Design: docs/architecture/behavior/fsm.md — BGP finite state machine
 // RFC: standards/rfc/short/rfc4271.md — finite state machine (Section 8)
-// Related: connect_retry_counter.go -- RFC 4271 §8.1.1 ConnectRetryCounter, the
+// Related: connect_retry_counter.go -- RFC 4271 Section 8 ConnectRetryCounter, the
 // per-peer session attribute the handlers below increment and reset
 //
 // Package fsm implements the BGP Finite State Machine per RFC 4271 Section 8.
@@ -10,7 +10,7 @@
 //  1. Missing optional session attributes (RFC 4271 Section 8.1.1):
 //     TrackTcpState is not implemented, as permitted by Section 8.2.1.3.
 //     DelayOpen and its timer are supported when configured per peer.
-//     The mandatory attributes of Section 8.1.1 are present: State, ConnectRetryCounter (see
+//     The mandatory attributes of Section 8 are present: State, ConnectRetryCounter (see
 //     connect_retry_counter.go), ConnectRetryTimer, HoldTimer and
 //     KeepaliveTimer (timer.go; the ConnectRetryTimer is the peer reconnect
 //     loop, see ARCHITECTURAL NOTES below). DampPeerOscillations is expressed
@@ -88,7 +88,7 @@ type FSM struct {
 	callback StateCallback // Called on state change
 	timers   *Timers       // RFC 4271 §8.2.2 timer actions; nil in pure-state tests
 
-	// crc is RFC 4271 §8.1.1 mandatory session attribute 2, the
+	// crc is RFC 4271 Section 8 mandatory session attribute 2, the
 	// ConnectRetryCounter. It is owned by the PEER and shared with every
 	// Session's FSM, because ze rebuilds the FSM once per connection cycle
 	// (see ConnectRetryCounter's doc comment). nil is legal and counts
@@ -195,7 +195,7 @@ func (f *FSM) SetTimers(t *Timers) {
 	f.timers = t
 }
 
-// SetConnectRetryCounter wires the peer's RFC 4271 §8.1.1 ConnectRetryCounter
+// SetConnectRetryCounter wires the peer's RFC 4271 Section 8 ConnectRetryCounter
 // into this FSM, so the §8.2.2 handlers can apply that section's "increments
 // the ConnectRetryCounter by 1" and "sets the ConnectRetryCounter to zero"
 // clauses.
@@ -272,6 +272,46 @@ func (f *FSM) EnterBfdUpPending() error {
 		return fmt.Errorf("%w: OpenSentBfdUpPending requested in %s", ErrFSMError, f.state)
 	}
 	f.bfdSub = SubStateOpenSentBfdUpPending
+	return nil
+}
+
+// EnterBfdHoldDown answers the event that ends the wait for BFD in
+// OpenSentConfirmedBfdUpPending when something else still delays Established:
+// after BfdUp the rest of the hold-down interval, and after BfdUp, BfdAdminDown
+// or BfdDisabled a question the caller asks first. The state becomes
+// OpenConfirm, with cause as the reported event. When nothing delays it, the
+// caller fires the event instead, which goes to Established.
+//
+// draft-ietf-idr-bgp-bfd-strict-mode Section 10: "If both the local and remote
+// BGP speakers include the BFD Strict-Mode Capability, the BGP state machine is
+// permitted to transition to the Established state from the OpenConfirm state
+// after the locally configured BFD hold-down interval is observed."
+//
+// The caller MUST send the withheld KEEPALIVE before this call and MUST start
+// the KeepaliveTimer after it. It refuses every other sub-state and event.
+func (f *FSM) EnterBfdHoldDown(cause Event) error {
+	// Only these three events end the wait for BFD without closing the session.
+	//exhaustive:ignore
+	switch cause {
+	case EventBfdUp, EventBfdAdminDown, EventBfdDisabled:
+	default:
+		return fmt.Errorf("%w: BFD hold-down requested for %s", ErrFSMError, cause)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.bfdSub != SubStateOpenSentConfirmedBfdUpPending {
+		return fmt.Errorf("%w: BFD hold-down requested in %s, sub-state %s", ErrFSMError, f.state, f.bfdSub)
+	}
+	// change() gives this cause to the state callback.
+	f.event = cause
+	if f.timers != nil {
+		// draft-ietf-idr-bgp-bfd-strict-mode Section 8.5.1: "resets the
+		// BfdHoldTimer value to zero," and, in this sub-state, "resets the
+		// HoldTimer to the negotiated value, and,".
+		f.timers.StopBfdHoldTimer()
+		f.timers.ResetHoldTimer()
+	}
+	f.change(StateOpenConfirm)
 	return nil
 }
 
@@ -869,7 +909,8 @@ func (f *FSM) handleOpenSent(event Event) error {
 		// The draft's own explanation: the remote BFD session can come Up
 		// before the local one, so the remote speaker sends its KEEPALIVE and
 		// moves to OpenConfirm while ze is still waiting. Tracking that is
-		// what makes the next BfdUp go straight to Established (Section 8.5.1).
+		// what makes the next BfdUp go straight to Established (Section 8.5.1),
+		// or to OpenConfirm while a hold-down is left (EnterBfdHoldDown).
 		//
 		// "When a KEEPALIVE message is received, and either BfdEnabled is
 		// FALSE or BfdStrictNegotiated is FALSE, or in response to any other
@@ -1151,9 +1192,10 @@ func (f *FSM) handleOpenConfirm(event Event) error {
 		// BfdAdminDown, BfdDisabled, and BfdUp events are ignored in the
 		// OpenConfirm state."
 		//
-		// By this point the KEEPALIVE has gone out and the wait is over: the
-		// session is one received KEEPALIVE from Established, and no sub-state
-		// of this state exists for BFD to release.
+		// By this point Ze's KEEPALIVE has gone out, and no sub-state of this
+		// state exists for BFD to release. The session waits for the peer's
+		// KEEPALIVE, or for the end of the Section 10 hold-down, which the
+		// session layer measures itself (Session.releaseBFDHoldDown).
 
 	case EventBfdDown:
 		// draft-ietf-idr-bgp-bfd-strict-mode Section 8.6.2: "if BfdEnabled is
@@ -1361,8 +1403,10 @@ func (f *FSM) handleEstablished(event Event) error {
 		// increments the ConnectRetryCounter by 1, ... and changes its state
 		// to Idle."
 		//
-		// Unconditional: this is the RFC 5882 Section 4.2 failure detector ze
-		// has always run, and the draft does not gate it on strict mode.
+		// The draft does not gate it on strict mode. The caller delivers it here
+		// only for a BFD session that was Up (RFC 5882 Section 4.2.1), and drops
+		// the Down of one that was still coming up (Section 3.3,
+		// Session.handleBFDBringUpFailure).
 		f.crc.Increment()
 		f.change(StateIdle)
 
@@ -1385,19 +1429,18 @@ func (f *FSM) handleEstablished(event Event) error {
 		EventDelayOpenTimerExpires, EventBGPOpenWithDelayOpenTimer,
 		EventBGPOpen, EventBGPOpenMsgErr:
 		// A second OPEN received on an established connection (EventBGPOpen) also
-		// lands here, and the reactor DOES rely on that: handleOpen's state gate
-		// (reactor/session_handlers.go) fires this event so the session leaves
+		// lands here, and the reactor DOES rely on that:
+		// refuseUnexpectedOpenLocked (reactor/session_handlers.go) fires this
+		// event so the session leaves
 		// Established, which is what drives the peer-closed cascade. Without it
 		// the socket would close while the FSM still read Established.
 		//
-		// The NOTIFICATION it sends is a Cease (code 6), NOT a Finite State
-		// Machine Error (code 5) as this comment previously said. RFC 4271
-		// Section 8.2.2 excludes Event 19 from the FSM-Error branch in both
-		// states that can see it -- Established scopes that branch to "Events 9,
-		// 12-13, 20-22", OpenConfirm to "Events 9, 12-13, 20, 27-28" -- and
-		// routes it through collision detection, whose termination action is
-		// "sends a NOTIFICATION with a Cease". Landing in this error arm is
-		// how the state reaches Idle; it is not a claim that the wire code is 5.
+		// The NOTIFICATION the reactor sends is a Finite State Machine Error
+		// (code 5) with subcode 3 and the OPEN type as its Data. RFC 4271
+		// Section 8.2.2 leaves Event 19 out of the list that sends one ("Events
+		// 9, 12-13, 20-22"), and RFC 6608 Section 4 adds it for an unexpected
+		// message on this same connection. An OPEN on another connection is
+		// collision resolution, which sends a Cease.
 		//
 		// RFC 4271 Section 8.2.2 MUST: "increments the ConnectRetryCounter by
 		// 1", from "In response to any other event (Events 9, 12-13, 20-22)".

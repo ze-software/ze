@@ -57,6 +57,7 @@ type reactorMetrics struct {
 	// Per-peer
 	peerState     metrics.GaugeVec
 	peerFSMState  metrics.GaugeVec   // The peer label is the full remote endpoint.
+	filterWait    metrics.GaugeVec   // The peer label is the full remote endpoint.
 	peerMsgRecv   metrics.CounterVec // labels: peer, type
 	peerMsgSent   metrics.CounterVec // labels: peer, type
 	overflowItems metrics.GaugeVec   // AC-17: per-destination overflow depth
@@ -70,7 +71,7 @@ type reactorMetrics struct {
 	notifRecv           metrics.CounterVec // labels: peer, code, subcode
 	sessionDuration     metrics.GaugeVec   // Seconds since session established
 
-	// connectRetryCounter is RFC 4271 §8.1.1 mandatory session attribute 2,
+	// connectRetryCounter is RFC 4271 Section 8 mandatory session attribute 2,
 	// "the number of times a BGP peer has tried to establish a peer session".
 	// A GAUGE, not a counter: the RFC's own §8.2.2 clauses reset it to zero on
 	// an operator start or stop, and a Prometheus counter that goes down is a
@@ -78,8 +79,9 @@ type reactorMetrics struct {
 	connectRetryCounter metrics.GaugeVec // labels: peer
 
 	// An OPEN that arrived on a connection already in Established or OpenConfirm
-	// and was refused with a Cease (session_handlers.go, handleOpen's state
-	// gate). Non-zero names a peer that tried to re-negotiate mid-session.
+	// and was refused with an FSM Error (session_handlers.go,
+	// refuseUnexpectedOpenLocked). Non-zero names a peer that tried to
+	// re-negotiate mid-session.
 	openInEstablished metrics.CounterVec // labels: peer
 
 	// Forward pool events
@@ -212,6 +214,7 @@ func initReactorMetrics(reg metrics.Registry, version, routerID, localAS string)
 
 		peerState:     reg.GaugeVec("ze_peer_state", "Peer lifecycle state (0=stopped, 1=connecting, 2=passive, 3=established, 4=idle-hold).", []string{metricLabelPeer}),
 		peerFSMState:  reg.GaugeVec("ze_peer_fsm_state", "BGP session FSM state (RFC 4273 bgpPeerState).", []string{metricLabelPeer}),
+		filterWait:    reg.GaugeVec("ze_peer_filter_data_wait", "1 while an import filter without its data keeps the peer from starting.", []string{metricLabelPeer}),
 		peerMsgRecv:   reg.CounterVec("ze_peer_messages_received_total", "BGP messages received from peer.", []string{metricLabelPeer, metricLabelType}),
 		peerMsgSent:   reg.CounterVec("ze_peer_messages_sent_total", "BGP messages sent to peer.", []string{metricLabelPeer, metricLabelType}),
 		overflowItems: reg.GaugeVec("ze_bgp_overflow_items", "Items in per-destination overflow buffer.", []string{metricLabelPeer}),
@@ -317,21 +320,36 @@ func initReactorMetrics(reg metrics.Registry, version, routerID, localAS string)
 	}
 }
 
-// bindPeerFSMStateGauge gives the published peer its series with its current
-// value. The caller MUST hold r.mu so publication and removal are serialized.
-func (m *reactorMetrics) bindPeerFSMStateGauge(key netip.AddrPort, peer *Peer) {
+// bindPeerGauges gives the published peer the series named by its endpoint, with
+// their current values. The caller MUST hold r.mu so publication and removal are
+// serialized.
+func (m *reactorMetrics) bindPeerGauges(key netip.AddrPort, peer *Peer) {
 	peer.mu.Lock()
 	defer peer.mu.Unlock()
 	peer.fsmStateGauge = metrics.SeedGaugeSeries(m.peerFSMState, peer.fsmStateGaugeValueLocked(), key.String())
+	peer.filterWaitGauge = metrics.SeedGaugeSeries(m.filterWait, peer.filterWaitGaugeValueLocked(), key.String())
 }
 
-// deletePeerFSMStateGauge revokes writes before deleting the series. The
-// caller MUST hold r.mu so the key cannot be published again during deletion.
-func (m *reactorMetrics) deletePeerFSMStateGauge(key netip.AddrPort, peer *Peer) {
+// deletePeerGauges revokes writes before deleting the series bindPeerGauges
+// made. The caller MUST hold r.mu so the key cannot be published again during
+// deletion.
+func (m *reactorMetrics) deletePeerGauges(key netip.AddrPort, peer *Peer) {
 	peer.mu.Lock()
 	defer peer.mu.Unlock()
 	peer.fsmStateGauge = nil
 	m.peerFSMState.Delete(key.String())
+	peer.filterWaitGauge = nil
+	m.filterWait.Delete(key.String())
+}
+
+// filterWaitGaugeValueLocked returns 1 while an import filter keeps the peer
+// from starting, before its dial or before Ze's OPEN, and 0 otherwise. The
+// caller MUST hold p.mu.
+func (p *Peer) filterWaitGaugeValueLocked() float64 {
+	if p.filterWait != "" {
+		return 1
+	}
+	return 0
 }
 
 // setSessionLocked publishes or releases the peer's selected session and its
@@ -407,7 +425,7 @@ func (r *Reactor) updatePeriodicMetrics() {
 	// Cache entries
 	m.cacheEntries.Set(float64(r.recentUpdates.Len()))
 
-	// Per-peer session duration, and the RFC 4271 §8.1.1 ConnectRetryCounter.
+	// Per-peer session duration, and the RFC 4271 Section 8 ConnectRetryCounter.
 	// The counter is refreshed here rather than at each FSM mutation because
 	// its producers live in the fsm package, which has no metrics registry;
 	// a snapshot gauge reads the same value with no coupling.

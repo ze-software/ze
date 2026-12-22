@@ -1990,7 +1990,8 @@ selects from the registry and refuses one that depends on `bgp`.
 fetches, schedules and stores the IRR prefix lists it enforces, so a config
 using the filter starts `irr` before it; the filter fetches nothing itself and
 reads the stored lists
-(see [IRR filtering](irr-filtering.md), "After a restart"). A chain names it
+(see [IRR filtering](irr-filtering.md), "After a restart"). A peer that runs the
+filter starts only once its lists are stored. A chain names it
 alone, `bgp-filter-irr`, for each session's own AS-SET, or with one,
 `bgp-filter-irr:AS-CUSTOMER`.
 <!-- source: internal/component/bgp/plugins/filter_family/register.go -- ConfigRoots, ConfigReads -->

@@ -12,7 +12,8 @@ package api
 //
 // Thread safety: all methods on Service are safe for concurrent use.
 // Subscribers must drain their channel; the engine never blocks on a
-// slow consumer (events beyond the subscription buffer are dropped).
+// slow consumer. One that falls behind loses its oldest queued event, and
+// never the newest one or the fact that the path failed (Subscribe).
 type Service interface {
 	// EnsureSession returns a handle to a session matching req. If a
 	// session with the same Key already exists, its refcount is bumped
@@ -54,15 +55,19 @@ type SessionHandle interface {
 	Key() Key
 
 	// Subscribe returns a channel that receives StateChange events for
-	// this session. The channel has a small buffer; if the subscriber
-	// cannot keep up, older events are dropped.
+	// this session, in order. The channel has a small buffer; if the
+	// subscriber cannot keep up, the oldest event is discarded. The newest
+	// one always arrives, and it carries StateChange.MissedPathFailure when a
+	// discarded one was a path failure.
 	//
 	// The FIRST value is a SNAPSHOT of the state the session already held,
 	// carrying StateChange.Initial. It exists because EnsureSession on an
 	// existing key only bumps a refcount: without it a client that joins a
 	// session another client already brought Up waits for a transition that
 	// never comes, and can only guess at the state meanwhile. A key with no
-	// session yields no snapshot, so a caller must not wait for one.
+	// session yields no snapshot, so a caller must not wait for one. A caller
+	// that lets the buffer fill before its first read can lose the snapshot
+	// too: the first value is then a transition, without Initial.
 	//
 	// A caller whose reaction to a state DIFFERS from its reaction to being IN
 	// that state MUST branch on Initial. A session that has not come up yet
