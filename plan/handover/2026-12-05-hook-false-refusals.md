@@ -13,7 +13,10 @@ is uncommitted in the working tree.
    such as a python3 `'NR>2{print'` string, or a sed program
    `"${ln}s/... {\$/&\n\tif y {\n\t}/"`, or a commit message holding
    `peer edge {`) is read as naming tmp/spec-design/ and refused. Hit again
-   while writing this handover.
+   while writing this handover. A probable further case on 2026-12-22, cause
+   not traced: a python3 here-document (`<<'E'`) that rewrote
+   `website/data/comparisons/bgp.json`, held `s.index('{',...)` and never named
+   tmp/spec-design/, was refused with "names it and holds `python3`".
 
 Met on 2026-12-22, not investigated: the check that forbids `/tmp` access.
 
