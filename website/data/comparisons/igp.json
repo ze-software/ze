@@ -13,12 +13,12 @@
     },
     "bird": {
       "name": "BIRD",
-      "version": "2.19.2 / 3.4.1",
+      "version": "2.20.1 / 3.4.1",
       "reference": "bird2"
     }
   },
   "sources": {
-    "bird2": "https://bird.nic.cz/doc/bird-2.19.2.html",
+    "bird2": "https://bird.nic.cz/doc/bird-2.20.1.html",
     "bird3": "https://bird.nic.cz/doc/bird-3.4.1.html",
     "isisfr": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst",
     "leak": "https://github.com/FRRouting/frr/commit/27aedeb76eeacb1bb756bbbb02542224461be769",
@@ -30,10 +30,10 @@
     "frr-tree": "https://github.com/FRRouting/frr/tree/frr-10.7.1",
     "ze-ospf-md-l330-l338": "https://github.com/ze-software/ze/blob/35f84e0609c3f8d6f67e28013110f716b9f89af2/docs/guide/ospf.md#L330-L338",
     "frr-ospfd-rst-l965-l1008": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospfd.rst#L965-L1008",
-    "bird-bird-2-19-2-html-ospf-graceful-restart": "https://bird.nic.cz/doc/bird-2.19.2.html#ospf-graceful-restart",
+    "bird-bird-2-20-1-html-ospf-graceful-restart": "https://bird.nic.cz/doc/bird-2.20.1.html#ospf-graceful-restart",
     "ze-te-ted-go-l256-l264": "https://github.com/ze-software/ze/blob/11481de3ead5bf0d12d189f5d66b172c16a80d39/internal/plugins/ospf/te_ted.go#L256-L264",
     "frr-ospfd-rst-l1148-l1167": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospfd.rst#L1148-L1167",
-    "bird-bird-2-19-2-tar-gz": "https://bird.nic.cz/download/bird-2.19.2.tar.gz",
+    "bird-bird-2-20-1-tar-gz": "https://bird.nic.cz/download/bird-2.20.1.tar.gz",
     "ze-spec-ospf-ext-0-umbrella-md-l105-l113": "https://github.com/ze-software/ze/blob/11481de3ead5bf0d12d189f5d66b172c16a80d39/plan/post-release/features/spec-ospf-ext-0-umbrella.md#L105-L113",
     "ze-ospf-md-l162-l170": "https://github.com/ze-software/ze/blob/35f84e0609c3f8d6f67e28013110f716b9f89af2/docs/guide/ospf.md#L162-L170",
     "frr-ospfd-rst-l1091-l1115": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospfd.rst#L1091-L1115",
@@ -129,7 +129,7 @@
           "cells": {
             "ze": {"status": "Detail", "qualification": "Originates and consumes Grace-LSAs for both versions. Ze retains forwarding state and suppresses installation during restart. An inconsistent pre-restart Router-LSA can fail to trigger early exit.", "source": "ze-ospf-md-l330-l338", "reviewed": "2026-12-21"},
             "frr": {"status": "Detail", "qualification": "Both versions: `graceful-restart`, `graceful-restart helper enable`, `ospfd/ospf_gr.c` and `ospf6d/ospf6_gr.c`", "source": "frr-ospfd-rst-l965-l1008", "reviewed": "2026-12-21"},
-            "bird": {"status": "Detail", "qualification": "Both versions: `graceful restart on | aware`. The default is `aware`, which is helper only", "source": "bird-bird-2-19-2-html-ospf-graceful-restart", "reviewed": "2026-12-22"}
+            "bird": {"status": "Detail", "qualification": "Both versions: `graceful restart on | aware`. The default is `aware`, which is helper only", "source": "bird-bird-2-20-1-html-ospf-graceful-restart", "reviewed": "2026-12-22"}
           }
         },
         {
@@ -137,7 +137,7 @@
           "cells": {
             "ze": {"status": "Detail", "qualification": "Originates both. The TE database feeds commands and metrics. We found no path computation or admission control using the TE database’s `LookupLink`.", "version": "11481de3ea", "reviewed": "2026-12-21", "source": "ze-te-ted-go-l256-l264"},
             "frr": {"status": "Detail", "qualification": "`mpls-te on`, `mpls-te router-address`, `mpls-te inter-as area | as`, `ospfd/ospf_te.c`", "source": "frr-ospfd-rst-l1148-l1167", "reviewed": "2026-12-21"},
-            "bird": {"status": "Detail", "qualification": "Traffic Engineering LSAs accepted as unknown opaque LSAs", "source": "bird-bird-2-19-2-tar-gz", "reviewed": "2026-12-22", "explanation": "Both versions decode opaque types for graceful restart and router information. Their validator accepts other opaque LSAs without decoding Traffic Engineering data. See proto/ospf/lsalib.c L149–176 and L698–725.", "references": ["bird-bird-3-4-1-tar-gz"]}
+            "bird": {"status": "Detail", "qualification": "Traffic Engineering LSAs accepted as unknown opaque LSAs", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22", "explanation": "Both versions decode opaque types for graceful restart and router information. Their validator accepts other opaque LSAs without decoding Traffic Engineering data. See proto/ospf/lsalib.c L149–176 and L698–725.", "references": ["bird-bird-3-4-1-tar-gz"]}
           }
         },
         {
@@ -145,7 +145,7 @@
           "cells": {
             "ze": {"status": "No", "qualification": "No DN-bit originator, no VRF, no sham link", "version": "11481de3ea", "reviewed": "2026-12-21", "source": "ze-spec-ospf-ext-0-umbrella-md-l105-l113"},
             "frr": {"status": "No", "qualification": "The Type 3 and Type 5 builders omit the required DN bit.", "source": "frr-ospf-lsa-c-l1266-l1276", "reviewed": "2026-12-21", "explanation": "RFC 4577 requires the DN bit when a PE sends Type 3 or Type 5 LSAs to a CE. The header builders supply only the external-routing bit or zero.", "references": ["frr-ospf-lsa-c-l1788-l1798", "frr-ospfd-h-l687-l688", "frr-rfc4577-html-section-4-2-5-1"]},
-            "bird": {"status": "Detail", "qualification": "The `vpn pe` setting enables DN-bit checks and marking on export. Full PE/CE operation remains unclear.", "source": "bird-bird-2-19-2-tar-gz", "reviewed": "2026-12-22"}
+            "bird": {"status": "Detail", "qualification": "The `vpn pe` setting enables DN-bit checks and marking on export. Full PE/CE operation remains unclear.", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22"}
           }
         },
         {
@@ -153,7 +153,7 @@
           "cells": {
             "ze": {"status": "Detail", "qualification": "Originates and consumes, with a registry other features register consumers into", "source": "ze-ospf-md-l162-l170", "reviewed": "2026-12-21"},
             "frr": {"status": "Detail", "qualification": "`ospf opaque-lsa`, `capability opaque`, `ospfd/ospf_opaque.c`", "source": "frr-ospfd-rst-l1091-l1115", "reviewed": "2026-12-21"},
-            "bird": {"status": "Detail", "qualification": "Floods opaque LSAs and originates OSPFv2 Grace-LSAs. See `ospf_originate_gr_lsa` in [2.19.2](https://bird.nic.cz/download/bird-2.19.2.tar.gz) and [3.4.1](https://bird.nic.cz/download/bird-3.4.1.tar.gz).", "source": "bird-bird-2-19-2-tar-gz", "reviewed": "2026-12-22"}
+            "bird": {"status": "Detail", "qualification": "Floods opaque LSAs and originates OSPFv2 Grace-LSAs. See `ospf_originate_gr_lsa` in [2.20.1](https://bird.nic.cz/download/bird-2.20.1.tar.gz) and [3.4.1](https://bird.nic.cz/download/bird-3.4.1.tar.gz).", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22"}
           }
         },
         {
@@ -161,7 +161,7 @@
           "cells": {
             "ze": {"status": "Detail", "qualification": "Originates nothing on the wire, correctly. Computes LFA and TI-LFA and shows them in `show rib ospf | fast-reroute`. Gap: the Linux kernel gets the primary path only, so the backup is not used when the primary link fails", "version": "11481de3ea", "reviewed": "2026-12-21", "source": "ze-backup-report-go-l6-l12"},
             "frr": {"status": "Detail", "qualification": "Experimental `fast-reroute ti-lfa` requires Segment Routing. Classic RFC 5286 LFA remains unclear for OSPF.", "source": "frr-ospfd-rst-l1313-l1321", "reviewed": "2026-12-21"},
-            "bird": {"status": "No", "qualification": "The OSPF route calculation installs active next hops only.", "source": "bird-bird-2-19-2-tar-gz", "reviewed": "2026-12-22", "explanation": "The SPF calculation discards longer candidates, merges equal-cost next hops and installs the resulting active list. It supplies no separate loop-free repair next hop. See proto/ospf/rt.c in 2.19.2 L1910–1970 and L2067–2115, in 3.4.1 L1885–1940 and L2046–2106.", "references": ["bird-bird-3-4-1-tar-gz"]}
+            "bird": {"status": "No", "qualification": "The OSPF route calculation installs active next hops only.", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22", "explanation": "The SPF calculation discards longer candidates, merges equal-cost next hops and installs the resulting active list. It supplies no separate loop-free repair next hop. See proto/ospf/rt.c in 2.20.1 L1910–1970 and L2067–2115, in 3.4.1 L1885–1940 and L2046–2106.", "references": ["bird-bird-3-4-1-tar-gz"]}
           }
         },
         {
@@ -169,7 +169,7 @@
           "cells": {
             "ze": {"status": "Detail", "qualification": "Originates and consumes: an LDP session event substitutes the advertised metric, and the Router-LSA is re-originated", "source": "ze-ldp-sync-go-l628-l636", "reviewed": "2026-12-21"},
             "frr": {"status": "Detail", "qualification": "`mpls ldp-sync` with a holddown, default VRF only", "source": "frr-ospf-ldp-sync-c-l742-l794", "reviewed": "2026-12-21"},
-            "bird": {"status": "No", "qualification": "OSPF link metrics are independent of LDP readiness.", "source": "bird-bird-2-19-2-tar-gz", "reviewed": "2026-12-22", "explanation": "OSPF derives link cost from interface configuration or stub-router mode. The metric calculation has no LDP readiness input and the built-in protocol list has no LDP module. See proto/ospf/topology.c in 2.19.2 L776–821 and in 3.4.1 L759–804, proto/ospf/iface.c L581–582 and L885–889, configure.ac all_protocols.", "references": ["bird-bird-3-4-1-tar-gz"]}
+            "bird": {"status": "No", "qualification": "OSPF link metrics are independent of LDP readiness.", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22", "explanation": "OSPF derives link cost from interface configuration or stub-router mode. The metric calculation has no LDP readiness input and the built-in protocol list has no LDP module. See proto/ospf/topology.c in 2.20.1 L783–828 and in 3.4.1 L759–804, proto/ospf/iface.c L581–582 and L885–889, configure.ac all_protocols.", "references": ["bird-bird-3-4-1-tar-gz"]}
           }
         },
         {
@@ -177,7 +177,7 @@
           "cells": {
             "ze": {"status": "Detail", "qualification": "Originates and consumes: Segment Routing reads the prefix SIDs. A received Adj-SID is read only to compute TI-LFA repair paths, which the kernel does not carry (see RFC 5286)", "version": "11481de3ea", "reviewed": "2026-12-21", "source": "ze-ospf-md-l557-l565"},
             "frr": {"status": "Detail", "qualification": "`ospfd/ospf_ext.c` handles Extended Prefix and Extended Link LSAs.", "source": "frr-ospf-ext-c-l1086-l1164", "reviewed": "2026-12-21"},
-            "bird": {"status": "Detail", "qualification": "Extended Prefix and Link LSAs accepted as unknown opaque LSAs", "source": "bird-bird-2-19-2-tar-gz", "reviewed": "2026-12-22", "explanation": "The OSPFv2 decoder recognises graceful restart and router information. Its generic opaque LSA handler accepts these extensions without interpreting the prefix or link data. See proto/ospf/lsalib.c L149–176 and L698–725.", "references": ["bird-bird-3-4-1-tar-gz"]}
+            "bird": {"status": "Detail", "qualification": "Extended Prefix and Link LSAs accepted as unknown opaque LSAs", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22", "explanation": "The OSPFv2 decoder recognises graceful restart and router information. Its generic opaque LSA handler accepts these extensions without interpreting the prefix or link data. See proto/ospf/lsalib.c L149–176 and L698–725.", "references": ["bird-bird-3-4-1-tar-gz"]}
           }
         },
         {
@@ -185,7 +185,7 @@
           "cells": {
             "ze": {"status": "Detail", "qualification": "Originates and consumes: a remote SRGB read from these LSAs drives label computation", "source": "ze-sr-install-go-l63-l71", "reviewed": "2026-12-21"},
             "frr": {"status": "Detail", "qualification": "`router-info [as | area]` enables Router Information. The source cites RFC 4970. Coverage of RFC 7770 remains unclear.", "source": "frr-ospf-ri-c-l1-l7", "reviewed": "2026-12-21"},
-            "bird": {"status": "Detail", "qualification": "Listed as supported, but dormant: `ospf_originate_ri_lsa()` is commented out at its only call site, and `lsa_validate_ri` says \"we do not really process RI LSAs\"", "source": "bird-bird-2-19-2-tar-gz", "reviewed": "2026-12-22"}
+            "bird": {"status": "Detail", "qualification": "Listed as supported, but dormant: `ospf_originate_ri_lsa()` is commented out at its only call site, and `lsa_validate_ri` says \"we do not really process RI LSAs\"", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22"}
           }
         },
         {
@@ -193,7 +193,7 @@
           "cells": {
             "ze": {"status": "Detail", "qualification": "Originates 3 of the 7 LSA types, and only under segment routing. On receipt, read for Prefix-SIDs and for BGP-LS export. Route calculation (SPF) does not use them. See the note below", "version": "11481de3ea", "reviewed": "2026-12-21", "source": "ze-sr-origination-v6-go-l1-l11"},
             "frr": {"status": "Detail", "qualification": "Extended LSAs use the unknown-type handler", "source": "frr-ospf6-lsa-h-l51-l62", "reviewed": "2026-12-21", "explanation": "The handler table ends at function code 11. The RFC 8362 extended function codes fall outside the table and use the unknown handler.", "references": ["frr-ospf6-lsa-c-l175-l201"]},
-            "bird": {"status": "Detail", "qualification": "Extended LSAs accepted as unknown types", "source": "bird-bird-2-19-2-tar-gz", "reviewed": "2026-12-22", "explanation": "The OSPFv3 dispatcher recognises the base LSA types. Extended LSAs reach the generic acceptance case without type-specific decoding. See proto/ospf/lsalib.c L121–140 and L729–756.", "references": ["bird-bird-3-4-1-tar-gz"]}
+            "bird": {"status": "Detail", "qualification": "Extended LSAs accepted as unknown types", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22", "explanation": "The OSPFv3 dispatcher recognises the base LSA types. Extended LSAs reach the generic acceptance case without type-specific decoding. See proto/ospf/lsalib.c L121–140 and L729–756.", "references": ["bird-bird-3-4-1-tar-gz"]}
           }
         },
         {
@@ -201,7 +201,7 @@
           "cells": {
             "ze": {"status": "Detail", "qualification": "Originates and consumes: installs labels. 14 MUST-level gaps declared", "version": "11481de3ea", "reviewed": "2026-12-21", "source": "ze-rfc8665-md-l488-l529"},
             "frr": {"status": "Detail", "qualification": "`segment-routing on`, `ospfd/ospf_sr.c`. Upstream marks it EXPERIMENTAL", "source": "frr-ospfd-rst-l1241-l1252", "reviewed": "2026-12-21"},
-            "bird": {"status": "Detail", "qualification": "Generic opaque LSA handling for Extended Prefix and Link", "source": "bird-bird-2-19-2-tar-gz", "reviewed": "2026-12-22", "explanation": "The validator accepts unknown opaque LSAs. It does not decode the segment identifiers carried by Extended Prefix and Link LSAs. See proto/ospf/lsalib.c L149–176 and L698–725.", "references": ["bird-bird-3-4-1-tar-gz"]}
+            "bird": {"status": "Detail", "qualification": "Generic opaque LSA handling for Extended Prefix and Link", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22", "explanation": "The validator accepts unknown opaque LSAs. It does not decode the segment identifiers carried by Extended Prefix and Link LSAs. See proto/ospf/lsalib.c L149–176 and L698–725.", "references": ["bird-bird-3-4-1-tar-gz"]}
           }
         },
         {
@@ -209,7 +209,7 @@
           "cells": {
             "ze": {"status": "Detail", "qualification": "Originates and consumes: installs labels to the MPLS FIB. 6 MUST-level gaps declared", "version": "11481de3ea", "reviewed": "2026-12-21", "source": "ze-rfc8666-md-l418-l442"},
             "frr": {"status": "Detail", "qualification": "Required Extended LSAs use the unknown-type handler", "source": "frr-ospf6-lsa-h-l51-l62", "reviewed": "2026-12-21", "explanation": "The OSPFv3 registry maps the Extended LSAs carrying segment identifiers to its unknown handler. It cannot register their higher function codes.", "references": ["frr-ospf6-lsa-c-l175-l201"]},
-            "bird": {"status": "Detail", "qualification": "Generic handling for OSPFv3 Extended LSAs", "source": "bird-bird-2-19-2-tar-gz", "reviewed": "2026-12-22", "explanation": "The OSPFv3 validator accepts unknown Extended LSAs without interpreting their segment routing data. See proto/ospf/lsalib.c L121–140 and L729–756.", "references": ["bird-bird-3-4-1-tar-gz"]}
+            "bird": {"status": "Detail", "qualification": "Generic handling for OSPFv3 Extended LSAs", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22", "explanation": "The OSPFv3 validator accepts unknown Extended LSAs without interpreting their segment routing data. See proto/ospf/lsalib.c L121–140 and L729–756.", "references": ["bird-bird-3-4-1-tar-gz"]}
           }
         }
       ]

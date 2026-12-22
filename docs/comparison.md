@@ -25,7 +25,7 @@ A blank review date means no individual review was recorded.
 | Project | Evidence used for this review |
 | --- | --- |
 | Ze | [3451913435][ze] (2026-12-21), pre-release. Most features are experimental. Check the [feature status](features.md) before deployment. |
-| BIRD | [3.4.1][bird3] (released 2026-11-30) and [2.19.2][bird2] (released 2026-07-30). The [release history][bird-date] dates 2.0.0 to December 2017 and 3.0.0 to December 2024. |
+| BIRD | [3.4.1][bird3] and [2.20.1][bird2] (both released 2026-11-30). The [release history][bird-date] dates 2.0.0 to December 2017 and 3.0.0 to December 2024. |
 | FRR | Release 10.7.1 (2026-08-31): [BGP][frr], [route maps][frr-policy] and [BFD][frr-bfd] |
 | OpenBGPD | OpenBSD 7.8 (2025-10-22): [daemon][ob-daemon], [configuration][ob] and [control commands][ob-cli] |
 | GoBGP | Development commit [e7967171][go] (2026-10-22), after release 4.10.0. [CLI][go-cli-command-syntax] and [policy][go-policy] |
@@ -35,7 +35,7 @@ A blank review date means no individual review was recorded.
 | rustbgpd | Development commit f1264993 (2026-12-21), after release 0.88.0: [feature tour][tour], [RFC notes][rust-rfc] and [limits][rust-limits] |
 | freeRtr | Commit ceb9f05b (2026-03-25): [project overview][free-os] and [recorded feature tests][free] |
 
-Newer versions existed on the review date: BIRD 2.20.1, GoBGP 4.12.0, OpenBSD 8.0 and portable OpenBGPD 9.3, and later commits of freeRtr. The tables do not cover them.
+Newer versions existed on the review date: GoBGP 4.12.0, OpenBSD 8.0 and portable OpenBGPD 9.3, and later commits of freeRtr. The tables do not cover them.
 
 **Yes** means the documentation or implementation shows the named operation. **Partial** identifies a limited implementation.
 **No** applies to the operation, version and scope shown in the cell. A missing manual entry alone is inconclusive.
@@ -561,7 +561,7 @@ identifies individual routing and policy scenarios.
 ## OSPF Standards Coverage
 
 The OSPF evidence includes [FRR 10.7.1 for IPv4][ospf4] and
-[IPv6][ospf6], the [BIRD 2.19.2][bird2] and [3.4.1][bird3] manuals,
+[IPv6][ospf6], the [BIRD 2.20.1][bird2] and [3.4.1][bird3] manuals,
 and the [Ze OSPF guide][ze-ospf]. The IS-IS comparison uses the
 [FRR 10.7.1 manual][isisfr] and [Ze IS-IS guide][ze-isis].
 
@@ -570,7 +570,7 @@ freeRtr implements OSPF too, and it was not checked for this table.
 
 **Version basis.** Ze at commit [35f84e060](https://github.com/ze-software/ze/tree/35f84e060), with the cells for RFC 8362, 8666,
 8665, 5286, 7684, 3630 and 4577 checked again at [11481de3ea](https://github.com/ze-software/ze/tree/11481de3ea) (2026-12-21). FRR at release tag `frr-10.7.1`
-(2026-08-31). BIRD 2.19.2 (2026-07-30) and BIRD 3.4.1 (2026-11-30), which carry an
+(2026-08-31). BIRD 2.20.1 and BIRD 3.4.1 (both 2026-11-30), which carry an
 identical OSPF standards list, so one column serves both.
 
 **What each column asserts.** For Ze we describe the behavior we traced. For FRR and BIRD we list the command or source we found. Where the evidence is incomplete we say **Unclear**.
@@ -588,7 +588,7 @@ daemon was run, and no cell here claims interop.
 
 RFC 8666 carries segment identifiers in the Extended LSAs defined in RFC 8362.
 [FRR 10.7.1](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospf6d/ospf6_lsa.c#L175-L201) sends these types to the unknown LSA handler.
-[BIRD 2.19.2](https://bird.nic.cz/download/bird-2.19.2.tar.gz) and [3.4.1](https://bird.nic.cz/download/bird-3.4.1.tar.gz) accept them without decoding the segment identifiers.
+[BIRD 2.20.1](https://bird.nic.cz/download/bird-2.20.1.tar.gz) and [3.4.1](https://bird.nic.cz/download/bird-3.4.1.tar.gz) accept them without decoding the segment identifiers.
 We could not establish origination in either project. Ze originates three types.
 Its SPF calculation does not use received Extended LSAs.
 
@@ -618,7 +618,7 @@ E-Inter-Area-Prefix, the three OSPFv3 Segment Routing rides on.
 ## IS-IS
 
 The IS-IS entries use Ze at [3451913435](https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/).
-We found no IS-IS chapter in the BIRD 2.19.2 or 3.4.1 manual.
+We found no IS-IS chapter in the BIRD 2.20.1 or 3.4.1 manual.
 This table therefore compares Ze with FRR. freeRtr implements IS-IS too, and it was
 not checked for this table.
 
@@ -638,7 +638,7 @@ An FRR cell names the configuration command, or the source file, at release tag
 <!-- source: https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_lsp.c -- lsp_build_ext_reach, lsp_bits_generate -->
 <!-- source: https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/bgp-linkstate.rst -- BGP-LS producer -->
 <!-- source: https://bird.nic.cz/doc/bird-3.4.1.html -- Protocols -->
-<!-- source: https://bird.nic.cz/doc/bird-2.19.2.html -- Protocols -->
+<!-- source: https://bird.nic.cz/doc/bird-2.20.1.html -- Protocols -->
 
 ## Where Ze is behind today
 
@@ -653,8 +653,8 @@ An FRR cell names the configuration command, or the source file, at release tag
 - **Embedding and policy** differ. [GoBGP][go-lib] documents an embedding interface. Ze exposes [Go interfaces for extensions](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/pkg/ze/README.md#L1-L4). The [BGP reactor constructor](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/bgp/reactor/reactor.go#L649-L664) is internal. [BIRD][bird3] and [rustbgpd][tour] offer policy languages.
 - **Operational experience** is limited. Ze is pre-release. The [published propagation run][perf] covers two peers on one host.
 
-- **OSPF as PE/CE (RFC 4577)** is absent from Ze at this revision. [BIRD](https://bird.nic.cz/download/bird-2.19.2.tar.gz) sets and checks the DN bit. We could not establish full PE/CE support in BIRD. In FRR 10.7.1 the [Type 3](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_lsa.c#L1266-L1276) and [Type 5](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_lsa.c#L1788-L1798) LSA builders omit the [required DN bit](https://www.rfc-editor.org/rfc/rfc4577.html#section-4.2.5.1).
-- **OSPFv3 Extended LSAs (RFC 8362) are partial.** Ze builds 3 of the 7 LSA types. They carry the U-bit and their assigned scope since 2026-09-17, so a router that does not understand them floods them on. [FRR](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospf6d/ospf6_lsa.c#L175-L201) and [BIRD](https://bird.nic.cz/download/bird-2.19.2.tar.gz) handle these LSAs as unknown types.
+- **OSPF as PE/CE (RFC 4577)** is absent from Ze at this revision. [BIRD](https://bird.nic.cz/download/bird-2.20.1.tar.gz) sets and checks the DN bit when `vpn pe` is on. We could not establish full PE/CE support in BIRD. In FRR 10.7.1 the [Type 3](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_lsa.c#L1266-L1276) and [Type 5](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_lsa.c#L1788-L1798) LSA builders omit the [required DN bit](https://www.rfc-editor.org/rfc/rfc4577.html#section-4.2.5.1).
+- **OSPFv3 Extended LSAs (RFC 8362) are partial.** Ze builds 3 of the 7 LSA types. They carry the U-bit and their assigned scope since 2026-09-17, so a router that does not understand them floods them on. [FRR](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospf6d/ospf6_lsa.c#L175-L201) and [BIRD](https://bird.nic.cz/download/bird-2.20.1.tar.gz) handle these LSAs as unknown types.
 - **An OSPF fast-reroute backup is computed and not used.** The Linux kernel gets the primary path only, so traffic recovers after OSPF converges again.
 - **A Level 1 router does not follow the attached bit (RFC 1195).** It gets no default route toward the router that leaves the area. FRR has it.
 - **IS-IS uses one topology** for IPv4 and IPv6 in Ze. [FRR][isisfr] offers Multi-Topology. Ze computes [one SPF tree per level](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/spf/computer.go#L373-L405) and installs [active next hops](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/spf/install.go#L221-L264) without a standby path. Its [link metrics](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/lsdb_wiring.go#L470-L531) are independent of LDP, and its [BFD clients](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/bfd.md#L1-L9) exclude IS-IS. Ze can [export received SR-MPLS information](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/bgpls_export.go#L757-L796) through BGP-LS. Its [IPv4 reachability advertisements](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/lsdb/encode.go#L167-L182) omit Prefix-SIDs.
@@ -845,7 +845,7 @@ programmed straight into that table, where nothing competes with it.
 [bio-bg]: https://github.com/bio-routing/bio-rd/blob/14a8de966e8b3f488a207aa0d02454a447ed5c99/Documentation/user/config/bgp.md
 [bio-policy]: https://github.com/bio-routing/bio-rd/blob/14a8de966e8b3f488a207aa0d02454a447ed5c99/Documentation/user/config/policy.md
 [bird-date]: https://bird.nic.cz/news/
-[bird2]: https://bird.nic.cz/doc/bird-2.19.2.html
+[bird2]: https://bird.nic.cz/doc/bird-2.20.1.html
 [bird3]: https://bird.nic.cz/doc/bird-3.4.1.html
 [exa]: https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/README.md
 [exa-cli]: https://github.com/Exa-Networks/exabgp/wiki/Command-Reference
