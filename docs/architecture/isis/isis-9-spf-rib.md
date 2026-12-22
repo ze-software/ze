@@ -103,10 +103,10 @@ keys its routes by protocol **string** and the Loc-RIB change historically
 carried only the single best path, so siblings collapsed to one next hop.
 
 Equal-cost sibling targets travel on the Loc-RIB change. The system RIB copies
-each selected sibling's labels and Service SID through `ECMPMembers` while it
-holds the authority read lock. External selected entries carry the same values.
-A single-path source leaves the ECMP list empty.
-<!-- source: internal/core/rib/locrib/manager.go -- siblingMembers, ECMPMembers -->
+each selected sibling's labels, Service SID and next-hop table through
+`ForwardingMembers` while it holds the authority read lock. External selected
+entries carry the same values. A single-path source leaves the ECMP list empty.
+<!-- source: internal/core/rib/locrib/forwarding_members.go -- ForwardingMembers -->
 <!-- source: internal/component/sysrib/route_view_worker_local.go -- prepareRouteViewLocal -->
 <!-- source: internal/component/sysrib/route_view_path.go -- routeViewCopyEntry -->
 

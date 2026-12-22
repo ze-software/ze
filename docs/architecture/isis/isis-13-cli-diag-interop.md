@@ -84,8 +84,8 @@ the answer counts routes by family (`routes-ipv4`, `routes-ipv6`) and by level
 (`routes-l1`, `routes-l2`). The generic `| status` and `| summary` of `show rib`
 answer the top-level counters, so `show rib isis | status` and `| summary`
 carry these four counts beside them. The forwarded keys `family`, `longest-match`,
-`exact`, `covering`, `longer`, `prefix`, `next-hop`, `protocol` and `table`, and
-the views `best`, `hidden`, `ecmp`, `totals` and `histogram`, narrow or replace
+`exact`, `covering`, `longer`, `prefix`, `next-hop`, `protocol`, `table` and
+`table-id`, and the views `best`, `hidden`, `ecmp`, `totals` and `histogram`, narrow or replace
 the rows with the meaning they have on bare `show rib`. A key or view the
 provider does not know is refused. The provider builds its rows as
 `ribrows.Row` and applies the keys, the views and the envelope through

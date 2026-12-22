@@ -79,9 +79,11 @@ The system RIB's six `ze-sysrib:route-view-*` methods use the existing RPC
 framing. Public `RouteView*Input` and `RouteView*Output` values carry sessions,
 cursors, bounded selected pages, candidate snapshots, distance declarations and
 forwarding acknowledgments. Selected paths carry registered protocol names,
-presence bits and owned forwarding metadata. Process-local IDs and borrowed
+presence bits and owned forwarding metadata. Every selected entry, published
+entry and candidate request names its route table in `table-id`, 254 for the main
+table, and one that names none is refused. Process-local IDs and borrowed
 Loc-RIB storage do not cross the connection.
-<!-- source: pkg/plugin/rpc/route_view.go -- RouteViewPath, RouteViewNextHop, RouteViewReadOutput -->
+<!-- source: pkg/plugin/rpc/route_view.go -- RouteViewPath, RouteViewNextHop, RouteViewReadOutput, RouteViewEntry, RouteViewCandidatesInput -->
 
 These methods return ordinary `ok` or `error` responses. They do not use the
 command record-answer format. Request and result budgets include framing

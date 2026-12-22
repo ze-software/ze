@@ -549,7 +549,7 @@ the detail fields, and its views are `| history` and `| session-facts`. RIB attr
 
 **`show rib` and its `bgp` provider own the unified RIB pipe set.** `show rib`
 declares the shared keys (`family`, `prefix`, `exact`, `covering`, `longest-match`,
-`longer`, `next-hop`, `table`, `protocol`) and shared views (`best`, `hidden`,
+`longer`, `next-hop`, `table`, `table-id`, `protocol`) and shared views (`best`, `hidden`,
 `ecmp`, `totals`, `histogram`), while BGP's provider adds BGP's scope words
 (`received`, `advertised`, `sent-received`, `candidates`), views (`reason`,
 `adj-rib-in`, `pre-policy`, `status`, `summary`, `graph`), and extra `| limit`

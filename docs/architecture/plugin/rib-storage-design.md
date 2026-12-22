@@ -1958,8 +1958,8 @@ diagnostic copy for that exact peer name or address and family. Inspect it with
 example `show rib bgp | limit peer <peer> | limit family <afi/safi> | pre-policy`).
 Both `| adj-rib-in` and `| pre-policy` answer every shared `show rib` `| limit`
 key (`family`, `longest-match`, `covering`, `longer`, `exact`, `prefix`,
-`next-hop`, and `table`, where `table default` keeps every row and any other
-configured table answers empty rows and zero counts) and BGP's own keys (`peer`,
+`next-hop`, `table` and `table-id`, where `table default` and `table-id 254` keep
+every row and any other table answers empty rows and zero counts) and BGP's own keys (`peer`,
 `asn`, `path`, `regexp`, `community`, `origin`, `community-list`,
 `as-path-list`) through the shared predicates (`aspathmatch`, `attrmatch`) and
 configured-list evaluator (`ribinspect`, fed by the `policy` root `bgp-adj-rib-in`

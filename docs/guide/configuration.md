@@ -2926,7 +2926,8 @@ condition must hold.
 
 ## FIB Programming
 
-The system RIB selects one route for each prefix, then publishes it to the FIB.
+The system RIB selects one route for each prefix of each route table, then
+publishes it to the FIB.
 The `fib-withhold` leaf-list names the protocols whose selected routes ze does
 NOT write:
 
