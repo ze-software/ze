@@ -1,280 +1,138 @@
-// Design: docs/architecture/doctor-and-health-checks.md -- listener default port table
+// Design: docs/architecture/le-tooling.md -- the listener default check
+// Detail: exemptions.go -- the leaves that have no default on purpose
+// Related: report.go -- what the check answers
+// Related: selftest.go -- the check, proved against synthetic schemas
 //
-// Package configports pins the hand-maintained Go listener-default table
-// (internal/component/config/listener_defaults.go, RegisterBuiltinListenerDefaults)
-// to the `refine port { default N }` values in each service's YANG module. The
-// Ze YANG compiler does not propagate refine defaults into the runtime schema,
-// so the Go table restates them by hand; without this gate the two silently
-// drift (someone edits the YANG default but not the Go table, or vice versa)
-// and the daemon binds a port the schema documents differently.
+// Package configports checks that every ze:listener service of the compiled
+// schema gives its endpoint a default the daemon can bind. A service's module
+// states them with `refine ip` and `refine port`, and the daemon, ze doctor and
+// the editor all read them back from the schema. A refine that is missing, or
+// that the compiler lost, leaves an entry that omits the leaf without an
+// endpoint, and nothing says so when the module is written.
 //
-// Scope: the central table in listener_defaults.go, in BOTH of the spellings it
-// uses -- RegisterListenerDefault and RegisterListenerEntryDefault. The two
-// differ only in whether an empty server list also listens, and both restate a
-// `refine port` by hand, which is the thing that drifts. Only the PORT is
-// compared; the ip literal beside it is not, for any service.
-//
-// A registration spelling this gate cannot read is refused rather than skipped
-// (unknownRegistrations, reason unknown-registration). That branch exists
-// because the silent version already happened: RegisterListenerEntryDefault was
-// added to the central table and the gate went on checking the other services,
-// green, with l2tp unread.
-//
-// Three things are outside this gate, and each is refused or absent on purpose
-// rather than unnoticed:
-//
-//   - Per-plugin registrations (as112, geodns) live in their own register.go,
-//     which this gate never reads. Their service names are schema-path-derived
-//     and a single module can carry several `refine port` blocks (as112 has two
-//     anycast listeners), which needs per-listener disambiguation not modeled
-//     here.
-//   - RegisterListenerDefaultIPs, the dual-stack kind. It names SEVERAL
-//     addresses against a single `refine ip`, so there is no one-to-one value to
-//     compare, and its only caller today is geodns, which the paragraph above
-//     already excludes for a reason of its own.
-//     In the central table it is reported as unknown-registration rather than
-//     read, so adopting it centrally is a decision someone has to make and not a
-//     way to fall out of coverage.
-//   - A service whose refine and daemon deliberately DISAGREE. This gate pins
-//     agreement, so it has nothing to say about a divergence that is known and
-//     recorded, and it carries no allowlist to say it with: absence from
-//     serviceYANG is how such a service is expressed, and the comment on the map
-//     says why. See the mcp entry that is not there.
+// The check reads the linked schema itself, so it holds no list of services and
+// no table of ports.
 
 package configports
 
 import (
+	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
-	"regexp"
+	"net"
 	"slices"
 	"strconv"
-	"strings"
 
+	// Blank import: links every plugin registration and YANG module, so the
+	// schema below is the one the daemon reads.
+	_ "github.com/ze-software/ze/internal/component/plugin/all"
+
+	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
-	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
 
-// serviceYANG maps each central listener service (registered in
-// listener_defaults.go) to the YANG module carrying its refine port default.
-// The association (service <-> module) is structural; the port VALUE is read
-// from the YANG at check time and compared to the Go table, so a drift in
-// either source is caught.
-//
-// mcp is DELIBERATELY absent, and re-adding it turns this gate red. Its module
-// declares `refine port { default 8080; }` and the daemon never applies it:
-// extractMCPBlock (internal/component/config/loader_extract.go) passes an empty
-// default port, so an mcp server entry that omits the port starts no listener at
-// all. It is therefore not in RegisterBuiltinListenerDefaults either, and a
-// mapping here would report that as stale-mapping drift. The divergence is real,
-// open, and owned: plan/deferrals/mcp-port-default-divergence.md. Whoever closes
-// it puts BOTH the Go registration and this line back in the same change.
-var serviceYANG = map[string]string{
-	"web":  "internal/component/web/yang/ze-web-conf.yang",
-	"ssh":  "internal/component/ssh/yang/ze-ssh-conf.yang",
-	"gnmi": "internal/component/gnmi/yang/ze-gnmi-conf.yang",
-	// Registered with RegisterListenerEntryDefault rather than
-	// RegisterListenerDefault, because an empty l2tp server list starts no
-	// listener at all. The distinction does not matter here: the line still
-	// restates `refine port { default 1701; }` by hand, which is what drifts.
-	"l2tp":            "internal/component/l2tp/yang/ze-l2tp-conf.yang",
-	"looking-glass":   "internal/component/lg/yang/ze-lg-conf.yang",
-	"api-server-rest": "internal/component/api/rest/yang/ze-rest-conf.yang",
-	"api-server-grpc": "internal/component/api/grpc/yang/ze-grpc-conf.yang",
-	"prometheus":      "internal/component/telemetry/exporter/yang/ze-telemetry-conf.yang",
-}
-
-const goTablePath = "internal/component/config/listener_defaults.go"
-
-var (
-	// RegisterListenerDefault("service", "ip", "port") and its entry-only
-	// sibling RegisterListenerEntryDefault, which take the same three literals
-	// and differ only in whether an EMPTY server list also listens. That
-	// distinction is invisible to this gate: both restate a `refine port` by
-	// hand, which is the only thing being pinned.
-	//
-	// The `\(` immediately after Default is load-bearing: it stops this matching
-	// RegisterListenerDefaultIPs, whose second argument is a slice literal and
-	// which unknownRegistrationRe refuses in this file instead.
-	goEntryRe = regexp.MustCompile(`RegisterListener(?:Entry)?Default\("([^"]+)",\s*"[^"]*",\s*"(\d+)"\)`)
-	// Any RegisterListener*( call, so a spelling this gate cannot read fails
-	// loudly instead of being skipped. Round 5 added RegisterListenerEntryDefault
-	// to the central table and the gate went on reporting the other seven, green
-	// and one service short.
-	unknownRegistrationRe = regexp.MustCompile(`\bRegisterListener[A-Za-z]*\(`)
-	// refine port { default 3443; } is the shape this reads.
-	refinePortRe = regexp.MustCompile(`refine\s+port\s*\{\s*default\s+(\d+)\s*;`)
+// The two leaves of a listener endpoint, by their YANG names.
+const (
+	leafIP   = "ip"
+	leafPort = "port"
 )
 
-// knownRegistrations are the call spellings goEntryRe can read. A call in the
-// central table that is not one of these is reported as unknown-registration.
-var knownRegistrations = map[string]bool{
-	"RegisterListenerDefault(":      true,
-	"RegisterListenerEntryDefault(": true,
-}
+// noPort is the yang-port of a row whose schema states no numeric port.
+const noPort = -1
 
-// readFile is the shape compare() takes its YANG text through, so the selftest
-// can supply synthetic module content in place of a tree.
-type readFile func(string) (string, error)
+// schemaReader answers the schema a check judges. The tests and the selftest
+// supply one of their own.
+type schemaReader func() (*config.Schema, error)
 
-// Check reads tree and answers every drift between the Go listener table and
-// the YANG refine defaults.
+// Check judges every ze:listener service of the schema read answers.
 //
-// The error is about the READ rather than about the tree: the central table
-// itself could not be read or holds a port that is not a number. A YANG module
-// that cannot be read is a DRIFT rather than an error, because a mapped module
-// that is gone is exactly the disagreement this gate is about.
-func Check(tree string) (Result, error) {
-	table, err := parseGoTable(filepath.Join(tree, goTablePath))
+// The error says the check had nothing to judge: the schema could not be read,
+// or it declares no listener service at all.
+func Check(read schemaReader, exemptions []exemption) (Result, error) {
+	schema, err := read()
 	if err != nil {
-		return Result{}, fmt.Errorf("read Go table: %w", err)
+		return Result{}, fmt.Errorf("read the YANG schema: %w", err)
+	}
+	services := config.DiscoverListenerServices(schema)
+	if len(services) == 0 {
+		return Result{}, errors.New("the YANG schema declares no ze:listener service, so no default was checked; " +
+			"run the check through ./le, which links every shipped module")
 	}
 
-	read := func(rel string) (string, error) { return readFileString(filepath.Join(tree, rel)) }
-	result := Result{Drifts: compare(table, serviceYANG, read)}
-
-	content, err := read(goTablePath)
-	if err != nil {
-		return Result{}, fmt.Errorf("read Go table: %w", err)
-	}
-	for _, call := range unknownRegistrations(content) {
-		result.Drifts = append(result.Drifts, Drift{
-			Service: call, GoPort: -1, YANGPort: -1, File: goTablePath, Reason: ReasonUnknownReg,
-		})
-	}
-
-	result.Checked = len(table)
-	result.Valid = len(result.Drifts) == 0
-	return result, nil
-}
-
-// unknownRegistrations returns the RegisterListener* spellings used in the
-// central table that goEntryRe cannot read, so a registration kind added later
-// fails this gate instead of quietly leaving its service unchecked.
-//
-// Comment lines are skipped: the file names these functions in prose to explain
-// which one to use, and a mention is not a registration.
-func unknownRegistrations(content string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for line := range strings.SplitSeq(content, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "//") {
-			continue
-		}
-		for _, call := range unknownRegistrationRe.FindAllString(line, -1) {
-			if knownRegistrations[call] || seen[call] {
+	var drifts []Drift
+	used := make(map[int]bool, len(exemptions))
+	for _, service := range services {
+		for _, leaf := range []string{leafIP, leafPort} {
+			drift, usable := judge(service, leaf)
+			if usable {
 				continue
 			}
-			seen[call] = true
-			out = append(out, call)
+			if drift.Reason == ReasonNoDefault {
+				if i := excusing(exemptions, service.Name, leaf); i >= 0 {
+					used[i] = true
+					continue
+				}
+			}
+			drifts = append(drifts, drift)
 		}
 	}
-	slices.Sort(out)
-	return out
+	drifts = append(drifts, refusedExemptions(exemptions, used)...)
+	return Result{Drifts: drifts, Checked: len(services), Valid: len(drifts) == 0}, nil
 }
 
-// parseGoTable extracts the (service -> port) map from listener_defaults.go.
-func parseGoTable(path string) (map[string]int, error) {
-	content, err := readFileString(path)
-	if err != nil {
-		return nil, err
+// judge answers true when the schema default of one endpoint leaf can be bound,
+// and otherwise the finding. "Can be bound" is what defaultListenerEndpoint
+// (internal/component/config/listener.go) accepts, so a service that passes has
+// a default endpoint ze doctor can probe. Port 0 is refused with the rest: the
+// kernel would pick a port no client and no probe can know.
+func judge(service config.ListenerService, leaf string) (Drift, bool) {
+	value := service.DefaultIP
+	usable := net.ParseIP(value) != nil
+	wanted := "an IP address"
+	if leaf == leafPort {
+		value = service.DefaultPort
+		usable = portNumber(value) > 0
+		wanted = "a port from 1 to 65535"
 	}
-	table := map[string]int{}
-	for _, match := range goEntryRe.FindAllStringSubmatch(content, -1) {
-		port, convErr := strconv.Atoi(match[2])
-		if convErr != nil {
-			return nil, fmt.Errorf("service %q: bad port %q: %w", match[1], match[2], convErr)
-		}
-		table[match[1]] = port
+	if usable {
+		return Drift{}, true
 	}
-	return table, nil
+
+	drift := Drift{
+		Service: service.Name, Leaf: leaf,
+		Path:   config.JoinPath(slices.Concat(service.Containers, []string{service.ListName})...),
+		YANGIP: service.DefaultIP, YANGPort: portNumber(service.DefaultPort),
+	}
+	var tb textbuf.Buffer
+	if value == "" {
+		drift.Reason = ReasonNoDefault
+		drift.Detail = tb.Str("the schema gives the ").Str(leaf).Str(" leaf no default, so an entry that omits it has no endpoint; ").
+			Str("add `refine ").Str(leaf).Str("` to the list's `uses zt:listener`, or a reasoned exemption to ").Str(exemptionsFile).String()
+		return drift, false
+	}
+	drift.Reason = ReasonInvalidEndpoint
+	drift.Detail = tb.Str("the ").Str(leaf).Str(" default \"").Str(value).Str("\" is not ").Str(wanted).
+		Str(", so an entry that omits the leaf cannot bind; correct `refine ").Str(leaf).Str("` in the module that declares the list").String()
+	return drift, false
 }
 
-// yangPortDefault extracts the single `refine port { default N }` value from a
-// YANG module's text. Returns ok=false when zero or more than one is present
-// (ambiguous), so the caller reports it rather than guessing.
-func yangPortDefault(content string) (int, bool) {
-	matches := refinePortRe.FindAllStringSubmatch(content, -1)
-	if len(matches) != 1 {
-		return 0, false
-	}
-	port, err := strconv.Atoi(matches[0][1])
+// portNumber answers a schema default as a port, or noPort when it is not one.
+func portNumber(value string) int {
+	port, err := strconv.ParseUint(value, 10, 16)
 	if err != nil {
-		return 0, false
+		return noPort
 	}
-	return port, true
+	return int(port)
 }
 
-// compare checks every Go-table service against its YANG refine port default.
-// read is injected so the selftest can supply synthetic module content.
-func compare(goTable map[string]int, yangMap map[string]string, read readFile) []Drift {
-	var drifts []Drift
+// runCheck is the `check` action over the schema this binary links.
+func runCheck() (any, int) { return answerCheck(config.YANGSchema, shippedExemptions) }
 
-	services := make([]string, 0, len(goTable))
-	for service := range goTable {
-		services = append(services, service)
-	}
-	slices.Sort(services)
-
-	for _, service := range services {
-		goPort := goTable[service]
-		module, ok := yangMap[service]
-		if !ok {
-			drifts = append(drifts, Drift{Service: service, GoPort: goPort, YANGPort: -1, Reason: ReasonUnmapped})
-			continue
-		}
-		content, err := read(module)
-		if err != nil {
-			drifts = append(drifts, Drift{Service: service, GoPort: goPort, YANGPort: -1, File: module, Reason: ReasonUnreadable})
-			continue
-		}
-		yangPort, found := yangPortDefault(content)
-		if !found {
-			drifts = append(drifts, Drift{Service: service, GoPort: goPort, YANGPort: -1, File: module, Reason: ReasonNoDefault})
-			continue
-		}
-		if yangPort != goPort {
-			drifts = append(drifts, Drift{Service: service, GoPort: goPort, YANGPort: yangPort, File: module, Reason: ReasonMismatch})
-		}
-	}
-
-	// A stale serviceYANG entry (module mapped but the service was dropped from
-	// the Go table) is also drift -- the map must track the table exactly.
-	extras := make([]string, 0)
-	for service := range yangMap {
-		if _, ok := goTable[service]; !ok {
-			extras = append(extras, service)
-		}
-	}
-	slices.Sort(extras)
-	for _, service := range extras {
-		drifts = append(drifts, Drift{Service: service, GoPort: -1, YANGPort: -1, File: yangMap[service], Reason: ReasonStaleMap})
-	}
-
-	return drifts
-}
-
-func readFileString(path string) (string, error) {
-	body, err := os.ReadFile(path) //nolint:gosec // fixed in-repo paths under the tree lepath answers
+// answerCheck answers 1 for a schema that holds a finding and 2 for one the
+// check could not judge, which is a different fact.
+func answerCheck(read schemaReader, exemptions []exemption) (any, int) {
+	result, err := Check(read, exemptions)
 	if err != nil {
-		return "", err
-	}
-	return string(body), nil
-}
-
-// runCheck is the `check` action: read the checkout and answer what drifted.
-func runCheck() (any, int) {
-	tree, err := lepath.Root()
-	if err != nil {
-		leaction.ReportError(err)
-		return nil, 2
-	}
-
-	result, err := Check(tree)
-	if err != nil {
-		// 2 rather than 1: a read that did not complete is a different fact
-		// from a table that drifted.
 		leaction.ReportError(err)
 		return nil, 2
 	}

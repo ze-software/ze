@@ -35,7 +35,7 @@ func TestFullStagesMatchesNativeActionPopulation(t *testing.T) {
 		"plugin imports/check", "plugin gated-table/check", "plugin coupling/check", "plugin declarations/check", "plugin registration-sites/check", "arch enumeration/check",
 		"arch compound-guard/check", "arch refuse-by-default/check",
 		"arch error-wrap/check", "arch operator-error/check",
-		"yang glue/check", "repo feature-tags/check",
+		"yang glue/check", "yang duplicates/check", "repo feature-tags/check",
 		"doc check/templ-output", "web vendor/check", "web assets/check",
 		"doc index/check", "ai rules/check/render",
 		"ai rules/check/condensed", "ai rules/check/metadata", "repo arch-map/check",

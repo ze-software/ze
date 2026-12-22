@@ -13,8 +13,8 @@ import (
 
 func init() {
 	leroot.Register(area, leroot.GroupGate, Answer, registry.Meta{
-		Description: "The Go listener-default table and the YANG refine port defaults still agree, service by service.",
-		ShortHelp:   "check listener ports match YANG defaults",
+		Description: "Every ze:listener service of the compiled schema resolves a default address and port it can bind, or a recorded exemption says why it states none.",
+		ShortHelp:   "check listener services resolve their YANG defaults",
 		Mode:        "offline",
 		// SectionTest is where ze files a tool rather than a product command;
 		// internal/perf/cli registers le perf under it for the same reason.

@@ -114,7 +114,69 @@ Claude/agent hook runtime.
 | `./le test weakened selftest` | Weakening detector refuses unapproved weakening and accepts approved records |
 | `./le test smoke check`, `./le test smoke selftest` | Every shipped plugin carries a valid `testdata/smoke.ci` fixture |
 | `./le doc check all` | Documentation links, source anchors, hierarchy, and consistency |
+| `./le yang duplicates check` | No declaration of the shipped YANG modules is written twice (below) |
+| `./le config ports check` | Every `ze:listener` service resolves a default address and port it can bind (below) |
 | `./le push check` | Before a push: every verify stage of the `structure` class over the change set the push publishes plus the uncommitted work, lint of the reached packages included ([committing.md](../contributing/committing.md), "Checking before a push") |
+
+## The duplicate YANG declaration check
+
+`./le yang duplicates check` compares the parsed statements of every shipped
+YANG module and refuses a declaration written twice, in two modules or in one.
+It runs in the full and fast verify populations, so in CI, and in
+`./le push check`. It never refuses a commit.
+
+| Statement | It is a copy when |
+|-----------|-------------------|
+| `leaf`, `leaf-list`, `container`, `list` | the whole statement agrees, its name, `description` and `ze:help` included |
+| `typedef`, `grouping` | its name and body agree whatever its own description says, or everything but its name agrees |
+| an inline `enumeration` | its enums agree in name, order, value and help |
+
+A typedef that adds nothing but prose to another typedef is reported too, as an
+alias. One that adds a default, units, a constraint or an extension is not.
+
+Two spellings of one statement are equal: line breaks in prose, quoting, string
+concatenation, import prefixes, and the order of statements whose order means
+nothing do not count. The order of data nodes, enums, bits and union members
+does. Only the outermost copy is reported. When one copy is already the whole
+body of a grouping or a typedef, the fix names that definition.
+
+The check reads the packages the daemon builds from (`DaemonSchemaPackages`).
+That leaves out the test plugins, every `testdata` directory and the ExaBGP
+migration schema, which models another program's syntax.
+
+Copies that must stay go in the `allowlist` table of
+`internal/le/yang/duplicates/allowlist.go`. An entry names every declaration of
+the finding as the report prints it, and gives the reason. An entry that has no
+reason, repeats another or no longer matches a finding exactly is itself a
+finding, so a third copy is never excused by an entry written for two.
+Exit 1 means a finding, and exit 2 means the modules could not be read.
+<!-- source: internal/le/yang/duplicates/duplicates.go -- Check, declaration.keys, survey.duplicates, survey.aliases -->
+<!-- source: internal/le/yang/duplicates/statement.go -- readModules, module.render -->
+<!-- source: internal/le/yang/duplicates/allowlist.go -- allowlist, excuse -->
+
+## The listener default check
+
+`./le config ports check` reads the compiled schema and judges the `ip` and
+`port` defaults of every `ze:listener` service, which its module states with
+`refine`. It holds no list of services and no table of ports. It runs in the
+full and fast verify populations.
+
+| Reason | It means |
+|--------|----------|
+| `no-refine-default` | the schema gives the leaf no default, and no exemption says why |
+| `invalid-endpoint` | the default is not an IP address, or not a port from 1 to 65535 |
+| `stale-exemption` | the exemption excuses no missing default |
+| `exemption-without-reason` | the exemption gives no reason, so it excuses nothing |
+
+A service that has no default on purpose has one entry per leaf in
+`internal/le/config/ports/exemptions.go`, with its reason. An exemption never
+excuses a default that is written and cannot be bound. Today the entries cover
+the plugin hub, the DNS resolver's address, and WireGuard.
+Exit 1 means a finding. Exit 2 means the schema could not be read or declares
+no `ze:listener` service.
+<!-- source: internal/le/config/ports/portdefaults.go -- Check, judge, answerCheck -->
+<!-- source: internal/le/config/ports/exemptions.go -- shippedExemptions, refusedExemptions -->
+<!-- source: internal/le/config/ports/report.go -- Drift, Result -->
 
 ## Codex CLI probe
 

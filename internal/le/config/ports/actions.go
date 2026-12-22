@@ -1,9 +1,7 @@
 // Design: docs/architecture/core-design.md -- the port-defaults area, as one command
 //
-// actions.go is the Python area, ported. The dispatch, the listing, the help
-// line and the two refusals live in internal/le/le/action. What stays here is the
-// TABLE, because the table is the only part of an area that is about listener
-// port defaults.
+// actions.go is the area's action table. The dispatch, the listing, the help
+// line and the two refusals live in internal/le/le/action.
 
 package configports
 
@@ -17,9 +15,9 @@ const area = "config ports"
 
 // actions is the whole command surface.
 var actions = leaction.New(area,
-	leaction.Action{Verb: "check", Summary: "check listener ports agree with YANG defaults", Why: "the hand-written Go listener table and each service's YANG refine port default still agree, so the daemon binds the port the schema documents",
+	leaction.Action{Verb: "check", Summary: "check every listener service resolves its schema defaults", Why: "each ze:listener service of the compiled schema resolves the ip and port its module refines, so an entry that omits one still has an endpoint to bind",
 		Answer: runCheck},
-	leaction.Action{Verb: "selftest", Summary: "prove the port comparison against synthetic cases", Why: "the comparison itself still works, proved against eight synthetic cases rather than against the table it judges",
+	leaction.Action{Verb: "selftest", Summary: "prove the default check against synthetic schemas", Why: "the check itself still works, proved against synthetic schemas rather than against the one it judges",
 		Answer: runSelftest},
 )
 

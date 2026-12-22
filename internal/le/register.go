@@ -234,6 +234,7 @@ import (
 	_ "github.com/ze-software/ze/internal/le/weekly"
 	_ "github.com/ze-software/ze/internal/le/worktree"
 	_ "github.com/ze-software/ze/internal/le/yang"
+	_ "github.com/ze-software/ze/internal/le/yang/duplicates"
 	_ "github.com/ze-software/ze/internal/le/yang/glue"
 	_ "github.com/ze-software/ze/internal/le/yang/migration"
 )

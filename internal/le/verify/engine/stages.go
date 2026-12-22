@@ -411,6 +411,10 @@ func fullStages() []Stage {
 		stage("arch error-wrap", "check"),
 		stage("arch operator-error", "check"),
 		stage("yang glue", "check"),
+		// No declaration of the shipped YANG modules is written twice. The copies
+		// that must stay are a reasoned table the check itself keeps current, so
+		// the whole tree is judged whatever the change set holds.
+		stage("yang duplicates", "check"),
 		stage("repo feature-tags", "check"),
 		stage("doc check", "templ-output"),
 		stage("web vendor", "check"),

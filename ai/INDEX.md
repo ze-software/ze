@@ -364,7 +364,7 @@ disagree, the manifest is right and the row is stale.
 | `./le commit approval` | `internal/le/commit.ApprovalAnswer` | `parent <fullSHA> verdict "<line>"` checks captured verdicts without changing rows. `clean kind <source> session <eight-hex> row "<exact row>"` removes consumed rows under the shared process lock. Source is `rfc` or `weakening`, and `row` repeats. See `docs/contributing/committing.md` |
 | `./le config claims` | `internal/le/config/claims.Answer` | every config subtree an operator can write is delivered to a plugin, a hub handler, or a recorded exception |
 | `./le config coercion` | `internal/le/config/coercion.Answer` | config parsers coerce the string form every YANG leaf is delivered as, so an operator's value is never silently replaced by the default |
-| `./le config ports` | `internal/le/config/ports.Answer` | the Go listener-default table and the YANG refine port defaults still agree, service by service |
+| `./le config ports` | `internal/le/config/ports.Answer` | every `ze:listener` service of the compiled schema resolves a default address and port it can bind, or a recorded exemption says why it states none |
 | `./le config unread-leaves` | `internal/le/config/unreadleaves.Answer` | which YANG config leaves the owning plugin package never names, so a leaf that is delivered but never read is visible |
 | `./le data asn-delegation` | `internal/le/data/asndelegation.Answer` | the shipped RIR delegation seed: fetch the five registries' files and rewrite the ASN-to-RIR delegation table |
 | `./le data ietf-reference` | `internal/le/data/ietfreference.Answer` | the non-normative IETF reference tree: fetch each working group's BCP and Informational RFCs and active drafts from the datatracker and rewrite standards/reference/ietf/INDEX.tsv |
@@ -443,6 +443,7 @@ disagree, the manifest is right and the row is stale.
 | `./le web vendor` | `internal/le/web/vendor.Answer` | the vendored web assets: check every consumer copy against third_party/web/, update them from it, or ask npm what is newer |
 | `./le weekly` | `internal/le/weekly.Answer` | the weekly update: publish it to Discord (the bare command shows what would be sent), or report a release range's tooling events with `report from <rev> to <rev>` |
 | `./le worktree` | `internal/le/worktree.Answer` | bring a linked git worktree up to date with main, stashing and restoring its uncommitted work |
+| `./le yang duplicates` | `internal/le/yang/duplicates.Answer` | refuse a typedef, grouping, node or enumeration written twice in the shipped YANG modules, and a typedef that only renames another |
 | `./le yang glue` | `internal/le/yang/glue.Answer` | check or regenerate the local compiled Go declarations, registration files and hash manifest for the checkout's built-in YANG |
 | `./le yang migration` | `internal/le/yang/migration.Answer` | repository-wide YANG ownership and path migrations |
 

@@ -1,10 +1,10 @@
-// Design: docs/architecture/doctor-and-health-checks.md -- the gate, proved against fixtures
+// Design: docs/architecture/le-tooling.md -- the listener default check
+// Overview: portdefaults.go -- the check these cases drive
 // Related: detail.go -- the failure sentences a case answers
 //
-// selftest.go proves the comparison independent of the live tree: eight cases,
-// each naming one thing the gate must say. A gate whose comparison broke and a
-// gate over a table that agrees print the same page, and this is what tells them
-// apart.
+// selftest.go proves the check independent of the live schema: each case names
+// one thing the gate must say. A gate whose judgment broke and a gate over a
+// sound schema print the same page, and this is what tells them apart.
 //
 // The table is declared ONCE and read twice: `le config ports selftest` runs
 // it, and portdefaults_test.go runs the same rows so a failure names the case
@@ -13,132 +13,120 @@
 package configports
 
 import (
-	"fmt"
-	"strconv"
+	"errors"
 
+	"github.com/ze-software/ze/internal/component/config"
 	leroot "github.com/ze-software/ze/internal/le/le/root"
 )
 
-// selftestCase is one synthetic comparison and what it must answer.
+// selftestCase is one synthetic schema and what the check must answer over it.
 type selftestCase struct {
 	// name is the word a failure names.
-	name string
-	// run answers the detail of a failure, or "" when the case behaved.
-	run func() string
+	name       string
+	schema     schemaReader
+	exemptions []exemption
+	// want is the findings as describe prints them, "" for a clean schema.
+	want string
+	// refused says the check must answer an error, never a result.
+	refused bool
 }
 
-// moduleFixture is the module path every synthetic case names. The path itself
-// carries no meaning here: what a case is about is the content behind it.
-const moduleFixture = "x.yang"
-
-// reader answers a readFile over a fixed map, so a case names module content
-// rather than a tree.
-func reader(modules map[string]string) readFile {
-	return func(path string) (string, error) {
-		content, ok := modules[path]
-		if !ok {
-			return "", fmt.Errorf("no such file: %s", path)
+// run answers the detail of a failure, or "" when the case behaved.
+func (c selftestCase) run() string {
+	result, err := Check(c.schema, c.exemptions)
+	if c.refused {
+		if err == nil {
+			return c.name + ": the check answered a result over a schema it cannot judge"
 		}
-		return content, nil
+		return ""
+	}
+	if err != nil {
+		return c.name + ": " + err.Error()
+	}
+	if got := describe(result.Drifts); got != c.want {
+		return c.name + ": " + mismatch(got, c.want)
+	}
+	if result.Valid != (c.want == "") {
+		return c.name + ": the verdict disagrees with the findings"
+	}
+	if result.Checked != 1 {
+		return c.name + ": the count is not the one service of the schema"
+	}
+	return ""
+}
+
+// fixtureService is the service every synthetic schema declares.
+const fixtureService = "x"
+
+// oneListener answers a schema whose only ze:listener list holds the leaves.
+func oneListener(leaves ...config.FieldDef) schemaReader {
+	return func() (*config.Schema, error) {
+		list := config.List(config.TypeString, leaves...)
+		list.Listener = true
+		schema := config.NewSchema()
+		schema.Define("environment", config.Container(
+			config.Field(fixtureService, config.Container(config.Field("server", list)))))
+		return schema, nil
 	}
 }
 
-// selftestCases is the whole selftest. Cases 6 to 8 are about the READER rather
-// than the comparison: a registration spelling the gate cannot read costs a
-// whole service, which is how l2tp went unchecked while the gate stayed green.
-var selftestCases = []selftestCase{
-	{"match", func() string {
-		drifts := compare(
-			map[string]int{"x": 100},
-			map[string]string{"x": moduleFixture},
-			reader(map[string]string{moduleFixture: "uses zt:listener { refine port { default 100; } }"}),
-		)
-		if len(drifts) != 0 {
-			return detail("case1 (match): expected 0 drifts, got ", len(drifts))
-		}
-		return ""
-	}},
-	{"drift", func() string {
-		drifts := compare(
-			map[string]int{"x": 100},
-			map[string]string{"x": moduleFixture},
-			reader(map[string]string{moduleFixture: "refine port { default 200; }"}),
-		)
-		if len(drifts) != 1 || drifts[0].Reason != ReasonMismatch || drifts[0].GoPort != 100 || drifts[0].YANGPort != 200 {
-			return describe("case2 (drift): unexpected result ", drifts)
-		}
-		return ""
-	}},
-	{"unmapped", func() string {
-		drifts := compare(map[string]int{"y": 100}, map[string]string{}, reader(map[string]string{}))
-		if len(drifts) != 1 || drifts[0].Reason != ReasonUnmapped || drifts[0].Service != "y" {
-			return describe("case3 (unmapped): unexpected result ", drifts)
-		}
-		return ""
-	}},
-	{"no-default", func() string {
-		drifts := compare(
-			map[string]int{"x": 100},
-			map[string]string{"x": moduleFixture},
-			reader(map[string]string{moduleFixture: "container x { leaf name { type string; } }"}),
-		)
-		if len(drifts) != 1 || drifts[0].Reason != ReasonNoDefault {
-			return describe("case4 (no-default): unexpected result ", drifts)
-		}
-		return ""
-	}},
-	{"stale-map", func() string {
-		drifts := compare(
-			map[string]int{},
-			map[string]string{"gone": "gone.yang"},
-			reader(map[string]string{"gone.yang": "refine port { default 1; }"}),
-		)
-		if len(drifts) != 1 || drifts[0].Reason != ReasonStaleMap || drifts[0].Service != "gone" {
-			return describe("case5 (stale map): unexpected result ", drifts)
-		}
-		return ""
-	}},
-	{"both-kinds-read", func() string {
-		table := map[string]int{}
-		for _, match := range goEntryRe.FindAllStringSubmatch(centralTableFixture, -1) {
-			port, _ := strconv.Atoi(match[2]) //nolint:errcheck // the regex captured digits
-			table[match[1]] = port
-		}
-		if len(table) != 2 || table["plain"] != 111 || table["entryonly"] != 222 {
-			return detail("case6 (both kinds read): read ", len(table))
-		}
-		return ""
-	}},
-	{"known-kinds-and-comments", func() string {
-		if unknown := unknownRegistrations(centralTableFixture); len(unknown) != 0 {
-			return describeStrings("case7 (known kinds and comments): got ", unknown)
-		}
-		return ""
-	}},
-	{"unknown-kind-refused", func() string {
-		unknown := unknownRegistrations(dualStackFixture)
-		if len(unknown) != 1 || unknown[0] != "RegisterListenerDefaultIPs(" {
-			return describeStrings("case8 (unknown kind refused): got ", unknown)
-		}
-		if len(goEntryRe.FindAllStringSubmatch(dualStackFixture, -1)) != 0 {
-			return "case8 (unknown kind refused): goEntryRe matched the dual-stack kind"
-		}
-		return ""
-	}},
+// endpoint answers the ip and port leaves of a list with the given defaults.
+// "" is a leaf the module gives no default.
+func endpoint(ip, port string) []config.FieldDef {
+	return []config.FieldDef{
+		config.Field(leafIP, config.LeafWithDefault(config.TypeIP, ip)),
+		config.Field(leafPort, config.LeafWithDefault(config.TypeUint16, port)),
+	}
 }
 
-// centralTableFixture is a central table using both readable spellings, plus a
-// PROSE mention of the unreadable one. The mention is what case 7 is about: the
-// real file names these functions in comments to say which one to use.
-const centralTableFixture = `func RegisterBuiltinListenerDefaults() {
-	RegisterListenerDefault("plain", "0.0.0.0", "111")
-	RegisterListenerEntryDefault("entryonly", "0.0.0.0", "222")
-	// see RegisterListenerDefaultIPs( for the dual-stack kind
-}`
+// selftestCases is the whole selftest.
+var selftestCases = []selftestCase{
+	{name: "both-defaults", schema: oneListener(endpoint("0.0.0.0", "100")...)},
+	{name: "ipv6-default", schema: oneListener(endpoint("::1", "65535")...)},
+	{name: "no-port-default", schema: oneListener(endpoint("0.0.0.0", "")...),
+		want: "no-refine-default x port ip=0.0.0.0 port=-1"},
+	{name: "no-ip-default", schema: oneListener(endpoint("", "100")...),
+		want: "no-refine-default x ip ip= port=100"},
+	{name: "no-default-at-all", schema: oneListener(endpoint("", "")...),
+		want: "no-refine-default x ip ip= port=-1; no-refine-default x port ip= port=-1"},
+	{name: "port-zero", schema: oneListener(endpoint("0.0.0.0", "0")...),
+		want: "invalid-endpoint x port ip=0.0.0.0 port=0"},
+	{name: "port-not-a-number", schema: oneListener(endpoint("0.0.0.0", "http")...),
+		want: "invalid-endpoint x port ip=0.0.0.0 port=-1"},
+	{name: "port-out-of-range", schema: oneListener(endpoint("0.0.0.0", "65536")...),
+		want: "invalid-endpoint x port ip=0.0.0.0 port=-1"},
+	{name: "ip-not-an-address", schema: oneListener(endpoint("localhost", "100")...),
+		want: "invalid-endpoint x ip ip=localhost port=100"},
+	{name: "list-with-no-endpoint-leaves", schema: oneListener(config.Field("listen-port", config.Leaf(config.TypeUint16))),
+		want: "no-refine-default x ip ip= port=-1; no-refine-default x port ip= port=-1"},
+	{name: "exempt-leaf", schema: oneListener(endpoint("", "100")...),
+		exemptions: []exemption{{fixtureService, leafIP, "the operator names it"}}},
+	{name: "exemption-covers-one-leaf", schema: oneListener(endpoint("", "")...),
+		exemptions: []exemption{{fixtureService, leafIP, "the operator names it"}},
+		want:       "no-refine-default x port ip= port=-1"},
+	{name: "exemption-does-not-excuse-an-invalid-default", schema: oneListener(endpoint("0.0.0.0", "0")...),
+		exemptions: []exemption{{fixtureService, leafPort, "the operator names it"}},
+		want:       "invalid-endpoint x port ip=0.0.0.0 port=0; stale-exemption x port ip= port=-1"},
+	{name: "stale-exemption", schema: oneListener(endpoint("0.0.0.0", "100")...),
+		exemptions: []exemption{{fixtureService, leafIP, "the operator names it"}},
+		want:       "stale-exemption x ip ip= port=-1"},
+	{name: "exemption-for-a-service-that-is-gone", schema: oneListener(endpoint("0.0.0.0", "100")...),
+		exemptions: []exemption{{"gone", leafPort, "the operator names it"}},
+		want:       "stale-exemption gone port ip= port=-1"},
+	{name: "exemption-without-reason", schema: oneListener(endpoint("", "100")...),
+		exemptions: []exemption{{fixtureService, leafIP, " "}},
+		want:       "no-refine-default x ip ip= port=100; exemption-without-reason x ip ip= port=-1"},
+	{name: "unreadable-schema", schema: unreadableSchema, refused: true},
+	{name: "schema-with-no-listener", schema: emptySchema, refused: true},
+}
 
-// dualStackFixture is the live example of a spelling the reader cannot parse:
-// its second argument is a slice, so there is no single ip literal to compare.
-const dualStackFixture = `	RegisterListenerDefaultIPs("dual", []string{"127.0.0.1", "::1"}, "53")`
+// unreadableSchema stands for a schema that fails to load.
+func unreadableSchema() (*config.Schema, error) {
+	return nil, errors.New("the synthetic schema does not load")
+}
+
+// emptySchema stands for a binary whose modules declare no listener service.
+func emptySchema() (*config.Schema, error) { return config.NewSchema(), nil }
 
 // Selftest runs every case and answers one result per case.
 func Selftest() leroot.SelftestReport {
@@ -153,9 +141,9 @@ func Selftest() leroot.SelftestReport {
 	return leroot.NewSelftestReport("port-defaults: selftest OK", "port-defaults: SELFTEST FAILED", results...)
 }
 
-// runSelftest is the `selftest` action. A failure answers 2, which is the code
-// the script answered: a selftest that did not hold is a broken gate rather
-// than a tree that drifted, and a caller reads the two apart.
+// runSelftest is the `selftest` action. A failure answers 2: a selftest that
+// did not hold is a broken gate rather than a schema with a finding, and a
+// caller reads the two apart.
 func runSelftest() (any, int) {
 	report := Selftest()
 	return report, report.Code(2)
