@@ -2144,10 +2144,10 @@ Teraplane's configuration opens on `system { ... }`, a root Ze has too, so the
 sweep cannot tell from the text that a scenario's `teraplane.conf` is not a Ze
 config. `internal/test/labconfig` declares the file name once
 (`TeraplaneConfigFile`): the lab mounts that file into the Teraplane container,
-and the sweep leaves it out (`PeerDaemon`) and logs it by name.
+and the sweep leaves it out and logs it by name.
 
 <!-- source: internal/test/labconfig/labconfig.go -- LinkLocals, RenderLinkLocals, RenderPKIPlaceholders, FindPKIDir -->
-<!-- source: internal/test/labconfig/peer.go -- TeraplaneConfigFile, PeerDaemon -->
+<!-- source: internal/test/labconfig/peer.go -- TeraplaneConfigFile -->
 
 When any file of the scenario carries a placeholder, its owner's start is
 wrapped: `/bin/sh` assigns the address to `eth0` with `nodad`, then execs the

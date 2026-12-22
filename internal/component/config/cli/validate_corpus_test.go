@@ -108,7 +108,7 @@ const (
 	// defines is then judged in full, like every other body.
 	ruleExternalModules
 	// rulePeerConfig: an interop scenario file the lab mounts into another
-	// router (labconfig.PeerDaemon) is that router's config. The shape rule
+	// router (peerDaemon) is that router's config. The shape rule
 	// cannot tell when the router's grammar opens on a Ze root, as Teraplane's
 	// `system { ... }` does.
 	rulePeerConfig
@@ -435,7 +435,7 @@ func (s *sweepContext) confCarrier(path string) (sweepCarrier, bool) {
 		}
 	}
 	if s.on(rulePeerConfig) {
-		if daemon, ok := labconfig.PeerDaemon(s.root, path); ok {
+		if daemon, ok := peerDaemon(s.root, path); ok {
 			s.report.peerConfigs = append(s.report.peerConfigs, path+": "+daemon)
 			return sweepCarrier{}, false
 		}

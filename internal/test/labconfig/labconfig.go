@@ -11,8 +11,8 @@
 // starts. The grammar and the renderer live here, outside internal/le, so
 // both the lab (internal/le/interoplab) and a test that validates the
 // scenario's Ze config (the repository config sweep) render the same text the
-// same way, from one declaration. It also names the scenario files that belong
-// to another router and could be mistaken for a Ze config (PeerDaemon).
+// same way, from one declaration. It also names the scenario file that belongs
+// to another router and could be mistaken for a Ze config (TeraplaneConfigFile).
 package labconfig
 
 import (
