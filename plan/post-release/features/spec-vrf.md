@@ -8,7 +8,7 @@
 | Release reason | Full VRF isolation is not yet offered; the August correction refuses the formerly silent schema-only leaf, so that old defect is not deferred again. |
 | Depends | spec-vrf-2-route-tables.md, spec-bgp-netns.md |
 | Phase | 3 |
-| Updated | 2026-12-21 |
+| Updated | 2026-12-22 |
 
 ## Post-Compaction Recovery
 
@@ -25,6 +25,10 @@
 ## Task
 
 Phase 3 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Lands **after** Phase 1 (schema, validation, phased refusals, `DataPlaneFeature` walk, CLI grammar) and Phase 2 (`spec-vrf-2-route-tables.md`: `locrib` + forked-plugin RPCs + `sysrib` + unambiguous wire `TableID` + `fib-kernel`/`fib-vpp` per-table keys), and **before** Phase 4 (nested config delivery, protocols, and services), so no routing protocol runs inside an instance before its devices, tables, rules, sysctls, and `vrfnet` socket helper exist. **Lifts Phase 1's verify refusal on named `network { instance }` blocks** (nested `bgp`/`ospf`/`isis`/`static` remain refused until Phase 4, `import` until Phase 6, and `route-distinguisher`/`route-target` until Phase 8b).
+
+**The Linux half has a proposed design in another spec.** `plan/post-release/features/spec-vrf-3-linux-instances.md` designs AC-1 to AC-6, the Linux half of AC-7, AC-12, and AC-15 to AC-20. That split is a proposal, its choice C-1, and Thomas has not agreed to it. Until he answers, every goal and acceptance criterion stays in this spec.
+
+**The default instance is table `254` everywhere in Ze**, on both data planes, and `0` names no table (`internal/core/networkinstance/registry.go`, `DefaultTableID`). Where this spec writes VPP table `0`, it is VPP's own number for its built-in table, seen only where Ze calls VPP: `fib-vpp` maps `254` to a VPP table there. Which VPP table that is when `fib vpp table-id` is set is choice C-3 of `spec-vrf-2-route-tables.md`, still open.
 
 Interfaces stay VRF-free under top-level `interface { ... }` (owner choice, 2026-12-21). Membership lives in `network { instance <name> { table <1000..1999>; interface [ <unit> ... ]; } }`, so this spec **deletes** the schema-only stub `leaf vrf` in `ze-iface-conf.yang`, `unimplementedVRFValidator`, its registration, and `validators_vrf_test.go`.
 
@@ -49,6 +53,7 @@ Interfaces stay VRF-free under top-level `interface { ... }` (owner choice, 2026
   - **Unowned-feature refusals on enslaved units (moved from Phase 4):** beside the firewall guard, Phase 3 refuses at config verify **`VRRP`, `DHCP` (client/server), `LDP`, `RSVP-TE`, and `IPsec`** configured on any interface unit enslaved to a non-default `network { instance }`, so no non-VRF-aware feature is silently accepted once Phase 3 allows `eth0.100` to join `red`. For **`IPsec`**, also refuse tunnels bound to a **local IP address owned by an enslaved interface** (not only tunnels naming the interface directly).
   - **IPsec docs:** update `docs/guide/ipsec.md` and `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` where both state Ze `"never moves the local rule"`.
   - Install high-metric `unreachable 0.0.0.0/0` and `unreachable ::/0` routes in every non-default Linux VRF table so lookup misses never fall through to `main`.
+  - **Limit on SRv6 routes:** when an encapsulation names no table, Linux looks the outer packet up by the routing rules and the packet's mark. A kernel without Ze's patch `deploy/kernel/runtime/patches/0014-seg6-forward-ttl.patch` also uses the ingress device for a forwarded packet, so for a packet from an enslaved unit it looks for the SID in the instance's table (`docs/architecture/fib/fib-depth-4-srv6.md`, "Facts": read in the v7.3 source, not run).
   - Support `interface cross-connect <name>` (`port <name>` x 2, lowered to Linux `veth` pairs, leaving existing kernel-only `interface veth` untouched) including `vlan-id` units, 3+-instance `interface bridge` + `cross-connect`, and BGP peering.
   - Coordinate WireGuard `fwmark` rules without colliding with `policyroute`'s fwmark range (`0x50000..0x5FFFF`).
   - Carry the Ze kernel patch requirement (owner choice, 2026-12-20; overlapping two-way allowed with depth cap and mandatory bounce-drop tests, 2026-12-21) for static `next-table <instance>` in `deploy/kernel/runtime/patches/` (self-contained `lwtunnel` action with bounded recursion depth and route-cache invalidation, `vishvananda/netlink` patch, and runtime capability check refusing cleanly on stock distribution kernels).
@@ -58,7 +63,7 @@ Interfaces stay VRF-free under top-level `interface { ... }` (owner choice, 2026
   - **Require `spec-bgp-netns.md` (`vpp.lcp.netns == ""`) and `fib kernel` for host services:** Ze cannot bind inside `"dataplane"`. Mirror non-default instances hosting Linux services/listeners onto matching Linux l3mdev VRF devices (same table ID) and enslave their LCP TAP shadows only when router-wide `vpp.lcp.enabled` is true, `vpp.lcp.netns == ""`, `fib kernel` is enabled for host return routes, and the instance has LCP-shadowed interfaces.
   - **Extend `SetupLCPPair` to `ethernet` (and VLAN subinterfaces):** `internal/component/iface/config_apply.go` currently calls `SetupLCPPair` only for `dummy` and `bond`; extend it to `ethernet` and VLAN subinterfaces.
   - **Bridge STP fix:** in `internal/component/iface/config_apply.go`, skip `BridgeSetSTP(..., false)` when `BridgeSTPUnreported` under `vpp`, while refusing explicit `stp true` at verify under `vpp`.
-  - Create and delete VPP IPv4 and IPv6 tables (`ip_table_add_del` with `IsIP6: false` and `IsIP6: true`, `TableID: N`, `Name: <instance>`; table `0` is built-in `default` and is never created or deleted). **Phase 3 is the sole owner of VPP teardown ordering** (withdraw routes, detach/delete interfaces including `pipe` `cross-connect` pairs and LCP shadows, then `ip_table_add_del(IsAdd: false)`); Phase 5 (`spec-vrf-5-dynamic.md`) performs graceful drain and listener stop before invoking this teardown. Phase 3 also adds live `interfaces` membership to `show network instance` (omitted in Phase 1) covering both `default` and each named instance.
+  - Create and delete VPP IPv4 and IPv6 tables (`ip_table_add_del` with `IsIP6: false` and `IsIP6: true`, `TableID: N`, `Name: <instance>`; VPP's built-in table `0` is never created or deleted). **Phase 3 is the sole owner of VPP teardown ordering** (withdraw routes, detach/delete interfaces including `pipe` `cross-connect` pairs and LCP shadows, then `ip_table_add_del(IsAdd: false)`); Phase 5 (`spec-vrf-5-dynamic.md`) performs graceful drain and listener stop before invoking this teardown. Phase 3 also adds live `interfaces` membership to `show network instance` (omitted in Phase 1) covering both `default` and each named instance.
   - Bind units and VLAN subinterfaces via `sw_interface_set_table` for both AFs with strict ordering: create tables before binding; bind before `sw_interface_add_del_address`; on live reload rebind, remove addresses first, call `sw_interface_set_table` for both AFs, then re-add addresses; on teardown, withdraw Ze routes and detach/delete interfaces before `ip_table_add_del(IsAdd: false)`.
   - Reconcile live VPP tables and bindings on boot and reconnect using `ip_table_dump` and `sw_interface_get_table`.
   - Extend `ListKernelRoutes`, `RouteLookup`, and `AddressIsLocal` in `internal/plugins/iface/vpp/fib.go` to accept a table ID instead of hardcoding `TableID: 0`.
@@ -172,7 +177,7 @@ Route table isolation (`locrib` + forked-plugin RPCs + `sysrib`), relaxing `rout
 | AC-5 | Non-default Linux VRF table miss | High-metric `unreachable 0.0.0.0/0` and `unreachable ::/0` prevent fallthrough to `main` |
 | AC-6 | Ze kernel config in `deploy/kernel/runtime/` | `CONFIG_NET_L3_MASTER_DEV=y`, `CONFIG_NET_VRF=y`, and `CONFIG_NF_CONNTRACK_ZONES=y` enabled; capability check reports missing options cleanly |
 | AC-7 | WireGuard / GRE / IPIP / VXLAN tunnel in an instance | Kernel coordinates `fwmark` cleanly; VPP binds inner overlay via `sw_interface_set_table`, sets outer underlay table (`WireguardPeer.TableID`, `OuterTableID`, `TableID`, `EncapVrfID`), and refuses `wireguard fwmark` at verify and in `wireguard.go` |
-| AC-8 | VPP IPv4/IPv6 table lifecycle, rebind-with-addresses, and reconnect | Creates IPv4+IPv6 tables before binding, never creates/deletes table `0`, removes addresses before rebinding and re-adds after, withdraws routes and detaches interfaces before deleting tables, and reconciles via `ip_table_dump` / `sw_interface_get_table` |
+| AC-8 | VPP IPv4/IPv6 table lifecycle, rebind-with-addresses, and reconnect | Creates IPv4+IPv6 tables before binding, never creates/deletes VPP's built-in table `0`, removes addresses before rebinding and re-adds after, withdraws routes and detaches interfaces before deleting tables, and reconciles via `ip_table_dump` / `sw_interface_get_table` |
 | AC-9 | VPP `linux-nl` / `fib-vpp` multicast-safe resolution on `v26.06` | `fib-vpp` routes are never overridden by `linux-nl`, AND local multicast (OSPF hellos) still arrives on mirrored ports; `startupconf.go` knows the active FIB backend |
 | AC-10 | VPP `SetupLCPPair` on Ethernet and VLAN subinterfaces | Creates TAP shadow enslaved into mirrored Linux l3mdev device when `vpp.lcp.enabled` is true, `vpp.lcp.netns == ""`, and `fib kernel` is enabled |
 | AC-11 | VPP `interface bridge` | Skips `BridgeSetSTP(..., false)` when `BridgeSTPUnreported`; refuses explicit `stp true` at verify under `vpp` |
@@ -243,6 +248,12 @@ Route table isolation (`locrib` + forked-plugin RPCs + `sysrib`), relaxing `rout
 - `internal/plugins/iface/netlink/` - `vrf_linux.go`, `vrf_other.go` (for `ze-platform-vet`), `l3mdev` sysctls, capability checks
 - `internal/plugins/iface/vpp/` - table lifecycle, `fib.go`, `wireguard.go`, `tunnel.go`, `vxlan.go`, `lcp.go`, `pipe.go`
 - `deploy/kernel/runtime/` (`kernel.config`, `kernel.require`, `runtime.config`, `runtime.require`, `patches/`) - enable `CONFIG_NET_L3_MASTER_DEV=y`, `CONFIG_NET_VRF=y`, `CONFIG_NF_CONNTRACK_ZONES=y` and carry `next-table` kernel patch
+
+## Owned journal rows
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| `discarded-error-becomes-destructive.md` | 2026-12-22 | `fib vpp table-id` naming a table VPP does not hold |
 
 ## Checklist
 - [ ] Full `/ze-spec` DESIGN completed (including `## Design documents` verdicts) before promotion to `ready`
