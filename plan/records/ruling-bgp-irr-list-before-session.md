@@ -14,6 +14,10 @@ The main session then asked about a listen range, where the AS number is known o
 
 > "Well, what you do is in that case until the IRR is loaded, you are effectively refusing To reply to the open until you have what you need. In case of long delay, figure out what you should do to ensure the Peer will retry to connect"
 
+The main session presented the design, including the case where the IRR server is down and nothing is stored. He answered "Look good to me", then added, voice-transcribed:
+
+> "You should obviously update those IR on the frequency given. That's not the but a failure to update should keep the old one and only raise a warning in the interface for doctor and obviously the monitoring prometheus, stuff like that"
+
 ## The main session's reading
 
 These points are the agent's reading, not his words:
@@ -21,6 +25,7 @@ These points are the agent's reading, not his words:
 1. A list stored before a restart counts as downloaded, so a reboot does not wait for the IRR server.
 2. For a listen range, Ze accepts the TCP connection, reads the peer's OPEN, and sends no OPEN of its own until the list of that AS number is stored.
 3. A list that changes while a session runs keeps the present behavior: Ze asks the peer for the newly admitted prefixes by ROUTE-REFRESH.
+4. Lists refresh at the configured interval (`system irr refresh-interval`). A refresh that fails keeps the stored list, whatever its age: no session waits, stops or loses routes because of it, and a peer whose list is stored still starts. The failure is a warning in `ze doctor` and is visible in Prometheus. Only a peer with no stored list at all waits.
 
 ## The long delay he left to the agent
 

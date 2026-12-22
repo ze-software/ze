@@ -525,12 +525,13 @@ plugin self-containment test proves it.
 
 ## Design decisions
 
-The row below is not implemented yet: the sections above describe what Ze does
-today.
+The first row below is not implemented yet: the sections above describe what Ze
+does today.
 
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | A peer filtered by IRR does not start until its list is downloaded. On a listen range, where the AS number comes from the peer's OPEN, Ze does not reply to that OPEN until the list is there, and after a long delay it acts so that the peer tries to connect again. | Establishing a session whose IRR list is not stored, and relying on reject, hold and ROUTE-REFRESH for its first routes. Ending a long wait in a way that makes the peer stop or damp its retries. | plan/records/ruling-bgp-irr-list-before-session.md | 2026-12-22 |
+| Lists refresh at the configured interval. A refresh that fails keeps the stored list, and only raises a warning in `ze doctor` and in the Prometheus metrics. | Dropping a stored list, or stopping, delaying or refusing a session that has one, because a refresh failed or the list is old. A failed refresh that neither `ze doctor` nor the metrics show. | plan/records/ruling-bgp-irr-list-before-session.md | 2026-12-22 |
 
 ## Facts
 
