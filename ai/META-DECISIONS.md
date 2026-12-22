@@ -352,6 +352,16 @@ rule: it goes in the spec or commit it applies to.
   it, and a new one only when none fits. Then close the work in hand and stop,
   with no ask. A commit that adds or changes an open row no spec owns is
   refused.
+- On Thomas's two development machines, heavy work needs a token from the
+  session he names to manage them. The Mac has two: a build, a test, a lint, an
+  image build, a site render or a commit preparation runs there only while its
+  session holds one. The `claude` server has two more, counted separately: a
+  virtual machine build, a QEMU guest, a lab or a test run there runs only
+  while its session holds one. A session asks saying what it will run and for
+  how long, waits for the grant, runs one command at a time in its main thread,
+  and returns the token. Reading and editing need none. A server token is the
+  permission to do that work on the server, as `ai/owner/machines.md`
+  describes, so Thomas is not asked again.
 - A crash, corruption or other incident that was not investigated in the
   session that met it is not recorded: another session may have caused it,
   and with its evidence gone nobody can investigate it. A spec item whose only

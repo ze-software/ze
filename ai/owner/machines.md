@@ -39,7 +39,7 @@ allocation figures do not depend on the host and are measured on the server.
 
 Each machine reaches the other through Rex, directly over Tailscale: the Mac
 reaches the server as Rex host `claude`, the server reaches the Mac as Rex host
-`laptop`. Both Rex servers serve their API on the tailnet, so neither direction
+`mac`. Both Rex servers serve their API on the tailnet, so neither direction
 needs the VPN or an SSH tunnel. A run started through Rex sits in a pane Thomas
 can watch.
 
@@ -72,8 +72,12 @@ Two things, without asking, and nothing else:
 2. Run the tests of the feature you are working on in that checkout, then
    remove it.
 
+On the server, a session holding a server token (`ai/META-DECISIONS.md`, "How
+agents work") may also build and run virtual machines and labs for the commit
+under test, with the builds they need.
+
 Everything else on the other machine waits for Thomas's authorisation: a build
-for its own sake, a lab, a cleanup, reading or listing files, changing its
+for its own sake, a cleanup, reading or listing files, changing its
 config. The connection check, the Rex session a test runs in, reading that
 test's output and the `./le job report` read before a test starts are part of
 running the test.
@@ -149,12 +153,12 @@ X kill ze-unit-bgp
 ## From the server to the Mac
 
 A session on the server sends only performance runs to the Mac. Use Rex host
-`laptop`, which reaches the Mac's Rex over Tailscale while the Rex app runs on
+`mac`, which reaches the Mac's Rex over Tailscale while the Rex app runs on
 the Mac and its Rex server is signed in to the tailnet. Check that it answers
 first:
 
 ```sh
-rex -S laptop whoami --json   # fails when the Mac is asleep, offline or off the tailnet
+rex -S mac whoami --json   # fails when the Mac is asleep, offline or off the tailnet
 ```
 
 Report a Mac that does not answer to Thomas and don't work around it: only he
@@ -167,7 +171,7 @@ fetches the server's `main` over SSH into a temporary checkout, and removes it
 after the run:
 
 ```sh
-X='rex -S laptop'
+X='rex -S mac'
 $X new ze-unit-bgp --json
 $X run -s ze-unit-bgp --label tests --keep-open --focus=false --json --wait -- sh -c \
   'export PATH=/opt/homebrew/bin:$HOME/go/bin:$PATH &&
