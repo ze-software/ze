@@ -407,8 +407,12 @@ const spanRecordLinesMax = 1000
 // bytes of its SHA-256, in hex. The record guards against an agent editing
 // from a stale or partial read, not against forgery, and 64 bits keep a
 // 1,000-line span record line at 17 KB.
+//
+// A byte order mark that opens the line is left out. The Read tool drops the
+// mark of a file that opens with one, as many RFC texts do, so without this line
+// 1 of the file never has the digest of the line the Read returned.
 func lineDigest(line string) string {
-	sum := sha256.Sum256([]byte(line))
+	sum := sha256.Sum256([]byte(strings.TrimPrefix(line, "\ufeff")))
 	return hex.EncodeToString(sum[:8])
 }
 

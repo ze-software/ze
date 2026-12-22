@@ -482,3 +482,33 @@ func TestReadrecordTextSectionsAndWholePlainTextRead(t *testing.T) {
 		}
 	}
 }
+
+// TestTextReadOfAFileThatOpensWithAByteOrderMark verifies that a Read of a
+// plain text which opens with a byte order mark counts as a read of its lines.
+//
+// VALIDATES: the record of what the Read tool returned, which holds no mark,
+// covers line 1 of the file, which holds one.
+// PREVENTS: a judge that no read can satisfy, because rfc9293.txt opens with one.
+func TestTextReadOfAFileThatOpensWithAByteOrderMark(t *testing.T) {
+	const returned = "Internet Engineering Task Force\nSTD: 7\nend"
+	section, ok := LineRangeSection("\ufeff"+returned+"\n", 1, 3)
+	if !ok {
+		t.Fatal("LineRangeSection found no lines")
+	}
+
+	marker := filepath.Join(t.TempDir(), "marker")
+	if err := RecordTextRead(marker, returned, 1); err != nil {
+		t.Fatalf("RecordTextRead: %v", err)
+	}
+	if read, err := SectionRead(marker, section); err != nil || !read {
+		t.Errorf("SectionRead = (%v, %v), want (true, nil)", read, err)
+	}
+
+	changed := filepath.Join(t.TempDir(), "changed")
+	if err := RecordTextRead(changed, "Another first line\nSTD: 7\nend", 1); err != nil {
+		t.Fatalf("RecordTextRead: %v", err)
+	}
+	if read, err := SectionRead(changed, section); err != nil || read {
+		t.Errorf("SectionRead of another text = (%v, %v), want (false, nil)", read, err)
+	}
+}
