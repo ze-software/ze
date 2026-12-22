@@ -374,6 +374,7 @@ are kebab-case. Address families are `"afi/safi"` strings (`"ipv4/unicast"`,
 | `iface-dhcp` | DHCP client for interface address assignment |
 | `iface-ra` | IPv6 Router Advertisement sender for a LAN interface unit (RFC 4861) |
 | `routing-table` | Named routing table registry for kernel table IDs |
+| `network-instance` | Network instance names, kernel tables and interfaces: validates the `network` block and answers `show network instance` |
 | `l2tp-auth-local` | L2TP local user authentication |
 | `l2tp-auth-radius` | L2TP RADIUS authentication/accounting |
 | `l2tp-pool` | L2TP IP address pool management |
