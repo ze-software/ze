@@ -36,9 +36,9 @@ Phase 6 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Lifts Phas
 ## Current Behavior
 
 **Source files read:**
-- [x] `internal/component/sysrib/route_view_output.go` - `routeViewValidateOutputEntry` refuses every table but main
-- [x] `internal/plugins/fib/vpp/backend.go` - `addRichRouteInTable` refuses a forwarding route whose paths name no next hop and no device
-- [x] `internal/plugins/kernel/kernel.go` - `handleRouteEvent` never reads the table of a kernel route, so it announces a route of any table as a main-table route. Phase 2 makes it ignore every table but main
+- [x] `internal/component/sysrib/route_view_output.go` - `routeViewValidateOutputEntry` accepts the main table and the tables of network instances, and refuses an entry that names no table
+- [x] `internal/plugins/fib/vpp/backend.go` - `addRichRoute` refuses a forwarding route whose paths name no next hop and no device
+- [x] `internal/plugins/kernel/kernel.go` - `handleRouteEvent` ignores a kernel route of every table but main, because an announcement of the importer names no table
 
 Phase 2 (`spec-vrf-2-route-tables.md`) gives each route its own table, and the table its next hop is resolved in. It does not deliver static `next-table`, a route that names a table and no next hop: its Task leaves that path to this spec. So Phase 6 adds the import policy and the `next-table` path, from the configuration to the FIB writers. For the Linux kernel patch, see "Existing Mechanisms".
 
@@ -48,7 +48,7 @@ Phase 2 (`spec-vrf-2-route-tables.md`) gives each route its own table, and the t
 |-----------|-------|--------------------|-----------|
 | Wire `NextHopTableID` | Phase 2 (`spec-vrf-2-route-tables.md`) | `254` = `default`, `0` = inherit | Reused by cross-instance import leaking |
 | Static `next-table` in the FIB writers | `fib-vpp`, `fib-kernel` | Nothing: neither writer has such a route today, and Phase 2 adds none | Adds it, with the static configuration and the cycle validation |
-| Kernel patch for `next-table` | `deploy/kernel/runtime/patches/` | Absent | Needs it on Linux. The umbrella and `spec-vrf.md` give the patch to Phase 3. `spec-vrf-3-linux-instances.md` moves it to this spec, the first phase with a user for it. That move is part of a proposal Thomas has not agreed to (its choice C-1), so until he answers, `spec-vrf.md` holds the patch |
+| Kernel patch for `next-table` | `deploy/kernel/runtime/patches/` | Absent | Needs it on Linux, and adds it. Thomas moved the patch here from Phase 3 on 2026-12-22 (choice C-1 of `spec-vrf-3-linux-instances.md`), because this is the first phase with a user for it |
 | Kernel route importer | `internal/plugins/kernel/kernel.go` (`handleRouteEvent`) | Announces a foreign kernel route by its prefix alone; from Phase 2, main-table routes only | Extends: it also announces the routes of each instance's table, and the announcement names the table |
 
 ## Acceptance Criteria

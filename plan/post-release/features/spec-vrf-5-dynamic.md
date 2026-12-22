@@ -17,7 +17,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Phase 5 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Owns runtime hot reload, graceful drain, and non-disruptive deletion of active non-default `network { instance }` entries without disturbing `default`. Both live Linux FIB/MPLS rule transitions (`0 -> 1` and `1 -> 0`, including restoring `pref 0 lookup local` with `Protocol: unix.RTPROT_KERNEL`) and VPP teardown ordering (`withdraw routes -> detach/delete interfaces -> ip_table_add_del(IsAdd: false)`) are owned wholly by Phase 3 (`spec-vrf.md`):
+Phase 5 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Owns runtime hot reload, graceful drain, and non-disruptive deletion of active non-default `network { instance }` entries without disturbing `default`. Phase 3 owns both live transitions of the Linux local rule (`0 -> 1` and `1 -> 0`, including restoring `pref 0 lookup local` with `Protocol: unix.RTPROT_KERNEL`; `spec-vrf-3-linux-instances.md`) and VPP teardown ordering (`withdraw routes -> detach/delete interfaces -> ip_table_add_del(IsAdd: false)`; `spec-vrf.md`):
 
 - **Non-disruptive add/delete:** adding or deleting a non-default instance on a running router must leave `default`'s routes, `iface` backend, and top-level `firewall` rules intact.
 - **Graceful drain and hot reload:** drain per-instance BGP/IGP sessions and stop instance-scoped listeners before invoking Phase 3's teardown (which detaches devices and deletes VPP/Linux tables); hot-reload updated instance parameters without restarting `default`.
@@ -26,7 +26,8 @@ Phase 5 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Owns runti
 
 ### Architecture Docs
 - [ ] `plan/post-release/features/spec-vrf-0-umbrella.md` - dynamic lifecycle and AC-20
-- [ ] `plan/post-release/features/spec-vrf.md` - Phase 3 owns live `0 -> 1` and `1 -> 0` Linux FIB/MPLS rule transitions
+- [ ] `plan/post-release/features/spec-vrf-3-linux-instances.md` - owns the live move of the Linux local rule with the first and the last instance
+- [ ] `plan/post-release/features/spec-vrf.md` - owns the VPP teardown ordering
 
 ### RFC Summaries
 - [ ] N/A - lifecycle and teardown orchestration.
@@ -40,7 +41,7 @@ Phase 5 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Owns runti
 
 | Mechanism | Where | What it does today | This spec |
 |-----------|-------|--------------------|-----------|
-| Live `0 -> 1` / `1 -> 0` rule transitions & VPP teardown ordering | Phase 3 (`spec-vrf.md`) | Handles MPLS swap, `RTPROT_KERNEL` restore, and ordered VPP table teardown | Reused: Phase 5 triggers drain/listener stop before Phase 3's teardown and rule restoration |
+| Live `0 -> 1` / `1 -> 0` rule transitions & VPP teardown ordering | Phase 3 (`spec-vrf-3-linux-instances.md` for Linux, `spec-vrf.md` for VPP) | Linux: moves the local rule alone, between `0` and `1001`, and restores the one at `0` with `RTPROT_KERNEL`; the MPLS, policy and operator rules stay in place. VPP: ordered table teardown | Reused: Phase 5 triggers drain/listener stop before Phase 3's teardown and rule restoration |
 
 ## Acceptance Criteria
 
