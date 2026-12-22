@@ -6,6 +6,45 @@ explanations. When writing a weekly update (`/ze-weekly-update`), read this
 file before interpreting a jump or shift in compliance numbers so the article
 clearly separates rule changes from new protocol implementations or tests.
 
+## 2026-12-21 — A test that sees the behavior proves a requirement the kernel or a library meets
+
+**Owner ruling and code commit:**
+- Ruling: `plan/records/ruling-positive-test-proves-lower-layer-requirement.md`
+- Counting implementation: `e5e098f99f` (`osVerified` and `osTestedOf`, `internal/le/rfc/profilecoverage.go`)
+
+**What changed in the calculation:** a requirement the Linux kernel or a
+library meets for Ze counts as OS verified once a positive test sees the
+required behavior happen on what Ze installs. Before, its test also had to be
+shown to fail under a deliberate fault. No line of Ze's code decides most of
+these behaviors, so no fault in Ze's code could make their tests fail. The rule
+for requirements Ze's own code performs is unchanged.
+
+**Basis:** measured with `./le rfc tree` on 2026-12-21, mandatory requirements
+only, over every reviewed requirement list, 5,185 requirements counted.
+Internet-Drafts and specifications from other publishers are included. The
+website's totals leave those two groups out, so they can differ.
+
+| Measure | Before the rule | The rule alone, same tests | With the tests written the same day |
+|---|---:|---:|---:|
+| OS verified | 3 | 15 | 226 |
+| OS testing gap | 234 | 222 | 0 |
+| Total met below Ze | 237 | 237 | 226 |
+
+The rule moved 12 requirements. The tests written the same day moved the rest.
+
+The total fell by 11 because the same work reclassified requirements: 14 left
+the count and 3 joined it.
+
+| Change | Requirements |
+|---|---|
+| Left: not met, now a gap (not built), 7 | `RFC4861-8.3-3`, `RFC4862-5.5.4-7`, `RFC7084-4.1-1`, `RFC7084-4.1-2`, `RFC4302-3.3.3.2.2-1`, `RFC4302-3.3.3.2.2-2`, `RFC4302-3.3.3.2.2-4` |
+| Left: performed by Ze's own code, 7 | `RFC4552-3-4`, `RFC4552-4-3`, `RFC5280-4.2.1.3-3`, `RFC5280-4.2.1.10-2`, `RFC5280-4.2.1.10-4`, `RFC5280-6.1-2`, `SFLOW-V5-x-35` |
+| Joined: performed by Linux or Go, 3 | `RFC792-Format-1`, `RFC792-ParamProblem-1`, `RFC9190-2.5-2` |
+
+**How to explain this in the next update report:** the rule accounts for 12 of
+the newly OS verified requirements and new tests account for the others. Do not
+present the whole rise as new testing, or as a change of rule.
+
 ## 2026-11-30 — Specifications published outside the RFC series counted separately
 
 The earlier count of 200 implemented documents included seven contracts from

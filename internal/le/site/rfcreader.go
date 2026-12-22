@@ -35,6 +35,15 @@ type rfcCalculationPoint struct {
 	Body    string
 }
 
+// rfcOSVerifiedRule says when behavior a layer under Ze performs counts. The
+// calculation guide, the text under the bars and the "Met below Ze" card all
+// print it, so no page states another rule (docs/contributing/rfc-conformance-gates.md,
+// "OS verified").
+const rfcOSVerifiedRule = "When the Linux kernel or a library Ze uses performs the required behavior, the requirement is " +
+	"OS verified once a test sees that behavior happen with the settings Ze installs. " +
+	"That test does not have to detect a deliberate fault, because the behavior is not in Ze's own code. " +
+	"Until there is such a test, the requirement is an OS testing gap."
+
 // rfcCalculationPoints explains the compliance calculation without internal
 // repository vocabulary.
 var rfcCalculationPoints = []rfcCalculationPoint{
@@ -46,9 +55,9 @@ var rfcCalculationPoints = []rfcCalculationPoint{
 	},
 	{
 		Heading: "What counts as verified",
-		Body: "A requirement counts as verified only when a test checks it and that test was observed to fail when the underlying behavior was deliberately broken. " +
+		Body: "A requirement Ze's own code performs counts as Ze verified only when a test checks it and that test was observed to fail when the underlying behavior was deliberately broken. " +
 			"That fault check runs when the test is written and again whenever the test changes, not on every test run. " +
-			"Behavior handled by the Linux kernel or a linked library counts as OS verified once a test verifies that behavior on the state Ze installs.",
+			rfcOSVerifiedRule,
 	},
 	{
 		Heading: "Default behavior vs. custom operator configuration",
@@ -72,6 +81,14 @@ var rfcCalculationPoints = []rfcCalculationPoint{
 // rfcCountingHistory records every change to how compliance figures are
 // calculated so engineers and release updates can compare numbers across dates.
 var rfcCountingHistory = []rfcCalculationPoint{
+	{
+		Heading: "2026-12-21",
+		Body: "A requirement the Linux kernel or a library meets for Ze now counts as OS verified once a test sees the required behavior happen. Before, that test also had to detect a deliberate fault. " +
+			"The rule alone, with the same tests, moved 12 mandatory requirements: OS verified rose from 3 to 15 and the OS testing gap fell from 234 to 222. " +
+			"With the tests written the same day, and some requirements moved to the category they belong in, OS verified reached 226 and the OS testing gap closed. " +
+			"The same work found seven requirements that the layer under Ze does not meet, and they now count as not built. " +
+			"These figures cover the 5,185 mandatory requirements of every reviewed requirement list, Internet-Drafts and specifications from other publishers included. The totals on this page leave those two groups out, so they can differ.",
+	},
 	{
 		Heading: "2026-11-30",
 		Body: "Restricting the count to published RFCs took seven specifications from other publishers out of the total, from 200 documents to 193 RFCs. " +
@@ -181,12 +198,12 @@ var rfcSegmentMeanings = map[string]string{
 	rfcSegZeProven: "a MUST row Ze's own code performs, with a tagged test whose " +
 		"recorded break was seen to fail.",
 	rfcSegOSVerified: "a row a layer under Ze performs (the Linux kernel Ze ships, or a Go " +
-		"library Ze links), with a tagged test that checks that layer's behavior on the " +
-		"state Ze installs, and a recorded break.",
-	rfcSegOSGap: "a row a layer under Ze performs, with no verified test of that behavior " +
-		"yet. It is a gap in testing, not in correctness.",
-	rfcSegProofPending: "a row with a tagged test and no recorded break checking fault detection, that " +
-		"neither the summary nor a test review says Ze does not meet.",
+		"library Ze links), with a tagged test that sees that layer's behavior happen on the " +
+		"state Ze installs. No recorded break is needed, because the behavior is not in Ze's own code.",
+	rfcSegOSGap: "a row a layer under Ze performs, with no test yet that sees that behavior " +
+		"happen. It is a gap in testing, not in correctness.",
+	rfcSegProofPending: "a row Ze's own code performs, with a tagged test and no recorded break checking " +
+		"fault detection, that neither the summary nor a test review says Ze does not meet.",
 	rfcSegExclusionUnchecked: "a row claimed not to bind Ze whose evidence is still to " +
 		"be checked. Until it is, the row stays among the rows Ze owes.",
 	rfcSegNotAssessed: "a row no tagged test covers and that neither the summary nor a test " +

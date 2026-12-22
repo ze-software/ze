@@ -646,7 +646,7 @@ func factsFromRFCLedger(paths Paths, facts *siteFacts) error {
 	facts.Sources["rfc"] = "internal/le/rfc.Collect, over standards/rfc/short/*.md"
 	facts.Sources["rfc.proven"] = "internal/le/rfc.ImplementedSectionsOf, the one producer of " +
 		"mandatory requirements proven, by Ze's tests or as OS verified (a layer under Ze performs the " +
-		"requirement and a recorded break proves the state Ze installs for it), divided by mandatory " +
+		"requirement and a test sees it happen on the state Ze installs for it), divided by mandatory " +
 		"requirements Ze or the OS must meet, " +
 		"for implemented RFCs whose requirement lists have been reviewed"
 	facts.Sources["rfc.proven_built"] = "internal/le/rfc.ImplementedSectionsOf, the same proven " +

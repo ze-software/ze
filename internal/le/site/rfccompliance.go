@@ -1119,9 +1119,7 @@ var rfcStanding = []struct {
 	{Label: rfcLowerLayerLabel, Keys: []string{rfcLowerLayerBucket}, Tone: rfcToneNeutral,
 		Meaning: "a {lower-layer} annotation says a layer under Ze performs the behavior, on " +
 			"state Ze installs into that layer, and names the producer that installs it. The " +
-			"obligation binds Ze and stays in the MUST bar, outside Ze verified: it is OS " +
-			"verified once a tagged test checks that layer's behavior on the state Ze " +
-			"installs, with a recorded break, and an OS testing gap until then",
+			"obligation binds Ze and stays in the MUST bar, outside Ze verified. " + rfcOSVerifiedRule,
 		Rule: "no color: an obligation met below Ze is neither a test Ze wrote nor work Ze " +
 			"owes, and the two green counts above are what says how much Ze's own tests verify"},
 	{Label: rfcFeatureDeclinedLabel, Keys: []string{rfcFeatureDeclinedBucket}, Tone: rfcToneNeutral,
@@ -1318,7 +1316,8 @@ func rfcProofCard(proven, units, escapes, stale int, where string) rfcCard {
 		Note: "each test was observed to fail when the code it checks was deliberately broken. " +
 			"The test, its stated claim, and the relevant code are checked against the saved record " +
 			"for changes; the deliberate fault is not run again. Having both positive and negative " +
-			"tests verifies a requirement only after both tests have been shown to detect a fault",
+			"tests verifies a requirement only after both tests have been shown to detect a fault, " +
+			"unless the Linux kernel or a library Ze uses performs the behavior",
 		Tone: rfcToneOK,
 		Rule: "green at every value: these tests have been shown to detect a deliberate fault. " +
 			"This card counts individual tests separately, so its total cannot " +

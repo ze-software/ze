@@ -166,6 +166,10 @@ Ze meets only part of RFC 7084. It can forward traffic before prefix delegation
 finishes. It lacks a LAN DHCPv6 server, the DNS Search List option, handling for
 unique local addresses and the required ICMPv6 response to an invalidated
 source prefix. Router Advertisement flags do not start DHCPv6 automatically.
+On a point-to-point uplink, Ze sends a packet for an unused address in the
+link's own subnet back to the provider instead of rejecting it with an ICMPv6
+error.
+<!-- source: docs/architecture/linux-limitations.md -- LL-IPV6-POINT-TO-POINT-RETURN, RFC7084-4.1-1, RFC7084-4.1-2 -->
 <!-- source: internal/component/l2tp/pppoeclient/ipv6cp_client.go -- receiveNak, applyIPv6CP -->
 <!-- source: internal/component/iface/delegated_prefix.go -- deriveDelegatedAddress -->
 <!-- source: internal/plugins/iface/ra/advertiser.go -- build, routerLifetime, urgent -->

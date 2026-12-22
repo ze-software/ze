@@ -507,8 +507,8 @@ func densityMetric(rows, unproven []coverageRow, kinds annotationCounts, density
 		Int(int64(kinds.get(rfc.AnnotationLowerLayer))).
 		Str(" met by a layer under ze on state ze installs, which the annotation names with " +
 			"the producer that installs it: those are owed by the stack, so they count in the MUST " +
-			"rows owed above, and in the proven rows only once a record that broke that producer " +
-			"verifies (OS verified), never in the rows proven by ze, ").
+			"rows owed above, and in the proven rows only once a positive test sees that behavior " +
+			"happen (OS verified), never in the rows proven by ze, ").
 		Int(int64(kinds.get(rfc.AnnotationFeatureDeclined))).
 		Str(" conditional on an optional feature ze does not offer, each quoting the RFC " +
 			"sentence that makes it optional: the condition is false, so the row is counted not owed only once its " +

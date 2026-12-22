@@ -1033,7 +1033,7 @@ Keep the logs if a check fails.</code></pre>
                         <p class="rfc-report-scope">The report lists the evidence and gaps for each of the {{ze:rfc.implemented_display}} RFCs covered here.{rfc_review_note}</p>
                         <div class="rfc-methods">
                             <details><summary>Our testing goal</summary>
-                                <p>We aim to test every applicable mandatory requirement wherever testing is possible. Each test names the requirement it checks. When we write or change the test, we deliberately break the behavior it checks and confirm that the test fails.</p>
+                                <p>We aim to test every applicable mandatory requirement wherever testing is possible. Each test names the requirement it checks. When we write or change a test of Ze's own code, we deliberately break the behavior it checks and confirm that the test fails. When the Linux kernel or a library Ze uses performs the behavior, a test shows that it happens with the settings Ze installs.</p>
                                 <p>We follow the requirements as later RFCs update or replace them. The {{ze:rfc.proven_percent}}% figure tracks progress towards that goal across all applicable requirements. The test results show the evidence for each requirement and where coverage is missing.</p>
                             </details>
                             <details><summary>How the percentages have changed</summary>
@@ -1046,6 +1046,7 @@ Keep the logs if a check fails.</code></pre>
                                     <li><strong>Rules for people.</strong> Some rules tell network operators how to set up their networks. A test of Ze cannot tell us whether an operator followed those instructions, so we removed them from the total.</li>
                                     <li><strong>Draft proposals.</strong> The total used to include 91 requirements from seven proposals called Internet-Drafts. We now count those separately because the proposals have yet to become published RFCs.</li>
                                 </ul>
+                                <p><strong>On 21 December,</strong> we changed when a requirement met by Linux or a library counts. A test that sees the required behavior happen is now enough. Before, that test also had to detect a deliberate fault. This new rule added 12 verified requirements by itself. Tests written the same day added the rest of that day's increase in requirements met by Linux or a library.</p>
                                 <p><a href="quality/rfc-compliance/#how-compliance-is-calculated">Read the full counting rules and history</a></p>
                             </details>
                         </div>

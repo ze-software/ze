@@ -83,6 +83,8 @@ func TestComplianceCalculationGuideAndHistoryRenderInHTMLAndMirror(t *testing.T)
 		"Superseded RFCs",
 		"Counting history",
 		"The RFC figures also exclude specifications from other publishers.",
+		"2026-12-21",
+		"OS verified rose from 3 to 15 and the OS testing gap fell from 234 to 222",
 		"2026-11-30",
 		"from 200 documents to 193 RFCs",
 		"102 mandatory requirements, of which 22 were verified",

@@ -53,7 +53,8 @@ const (
 	rfcDetailMarker = ` id="rfc-detail-title"`
 	// rfcProofLegend is that sentence.
 	rfcProofLegend = "A test reads " + rfcUnproven + " when no record shows it failing " +
-		"after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior."
+		"after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior. " +
+		"A requirement the Linux kernel or a library Ze uses performs needs no such record."
 	// The two facts the index and one stem's page both label. Named once, so a
 	// reader following a link from the index meets the same words on the page.
 	rfcDeclaredGapsLabel     = "Declared gaps"

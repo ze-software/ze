@@ -221,8 +221,8 @@ func rfcProfileLead(report *rfc.TreeReport) string {
 	lead := "The RFCs this use case requires, each declared by the Use cases row of its own summary. " +
 		"RFCs it lists as optional follow in their own table and never enter its figures."
 	if report.Release {
-		lead += " Before release, every mandatory requirement of every required RFC must have " +
-			"a test that has been shown to fail when the behavior it checks is deliberately broken."
+		lead += " Before release, every mandatory requirement of every required RFC must be verified by tests, " +
+			"and the tests of Ze's own code must detect deliberate faults."
 	}
 	return lead
 }
@@ -407,13 +407,11 @@ func rfcProfileFiguresProse() string {
 	return "The MUST bar shows mandatory requirements (" + rfcKeywordSeries(rfc.MandatoryKeywords()) + ") " +
 		"that Ze and its operating system must meet. It includes only RFCs whose requirement lists have " +
 		"been checked against the original text. Ze verified means a test has been shown to fail when the " +
-		"required behavior is deliberately broken. Behavior provided by the operating system or a library " +
-		"is OS verified when a test checks it using the settings Ze installs and has also been shown to detect " +
-		"a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a " +
-		"tagged test covers that no deliberate fault has yet been shown to break and that nothing records as " +
-		"unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to " +
-		"be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, " +
-		"so nothing yet says whether Ze meets them. Not built " +
+		"required behavior is deliberately broken. " + rfcOSVerifiedRule + " Tests awaiting verification counts " +
+		"requirements on Ze's own code that a tagged test covers, that no deliberate fault has yet been shown to " +
+		"break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to " +
+		"apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged " +
+		"test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built " +
 		"counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. " +
 		"The overview bar adds optional requirements (" +
 		rfcKeywordSeries(rfc.OptionalKeywords()) + ") and requirements that do not apply to Ze. " +
@@ -749,7 +747,7 @@ func rfcProfilesPointerMirror() string {
 // rfcProfilesLead is the index's lead sentence.
 const rfcProfilesLead = "Each use case Ze serves and each technology it implements, with the MUST bar and " +
 	"the overview bar of the RFCs it requires. Release profiles come first: " +
-	"before release, every mandatory requirement of every RFC they require must be verified by tests that detect deliberate faults. Optional " +
+	"before release, every mandatory requirement of every RFC they require must be verified by tests, and the tests of Ze's own code must detect deliberate faults. Optional " +
 	"RFCs a use case lists are not counted."
 
 // rfcProfilesIndexColumns are the index tables' columns.
