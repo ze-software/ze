@@ -1,0 +1,78 @@
+# Test: after a crash, does the startup sweep remove Ze's route from table 1001,
+#       which nothing names any more, and leave the main-table route of the same
+#       prefix?
+#
+# WHY NOT A UNIT TEST: TestKernelSweepPerTableAndPrefix sweeps a fake backend. Only
+# two daemons over one kernel show that the second one finds the first one's route
+# in a table that neither its configuration nor a plugin names.
+#
+# 1. A setup step adds the devices and a route of another program (protocol 42)
+#    for the same prefix in table 1001.
+# 2. The first daemon installs the prefix in tables 254 and 1001, and is killed
+#    with SIGKILL, so it withdraws nothing.
+# 3. With no daemon running, the kernel must still hold all three routes. This is
+#    the positive control.
+# 4. The second daemon's plugin announces the main route alone. It requires the
+#    table 1001 route to be there still, then waits for it to go, and then reads
+#    what the sweep kept and the number of routes it says it removed.
+#
+# The sweep-delay is long enough for step 4 to look before the sweep. When the
+# sweep still comes first, the test fails and names the reason.
+#
+# VALIDATES: spec-vrf-2-route-tables AC-10 on the kernel, with the system RIB
+#            inside the daemon.
+# PREVENTS:  a crashed run's route that forwards for ever in a table nobody lists,
+#            a sweep that spares it because the main table holds the prefix again,
+#            and a sweep that takes another program's route.
+option=needs-linux:caps=net-admin
+option=timeout:value=180s
+
+stdin=first:terminator=EOF_FIRST
+bus {
+	endpoint sysrib-owner {
+		internal rib;
+	}
+	endpoint fib-kernel {
+		internal fib-kernel;
+	}
+	endpoint sweep-seed {
+		external {
+			run "le test fixture plugin/fib-vrf-table-sweep-seed";
+		}
+		encoding json;
+	}
+}
+interface { backend kernel; }
+EOF_FIRST
+
+stdin=second:terminator=EOF_SECOND
+bus {
+	endpoint sysrib-owner {
+		internal rib;
+	}
+	endpoint fib-kernel {
+		internal fib-kernel;
+	}
+	endpoint sweep-check {
+		external {
+			run "le test fixture plugin/fib-vrf-table-sweep";
+		}
+		encoding json;
+	}
+}
+interface { backend kernel; }
+fib { kernel { sweep-delay 20; } }
+EOF_SECOND
+
+cmd=foreground:seq=1:exec=le test fixture plugin/fib-vrf-table-sweep-setup:exit=0
+cmd=background:seq=2:exec=ze -:stdin=first:name=first
+cmd=stop:seq=3:name=first:signal=kill:await=OK: the first daemon put the prefix in tables 254 and 1001
+cmd=foreground:seq=4:exec=le test fixture plugin/fib-vrf-table-sweep-leftover:exit=0
+expect=stderr:contains=OK: the killed daemon left its routes in tables 254 and 1001
+cmd=foreground:seq=5:exec=ze -:stdin=second:timeout=180s
+expect=exit:code=0
+expect=stderr:contains=OK: the main route is announced again and the table 1001 route is still there
+expect=stderr:contains=OK: the sweep removed the table 1001 route alone, and kept the main and the foreign routes
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

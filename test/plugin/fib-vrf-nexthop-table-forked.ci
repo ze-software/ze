@@ -1,0 +1,51 @@
+# Test: with the system RIB in a process of its own, which table is the next hop of
+#       a table 1001 route looked up in: its own, or the one `next-hop-table-id`
+#       names?
+#
+# WHY NOT A UNIT TEST: the forked system RIB resolves over the routes it received,
+# not over the daemon's own tables, and its answer crosses back before fib-kernel
+# writes the route. Only the kernel tells which device the route leaves by.
+#
+# fib-vrf-nexthop-table.ci explains the routes. The fixture refuses to run unless
+# the daemon says the system RIB is external.
+#
+# VALIDATES: spec-vrf-2-route-tables AC-8 for AC-3 and for the kernel route of
+#            AC-4.
+# PREVENTS:  a next-hop table lost on the way to the forked system RIB, which would
+#            resolve every next hop in the route's own table.
+#
+# NOT PROVEN: that the published entry names next-hop table 254 (AC-4).
+option=needs-linux:caps=net-admin
+option=timeout:value=90s
+
+stdin=ze-conf:terminator=EOF_CONF
+bus {
+	endpoint sysrib-owner {
+		internal rib;
+		process separate;
+		encoding json;
+	}
+	endpoint fib-kernel {
+		internal fib-kernel;
+	}
+	endpoint route-table {
+		external {
+			run "le test fixture plugin/fib-vrf-nexthop-table external";
+		}
+		encoding json;
+	}
+}
+interface { backend kernel; }
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-conf:timeout=90s
+expect=exit:code=0
+expect=stderr:contains=OK: the system RIB runs external
+expect=stderr:contains=OK: control: tables 254 and 1001 cover the gateway through different devices
+expect=stderr:contains=OK: a next hop that names no table resolves in the route's own table
+expect=stderr:contains=OK: a next hop that names table 254 resolves in the main table
+expect=stderr:contains=OK: a next hop covered only by a route of table 1001 resolves through it
+expect=stderr:contains=OK: show rib nexthop lists the gateway once per table it is looked up in
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

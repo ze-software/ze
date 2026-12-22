@@ -1,0 +1,38 @@
+# Test: fib-vpp programs one prefix in the VPP table of each route table it is in.
+#
+# Question: when a plugin installs 198.18.77.0/24 in route table 254 (main) and
+# in route table 1001 (a network instance), does the whole daemon put the first
+# in the VPP table `fib vpp table-id` names and the second in VPP table 1001,
+# and does withdrawing the second leave the first alone? The unit tests
+# (internal/plugins/fib/vpp/tables_test.go) hand fib-vpp a change that already
+# names its table. Only the daemon proves that the table a plugin writes on the
+# wire crosses the Loc-RIB and the system RIB, and that the configured table-id
+# reaches the ip_route_add_del_v2 request VPP reads.
+#
+# Flow: the driver starts the VPP stub with a JSONL request log, then ze with
+# vpp.external, `fib { vpp { } }` and the producer plugin. The producer installs
+# the main-table route, then the table 1001 route, then withdraws the second.
+# After each step it waits until the stub's log holds route requests for the
+# prefix in exactly the VPP tables expected, adds and removals apart. The first
+# run leaves `table-id` unset, which is VPP table 0. The second sets it to 7.
+#
+# VALIDATES: spec-vrf-2-route-tables AC-9 -- the main route goes to VPP table 0,
+#            or to table 7 with `fib vpp table-id 7`, a route of table 1001 goes
+#            to VPP table 1001, and the withdrawal removes that one alone.
+# PREVENTS:  a writer that ignores the route's table (both adds land in the main
+#            VPP table and 1001 never appears), one that sends the route table's
+#            own number (main lands in VPP table 254), and one that ignores the
+#            configured table-id (main lands in 0 in the second run).
+
+option=timeout:value=110s
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-fib-vrf-table 0:timeout=50s:exit=0
+expect=stderr:contains=OK: control: the main-table route is in the VPP table of the main table
+expect=stderr:contains=OK: fib-vpp programmed one prefix in two VPP tables and withdrew one of them
+
+cmd=foreground:seq=2:exec=le test fixture vpp/vpp-fib-vrf-table 7:timeout=50s:exit=0
+expect=stderr:contains=OK: control: the main-table route is in the VPP table of the main table
+expect=stderr:contains=OK: fib-vpp programmed one prefix in two VPP tables and withdrew one of them
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

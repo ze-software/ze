@@ -1,0 +1,52 @@
+# Test: which table is the next hop of a table 1001 route looked up in: its own,
+#       or the one `next-hop-table-id` names?
+#
+# WHY NOT A UNIT TEST: TestSysRIBResolvesInRouteTable reads the entry the system
+# RIB publishes. Only the kernel tells whether it accepts, in table 1001, a
+# gateway that no connected route covers, and which device the route leaves by.
+#
+# Tables 254 and 1001 cover the gateway 198.51.100.1 through different devices. No
+# device holds an address of that network, so Ze's covers alone make the gateway
+# reachable. Two routes of table 1001 use that gateway and differ in the lookup
+# table alone, so the device tells the table. A third route has a gateway that
+# only a table 1001 route covers. The kernel does not follow a gateway through a
+# second gateway, so that route shows that Ze resolved it.
+#
+# VALIDATES: spec-vrf-2-route-tables AC-3, and the kernel route of AC-4, with the
+#            system RIB inside the daemon. Its assumption A-6 for IPv4.
+# PREVENTS:  a next hop of a network instance resolved in the main table.
+#
+# NOT PROVEN: that the published entry names next-hop table 254 (AC-4). The kernel
+# route does not hold it. TestSysRIBResolvesInNextHopTable reads the entry.
+option=needs-linux:caps=net-admin
+option=timeout:value=90s
+
+stdin=ze-conf:terminator=EOF_CONF
+bus {
+	endpoint sysrib-owner {
+		internal rib;
+	}
+	endpoint fib-kernel {
+		internal fib-kernel;
+	}
+	endpoint route-table {
+		external {
+			run "le test fixture plugin/fib-vrf-nexthop-table internal";
+		}
+		encoding json;
+	}
+}
+interface { backend kernel; }
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-conf:timeout=90s
+expect=exit:code=0
+expect=stderr:contains=OK: the system RIB runs internal
+expect=stderr:contains=OK: control: tables 254 and 1001 cover the gateway through different devices
+expect=stderr:contains=OK: a next hop that names no table resolves in the route's own table
+expect=stderr:contains=OK: a next hop that names table 254 resolves in the main table
+expect=stderr:contains=OK: a next hop covered only by a route of table 1001 resolves through it
+expect=stderr:contains=OK: show rib nexthop lists the gateway once per table it is looked up in
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

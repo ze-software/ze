@@ -1,0 +1,49 @@
+# Test: with the system RIB in a process of its own, does one prefix that a plugin
+#       installs in the main table and in table 1001 reach the kernel table each
+#       route names?
+#
+# WHY NOT A UNIT TEST: the table crosses two more process boundaries here, the
+# selected feed to the forked system RIB and its publication back, before
+# fib-kernel writes the route. Only the kernel tells which table it landed in.
+#
+# The fixture refuses to run unless the daemon says the system RIB is external, so
+# this file cannot prove the internal path a second time.
+#
+# VALIDATES: spec-vrf-2-route-tables AC-8 for AC-1, AC-2, AC-18 without its Tab
+#            completion, and AC-19.
+# PREVENTS:  a table number lost on the way to or from the forked system RIB.
+#
+# NOT PROVEN: AC-8 for AC-5. One plugin runs here.
+option=needs-linux:caps=net-admin
+option=timeout:value=90s
+
+stdin=ze-conf:terminator=EOF_CONF
+bus {
+	endpoint sysrib-owner {
+		internal rib;
+		process separate;
+		encoding json;
+	}
+	endpoint fib-kernel {
+		internal fib-kernel;
+	}
+	endpoint route-table {
+		external {
+			run "le test fixture plugin/fib-vrf-table external";
+		}
+		encoding json;
+	}
+}
+interface { backend kernel; }
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-conf:timeout=90s
+expect=exit:code=0
+expect=stderr:contains=OK: the system RIB runs external
+expect=stderr:contains=OK: control: the main-table route is in kernel table 254
+expect=stderr:contains=OK: the kernel holds the prefix in tables 254 and 1001, each through its own device
+expect=stderr:contains=OK: show rib answers one table and counts the others
+expect=stderr:contains=OK: withdrawing the table 1001 route left the main-table route in place
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

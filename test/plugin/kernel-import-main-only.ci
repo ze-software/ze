@@ -1,0 +1,91 @@
+# Test: does the kernel importer redistribute a route another program adds to the
+#       main table, and leave alone one it adds to table 1001?
+#
+# Flow, all of it in the fixture plugin/kernel-import-main-only
+# (internal/test/fixture/kernel_import_main_only_fixture.go):
+# 1. it registers the synthetic redistribution consumer `fakedest`
+# 2. it adds 10.7.0.0/16 to the main table, and the consumer comes to hold it
+# 3. it adds 10.7.0.0/16 and 198.18.87.0/24 to table 1001, then a fence route to
+#    the main table. Once the consumer holds the fence, it must not hold
+#    198.18.87.0/24
+# 4. it removes both routes from table 1001, then the fence from the main table.
+#    Once the consumer has lost the fence, it must still hold 10.7.0.0/16
+#
+# VALIDATES: spec-vrf-2-route-tables AC-11 -- a route of kernel table 1001
+#            produces no redistribution event, and its removal leaves the
+#            main-table announcement of the same prefix in place
+# PREVENTS:  a route of an operator's private kernel table being announced as a
+#            main-table route, and its removal withdrawing the main-table one
+#
+# WHY NOT A UNIT TEST: the table number comes from the kernel, through the
+# netlink library, to the running importer. TestKernelImporterAnnouncesMainTableOnly
+# (internal/plugins/kernel/main_table_test.go) writes that number itself.
+#
+# The kernel reports every table's changes on the one socket the importer reads,
+# in order, so a fence the consumer shows proves the earlier table 1001 change
+# was already judged. No step waits for time to pass.
+#
+# KERNEL STATE THIS TEST OWNS: the devices zekimp0 and zekimp1, their addresses
+# 198.18.84.0/30 and 198.18.85.0/30, and the destinations 10.7.0.0/16,
+# 198.18.86.0/24, 198.18.87.0/24 and 198.18.88.0/24. The fixture deletes both
+# devices, which removes every route with them.
+#
+# caps=net-admin: the fixture creates links and installs routes. No peer and no
+# port: `destination fakedest` puts nothing on a BGP session.
+option=needs-linux:caps=net-admin
+option=timeout:value=60s
+
+stdin=ze-conf:terminator=EOF_CONF
+bus {
+	endpoint fakeredist {
+		internal fakeredist;
+	}
+	endpoint kernel-import-main-only-test {
+		external {
+			run "le test fixture plugin/kernel-import-main-only";
+		}
+		encoding json;
+	}
+}
+
+kernel {
+}
+
+policy {
+	statement redistribute-fakedest-kernel {
+		rule match {
+			when {
+				family [ ipv4/unicast ];
+			}
+			action continue;
+		}
+		default deny;
+	}
+}
+redistribute {
+	destination fakedest {
+		import kernel {
+			filters [ redistribute-fakedest-kernel ];
+			final accept;
+		}
+	}
+}
+
+bgp {
+	router-id 203.0.113.253
+	session {
+		asn {
+			local 65000
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-conf:timeout=45s
+expect=exit:code=0
+expect=stderr:contains=OK: the consumer holds the main-table route 10.7.0.0/16
+expect=stderr:contains=OK: a route of kernel table 1001 is not redistributed
+expect=stderr:contains=OK: the main-table route survives the removal of its twin from kernel table 1001
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
