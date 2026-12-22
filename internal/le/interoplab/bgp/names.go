@@ -231,6 +231,7 @@ const (
 // Docker arguments.
 const (
 	capabilityNetAdmin   = "NET_ADMIN"
+	capabilityNetRaw     = "NET_RAW"
 	dockerEntrypointFlag = "--entrypoint"
 
 	// zeMountedConfig is where every scenario's ze.conf lands in the ze

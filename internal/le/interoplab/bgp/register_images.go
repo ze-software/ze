@@ -45,4 +45,5 @@ func init() {
 			return interoplab.ImageBuild{Name: peerPMACCT, Tag: defaultPMACCTImage, Pull: true}
 		}})
 	interoplab.RegisterImage(bgpImage(peerNginx, "nginx-interop", "Dockerfile.nginx", false, false, nil))
+	interoplab.RegisterImage(bgpImage(peerTeraplane, "teraplane-interop", "Dockerfile.teraplane", false, false, nil))
 }

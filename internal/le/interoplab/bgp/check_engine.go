@@ -108,7 +108,7 @@ func checkerFailure(ctx context.Context, lab interoplab.CheckerLab, name string,
 		return cause
 	}
 	var diagnostics textbuf.Buffer
-	for _, peer := range []string{"ze", peerFRR, peerFRRSink, peerFRRTransit, peerBIRD, peerGoBGP, peerInject, peerSpeaker, peerSpeaker2, peerPMACCT, peerDnsmasq, peerDnsmasqB, peerKea, peerKnot, peerUnbound, peerDNSClient, peerNginx} {
+	for _, peer := range []string{"ze", peerFRR, peerFRRSink, peerFRRTransit, peerBIRD, peerGoBGP, peerInject, peerSpeaker, peerSpeaker2, peerPMACCT, peerDnsmasq, peerDnsmasqB, peerKea, peerKnot, peerUnbound, peerDNSClient, peerNginx, peerTeraplane} {
 		logs, err := lab.Logs(ctx, peer, 80)
 		if err != nil {
 			continue

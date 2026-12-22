@@ -1,0 +1,38 @@
+# Teraplane, a userspace router with an embedded BGP speaker, for
+# interoperability testing.
+#
+# The image pins one upstream commit and fetches exactly that commit. The BGP
+# speaker is upstream's fork of GoBGP v3 running on a userspace TCP/IP stack,
+# so a session exercises a TCP peer that is neither Linux's nor GoBGP's own
+# daemon.
+#
+# The build is pure Go: the optional DPDK, mlx5 and nDPI parts need cgo and
+# stay out, and the BGP scenarios use the af_packet driver, which is built in.
+
+FROM golang:1.27-alpine3.24 AS builder
+
+ARG TERAPLANE_COMMIT=32d8ef6f9fd25406c2cee166a7f8fd04de578c6a
+
+RUN apk add --no-cache git
+
+WORKDIR /src
+RUN set -eu; \
+    git init -q .; \
+    git fetch -q --depth 1 https://github.com/atoonk/teraplane.git "${TERAPLANE_COMMIT}"; \
+    git checkout -q FETCH_HEAD; \
+    test "$(git rev-parse HEAD)" = "${TERAPLANE_COMMIT}"; \
+    CGO_ENABLED=0 go build -trimpath -o /out/teraplane ./cmd/teraplane; \
+    CGO_ENABLED=0 go build -trimpath -o /out/teractl ./cmd/teractl
+
+FROM alpine:3.24.3
+
+RUN apk add --no-cache tini iproute2 && \
+    mkdir -p /etc/teraplane /run/teraplane
+
+COPY --from=builder /out/teraplane /usr/local/bin/teraplane
+COPY --from=builder /out/teractl /usr/local/bin/teractl
+
+# An empty state directory keeps no rollback history: each run starts from the
+# mounted configuration alone.
+ENTRYPOINT ["tini", "--", "teraplane"]
+CMD ["-config", "/etc/teraplane/teraplane.conf", "-socket", "/run/teraplane/api.sock", "-state-dir", ""]

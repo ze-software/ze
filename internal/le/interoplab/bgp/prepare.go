@@ -73,7 +73,7 @@ environment {
 var containerRoles = []string{
 	"ze", peerFRR, peerBIRD, peerGoBGP, peerBMP, peerRPKI, peerInject, peerSpeaker,
 	peerSpeaker2, peerKeepalived, peerStayRTR, peerStayRTRStandby, peerPMACCT, peerFRRTransit, peerFRRSink,
-	peerDnsmasq, peerDnsmasqB, peerKea, peerNginx, peerZePeer, peerFreeRtr,
+	peerDnsmasq, peerDnsmasqB, peerKea, peerNginx, peerZePeer, peerFreeRtr, peerTeraplane,
 }
 
 // scenarioKernelCapabilities declares the kernel capabilities needed by
@@ -779,7 +779,7 @@ func scenarioPeers(producer, scenario, suffix string, network interoplab.Network
 	}
 	if path := filepath.Join(scenario, "keepalived.conf"); regularFile(path) {
 		peers = append(peers, interoplab.PeerConfig{Name: peerKeepalived, Container: containerName(peerKeepalived, suffix), Image: peerKeepalived, Host: 8,
-			Mounts: []interoplab.Mount{mount(path, "/etc/keepalived/keepalived.conf")}, Capabilities: []string{capabilityNetAdmin, "NET_RAW", "NET_BROADCAST"}, Arguments: ipv6Sysctls(), Ready: ready("ip", ipObjectLink)})
+			Mounts: []interoplab.Mount{mount(path, "/etc/keepalived/keepalived.conf")}, Capabilities: []string{capabilityNetAdmin, capabilityNetRaw, "NET_BROADCAST"}, Arguments: ipv6Sysctls(), Ready: ready("ip", ipObjectLink)})
 	}
 	// A scenario carrying dnsmasq.conf runs ze as a DHCPv4 client of dnsmasq;
 	// dnsmasq-b.conf adds a second server. The image's entrypoint reads
@@ -843,6 +843,7 @@ func scenarioPeers(producer, scenario, suffix string, network interoplab.Network
 		return nil, freeRtrErr
 	}
 	peers = append(peers, freeRtr...)
+	peers = append(peers, teraplanePeers(scenario, suffix)...)
 	if relayCount > 0 {
 		// MUST install native configuration barriers before appending the relays.
 		var err error

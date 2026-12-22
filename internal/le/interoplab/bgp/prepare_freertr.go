@@ -90,7 +90,7 @@ func freeRtrPeers(scenario, suffix string) ([]interoplab.PeerConfig, error) {
 			{Source: hardware, Target: "/etc/freertr/rtr-hw.txt", ReadOnly: true},
 			{Source: software, Target: "/etc/freertr/rtr-sw.txt", ReadOnly: true},
 		},
-		Capabilities: []string{capabilityNetAdmin, "NET_RAW"},
+		Capabilities: []string{capabilityNetAdmin, capabilityNetRaw},
 		Command:      []string{"sh", "-c", rsvpte.FreeRtrScript},
 		Ready: &interoplab.ReadyProbe{Command: []string{"nc", "-z", "127.0.0.1", "2323"},
 			Timeout: 90 * time.Second, Interval: time.Second},
