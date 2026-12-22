@@ -48,6 +48,21 @@ A session holding a server token may have Claude do the work there.
   you were refused.
 - Take the result back, then close the Rex session you created.
 
+## Exclusive run
+
+A session whose Mac run keeps failing on other sessions' half-finished edits
+may be given the Mac to itself for a stated time, when Thomas allows it. Stop
+as little as possible:
+
+- The manager asks which packages will run and lists what they build with
+  `go list -deps -test`, with the run's build tags.
+- Only that set is held: no save of a `.go` file (other than the `_test.go` of a
+  package that is not run), an embedded file such as `.yang`, `go.mod` or
+  `vendor/` inside it, and no other build or test on the Mac.
+- Everything else carries on: reading, drafting outside the tree, pages, specs,
+  website, `.ci` files, code outside that set, and every run on the server.
+- The manager says when the hold starts and ends.
+
 ## How the manager works
 
 - Grant in the order asked. Reorder only when one request holds up others, or
