@@ -72,7 +72,7 @@ Observed at HEAD `df2a90c8d6`.
 
 **Source files read:**
 - [ ] `internal/component/bgp/yang/ze-bgp-conf.yang` - grouping `peer-fields` declares the presence container `bfd` under `connection`, with `enabled` (default true), `mode`, `profile` (a `ze:reference` to `bfd-profile`), `min-ttl`, `interface`, `strict`, `hold-down`, `hold-time`. The grouping is used at three paths.
-- [ ] `internal/plugins/ospf/yang/ze-ospf-conf.yang` - the OSPFv2 interface list and the grouping `ospf-af-topology` (used by five OSPFv3 family containers) each declare `bfd` (`enabled` default false, `min-tx`, `min-rx`, `multiplier`) and `ldp-sync` (`enable`, `holddown`). The module imports no BFD or LDP module.
+- [ ] `internal/plugins/ospf/yang/ze-ospf-conf.yang` - the OSPFv2 interface list and the grouping `ospf-af-topology` (used by five OSPFv3 family containers) each declare `bfd` (`enabled` default false, `min-tx`, `min-rx`, `multiplier`) and `ldp-sync` (`enabled`, `holddown`). The module imports no BFD or LDP module.
 - [ ] `internal/plugins/static/yang/ze-static-conf.yang` - the `hop` list entry declares the leaf `bfd-profile`, a `ze:reference` to `bfd-profile`.
 - [ ] `internal/component/bfd/api/opt_in_check.go` - `CheckOptIns` refuses a candidate in which a client opts into BFD while the `bfd` section does not run it. With no checker registered, which is the case in a build without `ze_bfd`, the reason is "this build has no BFD plugin".
 - [ ] `internal/component/bgp/reactor/peer_bfd.go` - `checkPeerBFDOptIns` hands every peer whose `bfd` container is present and enabled to `CheckOptIns`.
@@ -92,7 +92,7 @@ Observed at HEAD `df2a90c8d6`.
 | Setting | Build | Today |
 |---------|-------|-------|
 | BGP `connection bfd`, OSPF `bfd { enabled true }`, static `bfd-profile` | without `ze_bfd` | The schema accepts it. Commit, reload, start and `ze config validate` then refuse it through `CheckOptIns`: "bfd: this build has no BFD plugin, so no client may opt into BFD; remove the bfd opt-in of ... first" (commit `b3cfb912d0`). The message names no build tag. |
-| OSPF `ldp-sync { enable true }` | `ze_ospf` without `ze_ldp` | Accepted. The interface stays at maximum cost, or its transit link stays withheld, for ever. No refusal and no declared need exist: OSPF's registration names LDP nowhere. |
+| OSPF `ldp-sync { enabled true }` | `ze_ospf` without `ze_ldp` | Accepted. The interface stays at maximum cost, or its transit link stays withheld, for ever. No refusal and no declared need exist: OSPF's registration names LDP nowhere. |
 
 **Behavior to preserve:**
 - Every path, leaf, type, default and help text of BGP `connection bfd` and of OSPF `ldp-sync`, in a full build.
@@ -300,7 +300,7 @@ Observed at HEAD `df2a90c8d6`.
 | config text `bgp peer ... connection bfd { profile p; }`, full build | → | BFD-owned module on the BGP tree, BGP peer reader | `test/parse/reference-bgp-bfd-profile-missing.ci` (existing) |
 | config text OSPF interface `bfd { profile p; }`, full build | → | BFD-owned module on the OSPF tree, `parseInterfaceBFD`, `CheckProfile` | `test/parse/ospf-bfd-profile-undefined.ci` |
 | config text static `next hop A bfd { profile p; }`, full build | → | BFD-owned module on the static tree, `parseNextHop`, `checkBFDProfiles` | `test/parse/static-bfd-profile-defined.ci` (converted) |
-| config text OSPF interface `ldp-sync { enable true; }`, full build | → | LDP-owned module on the OSPF tree, `parseInterface` | `test/ospf/ospf-ldp-sync-config.ci` (existing) |
+| config text OSPF interface `ldp-sync { enabled true; }`, full build | → | LDP-owned module on the OSPF tree, `parseInterface` | `test/ospf/ospf-ldp-sync-config.ci` (existing) |
 | config text with a `bfd` client container, build without `ze_bfd` | → | parser, `KeywordHint`, generated table | `TestBuildTag_BFD_AbsentRefusesClientOptIns` |
 | config text with OSPF `ldp-sync`, build with `ze_ospf` and without `ze_ldp` | → | parser, `KeywordHint`, generated table | `TestBuildTag_LDP_AbsentRefusesOSPFLDPSync` |
 
@@ -445,7 +445,7 @@ The settings a client uses to ask for BFD or for LDP synchronization become part
 | 3 | OSPF interface, `bfd { }` with nothing inside | BFD off (`enabled` defaults to false) | BFD on, with the BFD defaults (300 ms, 300 ms, 3) where OSPF used 50 ms, 50 ms, 3 |
 | 4 | BGP peer with BFD, full build | `connection { bfd { profile fast; } }` | the same |
 | 5 | Any BFD client block, build without `ze_bfd` | accepted by the schema, then refused at commit: "bfd: this build has no BFD plugin, so no client may opt into BFD; remove the bfd opt-in of peer 192.0.2.1 first" | refused at parse: "unknown field in connection: bfd", then "bfd is configured by a plugin this build of ze was compiled without, so the keyword is unknown here", then "fix: rebuild ze with build tag ze_bfd added to its -tags list, or remove the bfd block from the config" |
-| 6 | OSPF `ldp-sync { enable true; }`, build with OSPF and without LDP | accepted; the link stays at maximum cost for ever | refused at parse with the same three lines, naming `ldp-sync` and `ze_ldp` |
+| 6 | OSPF `ldp-sync { enabled true; }`, build with OSPF and without LDP | accepted; the link stays at maximum cost for ever | refused at parse with the same three lines, naming `ldp-sync` and `ze_ldp` |
 | 7 | Old grammar in a full build | accepted | `bfd-profile` and the OSPF timer leaves are unknown fields; `bfd-profile` is answered "did you mean bfd?" |
 
 ### Alternatives set aside

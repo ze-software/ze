@@ -31,8 +31,8 @@ NOT the two throttles that control convergence timing under churn:
   re-originations of the router's own LSP); origination is event-driven with
   only a refresh-interval coalescing guard.
 
-Sibling OSPF already exposes configurable SPF timers (`spf-delay-ms`,
-`spf-hold-ms`, `spf-max-hold-ms`). This is a parity gap. Add to IS-IS:
+Sibling OSPF already exposes configurable SPF timers (`spf-delay`,
+`spf-hold`, `spf-max-hold`). This is a parity gap. Add to IS-IS:
 - Configurable SPF throttle (initial delay, hold floor, maximum hold) mirroring
   the OSPF leaves and back-off shape, wired through the SPF Computer.
 - A configurable `lsp-gen-interval` LSP-generation throttle (default disabled so
@@ -47,7 +47,7 @@ Sibling OSPF already exposes configurable SPF timers (`spf-delay-ms`,
   -> Constraint: the Computer already exposes a `Debounce` config field that the engine never sets; extend it to a delay/hold/max back-off rather than adding a parallel timer.
 - [ ] `internal/plugins/isis/spf_wiring.go` - `initSPF` constructs the Computer without any timer config.
   -> Constraint: this is the seam that must pass the configured throttle into the Computer.
-- [ ] `internal/plugins/ospf/yang/ze-ospf-conf.yang` and `internal/plugins/ospf/config.go` - the OSPF `spf-delay-ms`/`spf-hold-ms`/`spf-max-hold-ms` leaves + parse.
+- [ ] `internal/plugins/ospf/yang/ze-ospf-conf.yang` and `internal/plugins/ospf/config.go` - the OSPF `spf-delay`/`spf-hold`/`spf-max-hold` leaves + parse.
   -> Decision: mirror the OSPF leaf names, units (ms), and back-off semantics for cross-protocol consistency.
 - [ ] `ai/rules/config.md` - kebab-case leaf naming.
   -> Constraint: reuse the OSPF names so operators see one convention.
@@ -74,10 +74,20 @@ Sibling OSPF already exposes configurable SPF timers (`spf-delay-ms`,
 - The SPF throttle is configurable (initial delay, hold floor, maximum hold) with an exponential back-off under repeated triggers, mirroring OSPF.
 - A configurable minimum interval between successive own-LSP generations can be set.
 
+## Existing Mechanisms (MANDATORY)
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| IS-IS SPF debounce | `internal/plugins/isis/spf/computer.go` `Trigger`, `NewComputer`, `DefaultDebounce` | The first trigger arms one fixed timer, and later triggers inside the window join the same run. A zero `Debounce` becomes 200 milliseconds | extends: the fixed window becomes the delay, hold floor and maximum hold |
+| Computer construction | `internal/plugins/isis/spf_wiring.go` `initSPFWithLocRIB` | Builds the Computer for the engine and never sets `Debounce` | extends: the configured throttle reaches the Computer here |
+| OSPF SPF throttle | `internal/plugins/ospf/spf/computer.go` `normaliseTimers`, `SetTimers`, `bumpDelayLocked`, and the `spf-delay`, `spf-hold` and `spf-max-hold` leaves of `internal/plugins/ospf/yang/ze-ospf-conf.yang` | Doubles the SPF delay from the hold floor to the maximum hold under repeated changes, and returns to the initial delay after a quiet period | does not apply directly: it belongs to the OSPF Computer. Its leaf names, units and back-off shape are mirrored |
+| Own-LSP coalescing | `internal/plugins/isis/lsdb_wiring.go` `originationUnchanged` | Skips an origination whose input equals the last one until a refresh is due. A changed input originates at once | does not apply as a floor: it never delays a changed LSP. It stays as it is beside `lsp-gen-interval` |
+| Own-LSP refresh | `internal/plugins/isis/lsdb_wiring.go` `refreshInterval`, `refreshOwnLSPs` | Originates the LSP again when `lsp-refresh-interval` has passed | does not apply: it sets a maximum age, not a minimum interval, and this spec preserves it |
+
 ## Data Flow (MANDATORY)
 
 ### Entry Point
-- Config: new IS-IS leaves `spf-delay-ms`, `spf-hold-ms`, `spf-max-hold-ms`, and `lsp-gen-interval`.
+- Config: new IS-IS leaves `spf-delay`, `spf-hold`, `spf-max-hold`, and `lsp-gen-interval`, all in milliseconds.
 
 ### Transformation Path
 1. Config parse loads the four leaves into the IS-IS config struct (with defaults).
@@ -126,7 +136,7 @@ Sibling OSPF already exposes configurable SPF timers (`spf-delay-ms`,
 
 | Entry Point | -> | Feature Code | Test |
 |-------------|---|--------------|------|
-| set `spf-delay-ms`/`spf-hold-ms`/`spf-max-hold-ms` | -> | the Computer uses the configured throttle | `TestISISSPFThrottleConfigured` |
+| set `spf-delay`/`spf-hold`/`spf-max-hold` | -> | the Computer uses the configured throttle | `TestISISSPFThrottleConfigured` |
 | repeated LSDB changes | -> | the hold grows toward max-hold (back-off) | `TestISISSPFBackoffGrows` |
 | set `lsp-gen-interval` | -> | successive own-LSP generations respect the floor | `TestISISLSPGenIntervalFloor` |
 
@@ -134,8 +144,8 @@ Sibling OSPF already exposes configurable SPF timers (`spf-delay-ms`,
 
 | AC ID | Input / Condition | Expected Behavior |
 |-------|-------------------|-------------------|
-| AC-1 | `spf-delay-ms` set | the first SPF after a change waits the configured initial delay |
-| AC-2 | rapid repeated changes | the SPF hold backs off toward `spf-max-hold-ms` |
+| AC-1 | `spf-delay` set | the first SPF after a change waits the configured initial delay |
+| AC-2 | rapid repeated changes | the SPF hold backs off toward `spf-max-hold` |
 | AC-3 | topology stabilises | the hold relaxes back toward the initial delay |
 | AC-4 | no SPF-timer config | convergence is at least as fast as today's 200ms |
 | AC-5 | `lsp-gen-interval` set | own-LSP regenerations are spaced by at least the floor |
@@ -161,9 +171,9 @@ Sibling OSPF already exposes configurable SPF timers (`spf-delay-ms`,
 ### Boundary Tests (MANDATORY for numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
 |-------|-------|------------|---------------|---------------|
-| spf-delay-ms | 0..600000 | 600000 | n/a | 600001 |
-| spf-hold-ms | 0..600000 | 600000 | n/a | 600001 |
-| spf-max-hold-ms | 0..600000 | 600000 | n/a | 600001 |
+| spf-delay (ms) | 0..600000 | 600000 | n/a | 600001 |
+| spf-hold (ms) | 0..600000 | 600000 | n/a | 600001 |
+| spf-max-hold (ms) | 0..600000 | 600000 | n/a | 600001 |
 | lsp-gen-interval (ms) | 0..65535 | 65535 | n/a | 65536 |
 
 ### Functional Tests
@@ -180,7 +190,7 @@ Sibling OSPF already exposes configurable SPF timers (`spf-delay-ms`,
 - If the full back-off proves large, phase in a single configurable debounce first, then the delay/hold/max shape.
 
 ## Files to Modify
-- `internal/plugins/isis/yang/ze-isis-conf.yang` - add `spf-delay-ms`, `spf-hold-ms`, `spf-max-hold-ms`, `lsp-gen-interval`
+- `internal/plugins/isis/yang/ze-isis-conf.yang` - add `spf-delay`, `spf-hold`, `spf-max-hold`, `lsp-gen-interval`, each with `units milliseconds`
 - `internal/plugins/isis/config.go` - parse + struct fields + defaults
 - `internal/plugins/isis/spf/computer.go` - back-off using the passed throttle
 - `internal/plugins/isis/spf_wiring.go` - pass the throttle into `spf.Config`
@@ -221,7 +231,7 @@ Sibling OSPF already exposes configurable SPF timers (`spf-delay-ms`,
 |-------|------------------------------|
 | Completeness | Every AC-N implemented with file:line |
 | Correctness | default convergence not slower than today; purge never delayed |
-| Naming | leaves mirror the OSPF `spf-*-ms` names |
+| Naming | leaves mirror the OSPF `spf-*` names, with the unit in `units milliseconds` |
 | Registration over hardcoding | the 200ms constant becomes a config default |
 
 ## Mistake Log
