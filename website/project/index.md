@@ -7,7 +7,7 @@ Ze began as a reimplementation of ExaBGP in Go and YANG. It has grown into a net
     <div>
         <h2 id="project-state-title">Where Ze stands</h2>
         <p>Ze brings routing protocols, Linux networking and operator tools together around one configuration. It grew from ExaBGP's programmable BGP model, with a broader job: configure the network, inspect its state, and expose the same operations to people and automation.</p>
-        <p>Ze is pre-release. You can explore it in a lab today; the available capabilities and their test evidence vary by feature.</p>
+        <p>Explore the <a href="../features/">latest features in development</a> on <code>master</code>. Ze is still pre-release. The <a href="../reference/feature-status/">feature inventory</a> shows what you can try in a lab, what we’ve tested and where the limits are.</p>
     </div>
     <a class="project-text-link" href="why-ze/">Why Ze, and where it fits <span aria-hidden="true">→</span></a>
 </section>

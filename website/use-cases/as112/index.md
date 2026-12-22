@@ -4,7 +4,7 @@ Run Ze as the AS112 sink for RFC 1918 and link-local reverse DNS, then learn the
 
 **RFC completion:** the [DNS coverage page](../../quality/rfc-compliance/profiles/dns/) shows which requirements have passed the recorded test checks for this use case.
 
-This example runs AS112 inside a local network. If you intend to advertise an AS112 node to public Internet peers, coordinate it first as RFC 7534 expects, and keep the import and export filters below. The software cannot do that human coordination for you.
+This example runs AS112 inside a local network. If you intend to advertise an AS112 node to public Internet peers, coordinate it first as RFC 7534 expects, and keep the filters of the core router examples below. The Ze configuration itself accepts every route in both directions, so the core router is what limits the session to the four AS112 prefixes. The software cannot do that human coordination for you.
 
 ## Topology
 

@@ -577,7 +577,10 @@ every path no rule matches: third-party Go and third-party other (the trees
 `ThirdPartyPath` names from the root), Go tests, Go production, functional
 tests, RFC corpus, plans, agent rules, documentation, website, schemas and
 other. The table is declared there once, and the file carries its identifiers
-and labels, so the page reads them from the file. The rules identifier is a
+and labels, so the page reads them from the file. A day is measured at a commit
+of its own time, so a section names every folder its files have lived in: the
+RFC corpus covers `rfc/` and `reference/` and also their later homes under
+`standards/`. The rules identifier is a
 digest of the table, of the third-party trees and of the two counting-rule
 versions (`CountingRulesVersion`, `GoLineRulesVersion`); a test pins it, so a
 rule change is made on purpose and followed by a whole-history run.

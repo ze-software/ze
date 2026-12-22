@@ -33,7 +33,7 @@ const keywordRefresh = "refresh"
 // artifact rather than seed it from the last published one.
 const keywordPartial = "partial"
 
-// keywordProducer asks `site build` to render only the named producers over the
+// keywordProducer asks `site build` to render the named producers over the
 // existing full artifact (buildproducer.go).
 const keywordProducer = "producer"
 
@@ -45,9 +45,10 @@ const doesRender = "render"
 // how to see it, and the le that answers was built from committed HEAD.
 const buildWhy = "stage website sources and refresh the Pages artifact with native renderers.\n" +
 	"\n" +
-	"To see one page while you edit it, render only the producer that writes it:\n" +
+	"To see one page while you edit it, render the producer that writes it.\n" +
 	"  ./le --name session site build producer <name>\n" +
-	"It re-renders that producer's pages over the existing full artifact in seconds,\n" +
+	"The first run over a previous layout also moves the documentation under\n" +
+	documentationPrefix + "/ and updates links and indexes. Later runs refresh the selected pages\n" +
 	"with no commit and no whole-site rebuild. ./le runs an le built from committed\n" +
 	"HEAD, which never sees an uncommitted edit to a producer; --name session builds\n" +
 	"this session's le from the working tree. Page sources under website/ and docs/\n" +
@@ -71,7 +72,7 @@ var actions = leaction.New(area,
 			{Keyword: keywordOutput, Kind: leaction.KindPath, Help: "the directory the Pages artifact is written to", Value: valueDirectory, Requirement: leaction.Optional},
 			{Keyword: keywordPartial, Kind: leaction.KindSwitch, Help: "restage sources over the existing full artifact"},
 			{Keyword: keywordRefresh, Kind: leaction.KindSwitch, Help: "refresh stale feature evidence before the build"},
-			{Keyword: keywordProducer, Kind: leaction.KindLabel, Help: "render only this producer's pages over the artifact", Value: "name", Requirement: leaction.Optional, Repeat: true, Source: producerCandidates},
+			{Keyword: keywordProducer, Kind: leaction.KindLabel, Help: "render this producer's pages over the artifact", Value: "name", Requirement: leaction.Optional, Repeat: true, Source: producerCandidates},
 			{Keyword: keywordNightly, Kind: leaction.KindString, Help: "review nightly https base URL (with producer home)", Value: "url", Requirement: leaction.Optional},
 		}, AnswerArgs: runBuild},
 	leaction.Action{Verb: "check", Heavy: true, Summary: "check the Pages artifact and its Ze examples", Why: "before publication, validate marked configuration examples with Linux Ze in Docker. Also verify that the Pages artifact contains no source-only website inputs, that the looking glass replay it carries is not a trial recording and names a commit in this checkout's history, and that its homepage loads the router lab from the published nightly site",
@@ -208,16 +209,19 @@ type checkReport struct {
 	// Nightly names each reason the homepage is not for publication
 	// (checkNightlyBase): it names a nightly base other than the declared one,
 	// which a producer render with the nightly word does.
+	Nightly []artifactRefusal `json:"nightly,omitempty"`
+	// IgnoredLinks names each link to a repository file git ignores
+	// (checkIgnoredLinks). The file is never pushed, so the link answers 404.
+	IgnoredLinks    []artifactRefusal  `json:"ignored-links,omitempty"`
 	Examples        int                `json:"configuration-examples,omitempty"`
 	InvalidExamples []artifactRefusal  `json:"invalid-examples,omitempty"`
-	Nightly         []artifactRefusal  `json:"nightly,omitempty"`
 	Coverage        Coverage           `json:"coverage"`
 	Publication     *publicationReport `json:"publication,omitempty"`
 }
 
 // refusals answers every refusal the check reports as an operator error.
 func (report *checkReport) refusals() []artifactRefusal {
-	return slices.Concat(report.Replay, report.Nightly, report.InvalidExamples)
+	return slices.Concat(report.Replay, report.Nightly, report.IgnoredLinks, report.InvalidExamples)
 }
 
 // exit answers the status one check reports. An artifact is refused when it
@@ -225,10 +229,14 @@ func (report *checkReport) refusals() []artifactRefusal {
 // a named non-route artifact is absent, when a page shows a published value
 // outside its marker, when the plain-figure ratchet lists a page that shows
 // none, when its looking glass replay is not for publication, when its
-// homepage names a nightly base other than the declared one, and when a
-// published route has no producer or has two. Before publication, any
-// refused configuration example also blocks the artifact.
+// homepage names a nightly base other than the declared one, when a page links
+// to a repository file git ignores, and when a published route has no producer
+// or has two. Before publication, any refused configuration example also
+// blocks the artifact.
 func (report *checkReport) exit() int {
+	if len(report.IgnoredLinks) != 0 {
+		return 1
+	}
 	if len(report.Replay) != 0 {
 		return 1
 	}
@@ -332,6 +340,10 @@ func checkSiteArtifact(paths Paths, beforePublication bool) (checkReport, error)
 		return report, err
 	}
 	report.Nightly, err = checkNightlyBase(paths)
+	if err != nil {
+		return report, err
+	}
+	report.IgnoredLinks, err = checkIgnoredLinks(context.Background(), paths)
 	if err != nil {
 		return report, err
 	}

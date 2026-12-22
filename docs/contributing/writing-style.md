@@ -181,8 +181,9 @@ Words to delete: `powerful`, `seamless`, `robust`, `blazing`, `effortless`,
 `revolutionary`, `game-changing`, `unparalleled`, `amazing`, `incredible`,
 `stunning`.
 
-`docs/comparison.md` has its own rule for this: every capability claim carries
-evidence or an explicit "unclear" (`ai/rules/writing.md`).
+Every capability claim in `docs/comparison.md` and the tables in
+`website/data/comparisons/` needs evidence or an explicit "Unclear".
+See `website/AI.md` for how to cite and date a finding.
 
 ### 5. Run-ons
 

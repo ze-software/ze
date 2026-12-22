@@ -1,6 +1,6 @@
 # Home and SMB FTTP CPE
 
-Use Ze as a single-box Linux CPE on a PPPoE fiber circuit: terminate PPPoE on the WAN interface, request an IPv6 prefix via DHCPv6-PD, advertise delegated `/64` subnets on the LAN via Router Advertisements, serve DHCPv4 leases, forward LAN DNS queries to upstream resolvers learned over PPPoE, and enforce TCP MSS clamping and source NAT with nftables.
+Use Ze as a single-box Linux CPE on a PPPoE fiber circuit: terminate PPPoE on the WAN interface, request an IPv6 prefix via DHCPv6-PD, advertise delegated `/64` subnets on the LAN via Router Advertisements, serve DHCPv4 leases, forward LAN DNS queries to upstream resolvers learned over PPPoE, and filter, clamp TCP MSS and apply source NAT with nftables.
 
 ## Role and topology
 
@@ -9,21 +9,29 @@ ISP / BNG (accel-ppp)
        │ PPPoE + IPv6CP + DHCPv6-PD (/56 or /60)
        ▼ eth1 -> pppoe0 (MTU 1492)
    Ze CPE (Linux, kernel backend)
-       │ lan0 / br0 (192.168.50.1/24 + delegated /64)
+       │ eth2 -> br0 (192.168.50.1/24 + delegated /64)
        ▼
   LAN hosts (DHCPv4 + IPv6 SLAAC + local caching DNS)
 ```
 
 ## Ze configuration
 
-WAN PPPoE client with IPv6CP, DHCPv6-PD, and LAN delegated-prefix Router Advertisements (based on `test/interop-topology/scenarios/pppoe-dhcpv6-pd-ze-client/ze-cpe.conf`):
+This is one complete configuration. `eth1` faces the fiber terminal, and `eth2` is the LAN port in the bridge `br0`. Replace the interface names, the PPPoE account and the addresses with your own. It is based on `test/interop-topology/cpe/ze-cpe.conf`, `test/interop-topology/scenarios/pppoe-dhcpv6-pd-ze-client/ze-cpe.conf` and `test/pppoe/dns-resolver-forward-ppp-lease.ci`.
+
+The `cpe-filter` table drops what the Internet sends to the router or to the LAN unasked. It accepts SSH, DHCP and DNS from the LAN only. **Commit it from the LAN side with `commit confirmed 120`**, then type `commit accept` once you still have access; without that answer Ze restores the previous configuration.
 
 ```ze
 interface {
     ethernet eth1 {
     }
-    ethernet lan0 {
+    ethernet eth2 {
+    }
+    bridge br0 {
+        member [ eth2 ];
         unit 0 {
+            ipv4 {
+                address [ 192.168.50.1/24 ];
+            }
             ipv6 {
                 forwarding true;
                 delegated-prefix pppoe0 {
@@ -60,11 +68,7 @@ interface {
         }
     }
 }
-```
 
-Default IPv4 route, nftables TCP MSS clamping (avoiding PMTUD blackholes across the 1492-byte PPPoE MTU), IPv4 NAT masquerade, LAN DHCPv4 server, and LAN caching DNS resolver forwarding to PPPoE-learned upstream resolvers with a static fallback (based on `test/interop-topology/cpe/ze-cpe.conf` and `test/pppoe/dns-resolver-forward-ppp-lease.ci`):
-
-```ze
 static {
     table default {
         route 0.0.0.0/0 {
@@ -79,6 +83,69 @@ static {
 
 firewall {
     backend kernel;
+    table cpe-filter {
+        family inet;
+        chain input {
+            type filter;
+            hook input;
+            priority 0;
+            policy drop;
+            term established {
+                when { connection-state established,related; }
+                then { accept; }
+            }
+            term loopback {
+                when { input-interface lo; }
+                then { accept; }
+            }
+            term icmpv4 {
+                when { protocol icmp; }
+                then { accept; }
+            }
+            term icmpv6 {
+                when { protocol icmpv6; }
+                then { accept; }
+            }
+            term lan-ssh {
+                when { input-interface br0; protocol tcp; destination-port 22; }
+                then { accept; }
+            }
+            term lan-dhcp {
+                when { input-interface br0; protocol udp; destination-port 67; }
+                then { accept; }
+            }
+            term lan-dns-udp {
+                when { input-interface br0; protocol udp; destination-port 53; }
+                then { accept; }
+            }
+            term lan-dns-tcp {
+                when { input-interface br0; protocol tcp; destination-port 53; }
+                then { accept; }
+            }
+            term wan-dhcpv6-reply {
+                when { input-interface pppoe0; protocol udp; destination-port 546; }
+                then { accept; }
+            }
+        }
+        chain forward {
+            type filter;
+            hook forward;
+            priority 0;
+            policy drop;
+            term established {
+                when { connection-state established,related; }
+                then { accept; }
+            }
+            term from-lan {
+                when { input-interface br0; }
+                then { accept; }
+            }
+            term icmpv6 {
+                when { protocol icmpv6; }
+                then { accept; }
+            }
+        }
+    }
     table wan-mss {
         family ip;
         chain mss {
@@ -150,6 +217,8 @@ service {
     }
 }
 ```
+
+The `wan-mss` table lowers the TCP segment size so that packets fit the 1492-byte PPPoE MTU. The DNS resolver asks the servers learned over PPPoE first and uses `192.0.2.53` as the fallback: replace that address with a resolver you can reach.
 
 ## Access concentrator configuration (accel-ppp)
 

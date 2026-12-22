@@ -20,7 +20,7 @@ import (
 // The blog is registered from here, so a build discovers it through the
 // registry rather than through a call the build states by name.
 func init() {
-	registerProducer(Producer{Name: "blog", Render: renderBlog})
+	registerProducer(Producer{Name: "blog", OnVersionChange: true, Render: renderBlog})
 }
 
 // Where the blog reads, where it writes, and how far each page sits from the
@@ -324,7 +324,7 @@ func readBlogArticle(sourcePath string) (blogArticle, error) {
 		Title:       metadata["title"],
 		Date:        metadata["date"],
 		Author:      metadata["author"],
-		Description: metadata["description"],
+		Description: versionProseLinks(metadata["description"]),
 		Category:    category,
 		Topic:       metadata["topic"],
 		Deck:        metadata["deck"],

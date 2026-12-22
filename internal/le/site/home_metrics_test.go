@@ -195,10 +195,10 @@ func TestHomeOpeningKeepsLinkedCapabilities(t *testing.T) {
 		"architecture/", "reference/plugins/", "guides/bgp-peering/", "guides/ospf/", "guides/isis/",
 		"guides/ipsec/", "features/interfaces/", "features/dns-resolver/", "reference/plugins/dhcpserver/", "features/",
 		"reference/configuration/", "features/cli-commands/", "features/web-interface/",
-		"features/mcp-integration/", "features/api-commands/", "developers/plugins/",
+		"guides/mcp/overview/", "features/api-commands/", "developers/plugins/",
 		"guides/ubuntu-build-install/", "guides/appliance/",
 	} {
-		if !links[href] {
+		if !links["release/master/"+href] {
 			t.Errorf("opening lacks useful capability link %s", href)
 		}
 	}
@@ -249,9 +249,9 @@ func TestHomeIntroMergesLinkedRouting(t *testing.T) {
 		"architecture/", "reference/plugins/", "guides/bgp-peering/", "guides/ospf/", "guides/isis/",
 		"guides/ipsec/", "features/interfaces/", "reference/plugins/dhcpserver/", "features/",
 		"reference/configuration/", "features/cli-commands/", "features/web-interface/",
-		"features/mcp-integration/", "features/api-commands/", "developers/plugins/", "guides/appliance/",
+		"guides/mcp/overview/", "features/api-commands/", "developers/plugins/", "guides/appliance/",
 	} {
-		if !links[href] {
+		if !links["release/master/"+href] {
 			t.Errorf("introduction lacks useful link %s", href)
 		}
 	}

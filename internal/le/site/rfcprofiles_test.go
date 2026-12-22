@@ -65,8 +65,8 @@ func renderRFCProfilesFixture(t *testing.T, ledger rfcLedger) (string, []string)
 	}
 	// A page this family wrote for a profile that no longer exists, and a
 	// directory somebody else put under the same prefix.
-	retired := filepath.Join(output, filepath.FromSlash(rfcProfilesDirectory), "withdrawn")
-	foreign := filepath.Join(output, filepath.FromSlash(rfcProfilesDirectory), "authored")
+	retired := filepath.Join(output, filepath.FromSlash(versionPath(rfcProfilesDirectory)), "withdrawn")
+	foreign := filepath.Join(output, filepath.FromSlash(versionPath(rfcProfilesDirectory)), "authored")
 	for directory, page := range map[string]string{retired: "<h1" + rfcProfileMarker + ">gone</h1>", foreign: "<h1>mine</h1>"} {
 		if err := os.MkdirAll(directory, 0o755); err != nil {
 			t.Fatal(err)
@@ -123,7 +123,7 @@ func rfcProfilesFixtureData(t *testing.T, ledger *rfcLedger) rfcData {
 
 func readRFCProfilePage(t *testing.T, output, profile, file string) string {
 	t.Helper()
-	path := filepath.Join(output, filepath.FromSlash(rfcProfilesDirectory), profile, file)
+	path := filepath.Join(output, filepath.FromSlash(versionPath(rfcProfilesDirectory)), profile, file)
 	content, err := os.ReadFile(path) //nolint:gosec // the test's own temporary artifact
 	if err != nil {
 		t.Fatal(err)
@@ -230,10 +230,10 @@ func TestRFCProfilePagesRendered(t *testing.T) {
 		t.Error("an aggregate page is labeled as one and carries no path column")
 	}
 
-	if _, err := os.Stat(filepath.Join(output, filepath.FromSlash(rfcProfilesDirectory), "withdrawn")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(output, filepath.FromSlash(versionPath(rfcProfilesDirectory)), "withdrawn")); !os.IsNotExist(err) {
 		t.Errorf("the retired profile page survived the build: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(output, filepath.FromSlash(rfcProfilesDirectory), "authored", pageIndexFile)); err != nil {
+	if _, err := os.Stat(filepath.Join(output, filepath.FromSlash(versionPath(rfcProfilesDirectory)), "authored", pageIndexFile)); err != nil {
 		t.Errorf("a directory this family did not write was removed: %v", err)
 	}
 }

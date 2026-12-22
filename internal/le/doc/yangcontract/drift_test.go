@@ -370,6 +370,17 @@ func TestDriftReadsTheComparisonTable(t *testing.T) {
 	}
 }
 
+// PREVENTS: moving the public matrix out of Markdown bypassing the family check.
+func TestDriftReadsComparisonData(t *testing.T) {
+	root := t.TempDir()
+	writeDoc(t, root, "website/data/comparisons/bgp.json",
+		`{"tables":[{"id":"address-families","rows":[{"feature":"IPv4 Unicast",
+        "cells":{"other":{"status":"Yes"},"ze":{"status":"No"}}}]}]}`)
+	if report := Drift(t.Context(), root); !reports(report, `claims Ze lacks "IPv4 Unicast"`) {
+		t.Fatalf("missed the denial in the Ze column: %v", messages(report))
+	}
+}
+
 // VALIDATES: two runs over one tree answer the same report.
 // PREVENTS: the package-level finding list the script kept, which made a second
 // run in one process report the first run's findings as well.

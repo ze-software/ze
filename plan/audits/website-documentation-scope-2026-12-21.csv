@@ -1,0 +1,91 @@
+reviewed,previous_route,title,producer,scope,public_route,reason
+2026-12-21,/,Ze,home,global,/,Introduce the latest development features.
+2026-12-21,/blog/,The Ze blog,blog,global,/blog/,Index all published articles.
+2026-12-21,/blog/a-year-of-building-ze-with-ai/,A year of building Ze with AI,blog,global,/blog/a-year-of-building-ze-with-ai/,Preserve the article as published on its own date.
+2026-12-21,/blog/ai-coding-has-not-had-its-rails-moment/,AI coding has not had its Rails moment,blog,global,/blog/ai-coding-has-not-had-its-rails-moment/,Preserve the article as published on its own date.
+2026-12-21,/blog/ai-slop-is-the-wrong-test/,AI slop is human slop,blog,global,/blog/ai-slop-is-the-wrong-test/,Preserve the article as published on its own date.
+2026-12-21,/blog/debugging-a-live-router/,Debugging a live router at two in the morning,blog,global,/blog/debugging-a-live-router/,Preserve the article as published on its own date.
+2026-12-21,/blog/deterministic-simulation-testing-bgp/,Deterministic simulation testing for BGP,blog,global,/blog/deterministic-simulation-testing-bgp/,Preserve the article as published on its own date.
+2026-12-21,/blog/exabgp-bridge-performance/,Giving ExaBGP scripts the performance Python could not,blog,global,/blog/exabgp-bridge-performance/,Preserve the article as published on its own date.
+2026-12-21,/blog/fault-isolation-and-live-diagnostics/,How Ze isolates faults and keeps diagnostics alive,blog,global,/blog/fault-isolation-and-live-diagnostics/,Preserve the article as published on its own date.
+2026-12-21,/blog/how-ze-manages-memory/,How Ze reuses memory for BGP UPDATEs,blog,global,/blog/how-ze-manages-memory/,Preserve the article as published on its own date.
+2026-12-21,/blog/le-chaos/,Breaking BGP on purpose with Le Chaos,blog,global,/blog/le-chaos/,Preserve the article as published on its own date.
+2026-12-21,/blog/one-engine-any-plugin/,"One configuration engine, many protocols",blog,global,/blog/one-engine-any-plugin/,Preserve the article as published on its own date.
+2026-12-21,/blog/reference-from-the-system/,Keeping documentation in step with the code,blog,global,/blog/reference-from-the-system/,Preserve the article as published on its own date.
+2026-12-21,/blog/testing-ze-on-my-home-router/,Putting Ze on my home router hardware,blog,global,/blog/testing-ze-on-my-home-router/,Preserve the article as published on its own date.
+2026-12-21,/blog/the-proof-is-the-expensive-part/,The proof is the expensive part,blog,global,/blog/the-proof-is-the-expensive-part/,Preserve the article as published on its own date.
+2026-12-21,/blog/the-repository-is-the-ai-harness/,The repository is half the AI harness,blog,global,/blog/the-repository-is-the-ai-harness/,Preserve the article as published on its own date.
+2026-12-21,/code-of-conduct/,Code of Conduct,docs,global,/code-of-conduct/,Keep the current community expectations available to everyone.
+2026-12-21,/contribute/,Contributing to Ze,docs,global,/contribute/,"Describe current ways to contribute, funding and the contributor agreement."
+2026-12-21,/contribute/developer-setup/,Developer Setup,docs,release,/release/master/contribute/developer-setup/,Toolchain and setup commands depend on the source revision.
+2026-12-21,/contribute/documentation-testing/,Documentation Testing,docs,release,/release/master/contribute/documentation-testing/,Documentation checks and the YANG catalogue depend on the source revision.
+2026-12-21,/contribute/guide/,Contributor guide,docs,global,/contribute/guide/,Describe how to submit changes to the current project.
+2026-12-21,/contribute/rfc-implementation-guide/,RFC Implementation Guide for Ze,docs,release,/release/master/contribute/rfc-implementation-guide/,"Registration, wire formats and state machine references follow the code."
+2026-12-21,/contribute/testing/,Testing Guide,docs,release,/release/master/contribute/testing/,"Test groups, fixtures and commands follow the code."
+2026-12-21,/legal/,Legal notice,docs,global,/legal/,Keep the current site notice available to everyone.
+2026-12-21,/license/,License,docs,global,/license/,Explain the project licence. Each release carries its own licence text.
+2026-12-21,/project/,Project overview,project,global,/project/,Present current development work and features.
+2026-12-21,/project/activity/,Repository size and activity,activity,global,/project/activity/,Show live repository statistics.
+2026-12-21,/project/ai-development/,How Ze is developed with AI,docs,global,/project/ai-development/,Explain the project’s development process.
+2026-12-21,/project/changes/,Changes,changes,global,/project/changes/,Index all dated project updates.
+2026-12-21,/project/changes/2025-12-15/,2025-12-15 – 2025-12-21 (1 week),changes,global,/project/changes/2025-12-15/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2025-12-22/,2025-12-22 – 2025-12-28 (1 week),changes,global,/project/changes/2025-12-22/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2025-12-29/,2025-12-29 – 2026-01-04 (1 week),changes,global,/project/changes/2025-12-29/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-01-05/,2026-01-05 – 2026-01-11 (1 week),changes,global,/project/changes/2026-01-05/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-01-12/,2026-01-12 – 2026-01-18 (1 week),changes,global,/project/changes/2026-01-12/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-01-19/,2026-01-19 – 2026-01-25 (1 week),changes,global,/project/changes/2026-01-19/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-01-26/,2026-01-26 – 2026-02-01 (1 week),changes,global,/project/changes/2026-01-26/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-02-02/,2026-02-02 – 2026-02-08 (1 week),changes,global,/project/changes/2026-02-02/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-02-09/,2026-02-09 – 2026-02-15 (1 week),changes,global,/project/changes/2026-02-09/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-02-16/,2026-02-16 – 2026-02-22 (1 week),changes,global,/project/changes/2026-02-16/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-02-23/,2026-02-23 – 2026-03-01 (1 week),changes,global,/project/changes/2026-02-23/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-03-02/,2026-03-02 – 2026-03-08 (1 week),changes,global,/project/changes/2026-03-02/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-03-09/,2026-03-09 – 2026-03-15 (1 week),changes,global,/project/changes/2026-03-09/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-03-16/,2026-03-16 – 2026-03-22 (1 week),changes,global,/project/changes/2026-03-16/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-03-23/,2026-03-23 – 2026-03-29 (1 week),changes,global,/project/changes/2026-03-23/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-03-30/,2026-03-30 – 2026-04-05 (1 week),changes,global,/project/changes/2026-03-30/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-04-06/,2026-04-06 – 2026-04-12 (1 week),changes,global,/project/changes/2026-04-06/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-04-13/,2026-04-13 – 2026-04-19 (1 week),changes,global,/project/changes/2026-04-13/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-04-20/,2026-04-20 – 2026-04-26 (1 week),changes,global,/project/changes/2026-04-20/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-04-27/,2026-04-27 – 2026-05-03 (1 week),changes,global,/project/changes/2026-04-27/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-05-04/,2026-05-04 – 2026-05-10 (1 week),changes,global,/project/changes/2026-05-04/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-05-11/,2026-05-11 – 2026-05-17 (1 week),changes,global,/project/changes/2026-05-11/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-05-18/,2026-05-18 – 2026-05-24 (1 week),changes,global,/project/changes/2026-05-18/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-05-25/,2026-05-25 – 2026-05-31 (1 week),changes,global,/project/changes/2026-05-25/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-06-01/,2026-06-01 – 2026-06-07 (1 week),changes,global,/project/changes/2026-06-01/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-06-08/,2026-06-08 – 2026-06-14 (1 week),changes,global,/project/changes/2026-06-08/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-06-15/,2026-06-15 – 2026-06-21 (1 week),changes,global,/project/changes/2026-06-15/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-06-22/,2026-06-22 – 2026-06-28 (1 week),changes,global,/project/changes/2026-06-22/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-06-25/,2026-06-25 – 2026-07-01 (1 week),changes,global,/project/changes/2026-06-25/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-07-01/,2026-07-01 – 2026-07-06 (6 days),changes,global,/project/changes/2026-07-01/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-07-06/,2026-07-06 – 2026-07-12 (1 week),changes,global,/project/changes/2026-07-06/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-07-13/,2026-07-13 – 2026-07-19 (1 week),changes,global,/project/changes/2026-07-13/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-07-20/,2026-07-20 – 2026-07-26 (1 week),changes,global,/project/changes/2026-07-20/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-07-27/,2026-07-27 – 2026-08-02 (1 week),changes,global,/project/changes/2026-07-27/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-08-03/,2026-08-03 – 2026-08-09 (1 week),changes,global,/project/changes/2026-08-03/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-08-10/,2026-08-10 – 2026-08-16 (1 week),changes,global,/project/changes/2026-08-10/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-08-17/,2026-08-17 – 2026-08-23 (1 week),changes,global,/project/changes/2026-08-17/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-08-24/,2026-08-24 – 2026-08-30 (1 week),changes,global,/project/changes/2026-08-24/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-08-31/,2026-08-31 – 2026-09-06 (1 week),changes,global,/project/changes/2026-08-31/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-09-07/,2026-09-07 – 2026-09-13 (1 week),changes,global,/project/changes/2026-09-07/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-09-14/,2026-09-14 – 2026-09-20 (1 week),changes,global,/project/changes/2026-09-14/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-09-21/,2026-09-21 – 2026-09-27 (1 week),changes,global,/project/changes/2026-09-21/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-09-28/,2026-09-28 – 2026-10-04 (1 week),changes,global,/project/changes/2026-09-28/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-10-05/,2026-10-05 – 2026-10-11 (1 week),changes,global,/project/changes/2026-10-05/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-10-12/,2026-10-12 – 2026-10-25 (2 weeks),changes,global,/project/changes/2026-10-12/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-10-25/,2026-10-25 – 2026-11-09 (16 days),changes,global,/project/changes/2026-10-25/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-11-09/,2026-11-09 – 2026-11-23 (15 days),changes,global,/project/changes/2026-11-09/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-11-23/,2026-11-23 – 2026-11-30 (8 days),changes,global,/project/changes/2026-11-23/,Preserve a dated account of work across the project.
+2026-12-21,/project/changes/2026-11-30/,2026-11-30 – 2026-12-07 (8 days),changes,global,/project/changes/2026-11-30/,Preserve a dated account of work across the project.
+2026-12-21,/project/first-release/,Why Ze’s first release is late,authored,global,/project/first-release/,Preserve the author’s dated account of the first release delay.
+2026-12-21,/project/history/,Project History,docs,global,/project/history/,Keep a single project history.
+2026-12-21,/project/milestones/,Milestones,milestones,global,/project/milestones/,Follow project progress across releases.
+2026-12-21,/project/roadmap/,Release roadmap,roadmap,global,/project/roadmap/,Track current project plans.
+2026-12-21,/project/why-ze/,Why Ze / Why Not Ze,docs,global,/project/why-ze/,Describe the development version and link to current feature evidence.
+2026-12-21,/search/,Search,search,global,/search/,Provide one search page for the site.
+2026-12-21,/security/,Security Policy,docs,global,/security/,Keep current reporting and support instructions accessible.
+2026-12-21,/style-guide/,Style guide.,authored,global,/style-guide/,Document the current website design.
+2026-12-21,/talks/,Talks and presentations.,talks,global,/talks/,Index all conference presentations.
+2026-12-21,/talks/linx-2026-06/,From ExaBGP to a Network OS with AI - LINX 126 slides,authored,global,/talks/linx-2026-06/,Preserve the slides as presented at this event.
+2026-12-21,/talks/netmcr-2026-04/,Ze: Redoing and improving on ExaBGP - Net Manchester slides,authored,global,/talks/netmcr-2026-04/,Preserve the slides as presented at this event.
+2026-12-21,/zeledon/,Meet Zeledon,authored,global,/zeledon/,Introduce the project mascot.

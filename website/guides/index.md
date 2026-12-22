@@ -126,7 +126,7 @@ New to Ze? Start with the [quickstart](quickstart/). To set up a coding assistan
 - [REST and gRPC](api/) <!-- feature-guide -->
 - [Plugins](plugins/) <!-- feature-guide -->
 - [Modular deployment](plugins/#config-driven-loading) <!-- feature-guide -->
-- [gNMI](gnmi/) covers capability discovery, requests and subscriptions.
+- [gNMI](gnmi/) <!-- feature-guide -->
 - [Public looking glass](public-looking-glass/) explains how to offer route queries to visitors.
 
 ## Use AI tools

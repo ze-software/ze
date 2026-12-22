@@ -373,6 +373,9 @@
 
     function fill(scope) {
         if (!scope || !window.fetch) return;
+        // A numbered release keeps the figures it was printed with: the files
+        // under data/rfc/ hold those of the latest build.
+        if (/\/release\/\d{2}\.\d{2}\.\d{2}\//.test(window.location.pathname)) return;
         Array.prototype.forEach.call(scope.querySelectorAll("[data-ze-rfc]"), fillValue);
         Array.prototype.forEach.call(scope.querySelectorAll("[data-ze-rfc-bar]"), fillBar);
     }

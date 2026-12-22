@@ -565,7 +565,7 @@ func searchURLOf(directory string) string {
 	if directory == "" || directory == "." {
 		return ""
 	}
-	return directory + "/"
+	return versionPath(directory + "/")
 }
 
 // searchSectionOf answers the section a page belongs to, which is its first

@@ -133,6 +133,9 @@ func authoredSources(source string) ([]string, error) {
 		}
 		name := filepath.ToSlash(relative)
 		if entry.IsDir() {
+			if isReleaseDirectory(name) {
+				return filepath.SkipDir
+			}
 			if isSourceOnly(name) {
 				return filepath.SkipDir
 			}

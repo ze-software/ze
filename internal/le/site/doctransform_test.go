@@ -21,16 +21,42 @@ func TestEvidenceCellsLiftCitationsOntoTheirOwnLines(t *testing.T) {
 		want string
 	}{
 		{
-			name: "one citation moves and the prose closes up",
+			name: "a file the sentence names keeps its place",
 			cell: "<td>Ze has <code>go.mod</code>; VyOS has Debian/Python package metadata.</td>",
-			want: `<td>Ze has; VyOS has Debian/Python package metadata. <span class="ev-src">` +
-				`<span class="ev-ref"><code>go.mod</code></span></span></td>`,
+			want: "<td>Ze has <code>go.mod</code>; VyOS has Debian/Python package metadata.</td>",
+		},
+		{
+			name: "an address at the end of a sentence keeps its place",
+			cell: "<td>Can upload to <code>ftp://</code> or <code>scp://host/file.tar</code>.</td>",
+			want: "<td>Can upload to <code>ftp://</code> or <code>scp://host/file.tar</code>.</td>",
+		},
+		{
+			name: "a verb between two files keeps both",
+			cell: "<td><code>a/one.py</code> calls <code>a/two.py</code></td>",
+			want: "<td><code>a/one.py</code> calls <code>a/two.py</code></td>",
+		},
+		{
+			name: "a linked file keeps its link",
+			cell: `<td>Done. <a href="../x/"><code>a/one.go</code></a></td>`,
+			want: `<td>Done. <a href="../x/"><code>a/one.go</code></a></td>`,
 		},
 		{
 			name: "a line range joins the citation it continues",
-			cell: "<td>Static routes <code>ze/internal/plugins/static/routes.go:1-15</code>, <code>:24-43</code> program the FIB.</td>",
+			cell: "<td>Static routes program the FIB (<code>ze/internal/plugins/static/routes.go:1-15</code>, <code>:24-43</code>).</td>",
 			want: `<td>Static routes program the FIB. <span class="ev-src"><span class="ev-ref">` +
 				`<code>internal/plugins/static/routes.go:1-15</code>, <code>:24-43</code></span></span></td>`,
+		},
+		{
+			name: "two files after the sentence each take a line",
+			cell: "<td>Restarts. <code>a/one.c</code> and <code>b/two.c</code>.</td>",
+			want: `<td>Restarts. <span class="ev-src"><span class="ev-ref"><code>a/one.c</code></span>` +
+				`<span class="ev-ref"><code>b/two.c</code></span></span></td>`,
+		},
+		{
+			name: "the source button follows the finding and keeps its note",
+			cell: `<td>Restarts; <code>a/one.c</code> <details class="comparison-evidence"><span>See <code>b/two.c</code></span></details></td>`,
+			want: `<td>Restarts. <details class="comparison-evidence"><span>See <code>b/two.c</code></span></details> ` +
+				`<span class="ev-src"><span class="ev-ref"><code>a/one.c</code></span></span></td>`,
 		},
 		{
 			name: "a cell that cites nothing is left alone",
@@ -88,25 +114,26 @@ func TestEvidenceCleanupKeepsALinkAddressWhole(t *testing.T) {
 	}
 }
 
-// TestAVerdictCellTakesItsSymbol covers the Yes, No, Partial and N/A cells a
-// comparison table scans by color.
-//
-// The color and the symbol carry the verdict, so the word only adds width.
-// N/A keeps its text because it has no symbol, and a cell a renderer already
-// classed decided its own colors and is left alone.
+// TestAVerdictCellTakesItsSymbol pins the visible qualification and the
+// accessible name of each symbol. Markup surrounding the verdict stays intact.
 func TestAVerdictCellTakesItsSymbol(t *testing.T) {
 	cells := map[string]string{
-		"<td>Yes</td>":                  `<td class="cell-yes">✓</td>`,
-		"<td>No, not on Linux</td>":     `<td class="cell-no">✕</td>`,
-		"<td>Partial</td>":              `<td class="cell-partial">∿</td>`,
+		"<td>Yes</td>":              `<td class="cell-yes"><span role="img" aria-label="Yes">✓</span></td>`,
+		"<td>No, not on Linux</td>": `<td class="cell-no"><span role="img" aria-label="No">✕</span>, not on Linux</td>`,
+		"<td>Partial</td>":          `<td class="cell-partial"><span role="img" aria-label="Partial">∿</span></td>`,
+		`<td>Yes (<a href="/guide/">Linux</a> only)</td>`: `<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> (<a href="/guide/">Linux</a> only)</td>`,
 		"<td>N/A</td>":                  `<td class="cell-na">N/A</td>`,
 		`<td class="own">Yes</td>`:      `<td class="own">Yes</td>`,
 		"<td>Yesterday's counters</td>": "<td>Yesterday's counters</td>",
 		"<td>Nothing to report</td>":    "<td>Nothing to report</td>",
+		"<td><code>No</code></td>":      "<td><code>No</code></td>",
 	}
+	const head = "<table><thead><tr><th>Feature</th><th>Ze</th><th>Notes</th></tr></thead><tbody><tr><td>No export</td>"
+	const tail = "<td>No extra setup</td></tr></tbody></table>"
+	const evidence = "<table><thead><tr><th>Area</th><th>Ze evidence</th></tr></thead><tbody><tr><td>API</td><td>Partial. See the guide.</td></tr></tbody></table>"
 	for cell, want := range cells {
-		if got := colorCodeCells(cell); got != want {
-			t.Errorf("%s became %s, want %s", cell, got, want)
+		if got := colorCodeCells(head + cell + tail + evidence); got != head+want+tail+evidence {
+			t.Errorf("%s rendered in %s, want %s", cell, got, want)
 		}
 	}
 }
@@ -168,7 +195,12 @@ func TestACrossDocumentLinkResolvesToThePublishedPage(t *testing.T) {
 		"[gone](unpublished.md)":       "[gone](" + codeHostBlob + "docs/guide/unpublished.md)",
 		"[MCP](mcp/)":                  "[MCP](" + codeHostTree + "docs/guide/mcp)",
 		"[out](https://example.test/)": "[out](https://example.test/)",
-		"[picture](img/graph.png)":     "[picture](img/graph.png)",
+		"[picture](img/graph.png)":     "[picture](" + codeHostBlob + "docs/guide/img/graph.png)",
+		// An image is copied beside the page, and code is text.
+		"![picture](img/graph.png)":                "![picture](img/graph.png)",
+		"[![picture](img/graph.png)](img/big.png)": "[![picture](img/graph.png)](img/big.png)",
+		"`[a-z]([a-z-]*)` and [RPKI](rpki.md)":     "`[a-z]([a-z-]*)` and [RPKI](../rpki/index.md)",
+		"```\n[a](b.png)\n```\n[RPKI](rpki.md)":    "```\n[a](b.png)\n```\n[RPKI](../rpki/index.md)",
 	}
 	for link, want := range mirror {
 		if got := rewriteDocLinksMarkdown(link, docRel, manifest, from); got != want {
@@ -184,10 +216,9 @@ func TestACrossDocumentLinkResolvesToThePublishedPage(t *testing.T) {
 // The repository path is what resolves when the Markdown is read on the code
 // host, so the guide writes that and the site turns it into the published
 // route, relative to the guide's own directory two levels down, with the
-// fragment kept. A website file the authored producer does not publish keeps
-// the result it had before: the code host in the page, the link as written in
-// the mirror. The manifest entry is the one authoredDocLinks derives for the
-// page, which TestAuthoredDocLinksAreTheAuthoredPages pins.
+// fragment kept. A website file the authored producer does not publish goes to
+// the code host from both the page and the mirror. The manifest entry is the
+// one authoredDocLinks derives for the page, which TestAuthoredDocLinksAreTheAuthoredPages pins.
 func TestADocLinkToAnAuthoredPageStaysOnTheSite(t *testing.T) {
 	manifest := map[string]string{
 		"guide/netlab.md":                   "guides/netlab",
@@ -210,7 +241,7 @@ func TestADocLinkToAnAuthoredPageStaysOnTheSite(t *testing.T) {
 	mirror := map[string]string{
 		"[lab](../../website/labs/netlab/index.html)":                  "[lab](../../labs/netlab/)",
 		"[run](../../website/labs/netlab/index.html#netlab-run-title)": "[run](../../labs/netlab/#netlab-run-title)",
-		"[nav](../../website/data/nav.json)":                           "[nav](../../website/data/nav.json)",
+		"[nav](../../website/data/nav.json)":                           "[nav](" + codeHostBlob + "docs/../website/data/nav.json)",
 	}
 	for link, want := range mirror {
 		if got := rewriteDocLinksMarkdown(link, docRel, manifest, from); got != want {

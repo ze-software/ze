@@ -47,7 +47,12 @@ var fleetDemoFiles = map[string]string{
 // The plain-figure walk is TestPlainFiguresSkipUnpublishedDirectories's.
 func TestFleetDemoStaysOutOfThePublishedSite(t *testing.T) {
 	stubLiveInputs(t, `[{"path":"show test","short-help":"Show rows","mode":"read-only"}]`)
-	stubProducers(t)
+	stubProducers(t, Producer{Name: "labs", Render: func(paths Paths) ([]string, error) {
+		const page = "labs/index.html"
+		html := readLiteralArtifact(t, paths.Source, page)
+		mirror := readLiteralArtifact(t, paths.Source, "labs/index.md")
+		return []string{"/labs/"}, writePublishedPage(paths.Output, page, html, mirror)
+	}})
 	stubBuildClock(t, time.Date(2026, time.November, 19, 12, 0, 0, 0, time.UTC))
 	parent := t.TempDir()
 	root := filepath.Join(parent, "main")
@@ -90,13 +95,13 @@ func TestFleetDemoStaysOutOfThePublishedSite(t *testing.T) {
 	for _, page := range pages {
 		routes = append(routes, page.Route)
 	}
-	assertNamesPublishedNotDemo(t, "the page registry", routes, "/labs/", "/tmp/")
+	assertNamesPublishedNotDemo(t, "the page registry", routes, "/release/master/labs/", "/tmp/")
 
 	urls, err := sitemapURLs(output)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertNamesPublishedNotDemo(t, "the sitemap", urls, siteBase+"labs/", "/tmp/")
+	assertNamesPublishedNotDemo(t, "the sitemap", urls, siteBase+"release/master/labs/", "/tmp/")
 
 	records, err := pageSearchRecords(output)
 	if err != nil {
@@ -106,7 +111,7 @@ func TestFleetDemoStaysOutOfThePublishedSite(t *testing.T) {
 	for _, record := range records {
 		searched = append(searched, record.URL)
 	}
-	assertNamesPublishedNotDemo(t, "the search index", searched, "labs/", "tmp/")
+	assertNamesPublishedNotDemo(t, "the search index", searched, "release/master/labs/", "tmp/")
 
 	paths, err := ResolvePaths(root, output)
 	if err != nil {
@@ -123,11 +128,11 @@ func TestFleetDemoStaysOutOfThePublishedSite(t *testing.T) {
 	for _, file := range record.Provenance.Files {
 		received = append(received, file.Path)
 	}
-	assertNamesPublishedNotDemo(t, "the publication receipt", received, "labs/index.html", "tmp/")
+	assertNamesPublishedNotDemo(t, "the publication receipt", received, "release/master/labs/index.html", "tmp/")
 
 	roadmapGit(t, output, "init", "-q")
 	status := roadmapGit(t, output, "status", "--porcelain", "--untracked-files=all")
-	assertNamesPublishedNotDemo(t, "git status", strings.Split(status, "\n"), "?? labs/index.html", "tmp/")
+	assertNamesPublishedNotDemo(t, "git status", strings.Split(status, "\n"), "?? release/master/labs/index.html", "tmp/")
 }
 
 // assertNamesPublishedNotDemo fails unless names holds published exactly and

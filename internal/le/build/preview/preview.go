@@ -156,7 +156,7 @@ func prepare(ctx context.Context, root, output string, images bool, index int, d
 			return manifest, err
 		}
 		archive := name + ".tar.gz"
-		if err := writeArchive(root, binary, filepath.Join(output, archive), source); err != nil {
+		if err := writeArchive(root, binary, filepath.Join(output, archive), version, arch, source); err != nil {
 			return manifest, err
 		}
 		for _, entry := range []struct{ name, kind string }{{name, "binary"}, {archive, "archive"}} {

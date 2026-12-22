@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -84,7 +85,7 @@ func TestTheSharedHeaderCarriesEveryNavigationEntry(t *testing.T) {
 					continue
 				}
 				entries++
-				if !strings.Contains(header, `href="`+sharedHeaderRootPlaceholder+entry.Href+`"`) {
+				if !strings.Contains(header, `href="`+sharedHeaderRootPlaceholder+versionPath(entry.Href)+`"`) {
 					t.Errorf("the header links no %s", entry.Href)
 				}
 				if !strings.Contains(header, "<strong>"+entry.Title+"</strong>") {
@@ -129,7 +130,7 @@ func TestTheSharedHeaderStatesTheCountsTheSnapshotPublishes(t *testing.T) {
 	header := renderSiteHeader(t)
 
 	for _, phrase := range []string{
-		"<small>" + markedFact("features.core_experimental", "52") + " features, grouped by category</small>",
+		"<small>Explore " + markedFact("features.core_experimental", "52") + " features by category and maturity</small>",
 		"<small>" + markedFact("dependencies", "42") + " direct packages, generated from go.mod</small>",
 		"<small>" + markedFact("cli_commands", "402") + " commands, generated from Ze&#39;s live binary</small>",
 		"<small>" + markedFact("config_sections", "36") + " sections, generated from Ze&#39;s YANG schemas</small>",
@@ -211,6 +212,13 @@ func TestTheSharedHeaderReadsAsThePublishedHeader(t *testing.T) {
 		t.Fatal(err)
 	}
 	published := strings.ReplaceAll(readTestdata(t, "published-header.html"), "&#x27;", "&#39;")
+	// Keep the captured navigation and compare every byte after moving
+	// only its site-root placeholders to the current public routes.
+	local := regexp.MustCompile(`href="__ZE_SITE_ROOT__[^"]*"`)
+	published = local.ReplaceAllStringFunc(published, func(attr string) string {
+		const prefix = `href="` + sharedHeaderRootPlaceholder
+		return prefix + versionPath(attr[len(prefix):len(attr)-1]) + `"`
+	})
 
 	if header != published {
 		t.Errorf("the rendered header differs from the published one:\n%s",

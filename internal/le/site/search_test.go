@@ -177,10 +177,10 @@ func TestTheSearchIndexCarriesOneRecordForEveryPublishedMirror(t *testing.T) {
 	}
 	// The search page is written BEFORE the walk, so it is in its own index.
 	want := []string{
-		"", "docs/", "guides/quickstart/",
-		configurationReferenceDirectory + "/",
-		configurationReferenceDirectory + "/#bgp",
-		configurationReferenceDirectory + "/#interface",
+		"", "release/master/docs/", "release/master/guides/quickstart/",
+		versionPath(configurationReferenceDirectory) + "/",
+		versionPath(configurationReferenceDirectory) + "/#bgp",
+		versionPath(configurationReferenceDirectory) + "/#interface",
 		searchDirectory + "/",
 	}
 	if !slices.Equal(urls, want) {
@@ -223,7 +223,7 @@ func TestTheConfigurationReferenceIsIndexedSectionBySection(t *testing.T) {
 	for _, record := range records {
 		byURL[record.URL] = record
 	}
-	landing := byURL[configurationReferenceDirectory+"/"]
+	landing := byURL[versionPath(configurationReferenceDirectory)+"/"]
 	if landing.Title != "Configuration Reference" {
 		t.Errorf("the configuration landing record is titled %q", landing.Title)
 	}
@@ -231,7 +231,7 @@ func TestTheConfigurationReferenceIsIndexedSectionBySection(t *testing.T) {
 		t.Errorf("the landing record carries the mirror's own body: %q", landing.Text)
 	}
 	for _, name := range []string{"bgp", "interface"} {
-		section := byURL[configurationReferenceDirectory+"/#"+name]
+		section := byURL[versionPath(configurationReferenceDirectory)+"/#"+name]
 		if section.Title != name {
 			t.Errorf("the %s section is titled %q", name, section.Title)
 		}
@@ -239,7 +239,7 @@ func TestTheConfigurationReferenceIsIndexedSectionBySection(t *testing.T) {
 			t.Errorf("the landing record does not name the %s section: %q", name, landing.Text)
 		}
 	}
-	if body := byURL[configurationReferenceDirectory+"/#bgp"].Text; !strings.Contains(body, "neighbor <name>") {
+	if body := byURL[versionPath(configurationReferenceDirectory)+"/#bgp"].Text; !strings.Contains(body, "neighbor <name>") {
 		t.Errorf("the bgp section is indexed as %q, want the names its subtree states", body)
 	}
 }

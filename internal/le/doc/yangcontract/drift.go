@@ -16,6 +16,7 @@ package docyangcontract
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -53,6 +54,7 @@ func (c *checker) run(ctx context.Context) []Issue {
 
 	issues = append(issues, c.checkDesignMD(pluginNames, familyNames, ciTotal, interopCount, fuzzCount, goTestCount)...)
 	issues = append(issues, c.checkComparisonMD(familyNames)...)
+	issues = append(issues, c.checkComparisonData(familyNames)...)
 	issues = append(issues, c.checkReadmeMD(ciTotal, interopCount, fuzzCount, goTestCount)...)
 	issues = append(issues, c.checkFunctionalTestsMD(releaseGateSuites)...)
 	issues = append(issues, c.checkForbiddenDocClaims()...)
@@ -325,6 +327,7 @@ var comparisonLabels = map[string]family.Family{
 	"vpnv6":                    {AFI: family.AFIIPv6, SAFI: family.SAFIVPN},
 	"l2vpn evpn (rfc 7432)":    {AFI: family.AFIL2VPN, SAFI: family.SAFIEVPN},
 	"l2vpn evpn":               {AFI: family.AFIL2VPN, SAFI: family.SAFIEVPN},
+	"evpn":                     {AFI: family.AFIL2VPN, SAFI: family.SAFIEVPN},
 	"l2vpn vpls":               {AFI: family.AFIL2VPN, SAFI: family.SAFIVPLS},
 	"ipv4 flowspec (rfc 8955)": {AFI: family.AFIIPv4, SAFI: family.SAFIFlowSpec},
 	"ipv4 flowspec":            {AFI: family.AFIIPv4, SAFI: family.SAFIFlowSpec},
@@ -333,7 +336,9 @@ var comparisonLabels = map[string]family.Family{
 	"bgp-ls (rfc 7752)":        {AFI: family.AFIBGPLS, SAFI: family.SAFIBGPLinkState},
 	"bgp-nlri-ls":              {AFI: family.AFIBGPLS, SAFI: family.SAFIBGPLinkState},
 	"ipv4/ipv6 mup":            {AFI: family.AFIIPv4, SAFI: family.SAFIMUP},
+	"mup":                      {AFI: family.AFIIPv4, SAFI: family.SAFIMUP},
 	"ipv4/ipv6 mvpn":           {AFI: family.AFIIPv4, SAFI: family.SAFIMVPN},
+	"mvpn":                     {AFI: family.AFIIPv4, SAFI: family.SAFIMVPN},
 }
 
 func (c *checker) checkComparisonMD(familyNames []string) []Issue {
@@ -344,12 +349,6 @@ func (c *checker) checkComparisonMD(familyNames []string) []Issue {
 	}
 
 	var issues []Issue
-	var tb textbuf.Buffer
-	familySet := make(map[string]bool)
-	for _, f := range familyNames {
-		familySet[f] = true
-	}
-
 	inFamilyTable := false
 	for i, line := range lines {
 		lineNum := i + 1
@@ -373,36 +372,67 @@ func (c *checker) checkComparisonMD(familyNames []string) []Issue {
 			continue
 		}
 
-		label := strings.TrimSpace(strings.ToLower(cells[0]))
-		zeClaim := strings.TrimSpace(strings.ToLower(cells[1]))
+		issues = append(issues, familyClaimIssues("docs/comparison.md", lineNum, cells[0], cells[1], familyNames)...)
+	}
+	return issues
+}
 
-		fam, mapped := comparisonLabels[label]
-		if !mapped {
+// Read only the fields the registry can check. The site renderer owns the
+// complete schema and the presentation of this table.
+func (c *checker) checkComparisonData(familyNames []string) []Issue {
+	const file = "website/data/comparisons/bgp.json"
+	lines, err := c.readLines(filepath.Join(c.root, file))
+	if err != nil {
+		return nil
+	}
+	var data struct {
+		Tables []struct {
+			ID   string `json:"id"`
+			Rows []struct {
+				Feature string `json:"feature"`
+				Cells   map[string]struct {
+					Status string `json:"status"`
+				} `json:"cells"`
+			} `json:"rows"`
+		} `json:"tables"`
+	}
+	if err := json.Unmarshal([]byte(strings.Join(lines, "\n")), &data); err != nil {
+		return []Issue{{File: file, Line: 1, Message: err.Error()}}
+	}
+	var issues []Issue
+	for _, table := range data.Tables {
+		if table.ID != "address-families" {
 			continue
 		}
-
-		regFamily := fam.String()
-		inRegistry := familySet[regFamily]
-
-		tb.Reset()
-		switch {
-		case zeClaim == "yes" && !inRegistry:
-			issues = append(issues, Issue{
-				File: "docs/comparison.md", Line: lineNum,
-				Message: tb.Str("claims Ze has ").Quoted(cells[0]).Str(" but ").
-					Quoted(regFamily).Str(" not in registry").String(),
-			})
-		case zeClaim == "no" && inRegistry:
-			issues = append(issues, Issue{
-				File: "docs/comparison.md", Line: lineNum,
-				Message: tb.Str("claims Ze lacks ").Quoted(cells[0]).Str(" but ").
-					Quoted(regFamily).Str(" IS in registry").String(),
-				Detail: "Change to Yes or Decode as appropriate",
-			})
+		for _, row := range table.Rows {
+			issues = append(issues, familyClaimIssues(file, 1, row.Feature, row.Cells["ze"].Status, familyNames)...)
 		}
 	}
-
 	return issues
+}
+
+func familyClaimIssues(file string, line int, feature, status string, names []string) []Issue {
+	label := strings.ToLower(strings.TrimSpace(feature))
+	label = strings.TrimSuffix(label, " route exchange")
+	label = strings.TrimSuffix(label, " nlri")
+	fam, mapped := comparisonLabels[label]
+	if !mapped {
+		return nil
+	}
+	regFamily := fam.String()
+	inRegistry := slices.Contains(names, regFamily)
+	var tb textbuf.Buffer
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "yes":
+		if !inRegistry {
+			return []Issue{{File: file, Line: line, Message: tb.Str("claims Ze has ").Quoted(feature).Str(" but ").Quoted(regFamily).Str(" not in registry").String()}}
+		}
+	case "no":
+		if inRegistry {
+			return []Issue{{File: file, Line: line, Message: tb.Str("claims Ze lacks ").Quoted(feature).Str(" but ").Quoted(regFamily).Str(" IS in registry").String(), Detail: "Change to Yes or Decode as appropriate"}}
+		}
+	}
+	return nil
 }
 
 func (c *checker) checkReadmeMD(ciTotal, interopCount, fuzzCount, goTestCount int) []Issue {
@@ -483,6 +513,7 @@ const suiteDerivationFailed = "could not derive ze-functional-test suites from t
 func (c *checker) checkFunctionalTestsMD(gateSuites []string) []Issue {
 	path := filepath.Join(c.root, "docs", "functional-tests.md")
 	lines, err := c.readLines(path)
+	// refuse-by-default: guards run -- readLines reports an unreadable page itself, and an absent page makes no claim to check.
 	if err != nil {
 		return nil
 	}

@@ -256,7 +256,7 @@ func TestHomeRFCPanelStatesBothSharesAndWhatEachCounts(t *testing.T) {
 			t.Errorf("the RFC card and its mirror must both say %q", says)
 		}
 	}
-	for _, target := range []string{"quality/rfc-map/", fixtureHomeRFCReport} {
+	for _, target := range []string{"release/master/quality/rfc-map/", fixtureHomeRFCReport} {
 		if !slices.Contains(linkTargets(panel), target) || !strings.Contains(mirror, "]("+siteBase+target+")") {
 			t.Errorf("the RFC panel and its mirror must both link to %s", target)
 		}

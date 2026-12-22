@@ -76,10 +76,10 @@ func factsFixture(t *testing.T) Paths {
 	writeFixtureFile(t, filepath.Join(root, "features", "solid.md"), siteDeclaration("Solid", "complete", "supported"))
 	writeFixtureFile(t, filepath.Join(root, "features", "dashed.md"), siteDeclaration("Dashed", "complete", "experimental"))
 	writeFixtureFile(t, filepath.Join(source, "data", "features.json"), `{"sections":[{"id":"core"},{"id":"experimental"}],"cards":[
-	  {"category":"routing","features":["solid"],"title":"A","href":"features/"},
-	  {"category":"operate","features":["solid"],"title":"B","href":"features/"},
-	  {"category":"secure","features":["solid"],"title":"C","href":"features/"},
-	  {"category":"observe","features":["dashed"],"title":"D","href":"features/"}
+	  {"id":"a","kind":"project","category":"routing","features":["solid"],"title":"A","href":"project/activity/","aliases":["a"],"summary":"A overview.","bullets":["One","Two","Three"]},
+	  {"id":"b","kind":"project","category":"operate","features":["solid"],"title":"B","href":"project/activity/","aliases":["b"],"summary":"B overview.","bullets":["One","Two","Three"]},
+	  {"id":"c","kind":"project","category":"secure","features":["solid"],"title":"C","href":"project/activity/","aliases":["c"],"summary":"C overview.","bullets":["One","Two","Three"]},
+	  {"id":"d","kind":"project","category":"observe","features":["dashed"],"title":"D","href":"project/activity/","aliases":["d"],"summary":"D overview.","bullets":["One","Two","Three"]}
 	]}`)
 	writeFixtureFile(t, filepath.Join(source, "blog", "posts", "one.md"), "# One\n")
 	writeFixtureFile(t, filepath.Join(source, "changes", "posts", "2026-08-17.md"), "# Week\n")
@@ -367,12 +367,13 @@ func TestAFactTheTreeCannotAnswerStopsTheBuild(t *testing.T) {
 		}, "states no requirement"},
 		{"a features file with no shipped section", func(t *testing.T, paths Paths) {
 			writeFixtureFile(t, filepath.Join(paths.Source, "data", "features.json"),
-				`{"sections":[{"id":"core"},{"id":"experimental"}],"cards":[]}`)
+				`{"sections":[{"id":"core"},{"id":"experimental"}],"cards":[],
+				"uncataloged":{"solid":"Excluded from this empty catalog.","dashed":"Excluded from this empty catalog."}}`)
 		}, "no shipped or experimental feature"},
 		{"a feature card no declaration backs", func(t *testing.T, paths Paths) {
 			writeFixtureFile(t, filepath.Join(paths.Source, "data", "features.json"),
 				`{"sections":[{"id":"core"},{"id":"experimental"}],"cards":[
-				{"category":"routing","features":["solid","unicorn"],"title":"A","href":"features/"}]}`)
+				{"id":"a","kind":"project","category":"routing","features":["solid","unicorn"],"title":"A","href":"project/activity/","aliases":["a"],"summary":"A overview.","bullets":["One","Two","Three"]}]}`)
 		}, "unicorn"},
 		{"a blog with no article", func(t *testing.T, paths Paths) {
 			if err := os.Remove(filepath.Join(paths.Source, "blog", "posts", "one.md")); err != nil {

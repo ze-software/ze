@@ -23,7 +23,7 @@ func TestReadmeDemoRegisteredForEveryBuild(t *testing.T) {
 	if len(routes) != 0 {
 		t.Fatalf("README asset claimed website routes: %v", routes)
 	}
-	content := readArtifact(t, paths.Repository, "docs/demos/cli-dashboard.svg")
+	content := readLiteralArtifact(t, paths.Repository, "docs/demos/cli-dashboard.svg")
 	for _, want := range []string{"<svg", "@keyframes", "established"} {
 		if !strings.Contains(content, want) {
 			t.Errorf("README animation does not contain %q", want)
@@ -84,7 +84,7 @@ func TestReadmeDemoInvalidMediaPreservesExistingAnimation(t *testing.T) {
 			if _, err := producer.Render(paths); err != nil {
 				t.Fatal(err)
 			}
-			before := readArtifact(t, paths.Repository, "docs/demos/cli-dashboard.svg")
+			before := readLiteralArtifact(t, paths.Repository, "docs/demos/cli-dashboard.svg")
 			media := filepath.Join(paths.Output, "assets", "demos")
 			cast := filepath.Join(media, "cli-dashboard.cast")
 			switch change {
@@ -101,7 +101,7 @@ func TestReadmeDemoInvalidMediaPreservesExistingAnimation(t *testing.T) {
 			if _, err := producer.Render(paths); err == nil {
 				t.Fatal("invalid website recording was accepted")
 			}
-			if got := readArtifact(t, paths.Repository, "docs/demos/cli-dashboard.svg"); got != before {
+			if got := readLiteralArtifact(t, paths.Repository, "docs/demos/cli-dashboard.svg"); got != before {
 				t.Fatal("failed generation changed the existing README animation")
 			}
 		})
@@ -171,7 +171,7 @@ func TestReadmeDemoRefreshesDuringOtherProducerBuild(t *testing.T) {
 	if runs != 2 {
 		t.Fatalf("two website builds refreshed README %d times", runs)
 	}
-	if got := readArtifact(t, root, "docs/demos/cli-dashboard.svg"); !strings.Contains(got, "established") {
+	if got := readLiteralArtifact(t, root, "docs/demos/cli-dashboard.svg"); !strings.Contains(got, "established") {
 		t.Fatal("website build did not publish the recorded dashboard in README")
 	}
 }

@@ -84,7 +84,7 @@ func writePublishedCommandSurfaceFixture(t *testing.T, root string, dropAddress 
 <tr><td><code>log</code></td><td>Streaming</td><td>While streaming</td><td>Append updates</td></tr>
 </tbody></table>
 </section>
-<tr id="cmd-show-test"><td><code>show test</code></td><td><span class="cli-mode cli-mode-read-only">Read-only</span></td><td>Show test rows<br><code>show test &lt;family&gt;</code><div class="cli-command-facts"><p><span>Arguments</span><code>family</code> enum, required: yes, one of <code>ipv4</code></p></div></td><td>
+<tr id="cmd-show-test"><td><code>show test &lt;family&gt;</code></td><td><span class="cli-mode cli-mode-read-only">Read-only</span></td><td>Show test rows<div class="cli-command-facts"><p><span>Arguments</span><code>family</code> enum, required: yes, one of <code>ipv4</code></p></div></td><td>
 <p><span>Answer shape</span><code>tab</code></p>
 <p><span>Address fields</span><code>address</code></p>
 <strong>Command pipes</strong><div class="cli-pipe-chips"><code title="Filter by family">family &lt;value&gt;</code></div>
@@ -102,8 +102,8 @@ func writePublishedCommandSurfaceFixture(t *testing.T, root string, dropAddress 
 		primaryHTML = strings.Replace(primaryHTML,
 			"<p><span>Address fields</span><code>address</code></p>\n", "", 1)
 	}
-	writeDoc(t, root, "website/reference/cli/index.html", primaryHTML)
-	writeDoc(t, root, "website/reference/cli/index.md",
+	writeDoc(t, root, "website/release/master/reference/cli/index.html", primaryHTML)
+	writeDoc(t, root, "website/release/master/reference/cli/index.md",
 		strings.Join([]string{
 			"# CLI Reference",
 			"Always: `catalog-absent`",
@@ -119,20 +119,20 @@ func writePublishedCommandSurfaceFixture(t *testing.T, root string, dropAddress 
 			"",
 			"| Command | Mode | Description | Pipes |",
 			"| --- | --- | --- | --- |",
-			"| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` | Answer shape: `tab`<br>Address fields: `address`<br>Command: `family <value>`: Filter by family<br>Aliases: `brief`: Show a summary (`select address`)<br>Always: `json`, `save`<br>With rows: `match`<br>While streaming: `log`<br>Local process only: `save` |",
+			"| `show test <family>` | Read-only | Show test rows<br>Arguments: `family` enum, required: yes, one of `ipv4` | Answer shape: `tab`<br>Address fields: `address`<br>Command: `family <value>`: Filter by family<br>Aliases: `brief`: Show a summary (`select address`)<br>Always: `json`, `save`<br>With rows: `match`<br>While streaming: `log`<br>Local process only: `save` |",
 			"",
 		}, "\n"))
 	// The index lists a command with a vendor equivalent twice: once in the
 	// full catalog, anchored, and once in the mapped table, without an
 	// anchor. The full catalog comes first here so a mutation over the first
 	// occurrence lands on the row the gate reads.
-	writeDoc(t, root, "website/reference/command-equivalents/index.html",
+	writeDoc(t, root, "website/release/master/reference/command-equivalents/index.html",
 		`<html data-site-postprocessed="true"><body>
-<table><tbody><tr id="cmd-eq-show-test" class="cmd-eq-has-vendor"><td class="cmd-eq-ze"><a href="show-test/"><code>show test</code></a><span class="cmd-mode">Read-only</span></td><td><a href="show-test/">details</a></td></tr></tbody></table>
-<table><tbody><tr class="cmd-eq-has-vendor"><td class="cmd-eq-ze"><a href="show-test/"><code>show test</code></a><span class="cmd-mode">Read-only</span></td><td><a href="show-test/">details</a></td></tr></tbody></table>
+<table><tbody><tr id="cmd-eq-show-test" class="cmd-eq-has-vendor"><td class="cmd-eq-ze"><a href="show-test/"><code>show test &lt;family&gt;</code></a><span class="cmd-mode">Read-only</span></td><td><a href="show-test/">details</a></td></tr></tbody></table>
+<table><tbody><tr class="cmd-eq-has-vendor"><td class="cmd-eq-ze"><a href="show-test/"><code>show test &lt;family&gt;</code></a><span class="cmd-mode">Read-only</span></td><td><a href="show-test/">details</a></td></tr></tbody></table>
 </body></html>
 `)
-	writeDoc(t, root, "website/reference/command-equivalents/index.md",
+	writeDoc(t, root, "website/release/master/reference/command-equivalents/index.md",
 		strings.Join([]string{
 			"# Command Equivalents",
 			"",
@@ -142,17 +142,17 @@ func writePublishedCommandSurfaceFixture(t *testing.T, root string, dropAddress 
 			"",
 			"| Ze | Mode | Details |",
 			"| --- | --- | --- |",
-			"| `show test` | Read-only | [details](show-test/) |",
+			"| `show test <family>` | Read-only | [details](show-test/) |",
 			"",
 			"## Commands with vendor CLI",
 			"",
 			"| Ze | Mode | Details |",
 			"| --- | --- | --- |",
-			"| `show test` | Read-only | [details](show-test/) |",
+			"| `show test <family>` | Read-only | [details](show-test/) |",
 			"",
 		}, "\n"))
 	writeDoc(t, root,
-		"website/reference/command-equivalents/show-test/index.html",
+		"website/release/master/reference/command-equivalents/show-test/index.html",
 		`<html data-site-postprocessed="true"><body>
 <aside><dt>Pipes, always</dt><dd>catalog-absent</dd></aside>
 <article class="site-publication-note"><dl><div><dt>Registry path</dt><dd><code>show test extra</code></dd></div><div><dt>Pipes, always</dt><dd>catalog-absent</dd></div></dl></article>
@@ -174,9 +174,9 @@ func writePublishedCommandSurfaceFixture(t *testing.T, root string, dropAddress 
 </body></html>
 `)
 	writeDoc(t, root,
-		"website/reference/command-equivalents/show-test/index.md",
+		"website/release/master/reference/command-equivalents/show-test/index.md",
 		strings.Join([]string{
-			"# `show test`",
+			"# `show test <family>`",
 			"",
 			"## Ze command",
 			"",
@@ -306,7 +306,7 @@ func TestDocDriftRejectsPublishedHTMLContractLoss(t *testing.T) {
 	if err == nil {
 		t.Fatalf("doc drift accepted published HTML without address fields:\n%s", out)
 	}
-	if !strings.Contains(out, "website/reference/cli/index.html") {
+	if !strings.Contains(out, "website/release/master/reference/cli/index.html") {
 		t.Fatalf("doc drift did not identify the published primary HTML:\n%s", out)
 	}
 	if !strings.Contains(out, "missing address fields") {
@@ -483,7 +483,7 @@ func TestDocDriftRejectsStaleRenderedCommandSurfaces(t *testing.T) {
 		{name: "llms", path: "llms.txt"},
 	}
 	for _, surface := range surfaces {
-		writeDoc(t, root, filepath.Join("website", surface.path),
+		writeDoc(t, root, publishedCommandFile("website", surface.path),
 			"stale rendered command surface\n")
 	}
 
@@ -532,8 +532,8 @@ func TestDocDriftNoSiblingWikiFailsClosed(t *testing.T) {
 		},
 		{
 			name:        "malformed summary row",
-			old:         "| `show test` | read-only | Show test rows |",
-			replacement: "| ``show test`` | read-only | Show test rows |",
+			old:         "| `show test <family>` | read-only | Show test rows |",
+			replacement: "| ``show test <family>`` | read-only | Show test rows |",
 			want:        "wiki command summary row",
 		},
 	} {
@@ -1137,9 +1137,9 @@ func TestDocDriftRejectsDuplicateCommandContainersOnEverySurface(t *testing.T) {
 		{
 			name: "primary Markdown row",
 			path: "reference/cli/index.md",
-			old:  "| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
-			new: "| `show test` | Read-only | Duplicate | Always: `catalog-absent` |\n" +
-				"| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
+			old:  "| `show test <family>` | Read-only | Show test rows<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
+			new: "| `show test <family>` | Read-only | Duplicate | Always: `catalog-absent` |\n" +
+				"| `show test <family>` | Read-only | Show test rows<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
 		},
 		{
 			name: "command-equivalent HTML article",
@@ -1315,10 +1315,10 @@ func TestDocDriftRejectsCatalogAbsentPrimaryRowWithoutID(t *testing.T) {
 	writePublishedCommandSurfaceFixture(t, root, false)
 	mutatePublishedCommandSurface(
 		t, root, "reference/cli/index.html",
-		`<tr id="cmd-show-test"><td><code>show test</code>`,
+		`<tr id="cmd-show-test"><td><code>show test &lt;family&gt;</code>`,
 		`<tr><td><code>show removed</code></td><td>Read-only</td>`+
 			`<td>Removed</td><td><span>Always</span><code>nosuchop</code></td></tr>`+
-			`<tr id="cmd-show-test"><td><code>show test</code>`,
+			`<tr id="cmd-show-test"><td><code>show test &lt;family&gt;</code>`,
 	)
 
 	out, err := runRenderedCommandDriftFixture(t, root, livePath)
@@ -1339,10 +1339,10 @@ func TestDocDriftRejectsFiveCellPrimaryRowWithoutID(t *testing.T) {
 	writePublishedCommandSurfaceFixture(t, root, false)
 	mutatePublishedCommandSurface(
 		t, root, "reference/cli/index.html",
-		`<tr id="cmd-show-test"><td><code>show test</code>`,
+		`<tr id="cmd-show-test"><td><code>show test &lt;family&gt;</code>`,
 		`<tr><td><code>show removed</code></td><td>Read-only</td>`+
 			`<td>Removed</td><td></td><td>unexpected</td></tr>`+
-			`<tr id="cmd-show-test"><td><code>show test</code>`,
+			`<tr id="cmd-show-test"><td><code>show test &lt;family&gt;</code>`,
 	)
 
 	out, err := runRenderedCommandDriftFixture(t, root, livePath)
@@ -1466,8 +1466,8 @@ func TestDocDriftRejectsMalformedStructuredHTMLContainers(t *testing.T) {
 		{
 			name: "partial primary row opener",
 			path: "reference/cli/index.html",
-			old:  `<tr id="cmd-show-test"><td><code>show test</code>`,
-			new:  `<tr id="cmd-show-test"<td><code>show test</code>`,
+			old:  `<tr id="cmd-show-test"><td><code>show test &lt;family&gt;</code>`,
+			new:  `<tr id="cmd-show-test"<td><code>show test &lt;family&gt;</code>`,
 		},
 		{
 			name: "partial Ze article opener",
@@ -1699,23 +1699,23 @@ func TestDocDriftUsesExactCommonMarkCodeSpanIdentity(t *testing.T) {
 		wantCount    int
 	}{
 		{
-			name: "two boundary spaces", identity: "  show test  ",
-			wantIdentity: " show test ", wantCount: 1,
+			name: "two boundary spaces", identity: "  show test <family>  ",
+			wantIdentity: " show test <family> ", wantCount: 1,
 		},
 		{
-			name: "internal double space", identity: "show  test",
-			wantIdentity: "show  test", wantCount: 1,
+			name: "internal double space", identity: "show  test <family>",
+			wantIdentity: "show  test <family>", wantCount: 1,
 		},
 		{
-			name: "one boundary space", identity: " show test ",
-			wantIdentity: "show test", wantCount: 2,
+			name: "one boundary space", identity: " show test <family> ",
+			wantIdentity: "show test <family>", wantCount: 2,
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			content := "| Command | Mode | Description | Pipes |\n" +
 				"| --- | --- | --- | --- |\n" +
-				"| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` |\n" +
+				"| `show test <family>` | Read-only | Show test rows<br>Arguments: `family` enum, required: yes, one of `ipv4` |\n" +
 				"| `" + tc.identity + "` | Read-only | Extra command |"
 			identities := primaryMarkdownCommandIdentities(content)
 			if len(identities) != 2 || identities[1] != tc.wantIdentity {
@@ -1724,12 +1724,12 @@ func TestDocDriftUsesExactCommonMarkCodeSpanIdentity(t *testing.T) {
 			}
 			count := 0
 			for _, identity := range identities {
-				if identity == "show test" {
+				if identity == "show test <family>" {
 					count++
 				}
 			}
 			if count != tc.wantCount {
-				t.Fatalf("show test attribution count = %d; want %d", count, tc.wantCount)
+				t.Fatalf("show test <family> attribution count = %d; want %d", count, tc.wantCount)
 			}
 
 			root := t.TempDir()
@@ -1739,7 +1739,7 @@ func TestDocDriftUsesExactCommonMarkCodeSpanIdentity(t *testing.T) {
 				t,
 				root,
 				"reference/cli/index.md",
-				"| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
+				"| `show test <family>` | Read-only | Show test rows<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
 				content,
 			)
 			out, err := runRenderedCommandDriftFixture(t, root, livePath)
@@ -1768,14 +1768,14 @@ func TestDocDriftRejectsMalformedMarkdownCommandOpeners(t *testing.T) {
 		{
 			name: "primary row before canonical",
 			path: "reference/cli/index.md",
-			old:  "| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
-			new:  "  | `show test` malformed row\n| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
+			old:  "| `show test <family>` | Read-only | Show test rows<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
+			new:  "  | `show test <family>` malformed row\n| `show test <family>` | Read-only | Show test rows<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
 		},
 		{
 			name: "primary row after canonical",
 			path: "reference/cli/index.md",
-			old:  "| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
-			new:  "| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` |\n| `show test | malformed row",
+			old:  "| `show test <family>` | Read-only | Show test rows<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
+			new:  "| `show test <family>` | Read-only | Show test rows<br>Arguments: `family` enum, required: yes, one of `ipv4` |\n| `show test <family> | malformed row",
 		},
 		{
 			name: "Ze heading before canonical",
@@ -1830,7 +1830,7 @@ func TestDocDriftIgnoresFencedAndPrefixCollisionExamples(t *testing.T) {
 	mutatePublishedCommandSurface(
 		t, root, "reference/cli/index.md",
 		"| Command | Mode | Description | Pipes |",
-		"```markdown\n| `show test` | fenced duplicate |\n```\n"+
+		"```markdown\n| `show test <family>` | fenced duplicate |\n```\n"+
 			"| Command | Mode | Description | Pipes |",
 	)
 	mutatePublishedCommandSurface(
@@ -1923,8 +1923,8 @@ func TestCommandSurfacesRecognizeMatchingRunMarkdownCodeSpans(t *testing.T) {
 		livePath := writeRenderedCommandCatalogFixture(t, root)
 		writePublishedCommandSurfaceFixture(t, root, false)
 		mutatePublishedCommandSurface(t, root, "reference/cli/index.md",
-			"| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
-			"| ``show test`` | malformed duplicate |\n| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` |")
+			"| `show test <family>` | Read-only | Show test rows<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
+			"| ``show test <family>`` | malformed duplicate |\n| `show test <family>` | Read-only | Show test rows<br>Arguments: `family` enum, required: yes, one of `ipv4` |")
 		out, err := runRenderedCommandDriftFixture(t, root, livePath)
 		if err == nil || !strings.Contains(out, "primary CLI Markdown command row") {
 			t.Fatalf("two-tick table identity escaped the gate:\n%s", out)
@@ -2028,23 +2028,23 @@ func TestCommandSurfacesRejectExtraAggregateCommands(t *testing.T) {
 		{
 			name: "primary HTML",
 			path: "reference/cli/index.html",
-			old:  `<tr id="cmd-show-test"><td><code>show test</code>`,
+			old:  `<tr id="cmd-show-test"><td><code>show test &lt;family&gt;</code>`,
 			replacement: `<tr id="cmd-show-removed"><td><code>show removed</code></td></tr>` +
-				`<tr id="cmd-show-test"><td><code>show test</code>`,
+				`<tr id="cmd-show-test"><td><code>show test &lt;family&gt;</code>`,
 		},
 		{
 			name: "primary Markdown",
 			path: "reference/cli/index.md",
-			old:  "| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
+			old:  "| `show test <family>` | Read-only | Show test rows<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
 			replacement: "| `show removed` | Read-only | Removed command |\n" +
-				"| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
+				"| `show test <family>` | Read-only | Show test rows<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
 		},
 		{
 			name: "malformed primary Markdown",
 			path: "reference/cli/index.md",
-			old:  "| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
+			old:  "| `show test <family>` | Read-only | Show test rows<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
 			replacement: "| ``show removed`` | malformed removed command |\n" +
-				"| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
+				"| `show test <family>` | Read-only | Show test rows<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
 		},
 		{
 			name: "llms",
@@ -2094,9 +2094,9 @@ func TestCommandSurfacesRejectMultilineCodeSpanIdentities(t *testing.T) {
 		livePath := writeRenderedCommandCatalogFixture(t, root)
 		writePublishedCommandSurfaceFixture(t, root, false)
 		mutatePublishedCommandSurface(t, root, "reference/cli/index.md",
-			"| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
-			"| ``show\n  test`` | malformed duplicate |\n"+
-				"| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` |")
+			"| `show test <family>` | Read-only | Show test rows<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
+			"| ``show\n  test <family>`` | malformed duplicate |\n"+
+				"| `show test <family>` | Read-only | Show test rows<br>Arguments: `family` enum, required: yes, one of `ipv4` |")
 		out, err := runRenderedCommandDriftFixture(t, root, livePath)
 		if err == nil || !strings.Contains(out, "primary CLI Markdown command row") {
 			t.Fatalf("multiline table identity escaped the gate:\n%s", out)
@@ -2357,8 +2357,8 @@ func TestCommandSurfacesRejectUnclosedRegistryAndValueNodes(t *testing.T) {
 		{
 			name:        "primary description descendant",
 			relative:    "reference/cli/index.html",
-			old:         "<td>Show test rows<br>",
-			replacement: "<td><span>Show test rows<br>",
+			old:         "<td>Show test rows<div class=",
+			replacement: "<td><span>Show test rows<div class=",
 		},
 		{
 			name:        "equivalent answer descendant",
@@ -2381,8 +2381,8 @@ func TestCommandSurfacesRejectUnclosedRegistryAndValueNodes(t *testing.T) {
 		{
 			name:        "equivalent index descendant",
 			relative:    "reference/command-equivalents/index.html",
-			old:         "<code>show test</code>",
-			replacement: "<code><span>show test</code>",
+			old:         "<code>show test &lt;family&gt;</code>",
+			replacement: "<code><span>show test &lt;family&gt;</code>",
 		},
 	}
 	for _, tc := range tests {
@@ -2452,10 +2452,10 @@ func TestCommandSurfacesCompareVisiblePrimaryValues(t *testing.T) {
 	tests := []struct {
 		name, relative, old, replacement string
 	}{
-		{"HTML path", "reference/cli/index.html", "<code>show test</code></td><td><span", "<code>show stale</code></td><td><span"},
+		{"HTML path", "reference/cli/index.html", "<code>show test &lt;family&gt;</code></td><td><span", "<code>show stale</code></td><td><span"},
 		{"HTML mode", "reference/cli/index.html", "Read-only</span></td><td>Show test rows", "write-only</span></td><td>Show test rows"},
-		{"HTML description", "reference/cli/index.html", "<td>Show test rows<br>", "<td>Stale description<br>"},
-		{"Markdown path", "reference/cli/index.md", "| `show test` | Read-only", "| `show stale` | Read-only"},
+		{"HTML description", "reference/cli/index.html", "<td>Show test rows<div class=", "<td>Stale description<div class="},
+		{"Markdown path", "reference/cli/index.md", "| `show test <family>` | Read-only", "| `show stale` | Read-only"},
 		{"Markdown mode", "reference/cli/index.md", "| Read-only | Show test rows<br>", "| write-only | Show test rows<br>"},
 		{"Markdown description", "reference/cli/index.md", "| Show test rows<br>", "| Stale description<br>"},
 		{"llms path", "llms.txt", "- `show test` (read-only;", "- `show stale` (read-only;"},
@@ -2483,9 +2483,9 @@ func TestCommandSurfacesAcceptPostprocessedVisiblePrimaryValues(t *testing.T) {
 	livePath := writeRenderedCommandCatalogFixture(t, root)
 	writePublishedCommandSurfaceFixture(t, root, false)
 	mutatePublishedCommandSurface(t, root, "reference/cli/index.html",
-		"<code>show test</code></td><td><span class=\"cli-mode cli-mode-read-only\">Read-only</span></td><td>Show test rows<br>",
-		"<code><b>show test</b></code></td><td><em>Read-only</em></td>"+
-			"<td><span>Show test rows</span><br>")
+		"<code>show test &lt;family&gt;</code></td><td><span class=\"cli-mode cli-mode-read-only\">Read-only</span></td><td>Show test rows<div class=",
+		"<code><b>show test &lt;family&gt;</b></code></td><td><em>Read-only</em></td>"+
+			"<td><span>Show test rows</span><div class=")
 	mutatePublishedCommandSurface(t, root, "reference/cli/index.md",
 		"| Read-only | Show test rows<br>",
 		"| *Read-only* | [Show test rows](https://example.invalid/)<br>")
@@ -2544,11 +2544,11 @@ func TestCommandSurfacesCompareCompleteEquivalentIndexIdentities(t *testing.T) {
 	}{
 		{
 			"HTML visible path", "reference/command-equivalents/index.html",
-			"<code>show test</code>", "<code>show stale</code>",
+			"<code>show test &lt;family&gt;</code>", "<code>show stale</code>",
 		},
 		{
 			"HTML duplicate", "reference/command-equivalents/index.html",
-			"</body>", `<tr id="cmd-eq-show-test"><td><code>show test</code></td></tr></body>`,
+			"</body>", `<tr id="cmd-eq-show-test"><td><code>show test &lt;family&gt;</code></td></tr></body>`,
 		},
 		{
 			"HTML extra", "reference/command-equivalents/index.html",
@@ -2556,7 +2556,7 @@ func TestCommandSurfacesCompareCompleteEquivalentIndexIdentities(t *testing.T) {
 		},
 		{
 			"HTML missing", "reference/command-equivalents/index.html",
-			`<tr id="cmd-eq-show-test" class="cmd-eq-has-vendor"><td class="cmd-eq-ze"><a href="show-test/"><code>show test</code></a><span class="cmd-mode">Read-only</span></td><td><a href="show-test/">details</a></td></tr>`, "",
+			`<tr id="cmd-eq-show-test" class="cmd-eq-has-vendor"><td class="cmd-eq-ze"><a href="show-test/"><code>show test &lt;family&gt;</code></a><span class="cmd-mode">Read-only</span></td><td><a href="show-test/">details</a></td></tr>`, "",
 		},
 		{
 			"HTML slug mismatch", "reference/command-equivalents/index.html",
@@ -2564,47 +2564,47 @@ func TestCommandSurfacesCompareCompleteEquivalentIndexIdentities(t *testing.T) {
 		},
 		{
 			"Markdown visible path", "reference/command-equivalents/index.md",
-			"`show test`", "`show stale`",
+			"`show test <family>`", "`show stale`",
 		},
 		{
 			"Markdown duplicate", "reference/command-equivalents/index.md",
-			"| `show test` | Read-only | [details](show-test/) |",
-			"| `show test` | Read-only | [details](show-test/) |\n" +
-				"| `show test` | Read-only | [details](show-test/) |",
+			"| `show test <family>` | Read-only | [details](show-test/) |",
+			"| `show test <family>` | Read-only | [details](show-test/) |\n" +
+				"| `show test <family>` | Read-only | [details](show-test/) |",
 		},
 		{
 			"Markdown emphasized duplicate", "reference/command-equivalents/index.md",
-			"| `show test` | Read-only | [details](show-test/) |",
-			"| `show test` | Read-only | [details](show-test/) |\n" +
-				"| *`show test`* | Read-only | [details](show-test/) |",
+			"| `show test <family>` | Read-only | [details](show-test/) |",
+			"| `show test <family>` | Read-only | [details](show-test/) |\n" +
+				"| *`show test <family>`* | Read-only | [details](show-test/) |",
 		},
 		{
 			"Markdown strong extra", "reference/command-equivalents/index.md",
-			"| `show test` | Read-only | [details](show-test/) |",
-			"| `show test` | Read-only | [details](show-test/) |\n" +
+			"| `show test <family>` | Read-only | [details](show-test/) |",
+			"| `show test <family>` | Read-only | [details](show-test/) |\n" +
 				"| **`show removed`** | Read-only | [details](show-removed/) |",
 		},
 		{
 			"Markdown link-wrapped duplicate", "reference/command-equivalents/index.md",
-			"| `show test` | Read-only | [details](show-test/) |",
-			"| `show test` | Read-only | [details](show-test/) |\n" +
-				"| [`show test`](#identity) | Read-only | [details](show-test/) |",
+			"| `show test <family>` | Read-only | [details](show-test/) |",
+			"| `show test <family>` | Read-only | [details](show-test/) |\n" +
+				"| [`show test <family>`](#identity) | Read-only | [details](show-test/) |",
 		},
 		{
 			"Markdown malformed wrapped duplicate", "reference/command-equivalents/index.md",
-			"| `show test` | Read-only | [details](show-test/) |",
-			"| `show test` | Read-only | [details](show-test/) |\n" +
-				"| *`show test` | Read-only | [details](show-test/) |",
+			"| `show test <family>` | Read-only | [details](show-test/) |",
+			"| `show test <family>` | Read-only | [details](show-test/) |\n" +
+				"| *`show test <family>` | Read-only | [details](show-test/) |",
 		},
 		{
 			"Markdown extra", "reference/command-equivalents/index.md",
-			"| `show test` | Read-only | [details](show-test/) |",
-			"| `show test` | Read-only | [details](show-test/) |\n" +
+			"| `show test <family>` | Read-only | [details](show-test/) |",
+			"| `show test <family>` | Read-only | [details](show-test/) |\n" +
 				"| `show removed` | Read-only | [details](show-removed/) |",
 		},
 		{
 			"Markdown missing", "reference/command-equivalents/index.md",
-			"| `show test` | Read-only | [details](show-test/) |", "",
+			"| `show test <family>` | Read-only | [details](show-test/) |", "",
 		},
 		{
 			"Markdown slug mismatch", "reference/command-equivalents/index.md",
@@ -2639,7 +2639,7 @@ func TestCommandSurfacesIgnoreFencedWrappedEquivalentIndexRows(t *testing.T) {
 		"reference/command-equivalents/index.md",
 		"# Command Equivalents",
 		"# Command Equivalents\n\n```markdown\n"+
-			"| **`show test`** | Read-only | [details](show-test/) |\n```",
+			"| **`show test <family>`** | Read-only | [details](show-test/) |\n```",
 	)
 	if out, err := runRenderedCommandDriftFixture(t, root, livePath); err != nil {
 		t.Fatalf("fenced wrapped equivalent row was counted:\n%s", out)
@@ -2655,8 +2655,8 @@ func TestCommandSurfacesValidateEquivalentMarkdownTitle(t *testing.T) {
 		name, replacement string
 	}{
 		{name: "wrong path", replacement: "# `show stale`"},
-		{name: "unclosed code span", replacement: "# `show test"},
-		{name: "second top-level heading", replacement: "# `show test`\n\n# `other`"},
+		{name: "unclosed code span", replacement: "# `show test <family>"},
+		{name: "second top-level heading", replacement: "# `show test <family>`\n\n# `other`"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2665,7 +2665,7 @@ func TestCommandSurfacesValidateEquivalentMarkdownTitle(t *testing.T) {
 			writePublishedCommandSurfaceFixture(t, root, false)
 			mutatePublishedCommandSurface(t, root,
 				"reference/command-equivalents/show-test/index.md",
-				"# `show test`", tc.replacement)
+				"# `show test <family>`", tc.replacement)
 			out, err := runRenderedCommandDriftFixture(t, root, livePath)
 			if err == nil || !strings.Contains(out, "top-level heading") {
 				t.Fatalf("invalid equivalent title escaped the gate:\n%s", out)
@@ -2701,7 +2701,7 @@ func TestCommandSurfacesAcceptWrappedEquivalentDetails(t *testing.T) {
 		"**`brief`**: *Show a* [summary](#brief) (**`select address`**)")
 	mutatePublishedCommandSurface(t, root,
 		"reference/command-equivalents/show-test/index.md",
-		"# `show test`", "# **`show test`**")
+		"# `show test <family>`", "# **`show test <family>`**")
 	if out, err := runRenderedCommandDriftFixture(t, root, livePath); err != nil {
 		t.Fatalf("benign equivalent-detail wrappers were rejected:\n%s", out)
 	}
@@ -2946,8 +2946,8 @@ func TestCommandSurfacesParseWrappedAggregateIdentities(t *testing.T) {
 		{
 			name: "primary Markdown extra",
 			path: "reference/cli/index.md",
-			old:  "| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
-			replacement: "| `show test` | Read-only | Show test rows<br>`show test <family>`<br>Arguments: `family` enum, required: yes, one of `ipv4` |\n" +
+			old:  "| `show test <family>` | Read-only | Show test rows<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
+			replacement: "| `show test <family>` | Read-only | Show test rows<br>Arguments: `family` enum, required: yes, one of `ipv4` |\n" +
 				"| **`show removed`** | Read-only | Removed |",
 		},
 		{
@@ -3402,7 +3402,7 @@ func mutatePublishedCommandSurface(
 	root, relative, old, replacement string,
 ) {
 	t.Helper()
-	path := filepath.Join(root, "website", filepath.FromSlash(relative))
+	path := publishedCommandFile(filepath.Join(root, "website"), relative)
 	content, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -3750,6 +3750,7 @@ func TestCommandSurfacesValidateDeclaredFailures(t *testing.T) {
 		if err := appendPrimaryHiddenFailuresToRenderedSurfaces(websiteRoot, hiddenFixtures); err != nil {
 			t.Fatalf("appendPrimaryHiddenFailuresToRenderedSurfaces() error: %v", err)
 		}
+		publishCommandReference(t, websiteRoot)
 		runCheck := func() []Issue {
 			return (&checker{
 				root: root,
@@ -3822,7 +3823,7 @@ func TestCommandSurfacesValidateDeclaredFailures(t *testing.T) {
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				target := filepath.Join(websiteRoot, filepath.FromSlash(tc.path))
+				target := publishedCommandFile(websiteRoot, tc.path)
 				original, err := os.ReadFile(target)
 				if err != nil {
 					t.Fatalf("read %s: %v", tc.path, err)

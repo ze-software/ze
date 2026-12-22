@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,6 +38,7 @@ const (
 type equivalentMapping struct {
 	SchemaVersion int                         `json:"schema-version"`
 	Updated       string                      `json:"updated"`
+	Title         string                      `json:"title"`
 	Summary       string                      `json:"summary"`
 	Vendors       map[string]equivalentVendor `json:"vendors"`
 	Configuration []equivalentTask            `json:"configuration"`
@@ -96,6 +98,14 @@ const (
 	confidenceUnknown  = "unknown"
 )
 
+// The modes a curated vendor command can be typed in. The pages name the second
+// beside the command, because a vendor refuses such a line at its operational
+// prompt.
+const (
+	vendorModeOperational   = "operational"
+	vendorModeConfiguration = "configuration-mode"
+)
+
 // confidenceOrder ranks the levels. A vendor cell lists them in this order, so
 // a reader who takes the first line takes the best-evidenced one.
 var confidenceOrder = map[string]int{
@@ -143,6 +153,16 @@ func renderCommandEquivalents(paths Paths) ([]string, error) {
 	if err := mapping.validate(commands); err != nil {
 		return nil, err
 	}
+	// A map with no configuration row states nothing the schema can judge.
+	if len(mapping.Configuration) != 0 {
+		_, tree, err := readConfigTree(paths.Output)
+		if err != nil {
+			return nil, err
+		}
+		if err := mapping.validateConfiguration(tree); err != nil {
+			return nil, err
+		}
+	}
 	if paths.producerReview {
 		if err := refreshEquivalentFacts(paths.Output); err != nil {
 			return nil, err
@@ -174,7 +194,9 @@ func renderCommandEquivalents(paths Paths) ([]string, error) {
 	return routes, nil
 }
 
-// loadEquivalentMapping reads the curated vendor map this build published.
+// loadEquivalentMapping reads the curated vendor map this build published. A key
+// the site does not read is refused, because a misspelled one would otherwise
+// drop what it holds from every page in silence.
 func loadEquivalentMapping(output string) (*equivalentMapping, error) {
 	path := filepath.Join(output, filepath.FromSlash(equivalentsFile))
 	content, err := os.ReadFile(path) //nolint:gosec // a site build reads the artifact it was pointed at
@@ -182,8 +204,15 @@ func loadEquivalentMapping(output string) (*equivalentMapping, error) {
 		return nil, fmt.Errorf("read the vendor command map %s: %w", path, err)
 	}
 	mapping := &equivalentMapping{}
-	if err := json.Unmarshal(content, mapping); err != nil {
-		return nil, fmt.Errorf("read the vendor command map %s: %w", path, err)
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(mapping); err != nil {
+		return nil, fmt.Errorf("read the vendor command map %s: %w. The site reads only the keys it knows, "+
+			"so correct the spelling of an unknown key or remove it from %s", path, err, equivalentsFile)
+	}
+	if len(bytes.TrimSpace(content[decoder.InputOffset():])) != 0 {
+		return nil, fmt.Errorf("the vendor command map %s holds data after its JSON object, which no page would show. "+
+			"Remove it from %s", path, equivalentsFile)
 	}
 	mapping.order, err = jsonFieldKeys(content, "vendors")
 	if err != nil {
@@ -254,6 +283,9 @@ func (command *catalogCommand) answersPipe(operation string) bool {
 // unlabelled badge where the evidence belongs; and a source id the vendor's
 // documentation list does not define, which the detail page would drop in
 // silence and so publish a confidence badge with none of its evidence.
+//
+// validateConfiguration judges the configuration rows further, because that
+// needs the published schema.
 func (mapping *equivalentMapping) validate(commands []catalogCommand) error {
 	if mapping.SchemaVersion != 1 {
 		return fmt.Errorf("the vendor command map states schema-version %d, want 1", mapping.SchemaVersion)
@@ -270,6 +302,7 @@ func (mapping *equivalentMapping) validate(commands []catalogCommand) error {
 	for index := range commands {
 		live[commands[index].Path] = &commands[index]
 	}
+	names := newEquivalentNames()
 	for index := range mapping.Entries {
 		entry := &mapping.Entries[index]
 		if entry.ID == "" {
@@ -277,6 +310,9 @@ func (mapping *equivalentMapping) validate(commands []catalogCommand) error {
 		}
 		if len(entry.Ze) > 1 {
 			return fmt.Errorf("vendor map entry %s names %d Ze commands (%s). Give each command its own entry with the vendor commands for that task", entry.ID, len(entry.Ze), strings.Join(entry.Ze, ", "))
+		}
+		if err := names.checkEntry(entry); err != nil {
+			return err
 		}
 		for _, spelling := range entry.Ze {
 			path, stages := equivalentCommandPath(spelling)
@@ -288,32 +324,26 @@ func (mapping *equivalentMapping) validate(commands []catalogCommand) error {
 			if entry.Option != "" && !strings.Contains(command.Usage, "["+entry.Option+"]") {
 				return fmt.Errorf("vendor map entry %s adds an unknown option %q. Use an option from %q", entry.ID, entry.Option, command.Usage)
 			}
+			protocols := selectedProtocols(stages)
 			for _, stage := range stages {
-				operation, args, _ := strings.Cut(stage, " ")
+				operation, _, _ := strings.Cut(stage, " ")
 				if !command.answersPipe(operation) {
 					return fmt.Errorf("vendor map entry %s names %q, but the live command %s answers no | %s",
 						entry.ID, spelling, path, operation)
 				}
-				if operation == "limit" {
-					key, value, _ := strings.Cut(args, " ")
-					if value == "" {
-						return fmt.Errorf("vendor map entry %s uses %q. Supply a value for the limit key", entry.ID, stage)
-					}
-					if !slices.ContainsFunc(command.PipeOperations, func(op catalogPipeOperation) bool {
-						return op.Name == operation && slices.Contains(op.Keys, key)
-					}) {
-						return fmt.Errorf("vendor map entry %s uses %q. Choose a limit key from the %s catalog entry and supply its value", entry.ID, stage, path)
-					}
+				if err := command.checkPipeStage(stage, protocols); err != nil {
+					return fmt.Errorf("vendor map entry %s: %w", entry.ID, err)
 				}
 			}
 		}
-		for vendor, rows := range entry.Vendors {
+		for _, vendor := range slices.Sorted(maps.Keys(entry.Vendors)) {
+			rows := entry.Vendors[vendor]
 			if _, known := mapping.Vendors[vendor]; !known {
 				return fmt.Errorf("vendor map entry %s names the unknown vendor %s", entry.ID, vendor)
 			}
 			for _, row := range rows {
 				switch row.Mode {
-				case "operational", "configuration-mode":
+				case vendorModeOperational, vendorModeConfiguration:
 				default:
 					return fmt.Errorf("vendor map entry %s lists %s command %q in mode %q. Use operational or configuration-mode for commands that act immediately. Move configuration statements to the configuration table", entry.ID, vendor, row.Command, row.Mode)
 				}
@@ -334,7 +364,11 @@ func (mapping *equivalentMapping) validate(commands []catalogCommand) error {
 		if strings.TrimSpace(task.Ze) == "" {
 			return fmt.Errorf("incomplete configuration row %q. Supply a task and its Ze configuration line", task.Task)
 		}
-		for vendor, lines := range task.Vendors {
+		if err := names.checkTask(task.Task); err != nil {
+			return err
+		}
+		for _, vendor := range slices.Sorted(maps.Keys(task.Vendors)) {
+			lines := task.Vendors[vendor]
 			if _, known := mapping.Vendors[vendor]; !known {
 				return fmt.Errorf("configuration task %q names unknown vendor %q. Use a vendor from %s", task.Task, vendor, equivalentsFile)
 			}
@@ -345,14 +379,24 @@ func (mapping *equivalentMapping) validate(commands []catalogCommand) error {
 			}
 		}
 	}
-	return nil
+	return mapping.checkUnusedSources()
 }
 
-// checkSourceRefs refuses a vendor command that cites a document its vendor's
-// documentation list does not define. sourceLinks renders only the documents it
-// finds, so an undefined id would otherwise leave the command's confidence badge
-// standing with no source behind it.
+// checkSourceRefs refuses a vendor command that is empty, that cites no
+// document, or that cites one its vendor's documentation list does not define.
+// sourceLinks renders only the documents it finds, so an undefined id would
+// otherwise leave the command's confidence badge standing with no source behind
+// it.
 func (mapping *equivalentMapping) checkSourceRefs(entryID, vendor string, row *equivalentCommand) error {
+	if strings.TrimSpace(row.Command) == "" {
+		return fmt.Errorf("vendor map entry %s lists an empty %s command, which the page would show as a blank line. "+
+			"Write the command, or remove it from the list in %s", entryID, vendor, equivalentsFile)
+	}
+	if len(row.SourceRefs) == 0 {
+		return fmt.Errorf("vendor map entry %s: %s command %q cites no source, so a reader cannot check it. "+
+			"Add source-refs with the id of a document listed under vendors.%s.documentation in %s",
+			entryID, vendor, row.Command, vendor, equivalentsFile)
+	}
 	documents := mapping.Vendors[vendor].Documentation
 	for _, ref := range row.SourceRefs {
 		defined := slices.ContainsFunc(documents, func(document equivalentSourceDoc) bool {
@@ -495,7 +539,7 @@ func removeRetiredDetailPages(output string, rows []equivalentRow) error {
 	for index := range rows {
 		live[rows[index].Slug] = true
 	}
-	root := filepath.Join(output, filepath.FromSlash(equivalentsDirectory))
+	root := filepath.Join(output, filepath.FromSlash(versionPath(equivalentsDirectory)))
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return err
@@ -645,7 +689,8 @@ func equivalentIndexBody(
 	body.Str(equivalentConfiguration(mapping, vendors))
 	body.Str(`<section class="cmd-eq-full-catalog" aria-labelledby="cmd-eq-full-catalog-title">`).Byte('\n')
 	body.Str(`<h2 id="cmd-eq-full-catalog-title">Full live command catalog</h2>`).Byte('\n')
-	body.Str("<p>Only direct matches appear here. For filtered views, see the tasks above.</p>")
+	body.Str("<p>Only direct matches appear here. For filtered views, see the tasks above.").
+		Str(mapping.questionMarkNote()).Str("</p>")
 	body.Str("<noscript><p>JavaScript is disabled. Browser find works across the ").
 		Str("side-by-side command table.</p></noscript>\n")
 	for _, group := range groupEquivalentRows(rows) {
@@ -701,7 +746,8 @@ func equivalentCoverage(mapping *equivalentMapping, vendors []string, lookup *fa
 		Str("equivalent today. ").Str(lookup.marked("equivalents.reviewed")).Str(" commands have been reviewed for migration ").
 		Str("intent, including gaps where a direct vendor command is not listed.</p>\n")
 	if len(mapping.Configuration) > 0 {
-		panel.Str(`<p>Jump to <a href="#configuration-statements">configuration statements</a> or the <a href="#cmd-eq-full-catalog-title">full command catalog</a>.</p>`)
+		panel.Str(`<p>Jump to <a href="#`).Str(configurationAnchor).
+			Str(`">configuration statements and editor commands</a> or the <a href="#cmd-eq-full-catalog-title">full command catalog</a>.</p>`)
 	}
 	panel.Str("</div>\n")
 	panel.Str(`<div class="cmd-eq-coverage-grid" aria-label="Vendor equivalent coverage">`).Byte('\n')
@@ -826,11 +872,7 @@ func equivalentVendorOnly(mapping *equivalentMapping, entries []*equivalentEntry
 			}
 			for _, item := range rows {
 				out.Str(`<div class="cmd-compact-command"><code>`).Str(html.EscapeString(item.Command)).
-					Str("</code>")
-				if item.Confidence == confidenceUnknown {
-					out.Str(" ?")
-				}
-				out.Str("</div>")
+					Str("</code>").Str(vendorLineMarks(item)).Str("</div>")
 			}
 			out.Str("</td>")
 		}
@@ -845,7 +887,7 @@ func equivalentSources(mapping *equivalentMapping) string {
 	var out textbuf.Buffer
 	out.Str(`<details class="cmd-eq-sources"><summary>Data sources and confidence</summary>`).Byte('\n')
 	out.Str("<p>Source links and confidence labels are shown on each command detail page. ").
-		Str("Configuration statements link directly to the vendor documentation.</p>\n")
+		Str("Configuration statements and editor commands link directly to the vendor documentation.</p>\n")
 	out.Str("<h2>Vendor documents</h2>\n")
 	for _, id := range mapping.vendorIDs() {
 		vendor := mapping.Vendors[id]
@@ -872,14 +914,15 @@ func equivalentIndexMirror(
 	out.Str(lookup.plain("cli_commands")).Str(" live Ze commands. ").Str(lookup.plain("equivalents.vendor_cli")).
 		Str(" have vendor CLI today. ").Str(lookup.plain("equivalents.reviewed")).Str(" have been reviewed for migration ").
 		Str("intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.\n\n")
-	out.Str("## Commands with vendor CLI\n\nA question mark means the vendor lists the command but we could not confirm its behavior.\n\n")
+	out.Str("## Commands with vendor CLI\n\nEach row covers one task.").Str(mapping.questionMarkNote()).Str("\n\n")
 	writeTaskMirror(&out, mapping, equivalentTasks(rows, vendors), vendors, false)
 	if len(mapping.Configuration) > 0 {
-		out.Str("\n## Configuration statements\n\n").Str(configurationNote).Str("\n\n")
+		out.Str("\n## ").Str(configurationHeading).Str("\n\n").Str(configurationNote).Str("\n\n")
 		writeTaskMirror(&out, mapping, mapping.Configuration, vendors, false)
 	}
 	out.Str("\n## Full live command catalog\n\n")
-	out.Str("Only direct matches appear here. For filtered views, see the tasks above.\n\n")
+	out.Str("Only direct matches appear here. For filtered views, see the tasks above.").
+		Str(mapping.questionMarkNote()).Str("\n\n")
 	for _, group := range groupEquivalentRows(rows) {
 		out.Str("\n### ").Str(group.Label).Str("\n\n")
 		writeTaskMirror(&out, mapping, catalogTasks(group.Rows, vendors), vendors, true)
@@ -906,7 +949,7 @@ func vendorOnlyMirrorCell(commands []equivalentCommand) string {
 	}
 	spans := make([]string, 0, len(commands))
 	for _, item := range commands {
-		span := markdownCellCode(item.Command)
+		span := markdownCellCode(item.Command) + configurationModeNote(item)
 		if item.Confidence == confidenceUnknown {
 			span += " ?"
 		}

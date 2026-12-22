@@ -14,8 +14,10 @@ import (
 // if it is invalid. The validator must see exactly what a reader will copy.
 func siteExampleInput(kind, body string) (string, error) {
 	switch kind {
-	case "ze":
+	case "ze", siteBusExampleKind, siteContainerRootKind:
 		return siteStandaloneExample(body)
+	case siteBusScriptKind:
+		return siteBusScriptExample(body)
 	case "ze-peer":
 		peer, err := siteExampleInsert(body, siteTransitSettings, "peer transit-a {")
 		if err != nil {
@@ -47,9 +49,20 @@ func siteExampleInput(kind, body string) (string, error) {
 		return siteCIExample(body)
 	case "ze-shell":
 		return siteShellExample(body)
-	default:
-		return "", fmt.Errorf("unknown Ze example label %q", kind)
+	case "ze-mcp-shell":
+		return siteExpandedExample(body, "cat > mcp.conf <<EOF", "$token")
+	case "ze-password-shell":
+		return siteExpandedExample(body, `cat >"$CONFIG_SET" <<EOF`, "$ADMIN_HASH", "$NOC_HASH")
 	}
+	switch {
+	case strings.HasPrefix(kind, "ze-routing-"):
+		return siteRoutingInput(kind, body)
+	case strings.HasPrefix(kind, "ze-security-"):
+		return siteSecurityInput(kind, body)
+	case strings.HasPrefix(kind, "ze-guide-"):
+		return siteGuideInput(kind, body)
+	}
+	return "", fmt.Errorf("unknown Ze example label %q", kind)
 }
 
 const (
@@ -150,12 +163,26 @@ func siteCIExample(body string) (string, error) {
 // Read the literal here-document without running the example shell commands.
 // Pass every line between the two markers, including unrecognized commands.
 func siteShellExample(body string) (string, error) {
-	const marker = "<<'EOF'"
+	input, err := siteHereDocument(body, "<<'EOF'")
+	if err != nil {
+		return "", err
+	}
+	if !strings.HasPrefix(siteExampleStart(input), "set ") {
+		return "", errors.New("the configuration here-document must start with a set command")
+	}
+	return input, nil
+}
+
+func siteHereDocument(body, marker string) (string, error) {
 	var start, end, offset int
 	for line := range strings.Lines(body) {
 		text := strings.TrimRight(line, "\r\n")
 		if strings.HasSuffix(text, marker) {
-			if !strings.HasPrefix(strings.TrimSpace(text), "cat ") {
+			command := strings.TrimSpace(text)
+			if !strings.HasPrefix(command, "cat ") {
+				return "", errors.New("expected cat to introduce the configuration here-document")
+			}
+			if strings.HasPrefix(marker, "cat ") && command != marker {
 				return "", errors.New("expected cat to introduce the configuration here-document")
 			}
 			if start != 0 {
@@ -175,11 +202,7 @@ func siteShellExample(body string) (string, error) {
 		offset += len(line)
 	}
 	if end == 0 {
-		return "", errors.New("expected a quoted configuration here-document ending at EOF")
+		return "", fmt.Errorf("expected a configuration here-document introduced by %q and ending at EOF", marker)
 	}
-	input := body[start:end]
-	if !strings.HasPrefix(siteExampleStart(input), "set ") {
-		return "", errors.New("the configuration here-document must start with a set command")
-	}
-	return input, nil
+	return body[start:end], nil
 }

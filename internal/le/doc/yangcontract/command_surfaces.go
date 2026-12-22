@@ -266,6 +266,21 @@ type publishedCommand struct {
 	Subcommands []string                 `json:"subcommands,omitempty"`
 }
 
+// typed is the command displayed to a reader. Its links and machine-readable
+// metadata still identify the command by the registry path.
+func (c *publishedCommand) typed() string {
+	return clicatalog.Typed(c.Path, c.Usage)
+}
+
+// additionalUsage is the full syntax shown in the CLI description when the
+// first column leaves out optional parts.
+func (c *publishedCommand) additionalUsage() string {
+	if c.Usage == c.typed() {
+		return ""
+	}
+	return c.Usage
+}
+
 // Operators answers the catalog operators the command answers to: its
 // generics and its overrides, in list order.
 func (c *publishedCommand) Operators() []publishedCommandOperator {
@@ -543,7 +558,7 @@ func publishedWebsiteRootExists(path string, fixture bool) (bool, error) {
 	if !fixture {
 		return true, nil
 	}
-	for _, relative := range []string{"data", "reference", llmsSurfaceName} {
+	for _, relative := range []string{"data", "reference", "release", llmsSurfaceName} {
 		candidate := filepath.Join(path, relative)
 		exists, err := optionalCommandSurfacePath(candidate)
 		if err != nil {
@@ -1094,15 +1109,17 @@ func validateGeneratedWikiCommandSurface(
 	var issues []Issue
 	var rendered textbuf.Buffer
 	expectedPaths := make([]string, 0, len(live))
+	expectedInvocations := make([]string, 0, len(live))
 	for index := range live {
 		command := &live[index]
 		expectedPaths = append(expectedPaths, command.Path)
+		expectedInvocations = append(expectedInvocations, command.typed())
 	}
 	issues = append(issues, validateWikiCatalogStructure(
 		surface, content, live,
 	)...)
 	issues = append(issues, compareCommandNamedGroup(
-		surface, "<wiki catalog>", "command", expectedPaths,
+		surface, "<wiki catalog>", "command", expectedInvocations,
 		wikiCommandSummaryPaths(content),
 	)...)
 	issues = append(issues, compareCommandNamedGroup(
@@ -1121,11 +1138,12 @@ func validateGeneratedWikiCommandSurface(
 		// separately (internal/le/cli/catalog/render.go, Render).
 		summary := wikiTableProse(normalizeWikiDescription(command.ShortHelp))
 		explanation := normalizeWikiDescription(command.Description)
+		typed := command.typed()
 		wantRow := rendered.Reset().Str("| ").
-			Str(markdownCodeLiteral(commandMarkdownTableValue(command.Path))).Str(" | ").
+			Str(markdownCodeLiteral(commandMarkdownTableValue(typed))).Str(" | ").
 			Str(command.Mode).Str(" | ").
 			Str(wikiLiteralProse(summary)).Str(" |").String()
-		row, rowCount, rowMalformed := summaryRows.row(command.Path)
+		row, rowCount, rowMalformed := summaryRows.row(typed)
 		if rowCount != 1 || rowMalformed || row != wantRow {
 			issues = append(issues, generatedCommandContractIssue(
 				surface, command.Path, "wiki command summary row",
@@ -2652,14 +2670,24 @@ func validateGeneratedCommandSurfaces(
 	live []publishedCommand,
 	hidden ...clicatalog.HiddenFailureEntry,
 ) []Issue {
-	primaryHTMLPath := filepath.Join(expectedRoot, "reference", "cli", "index.html")
-	primaryMarkdownPath := filepath.Join(expectedRoot, "reference", "cli", "index.md")
-	llmsPath := filepath.Join(expectedRoot, llmsSurfaceName)
+	return validateCommandSurfacesAt(root, expectedRoot, expectedRoot, live, hidden...)
+}
+
+// validateCommandSurfacesAt checks the same contract in the isolated renderer
+// and in a publication, where the reference and llms.txt have different roots.
+func validateCommandSurfacesAt(
+	root, docsRoot, siteRoot string,
+	live []publishedCommand,
+	hidden ...clicatalog.HiddenFailureEntry,
+) []Issue {
+	primaryHTMLPath := filepath.Join(docsRoot, "reference", "cli", "index.html")
+	primaryMarkdownPath := filepath.Join(docsRoot, "reference", "cli", "index.md")
+	llmsPath := filepath.Join(siteRoot, llmsSurfaceName)
 	equivalentHTMLPath := filepath.Join(
-		expectedRoot, "reference", "command-equivalents", "index.html",
+		docsRoot, "reference", "command-equivalents", "index.html",
 	)
 	equivalentMarkdownPath := filepath.Join(
-		expectedRoot, "reference", "command-equivalents", "index.md",
+		docsRoot, "reference", "command-equivalents", "index.md",
 	)
 	primaryHTML, err := os.ReadFile(primaryHTMLPath) //nolint:gosec // isolated renderer output
 	if err != nil {
@@ -2697,12 +2725,14 @@ func validateGeneratedCommandSurfaces(
 		"primary CLI Markdown command row",
 		live,
 		primaryMarkdownCommandIdentities(string(primaryMarkdown)),
+		(*publishedCommand).typed,
 	)...)
 	issues = append(issues, validateAggregateCommandIdentities(
 		commandSurfacePath(root, llmsPath),
 		"llms.txt command metadata row",
 		live,
 		llmsCommandIdentities(llmsCommandSurface),
+		func(command *publishedCommand) string { return command.Path },
 	)...)
 	equivalentHTMLDocument := parseRenderedHTML(string(equivalentHTML))
 	issues = append(issues, validateEquivalentIndexIdentities(
@@ -2725,7 +2755,8 @@ func validateGeneratedCommandSurfaces(
 	for index := range live {
 		command := &live[index]
 		slug := commandSurfaceSlug(command.Path)
-		primaryRow, rowCount, rowClosed := primaryHTMLRows.row(command.Path)
+		typed := command.typed()
+		primaryRow, rowCount, rowClosed := primaryHTMLRows.row(typed)
 		switch {
 		case rowCount != 1:
 			issues = append(issues, commandContainerCountIssue(
@@ -2747,7 +2778,7 @@ func validateGeneratedCommandSurfaces(
 		}
 
 		primaryMarkdownRow, markdownRowCount, markdownRowMalformed :=
-			primaryMarkdownRows.row(command.Path)
+			primaryMarkdownRows.row(typed)
 		switch {
 		case markdownRowCount != 1:
 			issues = append(issues, commandContainerCountIssue(
@@ -2768,10 +2799,10 @@ func validateGeneratedCommandSurfaces(
 		}
 
 		detailHTMLPath := filepath.Join(
-			expectedRoot, "reference", "command-equivalents", slug, "index.html",
+			docsRoot, "reference", "command-equivalents", slug, "index.html",
 		)
 		detailMarkdownPath := filepath.Join(
-			expectedRoot, "reference", "command-equivalents", slug, "index.md",
+			docsRoot, "reference", "command-equivalents", slug, "index.md",
 		)
 		detailHTML, detailHTMLErr := os.ReadFile(detailHTMLPath) //nolint:gosec // isolated renderer output
 		if detailHTMLErr != nil {
@@ -2833,6 +2864,7 @@ func validateGeneratedCommandSurfaces(
 
 type renderedPrimaryHTMLIdentity struct {
 	path  string
+	row   *xhtml.Node
 	valid bool
 }
 
@@ -2845,11 +2877,10 @@ func primaryHTMLCommandIdentities(
 		if !candidate {
 			continue
 		}
-		slug := commandSurfaceSlug(identity)
 		identities = append(identities, renderedPrimaryHTMLIdentity{
-			path: identity,
-			valid: identityValid && slug != "" &&
-				primaryHTMLCanonicalID(container.root, "cmd-"+slug),
+			path:  identity,
+			row:   container.root,
+			valid: identityValid,
 		})
 	}
 	return identities
@@ -2942,7 +2973,7 @@ func primaryMarkdownCommandIdentities(content string) []string {
 		if !wrapped {
 			path = ""
 		}
-		identities = append(identities, path)
+		identities = append(identities, decodeCommandMarkdownTableValue(path))
 	}
 	return identities
 }
@@ -3056,7 +3087,7 @@ func equivalentMarkdownIndexIdentity(line string) (renderedCommandIndexIdentity,
 	if !candidate {
 		return renderedCommandIndexIdentity{}, false
 	}
-	identity := renderedCommandIndexIdentity{path: path}
+	identity := renderedCommandIndexIdentity{path: decodeCommandMarkdownTableValue(path)}
 	if !cellsValid || len(cells) < 2 {
 		return identity, true
 	}
@@ -3153,7 +3184,7 @@ func validateEquivalentIndexIdentities(
 	for index := range live {
 		command := &live[index]
 		expected[renderedCommandIndexIdentity{
-			path: command.Path,
+			path: command.typed(),
 			slug: commandSurfaceSlug(command.Path),
 		}] = true
 	}
@@ -3178,7 +3209,7 @@ func validateEquivalentIndexIdentities(
 	for index := range live {
 		command := &live[index]
 		key := renderedCommandIndexIdentity{
-			path: command.Path,
+			path: command.typed(),
 			slug: commandSurfaceSlug(command.Path),
 		}
 		if observed[key] != 1 {
@@ -3224,10 +3255,10 @@ func validatePrimaryHTMLIdentities(
 	live []publishedCommand,
 	identities []renderedPrimaryHTMLIdentity,
 ) []Issue {
-	expected := make(map[string]bool, len(live))
+	expected := make(map[string]string, len(live))
 	for index := range live {
 		command := &live[index]
-		expected[command.Path] = true
+		expected[command.typed()] = commandSurfaceSlug(command.Path)
 	}
 	observed := make(map[string]int, len(identities))
 	var issues []Issue
@@ -3239,12 +3270,13 @@ func validatePrimaryHTMLIdentities(
 		if rendered == "" {
 			rendered = malformedIdentity
 		}
-		if !identity.valid {
+		slug, known := expected[identity.path]
+		if !identity.valid || slug == "" || !primaryHTMLCanonicalID(identity.row, "cmd-"+slug) {
 			issues = append(issues, malformedPrimaryHTMLIdentityIssue(
 				path, rendered, kind,
 			))
 		}
-		if !expected[identity.path] {
+		if !known {
 			issues = append(issues, generatedCommandExtraIssue(
 				path, rendered, kind+" absent from the live command catalog",
 			))
@@ -3252,9 +3284,9 @@ func validatePrimaryHTMLIdentities(
 	}
 	for index := range live {
 		command := &live[index]
-		if observed[command.Path] != 1 {
+		if count := observed[command.typed()]; count != 1 {
 			issues = append(issues, commandContainerCountIssue(
-				path, command.Path, kind+" identity", observed[command.Path],
+				path, command.Path, kind+" identity", count,
 			))
 		}
 	}
@@ -3274,11 +3306,12 @@ func validateAggregateCommandIdentities(
 	path, kind string,
 	live []publishedCommand,
 	identities []string,
+	name func(*publishedCommand) string,
 ) []Issue {
 	expected := make(map[string]bool, len(live))
 	for index := range live {
 		command := &live[index]
-		expected[command.Path] = true
+		expected[name(command)] = true
 	}
 	observed := make(map[string]int, len(identities))
 	var issues []Issue
@@ -3296,9 +3329,9 @@ func validateAggregateCommandIdentities(
 	}
 	for index := range live {
 		command := &live[index]
-		if observed[command.Path] != 1 {
+		if count := observed[name(command)]; count != 1 {
 			issues = append(issues, commandContainerCountIssue(
-				path, command.Path, kind+" identity", observed[command.Path],
+				path, command.Path, kind+" identity", count,
 			))
 		}
 	}
@@ -4044,10 +4077,10 @@ func validatePrimaryCommandContract(
 			expected string
 			actual   string
 		}{
-			{name: pathField, expected: command.Path, actual: visible[0]},
+			{name: pathField, expected: command.typed(), actual: visible[0]},
 			{name: "mode", expected: normalizedCommandMode(command.Mode), actual: normalizedCommandMode(visible[1])},
 			{name: descriptionField, expected: command.ShortHelp, actual: visible[2]},
-			{name: usageField, expected: command.Usage, actual: visible[3]},
+			{name: usageField, expected: command.additionalUsage(), actual: visible[3]},
 		} {
 			expected := normalizeRenderedHTMLText(field.expected)
 			if field.actual != expected {
@@ -4486,10 +4519,10 @@ func validatePrimaryMarkdownContract(
 			expected string
 			actual   string
 		}{
-			{name: pathField, expected: strings.Join(strings.Fields(command.Path), " "), actual: visible[0]},
+			{name: pathField, expected: strings.Join(strings.Fields(command.typed()), " "), actual: visible[0]},
 			{name: "mode", expected: normalizedCommandMode(command.Mode), actual: normalizedCommandMode(visible[1])},
 			{name: descriptionField, expected: markdownInlineVisibleText(markdownLiteralProse(command.ShortHelp)), actual: visible[2]},
-			{name: usageField, expected: strings.Join(strings.Fields(command.Usage), " "), actual: visible[3]},
+			{name: usageField, expected: strings.Join(strings.Fields(command.additionalUsage()), " "), actual: visible[3]},
 		} {
 			if field.actual != field.expected {
 				issues = append(issues, generatedCommandSurfaceValueIssue(
@@ -4535,9 +4568,8 @@ func validatePrimaryMarkdownContract(
 			description: normalizedCommandMarkdownDetailValue(filter.Description),
 		})
 	}
-	actualFilters, filterGroups, filtersValid := markdownEquivalentFilterDetails(
-		commandMarkdownSegmentLines(row), "Command",
-	)
+	segmentLines, rowValid := commandMarkdownSegmentLines(row)
+	actualFilters, filterGroups, filtersValid := markdownEquivalentFilterDetails(segmentLines, "Command")
 	expectedFilterGroups := 0
 	if len(expectedFilters) != 0 {
 		expectedFilterGroups = 1
@@ -4546,7 +4578,7 @@ func validatePrimaryMarkdownContract(
 		path, command.Path, "command filters",
 		renderedFilterDetailValues(expectedFilters),
 		renderedFilterDetailValues(actualFilters),
-		expectedFilterGroups, filterGroups, filtersValid,
+		expectedFilterGroups, filterGroups, rowValid && filtersValid,
 	)...)
 	expectedAliases := make([]renderedCommandAliasDetail, 0, len(command.Aliases()))
 	for _, alias := range command.Aliases() {
@@ -4556,9 +4588,7 @@ func validatePrimaryMarkdownContract(
 			expansion:   normalizeMarkdownCodeSpan(alias.Expansion),
 		})
 	}
-	actualAliases, aliasGroups, aliasesValid := markdownEquivalentAliasDetails(
-		commandMarkdownSegmentLines(row), "Aliases",
-	)
+	actualAliases, aliasGroups, aliasesValid := markdownEquivalentAliasDetails(segmentLines, "Aliases")
 	expectedAliasGroups := 0
 	if len(expectedAliases) != 0 {
 		expectedAliasGroups = 1
@@ -4567,7 +4597,7 @@ func validatePrimaryMarkdownContract(
 		path, command.Path, "pipe aliases",
 		renderedAliasDetailValues(expectedAliases),
 		renderedAliasDetailValues(actualAliases),
-		expectedAliasGroups, aliasGroups, aliasesValid,
+		expectedAliasGroups, aliasGroups, rowValid && aliasesValid,
 	)...)
 
 	expectedFailures := expectedMarkdownFailureDetails(command.Failures)
@@ -4601,22 +4631,23 @@ func validatePrimaryMarkdownContract(
 // commandMarkdownSegmentLines rewrites one command row's contract cell as the
 // list the detail mirror writes: one "- Label: value" line per segment, so
 // the detail mirror's readers apply to the row unchanged. A row that is not a
-// four-cell table row, or whose cell breaks inside a code span, yields nothing.
-func commandMarkdownSegmentLines(row string) string {
+// four-cell table row, or whose cell breaks inside a code span, is not valid.
+func commandMarkdownSegmentLines(row string) (string, bool) {
 	cells, valid := markdownTableCells(row)
 	if !valid || len(cells) != 4 {
-		return ""
+		return "", false
 	}
 	segments, valid := splitMarkdownOutsideCode(cells[3], "<br>")
 	if !valid {
-		return ""
+		return "", false
 	}
 	var lines textbuf.Buffer
 	for _, segment := range segments {
 		lines.Str("- ").Str(decodeCommandMarkdownTableValue(segment)).Byte('\n')
 	}
-	return lines.String()
+	return lines.String(), true
 }
+
 func commandMarkdownGroups(row, label string) [][]string {
 	cells, valid := markdownTableCells(row)
 	if !valid || len(cells) != 4 {
@@ -6084,9 +6115,9 @@ func validateEquivalentMarkdownContract(
 		issues = append(issues, malformedCommandContainerIssue(
 			path, command.Path, "command-equivalent Markdown top-level heading",
 		))
-	case title != command.Path:
+	case title != command.typed():
 		issues = append(issues, generatedCommandSurfaceValueIssue(
-			path, command.Path, "top-level heading path", command.Path, title,
+			path, command.Path, "top-level heading path", command.typed(), title,
 		))
 	}
 	rawContent := content
@@ -6801,14 +6832,20 @@ func compareRenderedCommandSurfaces(
 		}}
 	}
 
-	issues := validateGeneratedCommandSurfaces(root, publicRoot, live, hidden...)
+	// docs/contributing/gh-pages.md, Documentation URLs. A numbered release
+	// keeps its own catalog and never supplies the current command pages.
+	docsRoot := filepath.Join(publicRoot, "release", "master")
+	issues := validateCommandSurfacesAt(root, docsRoot, publicRoot, live, hidden...)
 	paths := make([]string, 0, len(expected))
 	for path := range expected {
 		paths = append(paths, path)
 	}
 	slices.Sort(paths)
 	for _, relative := range paths {
-		publishedPath := filepath.Join(publicRoot, filepath.FromSlash(relative))
+		publishedPath := filepath.Join(docsRoot, filepath.FromSlash(relative))
+		if relative == llmsSurfaceName {
+			publishedPath = filepath.Join(publicRoot, relative)
+		}
 		if _, err := os.ReadFile(publishedPath); err != nil { //nolint:gosec // generated sibling artifact
 			issues = append(issues, Issue{
 				File:    commandSurfacePath(root, publishedPath),
@@ -6818,7 +6855,7 @@ func compareRenderedCommandSurfaces(
 		}
 	}
 
-	publicEquivalentsRoot := filepath.Join(publicRoot, "reference", "command-equivalents")
+	publicEquivalentsRoot := filepath.Join(docsRoot, "reference", "command-equivalents")
 	if _, err := os.Stat(publicEquivalentsRoot); err != nil {
 		return issues
 	}
@@ -6836,7 +6873,7 @@ func compareRenderedCommandSurfaces(
 					return nil
 				}
 			}
-			relative, err := filepath.Rel(publicRoot, path)
+			relative, err := filepath.Rel(docsRoot, path)
 			if err != nil {
 				return err
 			}

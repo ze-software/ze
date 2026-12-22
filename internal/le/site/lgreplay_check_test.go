@@ -41,7 +41,7 @@ func lgReplayBuiltPage(t *testing.T, output string, recording sitelgreplay.Recor
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFixtureFile(t, filepath.Join(output, filepath.FromSlash(lgReplayPage)),
+	writeFixtureFile(t, filepath.Join(output, filepath.FromSlash(versionPath(lgReplayPage))),
 		"<!doctype html><html><body><main>\n"+block+"\n</main></body></html>\n")
 }
 
@@ -148,7 +148,7 @@ func TestSiteCheckRefusesAReplayItCannotJudge(t *testing.T) {
 	}
 
 	paths = Paths{Repository: repository, Output: t.TempDir()}
-	writeFixtureFile(t, filepath.Join(paths.Output, filepath.FromSlash(lgReplayPage)),
+	writeFixtureFile(t, filepath.Join(paths.Output, filepath.FromSlash(versionPath(lgReplayPage))),
 		`<div class="lg-replay"><div data-lg-replay data-lg-replay-frame="replay/frame.html"></div></div>`)
 	refusals, err = checkLGReplay(t.Context(), paths)
 	if err != nil {
@@ -191,7 +191,7 @@ func TestSiteCheckPassesACommittedRecording(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		writeFixtureFile(t, filepath.Join(paths.Output, filepath.FromSlash(lgReplayPage)), block)
+		writeFixtureFile(t, filepath.Join(paths.Output, filepath.FromSlash(versionPath(lgReplayPage))), block)
 		refusals, err := checkLGReplay(t.Context(), paths)
 		if err != nil || len(refusals) != 0 {
 			t.Fatalf("refusals=%+v err=%v, want none for a page that carries no replay", refusals, err)

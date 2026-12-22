@@ -19,6 +19,26 @@ import (
 	siteterminaldemo "github.com/ze-software/ze/internal/le/site/terminaldemo"
 )
 
+// The homepage needs the guide links and heading IDs. Keep those inputs
+// small in its synthetic repository. Catalog tests read the full guides.
+var homeGuideOutlines = map[string]string{
+	"guides/appliance/":              "## Persistent storage",
+	"guides/bfd/":                    "## Enabling BFD on a BGP peer",
+	"guides/bgp-peering/":            "## Exchange SRv6 routes",
+	"guides/cli/":                    "## Choose an output format",
+	"guides/command-reference/":      "## show host\n\n## show host trend",
+	"guides/ipsec/":                  "## Path MTU of a tunnel",
+	"guides/monitoring/":             "## Prometheus Metrics",
+	"guides/mrt-analysis/":           "## Daemon MRT Recording",
+	"guides/operations/":             "## Crash Capture",
+	"guides/plugins/":                "## Reporting a Setup Outcome",
+	"guides/production-diagnostics/": "## Quick Reference\n\n## Support Archive",
+	"guides/system-readiness/":       "## Runtime show health",
+	"guides/ubuntu-build-install/":   "## 2. Build Ze",
+	"guides/ze-install/":             "## Appliance ISO Install",
+	"guides/configuration-model/":    "## Protocol Event Capture\n\n## PKI Certificate Store\n\n## Interface Configuration\n\n## Sysctl Configuration\n\n## DNS Name Servers\n\n## ExaBGP Migration",
+}
+
 // homeFixture provides stable structured data, controlled articles and weeks,
 // and recorded hero media. Authored website copy is not a golden oracle.
 func homeFixture(t *testing.T) Paths {
@@ -35,7 +55,7 @@ func homeFixture(t *testing.T) Paths {
 		filepath.Join(source, "data", audienceDataFile))
 	copyFixture(t, filepath.Join("testdata", "published-features.json"),
 		filepath.Join(source, "data", featuresDataFile))
-	copyDeclarations(t, root)
+	copyFeatureInputs(t, source, root, homeGuideOutlines)
 	// The countdown to the first release reads its components from the source
 	// and its history from the plan tree git holds.
 	writeHomeReleaseFixture(t, root, source)
@@ -92,7 +112,7 @@ func homeFixtureWeeks() []string {
 	return []string{"2026-08-17", "2026-08-10", "2026-08-03"}
 }
 
-const fixtureHomeRFCReport = "quality/rfc-compliance/?rfc=rfc4271,rfc7606#rfc-list"
+const fixtureHomeRFCReport = "release/master/quality/rfc-compliance/?rfc=rfc4271,rfc7606#rfc-list"
 
 // publishedFactsSnapshot is data/site-facts.json as gh-pages 2fa8fa2ad
 // published it, cut to the numbers the proof strip shows.
@@ -221,7 +241,7 @@ func TestHomeManagementWalkthrough(t *testing.T) {
 		`aria-label="Fixture SSH walkthrough"`,
 		`assets/demos/zefs-config.cast?v=`,
 		`assets/demos/zefs-config.txt?v=`,
-		`href="guides/quickstart/#fixture-ssh"`,
+		`href="release/master/guides/quickstart/#fixture-ssh"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("homepage lacks management walkthrough wiring %s", want)
@@ -1000,9 +1020,9 @@ func TestTheHomepageShowcaseKeepsItsImagesAndRecording(t *testing.T) {
 	actions := sliceBetween(t, lab, `<div class="hero-actions">`, "</div>")
 	targets := linkTargets(actions)
 	for _, want := range []struct{ label, href string }{
-		{"Watch the BGP dashboard", "demos/terminal/#live-bgp-dashboard"},
-		{"Linux quickstart", "guides/quickstart/"},
-		{"All demos", "demos/terminal/"},
+		{"Watch the BGP dashboard", "release/master/demos/terminal/#live-bgp-dashboard"},
+		{"Linux quickstart", "release/master/guides/quickstart/"},
+		{"All demos", "release/master/demos/terminal/"},
 	} {
 		if !slices.Contains(targets, want.href) {
 			t.Errorf("the browser lab actions lack a direct link to %s", want.href)
@@ -1106,8 +1126,8 @@ func TestHomeHeroDerivesFromTheManifest(t *testing.T) {
 		"<span>" + siteterminaldemo.HeroDemo + ".terminal</span>",
 		`<strong id="hero-demo-title">Fixture hero caption</strong>`,
 		`aria-label="Fixture hero caption"`,
-		`<a href="` + destination + `/#fixture-hero-anchor">Read transcript</a>`,
-		`<a href="` + destination + `/#web-tour">Watch the web configuration demo →</a>`,
+		`<a href="release/master/` + destination + `/#fixture-hero-anchor">Read transcript</a>`,
+		`<a href="release/master/` + destination + `/#web-tour">Watch the web configuration demo →</a>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the homepage carries no %s", want)

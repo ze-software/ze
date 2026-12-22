@@ -295,17 +295,16 @@ func writeCommandGroup(out *textbuf.Buffer, group *commandGroup, lookup *factLoo
 
 // writeCommandRow writes one command as one table row.
 //
-// The first cell carries the registry PATH and nothing else. The row's id is
-// derived from that same path, so the anchor a reader links and the text they
-// read are one value; the invocation form goes in the description cell, where
-// the command model's own usage line belongs.
+// The first cell carries the command as an operator types it (Typed) and nothing
+// else. The row's id is derived from the registry path. The description cell adds
+// the whole usage line when it states more than the first cell does.
 func writeCommandRow(out *textbuf.Buffer, command *catalogCommand) {
 	out.Str(`<tr id="cmd-`).Str(commandSlug(command.Path)).Str(`"><td><code>`).
-		Str(html.EscapeString(command.Path)).Str("</code></td>")
+		Str(html.EscapeString(command.Typed())).Str("</code></td>")
 	out.Str(`<td><span class="cli-mode cli-mode-`).Str(html.EscapeString(command.Mode)).Str(`">`).
 		Str(html.EscapeString(commandModeLabel(command.Mode))).Str("</span></td><td>")
 	out.Str(strings.ReplaceAll(html.EscapeString(command.ShortHelp), "\n", "<br>"))
-	if command.Usage != "" {
+	if command.Usage != "" && command.Usage != command.Typed() {
 		out.Str("<br><code>").Str(html.EscapeString(command.Usage)).Str("</code>")
 	}
 	writeCommandFacts(out, command)
@@ -611,7 +610,7 @@ func cliReferenceMirror(
 		out.Str("## ").Str(group.Label).Str(" (").Str(lookup.plain(cliGroupKey(group.Label))).Str(")\n\n")
 		out.Str("| Command | Mode | Description | Pipes |\n| --- | --- | --- | --- |\n")
 		for _, command := range group.Commands {
-			out.Str("| `").Str(markdownCell(command.Path)).Str("` | ").
+			out.Str("| ").Str(markdownCellCode(command.Typed())).Str(" | ").
 				Str(markdownCell(commandModeLabel(command.Mode))).Str(" | ").
 				Str(commandMirrorDescription(command)).Str(" | ").
 				Str(commandMirrorPipes(command)).Str(" |\n")
@@ -699,7 +698,7 @@ func commandMirrorDescription(command *catalogCommand) string {
 	if description := markdownProse(command.ShortHelp); description != "" {
 		parts = append(parts, description)
 	}
-	if command.Usage != "" {
+	if command.Usage != "" && command.Usage != command.Typed() {
 		parts = append(parts, markdownCellCode(command.Usage))
 	}
 	if len(command.Args) != 0 {

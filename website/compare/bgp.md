@@ -20,6 +20,9 @@ or [best-path selection](#best-path-selection).
   <p class="compare-status" data-compare-status aria-live="polite"></p>
 </div>
 
+**Ze is pre-release.** A **Yes** for Ze means the code does it today. It does not mean that production use has proven it.
+Treat a Ze feature as Experimental unless the [feature status page](../../reference/feature-status/) says Supported.
+
 <!-- comparison:review --> The tables use the versions below. A project may have changed since its snapshot.
 We reviewed documentation and source without running the daemons.
 
@@ -32,16 +35,18 @@ The original comparison drew in part on [rustbgpd’s comparison](https://github
 
 | Project | Evidence used for this review |
 | --- | --- |
-| Ze | [3451913435][ze], pre-release. Most features are experimental. Check the [feature status](../../reference/feature-status/) before deployment. |
-| BIRD | [3.3.2][bird3] and [2.19.2][bird2]. The [release history][bird-date] dates 2.0.0 to December 2017 and 3.0.0 to December 2024. |
-| FRR | [10.7.1 BGP][frr], [route maps][frr-policy] and [BFD][frr-bfd] |
-| OpenBGPD | OpenBSD 7.8 [daemon][ob-daemon], [configuration][ob] and [control commands][ob-cli] |
-| GoBGP | [e7967171][go], [CLI][go-cli-command-syntax] and [policy][go-policy] |
-| bio-rd | [14a8de96 RFC list][bio], [BGP settings][bio-bg] and [policy][bio-policy] |
-| ExaBGP | [c0ed0b13][exa] and the [command reference][exa-cli] consulted on the review date |
-| RustyBGP | [34925722 features and Linux integration][rusty] and [configuration][rusty-conf] |
-| rustbgpd | [f1264993 feature tour][tour], [RFC notes][rust-rfc] and [limits][rust-limits] |
-| freeRtr | [ceb9f05b project overview][free-os] and [recorded feature tests][free] |
+| Ze | [3451913435][ze] (2026-12-21), pre-release. Most features are experimental. Check the [feature status](../../reference/feature-status/) before deployment. |
+| BIRD | [3.3.2][bird3] and [2.19.2][bird2] (both released 2026-07-30). The [release history][bird-date] dates 2.0.0 to December 2017 and 3.0.0 to December 2024. |
+| FRR | Release 10.7.1 (2026-08-31): [BGP][frr], [route maps][frr-policy] and [BFD][frr-bfd] |
+| OpenBGPD | OpenBSD 7.8 (2025-10-22): [daemon][ob-daemon], [configuration][ob] and [control commands][ob-cli] |
+| GoBGP | Development commit [e7967171][go] (2026-10-22), after release 4.10.0. [CLI][go-cli-command-syntax] and [policy][go-policy] |
+| bio-rd | Development commit 14a8de96 (2026-03-19), after release 0.1.10: [RFC list][bio], [BGP settings][bio-bg] and [policy][bio-policy] |
+| ExaBGP | Development commit [c0ed0b13][exa] (2026-12-20), after release 5.0.15. We consulted the [command reference][exa-cli] on the review date. |
+| RustyBGP | Development commit 34925722 (2026-11-29), after release 0.2.0: [features and Linux integration][rusty] and [configuration][rusty-conf] |
+| rustbgpd | Development commit f1264993 (2026-12-21), after release 0.88.0: [feature tour][tour], [RFC notes][rust-rfc] and [limits][rust-limits] |
+| freeRtr | Commit ceb9f05b (2026-03-25): [project overview][free-os] and [recorded feature tests][free] |
+
+Newer versions existed on the review date: BIRD 2.20.1 and 3.4.1, GoBGP 4.12.0, OpenBSD 8.0 and portable OpenBGPD 9.3, and later commits of freeRtr. The tables do not cover them.
 
 **Yes** means the documentation or implementation shows the named operation. **Partial** identifies a limited implementation.
 **No** applies to the operation, version and scope shown in the cell. A missing manual entry alone is inconclusive.
@@ -94,6 +99,10 @@ routes, and it does not use them to limit which VPN routes a peer receives.
 <!-- source: internal/component/bgp/plugins/nlri/rtc/encode.go -- EncodeNLRIHex -->
 <!-- source: standards/rfc/short/rfc4684.md -- RFC4684-3.2-1, RFC4684-3.2-2, RFC4684-3.2-3, RFC4684-6-1 -->
 <!-- source: standards/rfc/short/rfc6514.md -- Enrolment reason -->
+
+**SR Policy and MUP:** Ze exchanges these routes with its peers. It programs no forwarding from them.
+<!-- source: internal/component/bgp/plugins/nlri/srpolicy/register.go -- init -->
+<!-- source: internal/component/bgp/plugins/nlri/mup/register.go -- init -->
 
 ## Core Protocol
 
@@ -369,8 +378,10 @@ next hops in the kernel are separate operations.
 
 ## Where Ze is behind today
 
-- **Confederations** are missing. [BIRD][bird3], [FRR][frr], [GoBGP][go-bgp-confederation] and [RustyBGP][rusty] document them.
-- **Notification GR** is missing in Ze. [GoBGP][go-graceful-restart] and [rustbgpd][tour] document it. [FRR 10.7.1](https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/bgp.rst#L1084-L1098) enables the N-bit by default. Retaining routes across an administrative reset requires the N-bit and disabling `bgp hard-administrative-reset`.
+- **Confederations** are missing. [BIRD][bird3], [FRR][frr], [GoBGP][go-bgp-confederation], [RustyBGP][rusty], [ExaBGP](https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/doc/RFC_COMPLIANCE.md#L1794-L1825) and [freeRtr](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/rtr.ftr#L3186) support them.
+- **Notification GR** is missing in Ze. [GoBGP][go-graceful-restart], [RustyBGP](https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/daemon/src/event/mod.rs#L7965-L7995) and [rustbgpd][tour] support it. [OpenBGPD](https://man.openbsd.org/OpenBSD-7.8/bgpd.conf.5#announce) supports it with a setting that is off by default. [FRR 10.7.1](https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/bgp.rst#L1084-L1098) enables the N-bit by default. Retaining routes across an administrative reset requires the N-bit and disabling `bgp hard-administrative-reset`.
+- **The minimum route advertisement interval** is missing. RFC 4271 requires a minimum time between two updates for the same destination. [FRR](https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/bgp.rst#L2366-L2376) and [freeRtr](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrBgpNeigh.java#L825-L829) can set one. Both leave it off by default.
+- **TCP-AO (RFC 5925)** is missing. BIRD, GoBGP, ExaBGP, rustbgpd and freeRtr support it, within the limits that the security table gives.
 - **AIGP** is [partial][ze-aigp]. Ze does not automatically originate the metric. Propagation after replacing a next hop still needs end-to-end evidence.
 - **MVPN and RTC** stop at the routes. Ze provides no multicast VPN service and does not filter VPN routes by RTC membership.
 - **Privilege separation** in [OpenBGPD][ob-daemon] separates session handling and route decisions. With `ze.user` set, [Ze drops privileges](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/cmd/ze/ze_core_start.go#L224-L235) before it forks plugins. The [Linux launcher](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/sysproc_linux.go#L47-L52) does not assign them separate users.

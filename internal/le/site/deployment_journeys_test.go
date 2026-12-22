@@ -34,7 +34,7 @@ func TestDeploymentJourneysReachPublishedGuides(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(page, `href="`+destination+`/"`) {
+			if !strings.Contains(page, `href="release/master/`+destination+`/"`) {
 				t.Errorf("homepage deployment choices do not reach %s", destination)
 			}
 		})

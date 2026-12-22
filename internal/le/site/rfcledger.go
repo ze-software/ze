@@ -222,6 +222,10 @@ func (c rfcLedgerCoverage) NoTest() int { return c.GatedGaps + c.Missing }
 // moved, so neither is a proof.
 func (c rfcLedgerCoverage) Proven() int { return c.Records - c.Escapes - c.Stale }
 
+// Unrecorded answers the tagged units no fault record names at all: nobody has
+// shown that they fail when the code breaks, and nobody has said why not.
+func (c rfcLedgerCoverage) Unrecorded() int { return c.Units - c.Records }
+
 // rfcLedgerRequirement is one Compliance Checklist line and its proof state.
 //
 // Positive, Negative and Note are the cells standards/rfc/requirements/<stem>.md carries,

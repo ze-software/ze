@@ -27,8 +27,8 @@
     "RADIUS": "services",
     "CPE": "services",
 
-    "Firewall": "services",
-    "IPsec": "services",
+    "Firewall": "secure",
+    "IPsec": "secure",
     "DDoS": "secure",
     "TACACS+": "secure",
     "AAA": "secure",

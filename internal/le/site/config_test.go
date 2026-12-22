@@ -67,8 +67,8 @@ func TestTheConfigurationReferenceReadsAsThePublishedPage(t *testing.T) {
 	page := readArtifact(t, paths.Output, configurationDest)
 	for _, chrome := range []string{
 		"<title>Configuration Reference - Ze</title>",
-		`<link rel="canonical" href="https://ze-software.net/reference/configuration/" />`,
-		`<link rel="stylesheet" href="../../assets/site.css" />`,
+		`<link rel="canonical" href="https://ze-software.net/release/master/reference/configuration/" />`,
+		`<link rel="stylesheet" href="../../../../assets/site.css" />`,
 		`<main id="top" class="has-page-sidebar" tabindex="-1">`,
 		`<section aria-labelledby="config-ref-title" class="md-content reveal cat-operate">`,
 		`<h1 id="config-ref-title">Configuration Reference</h1>`,
@@ -213,7 +213,7 @@ func TestTheGuideLinkResolvesOnBothSurfaces(t *testing.T) {
 		t.Error("the page does not link the configuration guide's own route")
 	}
 	mirror := readArtifact(t, paths.Output, configurationRoute+pageMirrorFile)
-	if !strings.Contains(mirror, "[the Configuration guide](https://ze-software.net/features/bgp-configuration/)") {
+	if !strings.Contains(mirror, "[the Configuration guide](https://ze-software.net/release/master/features/bgp-configuration/)") {
 		t.Error("the mirror does not link the configuration guide's own route")
 	}
 	for _, dead := range []string{"reference/feature-status/configuration/", "docs/features/configuration/"} {

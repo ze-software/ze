@@ -221,7 +221,7 @@ func TestNoScenarioSectionTextIsDropped(t *testing.T) {
 	}
 	for _, want := range []string{
 		"The scenarios behind the figure",
-		`<a href="labs/bgp-interop/">Explore the BGP lab →</a>`,
+		`<a href="release/master/labs/bgp-interop/">Explore the BGP lab →</a>`,
 		"Protocol or test area", "Scenarios", "What the cases cover",
 		"<strong>All scenarios</strong>",
 		"Each scenario counts toward one category only. If it tests several protocols, we group it only under the main one it tests.",
@@ -428,7 +428,7 @@ func TestTheScenarioSectionIsOneContainer(t *testing.T) {
 	order := []string{
 		`<span class="index4-kicker">The scenarios behind the figure</span>`,
 		`<h3 id="index4-scenario-title">Where the scenarios are defined.</h3>`,
-		`<a href="labs/bgp-interop/">Explore the BGP lab →</a>`,
+		`<a href="release/master/labs/bgp-interop/">Explore the BGP lab →</a>`,
 		`<p class="release-big">`,
 	}
 	at := 0

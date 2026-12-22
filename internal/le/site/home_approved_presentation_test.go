@@ -183,7 +183,7 @@ func TestHomepageCapabilitiesRetainGeneratedDestinations(t *testing.T) {
 	}
 	targets := linkTargets(section)
 	for _, target := range []string{"reference/configuration/", "reference/cli/", "reference/plugins/", "reference/feature-status/", "docs/", "features/"} {
-		if !slices.Contains(targets, target) {
+		if !slices.Contains(targets, "release/master/"+target) {
 			t.Errorf("capability section omits destination %s", target)
 		}
 	}
@@ -191,7 +191,11 @@ func TestHomepageCapabilitiesRetainGeneratedDestinations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(section, homeFeatureOverview(features)) {
+	directory := homeFeatureOverview(features)
+	for _, family := range []string{"guides/", "features/"} {
+		directory = strings.ReplaceAll(directory, `href="`+family, `href="release/master/`+family)
+	}
+	if !strings.Contains(section, directory) {
 		t.Error("capability section does not preserve the complete generated feature directory")
 	}
 	var fourColumns bool

@@ -3,7 +3,6 @@
 package site
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -66,11 +65,7 @@ func TestFeatureStatusPageRendersTerminologyAndFormattedGroups(t *testing.T) {
 		t.Fatalf("routes = %v, want [%s]", routes, featureStatusRoute)
 	}
 
-	pageBytes, err := os.ReadFile(filepath.Join(output, filepath.FromSlash(featureStatusDest)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	page := string(pageBytes)
+	page := readArtifact(t, output, featureStatusDest)
 
 	// Every terminology anchor must exist so site-wide status bubbles resolve.
 	for _, want := range []string{
@@ -116,11 +111,7 @@ func TestFeatureStatusPageRendersTerminologyAndFormattedGroups(t *testing.T) {
 		t.Errorf("source comment leaked or glued sentences:\n%s", ospfSection)
 	}
 
-	mirrorBytes, err := os.ReadFile(filepath.Join(output, filepath.FromSlash(featureStatusDirectory+"/"+pageMirrorFile)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	mirror := string(mirrorBytes)
+	mirror := readArtifact(t, output, featureStatusDirectory+"/"+pageMirrorFile)
 	for _, want := range []string{"# Feature status", "## Status terminology", "## OSPF (v2 and v3)", "### OSPF", "**Scope gaps:**", "- single-ABR NSSA default", "200 scenarios"} {
 		if !strings.Contains(mirror, want) {
 			t.Errorf("feature-status mirror lacks %q", want)

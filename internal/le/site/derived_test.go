@@ -139,14 +139,14 @@ func TestEachLLMSSectionCarriesItsOwnInput(t *testing.T) {
 		{"Product snapshot", "52 shipped or experimental feature cards, 402 CLI commands"},
 		{"Quality and verification model", "`./le verify worktree` runs the whole native verification"},
 		{"Comparison positioning", "Ze is compared with VyOS and freeRtr"},
-		{"Feature inventory", "- AI Tool Interfaces [automate, partial]: chips: MCP"},
+		{"Feature inventory", "- MCP Integration [automate, partial]: Connect an AI client to Ze to inspect routes and run commands.; Evidence https://ze-software.net/release/master/reference/feature-status/#feature-mcp-integration; chips: Streamable HTTP, OAuth 2.1"},
 		{"Configuration model roots", "- `bgp`: BGP speaker configuration. Children: group, neighbor."},
 		{"Plugin registry", "- `bfd`: Bidirectional Forwarding Detection"},
 		{"CLI command surface", "- `show bgp` (read-only; wire ze-bgp:overview"},
 		{"Vendor command equivalents", "Ze: `show bgp`. Junos MX: `show bgp summary` (operational, verified)"},
 		{"Dependency rationale", "- `charm.land/bubbletea/v2`: The Elm-style TUI framework"},
-		{"Complete documentation index", "(web: https://ze-software.net/use-cases/route-server/)"},
-		{"Page map", "(web: https://ze-software.net/guides/quickstart/)"},
+		{"Complete documentation index", "(web: https://ze-software.net/release/master/use-cases/route-server/)"},
+		{"Page map", "(web: https://ze-software.net/release/master/guides/quickstart/)"},
 	} {
 		if !strings.Contains(content, fact.evidence) {
 			t.Errorf("the %s section does not carry %q", fact.section, fact.evidence)
@@ -172,7 +172,7 @@ func TestThePageMapTakesItsCountsFromTheFactsSnapshot(t *testing.T) {
 	}
 	content := readArtifact(t, paths.Output, llmsFile)
 	for _, fresh := range []string{
-		"5 features, grouped by category",
+		"Explore 5 features by category and maturity",
 		"7 commands, generated from Ze's live binary",
 		"3 direct packages, generated from go.mod",
 		"36 sections, generated from Ze's YANG schemas",

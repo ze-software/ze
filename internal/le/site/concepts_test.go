@@ -143,7 +143,7 @@ func TestSidebarCompactLabelsCarryTheirMeaning(t *testing.T) {
 		`class="page-sidebar-link-label concept-evidence">Quality evidence</span>`,
 		`class="page-sidebar-link-label concept-software">FRRouting</span>`,
 		`class="page-sidebar-link-label">FRR docs</span>`,
-		`href="../quality/"`, `href="https://frrouting.org/" target="_blank" rel="noopener"`,
+		`href="../release/master/quality/"`, `href="https://frrouting.org/" target="_blank" rel="noopener"`,
 		`<small>BGP and Docker results.</small>`, `<h2>Evidence nearby</h2>`,
 	} {
 		if !strings.Contains(body, want) {

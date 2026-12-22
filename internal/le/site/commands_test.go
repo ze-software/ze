@@ -148,19 +148,19 @@ func TestTheCLIReferencePageCarriesTheFullSiteShell(t *testing.T) {
 		`<html lang="en">`,
 		"<title>CLI Reference - Ze</title>",
 		`<meta name="description" content="Every ze command`,
-		`<link rel="canonical" href="https://ze-software.net/reference/cli/" />`,
-		`<link rel="stylesheet" href="../../assets/site.css" />`,
-		`<div id="site-header-mount" data-header-src="../../assets/header.html"`,
+		`<link rel="canonical" href="https://ze-software.net/release/master/reference/cli/" />`,
+		`<link rel="stylesheet" href="../../../../assets/site.css" />`,
+		`<div id="site-header-mount" data-header-src="../../../../assets/header.html"`,
 		`<main id="top" class="has-page-sidebar" tabindex="-1">`,
 		`<aside class="page-sidebar"`,
-		`<script src="../../assets/site.js" defer></script>`,
+		`<script src="../../../../assets/site.js" defer></script>`,
 		"<footer>",
 	} {
 		if !strings.Contains(page, chrome) {
 			t.Errorf("the published CLI reference is missing %q", chrome)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(paths.Output, "reference", "cli", pageMirrorFile)); err != nil {
+	if _, err := os.Stat(filepath.Join(paths.Output, "release", "master", "reference", "cli", pageMirrorFile)); err != nil {
 		t.Errorf("the page carries no Markdown mirror: %v", err)
 	}
 }

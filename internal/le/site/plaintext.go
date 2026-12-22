@@ -240,14 +240,15 @@ func loadPlainFigureRatchet(source string) (map[string]bool, error) {
 			return nil, fmt.Errorf("the plain-figure ratchet %s lists %q, which is not a clean artifact path; write it as %q",
 				path, entry.Page, pathpkg.Clean(entry.Page))
 		}
-		if listed[entry.Page] {
+		page := versionPath(entry.Page)
+		if listed[page] {
 			return nil, fmt.Errorf("the plain-figure ratchet %s lists %q twice; remove the second entry", path, entry.Page)
 		}
 		if strings.TrimSpace(entry.Reason) == "" {
 			return nil, fmt.Errorf("the plain-figure ratchet %s lists %q with no reason; state why its figures are still server-written",
 				path, entry.Page)
 		}
-		listed[entry.Page] = true
+		listed[page] = true
 	}
 	return listed, nil
 }
@@ -255,7 +256,7 @@ func loadPlainFigureRatchet(source string) (map[string]bool, error) {
 // plainFiguresOfArtifact walks every published HTML file of one artifact and
 // answers each snapshot value it shows outside a marker.
 //
-// What is published is what the publication receipt counts: the walk skips
+// Release snapshots have their own facts. The current build also skips
 // every path publicationIgnored names (the artifact's own ignore list, tmp/
 // among it, and the git metadata), so a page kept under tmp/ for review is not
 // judged as a published one. It does not skip unpublishedDirectories: assets/
@@ -287,6 +288,9 @@ func plainFiguresOfArtifact(output string) ([]plainFigure, error) {
 			return nil
 		}
 		if entry.IsDir() {
+			if isReleaseDirectory(relative) {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if !strings.HasSuffix(entry.Name(), ".html") {

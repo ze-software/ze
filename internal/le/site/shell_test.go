@@ -146,7 +146,7 @@ func TestPageSidebarDropsAGroupThatResolvesToThisPage(t *testing.T) {
 	if strings.Contains(sidebar, "Only this page") {
 		t.Errorf("a group whose every link resolves to this page must be dropped:\n%s", sidebar)
 	}
-	if !strings.Contains(sidebar, `href="../../compare/nos/"`) {
+	if !strings.Contains(sidebar, `href="../../release/master/compare/nos/"`) {
 		t.Errorf("a group with a link elsewhere must survive, rooted at the page:\n%s", sidebar)
 	}
 

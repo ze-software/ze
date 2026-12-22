@@ -82,6 +82,11 @@ type sectionTable struct {
 // spec-activity-codebase-growth.md, "Sections", in its order. An edit here
 // changes the rules identifier, which TestRulesIdentifierPinsTheSectionTable
 // pins, so it is made on purpose and followed by a whole-history run.
+//
+// A day is measured at a commit of its own time, so a rule names every
+// directory its files have lived in. The RFC corpus moved from rfc/ and
+// reference/ to standards/ in December 2026, and the row keeps both homes: a
+// move is not a loss of the lines it moves.
 var sections = sectionTable{
 	rules: []rule{
 		{section: Section{ID: "third-party-go", Label: "Third-party Go", GoSplit: true}, thirdParty: true, suffixes: []string{".go"}},
@@ -89,7 +94,7 @@ var sections = sectionTable{
 		{section: Section{ID: "go-tests", Label: "Go tests", GoSplit: true}, suffixes: []string{"_test.go"}},
 		{section: Section{ID: "go-production", Label: "Go production", GoSplit: true}, suffixes: []string{".go"}},
 		{section: Section{ID: "functional-tests", Label: "Functional tests"}, directories: []string{"test/"}},
-		{section: Section{ID: "rfc-corpus", Label: "RFC corpus"}, directories: []string{"rfc/", "reference/"}},
+		{section: Section{ID: "rfc-corpus", Label: "RFC corpus"}, directories: []string{"rfc/", "reference/", "standards/rfc/", "standards/reference/"}},
 		{section: Section{ID: "plans", Label: "Plans"}, directories: []string{"plan/"}},
 		{section: Section{ID: "agent-rules", Label: "Agent rules"}, directories: []string{"ai/", ".claude/"}, rootNames: []string{"AGENTS.md", "CLAUDE.md", "GEMINI.md"}},
 		{section: Section{ID: "documentation", Label: "Documentation"}, directories: []string{"docs/", "features/"}, rootSuffixes: []string{".md"}},

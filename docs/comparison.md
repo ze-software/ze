@@ -1,25 +1,50 @@
 # BGP Implementation Comparison
 
-A feature comparison of open-source routing daemon implementations. Most tables compare BGP. The OSPF table compares Ze with FRR and BIRD.
+These notes explain the BGP, OSPF and IS-IS comparisons and the limits of the evidence for each implementation.
 
 > **AI-generated comparison.** We apologise for any inaccuracies. We welcome
 > reports of errors or misrepresentations and will correct confirmed mistakes.
 > Please include the affected claim and a source if you have one.
 > [Report a correction on GitHub](https://github.com/ze-software/ze/issues).
 
-The projects are under active development, so check their current documentation
-before making decisions. The comparison draws in part on
-[rustbgpd's BGP comparison](https://github.com/lance0/rustbgpd/blob/main/docs/COMPARISON.md).
+**Ze is pre-release.** A **Yes** for Ze means the code does it today. It does not mean that production use has proven it.
+Treat a Ze feature as Experimental unless the [feature status page](features.md) says Supported.
 
-A cell reads `?` when nobody has checked that daemon for that row. It is not a
-`No`: it says the answer is unknown, and it is written rather than left out so a
-reader can see which cells the table has not been verified for. `Unclear` and
-`Not found` say the same: the evidence was missing or incomplete.
+**Last reviewed 21 December 2026.** The tables use the versions below. A project may have changed since its snapshot.
+We reviewed documentation and source without running the daemons.
+For an unclear finding, the explanation identifies what the sources leave unresolved.
+A scenario describes the operation its authors intended to exercise. We name a result only where the project reports one.
+The original comparison drew in part on [rustbgpd’s comparison](https://github.com/lance0/rustbgpd/blob/cda640153c42f68668d7ff35bf0006892a0b44e7/docs/COMPARISON.md).
 
-Ze is pre-release, with no release date set. A `Yes` in the Ze column means the
-code does it today. It does not mean the feature is proven: Ze's own feature
-records mark most features Experimental, which means implemented, but without all
-the evidence the project asks for before it calls a feature Supported.
+The website generates the [BGP tables](https://ze-software.net/release/master/compare/bgp/) from
+[bgp.json](../website/data/comparisons/bgp.json) and the
+[OSPF and IS-IS tables](https://ze-software.net/release/master/compare/igp/) from
+[igp.json](../website/data/comparisons/igp.json). Each page offers a CSV download.
+A blank review date means no individual review was recorded.
+
+| Project | Evidence used for this review |
+| --- | --- |
+| Ze | [3451913435][ze] (2026-12-21), pre-release. Most features are experimental. Check the [feature status](features.md) before deployment. |
+| BIRD | [3.3.2][bird3] and [2.19.2][bird2] (both released 2026-07-30). The [release history][bird-date] dates 2.0.0 to December 2017 and 3.0.0 to December 2024. |
+| FRR | Release 10.7.1 (2026-08-31): [BGP][frr], [route maps][frr-policy] and [BFD][frr-bfd] |
+| OpenBGPD | OpenBSD 7.8 (2025-10-22): [daemon][ob-daemon], [configuration][ob] and [control commands][ob-cli] |
+| GoBGP | Development commit [e7967171][go] (2026-10-22), after release 4.10.0. [CLI][go-cli-command-syntax] and [policy][go-policy] |
+| bio-rd | Development commit 14a8de96 (2026-03-19), after release 0.1.10: [RFC list][bio], [BGP settings][bio-bg] and [policy][bio-policy] |
+| ExaBGP | Development commit [c0ed0b13][exa] (2026-12-20), after release 5.0.15. We consulted the [command reference][exa-cli] on the review date. |
+| RustyBGP | Development commit 34925722 (2026-11-29), after release 0.2.0: [features and Linux integration][rusty] and [configuration][rusty-conf] |
+| rustbgpd | Development commit f1264993 (2026-12-21), after release 0.88.0: [feature tour][tour], [RFC notes][rust-rfc] and [limits][rust-limits] |
+| freeRtr | Commit ceb9f05b (2026-03-25): [project overview][free-os] and [recorded feature tests][free] |
+
+Newer versions existed on the review date: BIRD 2.20.1 and 3.4.1, GoBGP 4.12.0, OpenBSD 8.0 and portable OpenBGPD 9.3, and later commits of freeRtr. The tables do not cover them.
+
+**Yes** means the documentation or implementation shows the named operation. **Partial** identifies a limited implementation.
+**No** applies to the operation, version and scope shown in the cell. A missing manual entry alone is inconclusive.
+**Unclear** means the evidence is incomplete. **Not checked** means the review did not cover that combination.
+**N/A** means the operation does not apply to the product's role.
+
+The comparison covers BGP behavior. [Network OS](https://ze-software.net/release/master/compare/nos/) covers router services,
+management access, DNS, flow export and system diagnostics. [IGP](#ospf-standards-coverage) covers OSPF and IS-IS.
+
 <!-- source: docs/contributing/feature-maturity.md -- Scope and Level, the ceiling -->
 <!-- source: features/README.md -- canonical feature declarations -->
 
@@ -27,39 +52,35 @@ Last updated: 2026-12-21
 
 ## Overview
 
-|  | Ze | BIRD 3 | BIRD 2 | FRR | OpenBGPd | GoBGP | bio-rd | ExaBGP | RustyBGP | rustbgpd | freeRtr |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Language | Go | C | C | C | C | Go | Go | Python | Rust | Rust | Java |
-| License | AGPL 3.0 | GPL 2.0+ | GPL 2.0+ | GPL 2.0 | ISC | Apache 2.0 | Apache 2.0 | BSD 3-Clause | Apache 2.0 | MIT | Free |
-| Primary interface | CLI, SSH, REST, gRPC | CLI | CLI | CLI | CLI | gRPC | gRPC | CLI, API | gRPC | gRPC | CLI |
-| First release | None yet (pre-release) | 2024 | 1998 | 2017 | 2004 | 2014 | 2018 | 2010 | 2019 | 2026 | 2012 |
-| Multithreaded | Yes | Yes | No | No | Yes | Yes | Yes | No | Yes | Yes | Yes |
-| Multithread model | Goroutines | Cooperative threads | -- | -- | 3-process | Goroutines | Goroutines | -- | Multi-core | Tokio | Per-peer |
-| Plugin architecture | Yes | No | No | No | No | No | No | No | No | No | No |
-| YANG-modeled config | Yes | No | No | Partial | No | No | No | No | No | No | No |
+The version table gives the sources for each column. A link on a row names one
+example of the operation. A cell can describe a narrower role. The language and
+concurrency rows describe implementation choices. They do not predict throughput.
+
+[Compare implementation choices](https://ze-software.net/release/master/compare/bgp/#overview)
+
+FRR's [bgpd threads][frr-threads] handle work such as I/O and keepalives.
+[OpenBGPD][ob-daemon] separates the session engine, decision process and parent
+by privilege. Process separation answers a different question from threading.
 
 ## Address Families
 
-| AFI/SAFI | Ze | BIRD 3 | BIRD 2 | FRR | OpenBGPd | GoBGP | bio-rd | ExaBGP | RustyBGP | rustbgpd | freeRtr |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| IPv4 Unicast | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| IPv6 Unicast | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| IPv4 Multicast | Yes | Yes | Yes | Yes | No | Yes | No | No | No | No | Yes |
-| IPv6 Multicast | Yes | Yes | Yes | Yes | No | Yes | No | No | No | No | Yes |
-| IPv4 Labeled Unicast | Yes | No | No | Yes | No | Yes | No | Yes | No | No | Yes |
-| IPv6 Labeled Unicast | Yes | No | No | Yes | No | Yes | No | Yes | No | No | Yes |
-| VPNv4 (RFC 4364) | Yes | Yes | Yes | Yes | Yes | Yes | No | Yes | No | No | Yes |
-| VPNv6 | Yes | Yes | Yes | Yes | Yes | Yes | No | Yes | No | No | Yes |
-| L2VPN EVPN (RFC 7432) | Yes | Yes | Yes | Yes | No | Yes | No | Yes | No | No | Yes |
-| L2VPN VPLS | Yes | No | No | No | No | Yes | No | Yes | No | No | Yes |
-| IPv4 FlowSpec (RFC 8955) | Yes | Yes | Yes | Yes | Yes | Yes | No | Yes | No | Yes | Yes |
-| IPv6 FlowSpec | Yes | Yes | Yes | Yes | Yes | Yes | No | Yes | No | Yes | Yes |
-| VPN FlowSpec | Yes | No | No | No | No | Yes | No | No | No | No | Yes |
-| BGP-LS (RFC 7752) | Decode (43 TLVs), and export of Ze's own IS-IS, OSPF and EPE data | No | No | No | No | Yes | No | Decode | No | No | Yes |
-| SR Policy | Yes | No | No | No | No | Yes | No | No | No | No | Partial |
-| IPv4/IPv6 MUP | Yes | No | No | No | No | Yes | No | No | No | No | Yes |
-| IPv4/IPv6 MVPN | Routes only: decode, and announce 3 of the 7 route types | No | No | No | No | No | No | No | No | No | Yes |
-| IPv4 RTC (RFC 4684) | Routes only: decode and announce | No | No | No | No | No | No | Yes | No | No | Yes |
+The address family rows cover the exchange of routing information. A reflector can relay
+routes without providing the corresponding VPN service or installing labels.
+
+[Compare Address Families](https://ze-software.net/release/master/compare/bgp/#address-families)
+
+[BIRD 2][bird2] and [BIRD 3][bird3] call SAFI 4 `ipv4 mpls` and `ipv6 mpls`.
+RustyBGP has a [VPNv6 round trip](https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/daemon/src/event/mod.rs#L10789-L10820) and lists
+[IPv4 and IPv6 FlowSpec scenarios](https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/tests/e2e/README.md#L113).
+It relays EVPN types 1–5 without MAC-VRF import or export.
+[rustbgpd][tour] reflects labeled and VPN routes, filters VPN and EVPN reflection
+by RTC membership, and receives and exports BGP-LS. Its [VPN FlowSpec controller][rust-limits]
+can originate rules. It discards received VPN rules. [GoBGP][go-policy] can match
+RTC membership routes in policy. With RTC enabled, its [export path](https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/pkg/server/server.go#L620-L639)
+also filters VPN routes by the route targets a peer has requested.
+<!-- source: https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/daemon/src/event/mod.rs#L10789-L10820 -- VPNv6 MP_REACH round trip -->
+<!-- source: https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/tests/e2e/README.md#L113 -- FlowSpec scenarios -->
+<!-- source: https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/pkg/server/server.go#L620-L639 -- RTC export to interested peers -->
 
 **BGP-LS, MVPN and RTC:** Ze reads BGP-LS from a peer, and `bgp ls-export`
 announces the topology Ze's own IS-IS, OSPF and Egress Peer Engineering hold. No
@@ -74,50 +95,38 @@ routes, and it does not use them to limit which VPN routes a peer receives.
 <!-- source: standards/rfc/short/rfc4684.md -- RFC4684-3.2-1, RFC4684-3.2-2, RFC4684-3.2-3, RFC4684-6-1 -->
 <!-- source: standards/rfc/short/rfc6514.md -- Enrolment reason -->
 
-<!-- source: https://github.com/osrg/gobgp/blob/v4.7.0/pkg/packet/bgp/bgp.go -- RF_MUP_IPv4, RF_MUP_IPv6 -->
-<!-- source: https://github.com/osrg/gobgp/blob/v4.7.0/pkg/packet/bgp/mup.go -- MUPNLRI.decodeFromBytes, MUPNLRI.Serialize -->
+**SR Policy and MUP:** Ze exchanges these routes with its peers. It programs no forwarding from them.
+<!-- source: internal/component/bgp/plugins/nlri/srpolicy/register.go -- init -->
+<!-- source: internal/component/bgp/plugins/nlri/mup/register.go -- init -->
 
 ## Core Protocol
 
-| Feature | Ze | BIRD 3 | BIRD 2 | FRR | OpenBGPd | GoBGP | bio-rd | ExaBGP | RustyBGP | rustbgpd | freeRtr |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| RFC 4271 FSM | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| 4-byte ASN (RFC 6793) | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| AS notation, asplain/asdot/asdot+ (RFC 5396) | Yes | ? | ? | Yes | ? | ? | ? | ? | ? | ? | ? |
-| Capability negotiation | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| Route Refresh (RFC 2918) | Yes | Yes | Yes | Yes | Yes | Yes | No | Yes | No | Yes | Yes |
-| Enhanced Route Refresh (RFC 7313) | Yes | Yes | Yes | Yes | Yes | No | No | Yes | No | Yes | Yes |
-| Graceful Restart (RFC 4724) | Yes | Yes | Yes | Yes | Yes | Yes | No | Partial | No | Yes | Yes |
-| Long-Lived GR (RFC 9494) | Yes | Yes | Yes | Partial | No | Yes | No | No | No | Yes | Yes |
-| Notification GR (RFC 8538) | No | No | No | No | Yes | Yes | No | No | No | Yes | No |
-| Startup convergence hold (`update-delay`) | Yes | ? | ? | ? | ? | ? | ? | ? | ? | ? | ? |
-| Add-Path (RFC 7911) | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Rx only | Yes | Yes |
-| Paths-Limit (draft-abraitis) | Yes | No | No | Yes | No | No | No | Yes | No | No | No |
-| BFD strict mode (draft-ietf-idr-bgp-bfd-strict-mode) | Yes | ? | ? | Yes | ? | ? | ? | ? | ? | ? | ? |
-| Extended Messages (RFC 8654) | Yes | Yes | Yes | Yes | Yes | Yes | No | Yes | No | Yes | Yes |
-| Extended Nexthop (RFC 8950) | Yes | Yes | Yes | Yes | Yes | Yes | No | Yes | No | Yes | Yes |
-| Route Reflector (RFC 4456) | Yes | Yes | Yes | Yes | Yes | Yes | Yes | No | No | Yes | Yes |
-| Confederation (RFC 5065) | No | Yes | Yes | Yes | No | Yes | No | No | No | No | Yes |
-| AS migration: local-as and iBGP dual AS (RFC 7705) | Yes | ? | ? | ? | ? | ? | ? | ? | ? | ? | ? |
-| Admin Shutdown (RFC 8203) | Yes | Yes | Yes | Yes | Yes | Yes | Partial | Yes | No | Yes | Partial |
-| BGP Roles (RFC 9234) | Yes | Yes | Yes | No | Yes | No | Yes | No | No | No | Partial |
-| Prefix Limit (RFC 4486) | Yes | Yes | Yes | Yes | Yes | Yes | No | No | No | Yes | Yes |
+A Yes indicates the operation in the row. It does not certify every requirement
+of the cited RFC. For example, [Ze's BGP record][ze] lists open requirements.
 
-**AS notation:** an AS number is accepted in any of the three RFC 5396 notations
-everywhere in the configuration and in every command, and `bgp as-notation`
-picks the one Ze prints. FRR carries the same choice as `bgp asnotation`.
+[Compare Core Protocol](https://ze-software.net/release/master/compare/bgp/#core-protocol)
 
-**BFD strict mode:** the capability holds a BGP session out of Established
-until the BFD session to that neighbor is Up, so a session never forms across
-a link BFD cannot cross. FRR carries it as `neighbor <peer> bfd strict`. The
-other daemons here were not checked for it.
+[FRR][frr] supports `bgp update-delay`, local roles and the Only to Customer
+attribute. For local AS migration, check whether the intended neighbor is
+internal or external. [bio-rd][bio] lists RFC 5549. We have not established
+coverage of the later RFC 8950 requirements.
 
-<!-- source: https://github.com/osrg/gobgp/blob/v4.7.0/pkg/packet/bgp/bgp.go -- CapExtendedMessage, BGPMessage.Serialize -->
+The shutdown row covers a human-readable message. Sending Cease alone does
+not establish [RFC 9003](https://www.rfc-editor.org/rfc/rfc9003.html) message support.
+The ASN notation row distinguishes the formats accepted on input from those
+available for display.
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- administrative shutdown message -->
+
+Ze accepts asplain, asdot and asdot+ input. `bgp as-notation` chooses the output format.
+
+**BFD strict mode in Ze** takes effect when both peers negotiate the capability.
+[Ze waits][ze-bfd] for BFD Up or AdminDown before proceeding. If a peer omits
+the capability, BGP can establish normally. [FRR 10.7.1][frr-bfd] documents
+a local strict setting. We did not establish negotiation of the draft capability in FRR.
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- leaf strict -->
+<!-- source: https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/pkg/server/fsm.go#L1279-L1299 -- OPEN capabilities -->
 <!-- source: internal/core/bgp/asn/asn.go -- Parse, Text, the three RFC 5396 notations -->
 <!-- source: internal/component/bgp/reactor/session_bfd_strict.go -- bfdStrictHolds, applyBFDStrictNegotiation -->
-<!-- source: https://github.com/FRRouting/frr/blob/frr-10.5.3/bgpd/bgp_vty.c -- bgp asnotation -->
-<!-- source: https://github.com/FRRouting/frr/blob/frr-10.5.3/lib/asn.h -- ASNOTATION_PLAIN, ASNOTATION_DOT, ASNOTATION_DOTPLUS -->
-<!-- source: https://github.com/FRRouting/frr/blob/frr-10.5.3/bgpd/bgp_bfd.c -- neighbor_bfd_strict_cmd -->
 
 ## Cross-Protocol Redistribute
 
@@ -166,15 +175,13 @@ depends on, so no second binding is written by hand. A consumer that registers
 after a producer emitted is replayed that producer's current set, so the outcome
 does not depend on which protocol started first.
 
-IS-IS meshes with BGP in **both** directions, matching the vendor IGP<->BGP
-mutual-redistribution operators expect: `import isis` exports IS-IS SPF routes
+Ze redistributes routes between IS-IS and BGP. `import isis` exports IS-IS SPF routes
 into BGP (single source `isis`, both levels), and `destination isis { import connected; import static; import bgp; }` injects those prefixes into the IS-IS link-state database
 as Extended IP Reachability (TLV 135). TLV 135 has no external bit;
 the up/down bit (RFC 2966) is set only on a down-level leak. IS-IS is dual-stack
 (RFC 5308): IPv6 rides the same single-topology SPF tree (TLV 232 / 236, NLPID
-0x8E), and IPv6 redistribution works the same way, matching FRR's single-topology
-IS-IS default (FRR also offers RFC 5120 Multi-Topology, which Ze does not yet
-implement).
+0x8E), and IPv6 redistribution works the same way, using one topology. [FRR][isisfr] also
+offers RFC 5120 Multi-Topology, which Ze does not implement.
 
 OSPFv2 meshes with BGP in both directions like IS-IS: it installs intra-area,
 inter-area ABR, and AS-external SPF routes into the kernel through the same shared
@@ -185,30 +192,28 @@ default. Unlike IS-IS TLV 135, OSPF externals carry an explicit metric type:
 type 1 (E1) adds the internal cost to the ASBR, type 2 (E2) keeps the advertised
 metric, and E1 always wins over E2. Ze also implements stub, totally-stubby, and
 NSSA areas (RFC 3101) with Type 7 origination, highest-Router-ID translator
-election, Type 7 to Type 5 translation, and the §2.5 preference -- matching the
-FRR/bird NSSA feature set. The §2.4 border-router default is originated into
+election, Type 7 to Type 5 translation, and the §2.5 preference. The §2.4 border-router default is originated into
 every attached NSSA in both address families with no operator leaf, and the two
 install-side gates on a received Type 7 default (P-bit clear, summary import
 suppressed) apply to both; FRR gates the same origination on
 `default-information-originate`. On the opaque-LSA carrier (RFC 5250) Ze
-matches FRR's Traffic Engineering LSA (RFC 3630/5392) and Router Information LSA
-(RFC 7770): it advertises the informational capability bits (graceful restart,
+originates Traffic Engineering LSAs (RFC 3630/5392) and Router Information LSAs
+(RFC 7770). It advertises the informational capability bits (graceful restart,
 stub router, TE) in an Opaque type-4 LSA for OSPFv2 and a function-code-12 LSA for
 OSPFv3, and exposes a consumer-neutral TLV hook that a later Segment Routing module
-plugs into -- the same extensibility FRR's RI implementation provides. Ze also matches
-FRR's RFC 7684 Extended Prefix/Link Opaque LSAs (Opaque type 7/8): it originates and
+uses. For RFC 7684 Extended Prefix/Link Opaque LSAs (types 7 and 8), Ze originates and
 decodes the prefix/link attribute containers, associating each with the Route Type / link
-identity of the base LSA FRR sees, and offers a generic sub-TLV registration hook for the
+identity of the base LSA, and offers a generic sub-TLV registration hook for the
 SID values a Segment Routing module (RFC 8665) fills -- Ze ships the RFC-7684 containers,
 which are conformant on their own since RFC 7684 defines no sub-TLV values. Per-interface
 authentication covers simple password, keyed-MD5 (RFC 2328), HMAC-SHA (RFC 5709), and
 the RFC 7474 extended-sequence variant, with key chains for hitless rotation and
-sequence-number replay protection. Ze also matches FRR's OSPF Graceful Restart
-(RFC 3623 for IPv4 `ospfd`, RFC 5187 for IPv6 `ospf6d`) in both roles: as a restarter it
+sequence-number replay protection. Ze supports OSPF Graceful Restart
+(RFC 3623 for IPv4, RFC 5187 for IPv6). As a restarter it
 floods Grace-LSAs (the IPv4 Opaque type 3 / IPv6 native LS type 0x000B), suppresses self-LSA
 origination and route churn while keeping the RTPROT_ZE FIB programmed, and re-installs
 before the sweep deadline; as a helper it holds the adjacency and suppresses LSDB churn with
-strict-LSA-checking and the stub-area exception. Unlike FRR, Ze drives both address families
+strict-LSA-checking and the stub-area exception. Ze drives both address families
 through one shared control plane with a single family-neutral `graceful-restart` config.
 <!-- source: internal/plugins/ospf/gr.go -- grManager, registerGraceConsumer -->
 <!-- source: internal/plugins/ospf/packet/auth_verify.go -- Sign, Verify -->
@@ -364,30 +369,15 @@ reaches only the sessions that agreed. See
 <!-- source: internal/component/bgp/plugins/filter_community/yang/ze-filter-community.yang -- grouping community-filter-fields -->
 <!-- source: internal/component/bgp/plugins/rib/yang/ze-rib.yang -- grouping blackhole-honor-fields -->
 
-| Feature | Ze | BIRD 3 | BIRD 2 | FRR | OpenBGPd | GoBGP | bio-rd | ExaBGP | RustyBGP | rustbgpd | freeRtr |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Per-protocol import/export route policy | Yes: import and export filters for BGP, OSPF and IS-IS, import filters for static and connected routes, and one import filter over all sources | Yes: channels | Yes: channels | Yes: Zebra install filter and redistribution route-maps | BGP UPDATE policy | BGP RIB/peer policy | Unclear | Unclear | Unclear | Unclear | Unclear |
-| Prefix matching (ge/le) | Yes | Yes | Yes | Yes | Yes | Yes | Yes | No | Partial | Yes | Yes |
-| AS-path regex | Yes | Yes | Yes | Yes | Yes | Yes | No | No | No | Yes | Yes |
-| Standard communities | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| Extended communities | Yes | Yes | Yes | Yes | Yes | Yes | No | Yes | No | Yes | Yes |
-| Large communities (RFC 8092) | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | No | Yes | Yes |
-| Community add/remove/replace | Yes | Yes | Yes | Yes | Yes | Yes | Yes | API | No | Yes | Yes |
-| MED manipulation (set/inc/dec) | Yes | Yes | Yes | Yes | Yes | Yes | Yes | API | No | Yes | Yes |
-| LOCAL_PREF set/inc/dec | Yes | Yes | Yes | Yes | Yes | Yes | Yes | API | No | Yes | Yes |
-| AS-path length filter | Yes | Yes | Yes | No | Yes | No | No | No | No | No | No |
-| AS-path prepend | Yes | Yes | Yes | Yes | Yes | Yes | Yes | API | No | Yes | Yes |
-| Next-hop set/self | Yes | Yes | Yes | Yes | Yes | Yes | Yes | API | No | Yes | Yes |
-| RPKI validation match | Yes | Yes | Yes | Yes | Yes | Yes | No | No | Yes | Yes | Yes |
-| Neighbor/peer matching | Yes | Yes | Yes | Yes | Yes | Yes | No | No | No | Yes | Yes |
-| Named policy definitions | Yes | Yes | Yes | Yes | Yes | Yes | Yes | No | Partial | Yes | Yes |
-| Policy chaining | Yes | Yes | Yes | Yes | Yes | Yes | Yes | No | No | Yes | Yes |
-| Custom filter language | No | Yes | Yes | No | Yes | No | No | No | No | No | No |
-| External process policy | Yes | No | No | No | No | No | No | Yes | No | No | No |
-| Plugin-based policy | Yes | No | No | No | No | No | No | No | No | No | No |
+[Compare Policy & Route Manipulation](https://ze-software.net/release/master/compare/bgp/#policy-route-manipulation)
 
-The per-protocol row was checked against primary documentation on 2026-11-13.
-It compares where policy applies, rather than claiming identical route semantics.
+An assignment replaces an attribute. A delta adds to or subtracts from the old
+value. [bio-rd][bio-policy] documents MED and local preference assignments.
+[GoBGP][go-policy] also documents signed MED changes and AS path length tests.
+For ExaBGP, setting attributes on an injected route leaves decisions about learned routes to the application.
+<!-- source: https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/src/exabgp/configuration/grammar/tree/static.py#L66-L96 -- attributes for injected routes -->
+
+The per-protocol row compares where policy applies. The route semantics can differ.
 Ze's [Loc-RIB attachments](guide/route-policy.md) retain rejected candidates and
 leave IGP flooding intact. Both system-RIB placements, inside the daemon and
 as an external process, run the same paired daemon tests against a real
@@ -397,39 +387,339 @@ kernel. The feature is declared Experimental.
 <!-- source: features/route-policy.md -- Meta -->
 <!-- source: features/runs/route-policy.json -- the recorded run of the 30 paired cases -->
 
-[BIRD 3.4.0](https://bird.nic.cz/doc/bird-3.4.0.html)
-and [BIRD 2.20.0](https://bird.nic.cz/doc/bird-2.20.0.html)
-apply import/export filters on protocol channels. FRR documents
-[per-protocol Zebra kernel-install filters](https://docs.frrouting.org/en/stable-10.7/zebra.html#zebra-route-filtering)
-and export route-maps for [OSPF](https://docs.frrouting.org/en/stable-10.7/ospfd.html#redistribution)
-and [IS-IS redistribution](https://docs.frrouting.org/en/stable-10.7/isisd.html#isis-router).
-[OpenBGPD](https://man.openbsd.org/bgpd.conf.5#FILTER) documents incoming/outgoing
-BGP UPDATE filters. [GoBGP 4.11.0](https://github.com/osrg/gobgp/blob/v4.11.0/docs/sources/policy.md#4-attaching-policy)
-documents global RIB and peer policy assignments. These BGP-specific cells do
-not establish IGP policy support. The remaining cells are Unclear because
-their corresponding behavior was not verified.
-<!-- source: https://bird.nic.cz/doc/bird-3.4.0.html -- Protocols and channels -->
-<!-- source: https://bird.nic.cz/doc/bird-2.20.0.html -- Protocols and channels -->
-<!-- source: https://docs.frrouting.org/en/stable-10.7/zebra.html -- zebra Route Filtering -->
-<!-- source: https://docs.frrouting.org/en/stable-10.7/ospfd.html -- Redistribution -->
-<!-- source: https://docs.frrouting.org/en/stable-10.7/isisd.html -- ISIS router -->
-<!-- source: https://man.openbsd.org/bgpd.conf.5 -- FILTER -->
-<!-- source: https://github.com/osrg/gobgp/blob/v4.11.0/docs/sources/policy.md -- Attaching policy -->
+[BIRD 3][bird3] and [BIRD 2][bird2] apply filters on protocol channels.
+FRR documents [Zebra kernel-install filters][frr-zebra] and redistribution
+maps for [OSPF][ospf4] and [IS-IS][isisfr]. [OpenBGPD][ob] filters incoming
+and outgoing BGP UPDATEs. [GoBGP][go-policy] documents global RIB and peer
+policy assignments. A BGP policy does not establish IGP policy support.
 
 ## Security
 
-| Feature | Ze | BIRD 3 | BIRD 2 | FRR | OpenBGPd | GoBGP | bio-rd | ExaBGP | RustyBGP | rustbgpd | freeRtr |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| TCP MD5 (RFC 2385) | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | No | Yes | Yes |
-| TCP-AO (RFC 5925) | No | No | No | No | No | No | No | No | No | No | No |
-| GTSM / TTL Security | Yes | Yes | Yes | Yes | Yes | Yes | Partial | Yes | No | Yes | Yes |
-| RPKI/RTR (RFC 6810/8210) | Yes | Yes | Yes | Yes | Yes | Yes | No | No | Yes | Yes | Yes |
-| ASPA verification | Yes | Yes | Yes | No | Yes | No | No | No | No | Yes | No |
-| Private AS removal | Yes | Yes | Yes | Yes | Yes | Yes | No | No | No | Yes | Yes |
-| Privilege separation | No | No | No | No | Yes | No | No | No | No | No | No |
-| TACACS+ AAA (RFC 8907) | Yes | No | No | Yes | No | No | No | No | No | No | Yes |
-| Memory-safe language | Yes | No | No | No | No | Yes | Yes | Yes | Yes | Yes | Yes |
-| Boot-time management-plane exposure guard | Yes | Unclear | Unclear | Unclear | Unclear | Unclear | Unclear | Unclear | Unclear | Unclear | Unclear |
+[Compare Security](https://ze-software.net/release/master/compare/bgp/#security)
+
+At the reviewed revision, Ze enforces TCP MD5 for explicitly addressed peers.
+A [dynamic group password](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/bgp-peering.md#L223-L241) does not enforce MD5 on the listener.
+The initial SYN-ACK can also use the default TTL before the group settings apply.
+<!-- source: docs/guide/bgp-peering.md -- dynamic groups, TCP MD5 and GTSM -->
+
+[BIRD 2][bird2] and [BIRD 3][bird3] support TCP-AO on supported systems and
+exclude dynamic BGP sessions. [GoBGP](https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/pkg/server/server.go#L3835-L3899) and [ExaBGP](https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/src/exabgp/reactor/network/tcp.py#L290-L299) also implement TCP-AO on Linux with kernel support. [rustbgpd][tour] documents Linux keyrings.
+[freeRtr's tests][free] exercise policy based on ASPA validity. That evidence
+does not identify a specific revision of the ASPA algorithm. The [FRR 10.7.1 RPKI module](https://github.com/FRRouting/frr/blob/frr-10.7.1/bgpd/bgp_rpki.c#L893-L899) checks route origins. The [rolling manual](https://docs.frrouting.org/en/latest/bgp.html#aspa-as-path-verification) documents ASPA with a compatible RTR library.
+
+## Monitoring & Observability
+
+[Compare Monitoring & Observability](https://ze-software.net/release/master/compare/bgp/#monitoring-observability)
+
+The session status row gives examples of what each implementation reports for
+a peer. Ze's `show bgp | status` also reports whether all configured sessions
+are healthy. It counts peers that an operator shut down separately. Only an
+unexpectedly down peer makes the overall result unhealthy.
+<!-- source: internal/component/bgp/plugins/cmd/peer/health.go -- buildBgpStatusResponse, buildStatusPeerRow -->
+
+Ze can [record inbound messages][ze-replay] for replay in the test harness.
+`show capture-raw dump bgp pcap` exports a capture and [`ze bgp decode pcap`][ze-pcap]
+reassembles TCP streams. An MRT route dump and a byte capture answer different questions.
+<!-- source: internal/component/bgp/reactor/capture_replay.go -- sessionCapture, teeCapture -->
+<!-- source: internal/test/cli/cmd_replay.go -- runReplay -->
+<!-- source: internal/plugins/diag/cmd/pcap.go -- exportBGPPcap -->
+<!-- source: internal/component/bgp/cli/decode_pcap.go -- decodePcapInput -->
+
+## API & Programmability
+
+[Compare API & Programmability](https://ze-software.net/release/master/compare/bgp/#api-programmability)
+
+[OpenBGPD's bgplgd][ob-lg] exposes queries. [bgpctl][ob-cli] adds and removes
+announced networks at runtime. [rustbgpd's gNMI service][rust-gnmi] supports
+Capabilities, Get and Subscribe for selected BGP state. Set covers a subset of
+static neighbor, peer group and dynamic prefix configuration. [RustyBGP][rusty]
+uses the GoBGP client. [SIGHUP reload][rusty-conf] requires `-f`. Without that option, SIGHUP stops RustyBGP.
+A running daemon can reset a peer session when a setting changes.
+[freeRtr][nos] exposes NETCONF, generates YANG from CLI help and offers JSON table
+output. Generated schema and structured logging are separate capabilities.
+<!-- source: https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/docs/configuration.md#L26-L66 -- configuration reload with SIGHUP -->
+
+## Operations
+
+[Compare Operations](https://ze-software.net/release/master/compare/bgp/#operations)
+
+BFD in this table means a BGP session can react to loss of BFD connectivity.
+[GoBGP][go-bfd] documents single-hop asynchronous operation. [rustbgpd][tour]
+also supports multihop for static neighbors. The row makes no claim about IS-IS,
+Demand mode or complete RFC coverage. [OpenBGPD templates][ob] accept incoming
+peers within a configured prefix.
+
+[Ze's route server][ze-rs] retains import-denied updates from route-server clients
+in Adj-RIB-In. A looking glass can expose a smaller set than the daemon retains.
+Ze groups outbound updates by encoding context. Its [optional shutdown drain][ze-drain]
+signals peers before closing sessions.
+
+<!-- source: cmd/ze/hub/drain.go -- runStopDrain, stopSignals -->
+<!-- source: internal/component/bgp/plugin/drain.go -- handleBGPDrain -->
+<!-- source: internal/plugins/ospf/drain.go -- drainExternalMetric, graceReasonForCause -->
+<!-- source: internal/plugins/isis/drain.go -- engine.drain -->
+<!-- source: internal/component/bgp/reactor/update_group.go -- automatic grouping by sendCtxID -->
+
+## Management and configuration
+
+[Compare Management and configuration](https://ze-software.net/release/master/compare/bgp/#management-and-configuration)
+
+[BIRD 2][bird2] and [BIRD 3][bird3] can check a configuration, undo the last
+change or require confirmation before a timer expires. [FRR MGMTd][frr-config]
+maintains candidate and running configuration with rollback for managed nodes.
+Check which BGP commands the daemon manages in the release you deploy.
+
+[FRR modules][frr-modules] load at startup with `-M`. [Ze's plugin SDK][ze-plugins]
+lets a process implement policy and add commands. The [ExaBGP process API][exa-cli]
+passes events and routing commands between the daemon and a script. The
+[ExaBGP manual](https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/doc/man/exabgp.conf.5#L706-L712) also describes an embedding program passing decoded routes between peers.
+See [Network OS management][nos] for MCP, schema discovery, remote access
+and diagnostics.
+
+## Engineering evidence
+
+We reviewed this evidence on 21 December 2026. A test definition describes what a project can run. A harness
+does not establish continuous coverage or independent certification.
+
+| Project | Evidence | What the evidence covers |
+| --- | --- | --- |
+| Ze | [netlab definition][ze-lab] | In the Ze repository. No upstream netlab integration run was verified. |
+| BIRD | [netlab 26.08][lab] and [current build instructions][lab-now] | The 26.08 recipe pins 2.19.1. The online guide describes a BIRD 3 build. Check the recipe in the installed netlab release. |
+| FRR | [Fuzzing][frr-fuzz] and [Topotests][frr-topo] | The guide describes AFL on a separate branch and BGP tests with ExaBGP. |
+| GoBGP | [Fuzz targets][go-fuzz] and [scenario tests][go-test] | Includes BGP and BMP parsers. The Zebra tests exercise Quagga integration. |
+| rustbgpd | [Interop records][rust-int] | The project identifies the counterpart and workload for individual runs. |
+| freeRtr | [Feature report][free] | The project records results for individual configurations, including BGP policy. |
+| Ze | [Interoperability scenarios][ze-fuzz] and [propagation measurements][perf] | The scenarios define peer behavior. The timed run used two peers. |
+
+## Best-Path Selection
+
+[Ze's selection sequence][ze-rib] and [FRR's decision process][frr] describe
+ordering and exceptions. A Yes means the criterion can participate. The
+order of the criteria varies by implementation. MED comparison can depend on the
+neighboring AS. RPKI policy may exclude a path before selection. ExaBGP's
+[Adj-RIB commands][exa-cli] expose routes exchanged with peers. Best-path
+selection for forwarding is outside its role.
+
+[Compare Best-Path Selection](https://ze-software.net/release/master/compare/bgp/#best-path-selection)
+
+[BIRD 2][bird2] and [BIRD 3][bird3] compare the total AIGP metric after local
+preference and before AS path length when AIGP is active. FRR offers
+`bgp bestpath aigp`. [freeRtr](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/tab/tabRouteAttr.java#L1431-L1436) compares the accumulated
+metric after local preference and before AS path length. The cost of reaching
+the next hop is a separate criterion. [GoBGP][go-cli-command-syntax] documents
+AIGP injection. [RustyBGP][rusty] documents Linux multipath installation.
+Selecting paths, advertising several with ADD-PATH and installing several
+next hops in the kernel are separate operations.
+<!-- source: https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/tab/tabRouteAttr.java#L1431-L1436 -- AIGP in path selection -->
+
+Ordinary BGP transit is distinct from route-server service. The
+`bgp-best-route-transit-frr` and `bgp-best-route-transit-bird` scenarios
+exercise selected output through Ze without a route-server plugin: a native
+winner, its retained backup, final withdrawal and a recipient export
+exclusion beside useful surviving output. Those assertions do not by
+themselves establish a passing interop result; native runs provide that
+evidence. Learned output requires the recipient's configured export policy.
+<!-- source: internal/le/interoplab/bgp/check_best_route_transit.go -- checkBestRouteTransit -->
+
+## Positioning
+
+**Ze** combines BGP, Linux route installation and interface configuration. Its
+[plugin interface][ze-plugins] exposes commands and routing events. The project
+is pre-release. Check feature maturity and reproduce the intended workload.
+
+**BIRD** applies its [filter language][bird3] to protocol channels. [BIRD 2][bird2]
+and BIRD 3 both support route-server policy. BIRD 3 adds configurable thread groups.
+
+**FRR** combines [BGP][frr] with [OSPF][ospf4] and [IS-IS][isisfr].
+Zebra coordinates routes across protocols. Check the specific daemon and enabled modules.
+
+**OpenBGPD** uses [privilege separation][ob-daemon]. Operators can change
+announcements with [bgpctl][ob-cli] or serve queries through [bgplgd][ob-lg].
+
+**GoBGP** offers a [Go library][go-lib], [gRPC][go-grpc-client] and a CLI.
+It can work with [Zebra][go-zebra] for routing table integration.
+
+**bio-rd** exposes a [Go API][bio-api]. Its [RFC list][bio] includes route
+server operation, route reflection, BMP and BGP Roles.
+
+**ExaBGP** exchanges announcements and events with scripts. Its [commands][exa-cli]
+expose Adj-RIB-In and Adj-RIB-Out. These are the routes exchanged with peers,
+independent of the task of selecting a forwarding path.
+
+**RustyBGP** uses the GoBGP configuration format and client. The [project][rusty]
+documents Linux FIB programming, ECMP, route reflection, route servers and
+confederations. Separate EVPN relay from MAC-VRF import and export.
+
+**rustbgpd** documents [route-server and reflector roles][rust], including
+[family-specific limits][rust-limits]. Its opt-in Linux FIB integration falls
+outside its stable API contract.
+
+**freeRtr** provides [routing and forwarding][free-os] in a router process and
+can export forwarding tables to external data planes. Its [test inventory][free]
+identifies individual routing and policy scenarios.
+
+## OSPF Standards Coverage
+
+The OSPF evidence includes [FRR 10.7.1 for IPv4][ospf4] and
+[IPv6][ospf6], the [BIRD 2.19.2][bird2] and [3.3.2][bird3] manuals,
+and the [Ze OSPF guide][ze-ospf]. The IS-IS comparison uses the
+[FRR 10.7.1 manual][isisfr] and [Ze IS-IS guide][ze-isis].
+
+The OSPF table compares Ze, FRR and BIRD.
+freeRtr implements OSPF too, and it was not checked for this table.
+
+**Version basis.** Ze at commit [35f84e060](https://github.com/ze-software/ze/tree/35f84e060), with the cells for RFC 8362, 8666,
+8665, 5286, 7684, 3630 and 4577 checked again at [11481de3ea](https://github.com/ze-software/ze/tree/11481de3ea) (2026-12-21). FRR at release tag `frr-10.7.1`
+(2026-08-31). BIRD 2.19.2 and BIRD 3.3.2 (both 2026-07-30), which carry an
+identical OSPF standards list, so one column serves both.
+
+**What each column asserts.** For Ze we describe the behavior we traced. For FRR and BIRD we list the command or source we found. Where the evidence is incomplete we say **Unclear**.
+
+Where the source establishes Ze’s behaviour, the following terms describe it. **Originates
+and consumes** means Ze builds it, parses it on receipt, and something acts on the
+parsed value. **Originates** means built and parsed, with no consumer beyond
+display. **Not implemented** means no producer exists.
+
+An FRR or BIRD cell names the evidence: the configuration command, or the source
+file that implements it, at the version above. That is what was checked. Neither
+daemon was run, and no cell here claims interop.
+
+[Compare OSPF Standards Coverage](https://ze-software.net/release/master/compare/igp/#ospf-standards)
+
+RFC 8666 carries segment identifiers in the Extended LSAs defined in RFC 8362.
+[FRR 10.7.1](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospf6d/ospf6_lsa.c#L175-L201) sends these types to the unknown LSA handler.
+[BIRD 2.19.2](https://bird.nic.cz/download/bird-2.19.2.tar.gz) and [3.3.2](https://bird.nic.cz/download/bird-3.3.2.tar.gz) accept them without decoding the segment identifiers.
+We could not establish origination in either project. Ze originates three types.
+Its SPF calculation does not use received Extended LSAs.
+
+**What the RFC 8362 finding covers.**
+Ze's Extended LSAs carry the U-bit and the scope bits RFC 8362 Section 2 assigns,
+0xA021 through 0xA029, with E-AS-External at AS scope (0xC025) and E-Link at
+link-local scope (0x8028). RFC 8362 Section 2 wants the U-bit set "so that the
+LSAs will be flooded by OSPFv3 routers that do not understand them", and that is
+what Ze now sends. Until 2026-09-17 Ze declared those types less 0x8000, so RFC
+5340 Section 4.4.1 held every one of them to the link and Ze's Prefix-SIDs
+stopped at the first router in a mixed area that did not support them.
+
+Ze originates 3 of the 7 Extended LSA types: E-Router, E-Intra-Area-Prefix and
+E-Inter-Area-Prefix, the three OSPFv3 Segment Routing rides on.
+
+<!-- source: internal/plugins/ospf/v3/types/lsa.go -- the Extended LSA types -->
+<!-- source: internal/plugins/ospf/sr_origination_v6.go -- v6OriginateSR -->
+<!-- source: internal/plugins/ospf/te_originate.go -- teOriginateType1, teOriginateType6 -->
+<!-- source: internal/plugins/ospf/ldp_sync.go -- effectiveP2PCost, ldpSyncWithholdTransit -->
+<!-- source: internal/plugins/ospf/spf/lfa.go -- the LFA and TI-LFA computation -->
+<!-- source: internal/plugins/fib/kernel/nexthop_linux.go -- buildRichRoute, which sends the primary path only -->
+<!-- source: internal/plugins/ospf/sr_tilfa.go -- srRemoteAdjSID -->
+<!-- source: internal/plugins/ospf/sr_reception_v6.go -- v6ReceivedPrefixSIDs -->
+<!-- source: standards/rfc/short/rfc8666.md -- the {gap} rows -->
+<!-- source: internal/plugins/ospf/sr_install.go -- srRemoteCapabilities, srRemotePrefixSIDs -->
+
+## IS-IS
+
+The IS-IS entries use Ze at [3451913435](https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/).
+We found no IS-IS chapter in the BIRD 2.19.2 or 3.3.2 manual.
+This table therefore compares Ze with FRR. freeRtr implements IS-IS too, and it was
+not checked for this table.
+
+An FRR cell names the configuration command, or the source file, at release tag
+`frr-10.7.1` (2026-08-31). FRR was not run for this table. Unclear means the inspected files did not establish support.
+
+[Compare IS-IS](https://ze-software.net/release/master/compare/igp/#is-is)
+
+<!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- container isis -->
+<!-- source: internal/plugins/isis/spf/leak.go -- LeakPrefixes -->
+<!-- source: internal/plugins/isis/lsdb/origination.go -- lspTypeBlock, fragmentTLVs -->
+<!-- source: internal/plugins/isis/spf/computer.go -- DefaultDebounce -->
+<!-- source: internal/plugins/isis/locator_origin.go -- tlvSRv6Locator -->
+<!-- source: features/is-is.md -- Scope gaps -->
+<!-- source: https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospfd.h#L56 -- RFC 4577 DN bit -->
+<!-- source: https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst -- FRR IS-IS commands -->
+<!-- source: https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_lsp.c -- lsp_build_ext_reach, lsp_bits_generate -->
+<!-- source: https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/bgp-linkstate.rst -- BGP-LS producer -->
+<!-- source: https://bird.nic.cz/doc/bird-3.3.2.html -- Protocols -->
+<!-- source: https://bird.nic.cz/doc/bird-2.19.2.html -- Protocols -->
+
+## Where Ze is behind today
+
+- **Confederations** are missing. [BIRD][bird3], [FRR][frr], [GoBGP][go-bgp-confederation], [RustyBGP][rusty], [ExaBGP](https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/doc/RFC_COMPLIANCE.md#L1794-L1825) and [freeRtr](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/rtr.ftr#L3186) support them.
+- **Notification GR** is missing in Ze. [GoBGP][go-graceful-restart], [RustyBGP](https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/daemon/src/event/mod.rs#L7965-L7995) and [rustbgpd][tour] support it. [OpenBGPD](https://man.openbsd.org/OpenBSD-7.8/bgpd.conf.5#announce) supports it with a setting that is off by default. [FRR 10.7.1](https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/bgp.rst#L1084-L1098) enables the N-bit by default. Retaining routes across an administrative reset requires the N-bit and disabling `bgp hard-administrative-reset`.
+- **The minimum route advertisement interval** is missing. RFC 4271 requires a minimum time between two updates for the same destination. [FRR](https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/bgp.rst#L2366-L2376) and [freeRtr](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrBgpNeigh.java#L825-L829) can set one. Both leave it off by default.
+- **TCP-AO (RFC 5925)** is missing. BIRD, GoBGP, ExaBGP, rustbgpd and freeRtr support it, within the limits that the security table gives.
+- **AIGP** is [partial][ze-aigp]. Ze does not automatically originate the metric. Propagation after replacing a next hop still needs end-to-end evidence.
+- **MVPN and RTC** stop at the routes. Ze provides no multicast VPN service and does not filter VPN routes by RTC membership.
+- **Privilege separation** in [OpenBGPD][ob-daemon] separates session handling and route decisions. With `ze.user` set, [Ze drops privileges](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/cmd/ze/ze_core_start.go#L224-L235) before it forks plugins. The [Linux launcher](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/sysproc_linux.go#L47-L52) does not assign them separate users.
+- **BFD** can track BGP peers. [Ze's BFD record][ze-bfd-guide] lists outstanding requirements, including Demand mode.
+- **Embedding and policy** differ. [GoBGP][go-lib] documents an embedding interface. Ze exposes [Go interfaces for extensions](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/pkg/ze/README.md#L1-L4). The [BGP reactor constructor](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/bgp/reactor/reactor.go#L649-L664) is internal. [BIRD][bird3] and [rustbgpd][tour] offer policy languages.
+- **Operational experience** is limited. Ze is pre-release. The [published propagation run][perf] covers two peers on one host.
+
+- **OSPF as PE/CE (RFC 4577)** is absent from Ze at this revision. [BIRD](https://bird.nic.cz/download/bird-2.19.2.tar.gz) sets and checks the DN bit. We could not establish full PE/CE support in BIRD. In FRR 10.7.1 the [Type 3](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_lsa.c#L1266-L1276) and [Type 5](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_lsa.c#L1788-L1798) LSA builders omit the [required DN bit](https://www.rfc-editor.org/rfc/rfc4577.html#section-4.2.5.1).
+- **OSPFv3 Extended LSAs (RFC 8362) are partial.** Ze builds 3 of the 7 LSA types. They carry the U-bit and their assigned scope since 2026-09-17, so a router that does not understand them floods them on. [FRR](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospf6d/ospf6_lsa.c#L175-L201) and [BIRD](https://bird.nic.cz/download/bird-2.19.2.tar.gz) handle these LSAs as unknown types.
+- **An OSPF fast-reroute backup is computed and not used.** The Linux kernel gets the primary path only, so traffic recovers after OSPF converges again.
+- **A Level 1 router does not follow the attached bit (RFC 1195).** It gets no default route toward the router that leaves the area. FRR has it.
+- **IS-IS uses one topology** for IPv4 and IPv6 in Ze. [FRR][isisfr] offers Multi-Topology. Ze computes [one SPF tree per level](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/spf/computer.go#L373-L405) and installs [active next hops](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/spf/install.go#L221-L264) without a standby path. Its [link metrics](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/lsdb_wiring.go#L470-L531) are independent of LDP, and its [BFD clients](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/bfd.md#L1-L9) exclude IS-IS. Ze can [export received SR-MPLS information](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/bgpls_export.go#L757-L796) through BGP-LS. Its [IPv4 reachability advertisements](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/lsdb/encode.go#L167-L182) omit Prefix-SIDs.
+- **Ze has no IS-IS SPF timer settings.** FRR has several timers.
+
+<!-- source: internal/plugins/fib/kernel/backup_report.go -- doctor-fib-backup-not-programmed -->
+<!-- source: features/aigp.md -- Scope gaps -->
+<!-- source: internal/component/bgp/fsm/timer.go -- Timers, no MinRouteAdvertisementIntervalTimer -->
+<!-- source: standards/rfc/short/rfc5925.md -- TCP-AO requirements -->
+<!-- source: pkg/ze/engine.go -- public engine interface -->
+<!-- source: https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/bgp.rst#L1084-L1098 -- N-bit and hard administrative reset -->
+<!-- source: features/bfd-liveness-detection.md -- Scope gaps -->
+<!-- source: features/is-is.md -- Scope gaps -->
+<!-- source: internal/component/bgp/reactor/reactor.go -- StopForRestart, RFC 8538 not implemented -->
+<!-- source: internal/core/privilege/drop.go -- package privilege, Drop -->
+<!-- source: internal/plugins/ospf/bfd_client.go -- the BFD clients -->
+<!-- source: internal/plugins/static/inject.go -- the BFD clients -->
+<!-- source: internal/component/bgp/reactor/peer_bfd.go -- the BFD clients -->
+<!-- source: standards/rfc/short/rfc5880.md -- the {gap} rows -->
+<!-- source: standards/rfc/short/rfc5881.md -- the {gap} rows -->
+<!-- source: docs/performance.md -- Environment, Results -->
+
+## FAQ
+
+**Ze is pre-release. Why should I trust it yet?**
+
+Start in a lab with the peer roles, policies and route counts you expect to
+use. [Ze's interoperability scenarios][ze-fuzz] describe specific exchanges.
+Project-wide test counts include other subsystems and cannot establish BGP
+coverage or operational experience.
+<!-- source: test/interop/scenarios/ -- the scenario directories -->
+
+**Does Ze support BGP confederations?**
+
+Ze does not implement confederations. If your network requires them, see
+[the implementations that document them](#where-ze-is-behind-today).
+
+**Why no custom filter language?**
+
+Ze doesn't have a filter language of its own like BIRD and OpenBGPD do. Most
+policy is written in the configuration, as named `policy { statement }` rules
+that match on prefixes, AS paths, communities and RPKI state, change the route,
+and accept or deny it. Where the rules are not enough, an external plugin can
+filter routes too. Ze sends it batches of routes and it answers accept, reject or
+modify, so you write it in Go, Python, or whatever you already know.
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- list statement -->
+<!-- source: pkg/plugin/rpc/types.go -- FilterUpdateBatchInput, FilterDecl -->
+
+**What did the performance comparison measure?**
+
+On 22 November 2026, three retained runs sent 100,000 IPv4 prefixes between
+two peers in a four-vCPU VM. The live pass lost no routes. Median propagation
+was 103 ms for Ze and 101 ms for BIRD, each with a standard deviation of 3 ms.
+Ze used its route-server fast path. BIRD and FRR used ordinary eBGP. The
+bottleneck was not identified. The difference is inconclusive. A separate
+Ze RIB propagation pass delivered zero of 100,000 routes. See the
+[configurations and results](performance.md#results) before comparing workloads.
+<!-- source: docs/performance.md -- DUT Setup, Results -->
+
+**Does Ze implement every feature listed here?**
+
+No. See [the gaps](#where-ze-is-behind-today) and the separate [network OS](https://ze-software.net/release/master/compare/nos/)
+and [IGP](#ospf-standards-coverage) comparisons.
+
+## Ze management implementation notes
 
 **Boot-time management-plane exposure guard:** Ze refuses to bind any
 management listener on a non-loopback address with no authentication. The
@@ -455,61 +745,9 @@ self-signed one. It sends the leaf certificate and every stored intermediate, it
 stops the server when the name does not resolve, and it rotates the material on
 reload through a per-handshake lookup with no rebind.
 
-The other ten daemons are marked `Unclear` because this claim was not checked
-against their source. Several of them expose no comparable management plane, so
-`Unclear` here says the comparison was not made, not that the guard is missing
-from something that needs one.
 <!-- source: cmd/ze/hub/mgmt_guard.go -- filterMgmtListener, filterAPIConfig --> <!-- source: internal/core/network/exposure.go -- ListenAddrIsLoopback, Exposure.Plan, Exposure.Refusals -->
 <!-- source: cmd/ze/hub/main.go -- filterMgmtListener call sites -->
 <!-- source: internal/component/web/yang/ze-web-conf.yang -- leaf certificate -->
-
-## Monitoring & Observability
-
-| Feature | Ze | BIRD 3 | BIRD 2 | FRR | OpenBGPd | GoBGP | bio-rd | ExaBGP | RustyBGP | rustbgpd | freeRtr |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Prometheus metrics | Yes | No | No | Yes | No | Yes | Yes | No | No | Yes | No |
-| Structured logging (JSON) | Yes | No | No | No | No | No | Yes | No | No | Yes | No |
-| BMP (RFC 7854) | Yes | Yes | Yes | Yes | No | Yes | Yes | No | Partial | Yes | Yes |
-| MRT dump (RFC 6396) | Yes | Yes | Yes | Yes | Yes | Yes | No | No | Yes | Yes | Yes |
-| Session capture and replay | Yes | Unclear | Unclear | Unclear | Unclear | Unclear | Unclear | Unclear | Unclear | Unclear | Unclear |
-| Writes a pcap of its BGP sessions | Yes | No | No | No | No | No | No | No | No | No | No |
-| Decodes a pcap of a BGP session | Yes | No | No | No | No | No | No | No | No | No | No |
-| Flow export (sFlow/NetFlow/IPFIX) | Yes | No | No | No | No | No | No | No | No | No | No |
-| Streaming route events | Yes | No | No | No | No | Yes | Yes | Yes | No | Yes | No |
-| JSON event protocol | Yes | No | No | No | No | No | No | Yes | No | No | No |
-| Built-in DNS resolver | Yes | No | No | No | No | No | No | No | No | No | No |
-| Static DNS name-servers | Yes | No | No | Yes | No | No | Yes | Yes | No | No | No |
-| Built-in PeeringDB/IRR/Cymru | Yes | No | No | No | No | No | No | No | No | No | No |
-| Unified operational reports (`show warnings` / `show errors`) | Yes | Partial | Partial | Partial | Partial | No | No | No | No | No | Partial |
-| SNMP agent (AgentX/MIB) | No | No | No | Yes | No | No | No | No | No | No | Yes |
-
-**Session capture and replay:** Ze records one peer's inbound protocol events as
-raw wire bytes in a JSONL file, and `le test replay` feeds that file back through
-the same read path with a fake clock, so a session bug on an operator's box
-reproduces on a developer's machine. This is not MRT: MRT records ROUTES for
-analysis, after decoding, while a capture records the BYTES the peer sent,
-including the malformed UPDATE that MRT would never represent. The other ten
-daemons are marked `Unclear` because this claim was not checked against their
-source; several ship MRT, which the row above already counts, and MRT is a
-different capability.
-
-<!-- source: internal/component/bgp/reactor/capture_replay.go -- sessionCapture, teeCapture -->
-<!-- source: internal/test/cli/cmd_replay.go -- runReplay -->
-
-**Writes and decodes a pcap:** `show capture-raw dump bgp pcap` writes the
-recorded messages as a pcap Wireshark dissects as BGP, and `ze bgp decode pcap`
-reads one back, reassembling each TCP direction first. The reader takes a
-tcpdump capture too, so an operator decodes a colleague's file without ze
-having produced it. ExaBGP decodes hexadecimal from standard input, which
-`ze bgp decode -` now matches, but it reads no pcap. The other ten daemons are
-marked `No` because none documents a pcap writer or reader of its own; an
-operator captures with tcpdump and reads the file in Wireshark.
-
-<!-- source: internal/plugins/diag/cmd/pcap.go -- exportBGPPcap -->
-<!-- source: internal/component/bgp/cli/decode_pcap.go -- decodePcapInput -->
-
-<!-- source: internal/core/report/report.go -- cross-subsystem report bus -->
-<!-- source: internal/component/cmd/show/show.go -- handleShowWarnings, handleShowErrors -->
 
 **Built-in DNS resolver and static DNS name-servers:** Ze carries two
 resolvers. The router's own lookups use a cached stub resolver, and
@@ -542,65 +780,14 @@ resolver listener answers on.
 <!-- source: internal/plugins/system-dns-cmd/cmd/show_dns.go -- showSystemDNS -->
 <!-- source: internal/component/config/system/doctor_dns_source.go -- doctor-dns-source warnings -->
 
-Most BGP daemons expose operational issues through a mix of per-command
-output (`show protocols all` in BIRD, `show bgp summary` in FRR, counters
-in OpenBGPd) rather than a single aggregated view. Ze provides a cross-
-subsystem report bus: any subsystem can push warnings (state-based) or
-errors (event-based) onto a single place, and `ze show warnings` /
-`ze show errors` return the aggregate as structured JSON. The login
-banner reads the same source, so nothing is silently hidden. See
-[`docs/guide/operational-reports.md`](guide/operational-reports.md).
-
-SNMP is a deliberate non-goal, not a gap: FRR and freeRtr both expose
-legacy AgentX/MIB agents, but Ze's operational surface (Prometheus, gNMI,
-gRPC, structured JSON events) already covers what those MIBs would carry,
-without maintaining a second protocol stack to do it.
-
-## API & Programmability
-
-| Feature | Ze | BIRD 3 | BIRD 2 | FRR | OpenBGPd | GoBGP | bio-rd | ExaBGP | RustyBGP | rustbgpd | freeRtr |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| gNMI | Yes (`auth-mode user` AAA/RBAC default, `secret`, loopback `none`) | No | No | Partial | No | No | No | No | No | No | No |
-| gRPC API | Yes | No | No | Partial | No | Yes | Yes | No | Yes | Yes | No |
-| REST API | Yes | No | No | Partial | No | No | No | No | No | Partial | No |
-| YANG model | Yes | No | No | Partial | No | No | No | No | No | No | No |
-| Shared definitions for management interfaces | Yes | No | No | Partial | No | No | No | No | No | No | Partial |
-| CLI tool | Yes | Yes | Yes | Yes | Yes | Yes | Partial | Yes | No | Yes | Yes |
-| CLI JSON output | Yes | No | No | Yes | Yes | Yes | No | Yes | No | Yes | No |
-| Runtime route injection | Yes | No | No | No | No | Yes | No | Yes | Yes | Yes | Yes |
-| Hot reconfiguration (no restart) | Yes | Yes | Yes | Yes | Yes | Yes | Partial | Yes | No | Yes | Yes |
-| Embeddable library | No | No | No | No | No | Yes | Yes | No | No | No | No |
-| Plugin SDK | Yes | No | No | No | No | No | No | No | No | No | No |
-| External process protocol | Yes | No | No | No | No | No | No | Yes | No | No | No |
-| MCP (Model Context Protocol) server, revision 2026-07-28 | Yes | No | No | No | No | No | No | No | No | No | No |
-| MCP `server/discover` capability advertisement | Yes | No | No | No | No | No | No | No | No | No | No |
-| MCP elicitation (form mode, via Multi Round-Trip Requests) | Yes | No | No | No | No | No | No | No | No | No | No |
-| MCP background tasks (`io.modelcontextprotocol/tasks` extension, polled) | Yes | No | No | No | No | No | No | No | No | No | No |
-| MCP Apps (UI resources, `io.modelcontextprotocol/ui` extension) | Yes | No | No | No | No | No | No | No | No | No | No |
-| MCP cacheable results (`ttlMs`, `cacheScope`) | Yes | No | No | No | No | No | No | No | No | No | No |
-| SSH CLI access | Yes | No | No | No | No | No | No | No | No | No | Yes |
-
-**Shared definitions:** this row describes how a command, configuration node,
-plugin, RPC, or event can be defined once and used by the CLI, web interface,
-REST/gRPC, MCP, generated docs, completion, authorization, and audit. FRR has
-partial YANG/API evidence. freeRtr has integrated CLI, NETCONF, and help
-generation, but the inspected sources did not show shared definitions supplying
-all of those interfaces as they do in Ze.
-<!-- source: docs/architecture/api/commands.md -- Which surfaces offer a command -->
-
-**MCP scope for this table:** Ze's rows describe MCP protocol revision
-`2026-07-28` as implemented in the inspected checkout. `No` in the other columns
-means no MCP server was found in the inspected scope of that project, not a
-claim that none exists anywhere.
-
-**The tool surface is two handcrafted tools plus one per command.** `ze_execute`
+**MCP tools.** Ze provides two general tools plus one per command. `ze_execute`
 dispatches a raw command, and `ze_reference` returns the machine-readable AI
 reference. Beside those, Ze generates one typed tool for every command in the
 registry, named from the command path (`show bgp peer` becomes `ze_show_bgp_peer`).
 A plugin that registers a command therefore adds its own tool with no MCP code.
 <!-- source: internal/component/mcp/tools.go -- handcraftedNames, toolName, generateTools -->
 
-**Ze's elicitation changed shape, and the row names the shape.** Ze shipped
+**MCP elicitation.** Ze supported
 server-initiated `elicitation/create` under revision `2025-06-18`. Revision
 `2026-07-28` removed protocol-level sessions and the server-to-client stream.
 That revision also states that a server "**MUST NOT** send independent JSON-RPC
@@ -611,7 +798,7 @@ instead, as a Multi Round-Trip Request: `ze_execute` called without a `command`
 answers `resultType: "input_required"` with an `inputRequests` map. The client
 then retries the original call with `inputResponses`, which carries the value.
 
-Two limits qualify the `Yes`. Ze emits **form mode only**, and url mode is not
+Ze emits **form mode only**, and url mode is not
 implemented. Ze also attaches no `requestState`. That omission is conformant,
 because requirement 6 asks for "at least one of `inputRequests` or
 `requestState`" and `inputRequests` alone meets it. But Ze holds no
@@ -620,61 +807,6 @@ one.
 <!-- source: internal/component/mcp/mrtr.go -- inputRequiredForMissingCommand, rejectUnsolicitedRequestState -->
 <!-- source: internal/component/mcp/elicit.go -- newElicitRequest, elicitModeForm -->
 
-## Operations
-
-| Feature | Ze | BIRD 3 | BIRD 2 | FRR | OpenBGPd | GoBGP | bio-rd | ExaBGP | RustyBGP | rustbgpd | freeRtr |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Crash capture (syslog + file) | Yes | No | No | No | No | No | No | No | No | No | No |
-| Config error diagnostics | Yes | No | No | No | No | No | Partial | No | No | Yes | Partial |
-| Runtime health monitoring | Yes | No | No | No | No | No | No | No | No | No | No |
-| Pre-start readiness checks | Yes | No | No | No | No | No | No | No | No | No | No |
-| Product doctor/debug workflow | Yes | No | No | No | No | No | No | No | No | No | Partial |
-| Don't Fragment path probing (ping/traceroute with the reported next-hop MTU) | Yes | No | No | No | No | No | No | No | No | No | No |
-| Tunnel MTU sizing from live path measurement for IPsec, GRE, WireGuard, VXLAN, and IP-in-IP (`show mtu`) | Yes | No | No | No | No | No | No | No | No | No | No |
-| Tunnel path measured over the live IKE SA (a padded INFORMATIONAL exchange, so a path that filters ICMP is still measured) | Yes | No | No | No | No | No | No | No | No | No | No |
-| Docker image | Yes | Yes | Yes | Yes | No | Yes | Yes | Yes | No | Yes | Yes |
-| Built-in OCI container runtime | Yes (Linux only, not part of the first release) | ? | ? | ? | ? | ? | ? | ? | ? | ? | ? |
-| netlab lab integration | Yes (daemon, in-repo, unvalidated) | No | Yes (daemon) | Yes (device) | Yes (device) | Not found | Not found | Not found | Not found | Not found | Not found |
-| Fuzz testing | Yes | No | No | No | No | No | Yes | No | No | Yes | No |
-| Interop test suite | Yes | No | No | No | No | No | Partial | No | No | Yes | Yes |
-| Static routes (ECMP+BFD) | Yes | Yes | Yes | Yes | Yes | No | No | No | No | No | Yes |
-| Configurable administrative distance arbitrating connected and static against BGP and the IGPs | Yes | Yes (preference) | Yes (preference) | Yes | No | No | Unclear | No | No | Unclear | Unclear |
-| Policy-based routing (PBR) | Yes | No | No | Yes | No | No | No | No | No | No | Yes |
-| FIB/kernel integration | Yes | Yes | Yes | Yes | Yes | Yes | Yes | No | No | No | Yes |
-| Sysctl management | Yes | No | No | Partial | Partial | No | No | No | No | No | No |
-| Sysctl profiles | Yes | No | No | No | No | No | No | No | No | No | No |
-| Route server mode | Yes | Yes | Yes | Yes | Yes | Yes | Yes | No | No | Yes | Yes |
-| Route server pre-policy Adj-RIB-In (RFC 7947 §2.1) | Yes (`rs-client true`) <!-- source: internal/component/bgp/reactor/reactor_notify.go -- retainDeniedIngress, enqueueFilteredIngress --> | Yes | Yes | Yes | Yes | Yes | Unclear | No | No | Yes | Unclear |
-| Dynamic neighbors | Yes | Yes | Yes | Yes | No | Yes | No | No | Yes | No | Yes |
-| Looking glass | Yes (explicit `open`, `secret`, or `user` AAA/RBAC with TLS enforcement) | Yes | Yes | No | Yes | No | Yes | No | No | Yes | Yes |
-| Multicast RPF lookup | Yes | No | No | Yes | No | No | No | No | No | No | Yes |
-| BFD integration | Partial | Yes | Yes | Yes | No | No | No | No | No | No | Yes |
-| Firewall (nftables) | Yes | No | No | Yes | Yes | No | No | No | No | No | Yes |
-| IPv6 Router Advertisement sender (radvd role) | Yes | No | No | Yes | No | No | No | No | No | No | Unclear |
-| IPv6 CPE (RFC 7084): PPPoE client with IPv6CP, DHCPv6 prefix delegation, LAN /64 and CE Router Advertisements | Partial | ? | ? | ? | No | No | No | No | No | No | ? |
-| Modular subsystem loading | Yes | Partial | Partial | No | No | No | No | No | No | No | No |
-| Config commit/rollback (candidate + active) | Yes | No | No | No | No | No | No | No | No | No | No |
-| Schema discovery (CLI) | Yes | No | No | No | No | No | No | No | No | No | No |
-| Healthcheck tool | Yes | No | No | No | No | No | Partial | Yes | No | No | No |
-| SMART disk management | Yes | No | No | No | No | No | No | No | No | No | No |
-| PeeringDB prefix integration | Yes | No | No | No | No | No | No | No | No | No | No |
-| Propagation benchmark tool | Yes | No | No | No | No | No | No | No | No | No | No |
-| Update groups | Auto | No | No | Explicit | No | No | No | No | No | No | No |
-| Daemon-wide routing drain on SIGTERM/stop (BGP, OSPF, IS-IS) | Yes | No | No | No | No | No | ? | ? | ? | ? | ? |
-
-**Built-in OCI container runtime:** Ze runs confined OCI containers directly
-under the `container` configuration root using a patched `libcontainer` runtime
-with its init role inside the `ze` binary (`ze_container` build tag, Linux
-only), with digest-addressed image storage, bridge networking, port publishing,
-`show container list` / `log` / `monitor container log`, spanning doctor
-checks, and Prometheus state metrics
-([docs/guide/containers.md](guide/containers.md)). The default Linux build
-carries it, but Ze's feature record keeps it outside the first release. The
-other columns read `?` because built-in container hosting was not checked against those projects.
-<!-- source: internal/plugins/container/register.go -- registerContainer -->
-<!-- source: internal/plugins/container/yang/ze-container-conf.yang -- container container -->
-<!-- source: features/containers.md -- Scope future -->
-
 **Daemon-wide routing drain on SIGTERM/stop:** Ze runs an opt-in pre-stop drain
 phase across BGP (`bgp drain-on-shutdown`, RFC 8326 `GRACEFUL_SHUTDOWN` plus
 iBGP `LOCAL_PREF 0`), OSPF (`ospf drain-on-shutdown`, RFC 6987 `MaxLinkMetric`
@@ -682,46 +814,12 @@ plus raised external and stub metrics, or RFC 3623 Grace-LSAs on `restart`),
 and IS-IS (`isis drain-on-shutdown`, RFC 3787 overload bit plus raised IP
 reachability metrics) before tearing down sessions, bounded by a 60 s daemon
 ceiling with second-signal abort and systemd `TimeoutStopSec=90` /
-`KillMode=mixed`. All waits default to `0`. Open-source routing peers checked
-(FRR, BIRD 2/3, OpenBGPd, GoBGP) tear sessions down immediately on `SIGTERM`
-rather than running a coordinated stop-time drain (FRR removed its 2005 OSPF
-shutdown wait in 2023). The remaining columns read `?` because they were not
-checked for stop-time drain.
+`KillMode=mixed`. All waits default to zero.
+
 <!-- source: cmd/ze/hub/drain.go -- runStopDrain, stopSignals -->
 <!-- source: internal/component/bgp/plugin/drain.go -- handleBGPDrain -->
 <!-- source: internal/plugins/ospf/drain.go -- drainExternalMetric, graceReasonForCause -->
 <!-- source: internal/plugins/isis/drain.go -- engine.drain -->
-
-**IPv6 Router Advertisement sender:** Ze sends Router Advertisements on an
-interface unit (RFC 4861), so a separate radvd is not needed for SLAAC, a
-default router, or RDNSS resolvers. FRR does the same work in zebra, through its
-`ipv6 nd` interface commands. The other BGP daemons in this table manage no
-interfaces at all, so the row is `No` for them rather than a gap. freeRtr is
-marked `Unclear`: it runs its own IP stack, and this claim was not checked
-against its source.
-<!-- source: internal/plugins/iface/ra/sender_linux.go -- Router Advertisement send loop -->
-<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- container router-advertisement -->
-
-**IPv6 CPE:** Ze can be the IPv6 customer edge router of a PPPoE access line. The
-PPPoE client negotiates IPv6CP beside IPCP (RFC 5072) and takes its default route
-and a SLAAC address from the access concentrator's Router Advertisements. The
-DHCPv6 client on the session device asks for a delegated prefix, a LAN unit numbers
-a /64 from it, and that unit's Router Advertisements carry the /64, a Route
-Information option for the whole prefix (RFC 4191), and a Router Lifetime of 0
-while the WAN holds no default route (RFC 7084 G-4, G-5, L-3, L-4). The row is
-`Partial` because the RFC 7084 summary still records gaps, among them: IPv6
-forwarding does not wait for the delegated prefix (G-3), no LAN DHCPv6 server
-(L-8, L-10), no DNS Search List option (L-11), no ULA handling (ULA-4, ULA-5),
-no DHCPv6 started by the M or O flag of a received advertisement (WAA-6, WPD-4),
-and no ICMPv6 Destination Unreachable code 5 for forwarded packets that use an
-address from an invalidated prefix (L-14). OpenBGPd, GoBGP, bio-rd, ExaBGP, RustyBGP and rustbgpd manage no
-interfaces, so their cells are `No`. BIRD, FRR and freeRtr read `?`: the CPE
-role needs a PPPoE and a DHCPv6 client beside the Router Advertisement sender,
-and this row was not checked against their source.
-<!-- source: internal/component/l2tp/pppoeclient/ipv6cp_client.go -- receiveNak, applyIPv6CP -->
-<!-- source: internal/component/iface/delegated_prefix.go -- deriveDelegatedAddress -->
-<!-- source: internal/plugins/iface/ra/advertiser.go -- build, routerLifetime, urgent -->
-<!-- source: standards/rfc/short/rfc7084.md -- RFC7084-4.1-3, RFC7084-4.3-10, RFC7084-4.3-11, RFC7084-4.3-12, RFC7084-4.3-2, RFC7084-4.3-3, RFC7084-4.2-15, RFC7084-4.2-22, RFC7084-4.3-14 -->
 
 **Administrative distance:** `rib { distance { } }` sets one distance per
 protocol, and every leaf decides which route the kernel forwards on. Connected
@@ -729,41 +827,11 @@ prefixes and main-table static routes are paths in the same Loc-RIB as BGP, OSPF
 and IS-IS, so the declared number arbitrates between them, and one FIB writer
 programs the winner. A connected winner withdraws Ze's own route, because the
 kernel already holds the connected one. A static route in a named table is
-programmed straight into that table, where nothing competes with it. FRR does the
-same with `distance`, and BIRD with each protocol's `preference`. OpenBGPd,
-GoBGP, ExaBGP and RustyBGP run no static or connected protocol to arbitrate
-against, so the row is `No` for them. bio-rd, rustbgpd and freeRtr are marked
-`Unclear`, because this claim was not checked against their source.
+programmed straight into that table, where nothing competes with it.
+
 <!-- source: internal/component/sysrib/yang/ze-rib-conf.yang -- container distance -->
 <!-- source: internal/plugins/static/locrib.go -- staticPath, inMainTable -->
 <!-- source: internal/plugins/connected/locrib.go -- the connected Loc-RIB path and its distance -->
-
-**netlab lab integration:** [netlab](https://netlab.tools) builds a lab from a YAML
-topology and runs each node under containerlab. Scope: netlab 26.08, inspected at
-`netsim/daemons/` and `netsim/devices/`. `Not found` means not found in that scope.
-BIRD is a daemon there and the recipe builds BIRD 2.19.1, so the BIRD 3 column is `No`
-rather than a gap. OpenBGPd is reached through the `openbsd` device and a vrnetlab
-image. FRR is reached through a device and the `quay.io/frrouting/frr:10.6.1`
-container.
-
-Each daemon declares what it supports in a `features:` block. Ze declares 6 keys
-(initial, bgp, ospf, isis, bfd, routing), BIRD declares 10, and FRR declares 19. FRR
-covers EVPN, MPLS, SR, SRv6, VRF, VXLAN, VLAN, LAG and STP. Ze declares none of them
-in `deploy/netlab/ze.yml` (Ze implements Linux kernel bond/LACP, proven in QEMU on `7.3.0-ze`, and post-release VPP bond/LACP, proven on VPP v26.06).
-IS-IS is the one place where the ze daemon declares a protocol the BIRD daemon does
-not.
-
-Every ze key is rendered and parsed by `./le test netlab check`. No key is
-validated against netlab's own integration tests, because a live lab was never started
-here. Ze's artifacts are in this repository at `deploy/netlab/` and are not upstream
-yet.
-<!-- source: deploy/netlab/ze.yml -- features, daemon_config -->
-<!-- source: internal/plugins/iface/netlink/bond_linux.go -- CreateBond, UpdateBond, BondAddMember, BondDelMember -->
-<!-- source: internal/plugins/iface/vpp/bond.go -- CreateBond, BondAddMember, BondDelMember, fillBondInfos -->
-<!-- source: netlab 26.08 (Python package netsim, __init__.py __version__) -- netsim/daemons/bird.yml features and clab.sw_version 2.19.1; netsim/devices/frr.yml features and clab.image; netsim/devices/openbsd.yml clab.image -->
-
-**Update groups:** Ze automatically groups peers by encoding context (ContextID) and builds each UPDATE once per group, fanning out the wire bytes to all members. No configuration needed. FRR requires explicit peer-group assignment for update group optimization. BIRD batches updates in its write loop but does not have a cross-peer build-sharing mechanism.
-<!-- source: internal/component/bgp/reactor/update_group.go -- automatic grouping by sendCtxID -->
 
 **Reactor RS fast path:** For route-server deployments, Ze can forward eligible UPDATEs from the session read goroutine without the plugin dispatch round trip. This is not a policy bypass: the fast path runs each destination's active export filters itself, and an export filter that could not run, or an export filter refusal that must be withdrawn one address family at a time returns that destination to the plugin rail. A policy rejection sends withdrawals rather than leaving an earlier route installed. Mixed-family updates are reconsidered per section when a next-hop refusal is field-specific or their withdrawals cannot share one layout. Whole-UPDATE policy rejection keeps a merged withdrawal when its layout permits one. Updates assigned to cached forwarding stay on that rail to preserve ordering. Enabled via `rs-fast-path` in the peer group behavior config.
 <!-- source: internal/component/bgp/reactor/forward_rs.go -- reactorForwardRS, reactorForwardRSSection -->
@@ -772,301 +840,67 @@ yet.
 <!-- source: internal/component/plugin/all/config_claims_test.go -- TestConfigSchemaRootsClaimed -->
 <!-- source: internal/component/config/claims/claims.go -- Audit, AllowlistPath -->
 
-## Best-Path Selection
-
-ExaBGP does not perform best-path selection -- it forwards all received routes to external
-processes and injects routes from them. It is a route injector/receiver, not a router.
-
-| Step | Ze | BIRD 3 | BIRD 2 | FRR | OpenBGPd | GoBGP | bio-rd | ExaBGP | RustyBGP | rustbgpd | freeRtr |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| LOCAL_PREF | Yes | Yes | Yes | Yes | Yes | Yes | Yes | N/A | Yes | Yes | Yes |
-| AS-path length | Yes | Yes | Yes | Yes | Yes | Yes | Yes | N/A | Yes | Yes | Yes |
-| ORIGIN | Yes | Yes | Yes | Yes | Yes | Yes | Yes | N/A | Yes | Yes | Yes |
-| MED | Yes | Yes | Yes | Yes | Yes | Yes | Yes | N/A | Yes | Yes | Yes |
-| eBGP over iBGP | Yes | Yes | Yes | Yes | Yes | Yes | Yes | N/A | Yes | Yes | Yes |
-| CLUSTER_LIST length | Yes | Yes | Yes | Yes | Yes | Yes | Yes | N/A | No | Yes | Yes |
-| ORIGINATOR_ID | Yes | Yes | Yes | Yes | Yes | Yes | Yes | N/A | No | Yes | Yes |
-| Stale route demotion (GR) | Yes | Yes | Yes | Yes | Yes | Yes | No | N/A | No | Yes | Yes |
-| RPKI preference | Yes | Yes | Yes | Yes | Yes | Yes | No | N/A | Yes | Yes | Yes |
-| AIGP | Partial | No | No | Yes | No | Yes | No | N/A | No | No | Yes |
-| IGP cost to next-hop | Yes | Yes | Yes | Yes | Yes | No | No | N/A | No | No | Yes |
-| Recursive next-hop | Yes | Yes | Yes | Yes | Yes | No | No | N/A | No | No | Yes |
-| Multipath/ECMP | Yes | Yes | Yes | Yes | Yes | Yes | Yes | N/A | No | Partial | Yes |
-
-Ordinary BGP transit is distinct from route-server service. The
-`bgp-best-route-transit-frr` and `bgp-best-route-transit-bird` scenarios
-exercise selected output through Ze without a route-server plugin: a native
-winner, its retained backup, final withdrawal and a recipient export
-exclusion beside useful surviving output. Those assertions do not by
-themselves establish a passing interop result; native runs provide that
-evidence. Learned output requires the recipient's configured export policy.
-<!-- source: internal/le/interoplab/bgp/check_best_route_transit.go -- checkBestRouteTransit -->
-
-## OSPF Standards Coverage
-
-The tables above compare BGP. This one compares OSPF in Ze, FRR and BIRD.
-freeRtr implements OSPF too, and it was not checked for this table.
-
-**Version basis.** Ze at commit `35f84e060`, with the cells for RFC 8362, 8666,
-8665, 5286, 7684, 3630 and 4577 checked again at `11481de3ea` (2026-12-21). FRR at release tag `frr-10.7.1`
-(2026-08-31). BIRD 2.19.2 and BIRD 3.3.2 (both 2026-07-30), which carry an
-identical OSPF standards list, so one column serves both.
-
-**What each column asserts.** The three columns are not judged alike, so no cell
-here says a bare "yes".
-
-A Ze cell states what the code does with the value, in three grades. **Originates
-and consumes** means Ze builds it, parses it on receipt, and something acts on the
-parsed value. **Originates** means built and parsed, with no consumer beyond
-display. **No** means no producer exists.
-
-An FRR or BIRD cell names the evidence: the configuration command, or the source
-file that implements it, at the version above. That is what was checked. Neither
-daemon was run, and no cell here claims interop.
-
-| RFC | Ze | FRR 10.7.1 | BIRD 2.19.2 / 3.3.2 |
-| --- | --- | --- | --- |
-| 8362 OSPFv3 Extended LSAs | Originates 3 of the 7 LSA types, and only under segment routing. On receipt, read for Prefix-SIDs and for BGP-LS export. Route calculation (SPF) does not use them. See the note below | No. The OSPFv3 LS-type list in `ospf6d/ospf6_lsa.h` ends at `GRACE_LSA 0x000b` and bounds the handler table there | No. Absent from the maintainers' own standards list in `proto/ospf/ospf.c` |
-| 8666 OSPFv3 Segment Routing | Originates and consumes: installs labels to the MPLS FIB. 6 MUST-level gaps declared | No. `ospf6d/` holds no `ospf6_sr.*`, and OSPFv3 SR is defined over the Extended LSAs above | No. Same standards list |
-| 8665 OSPFv2 Segment Routing | Originates and consumes: installs labels. 14 MUST-level gaps declared | Yes: `segment-routing on`, `ospfd/ospf_sr.c`. Upstream marks it EXPERIMENTAL | No. Same standards list |
-| 5286 Loop-Free Alternate | Originates nothing on the wire, correctly. Computes LFA and TI-LFA and shows them in `show rib ospf \| fast-reroute`. Gap: the Linux kernel gets the primary path only, so the backup is not used when the primary link fails | TI-LFA only: `fast-reroute ti-lfa`, and the docs say it requires a Segment Routing configuration. FRR's RFC 5286 code is `isisd/isis_lfa.c`, which `ospfd` does not use | No. The OSPF grammar in `proto/ospf/config.Y` has no LFA, backup or alternate keyword |
-| 7684 Extended Prefix and Link | Originates and consumes: Segment Routing reads the prefix SIDs. A received Adj-SID is read only to compute TI-LFA repair paths, which the kernel does not carry (see RFC 5286) | Yes: `ospfd/ospf_ext.c`, a direct RFC 7684 implementation | No. Same standards list |
-| 7770 Router Information | Originates and consumes: a remote SRGB read from these LSAs drives label computation | Yes: `router-info [as \| area]`, `ospfd/ospf_ri.c`. Its header cites the predecessor RFC 4970 | Listed as supported, but dormant: `ospf_originate_ri_lsa()` is commented out at its only call site, and `lsa_validate_ri` says "we do not really process RI LSAs" |
-| 3630 and 5392 Traffic Engineering | Originates both. The TE database feeds `show ospf te-database` and metrics. No CSPF or admission consumer reads it: `LookupLink` has no non-test caller | Yes: `mpls-te on`, `mpls-te router-address`, `mpls-te inter-as area \| as`, `ospfd/ospf_te.c` | No. Neither RFC is on the standards list |
-| 5250 Opaque LSAs | Originates and consumes, with a registry other features register consumers into | Yes: `ospf opaque-lsa`, `capability opaque`, `ospfd/ospf_opaque.c` | Carries and floods them, including unknown types, and originates none |
-| 3623 and 5187 Graceful Restart | Originates and consumes, both versions: Grace-LSA out, helper in, with self-LSA suppression, install suppression and FIB retention | Yes, both: `graceful-restart`, `graceful-restart helper enable`, `ospfd/ospf_gr.c` and `ospf6d/ospf6_gr.c` | Yes, both: `graceful restart on \| aware`. The default is `aware`, which is helper only |
-| 5443 LDP-IGP Synchronization | Originates and consumes: an LDP session event substitutes the advertised metric, and the Router-LSA is re-originated | Yes: `mpls ldp-sync` with a holddown, default VRF only | No, and BIRD has no LDP at all |
-| 4577 OSPF as PE/CE | No. No DN-bit originator, no VRF, no sham link | No. `OSPF_OPTION_DN` is defined in `ospfd/ospfd.h` and consumed nowhere, and the interface-type set in `lib/libospf.h` has no sham-link type | The DN bit only: `vpn pe` in the grammar, consumed in `rt.c`. No sham link in its interface-type set either |
-
-**Where the open ground is.** RFC 8362 and RFC 8666 travel together, because
-OSPFv3 Segment Routing is defined over the Extended LSAs. Neither FRR nor BIRD
-implements either, so this is the one part of the table where Ze is alone.
-
-**A note on RFC 8362, because the row above says less than it looks.**
-Ze's Extended LSAs carry the U-bit and the scope bits RFC 8362 Section 2 assigns,
-0xA021 through 0xA029, with E-AS-External at AS scope (0xC025) and E-Link at
-link-local scope (0x8028). RFC 8362 Section 2 wants the U-bit set "so that the
-LSAs will be flooded by OSPFv3 routers that do not understand them", and that is
-what Ze now sends. Until 2026-09-17 Ze declared those types less 0x8000, so RFC
-5340 Section 4.4.1 held every one of them to the link and Ze's Prefix-SIDs
-stopped at the first router in a mixed area that did not support them.
-
-Ze originates 3 of the 7 Extended LSA types: E-Router, E-Intra-Area-Prefix and
-E-Inter-Area-Prefix, the three OSPFv3 Segment Routing rides on.
-
-<!-- source: internal/plugins/ospf/v3/types/lsa.go -- the Extended LSA types -->
-<!-- source: internal/plugins/ospf/sr_origination_v6.go -- v6OriginateSR -->
-<!-- source: internal/plugins/ospf/te_originate.go -- teOriginateType1, teOriginateType6 -->
-<!-- source: internal/plugins/ospf/ldp_sync.go -- effectiveP2PCost, ldpSyncWithholdTransit -->
-<!-- source: internal/plugins/ospf/spf/lfa.go -- the LFA and TI-LFA computation -->
-<!-- source: internal/plugins/fib/kernel/nexthop_linux.go -- buildRichRoute, which sends the primary path only -->
-<!-- source: internal/plugins/ospf/sr_tilfa.go -- srRemoteAdjSID -->
-<!-- source: internal/plugins/ospf/sr_reception_v6.go -- v6ReceivedPrefixSIDs -->
-<!-- source: standards/rfc/short/rfc8666.md -- the {gap} rows -->
-<!-- source: internal/plugins/ospf/sr_install.go -- srRemoteCapabilities, srRemotePrefixSIDs -->
-
-## Positioning
-
-**Ze** is an open-source network operating system and the successor to ExaBGP. It runs as a
-daemon on any Linux (systemd or any process manager) or as a dedicated appliance image built
-with gokrazy for purpose-built hardware -- same binary, same config. It speaks BGP, manages
-network interfaces (ethernet, bridge, VLAN, tunnels, WireGuard, DHCP, and Linux kernel bond/LACP proven on `7.3.0-ze` in QEMU, plus post-release VPP bond/LACP proven on VPP v26.06), installs routes into
-the Linux kernel FIB (recursive next-hop resolution, ECMP nexthop groups, route type/metric/table, MPLS label push/swap/pop from BGP labeled unicast, SRv6), and serves a config editor over SSH and a web UI. It can also program VPP, which works
-but is not supported in the first release. A plugin
-architecture with YANG-modeled schemas allows extending the engine without modifying it.
-Lazy-parsed wire format and pool-based attribute deduplication reduce memory overhead; when
-encoding contexts match, UPDATEs are forwarded without re-parsing. Written in Go, with an
-overhead estimated at 10-15% vs. C/Rust from reading the code, not from a measurement (see
-[Performance Trade-offs](DESIGN.md#performance-trade-offs)). ExaBGP configuration files can be
-migrated via `ze exabgp migrate`. Built-in RPKI validation, policy filters (prefix-list,
-AS-path regex, community matching, attribute modification), Prometheus metrics, and structured
-JSON logging. The web UI automatically enriches displayed values using YANG-declared decorators
-(e.g., AS numbers annotated with organization names via Team Cymru DNS). External process
-plugins can filter routes through the `filter-update` call.
-<!-- source: internal/component/bgp/wireu/wire_update.go -- lazy-parsed WireUpdate -->
-<!-- source: internal/plugins/iface/netlink/bond_linux.go -- CreateBond, UpdateBond, BondAddMember, BondDelMember -->
-<!-- source: internal/plugins/iface/vpp/bond.go -- CreateBond, BondAddMember, BondDelMember, fillBondInfos -->
-<!-- source: internal/component/bgp/attrpool/pool.go -- pool-based attribute dedup -->
-<!-- source: internal/core/bgp/context/registry.go -- ContextID encoding context matching -->
-<!-- source: internal/component/bgp/plugins/rpki/register.go -- RPKI validation plugin -->
-<!-- source: internal/component/web/decorator.go -- DecoratorRegistry, YANG decorator framework -->
-<!-- source: internal/plugins/exabgp/main.go -- ze exabgp migrate -->
-<!-- source: pkg/plugin/rpc/types.go -- FilterUpdateBatchInput -->
-
-**ExaBGP** is the automation specialist. It pioneered the external-process model where BGP events
-are delivered as JSON to stdin/stdout of user scripts in any language. Deployed worldwide for
-traffic engineering, DDoS mitigation, route injection, and SDN integration. Broad address family
-support. Single-threaded Python, no RIB, no best-path selection, no route reflection -- by design.
-It is a route injector and event source, not a router.
-
-**rustbgpd** is an API-first BGP daemon targeting IX route server and SDN controller use cases.
-It trades address family breadth for modern operational tooling (gRPC, Prometheus, structured
-logging, TUI, config diagnostics) and memory safety guarantees.
-
-**bio-rd** is a Go BGP library and daemon originating from DE-CIX. Designed as an embeddable
-library for building route servers and SDN controllers. Strong route server support with RFC 9234
-(BGP Roles), BMP, and ECMP. IPv4/IPv6 unicast only -- no VPN, EVPN, FlowSpec, or other address
-families. No Graceful Restart or Route Refresh. gRPC API with streaming RIB observation. Used in
-production at IXPs. Apache-2.0 license.
-
-**RustyBGP** is an experimental Rust BGP daemon by the GoBGP team (OSRG). It offers a
-GoBGP-compatible gRPC API and multi-core design with low memory usage. Explicitly described as
-"very basic BGP features" -- limited address family and policy support. Useful for research
-and multi-core experimentation, not yet production-ready.
-
-**FRR** is the most feature-complete open-source routing suite, covering BGP plus OSPF, IS-IS,
-PIM, and more. Best choice when you need a full routing stack with broad AFI/SAFI coverage and
-kernel FIB integration.
-
-**BIRD 2/3** dominates IXP route server deployments. Best-in-class memory efficiency and a powerful
-filter language. BIRD 3 (stable Dec 2024) adds multithreading for 5000+ peer scale. Lacks a programmatic API --
-management is CLI/config-file only.
-
-**GoBGP** pioneered the API-first model with gRPC as its primary interface. Broadest AFI/SAFI
-coverage. Higher memory and CPU usage than C implementations at scale. Best as an SDN controller
-or route injector rather than a high-performance router.
-
-**OpenBGPd** is security-focused with privilege separation and OpenBSD heritage. Deployed at major
-IXPs (LINX, Netnod). Lean, reliable, and standards-compliant with strong RFC coverage including
-BGP Roles and Extended Messages. No programmatic API beyond the CLI socket.
-
-**freeRtr** is a comprehensive router OS written entirely in Java. It implements the full routing
-stack (BGP, OSPF, IS-IS, RIP, EIGRP, LDP, RSVP-TE, and more) with its own TCP/IP forwarding
-plane that can be backed by DPDK, XDP, or P4 dataplanes. Broadest AFI/SAFI coverage of any
-implementation in this table, including MUP, MVPN, RTC, and VPN FlowSpec. Full best-path
-selection with AIGP. Has BMP, MRT dumps, BFD, and SSH CLI access. Actively developed since 2012
-with 4000+ functional test cases. No programmatic API (CLI-only), no YANG model, no structured
-logging. The own-stack design means Docker integration requires a raw socket bridge (rawInt.bin)
-between the container interface and freeRtr's virtual network layer.
-<!-- source: https://codeberg.org/mc36/freeRtr -- upstream project -->
-
-## BNG Capabilities
-
-Ze includes a BNG stack with two access methods: L2TPv2 (RFC 2661)
-and PPPoE (RFC 2516), both with RADIUS integration (RFC 2865/2866). Its feature
-records mark both partial and Experimental. Some RFC 2661 requirements are still
-open, IPv6 for subscribers is planned after the first release, and per-session
-Prometheus metrics cover L2TP but not PPPoE. Most BGP
-daemons in the comparison table have no BNG functionality. L2TP and PPPoE run
-concurrently on the same daemon and share the same auth, pool, and shaper
-plugins through the transport-agnostic PPP Driver. The following RADIUS Access-Accept subscriber profile
-attributes are consumed:
-
-| Attribute | RFC | Ze Behavior |
-|-----------|-----|-------------|
-| Framed-IP-Address (8) | RFC 2865 S5.8 | Bypasses pool; assigns address directly to PPP session |
-| Framed-IP-Netmask (9) | RFC 2865 S5.9 | Read and stored. Nothing uses the value yet |
-| Framed-Pool (88) | RFC 2865 | Selects a named pool for IP allocation |
-| Framed-MTU (12) | RFC 2865 S5.12 | Lowers the IP MTU of the subscriber's pppN, never above the limit LCP agreed; 64 to 67 is raised to 68, a malformed value is ignored and logged |
-| Session-Timeout (27) | RFC 2865 S5.27 | Enforces maximum session duration, counted from the session's first activation, on L2TP and PPPoE; the session ends on expiry |
-| Idle-Timeout (28) | RFC 2865 S5.28 | Disconnects after inactivity period (Linux RX byte counters) |
-| Filter-Id (11) | RFC 2865 S5.11 | Multi-valued: "cos:\<name\>" selects a dynamic 802.1p CoS profile for the access VLAN; other values set the initial shaping rate |
-| Vendor-Specific (26) | RFC 2865 S5.26 | Extracts CoS profile names from Cisco-AVPair (`subscriber:sub-qos-policy-{in,out}`), Juniper ERX (Ingress/Egress-Policy-Name), Nokia (Alc-Subscriber-QoS-Override), and Huawei (HW-Subscriber-QoS-Profile) VSAs; extracts shaper rate from MikroTik (Mikrotik-Rate-Limit). Ze "cos:" Filter-Id takes priority over vendor VSAs. Unknown vendor IDs silently ignored. |
-| Acct-Interim-Interval (85) | RFC 2869 S5.16 | Sets the per-session accounting update interval, clamped to [60,3600]s. RFC 2869 S2.1 gives a configured `acct-interval` precedence over it, so the attribute decides only for a deployment that leaves that leaf unset |
-
-<!-- source: features/l2tpv2-bng.md -- Scope gaps, Level -->
-<!-- source: features/pppoe-access.md -- Scope gaps, Level -->
-<!-- source: internal/component/l2tp/plugins/authradius/extract.go -- extractAuthMetadata -->
-<!-- source: internal/component/l2tp/plugins/authradius/extract_vsa.go -- vendor VSA CoS/rate extraction -->
-<!-- source: internal/component/l2tp/plugins/authradius/extract_mtu.go -- extractFramedMTU -->
-<!-- source: internal/component/l2tp/session_timeout.go -- timeout enforcement -->
-<!-- source: internal/component/traffic/filterid_rate.go -- ParseFilterIDRate -->
-
-RADIUS Accounting (Interim-Update and Stop) includes real per-subscriber
-traffic counters read from the pppN kernel interface:
-
-| Attribute | RFC | Ze Behavior |
-|-----------|-----|-------------|
-| Acct-Input-Octets (42) | RFC 2866 S5.7 | Bytes received from subscriber (pppN rx_bytes mod 2^32) |
-| Acct-Output-Octets (43) | RFC 2866 S5.8 | Bytes sent to subscriber (pppN tx_bytes mod 2^32) |
-| Acct-Input-Packets (47) | RFC 2866 S5.9 | Packets received from subscriber |
-| Acct-Output-Packets (48) | RFC 2866 S5.10 | Packets sent to subscriber |
-| Acct-Input-Gigawords (52) | RFC 2869 S5.1 | Input octet counter wraps (present when >0) |
-| Acct-Output-Gigawords (53) | RFC 2869 S5.2 | Output octet counter wraps (present when >0) |
-
-<!-- source: internal/component/l2tp/plugins/authradius/acct.go -- buildAcctPacket, splitGigawords -->
-
-### Scale Validation
-
-Ze includes control-plane scale test infrastructure (`le test scale l2tp`)
-that validates 2000 concurrent L2TP sessions across 10 tunnels on loopback.
-The test measures session establishment rate, RADIUS auth/accounting
-handling, IP pool allocation correctness, and teardown completeness without
-requiring root, kernel modules, or Docker.
-
-<!-- source: internal/test/cli/cmd_l2tp_scale.go -- LAC simulator + mock RADIUS -->
-
-## Where Ze is behind today
-
-The tables above hold the detail. This list states the gaps in one place.
-
-- **OSPF as PE/CE (RFC 4577) is absent.** No DN-bit originator, no VRF and no sham link. FRR has none of it either. BIRD has the DN bit alone.
-- **OSPFv3 Extended LSAs (RFC 8362) are partial.** Ze builds 3 of the 7 LSA types. They carry the U-bit and their assigned scope since 2026-09-17, so a router that does not understand them floods them on. Neither FRR nor BIRD implements RFC 8362 at all.
-- **An OSPF fast-reroute backup is computed and not used.** The Linux kernel gets the primary path only, so traffic recovers after OSPF converges again.
-- **BGP confederations (RFC 5065) are missing.** BIRD 3, BIRD 2, FRR, GoBGP and freeRtr support them.
-- **Graceful Restart for NOTIFICATION messages (RFC 8538) is missing.** OpenBGPd, GoBGP and rustbgpd have it.
-- **AIGP is partial.** Ze does not originate it automatically, and passing on the cost to a next hop that Ze replaced with its own is not proven end to end. FRR, GoBGP and freeRtr have full support.
-- **MVPN and RTC stop at the routes.** Ze encodes and decodes them, runs no multicast VPN, and does not filter VPN routes by RTC membership.
-- **Privilege separation is missing.** Ze can drop root and keep only the capabilities it needs, but it does not split its work between processes of different privilege. OpenBGPd does.
-- **BFD integration is partial.** BGP, OSPF and static routes use BFD. IS-IS does not, and requirements of RFC 5880 and RFC 5881 are still open, Demand mode among them. BIRD, FRR and freeRtr have full support. Ze does carry BFD strict mode (draft-ietf-idr-bgp-bfd-strict-mode, capability 74), which holds a BGP session out of Established until the BFD session is Up.
-- **An embeddable library mode is missing.** GoBGP and bio-rd offer one.
-- **A custom filter language is missing.** BIRD and OpenBGPd have one. Ze uses named `policy { statement }` rules, and an external plugin for what the rules cannot express.
-- **Multi-Topology IS-IS (RFC 5120) is missing.** Ze's IS-IS matches FRR's single-topology default, but not its optional multi-topology extension.
-- **Ze is pre-release, with no release date set.** This table includes implementations with years to decades of production hardening (one dates to 1998).
-- **Performance is measured at small scale only.** The published benchmark sends 100,000 IPv4 routes between two peers in Docker on a laptop. Ze has not been measured with a full Internet table or with many peers. The 10-15% CPU overhead versus C/Rust is an estimate from reading the code. See [performance.md](performance.md) and [Performance Trade-offs](DESIGN.md#performance-trade-offs).
-<!-- source: internal/plugins/fib/kernel/backup_report.go -- doctor-fib-backup-not-programmed -->
-<!-- source: features/aigp.md -- Scope gaps -->
-<!-- source: features/bfd-liveness-detection.md -- Scope gaps -->
-<!-- source: features/is-is.md -- Scope gaps -->
-<!-- source: internal/component/bgp/reactor/reactor.go -- StopForRestart, RFC 8538 not implemented -->
-<!-- source: internal/core/privilege/drop.go -- package privilege, Drop -->
-<!-- source: internal/plugins/ospf/bfd_client.go -- the BFD clients -->
-<!-- source: internal/plugins/static/inject.go -- the BFD clients -->
-<!-- source: internal/component/bgp/reactor/peer_bfd.go -- the BFD clients -->
-<!-- source: standards/rfc/short/rfc5880.md -- the {gap} rows -->
-<!-- source: standards/rfc/short/rfc5881.md -- the {gap} rows -->
-<!-- source: docs/performance.md -- Environment, Results -->
-
-## FAQ
-
-**Ze is pre-release. Why should I trust it yet?**
-
-Don't take that on faith: it's backed by 60,000+ Go test functions, 4,000+
-functional test files, 120+ fuzz targets, and routing interop scenarios against
-FRR, BIRD, GoBGP and freeRtr. That's evidence you can check, not a promise. What
-it doesn't have yet is operational mileage: real deployments, over real time,
-on real networks. Use it in labs first.
-<!-- source: test/interop/scenarios/ -- the scenario directories -->
-
-**Why no BGP confederations yet?**
-
-Not implemented yet. It's a real gap against implementations that have had
-it for years, and the list above names it.
-
-**Why no custom filter language?**
-
-Ze doesn't have a filter language of its own like BIRD and OpenBGPd do. Most
-policy is written in the configuration, as named `policy { statement }` rules
-that match on prefixes, AS paths, communities and RPKI state, change the route,
-and accept or deny it. Where the rules are not enough, an external plugin can
-filter routes too. Ze sends it batches of routes and it answers accept, reject or
-modify, so you write it in Go, Python, or whatever you already know.
-<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- list statement -->
-<!-- source: pkg/plugin/rpc/types.go -- FilterUpdateBatchInput, FilterDecl -->
-
-**Is Ze's performance actually competitive with C/Rust implementations?**
-
-In one small benchmark, yes. At scale, it has not been measured. With 100,000 IPv4 routes
-and two peers in Docker on a laptop, Ze took 103 ms and BIRD took 101 ms. That
-says nothing about a full Internet table or hundreds of peers, which Ze has not
-been measured with. The 10-15% CPU overhead of the Go runtime is an estimate from
-reading the code. See [performance.md](performance.md) for the numbers.
-<!-- source: docs/performance.md -- Results, 2026-11-22 -->
-
-**Does Ze support everything FRR or freeRtr does?**
-
-No. FRR is the most feature-complete open-source routing suite. freeRtr has the
-broadest AFI/SAFI coverage of any implementation in this table, including working
-MVPN and RTC, where Ze only encodes and decodes the routes.
-Ze chose depth in fewer areas (BGP, BNG, plugin architecture, YANG
-configuration) over matching every implementation's full breadth on day one.
+[bio]: https://github.com/bio-routing/bio-rd/blob/14a8de966e8b3f488a207aa0d02454a447ed5c99/RFCs.md
+[bio-api]: https://pkg.go.dev/github.com/bio-routing/bio-rd@v0.1.10/protocols/bgp/api
+[bio-bg]: https://github.com/bio-routing/bio-rd/blob/14a8de966e8b3f488a207aa0d02454a447ed5c99/Documentation/user/config/bgp.md
+[bio-policy]: https://github.com/bio-routing/bio-rd/blob/14a8de966e8b3f488a207aa0d02454a447ed5c99/Documentation/user/config/policy.md
+[bird-date]: https://bird.nic.cz/news/
+[bird2]: https://bird.nic.cz/doc/bird-2.19.2.html
+[bird3]: https://bird.nic.cz/doc/bird-3.3.2.html
+[exa]: https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/README.md
+[exa-cli]: https://github.com/Exa-Networks/exabgp/wiki/Command-Reference
+[free]: https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/rtr.ftr
+[free-os]: https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/readme.md
+[frr]: https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/bgp.rst
+[frr-bfd]: https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/bfd.rst
+[frr-config]: https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/mgmtd.rst
+[frr-fuzz]: https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/developer/fuzzing.rst
+[frr-modules]: https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/basic.rst#L853
+[frr-policy]: https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/routemap.rst
+[frr-threads]: https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/developer/process-architecture.rst
+[frr-topo]: https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/developer/topotests.rst
+[frr-zebra]: https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/zebra.rst
+[go]: https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/README.md
+[go-bfd]: https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/docs/sources/bfd.md
+[go-bgp-confederation]: https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/docs/sources/bgp-confederation.md
+[go-cli-command-syntax]: https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/docs/sources/cli-command-syntax.md
+[go-fuzz]: https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/CONTRIBUTING.md#L152
+[go-graceful-restart]: https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/docs/sources/graceful-restart.md
+[go-grpc-client]: https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/docs/sources/grpc-client.md
+[go-lib]: https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/docs/sources/lib.md
+[go-policy]: https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/docs/sources/policy.md
+[go-test]: https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/test/scenario_test/README.md
+[go-zebra]: https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/docs/sources/zebra.md
+[isisfr]: https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst
+[lab]: https://github.com/ipspace/netlab/blob/release_26.08/netsim/daemons/bird.yml
+[lab-now]: https://netlab.tools/caveats/
+[nos]: https://ze-software.net/release/master/compare/nos/
+[ob]: https://man.openbsd.org/OpenBSD-7.8/bgpd.conf.5
+[ob-cli]: https://man.openbsd.org/OpenBSD-7.8/bgpctl.8
+[ob-daemon]: https://man.openbsd.org/OpenBSD-7.8/bgpd.8
+[ob-lg]: https://man.openbsd.org/OpenBSD-7.8/bgplgd.8
+[ospf4]: https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospfd.rst
+[ospf6]: https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospf6d.rst
+[perf]: https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/performance.md
+[rust]: https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/README.md
+[rust-gnmi]: https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/docs/reference/gnmi.md
+[rust-int]: https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/docs/receipts.md
+[rust-limits]: https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/docs/reference/limitations.md
+[rust-rfc]: https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/docs/reference/rfc-notes.md
+[rusty]: https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/README.md
+[rusty-conf]: https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/docs/configuration.md
+[tour]: https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/docs/explanation/feature-tour.md
+[ze]: https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/features/bgp-protocol.md
+[ze-aigp]: https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/features/aigp.md
+[ze-bfd]: https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/bgp/reactor/session_bfd_strict.go
+[ze-bfd-guide]: https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/features/bfd-liveness-detection.md
+[ze-drain]: https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/cmd/ze/hub/drain.go
+[ze-fuzz]: https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/test/interop
+[ze-isis]: https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/isis.md
+[ze-lab]: https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/deploy/netlab/ze.yml
+[ze-ospf]: https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/ospf.md
+[ze-pcap]: https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/bgp/cli/decode_pcap.go
+[ze-plugins]: https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/pkg/plugin
+[ze-replay]: https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/bgp/reactor/capture_replay.go
+[ze-rib]: https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/architecture/route-selection.md
+[ze-rs]: https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/bgp/reactor/reactor_notify.go

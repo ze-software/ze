@@ -153,7 +153,7 @@ func TestLGReplayBlockListsTheTourAndTheTranscript(t *testing.T) {
 	if routes, err := renderLGReplay(paths); err != nil || len(routes) != 0 {
 		t.Fatalf("producer: routes=%v err=%v, want no route and no error", routes, err)
 	}
-	directory := filepath.Join(paths.Output, "labs", "looking-glass-graph", "replay")
+	directory := filepath.Join(paths.Output, "release", "master", "labs", "looking-glass-graph", "replay")
 	if _, err := os.Stat(filepath.Join(directory, lgReplayFrame)); err != nil {
 		t.Fatalf("the frame document was not written: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestLGReplayBlockWithoutARecording(t *testing.T) {
 	if _, err := renderLGReplay(paths); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(paths.Output, "labs")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(paths.Output, "release", "master", "labs")); !os.IsNotExist(err) {
 		t.Fatalf("the producer wrote under labs/ with no recording: %v", err)
 	}
 }
@@ -267,7 +267,7 @@ func TestLGReplayRendersATrialRecordingWithItsNotice(t *testing.T) {
 	if routes, err := renderLGReplay(paths); err != nil || len(routes) != 0 {
 		t.Fatalf("producer: routes=%v err=%v, want a trial recording rendered with no route and no error", routes, err)
 	}
-	directory := filepath.Join(paths.Output, "labs", "looking-glass-graph", "replay")
+	directory := filepath.Join(paths.Output, "release", "master", "labs", "looking-glass-graph", "replay")
 	transcript, err := os.ReadFile(filepath.Join(directory, lgReplayTranscript))
 	if err != nil {
 		t.Fatal(err)

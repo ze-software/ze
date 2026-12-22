@@ -172,8 +172,8 @@ func projectOverviewPublishedContent(t *testing.T, content string) {
 		"/project/roadmap/", "/project/milestones/", "/project/changes/",
 		"/project/activity/", "/blog/", "/talks/", "/project/history/",
 		"/project/why-ze/", "/project/ai-development/", "/contribute/",
-		"/project/changes/2026-08-24/", "/quality/", "/#product-terminal",
-		"/demos/terminal/#continuous-live-configuration-showcase", "/guides/quickstart/",
+		"/project/changes/2026-08-24/", "/release/master/quality/", "/#product-terminal",
+		"/release/master/demos/terminal/#continuous-live-configuration-showcase", "/release/master/guides/quickstart/",
 	} {
 		if !slices.Contains(destinations, required) {
 			t.Errorf("published overview has no link to %s", required)

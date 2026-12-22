@@ -87,6 +87,29 @@ type DeclaredModule struct {
 	LicenceNote string `json:"licence-note"`
 }
 
+// Address answers the page a reader opens to obtain the module's source.
+//
+// A source that spells the module path as an address is not always a page. On
+// github.com a repository is an owner and a name, and a module path goes on
+// past them with a major version (/v2) or a directory of the repository
+// (/term), neither of which GitHub serves: the address stops at the
+// repository. Any other source is an address the declaration states itself,
+// and it is answered unchanged.
+func (m *DeclaredModule) Address() string {
+	if m.Source != "https://"+m.Module {
+		return m.Source
+	}
+	path, hosted := strings.CutPrefix(m.Module, "github.com/")
+	if !hosted {
+		return m.Source
+	}
+	segments := strings.Split(path, "/")
+	if len(segments) <= 2 {
+		return m.Source
+	}
+	return "https://github.com/" + segments[0] + "/" + segments[1]
+}
+
 // LinkedModule is a module a shipped build links that Ze does not import
 // itself. It names its group, because no curated category holds it.
 type LinkedModule struct {
@@ -196,7 +219,7 @@ func moduleEntry(module *DeclaredModule, list, group string) entry {
 	return entry{
 		name: module.Module, kind: kindModule, list: list, group: group, why: module.Why,
 		licence: module.Licence, copyright: module.Copyright, unstated: module.CopyrightUnstated,
-		copyrightFile: module.CopyrightFile, source: module.Source, licenceFiles: module.LicenceFiles,
+		copyrightFile: module.CopyrightFile, source: module.Address(), licenceFiles: module.LicenceFiles,
 	}
 }
 

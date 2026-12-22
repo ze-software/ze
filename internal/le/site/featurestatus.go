@@ -91,6 +91,7 @@ func renderFeatureStatus(paths Paths) ([]string, error) {
 		return nil, err
 	}
 	mirror := featureStatusMirror(declarations, groups, tokens)
+	mirror = rewriteDocLinksMarkdown(mirror, page.DocRel, manifest, featureStatusDirectory)
 	shell := pageShell{
 		Title:       "Feature status - Ze",
 		Description: "Implemented features, scope gaps, test coverage, and maturity definitions derived from features/*.md.",

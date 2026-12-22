@@ -21,6 +21,15 @@ var hrefAttribute = regexp.MustCompile(`href=(?:"([^"]*)"|'([^']*)')`)
 // markdownLink matches one inline link of a Markdown source.
 var markdownLink = regexp.MustCompile(`\[([^\]]*)\]\(([^)\s]+)\)`)
 
+// codeOrMarkdownLink matches a fenced block, a code span, an image or an
+// inline link. Code comes first, so a link shape inside it is never matched on
+// its own.
+var codeOrMarkdownLink = regexp.MustCompile(
+	"(?ms)^[ \t]*```.*?^[ \t]*```[ \t]*$" +
+		"|``[^\n]+?``" +
+		"|`(?:[^`\n]|\n[^`\n])*\n?`" +
+		`|!?\[[^\]]*\]\([^)\s]+\)`)
+
 // rewriteDocLinks resolves the relative links of one rendered documentation
 // page.
 //
@@ -73,17 +82,27 @@ func rewriteDocLinks(body, docRel string, manifest map[string]string, destinatio
 // applied to the SOURCE rather than to the rendered body, so the published
 // index.md mirror points at another page's own mirror.
 //
-// It resolves fewer links than its twin, and deliberately: a Markdown link
-// that names neither a directory, a .md file nor a page the manifest
-// publishes is left alone, because the mirror is read next to the source it
-// came from. A published .md source is linked through its own mirror. A
+// Both send a repository file the site does not publish to the code host,
+// because the mirror is read beside the published page, where that file is
+// absent. A published .md source is linked through its own mirror. A
 // published authored page is linked at its route, because its fragments are
 // the ids of its HTML, which its converted mirror does not carry.
+//
+// An image is left as written, because its file is copied beside the page.
+// Code is left as written too: a regular expression such as [a-z]([a-z-]*)
+// has the shape of a link, and the page shows it as text.
 func rewriteDocLinksMarkdown(source, docRel string, manifest map[string]string, destination string) string {
 	sourceDirectory := path.Dir(docRel)
-	return markdownLink.ReplaceAllStringFunc(source, func(link string) string {
+	return codeOrMarkdownLink.ReplaceAllStringFunc(source, func(link string) string {
 		match := markdownLink.FindStringSubmatch(link)
+		if !strings.HasPrefix(link, "[") {
+			return link
+		}
 		label, href := match[1], match[2]
+		// The first link of a linked image is the image inside it.
+		if strings.HasPrefix(label, "![") {
+			return link
+		}
 		if keepsItsOwnHref(href) {
 			return link
 		}
@@ -110,9 +129,6 @@ func rewriteDocLinksMarkdown(source, docRel string, manifest map[string]string, 
 				relative += "#" + fragment
 			}
 			return "[" + label + "](" + relative + ")"
-		}
-		if !isMarkdown {
-			return link
 		}
 		away := repositoryBlobURL(docHostPath(resolved))
 		if hasFragment {
@@ -191,8 +207,12 @@ var (
 	lineContinuation = regexp.MustCompile(`^:\d+(?:-\d+)?(?:,:?\d+(?:-\d+)?)*$`)
 	lineReference    = regexp.MustCompile(`:\d`)
 	bareFileName     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.@-]*\.(?:go|py|java|yang|sh|json|mk|proto|opam|md|txt|conf|tst|ftr|csv|sfdsk|yml|yaml|service|xml|in|i|j2|beg|end|dsk|gns|def|rng)$`)
-	citationJoiner   = regexp.MustCompile(`^[\s,;]*(?:[A-Za-z][A-Za-z-]{0,9}\s*){0,2}[\s,;]*$`)
+	citationJoiner   = regexp.MustCompile(`^[\s,;]*(?:(?:and|or)\s+)?$`)
+	lineBreak        = regexp.MustCompile(`<br ?/?>`)
 )
+
+// evidenceDisclosure matches the source button that ends a comparison cell.
+var evidenceDisclosure = regexp.MustCompile(`(?s)\s*<details class="comparison-evidence">.*?</details>`)
 
 // citationKind says what one code span of an evidence cell is.
 type citationKind int
@@ -240,7 +260,20 @@ func classifyCitation(text string) citationKind {
 // separatesCitations reports whether the text between two code spans is the
 // punctuation joining one citation group, rather than prose of its own.
 func separatesCitations(text string) bool {
-	return !strings.ContainsAny(text, ".()") && citationJoiner.MatchString(text)
+	return citationJoiner.MatchString(text)
+}
+
+// standsAlone reports whether a run of citations sits outside the sentence
+// around it: it opens the cell or follows a sentence, a clause or a bracket,
+// and nothing but punctuation follows it. "The daemon reads /etc/ze/ze.conf"
+// names a path the sentence needs, so that path stays where the author put it.
+func standsAlone(before, after string) bool {
+	before = strings.TrimSpace(lineBreak.ReplaceAllString(before, "."))
+	after = strings.TrimSpace(lineBreak.ReplaceAllString(after, "."))
+	if before != "" && !strings.ContainsRune(".;:(!?", rune(before[len(before)-1])) {
+		return false
+	}
+	return after == "" || strings.ContainsRune(".;)", rune(after[0]))
 }
 
 // proseCleanups tidy the sentence left behind once the citations are lifted
@@ -254,10 +287,11 @@ var proseCleanups = []struct {
 	{regexp.MustCompile(`\(\s*\)`), ""},
 	{regexp.MustCompile(`\(\s*[,;:]\s*`), "("},
 	{regexp.MustCompile(`[,;:]\s*\)`), ")"},
+	// Only spaced full stops collapse: an ellipsis is the author's.
+	{regexp.MustCompile(`\.(?:\s+\.)+`), "."},
 	{regexp.MustCompile(`\s+([.,;:)])`), "$1"},
 	{regexp.MustCompile(`\(\s+`), "("},
 	{regexp.MustCompile(`\s{2,}`), " "},
-	{regexp.MustCompile(`(?:\.\s*){2,}`), ". "},
 	{regexp.MustCompile(`\s+,`), ","},
 	{regexp.MustCompile(`,\s*,`), ","},
 }
@@ -270,10 +304,11 @@ var (
 	maskedReference = regexp.MustCompile("\x00\\d+\x00")
 )
 
-// proseMarkup matches what the punctuation cleanups below must not read: one
-// HTML character reference, whose own semicolon and digits must survive, and
-// one element tag, whose attributes are an address rather than a sentence.
-var proseMarkup = regexp.MustCompile(`&(?:#\d+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);|<[^>]+>`)
+// proseMarkup matches what the punctuation cleanups above must not read: one
+// code span, whose text is a command or a value, one HTML character reference,
+// whose own semicolon and digits must survive, and one element tag, whose
+// attributes are an address rather than a sentence.
+var proseMarkup = regexp.MustCompile(`(?s)<code>.*?</code>|&(?:#\d+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);|<[^>]+>`)
 
 // cleanProse answers the sentence one evidence cell reads once its citations
 // have moved to their own lines, ending in a full stop.
@@ -329,18 +364,23 @@ func stripRepositoryPrefix(span string) string {
 	return "<code>" + stripped + "</code>"
 }
 
-// relayoutEvidenceCells lifts the source citations of a comparison table out
-// of the prose and onto their own lines beneath it.
+// relayoutEvidenceCells lifts the source citations of a table out of the prose
+// and onto their own lines beneath it.
 //
 // A comparison table states a claim and the files that prove it in one cell,
 // which a reader has to disentangle. The citations stay <code> elements, so
 // the page's own script still resolves each one to its source.
 //
-// A cell with no citation is left exactly as it was.
+// Every documentation table passes through here, and a path is also an
+// ordinary word of a sentence. Only a citation that stands alone moves, so the
+// prose keeps every word it needs. A cell with none is left exactly as it was.
 func relayoutEvidenceCells(body string) string {
 	return tableCell.ReplaceAllStringFunc(body, func(cell string) string {
 		match := tableCell.FindStringSubmatch(cell)
-		relaid, changed := relayoutEvidenceCell(match[2])
+		// The source button follows the finding, and its note keeps its text.
+		disclosure := evidenceDisclosure.FindString(match[2])
+		finding := evidenceDisclosure.ReplaceAllString(match[2], "")
+		relaid, changed := relayoutEvidenceCell(finding, disclosure)
 		if !changed {
 			return cell
 		}
@@ -348,56 +388,76 @@ func relayoutEvidenceCells(body string) string {
 	})
 }
 
-// relayoutEvidenceCell answers one cell's new content, and whether it carried
-// a citation at all.
-func relayoutEvidenceCell(cell string) (string, bool) {
-	var prose []string
+// relayoutEvidenceCell answers one cell's new content, with the disclosure
+// between the prose and the citations, and whether a citation moved at all.
+func relayoutEvidenceCell(cell, disclosure string) (string, bool) {
+	var prose string
 	var groups [][]string
-	open := -1
-	for _, segment := range splitAroundCodeSpans(cell) {
-		match := codeSpan.FindStringSubmatch(segment)
-		if len(match) == 0 || match[0] != segment {
-			if open >= 0 && separatesCitations(segment) {
-				continue
-			}
-			open = -1
-			prose = append(prose, segment)
+	segments := splitAroundCodeSpans(cell)
+	for start := 0; start < len(segments); {
+		run, end := citationRun(segments, start)
+		if len(run) == 0 {
+			prose += segments[start]
+			start++
 			continue
 		}
-		switch classifyCitation(html.UnescapeString(match[1])) {
-		case citationStart:
-			groups = append(groups, []string{segment})
-			open = len(groups) - 1
-		case citationJoin:
-			if open < 0 {
-				prose = append(prose, segment)
-				continue
-			}
-			groups[open] = append(groups[open], segment)
-		case citationInline:
-			open = -1
-			prose = append(prose, segment)
-		default:
-			panic("BUG: invalid citation kind")
+		if standsAlone(prose, strings.Join(segments[end:], "")) {
+			groups = append(groups, run...)
+		} else {
+			prose += strings.Join(segments[start:end], "")
 		}
+		start = end
 	}
 	if len(groups) == 0 {
 		return "", false
 	}
-	var references textbuf.Buffer
-	references.Reset()
+	var relaid textbuf.Buffer
+	relaid.Str(cleanProse(prose)).Str(disclosure)
+	if relaid.Len() > 0 {
+		relaid.Byte(' ')
+	}
+	relaid.Str(`<span class="ev-src">`)
 	for _, group := range groups {
-		stripped := make([]string, 0, len(group))
-		for _, span := range group {
-			stripped = append(stripped, stripRepositoryPrefix(span))
+		relaid.Str(`<span class="ev-ref">`).Str(strings.Join(group, ", ")).Str(`</span>`)
+	}
+	return relaid.Str(`</span>`).String(), true
+}
+
+// citationRun answers the citations that begin at segment start with only
+// joining punctuation between them, one group per file, and the segment after
+// the last one. It answers no group when that segment opens no citation.
+func citationRun(segments []string, start int) ([][]string, int) {
+	var groups [][]string
+	end := start
+	for i := start; i < len(segments); i++ {
+		match := codeSpan.FindStringSubmatch(segments[i])
+		if match == nil {
+			if len(groups) == 0 {
+				return nil, start
+			}
+			if !separatesCitations(segments[i]) {
+				return groups, end
+			}
+			continue
 		}
-		references.Str(`<span class="ev-ref">`).Str(strings.Join(stripped, ", ")).Str(`</span>`)
+		span := stripRepositoryPrefix(segments[i])
+		switch classifyCitation(html.UnescapeString(match[1])) {
+		case citationStart:
+			groups = append(groups, []string{span})
+		case citationJoin:
+			if len(groups) == 0 {
+				return nil, start
+			}
+			last := len(groups) - 1
+			groups[last] = append(groups[last], span)
+		case citationInline:
+			return groups, end
+		default:
+			panic("BUG: invalid citation kind")
+		}
+		end = i + 1
 	}
-	lead := cleanProse(strings.Join(prose, ""))
-	if lead != "" {
-		lead += " "
-	}
-	return lead + `<span class="ev-src">` + references.String() + `</span>`, true
+	return groups, end
 }
 
 // splitAroundCodeSpans breaks one cell into its code spans and the text
@@ -430,7 +490,7 @@ var cellVerdicts = []struct {
 	{regexp.MustCompile(`(?i)^yes\b`), "cell-yes", "✓"},
 	{regexp.MustCompile(`(?i)^no\b`), "cell-no", "✕"},
 	{regexp.MustCompile(`(?i)^partial\b`), "cell-partial", "∿"},
-	{regexp.MustCompile(`(?i)^n/a$`), "cell-na", ""},
+	{regexp.MustCompile(`(?i)^n/a\b`), "cell-na", ""},
 }
 
 // colorCodeCells leaves legends, notes, evidence and unrelated tables alone.

@@ -109,12 +109,12 @@ func renderPrimaryCommandHTML(commands []publishedCommand) []byte {
 			&out,
 			"<tr id=\"cmd-%s\"><td><code>%s</code></td><td>%s</td><td>%s",
 			commandSurfaceSlug(command.Path),
-			html.EscapeString(command.Path),
+			html.EscapeString(command.typed()),
 			html.EscapeString(command.Mode),
 			html.EscapeString(command.ShortHelp),
 		)
-		if command.Usage != "" {
-			fmt.Fprintf(&out, "<br><code>%s</code>", html.EscapeString(command.Usage))
+		if usage := command.additionalUsage(); usage != "" {
+			out.Str("<br><code>").Str(html.EscapeString(usage)).Str("</code>")
 		}
 		if len(command.Failures) != 0 {
 			out.Str(`<div class="`).Str(htmlClassFailures).Str(`"><strong>Failures</strong>`)
@@ -196,13 +196,13 @@ func renderPrimaryCommandMarkdown(commands []publishedCommand) []byte {
 			metadata = append(metadata, "Aliases: "+commandMarkdownTableValue(markdownAliasDetailList(command)))
 		}
 		out.Str("| ")
-		out.Str(markdownTableCodeLiteral(command.Path))
+		out.Str(markdownTableCodeLiteral(command.typed()))
 		out.Str(" | ")
 		out.Str(commandMarkdownValue(command.Mode))
 		out.Str(" | ")
 		out.Str(markdownLiteralProse(command.ShortHelp))
-		if command.Usage != "" {
-			out.Str("<br>").Str(markdownTableCodeLiteral(command.Usage))
+		if usage := command.additionalUsage(); usage != "" {
+			out.Str("<br>").Str(markdownTableCodeLiteral(usage))
 		}
 		if len(command.Failures) != 0 {
 			out.Str("<br>Failures: ").Str(markdownFailureDetailList(command.Failures, markdownTableCodeLiteral))
@@ -223,7 +223,8 @@ func renderEquivalentIndexHTML(commands []publishedCommand) []byte {
 	for index := range commands {
 		command := &commands[index]
 		slug := commandSurfaceSlug(command.Path)
-		fmt.Fprintf(&out, "<tr id=\"cmd-eq-%s\"><td><a href=\"%s/\"><code>%s</code></a></td></tr>\n", slug, slug, html.EscapeString(command.Path))
+		out.Str(`<tr id="cmd-eq-`).Str(slug).Str(`"><td><a href="`).Str(slug).Str(`/"><code>`)
+		out.Str(html.EscapeString(command.typed())).Str("</code></a></td></tr>\n")
 	}
 	out.Str("</tbody></table></body></html>\n")
 	return []byte(out.String())
@@ -234,7 +235,7 @@ func renderEquivalentIndexMarkdown(commands []publishedCommand) []byte {
 	out.Str("# Command Equivalents\n\n").Str(fullCatalogHeading).Str("\n\n")
 	for index := range commands {
 		command := &commands[index]
-		fmt.Fprintf(&out, "- [%s](%s/)\n", markdownCodeLiteral(command.Path), commandSurfaceSlug(command.Path))
+		out.Str("- [").Str(markdownCodeLiteral(command.typed())).Str("](").Str(commandSurfaceSlug(command.Path)).Str("/)\n")
 	}
 	return []byte(out.String())
 }
@@ -365,7 +366,7 @@ func markdownLiteralProse(value string) string {
 func renderEquivalentMarkdown(command *publishedCommand) []byte {
 	var out textbuf.Buffer
 	fmt.Fprintf(&out, "# %s\n\n## Ze command\n\n- Registry path: %s\n",
-		markdownCodeLiteral(command.Path), markdownCodeLiteral(command.Path))
+		markdownCodeLiteral(command.typed()), markdownCodeLiteral(command.Path))
 	if command.AnswerShape != "" {
 		fmt.Fprintf(&out, "- Answer shape: %s\n", commandMarkdownValue(command.AnswerShape))
 	}

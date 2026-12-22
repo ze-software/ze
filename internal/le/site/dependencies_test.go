@@ -184,8 +184,8 @@ func TestTheDependencyPageReadsAsThePublishedPage(t *testing.T) {
 	page := readArtifact(t, paths.Output, dependenciesDest)
 	for _, chrome := range []string{
 		"<title>Dependencies - Ze</title>",
-		`<link rel="canonical" href="https://ze-software.net/reference/dependencies/" />`,
-		`<link rel="stylesheet" href="../../assets/site.css" />`,
+		`<link rel="canonical" href="https://ze-software.net/release/master/reference/dependencies/" />`,
+		`<link rel="stylesheet" href="../../../../assets/site.css" />`,
 		`<main id="top" class="has-page-sidebar" tabindex="-1">`,
 		`<section aria-labelledby="dependencies-title" class="md-content reveal cat-platform">`,
 		`<h1 id="dependencies-title">Dependencies</h1>`,
@@ -511,5 +511,27 @@ func TestAnUnknownKeyInTheDependencyDeclarationIsRefused(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "license") {
 		t.Errorf("the refusal is %q, which does not name the unknown key", err)
+	}
+}
+
+// VALIDATES: a linked module whose path carries a major version links to its
+// repository, on the page and in the mirror.
+// PREVENTS: a module path published as a GitHub address, which answers 404.
+func TestALinkedModuleLinksToItsRepository(t *testing.T) {
+	paths := dependenciesPaths(t)
+	const module = "github.com/example/indirect/v2"
+	writeSourceData(t, paths, dependenciesDataFile, strings.ReplaceAll(creditedDeclaration, "example.com/indirect", module))
+	writeGoMod(t, paths, strings.ReplaceAll(creditedGoMod, "example.com/indirect", module))
+
+	if _, err := renderDependencies(paths); err != nil {
+		t.Fatal(err)
+	}
+	page := readArtifact(t, paths.Output, dependenciesDest)
+	if !strings.Contains(page, `<a href="https://github.com/example/indirect"><code class="concept-software">`+module+`</code></a>`) {
+		t.Errorf("the page does not link %s to its repository", module)
+	}
+	mirror := readArtifact(t, paths.Output, "reference/dependencies/"+pageMirrorFile)
+	if !strings.Contains(mirror, "[`"+module+"`](https://github.com/example/indirect)") {
+		t.Errorf("the mirror does not link %s to its repository", module)
 	}
 }

@@ -125,7 +125,7 @@ func TestTheRobotsFileSendsACrawlerToTheSitemap(t *testing.T) {
 		t.Errorf("the robots file states\n%q\nwant\n%q", got, want)
 	}
 	notFound := readArtifact(t, paths.Output, notFoundFile)
-	for _, wantText := range []string{"Page not found.", `href="/search/"`, `href="/docs/"`} {
+	for _, wantText := range []string{"Page not found.", `href="/search/"`, `href="/release/master/docs/"`} {
 		if !strings.Contains(notFound, wantText) {
 			t.Errorf("404.html lacks %q", wantText)
 		}

@@ -125,7 +125,7 @@ func renderRFCProfileFigures(output string) error {
 // readRFCProfileFile reads one file the producer wrote.
 func readRFCProfileFile(t *testing.T, output, name string) string {
 	t.Helper()
-	content, err := os.ReadFile(filepath.Join(output, filepath.FromSlash(name))) //nolint:gosec // the test's own temporary artifact
+	content, err := os.ReadFile(filepath.Join(output, filepath.FromSlash(versionPath(name)))) //nolint:gosec // the test's own temporary artifact
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestRFCProfilePagesCarryTheMarkersAndTheLastBuildValues(t *testing.T) {
 		`<div data-ze-rfc-bar="rfc1:must">Ze verified 3, OS verified 2, Tests awaiting verification 4, OS testing gap 1, Exclusion unchecked 5, Not assessed 7, Not built 1,184</div>`,
 		`<div data-ze-rfc-bar="rfc3:overview">requirements not reviewed</div>`,
 		`<div data-ze-rfc-bar="rfc4:must">Ze verified 9</div>`,
-		`<script src="../../../../assets/rfc-figures.js" defer></script>`,
+		`<script src="../../../../../../assets/rfc-figures.js" defer></script>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("edge's page omits %s", want)
@@ -197,8 +197,8 @@ func TestRFCProfilePagesCarryTheMarkersAndTheLastBuildValues(t *testing.T) {
 	for _, want := range []string{"**MUST bar**: " + edgeRequiredMust, "**Overview bar**: " + edgeRequiredView,
 		"**MUST bar**: " + edgeOptionalMust, "| Mandatory requirements complete | not complete |",
 		"| Tests awaiting verification | 4 |", "| Exclusion unchecked | 5 |", "| Not assessed | 7 |", "| Not built | 1,184 |",
-		"[data/rfc/profiles/edge.json](../../../../data/rfc/profiles/edge.json)",
-		"[data/rfc/index.json](../../../../data/rfc/index.json)"} {
+		"[data/rfc/profiles/edge.json](../../../../../../data/rfc/profiles/edge.json)",
+		"[data/rfc/index.json](../../../../../../data/rfc/index.json)"} {
 		if !strings.Contains(mirror, want) {
 			t.Errorf("edge's mirror omits %q", want)
 		}
@@ -213,7 +213,7 @@ func TestRFCProfilePagesCarryTheMarkersAndTheLastBuildValues(t *testing.T) {
 		`<span data-ze-rfc="profile/edge/required:rfcs">3</span></a>`,
 		`<span data-ze-rfc="profile/core/required:register">complete</span>`,
 		`<span data-ze-rfc="profile/edge/required:not-walked">1</span>`,
-		`<script src="../../../assets/rfc-figures.js" defer></script>`,
+		`<script src="../../../../../assets/rfc-figures.js" defer></script>`,
 	} {
 		if !strings.Contains(index, want) {
 			t.Errorf("the profile index omits %s", want)
@@ -372,7 +372,7 @@ func rfcProfilePageGoldenContent(t *testing.T) []byte {
 	if err := renderRFCProfileFigures(output); err != nil {
 		t.Fatal(err)
 	}
-	page := rfcProfilesDirectory + "/edge/" + pageIndexFile
+	page := versionPath(rfcProfilesDirectory + "/edge/" + pageIndexFile)
 	files := map[string]string{page: readRFCProfileFile(t, output, page)}
 	data := rfcProfileFiguresData()
 	files[rfcDataIndexFile] = readRFCProfileFile(t, output, rfcDataIndexFile)

@@ -49,7 +49,7 @@ Say a peer (`198.51.100.7`) keeps bouncing, or an alert fires after a change. In
       {
         "code": "doctor-internal-defect",
         "severity": "error",
-        "fix": "ze show crashes name crash-20261127-221403.112000000-recovered.log"
+        "fix": "ze show crashes | limit name crash-20261127-221403.112000000-recovered.log"
       }
     ]
   },
@@ -78,8 +78,8 @@ The recent logs come from a dedicated warning-and-error ring that routine `info`
 Two short commands then pull the crash stack and the exact BGP packet that triggered it, without waiting on `tcpdump`:
 
 ```sh
-show crashes name crash-20261127-221403.112000000-recovered.log
-show system bad-packets | protocol bgp
+show crashes | limit name crash-20261127-221403.112000000-recovered.log
+show system bad-packets | limit protocol bgp
 ```
 
 The second command prints the peer IP, message type, capture time, what Ze did with the packet, the reason and the raw hex bytes.
@@ -111,16 +111,16 @@ Every operator knows the familiar dread of committing a change on a remote route
 
 Even when the prompt returns, a failed or slow reload on an ordinary router leaves clues scattered across syslog, audit logs and error messages. Lining up timestamps by eye while live routing chatter scrolls past wastes time.
 
-Ze tags every command and reload with a short ID, such as `op-42`, and writes that ID into its logs, events, errors, audit trail and reload history. `show system reload history` lists the last 32 reloads, whether each one succeeded or rolled back, how long each plugin took and its `operation-id`. Say `firewall` rejected the reload under `op-42`. Adding `| operation op-42` filters every other view to that one reload.
+Ze tags every command and reload with a short ID, such as `op-42`, and writes that ID into its logs, events, errors, audit trail and reload history. `show system reload history` lists the last 32 reloads, whether each one succeeded or rolled back, how long each plugin took and its `operation-id`. Say `firewall` rejected the reload under `op-42`. Adding `| limit operation op-42` filters every other view to that one reload.
 
 ```sh
-show log recent | operation op-42
-show event recent | operation op-42
-show errors | operation op-42
-show audit | operation op-42
+show log recent | limit operation op-42
+show event recent | limit operation op-42
+show errors | limit operation op-42
+show audit | limit operation op-42
 ```
 
-Over MCP, the assistant sends the same filter as structured data (`pipe: [{"name": "operation", "args": ["op-42"]}]`). Every unrelated peer event disappears, leaving one clean timeline from commit to rollback.
+Over MCP, the assistant sends the same filter as structured data (`pipe: [{"name": "limit", "args": ["operation", "op-42"]}]`). Every unrelated peer event disappears, leaving one clean timeline from commit to rollback.
 
 ## Checking silent drift and blocked traffic
 
@@ -131,7 +131,7 @@ Ze gives you two read-only checks over CLI and MCP.
 First, [`show system drift`](https://github.com/ze-software/ze/blob/main/docs/architecture/diagnostics/production-diagnostics.md) asks the firewall, kernel route (`fib-kernel`) and interface plugins to compare what Ze intends against what is programmed in the kernel, without changing a rule or route. `show doctor` runs the same check under `doctor-dataplane-drift`. If someone flushed one of Ze's `ze_`-prefixed nftables tables by hand, one command spots it.
 
 ```sh
-show system drift | subsystem firewall
+show system drift | limit subsystem firewall
 ```
 
 ```json
@@ -182,7 +182,7 @@ Sometimes that elimination shows a real bug in Ze or a failure nobody recognises
 request support archive
 ```
 
-It produces redacted JSON covering host details, configuration and live runtime state. That includes recent error logs, active warnings, health, watchdog records, bad packets, kernel drift, goroutine stacks, events, plugin state and reload history. Remote callers over MCP, SSH, REST or gRPC have no local path the daemon can write to. Ze saves the archive in its internal store under `support/archive/<name>` and returns an `archive-key` you can fetch with `show data cat <key>`.
+It produces redacted JSON covering host details, configuration and live runtime state. That includes recent error logs, active warnings, health, watchdog records, bad packets, kernel drift, goroutine stacks, events, plugin state and reload history. Remote callers over MCP, SSH, REST or gRPC have no local path the daemon can write to. Ze saves the archive in its internal store under `support/archive/<name>` and returns an `archive-key` you can fetch with `show data cat | limit key <key>`.
 
 ## Designing for real operations
 

@@ -51,7 +51,9 @@ type producerBuildReport struct {
 // buildProducers re-renders the pages of the named producers over an existing
 // full artifact, so a page under review is published in seconds rather than
 // with the whole site. Producers marked AlwaysOnPartial refresh their shared
-// artifacts on this path too.
+// artifacts on this path too. The first run over an older documentation layout
+// also refreshes the producers marked OnVersionChange, migrates the other
+// pages from their existing content and updates every derived index.
 //
 // It keeps every step that decides the bytes of the pages it writes:
 //   - the derived checkout artifacts, which a producer reads (derived.EnsureAll)
@@ -69,15 +71,13 @@ type producerBuildReport struct {
 // (checkNightlyBase). The word is refused before anything is written.
 //
 // It skips the steps that rewrite the rest of the site:
-//   - seeding and staging: staging lays the raw source of every page over the
-//     page its producer wrote, and only the named producers run again to
-//     replace theirs
+//   - seeding and staging, which replace files outside the selection
 //   - the terminal-demo retirement, which acts on the media of the whole site
 //   - the native surfaces (refreshNativeSurfaces), which compile a daemon. The
 //     producers read the command catalog, the configuration tree and the site
-//     facts the last full build published. A change to the code those describe,
-//     or to a staged asset needs the full build. A producer can refresh the
-//     stylesheet and the authored scripts its page needs for review.
+//     facts the last full build published. Selecting features refreshes its
+//     counts and navigation data before any producer reads them. A producer
+//     can refresh the stylesheet and the authored scripts its page needs.
 //
 // The producer record is merged rather than replaced: the claims of the
 // producers that ran are replaced by what they wrote now, and every other
@@ -108,6 +108,18 @@ func buildProducers(options producerBuildOptions) (producerBuildReport, error) {
 	if err := derived.EnsureAll(paths.Repository); err != nil {
 		return producerBuildReport{}, err
 	}
+	migrate := slices.ContainsFunc(recorded, func(claim Claim) bool {
+		return versionRoute(claim.Route) != claim.Route
+	})
+	if migrate {
+		selection, err = versionSelection(selection.names)
+		if err != nil {
+			return producerBuildReport{}, err
+		}
+		if err := publishVersionedData(paths); err != nil {
+			return producerBuildReport{}, err
+		}
+	}
 
 	// The pages as they were published, read before any producer writes, so a
 	// page this run rewrote to the same bytes keeps its publication stamp.
@@ -115,17 +127,24 @@ func buildProducers(options producerBuildOptions) (producerBuildReport, error) {
 	if err != nil {
 		return producerBuildReport{}, err
 	}
+	if slices.Contains(selection.names, featuresDirectory) {
+		if err := refreshFeaturePreviewData(paths); err != nil {
+			return producerBuildReport{}, fmt.Errorf("refresh feature preview: %w", err)
+		}
+	}
 	byRoute := make(map[string][]string)
 	if err := renderInto(byRoute, selection.pages, paths); err != nil {
 		return producerBuildReport{}, err
+	}
+	if migrate {
+		if err := migrateVersionedPages(paths.Output, recorded, selection.names); err != nil {
+			return producerBuildReport{}, err
+		}
 	}
 	if err := renderInto(byRoute, selection.finished, paths); err != nil {
 		return producerBuildReport{}, err
 	}
 	claims := mergeClaims(recorded, selection.names, byRoute)
-	if err := writeProducerRecord(paths, claims); err != nil {
-		return producerBuildReport{}, err
-	}
 	if err := removeSourceOnly(paths.Output); err != nil {
 		return producerBuildReport{}, err
 	}
@@ -140,6 +159,9 @@ func buildProducers(options producerBuildOptions) (producerBuildReport, error) {
 	published := buildClock()
 	stamps, err := stampWritten(paths.Output, pages, byRoute, previous, published)
 	if err != nil {
+		return producerBuildReport{}, err
+	}
+	if err := writeProducerRecord(paths, claims); err != nil {
 		return producerBuildReport{}, err
 	}
 	routes := make([]string, 0, len(byRoute))
@@ -281,8 +303,8 @@ func claimedPages(output string, recorded []Claim, names []string) (map[string][
 		if !slices.ContainsFunc(claim.Producers, func(name string) bool { return slices.Contains(names, name) }) {
 			continue
 		}
-		page := routeHTML(claim.Route)
-		content, err := publishedPage(filepath.Join(output, filepath.FromSlash(page)))
+		page := routeHTML(versionRoute(claim.Route))
+		content, err := previousPage(output, filepath.FromSlash(page))
 		if err != nil {
 			return nil, err
 		}
@@ -379,7 +401,7 @@ func stampWritten(output string, pages []Page, byRoute map[string][]string, prev
 		if bytes.Equal(patched, content) {
 			continue
 		}
-		if err := os.WriteFile(name, patched, 0o644); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
+		if err := writeAtomicFile(name, patched, 0o644); err != nil {
 			return stampCount{}, fmt.Errorf("stamp %s: %w", name, err)
 		}
 	}

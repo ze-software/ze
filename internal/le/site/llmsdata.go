@@ -49,6 +49,9 @@ type registryPlugin struct {
 	YangFiles            []string `json:"yang_files"`
 }
 
+// configLeafList is the Kind of a node that holds several values.
+const configLeafList = "leaf-list"
+
 // configNode is one node of the YANG-derived configuration tree.
 //
 // ShortHelp is the one-line summary the node's ze:help declares and
@@ -188,11 +191,16 @@ func trimInline(value string, limit int) string {
 // mirrorURL answers the absolute URL of one page's Markdown mirror, which is
 // what a machine reader wants: the same content without the chrome.
 func mirrorURL(href string) string {
-	if hasURLScheme(href) {
+	if local, ok := strings.CutPrefix(href, siteBase); ok {
+		href = local
+	} else if hasURLScheme(href) {
 		return href
 	}
-	href = strings.TrimPrefix(href, "/")
-	path, fragment, hasFragment := strings.Cut(href, "#")
+	suffix := ""
+	if end := strings.IndexAny(href, "?#"); end >= 0 {
+		href, suffix = href[:end], href[end:]
+	}
+	path := versionPath(strings.TrimPrefix(strings.TrimPrefix(href, "/"), "./"))
 	switch {
 	case path == "" || path == pageIndexFile:
 		path = pageMirrorFile
@@ -201,18 +209,17 @@ func mirrorURL(href string) string {
 	case !strings.HasSuffix(path, ".md") && !strings.HasSuffix(path, ".html"):
 		path += "/" + pageMirrorFile
 	}
-	if hasFragment {
-		return siteBase + path + "#" + fragment
-	}
-	return siteBase + path
+	return siteBase + path + suffix
 }
 
 // pageURL answers the absolute URL a person opens for the same page.
 func pageURL(href string) string {
 	if hasURLScheme(href) {
-		return href
+		return versionPageURL(href, "/")
 	}
-	return siteBase + strings.TrimPrefix(href, "/")
+	// The menu writes a heading of the homepage as ./#nightly. The dot segment
+	// goes before the site root is put in front of it.
+	return siteBase + strings.TrimPrefix(versionPageURL(strings.TrimPrefix(href, "./"), "/"), "/")
 }
 
 // writeLLMSDocumentation lists every hand-authored documentation page, with the
@@ -253,7 +260,7 @@ func writeDocumentationEntry(out *textbuf.Buffer, paths Paths, source, href stri
 	if err != nil {
 		return err
 	}
-	out.Str("- [").Str(title).Str("](").Str(mirrorURL(href)).Str("): ").Str(summary).
+	out.Str("- [").Str(title).Str("](").Str(mirrorURL(href)).Str("): ").Str(versionProseLinks(summary)).
 		Str(" (web: ").Str(pageURL(href)).Str(")\n")
 	return nil
 }

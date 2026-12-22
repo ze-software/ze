@@ -91,7 +91,7 @@ func TestSiteExampleArchivePreservesBytes(t *testing.T) {
 
 // PREVENTS: validating a plugin declaration with network access or host mounts.
 func TestSiteExampleContainerIsOffline(t *testing.T) {
-	spec := exampleContainer(nil, "arm64", 3)
+	spec := exampleContainer(nil, "arm64", 3, false)
 	if spec.Network != "none" {
 		t.Errorf("network = %q", spec.Network)
 	}

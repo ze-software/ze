@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
+	"net"
 	"strings"
 	"time"
 
@@ -115,7 +116,10 @@ func siteIPsecInput(kind, body string) (string, error) {
     ca site-ca { certificate `).Str(identity.ca).Str(`; }
     certificate ze-device { certificate `).Str(identity.certificate).Str(`; private-key `).Str(identity.key).Str(`; }
 }
-vpn { ipsec {
+`).Str(siteIPsecProposals).Str(body).String(), nil
+}
+
+const siteIPsecProposals = `vpn { ipsec {
     ike-group site-b-ike {
         key-exchange ikev2;
         proposal 1 { encryption aes256gcm; hash sha256; dh-group 14; }
@@ -124,18 +128,33 @@ vpn { ipsec {
         proposal 1 { encryption aes256gcm; }
     }
 } }
-`).Str(body).String(), nil
-}
+`
 
 type sitePKI struct {
-	ca          string
-	certificate string
-	key         string
+	ca              string
+	intermediate    string
+	certificate     string
+	key             string
+	crl             string
+	intermediateCRL string
+	ocsp            string
 }
 
 // siteIdentity issues a short-lived certificate whose common name matches
 // the published IKE identity. Only the device needs a private key in Ze.
 func siteIdentity(name string) (sitePKI, error) {
+	return siteIssuedIdentity(name, nil, false)
+}
+
+// RTR authenticates a source address. IPsec examples that discuss revocation
+// also need a CRL and an OCSP response issued by the same in-memory CA.
+func siteIssuedIdentity(name string, addresses []net.IP, revocation bool) (sitePKI, error) {
+	return siteIdentityChain(name, addresses, revocation, false)
+}
+
+// A template with an intermediate needs a real issuing CA between the
+// trusted root and the device. Each issuer signs its own revocation list.
+func siteIdentityChain(name string, addresses []net.IP, revocation, intermediate bool) (sitePKI, error) {
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return sitePKI{}, fmt.Errorf("generate example CA key: %w", err)
@@ -150,9 +169,42 @@ func siteIdentity(name string) (sitePKI, error) {
 		IsCA:                  true,
 		KeyUsage:              x509.KeyUsageCertSign,
 	}
+	if revocation {
+		ca.KeyUsage |= x509.KeyUsageCRLSign
+	}
 	caDER, err := x509.CreateCertificate(rand.Reader, ca, ca, &caKey.PublicKey, caKey)
 	if err != nil {
 		return sitePKI{}, fmt.Errorf("create example CA: %w", err)
+	}
+	issuer, err := x509.ParseCertificate(caDER)
+	if err != nil {
+		return sitePKI{}, fmt.Errorf("parse example CA: %w", err)
+	}
+	encode := base64.StdEncoding.EncodeToString
+	identity := sitePKI{ca: encode(caDER)}
+	if intermediate {
+		interKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			return sitePKI{}, fmt.Errorf("generate example intermediate key: %w", err)
+		}
+		ca.SerialNumber = big.NewInt(3)
+		ca.Subject.CommonName = "Ze example intermediate"
+		interDER, err := x509.CreateCertificate(rand.Reader, ca, issuer, &interKey.PublicKey, caKey)
+		if err != nil {
+			return sitePKI{}, fmt.Errorf("create example intermediate: %w", err)
+		}
+		identity.intermediate = encode(interDER)
+		if revocation {
+			identity.crl, _, err = siteRevocationData(issuer, caKey, interDER)
+			if err != nil {
+				return sitePKI{}, err
+			}
+		}
+		issuer, err = x509.ParseCertificate(interDER)
+		if err != nil {
+			return sitePKI{}, fmt.Errorf("parse example intermediate: %w", err)
+		}
+		caKey = interKey
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -162,11 +214,12 @@ func siteIdentity(name string) (sitePKI, error) {
 		SerialNumber: big.NewInt(2),
 		Subject:      pkix.Name{CommonName: name},
 		DNSNames:     []string{name},
+		IPAddresses:  addresses,
 		NotBefore:    ca.NotBefore,
 		NotAfter:     ca.NotAfter,
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 	}
-	der, err := x509.CreateCertificate(rand.Reader, device, ca, &key.PublicKey, caKey)
+	der, err := x509.CreateCertificate(rand.Reader, device, issuer, &key.PublicKey, caKey)
 	if err != nil {
 		return sitePKI{}, fmt.Errorf("create example device certificate: %w", err)
 	}
@@ -174,6 +227,19 @@ func siteIdentity(name string) (sitePKI, error) {
 	if err != nil {
 		return sitePKI{}, fmt.Errorf("encode example device key: %w", err)
 	}
-	encode := base64.StdEncoding.EncodeToString
-	return sitePKI{ca: encode(caDER), certificate: encode(der), key: encode(keyDER)}, nil
+	identity.certificate = encode(der)
+	identity.key = encode(keyDER)
+	if revocation {
+		crl, ocsp, err := siteRevocationData(issuer, caKey, der)
+		if err != nil {
+			return sitePKI{}, err
+		}
+		identity.ocsp = ocsp
+		if intermediate {
+			identity.intermediateCRL = crl
+		} else {
+			identity.crl = crl
+		}
+	}
+	return identity, nil
 }

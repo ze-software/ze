@@ -46,9 +46,8 @@ cd ze
 On a fresh checkout, the launcher builds Ze with the checkout's feature selection
 before running the command. Later invocations reuse the existing binary.
 The [quickstart](../../guides/quickstart/) covers credentials and gets
-two BGP peers talking. For the full developer setup, including test dependencies, see
-[developer-setup.md](https://github.com/ze-software/ze/blob/main/docs/guide/developer-setup.md)
-in the repository.
+two BGP peers talking. The [developer setup guide](../developer-setup/)
+lists the tools you need to build and test Ze.
 
 ## What a good change looks like
 

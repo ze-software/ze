@@ -88,21 +88,21 @@ These answers cover what Ze does, its release status, and what adopting it invol
         <summary>The daemon or the appliance: which should I run?</summary>
         <div>
           <p>Start with the daemon. It fits into Linux infrastructure you already supervise and is easier to inspect while Ze is still pre-release.</p>
-          <p>The appliance packages the same binary and configuration into a read-only system with automatic supervision, no package manager, and no interactive shell. Use it when you want a purpose-built router image rather than another managed Linux host.</p>
+          <p>The appliance packages the same binary and configuration into a read-only system with automatic supervision and no package manager. There is no shell over SSH. The serial console offers a recovery shell after an administrator logs in. Use it when you want a purpose-built router image rather than another managed Linux host.</p>
         </div>
       </details>
       <details class="faq-card cat-operate" id="config-stability">
         <summary>Will my configuration keep working as Ze changes?</summary>
         <div>
           <p>Configuration syntax can change before the first release, and changes are described in the <a href="../project/changes/">change log</a>. An existing configuration may need editing when you update Ze. Silent reinterpretation is a bug.</p>
-          <p>Configuration stability is an explicit milestone on the <a href="../project/roadmap/">roadmap</a>.</p>
+          <p>We can only guarantee backwards compatibility <a href="../project/first-release/">from the first stable release onwards</a>.</p>
         </div>
       </details>
       <details class="faq-card cat-automate" id="ai-mcp">
         <summary>Does Ze need an LLM to run?</summary>
         <div>
           <p>No. Ze runs without an AI service. MCP is an optional operator interface generated from the same schemas and command catalog as the CLI and web interface. It lets an authorized assistant discover and operate the capabilities compiled into a running daemon.</p>
-          <p>Opt-in <code>ze_ai</code> builds also offer an <a href="../guides/ssh-ai-assistant/">SSH-forwarded AI assistant</a> that keeps API keys and LLM access on the engineer's laptop with no router TCP port, RBAC <code>edit</code> controls, and human-reviewed commits.</p>
+          <p>Ze also includes a built-in <a href="../guides/ssh-ai-assistant/">SSH-forwarded AI assistant</a> that keeps API keys and LLM access on the engineer's laptop with no router TCP port, RBAC <code>edit</code> controls, and human-reviewed commits.</p>
         </div>
       </details>
     </div>
@@ -149,6 +149,7 @@ These answers cover what Ze does, its release status, and what adopting it invol
       <details class="faq-card cat-meta" id="help">
         <summary>How do I get help or report a security problem?</summary>
         <div>
+          <p>Find your symptom in <a href="../guides/production-diagnostics/#quick-reference">Production diagnostics</a> and try the first check. If you still need help, <a href="../guides/production-diagnostics/#get-help">prepare a short report</a>. Keep the full support archive private.</p>
           <p>Use <a href="https://discord.gg/T8s7CjPDne">Discord</a> for discussion and the <a href="https://github.com/ze-software/ze/issues">issue tracker</a> for reproducible bugs and feature requests.</p>
           <p>Follow the <a href="../security/">security policy</a> for anything security-sensitive. Report vulnerabilities privately instead of opening a public issue.</p>
         </div>

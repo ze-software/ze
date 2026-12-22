@@ -152,7 +152,7 @@ func TestTheBrowserDrawsAProfilePageFromItsFiles(t *testing.T) {
 	// The build's fallback text equals what the script writes, so a page
 	// whose script never ran would pass every check: seed a fallback that
 	// differs in every marked element first.
-	page := filepath.Join(dir, "quality", "rfc-compliance", "profiles", "edge", "index.html")
+	page := filepath.Join(dir, "release", "master", "quality", "rfc-compliance", "profiles", "edge", "index.html")
 	built, err := os.ReadFile(page) //nolint:gosec // the test's own temporary site
 	if err != nil {
 		t.Fatal(err)

@@ -8,13 +8,15 @@
 | Page | docs/features/mcp-integration.md |
 | Kind | protocol |
 | Subsystem | api-web |
-| Scope | complete |
+| Scope | partial |
+| Scope gaps | RFC 9728 gaps (no jwks_uri, no resource response signing keys, no signed protected-resource metadata) |
 | Level | experimental |
 | Components | internal/component/mcp |
-| Real-path tests | test/plugin/mcp-mrtr-elicit-roundtrip.ci, test/plugin/mcp-header-mismatch-rejected.ci |
+| Real-path tests | test/plugin/mcp-mrtr-elicit-roundtrip.ci, test/plugin/mcp-header-mismatch-rejected.ci, test/plugin/mcp-discover-daemon.ci, test/plugin/mcp-tools-list-stateless.ci, test/plugin/mcp-tools-call-stateless.ci |
+| RFCs | rfc9728 |
 | Docs | docs/features/mcp-integration.md |
-| Doc review | 2026-11-28: `validateStandardHeaders` and meta.go enforce the 2026-07-28 per-request contract. `serverDiscover` exposes capabilities and `buildToolDef` constructs tool definitions from command groups. |
-| Defect review | 2026-10-07: plan/journal/unwired-feature.md (2026-08-15) tools/list readiness race fails mcp-header-mismatch-rejected.ci, unfixed; spec-rfc-verdict-fix-services then ready with MCP verdicts open (closed 2026-11-14: plan/learned/050-rfc-verdict-fix-services.md) |
+| Doc review | 2026-12-21: Took over the partial Scope and the RFC 9728 gaps from ai-first-design. `writeResourceMetadata` in internal/component/mcp/oauth.go publishes resource, authorization_servers, scopes_supported and bearer_methods_supported only, which matches the six gap rows of standards/rfc/short/rfc9728.md. The page makes no claim about resource metadata. Earlier, 2026-11-28: `validateStandardHeaders` and meta.go enforce the 2026-07-28 per-request contract. `serverDiscover` exposes capabilities and `buildToolDef` constructs tool definitions from command groups. |
+| Defect review | 2026-10-07: plan/journal/unwired-feature.md (2026-08-15) tools/list readiness race fails mcp-header-mismatch-rejected.ci, unfixed; spec-rfc-verdict-fix-services then ready with MCP verdicts open (closed 2026-11-14: plan/learned/050-rfc-verdict-fix-services.md). Moved from ai-first-design, 2026-11-26: spec-mcp-protected-resource-metadata-path is closed (superseded by d8e084c3eb) |
 | Extra criteria | supported: a third-party MCP client connects and completes tools/call = docs/contributing/mcp-client-verification.md |
 
 ## Description

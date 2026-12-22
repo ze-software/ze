@@ -90,12 +90,12 @@ func TestBuildRunsEveryRegisteredProducer(t *testing.T) {
 	stubProducers(t,
 		Producer{Name: "labs", Render: func(paths Paths) ([]string, error) {
 			ran = append(ran, "labs")
-			writeProducerPage(t, paths.Output, "labs")
+			writeProducerPage(t, paths.Output, "release/master/labs")
 			return []string{"/labs/"}, nil
 		}},
 		Producer{Name: "guides", Render: func(paths Paths) ([]string, error) {
 			ran = append(ran, "guides")
-			writeProducerPage(t, paths.Output, "guides")
+			writeProducerPage(t, paths.Output, "release/master/guides")
 			return []string{"/guides/"}, nil
 		}},
 	)
@@ -112,10 +112,8 @@ func TestBuildRunsEveryRegisteredProducer(t *testing.T) {
 	if report.Coverage.Producers != 2 || report.Coverage.Written != 2 {
 		t.Fatalf("unexpected coverage: %#v", report.Coverage)
 	}
-	for _, route := range []string{"/labs/", "/guides/"} {
-		if slices.Contains(report.Coverage.Unclaimed, route) {
-			t.Fatalf("%s was written by a producer and reported unclaimed: %v", route, report.Coverage.Unclaimed)
-		}
+	if len(report.Coverage.Unclaimed) != 0 {
+		t.Fatalf("routes written by producers were reported unclaimed: %v", report.Coverage.Unclaimed)
 	}
 	if _, err := os.Stat(filepath.Join(output, "data", "site-producers.json")); !os.IsNotExist(err) {
 		t.Fatalf("the build wrote its bookkeeping into the published artifact: %v", err)
@@ -124,7 +122,10 @@ func TestBuildRunsEveryRegisteredProducer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Claim{{Route: "/guides/", Producers: []string{"guides"}}, {Route: "/labs/", Producers: []string{"labs"}}}
+	want := []Claim{
+		{Route: "/release/master/guides/", Producers: []string{"guides"}},
+		{Route: "/release/master/labs/", Producers: []string{"labs"}},
+	}
 	if len(claims) != len(want) {
 		t.Fatalf("recorded claims %v, want %v", claims, want)
 	}
@@ -171,7 +172,7 @@ func TestCheckRefusesAPublishedRouteWithNoProducer(t *testing.T) {
 // depend on registration order alone.
 func TestCheckRefusesARouteTwoProducersWrote(t *testing.T) {
 	output := t.TempDir()
-	writeProducerPage(t, output, "labs")
+	writeProducerPage(t, output, "release/master/labs")
 	stubProducers(t,
 		Producer{Name: "docs", Render: func(Paths) ([]string, error) { return []string{"/labs/"}, nil }},
 		Producer{Name: "hubs", Render: func(Paths) ([]string, error) { return []string{"/labs/"}, nil }},
@@ -189,9 +190,9 @@ func TestCheckRefusesARouteTwoProducersWrote(t *testing.T) {
 	if len(coverage.Unclaimed) != 0 {
 		t.Fatalf("unclaimed routes %v, want none", coverage.Unclaimed)
 	}
-	if len(coverage.Doubled) != 1 || coverage.Doubled[0].Route != "/labs/" ||
+	if len(coverage.Doubled) != 1 || coverage.Doubled[0].Route != "/release/master/labs/" ||
 		!slices.Equal(coverage.Doubled[0].Producers, []string{"docs", "hubs"}) {
-		t.Fatalf("doubly claimed routes %v, want /labs/ named by both producers", coverage.Doubled)
+		t.Fatalf("doubly claimed routes %v, want /release/master/labs/ named by both producers", coverage.Doubled)
 	}
 	if !coverage.Red() {
 		t.Fatal("a doubly claimed route left the coverage green")
@@ -280,7 +281,7 @@ func TestExactlyOneProducerClaimsEachCommandRoute(t *testing.T) {
 			t.Errorf("%s is claimed by %v, want exactly one producer", claim.Route, claim.Producers)
 		}
 	}
-	if claims[0].Route != "/reference/cli/" || claims[1].Route != "/reference/command-equivalents/" {
+	if claims[0].Route != "/release/master/reference/cli/" || claims[1].Route != "/release/master/reference/command-equivalents/" {
 		t.Errorf("the claimed routes open with %s and %s", claims[0].Route, claims[1].Route)
 	}
 	if _, err := os.Stat(filepath.Join(paths.Output, llmsFile)); err != nil {

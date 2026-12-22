@@ -67,6 +67,93 @@ func TestComparisonExplanation(t *testing.T) {
 	}
 }
 
+// VALIDATES: a finding with a source and no explanation still shows the
+// button, its review date and its link, once, in the page and in the mirror.
+// PREVENTS: a bare Yes that a reader cannot check, and a descriptive finding
+// that links its source twice.
+func TestComparisonSourceReachesEveryFinding(t *testing.T) {
+	now := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	for status, text := range map[string]string{
+		"Yes": "Yes, Linux", "No": "No, Linux", "Partial": "Partial, Linux",
+		"Detail": "Linux", "Evidence": "Linux",
+	} {
+		input := strings.Replace(comparisonFixture, `"status":"Yes","qualification":"Linux, with A | B"`,
+			`"status":"`+status+`","qualification":"Linux"`, 1)
+		got, err := (siteFactSnapshot{}).expandComparison([]byte(input), comparisonTemplate, "bgp", now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _, err := renderMarkdown([]byte(got.markdown))
+		if err != nil {
+			t.Fatal(err)
+		}
+		const button = `<details class="comparison-evidence"><summary aria-label="Evidence for Ze, Transport">`
+		const link = `<a href="https://example.org/guide">Source. Reviewed 2025-12-20</a>`
+		if !strings.Contains(body, text+" "+button) {
+			t.Errorf("%s has no evidence button in %s", status, body)
+		}
+		if !strings.Contains(body, link) {
+			t.Errorf("%s has no dated source link in %s", status, body)
+		}
+		if links := strings.Count(body, "https://example.org/guide"); links != 1 {
+			t.Errorf("%s links its source %d times, want 1", status, links)
+		}
+		mirror, err := htmlToMarkdown(body, "https://example.org/compare/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := text + " [Source. Reviewed 2025-12-20](https://example.org/guide)"; !strings.Contains(mirror, want) {
+			t.Errorf("missing %q in %s", want, mirror)
+		}
+	}
+}
+
+// VALIDATES: a finding outside a product's role explains why, and keeps the
+// N/A color with the button beside it.
+func TestComparisonExplainsNotApplicable(t *testing.T) {
+	input := strings.Replace(comparisonFixture,
+		`"status":"Yes","qualification":"Linux, with A | B","source":"manual","reviewed":"2025-12-20"`,
+		`"status":"N/A","explanation":"The program holds no kernel routes."`, 1)
+	got, err := (siteFactSnapshot{}).expandComparison([]byte(input), comparisonTemplate, "bgp", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _, err := renderMarkdown([]byte(got.markdown))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body = colorCodeCells(body)
+	for _, want := range []string{
+		`<td class="cell-na">N/A <details class="comparison-evidence">`,
+		`<span class="comparison-note">The program holds no kernel routes.</span>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q in %s", want, body)
+		}
+	}
+}
+
+// PREVENTS: publishing a cell that gives its reader neither a source nor a
+// reason. Every status is held to the same rule.
+func TestComparisonRefusesAnUnexplainedCell(t *testing.T) {
+	for _, cell := range []string{
+		`"status":"N/A"`, `"status":"Not checked"`, `"status":"Unclear"`,
+		`"status":"Yes","carried":true`, `"status":"Evidence","qualification":"Linux"`,
+		`"status":"N/A","explanation":" "`,
+	} {
+		input := strings.Replace(comparisonFixture,
+			`"status":"Yes","qualification":"Linux, with A | B","source":"manual","reviewed":"2025-12-20"`, cell, 1)
+		_, err := (siteFactSnapshot{}).expandComparison([]byte(input), comparisonTemplate, "bgp", time.Time{})
+		if err == nil {
+			t.Errorf("accepted %s", cell)
+			continue
+		}
+		if !strings.Contains(err.Error(), "Transport, ze: supply a source, or an explanation") {
+			t.Errorf("%s refused with %q, want the cell and the missing evidence named", cell, err)
+		}
+	}
+}
+
 // PREVENTS: an evidence panel quietly dropping a broken reference or
 // presenting its primary source twice.
 func TestComparisonRefusesInvalidReferences(t *testing.T) {
@@ -133,7 +220,7 @@ func TestComparisonRefusesIncompleteInputs(t *testing.T) {
 // citation and review of an individual finding. A formatted site count must
 // remain a single CSV field after substitution.
 func TestComparisonCarriedFinding(t *testing.T) {
-	input := strings.Replace(comparisonFixture, `"source":"manual","reviewed":"2025-12-20"`, `"carried":true`, 1)
+	input := strings.Replace(comparisonFixture, `"source":"manual","reviewed":"2025-12-20"`, `"carried":true,"explanation":"No citation was recorded."`, 1)
 	input = strings.Replace(input, "Linux, with A | B", "{{ze:interop.scenarios_display}} scenarios", 1)
 	snapshot := siteFactSnapshot{facts: map[string]any{"interop": map[string]any{"scenarios_display": "1,234"}}}
 	result, err := snapshot.expandComparison([]byte(input), comparisonTemplate, "bgp", time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC))

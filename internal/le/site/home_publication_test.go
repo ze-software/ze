@@ -90,7 +90,7 @@ func TestHomepageRunChoicesKeepFiveRows(t *testing.T) {
 	}
 	for _, href := range []string{"guides/quickstart/", "use-cases/exabgp-migration/", "guides/ubuntu-build-install/", "guides/docker/", "guides/appliance/", "guides/netlab/", "labs/netlab/", "labs/bgp-interop/", "guides/ai-agent/", "reference/cli/", "guides/public-looking-glass/", "guides/ze-install/#choose-a-deployment-path"} {
 		section := sliceBetween(t, page, `<section class="home-section-panel home-section-panel-run`, `</section>`)
-		if !strings.Contains(section, `href="`+href+`"`) {
+		if !strings.Contains(section, `href="release/master/`+href+`"`) {
 			t.Errorf("trial choices lost destination %s", href)
 		}
 	}
@@ -171,7 +171,7 @@ func TestHomepageGuideKeepsItsBox(t *testing.T) {
 		t.Error("homepage guide card is not directly inside the category")
 	}
 	for _, target := range []string{"docs/", "features/"} {
-		if !strings.Contains(sliceBetween(t, page, `<div class="capability-guide-card">`, "</aside>"), `href="`+target+`"`) {
+		if !strings.Contains(sliceBetween(t, page, `<div class="capability-guide-card">`, "</aside>"), `href="release/master/`+target+`"`) {
 			t.Errorf("homepage guide card lost %s", target)
 		}
 	}

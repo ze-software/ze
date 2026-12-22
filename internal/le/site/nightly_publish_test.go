@@ -348,8 +348,11 @@ func writeNightlyBundle(t *testing.T, commit string, dirty bool) nightlyBundle {
 	for _, arch := range []string{"amd64", "arm64"} {
 		name := "ze-" + version + "-linux-" + arch
 		program := bundle.binaries[arch]
-		archive := nightlyTarGz(t, []string{"ze", "README", "LICENSE"}, map[string][]byte{
-			"ze": program, "README": []byte("install " + arch + "\n"), "LICENSE": []byte("licence\n"),
+		// The preview producer's own layout: the launcher, then the version's files.
+		const versionDir = "usr/local/lib/ze/26.51.30/"
+		archive := nightlyTarGz(t, []string{nightlyLauncher, versionDir + "LICENSE", versionDir + "README.md", versionDir + "ze"}, map[string][]byte{
+			nightlyLauncher: []byte("#!/bin/sh\n"), versionDir + "LICENSE": []byte("licence\n"),
+			versionDir + "README.md": []byte("install " + arch + "\n"), versionDir + "ze": program,
 		})
 		nightlyWrite(t, filepath.Join(dir, name), program)
 		nightlyWrite(t, filepath.Join(dir, name+".tar.gz"), archive)
@@ -539,7 +542,7 @@ func TestNightlySiteLayout(t *testing.T) {
 	}
 	text := string(page)
 	phrases := []string{"unsigned development build", "<code>main</code>", "rebuilt each night", "It is not a release",
-		build.Commit, build.Version, build.BuildDate, "sha256sum --check", "sudo ./ze install",
+		build.Commit, build.Version, build.BuildDate, "sha256sum --check", "sudo /usr/local/bin/ze install",
 		"<code>" + nightlyLabArchive + "</code> is the homepage router lab", "it is not the download to install",
 		strings.NewReplacer(`"`, "&quot;", "'", "&#x27;").Replace(build.PreviewManifestNote)}
 	for _, entry := range build.Files {
@@ -588,8 +591,13 @@ func nightlyCheckZeDownloads(t *testing.T, page string, files []nightlyFile) {
 				t.Errorf("the download section of ze/index.html lacks %q for %s", want, name)
 			}
 		}
-		steps := "sha256sum --check --ignore-missing SHA256SUMS\ntar -xzf " + name + "\n./ze version\nsudo ./ze install"
-		for _, want := range []string{"<h3>" + platform + "</h3>", "/ze/" + name + "\n", steps} {
+		// Every command waits on the one before it, so a failed checksum stops
+		// the install.
+		const then = " &amp;&amp;\n"
+		steps := "/ze/SHA256SUMS" + then + "curl -fLO https://nightly.ze-software.net/ze/" + name + then +
+			"sha256sum --check --ignore-missing SHA256SUMS" + then + "sudo tar -C / -xzf " + name + then +
+			"/usr/local/bin/ze version" + then + "sudo /usr/local/bin/ze install</code>"
+		for _, want := range []string{"<h3>" + platform + "</h3>", steps} {
 			if !strings.Contains(install, want) {
 				t.Errorf("the install steps of ze/index.html lack %q for %s", want, name)
 			}
@@ -668,17 +676,28 @@ func nightlyTarMembers(t *testing.T, path string) ([]string, map[string][]byte) 
 	return names, contents
 }
 
-// nightlyCheckLabArchive checks that the lab archive holds the arm64
-// archive's members with the same names in the same order, each byte for
-// byte but ze, and answers the lab archive's ze.
+// nightlyLauncher is the launcher's member name in a preview archive.
+const nightlyLauncher = "usr/local/bin/ze"
+
+// nightlyCheckLabArchive checks that the lab archive holds the version's files
+// of the arm64 archive in the same order, each at the archive's root, where
+// the launcher of a published lab image unpacks ze from, and each byte for
+// byte but ze. It answers the lab archive's ze.
 func nightlyCheckLabArchive(t *testing.T, arm64, lab string) []byte {
 	t.Helper()
-	wantNames, want := nightlyTarMembers(t, arm64)
+	stored, want := nightlyTarMembers(t, arm64)
 	gotNames, got := nightlyTarMembers(t, lab)
-	if !slices.Equal(gotNames, wantNames) {
-		t.Errorf("%s holds the members %v, the arm64 archive %v", nightlyLabArchive, gotNames, wantNames)
+	var wantNames []string
+	for _, name := range stored {
+		if name != nightlyLauncher {
+			wantNames = append(wantNames, filepath.Base(name))
+		}
 	}
-	for name, data := range want {
+	if !slices.Equal(gotNames, wantNames) {
+		t.Errorf("%s holds the members %v, want the version's files %v", nightlyLabArchive, gotNames, wantNames)
+	}
+	for path, data := range want {
+		name := filepath.Base(path)
 		if name == "ze" {
 			continue
 		}

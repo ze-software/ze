@@ -38,6 +38,11 @@ var noscriptHubLinks = []struct {
 // index. The homepage is linked as "../" rather than "../index.html", so a
 // crawler and a reader see one URL for one page.
 func rootedHref(root, target string) string {
+	if local, ok := strings.CutPrefix(target, siteBase); ok {
+		target = local
+	} else if hasURLScheme(target) {
+		return target
+	}
 	if target == pageIndexFile {
 		if root == "" {
 			return "./"
@@ -47,7 +52,7 @@ func rootedHref(root, target string) string {
 	if fragment, isHome := strings.CutPrefix(target, pageIndexFile); isHome {
 		return root + fragment
 	}
-	return root + target
+	return root + strings.TrimPrefix(versionPageURL(target, "/"), "/")
 }
 
 // headerMount renders the per-page mount the shared header fragment loads into.
@@ -79,7 +84,7 @@ func headerMount(root string) string {
 // one file every page loads, and namedArtifacts is what refuses a build that
 // stops writing it.
 func init() {
-	registerProducer(Producer{Name: "header", Render: renderSharedHeader})
+	registerProducer(Producer{Name: "header", OnVersionChange: true, Render: renderSharedHeader})
 }
 
 // Where the shared header is published, what it reads, and the placeholder it
@@ -285,7 +290,7 @@ func navEntryHTML(root, dropdown string, entry navEntry, snapshot siteFactSnapsh
 		class += " nav-dropdown-feature"
 	}
 	return `                        <a class="` + class + `" href="` +
-		html.EscapeString(root+entry.Href) + "\">\n" +
+		html.EscapeString(rootedHref(root, entry.Href)) + "\">\n" +
 		`                            <span class="nav-dropdown-icon" aria-hidden="true">` +
 		html.EscapeString(entry.Icon) + "</span>\n" +
 		"                            <span><strong>" + html.EscapeString(entry.Title) +

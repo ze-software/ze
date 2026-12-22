@@ -25,7 +25,7 @@ func TestPublishedBFDDetailCardContrast(t *testing.T) {
 				if _, err := chromedp.Run(ctx, chromedp.EmulateViewport(width, 900)); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := chromedp.Run(ctx, chromedp.Navigate(base+"/reference/plugins/bfd/")); err != nil {
+				if _, err := chromedp.Run(ctx, chromedp.Navigate(base+"/release/master/reference/plugins/bfd/")); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.documentElement.setAttribute('data-theme', `+strconv.Quote(theme)+`); true`)); err != nil {
@@ -53,7 +53,7 @@ func TestPublishedGuideTablesAreTables(t *testing.T) {
 	base, ctx := markupBrowser(t)
 	for _, guide := range []string{"firewall", "command-reference"} {
 		t.Run(guide, func(t *testing.T) {
-			if _, err := chromedp.Run(ctx, chromedp.Navigate(base+"/guides/"+guide+"/")); err != nil {
+			if _, err := chromedp.Run(ctx, chromedp.Navigate(base+"/release/master/guides/"+guide+"/")); err != nil {
 				t.Fatal(err)
 			}
 			issues, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](`(() => {

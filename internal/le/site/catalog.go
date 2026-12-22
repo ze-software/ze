@@ -676,12 +676,36 @@ func splitVerbBySubject(verb string, entries []*catalogCommand) []commandGroup {
 // published route carries an index.md beside its index.html, and `./le site
 // check` reports a route that carries only one of them.
 func writePublishedPage(output, dest, page, mirror string) error {
-	path := filepath.Join(output, filepath.FromSlash(dest))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
+	route := "/" + strings.TrimSuffix(dest, pageIndexFile)
+	page, mirror, err := versionPageLinks(page, mirror, route)
+	if err != nil {
+		return fmt.Errorf("publish %s: %w", route, err)
+	}
+	if err := os.MkdirAll(output, 0o755); err != nil { //nolint:gosec // Published web content.
 		return err
 	}
+	root, err := os.OpenRoot(output)
+	if err != nil {
+		return err
+	}
+	defer root.Close() //nolint:errcheck // The individual file operations own the write verdict.
+	published := versionPath(dest)
+	parent, err := openCopyParent(root, filepath.Dir(filepath.FromSlash(published)))
+	if err != nil {
+		return err
+	}
+	if err := parent.Close(); err != nil {
+		return err
+	}
+	path := filepath.Join(output, filepath.FromSlash(published))
 	if err := writeAtomicFile(path, []byte(page), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
-	return writeMarkdownMirror(path, mirror)
+	if err := writeMarkdownMirror(path, mirror); err != nil {
+		return err
+	}
+	if published == dest {
+		return nil
+	}
+	return retirePreviousPages(root, published)
 }

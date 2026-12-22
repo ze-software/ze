@@ -1,7 +1,9 @@
 # Documentation
 
-Pick the path that matches your intent. Start with the card that describes the
-job you are trying to do, then follow the links inside that path.
+Explore the [feature catalogue](../features/) or follow a [guide](../guides/) to configure Ze.
+Use the [reference](../reference/) to look up a command or setting.
+If something goes wrong, [start with the symptom](../guides/production-diagnostics/#quick-reference)
+or [ask for help](../faq/#help).
 
 <div class="docs-path-grid cards" aria-label="Documentation paths">
     <article class="card docs-path-card cat-operate">
@@ -9,11 +11,11 @@ job you are trying to do, then follow the links inside that path.
         <h2>Get Ze running</h2>
         <p>Guides that take you from a blank shell to a working setup.</p>
         <div class="link-list">
-            <a href="../guides/quickstart/">Quickstart <span>two BGP peers talking in under five minutes</span></a>
+            <a href="../guides/quickstart/">Quickstart <span>build Ze on Linux and verify that two local BGP peers exchange routes</span></a>
             <a href="../guides/ze-install/">Install Ze <span>daemon install or bootable appliance</span></a>
             <a href="../guides/ubuntu-build-install/">Build on Ubuntu <span>compile, install, initialize the store, start SSH</span></a>
-            <a href="../features/bgp-configuration/">BGP configuration <span>peer settings, inheritance, validation, and policy</span></a>
-            <a href="../features/cli-commands/">CLI commands <span>diff, commit, history, and operator commands</span></a>
+            <a href="../guides/configuration-model/">Configuration model <span>interfaces, services, routing and policy</span></a>
+            <a href="../guides/config-editor/">Configuration editor <span>review a diff, commit changes and roll back</span></a>
             <a href="../guides/cli/">CLI tour <span>interactive, one-shot, pipes, and runtime control</span></a>
             <a href="../guides/lifecycle/">Lifecycle and rollback <span>reload, restart, archive, update, and recover</span></a>
         </div>
@@ -25,20 +27,26 @@ job you are trying to do, then follow the links inside that path.
         <div class="link-list">
             <a href="../use-cases/exabgp-migration/">ExaBGP migration <span>convert an existing config and process scripts</span></a>
             <a href="../guides/operator-access-rbac/">SSH and RBAC <span>local users, profiles, and operator access</span></a>
-            <a href="../guides/radius/">RADIUS operator login <span>authenticate SSH, web, and MCP users safely</span></a>
+            <a href="../guides/radius/">RADIUS operator login <span>authenticate SSH, web, gNMI and looking glass users</span></a>
             <a href="../guides/flowspec-route-reflector/">FlowSpec route reflector <span>reflect FlowSpec routes to iBGP clients</span></a>
             <a href="../guides/flowspec-protected-router/">FlowSpec protected router <span>turn FlowSpec into nftables protection</span></a>
             <a href="../guides/ddos-mitigation/">DDoS mitigation <span>detect floods and respond locally or upstream</span></a>
             <a href="../guides/anomaly/">Anomaly detection <span>baseline source behavior and respond shadow-first</span></a>
             <a href="../guides/public-looking-glass/">Looking glass <span>publish read-only BGP visibility</span></a>
-            <a href="../guides/firewall/">Firewall and policy routing <span>protect and steer traffic</span></a>
-            <a href="../guides/ospf/">OSPF, IS-IS, and static routes <span>bring routing protocols online</span></a>
+            <a href="../guides/firewall/">Firewall <span>filter traffic with packet rules</span></a>
+            <a href="../guides/policy-routing/">Policy routing <span>choose a routing table or next hop for matching traffic</span></a>
+            <a href="../guides/ospf/">OSPF <span>configure OSPFv2 or OSPFv3 and check neighbors</span></a>
+            <a href="../guides/isis/">IS-IS <span>configure interfaces and check adjacencies</span></a>
+            <a href="../guides/static-routes/">Static routes <span>set a next hop and verify the route</span></a>
+            <a href="../guides/bfd/">BFD <span>detect forwarding failures and check a session on a live link</span></a>
             <a href="../guides/mpls/">MPLS <span>label switching with LDP and RSVP-TE</span></a>
-            <a href="../features/srv6/">SRv6 <span>segment routing over IPv6 and SID programming</span></a>
+            <a href="../guides/bgp-peering/#exchange-srv6-routes">SRv6 <span>exchange service routes and check SID reachability</span></a>
             <a href="../guides/traffic-control/">Traffic control <span>shape, queue, and prioritize egress traffic</span></a>
-            <a href="../guides/pppoe/">PPPoE and L2TP <span>access concentration paths</span></a>
+            <a href="../guides/pppoe/">PPPoE <span>configure an access concentrator and authenticate subscribers</span></a>
+            <a href="../guides/l2tp/">L2TP <span>configure tunnels and inspect subscriber sessions</span></a>
             <a href="../guides/ipsec/">Native IPsec <span>configure IKEv2 initiator and responder tunnels</span></a>
-            <a href="../guides/monitoring/">Monitoring and diagnostics <span>flow export, MRT, and production checks</span></a>
+            <a href="../guides/monitoring/">Monitoring <span>flow export, MRT, and operational checks</span></a>
+            <a href="../guides/production-diagnostics/">Production diagnostics <span>investigate a failed session, a missing route or an unreachable service</span></a>
             <a href="../guides/debugging-tools/">Debugging tools <span>trace netlink events, capture packets, and inspect state</span></a>
             <a href="../guides/bgp-peering/">BGP peering <span>groups, families, capabilities, and verification</span></a>
             <a href="../guides/bgp-policy/">BGP policy <span>import, export, validation, and redistribution</span></a>
@@ -55,8 +63,9 @@ job you are trying to do, then follow the links inside that path.
             <a href="../guides/gnmi/">gNMI <span>Capabilities, Get, Set, Subscribe, TLS, and metrics</span></a>
             <a href="../guides/web-interface/">Web interface <span>workbench, editing, commands, and live updates</span></a>
             <a href="../guides/looking-glass/">Looking Glass <span>routes, topology, Birdwatcher API, and security</span></a>
-            <a href="../guides/mcp/overview/">MCP <span>tools, resources, authentication, and remote access</span></a>
-            <a href="../developers/plugins/">Plugin development <span>SDK, protocol, YANG, handlers, commands, and testing</span></a>
+            <a href="../guides/mcp/overview/">MCP <span>connect an external AI client to Ze and discover its tools</span></a>
+            <a href="../guides/ssh-ai-assistant/">SSH AI assistant <span>ask questions in the CLI using the model connection on your laptop</span></a>
+            <a href="../developers/plugins/#run-the-python-example">Write your first plugin <span>run and modify a Python command, then explore the SDK, protocol, YANG, handlers and tests</span></a>
         </div>
     </article>
     <article class="card docs-path-card cat-meta">
@@ -85,7 +94,7 @@ job you are trying to do, then follow the links inside that path.
             <a href="../architecture/route-selection/">Route selection <span>how Ze picks the best path, step by step</span></a>
             <a href="../compare/">Compare <span>Ze against BIRD, FRR, GoBGP, and others</span></a>
             <a href="../performance/">Performance <span>measured BGP benchmarks and methodology</span></a>
-            <a href="../architecture/vpp-deployment/">VPP deployment reference <span>startup.conf, NIC, LCP, and notes</span></a>
+            <a href="../architecture/vpp-deployment/">VPP deployment reference <span>startup.conf, NIC and LCP. VPP is experimental and unsupported in the first release.</span></a>
             <a href="../labs/">Labs and usage examples <span>tests with other routers and deployment examples</span></a>
             <a href="../guides/chaos-testing/">Chaos testing <span>deterministic faults, properties, replay, and shrink</span></a>
             <a href="../use-cases/route-server/">IXP route server <span>member policy, validation, and replay checks</span></a>

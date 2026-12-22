@@ -41,8 +41,9 @@ third_party/unkernel/nightly.py next-index` prints it
 <!-- source: third_party/unkernel/nightly.py -- next_index -->
 
 The command builds static Linux amd64 and arm64 daemon binaries with the default
-features and Ze's patched Go toolchain. Each target has a tar archive with
-`ze`, its license and installation instructions, and a Debian package with
+features and Ze's patched Go toolchain. Each target has a tar archive written
+by the release archive writer, with the launcher, `ze`, its license and
+installation instructions at their installed paths, and a Debian package with
 the same executable. `manifest.json` records the targets, source identity
 and artifact hashes. `SHA256SUMS` also covers the manifest. Existing
 output directories are refused. The complete source identity is checked after
@@ -132,14 +133,23 @@ the `-dirty` suffix for a build from a modified checkout.
 To install from the archive instead:
 
 ```console
-sha256sum --check SHA256SUMS
-tar -xzf ze-nightly-<YY.WW.DR>-linux-amd64.tar.gz
-./ze version
-sudo ./ze install
-sudo ze uninstall
+sha256sum --check SHA256SUMS &&
+sudo tar -C / -xzf ze-nightly-<YY.WW.DR>-linux-amd64.tar.gz &&
+/usr/local/bin/ze version &&
+sudo /usr/local/bin/ze install
 ```
 
-Use the archive matching the machine's architecture. Installation creates the
+Use the archive matching the machine's architecture. It has the layout of a
+release archive: the launcher at `/usr/local/bin/ze` and the version under
+`/usr/local/lib/ze/<YY.WW.DR>/`. `ze install` copies no program, and refuses
+before it changes the host when either one is missing. The archive has no
+signature, so `ze install release` refuses it: to update, run the same
+commands with a newer archive. To remove Ze and keep its configuration, run
+`sudo systemctl stop ze.service`, then `sudo /usr/local/bin/ze uninstall all`.
+<!-- source: internal/plugins/local/placement.go -- requirePlacedZe -->
+<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstallAll -->
+
+Installation creates the
 native service; review the initial configuration and provision authentication
 before exposing management access. See the [installation guide](../guide/ubuntu-build-install.md)
 for configuration and service operation. Checksums detect changed files; an
@@ -179,8 +189,9 @@ keep their bytes and take fixed names. For amd64 these are
 `SHA256SUMS` for these names.
 `manifest.json` is published byte for byte as `preview-manifest.json`. Beside
 them is `ze-linux-arm64-lab.tar.gz`, the homepage router lab's Ze, which only
-the lab downloads and which is not the download to install: the arm64
-archive's members unchanged except `ze`, which is the checked arm64 binary
+the lab downloads and which is not the download to install: the version's
+files of the arm64 archive, at the archive's root and without the launcher,
+unchanged except `ze`, which is the checked arm64 binary
 stripped by LLVM's `llvm-strip --strip-all` of its symbol table (`.symtab`),
 that table's string table (`.strtab`) and its debug sections; the
 section-name table (`.shstrtab`) stays. The copy is made after the check and outside the bundle,

@@ -105,8 +105,8 @@ func TestTheTestingHealthPageReadsAsThePublishedPage(t *testing.T) {
 	page := readArtifact(t, paths.Output, healthDest)
 	for _, chrome := range []string{
 		"<title>Testing Health - Ze</title>",
-		`<link rel="canonical" href="https://ze-software.net/quality/health/" />`,
-		`<link rel="stylesheet" href="../../assets/site.css" />`,
+		`<link rel="canonical" href="https://ze-software.net/release/master/quality/health/" />`,
+		`<link rel="stylesheet" href="../../../../assets/site.css" />`,
 		`<main id="top" class="has-page-sidebar" tabindex="-1">`,
 		`<section aria-labelledby="test-health-title" class="md-content reveal cat-observe">`,
 		`<h1 id="test-health-title">Testing Health</h1>`,

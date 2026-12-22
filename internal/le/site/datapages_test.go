@@ -54,7 +54,10 @@ func dataPagePaths(t *testing.T, fixtures map[string]string) Paths {
 // featuresPaths lays out the source the features page reads.
 func featuresPaths(t *testing.T) Paths {
 	t.Helper()
-	return dataPagePaths(t, map[string]string{featuresDataFile: "published-features.json"})
+	paths := dataPagePaths(t, map[string]string{featuresDataFile: "published-features.json"})
+	paths.Repository = t.TempDir()
+	copyFeatureInputs(t, paths.Source, paths.Repository, nil)
+	return paths
 }
 
 // milestonesPaths lays out the source the timeline reads.
@@ -123,7 +126,7 @@ func TestTheFeaturesPageKeepsTheDataFilesOwnOrder(t *testing.T) {
 		previous = at
 		for _, card := range section.Cards {
 			cards++
-			at := strings.Index(page, ">"+card.Title+"</a></h3>")
+			at := strings.Index(page, "<h3>"+card.Title+"</h3>")
 			if at < 0 {
 				t.Fatalf("the page carries no card titled %q", card.Title)
 			}
@@ -200,14 +203,9 @@ func TestTheFeatureLegendFollowsItsOwnCategoryOrder(t *testing.T) {
 	}
 }
 
-// VALIDATES: the features page retains the published information and chrome,
-// and its mirror retains the published prose byte for byte. The approved
-// catalog design adds controls and an explicit shipped label; those additions
-// are asserted separately and excluded from this original-content comparison.
-// The goldens are
-// the gh-pages 2fa8fa2ad page with one edit: spec-release-roadmap replaced the
-// four roadmap cards with a link to the release inventory, and the hero and the
-// note stopped naming them. Every shipped card reads as it was published.
+// VALIDATES: the published catalog retains the full visible text and
+// Markdown for all 52 historical cards with their guide and evidence links.
+// PREVENTS: dropping content when moving a guide or a project destination.
 func TestTheFeaturesPageReadsAsThePublishedPage(t *testing.T) {
 	paths := featuresPaths(t)
 
@@ -222,12 +220,12 @@ func TestTheFeaturesPageReadsAsThePublishedPage(t *testing.T) {
 	page := readArtifact(t, paths.Output, featuresDest)
 	for _, chrome := range []string{
 		"<title>Features - Ze</title>",
-		`<link rel="canonical" href="https://ze-software.net/features/" />`,
-		`<link rel="stylesheet" href="../assets/site.css" />`,
-		`<div id="site-header-mount" data-header-src="../assets/header.html"`,
+		`<link rel="canonical" href="https://ze-software.net/release/master/features/" />`,
+		`<link rel="stylesheet" href="../../../assets/site.css" />`,
+		`<div id="site-header-mount" data-header-src="../../../assets/header.html"`,
 		`<main id="top" class="has-page-sidebar" tabindex="-1">`,
 		`<section aria-labelledby="features-title">`,
-		`<h1 id="features-title">Every feature Ze ships.</h1>`,
+		`<h1 id="features-title">What Ze can do today.</h1>`,
 		`<aside class="page-sidebar" aria-label="Related page links">`,
 		"<footer>",
 	} {
@@ -237,21 +235,13 @@ func TestTheFeaturesPageReadsAsThePublishedPage(t *testing.T) {
 	}
 
 	got := featureOriginalText(t, mainContent(t, page))
-	// The category label changed; the historical fixture and all other text stay intact.
-	wantBody := strings.ReplaceAll(readFixture(t, "published-features-body.html"),
-		">Platform<", ">Setup<")
-	wantBody = strings.ReplaceAll(wantBody, `>Platform <span class="legend-count"`,
-		`>Setup <span class="legend-count"`)
-	want := visibleText(wantBody)
+	want := visibleText(readFixture(t, "published-features-body.html"))
 	if got != want {
 		t.Errorf("the features page reads as\n  %q\nthe published page reads as\n  %q", got, want)
 	}
 
 	mirror := readArtifact(t, paths.Output, "features/"+pageMirrorFile)
-	mirror = strings.ReplaceAll(mirror, " / Shipped in current code*", "*")
-	wantMirror := strings.ReplaceAll(readFixture(t, "published-features.md"),
-		"\n*platform / ", "\n*setup / ")
-	wantMirror = strings.ReplaceAll(wantMirror, "or platform.", "or setup.")
+	wantMirror := readFixture(t, "published-features.md")
 	if mirror != wantMirror {
 		t.Errorf("the mirror is\n%q\nthe published mirror is\n%q",
 			mirror, wantMirror)
@@ -327,8 +317,8 @@ func TestEveryFeatureSectionIsLabelledByItsOwnHeading(t *testing.T) {
 	writeSourceData(t, paths, featuresDataFile, `{"sections":[
 		{"id":"core","heading":"Core","lead":"Lead","note":null},
 		{"id":"experimental","heading":"Experimental","lead":"Lead","note":null}],"cards":[
-		{"category":"operate","features":["solid"],"title":"Solid","href":"features/"},
-		{"category":"operate","features":["dashed"],"title":"Dashed","href":"features/"}]}`)
+		{"id":"solid","kind":"project","category":"operate","features":["solid"],"title":"Solid","href":"project/activity/","aliases":["solid"],"summary":"Solid overview.","bullets":["One","Two","Three"]},
+		{"id":"dashed","kind":"project","category":"operate","features":["dashed"],"title":"Dashed","href":"project/activity/","aliases":["dashed"],"summary":"Dashed overview.","bullets":["One","Two","Three"]}]}`)
 
 	if _, err := renderFeatures(paths); err != nil {
 		t.Fatal(err)
@@ -350,27 +340,100 @@ func TestEveryFeatureSectionIsLabelledByItsOwnHeading(t *testing.T) {
 	}
 }
 
-// VALIDATES: an external feature link opens safely while an internal feature
-// link stays relative to the page.
-func TestAnExternalFeatureCardLeavesTheSite(t *testing.T) {
+// VALIDATES: a catalog card cannot send the reader off site.
+// PREVENTS: an external flag bypassing the local guide and evidence checks.
+func TestAnExternalFeatureCardIsRefused(t *testing.T) {
 	paths := featuresPaths(t)
 	writeSourceData(t, paths, featuresDataFile, `{"sections":[{"id":"core"},{"id":"experimental"}],"cards":[
-		{"category":"automate","features":["ai-first-design"],"title":"AI Tool Interfaces","href":"features/ai-first/"},
-		{"category":"secure","features":["interoperability-testing"],"title":"External evidence",
+		{"id":"external","category":"secure","features":["interoperability-testing"],"title":"External evidence",
+			"aliases":["interop"],"summary":"Inspect evidence.","bullets":["One","Two","Three"],
 			"href":"https://example.test/evidence","external":true}]}`)
+	_, err := renderFeatures(paths)
+	if err == nil || !strings.Contains(err.Error(), `feature card "external" needs a local destination`) {
+		t.Fatalf("external card refusal = %v", err)
+	}
+}
 
+// VALIDATES: evidence and project cards link to their respective local pages.
+// PREVENTS: moving project activity inside a release or losing a guide action.
+func TestFeatureCardsKeepLocalActions(t *testing.T) {
+	paths := featuresPaths(t)
 	if _, err := renderFeatures(paths); err != nil {
 		t.Fatal(err)
 	}
 	page := readArtifact(t, paths.Output, featuresDest)
-
-	external := `<h3><a href="https://example.test/evidence" target="_blank" rel="noopener">External evidence</a></h3>`
-	if !strings.Contains(page, external) {
-		t.Errorf("the page is missing the external card link\n  %s", external)
+	for _, want := range []string{
+		`<a class="feature-guide" href="../features/interoperability-testing/" aria-label="Explore testing evidence — Evidence Over Claims">Explore testing evidence <span aria-hidden="true">→</span></a>`,
+		`<a class="feature-guide" href="../../../project/activity/" aria-label="View project activity — Development Activity">View project activity <span aria-hidden="true">→</span></a>`,
+		`<a class="feature-guide" href="../guides/bfd/" aria-label="Configure and use — BFD">Configure and use <span aria-hidden="true">→</span></a>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("missing local card action %s", want)
+		}
 	}
-	internal := `<h3><a href="../features/ai-first/">AI Tool Interfaces</a></h3>`
-	if !strings.Contains(page, internal) {
-		t.Errorf("the page is missing the internal card link\n  %s", internal)
+}
+
+// VALIDATES: the homepage overview isolates external targets and keeps
+// internal links relative before publication.
+// PREVENTS: opening a new tab with access to the page that opened it.
+func TestHomeFeatureOverviewSafeExternalLinks(t *testing.T) {
+	overview := homeFeatureOverview(featureData{Cards: []featureCard{
+		{Category: "automate", Title: "AI Tool Interfaces", Href: "features/ai-first/"},
+		{Category: "secure", Title: "External evidence", Href: "https://example.test/evidence", External: true},
+	}})
+	for _, want := range []string{
+		`<a href="https://example.test/evidence" target="_blank" rel="noopener">External evidence</a>`,
+		`<a href="features/ai-first/">AI Tool Interfaces</a>`,
+	} {
+		if !strings.Contains(overview, want) {
+			t.Errorf("homepage overview is missing %s", want)
+		}
+	}
+}
+
+// VALIDATES: a guide link resolves to an actual heading in a published
+// document and a related task resolves through the task dictionary.
+// PREVENTS: a missing heading passing because an example contains its HTML.
+func TestFeatureGuideTargets(t *testing.T) {
+	paths := dataPagePaths(t, nil)
+	paths.Repository = declaredRepository(t, map[string]string{"filter": siteDeclaration("Filter", "complete", "supported")})
+	writeArtifactFile(t, paths.Repository, "docs/guide/firewall.md",
+		"# Firewall\n\n## Configure rules\n\n## Show rules\n\n```html\n<h2 id=\"missing\">Missing</h2>\n```\n")
+	const valid = `{"sections":[{"id":"core"},{"id":"experimental"}],
+		"tasks":{"inspect":{"href":"guides/firewall/#show-rules","label":"Inspect","desc":"Show the rules."}},
+		"cards":[{"id":"filter","features":["filter"],"title":"Packet filter","category":"secure",
+			"href":"guides/firewall/#configure-rules","related":["inspect"],"summary":"Filter traffic.",
+			"aliases":["policy"],"bullets":["Match","Permit","Drop"]}]}`
+	writeSourceData(t, paths, featuresDataFile, valid)
+	if _, err := renderFeatures(paths); err != nil {
+		t.Fatal(err)
+	}
+	mirror := readArtifact(t, paths.Output, "features/"+pageMirrorFile)
+	for _, target := range []string{
+		"[Configure and use](https://ze-software.net/release/master/guides/firewall/#configure-rules)",
+		"[Inspect](https://ze-software.net/release/master/guides/firewall/#show-rules)",
+	} {
+		if !strings.Contains(mirror, target) {
+			t.Errorf("feature mirror lost %s", target)
+		}
+	}
+	for _, tc := range []struct{ name, old, replacement, message string }{
+		{"primary heading", "#configure-rules", "#missing", `missing heading or anchor "missing"`},
+		{"related heading", "#show-rules", "#missing", `missing heading or anchor "missing"`},
+		{"unknown task", `["inspect"]`, `["unknown"]`, `unknown task "unknown"`},
+		{"duplicate task", "#show-rules", "#configure-rules", `repeats link "guides/firewall/#configure-rules"`},
+		{"unpublished", "guides/firewall/#configure-rules", "guides/absent/", `unpublished page "guides/absent/"`},
+		{"no alias", `["policy"]`, "[]", "needs search aliases"},
+		{"invalid ID", `"id":"filter"`, `"id":"Bad ID"`, "needs a lowercase, hyphen-separated id"},
+		{"missing highlight", `,"Drop"`, "", "needs a summary and three highlights"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeSourceData(t, paths, featuresDataFile, strings.Replace(valid, tc.old, tc.replacement, 1))
+			_, err := renderFeatures(paths)
+			if err == nil || !strings.Contains(err.Error(), tc.message) {
+				t.Fatalf("refusal = %v, want %q", err, tc.message)
+			}
+		})
 	}
 }
 
@@ -439,9 +502,10 @@ func TestAFeatureCardWithAnUnknownCategoryIsRefused(t *testing.T) {
 // rather than publishing a feature count that means something else.
 func TestFeaturesWithNoShippedSectionAreRefused(t *testing.T) {
 	paths := featuresPaths(t)
+	paths.Repository = declaredRepository(t, map[string]string{"web-interface": siteDeclaration("Web", "complete", "supported")})
 	writeSourceData(t, paths, featuresDataFile, `{"sections":[
 		{"id":"core","heading":"Core","lead":"Lead","note":null}],"cards":[
-		{"category":"operate","features":["web-interface"],"title":"Web","href":"features/"}]}`)
+		{"id":"web","kind":"project","category":"operate","features":["web-interface"],"title":"Web","href":"project/activity/","aliases":["web"],"summary":"Web overview.","bullets":["One","Two","Three"]}]}`)
 
 	_, err := renderFeatures(paths)
 	if err == nil {
@@ -467,10 +531,10 @@ func TestFeaturesThreeSectionsAndLinkedTerminologyBubbles(t *testing.T) {
 		{"id":"core","heading":"First-release ready.","lead":"Lead.","note":"See [Supported](../reference/feature-status/#term-supported)."},
 		{"id":"complete","heading":"Feature-complete.","lead":"Lead.","note":null},
 		{"id":"partial","heading":"Partial.","lead":"Lead.","note":null}],"cards":[
-		{"category":"routing","features":["sup"],"title":"Supported Feature","href":"features/"},
-		{"category":"secure","features":["stub"],"title":"Stubbed Feature","href":"features/"},
-		{"category":"operate","features":["comp"],"title":"Complete Feature","href":"features/"},
-		{"category":"services","features":["part"],"title":"Partial Feature","href":"features/"}]}`)
+		{"id":"supported-feature","kind":"project","category":"routing","features":["sup"],"title":"Supported Feature","href":"project/activity/","aliases":["supported-feature"],"summary":"Supported Feature overview.","bullets":["One","Two","Three"]},
+		{"id":"stubbed-feature","kind":"project","category":"secure","features":["stub"],"title":"Stubbed Feature","href":"project/activity/","aliases":["stubbed-feature"],"summary":"Stubbed Feature overview.","bullets":["One","Two","Three"]},
+		{"id":"complete-feature","kind":"project","category":"operate","features":["comp"],"title":"Complete Feature","href":"project/activity/","aliases":["complete-feature"],"summary":"Complete Feature overview.","bullets":["One","Two","Three"]},
+		{"id":"partial-feature","kind":"project","category":"services","features":["part"],"title":"Partial Feature","href":"project/activity/","aliases":["partial-feature"],"summary":"Partial Feature overview.","bullets":["One","Two","Three"]}]}`)
 
 	if _, err := renderFeatures(paths); err != nil {
 		t.Fatal(err)
@@ -865,7 +929,7 @@ func TestTheDataPagesClaimEachPublishedRouteOnce(t *testing.T) {
 	copyFixture(t, filepath.Join("testdata", "published-go.mod"), filepath.Join(repository, "go.mod"))
 	// The published cards name real feature ids, and the features producer
 	// derives each card's state from their declarations.
-	copyDeclarations(t, repository)
+	copyFeatureInputs(t, paths.Source, repository, nil)
 	paths.Repository = repository
 
 	writers := make(map[string][]string)
@@ -1087,21 +1151,50 @@ func declaredRepository(t *testing.T, declarations map[string]string) string {
 	return root
 }
 
-// copyDeclarations gives a fixture repository this checkout's own declarations,
-// so cards naming real feature ids derive their real state.
-func copyDeclarations(t *testing.T, target string) {
+// copyFeatureInputs keeps the 52-card historical sample self-contained.
+// Each declaration used by the sample retains its actual maturity. The
+// homepage needs only the headings, while the full catalog exercises the guides.
+func copyFeatureInputs(t *testing.T, source, target string, outlines map[string]string) {
 	t.Helper()
-	// Feature declarations are source inputs, independent of derived ledgers.
 	root, err := lepath.Root()
 	if err != nil {
 		t.Fatal(err)
 	}
-	matches, err := filepath.Glob(filepath.Join(root, "features", "*.md"))
+	var data featureData
+	if err := readSourceJSON(source, featuresDataFile, &data); err != nil {
+		t.Fatal(err)
+	}
+	files := make(map[string]bool)
+	pages := make(map[string]bool)
+	for index := range data.Cards {
+		card := &data.Cards[index]
+		for _, id := range card.Features {
+			files["features/"+id+".md"] = true
+		}
+		directory, _, _ := strings.Cut(card.Href, "#")
+		pages[directory] = true
+	}
+	for _, task := range data.Tasks {
+		directory, _, _ := strings.Cut(task.Href, "#")
+		pages[directory] = true
+	}
+	manifest, err := docsProducerPages()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, match := range matches {
-		copyFixture(t, match, filepath.Join(target, "features", filepath.Base(match)))
+	for _, page := range manifest {
+		directory := normalizePageKey(page.Dest)
+		if !pages[directory] {
+			continue
+		}
+		if outlines != nil {
+			writeFixtureFile(t, filepath.Join(target, page.Source), "# Guide\n\n"+outlines[directory]+"\n")
+			continue
+		}
+		files[page.Source] = true
+	}
+	for file := range files {
+		copyFixture(t, filepath.Join(root, file), filepath.Join(target, file))
 	}
 }
 
@@ -1126,11 +1219,11 @@ func TestFeaturesProducerDerivesCardState(t *testing.T) {
 			`{"id":"partial","heading":"Partial","lead":"L"}],"cards":[` + list + `]}`
 	}
 	writeSourceData(t, paths, featuresDataFile, cards(
-		`{"category":"operate","features":["comp"],"title":"Complete card","href":"features/"},
-		{"category":"routing","features":["solid"],"title":"Solid card","href":"features/"},
-		{"category":"automate","features":["stub"],"title":"Stub card","href":"features/"},
-		{"category":"secure","features":["solid","partial"],"title":"Mixed card","href":"features/"},
-		{"category":"observe","features":["solid","later"],"title":"Planned part","href":"features/"}`))
+		`{"id":"complete-card","kind":"project","category":"operate","features":["comp"],"title":"Complete card","href":"project/activity/","aliases":["complete-card"],"summary":"Complete card overview.","bullets":["One","Two","Three"]},
+		{"id":"solid-card","kind":"project","category":"routing","features":["solid"],"title":"Solid card","href":"project/activity/","aliases":["solid-card"],"summary":"Solid card overview.","bullets":["One","Two","Three"]},
+		{"id":"stub-card","kind":"project","category":"automate","features":["stub"],"title":"Stub card","href":"project/activity/","aliases":["stub-card"],"summary":"Stub card overview.","bullets":["One","Two","Three"]},
+		{"id":"mixed-card","kind":"project","category":"secure","features":["solid","partial"],"title":"Mixed card","href":"project/activity/","aliases":["mixed-card"],"summary":"Mixed card overview.","bullets":["One","Two","Three"]},
+		{"id":"planned-part","kind":"project","category":"observe","features":["solid","later"],"title":"Planned part","href":"project/activity/","aliases":["planned-part"],"summary":"Planned part overview.","bullets":["One","Two","Three"]}`))
 
 	if _, err := renderFeatures(paths); err != nil {
 		t.Fatal(err)
@@ -1155,14 +1248,19 @@ func TestFeaturesProducerDerivesCardState(t *testing.T) {
 		"Planned part":  {partialSec, len(page), "partial", "feature-card partial", `href="../reference/feature-status/#term-partial"`, `href="../reference/feature-status/#term-experimental"`, `href="../reference/feature-status/#term-supported"`},
 	}
 	for title, want := range expectations {
-		at := strings.Index(page, ">"+title+"</a></h3>")
+		at := strings.Index(page, "<h3>"+title+"</h3>")
 		if at < 0 {
 			t.Fatalf("the page carries no card %q", title)
 		}
 		if at < want.sectionStart || at > want.sectionEnd {
 			t.Errorf("%q sits in the wrong section (at %d, want [%d,%d])", title, at, want.sectionStart, want.sectionEnd)
 		}
-		article := page[strings.LastIndex(page[:at], "<article"):at]
+		opening := strings.LastIndex(page[:at], "<article")
+		closing := strings.Index(page[at:], "</article>")
+		if opening < 0 || closing < 0 {
+			t.Fatalf("card %q has no enclosing article", title)
+		}
+		article := page[opening : at+closing]
 		if want.class != "" {
 			if !strings.Contains(article, want.class) {
 				t.Errorf("%q lacks class %q: %s", title, want.class, article)
@@ -1187,10 +1285,10 @@ func TestFeaturesProducerDerivesCardState(t *testing.T) {
 	}
 	mirror := readArtifact(t, paths.Output, "features/"+pageMirrorFile)
 	for _, line := range []string{
-		"### Solid card\n\n*routing / Supported*",
-		"### Stub card\n\n*automate / Complete · Stub-backed*",
-		"### Complete card\n\n*operate / Complete · Experimental*",
-		"### Mixed card\n\n*secure / Partial · Experimental*",
+		"### Solid card\n\nSolid card overview.\n\n*routing / Supported*",
+		"### Stub card\n\nStub card overview.\n\n*automate / Complete · Stub-backed*",
+		"### Complete card\n\nComplete card overview.\n\n*operate / Complete · Experimental*",
+		"### Mixed card\n\nMixed card overview.\n\n*secure / Partial · Experimental*",
 	} {
 		if !strings.Contains(mirror, line) {
 			t.Errorf("the mirror is missing %q", line)
@@ -1198,9 +1296,9 @@ func TestFeaturesProducerDerivesCardState(t *testing.T) {
 	}
 
 	for _, refusal := range []struct{ list, says string }{
-		{`{"category":"operate","features":["unicorn"],"title":"Unknown","href":"features/"}`, "unicorn"},
-		{`{"category":"operate","features":["later"],"title":"Only later","href":"features/"}`, "only future or rejected"},
-		{`{"category":"operate","title":"Nothing","href":"features/"}`, "names no feature"},
+		{`{"id":"unknown","kind":"project","category":"operate","features":["unicorn"],"title":"Unknown","href":"project/activity/","aliases":["unknown"],"summary":"Unknown overview.","bullets":["One","Two","Three"]}`, "unicorn"},
+		{`{"id":"only-later","kind":"project","category":"operate","features":["later"],"title":"Only later","href":"project/activity/","aliases":["only-later"],"summary":"Only later overview.","bullets":["One","Two","Three"]}`, "only future or rejected"},
+		{`{"id":"nothing","kind":"project","category":"operate","title":"Nothing","href":"project/activity/","aliases":["nothing"],"summary":"Nothing overview.","bullets":["One","Two","Three"]}`, "names no feature"},
 		{`{"category":"operate","features":["solid"],"status":"","title":"Typed","href":"features/"}`, `"status"`},
 	} {
 		writeSourceData(t, paths, featuresDataFile, cards(refusal.list))

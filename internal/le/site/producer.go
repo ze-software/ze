@@ -24,10 +24,14 @@ type Producer struct {
 	// AlwaysOnPartial includes this producer in every partial build, even when
 	// another producer was requested. Full builds already run every producer.
 	AlwaysOnPartial bool
+	// OnVersionChange refreshes the assets and indexes tied to public paths
+	// when a producer review first moves documentation to a version directory.
+	OnVersionChange bool
 	// Render writes this producer's pages under paths.Output and answers the
-	// route of every page it wrote, spelled as pageRegistry spells one: a
-	// leading slash, a trailing slash, and "/" for the site root. A file that
-	// is not a public route, a feed for example, is written and not answered.
+	// logical route of every page it wrote. RenderProducer applies versionRoute
+	// to match writePublishedPage. A route has a leading and trailing slash,
+	// with "/" for the site root. A file that is not a public route, such
+	// as a feed, is written and not answered.
 	Render func(Paths) ([]string, error)
 }
 
@@ -120,6 +124,12 @@ var namedArtifacts = []string{
 	artifactIgnoreFile,
 	notFoundFile,
 	"assets/header.html",
+	bgpCSV,
+	bgpJSON,
+	igpCSV,
+	igpJSON,
+	nosCSV,
+	nosJSON,
 	blogFeedDest,
 	catalogFile,
 	changesFeedDest,
@@ -234,7 +244,14 @@ func renderProducers(paths Paths) ([]Claim, error) {
 func RenderProducer(paths Paths, name string) ([]string, error) {
 	for _, producer := range allProducers() {
 		if producer.Name == name {
-			return producer.Render(paths)
+			routes, err := producer.Render(paths)
+			if err != nil {
+				return nil, err
+			}
+			for index, route := range routes {
+				routes[index] = versionRoute(route)
+			}
+			return routes, nil
 		}
 	}
 	return nil, unknownProducer(name)
@@ -367,5 +384,11 @@ func readProducerRecord(paths Paths) ([]Claim, error) {
 	if err := json.Unmarshal(content, &record); err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
-	return record.Claims, nil
+	claims := record.Claims[:0]
+	for _, claim := range record.Claims {
+		if !isReleasePath(claim.Route) {
+			claims = append(claims, claim)
+		}
+	}
+	return claims, nil
 }

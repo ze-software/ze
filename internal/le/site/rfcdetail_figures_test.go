@@ -175,9 +175,12 @@ func rfcCompliancePagesGoldenContent(t *testing.T) []byte {
 	if _, err := renderRFCCompliance(paths); err != nil {
 		t.Fatal(err)
 	}
-	detail := rfcComplianceDirectory + "/rfc1/" + pageIndexFile
-	files := map[string]string{detail: readRFCProfileFile(t, paths.Output, detail),
-		rfcComplianceDest: readRFCProfileFile(t, paths.Output, rfcComplianceDest)}
+	detail := versionPath(rfcComplianceDirectory + "/rfc1/" + pageIndexFile)
+	list := versionPath(rfcComplianceDest)
+	files := map[string]string{
+		detail: readRFCProfileFile(t, paths.Output, detail),
+		list:   readRFCProfileFile(t, paths.Output, list),
+	}
 	data := rfcProfileFiguresData()
 	files[rfcDataIndexFile] = readRFCProfileFile(t, paths.Output, rfcDataIndexFile)
 	for _, entry := range data.index.RFCs {
@@ -186,7 +189,7 @@ func rfcCompliancePagesGoldenContent(t *testing.T) []byte {
 	for _, entry := range data.index.Profiles {
 		files[entry.File] = readRFCProfileFile(t, paths.Output, entry.File)
 	}
-	content, err := json.MarshalIndent(map[string]any{"detail": detail, "list": rfcComplianceDest, "files": files}, "", "  ")
+	content, err := json.MarshalIndent(map[string]any{"detail": detail, "list": list, "files": files}, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,15 +11,15 @@ Routing and network services come in one binary. You can extend Ze with external
 
 [Website](https://ze-software.net/) ·
 [Quick start](docs/guide/quickstart.md) ·
-[Demonstrations](https://ze-software.net/demos/terminal/) ·
+[Demonstrations](https://ze-software.net/release/master/demos/terminal/) ·
 [Development updates](https://ze-software.net/project/changes/) ·
 [Discord](https://discord.gg/T8s7CjPDne)
 
 <sub>Self-contained · Extend with plugins · Appliance option · ExaBGP compatible</sub>
 
-[![Status: pre-release](https://img.shields.io/badge/status-pre--release-009ee2?style=flat-square&labelColor=1a1f4d)](https://ze-software.net/reference/feature-status/)
+[![Status: pre-release](https://img.shields.io/badge/status-pre--release-009ee2?style=flat-square&labelColor=1a1f4d)](https://ze-software.net/release/master/reference/feature-status/)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-009ee2?style=flat-square&labelColor=1a1f4d)](LICENSE)
-[![RFC requirement ledger: published](https://img.shields.io/badge/RFC_ledger-published-009ee2?style=flat-square&labelColor=1a1f4d)](https://ze-software.net/quality/rfc-compliance/)
+[![RFC requirement ledger: published](https://img.shields.io/badge/RFC_ledger-published-009ee2?style=flat-square&labelColor=1a1f4d)](https://ze-software.net/release/master/quality/rfc-compliance/)
 [![Discord](https://img.shields.io/badge/discord-join_us-009ee2?style=flat-square&labelColor=1a1f4d&logo=discord&logoColor=white)](https://discord.gg/T8s7CjPDne)
 
 </div>
@@ -27,7 +27,7 @@ Routing and network services come in one binary. You can extend Ze with external
 <!-- terminal-demo-hero:start -->
 <table>
 <tr>
-<td width="50%"><a href="https://ze-software.net/demos/terminal/#live-bgp-dashboard"><img src="docs/demos/cli-dashboard.svg" alt="Ze's live BGP dashboard, opened over SSH" /></a></td>
+<td width="50%"><a href="https://ze-software.net/release/master/demos/terminal/#live-bgp-dashboard"><img src="docs/demos/cli-dashboard.svg" alt="Ze's live BGP dashboard, opened over SSH" /></a></td>
 <td width="50%"><a href="docs/guide/looking-glass.md"><img src="docs/demos/lg-trace.webp" alt="Ze's looking glass traces a prefix from each router in the AS to its exit router, then along the AS path to the origin. The graph appears above the table of routes from each peer." /></a></td>
 </tr>
 <tr>
@@ -36,9 +36,9 @@ Routing and network services come in one binary. You can extend Ze with external
 </tr>
 </table>
 
-The [site player and transcript](https://ze-software.net/demos/terminal/#live-bgp-dashboard)
+The [site player and transcript](https://ze-software.net/release/master/demos/terminal/#live-bgp-dashboard)
 provide playback controls and the command sequence for the animation. More
-recordings are on the [demonstrations page](https://ze-software.net/demos/terminal/),
+recordings are on the [demonstrations page](https://ze-software.net/release/master/demos/terminal/),
 and the [looking glass guide](docs/guide/looking-glass.md) explains tracing a
 prefix router by router.
 <!-- terminal-demo-hero:end -->
@@ -60,7 +60,7 @@ and the system they run on.
 > [!IMPORTANT]
 > **Pre-release.** Ze has not been released yet. Some features are incomplete or
 > experimental, and APIs and configuration syntax can change. The
-> [feature inventory](https://ze-software.net/reference/feature-status/) records
+> [feature inventory](https://ze-software.net/release/master/reference/feature-status/) records
 > their status. A lab is the right place to evaluate Ze before putting it on a
 > live network.
 
@@ -105,7 +105,7 @@ A controller like ExaBGP, with control of the device it runs on.
 
 Features depend on the build and configuration, and most of them are still
 experimental: implemented and reachable, but not yet at the level the
-[feature inventory](https://ze-software.net/reference/feature-status/)
+[feature inventory](https://ze-software.net/release/master/reference/feature-status/)
 calls supported. The inventory gives each feature a level (supported,
 experimental or stub-backed) and lists what partial implementations still lack.
 
@@ -114,7 +114,7 @@ experimental or stub-backed) and lists what partial implementations still lack.
 | BGP and programmable routing | Exchange and inject routes, validate origins with RPKI, and maintain IRR prefix filters, with AS-SET discovery through PeeringDB (tested so far only against a stub IRR server). | [BGP](docs/features/bgp-protocol.md), [route injection](docs/guide/route-injection.md), [RPKI](docs/guide/rpki.md), and [IRR filtering](docs/guide/irr-filtering.md) |
 | Routing inside a network | Run OSPF, IS-IS, BFD, VRRP, and MPLS with LDP and RSVP-TE, with redistribution and shared routing policy. | [OSPF](docs/guide/ospf.md), [IS-IS](docs/guide/isis.md), [BFD](docs/guide/bfd.md), [VRRP](docs/guide/vrrp.md), [MPLS](docs/guide/mpls.md), [RSVP-TE](docs/guide/rsvp-te.md), [redistribution](docs/guide/redistribution.md), and [routing policy](docs/guide/route-policy.md) |
 | Linux networking | Configure interfaces, routes, policy routing, firewall rules, and IPsec. | [Interfaces](docs/features/interfaces.md), [static routes](docs/guide/static-routes.md), [policy routing](docs/guide/policy-routing.md), [firewall](docs/guide/firewall.md), and [IPsec](docs/guide/ipsec.md) |
-| Access and network services | Provide PPPoE and L2TP subscriber access, forward DNS queries, and serve DHCP clients. | [PPPoE](docs/guide/pppoe.md), [L2TP](docs/guide/l2tp.md), [DNS resolver](docs/guide/dns-resolver.md), and [DHCP](https://ze-software.net/reference/plugins/dhcpserver/) |
+| Access and network services | Provide PPPoE and L2TP subscriber access, forward DNS queries, and serve DHCP clients. | [PPPoE](docs/guide/pppoe.md), [L2TP](docs/guide/l2tp.md), [DNS resolver](docs/guide/dns-resolver.md), and [DHCP](https://ze-software.net/release/master/reference/plugins/dhcpserver/) |
 | Configuration and operations | Edit configuration and inspect the running system. | [Configuration](docs/guide/configuration.md), [CLI](docs/guide/cli.md), [command reference](docs/guide/command-reference.md), and [operations](docs/guide/operations.md) |
 | Automation and visibility | Extend Ze and observe its routing state. | [Plugins](docs/plugin-development/), [MCP](docs/guide/mcp/overview.md), [AI agents](docs/guide/ai-agent.md), [monitoring](docs/guide/monitoring.md), and [looking glass](docs/guide/looking-glass.md) |
 
@@ -212,12 +212,12 @@ and the [feature manifest](feature-gates.txt) names the packages behind each tag
 
 The requirements, their test evidence and the gaps are all published.
 
-The [testing overview](https://ze-software.net/quality/) explains the unit,
+The [testing overview](https://ze-software.net/release/master/quality/) explains the unit,
 functional, fuzz, mutation, and chaos tests, plus Linux checks under QEMU.
 The [interop guide](docs/architecture/testing/interop.md) describes scenarios
 against other implementations, including FRR, BIRD, and GoBGP.
 
-The [RFC requirement ledger](https://ze-software.net/quality/rfc-compliance/)
+The [RFC requirement ledger](https://ze-software.net/release/master/quality/rfc-compliance/)
 publishes requirements and their test evidence, including gaps. A requirement
 counts as proven when a recorded test run detects a deliberate break in the
 code behind it. Test evidence helps evaluate the implementation, but production
@@ -229,8 +229,8 @@ and configuration differences to check when upgrading. The
 has grown, and the [roadmap](https://ze-software.net/project/roadmap/) records
 the work toward a first release.
 
-[Testing](https://ze-software.net/quality/) ·
-[RFC ledger](https://ze-software.net/quality/rfc-compliance/) ·
+[Testing](https://ze-software.net/release/master/quality/) ·
+[RFC ledger](https://ze-software.net/release/master/quality/rfc-compliance/) ·
 [Updates](https://ze-software.net/project/changes/) ·
 [Milestones](https://ze-software.net/project/milestones/) ·
 [Roadmap](https://ze-software.net/project/roadmap/)

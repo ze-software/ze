@@ -168,4 +168,7 @@ describes other paths, including hosted tools outside local tool hooks.
 
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
+| Publish development documentation under `release/master/` and reserve `release/YY.WW.XX/` for each release. Project pages showcase the latest features. | Freezing the project pages or replacing a release's pages during a development documentation build. | plan/records/ruling-website-documentation-versions.md | 2026-12-21 |
+| Use the feature catalogue for discovery, a primary operator guide for instructions and the feature inventory for evidence. Derive links from the same cards. | Maintaining parallel setup instructions in the feature explanation and the guide. | plan/records/ruling-website-feature-guides.md | 2026-12-21 |
+| Validate rendered examples using the checkout's daemon and the CLI parser for laptop profiles. Use the existing pre-publication site check and compare guide and feature labels with their sources. | Treating an example as valid because it rendered or validating only the author's original Markdown. | plan/records/ruling-website-config-validation.md | 2026-12-21 |
 | For Codex CLI, use the in-process adapter and verified reads. Keep one check chain with zero duplicated policy. | A second set of checks, a separate patch preview process, or credit for a read based on the command alone. | plan/records/ruling-codex-live-hooks.md | 2026-12-14 |

@@ -27,20 +27,22 @@ Environment variables:
 
 YANG config (in ze.conf):
 
-    environment {
-        gnmi {
-            enabled true;
-            auth-mode user;
-            tls {
-                cert /path/to/cert.pem;
-                key /path/to/key.pem;
-            }
-            server default {
-                ip 0.0.0.0;
-                port 9339;
-            }
+```ze
+environment {
+    gnmi {
+        enabled true;
+        auth-mode user;
+        tls {
+            cert /path/to/cert.pem;
+            key /path/to/key.pem;
+        }
+        server default {
+            ip 0.0.0.0;
+            port 9339;
         }
     }
+}
+```
 
 ### Shared-secret authentication (`auth-mode secret`)
 
@@ -57,36 +59,40 @@ Environment variables:
 
 YANG config (in ze.conf):
 
-    environment {
-        gnmi {
-            enabled true;
-            auth-mode secret;
-            secret your-shared-secret;
-            tls {
-                cert /path/to/cert.pem;
-                key /path/to/key.pem;
-            }
-            server default {
-                ip 0.0.0.0;
-                port 9339;
-            }
+```ze
+environment {
+    gnmi {
+        enabled true;
+        auth-mode secret;
+        secret your-shared-secret;
+        tls {
+            cert /path/to/cert.pem;
+            key /path/to/key.pem;
+        }
+        server default {
+            ip 0.0.0.0;
+            port 9339;
         }
     }
+}
+```
 
 ### Unauthenticated loopback read-only (`auth-mode none`)
 
 For local read-only tooling on loopback (`127.0.0.1` or `::1`), select `auth-mode none` explicitly:
 
-    environment {
-        gnmi {
-            enabled true;
-            auth-mode none;
-            server local {
-                ip 127.0.0.1;
-                port 9339;
-            }
+```ze
+environment {
+    gnmi {
+        enabled true;
+        auth-mode none;
+        server local {
+            ip 127.0.0.1;
+            port 9339;
         }
     }
+}
+```
 
 ## Authentication and Authorization
 
@@ -113,7 +119,13 @@ Open `Subscribe` `STREAM` subscriptions for local users are re-checked continuou
 
 ### Refused-Login Rate Limiting
 
-In `user` and `secret` modes, gNMI enforces a per-remote-IP refused-login rate limit (default 10 failures per minute per client IP). Once exceeded, subsequent attempts from that IP are rejected before invoking the AAA chain with gRPC `ResourceExhausted`, and counted in `ze_gnmi_login_refused_total{reason="limit"}`. Successful logins do not consume failure budget.
+In `user` and `secret` modes, gNMI enforces a refused-login limit of 10 per minute for each client: one IPv4 address, or one IPv6 `/64` prefix. A login still being checked counts until its check ends. Past the limit, attempts from that client are rejected before invoking the AAA chain with gRPC `ResourceExhausted`, and counted in `ze_gnmi_login_refused_total{reason="limit"}`. Successful logins do not consume failure budget.
+
+A request that Ze refuses before it checks a credential does not count, such as one that carries no credential. A wrong password or secret counts, and so does an `authorization` value that is not `Bearer <secret>`.
+
+Ze logs the refusals at the limit with the code `doctor-login-limited`, at most one line a minute for each client. They have no audit entry. See [refused-login rate limiting](authentication.md#refused-login-rate-limiting).
+<!-- source: internal/component/gnmi/auth.go -- checkUserAuth, checkSecretAuth -->
+<!-- source: internal/core/authlimit/report.go -- Limiter.LogRefusal -->
 
 ### Reload Behavior
 
@@ -149,14 +161,16 @@ To enable TLS on the gNMI gRPC transport:
 
 Or in YANG config:
 
-    environment {
-        gnmi {
-            tls {
-                cert /path/to/cert.pem;
-                key /path/to/key.pem;
-            }
+```ze
+environment {
+    gnmi {
+        tls {
+            cert /path/to/cert.pem;
+            key /path/to/key.pem;
         }
     }
+}
+```
 
 TLS certificates are loaded once at startup. Certificate rotation requires restarting the gNMI server.
 

@@ -214,7 +214,7 @@ func TestTheRFCLedgerClaimsOnlyPublishedRoutes(t *testing.T) {
 	for _, route := range routes {
 		directory := strings.Trim(route, "/")
 		for _, name := range []string{pageIndexFile, pageMirrorFile} {
-			path := filepath.Join(paths.Output, filepath.FromSlash(directory), name)
+			path := filepath.Join(paths.Output, filepath.FromSlash(versionPath(directory)), name)
 			if info, err := os.Stat(path); err != nil || info.Size() == 0 {
 				t.Errorf("the producer claims %s and published no %s for it: %v", route, name, err)
 			}
@@ -226,7 +226,7 @@ func TestTheRFCLedgerClaimsOnlyPublishedRoutes(t *testing.T) {
 	}
 	claimed := map[string]bool{}
 	for _, route := range routes {
-		claimed[route] = true
+		claimed[versionRoute(route)] = true
 	}
 	for _, page := range published {
 		if !claimed[page.Route] {
@@ -737,8 +737,8 @@ func TestAnRFCPageReadsAsThePublishedPage(t *testing.T) {
 	page, _, _ := disclosurePage(t)
 	for _, chrome := range []string{
 		"<title>RFC 9999 requirements and tests - Ze</title>",
-		`<link rel="canonical" href="https://ze-software.net/quality/rfc-compliance/rfc9999/" />`,
-		`<link rel="stylesheet" href="../../../assets/site.css" />`,
+		`<link rel="canonical" href="https://ze-software.net/release/master/quality/rfc-compliance/rfc9999/" />`,
+		`<link rel="stylesheet" href="../../../../../assets/site.css" />`,
 		`<section aria-labeledby="rfc-detail-title" class="md-content reveal cat-observe">`,
 		`<h1 id="rfc-detail-title">RFC 9999 - The Widget Protocol</h1>`,
 		"<footer>",
@@ -768,7 +768,7 @@ func TestARetiredRFCLosesItsPage(t *testing.T) {
 	if _, err := renderRFCCompliance(paths); err != nil {
 		t.Fatal(err)
 	}
-	retired := filepath.Join(paths.Output, filepath.FromSlash(rfcComplianceDirectory), "rfc9997")
+	retired := filepath.Join(paths.Output, filepath.FromSlash(versionPath(rfcComplianceDirectory)), "rfc9997")
 	if _, err := os.Stat(retired); err != nil {
 		t.Fatalf("the first build published no page for rfc9997: %v", err)
 	}
@@ -781,7 +781,7 @@ func TestARetiredRFCLosesItsPage(t *testing.T) {
 	if _, err := os.Stat(retired); !os.IsNotExist(err) {
 		t.Errorf("the page for a retired summary is still published: %v", err)
 	}
-	kept := filepath.Join(paths.Output, filepath.FromSlash(rfcComplianceDirectory), "rfc9998")
+	kept := filepath.Join(paths.Output, filepath.FromSlash(versionPath(rfcComplianceDirectory)), "rfc9998")
 	if _, err := os.Stat(kept); err != nil {
 		t.Errorf("the retirement pass removed a live summary's page: %v", err)
 	}
@@ -2265,7 +2265,7 @@ func TestEveryStemPageAccountsForItsGatedRequirements(t *testing.T) {
 // family beside a directory that is not one.
 func TestRetiringAPageDeletesOnlyThisFamilysOwnPages(t *testing.T) {
 	output := t.TempDir()
-	root := filepath.Join(output, filepath.FromSlash(rfcComplianceDirectory))
+	root := filepath.Join(output, filepath.FromSlash(versionPath(rfcComplianceDirectory)))
 	entry := disclosureLedger().Stems[0]
 	for _, one := range []struct{ directory, page string }{
 		{"rfc9999", rfcDetailBody(&entry)},

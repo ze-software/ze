@@ -29,9 +29,9 @@ func TestACommandEquivalentPageReadsAsThePublishedPage(t *testing.T) {
 	page := readArtifact(t, paths.Output, equivalentsDirectory+"/show-bgp/"+pageIndexFile)
 	for _, chrome := range []string{
 		"<title>show bgp - Command Equivalents - Ze</title>",
-		`<link rel="canonical" href="https://ze-software.net/reference/command-equivalents/show-bgp/" />`,
-		`<link rel="stylesheet" href="../../../assets/site.css" />`,
-		`<div id="site-header-mount" data-header-src="../../../assets/header.html"`,
+		`<link rel="canonical" href="https://ze-software.net/release/master/reference/command-equivalents/show-bgp/" />`,
+		`<link rel="stylesheet" href="../../../../../assets/site.css" />`,
+		`<div id="site-header-mount" data-header-src="../../../../../assets/header.html"`,
 		`<main id="top" class="has-page-sidebar" tabindex="-1">`,
 		"<footer>",
 	} {
@@ -182,10 +182,8 @@ func mainContent(t *testing.T, page string) string {
 // VALIDATES: the index row of each command names the command, its detail page
 // and its vendor equivalents.
 //
-// The Ze cell carries exactly ONE code span holding the registry path, which is
-// the identity `id="cmd-eq-<slug>"` already states. The published page put the
-// scraped `syntax` value there instead, so 80 rows disagreed with their own
-// anchor.
+// The Ze cell shows what the operator types, including required values.
+// The registry path still determines the row anchor and the detail link.
 func TestTheEquivalentIndexRowNamesTheCommandAndItsDetailPage(t *testing.T) {
 	paths := commandSurfacePaths(t)
 	if _, err := renderCommandEquivalents(paths); err != nil {
@@ -260,7 +258,7 @@ func TestADetailPageStatesWhatAnUndeclaredCommandTakes(t *testing.T) {
 // to remove.
 func TestARetiredCommandLosesItsDetailPage(t *testing.T) {
 	paths := commandSurfacePaths(t)
-	retired := filepath.Join(paths.Output, filepath.FromSlash(equivalentsDirectory), "show-retired")
+	retired := filepath.Join(paths.Output, filepath.FromSlash(versionPath(equivalentsDirectory)), "show-retired")
 	if err := os.MkdirAll(retired, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +272,7 @@ func TestARetiredCommandLosesItsDetailPage(t *testing.T) {
 	if _, err := os.Stat(retired); !os.IsNotExist(err) {
 		t.Errorf("the page of a retired command survived the build: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(paths.Output, filepath.FromSlash(equivalentsDirectory), "show-bgp")); err != nil {
+	if _, err := os.Stat(filepath.Join(paths.Output, filepath.FromSlash(versionPath(equivalentsDirectory)), "show-bgp")); err != nil {
 		t.Errorf("a live command lost its page: %v", err)
 	}
 }
@@ -314,9 +312,10 @@ func TestACuratedViewOfALiveCommandIsPublishedOnItsPage(t *testing.T) {
 		t.Helper()
 		path := filepath.Join(paths.Output, filepath.FromSlash(equivalentsFile))
 		mapping := `{"schema-version":1,
-			"vendors":{"vyos":{"label":"VyOS","short-label":"VyOS"}},
+			"vendors":{"vyos":{"label":"VyOS","short-label":"VyOS",
+				"documentation":[{"id":"vyos-bgp","label":"BGP","url":"https://example.net/vyos"}]}},
 			"entries":[{"id":"bgp-summary","category":"BGP","intent":"Summarize the BGP peers","ze":["` + spelling + `"],
-				"vendors":{"vyos":[{"command":"show ip bgp summary","mode":"operational","confidence":"unknown"}]}}]}`
+				"vendors":{"vyos":[{"command":"show ip bgp summary","mode":"operational","confidence":"unknown","source-refs":["vyos-bgp"]}]}}]}`
 		if err := os.WriteFile(path, []byte(mapping), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -327,7 +326,7 @@ func TestACuratedViewOfALiveCommandIsPublishedOnItsPage(t *testing.T) {
 	if _, err := renderCommandEquivalents(paths); err != nil {
 		t.Fatalf("a view the live command answers was refused: %v", err)
 	}
-	page, err := os.ReadFile(filepath.Join(paths.Output, filepath.FromSlash(equivalentsDirectory), "show-bgp", pageIndexFile))
+	page, err := os.ReadFile(filepath.Join(paths.Output, filepath.FromSlash(versionPath(equivalentsDirectory)), "show-bgp", pageIndexFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,4 +435,97 @@ func TestTheCommandSurfacesClaimOnlyPublishedRoutes(t *testing.T) {
 	}
 	t.Logf("the command surfaces claim %d of the %d published routes, leaving %d for the phases after this one",
 		len(claimed), len(published), len(published)-148-len(claimed))
+}
+
+// VALIDATES: required values stay in place when optional groups are omitted.
+func TestTypedCommandKeepsRequiredValues(t *testing.T) {
+	for _, tc := range []struct{ path, usage, want string }{
+		{"clear interface name counters", "clear interface name <name> counters", "clear interface name <name> counters"},
+		{"show example", "show example [detail [level <level>]] final", "show example final"},
+		{"show uptime", "", "show uptime"},
+	} {
+		command := catalogCommand{Path: tc.path, Usage: tc.usage}
+		if got := command.Typed(); got != tc.want {
+			t.Errorf("Typed(%q) = %q, want %q", tc.usage, got, tc.want)
+		}
+	}
+}
+
+// PREVENTS: a vendor clear appearing beside a Ze show for the same object.
+func TestEquivalentTaskRefusesTwoCommands(t *testing.T) {
+	mapping := equivalentMapping{SchemaVersion: 1, Vendors: map[string]equivalentVendor{"junos": {}},
+		Entries: []equivalentEntry{{ID: "tunnels", Ze: []string{"show l2tp tunnel", "clear l2tp tunnel all"}}}}
+	err := mapping.validate([]catalogCommand{{Path: "show l2tp tunnel"}, {Path: "clear l2tp tunnel all"}})
+	if err == nil || !strings.Contains(err.Error(), "tunnels names 2 Ze commands") {
+		t.Fatalf("expected a refusal naming both tunnel commands, got %v", err)
+	}
+}
+
+// PREVENTS: a persistent configuration change paired with a transient operation.
+func TestEquivalentTaskRefusesConfigurationStatement(t *testing.T) {
+	mapping := equivalentMapping{SchemaVersion: 1, Vendors: map[string]equivalentVendor{"vyos": {}},
+		Entries: []equivalentEntry{{ID: "sysctl", Intent: "Set a kernel parameter", Ze: []string{"set sysctl"}, Vendors: map[string][]equivalentCommand{
+			"vyos": {{Command: "set system sysctl parameter <key> value <value>", Mode: "configuration-statement", Confidence: confidenceVerified}},
+		}}}}
+	err := mapping.validate([]catalogCommand{{Path: "set sysctl"}})
+	if err == nil || !strings.Contains(err.Error(), "configuration table") {
+		t.Fatalf("expected a refusal directing the statement to the configuration table, got %v", err)
+	}
+}
+
+// VALIDATES: each view has its own comparison and the bare command has neither.
+func TestEquivalentViewsStayWithTheirTasks(t *testing.T) {
+	vendors := []string{"router"}
+	mapping := equivalentMapping{Vendors: map[string]equivalentVendor{"router": {Label: "Router"}},
+		Entries: []equivalentEntry{
+			{Intent: "Selected routes", Ze: []string{"show rib | best"}, Vendors: map[string][]equivalentCommand{"router": {{Command: "show route"}}}},
+			{Intent: "Hidden routes", Ze: []string{"show rib | hidden"}, Vendors: map[string][]equivalentCommand{"router": {{Command: "show route hidden"}}}},
+		}}
+	rows, _ := mapping.rows([]catalogCommand{{Path: "show rib"}})
+	tasks := equivalentTasks(rows, vendors)
+	if len(tasks) != 2 {
+		t.Fatalf("got %d tasks, want 2", len(tasks))
+	}
+	for i, want := range []string{"show route", "show route hidden"} {
+		if got := tasks[i].Vendors["router"]; len(got) != 1 || got[0].Command != want {
+			t.Errorf("task %d has %v, want only %s", i, got, want)
+		}
+		if tasks[i].Ze != mapping.Entries[i].Ze[0] {
+			t.Errorf("wrong view for task %d: %q", i, tasks[i].Ze)
+		}
+	}
+	if got := catalogTasks([]*equivalentRow{&rows[0]}, vendors)[0].Vendors["router"]; len(got) != 0 {
+		t.Errorf("bare show rib inherited %v", got)
+	}
+}
+
+// A documented command can have a narrower scope than the task. The
+// qualification must stay beside the command in both copies of the table.
+func TestEquivalentTablesShowCommandScope(t *testing.T) {
+	const note = "IPv4 only"
+	mapping := equivalentMapping{Vendors: map[string]equivalentVendor{"router": {Label: "Router"}}}
+	task := equivalentTask{Task: "Refresh a peer", Ze: "request peer refresh", Vendors: map[string][]equivalentCommand{
+		"router": {{Command: "reset bgp ipv4", Notes: note, Confidence: confidenceVerified}},
+	}}
+	for _, catalog := range []bool{false, true} {
+		body := equivalentTable(&mapping, []equivalentTask{task}, []string{"router"}, catalog)
+		if !strings.Contains(body, note) {
+			t.Errorf("catalog=%t lost scope in %s", catalog, body)
+		}
+	}
+	if got := vendorOnlyMirrorCell(task.Vendors["router"]); !strings.Contains(got, note) {
+		t.Errorf("Markdown lost scope in %s", got)
+	}
+}
+
+// VALIDATES: a rebuild leaves the map's review date intact, including when
+// the reader follows a link straight to a command.
+func TestEquivalentReviewDateOnCommand(t *testing.T) {
+	mapping := equivalentMapping{Updated: "2026-12-21"}
+	row := equivalentRow{Command: &catalogCommand{Path: "show rib"}}
+	for _, page := range []string{equivalentDetailBody(&mapping, &row, nil), equivalentDetailMirror(&mapping, &row, nil)} {
+		if !strings.Contains(page, "Vendor map last reviewed 21 December 2026.") {
+			t.Errorf("missing vendor map review date in %s", page)
+		}
+	}
 }

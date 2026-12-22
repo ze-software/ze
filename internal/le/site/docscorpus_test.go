@@ -102,7 +102,7 @@ var headingAnchor = regexp.MustCompile(`href="#([^"]+)"`)
 // shell writes, a body, and the Markdown mirror beside it.
 func assertPagePublished(t *testing.T, output string, page sitePage) {
 	t.Helper()
-	path := filepath.Join(output, filepath.FromSlash(page.Dest))
+	path := filepath.Join(output, filepath.FromSlash(versionPath(page.Dest)))
 	content, err := os.ReadFile(path)
 	if err != nil {
 		t.Errorf("%s: %v", page.Dest, err)
@@ -111,7 +111,7 @@ func assertPagePublished(t *testing.T, output string, page sitePage) {
 	rendered := string(content)
 	for _, chrome := range []string{
 		"<!doctype html>",
-		`<link rel="canonical" href="` + pageCanonicalURL(page.Dest) + `"`,
+		`<link rel="canonical" href="` + pageCanonicalURL(versionPath(page.Dest)) + `"`,
 		`<section class="md-content reveal`,
 		`<div class="journey-hero reveal">`,
 		"</main>",

@@ -413,7 +413,7 @@ func loadRequirementLedger(output string) (rfcLedger, error) {
 // that another producer, or an author, put there (independent review,
 // 2026-09-01).
 func removeRetiredRFCPages(output string, live map[string]bool) error {
-	root := filepath.Join(output, filepath.FromSlash(rfcComplianceDirectory))
+	root := filepath.Join(output, filepath.FromSlash(versionPath(rfcComplianceDirectory)))
 	directory, err := os.ReadDir(root)
 	if os.IsNotExist(err) {
 		return nil
@@ -1032,6 +1032,10 @@ type rfcLedgerTotals struct {
 // moved, so neither is one.
 func (t rfcLedgerTotals) Proven() int { return t.Records - t.Escapes - t.Stale }
 
+// Unrecorded answers the tagged units no fault record names at all: nobody has
+// shown that they fail when the code breaks, and nobody has said why not.
+func (t rfcLedgerTotals) Unrecorded() int { return t.Units - t.Records }
+
 // rfcTotalsOf counts them.
 func rfcTotalsOf(ledger rfcLedger) rfcLedgerTotals {
 	totals := rfcLedgerTotals{Summaries: len(ledger.Stems)}
@@ -1218,7 +1222,7 @@ func rfcStandingCards(whole int, countOf func(string) int) []rfcCard {
 func rfcComplianceCards(snapshot *rfcCompliance, ledger rfcLedger) []rfcCard {
 	totals := rfcTotalsOf(ledger)
 	return []rfcCard{
-		rfcProofCard(totals.Proven(), totals.Units, totals.Escapes, totals.Stale,
+		rfcProofCard(totals.Proven(), totals.Units, totals.Unrecorded(), totals.Escapes, totals.Stale,
 			" in RFCs included in automatic checks"),
 		{Label: "Compliance check result", Value: rfcGateWord(snapshot.Gate.OK),
 			Count: plural(snapshot.Gate.ErrorCount, "unresolved check finding"),
@@ -1305,10 +1309,11 @@ func rfcEnrolledSectionsMirror() string {
 // the tag's claim and the producer's behavior still hash to what the record
 // stored. A record whose ground moved is a LAPSED proof, counted apart here and
 // named under its requirement id on its RFC's page.
-func rfcProofCard(proven, units, escapes, stale int, where string) rfcCard {
+func rfcProofCard(proven, units, unrecorded, escapes, stale int, where string) rfcCard {
 	count := groupThousands(proven) + " of " + groupThousands(units) + " tests linked to requirements" + where
-	if escapes+stale > 0 {
-		count += ", " + groupThousands(escapes) + " without a fault test and " + groupThousands(stale) +
+	if unrecorded+escapes+stale > 0 {
+		count += ", " + groupThousands(unrecorded) + " with no fault record, " + groupThousands(escapes) +
+			" with a recorded reason for having no fault test and " + groupThousands(stale) +
 			" with outdated fault tests"
 	}
 	return rfcCard{Label: rfcProofCardLabel, Value: groupThousands(proven),

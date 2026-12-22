@@ -50,41 +50,41 @@
                 <div class="section-head journey-hero reveal cat-observe">
                     <span class="journey-eyebrow">Benchmarks</span>
                     <h1 id="perf-title">Performance.</h1>
-                    <p>Measured, not claimed.</p>
+                    <p>Last reviewed 21 December 2026.</p>
                 </div>
                 <div class="section-note reveal">
                     <p>
-                        Benchmark numbers need context: these numbers measure
-                        one scenario, on one machine, under artificial
-                        conditions. They show relative differences between
-                        implementations, not absolute performance. If it
-                        matters to you, run <code>le perf</code> on your own
-                        hardware with your own workload.
+                        These results describe one workload on one machine.
+                        The routers performed different work. Use your own
+                        policies, peer count and hardware to estimate capacity.
                     </p>
                 </div>
                 <div class="status-panel reveal">
                     <div class="status-copy">
                         <span class="tag concept-evidence">BGP benchmark</span>
                         <p>
-                            <code>le perf</code> establishes two BGP sessions
-                            with a device under test: a sender injects
-                            100,000 routes, a receiver times their arrival.
-                            The harness runs each router separately in Docker
-                            on the same host. The benchmark covers Ze, BIRD,
-                            FRR, GoBGP, RustyBGP, freeRtr, rustbgpd and OpenBGPD.
+                            On 22 November 2026, six configurations each delivered
+                            100,000 IPv4 routes between two peers with zero loss
+                            in three retained live runs. Ze used its route-server
+                            fast path. BIRD and FRR used ordinary eBGP.
                         </p>
                         <p>
-                            Go carries an estimated 10-15% CPU overhead
-                            against C/Rust implementations. That number comes
-                            from code-path analysis, not a measured
-                            benchmark -- Ze has not been benchmarked at DFZ
-                            scale (1M+ prefixes).
+                            Median convergence was 103 ms for Ze and 101 ms for
+                            BIRD. Both had a standard deviation of 3 ms. The
+                            difference is inconclusive. The run did not identify
+                            the bottleneck.
+                        </p>
+                        <p>
+                            In a separate <code>rib-propagation</code> pass,
+                            Ze delivered 0 of 100,000 routes. The figures here
+                            cover only <code>live-forwarding</code>. The raw
+                            result files are not published.
                         </p>
                     </div>
-                    <div class="status-table" aria-label="Latest benchmark run">
+                    <div class="status-table" aria-label="Ze live forwarding results">
                         <div class="status-row">
-                            <strong>Commit</strong>
-                            <span><code>6803c60c8a</code> (2026-11-22, <code>live-forwarding</code>, 8 GB Colima VM)</span>
+                            <strong>Ze commit</strong>
+                            <span><code>6803c60c8a</code> (2026-11-22, 8 GB Colima VM, 4 vCPUs)</span>
                         </div>
                         <div class="status-row">
                             <strong>Convergence</strong>
@@ -92,7 +92,7 @@
                         </div>
                         <div class="status-row">
                             <strong>Throughput</strong>
-                            <span>970,873 routes/sec sustained during propagation (±28,277 r/s)</span>
+                            <span>970,873 routes/sec averaged over convergence (±28,277 r/s)</span>
                         </div>
                         <div class="status-row">
                             <strong>Withdrawal</strong>
@@ -101,8 +101,8 @@
                         <div class="status-row">
                             <strong>Full results</strong>
                             <span
-                                ><a href="../performance/bgp/"
-                                    >All DUTs, all runs, full methodology</a
+                                ><a href="bgp/#results"
+                                    >Configurations, results and methodology</a
                                 ></span
                             >
                         </div>

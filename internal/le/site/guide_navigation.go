@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	xhtml "golang.org/x/net/html"
@@ -161,9 +162,78 @@ func loadGuideNavigation(paths Paths, links pageLinks) (guideNavigation, error) 
 	if err != nil {
 		return guides, err
 	}
-	guides.pages = make(map[string]pageLinkSpec)
-	guides.index = make(map[string]pageLink)
+	pages, err := docsProducerPages()
+	if err != nil {
+		return guides, err
+	}
+	if err := data.checkGuideCoverage(pages); err != nil {
+		return guides, fmt.Errorf("%s: %w", featuresFile, err)
+	}
+	return newGuideNavigation(&data, links), nil
+}
+
+// checkGuideCoverage refuses a published guide that no feature leads to. Its
+// reader would have no way back to a feature, so the catalog names the guide on
+// a card or states why it has none.
+func (data *featureData) checkGuideCoverage(pages []sitePage) error {
+	reached := make(map[string]bool)
+	for index := range data.Cards {
+		card := &data.Cards[index]
+		if card.Kind != "" {
+			continue
+		}
+		directory, _, _ := strings.Cut(card.Href, "#")
+		reached[directory] = true
+		for _, link := range card.Related {
+			directory, _, _ := strings.Cut(link.Href, "#")
+			reached[directory] = true
+		}
+	}
+	published := make(map[string]bool)
+	var problems []string
+	for _, page := range pages {
+		directory := normalizePageKey(page.Dest)
+		if !isGuidePage(directory) {
+			continue
+		}
+		published[directory] = true
+		_, explained := data.UncatalogedGuides[directory]
+		if !explained && !reached[directory] {
+			var problem textbuf.Buffer
+			problems = append(problems, problem.Str("add ").Quoted(directory).
+				Str(" to a card, as its guide or a related task, or explain its omission in uncataloged-guides").String())
+		}
+	}
+	for directory, reason := range data.UncatalogedGuides {
+		var problem textbuf.Buffer
+		switch {
+		case !published[directory]:
+			problems = append(problems, problem.Str("unknown uncataloged guide ").Quoted(directory).String())
+		case reached[directory]:
+			problems = append(problems, problem.Quoted(directory).Str(" appears both on a card and in uncataloged-guides").String())
+		case strings.TrimSpace(reason) == "":
+			problems = append(problems, problem.Str("uncataloged guide ").Quoted(directory).Str(" needs an explanation").String())
+		}
+	}
+	if len(problems) != 0 {
+		slices.Sort(problems)
+		return fmt.Errorf("guide coverage: %s", strings.Join(problems, "; "))
+	}
+	return nil
+}
+
+// isGuidePage tells one guide from the directory page listing them all.
+func isGuidePage(directory string) bool {
+	return strings.HasPrefix(directory, guideDirectory) && directory != guideDirectory
+}
+
+// newGuideNavigation gives a sidebar to every guide a card leads to. A guide
+// that is some card's main guide carries that card's tasks and evidence. One
+// reached only as a related task names the features that lead to it.
+func newGuideNavigation(data *featureData, links pageLinks) guideNavigation {
+	guides := guideNavigation{index: make(map[string]pageLink), pages: make(map[string]pageLinkSpec)}
 	byPage := make(map[string][]*featureCard)
+	byTask := make(map[string][]*featureCard)
 	for i := range data.Cards {
 		card := &data.Cards[i]
 		if card.Kind != "" {
@@ -176,11 +246,44 @@ func loadGuideNavigation(paths Paths, links pageLinks) (guideNavigation, error) 
 		}
 		directory, _, _ := strings.Cut(card.Href, "#")
 		byPage[directory] = append(byPage[directory], card)
+		for _, link := range card.Related {
+			task, _, _ := strings.Cut(link.Href, "#")
+			if isGuidePage(task) && !slices.Contains(byTask[task], card) {
+				byTask[task] = append(byTask[task], card)
+			}
+		}
 	}
 	for directory, cards := range byPage {
 		guides.pages[directory] = guides.guideSidebar(directory, cards, links)
 	}
-	return guides, nil
+	for directory, cards := range byTask {
+		if _, primary := byPage[directory]; primary {
+			continue
+		}
+		guides.pages[directory] = mergeSidebar(directory, guides.taskGroups(cards), links)
+	}
+	return guides
+}
+
+// taskGroups leads from a guide reached as a related task back to each feature
+// that names it, and to that feature's main guide.
+func (guides guideNavigation) taskGroups(cards []*featureCard) []pageLinkGroup {
+	overviews := pageLinkGroup{Title: "Feature overview"}
+	mains := pageLinkGroup{Title: "Main guide"}
+	shared := len(cards) > 1
+	if shared {
+		overviews.Title = "Feature overviews"
+		mains.Title = "Main guides"
+	}
+	for _, card := range cards {
+		overview := guides.index[card.Href]
+		if shared {
+			overview.Desc = ""
+		}
+		overviews.Links = append(overviews.Links, overview)
+		mains.Links = append(mains.Links, pageLink{Href: card.Href, Label: card.Title + " guide"})
+	}
+	return []pageLinkGroup{overviews, mains}
 }
 
 // Each feature belongs beside the guide's existing entry. Resolve the link
@@ -240,7 +343,8 @@ func (guides guideNavigation) guideGroups(cards []*featureCard) []pageLinkGroup 
 		tasks.Links = append(tasks.Links, card.Related...)
 		overviews.Links = append(overviews.Links, guides.index[card.Href])
 		for index, id := range card.Features {
-			link := pageLink{Href: featureEvidenceHref(id), Label: card.declarationNames[index]}
+			// A sidebar label is plain text, so a command name loses its Markdown marks.
+			link := pageLink{Href: featureEvidenceHref(id), Label: strings.ReplaceAll(card.declarationNames[index], "`", "")}
 			if card.sharedMaturity[id] {
 				link.Desc = "This status and test coverage apply to the whole feature."
 			} else if !shared {
@@ -286,15 +390,19 @@ func (guides guideNavigation) guideTopics(cards []*featureCard) []pageLinkGroup 
 	return groups
 }
 
+func (guides guideNavigation) guideSidebar(directory string, cards []*featureCard, links pageLinks) pageLinkSpec {
+	return mergeSidebar(directory, guides.guideGroups(cards), links)
+}
+
 // Merge links written specifically for this page with the feature links.
 // Drop repeated destinations and links to the current page without a section.
-func (guides guideNavigation) guideSidebar(directory string, cards []*featureCard, links pageLinks) pageLinkSpec {
+func mergeSidebar(directory string, features []pageLinkGroup, links pageLinks) pageLinkSpec {
 	authored := links.Pages[directory]
 	spec := pageLinkSpec{Eyebrow: authored.Eyebrow}
 	if spec.Eyebrow == "" {
 		spec.Eyebrow = "Guide"
 	}
-	groups := append(guides.guideGroups(cards), authored.Groups...)
+	groups := append(features, authored.Groups...)
 	groups = append(groups, pageLinkGroup{Title: "Browse", Links: []pageLink{{Href: guideDirectory, Label: "All guides"}}})
 	seen := map[string]bool{directory: true}
 	for _, group := range groups {

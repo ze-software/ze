@@ -74,14 +74,19 @@ When several rules form one mitigation, stage and inspect them before release:
 
 ```console
 ze cli -c "request commit start mitigation-42"
-ze cli -c "send bgp flowspec-client update text extended-community [rate-limit:0] nhop self mp ipv4/flow add destination-ipv4 203.0.113.0/24 protocol tcp destination-port =443"
-ze cli -c "send bgp flowspec-client update text extended-community [rate-limit:9600] nhop self mp ipv4/flow add destination-ipv4 203.0.113.0/24 protocol udp destination-port =53"
+ze cli -c "request commit announce mitigation-42 peer flowspec-client text extended-community [rate-limit:0] nhop self mp ipv4/flow add destination-ipv4 203.0.113.0/24 protocol tcp destination-port =443"
+ze cli -c "request commit announce mitigation-42 peer flowspec-client text extended-community [rate-limit:9600] nhop self mp ipv4/flow add destination-ipv4 203.0.113.0/24 protocol udp destination-port =53"
 ze cli -c "request commit show mitigation-42"
 ze cli -c "request commit end mitigation-42"
 ```
 
-Use `request commit rollback mitigation-42` instead of `end` if validation or
-review fails. This prevents clients from observing a partial mitigation policy.
+Ze checks each rule when you stage it and sends nothing until `end`. If the
+review fails, use `request commit rollback mitigation-42` in place of `end`. No
+rule is sent.
+
+`end` sends the rules one after another, so a client can hold the first for a
+moment before the second arrives. `send bgp` always sends at once, even while a
+commit is open.
 
 ## Authorization and policy
 
@@ -120,7 +125,7 @@ Test rule replacement as well as add and withdraw. A mitigation controller often
 - The peer did not negotiate the FlowSpec family.
 - Import policy rejected the rule.
 - The controller targeted the wrong peer selector.
-- A multi-rule update was released before all rules were staged.
+- The commit was ended before all its rules were staged.
 - The protected router cannot translate one component or action.
 - The controller restarted without recovering its installed-rule inventory.
 - The BGP withdrawal succeeded but local firewall cleanup failed.

@@ -471,7 +471,7 @@ func rfcNoExclusionsText(entry *rfcLedgerStem) string {
 // skip kind beside it where the section was skipped.
 func rfcSectionDisposition(section *rfcLedgerSection) string {
 	if section.Disposition == "walked" {
-		return "reviewed"
+		return reviewedLabel
 	}
 	if section.SkipKind == "" {
 		return section.Disposition

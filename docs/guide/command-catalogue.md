@@ -16,7 +16,7 @@
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (292)
+- [show](#show) (293)
 - [system](#system) (7)
 - [thanks](#thanks) (2)
 - [update](#update) (21)
@@ -384,7 +384,7 @@ Usage: `clear irr asn <asn>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `asn` | `union` | yes |  | AS number. | The AS number in plain decimal or in asdot notation, which Ze parses to one 32-bit value: 0 to 4294967295 in plain decimal, 0.0 to 65535.65535 in asdot. A spelling that parses to no AS number is refused. |
+| `asn` | `union` | yes |  | AS number. | Ze reads the AS number in plain decimal or dotted notation and converts it to a 32-bit value before the lookup. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -664,11 +664,11 @@ Usage: `clear vrrp statistics all`
 | `create bgp peer <selector> <asn>` | daemon | Add a peer to the running daemon. |
 | `create container image reference <reference>` | daemon | Fetch the named image into the store. |
 | `create interface bridge name <name>` | daemon | Create a Linux bridge for L2 forwarding. |
-| `create interface bridge name <name> address <prefix>` | daemon | Add an IP address to the bridge. |
-| `create interface bridge name <name> unit <vid>` | daemon | Add a VLAN sub-interface to the bridge. |
+| `create interface bridge name <name> address <prefix>` | daemon | Add an IP address to the interface. |
+| `create interface bridge name <name> unit <vid>` | daemon | Add a VLAN sub-interface to the interface. |
 | `create interface dummy name <name>` | daemon | Create a dummy (loopback-style) interface. |
-| `create interface dummy name <name> address <prefix>` | daemon | Add an IP address to the dummy. |
-| `create interface dummy name <name> unit <vid>` | daemon | Add a VLAN sub-interface to the dummy. |
+| `create interface dummy name <name> address <prefix>` | daemon | Add an IP address to the interface. |
+| `create interface dummy name <name> unit <vid>` | daemon | Add a VLAN sub-interface to the interface. |
 | `create interface name <name> address <prefix>` | daemon | Add an IP address to an interface. |
 | `create interface name <name> unit <vid>` | daemon | Add a VLAN sub-interface (802.1Q tagged). |
 | `create interface veth name <name> <peer>` | daemon | Create a veth pair (two linked virtual Ethernet interfaces). |
@@ -763,7 +763,7 @@ Usage: `create interface bridge name <name>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -772,8 +772,8 @@ Usage: `create interface bridge name <name>`
 ### `create interface bridge name address`
 
 The address is written in CIDR form, for example
-10.0.0.1/32. The bridge is created first when it is absent, and deleted again when this step
-fails.
+10.0.0.1/32. The interface is created first when it is absent, and deleted again when
+this step fails.
 
 Mode: daemon | Wire: `ze-iface:interface-addr-add`
 Usage: `create interface bridge name <name> address <prefix>`
@@ -784,16 +784,16 @@ Usage: `create interface bridge name <name> address <prefix>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. |
 | `prefix` | `union` | yes |  | Interface address in CIDR form. | Supply the interface address and prefix length, for example 10.0.0.1/24. Use the same value to remove it. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `create interface bridge name unit`
 
-The VLAN id is 1 to 4094, and the new interface is named
-\<name\>.\<vid\>. The bridge is created first when it is absent, and deleted again when this
-step fails.
+For a VLAN unit, give the parent interface name. The
+VLAN id is 1 to 4094, and the new interface is named \<name\>.\<vid\>. The parent interface is
+created first when it is absent, and deleted again when this step fails.
 
 Mode: daemon | Wire: `ze-iface:interface-unit-add`
 Usage: `create interface bridge name <name> unit <vid>`
@@ -804,7 +804,7 @@ Usage: `create interface bridge name <name> unit <vid>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. |
 | `vid` | `uint` | yes |  | VLAN ID. | The 802.1Q tag identifies the unit named \<name\>.\<vid\>. The valid range is 1 to 4094. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -823,7 +823,7 @@ Usage: `create interface dummy name <name>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -832,8 +832,8 @@ Usage: `create interface dummy name <name>`
 ### `create interface dummy name address`
 
 The address is written in CIDR form, for example
-10.0.0.1/32. The dummy is created first when it is absent, and deleted again when this step
-fails.
+10.0.0.1/32. The interface is created first when it is absent, and deleted again when
+this step fails.
 
 Mode: daemon | Wire: `ze-iface:interface-addr-add`
 Usage: `create interface dummy name <name> address <prefix>`
@@ -844,16 +844,16 @@ Usage: `create interface dummy name <name> address <prefix>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. |
 | `prefix` | `union` | yes |  | Interface address in CIDR form. | Supply the interface address and prefix length, for example 10.0.0.1/24. Use the same value to remove it. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `create interface dummy name unit`
 
-The VLAN id is 1 to 4094, and the new interface is named
-\<name\>.\<vid\>. The dummy is created first when it is absent, and deleted again when this step
-fails.
+For a VLAN unit, give the parent interface name. The
+VLAN id is 1 to 4094, and the new interface is named \<name\>.\<vid\>. The parent interface is
+created first when it is absent, and deleted again when this step fails.
 
 Mode: daemon | Wire: `ze-iface:interface-unit-add`
 Usage: `create interface dummy name <name> unit <vid>`
@@ -864,7 +864,7 @@ Usage: `create interface dummy name <name> unit <vid>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. |
 | `vid` | `uint` | yes |  | VLAN ID. | The 802.1Q tag identifies the unit named \<name\>.\<vid\>. The valid range is 1 to 4094. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -880,7 +880,7 @@ Usage: `create interface name <name> address <prefix>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. |
 | `prefix` | `union` | yes |  | Interface address in CIDR form. | Supply the interface address and prefix length, for example 10.0.0.1/24. Use the same value to remove it. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -896,7 +896,7 @@ Usage: `create interface name <name> unit <vid>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. |
 | `vid` | `uint` | yes |  | VLAN ID. | The 802.1Q tag identifies the unit named \<name\>.\<vid\>. The valid range is 1 to 4094. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -915,7 +915,7 @@ Usage: `create interface veth name <name> <peer>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. |
 | `peer` | `string` | yes |  | Peer interface name | The name of the second end. Both ends appear in the kernel after the one command. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -1129,7 +1129,7 @@ Usage: `delete data key <key>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `key` | `string` | yes |  | Store key, as show data list prints it | The key to remove, as show data list prints it. |
+| `key` | `string` | yes |  | Store key, as show data list prints it | The key, as show data list prints it. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -1181,7 +1181,7 @@ Usage: `delete interface name <name>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -1199,15 +1199,15 @@ Usage: `delete interface name <name> address <prefix>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. |
 | `prefix` | `union` | yes |  | Interface address in CIDR form. | Supply the interface address and prefix length, for example 10.0.0.1/24. Use the same value to remove it. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `delete interface name unit`
 
-The VLAN id is 1 to 4094. The interface deleted is
-\<name\>.\<vid\>, so the parent interface stays.
+For a VLAN unit, give the parent interface name. The
+VLAN id is 1 to 4094. The interface deleted is \<name\>.\<vid\>, so the parent interface stays.
 
 Mode: daemon | Wire: `ze-iface:interface-unit-del`
 Usage: `delete interface name <name> unit <vid>`
@@ -1216,7 +1216,7 @@ Usage: `delete interface name <name> unit <vid>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. For a VLAN unit, give the parent interface name. |
+| `name` | `string` | yes |  | Interface name. | The name identifies the interface on the local system. |
 | `vid` | `uint` | yes |  | VLAN ID. | The 802.1Q tag identifies the unit named \<name\>.\<vid\>. The valid range is 1 to 4094. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -1370,7 +1370,7 @@ Command-specific:
 
 ### `monitor ping`
 
-Pings \<target\> until you stop it. Adjust interval and timeout as needed. Shows
+Pings \<destination\> until you stop it. Adjust interval and timeout as needed. Shows
 running min/avg/max RTT and packet loss.
 
 Mode: read-only, offline | Wire: `ze-ping:monitor-ping`
@@ -1617,7 +1617,7 @@ Usage: `plugin session ready`
 | `request cache release <id>` | daemon | Ack without forwarding (cache consumer) or undo retain (API). |
 | `request cache retain <id>` | daemon | Prevent eviction of a cached message. |
 | `request class-of-service cleanup` | daemon | Retry failed cleanup with the original access owners. |
-| `request commit <list\|start\|end\|eor\|rollback\|show\|withdraw>` | daemon | Group route changes into named atomic commits. |
+| `request commit <list\|start\|end\|eor\|rollback\|show\|withdraw\|announce>` | daemon | Hold route changes in a named commit and send them when it ends. |
 | `request config archive <name>` | daemon | Copy the daemon's configuration to a named archive block. |
 | `request config artifact <artifact> activate name <name> text <text>` | daemon | Activate an artifact configuration path. |
 | `request config artifact bytes begin name <name>` | daemon | Begin a private binary source transfer. |
@@ -1918,7 +1918,7 @@ Column orders: `peer`, `name`, `group`, `action`, `result`, `reason`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `group` | `string` | yes |  | Configured peer group name. | The exact name of the configured peer group to reset. |
+| `group` | `string` | yes |  | Configured peer group name. | The exact name of the configured peer group to reset or refresh. |
 | `afi` | `string` | yes |  | Address family name. | Registered address family identifier, such as ipv4, ipv6 or l2vpn. |
 | `safi` | `string` | yes |  | Subsequent address family name. | Registered subsequent address family, such as unicast or evpn. |
 
@@ -1938,7 +1938,7 @@ Column orders: `peer`, `name`, `group`, `action`, `result`, `reason`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `group` | `string` | yes |  | Configured peer group name. | The exact name of the configured peer group to refresh. |
+| `group` | `string` | yes |  | Configured peer group name. | The exact name of the configured peer group to reset or refresh. |
 | `afi` | `string` | yes |  | Address family name. | Registered address family identifier, such as ipv4, ipv6 or l2vpn. |
 | `safi` | `string` | yes |  | Subsequent address family name. | Registered subsequent address family, such as unicast or evpn. |
 
@@ -1958,7 +1958,7 @@ Column orders: `peer`, `name`, `group`, `action`, `result`, `reason`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `group` | `string` | yes |  | Configured peer group name. | The exact name of the configured peer group to refresh. |
+| `group` | `string` | yes |  | Configured peer group name. | The exact name of the configured peer group to reset or refresh. |
 | `afi` | `string` | yes |  | Address family name. | Registered address family identifier, such as ipv4, ipv6 or l2vpn. |
 | `safi` | `string` | yes |  | Subsequent address family name. | Registered subsequent address family, such as unicast or evpn. |
 
@@ -1978,7 +1978,7 @@ Column orders: `peer`, `name`, `group`, `action`, `result`, `reason`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `group` | `string` | yes |  | Configured peer group name. | The exact name of the configured peer group to refresh. |
+| `group` | `string` | yes |  | Configured peer group name. | The exact name of the configured peer group to reset or refresh. |
 | `afi` | `string` | yes |  | Address family name. | Registered address family identifier, such as ipv4, ipv6 or l2vpn. |
 | `safi` | `string` | yes |  | Subsequent address family name. | Registered subsequent address family, such as unicast or evpn. |
 
@@ -2368,19 +2368,23 @@ Answer shape: `doc`
 ### `request commit`
 
 Actions: start (begin a commit), end (finalize), eor (signal end of
-RIB), rollback (undo), show (inspect), withdraw (queue a route withdrawal), list
-(show all commits). Grammar: request commit \<action\> \[\<name\>\] \[route \<prefix\>\].
+RIB), rollback (undo), show (inspect), withdraw (queue a route withdrawal), announce
+(hold a route announcement), list (show all commits). Nothing is sent before end or eor.
+Grammar: request commit \<action\> \[\<name\>\] \[route \<prefix\>\], and
+request commit announce \<name\> peer \<selector\> text \<update text\>.
 
 Mode: daemon | Wire: `ze-bgp:commit`
-Usage: `request commit <list|start|end|eor|rollback|show|withdraw> [name <name>] [route <route>]`
+Usage: `request commit <list|start|end|eor|rollback|show|withdraw|announce> [name <name>] [route <route>] [peer <peer>] [text <text>]`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `action` | `enum` | yes | `list`, `start`, `end`, `eor`, `rollback`, `show`, `withdraw` | Commit action. | What to do with the commit. Every action except list needs a name. |
+| `action` | `enum` | yes | `list`, `start`, `end`, `eor`, `rollback`, `show`, `withdraw`, `announce` | Commit action. | What to do with the commit. Every action except list needs a name. |
 | `name` | `string` |  |  | Commit name. | The name of the commit the action operates on. start is what first creates it. list takes none. |
 | `route` | `string` |  |  | Prefix to withdraw. | The IPv4 or IPv6 prefix whose withdrawal withdraw queues. Only withdraw takes it, and withdraw needs it. |
+| `peer` | `string` |  |  | \* for every peer, or an address, a peer name or an AS pattern | The peers announce holds the routes for: an IP address, a peer name, an AS pattern such as as65001, a glob, or \* for every peer. Only announce takes it, and announce needs it. |
+| `text` | `string` |  |  | The routes to announce, as send bgp update text reads them | The update text announce holds, in the grammar send bgp \<selector\> update text reads: attributes, then sections that add routes. It is checked when it is typed. Only announce takes it, and announce needs it. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2416,7 +2420,7 @@ Answer shape: `doc`
 |------|------|----------|--------|---------|-------------|
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
-| `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer containing one editing statement, or replacement configuration for replace. The transfer belongs to the authenticated account. |
+| `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer. It holds one editing statement or a whole configuration, as the command states. The transfer belongs to the authenticated account. |
 | `dry-run` | `flag` |  |  | Preview without publishing. | Return the native masked difference without changing the retained artifact. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -2434,7 +2438,7 @@ Answer shape: `doc`
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
 | `name` | `string` | yes |  | Private source display label. | Display label without a directory or control characters. |
-| `total` | `uint` |  |  | Optional exact binary length. | Optional exact byte count, checked before completion. Omission permits bounded unknown-length streaming. |
+| `total` | `uint` |  |  | Optional exact length in bytes. | Optional exact byte count, checked before completion. Omission permits bounded unknown-length streaming. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2452,7 +2456,7 @@ Answer shape: `doc`
 |------|------|----------|--------|---------|-------------|
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
-| `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer containing one editing statement, or replacement configuration for replace. The transfer belongs to the authenticated account. |
+| `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer. It holds one editing statement or a whole configuration, as the command states. The transfer belongs to the authenticated account. |
 | `dry-run` | `flag` |  |  | Preview without publishing. | Return the native masked difference without changing the retained artifact. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -2573,7 +2577,7 @@ Answer shape: `doc`
 |------|------|----------|--------|---------|-------------|
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
-| `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer containing one editing statement, or replacement configuration for replace. The transfer belongs to the authenticated account. |
+| `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer. It holds one editing statement or a whole configuration, as the command states. The transfer belongs to the authenticated account. |
 | `dry-run` | `flag` |  |  | Preview without publishing. | Return the native masked difference without changing the retained artifact. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -2626,7 +2630,7 @@ Answer shape: `doc`
 |------|------|----------|--------|---------|-------------|
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
-| `text` | `string` | yes |  | Text. | Text for this private operation; ownership comes only from authentication. |
+| `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer. It holds one editing statement or a whole configuration, as the command states. The transfer belongs to the authenticated account. |
 | `base` | `string` | yes |  | Base. | Base for this private operation; ownership comes only from authentication. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -2663,7 +2667,7 @@ Answer shape: `doc`
 |------|------|----------|--------|---------|-------------|
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
-| `text` | `string` | yes |  | Text. | Text for this private operation; ownership comes only from authentication. |
+| `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer. It holds one editing statement or a whole configuration, as the command states. The transfer belongs to the authenticated account. |
 | `base` | `string` | yes |  | Base. | Base for this private operation; ownership comes only from authentication. |
 | `review` | `string` | yes |  | Review. | Review for this private operation; ownership comes only from authentication. |
 
@@ -2683,7 +2687,7 @@ Answer shape: `doc`
 |------|------|----------|--------|---------|-------------|
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
-| `text` | `string` | yes |  | Complete private editing text. | Completed private text transfer containing one declared editing statement or native load input. |
+| `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer. It holds one editing statement or a whole configuration, as the command states. The transfer belongs to the authenticated account. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2736,7 +2740,7 @@ Answer shape: `doc`
 |------|------|----------|--------|---------|-------------|
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
-| `text` | `string` | yes |  | Complete private editing text. | Completed private text transfer containing one declared editing statement or native load input. |
+| `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer. It holds one editing statement or a whole configuration, as the command states. The transfer belongs to the authenticated account. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2754,7 +2758,7 @@ Answer shape: `doc`
 |------|------|----------|--------|---------|-------------|
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
-| `text` | `string` | yes |  | Complete private editing text. | Completed private text transfer containing one declared editing statement or native load input. |
+| `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer. It holds one editing statement or a whole configuration, as the command states. The transfer belongs to the authenticated account. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2823,7 +2827,7 @@ Answer shape: `doc`
 |------|------|----------|--------|---------|-------------|
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
-| `text` | `string` | yes |  | Complete private editing text. | Completed private text transfer containing one declared editing statement or native load input. |
+| `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer. It holds one editing statement or a whole configuration, as the command states. The transfer belongs to the authenticated account. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2841,7 +2845,7 @@ Answer shape: `doc`
 |------|------|----------|--------|---------|-------------|
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
-| `text` | `string` | yes |  | Complete private editing text. | Completed private text transfer containing one declared editing statement or native load input. |
+| `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer. It holds one editing statement or a whole configuration, as the command states. The transfer belongs to the authenticated account. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2893,7 +2897,7 @@ Answer shape: `doc`
 |------|------|----------|--------|---------|-------------|
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
-| `text` | `string` | yes |  | Complete private editing text. | Completed private text transfer containing one declared editing statement or native load input. |
+| `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer. It holds one editing statement or a whole configuration, as the command states. The transfer belongs to the authenticated account. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -2911,7 +2915,7 @@ Answer shape: `doc`
 |------|------|----------|--------|---------|-------------|
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
-| `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer containing one editing statement, or replacement configuration for replace. The transfer belongs to the authenticated account. |
+| `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer. It holds one editing statement or a whole configuration, as the command states. The transfer belongs to the authenticated account. |
 | `dry-run` | `flag` |  |  | Preview without publishing. | Return the native masked difference without changing the retained artifact. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -2955,7 +2959,7 @@ Answer shape: `doc`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `total` | `uint` |  |  | Total. | Total for this private operation; ownership comes only from authentication. |
+| `total` | `uint` |  |  | Optional exact length in bytes. | Optional exact byte count, checked before completion. Omission permits bounded unknown-length streaming. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3005,8 +3009,8 @@ Answer shape: `doc`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
-| `total` | `uint` |  |  | Total. | Total for this private operation; ownership comes only from authentication. |
+| `name` | `string` | yes |  | Private source display label. | Display label without a directory or control characters. |
+| `total` | `uint` |  |  | Optional exact length in bytes. | Optional exact byte count, checked before completion. Omission permits bounded unknown-length streaming. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3040,7 +3044,7 @@ Answer shape: `doc`
 |------|------|----------|--------|---------|-------------|
 | `artifact` | `string` | yes |  | Artifact. | Artifact for this private operation; ownership comes only from authentication. |
 | `name` | `string` | yes |  | Name. | Name for this private operation; ownership comes only from authentication. |
-| `text` | `string` | yes |  | Text. | Text for this private operation; ownership comes only from authentication. |
+| `text` | `string` | yes |  | Completed private editing text transfer. | Completed private text transfer. It holds one editing statement or a whole configuration, as the command states. The transfer belongs to the authenticated account. |
 | `base` | `string` | yes |  | Base. | Base for this private operation; ownership comes only from authentication. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -3098,7 +3102,7 @@ Usage: `request data backup <path> [spare <spare>] [force]`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `path` | `string` | yes |  | Absolute artifact path | Absolute path of the artifact. A relative path, a '..' element, a symlink, and every name the store owns in its folder are refused, each naming the rule it broke. |
+| `path` | `string` | yes |  | Absolute path on the daemon's host | Absolute path on the daemon's host. A relative path, a '..' element, a symlink, and every name the store owns in its folder are refused, each naming the rule it broke. |
 | `spare` | `uint` |  |  | Spare capacity percent (0-100) | Spare capacity in percent that each key and data slot carries. An artifact is normally copied whole, so the default is 0. |
 | `force` | `flag` |  |  | Replace an existing file | Replace an existing file at path. It never lifts a refusal of a name the store owns. |
 
@@ -3152,8 +3156,9 @@ Writes a salvage copy of the live store to a new store at path, holding every
 entry that reads, while the daemon runs. The daemon holds its own writes for
 the walk, so the copy is one moment of the store. The history of the copy is
 then repaired the way ze data repair repairs it. The answer carries the
-recovered and skipped counts and the path. The live store is not changed:
-installing the copy needs ze stopped.
+recovered and skipped counts and the path. A path that exists and a path inside
+the live tree are refused. The live store is not changed: installing the copy
+needs ze stopped.
 
 Mode: daemon | Wire: `ze-config:data-repair`
 Usage: `request data repair <path>`
@@ -3162,7 +3167,7 @@ Usage: `request data repair <path>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `path` | `string` | yes |  | Absolute path of the new store | Absolute path of the new store. A relative path, a '..' element, a symlink, a path that exists, every name the store owns in its folder and a path inside the live tree are refused, each naming the rule it broke. |
+| `path` | `string` | yes |  | Absolute path on the daemon's host | Absolute path on the daemon's host. A relative path, a '..' element, a symlink, and every name the store owns in its folder are refused, each naming the rule it broke. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3182,7 +3187,7 @@ Usage: `request data restore <path> [config] [full] [name <name>] [client <clien
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `path` | `string` | yes |  | Absolute artifact path | Absolute path of the artifact, checked before it is read by the same rules as a backup path. |
+| `path` | `string` | yes |  | Absolute path on the daemon's host | Absolute path on the daemon's host. A relative path, a '..' element, a symlink, and every name the store owns in its folder are refused, each naming the rule it broke. |
 | `config` | `flag` |  |  | Restore the config only | Restore one selected configuration through the normal reload. Select exactly one mode, config or full. |
 | `full` | `flag` |  |  | Accept full-store recovery after a clean shutdown and owner close. | Accept a verified complete store replacement for the outer daemon lifetime. It runs only after all runtime borrowers finish, the original store closes successfully and the daemon returns its existing restart result. The response confirms acceptance rather than completion. It cannot be combined with config, name or client. |
 | `name` | `string` |  |  | Config name inside the artifact | The config to take from an artifact that holds several. Without it, the artifact's only config, or the config named like this device, is taken. |
@@ -3775,7 +3780,7 @@ Usage: `resolve cymru asn-name <asn>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `asn` | `union` | yes |  | AS number. | The AS number in plain decimal or in asdot notation, which Ze parses to one 32-bit value before the query. A spelling that parses to no AS number is refused. |
+| `asn` | `union` | yes |  | AS number. | Ze reads the AS number in plain decimal or dotted notation and converts it to a 32-bit value before the lookup. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3886,7 +3891,7 @@ Usage: `resolve peeringdb as-set <asn>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `asn` | `union` | yes |  | AS number. | The AS number in plain decimal or in asdot notation, which Ze parses to one 32-bit value before the query. A spelling that parses to no AS number is refused. |
+| `asn` | `union` | yes |  | AS number. | Ze reads the AS number in plain decimal or dotted notation and converts it to a 32-bit value before the lookup. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -3901,7 +3906,7 @@ Usage: `resolve peeringdb max-prefix <asn>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `asn` | `union` | yes |  | AS number. | The AS number in plain decimal or in asdot notation, which Ze parses to one 32-bit value before the query. A spelling that parses to no AS number is refused. |
+| `asn` | `union` | yes |  | AS number. | Ze reads the AS number in plain decimal or dotted notation and converts it to a 32-bit value before the lookup. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -4145,7 +4150,7 @@ Usage: `send bgp <selector> withdraw tag <key> [value <value>]`
 | `set debug profile name <profile-name>` | daemon, offline | Save the current debug state as a named profile. |
 | `set debug timeout <duration>` | daemon, offline | Set how long debug output stays enabled. |
 | `set sysctl <key> <value>` | daemon | Set a transient sysctl value. |
-| `set system file-descriptors` | daemon | Raise the file descriptor limit for the daemon process. |
+| `set system file-descriptors <limit\|max>` | daemon | Raise the file descriptor limit for the daemon process. |
 
 ### `set debug active name`
 
@@ -4241,13 +4246,13 @@ Pass a number or 'max' to go to the hard limit. Takes effect immediately.
 Check current limits with 'show system file-descriptors'.
 
 Mode: daemon | Wire: `ze-host:set-system-file-descriptors`
-Usage: `set system file-descriptors [limit <limit|max>]`
+Usage: `set system file-descriptors <limit|max>`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `limit` | `union` |  | `max` | New limit or max for hard limit. | The value is the new soft limit on open descriptors, a count from 1 up to the hard limit, or the word max. Ze sets it with setrlimit and reports the previous, the current and the hard limit. Zero, or a count above the hard limit, is refused. |
+| `limit` | `union` | yes | `max` | New limit or max for hard limit. | The value is the new soft limit on open descriptors, a count from 1 up to the hard limit, or the word max. Ze sets it with setrlimit and reports the previous, the current and the hard limit. Zero, or a count above the hard limit, is refused. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -4282,8 +4287,8 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show bmp` | read-only | BMP sessions, monitored peers, collectors, and routes. |
 | `show cache` | read-only | List the cached BGP UPDATE message IDs. |
 | `show capture` | read-only | Show captured control-plane messages. |
-| `show capture interface` | read-only | Capture live packets on an interface (like tcpdump). |
-| `show capture raw` | read-only | Control raw byte capture for protocol debugging. |
+| `show capture interface <iface>` | read-only | Capture live packets on an interface (like tcpdump). |
+| `show capture raw <start\|stop\|dump>` | read-only | Control raw byte capture for protocol debugging. |
 | `show class-of-service` | read-only | Show each class-of-service profile with its marking maps. |
 | `show command catalog` | read-only | List every command this binary carries with its summary. |
 | `show command complete <partial>` | read-only | Get tab-completion candidates for a partial command. |
@@ -4302,10 +4307,10 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show config cat` | read-only, offline | Print the full text of one stored configuration snapshot. |
 | `show config deactivate <file> <content>` | read-only, offline | Return a detached file transformed by one deactivate command. |
 | `show config diff <from> <to>` | read-only, offline | Compare two configuration versions side by side. |
-| `show config dump` | read-only, offline | Show the fully resolved configuration tree of a file. |
+| `show config dump <file>` | read-only, offline | Show the fully resolved configuration tree of a file. |
 | `show config environment-validation` | read-only, offline | Check environment values the answering process cannot use. |
 | `show config fix-plan <file>` | read-only, offline | Plan configuration repairs without applying them. |
-| `show config fmt` | read-only, offline | Pretty-print the configuration with consistent formatting. |
+| `show config fmt <file>` | read-only, offline | Pretty-print the configuration with consistent formatting. |
 | `show config graph <file>` | read-only, offline | Show how components and peers depend on each other, as JSON. |
 | `show config history <file>` | read-only, offline | List available configuration rollback points. |
 | `show config list` | read-only, offline | List all configuration files stored in the database. |
@@ -4431,6 +4436,7 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show mpls forwarding` | read-only | Show MPLS forwarding entries installed in the data plane. |
 | `show mtu` | read-only | Measure path MTU and size IPsec and non-IPsec tunnels. |
 | `show neighbor` | read-only | Show the ARP and neighbor discovery table. |
+| `show network instance` | read-only | Show the network instances and their kernel tables. |
 | `show ospf` | read-only | Show the OSPFv2 process summary (RFC 2328). |
 | `show ospf border-routers` | read-only | Show routes to OSPF area-border and AS-boundary routers. |
 | `show ospf database` | read-only | Show the OSPF link-state database. |
@@ -5130,23 +5136,23 @@ Command-specific:
 
 ### `show capture interface`
 
-Uses AF\_PACKET for zero-copy capture. Filter by protocol and port. Limit
-packets with '\| first \<1..10000\>' or duration. Output as pcap (for Wireshark) or
+Uses AF\_PACKET for zero-copy capture. A pcap filter such as tcp port 179,
+typed last, selects the packets. Limit them with '\| first \<1..10000\>' or duration. Output as pcap (for Wireshark) or
 text. Snap-len controls how many bytes per packet are captured.
 
 Mode: read-only | Wire: `ze-diag:show-capture-interface`
-Usage: `show capture interface [iface <iface>] [duration <duration>] [snap-len <snap-len>] [format <pcap|text>] [protocol <protocol>]`
+Usage: `show capture interface <iface> [duration <duration>] [snap-len <snap-len>] [format <pcap|text>] [filter <filter>]`
 Answer shape: `doc`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `iface` | `string` |  |  | Interface name. | The interface name as the configuration spells it. Ze resolves it to the kernel device before it opens the socket. One capture at a time runs per interface, and a second call on the same name is refused. |
+| `iface` | `string` | yes |  | Interface name. | The interface name as the configuration spells it, which show interface lists. Ze resolves it to the kernel device before it opens the socket. One capture at a time runs per interface, and a second call on the same name is refused. |
 | `duration` | `string` |  |  | Capture duration. | The time the socket stays open, from 1s to 60s. The default is 10s. The capture ends earlier when the packet count is reached. |
 | `snap-len` | `uint` |  |  | Snap length in bytes. | The number of bytes kept from the start of each packet. The default is 65535, which keeps whole packets. The value is written into the pcap file header. |
 | `format` | `enum` |  | `pcap`, `text` | Output format. | The default is pcap. Both forms carry a packets count with the data. |
-| `protocol` | `string` |  |  | Protocol filter. | A pcap-filter word such as tcp or udp. Ze joins it to every other word after the interface name and compiles the whole expression to a BPF program on the socket. |
+| `filter` | `string` |  |  | Pcap filter expression, last on the line. | A pcap filter expression, such as tcp port 179. It takes every word left on the line, so duration, snap-len and format go before it. Ze compiles it to a BPF program on the socket. Absent, every packet is captured. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `first`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -5160,14 +5166,14 @@ Protocols: l2tp, bgp, bfd. Output formats: pcap (for Wireshark), json. Limit dum
 entries with '\| first \<N\>'.
 
 Mode: read-only | Wire: `ze-diag:show-capture-raw`
-Usage: `show capture raw [action <start|stop|dump>] [protocol <l2tp|bgp|bfd>] [format <pcap|json>]`
+Usage: `show capture raw <start|stop|dump> [protocol <l2tp|bgp|bfd>] [format <pcap|json>]`
 Answer shape: `doc`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `action` | `enum` |  | `start`, `stop`, `dump` | Capture action. | The verb the command performs. It is required, and a call without one is refused with the usage line. |
+| `action` | `enum` | yes | `start`, `stop`, `dump` | Capture action. | The verb the command performs: start, stop or dump a capture of protocol messages. |
 | `protocol` | `enum` |  | `l2tp`, `bgp`, `bfd` | Protocol to capture. | Narrows the action to one protocol. Absent, the action applies to every protocol with a raw capture, and the answer carries one key for each. |
 | `format` | `enum` |  | `pcap`, `json` | Output format. | Read by dump alone. The default is json. With pcap the answer carries a \<protocol\>-pcap key holding the base64 file and a \<protocol\>-packets count. |
 
@@ -5266,6 +5272,7 @@ Answer shape: `doc`
 
 Read a confined source file and apply one base64-encoded activate command.
 The transformed text is returned without changing the source or live candidate.
+The local route also reads stdin when file is -.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-activate`
 Usage: `show config activate <file> <content> [dry-run]`
@@ -5275,7 +5282,7 @@ Answer shape: `blob`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. The local route also accepts - for stdin. Daemon routes confine the path to configured directories. |
+| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. Daemon routes confine the path to configured directories. |
 | `content` | `string` | yes |  | Input bytes in padded base64, at most 195,840 bytes. | Caller-held bytes encoded as padded base64. The whole input is bounded to 195,840 decoded bytes and never recorded in command history or accounting. |
 | `dry-run` | `flag` |  |  | Return only the masked change preview. | Return the masked difference without serializing a changed configuration. Every form remains detached and never publishes into a file or live candidate. |
 
@@ -5450,6 +5457,7 @@ Command-specific:
 
 Read a confined source file and apply one base64-encoded deactivate command.
 The transformed text is returned without changing the source or live candidate.
+The local route also reads stdin when file is -.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-deactivate`
 Usage: `show config deactivate <file> <content> [dry-run]`
@@ -5459,7 +5467,7 @@ Answer shape: `blob`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. The local route also accepts - for stdin. Daemon routes confine the path to configured directories. |
+| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. Daemon routes confine the path to configured directories. |
 | `content` | `string` | yes |  | Input bytes in padded base64, at most 195,840 bytes. | Caller-held bytes encoded as padded base64. The whole input is bounded to 195,840 decoded bytes and never recorded in command history or accounting. |
 | `dry-run` | `flag` |  |  | Return only the masked change preview. | Return the masked difference without serializing a changed configuration. Every form remains detached and never publishes into a file or live candidate. |
 
@@ -5487,18 +5495,18 @@ Answer shape: `doc`
 
 Parses the config and outputs it after includes, defaults, and group
 inheritance have been applied. It reads the file you name, so it shows what the
-daemon would load from it. To see what a running daemon applied, use
-show config running.
+daemon would load from it. The local route also reads stdin when file is -. To
+see what a running daemon applied, use show config running, which takes no file.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-dump`
-Usage: `show config dump [file <file>] [strip-private]`
+Usage: `show config dump <file> [strip-private]`
 Answer shape: `doc`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `file` | `string` |  |  | Config file path, or - for stdin. | The config file to resolve, or - to read it on stdin. Without it the command is refused with show config running, which answers what the daemon applied. |
+| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. Daemon routes confine the path to configured directories. |
 | `strip-private` | `flag` |  |  | Replace sensitive values with a marker. | Replace every sensitive value in the answer with a marker, so the tree can be shared without its secrets. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -5522,6 +5530,7 @@ Answer shape: `doc`
 
 Read a confined configuration file and return its validation
 diagnostics and repair candidates without applying a repair.
+The local route also reads stdin when file is -.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-fix-plan`
 Usage: `show config fix-plan <file>`
@@ -5531,24 +5540,25 @@ Answer shape: `doc`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. The local route also accepts - for stdin. Daemon routes confine the path to configured directories. |
+| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. Daemon routes confine the path to configured directories. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show config fmt`
 
 Normalizes indentation and ordering. Output goes to stdout (read-only). To
-rewrite the file in place, use 'ze config fmt -w' from the CLI.
+rewrite the file in place, use 'ze config fmt -w' from the CLI. The local route
+also reads stdin when file is -.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-fmt`
-Usage: `show config fmt [file <file>] [check] [diff]`
+Usage: `show config fmt <file> [check] [diff]`
 Answer shape: `blob`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `file` | `string` |  |  | Config file path, or - for stdin. | The config file to format, or - to read it on stdin. Without it the command is refused with its usage. |
+| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. Daemon routes confine the path to configured directories. |
 | `check` | `flag` |  |  | Report whether formatting is needed | Answers whether the file needs formatting instead of the formatted text: exit 0 when it is formatted, 1 with the file named when it is not. |
 | `diff` | `flag` |  |  | Show what formatting would change | Answers the unified diff formatting would apply instead of the formatted text. |
 
@@ -5557,7 +5567,8 @@ Answer shape: `blob`
 ### `show config graph`
 
 Prints the dependency graph of a config file as JSON. Inactive blocks
-are left out, so the graph is the one the daemon would build.
+are left out, so the graph is the one the daemon would build. The local route also
+reads stdin when file is -.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-graph`
 Usage: `show config graph <file>`
@@ -5567,14 +5578,14 @@ Answer shape: `blob`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `file` | `string` | yes |  | Config file path, or - for stdin. | The config file to read, or - to read it on stdin. |
+| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. Daemon routes confine the path to configured directories. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show config history`
 
 Shows revisions with timestamps and commit metadata. Pair with 'show config
-diff' to review changes before rolling back.
+diff' to review changes before rolling back. Standard input has no revision history.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-history`
 Usage: `show config history <file>`
@@ -5585,7 +5596,7 @@ Column orders: `revision`, `timestamp`, `path`, `state`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `file` | `string` | yes |  | Configuration file whose revisions are listed. | The configuration whose stored revision history is listed. Standard input has no revision history. |
+| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. Daemon routes confine the path to configured directories. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -5604,6 +5615,7 @@ Column orders: `source`, `path`
 
 Read a confined configuration file and convert its written form.
 The result is returned as text; the source file is never rewritten.
+The local route also reads stdin when file is -.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-migrate`
 Usage: `show config migrate <file> [format <set|hierarchical>]`
@@ -5613,7 +5625,7 @@ Answer shape: `blob`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. The local route also accepts - for stdin. Daemon routes confine the path to configured directories. |
+| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. Daemon routes confine the path to configured directories. |
 | `format` | `enum` |  | `set`, `hierarchical` | Output form: set or hierarchical. | The output form. Both forms preserve values and hash plaintext passwords through the same producer used by ze config migrate. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -5622,6 +5634,7 @@ Answer shape: `blob`
 
 Read a confined source file and validate base64-encoded replacement bytes
 against it. Return shared-editor serialization without publishing the replacement.
+The local route also reads stdin when file is -.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-replace`
 Usage: `show config replace <file> <content> [dry-run]`
@@ -5631,7 +5644,7 @@ Answer shape: `blob`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. The local route also accepts - for stdin. Daemon routes confine the path to configured directories. |
+| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. Daemon routes confine the path to configured directories. |
 | `content` | `string` | yes |  | Input bytes in padded base64, at most 195,840 bytes. | Caller-held bytes encoded as padded base64. The whole input is bounded to 195,840 decoded bytes and never recorded in command history or accounting. |
 | `dry-run` | `flag` |  |  | Return only the masked change preview. | Return the masked difference without serializing a changed configuration. Every form remains detached and never publishes into a file or live candidate. |
 
@@ -5657,6 +5670,7 @@ Command-specific:
 
 Read a confined source file and apply one base64-encoded set command.
 The transformed text is returned without changing the source or live candidate.
+The local route also reads stdin when file is -.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-set`
 Usage: `show config set <file> <content> [dry-run]`
@@ -5666,7 +5680,7 @@ Answer shape: `blob`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. The local route also accepts - for stdin. Daemon routes confine the path to configured directories. |
+| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. Daemon routes confine the path to configured directories. |
 | `content` | `string` | yes |  | Input bytes in padded base64, at most 195,840 bytes. | Caller-held bytes encoded as padded base64. The whole input is bounded to 195,840 decoded bytes and never recorded in command history or accounting. |
 | `dry-run` | `flag` |  |  | Return only the masked change preview. | Return the masked difference without serializing a changed configuration. Every form remains detached and never publishes into a file or live candidate. |
 
@@ -5676,6 +5690,7 @@ Answer shape: `blob`
 
 Read a confined configuration file and display its unexpanded
 source tree with parsed secret leaves masked, optionally at a selected path.
+The local route also reads stdin when file is -.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-source`
 Usage: `show config source <file> [path <path>]`
@@ -5685,7 +5700,7 @@ Answer shape: `blob`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. The local route also accepts - for stdin. Daemon routes confine the path to configured directories. |
+| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. Daemon routes confine the path to configured directories. |
 | `path` | `string` |  |  | Configuration path, such as bgp peer edge. | A quoted sequence of configuration path words, including quoted list keys where needed. It selects a subtree and never names a file. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -5787,7 +5802,7 @@ Answer shape: `doc`
 |------|------|----------|--------|---------|-------------|
 | `content` | `string` | yes |  | Input bytes in padded base64, at most 195,840 bytes. | Caller-held bytes encoded as padded base64. The whole input is bounded to 195,840 decoded bytes and never recorded in command history or accounting. |
 | `name` | `string` |  |  | Filename label for diagnostics; no file is opened. | An optional filename label for diagnostics, without a directory or control characters. The default is supplied.conf. No file is opened or written. |
-| `strip-private` | `flag` |  |  | Replace sensitive values with a marker. | Replace sensitive values with the same placeholder as the file-based dump, so the resolved tree can be shared without its secrets. |
+| `strip-private` | `flag` |  |  | Replace sensitive values with a marker. | Replace every sensitive value in the answer with a marker, so the tree can be shared without its secrets. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -5946,7 +5961,7 @@ Answer shape: `doc`
 
 Both the grammar of the file and the meaning of its values are checked,
 and each problem is reported with the diagnostic code that explains it. Nothing is
-applied.
+applied. The local route also reads stdin when file is -.
 
 Mode: read-only, offline | Wire: `ze-config-cli:show-config-validation`
 Usage: `show config validation <file> [pending]`
@@ -5956,7 +5971,7 @@ Answer shape: `doc`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `file` | `string` | yes |  | Config file path, or - for stdin. | The config file to check, or - to read it on stdin. |
+| `file` | `string` | yes |  | Configuration filename on the answering host. | A configuration filename on the answering host. Daemon routes confine the path to configured directories. |
 | `pending` | `flag` |  |  | Validate the saved draft beside the selected file. | Check the saved \<file\>.draft source instead of the committed file. The daemon confines the draft path itself, including symbolic links. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -7719,6 +7734,28 @@ Column orders: `address`, `mac-address`, `device`, `family`, `state`
 Command-specific:
 - `limit` `family` `<value>` -- Narrow neighbors by address family (ipv4, ipv6, any, all)
 
+### `show network instance`
+
+Each row gives the name of an instance, its kernel routing table and
+its state. The default instance is always present, in the kernel main
+table. Narrow the answer with '\| limit name \<name\>' or
+'\| limit table \<id\>'.
+
+Mode: read-only | Wire: `ze-networkinstance:show-instance`
+Usage: `show network instance`
+Answer shape: `tab`
+Column orders: `name`, `table-id`, `state`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+Command-specific:
+- `limit` `<name|table>` `<value>` -- Narrow network instances by name or kernel table ID
+
+**Examples:**
+- `show network instance` -- Show every network instance
+- `show network instance | limit name default` -- Show one network instance by name
+- `show network instance | limit table 254` -- Show the network instance of a kernel table
+
 ### `show ospf`
 
 Returns the router-id, the areas, the ABR and ASBR status, and the
@@ -8239,6 +8276,11 @@ The keyword types the value after it, so the reader of the
 command line knows the token is a config file and not a plugin name. The file is
 read with the daemon's own loader, so the answer covers the plugins the daemon
 would start from it.
+To learn what an external plugin declares, ze runs the program its 'run'
+command names in declare mode, as the user ze runs as, and stops a program that
+does not answer in time. With no daemon running that user is you, so name only a
+file whose programs you trust. A program that is missing, fails or does not
+answer keeps its row, and the reason says what happened.
 
 Mode: read-only, offline | Wire: `ze-plugin:show-declarations-config`
 Usage: `show plugin declarations config <path>`
@@ -8450,7 +8492,7 @@ Answer shape: `doc`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `asn` | `union` | yes |  | AS number to look up. | The AS number in plain decimal or in asdot notation, which Ze parses to one 32-bit value before it searches the delegation table. |
+| `asn` | `union` | yes |  | AS number. | Ze reads the AS number in plain decimal or dotted notation and converts it to a 32-bit value before the lookup. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -9199,7 +9241,7 @@ Column orders: `protocol`, `state`, `local-addr`, `local-port`, `remote-addr`, `
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `protocol` | `enum` |  | `tcp`, `udp` | Filter by protocol. | The word is optional. Absent, the list carries both protocols. Ze reads /proc/net/tcp and /proc/net/tcp6 for tcp, and the udp pair for udp. |
+| `protocol` | `enum` |  | `tcp`, `udp` | Filter by protocol. | The word is optional. Absent, the list carries both protocols. Either protocol lists its IPv4 and its IPv6 sockets. Ze reads /proc/net/tcp and /proc/net/tcp6 for tcp, and the udp pair for udp. |
 | `state` | `string` |  |  | Filter by socket state. | The value is a kernel state name such as established, listen or time\_wait, in any letter case. Only sockets in that state are listed. A UDP socket has no state to match. |
 | `port` | `uint` |  |  | Filter by port number. | The value is a port number from 1 to 65535. A socket is listed when its local port or its remote port equals it. A value outside that range is ignored and the list is not filtered. |
 
@@ -9854,7 +9896,7 @@ This command runs offline.
 | `update system firmware check` | daemon | Check for a new firmware version right now. |
 | `update system firmware download` | daemon | Download the latest firmware image right now. |
 | `update system firmware restart` | daemon | Reboot into the already-staged firmware. |
-| `update system firmware rollback` | daemon | Roll back to the previous firmware and restart. |
+| `update system firmware rollback` | daemon | Print how to return to the previous firmware; changes nothing. |
 
 ### `update bgp config`
 
@@ -9979,7 +10021,7 @@ Usage: `update data key <key> content <content>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `key` | `string` | yes |  | Store key, as show data list prints it | The key to write, as show data list prints it. |
+| `key` | `string` | yes |  | Store key, as show data list prints it | The key, as show data list prints it. |
 | `content` | `string` | yes |  | Key bytes in base64, at most 195,840 bytes | The bytes to write, base64-encoded (RFC 4648 Section 4, with padding): 1 to 195,840 bytes, at most 261,120 characters. The value is never recorded. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -10042,7 +10084,7 @@ Usage: `update irr asn <asn>`
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `asn` | `union` | yes |  | AS number. | The AS number in plain decimal or in asdot notation, which Ze parses to one 32-bit value: 0 to 4294967295 in plain decimal, 0.0 to 65535.65535 in asdot. A spelling that parses to no AS number is refused. |
+| `asn` | `union` | yes |  | AS number. | Ze reads the AS number in plain decimal or dotted notation and converts it to a 32-bit value before the lookup. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -10182,10 +10224,10 @@ Usage: `update system firmware restart`
 
 ### `update system firmware rollback`
 
-Reverts to the prior image on platforms with A/B partitioning (gokrazy) or
-prints version removal steps on direct installs. Package-managed DEB, RPM, and
-Homebrew installs keep package-manager ownership, refuse in-place rollback, and
-return the host package-manager upgrade command.
+Changes nothing: the running daemon cannot roll back its own firmware, so Ze refuses.
+On a direct install the refusal prints the three shell commands that return to the
+previous release. DEB, RPM and Homebrew installs get the package manager's upgrade
+command, and an appliance answers that it does not support this command.
 
 Mode: daemon | Wire: `ze-update:system-firmware-rollback`
 Usage: `update system firmware rollback`
@@ -10194,7 +10236,7 @@ Usage: `update system firmware rollback`
 
 ---
 
-*550 commands total.*
+*551 commands total.*
 
 ## Hidden commands
 

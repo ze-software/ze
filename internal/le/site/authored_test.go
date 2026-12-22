@@ -96,15 +96,15 @@ func TestAnAuthoredPageIsPublishedThroughTheSharedShell(t *testing.T) {
 	page := readArtifact(t, output, "labs/vlan-qos/index.html")
 
 	for _, element := range []string{
-		`<link rel="canonical" href="https://ze-software.net/labs/vlan-qos/" />`,
-		`<meta property="og:url" content="https://ze-software.net/labs/vlan-qos/" />`,
+		`<link rel="canonical" href="https://ze-software.net/release/master/labs/vlan-qos/" />`,
+		`<meta property="og:url" content="https://ze-software.net/release/master/labs/vlan-qos/" />`,
 		`<title>VLAN QoS Wire-Level Proof - Ze</title>`,
 		`<meta name="description" content="Proving 802.1p tagging on the wire, not in Ze&#39;s kernel state." />`,
 		`<script id="theme-bootstrap">`,
-		`<link rel="stylesheet" href="../../assets/site.css" />`,
-		`<div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../">`,
-		`<a href="../../project/changes/">Changes</a>`,
-		`<script src="../../assets/site.js" defer></script>`,
+		`<link rel="stylesheet" href="../../../../assets/site.css" />`,
+		`<div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">`,
+		`<a href="../../../../project/changes/">Changes</a>`,
+		`<script src="../../../../assets/site.js" defer></script>`,
 		`<span class="footer-published">Published `,
 	} {
 		if !strings.Contains(page, element) {
@@ -285,7 +285,17 @@ func assertAuthoredPageContentParity(t *testing.T, name, authored, pageFixture, 
 		gotAt, wantAt := firstMismatch(got, want)
 		t.Errorf("%s reads differently from the published page.\ngot:  %s\nwant: %s", name, gotAt, wantAt)
 	}
-	if got, want := linkTargets(body), linkTargets(published); !slices.Equal(got, want) {
+	want := linkTargets(published)
+	if name == "labs/index.html" {
+		// The authored content stays unchanged until publication. The
+		// shared sidebar already names the current public destinations.
+		for i, href := range want {
+			if strings.HasPrefix(href, "../labs/") || strings.HasPrefix(href, "../quality/") {
+				want[i] = "../" + versionPath(strings.TrimPrefix(href, "../"))
+			}
+		}
+	}
+	if got := linkTargets(body); !slices.Equal(got, want) {
 		t.Errorf("%s links %v, want %v", name, got, want)
 	}
 

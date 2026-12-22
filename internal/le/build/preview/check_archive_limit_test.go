@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/core/installlayout"
 )
 
 // limitArchiveTestBound is the decompressed byte budget the tests hand the
@@ -118,37 +120,21 @@ func TestCheckArchiveRefusesStreamBeyondSizeLimit(t *testing.T) {
 		compared []byte
 	}{
 		{
-			name: "trailing data after the tar end marker",
-			entries: []limitArchiveEntry{
-				{name: "ze", body: binary, mode: 0o755},
-				{name: "README", body: []byte("readme"), mode: 0o644},
-				{name: "LICENSE", body: []byte("license"), mode: 0o644},
-			},
+			name:     "trailing data after the tar end marker",
+			entries:  limitArchiveEntries(binary),
 			trailing: len(oversized),
 		},
 		{
-			name: "a skipped entry body",
-			entries: []limitArchiveEntry{
-				{name: "ze", body: binary, mode: 0o755},
-				{name: "README", body: oversized, mode: 0o644},
-				{name: "LICENSE", body: []byte("license"), mode: 0o644},
-			},
+			name:    "a skipped entry body",
+			entries: limitArchiveEntriesWithReadme(binary, oversized),
 		},
 		{
-			name: "a ze entry whose declared size is above the limit",
-			entries: []limitArchiveEntry{
-				{name: "ze", body: oversized, mode: 0o755},
-				{name: "README", body: []byte("readme"), mode: 0o644},
-				{name: "LICENSE", body: []byte("license"), mode: 0o644},
-			},
+			name:    "a ze entry whose declared size is above the limit",
+			entries: limitArchiveEntries(oversized),
 		},
 		{
-			name: "a ze entry of exactly the limit whose stream runs out during the hash",
-			entries: []limitArchiveEntry{
-				{name: "ze", body: atLimit, mode: 0o755},
-				{name: "README", body: []byte("readme"), mode: 0o644},
-				{name: "LICENSE", body: []byte("license"), mode: 0o644},
-			},
+			name:     "a ze entry of exactly the limit whose stream runs out during the hash",
+			entries:  limitArchiveEntries(atLimit),
 			compared: atLimit,
 		},
 	}
@@ -159,7 +145,7 @@ func TestCheckArchiveRefusesStreamBeyondSizeLimit(t *testing.T) {
 				compared = binary
 			}
 			path := writeLimitArchive(t, tc.entries, tc.trailing)
-			err := checkArchiveWithin(path, writeLimitBinary(t, compared), limitLicenseSum, limitArchiveTestBound)
+			err := checkArchiveWithin(path, writeLimitBinary(t, compared), limitRelease, limitLicenseSum, limitArchiveTestBound)
 			if err == nil {
 				t.Fatalf("an archive whose stream runs past a %d byte bound was accepted", limitArchiveTestBound)
 			}
@@ -176,26 +162,35 @@ func TestCheckArchiveRefusesStreamBeyondSizeLimit(t *testing.T) {
 // TestCheckArchiveAcceptsArchiveWithinSizeLimit is the control for the bound:
 // a well-formed preview archive whose whole stream fits the same lowered
 // bound is still accepted, so the bound cannot be met by refusing every
-// archive. Method: build the three-entry archive with a matching ze entry and
+// archive. Method: build the four-entry archive with a matching ze entry and
 // no trailing data, and require no error.
 func TestCheckArchiveAcceptsArchiveWithinSizeLimit(t *testing.T) {
 	binary := []byte("preview ze binary fixture")
-	path := writeLimitArchive(t, []limitArchiveEntry{
-		{name: "ze", body: binary, mode: 0o755},
-		{name: "README", body: []byte("readme"), mode: 0o644},
-		{name: "LICENSE", body: []byte("license"), mode: 0o644},
-	}, 0)
-	if err := checkArchiveWithin(path, writeLimitBinary(t, binary), limitLicenseSum, limitArchiveTestBound); err != nil {
+	path := writeLimitArchive(t, limitArchiveEntries(binary), 0)
+	if err := checkArchiveWithin(path, writeLimitBinary(t, binary), limitRelease, limitLicenseSum, limitArchiveTestBound); err != nil {
 		t.Fatalf("a well-formed archive inside the %d byte bound was refused: %v", limitArchiveTestBound, err)
 	}
 }
 
-// limitArchiveEntries is the well-formed three-entry preview payload.
+// limitRelease is the release the fixture archives hold, and limitZeEntry the
+// name of its ze entry.
+const (
+	limitRelease = "26.46.30"
+	limitZeEntry = "usr/local/lib/ze/" + limitRelease + "/ze"
+)
+
+// limitArchiveEntries is the well-formed four-entry preview payload, ze first.
 func limitArchiveEntries(binary []byte) []limitArchiveEntry {
+	return limitArchiveEntriesWithReadme(binary, []byte("readme"))
+}
+
+// limitArchiveEntriesWithReadme is limitArchiveEntries with another README body.
+func limitArchiveEntriesWithReadme(binary, readme []byte) []limitArchiveEntry {
 	return []limitArchiveEntry{
-		{name: "ze", body: binary, mode: 0o755},
-		{name: "README", body: []byte("readme"), mode: 0o644},
-		{name: "LICENSE", body: []byte("license"), mode: 0o644},
+		{name: limitZeEntry, body: binary, mode: 0o755},
+		{name: "usr/local/lib/ze/" + limitRelease + "/README.md", body: readme, mode: 0o644},
+		{name: "usr/local/lib/ze/" + limitRelease + "/LICENSE", body: []byte("license"), mode: 0o644},
+		{name: "usr/local/bin/ze", body: installlayout.LauncherScript, mode: 0o755},
 	}
 }
 
@@ -235,7 +230,7 @@ func TestCheckArchiveSizeLimitBoundary(t *testing.T) {
 		if got := decompressedLength(t, path); got != limitArchiveTestBound {
 			t.Fatalf("padded fixture decompresses to %d bytes, wanted %d", got, limitArchiveTestBound)
 		}
-		if err := checkArchiveWithin(path, writeLimitBinary(t, binary), limitLicenseSum, limitArchiveTestBound); err != nil {
+		if err := checkArchiveWithin(path, writeLimitBinary(t, binary), limitRelease, limitLicenseSum, limitArchiveTestBound); err != nil {
 			t.Fatalf("an archive of exactly the %d byte bound was refused: %v", limitArchiveTestBound, err)
 		}
 	})
@@ -244,7 +239,7 @@ func TestCheckArchiveSizeLimitBoundary(t *testing.T) {
 		if got := decompressedLength(t, path); got != limitArchiveTestBound+1 {
 			t.Fatalf("padded fixture decompresses to %d bytes, wanted %d", got, limitArchiveTestBound+1)
 		}
-		err := checkArchiveWithin(path, writeLimitBinary(t, binary), limitLicenseSum, limitArchiveTestBound)
+		err := checkArchiveWithin(path, writeLimitBinary(t, binary), limitRelease, limitLicenseSum, limitArchiveTestBound)
 		if err == nil {
 			t.Fatalf("an archive one byte past the %d byte bound was accepted", limitArchiveTestBound)
 		}
@@ -325,7 +320,7 @@ func writeSparseZeArchive(t *testing.T, realSize int64) string {
 	t.Helper()
 	records := paxRecord("GNU.sparse.major", "1") +
 		paxRecord("GNU.sparse.minor", "0") +
-		paxRecord("GNU.sparse.name", "ze") +
+		paxRecord("GNU.sparse.name", limitZeEntry) +
 		paxRecord("GNU.sparse.realsize", strconv.Itoa(int(realSize)))
 	prefix := rawTarHeader(t, "PaxHeaders.0/ze", tar.TypeXHeader, int64(len(records)))
 	prefix = append(prefix, padTarBlock([]byte(records))...)
@@ -352,7 +347,7 @@ func TestCheckArchiveRefusesSparseEntryBeyondSizeLimit(t *testing.T) {
 	if stream := decompressedLength(t, path); stream >= limitArchiveTestBound {
 		t.Fatalf("the sparse fixture stream is %d bytes, not under the %d byte bound", stream, limitArchiveTestBound)
 	}
-	err := checkArchiveWithin(path, writeLimitBinary(t, binary), limitLicenseSum, limitArchiveTestBound)
+	err := checkArchiveWithin(path, writeLimitBinary(t, binary), limitRelease, limitLicenseSum, limitArchiveTestBound)
 	if err == nil {
 		t.Fatalf("a sparse ze entry of %d logical bytes past a %d byte bound was accepted", realSize, limitArchiveTestBound)
 	}
@@ -377,7 +372,7 @@ func TestCheckArchiveSparseEntrySizeLimitBoundary(t *testing.T) {
 			t.Fatalf("the sparse fixture stream is %d bytes, not under the %d byte bound", stream, limitArchiveTestBound)
 		}
 		compared := writeLimitBinary(t, make([]byte, limitArchiveTestBound))
-		if err := checkArchiveWithin(path, compared, limitLicenseSum, limitArchiveTestBound); err != nil {
+		if err := checkArchiveWithin(path, compared, limitRelease, limitLicenseSum, limitArchiveTestBound); err != nil {
 			t.Fatalf("a sparse ze entry of exactly the %d byte bound was refused: %v", limitArchiveTestBound, err)
 		}
 	})
@@ -387,7 +382,7 @@ func TestCheckArchiveSparseEntrySizeLimitBoundary(t *testing.T) {
 			t.Fatalf("the sparse fixture stream is %d bytes, not under the %d byte bound", stream, limitArchiveTestBound)
 		}
 		compared := writeLimitBinary(t, make([]byte, limitArchiveTestBound+1))
-		err := checkArchiveWithin(path, compared, limitLicenseSum, limitArchiveTestBound)
+		err := checkArchiveWithin(path, compared, limitRelease, limitLicenseSum, limitArchiveTestBound)
 		if err == nil {
 			t.Fatalf("a sparse ze entry one byte past the %d byte bound was accepted", limitArchiveTestBound)
 		}

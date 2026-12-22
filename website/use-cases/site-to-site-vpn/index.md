@@ -79,7 +79,7 @@ vpn {
 }
 ```
 
-X.509 certificate authentication uses `pki { ca ...; certificate ...; }` with `authentication { mode x509; ca-certificate ...; certificate ...; }` (see `test/interop-topology/cpe/ze-cpe.conf`).
+X.509 certificate authentication uses `pki { ca ...; certificate ...; }` with `authentication { mode x509; remote-id ...; ca-certificate ...; certificate ...; }` (see `test/interop-topology/cpe/ze-cpe.conf`). Set `remote-id` to the identity in the peer's certificate: without it, any certificate from that CA authenticates as the peer.
 
 ## Ze configuration: WireGuard site-to-site
 
@@ -165,7 +165,7 @@ show interface type wireguard
 show rib static
 ```
 
-`show vpn ipsec dataplane drift` compares the IKE engine's installed state against kernel XFRM SAs and policies and exits non-zero if they diverge.
+`show vpn ipsec dataplane drift` checks that each Child SA the IKE engine expects is present in the kernel, and exits non-zero if one is missing. It does not check policies and does not report extra SAs. Use `show vpn ipsec dataplane policy` to read the kernel policies.
 
 ## Lab evidence
 

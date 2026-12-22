@@ -240,8 +240,8 @@ func TestAPluginPageReadsAsThePublishedPage(t *testing.T) {
 	page := readArtifact(t, paths.Output, pluginsDirectory+"/bfd/"+pageIndexFile)
 	for _, chrome := range []string{
 		"<title>bfd plugin - Ze</title>",
-		`<link rel="canonical" href="https://ze-software.net/reference/plugins/bfd/" />`,
-		`<link rel="stylesheet" href="../../../assets/site.css" />`,
+		`<link rel="canonical" href="https://ze-software.net/release/master/reference/plugins/bfd/" />`,
+		`<link rel="stylesheet" href="../../../../../assets/site.css" />`,
 		`<main id="top" class="has-page-sidebar" tabindex="-1">`,
 		`<section class="md-content reveal cat-automate plugin-detail" aria-labelledby="plugin-detail-title">`,
 		`<h1 id="plugin-detail-title"><code>bfd</code></h1>`,
@@ -396,7 +396,7 @@ func TestARetiredPluginLosesItsPage(t *testing.T) {
 	if _, err := renderPluginCatalog(paths); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(paths.Output, filepath.FromSlash(pluginsDirectory+"/fakeas112"))); err != nil {
+	if _, err := os.Stat(filepath.Join(paths.Output, filepath.FromSlash(versionPath(pluginsDirectory+"/fakeas112")))); err != nil {
 		t.Fatalf("the first render published no fakeas112 page: %v", err)
 	}
 
@@ -406,7 +406,7 @@ func TestARetiredPluginLosesItsPage(t *testing.T) {
 	if _, err := renderPluginCatalog(paths); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(paths.Output, filepath.FromSlash(pluginsDirectory+"/fakeas112"))); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(paths.Output, filepath.FromSlash(versionPath(pluginsDirectory+"/fakeas112")))); !os.IsNotExist(err) {
 		t.Errorf("fakeas112 still has a page after leaving the registry: %v", err)
 	}
 	if strings.Contains(readArtifact(t, paths.Output, pluginsDest), "fakeas112") {
@@ -432,7 +432,7 @@ func TestThePluginCatalogClaimsEachPublishedRouteOnce(t *testing.T) {
 		if !strings.HasPrefix(route, pluginsRoute) || !strings.HasSuffix(route, "/") {
 			t.Errorf("%q is not a plugin catalog route", route)
 		}
-		page := filepath.Join(paths.Output, filepath.FromSlash(strings.Trim(route, "/")), pageIndexFile)
+		page := filepath.Join(paths.Output, filepath.FromSlash(strings.Trim(versionRoute(route), "/")), pageIndexFile)
 		if _, err := os.Stat(page); err != nil {
 			t.Errorf("the catalog claimed %s and wrote no page: %v", route, err)
 		}

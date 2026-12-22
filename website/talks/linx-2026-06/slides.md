@@ -237,16 +237,18 @@ Should be an autocomplete:
 
 ### Self-describing runtime
 
-- `ze help --ai [--json]`: machine-readable command reference generated from the live binary
+- `ze help ai` (add `'|' json` for JSON): machine-readable command reference generated from the live binary
 - `ze schema methods`: all RPCs with parameters. `ze schema events`: all notifications
-- `ze show skill <name>`: version-matched knowledge documents embedded in the binary
-- `ze doctor [--json]`: preflight checks so an agent can verify the system is ready before acting
+- `ze show skill '|' limit name <name>`: version-matched knowledge documents embedded in the binary
+- `ze doctor` (add `'|' json` for JSON): preflight checks so an agent can verify the system is ready before acting
 
 ### Structured diagnostics
 
 - `ze config validate --json`: stable diagnostic codes, source spans, expected vs actual
 - `ze show diagnostic <code>`: agent looks up any error programmatically, gets examples and related codes
-- `ze config fix --plan --json`: repair candidates with safety labels, never edits files itself
+- `ze config fix --plan <file>`: repair candidates with safety labels, never edits files itself
+
+*Commands updated 21 December 2026.*
 
 ---
 
@@ -385,6 +387,7 @@ Ze Engine Core (event bus for components and plugins)
 - FlowSpec firewall: BGP FlowSpec rules translated to nftables
 - VPP ACL backend, NAT44-ED, FIB programming, stats telemetry
 - Same config, same plugins, same CLI. The backend is a plugin choice
+- VPP works, but it is not supported in the first release
 
 ---
 
@@ -446,7 +449,7 @@ Ze Engine Core (event bus for components and plugins)
 
 ### Migration tools
 
-- `ze config migrate` converts ExaBGP configs to ze format automatically
+- `ze exabgp migrate` converts ExaBGP configs to ze format automatically
 - `ze exabgp plugin` runs existing ExaBGP processes with ze as the engine
 - Bidirectional translation:
   - ze JSON to ExaBGP JSON
@@ -479,9 +482,11 @@ Ze Engine Core (event bus for components and plugins)
 ### Help and debug
 
 - `bin/ze help command [filter]`: live command catalog
-- `bin/ze help --ai`: machine-readable reference for agents
-- `bin/ze show plugins`, `bin/ze schema list`: what this binary can do
-- `bin/ze -d <config>` or `ze debug enable <subsystem|all>`
+- `bin/ze help ai`: machine-readable reference for agents
+- `bin/ze show plugin list`, `bin/ze schema list`: what this binary can do
+- `bin/ze -d <config>` or `ze set debug module <name>`
+
+*Commands updated 21 December 2026.*
 
 ---
 

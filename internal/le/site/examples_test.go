@@ -22,7 +22,7 @@ func TestSiteExamplesRefuseRenderedSyntax(t *testing.T) {
 	}
 	writeFixtureFile(t, filepath.Join(root, "lab", "index.html"), body)
 	writeFixtureFile(t, filepath.Join(root, "tmp", "skip.html"), body)
-	run := func(_ context.Context, _ string, samples []string) ([]string, error) {
+	run := func(_ context.Context, _ string, samples, _ []string) ([]string, error) {
 		if len(samples) != 2 || !strings.Contains(samples[0], "final reject;") || !strings.Contains(samples[1], "a&b") {
 			t.Fatalf("rendered inputs: %q", samples)
 		}
@@ -56,7 +56,7 @@ func TestSiteExamplesRequireCoverageAndResults(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeFixtureFile(t, filepath.Join(root, "lab.html"), tc.html)
-			run := func(context.Context, string, []string) ([]string, error) {
+			run := func(context.Context, string, []string, []string) ([]string, error) {
 				if tc.fail {
 					return nil, errors.New("validator unavailable")
 				}
@@ -80,7 +80,7 @@ func TestSiteExamplesDeck(t *testing.T) {
 	if _, err := bundlePresentation(index); err != nil {
 		t.Fatal(err)
 	}
-	run := func(context.Context, string, []string) ([]string, error) { return []string{""}, nil }
+	run := func(context.Context, string, []string, []string) ([]string, error) { return []string{""}, nil }
 	paths := Paths{Output: root}
 	count, bad, err := checkSiteExamples(t.Context(), paths, nil, run)
 	if err != nil || count != 1 || len(bad) != 0 {

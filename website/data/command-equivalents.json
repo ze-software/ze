@@ -50,11 +50,6 @@
           "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route-resolution.html"
         },
         {
-          "id": "junos-route-hidden",
-          "label": "show route hidden",
-          "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route-hidden.html"
-        },
-        {
           "id": "junos-route-summary",
           "label": "show route summary",
           "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route-summary.html"
@@ -90,11 +85,6 @@
           "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-ospf-ospf3-overview.html"
         },
         {
-          "id": "junos-ospf-spring-sid",
-          "label": "show ospf spring sid-database",
-          "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-ospf-spring-sid-database.html"
-        },
-        {
           "id": "junos-ted-database",
           "label": "show ted database",
           "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-ted-database.html"
@@ -118,11 +108,6 @@
           "id": "junos-clear-isis-adjacency",
           "label": "clear isis adjacency",
           "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/clear-isis-adjacency.html"
-        },
-        {
-          "id": "junos-clear-isis-statistics",
-          "label": "clear isis statistics",
-          "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/clear-isis-statistics.html"
         },
         {
           "id": "junos-vrrp",
@@ -215,11 +200,6 @@
           "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-services-stateful-firewall-flows.html"
         },
         {
-          "id": "junos-show-class-of-service",
-          "label": "show class-of-service",
-          "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-class-of-service.html"
-        },
-        {
           "id": "junos-show-class-of-service-interface",
           "label": "show class-of-service interface",
           "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-class-of-service-interface.html"
@@ -228,11 +208,6 @@
           "id": "junos-interfaces-queue",
           "label": "show interfaces queue",
           "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-interfaces-queue.html"
-        },
-        {
-          "id": "junos-show-services-accounting-status",
-          "label": "show services accounting status",
-          "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-services-accounting-status.html"
         },
         {
           "id": "junos-show-services-accounting-flow-detail",
@@ -253,11 +228,6 @@
           "id": "junos-show-system-processes",
           "label": "show system processes",
           "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-system-processes.html"
-        },
-        {
-          "id": "junos-show-system-boot-messages",
-          "label": "show system boot-messages",
-          "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-system-boot-messages.html"
         },
         {
           "id": "junos-show-system-core-dumps",
@@ -335,11 +305,6 @@
           "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route-advertising-protocol.html"
         },
         {
-          "id": "junos-show-route-table",
-          "label": "show route table",
-          "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route-table.html"
-        },
-        {
           "id": "junos-show-bgp-bmp",
           "label": "show bgp bmp",
           "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-bgp-bmp.html"
@@ -370,11 +335,6 @@
           "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/clear-ospf-ospf3-neighbor.html"
         },
         {
-          "id": "junos-clear-ospf-ospf3-statistics",
-          "label": "clear (ospf | ospf3) statistics",
-          "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/clear-ospf-ospf3-statistics.html"
-        },
-        {
           "id": "junos-show-isis-adjacency",
           "label": "show isis adjacency",
           "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-isis-adjacency.html"
@@ -393,11 +353,6 @@
           "id": "junos-show-isis-route",
           "label": "show isis route",
           "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-isis-route.html"
-        },
-        {
-          "id": "junos-show-ldp-neighbor",
-          "label": "show ldp neighbor",
-          "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-ldp-neighbor.html"
         },
         {
           "id": "junos-show-ldp-database",
@@ -510,11 +465,6 @@
           "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-ldp-session.html"
         },
         {
-          "id": "junos-show-route-forwarding-table",
-          "label": "show route forwarding-table",
-          "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route-forwarding-table.html"
-        },
-        {
           "id": "junos-show-version",
           "label": "show version",
           "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-version.html"
@@ -603,6 +553,11 @@
           "id": "junos-compare",
           "label": "Compare candidate changes",
           "url": "https://www.juniper.net/documentation/us/en/software/junos/cli/topics/topic-map/junos-configuration-managing.html"
+        },
+        {
+          "id": "junos-bridge-domains",
+          "label": "bridge-domains statement",
+          "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/statement/bridge-domains-edit.html"
         }
       ]
     },
@@ -635,11 +590,6 @@
           "id": "iosxr-isis-commands",
           "label": "IS-IS commands",
           "url": "https://www.cisco.com/c/en/us/td/docs/routers/xr12000/software/xr12k_r4-1/routing/command/reference/routing_cr41xr12k_chapter3.html"
-        },
-        {
-          "id": "iosxr-isis-clear-commands",
-          "label": "IS-IS commands, NCS 5500",
-          "url": "https://www.cisco.com/c/en/us/td/docs/iosxr/ncs5500/routing/b-ncs5500-routing-cli-reference/b-ncs5500-routing-cli-reference_chapter_01.html"
         },
         {
           "id": "iosxr-rib-commands",
@@ -675,11 +625,6 @@
           "id": "iosxr-ldp-commands",
           "label": "MPLS LDP commands",
           "url": "https://www.cisco.com/c/en/us/td/docs/iosxr/ncs5000/mpls/b-mpls-cr-ncs5000/b-ncs5000-mpls-cli-ldp-commands.html"
-        },
-        {
-          "id": "iosxr-sr-commands",
-          "label": "Segment routing commands",
-          "url": "https://www.cisco.com/c/en/us/td/docs/iosxr/ncs5500/segment-routing/b-segment-routing-cr-ncs5500/b-segment-routing-cr-ncs5500_chapter_01.html"
         },
         {
           "id": "iosxr-rpki-guide",
@@ -875,6 +820,11 @@
           "id": "iosxr-flow",
           "label": "NetFlow exporter and monitor commands",
           "url": "https://www.cisco.com/c/en/us/td/docs/iosxr/ncs5500/netflow/b-ncs5500-netflow-cli-reference/netflow-commands.html"
+        },
+        {
+          "id": "iosxr-l2-ethernet",
+          "label": "ASR 9000 VPN and Ethernet services commands",
+          "url": "https://www.cisco.com/c/en/us/td/docs/routers/asr9000/software/lxvpn/command/reference/b-lxvpn-cr-asr9000/ethernet-interfaces-commands.html"
         }
       ]
     },
@@ -1084,11 +1034,6 @@
           "url": "https://documentation.nokia.com/sr/26-7/7750-sr/cli-books/classic-cli-command-reference/classic-r-commands-radi-1.html"
         },
         {
-          "id": "nokia-mdcli-admin",
-          "label": "MD-CLI admin commands",
-          "url": "https://documentation.nokia.com/sr/26-3/7750-sr/books/md-cli-command-reference/oper-admin_0.html"
-        },
-        {
           "id": "nokia-md-save",
           "label": "Save the running configuration",
           "url": "https://documentation.nokia.com/sr/22-10/books/md-cli-user/edit-configuration.html"
@@ -1186,11 +1131,6 @@
           "url": "https://docs.vyos.io/en/1.4/configuration/service/conntrack-sync.html"
         },
         {
-          "id": "vyos-flow-accounting",
-          "label": "Flow accounting",
-          "url": "https://docs.vyos.io/en/1.4/configuration/system/flow-accounting.html"
-        },
-        {
           "id": "vyos-sysctl",
           "label": "Sysctl",
           "url": "https://docs.vyos.io/en/1.4/configuration/system/sysctl.html"
@@ -1269,6 +1209,151 @@
           "id": "vyos-fingerprint",
           "label": "Certificate fingerprint example",
           "url": "https://docs.vyos.io/en/rolling/configuration/interfaces/openvpn-examples.html"
+        },
+        {
+          "id": "vyos-src-rpki",
+          "label": "VyOS 1.4 source, rpki.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/rpki.xml.in"
+        },
+        {
+          "id": "vyos-src-show-interfaces",
+          "label": "VyOS 1.4 source, show-interfaces.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/show-interfaces.xml.in"
+        },
+        {
+          "id": "vyos-src-counters",
+          "label": "VyOS 1.4 source, counters.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/counters.xml.in"
+        },
+        {
+          "id": "vyos-src-show-arp",
+          "label": "VyOS 1.4 source, show-arp.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/show-arp.xml.in"
+        },
+        {
+          "id": "vyos-src-policy-route",
+          "label": "VyOS 1.4 source, policy-route.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/policy-route.xml.in"
+        },
+        {
+          "id": "vyos-src-show-ip-ospf",
+          "label": "VyOS 1.4 source, show-ip-ospf.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/show-ip-ospf.xml.in"
+        },
+        {
+          "id": "vyos-src-show-isis",
+          "label": "VyOS 1.4 source, show-isis.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/show-isis.xml.in"
+        },
+        {
+          "id": "vyos-src-show-bfd",
+          "label": "VyOS 1.4 source, show-bfd.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/show-bfd.xml.in"
+        },
+        {
+          "id": "vyos-src-show-system",
+          "label": "VyOS 1.4 source, show-system.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/show-system.xml.in"
+        },
+        {
+          "id": "vyos-src-show-hardware",
+          "label": "VyOS 1.4 source, show-hardware.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/show-hardware.xml.in"
+        },
+        {
+          "id": "vyos-src-date",
+          "label": "VyOS 1.4 source, date.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/date.xml.in"
+        },
+        {
+          "id": "vyos-src-ntp",
+          "label": "VyOS 1.4 source, ntp.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/ntp.xml.in"
+        },
+        {
+          "id": "vyos-src-show-log",
+          "label": "VyOS 1.4 source, show-log.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/show-log.xml.in"
+        },
+        {
+          "id": "vyos-src-show-host",
+          "label": "VyOS 1.4 source, show-host.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/show-host.xml.in"
+        },
+        {
+          "id": "vyos-src-reboot",
+          "label": "VyOS 1.4 source, reboot.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/reboot.xml.in"
+        },
+        {
+          "id": "vyos-src-poweroff",
+          "label": "VyOS 1.4 source, poweroff.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/poweroff.xml.in"
+        },
+        {
+          "id": "vyos-src-nat",
+          "label": "VyOS 1.4 source, nat.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/nat.xml.in"
+        },
+        {
+          "id": "vyos-src-show-ipv6-ospfv3",
+          "label": "VyOS 1.4 source, show-ipv6-ospfv3.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/show-ipv6-ospfv3.xml.in"
+        },
+        {
+          "id": "vyos-src-vrrp",
+          "label": "VyOS 1.4 source, vrrp.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/vrrp.xml.in"
+        },
+        {
+          "id": "vyos-src-reset-vpn",
+          "label": "VyOS 1.4 source, reset-vpn.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/reset-vpn.xml.in"
+        },
+        {
+          "id": "vyos-src-show-conntrack",
+          "label": "VyOS 1.4 source, show-conntrack.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/show-conntrack.xml.in"
+        },
+        {
+          "id": "vyos-src-dns-forwarding",
+          "label": "VyOS 1.4 source, dns-forwarding.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/dns-forwarding.xml.in"
+        },
+        {
+          "id": "vyos-src-generate_tech-support_archive",
+          "label": "VyOS 1.4 source, generate_tech-support_archive.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/generate_tech-support_archive.xml.in"
+        },
+        {
+          "id": "vyos-src-telnet",
+          "label": "VyOS 1.4 source, telnet.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/telnet.xml.in"
+        },
+        {
+          "id": "vyos-src-pppoe-server",
+          "label": "VyOS 1.4 source, pppoe-server.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/pppoe-server.xml.in"
+        },
+        {
+          "id": "vyos-src-flow-accounting-op",
+          "label": "VyOS 1.4 source, flow-accounting-op.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/flow-accounting-op.xml.in"
+        },
+        {
+          "id": "vyos-src-show-route-map",
+          "label": "VyOS 1.4 source, show-route-map.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/show-route-map.xml.in"
+        },
+        {
+          "id": "vyos-src-monitor-bandwidth",
+          "label": "VyOS 1.4 source, monitor-bandwidth.xml.in",
+          "url": "https://github.com/vyos/vyos-1x/blob/64fba5e6ac5a9454bcae319aa3cfdc8fab8299c6/op-mode-definitions/monitor-bandwidth.xml.in"
+        },
+        {
+          "id": "vyos-bind-host",
+          "label": "BIND host manual",
+          "url": "https://bind9.readthedocs.io/en/stable/manpages.html#host-dns-lookup-utility"
         }
       ]
     }
@@ -1415,7 +1500,16 @@
             ]
           }
         ],
-        "vyos": []
+        "vyos": [
+          {
+            "command": "show bgp ipv4 neighbors <peer>",
+            "mode": "operational",
+            "confidence": "verified",
+            "source-refs": [
+              "vyos-bgp"
+            ]
+          }
+        ]
       },
       "notes": "The vendor commands show the capabilities among the rest of the neighbor detail."
     },
@@ -1437,7 +1531,16 @@
             ]
           }
         ],
-        "cisco-ios-xr": [],
+        "cisco-ios-xr": [
+          {
+            "command": "show bgp neighbors <peer> received routes",
+            "mode": "operational",
+            "confidence": "verified",
+            "source-refs": [
+              "iosxr-bgp-commands"
+            ]
+          }
+        ],
         "nokia-sros": [],
         "vyos": [
           {
@@ -1450,7 +1553,7 @@
           }
         ]
       },
-      "notes": "Ze keeps these routes only for the peers listed under bgp pre-policy-rib. VyOS needs inbound soft reconfiguration for the peer."
+      "notes": "Ze keeps these routes only for the peers listed under bgp pre-policy-rib. IOS XR and VyOS need inbound soft reconfiguration for the peer."
     },
     {
       "id": "bgp-rib-accepted",
@@ -1540,7 +1643,7 @@
       "category": "BGP",
       "intent": "List every BGP path, the best ones and the others",
       "ze": [
-        "show rib | limit protocol bgp"
+        "show rib | limit protocol bgp | candidates"
       ],
       "vendors": {
         "junos-mx": [
@@ -1649,7 +1752,7 @@
       "category": "BGP",
       "intent": "Show the BGP paths for one prefix",
       "ze": [
-        "show rib | limit protocol bgp | limit exact <prefix>"
+        "show rib | limit protocol bgp | limit exact <prefix> | candidates"
       ],
       "vendors": {
         "junos-mx": [
@@ -1716,7 +1819,16 @@
             "notes": "IPv4 unicast example."
           }
         ],
-        "nokia-sros": [],
+        "nokia-sros": [
+          {
+            "command": "clear router bgp neighbor <peer> soft-route-refresh <family>",
+            "mode": "operational",
+            "confidence": "verified",
+            "source-refs": [
+              "nokia-cmst-n"
+            ]
+          }
+        ],
         "vyos": [
           {
             "command": "reset bgp ipv4 <peer> soft in",
@@ -2007,9 +2119,9 @@
           {
             "command": "show rpki cache-connection",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-rpki"
             ]
           }
         ]
@@ -2057,9 +2169,9 @@
           {
             "command": "show rpki prefix-table",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-rpki"
             ]
           }
         ]
@@ -2427,9 +2539,9 @@
           {
             "command": "show interfaces detail",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-troubleshooting"
             ]
           }
         ]
@@ -2528,9 +2640,9 @@
           {
             "command": "show interfaces counters",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-interfaces"
             ]
           }
         ]
@@ -2594,9 +2706,9 @@
           {
             "command": "clear interfaces counters",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-counters"
             ]
           }
         ]
@@ -2653,6 +2765,7 @@
             "command": "clear interfaces ethernet <name> counters",
             "mode": "operational",
             "confidence": "verified",
+            "notes": "VyOS 1.4 and 1.5. The rolling release uses clear interfaces counters ethernet <name>.",
             "source-refs": [
               "vyos-cli",
               "vyos-coverage"
@@ -2704,9 +2817,9 @@
           {
             "command": "show arp",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-arp"
             ]
           }
         ]
@@ -2885,16 +2998,16 @@
         "nokia-sros": [],
         "vyos": [
           {
-            "command": "show policy route <name>",
+            "command": "show policy route",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-policy-route"
             ]
           }
         ]
       },
-      "notes": "Ze lists every policy. VyOS shows the IPv4 policy you name."
+      "notes": "Ze lists every policy. The VyOS command lists the IPv4 policies."
     },
     {
       "id": "ipsec-sa",
@@ -3070,9 +3183,9 @@
           {
             "command": "show l2tp-server sessions",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-l2tp"
             ]
           }
         ]
@@ -3229,7 +3342,7 @@
             "mode": "operational",
             "confidence": "verified",
             "source-refs": [
-              "vyos-pppoe-server"
+              "vyos-src-pppoe-server"
             ]
           }
         ]
@@ -3277,9 +3390,9 @@
           {
             "command": "show ip ospf",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-ip-ospf"
             ]
           }
         ]
@@ -3327,9 +3440,9 @@
           {
             "command": "show ipv6 ospfv3",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-ipv6"
             ]
           }
         ]
@@ -3695,7 +3808,16 @@
             ]
           }
         ],
-        "vyos": []
+        "vyos": [
+          {
+            "command": "show isis database",
+            "mode": "operational",
+            "confidence": "verified",
+            "source-refs": [
+              "vyos-src-show-isis"
+            ]
+          }
+        ]
       }
     },
     {
@@ -3740,9 +3862,9 @@
           {
             "command": "show isis database detail",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-isis"
             ]
           }
         ]
@@ -3790,9 +3912,9 @@
           {
             "command": "show isis route",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-isis"
             ]
           }
         ]
@@ -3841,9 +3963,9 @@
           {
             "command": "show isis interface detail",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-isis"
             ]
           }
         ]
@@ -3964,7 +4086,7 @@
             "mode": "operational",
             "confidence": "verified",
             "source-refs": [
-              "junos-show-route-forwarding-table"
+              "junos-forwarding-table"
             ]
           }
         ],
@@ -3983,9 +4105,9 @@
           {
             "command": "show mpls table",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-isis"
             ]
           }
         ]
@@ -4157,9 +4279,9 @@
           {
             "command": "show bfd peer <peer>",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-bfd"
             ]
           }
         ]
@@ -4281,9 +4403,9 @@
           {
             "command": "show system uptime",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-system"
             ]
           }
         ]
@@ -4305,9 +4427,9 @@
           {
             "command": "show hardware cpu",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-hardware"
             ]
           }
         ]
@@ -4355,9 +4477,9 @@
           {
             "command": "show system memory",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-system"
             ]
           }
         ]
@@ -4381,7 +4503,7 @@
     {
       "id": "daemon-cpu",
       "category": "System",
-      "intent": "Threads and goroutines of the Ze process",
+      "intent": "Goroutines of the Ze process and the processors it may use",
       "ze": [
         "show system cpu"
       ],
@@ -4479,9 +4601,9 @@
           {
             "command": "show date",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-date"
             ]
           }
         ]
@@ -4530,9 +4652,9 @@
           {
             "command": "show ntp system",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-ntp"
             ]
           }
         ]
@@ -4580,9 +4702,9 @@
           {
             "command": "show ntp",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-ntp"
             ]
           }
         ]
@@ -4630,9 +4752,9 @@
           {
             "command": "show log",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-log"
             ]
           }
         ]
@@ -4769,6 +4891,7 @@
       "ze": [
         "resolve ping"
       ],
+      "option": "source <source>",
       "vendors": {
         "junos-mx": [
           {
@@ -4802,7 +4925,7 @@
         ],
         "vyos": []
       },
-      "notes": "In Ze, type resolve ping <host> source <address>. The SR OS spelling is the classic CLI."
+      "notes": "The SR OS spelling is the classic CLI."
     },
     {
       "id": "diagnostic-traceroute",
@@ -4861,6 +4984,7 @@
       "ze": [
         "resolve traceroute"
       ],
+      "option": "source <source>",
       "vendors": {
         "junos-mx": [
           {
@@ -4894,7 +5018,7 @@
         ],
         "vyos": []
       },
-      "notes": "In Ze, type resolve traceroute <host> source <address>. The SR OS spelling is the classic CLI."
+      "notes": "The SR OS spelling is the classic CLI."
     },
     {
       "id": "dns-cache-list",
@@ -4982,9 +5106,9 @@
           {
             "command": "show host lookup <hostname>",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-host"
             ]
           }
         ]
@@ -5015,9 +5139,9 @@
           {
             "command": "show host lookup <hostname>",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-host"
             ]
           }
         ]
@@ -5034,7 +5158,18 @@
         "junos-mx": [],
         "cisco-ios-xr": [],
         "nokia-sros": [],
-        "vyos": []
+        "vyos": [
+          {
+            "command": "show host lookup <hostname>",
+            "mode": "operational",
+            "confidence": "verified",
+            "notes": "Also prints the IPv4 addresses and mail servers.",
+            "source-refs": [
+              "vyos-src-show-host",
+              "vyos-bind-host"
+            ]
+          }
+        ]
       }
     },
     {
@@ -5057,7 +5192,17 @@
         ],
         "cisco-ios-xr": [],
         "nokia-sros": [],
-        "vyos": []
+        "vyos": [
+          {
+            "command": "show host lookup <address>",
+            "mode": "operational",
+            "confidence": "verified",
+            "source-refs": [
+              "vyos-src-show-host",
+              "vyos-bind-host"
+            ]
+          }
+        ]
       }
     },
     {
@@ -5193,7 +5338,7 @@
     {
       "id": "bgp-update-window",
       "category": "BGP",
-      "intent": "Group BGP updates and send them together",
+      "intent": "Hold BGP announcements and withdrawals and send them together",
       "ze": [
         "request commit"
       ],
@@ -5203,7 +5348,7 @@
         "nokia-sros": [],
         "vyos": []
       },
-      "notes": "Open a batch with request commit start <name>. Send the queued updates with request commit end <name>. In the configuration editor, commit now applies the candidate configuration."
+      "notes": "Open a batch with request commit start <name>. Add a route with request commit announce <name> peer <selector> text <update text>, or a withdrawal with request commit withdraw <name> route <prefix>. Send them with request commit end <name>. This does not commit configuration: in the configuration editor, commit now does that."
     },
     {
       "id": "lifecycle-reload",
@@ -5262,9 +5407,9 @@
           {
             "command": "reboot",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-reboot"
             ]
           }
         ]
@@ -5323,9 +5468,9 @@
           {
             "command": "poweroff",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-poweroff"
             ]
           }
         ]
@@ -5502,17 +5647,17 @@
           {
             "command": "show nat source translations",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-nat"
             ]
           },
           {
             "command": "show nat destination translations",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-nat"
             ]
           }
         ]
@@ -5660,7 +5805,17 @@
       ],
       "vendors": {
         "junos-mx": [],
-        "cisco-ios-xr": [],
+        "cisco-ios-xr": [
+          {
+            "command": "clear bgp ipv4 unicast external",
+            "mode": "operational",
+            "confidence": "verified",
+            "notes": "IPv4 unicast example.",
+            "source-refs": [
+              "iosxr-bgp-commands"
+            ]
+          }
+        ],
         "nokia-sros": [],
         "vyos": [
           {
@@ -6003,7 +6158,16 @@
             ]
           }
         ],
-        "vyos": []
+        "vyos": [
+          {
+            "command": "show route-map",
+            "mode": "operational",
+            "confidence": "verified",
+            "source-refs": [
+              "vyos-src-show-route-map"
+            ]
+          }
+        ]
       },
       "notes": "Ze also lists the available filter types and match lists."
     },
@@ -6142,9 +6306,9 @@
           {
             "command": "show ip nht",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-ip-doc"
             ]
           }
         ]
@@ -6154,26 +6318,17 @@
     {
       "id": "route-hidden",
       "category": "Routing",
-      "intent": "Routes hidden by import policy",
+      "intent": "Routes hidden by the import policy of the routing table",
       "ze": [
         "show rib | hidden"
       ],
       "vendors": {
-        "junos-mx": [
-          {
-            "command": "show route hidden",
-            "mode": "operational",
-            "confidence": "verified",
-            "source-refs": [
-              "junos-route-hidden"
-            ]
-          }
-        ],
+        "junos-mx": [],
         "cisco-ios-xr": [],
         "nokia-sros": [],
         "vyos": []
       },
-      "notes": "Ze gives the reason each path is hidden. Junos also lists the routes it cannot use for any other reason."
+      "notes": "Ze names the policy that hid each path. This covers static, connected, IS-IS and OSPF routes and the central rib import policy. For BGP routes an import filter rejected, use show rib bgp | adj-rib-in."
     },
     {
       "id": "route-totals",
@@ -6854,9 +7009,9 @@
           {
             "command": "show ip ospf graceful-restart helper",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-ip-ospf"
             ]
           }
         ]
@@ -6878,9 +7033,9 @@
           {
             "command": "show ipv6 ospfv3 graceful-restart helper",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-ipv6-ospfv3"
             ]
           }
         ]
@@ -6929,9 +7084,9 @@
           {
             "command": "show isis summary",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-isis"
             ]
           }
         ]
@@ -6979,9 +7134,9 @@
           {
             "command": "show isis hostname",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-isis"
             ]
           }
         ]
@@ -7284,9 +7439,9 @@
           {
             "command": "show vrrp statistics",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-vrrp"
             ]
           }
         ]
@@ -7363,7 +7518,17 @@
           }
         ],
         "nokia-sros": [],
-        "vyos": []
+        "vyos": [
+          {
+            "command": "monitor bandwidth",
+            "mode": "operational",
+            "confidence": "verified",
+            "source-refs": [
+              "vyos-troubleshooting",
+              "vyos-src-monitor-bandwidth"
+            ]
+          }
+        ]
       }
     },
     {
@@ -7574,7 +7739,7 @@
             "mode": "operational",
             "confidence": "verified",
             "source-refs": [
-              "vyos-pppoe-server"
+              "vyos-src-pppoe-server"
             ]
           }
         ]
@@ -7745,9 +7910,9 @@
           {
             "command": "reset vpn l2tp all",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-reset-vpn"
             ]
           }
         ]
@@ -7786,25 +7951,16 @@
         "clear l2tp session user"
       ],
       "vendors": {
-        "junos-mx": [
-          {
-            "command": "clear services l2tp session user <username>",
-            "mode": "operational",
-            "confidence": "verified",
-            "source-refs": [
-              "junos-clear-services-l2tp-session"
-            ]
-          }
-        ],
+        "junos-mx": [],
         "cisco-ios-xr": [],
         "nokia-sros": [],
         "vyos": [
           {
             "command": "reset vpn l2tp user <username>",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-reset-vpn"
             ]
           }
         ]
@@ -8077,9 +8233,9 @@
           {
             "command": "show conntrack table ipv6",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-conntrack"
             ]
           }
         ]
@@ -8250,16 +8406,16 @@
         "nokia-sros": [],
         "vyos": [
           {
-            "command": "show flow-accounting interface <interface>",
+            "command": "show flow-accounting",
             "mode": "operational",
             "confidence": "verified",
             "source-refs": [
-              "vyos-flow-accounting"
+              "vyos-src-flow-accounting-op"
             ]
           }
         ]
       },
-      "notes": "Ze keeps recent records only while conntrack export is enabled, for the whole router. It does not record the ingress interface, so it cannot show the flows of one interface."
+      "notes": "Ze keeps recent records only while conntrack export is enabled, for the whole router. It does not record the ingress interface."
     },
     {
       "id": "dns-cache-clear",
@@ -8403,9 +8559,9 @@
           {
             "command": "show dns forwarding statistics",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-dns-forwarding"
             ]
           }
         ]
@@ -8519,9 +8675,9 @@
           {
             "command": "show system connections",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-system"
             ]
           }
         ]
@@ -8559,9 +8715,9 @@
           {
             "command": "show system processes",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-system"
             ]
           }
         ]
@@ -8583,9 +8739,9 @@
           {
             "command": "show hardware storage smart <disk>",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-hardware"
             ]
           }
         ]
@@ -8607,9 +8763,9 @@
           {
             "command": "show log kernel",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-show-log"
             ]
           }
         ]
@@ -8691,9 +8847,9 @@
           {
             "command": "generate tech-support archive <archive>",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-generate_tech-support_archive"
             ]
           }
         ]
@@ -8864,9 +9020,10 @@
           {
             "command": "telnet to <host> port <port>",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
+            "notes": "VyOS 1.4 and 1.5. The rolling release uses execute telnet to <host> port <port>.",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-telnet"
             ]
           }
         ]
@@ -9002,9 +9159,18 @@
         ],
         "cisco-ios-xr": [],
         "nokia-sros": [],
-        "vyos": []
+        "vyos": [
+          {
+            "command": "show system commit file <number>",
+            "mode": "operational",
+            "confidence": "verified",
+            "source-refs": [
+              "vyos-src-show-system"
+            ]
+          }
+        ]
       },
-      "notes": "Ze uses a snapshot key from show config list. Junos uses a revision number."
+      "notes": "Ze uses a snapshot key from show config list. Junos and VyOS use a revision number."
     },
     {
       "id": "config-archive",
@@ -9097,14 +9263,14 @@
           {
             "command": "reboot",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-reboot"
             ]
           }
         ]
       },
-      "notes": "Ze fetches the new version from its update server; the vendor commands take the package or image you name. IOS XR keeps the new software after a reload only once install commit has run. A Ze installed from a DEB, RPM or Homebrew package is updated by the package manager instead."
+      "notes": "Ze fetches the new version from its update server; the vendor commands take the package or image you name. IOS XR keeps the new software after a reload only once install commit has run. A Ze installed from a DEB, RPM or Homebrew package is updated by the package manager instead. A Ze appliance refuses this command: update it from another machine with ze appliance push."
     },
     {
       "id": "software-download",
@@ -9146,7 +9312,7 @@
           }
         ]
       },
-      "notes": "Ze starts the new version when you run update system firmware restart. Junos and VyOS start it at the next reboot, and IOS XR when you activate the package."
+      "notes": "Ze starts the new version when you run update system firmware restart. Junos and VyOS start it at the next reboot, and IOS XR when you activate the package. A Ze appliance refuses this command: update it from another machine with ze appliance push."
     },
     {
       "id": "software-activate",
@@ -9178,7 +9344,7 @@
         "nokia-sros": [],
         "vyos": []
       },
-      "notes": "Ze restarts into the new version. IOS XR reloads only when the package needs it, and keeps the package after a reload only once install commit has run. On Junos and VyOS, a normal reboot does this."
+      "notes": "Ze restarts into the new version. IOS XR reloads only when the package needs it, and keeps the package after a reload only once install commit has run. On Junos and VyOS, a normal reboot does this. A Ze appliance refuses this command: update it from another machine with ze appliance push."
     },
     {
       "id": "software-update-status",
@@ -9226,15 +9392,13 @@
           }
         ]
       },
-      "notes": "VyOS needs system update-check in its configuration."
+      "notes": "VyOS needs system update-check in its configuration. A Ze appliance refuses this command: update it from another machine with ze appliance push."
     },
     {
       "id": "software-rollback",
       "category": "Lifecycle",
       "intent": "Return to the previous software version",
-      "ze": [
-        "update system firmware rollback"
-      ],
+      "ze": [],
       "vendors": {
         "junos-mx": [
           {
@@ -9277,14 +9441,14 @@
           {
             "command": "reboot",
             "mode": "operational",
-            "confidence": "unknown",
+            "confidence": "verified",
             "source-refs": [
-              "vyos-coverage"
+              "vyos-src-reboot"
             ]
           }
         ]
       },
-      "notes": "Ze returns to the version it ran before. On IOS XR and VyOS you name the installation point or the image. VyOS has no rollback command: you choose the image to boot, then reboot."
+      "notes": "Ze has no command that rolls back. update system firmware rollback changes nothing and prints the three shell commands that remove the running release. On IOS XR and VyOS you name the installation point or the image. VyOS has no rollback command: you choose the image to boot, then reboot."
     },
     {
       "id": "software-history",
@@ -9308,7 +9472,7 @@
         "nokia-sros": [],
         "vyos": []
       },
-      "notes": "Ze keeps the last 20 checks, downloads, installs and rollbacks."
+      "notes": "Ze keeps the last 20 update results: successful installs and downloads, and the failures."
     },
     {
       "id": "software-versions",
@@ -9681,6 +9845,7 @@
         "nokia-sros": [
           {
             "command": "configure router bgp neighbor <peer> admin-state disable",
+            "notes": "MD-CLI.",
             "source-refs": [
               "nokia-bgp-guide"
             ]
@@ -9718,13 +9883,14 @@
           {
             "command": "encapsulation dot1q <vlan-id>",
             "source-refs": [
-              "iosxr-vlan-subif"
+              "iosxr-l2-ethernet"
             ]
           }
         ],
         "nokia-sros": [
           {
             "command": "configure router interface <name> port <port>:<vlan-id>",
+            "notes": "Classic CLI.",
             "source-refs": [
               "nokia-classic-p3"
             ]
@@ -9763,6 +9929,7 @@
         "nokia-sros": [
           {
             "command": "configure router interface <name> address <prefix>",
+            "notes": "Classic CLI.",
             "source-refs": [
               "nokia-classic-a1"
             ]
@@ -9782,11 +9949,28 @@
       "task": "Add an IPv6 address to an interface",
       "ze": "set interface ethernet <interface> unit <unit> ipv6 address <prefix>",
       "vendors": {
+        "junos-mx": [
+          {
+            "command": "set interfaces <interface> unit <unit> family inet6 address <prefix>",
+            "source-refs": [
+              "junos-interface-address"
+            ]
+          }
+        ],
         "cisco-ios-xr": [
           {
             "command": "ipv6 address <prefix>",
             "source-refs": [
               "iosxr-ip-stack"
+            ]
+          }
+        ],
+        "nokia-sros": [
+          {
+            "command": "configure router interface <name> ipv6 address <prefix>",
+            "notes": "Classic CLI.",
+            "source-refs": [
+              "nokia-classic-a1"
             ]
           }
         ],
@@ -9804,6 +9988,14 @@
       "task": "Add a member interface to a bridge",
       "ze": "set interface bridge <bridge> member <interface>",
       "vendors": {
+        "junos-mx": [
+          {
+            "command": "set bridge-domains <bridge> interface <interface>",
+            "source-refs": [
+              "junos-bridge-domains"
+            ]
+          }
+        ],
         "vyos": [
           {
             "command": "set interfaces bridge <bridge> member interface <interface>",
@@ -9873,6 +10065,7 @@
         "nokia-sros": [
           {
             "command": "compare",
+            "notes": "MD-CLI.",
             "source-refs": [
               "nokia-mdcli-workflow"
             ]
@@ -9911,6 +10104,7 @@
         "nokia-sros": [
           {
             "command": "commit",
+            "notes": "MD-CLI.",
             "source-refs": [
               "nokia-mdcli-workflow"
             ]

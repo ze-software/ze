@@ -76,7 +76,8 @@ type lgReplayMarks struct {
 // is not recorded yet, carry no replay: there is nothing to refuse, and the
 // answer is no refusal.
 func checkLGReplay(ctx context.Context, paths Paths) ([]artifactRefusal, error) {
-	page, err := os.ReadFile(filepath.Join(paths.Output, filepath.FromSlash(lgReplayPage))) //nolint:gosec // a site check reads the artifact it was pointed at
+	name := versionPath(lgReplayPage)
+	page, err := os.ReadFile(filepath.Join(paths.Output, filepath.FromSlash(name))) //nolint:gosec // a site check reads the artifact it was pointed at
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
@@ -94,7 +95,7 @@ func checkLGReplay(ctx context.Context, paths Paths) ([]artifactRefusal, error) 
 		// A replay with no stated commit cannot be judged, and is not read as
 		// one that passed.
 		return []artifactRefusal{{
-			Problem: "The replay on " + lgReplayPage + " does not say which recording it comes from, so it cannot be checked",
+			Problem: "The replay on " + name + " does not say which recording it comes from, so it cannot be checked",
 			Why: "The page was built before the replay stated its recording's commit, " +
 				"so a trial recording would pass unseen. Build the site again",
 			Fix: lgReplayBuildCommand,
@@ -103,7 +104,7 @@ func checkLGReplay(ctx context.Context, paths Paths) ([]artifactRefusal, error) 
 	var refusals []artifactRefusal
 	if marks.trial {
 		refusals = append(refusals, artifactRefusal{
-			Problem: "The replay on " + lgReplayPage + " comes from a trial recording, so this site is not ready to publish",
+			Problem: "The replay on " + name + " comes from a trial recording, so this site is not ready to publish",
 			Why: sitelgreplay.File + " was recorded from a checkout with uncommitted changes, so the commit the page names " +
 				"did not alone produce the answers it shows. A trial is for looking at the replay locally. " +
 				"Commit the changes, record again from the committed tree, then build the site again",
@@ -112,7 +113,7 @@ func checkLGReplay(ctx context.Context, paths Paths) ([]artifactRefusal, error) 
 	}
 	if !lgReplayCommitWellFormed(marks.commit) {
 		return append(refusals, artifactRefusal{
-			Problem: "The replay on " + lgReplayPage + " names " + strconv.Quote(marks.commit) + " as its commit, which is not a commit id",
+			Problem: "The replay on " + name + " names " + strconv.Quote(marks.commit) + " as its commit, which is not a commit id",
 			Why: "The page tells a reader which code answered, and this names none. " +
 				"Record again from a committed tree, then build the site again",
 			Fix: sitelgreplay.RecorderCommand,
@@ -124,7 +125,7 @@ func checkLGReplay(ctx context.Context, paths Paths) ([]artifactRefusal, error) 
 	}
 	if !inHistory {
 		refusals = append(refusals, artifactRefusal{
-			Problem: "The replay on " + lgReplayPage + " names commit " + marks.commit + ", which is not in the history of this checkout",
+			Problem: "The replay on " + name + " names commit " + marks.commit + ", which is not in the history of this checkout",
 			Why: "The page tells a reader which code answered, and no reader can find that commit: " +
 				"the recording was made on a branch that was rebased or never landed. " +
 				"Record again from a committed tree, then build the site again",

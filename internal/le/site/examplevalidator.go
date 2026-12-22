@@ -22,8 +22,8 @@ import (
 // validateSiteExamples returns one diagnostic for each input, empty on success.
 // Validation can query external plugins, so even a local preview must keep
 // example content away from the host filesystem and network.
-func validateSiteExamples(ctx context.Context, repository string, samples []string) (_ []string, err error) {
-	if len(samples) == 0 {
+func validateSiteExamples(ctx context.Context, repository string, samples, rootSamples []string) (_ []string, err error) {
+	if len(samples)+len(rootSamples) == 0 {
 		return nil, errors.New("no website configuration examples to validate")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
@@ -43,12 +43,27 @@ func validateSiteExamples(ctx context.Context, repository string, samples []stri
 		return nil, fmt.Errorf("build Linux Ze for website configuration validation: %w", err)
 	}
 
-	// Stream the binary once. If Docker refuses the run before reading stdin,
+	ordinary, err := runSiteExampleBatch(ctx, docker, binary, arch, samples, false)
+	if err != nil {
+		return nil, err
+	}
+	containers, err := runSiteExampleBatch(ctx, docker, binary, arch, rootSamples, true)
+	if err != nil {
+		return nil, err
+	}
+	return append(ordinary, containers...), nil
+}
+
+func runSiteExampleBatch(ctx context.Context, docker *interoplab.Docker, binary, arch string, samples []string, asRoot bool) ([]string, error) {
+	if len(samples) == 0 {
+		return nil, nil
+	}
+	// Stream the binary once per batch. If Docker refuses the run before reading stdin,
 	// close the reader before joining the writer so it cannot block on a write.
 	reader, writer := io.Pipe()
 	done := make(chan error, 1)
 	go streamExampleArchive(writer, binary, samples, done)
-	result, runErr := docker.RunOneShot(ctx, exampleContainer(reader, arch, len(samples)))
+	result, runErr := docker.RunOneShot(ctx, exampleContainer(reader, arch, len(samples), asRoot))
 	if err := errors.Join(runErr, reader.Close(), <-done); err != nil {
 		return nil, fmt.Errorf("validate website configurations (if the local image is missing, run docker pull %s): %w", interoplab.StaticBinaryImage, err)
 	}
@@ -57,17 +72,22 @@ func validateSiteExamples(ctx context.Context, repository string, samples []stri
 
 // The caller closes the reader and waits on done even if Docker never starts.
 func streamExampleArchive(writer *io.PipeWriter, binary string, samples []string, done chan<- error) {
-	err := writeExampleArchive(writer, binary, samples)
+	err := writeExampleArchive(writer, binary, samples, siteBusPrograms()...)
 	done <- errors.Join(err, writer.CloseWithError(err))
 }
 
-func exampleContainer(input io.Reader, arch string, count int) interoplab.OneShotContainer {
+func exampleContainer(input io.Reader, arch string, count int, asRoot bool) interoplab.OneShotContainer {
+	uid := "65534"
+	if asRoot {
+		uid = "0"
+	}
 	return interoplab.OneShotContainer{
 		Image:   interoplab.StaticBinaryImage,
 		Network: "none",
 		Arguments: []string{
 			"--pull=never", "-i", "--read-only", "--cap-drop=ALL",
-			"--security-opt=no-new-privileges", "--user=65534:65534",
+			"--security-opt=no-new-privileges", "--user=" + uid + ":" + uid,
+			"--tmpfs=/etc/ze/local-ca:rw,noexec,nosuid,nodev,size=1m,mode=0700,uid=" + uid + ",gid=" + uid,
 			"--tmpfs=/work:exec,size=256m,mode=1777", "--pids-limit=128",
 			"--memory=1g", "--platform=linux/" + arch,
 		},
@@ -95,7 +115,7 @@ while [ "$i" -lt "$1" ]; do
 done
 `
 
-func writeExampleArchive(dst io.Writer, binary string, samples []string) (err error) {
+func writeExampleArchive(dst io.Writer, binary string, samples []string, programs ...siteBusProgram) (err error) {
 	file, err := os.Open(binary) //nolint:gosec // The check built this file in its private directory.
 	if err != nil {
 		return err
@@ -119,6 +139,11 @@ func writeExampleArchive(dst io.Writer, binary string, samples []string) (err er
 			return err
 		}
 		if _, err := io.WriteString(archive, sample); err != nil {
+			return err
+		}
+	}
+	for _, program := range programs {
+		if err := writeSiteBusProgram(archive, program); err != nil {
 			return err
 		}
 	}

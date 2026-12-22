@@ -55,7 +55,12 @@ func versionPath(name string) string {
 }
 
 // A release directory is a snapshot of its own build. A later build must
-// leave its pages, assets and publication stamps intact.
+// leave every file under it as published, publication stamps included.
+//
+// The stylesheet, scripts, menu and data shared by all pages are outside the
+// snapshot. They stay at the site root and follow the latest build. On a
+// release page site.js keeps the menu's documentation links in that release
+// and leaves the printed site figures alone.
 var releaseDirectory = regexp.MustCompile("^" + releaseRoot + `/\d{2}\.\d{2}\.\d{2}$`)
 
 func isReleaseDirectory(name string) bool {

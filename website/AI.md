@@ -86,9 +86,8 @@ website/
   data/
     nav.json                              -- single source for the mega-menu; the header producer
                                               renders assets/header.html, which every page loads
-    features.json                         -- feature cards: category, the features/*.md ids
-                                              they describe, chips, bullets; no status, the
-                                              build derives shipped or experimental from the ids
+    features.json                         -- cards, primary guides, related tasks and search aliases
+                                              with maturity derived from features/*.md
     milestones.json                       -- landmarks grouped into monthly cards: date, title,
                                               category, blurb, and the source report
     topics.json                           -- controlled tag vocabulary for Changes chips
@@ -156,7 +155,11 @@ a stale recorded run; `./le site build refresh` re-records those first
 
 `./le site build producer <name>` renders one producer's pages over the
 existing full artifact in seconds, from the working tree, with no commit and
-no whole-site rebuild. The review loop is:
+no whole-site rebuild. If the existing record lists documentation at the site
+root or under `/master/`, the first review run also migrates those pages and
+their mirrors to `/release/master/`,
+updates incoming links and refreshes the indexes. Later runs are selective.
+The review loop is:
 
 1. Edit the page's source.
 2. Run `./le --name session site build producer <name>`.
@@ -193,8 +196,10 @@ Pair commands only when they perform the same action on the same object.
 For example, a process restart does not restart a named Ze plugin. Leave
 the vendor cell empty when there is no direct equivalent.
 Keep configuration statements and editor commands under `configuration`.
-The homepage review renders the current stylesheet
-and browser lab launcher into `assets/site.css` and `assets/router-lab.js`.
+The homepage review renders the current stylesheet and scripts into
+`assets/site.css`, `assets/site.js`, `assets/router-lab.js` and
+`assets/router-lab-ports.js`. To review comparison pages and their controls
+together, run `./le --name session site build producer docs producer home`.
 It also stages the CLI editor and BGP monitor screenshots.
 It stages no lab image or SDK: the page loads the lab from the nightly site
 its start card names, the published one, or a review build under
@@ -228,6 +233,22 @@ is published".
 <!-- source: internal/le/site/actions.go -- buildWhy, runProducerBuild -->
 
 ### Website architecture
+
+The current product documentation lives under `/release/master/`. For example,
+`/release/master/guides/ipsec/` and `/release/master/guides/ipsec/index.md` describe the
+development version. A release can keep the same internal layout under
+`/release/YY.WW.XX/`. The URL prefix is independent of the Git branch name.
+The homepage and project pages always showcase the latest development features.
+Keep contribution advice global. Version the four technical guides that
+depend on the source tree, as recorded in the
+[page inventory](../plan/audits/website-documentation-scope-2026-12-21.csv).
+Keep source paths and the page names used by the producers relative to the
+unversioned site. The generator applies the prefix at publication.
+A later build changes no file under a numbered release directory. The shared
+menu, scripts, stylesheet and data at the site root do change, so `site.js`
+keeps that page's menu links in its own version and its site figures as built.
+<!-- source: internal/le/site/version.go -- versionRoute, logicalRoute, versionPath, isReleaseDirectory -->
+<!-- source: internal/le/site/versionlinks.go -- versionPageLinks -->
 
 - **Data sources.** Published pages come from structured data and Markdown.
   `data/nav.json` owns top navigation, and the other files in `data/` own their
@@ -543,11 +564,27 @@ downloadable JSON. `internal/le/site/comparison.go` defines the input records.
   the top-level review date when revising the page. The build rejects missing
   cells, unknown sources and dated findings without evidence. It warns when
   a finding is more than a year old.
+- Keep `qualification` short. Use the optional `explanation` for a single line
+  of plain text explaining the evidence or its limits. Use `references` for
+  an ordered array of additional keys from `sources`. Give the primary key
+  in `source` once. Keys must be distinct. For an inconclusive review, use
+  Unclear with the date and the source you inspected.
+- The CSV keeps `source_url` for the primary citation and appends
+  `explanation` and `evidence_urls`. The latter is a JSON array of URLs
+  with the primary citation first. It is empty when a cell has no source.
+  Every cell has an info button. The build refuses a cell that has neither a
+  source nor an explanation, so an N/A cell explains why it does not apply.
+  Hover over the cell, focus the button or tap it to read the explanation,
+  review date and source links. Escape closes the panel. Without JavaScript
+  the button expands the same content within the table.
 - `carried: true` identifies an older claim with no recorded review date.
   Remove the flag when checking the claim. The build reports how many remain
   and how many lack an individual citation. Filter the CSV on `review_state`
   and `source_url` to find them. Leave unknown dates blank. Use Unclear when
   the evidence is inconclusive and Not checked for work outside the review.
+
+<!-- source: internal/le/site/comparison.go -- comparisonCell, reviewState, evidence, tableRows -->
+<!-- source: website/assets/js/site.js -- initComparisonEvidence, initFeatureTooltips -->
 
 In comparison matrices headed by Feature, AFI/SAFI or Step followed by Ze,
 only product columns use verdict symbols. Keep the verdict as the accessible
@@ -608,10 +645,19 @@ page's title and body with the shared Markdown engine, then extracts visible
 HTML text once, preserving inline punctuation, image labels and separation
 between blocks and table cells. Literal entity spellings inside code remain
 literal; prose entities become the characters readers see. Script and style
-contents do not enter the search index. The configuration index keeps its
+contents do not enter the search index. Guide pages also contribute a record
+for each section of the published reading body. Use the heading's HTML ID
+as the destination and index the full section, including commands beyond
+the page preview. Keep the sidebar and table of contents out of section
+results. Rank exact headings and command phrases ahead of scattered words.
+For a whole topic, prefer its guide to identically named subsections
+and configuration keys.
+The configuration index keeps its
 existing structured-data path. `llms-full.txt` continues to copy Markdown
 bodies, while `llms.txt` reads structured metadata and links to the mirrors.
 <!-- source: internal/le/site/search.go -- pageSearchRecords, searchMirrorText, configSearchRecords -->
+<!-- source: internal/le/site/search.go -- mirrorSearchRecords, guideSearchRecords, guideSectionRecords -->
+<!-- source: website/assets/js/site.js -- scoreSearchRecord -->
 <!-- source: internal/le/site/llmsfull.go -- writeLLMSFullSection -->
 <!-- source: internal/le/site/derived.go -- renderLLMS -->
 
@@ -860,9 +906,13 @@ website edit.
 
 | Ruling | Scope | Rule that applies it | Test that pins it |
 |--------|-------|----------------------|-------------------|
+| In the homepage BGP session example, show the configured peer name with both `show bgp peer \| limit name Ze2` and its shortcut `show bgp peer Ze2`. Keep the remote address lookup separate. | Homepage router lab guide | `homeTemplate` in `internal/le/site/homebody.go` | Homepage review pending |
 | Thomas, 2026-12-21 (transcribed) “I see no deb, should we create them with the nightly and add a download section in the menu going to nightly atm” and “Yes, add both nightly .deb packages” | Start menu and nightly downloads | The Downloads section in `data/nav.json` links to the nightly Linux builds. The nightly site offers unsigned Debian packages and archives for amd64 and arm64. | Pending page review |
 | Thomas, 2026-12-21 (transcribed) “we we have a zone with a "copy" buttom on the top left, most often, the text is not near it, still the text is pushed down when the button should be floating” | All code blocks with a Copy button | `initCodeCopyButtons` in `website/assets/js/site.js` places the button before the code. The button floats beside the first line in `website/assets/css/30-components.css`. | Pending page review |
 | Thomas, 2026-12-21 (transcribed) “on the recording, we have the picture showing what the video is about, there is NO need when we press play to have the title staying any longer than one frame, we know what we asked to be played !” | Terminal recordings on the homepage, in the gallery and in guides | `lab-player.js` and `site.js` start playback after the opening card. Selecting the first chapter still shows its explanation. | Pending page review |
+| [Publish development documentation under /release/master/](../plan/records/ruling-website-documentation-versions.md) and reserve /release/YY.WW.XX/ for releases. | Product documentation, technical contributor guides, Markdown mirrors and links from other pages | The site generator maps documentation to public paths. The homepage and project pages link to the latest features. | Pending page review |
+| [Connect the feature catalogue, operator guides and evidence](../plan/records/ruling-website-feature-guides.md) within the existing six menus. | Evaluate, Docs, Reference and the homepage directory | `loadFeatureData` and `loadGuideNavigation` share the catalogue. Each operator card leads to a guide or a specific section. Project and testing entries identify their own destinations. | Pending page review |
+| [Pass website configuration examples through Ze](../plan/records/ruling-website-config-validation.md). | Copyable configuration in the current documentation | Mark each complete configuration and excerpt using the [configuration example labels](../docs/contributing/gh-pages.md#check-configuration-examples-before-publication). The site check compares source and rendered labels, submits daemon examples to Ze and parses laptop profiles through the CLI. | `checkSiteExamples` in `internal/le/site/examples.go`, run by `./le site check` after page review |
 | Show a progress bar while wget downloads the Ze binary in the browser's Linux guest. | Homepage router lab status bar | `homeTemplate` in `internal/le/site/homebody.go` and `startTransfer` in `website/assets/js/router-lab.js` | Live download remains untested |
 | Deny commands by default in the RBAC example. Show Ze refusing configure before it displays any settings. Flag recordings from before the entry check. | RBAC lab and operator access guide | `demos/terminal/rbac`, `lab-lessons.js` and `docs/guide/operator-access-rbac.md` | `website/tools/lab-player.test.mjs` |
 | Show readable contents before playback. Start the first chapter immediately on Play and introduce each action before showing it. Leave time to read command output before the next card covers it. Compare each configuration merge before the next change. | Full demonstrations in the gallery and feature guides | `lab-player.js`, `lab-lessons.js`, `32-lab-player.css` and shared topic tapes | `website/tools/lab-player.test.mjs`, `TestEveryLabComparesEachMerge` |
@@ -1104,9 +1154,17 @@ Keep the larger heading, blue emphasis, pill actions and blue capability ticks
 from the approved design; none of these changes the opening's content.
 <!-- source: internal/le/site/homebody.go -- homeTemplate -->
 
+The introduction identifies Ze as pre-release and links to feature limits
+and test coverage. Each catalogue card links to the evidence for its own
+declarations, including declarations shared with other cards.
+<!-- source: internal/le/site/datapages.go -- featureCardBadges, featuresMirror -->
+<!-- source: internal/le/site/homebody.go -- homeTemplate -->
+
 The homepage's Getting started section presents the same two-peer lab as
 "By hand" and "With AI". The manual commands remain visible beside the agent
-setup commands and a separate prompt. The AI path uses the installed Ze skill,
+setup commands and a separate prompt. Each manual terminal has its own copy
+button. The third terminal checks both received prefixes and explains how
+to stop the peers. The AI path uses the installed Ze skill,
 checks the established session and both received prefixes, and stops only the
 processes the agent started. Both paths use the existing terminal grid, which
 stacks on narrow screens. The agent launch and Codex hook-trust instructions
@@ -1234,8 +1292,16 @@ mega-menu and curated `llms.txt` sections. The build publishes the menu as
 legal notice links, and the page publication stamp. Asset
 URLs carry no version query, so an asset edit does not rewrite every page.
 
-The right page menu comes from `data/page-links.json`; page bodies do not carry
-duplicate link lists.
+The right page menu comes from `data/page-links.json`. For a feature with a
+primary guide, `data/features.json` supplies that guide's sidebar and the
+corresponding links in its Markdown mirror. Keep each procedure in the guide.
+Link to it from explanations, the homepage and the catalogue. Give a shared
+task one entry in `tasks` and refer to its ID from each card. A guide can
+serve several cards when each names a different section. Place each
+guide link in its subject area in `guides/index.md` as described in
+[feature maturity](../docs/contributing/feature-maturity.md).
+<!-- source: internal/le/site/guide_navigation.go -- loadGuideNavigation, guideSidebar, guideMirrorLinks, expandIndex -->
+<!-- source: internal/le/site/datapages.go -- resolveTasks, checkCoverage -->
 
 Every factual claim must have evidence. A claim about a feature, protocol, lab,
 benchmark, command, dependency, plugin, quality gate, or comparison must trace

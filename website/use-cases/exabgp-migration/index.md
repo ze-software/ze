@@ -123,7 +123,7 @@ run "ze exabgp plugin --family ipv4/unicast --family ipv6/unicast --encoder json
 
 ### Automatic Prefix Defaults
 
-The migration tool adds `prefix { maximum 10000; }` to every converted address family. Ze requires per-family prefix limits (RFC 4486), and ExaBGP configs do not have them. The default of 10,000 is a conservative starting point; adjust per-peer based on expected route counts (full table peers typically need 1,000,000+).
+The migration tool adds `prefix { maximum 10000; }` to every converted address family. Ze requires per-family prefix limits (RFC 4486), and ExaBGP configs do not have them. The default of 10,000 is a conservative starting point; adjust per-peer based on expected route counts. For a peer that sends a full IPv4 table, use about 1,300,000: the table held [1,083,585 routes on 10 October 2026](https://seclists.org/nanog/2026/Oct/13).
 <!-- source: internal/exabgp/migration/migrate_family.go -- convertFamilyToList -->
 
 ## Migration Workflow

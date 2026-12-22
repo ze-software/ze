@@ -99,7 +99,7 @@ go run github.com/sivchari/gomu/cmd/gomu run --incremental --base-branch=main --
   </article>
   <article class="quality-command">
     <h3>Release verification</h3>
-    <p>GitHub CI runs full verification on pushed commits. The maintainer can also schedule a release check; day-to-day changes use the tests they reach.</p>
+    <p>GitHub Actions starts the full verification for each pushed commit and each pull request. A commit is on the main branch before its run ends, and the run can fail: <a href="https://github.com/ze-software/ze/actions/workflows/verify.yml">the list of runs</a> shows the current result. Day-to-day changes use the tests they reach.</p>
     <pre><code>./le verify current
 ./le verify current fast
 ./le repo check</code></pre>

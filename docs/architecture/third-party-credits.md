@@ -81,6 +81,9 @@ follows: the `linked` modules under the category each names, at the version
 `go.mod` requires them, then the `works` under their own groups, each name
 linked to its `source` and each row ending with its why sentence. The Go toolchain work shows the release `go.mod`'s `go`
 directive pins, and a copied work the declaration gives no version says so.
+When a `github.com` module's `source` is its module path written as an address,
+the link and the record stop at the repository, because GitHub serves no page
+for a major version or a directory added to that path.
 A `licence-note` follows its identifier in the licence cell. A
 `copyright-unstated` entry says that no copyright holder is stated, and an
 empty licence or holder says that it is not recorded, so no cell is ever
@@ -90,6 +93,7 @@ line of the "Dependency rationale" section of `llms.txt` ends with its licence
 identifier.
 <!-- source: internal/le/site/dependencies.go -- renderDependencies, shippedGroups, shippedWorkVersion, licenceCellHTML, holderCell -->
 <!-- source: internal/le/site/derived.go -- writeLLMSDependencies, llmsLicence -->
+<!-- source: internal/le/deps/credits/credits.go -- DeclaredModule.Address -->
 
 ## The generated copy
 

@@ -340,15 +340,16 @@ Shipped with Ze, same binary:
 
 ### Third-Party Plugins
 
-Replace `/path/to/plugin` with an installed executable that speaks the plugin
-protocol and declares the `my-plugin` configuration root. Validation queries
-the executable for its declaration.
+Replace `./configured-plugin` with an installed executable that speaks the
+plugin protocol and declares the `my-plugin` configuration root. Validation
+queries the executable for its declaration. In this example, the plugin's YANG
+module defines a boolean `enabled` leaf.
 
-```
+```ze-bus-external
 bus {
     endpoint my-plugin {
         external {
-            run "/path/to/plugin";
+            run "./configured-plugin";
             respawn true;   # Only if the plugin declares failure-policy restart
         }
     }
@@ -356,6 +357,7 @@ bus {
 
 my-plugin {
     # Config routed here based on plugin's YANG schema
+    enabled true;
 }
 ```
 

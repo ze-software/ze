@@ -210,6 +210,7 @@ func TestValidateGeneratedWikiCommandSurfaceUpgradedFormat(t *testing.T) {
 		if err := renderNativeCommandSurfaces(websiteRoot, live); err != nil {
 			t.Fatalf("renderNativeCommandSurfaces() error: %v", err)
 		}
+		publishCommandReference(t, websiteRoot)
 		runCheck := func() []Issue {
 			return (&checker{
 				root: root,
@@ -260,7 +261,7 @@ func TestValidateGeneratedWikiCommandSurfaceUpgradedFormat(t *testing.T) {
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				target := filepath.Join(websiteRoot, filepath.FromSlash(tc.path))
+				target := publishedCommandFile(websiteRoot, tc.path)
 				original, err := os.ReadFile(target)
 				if err != nil {
 					t.Fatalf("read %s: %v", tc.path, err)

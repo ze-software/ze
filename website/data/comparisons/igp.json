@@ -28,8 +28,6 @@
     "ze-ospf": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/ospf.md",
     "ze-tree": "https://github.com/ze-software/ze/tree/35f84e060",
     "frr-tree": "https://github.com/FRRouting/frr/tree/frr-10.7.1",
-    "ze-ospf-35f84e060": "https://github.com/ze-software/ze/tree/35f84e060/internal/plugins/ospf",
-    "ze-ospf-11481de3ea": "https://github.com/ze-software/ze/tree/11481de3ea/internal/plugins/ospf",
     "ze-ospf-md-l330-l338": "https://github.com/ze-software/ze/blob/35f84e0609c3f8d6f67e28013110f716b9f89af2/docs/guide/ospf.md#L330-L338",
     "frr-ospfd-rst-l965-l1008": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospfd.rst#L965-L1008",
     "bird-bird-2-19-2-html-ospf-graceful-restart": "https://bird.nic.cz/doc/bird-2.19.2.html#ospf-graceful-restart",
@@ -37,20 +35,17 @@
     "frr-ospfd-rst-l1148-l1167": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospfd.rst#L1148-L1167",
     "bird-bird-2-19-2-tar-gz": "https://bird.nic.cz/download/bird-2.19.2.tar.gz",
     "ze-spec-ospf-ext-0-umbrella-md-l105-l113": "https://github.com/ze-software/ze/blob/11481de3ead5bf0d12d189f5d66b172c16a80d39/plan/post-release/features/spec-ospf-ext-0-umbrella.md#L105-L113",
-    "frr-ospfd-h-l56": "https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospfd.h#L56",
     "ze-ospf-md-l162-l170": "https://github.com/ze-software/ze/blob/35f84e0609c3f8d6f67e28013110f716b9f89af2/docs/guide/ospf.md#L162-L170",
     "frr-ospfd-rst-l1091-l1115": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospfd.rst#L1091-L1115",
     "ze-backup-report-go-l6-l12": "https://github.com/ze-software/ze/blob/11481de3ead5bf0d12d189f5d66b172c16a80d39/internal/plugins/fib/kernel/backup_report.go#L6-L12",
     "frr-ospfd-rst-l1313-l1321": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospfd.rst#L1313-L1321",
     "ze-ldp-sync-go-l628-l636": "https://github.com/ze-software/ze/blob/35f84e0609c3f8d6f67e28013110f716b9f89af2/internal/plugins/ospf/ldp_sync.go#L628-L636",
     "frr-ospf-ldp-sync-c-l742-l794": "https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_ldp_sync.c#L742-L794",
-    "bird-bird-2-19-2-html-ospf-config": "https://bird.nic.cz/doc/bird-2.19.2.html#ospf-config",
     "ze-ospf-md-l557-l565": "https://github.com/ze-software/ze/blob/11481de3ead5bf0d12d189f5d66b172c16a80d39/docs/guide/ospf.md#L557-L565",
     "frr-ospf-ext-c-l1086-l1164": "https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_ext.c#L1086-L1164",
     "ze-sr-install-go-l63-l71": "https://github.com/ze-software/ze/blob/35f84e0609c3f8d6f67e28013110f716b9f89af2/internal/plugins/ospf/sr_install.go#L63-L71",
     "frr-ospf-ri-c-l1-l7": "https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_ri.c#L1-L7",
     "ze-sr-origination-v6-go-l1-l11": "https://github.com/ze-software/ze/blob/11481de3ead5bf0d12d189f5d66b172c16a80d39/internal/plugins/ospf/sr_origination_v6.go#L1-L11",
-    "frr-ospf6-lsa-h-l48-l64": "https://github.com/FRRouting/frr/blob/frr-10.7.1/ospf6d/ospf6_lsa.h#L48-L64",
     "ze-rfc8665-md-l488-l529": "https://github.com/ze-software/ze/blob/11481de3ead5bf0d12d189f5d66b172c16a80d39/standards/rfc/short/rfc8665.md#L488-L529",
     "frr-ospfd-rst-l1241-l1252": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospfd.rst#L1241-L1252",
     "ze-rfc8666-md-l418-l442": "https://github.com/ze-software/ze/blob/11481de3ead5bf0d12d189f5d66b172c16a80d39/standards/rfc/short/rfc8666.md#L418-L442",
@@ -70,13 +65,11 @@
     "frr-isisd-rst-l51-l58": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L51-L58",
     "ze-isis-md-l75-l90": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/isis.md#L75-L90",
     "frr-isisd-rst-l78-l88": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L78-L88",
-    "ze-ze-isis-conf-yang-l66-l112": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/yang/ze-isis-conf.yang#L66-L112",
     "frr-isisd-rst-l368-l382": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L368-L382",
     "frr-isis-cli-c-l3276-l3295": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_cli.c#L3276-L3295",
     "frr-isisd-rst-l104-l110": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L104-L110",
     "frr-isisd-rst-l414-l431": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L414-L431",
     "ze-isis-4-component-config-md-l248-l255": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/architecture/isis/isis-4-component-config.md#L248-L255",
-    "frr-isisd-rst-l95-l104": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L95-L104",
     "frr-isisd-rst-l522-l538": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L522-L538",
     "ze-locator-origin-go-l271-l291": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/locator_origin.go#L271-L291",
     "frr-isisd-rst-l622-l639": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L622-L639",
@@ -90,10 +83,8 @@
     "ze-ze-bgp-ls-export-conf-yang-l15-l68": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/bgp/plugins/ls_export/yang/ze-bgp-ls-export-conf.yang#L15-L68",
     "frr-bgp-ls-c-l934-l963": "https://github.com/FRRouting/frr/blob/frr-10.7.1/bgpd/bgp_ls.c#L934-L963",
     "bird-bird-3-3-2-tar-gz": "https://bird.nic.cz/download/bird-3.3.2.tar.gz",
-    "frr-libospf-h-l44-l51": "https://github.com/FRRouting/frr/blob/frr-10.7.1/lib/libospf.h#L44-L51",
     "frr-ospf6-lsa-h-l51-l62": "https://github.com/FRRouting/frr/blob/frr-10.7.1/ospf6d/ospf6_lsa.h#L51-L62",
     "frr-ospf6-lsa-c-l175-l201": "https://github.com/FRRouting/frr/blob/frr-10.7.1/ospf6d/ospf6_lsa.c#L175-L201",
-    "frr-isis-route-c-l708-l786": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_route.c#L708-L786",
     "ze-encode-go-l112-l124": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/lsdb/encode.go#L112-L124",
     "ze-bgpls-export-go-l393-l416": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/bgpls_export.go#L393-L416",
     "ze-bgpls-export-go-l450-l465": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/bgpls_export.go#L450-L465",
@@ -116,10 +107,11 @@
     "frr-ospf-lsa-c-l1788-l1798": "https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_lsa.c#L1788-L1798",
     "frr-ospfd-h-l687-l688": "https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospfd.h#L687-L688",
     "frr-rfc4577-html-section-4-2-5-1": "https://www.rfc-editor.org/rfc/rfc4577.html#section-4.2.5.1",
-    "frr-isis-lsp-c-l920-l963": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_lsp.c#L920-L963",
-    "frr-isis-tlvs-c-l7577-l7605": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_tlvs.c#L7577-L7605",
-    "frr-isis-tlvs-c-l3706-l3713": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_tlvs.c#L3706-L3713",
-    "frr-rfc2966-html-section-2-2": "https://www.rfc-editor.org/rfc/rfc2966.html#section-2.2"
+    "frr-isis-lsp-c-l880-l965": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_lsp.c#L880-L965",
+    "frr-isis-snmp-c-l1464-l1466": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_snmp.c#L1464-L1466",
+    "frr-isis-common-h-l16-l19": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_common.h#L16-L19",
+    "frr-isis-tlvs-c-l5371-l5450": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_tlvs.c#L5371-L5450",
+    "frr-fb43e8e1f8": "https://github.com/FRRouting/frr/commit/fb43e8e1f8"
   },
   "tables": [
     {
@@ -242,7 +234,7 @@
           "feature": "2966 Route leaking between levels",
           "cells": {
             "ze": {"status": "Detail", "qualification": "Automatic in both directions for IPv4 and IPv6, with the up/down bit set on routes sent down", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-leak-go-l93-l117", "reviewed": "2026-12-21"},
-            "frr": {"status": "No", "qualification": "The IPv4 Level 2 to Level 1 path lacks the required down bit.", "source": "frr-isis-lsp-c-l920-l963", "reviewed": "2026-12-21", "explanation": "RFC 2966 requires a down bit on IPv4 routes advertised from Level 2 into Level 1. The extended IPv4 prefix builder leaves the bit clear. This finding covers that direction only.", "references": ["frr-isis-tlvs-c-l7577-l7605", "frr-isis-tlvs-c-l3706-l3713", "frr-rfc2966-html-section-2-2"]}
+            "frr": {"status": "No", "qualification": "No prefixes pass between levels in 10.7.1.", "source": "frr-isis-lsp-c-l880-l965", "references": ["frr-isis-snmp-c-l1464-l1466", "leak"], "reviewed": "2026-12-21", "explanation": "The LSP builder adds only circuit prefixes and redistributed prefixes. In October 2026, after 10.7.1, the development branch gained an option that leaks Level 1 prefixes into Level 2."}
           }
         },
         {
@@ -277,7 +269,7 @@
           "feature": "5304 and 5310 Authentication",
           "cells": {
             "ze": {"status": "Detail", "qualification": "Cleartext, HMAC-MD5 and HMAC-SHA-1 to SHA-512, from key chains with send and accept times", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-isis-md-l276-l324", "reviewed": "2026-12-21"},
-            "frr": {"status": "Detail", "qualification": "Cleartext and HMAC-MD5 with `area-password`, `domain-password` and `isis password`. RFC 5310 support remains unclear.", "source": "frr-isisd-rst-l51-l58", "reviewed": "2026-12-21"}
+            "frr": {"status": "Detail", "qualification": "Cleartext and HMAC-MD5 with `area-password`, `domain-password` and `isis password`. RFC 5310 is not supported in 10.7.1.", "source": "frr-isis-common-h-l16-l19", "references": ["frr-isisd-rst-l51-l58", "frr-isis-tlvs-c-l5371-l5450", "frr-fb43e8e1f8"], "reviewed": "2026-12-21", "explanation": "Release 10.7.1 defines the cleartext and HMAC-MD5 types and a private type. The development branch gained HMAC-SHA with key chains in November 2026."}
           }
         },
         {

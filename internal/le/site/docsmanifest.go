@@ -124,7 +124,7 @@ var docsManifest = []docsManifestRow{
 	{Source: "guide/docker.md", Category: categoryPlatform},
 	{Source: "guide/flowspec-protected-router.md", Category: categorySecure},
 	{Source: "guide/flowspec-route-reflector.md", Category: categoryRouting},
-	{Source: "guide/firewall.md", Category: categoryServices},
+	{Source: "guide/firewall.md", Category: categorySecure},
 	{Source: "guide/flow-export.md", Category: categoryObserve},
 	{Source: "guide/isis.md", Category: categoryRouting},
 	{Source: "guide/ipsec.md", Category: categorySecure},

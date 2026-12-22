@@ -28,12 +28,14 @@ func healthFigureKey(section string, segments ...string) string {
 	return section + "." + strings.Join(segments, ".")
 }
 
+const healthActionField = "action"
+
 // healthComposedFields are the metric fields the collector composes from its
 // figures: the value ("111 / 39886 (floor 111)"), and the detail and action
 // prose ("3284 Go test files, 78 fuzz targets"). Each figure in them is carried
 // as its own key and the page composes the sentence from marked parts around
 // the record's own words. The label is a name and states no figure.
-var healthComposedFields = []string{"value", "detail", "action"}
+var healthComposedFields = []string{"value", "detail", healthActionField}
 
 // healthFigure matches one figure inside a composed field: a run of digits
 // with an optional fraction. A minus sign, a percent sign or a unit stays in

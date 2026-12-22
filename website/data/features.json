@@ -45,6 +45,7 @@
     "bfd-observing-state": { "label": "Inspect sessions", "href": "guides/bfd/#observing-state", "desc": "Use show bfd to check peers, timers and state transitions." },
     "bfd-picking-timers": { "label": "Choose timers", "href": "guides/bfd/#picking-timers", "desc": "Compare example intervals for LAN, metro and WAN links." },
     "bfd-refused-sends": { "label": "Diagnose send failures", "href": "guides/bfd/#refused-sends", "desc": "Trace warnings to a peer, packet type and cause." },
+    "bgp-healthcheck": { "label": "Announce healthy services", "href": "guides/bgp-healthcheck/", "desc": "Withdraw a route when a service check fails." },
     "bgp-peering": { "label": "Establish a session", "href": "guides/bgp-peering/", "desc": "Set the peer addresses, AS numbers and families." },
     "bgp-peering-prefix-limits-are-per-family": { "label": "Limit received prefixes", "href": "guides/bgp-peering/#prefix-limits-are-per-family", "desc": "Set the counting mode for each address family." },
     "bgp-peering-aigp": { "label": "Exchange AIGP metrics", "href": "guides/bgp-peering/#exchange-accumulated-igp-metrics", "desc": "Enable accumulated costs on an internal link between ASes." },
@@ -52,6 +53,7 @@
     "bgp-policy": { "label": "BGP policy", "href": "guides/bgp-policy/", "desc": "Control which routes a peer sends and accepts." },
     "bgp-policy-verify-policy": { "label": "Check policy results", "href": "guides/bgp-policy/#verify-policy", "desc": "Inspect accepted and advertised routes." },
     "bgp-resilience": { "label": "Keep routes during a restart", "href": "guides/bgp-resilience/", "desc": "Review restart and refresh behaviour." },
+    "bgp-role": { "label": "Set peer roles", "href": "guides/bgp-role/", "desc": "Use RFC 9234 roles to prevent route leaks." },
     "cli": { "label": "Open the CLI", "href": "guides/cli/", "desc": "Connect to Ze and explore commands." },
     "cli-pipe-aliases-and-command-views": { "label": "Command views", "href": "guides/cli/#pipe-aliases-and-command-views", "desc": "Find the views and aliases a command offers." },
     "cli-pipe-syntax": { "label": "Filter command output", "href": "guides/cli/#pipe-syntax", "desc": "Select fields and narrow a result." },
@@ -90,6 +92,7 @@
     "configuration-model-rir-delegation-sources": { "label": "Registry data", "href": "guides/configuration-model/#rir-delegation-sources", "desc": "Choose the delegation sources used for lookups." },
     "configuration-model-stop-drain-bgp-drain-on-shutdown": { "label": "BGP shutdown", "href": "guides/configuration-model/#stop-drain-bgp-drain-on-shutdown", "desc": "Choose how BGP sessions drain." },
     "configuration-model-tls-certificates-from-the-pki-store": { "label": "Choose a TLS certificate", "href": "guides/configuration-model/#tls-certificates-from-the-pki-store", "desc": "Refer to a certificate in the PKI store." },
+    "dataplane-features": { "label": "Compare data planes", "href": "guides/dataplane-features/", "desc": "See what the kernel and VPP backends support." },
     "ddos-mitigation": { "label": "Mitigate an attack", "href": "guides/ddos-mitigation/", "desc": "Choose a response to a traffic spike." },
     "debugging-tools-5-granular-debug-runtime": { "label": "Narrow a trace", "href": "guides/debugging-tools/#5-granular-debug-runtime", "desc": "Select a module and the events to record." },
     "dns-resolver": { "label": "Provide LAN DNS", "href": "guides/dns-resolver/", "desc": "Allow clients to query a local resolver." },
@@ -99,7 +102,9 @@
     "firewall-control-plane-protection-copp": { "label": "Protect the control plane", "href": "guides/firewall/#control-plane-protection-copp", "desc": "Rate-limit new connections to BGP ports." },
     "flow-export": { "label": "Export flows", "href": "guides/flow-export/", "desc": "Choose a collector and an export format." },
     "flowspec-protected-router": { "label": "Apply FlowSpec", "href": "guides/flowspec-protected-router/", "desc": "Translate a received rule into a firewall action." },
+    "flowspec-route-reflector": { "label": "Reflect FlowSpec rules", "href": "guides/flowspec-route-reflector/", "desc": "Distribute rules to iBGP routers." },
     "gnmi": { "label": "Subscribe with gNMI", "href": "guides/gnmi/", "desc": "Request a stream of changes to a modelled path." },
+    "graceful-restart": { "label": "Configure graceful restart", "href": "guides/graceful-restart/", "desc": "Keep forwarding while a BGP session restarts." },
     "ipsec": { "label": "Build an IPsec tunnel", "href": "guides/ipsec/", "desc": "Choose proposals and configure peers." },
     "ipsec-mobike-endpoint-movement": { "label": "MOBIKE", "href": "guides/ipsec/#mobike-endpoint-movement", "desc": "Handle a change of address on a tunnel endpoint." },
     "ipsec-path-mtu-of-a-tunnel": { "label": "Check the tunnel MTU", "href": "guides/ipsec/#path-mtu-of-a-tunnel", "desc": "Find the largest packet the path carries." },
@@ -111,6 +116,7 @@
     "mcp-overview-tools": { "label": "Discover commands", "href": "guides/mcp/overview/#tools", "desc": "List tools generated from the live command registry." },
     "mcp-remote-access": { "label": "Remote access", "href": "guides/mcp/remote-access/", "desc": "Set up TLS or an SSH tunnel for a remote client." },
     "mcp-tasks": { "label": "Background tasks", "href": "guides/mcp/tasks/", "desc": "Track a long-running tool call and retrieve its result." },
+    "migrating-from-vyos": { "label": "Migrate from VyOS", "href": "guides/migrating-from-vyos/", "desc": "Convert a home router configuration." },
     "monitoring-os-metrics-netdata-compatible": { "label": "OS metrics", "href": "guides/monitoring/#os-metrics-netdata-compatible", "desc": "Find the Netdata-compatible names and labels." },
     "monitoring-prometheus-metrics": { "label": "Collect metrics", "href": "guides/monitoring/#prometheus-metrics", "desc": "Configure a Prometheus scrape." },
     "operational-reports": { "label": "Inspect reports", "href": "guides/operational-reports/", "desc": "Trace a warning or error back to its source." },
@@ -129,6 +135,7 @@
     "public-looking-glass": { "label": "Public looking glass", "href": "guides/public-looking-glass/", "desc": "Choose what visitors can query." },
     "quickstart": { "label": "Try a local session", "href": "guides/quickstart/", "desc": "Run two BGP peers and verify a route." },
     "redistribution": { "label": "Redistribute routes", "href": "guides/redistribution/", "desc": "Choose which sources feed another protocol." },
+    "route-injection": { "label": "Inject routes", "href": "guides/route-injection/", "desc": "Send UPDATE commands to a running router." },
     "route-policy": { "label": "Apply route policy", "href": "guides/route-policy/", "desc": "Filter routes before they enter the system RIB." },
     "route-reflection-a-route-server-without-per-peer-entries": { "label": "Route server", "href": "guides/route-reflection/#a-route-server-without-per-peer-entries", "desc": "Accept exchange members without one entry per peer." },
     "rpki": { "label": "Validate origins", "href": "guides/rpki/", "desc": "Choose how to handle an invalid route." },
@@ -292,7 +299,7 @@
     },
     {
       "id": "ipsec",
-      "category": "services",
+      "category": "secure",
       "features": ["ikev2-engine", "ipsec-nat-traversal", "xfrm-interfaces", "ipsec-eap-authentication", "ipsec-cli-and-diagnostics", "ipsec-data-model", "ipsec-mobike"],
       "title": "IPsec VPN",
       "summary": "Connect sites or remote clients with encrypted tunnels.",
@@ -374,7 +381,7 @@
     },
     {
       "id": "firewall",
-      "category": "services",
+      "category": "secure",
       "features": ["firewall", "flowspec-to-firewall-bridge", "connection-tracking-management", "policy-address-group"],
       "title": "Firewall",
       "summary": "Filter packets and translate addresses on the router.",
@@ -420,7 +427,7 @@
       "summary": "Try VPP forwarding on a lab router with a separate data plane.",
       "aliases": ["DPDK", "GoVPP", "userspace"],
       "href": "guides/vpp/",
-      "related": ["configuration-model-fib-programming", "traffic-control", "firewall"],
+      "related": ["dataplane-features", "configuration-model-fib-programming", "traffic-control", "firewall"],
       "external": false,
       "chips": [
         { "text": "DPDK", "mode": false },
@@ -543,7 +550,7 @@
       "summary": "Identify unusual traffic and decide how to respond to an incident.",
       "aliases": ["DDoS", "attack", "FlowSpec", "behavioural detection"],
       "href": "guides/anomaly/",
-      "related": ["ddos-mitigation", "command-reference-show-traffic-feature", "flowspec-protected-router"],
+      "related": ["ddos-mitigation", "command-reference-show-traffic-feature", "flowspec-protected-router", "flowspec-route-reflector"],
       "external": false,
       "chips": [
         { "text": "DDoS", "mode": false },
@@ -604,7 +611,7 @@
       "summary": "Answer queries for special-use reverse DNS zones at an anycast node.",
       "aliases": ["DNS sink", "anycast", "RFC 7534"],
       "href": "guides/as112/",
-      "related": ["bgp-peering", "bgp-peering-verify-the-session", "source-access-lists"],
+      "related": ["bgp-peering", "bgp-peering-verify-the-session", "bgp-healthcheck", "source-access-lists"],
       "external": false,
       "chips": [
         { "text": "AS112", "mode": false },
@@ -679,7 +686,7 @@
     {
       "id": "ssh-ai-assistant",
       "category": "automate",
-      "features": ["ai-first-design"],
+      "features": ["ssh-ai-assistant"],
       "title": "SSH AI Assistant",
       "summary": "Use an AI assistant over SSH when the router has no internet access.",
       "aliases": ["AI Tool Interfaces", "SSH-forwarded AI assistant", "reverse SSH", "air gap", "LLM", "ze cli"],
@@ -724,7 +731,7 @@
       "summary": "Use one configuration model across the CLI, files and management APIs.",
       "aliases": ["schema", "validation", "dependencies"],
       "href": "guides/configuration-model/",
-      "related": ["config-editor", "config-reload", "config-editor-commit-confirmed", "command-reference-ze-config"],
+      "related": ["config-editor", "config-reload", "config-editor-commit-confirmed", "command-reference-ze-config", "migrating-from-vyos"],
       "external": false,
       "chips": [
         { "text": "YANG", "mode": false },
@@ -764,7 +771,7 @@
       "summary": "Exchange routes with neighbours and inspect what each session learned.",
       "aliases": ["peering", "EBGP", "IBGP", "AIGP"],
       "href": "guides/bgp-peering/",
-      "related": ["bgp-peering-verify-the-session", "production-diagnostics-bgp-session", "bgp-policy", "bgp-peering-prefix-limits-are-per-family", "bgp-peering-aigp", "about-bgp-protocol"],
+      "related": ["bgp-peering-verify-the-session", "production-diagnostics-bgp-session", "bgp-policy", "bgp-peering-prefix-limits-are-per-family", "bgp-peering-aigp", "graceful-restart", "about-bgp-protocol"],
       "external": false,
       "chips": [
         { "text": "BGP", "mode": false },
@@ -882,22 +889,41 @@
     {
       "id": "programmable",
       "category": "automate",
-      "features": ["rest-grpc-api", "gnmi", "api-commands"],
+      "features": ["rest-grpc-api", "api-commands"],
       "title": "Management APIs",
       "summary": "Automate configuration and operational queries from an external client.",
-      "aliases": ["REST", "gRPC", "gNMI", "API", "Programmable"],
+      "aliases": ["REST", "gRPC", "API", "Programmable"],
       "href": "guides/api/",
-      "related": ["gnmi", "configuration-model-named-listeners", "source-access-lists"],
+      "related": ["route-injection", "gnmi", "configuration-model-named-listeners", "source-access-lists"],
       "external": false,
       "chips": [
         { "text": "REST", "mode": false },
-        { "text": "gRPC", "mode": false },
-        { "text": "gNMI", "mode": false }
+        { "text": "gRPC", "mode": false }
       ],
       "bullets": [
         "Send requests through REST or gRPC",
-        "Subscribe to modelled data with gNMI",
+        "Stream events over SSE or gRPC",
         "Read structured command results"
+      ]
+    },
+    {
+      "id": "gnmi",
+      "category": "automate",
+      "features": ["gnmi"],
+      "title": "gNMI",
+      "summary": "Read, change and follow the router configuration with a gNMI client.",
+      "aliases": ["gNMI server", "gnmic", "streaming subscriptions"],
+      "href": "guides/gnmi/",
+      "related": ["authentication-login-service-authorization", "source-access-lists", "monitoring-prometheus-metrics"],
+      "external": false,
+      "chips": [
+        { "text": "gNMI", "mode": false },
+        { "text": "YANG", "mode": false }
+      ],
+      "bullets": [
+        "Discover the supported models and read configuration by path",
+        "Apply a set of changes together, under the caller's access profile",
+        "Subscribe to configuration changes as they are committed"
       ]
     },
     {
@@ -1338,7 +1364,7 @@
       ],
       "bullets": [
         "Configure a server for operator login",
-        "Use RADIUS with SSH, web or MCP",
+        "Use RADIUS for SSH, web, gNMI or looking glass logins",
         "Manage subscriber authentication separately"
       ]
     },
@@ -1391,7 +1417,7 @@
       "summary": "Control what neighbours receive using BGP community policy.",
       "aliases": ["NO_EXPORT", "BLACKHOLE", "BGP filters"],
       "href": "guides/bgp-policy/",
-      "related": ["bgp-policy-verify-policy", "production-diagnostics-bgp-received", "production-diagnostics-bgp-advertised", "rpki", "configuration-model-blackhole-honoring-rfc-7999"],
+      "related": ["bgp-policy-verify-policy", "bgp-role", "production-diagnostics-bgp-received", "production-diagnostics-bgp-advertised", "rpki", "configuration-model-blackhole-honoring-rfc-7999"],
       "external": false,
       "chips": [
         { "text": "NO_EXPORT", "mode": false },
@@ -1860,5 +1886,12 @@
     "rfc-9774-as-set-deprecation": "BGP protocol behaviour covered by standards evidence and the peering guide.",
     "third-party-credits": "Project attribution and licence information belong in the credits.",
     "typed-family-nlri-discard": "Wire decoder error handling. The feature status entry records the affected address families."
+  },
+  "uncataloged-guides": {
+    "guides/benchmarking/": "Developer tooling. The guide measures BGP implementations with `le perf`.",
+    "guides/chaos-testing/": "Developer tooling. The guide injects faults into a test daemon.",
+    "guides/container-shell/": "Future scope. Containers that Ze runs itself have no feature card yet.",
+    "guides/containers/": "Future scope. Containers that Ze runs itself have no feature card yet.",
+    "guides/mcp/chaos/": "Developer tooling. The guide controls the chaos harness, not a router."
   }
 }

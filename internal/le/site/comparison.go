@@ -199,7 +199,7 @@ func (snapshot siteFactSnapshot) expandComparison(raw []byte, template, name str
 	}
 	prefix := "../../" + comparisonDirectory + name
 	review := "**Last reviewed " + date + ".** [Download CSV](" + prefix + ".csv) · [Download JSON](" + prefix + ".json)\n\n"
-	review += "Hover over a finding or select its info button for the explanation and sources. The CSV includes review dates where available. A blank date means no individual review was recorded. Project links give background.\n\n"
+	review += "Hover over a finding or select its info button for the review date, the sources and any explanation. The CSV includes review dates where available. A blank date means no individual review was recorded. Project links give background.\n\n"
 	before, after, _ := strings.Cut(template, reviewMarker)
 	result := comparisonOutput{markdown: before + review + strings.TrimLeft(after, " \n")}
 	var records bytes.Buffer
@@ -371,7 +371,13 @@ func (d *comparisonData) tableRows(t comparisonTableData, writer *csv.Writer, re
 // a citation for every implementation. Preserve earlier undated findings as
 // such. A new claim needs both its own source and its own date.
 func (c comparisonCell) reviewState(d *comparisonData, now time.Time) (string, error) {
-	if c.Source != "" && d.Sources[c.Source] == "" {
+	// A reader checks a finding through its source. Where no source applies,
+	// the explanation says why.
+	if c.Source == "" {
+		if strings.TrimSpace(c.Explanation) == "" {
+			return "", fmt.Errorf("supply a source, or an explanation if no source applies")
+		}
+	} else if d.Sources[c.Source] == "" {
 		return "", fmt.Errorf("unknown source %q", c.Source)
 	}
 	for i, id := range c.References {
@@ -433,22 +439,28 @@ func (c comparisonCell) reviewState(d *comparisonData, now time.Time) (string, e
 
 // Native disclosure keeps every link reachable without JavaScript. The
 // browser can lift the contents above a horizontally scrolling table.
+//
+// The first link carries the review date, so a finding with a single source
+// adds one short link to its cell in the page and in the Markdown mirror.
 func (c comparisonCell) evidence(product, feature string, keys []string) string {
-	if c.Explanation == "" {
-		if len(c.References) == 0 {
-			return ""
-		}
-	}
 	var note textbuf.Buffer
 	note.Str(` <details class="comparison-evidence"><summary aria-label="Evidence for `).
 		Str(html.EscapeString(product)).Str(", ").Str(html.EscapeString(feature)).
 		Str(`"><span aria-hidden="true">i</span></summary><span class="comparison-note">`).
 		Str(comparisonText.Replace(html.EscapeString(c.Explanation)))
-	if c.Reviewed != "" {
-		note.Str(` <span class="comparison-date">Reviewed `).Str(c.Reviewed).Str("</span>")
-	}
 	for i, key := range keys {
-		note.Str(" [Source ").Int(int64(i + 1)).Str("][").Str(key).Byte(']')
+		if i > 0 {
+			note.Str(" [Source ").Int(int64(i + 1)).Str("][").Str(key).Byte(']')
+			continue
+		}
+		if c.Explanation != "" {
+			note.Byte(' ')
+		}
+		note.Str("[Source")
+		if c.Reviewed != "" {
+			note.Str(". Reviewed ").Str(c.Reviewed)
+		}
+		note.Str("][").Str(key).Byte(']')
 	}
 	return note.Str("</span></details>").String()
 }
@@ -469,12 +481,7 @@ func (c comparisonCell) markdown(heading string) string {
 		}
 	}
 	switch c.Status {
-	case comparisonDetail:
-		if c.Source != "" && c.Reviewed != "" && !strings.Contains(c.Qualification, "](") && !strings.Contains(c.Qualification, "][") {
-			return "[" + c.Qualification + "][" + c.Source + "]"
-		}
-		return c.Qualification
-	case comparisonEvidence:
+	case comparisonDetail, comparisonEvidence:
 		return c.Qualification
 	}
 	if c.Qualification == "" {

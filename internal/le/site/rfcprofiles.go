@@ -759,7 +759,7 @@ var rfcProfilesIndexColumns = []string{"Profile", rfcProfileMustColumn, rfcProfi
 // checkout, so a directory another producer or an author put under this
 // prefix is left alone (ai/rules/never-destroy-work.md).
 func removeRetiredRFCProfilePages(output string, live map[string]bool) error {
-	root := filepath.Join(output, filepath.FromSlash(rfcProfilesDirectory))
+	root := filepath.Join(output, filepath.FromSlash(versionPath(rfcProfilesDirectory)))
 	directory, err := os.ReadDir(root)
 	if err != nil {
 		return err

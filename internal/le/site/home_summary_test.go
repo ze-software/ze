@@ -5,12 +5,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestTheHomepageUsesAnAuthoredWeeklySummary exercises the file-to-homepage path
 // and compares the full weekly page before and after adding teaser metadata.
 func TestTheHomepageUsesAnAuthoredWeeklySummary(t *testing.T) {
 	paths := homeFixture(t)
+	// Both weekly footers must carry the same minute even if rendering
+	// the homepage between them crosses a minute boundary.
+	stubBuildClock(t, time.Date(2026, time.August, 24, 12, 0, 0, 0, time.UTC))
 	const slug = "2026-08-17"
 	const intro = "The full opening explains the configuration changes.\n\n" +
 		"The release queue has a separate paragraph with its evidence and qualifications."
@@ -57,7 +61,7 @@ func TestTheHomepageUsesAnAuthoredWeeklySummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	if pageAfter := readArtifact(t, paths.Output, after.dest()); pageAfter != pageBefore {
-		t.Error("adding a homepage summary changed the full weekly HTML page")
+		t.Errorf("adding a homepage summary changed the full weekly HTML page:\n%s", firstDifference(pageBefore, pageAfter))
 	}
 	if changeWeekMirror(after) != mirrorBefore {
 		t.Error("adding a homepage summary changed the full weekly Markdown mirror")

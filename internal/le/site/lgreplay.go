@@ -80,7 +80,7 @@ const (
 )
 
 func init() {
-	registerProducer(Producer{Name: lgReplayBlock, Render: renderLGReplay})
+	registerProducer(Producer{Name: lgReplayBlock, Render: renderLGReplay, OnVersionChange: true})
 	registerAuthoredBlock(lgReplayBlock, lgReplayBlockHTML)
 }
 
@@ -145,12 +145,17 @@ func renderLGReplay(paths Paths) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	directory := filepath.ToSlash(filepath.Join(filepath.Dir(lgReplayPage), lgReplayDirectory))
+	directory := filepath.ToSlash(filepath.Join(filepath.Dir(versionPath(lgReplayPage)), lgReplayDirectory))
 	if err := writeNamedArtifact(paths.Output, directory+"/"+lgReplayFrame, frame); err != nil {
 		return nil, err
 	}
 	if err := writeNamedArtifact(paths.Output, directory+"/"+lgReplayTranscript, transcript); err != nil {
 		return nil, err
+	}
+	for _, file := range []string{lgReplayFrame, lgReplayTranscript} {
+		if err := retireAssetCopies(paths.Output, directory+"/"+file); err != nil {
+			return nil, err
+		}
 	}
 	// The page that carries the replay loads the player and the replay's
 	// styles from the shared assets. A producer run renders no asset, so a

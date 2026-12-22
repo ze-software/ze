@@ -247,7 +247,8 @@ func assignPages(pages []Page, nav siteNav) ([][]assignment, error) {
 		if isFrozenTalkPath(page.HTML) {
 			continue
 		}
-		claim, doubled := claimFor(page.Route, claimants)
+		// The reading order and source menu name sections independently of the release.
+		claim, doubled := claimFor(logicalRoute(page.Route), claimants)
 		if len(doubled) != 0 {
 			return nil, fmt.Errorf("the page %s belongs to %d sections of llms-full.txt (%s);"+
 				" one page is published once, so one section claims it",
@@ -320,7 +321,7 @@ func sectionClaimants(nav siteNav) map[string][]sectionClaim {
 				if entry.LabelOnly != "" {
 					continue
 				}
-				prefix := rootedRoute(entry.Href)
+				prefix := logicalRoute(rootedRoute(entry.Href))
 				claimants[prefix] = append(claimants[prefix],
 					sectionClaim{section: position, order: order, length: len(prefix)})
 				order++

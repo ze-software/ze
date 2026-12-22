@@ -3,6 +3,7 @@ package buildpreview
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"debug/buildinfo"
 	"debug/elf"
@@ -14,6 +15,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/ze-software/ze/internal/core/installlayout"
 )
 
 func inspectBinary(path, arch string, source Source, version string) error {
@@ -202,7 +205,7 @@ func check(output string, inspect func(string, string, Source, string) error) (M
 		if binaries[arch] == "" || archives[arch] == "" {
 			return manifest, fmt.Errorf("incomplete Linux %s preview", arch)
 		}
-		if err := checkArchive(filepath.Join(output, archives[arch]), filepath.Join(output, binaries[arch]), licenseSum); err != nil {
+		if err := checkArchive(filepath.Join(output, archives[arch]), filepath.Join(output, binaries[arch]), packageVersion(version), licenseSum); err != nil {
 			return manifest, fmt.Errorf("%s: %w", archives[arch], err)
 		}
 		if packages[arch] == "" {
@@ -356,20 +359,27 @@ func verifySum(root, name, want string) error {
 // unbounded CPU and time.
 const archiveSizeLimit = layerSizeLimit
 
-func checkArchive(path, binary, licenseSum string) error {
-	return checkArchiveWithin(path, binary, licenseSum, archiveSizeLimit)
+func checkArchive(path, binary, release, licenseSum string) error {
+	return checkArchiveWithin(path, binary, release, licenseSum, archiveSizeLimit)
 }
 
 // errUnexpectedArchiveEntry refuses an archive entry that is not one regular file, owned by
-// root, of the three a preview archive holds, each once.
+// root, of the four a preview archive holds, each once.
 var errUnexpectedArchiveEntry = errors.New("preview archive contains unexpected files or ownership")
 
-// checkArchiveWithin verifies the preview archive against binary and licenseSum,
-// reading at most limit decompressed bytes. Every read of the stream (the
-// tar headers, the hashed ze and LICENSE entries, the skipped README and the final drain)
+// checkArchiveWithin verifies that the preview archive holds release in the
+// installed layout: the launcher this checkout embeds, binary, and the licence
+// licenseSum names. It reads at most limit decompressed bytes. Every read of
+// the stream (the tar headers, the hashed launcher, ze and LICENSE entries,
+// the skipped README and the final drain)
 // goes through one limited reader, so a stream longer than limit is refused
 // with the size-limit error wherever it ran out. limit MUST be positive.
-func checkArchiveWithin(path, binary, licenseSum string, limit int64) error {
+func checkArchiveWithin(path, binary, release, licenseSum string, limit int64) error {
+	members := membersOf(release)
+	launcherSum, err := readerSum(bytes.NewReader(installlayout.LauncherScript))
+	if err != nil {
+		return err
+	}
 	file, err := os.Open(path) //nolint:gosec // G304: check joins a manifest name safeName confines to the bundle directory the caller named
 	if err != nil {
 		return err
@@ -409,7 +419,7 @@ func checkArchiveWithin(path, binary, licenseSum string, limit int64) error {
 			return errUnexpectedArchiveEntry
 		}
 		switch header.Name {
-		case "ze", "README", licenseName:
+		case members.launcher, members.license, members.readme, members.binary:
 		default:
 			return errUnexpectedArchiveEntry
 		}
@@ -423,7 +433,7 @@ func checkArchiveWithin(path, binary, licenseSum string, limit int64) error {
 			return errUnexpectedArchiveEntry
 		}
 		seen[header.Name] = true
-		if header.Name == "ze" || header.Name == licenseName {
+		if header.Name != members.readme {
 			// A sparse entry's holes are filled with zeros that never pass
 			// through the limited reader, so the declared size is what bounds
 			// the hash. Skipped bodies are never expanded: Next discards them
@@ -440,24 +450,32 @@ func checkArchiveWithin(path, binary, licenseSum string, limit int64) error {
 			if err != nil {
 				return err
 			}
-			if header.Name == licenseName {
+			switch header.Name {
+			case members.license:
 				if sum != licenseSum {
 					return errors.New("preview archive LICENSE differs from the captured licence")
 				}
 				if header.Mode != 0o644 {
 					return errors.New("preview archive LICENSE has the wrong mode")
 				}
-				continue
-			}
-			if sum != want {
-				return errors.New("preview archive binary differs")
-			}
-			if header.Mode != 0o755 {
-				return errors.New("preview archive binary has the wrong mode")
+			case members.launcher:
+				if sum != launcherSum {
+					return errors.New("preview archive launcher differs from Ze's install launcher")
+				}
+				if header.Mode != 0o755 {
+					return errors.New("preview archive launcher has the wrong mode")
+				}
+			case members.binary:
+				if sum != want {
+					return errors.New("preview archive binary differs")
+				}
+				if header.Mode != 0o755 {
+					return errors.New("preview archive binary has the wrong mode")
+				}
 			}
 		}
 	}
-	if len(seen) != 3 {
+	if len(seen) != archiveMemberCount {
 		return errors.New("preview archive is incomplete")
 	}
 	// Consume the rest of the stream and the gzip trailer, within the same

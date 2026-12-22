@@ -41,7 +41,7 @@ func TestEquivalentMarkdownEscapedOperatorGroupsKeepIndividualNames(t *testing.T
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			writePublishedCommandSurfaceFixture(t, root, false)
-			path := filepath.Join(root, "website", "reference", "command-equivalents", "show-test", "index.md")
+			path := publishedCommandFile(filepath.Join(root, "website"), "reference/command-equivalents/show-test/index.md")
 			body, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)

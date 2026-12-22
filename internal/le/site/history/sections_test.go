@@ -10,7 +10,7 @@ import (
 // website/data/repo-history.json is measured under. It was copied by hand from
 // the digest TestRulesIdentifierPinsTheSectionTable printed, and it changes
 // only on purpose, together with a whole-history run.
-const rulesIdentifierPin = "9d19dbe4e9734923f2422f17f18208d0968c7277327a619ef7fa2542a06de890"
+const rulesIdentifierPin = "3c8b0ccb2ac5c80c5b4f13ee50014bf96c2487f697d96bc65a727b40750a43b5"
 
 // TestSectionsClassifyEveryPathExactlyOnce asks which section each path falls
 // in. Method: one path per rule of the table, then the paths two rules could
@@ -38,6 +38,8 @@ func TestSectionsClassifyEveryPathExactlyOnce(t *testing.T) {
 		{"test/plugin/reload.ci", "functional-tests"},
 		{"rfc/full/rfc4271.txt", "rfc-corpus"},
 		{"reference/iso10589.txt", "rfc-corpus"},
+		{"standards/rfc/full/rfc4271.txt", "rfc-corpus"},
+		{"standards/reference/ripe/README.md", "rfc-corpus"},
 		{"plan/x.md", "plans"},
 		{"plan/x.yang", "plans"},
 		{"ai/rules/CORE.md", "agent-rules"},
@@ -57,6 +59,7 @@ func TestSectionsClassifyEveryPathExactlyOnce(t *testing.T) {
 		{"internal/tool/vendor/a.js", "other"},
 		{"testdata/x.txt", "other"},
 		{"planning.txt", "other"},
+		{"standards/README.md", "other"},
 		{"website", "other"},
 	} {
 		if got := SectionOf(row.path).ID; got != row.want {

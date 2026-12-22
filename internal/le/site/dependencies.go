@@ -311,7 +311,7 @@ func shippedGroups(decl credits.Declaration, module goModule) ([]shippedGroup, e
 			}
 			linked.works = append(linked.works, shippedWork{
 				name: entry.Module, version: version, licence: entry.Licence, note: entry.LicenceNote,
-				copyright: entry.Copyright, unstated: entry.CopyrightUnstated, why: entry.Why, source: entry.Source,
+				copyright: entry.Copyright, unstated: entry.CopyrightUnstated, why: entry.Why, source: entry.Address(),
 			})
 		}
 		if len(linked.works) == 0 {
@@ -427,7 +427,8 @@ func dependencyGroupHTML(category credits.Category, versions map[string]string) 
 }
 
 // shippedGroupHTML renders one group of the shipped section. A work's name
-// links to its source, the location the licence record names for it.
+// links to its source, the address the licence record names for it
+// (credits.DeclaredModule.Address).
 func shippedGroupHTML(group shippedGroup) string {
 	var out textbuf.Buffer
 	out.Reset().Str("<details class=\"dep-group\" open>\n")

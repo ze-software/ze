@@ -63,7 +63,7 @@ func homeRFCReportURL(metas map[string]rfc.Meta) string {
 		}
 	}
 	slices.Sort(stems)
-	return "quality/rfc-compliance/?rfc=" + strings.Join(stems, ",") + "#" + rfcListAnchor
+	return versionPath("quality/rfc-compliance/") + "?rfc=" + strings.Join(stems, ",") + "#" + rfcListAnchor
 }
 
 // homeRFCBar prints both the colored segments and their accessible legend.

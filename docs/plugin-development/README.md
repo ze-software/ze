@@ -90,7 +90,7 @@ That a Program Is a Valid Plugin".
 
 ### 3. Configure Ze
 
-```
+```ze-bus-external
 bus {
     hub {
         server local {

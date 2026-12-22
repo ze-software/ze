@@ -23,7 +23,7 @@ import (
 // The changelog is registered from here, so a build discovers it through
 // the registry rather than through a call the build states by name.
 func init() {
-	registerProducer(Producer{Name: changesProducer, Render: renderChanges})
+	registerProducer(Producer{Name: changesProducer, OnVersionChange: true, Render: renderChanges})
 }
 
 // Where the changelog reads, where it writes, and how far each page sits from
@@ -286,10 +286,10 @@ func readChangeWeek(sourcePath string, vocabulary map[string]string) (changeWeek
 		CoverageEnd:   end.Format(time.DateOnly),
 		DurationDays:  days,
 		Duration:      changeDuration(days),
-		Intro:         intro,
+		Intro:         versionProseLinks(intro),
 		IsDraft:       strings.HasPrefix(strings.ToUpper(metadata["status"]), "DRAFT"),
 		Topics:        topics,
-		homeSummary:   strings.TrimSpace(metadata["home-summary"]),
+		homeSummary:   versionProseLinks(strings.TrimSpace(metadata["home-summary"])),
 		sections:      sections,
 	}, nil
 }

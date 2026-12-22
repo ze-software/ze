@@ -319,7 +319,7 @@ func htmlTokenContext(name string, opening, inHead bool, rawText string) (bool, 
 		return opening, rawText
 	case "body":
 		return false, rawText
-	case htmlTagScript, htmlTagStyle, "textarea", "title":
+	case htmlTagScript, htmlTagStyle, htmlTagTextarea, "title":
 		if opening {
 			return inHead, name
 		}

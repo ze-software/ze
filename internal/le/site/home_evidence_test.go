@@ -56,7 +56,7 @@ func TestTheScenarioCardCarriesWhatTheInteropCardHeld(t *testing.T) {
 		`<div class="scenario-summary">`,
 		`<strong>` + markedFact("interop.target_display", "13") + `</strong> test images in <code>test/interop/</code>`,
 		`href="#interop-targets">Interoperability targets</a>`,
-		`href="quality/qemu-interop-release/#docker-interop">Docker scenarios and peer checks →</a>`,
+		`href="release/master/quality/qemu-interop-release/#docker-interop">Docker scenarios and peer checks →</a>`,
 		`<span data-ze-history="card:span">Daily scenario counts`,
 		`<ol class="scenario-areas">`,
 	}
@@ -107,8 +107,8 @@ func TestTheRFCCardIsACountdownStyleCard(t *testing.T) {
 		`<details><summary>How the percentages have changed</summary>`,
 		`Each test names the requirement it checks.`,
 		`data-ze-stat-href="rfc.report_url">See requirements and test results`,
-		`<a href="quality/rfc-map/">Explore the RFC coverage map</a>`,
-		`href="quality/rfc-compliance/#how-compliance-is-calculated">Read the full counting rules and history</a>`,
+		`<a href="release/master/quality/rfc-map/">Explore the RFC coverage map</a>`,
+		`href="release/master/quality/rfc-compliance/#how-compliance-is-calculated">Read the full counting rules and history</a>`,
 	} {
 		if !strings.Contains(panel, want) {
 			t.Errorf("the RFC card lacks %s (owner ruling, website/AI.md)", want)
@@ -394,9 +394,9 @@ func TestEachTestLayerCardGraphsItsCount(t *testing.T) {
 		"Check encoded bytes and parsed values. Verify configuration, state transitions and plugins. Mutation checks with gomu examine whether tests catch code changes.",
 		"Start sessions and exchange route updates. Run editor commands, commits and reloads. Check output, errors and saved state.",
 		"Generate inputs for parsers and decoders. Probe packets and configuration text for crashes. Replay saved failures as regression cases.",
-		`<a href="quality/unit-fuzz-mutation/">Go tests and mutation checks →</a>`,
-		`<a href="quality/functional-ci/">Scenarios and expected results →</a>`,
-		`<a href="quality/unit-fuzz-mutation/#fuzz-targets-are-still-tests">Fuzz inputs and regression cases →</a>`,
+		`<a href="release/master/quality/unit-fuzz-mutation/">Go tests and mutation checks →</a>`,
+		`<a href="release/master/quality/functional-ci/">Scenarios and expected results →</a>`,
+		`<a href="release/master/quality/unit-fuzz-mutation/#fuzz-targets-are-still-tests">Fuzz inputs and regression cases →</a>`,
 		`<p class="index4-test-span"><span data-ze-history="card:span">Each graph shows its count at the last commit of each day, from 2 August to 3 August,`,
 	} {
 		if !strings.Contains(grid, kept) {

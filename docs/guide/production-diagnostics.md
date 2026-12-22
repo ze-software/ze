@@ -1,5 +1,3 @@
-<!-- Design: plan/spec-diag-core.md -- symptom-based diagnostic guide -->
-
 # Troubleshooting
 
 Record the time, affected peer or interface, and last change. Choose the
@@ -8,7 +6,8 @@ first check according to what you can reach.
 - **Ze answers.** Run `show system diagnostics` at the Ze prompt for a
   [snapshot](#live-system-diagnostics) before you make changes.
 - **You cannot log in.** [Check SSH and the listener](#15-cli-ssh-unresponsive)
-  from another session or the host console.
+  from another session or the host console. If Ze answers and refuses you,
+  see [login refused](#15a-login-refused-after-connecting).
 - **Ze won't start.** Read the [startup log](operations.md#daemon-wont-start).
 - **Ze stopped.** [Check the exit status and kernel log](#9-process-killed-oom-signal).
 <!-- source: internal/component/cmd/show/diagnostics.go -- handleShowSystemDiagnostics -->
@@ -25,10 +24,23 @@ angle brackets with your own. If you need help, [prepare a report](#get-help).
 | [BGP peer down](#1-bgp-session-wont-establish) | `show bgp peer` |
 | [BGP established but no routes](#3-bgp-routes-not-received) | `show policy chain import \| limit peer <name> \| json` |
 | [Peer missing our routes](#4-bgp-routes-not-advertised) | `show policy chain export \| limit peer <name> \| json` |
-| [SSH login fails](#15-cli-ssh-unresponsive) | `show errors` in another session or `ss -ltnp` on the Linux host |
+| [OSPF or IS-IS neighbor down](#4a-ospf-or-is-is-neighbor-down) | `show ospf neighbor` or `show isis neighbor` |
+| [Interface down or link flapping](#10-interface-down-link-flap) | `show interface` |
+| [VRRP keeps changing state](#10a-vrrp-keeps-changing-state) | `show vrrp` |
+| [Route missing from the kernel](#11-kernel-route-missing) | `show route lookup <destination-ip>` |
+| [No Internet from the LAN](#11a-no-internet-from-the-lan) | `show interface` |
+| [LAN client gets no address](#11b-a-lan-client-gets-no-address) | `ze doctor` |
+| [LAN clients cannot resolve names](#12a-lan-clients-cannot-resolve-names) | `show dns resolver` |
+| [IPsec tunnel down](#13b-ipsec-peers-never-establish) | `show vpn ipsec` |
+| [L2TP or PPPoE login fails](#13c-l2tp-or-pppoe-login-fails) | `show log recent \| limit level warn` |
+| [SSH does not answer](#15-cli-ssh-unresponsive) | `show errors` in another session or `ss -ltnp` on the Linux host |
+| [Login refused after connecting](#15a-login-refused-after-connecting) | `show audit \| limit action auth-fail` in another session |
+| [Config commit fails](#13-config-commit-failure) | `commit verify` in the configuration session |
+| [Upgrade failed](#14a-upgrade-failed) | `show system update history` |
+| [Appliance does not boot](#14b-the-appliance-does-not-boot) | Read the serial console |
 | [Ze won't start](operations.md#daemon-wont-start) | Check terminal output or run `systemctl status ze.service` on a systemd host |
 | [Web UI unreachable](#16-web-ui-unreachable) | `show system sockets tcp state listen` |
-| [Path or routing issue](#18-latency-and-reachability) | `show traceroute <dest>` or `monitor traceroute <dest>` |
+| [Path or routing issue](#18-latency-and-reachability) | `show traceroute <destination>` or `monitor traceroute <destination>` |
 | [BGP session flapping](#2-bgp-session-flapping) | `show system kernel-log \| limit level warning \| first 50` |
 | [High CPU](#5-high-cpu-usage) | `show system profile cpu duration 10s \| summary` |
 | [Lock or channel contention](#heap-allocation-mutex-and-block-profiles) | `show system profile mutex \| summary` or `show system profile block \| summary` |
@@ -42,10 +54,10 @@ angle brackets with your own. If you need help, [prepare a report](#get-help).
 | [Firewall packet decision](#firewall-decision-trace) | `show firewall trace table <name> ...` |
 | [Malformed wire frames](#bad-packet-reproducers) | `show system bad-packets` |
 | [DNS failure](#12-dns-resolution-failure) | `show dns lookup <name> type A` |
-| [Latency or reachability](#18-latency-and-reachability) | `monitor ping <target>` |
+| [Latency or reachability](#18-latency-and-reachability) | `monitor ping <destination>` |
 | [Process killed](#9-process-killed-oom-signal) | Check the service log and `journalctl -k -b` on a systemd host |
 | [Route, link, or address changes](#2-bgp-session-flapping) | `monitor system netlink all` |
-| [Packet-level debugging](#live-packet-capture) | `show capture interface eth0 tcp port 179 format text \| first 10` |
+| [Packet-level debugging](#live-packet-capture) | `show capture interface eth0 format text tcp port 179 \| first 10` |
 | [Config commits but does nothing](#13a-config-accepted-but-the-feature-does-nothing) | `ze doctor '\|' json` (look for `doctor-config-root-unclaimed`) |
 
 <!-- source: internal/component/bgp/plugins/cmd/policy/handler.go -- handleShowPolicyChain -->
@@ -205,8 +217,8 @@ Replace `eth0` and `179` with the interface and TCP port used by the peer.
 Choose the text summary for a quick look or a timed capture for later analysis.
 
 ```
-show capture interface eth0 tcp port 179 format text | first 20
-show capture interface eth0 tcp port 179 duration 10s format pcap
+show capture interface eth0 format text tcp port 179 | first 20
+show capture interface eth0 duration 10s format pcap tcp port 179
 ```
 
 ### 3. BGP Routes Not Received
@@ -330,6 +342,52 @@ at 20 routes, so check the full result before ruling out a prefix.
 <!-- source: internal/component/bgp/plugins/cmd/policy/handler.go -- handleShowPolicyChain -->
 <!-- source: internal/component/bgp/reactor/policy_absence.go -- PolicyAbsences, learnedExportAbsences -->
 <!-- source: internal/component/bgp/plugins/cmd/rib/show_rib_provider.go -- ribProviderViews -->
+
+### 4a. OSPF or IS-IS Neighbor Down
+
+For OSPF:
+
+```
+show ospf neighbor
+show ospf interface | recursive
+show metrics | limit name ze_ospf_packets_dropped_total
+```
+
+The normal state is `full`. On a broadcast link, `2-way` is also normal
+between two routers that are neither the DR nor the BDR. For OSPFv3, use
+`show ospf ipv6 neighbor` and `show ospf ipv6 interface`.
+<!-- source: internal/plugins/ospf/neighbor/neighbor.go -- stateNameTwoWay, stateNameFull -->
+
+- **No neighbor**. Check that the interface is listed and is not `passive`.
+  Compare the area, network type, hello interval and dead interval with
+  the other router.
+- **A drop counter rises**. The `reason` label names the setting to compare.
+  Examples are `hello-interval`, `dead-interval` and `network-mask`.
+- **The state stays at `exstart`**. Compare the interface MTU on both routers.
+<!-- source: internal/plugins/ospf/iface/iface.go -- InterfaceSnapshot, validateHelloLocked -->
+<!-- source: internal/plugins/ospf/transport/metrics.go -- newTransportMetrics -->
+<!-- source: internal/plugins/ospf/neighbor/dd.go -- mtu-mismatch -->
+
+For IS-IS:
+
+```
+show isis neighbor
+show isis interface
+show metrics | limit name ze_isis_auth_failures_total
+```
+
+The normal state is `up`. If the neighbor is absent, check that the
+interface is listed and is not passive. Compare the level and circuit type
+with the other router. Two level 1 routers also need a common area. A
+rising authentication counter means that the keys do not match.
+<!-- source: internal/plugins/isis/show_views.go -- showNeighbor, showInterface -->
+<!-- source: internal/plugins/isis/adjacency/fsm.go -- L1 area mismatch -->
+
+If no packet arrives, check the [link](#10-interface-down-link-flap).
+Correct the setting and confirm that the neighbor returns to its normal
+state. See [OSPF authentication](ospf.md#authentication),
+[IS-IS authentication](isis.md#authentication) and the
+[IS-IS readiness checks](isis.md#readiness-checks).
 
 ### 5. High CPU Usage
 
@@ -511,6 +569,38 @@ link stays up on both ends.
 <!-- source: internal/component/iface/cmd/monitor_netlink_linux.go -- streamNetlinkMonitor -->
 <!-- source: internal/component/iface/show_interface.go -- ShowInterfaceCommand -->
 
+### 10a. VRRP Keeps Changing State
+
+Ze logs each state change at `info`, below the default level. Raise the
+level, wait for the next change, then read the log.
+
+```
+show vrrp
+show vrrp | statistics
+request log level vrrp info
+show log recent | limit component vrrp
+monitor system netlink link
+```
+
+The `vrrp: state change` entry gives `from`, `to` and `reason`. In
+`show vrrp`, compare `priority` with `effective-priority`, and read
+`tracked-down`.
+<!-- source: internal/plugins/vrrp/engine.go -- emitStateChange -->
+<!-- source: internal/plugins/vrrp/cmd_show.go -- show vrrp -->
+<!-- source: internal/plugins/vrrp/vrrp.go -- instanceView -->
+
+- **`effective-priority` changes**. A tracked interface goes down and comes
+  back. Repair [that link](#10-interface-down-link-flap).
+- **Both routers are master**. Their advertisements do not reach each other,
+  or one router rejects them. Check that the LAN passes VRRP multicast. Then
+  compare the VRRP version, `vrid` and [checksum mode](vrrp.md#diagnostics).
+- **`packet-errors` rises**. The other router sends advertisements that this
+  group rejects. Compare the settings of the two groups.
+
+Confirm that `since` stops changing. Then restore the log level with
+`request log level vrrp warn`. See [VRRP operation](vrrp.md#operating) and
+[choosing a version](vrrp.md#choosing-a-version).
+
 ### 11. Kernel Route Missing
 
 ```
@@ -531,6 +621,104 @@ to appear in the kernel.
 <!-- source: internal/component/iface/cmd/monitor_netlink_linux.go -- streamNetlinkMonitor -->
 <!-- source: internal/component/cmd/show/drift.go -- handleShowSystemDrift -->
 <!-- source: examples/quickstart/r1.conf -- control-plane lab -->
+
+### 11a. No Internet From the LAN
+
+First find out whether the router itself reaches the Internet. Use the
+address of an Internet host that answers ping.
+
+```
+show interface
+show interface pppoe-client
+show route lookup <internet-ip>
+show ping <internet-ip>
+```
+
+- **The WAN interface is down or has no address**. Check the
+  [link](#10-interface-down-link-flap). A working PPPoE client shows the state
+  `up` and a `local-ip`. If its state is different, run
+  `show log recent | limit level warn` and read the error in the
+  `pppoe-client: session ended, reconnecting` entry.
+- **The lookup fails or uses the wrong interface**. Check the
+  [default route](#11-kernel-route-missing).
+- **The ping fails but the route is correct**. Ping the next hop. If it
+  answers, the fault is beyond it.
+<!-- source: internal/component/iface/cmd/show_pppoe_client.go -- handleShowInterfacePPPoEClient -->
+<!-- source: internal/component/iface/pppoe_client.go -- run, stateString -->
+<!-- source: internal/component/iface/cmd/show_route_lookup.go -- handleRouteLookup -->
+
+If the router reaches the Internet, check what it does with LAN traffic. Run
+these commands, open a new connection from a LAN client, then run them again.
+
+```
+show firewall ruleset
+show system conntrack
+```
+
+- **The `masquerade` or `snat` term does not count packets**. New connections
+  do not reach it. Check its `output-interface` and source match. Then look
+  for an earlier term that drops the traffic. See the
+  [firewall decision trace](#firewall-decision-trace).
+- **The term counts packets but no reply arrives**. Check the forward chain
+  for a term that drops the return traffic.
+- **`count` is close to `max`**. The connection table is almost full, and
+  Linux drops new connections when it is full.
+- **No term counts packets**. Check the client's address and default gateway.
+  On a Linux host, also check that `sysctl net.ipv4.ip_forward` returns 1.
+<!-- source: internal/plugins/firewall/nft/cmd_show.go -- handleShowFirewallRuleset, buildRulesetTable -->
+<!-- source: internal/component/firewall/cmd_show_conntrack.go -- handleShowSystemConntrack -->
+
+`show firewall ruleset` reads the kernel firewall backend only. See
+[NAT rule placement](firewall.md#nat-rule-placement-in-nftables) and the
+[PPPoE client](configuration.md#pppoe-client).
+
+Repeat the test from the LAN client. If an address works and a name does
+not, go to [LAN name resolution](#12a-lan-clients-cannot-resolve-names).
+
+### 11b. A LAN Client Gets No Address
+
+These steps apply when Ze is the DHCP server. In a host shell, run:
+
+```
+ze doctor
+```
+
+- **`doctor-dhcp-iface`**. The listen interface is absent, or its selector
+  does not match one device. Correct `listen-interface` or the interface.
+- **`doctor-dhcp-segment-address`**. The interface has no address in a
+  configured subnet, so Ze answers relayed clients only. Give the interface
+  an address in the subnet.
+<!-- source: internal/plugins/dhcpserver/register_doctor_codes.go -- DHCP doctor codes -->
+<!-- source: internal/plugins/dhcpserver/doctor.go -- DHCP interface checks -->
+
+Ze logs why it did not answer a client at `info`, below the default level.
+At the Ze prompt, raise the level. Make the client ask for an address again
+before you read the log.
+
+```
+request log level dhcpserver info
+show log recent | limit component dhcpserver
+show errors
+```
+
+- **`no free address`**. The pool is full. Add a [range](configuration.md#dhcp-server)
+  or make the current one larger.
+- **`client selected another DHCP server`**. Another server answers on this
+  LAN. The `selected-server-id` value gives its address.
+- **`not for our subnet`**. The client asks for an address outside the
+  subnets of this LAN. Compare its VLAN with the server configuration.
+- **`dhcpserver: lease`**. Ze gave the client an address. Check the client.
+- **`doctor-dhcp-reply-write-failed` in `show errors`**. Ze could not send
+  the reply. Read the error in the entry.
+- **No entry for the client's MAC address**. The request did not reach Ze.
+  Check the link, the VLAN and the relay.
+<!-- source: internal/plugins/dhcpserver/register.go -- logExchange -->
+
+No command lists DHCP leases. The `dhcpserver: lease` entries are the record
+of the addresses given since you raised the level.
+
+Confirm that the client has an address. Then restore the log level with
+`request log level dhcpserver warn`.
 
 ### 12. DNS Resolution Failure
 
@@ -577,6 +765,38 @@ If the connection fails, check the path and DNS access rules. A TCP
 connection by itself does not verify DNS over UDP. Confirm recovery by
 repeating the failed lookup.
 <!-- source: internal/plugins/diag/cmd/tcp_check.go -- HandleTCPCheck -->
+
+### 12a. LAN Clients Cannot Resolve Names
+
+These steps apply when clients use Ze as their DNS server. The commands in
+section 12 test the router's own resolver, which is a different service.
+
+```
+show dns resolver
+show system dns
+```
+
+Make a client look up a name, then run `show dns resolver` again.
+
+- **`running` or `enabled` is false**. Enable the
+  [LAN DNS resolver](dns-resolver.md#quick-start).
+- **A listener is `down`**. Run `ze doctor` in a host shell. Check the listen
+  address and look for another program on the port.
+- **`queries` does not rise**. The client asks another server, or the firewall
+  blocks it. Check the DNS server that the client received. For Ze's DHCP
+  server, `show system dns` lists the servers each subnet hands out.
+- **`refused-not-allowed` rises**. Add the client's prefix to `allow-from`.
+- **`refused-denied` rises**. A `deny-from` prefix matches the client.
+- **`upstreams` is empty**. Set a `forward server`, or check that the WAN
+  supplied DNS servers.
+- **`upstream-queries` counts failures**. Check the route and firewall between
+  Ze and the upstream servers.
+<!-- source: internal/plugins/dnsresolver/show.go -- resolver.show -->
+<!-- source: internal/plugins/system-dns-cmd/cmd/show_dns.go -- show system dns -->
+
+Repeat the lookup from the client. See the resolver's
+[counters](dns-resolver.md#show-and-clear) and
+[doctor checks](dns-resolver.md#doctor).
 
 ### 13. Config Commit Failure
 
@@ -626,6 +846,52 @@ start, resolve its startup error and rerun the doctor check.
 
 ### 13b. IPsec Peers Never Establish
 
+At the Ze prompt, check the tunnel and the recent refusals.
+
+```
+show vpn ipsec | status
+show vpn ipsec
+show log recent | limit level warn | match ike
+show vpn ipsec dataplane drift
+```
+
+In `show vpn ipsec`, a working peer has the state `established` and a
+`child-sa`. During an attempt, the row shows an earlier state.
+
+- **`AUTHENTICATION_FAILED` in the log**. Compare the pre-shared secret or
+  certificate, and the identities, on both ends.
+- **`NO_PROPOSAL_CHOSEN` in the log**. Compare the IKE group, ESP group and
+  traffic selectors on both ends.
+- **Not established, and no refusal in the log**. Ze logs a peer that does not
+  answer at `info`. Run `request log level ike info`, wait for the next
+  attempt and read the log again. Check the route to the peer, and UDP ports
+  500 and 4500.
+- **Established, with no `child-sa`**. The peers agree on IKE but not on ESP. Compare
+  the ESP group and traffic selectors.
+- **Drift names the peer**. The kernel does not hold the expected Child SAs.
+  Run `clear vpn ipsec sa peer <name>` to negotiate them again.
+- **The tunnel is up but `packets-in` does not rise**. Check the routes and
+  firewall on both ends. If small packets pass and large packets do not, run
+  [`show mtu`](ipsec.md#path-mtu-of-a-tunnel).
+<!-- source: internal/component/ike/cmd/show_ipsec.go -- handleShowVPNIPsec, showVPNIPsecStatus, saToMap -->
+<!-- source: internal/component/ike/cmd/show_dataplane.go -- handleShowVPNIPsecDataplaneDrift -->
+<!-- source: internal/component/ike/engine/fsm.go -- runInitiator, handleAuthResponse -->
+<!-- source: internal/component/ike/engine/reconcile.go -- peer session ended, reconnecting -->
+
+After a change, watch the tunnel return. Look for `sa-up` and `child-up`,
+then press Esc.
+
+```
+monitor vpn ipsec
+```
+<!-- source: internal/component/ike/cmd/monitor_ipsec.go -- streamIPsecMonitor -->
+
+If you raised the log level, restore it with `request log level ike warn`.
+See the [IPsec commands](ipsec.md#cli) and
+[a WAN address that comes and goes](ipsec.md#a-wan-address-that-comes-and-goes).
+
+**Check the interface and configuration.** In a host shell, run:
+
 ```
 ze doctor '|' json
 ze show diagnostic doctor-ipsec-iface
@@ -653,6 +919,47 @@ selector, or a VPP interface, when comparing it with the runtime result.
 <!-- source: internal/component/ike/engine/doctor.go -- ipsecInterfaceExists -->
 <!-- source: internal/component/ike/engine/register.go -- resolveInterfaceAddr -->
 
+### 13c. L2TP or PPPoE Login Fails
+
+These steps apply when Ze terminates the subscriber sessions. For a PPPoE
+client on Ze's own WAN, see [no Internet from the LAN](#11a-no-internet-from-the-lan).
+Ask the subscriber to connect again, then read the log.
+
+```
+show log recent | limit level warn
+show l2tp session
+show l2tp pool
+show pppoe interfaces
+show pppoe session
+```
+
+A failed login leaves no session, so start with the log. Read `reason` in the
+`ppp: session failed` entry.
+<!-- source: internal/component/l2tp/ppp/session_run.go -- fail -->
+<!-- source: internal/component/l2tp/cmd/l2tp.go -- show l2tp session -->
+<!-- source: internal/component/l2tp/pppoe/cmd/pppoe.go -- show pppoe -->
+
+- **The reason contains `auth rejected`**. Check the user name and password in
+  the local users or on the RADIUS server. If the text names RADIUS as
+  unreachable, check the path to the server.
+- **`authentication policy refused peer`**. The two ends share no
+  authentication method. Compare the methods that each end allows.
+- **The reason starts with `ncp` or `ipcp`**. The login passed but the address
+  setup failed. Look for `l2tp-pool: pool exhausted` in the log. In
+  `show l2tp pool`, check that `available` is not 0.
+- **No entry for a PPPoE subscriber**. Check that `show pppoe interfaces` lists
+  the access interface, and compare `sessions` with `max-sessions`. Then run
+  `show metrics | limit name ze_pppoe_discovery_refusals_total`. Its label
+  gives the reason for each refusal.
+- **No entry for an L2TP subscriber**. Run `show l2tp tunnel`. If the tunnel is
+  absent, check the path to the LAC.
+<!-- source: internal/component/l2tp/ppp/auth.go -- refuseAuthMethod -->
+<!-- source: internal/component/l2tp/plugins/pool/register.go -- pool exhausted, poolIPv4ShowResult -->
+
+Confirm that the subscriber appears in `show l2tp session` or
+`show pppoe session`. See [L2TP authentication](l2tp.md#authentication) and
+[PPPoE subscriber authentication](pppoe.md#subscriber-authentication).
+
 ### 14. Plugin Crash / Restart Loop
 
 ```
@@ -668,6 +975,60 @@ error with the last configuration change or upgrade. If a required file,
 dependency or permission is missing, restore it and check the plugin state
 again. For repeated crashes, preserve the first error and [get help](#get-help).
 <!-- source: internal/component/cmd/show/diagnostics.go -- handleShowSystemDiagnostics -->
+
+### 14a. Upgrade Failed
+
+```
+show system update
+show system update history
+show version
+show version list
+```
+
+- **The new version is not running**. Read `last-error` and `download-status`,
+  and the `result` of the last attempt. Look up the message in
+  [self-update troubleshooting](self-update.md#troubleshooting).
+- **`staged-version` is set**. The new version is installed but Ze still runs
+  the old one. Restart Ze to use it.
+- **The new version runs but has a fault**. On an install that keeps versions
+  side by side, run `update system firmware rollback`. This command changes
+  nothing. It prints the three host commands that remove the running version
+  and start the previous one. See [rollback](self-update.md#rollback).
+- **A package manager owns Ze**. Use the package manager to install the
+  previous version.
+- **The router is an appliance**. The update history is empty, because you push
+  a complete image from the build host. See
+  [appliance updates](appliance.md#updating).
+<!-- source: internal/component/config/system/selfupdate.go -- Rollback, recordEvent -->
+<!-- source: internal/component/config/system/backend_gokrazy.go -- Status, History -->
+<!-- source: internal/component/config/system/backend_package.go -- package-managed backend -->
+
+Confirm the running version with `show version`. Then check peers and routes.
+
+### 14b. The Appliance Does Not Boot
+
+No Ze command can help until the appliance starts. Work in this order.
+
+1. Connect to the serial console at 115200 baud. Power-cycle the appliance and
+   record the last lines it prints.
+2. If the fault followed `push --testboot`, reboot once more. That boot selects
+   the previous root slot. A push without `--testboot` selects the new slot
+   permanently, so a reboot does not return to the previous one.
+3. If it still does not boot, start it from the
+   [installer media](appliance.md#iso-installer-media). On a finished Ze install
+   with a usable `/perm`, the installer updates the system and keeps `/perm`.
+   Read [what the installer erases](ze-install.md#what-an-appliance-install-erases)
+   before you start.
+<!-- source: internal/appliance/cmd_push.go -- runPush, doPushUpdater -->
+<!-- source: internal/install/disk/judge.go -- judgeDisk, judgeRunLayout -->
+
+Do not write the raw `.img` file to the disk with `dd` to repair an
+appliance. That erases `/perm`, which holds the configuration.
+
+After the appliance starts, check `show version`, `show crashes` and the
+configuration. The previous root slot does not undo configuration changes.
+See [appliance updates](appliance.md#updating) and
+[kernel crash capture](appliance.md#kernel-crash-capture).
 
 ### 15. CLI / SSH Unresponsive
 
@@ -689,8 +1050,8 @@ show errors
 ```
 
 For a missing listener, check that SSH is enabled on the address and port
-you used. For an authentication refusal, check the user, credentials and
-[SSH permissions](operator-access-rbac.md). For a stalled interactive
+you used. If SSH connects and then refuses the login, go to
+[login refused](#15a-login-refused-after-connecting). For a stalled interactive
 session, check whether the daemon is running out of file descriptors.
 <!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- SSH listeners -->
 <!-- source: internal/component/cmd/show/sockets_linux.go -- handleShowSystemSockets -->
@@ -706,6 +1067,53 @@ If capacity is available, compare blocked stacks across samples. Check
 [daemon watchdog](#daemon-watchdog-and-hung-command-handlers) reports
 for hung commands.
 <!-- source: internal/component/cmd/show/watchdog.go -- handleShowSystemWatchdog -->
+
+### 15a. Login Refused After Connecting
+
+The listener answers, but Ze refuses the user. In another management session,
+or on the console, read the audit log.
+
+```
+show audit | limit action auth-fail | last 20
+```
+
+The newest entry is the last one. Check the user name, the client address and the `surface`, which names the
+service that refused the login.
+<!-- source: internal/component/cmd/show/audit.go -- show audit filters -->
+<!-- source: internal/component/ssh/ssh.go -- recordAuthFailure -->
+
+- **An entry for each attempt**. Check that the user exists in the
+  [running configuration](authentication.md#adding-a-user) or on the central
+  server, and that the password or public key is correct. If a
+  [login service](authentication.md#login-service-authorization) set excludes
+  this service, the user gets the same refusal as for a wrong password.
+- **The entries stop but the login still fails**. After 10 refused logins in a
+  minute, Ze refuses more passwords from that client without a check and
+  without an audit entry. Every service with this limit logs
+  `doctor-login-limited` once a minute for each client, and `suppressed` counts
+  the refusals not logged since the last line. Wait one minute, then try
+  once. Behind a reverse proxy, all its clients share this limit. See
+  [refused-login rate limiting](authentication.md#refused-login-rate-limiting).
+- **A central server is configured**. If it answers and refuses the password,
+  Ze does not try the local password. If it does not answer, Ze tries the
+  local account, after 21 seconds for each silent RADIUS server and 5 seconds
+  for each silent TACACS+ server by default. Ten logins that wait like this
+  fill the limit of their address, and Ze then refuses a correct local password
+  from it. Use an SSH public key, or run `ze cli` on the router.
+- **Prometheus refuses a scrape**. Prometheus writes no audit entry for a wrong
+  credential. Look for `doctor-login-limited` in the log.
+- **The login works but a command is refused**. Check the user's
+  [profile](operator-access-rbac.md).
+<!-- source: internal/component/ssh/passwordauth.go -- authenticatePasswordResult -->
+<!-- source: internal/component/aaa/login_profiles.go -- CheckLoginService -->
+<!-- source: internal/core/authlimit/report.go -- LogRefusal, LogUnauditedRefusal -->
+
+SSH writes the reason for a refusal to the service log, not to
+`show log recent`. On a systemd host, run `journalctl -u ze.service`.
+
+If no login works, use the host or appliance console. See
+[bootstrap credentials](authentication.md#diagnosing-bootstrap-credentials).
+Confirm the repair with a new login before you close the working session.
 
 ### 16. Web UI Unreachable
 
@@ -762,8 +1170,8 @@ Choose one command at a time. Stop it before you try another.
 **Continuous ping to measure latency and loss:**
 
 ```
-monitor ping <target>
-monitor ping <target> interval 500ms
+monitor ping <destination>
+monitor ping <destination> interval 500ms
 ```
 
 Shows live stats: Sent, Recv, Loss%, Last, Min, Avg, Max, StDev. Use `| log` for scrollback output suitable for correlation with other events.
@@ -771,8 +1179,8 @@ Shows live stats: Sent, Recv, Loss%, Last, Min, Avg, Max, StDev. Use `| log` for
 **Continuous traceroute to observe path changes:**
 
 ```
-monitor traceroute <target>
-monitor traceroute <target> | log | origin
+monitor traceroute <destination>
+monitor traceroute <destination> | log | origin
 ```
 
 mtr-style display with per-hop loss and latency statistics. `| log | origin`

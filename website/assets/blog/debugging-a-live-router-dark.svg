@@ -72,7 +72,7 @@
     <text x="155" y="141" text-anchor="middle" class="mono-sm" fill="#71bcff">ze://diagnostics · ze-diagnostics</text>
 
     <rect x="22" y="172" width="266" height="44" rx="11" fill="#091322" stroke="#397394" stroke-width="1.5"/>
-    <text x="36" y="199" class="mono" fill="#71bcff">| operation op-42 timeline</text>
+    <text x="36" y="199" class="mono" fill="#71bcff">| limit operation op-42</text>
 
     <rect x="22" y="230" width="266" height="44" rx="11" fill="#091322" stroke="#397394" stroke-width="1.5"/>
     <text x="36" y="257" class="mono" fill="#71bcff">drift · trace · bad-packets</text>

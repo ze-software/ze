@@ -4358,13 +4358,6 @@ footer {
     box-shadow: 0 0.8rem 2rem -1rem rgba(0, 0, 0, 0.35);
 }
 
-.comparison-note .comparison-date {
-    display: block;
-    color: var(--muted);
-    margin-top: 0.45rem;
-    font-size: 0.82rem;
-}
-
 .comparison-note a {
     display: inline-block;
     padding: 0.25rem 0.4rem 0.1rem 0;

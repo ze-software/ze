@@ -93,7 +93,7 @@ bgp {
             family {
                 ipv4/unicast {
                     prefix {
-                        maximum 1000000;
+                        maximum 1300000;
                     }
                 }
             }
@@ -168,11 +168,13 @@ ze start transit-edge.conf
 
 For a full table, confirm memory and convergence evidence on the
 [performance page](../../performance/) before treating a configuration maximum
-as a capacity claim.
+as a capacity claim. The example's maximum leaves room above a full IPv4 table,
+which held [1,083,585 routes on 10 October 2026](https://seclists.org/nanog/2026/Oct/13).
+Ze disconnects a peer that exceeds its maximum, so check the current table size first.
 
 ## Add origin validation
 
-Configure one or more RTR cache servers and apply RPKI validation in the import chain. The deployment policy must state what happens to Valid, Invalid, and NotFound routes.
+Configure one or more RTR cache servers and the validation actions under `bgp { rpki { } }`. Validation is separate from the import filter chain, so do not name it in `filters`. The deployment policy must state what happens to Valid, Invalid, and NotFound routes.
 
 A common starting policy is:
 

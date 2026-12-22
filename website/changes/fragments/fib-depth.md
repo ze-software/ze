@@ -33,7 +33,7 @@ feature: route-installation
 - Labeled and unlabeled ECMP routes on VPP program all multipath members with
   per-path uniform-mode MPLS label stacks under FIB source `ze-fib-vpp`, and
   restarted writers sweep unclaimed stale IP and MPLS routes automatically.
-- MPLS swap and pop entries, interface `mpls { enable true; }`, and
+- MPLS swap and pop entries, interface `mpls { enabled true; }`, and
   `ze show mpls forwarding` now follow the selected data plane (`kernel` or
   `vpp`), with LDP, RSVP-TE, OSPF, and IS-IS automatically loading the writer
   for the configured data plane.

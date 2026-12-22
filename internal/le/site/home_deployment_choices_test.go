@@ -52,7 +52,7 @@ func TestHomepageDeploymentChoicesUseApprovedPaths(t *testing.T) {
 	}
 	for index, choice := range want {
 		card, _, _ := strings.Cut(cards[index], "</article>")
-		for _, text := range []string{`class="index4-choice-badge">` + choice.label + `</span>`, `href="` + choice.href + `"`, choice.role} {
+		for _, text := range []string{`class="index4-choice-badge">` + choice.label + `</span>`, `href="release/master/` + choice.href + `"`, choice.role} {
 			if !strings.Contains(card, text) {
 				t.Errorf("%s choice omits %q", choice.label, text)
 			}
@@ -64,14 +64,14 @@ func TestHomepageDeploymentChoicesUseApprovedPaths(t *testing.T) {
 		if !strings.Contains(mirror, "### "+plain+"\n") {
 			t.Errorf("the homepage mirror lost the heading %q", plain)
 		}
-		if index < 2 && !strings.Contains(card, `href="use-cases/exabgp-migration/"`) {
+		if index < 2 && !strings.Contains(card, `href="release/master/use-cases/exabgp-migration/"`) {
 			t.Errorf("%s choice omits the ExaBGP migration path", choice.label)
 		}
 	}
 	if got := styleDeclared(t, ".index4-try .index4-choice h3 span")["color"]; got != "var(--blue)" {
 		t.Errorf("deployment heading accent = %q, want the theme's blue", got)
 	}
-	if !strings.Contains(section, `href="guides/quickstart/"`) {
+	if !strings.Contains(section, `href="release/master/guides/quickstart/"`) {
 		t.Error("deployment section lost the two-peer quickstart")
 	}
 }

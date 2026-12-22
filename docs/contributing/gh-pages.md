@@ -318,7 +318,10 @@ Use the native builder to preserve `.git` and generated media.
 To see one page while you edit it, render only the producer that writes it:
 `./le --name session site build producer <name>`. It re-renders that
 producer's pages over the existing full artifact in seconds, from the working
-tree. Beyond those pages it only trims source-only paths from the artifact,
+tree. When the existing build record still lists documentation at the site
+root or under `/master/`, the first run moves it under `/release/master/` and
+updates the links and indexes that find it. On subsequent runs, beyond the
+selected pages it only trims source-only paths from the artifact,
 rewrites the artifact's ignore file, refreshes the checkout's derived
 artifacts and merges the build record under `tmp/site/`. `--name session` builds the session's le from
 the working tree, because a plain `./le` is built from committed HEAD and never
@@ -346,6 +349,11 @@ the paths of the artifact's own ignore list (`tmp/`) and the git metadata
 demonstration, is therefore not judged.
 <!-- source: internal/le/site/plaintext.go -- checkPlainFigures, plainFiguresOfArtifact -->
 <!-- source: internal/le/site/publication.go -- publicationIgnored -->
+
+The check also refuses a published link to a file on this repository's main
+branch that git ignores, because no push publishes the file and the link
+answers 404; link to a tracked file or name the file without a link.
+<!-- source: internal/le/site/ignoredlinks.go -- checkIgnoredLinks, repositoryLinks, ignoredRepositoryPaths -->
 
 The RFC pages that still carry server-written figures would be listed in
 `website/data/plain-figure-ratchet.json` (none is: the compliance index moved its figures to `data-ze-rfc` marks), which the check reads from the
@@ -443,10 +451,12 @@ publication receipt skip it.
 
 ### Check configuration examples before publication
 
-Run `./le site check` after building the site. It reads the marked examples
-from the rendered pages and talk slides, checks the standalone slide download
-matches, and runs `ze config validate -` on each input. The report gives the
-number checked. A refusal names the page and the example's position on it.
+Run `./le site check` after page review and a full build. It reads the
+marked examples from the rendered pages and talk slides, checks the standalone
+slide download matches, and runs `ze config validate -` on each daemon
+configuration. The SSH assistant's laptop profiles use the CLI's own
+`ai.conf` parser. The report gives the combined number checked.
+A refusal names the page and the example's position on it.
 Fix the source and rebuild. Both `./le site record` and `./le site check receipt`
 repeat the check. Deployment confirmation compares the recorded bytes.
 
@@ -455,17 +465,82 @@ cache the runner image once with `docker pull alpine:3.24.3`. The validator
 runs without networking or host mounts. A missing image, failed build, timeout
 or incomplete batch stops publication.
 
+Ze validates firewall settings against the kernel that runs Docker. For
+example, the firewall guide uses the nftables FIB and socket expressions.
+If the host kernel lacks those features, run the check with the project's
+Docker lab kernel using `./le test qemu docker-lab lab "site check" timeout 15m`.
+
+Ordinary examples run as UID 65534. Ze requires UID 0 to validate container
+settings, so the checker runs those examples in a separate container. Both
+batches drop all Linux capabilities and use a read-only root filesystem.
+Each gets its own temporary work directory and a private, writable
+`/etc/ze/local-ca` for certificate generation. Docker discards them on exit.
+<!-- source: internal/le/site/examplevalidator.go -- validateSiteExamples, exampleContainer -->
+
 Use the Markdown fence label `ze` for a complete configuration, including a
-sequence of `set` commands. The check picks up new labelled blocks automatically.
+sequence of `set` commands. Put editor actions such as `commit now` after
+the fence. The check picks up new labelled blocks automatically.
 Update the per-page minimum in `requiredSiteExamples` when adding, moving or
 removing examples so that losing a label cannot silently reduce coverage.
 
-For excerpts, use a matching label from `siteExampleInput` or
-`siteCredentialInput`. For example, `ze-peer` supplies the enclosing BGP
-settings and `ze-wireguard` fills redacted keys in memory. Add a focused test
-when introducing a new label. Keep commands, output, other vendors' syntax
-and intentionally incomplete fragments outside these fences. Inline prose
-and unmarked blocks remain part of editorial review.
+For every authored page that the documentation producer lists, the check
+compares each label's count in the Markdown with the rendered page. The list
+covers the pages from `docs/` as well as the guide index, use cases,
+comparisons, quality pages and other pages from `website/`. The check also
+reports a likely unmarked configuration when the first setting in an unlabelled
+fence, a `text` fence or an indented code block starts with a root from Ze's
+published YANG tree and opens a brace on that line, or starts with `set` and
+a known root. An indented block cannot carry a label, so move the configuration into a
+fence. For documentation under `/release/master/`, the check reads the
+development copy. A numbered release keeps its own examples.
+
+The comparison also reads every weekly update in `website/changes/posts` and
+every article in `website/blog/posts`. It does not read the hand-written HTML
+pages. The check still validates their marked examples.
+<!-- source: internal/le/site/docs.go -- docsProducerPages -->
+<!-- source: internal/le/site/exampleguides.go -- authoredPostPages, guideExampleDifferences, guideExampleLabels, unmarkedConfiguration -->
+<!-- source: internal/le/site/version.go -- isReleaseDirectory, versionPath -->
+
+| What the reader sees | Fence label | What Ze receives |
+|---|---|---|
+| Full configuration or set statements | `ze` | The displayed configuration |
+| Container configuration | `ze-container-root` | The displayed configuration, which must include a `set container` command and declare no external programs |
+| BGP peer, family or capability excerpt | `ze-peer`, `ze-routing-family`, `ze-routing-capability` | The excerpt inside a minimal BGP configuration |
+| Drain settings for BGP, OSPF and IS-IS | `ze-routing-drain` | The settings with a router ID, an OSPF area and an IS-IS network title added |
+| External plugin at `/usr/local/bin/my-script` | `ze-bus-script` | The configuration with that path replaced by a program the checker declares |
+| Redistribution rules | `ze-routing-redist-bgp`, `ze-routing-redist-bgp-isis` and related labels | The rules with the protocols named by the label configured first |
+| Literal set statements inside a shell here-document | `ze-shell` | Only the here-document body |
+| MCP quickstart or bootstrap users | `ze-mcp-shell`, `ze-password-shell` | The here-document with temporary values for the named variables |
+| Laptop profiles for the SSH assistant | `ze-ai-client` | The profile file as written, parsed without fetching credentials |
+
+The checker never runs a shell tutorial. The context helpers supply
+prerequisites and replace specific redacted credentials in memory. They
+must preserve the settings being taught. See `siteRoutingInput`,
+`siteCredentialInput`, `siteGuideInput` and `siteSecurityInput` for
+the supported excerpts. Add a focused test for each new label.
+<!-- source: internal/le/site/examplecontext.go -- siteExampleInput, siteHereDocument -->
+<!-- source: internal/le/site/exampleshell.go -- siteExpandedExample -->
+<!-- source: internal/le/site/examplebgp.go -- siteRoutingInput -->
+<!-- source: internal/le/site/examplecredentials.go -- siteCredentialInput -->
+<!-- source: internal/le/site/exampleguide.go -- siteGuideInput -->
+<!-- source: internal/le/site/examplesecurity.go -- siteSecurityInput -->
+<!-- source: internal/component/cli/client/ai_config.go -- ValidateAIConfig, parseAIConfig -->
+
+For `ze-bus-external`, the container supplies a small program at each
+documented example path. It only declares the messages the plugin can
+send or receive, and the YANG module of a plugin that owns a configuration
+section. Ze checks the published settings against that declaration.
+The two ExaBGP migration examples use Ze's own declaration mode. The
+checker refuses unknown external commands. It never runs the reader's
+plugin implementation.
+<!-- source: internal/le/site/examplebus.go -- checkSiteBusPrograms, siteBusPrograms, writeSiteBusProgram -->
+<!-- source: internal/le/site/examplevalidator.go -- writeExampleArchive -->
+
+Use `console` for interactive transcripts. Keep foreign syntax, intentional
+failure examples and output distinct from copyable Ze configurations.
+Inline settings and prose still need editorial review. Validation checks
+configuration acceptance. A working session, tunnel or plugin still needs
+its own runtime demonstration.
 <!-- source: internal/le/site/examples.go -- checkSiteExamples, requiredSiteExamples -->
 <!-- source: internal/le/site/examplevalidator.go -- validateSiteExamples, exampleContainer -->
 
@@ -1107,6 +1182,46 @@ action through its confirm dialog and reads the toast.
 <!-- source: internal/le/site/pages.go -- unpublishedDirectories, pageRegistry -->
 <!-- source: internal/le/site/artifactignore.go -- artifactIgnoreContent -->
 
+## Documentation URLs
+
+Current product documentation lives under `/release/master/`.
+The documentation index is `/release/master/docs/`, the IPsec guide is
+`/release/master/guides/ipsec/` and its Markdown mirror is
+`/release/master/guides/ipsec/index.md`. A release can use the same layout
+under `/release/YY.WW.XX/`, for example `/release/26.51.01/guides/ipsec/`.
+The current build does not create a release.
+
+The guides, features, architecture, use cases, developer documentation,
+reference, comparisons, FAQ, labs, demos, performance and quality pages
+belong to the product documentation. Four contributor guides follow the
+source tree because their tools, commands and package paths can change
+with a release. These cover developer setup, documentation testing, RFC
+implementation and testing.
+
+The homepage and project pages describe the latest development features.
+They keep their addresses, as do the blog, talks, policies, search and
+instructions for joining the project. The
+[page inventory](../../plan/audits/website-documentation-scope-2026-12-21.csv)
+records the reason for each decision.
+
+A later build leaves every file under a numbered release directory
+unchanged, including its publication stamps. The stylesheet, scripts, menu
+and data shared by all pages stay at the site root and follow the latest
+build. On a numbered release page, `site.js` keeps the menu's documentation
+links in that release and leaves the printed site figures alone.
+`rfc-figures.js` leaves the printed RFC figures alone too. The RFC map draws
+its data from the site root, so it always shows the latest build.
+<!-- source: website/assets/js/site.js -- frozenRelease, loadSharedHeader -->
+<!-- source: website/assets/js/rfc-figures.js -- fill -->
+
+Use the existing source paths when writing a page. The generator resolves
+links between pages at publication, including links from the home page into
+the current documentation. For a direct public link from outside the site,
+include the version. The site does not publish redirect pages.
+<!-- source: internal/le/site/version.go -- versionRoute, versionPath, isReleaseDirectory -->
+<!-- source: internal/le/site/versionlinks.go -- versionPageLinks -->
+<!-- source: internal/le/site/catalog.go -- writePublishedPage -->
+
 ## Linking a website page from a guide
 
 A guide under `docs/` links a hand-written website page by its repository
@@ -1118,8 +1233,8 @@ guide, keeping the fragment, so a reader of the site or of a private preview
 stays on it. The link becomes a site link exactly when the authored producer
 publishes the target: `authoredDocLinks` reads the pages `authoredSources`
 discovers and adds them to the docs link manifest. Any other `website/` file
-is linked as any unpublished file is, to the code host from the page and as
-written from the mirror. Never write the published site's absolute URL for a
+is linked as any unpublished file is, to the code host from both the page and
+the mirror. Never write the published site's absolute URL for a
 page the site itself publishes: it leaves a preview for the live site.
 <!-- source: internal/le/site/authored.go -- authoredDocLinks, authoredSources -->
 <!-- source: internal/le/site/doctransform.go -- rewriteDocLinks, rewriteDocLinksMarkdown -->
@@ -1738,6 +1853,17 @@ optionally followed by pipe stages that select a view of it
 catalog lacks, or whose stage names an operation that command does not answer
 after a pipe, and joins the entry to the detail page of the command before the
 first pipe, since one page is published per live command.
+
+The build also refuses a repeated id, intent, Ze command or configuration task,
+an entry with no intent or no command, a vendor command with no source, a source
+nothing cites, and a key the site does not read. A pipe stage must carry a value
+exactly when the catalog says its operation takes one, and an operation that
+belongs to one protocol needs that protocol selected with `| limit protocol`.
+Under `configuration`, a `set` line must name a path in
+`data/yang-config-tree.json`, and any other Ze line must be one
+`ze config edit --help` lists. The pages write "(configuration mode)" beside a
+vendor command whose `mode` is `configuration-mode`.
+<!-- source: internal/le/site/equivalenttasks.go -- equivalentNames.checkEntry, catalogCommand.checkPipeStage, equivalentMapping.validateConfiguration, configurationModeNote -->
 <!-- source: internal/le/site/equivalents.go -- equivalentCommandPath, equivalentMapping.validate, equivalentMapping.rows -->
 
 A command carries two help texts, and each surface reads the one it has room
@@ -1792,6 +1918,18 @@ was exported until 2026-08-29, and a build that called it overwrote 396 pages
 with the fixture.
 <!-- source: internal/le/doc/yangcontract/command_render.go -- renderCommandSurfaces -->
 <!-- source: internal/le/doc/yangcontract/command_surfaces.go -- validateGeneratedCommandSurfaces, htmlDescriptionAndUsage, equivalentMarkdownCommandIdentities -->
+
+## Comparison evidence
+
+The tables on the BGP, IGP and network OS comparison pages come from the JSON
+files in `website/data/comparisons/`. Every cell shows an info button with its
+source link and review date. An explanation and further sources follow when the
+cell has them. The Markdown mirror carries the same text and links in the cell.
+
+The build refuses a cell that has neither a source nor an explanation. Give an
+N/A cell an explanation of why the operation does not apply to the product.
+`website/AI.md` describes the fields.
+<!-- source: internal/le/site/comparison.go -- comparisonCell.reviewState, comparisonCell.evidence -->
 
 ## Quality pages
 
@@ -2090,7 +2228,12 @@ tag and the unit's behavior, the tag's claim and the producer's behavior still
 hash to what the record stored. The card says that in its own words. An escape
 claiming no break exists is not a proof, and neither is a LAPSED record whose
 ground has moved: both are counted apart, and each appears under its own
-requirement id in the proof-state section.
+requirement id in the proof-state section. The card also counts the tests linked
+to requirements that have no fault record, meaning nobody has recorded them
+failing on broken code or a reason why no such test exists: the compliance index
+counts them over the enrolled RFCs, and a detail page over its own RFC.
+<!-- source: internal/le/site/rfccompliance.go -- rfcProofCard, rfcLedgerTotals.Unrecorded, rfcTotalsOf -->
+<!-- source: internal/le/site/rfcdetail.go -- rfcDetailCards -->
 
 Under it the page carries the requirement table `standards/rfc/requirements/<stem>.md`
 carries, cell for cell, plus the requirement text, the per-RFC coverage

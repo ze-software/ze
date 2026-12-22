@@ -58,6 +58,9 @@ func pageRegistry(root string) ([]Page, error) {
 				return err
 			}
 			name := filepath.ToSlash(relative)
+			if isReleaseDirectory(name) {
+				return filepath.SkipDir
+			}
 			if name == "presentations" || name == "tmp" || name == gitMetadataDir {
 				return filepath.SkipDir
 			}

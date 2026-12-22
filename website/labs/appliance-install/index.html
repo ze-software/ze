@@ -89,6 +89,16 @@
                             for these QEMU tests. The appliance guide covers
                             the image and native-architecture build prerequisites.
                         </p>
+                        <p>
+                            <strong>Installing on a real machine erases its
+                            target disk</strong>, unless the disk already holds
+                            a usable Ze install. If the disk holds another
+                            operating system or other data, the ISO names it and
+                            asks before it writes, and the network installer
+                            refuses unless you started it with
+                            <code>--reformat accept</code>. These QEMU tests
+                            write only to disk files they create.
+                        </p>
                     </div>
                     <div class="status-table" aria-label="Lab facts">
                         <div class="status-row">

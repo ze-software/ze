@@ -357,8 +357,12 @@ func equivalentVendorCard(mapping *equivalentMapping, row *equivalentRow, vendor
 		sortEquivalentsByConfidence(ordered)
 		for _, item := range ordered {
 			card.Str(`<div class="cmd-vendor-line"><code>`).Str(html.EscapeString(item.Command.Command)).
-				Str("</code> ").Str(confidenceBadge(item.Command.Confidence)).Byte(' ').
+				Str("</code>").Str(configurationModeNote(item.Command)).Byte(' ').
+				Str(confidenceBadge(item.Command.Confidence)).Byte(' ').
 				Str(sourceLinks(item.Command.SourceRefs, sources)).Str("</div>\n")
+			if item.Command.Confidence == confidenceUnknown {
+				card.Str(`<p class="cmd-note">`).Str(unconfirmedDetail).Str("</p>\n")
+			}
 			if item.Command.Notes != "" {
 				card.Str(`<p class="cmd-note">`).Str(html.EscapeString(item.Command.Notes)).Str("</p>\n")
 			}
@@ -459,8 +463,12 @@ func equivalentDetailMirror(mapping *equivalentMapping, row *equivalentRow, vend
 			continue
 		}
 		for _, item := range commands {
-			out.Str("- ").Str(markdownCode(item.Command.Command)).Str(" (").Str(markdownProse(item.Command.Confidence)).Str(", ").
+			out.Str("- ").Str(markdownCode(item.Command.Command)).Str(configurationModeNote(item.Command)).
+				Str(" (").Str(markdownProse(item.Command.Confidence)).Str(", ").
 				Str(markdownProse(orNoSourceRef(strings.Join(item.Command.SourceRefs, ", ")))).Str(")\n")
+			if item.Command.Confidence == confidenceUnknown {
+				out.Str("  - ").Str(unconfirmedDetail).Byte('\n')
+			}
 			if item.Intent != "" {
 				out.Str("  - Intent: ").Str(markdownProse(item.Intent)).Byte('\n')
 			}

@@ -234,7 +234,7 @@ func rfcDetailCards(entry *rfcLedgerStem) []rfcCard {
 	}
 	cards = append(cards, rfcStandingCards(coverage.Gated, coverage.Bucket)...)
 	return append(cards,
-		rfcProofCard(coverage.Proven(), coverage.Units, coverage.Escapes, coverage.Stale, ""),
+		rfcProofCard(coverage.Proven(), coverage.Units, coverage.Unrecorded(), coverage.Escapes, coverage.Stale, ""),
 		rfcCard{Label: "Audit verdicts", Value: groupThousands(coverage.Audited),
 			Count: "of " + groupThousands(coverage.Gated) + " mandatory requirements reviewed",
 			Note: groupThousands(proof.Unsound) + " " + unsoundWords + ", " +
@@ -472,7 +472,7 @@ func rfcPublicLedgerFacts(entry *rfcLedgerStem) [][2]string {
 	if entry.Figures != nil {
 		proof, evidence, unmet = entry.Figures.ProofCell(), entry.Figures.EvidenceCell(), entry.Figures.UnmetCell()
 	}
-	return [][2]string{{"Area", entry.PublicArea}, {"Test verification", proof}, {"Evidence", evidence}, {"Unmet", unmet}}
+	return [][2]string{{"Area", entry.PublicArea}, {"Test verification", proof}, {evidenceHeading, evidence}, {"Unmet", unmet}}
 }
 
 // rfcPublicLedgerHTML states what the public ledger says about this RFC: its

@@ -163,7 +163,7 @@ func stampArtifact(root string, published time.Time) ([]string, error) {
 		if bytes.Equal(patched, content) {
 			continue
 		}
-		if err := os.WriteFile(name, patched, 0o644); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
+		if err := writeAtomicFile(name, patched, 0o644); err != nil {
 			return nil, err
 		}
 	}
@@ -190,6 +190,13 @@ func carryPublicationStamps(previous, next string) (int, error) {
 			if entry.Name() == gitMetadataDir {
 				return filepath.SkipDir
 			}
+			relative, err := filepath.Rel(next, name)
+			if err != nil {
+				return err
+			}
+			if isReleaseDirectory(filepath.ToSlash(relative)) {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if !entry.Type().IsRegular() {
@@ -208,14 +215,14 @@ func carryPublicationStamps(previous, next string) (int, error) {
 		}
 		var published []byte
 		if previous != "" {
-			published, err = publishedPage(filepath.Join(previous, relative))
+			published, err = previousPage(previous, relative)
 			if err != nil {
 				return err
 			}
 		}
 		rewritten, changed, wasCarried := reconcileStamp(published, fresh)
 		if changed {
-			if err := os.WriteFile(name, rewritten, 0o644); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
+			if err := writeAtomicFile(name, rewritten, 0o644); err != nil {
 				return err
 			}
 			if wasCarried {
@@ -228,6 +235,32 @@ func carryPublicationStamps(previous, next string) (int, error) {
 		return 0, fmt.Errorf("carry publication stamps: %w", err)
 	}
 	return carried, nil
+}
+
+// previousPage keeps the original publication date across the first move to
+// the versioned directory. A later build always uses the versioned page.
+func previousPage(root, relative string) ([]byte, error) {
+	page, err := publishedPage(filepath.Join(root, relative))
+	if err != nil {
+		return nil, err
+	}
+	if page != nil {
+		return page, nil
+	}
+	current := "/" + filepath.ToSlash(relative)
+	logical := logicalRoute(current)
+	if logical == current {
+		return nil, nil
+	}
+	name := filepath.FromSlash(strings.TrimPrefix(logical, "/"))
+	preview, err := publishedPage(filepath.Join(root, documentationBranch, name))
+	if err != nil {
+		return nil, err
+	}
+	if preview != nil {
+		return preview, nil
+	}
+	return publishedPage(filepath.Join(root, name))
 }
 
 // publishedPage reads one page of the previously published artifact. A page

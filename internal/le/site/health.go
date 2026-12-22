@@ -176,7 +176,7 @@ func (metric healthMetric) text(key string) string {
 // order the payload arrives in and the order the published page shows.
 func (metric healthMetric) payloadKeys() []string {
 	named := map[string]bool{"key": true, "question": true, "label": true,
-		"status": true, "value": true, "detail": true, "action": true}
+		"status": true, "value": true, "detail": true, healthActionField: true}
 	keys := make([]string, 0, len(metric))
 	for key := range metric {
 		if !named[key] {
@@ -297,7 +297,7 @@ func healthAttention(metrics []healthMetric, lookup *factLookup) string {
 		out.Str("<tr><td>").Str(html.EscapeString(metric.text("label"))).Str("</td><td>").
 			Str(html.EscapeString(metric.text("question"))).Str("</td><td><strong>").
 			Str(healthTextHTML(metric, "value", lookup)).Str("</strong></td><td>").
-			Str(healthTextHTML(metric, "action", lookup)).Str("</td></tr>")
+			Str(healthTextHTML(metric, healthActionField, lookup)).Str("</td></tr>")
 	}
 	out.Str("</tbody></table></section>\n")
 	return out.String()
@@ -337,7 +337,7 @@ func healthCardHTML(metric healthMetric, lookup *factLookup) string {
 	out.Str("  ").Str(healthMeter(metric, lookup)).Byte('\n')
 	out.Str("  <p>").Str(healthTextHTML(metric, "detail", lookup)).Str("</p>\n")
 	out.Str(`  <p class="th-action"><strong>If this degrades:</strong> `).
-		Str(healthTextHTML(metric, "action", lookup)).Str("</p>\n")
+		Str(healthTextHTML(metric, healthActionField, lookup)).Str("</p>\n")
 	out.Str("  ").Str(healthDetailTable(metric, lookup)).Byte('\n')
 	out.Str("</article>\n")
 	return out.String()

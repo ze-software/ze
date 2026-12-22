@@ -15,14 +15,14 @@
      "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-bgp-summary.html"
     },
     {
-     "id": "junos-clear-bgp",
-     "label": "clear bgp neighbor",
-     "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/clear-bgp-neighbor.html"
+     "id": "junos-show-lldp-neighbors",
+     "label": "show lldp neighbors",
+     "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-lldp-neighbors.html"
     },
     {
-     "id": "junos-route",
-     "label": "show route family",
-     "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html"
+     "id": "junos-show-services-nat-source-mappings",
+     "label": "show services nat source mappings endpoint-independent",
+     "url": "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-services-nat-source-mappings-endpoint-independent.html"
     }
    ]
   },
@@ -35,11 +35,6 @@
      "id": "iosxr-bgp-commands",
      "label": "BGP commands",
      "url": "https://www.cisco.com/c/en/us/td/docs/ios_xr_sw/iosxr_r3-7/routing/command/reference/rr37bgp.html"
-    },
-    {
-     "id": "iosxr-bgp-guide",
-     "label": "BGP configuration guide",
-     "url": "https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/bgp/72x/b-bgp-cg-8k-72x/implementing-bgp.html"
     }
    ]
   },
@@ -48,11 +43,6 @@
    "short-label": "SR OS",
    "rooting-model": "instance-rooted",
    "documentation": [
-    {
-     "id": "nokia-mdcli",
-     "label": "MD-CLI user guide",
-     "url": "https://infocenter.nokia.com/public/7750SR195R1A/topic/com.sr.mdcli/html/using_mdcli.html"
-    },
     {
      "id": "nokia-bgp-show",
      "label": "BGP show commands",
@@ -65,11 +55,6 @@
    "short-label": "VyOS",
    "rooting-model": "family-rooted-for-routing",
    "documentation": [
-    {
-     "id": "vyos-cli",
-     "label": "Command Line Interface",
-     "url": "https://docs.vyos.io/en/1.4/cli.html"
-    },
     {
      "id": "vyos-bgp",
      "label": "BGP",
@@ -151,7 +136,16 @@
    "intent": "LLDP neighbor discovery",
    "ze": [],
    "vendors": {
-    "junos-mx": [],
+    "junos-mx": [
+     {
+      "command": "show lldp neighbors",
+      "mode": "operational",
+      "confidence": "verified",
+      "source-refs": [
+       "junos-show-lldp-neighbors"
+      ]
+     }
+    ],
     "cisco-ios-xr": [],
     "nokia-sros": [],
     "vyos": []
@@ -164,7 +158,16 @@
    "intent": "NAT translations and pools",
    "ze": [],
    "vendors": {
-    "junos-mx": [],
+    "junos-mx": [
+     {
+      "command": "show services nat source mappings endpoint-independent",
+      "mode": "operational",
+      "confidence": "verified",
+      "source-refs": [
+       "junos-show-services-nat-source-mappings"
+      ]
+     }
+    ],
     "cisco-ios-xr": [],
     "nokia-sros": [],
     "vyos": []

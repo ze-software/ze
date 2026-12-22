@@ -58,15 +58,15 @@ An `.et` file is a replay script for the interactive configuration editor. The r
 <table>
 <thead><tr><th>Line</th><th>Meaning</th><th>Example</th></tr></thead>
 <tbody>
-<tr><td><code>session=</code></td><td>Create or reuse a named editor session</td><td><code>session=main</code></td></tr>
+<tr><td><code>session=</code></td><td>Open a named editor session for a user, or switch back to it with <code>session=alice</code></td><td><code>session=alice:user=alice,origin=ssh</code></td></tr>
 <tr><td><code>input=type</code></td><td>Type text into the editor</td><td><code>input=type:text=set interfaces</code></td></tr>
-<tr><td><code>input=key</code></td><td>Send a named key</td><td><code>input=key:name=tab</code></td></tr>
+<tr><td><code>input=key</code></td><td>Send a named key</td><td><code>input=tab</code></td></tr>
 <tr><td><code>input=enter</code></td><td>Submit the current line</td><td><code>input=enter</code></td></tr>
 <tr><td><code>expect=prompt</code></td><td>Assert the prompt or context</td><td><code>expect=prompt:contains=interfaces</code></td></tr>
 <tr><td><code>expect=completion</code></td><td>Assert completion candidates</td><td><code>expect=completion:contains=neighbor</code></td></tr>
-<tr><td><code>expect=dirty</code></td><td>Assert whether pending changes exist</td><td><code>expect=dirty:value=true</code></td></tr>
-<tr><td><code>expect=file</code></td><td>Assert saved config content</td><td><code>expect=file:path=config.conf contains=router bgp</code></td></tr>
-<tr><td><code>restart=</code></td><td>Restart the editor and reopen persisted state</td><td><code>restart=session=main</code></td></tr>
+<tr><td><code>expect=dirty</code></td><td>Assert whether pending changes exist</td><td><code>expect=dirty:true</code></td></tr>
+<tr><td><code>expect=content</code></td><td>Assert the configuration text in the editor</td><td><code>expect=content:contains=router-id 1.2.3.4</code></td></tr>
+<tr><td><code>restart=</code></td><td>Restart the editor and reopen persisted state</td><td><code>restart=editor</code></td></tr>
 </tbody>
 </table>
 
@@ -77,9 +77,8 @@ Use editor tests for completion, validation, path context, commit and discard be
 Both runners emit per-step trace records. The human output shows action and expectation lines with source locations. The machine output emits `VERIFY STEP` JSON so `./le verify current` can group failures without scraping prose.
 
 ```bash
-./le test web config-menu -v
-./le test editor completion-basic -v
-ZE_TEST_KEEP_TMP=1 ./le test editor completion-basic -v
+./le test web -p config-enum-refusal -v
+./le test editor -p backend-filter -v
 ```
 
 For web failures, read the snapshot before changing selectors. For editor failures, read the prompt, context, and buffered text before changing parser code. Most flaky UI tests come from checking too early; prefer an observable wait such as URL, element text, validation state, or command completion.

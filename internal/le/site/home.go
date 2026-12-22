@@ -20,7 +20,7 @@ import (
 
 // The homepage registers from here.
 func init() {
-	registerProducer(Producer{Name: homeProducerName, Render: renderHome})
+	registerProducer(Producer{Name: homeProducerName, Render: renderHome, OnVersionChange: true})
 }
 
 // Where the homepage is published, and which demonstrations it presents.

@@ -55,16 +55,16 @@
     <text x="215" y="78" text-anchor="middle" class="mono" fill="#c0a7e6">14 65000 65001 42</text>
 
     <rect x="336" y="52" width="322" height="40" rx="10" fill="#13322f" stroke="#42d8bd" stroke-width="2"/>
-    <text x="497" y="78" text-anchor="middle" class="mono" fill="#60d6a2">8:10.0.0.1 8:10.0.0.2 7:1.1.1.1</text>
+    <text x="497" y="78" text-anchor="middle" class="mono" fill="#60d6a2">10.0.0.1 10.0.0.2 1.1.1.1 -</text>
 
     <rect x="670" y="52" width="326" height="40" rx="10" fill="#32291f" stroke="#ffda63" stroke-width="2"/>
-    <text x="833" y="78" text-anchor="middle" class="mono" fill="#ffe087">36:AAAbQAEBAAJAAgAEAA...</text>
+    <text x="833" y="78" text-anchor="middle" class="mono" fill="#ffe087">40:AAAAFEABAQBAAgYCAQ...</text>
 
     <!-- Labels underneath -->
     <text x="59" y="118" text-anchor="middle" class="tag" fill="#5bc4f0">4B WORD</text>
     <text x="215" y="118" text-anchor="middle" class="tag" fill="#b990ff">FUSED UINTS · 3.2 NS</text>
-    <text x="497" y="118" text-anchor="middle" class="tag" fill="#42d8bd">NETSTRING LENGTH-SLICED</text>
-    <text x="833" y="118" text-anchor="middle" class="tag" fill="#ffda63">RAW BASE64 WIRE BODY</text>
+    <text x="497" y="118" text-anchor="middle" class="tag" fill="#42d8bd">SPACE-DELIMITED TOKENS</text>
+    <text x="833" y="118" text-anchor="middle" class="tag" fill="#ffda63">LENGTH-PREFIXED BASE64 BODY</text>
   </g>
 
   <!-- Before card -->

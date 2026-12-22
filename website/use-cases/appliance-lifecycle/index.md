@@ -56,14 +56,22 @@ system {
 
 ## Build, A/B testboot, and promote workflow
 
-1. Build the host driver and appliance disk/ISO image from your workstation:
+1. Save the manifest above as `appliance.json`. From the Ze source checkout, build the host driver, select Ze's patched Go tree, then build the disk image, the installer kernel and initrd, and the ISO:
 
 ```bash
 ./le build host-driver
-./bin/ze-host appliance init ze-prod
+GOROOT="$(./le go stdpatch goroot)"
+export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH"
+./bin/ze-host appliance init --config appliance.json ze-prod
 ./bin/ze-host appliance build ze-prod
+./bin/ze-host appliance kernel ze-prod
+./bin/ze-host appliance initrd
 ./bin/ze-host appliance iso ze-prod
 ```
+
+**Warning: installing from this ISO erases the target disk** unless the disk already holds a usable Ze install, which keeps its `/perm`. If the disk holds another operating system or other data, the installer names it and asks before it writes. See [what an install erases](../../guides/ze-install/#what-an-appliance-install-erases). The [appliance guide](../../guides/appliance/) lists the build prerequisites.
+
+To update a running appliance later, run `./bin/ze-host appliance build ze-prod` again and continue with the steps below.
 
 2. Take a live ZeFS backup on the appliance before upgrading:
 
@@ -86,11 +94,15 @@ show doctor
 show config running
 ```
 
-5. Promote the tested slot permanently (or push across a fleet with `--all --parallel 4`):
+5. Install the tested image permanently. There is no command that promotes the tested slot in place: you push the same image again without `--testboot`. The device refuses a signature it has already accepted, so sign the image again first. Reboot the appliance before the push, so that the previous image stays in the other slot:
 
 ```bash
-./bin/ze-host appliance push ze-prod
+ssh -p 2222 exa@10.12.104.10 "request reboot"
+./bin/ze-host appliance sign image ze-prod ~/.config/ze/appliances/ze-prod/ze-YYYYMMDD-HHMMSS.img
+./bin/ze-host appliance push --image ze-YYYYMMDD-HHMMSS.img ze-prod
 ```
+
+Use the file name of the image you tested, and wait for the appliance to answer again before the push. If you skip this step, the next reboot returns to the previous image.
 
 ## Safe live config changes (`commit confirmed`)
 
@@ -133,7 +145,7 @@ For workstation disaster recovery of the appliance credentials and manifest, exp
 
 - **Shared boot partition and persistent `/perm`:** Gokrazy maintains two root slots, while the boot partition is shared and `/perm` persists across root-slot rollbacks. Rolling back a `--testboot` image does not revert config edits saved in `/perm`.
 - **Operator verification required on `--testboot` and `config-push`:** Neither `--testboot` nor `./bin/ze-host appliance config-push` runs automatic routing health checks; operators verify SSH and routing state before promoting.
-- **No external shell plugins on gokrazy:** Read-only gokrazy images have no `/bin/sh` or `PATH`, so only built-in internal plugins run on the appliance.
+- **No external shell plugins on gokrazy:** Read-only gokrazy images have no `/bin/sh` or `PATH`, so only built-in internal plugins run on the appliance. The one shell in the image is an emergency shell on the serial console, after a login.
 - **Separate backups for workstation vs. live store:** `./bin/ze-host appliance export` backs up the bastion manifest and keys, not disk images or the appliance's live ZeFS database (keep `request data backup` separately).
 - **`update system firmware` is Linux/systemd only:** Self-update is not supported on read-only gokrazy filesystems; use `./bin/ze-host appliance push`.
 

@@ -35,7 +35,11 @@ func renderSEO(paths Paths) ([]string, error) {
 	if err := writeNamedArtifact(paths.Output, sitemapFile, sitemapXML(urls)); err != nil {
 		return nil, err
 	}
-	if err := writeNamedArtifact(paths.Output, notFoundFile, notFoundHTML()); err != nil {
+	page, err := versionHTMLLinks(notFoundHTML(), "/")
+	if err != nil {
+		return nil, err
+	}
+	if err := writeNamedArtifact(paths.Output, notFoundFile, page); err != nil {
 		return nil, err
 	}
 	return nil, writeNamedArtifact(paths.Output, robotsFile, robotsTXT())
@@ -44,8 +48,7 @@ func renderSEO(paths Paths) ([]string, error) {
 // sitemapURLs answers the absolute URL of every page a crawler should index, in
 // ascending order and with no repeats.
 //
-// No address is left out for having moved: the site publishes no redirect
-// stub, so every index.html in the artifact is a page a reader reaches.
+// A frozen release is separate from the current documentation.
 func sitemapURLs(output string) ([]string, error) {
 	seen := make(map[string]bool, 1024)
 	var urls []string
@@ -60,6 +63,9 @@ func sitemapURLs(output string) ([]string, error) {
 		name := filepath.ToSlash(relative)
 		if entry.IsDir() {
 			if unpublishedDirectories[name] {
+				return filepath.SkipDir
+			}
+			if isReleaseDirectory(name) {
 				return filepath.SkipDir
 			}
 			return nil

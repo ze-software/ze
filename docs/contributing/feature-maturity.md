@@ -299,14 +299,14 @@ renders at session start, after an edit to a file directly under `features/`
 `derived.EnsureAll`. A declaration the parser refuses stops the render, so a
 feature never drops off the page in silence.
 
-On the public website, `/reference/feature-status/` is published by the
+On the public website, `/release/master/reference/feature-status/` is published by the
 dedicated `feature-status` producer (`internal/le/site/featurestatus.go`), which
 reads `features/*.md` directly and renders a `#terminology` definition block
 (anchored per scope and level term plus the six Supported gates), a search and
 filter bar, subsystem groups ordered by `website/data/release-components.json`,
 and collapsible rows with formatted descriptions, dedicated Scope gaps callouts,
 and RFC compliance links. A link to the status page from a tracked file goes to
-`/reference/feature-status/`, because GitHub holds no copy of `docs/features.md`.
+`/release/master/reference/feature-status/`, because GitHub holds no copy of `docs/features.md`.
 
 <!-- source: internal/le/feature/render.go -- RenderPage, feedsPage, rebuildPage -->
 <!-- source: internal/le/feature/register.go -- derived.Register -->
@@ -324,13 +324,54 @@ is `partial` or unshipped alongside an implemented one). `core` holds
 `CardSupported` and `CardStubBacked` cards, `complete` holds `CardComplete`
 cards (solid borders), and `partial` holds `CardPartial` cards (dashed borders).
 Each card renders two linked bubbles matching the two axes in
-`/reference/feature-status/#terminology`. The build refuses a card that names no
+`/release/master/reference/feature-status/#terminology`. The build refuses a card that names no
 feature, names an id no declaration holds, names only future or rejected
 features, or still carries a `status` key. The published feature count is the
 number of cards the build keeps, so a level change moves a card between the
 sections but does not change the count. A section with no card is not
 published. The features page, the homepage, the site facts and `llms.txt` all
 read the cards through `loadFeatureData`.
+
+Give every card a stable `id`, a short
+`summary`, search `aliases` and three practical highlights in `bullets`.
+Set `href` to the guide's logical route, for example `guides/bfd/` or
+`guides/configuration-model/#dhcp-server`. Leave the release prefix to the
+build. Cards may share a guide if their links identify distinct sections.
+For a new task, add its `label`, `href` and `desc` once to the top-level
+`tasks` dictionary. List the task IDs in `related` in sidebar order.
+The generator resolves destinations against the documentation sources
+and builds the return link to `features/#feature-<id>`. A guide with more
+than two features groups the links by topic.
+
+The project activity and testing evidence cards use `kind` values
+`project` and `evidence` respectively. Omit `related` and the guide
+directory entry for those cards. Record the reason for leaving a
+declaration outside the catalogue in `uncataloged`, keyed by its ID.
+Every declaration needs a card or an explanation. A published guide that
+no card reaches, as its guide or a related task, needs a reason in
+`uncataloged-guides`. The build rejects overlaps and unknown IDs.
+<!-- source: internal/le/site/datapages.go -- resolveTasks, checkCoverage, validateDestination -->
+<!-- source: internal/le/site/guide_navigation.go -- guideGroups, guideTopics -->
+
+In `website/guides/index.md`, put the marker immediately after the guide
+link in its existing section. For example, BFD belongs under Route traffic.
+
+```markdown
+- [BFD](bfd/) <!-- feature-guide -->
+```
+
+The directory uses the card's summary and links back to its overview.
+The docs build requires one marker per primary guide. Keep any links to
+additional tasks after the marker.
+<!-- source: internal/le/site/guide_navigation.go -- expandIndex -->
+
+The card ID identifies a reader's task. Each ID in `features` identifies
+an engineering declaration. When several cards use the same declaration,
+their evidence applies to the wider capability. For example, the AI Agent
+Skills card combines the AI-First Design declaration with the
+self-documenting system.
+<!-- source: internal/le/site/guide_navigation.go -- validateGuideTargets, loadGuideNavigation, guideSidebar -->
+<!-- source: internal/le/site/datapages.go -- featureCard.validate, evidenceLabel, featuresMirror -->
 
 <!-- source: internal/le/feature/render.go -- CardMaturity, CardShipped, CardState -->
 <!-- source: internal/le/site/datapages.go -- loadFeatureData, featureData.place -->

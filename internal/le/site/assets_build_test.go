@@ -70,6 +70,8 @@ func TestNoBuildStagePublishesTheCommandFixture(t *testing.T) {
 	}
 	for _, fixture := range []string{
 		"reference/cli/index.html", "reference/cli/index.md",
+		"release/master/reference/cli/index.html", "release/master/reference/cli/index.md",
+		"release/master/reference/command-equivalents/index.html",
 		"reference/command-equivalents/index.html", llmsFile,
 	} {
 		if _, err := os.Stat(filepath.Join(output, filepath.FromSlash(fixture))); !os.IsNotExist(err) {
@@ -104,8 +106,14 @@ func writeSourceAsset(t *testing.T, source, name, content string) {
 	}
 }
 
-// readArtifact answers one file of a built artifact.
+// readArtifact takes a logical producer path and reads only its public location.
 func readArtifact(t *testing.T, output, name string) string {
+	t.Helper()
+	return readLiteralArtifact(t, output, versionPath(name))
+}
+
+// readLiteralArtifact reads an exact path, including an intentionally old fixture.
+func readLiteralArtifact(t *testing.T, output, name string) string {
 	t.Helper()
 	content, err := os.ReadFile(filepath.Join(output, filepath.FromSlash(name)))
 	if err != nil {

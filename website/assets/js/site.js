@@ -9,6 +9,9 @@ document.addEventListener("DOMContentLoaded", function () {
     var docPrefix = docVersion && docVersion.split("/").every(function (segment) {
         return /^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(segment);
     }) ? docVersion + "/" : "";
+    // A numbered release is frozen, while this script, the menu and the data
+    // files are those of the latest build.
+    var frozenRelease = /^release\/\d{2}\.\d{2}\.\d{2}$/.test(docVersion || "");
     var frontendVocab = null;
     var frontendVocabPromise = null;
 
@@ -446,6 +449,13 @@ document.addEventListener("DOMContentLoaded", function () {
                 return response.text();
             })
             .then(function (markup) {
+                if (frozenRelease) {
+                    // The shared menu is written for the development
+                    // documentation. Keep the reader in this release.
+                    markup = markup
+                        .split("__ZE_SITE_ROOT__release/master/")
+                        .join("__ZE_SITE_ROOT__" + docPrefix);
+                }
                 mount.outerHTML = markup
                     .split("__ZE_SITE_ROOT__")
                     .join(root);
@@ -3061,6 +3071,10 @@ document.addEventListener("DOMContentLoaded", function () {
     initCodeCopyButtons();
     initConfigurationHelp();
     initFAQDeepLinks();
-    fillRepoStats(document);
-    fillHistoryViews(document);
+    // The figures printed on a numbered release page were measured for that
+    // release. The data files hold the latest ones.
+    if (!frozenRelease) {
+        fillRepoStats(document);
+        fillHistoryViews(document);
+    }
 });

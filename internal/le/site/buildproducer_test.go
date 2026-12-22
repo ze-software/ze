@@ -26,7 +26,7 @@ var (
 // footer a published page carries, stamped at the given time.
 func writeFooterPage(t *testing.T, output, directory, body string, published time.Time) {
 	t.Helper()
-	page := filepath.ToSlash(filepath.Join(directory, pageIndexFile))
+	page := versionPath(filepath.ToSlash(filepath.Join(directory, pageIndexFile)))
 	content := "<!doctype html><html><body><main>" + body + "</main>\n" +
 		footerHTML(pageRoot(page), published) + "\n</body></html>\n"
 	path := filepath.Join(output, filepath.FromSlash(page))
@@ -44,7 +44,9 @@ func writeFooterPage(t *testing.T, output, directory, body string, published tim
 func fullArtifactFixture(t *testing.T, claims []Claim) (root, output string) {
 	t.Helper()
 	root, output = siteFixture(t)
-	for _, claim := range claims {
+	claims = slices.Clone(claims)
+	for i, claim := range claims {
+		claims[i].Route = versionRoute(claim.Route)
 		directory := strings.Trim(claim.Route, "/")
 		writeFooterPage(t, output, directory, "published "+directory, producerRunPublished)
 	}
@@ -100,7 +102,7 @@ func TestAProducerRunRendersOnlyTheNamedProducer(t *testing.T) {
 	if got := readArtifact(t, output, "labs/index.html"); got != labsBefore {
 		t.Fatalf("the page of a producer that did not run changed:\n%s", got)
 	}
-	if !slices.Equal(report.Routes, []string{"/guides/", "/guides/changed/", "/guides/new/"}) {
+	if !slices.Equal(report.Routes, []string{"/release/master/guides/", "/release/master/guides/changed/", "/release/master/guides/new/"}) {
 		t.Fatalf("the report names routes %v", report.Routes)
 	}
 	if report.Carried != 1 {
@@ -124,17 +126,17 @@ func TestAProducerRunRendersOnlyTheNamedProducer(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Claim{
-		{Route: "/guides/", Producers: []string{"guides"}},
-		{Route: "/guides/changed/", Producers: []string{"guides"}},
-		{Route: "/guides/new/", Producers: []string{"guides"}},
-		{Route: "/labs/", Producers: []string{"labs"}},
+		{Route: "/release/master/guides/", Producers: []string{"guides"}},
+		{Route: "/release/master/guides/changed/", Producers: []string{"guides"}},
+		{Route: "/release/master/guides/new/", Producers: []string{"guides"}},
+		{Route: "/release/master/labs/", Producers: []string{"labs"}},
 	}
 	if !slices.EqualFunc(claims, want, func(left, right Claim) bool {
 		return left.Route == right.Route && slices.Equal(left.Producers, right.Producers)
 	}) {
 		t.Fatalf("the merged record is %v, want %v", claims, want)
 	}
-	if !slices.Equal(report.Coverage.Unclaimed, []string{"/guides/gone/"}) || len(report.Coverage.Doubled) != 0 {
+	if !slices.Equal(report.Coverage.Unclaimed, []string{"/release/master/guides/gone/"}) || len(report.Coverage.Doubled) != 0 {
 		t.Fatalf("coverage %#v, want only the page guides stopped writing unclaimed", report.Coverage)
 	}
 	checked, err := checkCoverage(Paths{Repository: root, Output: output})

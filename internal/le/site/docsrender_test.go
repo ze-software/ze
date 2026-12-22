@@ -27,7 +27,7 @@ func renderOnePage(t *testing.T, page sitePage) (html, mirror string) {
 	if err := renderer.render(page); err != nil {
 		t.Fatalf("render %s: %v", page.Source, err)
 	}
-	published := filepath.Join(paths.Output, filepath.FromSlash(page.Dest))
+	published := filepath.Join(paths.Output, filepath.FromSlash(versionPath(page.Dest)))
 	content, err := os.ReadFile(published)
 	if err != nil {
 		t.Fatalf("read the published page: %v", err)
@@ -52,11 +52,9 @@ var anomalyPage = sitePage{
 // TestDocsProducerRendersAManifestRoute is the Wiring Test row for the docs
 // pipeline, and the evidence for AC-4.
 //
-// It renders one manifest row end to end and compares the whole page against
-// the page the retired renderer published from the same source: the words a
-// reader sees, in order, and the target of every link. The acceptance target
-// is the RENDERED page, so escaping, whitespace and anchor slugs are permitted
-// to differ; a word or a link target is not.
+// It compares the recorded article and its feature sidebar with a full
+// render of the same manifest row. Every word, link label and destination
+// must survive in order, including the selected feature and evidence IDs.
 func TestDocsProducerRendersAManifestRoute(t *testing.T) {
 	page, mirror := renderOnePage(t, anomalyPage)
 	published := readTestdata(t, "published-guides-anomaly.html")
@@ -91,7 +89,7 @@ func TestDocsProducerRendersAManifestRoute(t *testing.T) {
 	// The chrome AC-3 names, on a page a producer wrote rather than on a
 	// shell built by hand.
 	for _, chrome := range []string{
-		`<link rel="canonical" href="https://ze-software.net/guides/anomaly/"`,
+		`<link rel="canonical" href="https://ze-software.net/release/master/guides/anomaly/"`,
 		`Anomaly Detection - Ze</title>`,
 		`<section class="md-content reveal cat-secure">`,
 		`<span class="journey-eyebrow">Guide</span>`,
@@ -114,11 +112,13 @@ func TestDocsProducerRendersAManifestRoute(t *testing.T) {
 
 // sameLinkTarget reports whether two link targets reach one place.
 //
-// A fragment is compared by its presence rather than by its text: goldmark
-// slugifies a heading differently from the retired renderer, and the owner
-// accepted that on 2026-08-29 because the page's own contents list is built
-// from the same slugifier and stays self-consistent.
+// Only local table-of-contents fragments can differ. On 2026-08-29 the owner
+// accepted goldmark's different slugs because it builds both those links and
+// their headings. The sidebar must name the exact target on another page.
 func sameLinkTarget(want, got string) bool {
+	if !strings.HasPrefix(want, "#") {
+		return want == got
+	}
 	wantPath, wantFragment, wantHas := strings.Cut(want, "#")
 	gotPath, gotFragment, gotHas := strings.Cut(got, "#")
 	if wantPath != gotPath || wantHas != gotHas {
@@ -205,6 +205,8 @@ func publishedEyebrows(t *testing.T) map[string]string {
 	if len(labels) != 169 {
 		t.Fatalf("the eyebrow fixture names %d pages, want the 148 recovered pages plus legal/, project/ai-development/, guides/docker/, guides/ai-agent/, the 5 non-BGP use-case pages, guides/dataplane-features/ and 11 more guides", len(labels))
 	}
+	labels["guides/ssh-ai-assistant/index.html"] = "Guide"
+	labels["compare/igp/index.html"] = "Compare"
 	return labels
 }
 
@@ -299,6 +301,14 @@ func TestTheFAQPublishesEveryAnswerAsADisclosure(t *testing.T) {
 		gotWords, gotLinks := readablePage(t, got)
 		if !slices.Equal(gotWords, wantWords) {
 			t.Errorf("answer %d must retain every authored word", index+1)
+		}
+		for i, link := range wantLinks {
+			// Global pages are two levels farther away from the published FAQ.
+			switch link.href {
+			case "../contribute/", "../contribute/guide/", "../license/", "../security/",
+				"../project/ai-development/", "../project/changes/", "../project/first-release/", "../project/roadmap/":
+				wantLinks[i].href = "../../" + link.href
+			}
 		}
 		if !slices.Equal(gotLinks, wantLinks) {
 			t.Errorf("answer %d must retain every authored link", index+1)

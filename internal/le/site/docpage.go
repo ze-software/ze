@@ -4,7 +4,6 @@ package site
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -189,14 +188,12 @@ var imageReference = regexp.MustCompile(`!\[[^\]]*\]\(\s*([^)\s]+)|<img\b[^>]*?\
 // copyReferencedImages publishes the images a page shows from beside its
 // source to beside its page.
 //
-// A source at docs/guide/chaos-testing.md publishes to guides/chaos-testing/,
-// one directory deeper, so a relative reference resolves against the source
-// directory on one side and the page's own directory on the other. Copying the
-// file keeps the link valid at both ends.
+// A source at docs/guide/chaos-testing.md publishes to its own versioned
+// directory. Copying the image beside the page keeps its relative URL valid.
 //
 // Only a same-tree relative reference is published. A remote URL, a rooted
 // path and a parent path each name something this page does not own.
-func copyReferencedImages(sourcePath, destinationPath, source string) error {
+func copyReferencedImages(sourcePath, output, dest, source string) error {
 	for _, match := range imageReference.FindAllStringSubmatch(source, -1) {
 		reference := match[1] + match[2] + match[3]
 		if reference == "" || strings.Contains(reference, "://") {
@@ -211,8 +208,12 @@ func copyReferencedImages(sourcePath, destinationPath, source string) error {
 		if err != nil || !info.Mode().IsRegular() {
 			return fmt.Errorf("%s shows the image %s, which is not a file at %s", path.Base(sourcePath), reference, from)
 		}
-		to := filepath.Join(filepath.Dir(destinationPath), filepath.FromSlash(reference))
+		asset := path.Join(path.Dir(dest), reference)
+		to := filepath.Join(output, filepath.FromSlash(asset))
 		if err := copyFileTo(from, to); err != nil {
+			return err
+		}
+		if err := retireAssetCopies(output, asset); err != nil {
 			return err
 		}
 	}
@@ -224,19 +225,16 @@ func copyFileTo(from, to string) error {
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
 		return err
 	}
-	source, err := os.Open(from) //nolint:gosec // a site build reads the checkout it was pointed at
+	source, err := os.OpenRoot(filepath.Dir(from))
 	if err != nil {
 		return err
 	}
 	defer source.Close() //nolint:errcheck // the read side has nothing to report on close
 
-	target, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644) //nolint:gosec // published web content: a web server, often another account, serves these bytes
+	target, err := os.OpenRoot(filepath.Dir(to))
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(target, source); err != nil {
-		_ = target.Close()
-		return fmt.Errorf("copy %s to %s: %w", from, to, err)
-	}
-	return target.Close()
+	defer target.Close() //nolint:errcheck // copyPath closes the file before publication.
+	return copyPath(source, filepath.Base(from), target, filepath.Base(to))
 }

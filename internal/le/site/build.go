@@ -135,6 +135,9 @@ func Build(ctx context.Context, options BuildOptions) (BuildReport, error) {
 	if err := refreshNativeSurfaces(ctx, paths); err != nil {
 		return BuildReport{}, err
 	}
+	if err := publishVersionedData(paths); err != nil {
+		return BuildReport{}, err
+	}
 
 	// Every page a producer writes is written before the artifact is trimmed
 	// and stamped, so a produced page is trimmed and stamped like any other.
@@ -144,10 +147,6 @@ func Build(ctx context.Context, options BuildOptions) (BuildReport, error) {
 	if err != nil {
 		return BuildReport{}, err
 	}
-	if err := writeProducerRecord(paths, claims); err != nil {
-		return BuildReport{}, err
-	}
-
 	if err := removeSourceOnly(paths.Output); err != nil {
 		return BuildReport{}, err
 	}
@@ -170,6 +169,9 @@ func Build(ctx context.Context, options BuildOptions) (BuildReport, error) {
 	if err != nil {
 		return BuildReport{}, err
 	}
+	if err := writeProducerRecord(paths, claims); err != nil {
+		return BuildReport{}, err
+	}
 	if !options.Partial {
 		if err := publicationBuildFinish(ctx, paths, sourceObservation); err != nil {
 			return BuildReport{}, err
@@ -190,7 +192,9 @@ func Build(ctx context.Context, options BuildOptions) (BuildReport, error) {
 // buildPaths resolves the paths one build renders with, and gives every page
 // that states a test count one shared read of the test-health render
 // (Paths.testHealth), and every page that states an RFC number one shared
-// corpus (Paths.rfcCorpus). A full build and a producer run both start here.
+// corpus (Paths.rfcCorpus). The homepage, facts, guides, features page and
+// llms.txt also share one validated feature catalog. A full build and a
+// producer run both start here.
 func buildPaths(repository, output string) (Paths, error) {
 	paths, err := ResolvePaths(repository, output)
 	if err != nil {
@@ -201,6 +205,9 @@ func buildPaths(repository, output string) (Paths, error) {
 		return liveRFCCorpus(root)
 	})
 	reader := paths
+	paths.featureCatalog = sync.OnceValues(func() (featureData, error) {
+		return liveFeatureData(reader)
+	})
 	paths.testHealth = sync.OnceValues(func() (testhealth.Rendered, error) {
 		return liveTestHealth(reader)
 	})
@@ -262,10 +269,11 @@ func sourceDigest(source string, files []string) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-// publishable reports whether one artifact-relative path belongs in a
-// deployment. Git metadata and every source-only input stay out.
+// publishable selects the current build's seed. Release snapshots already
+// in the artifact are kept in place and never overlaid by the seed.
 func publishable(name string) bool {
-	return name != gitMetadataDir && !strings.HasPrefix(name, ".git/") && !isSourceOnly(name)
+	return name != gitMetadataDir && !strings.HasPrefix(name, ".git/") &&
+		!isReleasePath(name) && !isSourceOnly(name)
 }
 
 // lastPublished names the directory holding the artifact as it was last
@@ -407,11 +415,16 @@ func pruneUnseededArtifact(output, previous string) error {
 		if relative == "." {
 			return nil
 		}
-		if relative == gitMetadataDir {
-			if entry.IsDir() {
-				return filepath.SkipDir
-			}
+		// The seed can predate the release directory. Descend into it so
+		// snapshots in the output are protected even when the seed has none.
+		if relative == releaseRoot && entry.IsDir() {
 			return nil
+		}
+		if relative == gitMetadataDir {
+			return passOverEntry(entry)
+		}
+		if isReleaseDirectory(relative) {
+			return passOverEntry(entry)
 		}
 		if publishable(filepath.ToSlash(relative)) {
 			if _, err := previousRoot.Lstat(relative); err == nil {
@@ -430,6 +443,15 @@ func pruneUnseededArtifact(output, previous string) error {
 	})
 }
 
+// passOverEntry tells a walk to leave an entry, and all a directory holds, as
+// it is.
+func passOverEntry(entry fs.DirEntry) error {
+	if entry.IsDir() {
+		return filepath.SkipDir
+	}
+	return nil
+}
+
 func cleanArtifact(root string) error {
 	if err := os.MkdirAll(root, 0o755); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
 		return err
@@ -442,7 +464,12 @@ func cleanArtifact(root string) error {
 		if entry.Name() == gitMetadataDir {
 			continue
 		}
-		if err := os.RemoveAll(filepath.Join(root, entry.Name())); err != nil {
+		name := filepath.Join(root, entry.Name())
+		if entry.Name() == releaseRoot && entry.IsDir() {
+			// Only the development version belongs to this build.
+			name = filepath.Join(name, documentationBranch)
+		}
+		if err := os.RemoveAll(name); err != nil {
 			return err
 		}
 	}
@@ -460,13 +487,34 @@ func stageSources(source, output string, files []string) error {
 		return err
 	}
 	defer targetRoot.Close() //nolint:errcheck // Each replacement owns its write verdict.
-	for _, name := range files {
-		if err := checkCopyParent(targetRoot, filepath.Dir(name)); err != nil {
+	// Page producers read their sources directly. Never overlay an authored
+	// page or mirror on either the old URL or a previously rendered page.
+	targets := make([]string, len(files))
+	for index, name := range files {
+		relative := filepath.ToSlash(name)
+		if isReleasePath(relative) {
+			continue
+		}
+		target := versionPath(relative)
+		if target != relative {
+			switch filepath.Base(name) {
+			case pageIndexFile, pageMirrorFile:
+				continue
+			}
+			if isSourceOnly(relative) {
+				continue
+			}
+		}
+		targets[index] = filepath.FromSlash(target)
+		if err := checkCopyParent(targetRoot, filepath.Dir(targets[index])); err != nil {
 			return fmt.Errorf("stage %s: %w", name, err)
 		}
 	}
-	for _, name := range files {
-		if err := copyPath(sourceRoot, name, targetRoot, name); err != nil {
+	for index, name := range files {
+		if targets[index] == "" {
+			continue
+		}
+		if err := copyPath(sourceRoot, name, targetRoot, targets[index]); err != nil {
 			return fmt.Errorf("stage %s: %w", name, err)
 		}
 	}
@@ -755,6 +803,9 @@ func removeSourceOnly(root string) error {
 		relative, relErr := filepath.Rel(root, path)
 		if relErr != nil {
 			return relErr
+		}
+		if entry.IsDir() && isReleaseDirectory(relative) {
+			return filepath.SkipDir
 		}
 		if isSourceOnly(relative) {
 			removals = append(removals, path)

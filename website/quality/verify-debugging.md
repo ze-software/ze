@@ -8,7 +8,7 @@ When a test fails, its failure report should identify the next command to run. T
 <!-- source: ../main/internal/test/trace/trace.go -- per-step trace output -->
 <!-- source: ../main/docs/guide/debugging-tools.md -- debugging tools -->
 
-`./le verify current` is a release check, also run by GitHub CI on pushed commits. It runs checks in stages, prevents overlapping verification runs, and reports commands for reproducing failures. During development, a change is checked with the tests for the affected packages and behavior; a full verification run is scheduled by the maintainer.
+`./le verify current` is a release check. GitHub Actions starts the same verification for each pushed commit, and [the list of runs](https://github.com/ze-software/ze/actions/workflows/verify.yml) shows whether it passed. The command runs checks in stages, prevents overlapping verification runs, and reports commands for reproducing failures. During development, a change is checked with the tests for the affected packages and behavior; a full verification run is scheduled by the maintainer.
 
 ```bash
 ./le verify current fast
@@ -38,10 +38,9 @@ Start with the first failing group. It tells you the stage, summary, related fil
 go test -race -run TestName ./internal/component/bgp/...
 ```
 
-If the rerun prints a temporary directory, keep it only when you need the artifacts. If the test is Linux-only, go straight to QEMU rather than trying to make Darwin behave like Linux.
+If the test is Linux-only, go straight to QEMU rather than trying to make Darwin behave like Linux.
 
 ```bash
-ZE_TEST_KEEP_TMP=1 ./le test bgp plugin 42 -v
 ./le test qemu run command 'le test bgp plugin 79 -v' keep-alive
 ```
 
@@ -81,4 +80,4 @@ Intermittent failures need their cause fixed. Replace timing guesses with readin
 
 ## Debugging order
 
-The failure index gives you a command for reproducing the problem. If its output is insufficient, enable logging for the affected subsystem. A kernel-dependent failure needs Linux, while a disagreement with another daemon needs the interoperability lab. After the fix, rerun the failing test and the other tests reached by the change; CI supplies the full verification.
+The failure index gives you a command for reproducing the problem. If its output is insufficient, enable logging for the affected subsystem. A kernel-dependent failure needs Linux, while a disagreement with another daemon needs the interoperability lab. After the fix, rerun the failing test and the other tests reached by the change. After a push, GitHub Actions runs the full verification on the commit. [The list of runs](https://github.com/ze-software/ze/actions/workflows/verify.yml) shows its current state, including any failures already on `main`.

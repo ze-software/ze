@@ -586,7 +586,7 @@ func removeRetiredPluginPages(output string, entries []*pluginEntry) error {
 	for _, entry := range entries {
 		live[entry.Slug] = true
 	}
-	root := filepath.Join(output, filepath.FromSlash(pluginsDirectory))
+	root := filepath.Join(output, filepath.FromSlash(versionPath(pluginsDirectory)))
 	directory, err := os.ReadDir(root)
 	if os.IsNotExist(err) {
 		return nil

@@ -180,8 +180,8 @@ func TestTheRFCComplianceSectionsReadAsThePublishedPage(t *testing.T) {
 
 	for _, chrome := range []string{
 		"<title>RFC Compliance Report - Ze</title>",
-		`<link rel="canonical" href="https://ze-software.net/quality/rfc-compliance/" />`,
-		`<link rel="stylesheet" href="../../assets/site.css" />`,
+		`<link rel="canonical" href="https://ze-software.net/release/master/quality/rfc-compliance/" />`,
+		`<link rel="stylesheet" href="../../../../assets/site.css" />`,
 		`<main id="top" class="has-page-sidebar" tabindex="-1">`,
 		`<section aria-labeledby="rfc-compliance-title" class="md-content reveal cat-observe">`,
 		`<h1 id="rfc-compliance-title">RFC Compliance Report</h1>`,

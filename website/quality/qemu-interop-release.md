@@ -9,7 +9,7 @@ Some behavior can only be checked with a Linux kernel, another routing daemon, o
 <!-- source: ../main/internal/le/integration/gates.go -- interop and live actions -->
 <!-- source: ../main/internal/le/evidence/actions.go -- release evidence action -->
 
-Day-to-day changes use the tests that exercise the affected behavior. When that behavior depends on Linux or another implementation, the relevant QEMU or interoperability test is part of that work. Full verification runs in GitHub CI on pushed commits and during release checks.
+Day-to-day changes use the tests that exercise the affected behavior. When that behavior depends on Linux or another implementation, the relevant QEMU or interoperability test is part of that work. GitHub Actions starts the full verification for each pushed commit, and [the list of runs](https://github.com/ze-software/ze/actions/workflows/verify.yml) shows whether it passed.
 
 ## When QEMU is required
 

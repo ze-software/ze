@@ -278,21 +278,20 @@ func TestUpdatedPageFooterCarriesBothPublishedAndUpdated(t *testing.T) {
 // the retired Python build was the only thing that had ever written one.
 func TestBuildStampsEveryPublishedPage(t *testing.T) {
 	stubLiveInputs(t, `[{"path":"show test","short-help":"Show rows","mode":"read-only"}]`)
-	// This build is about staging, so the page producers are stubbed out: a
-	// synthetic checkout carries no docs/ tree for them to publish, and
-	// TestBuildRunsEveryRegisteredProducer already pins the registry itself.
-	stubProducers(t)
+	// The build stages global pages directly. A versioned lab needs a
+	// producer, which deliberately leaves the footer unstamped too.
+	const lab = "labs/appliance-install/index.html"
+	stubProducers(t, Producer{Name: "labs", Render: func(paths Paths) ([]string, error) {
+		page := readLiteralArtifact(t, paths.Source, lab)
+		return []string{"/labs/appliance-install/"}, writePublishedPage(paths.Output, lab, page, "# Lab\n")
+	}})
 	stubBuildClock(t, time.Date(2026, time.August, 29, 11, 51, 0, 0, time.UTC))
 	parent := t.TempDir()
 	root := filepath.Join(parent, "main")
 	source := filepath.Join(root, "website")
-	if err := os.MkdirAll(filepath.Join(source, "labs", "appliance-install"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeFixtureFile(t, filepath.Join(source, filepath.FromSlash(lab)), authoredPage)
+	writeFixtureFile(t, filepath.Join(source, "project", "example", "index.html"), authoredPage)
 	if err := os.MkdirAll(filepath.Join(root, "ai"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(source, "labs", "appliance-install", "index.html"), []byte(authoredPage), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	writeSourceAssets(t, source)
@@ -320,15 +319,17 @@ func TestBuildStampsEveryPublishedPage(t *testing.T) {
 	if report.Published != "29 August 2026 11:51 UTC" {
 		t.Fatalf("build reported %q as its publication time", report.Published)
 	}
-	page, err := os.ReadFile(filepath.Join(parent, "artifact", "labs", "appliance-install", "index.html"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(page), `<span class="footer-published">Published 29 August 2026 11:51 UTC</span>`) {
-		t.Fatalf("the published page carries no stamp: %s", page)
-	}
-	if !strings.Contains(string(page), `<a href="../../license/">Ze is AGPLv3 open source.</a>`) {
-		t.Fatalf("the published page lost its license line: %s", page)
+	for _, tc := range []struct{ page, license string }{
+		{"project/example/index.html", "../../license/"},
+		{"release/master/labs/appliance-install/index.html", "../../../../license/"},
+	} {
+		page := readLiteralArtifact(t, filepath.Join(parent, "artifact"), tc.page)
+		if !strings.Contains(page, `<span class="footer-published">Published 29 August 2026 11:51 UTC</span>`) {
+			t.Fatalf("%s carries no stamp: %s", tc.page, page)
+		}
+		if !strings.Contains(page, `<a href="`+tc.license+`">Ze is AGPLv3 open source.</a>`) {
+			t.Fatalf("%s lost its license line: %s", tc.page, page)
+		}
 	}
 }
 

@@ -37,19 +37,22 @@ Background commands are for daemons and peers. Foreground commands are for asser
 
 ## A small example
 
-```text
-file=config.conf<<EOF
-router bgp 65000
-  neighbor 127.0.0.1 remote-as 65001
-EOF
+This test checks that Ze accepts a configuration with a FIB and no BGP:
 
-cmd=background:ze:bin/ze config.conf
-cmd=background:peer:le test peer --as 65001 --listen 127.0.0.1:$PORT1
-cmd=foreground:show:bin/ze cli -c "show bgp peer"
-expect=stdout:show:contains=Established
+```text
+stdin=config:terminator=EOF_CONF
+fib {
+    kernel {
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=config
+expect=exit:code=0
+expect=stdout:contains=valid
 ```
 
-Use embedded files for configs, fixtures, plugin payloads, and helper scripts. Use variables such as `$TMP`, `$PORT1`, and `$ZE` rather than hard-coded paths and ports. That keeps the test parallel-safe and portable.
+Use embedded blocks for configs, fixtures, plugin payloads, and helper scripts. Use the port variables the runner sets, such as `$PORT`, rather than fixed ports, so that tests can run at the same time.
 
 ## Expectations
 
@@ -59,10 +62,11 @@ Use embedded files for configs, fixtures, plugin payloads, and helper scripts. U
 <tr><td><code>expect=stdout</code> and <code>reject=stdout</code></td><td>CLI-visible text</td><td><code>contains=Established</code></td></tr>
 <tr><td><code>expect=stderr</code></td><td>Warnings and validation errors</td><td><code>contains=invalid prefix</code></td></tr>
 <tr><td><code>expect=exit</code></td><td>Process status</td><td><code>code=1</code></td></tr>
-<tr><td><code>expect=file</code></td><td>Generated files and state dumps</td><td><code>path=$TMP/out.json contains=neighbor</code></td></tr>
-<tr><td><code>expect=json</code></td><td>Decoded JSON with volatile fields normalized</td><td><code>json={...}</code></td></tr>
-<tr><td><code>expect=http</code></td><td>HTTP readiness and body checks</td><td><code>url=http://127.0.0.1:$PORT1/health code=200</code></td></tr>
-<tr><td><code>expect=bgp</code></td><td>Exact BGP messages</td><td><code>seq=1 hex=...</code></td></tr>
+<tr><td><code>expect=file</code></td><td>Generated files and state dumps</td><td><code>path=out.json:contains=neighbor</code></td></tr>
+<tr><td><code>expect=json</code></td><td>A BGP message decoded to JSON</td><td><code>conn=1:seq=1:json={...}</code></td></tr>
+<tr><td><code>http=get</code> and <code>http=post</code></td><td>HTTP status and body checks</td><td><code>seq=1:url=http://127.0.0.1:$PORT/health:status=200</code></td></tr>
+<tr><td><code>http=wait</code></td><td>Polling until an HTTP endpoint gives the expected answer</td><td><code>seq=1:url=http://127.0.0.1:$PORT/health:status=200:timeout=15s</code></td></tr>
+<tr><td><code>expect=bgp</code></td><td>Exact BGP messages</td><td><code>conn=1:seq=1:hex=...</code></td></tr>
 </tbody>
 </table>
 
@@ -80,11 +84,10 @@ On macOS that test reports SKIP. Inside QEMU the option is inert and the same fi
 
 ## Failure reading
 
-A good `.ci` failure tells you the file, step, line, assertion, process output, temporary directory, and rerun command. With `-v`, the runner keeps enough detail to see command stdout and stderr. BGP mismatches are decoded before display, which turns a wire failure into protocol fields.
+A good `.ci` failure tells you the file, step, line, assertion, process output, and rerun command. With `-v`, the runner keeps enough detail to see command stdout and stderr. BGP mismatches are decoded before display, which turns a wire failure into protocol fields.
 
 ```bash
 ./le test bgp plugin 42 -v
-ZE_TEST_KEEP_TMP=1 ./le test bgp plugin 42 -v
 ze.log.bgp.reactor.peer=debug ./le test bgp plugin 42 -v
 ```
 

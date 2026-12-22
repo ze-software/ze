@@ -180,12 +180,14 @@ const (
 )
 
 // featureData preserves the order of cards within each derived maturity
-// section. Uncataloged explains why a declaration has no reader-facing card.
+// section. Uncataloged explains why a declaration has no reader-facing card,
+// and UncatalogedGuides why no card leads to a published guide.
 type featureData struct {
-	Sections    []featureSection    `json:"sections"`
-	Tasks       map[string]pageLink `json:"tasks"`
-	Cards       []featureCard       `json:"cards"`
-	Uncataloged map[string]string   `json:"uncataloged"`
+	Sections          []featureSection    `json:"sections"`
+	Tasks             map[string]pageLink `json:"tasks"`
+	Cards             []featureCard       `json:"cards"`
+	Uncataloged       map[string]string   `json:"uncataloged"`
+	UncatalogedGuides map[string]string   `json:"uncataloged-guides"`
 }
 
 // featureSection is one titled block of the features page. Cards is derived by

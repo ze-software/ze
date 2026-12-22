@@ -154,9 +154,9 @@ func TestSiteCheckHonoursAndShrinksTheRFCRatchet(t *testing.T) {
 	)
 	output := t.TempDir()
 	writeArtifactFile(t, output, factsFile, plainFigureSnapshot)
-	writeArtifactFile(t, output, index, `<!doctype html><html><body><p>It holds 4,744 requirements.</p></body></html>`)
-	writeArtifactFile(t, output, detail, `<!doctype html><html><body><p>Ze answers 490 commands.</p></body></html>`)
-	writeArtifactFile(t, output, profile, `<!doctype html><html><body><p>No figure here.</p></body></html>`)
+	writeArtifactFile(t, output, versionPath(index), `<!doctype html><html><body><p>It holds 4,744 requirements.</p></body></html>`)
+	writeArtifactFile(t, output, versionPath(detail), `<!doctype html><html><body><p>Ze answers 490 commands.</p></body></html>`)
+	writeArtifactFile(t, output, versionPath(profile), `<!doctype html><html><body><p>No figure here.</p></body></html>`)
 
 	ratchet := `{"pages": [` + ratchetedPage(index) + `, ` + ratchetedPage(profile) + `]}`
 	source := ratchetSource(t, ratchet)
@@ -164,12 +164,12 @@ func TestSiteCheckHonoursAndShrinksTheRFCRatchet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantFigures := []plainFigure{{Page: detail, Figure: "490", Key: "cli_commands"}}
+	wantFigures := []plainFigure{{Page: versionPath(detail), Figure: "490", Key: "cli_commands"}}
 	if !slices.Equal(check.Figures, wantFigures) {
 		t.Errorf("the check found\n%v\nwant\n%v: a listed page is not refused, an unlisted RFC page is", check.Figures, wantFigures)
 	}
-	if !slices.Equal(check.StaleRatchet, []string{profile}) {
-		t.Errorf("stale ratchet entries %v, want [%s]: a listed page with no plain figure is stale", check.StaleRatchet, profile)
+	if !slices.Equal(check.StaleRatchet, []string{versionPath(profile)}) {
+		t.Errorf("stale ratchet entries %v, want [%s]: a listed page with no plain figure is stale", check.StaleRatchet, versionPath(profile))
 	}
 	report := checkReport{PlainFigures: check.Figures, StaleRatchet: check.StaleRatchet}
 	if report.exit() != 1 {
@@ -186,7 +186,7 @@ func TestSiteCheckHonoursAndShrinksTheRFCRatchet(t *testing.T) {
 		t.Errorf("the check rewrote the ratchet file:\n%s", written)
 	}
 
-	writeArtifactFile(t, output, detail, `<!doctype html><html><body><p>Ze answers <span data-ze-rfc="rfc4271:commands">490</span> commands.</p></body></html>`)
+	writeArtifactFile(t, output, versionPath(detail), `<!doctype html><html><body><p>Ze answers <span data-ze-rfc="rfc4271:commands">490</span> commands.</p></body></html>`)
 	check, err = checkPlainFigures(ratchetSource(t, `{"pages": [`+ratchetedPage(index)+`]}`), output)
 	if err != nil {
 		t.Fatal(err)

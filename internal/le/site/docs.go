@@ -19,7 +19,7 @@ import (
 // The docs producer is registered from here, so a build discovers it through
 // the registry rather than through a call the build states by name.
 func init() {
-	registerProducer(Producer{Name: "docs", Render: renderDocsPages})
+	registerProducer(Producer{Name: "docs", Render: renderDocsPages, OnVersionChange: true})
 }
 
 // sitePage is one Markdown source and the page it publishes.
@@ -330,18 +330,11 @@ func (renderer *docsRenderer) renderSource(page sitePage, source []byte) error {
 		ExtraHead:   demoHead,
 		Sidebar:     pageSidebar(page.root(), page.Dest, links),
 	}
-	destination := filepath.Join(renderer.paths.Output, filepath.FromSlash(page.Dest))
-	if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
-		return err
-	}
 	content := shell.render(sectionOpen(category, tableColumns) + bodyHTML + "\n            </section>\n")
-	if err := os.WriteFile(destination, []byte(content), 0o644); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
-		return fmt.Errorf("write %s: %w", destination, err)
-	}
-	if err := writeMarkdownMirror(destination, mirror+guideLinks); err != nil {
+	if err := writePublishedPage(renderer.paths.Output, page.Dest, content, mirror+guideLinks); err != nil {
 		return err
 	}
-	return copyReferencedImages(sourcePath, destination, string(body))
+	return copyReferencedImages(sourcePath, renderer.paths.Output, versionPath(page.Dest), string(body))
 }
 
 // sectionOpen answers the element the page body opens with. The category

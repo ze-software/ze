@@ -77,6 +77,94 @@ func TestGuideRelatedLinks(t *testing.T) {
 	}
 }
 
+// VALIDATES: a guide that no card has as its main guide names every feature
+// that lists it as a related task, while a main guide keeps its own sidebar.
+// PREVENTS: a reader of the authorization guide having no way back to a feature.
+func TestARelatedGuideLeadsBackToItsFeatures(t *testing.T) {
+	profiles := pageLink{Href: "guides/authorization/#defining-profiles", Label: "Profiles", Desc: "Define a profile."}
+	accounts := pageLink{Href: "guides/authorization/", Label: "Authorization", Desc: "Limit an account."}
+	logs := pageLink{Href: "guides/logging/", Label: "Logs", Desc: "Read the log."}
+	audit := pageLink{Href: "guides/audit/", Label: "Audit", Desc: "Read the records."}
+	data := featureData{Cards: []featureCard{
+		{ID: "audit", Title: "Audit", Summary: "Review changes.", Href: "guides/audit/", Related: []pageLink{profiles, accounts, logs}},
+		{ID: "login", Title: "Login", Summary: "Control access.", Href: "guides/authentication/", Related: []pageLink{profiles, audit}},
+		{ID: "evidence", Kind: featureKindEvidence, Title: "Evidence", Href: "features/interoperability-testing/"},
+	}}
+	guides := newGuideNavigation(&data, pageLinks{})
+
+	mirror := guideMirrorLinks(guides.pages["guides/authorization/"])
+	for _, want := range []string{
+		"## Feature overviews", "## Main guides",
+		"[Audit](" + siteBase + "features/#feature-audit)", "[Audit guide](" + siteBase + "guides/audit/)",
+		"[Login](" + siteBase + "features/#feature-login)", "[Login guide](" + siteBase + "guides/authentication/)",
+		"[All guides](" + siteBase + guideDirectory + ")",
+	} {
+		if strings.Count(mirror, want) != 1 {
+			t.Errorf("expected one %q in %q", want, mirror)
+		}
+	}
+	mirror = guideMirrorLinks(guides.pages["guides/logging/"])
+	for _, want := range []string{"## Feature overview\n", "## Main guide\n", "Review changes."} {
+		if !strings.Contains(mirror, want) {
+			t.Errorf("a guide of one feature lacks %q in %q", want, mirror)
+		}
+	}
+	mirror = guideMirrorLinks(guides.pages["guides/audit/"])
+	if !strings.Contains(mirror, "## Related tasks") || strings.Contains(mirror, "feature-login") {
+		t.Errorf("a main guide lost its own sidebar to a related feature: %q", mirror)
+	}
+}
+
+// VALIDATES: a published guide needs a card or a stated reason, and the list of
+// reasons holds no guide that is unknown, reached by a card or unexplained.
+// PREVENTS: a new guide published with no feature leading to it, in silence.
+func TestAGuideNoFeatureReachesIsRefused(t *testing.T) {
+	pages := []sitePage{
+		{Dest: "guides/index.html"}, {Dest: "features/bgp/index.html"}, {Dest: "guides/ipsec/index.html"},
+		{Dest: "guides/logging/index.html"}, {Dest: "guides/chaos/index.html"},
+	}
+	cards := []featureCard{{ID: "vpn", Href: "guides/ipsec/#tunnel", Related: []pageLink{{Href: "guides/logging/"}}}}
+	const chaos = "guides/chaos/"
+	const reason = "Developer tooling."
+	data := featureData{Cards: cards, UncatalogedGuides: map[string]string{chaos: reason}}
+	if err := data.checkGuideCoverage(pages); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		omitted map[string]string
+		want    string
+	}{
+		{"unreached", nil, `add "guides/chaos/" to a card`},
+		{"no reason", map[string]string{chaos: " "}, `"guides/chaos/" needs an explanation`},
+		{"unknown", map[string]string{chaos: reason, "guides/gone/": reason}, `unknown uncataloged guide "guides/gone/"`},
+		{"overlap", map[string]string{chaos: reason, "guides/logging/": reason}, `"guides/logging/" appears both`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data.UncatalogedGuides = tc.omitted
+			if err := data.checkGuideCoverage(pages); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("got %v, want a refusal holding %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// VALIDATES: the committed catalog leads to every published guide or says why
+// it does not, and a guide reached as a related task links back to its feature.
+func TestThePublishedGuidesLeadBackToAFeature(t *testing.T) {
+	root := repositoryRoot(t)
+	paths := Paths{Repository: root, Source: filepath.Join(root, "website"), Output: t.TempDir()}
+	guides, err := loadGuideNavigation(paths, pageLinks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, directory := range []string{"guides/authorization/", "guides/gnmi/", "guides/mcp/tasks/", "guides/graceful-restart/"} {
+		if !strings.Contains(guideMirrorLinks(guides.pages[directory]), "]("+siteBase+"features/#feature-") {
+			t.Errorf("%s has no link back to a feature", directory)
+		}
+	}
+}
+
 // PREVENTS: silently dropping an overview or attaching one to an unrelated link.
 func TestGuideIndexMarkers(t *testing.T) {
 	guides := guideNavigation{index: map[string]pageLink{

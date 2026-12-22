@@ -42,15 +42,15 @@ func TestRFCMapProducerPublishesNewPage(t *testing.T) {
 	}
 	slices.Sort(added)
 	want := []string{"assets/rfc-map.css", "assets/rfc-map.js", "data/rfc-map.json",
-		"quality/rfc-map/index.html", "quality/rfc-map/index.md"}
+		"release/master/quality/rfc-map/index.html", "release/master/quality/rfc-map/index.md"}
 	if !slices.Equal(added, want) {
 		t.Errorf("new artifacts = %v, want %v", added, want)
 	}
-	page := after["quality/rfc-map/index.html"]
+	page := after["release/master/quality/rfc-map/index.html"]
 	for _, fragment := range []string{
-		`data-rfc-map`, `data-source="../../data/rfc-map.json"`,
-		`data-rfc-base="../../data/rfc/"`, `data-roadmap="../../data/release-roadmap.json"`,
-		`href="../../assets/rfc-map.css"`, `src="../../assets/rfc-map.js"`,
+		`data-rfc-map`, `data-source="../../../../data/rfc-map.json"`,
+		`data-rfc-base="../../../../data/rfc/"`, `data-roadmap="../../../../data/release-roadmap.json"`,
+		`href="../../../../assets/rfc-map.css"`, `src="../../../../assets/rfc-map.js"`,
 		`<noscript>`, `href="../rfc-compliance/rfc4271/"`,
 		`rfc10000`, `no recorded summary`, `revision and age are unknown`,
 	} {
@@ -58,10 +58,10 @@ func TestRFCMapProducerPublishesNewPage(t *testing.T) {
 			t.Errorf("published page omits %q", fragment)
 		}
 	}
-	mirror := after["quality/rfc-map/index.md"]
+	mirror := after["release/master/quality/rfc-map/index.md"]
 	for _, fragment := range []string{"# RFC dependency map", "recorded-revision",
 		"rfc10000 (no recorded summary)", "[Existing profiles](../rfc-compliance/profiles/)",
-		"[Specification inventory](../../project/roadmap/)", "SHA-256"} {
+		"[Specification inventory](../../../../project/roadmap/)", "SHA-256"} {
 		if !strings.Contains(mirror, fragment) {
 			t.Errorf("static mirror omits %q", fragment)
 		}
@@ -110,7 +110,7 @@ func TestRFCMapPreservesExistingPages(t *testing.T) {
 				writeFixtureFile(t, filepath.Join(paths.Source, rfcMapLayersFile), string(manifest))
 			}
 			for _, name := range []string{"index.html", "guides/example/index.md", "assets/site.js",
-				"assets/site.css", "quality/rfc-map/index.html", "quality/rfc-map/index.md",
+				"assets/site.css", "release/master/quality/rfc-map/index.html", "release/master/quality/rfc-map/index.md",
 				"assets/rfc-map.css", "assets/rfc-map.js", "data/rfc-map.json"} {
 				writeFixtureFile(t, filepath.Join(paths.Output, name), "existing bytes: "+name+"\n")
 			}
