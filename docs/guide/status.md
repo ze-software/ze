@@ -14,7 +14,7 @@ Ze establishes BGP sessions, exchanges routes, and handles the full FSM lifecycl
 |------|--------|
 | Session establishment (FSM) | Working -- tested with real peers and built-in test peers |
 | OPEN capability negotiation | Working -- ASN4, ADD-PATH, Extended Messages, Extended Next-Hop, GR, Route Refresh, Role, Hostname, Software Version |
-| UPDATE encode/decode | Working -- all address families have decode support; most have encode |
+| UPDATE encode/decode | Working -- every address family decodes, and all but BGP-LS encode |
 | NOTIFICATION handling | Working -- all standard codes including RFC 9003 shutdown communication |
 | Keepalive / hold timer | Working |
 | TCP MD5 authentication | Working on Linux and FreeBSD. Not available on macOS (kernel limitation). |
@@ -22,21 +22,10 @@ Ze establishes BGP sessions, exchanges routes, and handles the full FSM lifecycl
 
 ### Address Families
 
-All families decode. Most encode. Use `ze show plugin list` to see the current state.
-
-| Family | Decode | Encode | Config Routes |
-|--------|--------|--------|---------------|
-| IPv4/IPv6 Unicast | Yes | Yes | Yes |
-| IPv4/IPv6 Multicast | Yes | Yes | Yes |
-| VPNv4/VPNv6 | Yes | Yes | Yes |
-| EVPN | Yes | Yes | Yes |
-| FlowSpec (IPv4/IPv6/VPN) | Yes | Yes | Yes |
-| Labeled Unicast | Yes | Yes | Yes |
-| BGP-LS | Yes | No | No |
-| VPLS | Yes | Yes | Yes |
-| MVPN | Yes | No | No |
-| Route Target Constraint | Yes | No | No |
-| Mobile User Plane | Yes | Yes | Yes |
+Every listed family decodes, and all but BGP-LS encode. The
+[address family table](../features/bgp-protocol.md#address-families) says, for
+each one, whether Ze encodes it, decodes it and accepts it in route
+configuration.
 <!-- source: internal/component/bgp/plugins/nlri/ -- NLRI plugin registrations with Families -->
 
 ### Plugins
@@ -57,7 +46,7 @@ All families decode. Most encode. Use `ze show plugin list` to see the current s
 | bgp-llnh | Working -- link-local next-hop handling |
 | bgp-watchdog | Working -- deferred route announcement |
 | All NLRI plugins (9) | Working -- decode and encode for their families |
-| ospf | Partial -- config schema, validators, event namespace, raw-socket enrolment skeleton |
+| ospf | Experimental -- OSPFv2 and OSPFv3 with areas, NSSA, virtual links, graceful restart and Segment Routing. See the [OSPF guide](ospf.md); the RFC status ledger lists the open requirements |
 | dnsresolver (LAN DNS resolver) | Partial -- caching forwarder for LAN clients with `allow-from` and `deny-from`, failover, answer and negative caches and work limits; upstreams from its `forward dns-source` list (configured servers, then learned resolvers); no recursion from the root, no DNSSEC validation, no interop scenario yet |
 | system-dns-cmd (`show system dns`) | Working -- answers the learned resolver records and every `dns-source` consumer's selection from the daemon; functional test `test/plugin/show-system-dns.ci` |
 | container (`ze_container`) | Working (Linux) -- OCI container runtime, image store, networking, operator surface, periodic report-only `health-check` probes (spanning doctor check `811`, twelve Prometheus metrics including `ze_container_instance_healthy` and `ze_container_instance_health_checks_total`), and interactive/piped/bounded container shells (`request container shell name`, `show container session list`, `delete container session id`, `container shell` limits, doctor checks `809`–`810`, 16 `container-shell-*.ci` tests and 6 libcontainer root integration tests) |
@@ -105,12 +94,8 @@ feature declaration in `features/route-policy.md` for scope and evidence.
 
 ### Test Suite
 
-| Type | Count |
-|------|-------|
-| Unit test functions | 10,400+ |
-| Functional test files (.ci) | 790+ |
-| Fuzz targets | 57 |
-| Linters | 26 |
+Unit, functional, fuzz, browser and interoperability tests cover the tree, and
+the website's test health page carries their current counts.
 
 Unit tests run with the race detector enabled (`-race`). Functional, browser, and compatibility suites do not currently use the race detector.
 <!-- source: internal/le/test/unit/actions.go -- Actions -->
@@ -124,8 +109,7 @@ Unit tests run with the race detector enabled (`-race`). Functional, browser, an
 
 | Feature | Notes |
 |---------|-------|
-| Full BGP confederation behavior | AS path segment parsing exists, but full confederation deployment behavior is not listed as supported. |
-| Flowspec redirect to VRF | 4-byte ASN with IP redirect (Type 0x82) extended community not yet supported. |
+| BGP confederations | Ze reads the confederation segments of an AS path. It cannot be a member of a confederation. |
 | External plugin filesystem discovery | External plugins must be configured. Built-in plugins auto-load by config roots, families, event types, and send types. |
 | Multi-instance | Single daemon per config file. |
 
@@ -133,8 +117,7 @@ Unit tests run with the race detector enabled (`-race`). Functional, browser, an
 
 | Area | Issue |
 |------|-------|
-| ExaBGP compatibility | 17/37 ExaBGP compat tests still failing -- missing wire encoding for some attribute combinations |
-| TTL security | Parsed from config but enforcement not yet wired to socket options |
+| ExaBGP compatibility | The bridge does not reproduce every ExaBGP behavior. `./le test functional exabgp` runs every compatibility case and names the ones that fail |
 | macOS MD5 | TCP MD5 auth returns "not supported" on Darwin (kernel limitation, not a bug) |
 | Error messages | Some parse errors could be more specific about what went wrong |
 | Packaging | Versioned install layout (`<prefix>/bin/ze` launcher + `<prefix>/lib/ze/<release>/ze`), package-managed update backend, and `./le build release` (tarballs, `.deb`, signed `.rpm`, Homebrew formula, signed update statements, and news-fragment changelog) are implemented so operators can build packages themselves ([releasing runbook](../contributing/releasing.md)); no prebuilt packages are published yet until the first release, and APT/DNF repository hosting remains post-first-release. |
