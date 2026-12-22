@@ -327,3 +327,28 @@ func TestEthernetDoctorCheckRegistered(t *testing.T) {
 		}
 	}
 }
+
+// TestBondHasLowerDevice verifies AC-8's doctor half: a bond that holds a
+// member has a lower device, and the member itself has none.
+func TestBondHasLowerDevice(t *testing.T) {
+	// VALIDATES: AC-8 the doctor excludes the bond from mac/match.
+	// PREVENTS: ambiguous selector failures after enslaving a mac/match member.
+	tmp := t.TempDir()
+	bondDir := filepath.Join(tmp, "bond0")
+	ethDir := filepath.Join(tmp, "eth1")
+	if err := os.MkdirAll(bondDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(ethDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(ethDir, filepath.Join(bondDir, "lower_eth1")); err != nil {
+		t.Fatal(err)
+	}
+	if !hasLowerDevice(bondDir) {
+		t.Fatalf("expected hasLowerDevice(bond0) to be true when lower_eth1 exists")
+	}
+	if hasLowerDevice(ethDir) {
+		t.Fatalf("expected hasLowerDevice(eth1) to be false")
+	}
+}

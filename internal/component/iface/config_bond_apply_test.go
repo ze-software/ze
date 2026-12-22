@@ -7,8 +7,6 @@ package iface
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -495,8 +493,9 @@ func TestBondAddMemberFlushesLinkLocal(t *testing.T) {
 }
 
 // TestBondSelectorExclusion verifies AC-8: a bond wearing its member's stolen
-// MAC is excluded by devicesWithMAC, aggregatingDevices, and doctor
-// hasLowerDevice while the member stays uniquely matched by its permanent MAC.
+// MAC is excluded by devicesWithMAC and aggregatingDevices while the member
+// stays uniquely matched by its permanent MAC. TestBondHasLowerDevice
+// (doctor_linux_test.go) holds the doctor's half, which only Linux compiles.
 func TestBondSelectorExclusion(t *testing.T) {
 	// VALIDATES: AC-8 bond wearing member's MAC is excluded from mac/match.
 	// PREVENTS: ambiguous selector failures after enslaving a mac/match member.
@@ -514,25 +513,6 @@ func TestBondSelectorExclusion(t *testing.T) {
 	matched := devicesWithMAC(infos, memberMAC)
 	if len(matched) != 1 || infos[matched[0]].Name != "eth1" {
 		t.Fatalf("devicesWithMAC(%s) = %v, want [eth1]", memberMAC, matched)
-	}
-
-	tmp := t.TempDir()
-	bondDir := filepath.Join(tmp, "bond0")
-	ethDir := filepath.Join(tmp, "eth1")
-	if err := os.MkdirAll(bondDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(ethDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(ethDir, filepath.Join(bondDir, "lower_eth1")); err != nil {
-		t.Fatal(err)
-	}
-	if !hasLowerDevice(bondDir) {
-		t.Fatalf("expected hasLowerDevice(bond0) to be true when lower_eth1 exists")
-	}
-	if hasLowerDevice(ethDir) {
-		t.Fatalf("expected hasLowerDevice(eth1) to be false")
 	}
 }
 
