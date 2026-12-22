@@ -8,7 +8,7 @@
 // mock never served, and a case with no frame passed on the OPEN alone.
 // Related: exabgp_server.go -- readExaBGPCase, orderExaBGPCase, serveExaBGPConnection
 
-//go:build ze_bgp
+//go:build ze_bgp && ze_exabgp
 
 package bgp
 

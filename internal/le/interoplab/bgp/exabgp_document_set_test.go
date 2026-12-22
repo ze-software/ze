@@ -1,4 +1,4 @@
-//go:build ze_bgp
+//go:build ze_bgp && ze_exabgp
 
 package bgp
 

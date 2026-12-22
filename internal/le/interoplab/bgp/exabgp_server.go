@@ -5,10 +5,11 @@
 //
 // The personality renders each UPDATE it receives as ExaBGP JSON, through
 // bridge.WireUpdateToExabgpJSON, which reads the message with the BGP engine's
-// own types. Those live behind ze_bgp (feature-gates.txt), so this file does
-// too and a build without BGP keeps the stub beside it.
+// own types. The bridge is behind ze_exabgp, which requires ze_bgp
+// (feature-gates.txt), so this file carries both tags and a build without either
+// keeps the stub beside it.
 
-//go:build ze_bgp
+//go:build ze_bgp && ze_exabgp
 
 package bgp
 
@@ -504,9 +505,6 @@ func matchExaBGPFrames(wire *exabgpWire, segment []exabgpStep, recorder *frameRe
 	}
 	return observeWireOmissions(wire, segment, recorder, closing)
 }
-
-// bgpRouteRefresh is the ROUTE-REFRESH message type (RFC 2918 Section 3).
-const bgpRouteRefresh = 5
 
 // exabgpReplay is upstream's answer to a ROUTE-REFRESH from the speaker: the
 // mock sends back every UPDATE the speaker sent it, then a KEEPALIVE

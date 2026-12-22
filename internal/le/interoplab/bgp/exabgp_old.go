@@ -8,7 +8,7 @@
 // 4.2 mock does, answer each message with a Cease under the 4.2
 // send-notification option, and name the 5.0 mock's unknown message type.
 
-//go:build ze_bgp
+//go:build ze_bgp && ze_exabgp
 
 package bgp
 

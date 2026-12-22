@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- ExaBGP wire compatibility
 // Related: exabgp_case_test.go -- ordinary group comparison
 
-//go:build ze_bgp
+//go:build ze_bgp && ze_exabgp
 
 package bgp
 

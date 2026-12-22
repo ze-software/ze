@@ -7,7 +7,7 @@
 // Optional Parameters length and missing ADD-PATH.
 // Related: exabgp_server.go -- exabgpNegotiatedEncoding
 
-//go:build ze_bgp
+//go:build ze_bgp && ze_exabgp
 
 package bgp
 

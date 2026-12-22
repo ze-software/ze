@@ -24,6 +24,8 @@ const (
 	bgpUpdate       = 2
 	bgpNotification = 3
 	bgpKeepalive    = 4
+	// RFC 2918 Section 3: the ROUTE-REFRESH message type.
+	bgpRouteRefresh = 5
 	mpReach         = 14
 	mpUnreach       = 15
 )

@@ -11,7 +11,7 @@
 // two options as unread, which left those cases unrunnable.
 // Related: exabgp_case.go -- readExaBGPRoute; exabgp_server.go -- matchExaBGPRoutes
 
-//go:build ze_bgp
+//go:build ze_bgp && ze_exabgp
 
 package bgp
 
