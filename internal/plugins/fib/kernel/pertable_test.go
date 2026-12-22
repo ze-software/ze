@@ -664,12 +664,53 @@ func TestKernelMainTableTakesThePlainPath(t *testing.T) {
 	})
 }
 
-// VALIDATES: a change that names no table is a change of the main table: it and
-// a change that names 254 are one route, and it takes over the route startup
-// retained in 254. The batch it came in is left as published.
-// PREVENTS: one main-table route owned twice, once under 0 and once under 254,
-// and the writer editing an event its other subscribers read.
-func TestKernelAbsentTableIsTheMainTable(t *testing.T) {
+// VALIDATES: spec-vrf-2 AC-17: a change that names no table, an announcement, an
+// update or a withdrawal, reaches the kernel in no table, and the main table's
+// route stays. Each is an error under fib-sync-failure, none is retried, and the
+// warning of the announcement clears with its withdrawal. The batch is left as
+// published, and its entry that names a table is installed.
+// PREVENTS: a route with no table written to, or removed from, the main table.
+// Red before: the announcement replaced the main route, the withdrawal removed it.
+func TestFIBWritersRefuseTablelessEntry(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	backend := newTableMoveBackend()
+	fib := newFIBKernel(backend)
+	applyPerTable(fib, perTableChange(routeaction.Add, perTableMain))
+	backend.ops = nil
+
+	batch := makeSysribPayload([]incomingChange{perTableChange(routeaction.Add, 0), perTableChange(routeaction.Update, 0),
+		perTableChange(routeaction.Add, perTableVRF)})
+	fib.processEvent(batch)
+	assert.Equal(t, uint32(0), batch.Changes[0].TableID, "the published batch was edited")
+	assert.Equal(t, []tableMoveOp{perTableOp("add", perTableVRF)}, backend.ops)
+	assert.Len(t, report.Errors(0), 2)
+	warnings := report.Warnings()
+	require.Len(t, warnings, 1)
+	assert.Equal(t, reportCodeFIBSyncFailure, warnings[0].Code)
+	assert.Equal(t, perTablePrefix+" table 0", warnings[0].Subject)
+	assert.Contains(t, warnings[0].Message, "names no route table")
+	assert.Contains(t, warnings[0].Message, "ze show plugin list")
+
+	// A batch that makes progress retries every parked change.
+	backend.ops = nil
+	applyPerTable(fib, perTableChange(routeaction.Update, perTableVRF))
+	assert.Equal(t, []tableMoveOp{perTableOp("replace", perTableVRF)}, backend.ops, "a refused change was retried")
+
+	backend.ops = nil
+	applyPerTable(fib, perTableChange(routeaction.Withdraw, 0))
+	assert.Empty(t, backend.ops, "a withdrawal without a table removes nothing")
+	assert.Equal(t, rowsFor(perTableMain, perTableVRF), installedRows(t, fib))
+	assert.Len(t, report.Errors(0), 3)
+	assert.Empty(t, report.Warnings())
+}
+
+// VALIDATES: a change that names the main table takes over the route startup
+// retained in 254, and a change that names no table does not. The batch each
+// came in is left as published.
+// PREVENTS: one main-table route owned twice, and the writer editing an event
+// its other subscribers read.
+func TestKernelMainTableChangeTakesOverRetainedRoute(t *testing.T) {
 	report.ResetForTest()
 	t.Cleanup(report.ResetForTest)
 	backend := newTableMoveBackend()
@@ -677,10 +718,11 @@ func TestKernelAbsentTableIsTheMainTable(t *testing.T) {
 	fib := newFIBKernel(backend)
 	fib.startupSweep()
 
-	batch := makeSysribPayload([]incomingChange{perTableChange(routeaction.Add, 0)})
+	batch := makeSysribPayload([]incomingChange{perTableChange(routeaction.Add, 0), perTableChange(routeaction.Add, perTableMain)})
 	fib.processEvent(batch)
 
 	assert.Equal(t, uint32(0), batch.Changes[0].TableID, "the published batch was edited")
+	assert.Equal(t, perTableMain, batch.Changes[1].TableID, "the published batch was edited")
 	assert.Equal(t, []tableMoveOp{perTableOp("replace", perTableMain)}, backend.ops)
 	assert.Equal(t, rowsFor(perTableMain), installedRows(t, fib))
 

@@ -42,10 +42,12 @@ var routeRefusedCodeMeta = diagnostic.CodeMeta{
 	Title: "fib-vpp refused a route because of the table it names",
 	Description: "A route is in the main table, 254, or in the table of a network instance, 1000 to 1999, and its next " +
 		"hop is looked up in one of the same tables. fib-vpp has a VPP table for those alone. This ERROR means a route " +
-		"was published to it with another number, so fib-vpp sent VPP nothing for it. The number comes with the route, " +
+		"was published to it with another number, or with none, which the finding shows as table 0, so fib-vpp sent " +
+		"VPP nothing for it. The number comes with the route, " +
 		"so no setting under `fib vpp` changes it. Remedy: restart Ze, which publishes every route again. When the " +
 		"finding comes back, run `ze show plugin list`, and correct or remove the external plugin that publishes the " +
-		"route. The finding clears when the route is withdrawn, or announced again with tables a route can name. Its fix " +
+		"route. The finding clears when the route is withdrawn, or announced again with tables a route can name. The finding " +
+		"of a route that named no table stays until it is withdrawn without one, or Ze restarts. The fix " +
 		"gives the restart for this process: a systemd command only when ze runs under ze.service, otherwise the steps " +
 		"for a ze started another way.",
 	Examples: []string{exampleShowDoctor, "ze show diagnostic doctor-fib-vpp-route-refused"},
@@ -53,13 +55,12 @@ var routeRefusedCodeMeta = diagnostic.CodeMeta{
 
 // noteTableVerdictLocked records err, the answer vppChangeOf gave for change, or
 // drops the recorded refusal of the same route when the tables are accepted. A
-// withdrawal always drops it, because the refused route is gone. Caller MUST
-// hold f.mu.
+// withdrawal always drops it, because the refused route is gone. A change that
+// names no table is recorded and dropped under table 0, which is no route's
+// table, so it never touches the finding of a main-table route. Caller MUST hold
+// f.mu.
 func (f *fibVPP) noteTableVerdictLocked(change *incomingChange, err error) {
 	key := routeTableKey{prefix: change.Prefix.Masked(), table: change.TableID}
-	if key.table == 0 {
-		key.table = mainRouteTable
-	}
 	switch change.Action.Verb() {
 	case routeaction.VerbInstall, routeaction.VerbReplace:
 		if err == nil {

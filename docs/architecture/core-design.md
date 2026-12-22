@@ -3920,11 +3920,12 @@ prefix in two tables is two routes, and nothing done to one touches the other. A
 change that names another table adds a second route. It does not move the first,
 so a producer that takes a route out of a table MUST withdraw it there. Every
 table is the kernel's own number: main is 254, as the kernel lists it.
-`processEvent` turns the 0 of a change that names no table into 254 before it
-programs or withdraws the change. A report names the table of a route outside
+`processEvent` refuses a change that names no table, an announcement or a
+withdrawal: it writes nothing, reports `fib-sync-failure` with the subject
+`<prefix> table 0`, and parks no retry. A report names the table of a route outside
 main (`10.0.0.0/8 table 1001`), and the prefix alone in main.
-<!-- source: internal/plugins/fib/kernel/routekey.go -- routeKey, mainTableID, namedTable -->
-<!-- source: internal/plugins/fib/kernel/fibkernel.go -- processEvent, ownsSlotLocked -->
+<!-- source: internal/plugins/fib/kernel/routekey.go -- routeKey, mainTableID -->
+<!-- source: internal/plugins/fib/kernel/fibkernel.go -- processEvent, refuseTablelessLocked, ownsSlotLocked -->
 
 `fib-kernel` applies the same startup-list, reclaim, sweep, and stop-flush
 lifecycle to protocol-250 `AF_MPLS` swap/pop in-labels using bucketed daemon
@@ -4406,7 +4407,7 @@ configured.
 `processEvent` maps the route table of each change to a VPP table once, with
 `vppChangeOf`. The main table, `254`, is the VPP table `fib vpp table-id` names. The
 table of a network instance is the VPP table of the same number. A route in any other
-table is refused and logged. Every number past that point is a VPP table. Labeled
+table, or one that names no table, is refused and logged, a withdrawal included. Every number past that point is a VPP table. Labeled
 routes, like IP routes, are owned by prefix and VPP table.
 <!-- source: internal/plugins/fib/vpp/tables.go -- vppChangeOf, vppTableOf -->
 
@@ -4419,10 +4420,11 @@ programs the VPP table of the change, and builds multi-path routes with `NPaths 
 The metric does not set the path weight.
 
 Two other writers read the same events. `fib-dummy` holds routes by table and prefix,
-and reads a change that names no table as one for `254`. `fib-p4` has one forwarding
-table, so it takes the changes of the main table and refuses the rest.
-<!-- source: internal/plugins/fib/dummy/fibdummy.go -- routeKey, namedTable -->
-<!-- source: internal/plugins/fib/p4/fibp4.go -- inMainTable, processEvent -->
+and counts a change that names no table in `invalid-changes` without holding it.
+`fib-p4` has one forwarding table, so it takes the changes of the main table and
+refuses the rest, a change that names no table included.
+<!-- source: internal/plugins/fib/dummy/fibdummy.go -- routeKey, applyBatch -->
+<!-- source: internal/plugins/fib/p4/fibp4.go -- processEvent -->
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- processEvent, isSinglePathMPLS, processMPLSChange, hasRichFields -->
 <!-- source: internal/plugins/fib/vpp/backend.go -- vppRichRoute, addRichRoute, applyPathLabels, routeTypeToVPP, toFibPath -->
 <!-- source: internal/plugins/fib/vpp/routesource.go -- openRouteSource, sendRoute, markStale, sweepStaleRoutes -->

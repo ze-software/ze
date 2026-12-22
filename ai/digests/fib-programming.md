@@ -27,10 +27,10 @@ the kernel, and they are easy to conflate:
    writes nowhere) subscribes to that and programs the OS FIB via netlink,
    tagging routes `RTPROT_ZE=250`. Each change names its route table. `fib-vpp`
    maps it to a VPP table once, in `vppChangeOf` (`fib/vpp/tables.go`): `254` to
-   `fib vpp table-id`, an instance table to its own number, any other refused.
+   `fib vpp table-id`, an instance table to its own number, any other or none refused.
    It owns IP and labeled routes by prefix and VPP table. `fib-dummy` holds
-   routes by table and prefix and reads an absent table as `254`. `fib-p4`
-   takes the main table only.
+   routes by table and prefix. `fib-p4` takes the main table only. Every writer
+   refuses a change that names no table.
 2. **Named-table static routes** bypass sysrib entirely: `internal/plugins/static`
    programs them through its own kernel backend (`RTPROT_STATIC=251`) on every config
    apply (`applyProgrammed`, `internal/plugins/static/locrib.go`).

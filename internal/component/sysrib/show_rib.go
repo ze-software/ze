@@ -60,7 +60,13 @@ func (client *routeViewClient) ShowRIB(ctx context.Context, pipes []sdk.PipeOper
 	if err != nil {
 		return nil, err
 	}
-	scan, err := client.Candidates(ctx, candidateQuery{table: query.TableID(), exact: query.Exact()})
+	// A command line that names no table asks for the main table. The request to
+	// the daemon names it.
+	table := query.TableID()
+	if table == 0 {
+		table = networkinstance.DefaultTableID
+	}
+	scan, err := client.Candidates(ctx, candidateQuery{table: table, exact: query.Exact()})
 	if err != nil {
 		return nil, err
 	}

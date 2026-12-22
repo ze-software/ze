@@ -223,6 +223,7 @@ func TestFibVPPLabelTTLUniform(t *testing.T) {
 			Prefix:  netip.MustParsePrefix("198.51.100.0/24"),
 			NextHop: netip.MustParseAddr("192.0.2.1"),
 			Labels:  []uint32{300},
+			TableID: testMainTable,
 		}},
 	})
 	var paths []fib_types.FibPath

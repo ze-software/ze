@@ -58,32 +58,102 @@ func showRows(t *testing.T, f *fibVPP) []showRow {
 // TestVPPMainMapsToConfiguredTable sends a route of the main table to writers
 // opened with different `fib vpp table-id` values.
 //
-// VALIDATES: AC-9 -- route table 254 and an absent table both reach the VPP
-// table the configuration names, as the table of the route and of its gateway,
-// and a configured 254 is VPP table 254.
+// VALIDATES: AC-9 -- route table 254 reaches the VPP table the configuration
+// names, as the table of the route and of its gateway, and a configured 254 is
+// VPP table 254.
 // PREVENTS: 254 used as a VPP table number, so every main route misses the VPP
 // table that forwards. Red before tables.go: the request named table 254.
 func TestVPPMainMapsToConfiguredTable(t *testing.T) {
 	for _, configured := range []uint32{0, 7, testMainTable} {
-		for _, published := range []uint32{0, testMainTable} {
-			ch := &testChannel{}
-			f := newTableWriter(ch, configured)
-			change := incomingChange{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/8"),
-				NextHop: netip.MustParseAddr("192.0.2.1"), TableID: published}
-			f.processEvent(makeBatch(change))
-			change.Action = routeaction.Withdraw
-			f.processEvent(makeBatch(change))
+		ch := &testChannel{}
+		f := newTableWriter(ch, configured)
+		change := incomingChange{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/8"),
+			NextHop: netip.MustParseAddr("192.0.2.1"), TableID: testMainTable}
+		f.processEvent(makeBatch(change))
+		change.Action = routeaction.Withdraw
+		f.processEvent(makeBatch(change))
 
-			requests := ipRouteRequests(ch, 0)
-			require.Len(t, requests, 2, "table-id %d, published %d", configured, published)
-			assert.True(t, requests[0].IsAdd)
-			assert.Equal(t, configured, requests[0].Route.TableID)
-			assert.Equal(t, configured, requests[0].Route.Paths[0].TableID)
-			assert.False(t, requests[1].IsAdd)
-			assert.Equal(t, configured, requests[1].Route.TableID)
-			assert.Empty(t, f.installed)
-		}
+		requests := ipRouteRequests(ch, 0)
+		require.Len(t, requests, 2, "table-id %d", configured)
+		assert.True(t, requests[0].IsAdd)
+		assert.Equal(t, configured, requests[0].Route.TableID)
+		assert.Equal(t, configured, requests[0].Route.Paths[0].TableID)
+		assert.False(t, requests[1].IsAdd)
+		assert.Equal(t, configured, requests[1].Route.TableID)
+		assert.Empty(t, f.installed)
 	}
+}
+
+// TestFIBWritersRefuseTablelessEntry sends an announcement and a withdrawal that
+// name no table to a writer that holds the main table's route to the prefix and
+// an instance's.
+//
+// VALIDATES: AC-17 -- the writer sends VPP nothing for them and keeps both
+// routes, reports the refused announcement to `ze show doctor`, and applies the
+// entry of the same batch that names its table.
+// PREVENTS: a route with no table written to, or removed from, the main table.
+// Red before: the announcement reached VPP in the main table.
+// TestVPPWithdrawalWithoutTableRemovesNothing covers the withdrawal of a prefix
+// that one table alone holds.
+func TestFIBWritersRefuseTablelessEntry(t *testing.T) {
+	ch := &testChannel{}
+	f := newTableWriter(ch, 7)
+	f.processEvent(makeBatch(testChange()))
+	require.Len(t, ch.requests, 1)
+
+	tableless, named := testChange(), testChange()
+	tableless.TableID, tableless.NextHop = 0, netip.MustParseAddr("192.0.2.9")
+	named.TableID = testInstanceOne
+	f.processEvent(makeBatch(tableless, named))
+	require.Len(t, ch.requests, 2, "the entry that names its table is applied")
+	want := map[srv6RouteKey]installedRoute{
+		{prefix: named.Prefix, table: 7}:               {nextHop: "192.0.2.1"},
+		{prefix: named.Prefix, table: testInstanceOne}: {nextHop: "192.0.2.1"},
+	}
+	assert.Equal(t, want, f.installed)
+
+	findings := askRefusedRoutes(t, f)
+	require.Len(t, findings, 1)
+	assert.Equal(t, codeRouteRefused, findings[0].Code)
+	assert.Contains(t, findings[0].Message, "route table 0 is not a table a route can name")
+
+	tableless.Action = routeaction.Withdraw
+	f.processEvent(makeBatch(tableless))
+	assert.Len(t, ch.requests, 2, "a withdrawal without a table removes nothing")
+	assert.Equal(t, want, f.installed)
+}
+
+// TestVPPWithdrawalWithoutTableRemovesNothing withdraws an ordinary route that
+// one table alone holds, first with no table and then from its table.
+//
+// VALIDATES: AC-17 -- the writer sends VPP nothing for the first withdrawal and
+// keeps the route, and the second sends one delete, in the table it names.
+// PREVENTS: a withdrawal with no table taking the route of the only table that
+// holds its prefix. Red before: the search found table 1001 and removed it.
+func TestVPPWithdrawalWithoutTableRemovesNothing(t *testing.T) {
+	ch := &testChannel{}
+	f := newTableWriter(ch, 7)
+	change := testChange()
+	change.TableID = testInstanceOne
+	f.processEvent(makeBatch(change))
+	require.Len(t, ch.requests, 1)
+	want := map[srv6RouteKey]installedRoute{
+		{prefix: change.Prefix, table: testInstanceOne}: {nextHop: "192.0.2.1"},
+	}
+	require.Equal(t, want, f.installed)
+
+	change.Action, change.TableID = routeaction.Withdraw, 0
+	f.processEvent(makeBatch(change))
+	assert.Len(t, ch.requests, 1, "a withdrawal without a table sends nothing")
+	assert.Equal(t, want, f.installed)
+
+	change.TableID = testInstanceOne
+	f.processEvent(makeBatch(change))
+	requests := ipRouteRequests(ch, 1)
+	require.Len(t, requests, 1)
+	assert.False(t, requests[0].IsAdd)
+	assert.Equal(t, uint32(testInstanceOne), requests[0].Route.TableID)
+	assert.Empty(t, f.installed)
 }
 
 // TestVPPRefusesTableNoRouteCanName sends tables outside the ones a route has.

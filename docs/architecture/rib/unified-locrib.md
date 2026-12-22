@@ -53,8 +53,8 @@ store. It validates and owns a whole page before applying it. Snapshot pages,
 including reconciliation tombstones, stay private until the completion marker;
 then the completed view becomes readable. It holds the routes of every route
 table, each under its table's number, and answers a longest match in the table
-asked. An entry that names no table is the main table's, and one that names a
-table no route can hold is refused. Deltas apply as a whole before the
+asked. An entry that names no table, or a table no route can hold, is refused.
+Deltas apply as a whole before the
 caller resolves dependent routes. A reset makes the reader unavailable, which
 is distinct from a completed empty table. The projection does not admit paths,
 rank distances, evaluate policy or retain hidden candidates.

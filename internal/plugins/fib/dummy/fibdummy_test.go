@@ -270,6 +270,7 @@ func TestHoldInvalidChangeIsCounted(t *testing.T) {
 				Prefix:   netip.MustParsePrefix("198.51.100.0/24"),
 				NextHop:  netip.MustParseAddr("192.0.2.1"),
 				Protocol: "bgp",
+				TableID:  254,
 			},
 		},
 	})
@@ -316,8 +317,8 @@ func TestHoldConcurrentReader(t *testing.T) {
 			f.applyBatch(&sysribevents.BestChangeBatch{
 				Family: family.IPv4Unicast,
 				Changes: []sysribevents.BestChangeEntry{
-					{Action: routeaction.Add, Prefix: p, NextHop: nhA, Protocol: "bgp"},
-					{Action: routeaction.Update, Prefix: p, NextHop: nhB, Protocol: "bgp"},
+					{Action: routeaction.Add, Prefix: p, NextHop: nhA, Protocol: "bgp", TableID: 254},
+					{Action: routeaction.Update, Prefix: p, NextHop: nhB, Protocol: "bgp", TableID: 254},
 				},
 			})
 		}
@@ -328,7 +329,7 @@ func TestHoldConcurrentReader(t *testing.T) {
 			f.applyBatch(&sysribevents.BestChangeBatch{
 				Family: family.IPv4Unicast,
 				Changes: []sysribevents.BestChangeEntry{
-					{Action: routeaction.Withdraw, Prefix: p},
+					{Action: routeaction.Withdraw, Prefix: p, TableID: 254},
 					{Action: routeaction.Add, Prefix: netip.Prefix{}},
 				},
 			})

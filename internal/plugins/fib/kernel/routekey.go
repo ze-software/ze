@@ -19,28 +19,17 @@ const mainTableID = networkinstance.DefaultTableID
 
 // routeKey names one route Ze owns in the kernel. The same prefix in two
 // tables is two routes, and nothing done to one touches the other. table is
-// the kernel's own number, mainTableID for the main table. The zero value
-// names no route: its table is RT_TABLE_UNSPEC, which no change and no kernel
-// listing carries.
+// the kernel's own number, mainTableID for the main table. Table 0 is
+// RT_TABLE_UNSPEC, which no route Ze owns and no kernel listing carries: a key
+// has it only in the report of a refused change (refuseTablelessLocked).
 type routeKey struct {
 	prefix string
 	table  uint32
 }
 
-// changeKey names the route change is about. The table of change MUST already
-// have passed through namedTable.
+// changeKey names the route change is about.
 func changeKey(change *incomingChange) routeKey {
 	return routeKey{prefix: change.Prefix.String(), table: change.TableID}
-}
-
-// namedTable answers the table a change is for. A change that names no table
-// is for the main table. processEvent calls it once where a change enters, so
-// every table fib-kernel holds or compares is the kernel's own number.
-func namedTable(table uint32) uint32 {
-	if table == 0 {
-		return mainTableID
-	}
-	return table
 }
 
 // String is the name a report gives the route: the prefix alone in the main

@@ -16,7 +16,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -169,9 +168,13 @@ func (pin *routeViewCandidateSnapshot) page(session *routeViewSession, limit int
 
 func routeViewCandidateSelectorOf(input rpc.RouteViewCandidatesInput) (routeViewCandidateSelector, error) {
 	const fix = "Resend route-view-candidates with a registered afi/safi pair and a masked prefix of that address family"
-	// The table is not refused: an operator's own table has a number no route
+	// Any other number is accepted: an operator's own table has a number no route
 	// here can name, and a scan of it holds no prefix.
-	selector := routeViewCandidateSelector{table: gatewayTable(networkinstance.DefaultTableID, input.TableID), prefix: input.Prefix}
+	selector := routeViewCandidateSelector{table: input.TableID, prefix: input.Prefix}
+	if input.TableID == 0 {
+		return selector, routeViewRefusal("Candidate request names no route table", "A scan reads exactly one table, and the daemon does not guess it",
+			`Add "table-id" to the request: 254 for the main table, or the number of a network instance table`)
+	}
 	if input.AFI == 0 {
 		if input.SAFI != 0 {
 			return selector, routeViewRefusal("Candidate family has safi without afi", "Both family fields must identify the same registered family", fix)

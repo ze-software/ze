@@ -15,6 +15,7 @@ import (
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/internal/core/rib/igpcost"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
@@ -242,8 +243,8 @@ func (worker *routeViewWorker) readSelected(ctx context.Context) error {
 	var affected []trackedHop
 	if resolvers := worker.client.rib.resolvers.Load(); resolvers != nil {
 		for i := range page.Entries {
-			table, err := namedRouteTable(page.Entries[i].TableID)
-			if err != nil {
+			table := page.Entries[i].TableID
+			if err := networkinstance.ValidateRouteTable(table); err != nil {
 				return err
 			}
 			affected = resolvers.covered(table, page.Entries[i].Prefix, affected)

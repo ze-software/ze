@@ -152,13 +152,14 @@ and `fib-vpp-srv6` reports it. Its fix is the command that creates the table,
 `vppctl ip table add <n>` or `vppctl ip6 table add <n>`, then a restart of Ze.
 VPP's encapsulation source address
 and SID underlay reachability must also be configured; this path does not
-provision them. A withdrawal that names no table can recover the table of a
-uniquely owned prefix. If the prefix exists in multiple tables, the withdrawal
-must identify one; Ze refuses to guess. A withdrawal that names a table never
-searches.
+provision them. A withdrawal removes the route of the table it names. One that
+names no table is refused, as an announcement is, and the route stays: Ze never
+searches the tables for its prefix. A persisted ownership record with no route
+table was written by an older Ze, which kept only the main table, so it belongs
+to `254`.
 
-<!-- source: internal/plugins/fib/vpp/tables.go -- vppChangeOf, routeTableOf -->
-<!-- test: internal/plugins/fib/vpp/tables_srv6_test.go TestVPPSRv6SteeringPerTable, TestVPPSRv6RefusesMissingTable -->
+<!-- source: internal/plugins/fib/vpp/tables.go -- vppChangeOf, routeTableOf, recordedRouteTable -->
+<!-- test: internal/plugins/fib/vpp/tables_srv6_test.go TestVPPSRv6SteeringPerTable, TestVPPSRv6WithdrawalWithoutTableIsSkipped, TestVPPSRv6RefusesMissingTable -->
 <!-- test: internal/plugins/fib/vpp/tables_former_test.go TestVPPSRv6MissingTableFixNamesTheCommand -->
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- processEvent, flushRoutes -->
 <!-- source: internal/plugins/fib/vpp/srv6.go -- processSRv6Change, acquirePolicy, addSRv6Steer, delSRv6Steer -->

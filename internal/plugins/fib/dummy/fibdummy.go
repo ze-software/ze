@@ -14,25 +14,21 @@ import (
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/mplsfib"
-	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // routeKey identifies one held route by its route table and masked prefix. The
-// same prefix in two tables is two routes. table comes from namedTable.
+// same prefix in two tables is two routes. A change with table 0 is refused.
 type routeKey struct {
 	table  uint32
 	prefix netip.Prefix
 }
 
-// namedTable answers the table a change is for. A change that names no table is
-// for the main table, networkinstance.DefaultTableID.
-func namedTable(table uint32) uint32 {
-	if table == 0 {
-		return networkinstance.DefaultTableID
-	}
-	return table
-}
+// The reasons applyBatch refuses a change, as onInvalidChange receives them.
+const (
+	reasonInvalidPrefix = "an invalid prefix"
+	reasonNoTable       = "no route table"
+)
 
 // heldRoute stores the scalar attributes of one system-RIB route held in memory
 // by fib-dummy and programmed nowhere. No per-path slices are retained and no
@@ -52,7 +48,12 @@ type dummyFIB struct {
 	routes           map[routeKey]heldRoute
 	since            time.Time
 	labelReplayToken uint64
-	onInvalidChange  func(prefix string)
+	// onInvalidChange receives the reason of the first change refused for each
+	// one, so a sender that repeats a mistake is reported once.
+	onInvalidChange func(reason string)
+	// prefixReported and tableReported record which reasons were reported.
+	prefixReported bool
+	tableReported  bool
 
 	installs            atomic.Uint64
 	replaces            atomic.Uint64
@@ -114,19 +115,27 @@ func (f *dummyFIB) applyBatch(batch *sysribevents.BestChangeBatch) {
 	}
 
 	var installs, replaces, removals uint64
-	firstInvalid := false
+	firstInvalid, firstTableless := false, false
 
 	f.mu.Lock()
 	for i := range batch.Changes {
 		c := &batch.Changes[i]
 		if !c.Prefix.IsValid() {
-			if f.invalidChanges.Add(1) == 1 {
-				firstInvalid = true
+			f.invalidChanges.Add(1)
+			if !f.prefixReported {
+				f.prefixReported, firstInvalid = true, true
+			}
+			continue
+		}
+		if c.TableID == 0 {
+			f.invalidChanges.Add(1)
+			if !f.tableReported {
+				f.tableReported, firstTableless = true, true
 			}
 			continue
 		}
 		key := routeKey{
-			table:  namedTable(c.TableID),
+			table:  c.TableID,
 			prefix: c.Prefix.Masked(),
 		}
 		switch c.Action.Verb() {
@@ -172,10 +181,14 @@ func (f *dummyFIB) applyBatch(batch *sysribevents.BestChangeBatch) {
 	onInvalid := f.onInvalidChange
 	f.mu.Unlock()
 
+	if onInvalid == nil {
+		return
+	}
 	if firstInvalid {
-		if onInvalid != nil {
-			onInvalid("")
-		}
+		onInvalid(reasonInvalidPrefix)
+	}
+	if firstTableless {
+		onInvalid(reasonNoTable)
 	}
 }
 

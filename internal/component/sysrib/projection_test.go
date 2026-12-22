@@ -158,7 +158,7 @@ func projectionEntry(prefix string) rpc.RouteViewEntry {
 	if pfx.Addr().Is4() {
 		afi = uint16(family.AFIIPv4)
 	}
-	return rpc.RouteViewEntry{AFI: afi, SAFI: uint8(family.SAFIUnicast), Prefix: pfx, Action: rpc.RouteViewActionAdd, Path: rpc.RouteViewPath{Protocol: "projection-test", Interface: "eth0", Metric: 7}}
+	return rpc.RouteViewEntry{TableID: mainTable, AFI: afi, SAFI: uint8(family.SAFIUnicast), Prefix: pfx, Action: rpc.RouteViewActionAdd, Path: rpc.RouteViewPath{Protocol: "projection-test", Interface: "eth0", Metric: 7}}
 }
 
 // A projection is bound to an actual open reply, never fabricated from missing identity.

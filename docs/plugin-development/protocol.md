@@ -1445,7 +1445,9 @@ Each selected entry carries `table-id`, the route table that holds the route,
 and one prefix in two tables is two entries: a consumer MUST key its projection
 by table, family and prefix. `next-hop-table-id` on a path or an equal-cost next
 hop names the table that next hop is looked up in, and its absence means the
-route's own table. An entry with no `table-id` belongs to the main table, `254`.
+route's own table. Every entry names its
+table, `254` for the main one. A candidate request or a published entry without
+`table-id` is refused.
 <!-- source: pkg/plugin/rpc/route_view.go -- RouteViewEntry, RouteViewPath, RouteViewNextHop -->
 
 A refused publication does not by itself authorize reopening. For a benign

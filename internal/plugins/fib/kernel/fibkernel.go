@@ -200,10 +200,12 @@ var fibSyncFailureDiagnosticCode = diagnostic.CodeMeta{
 	Title: "Kernel FIB failed to program or remove a route",
 	Description: "fib-kernel could not install, replace, or remove a route in the Linux kernel routing table, " +
 		"or could not delete a superseded Ze route left behind by a metric change. " +
+		"It also reports a route change that names no route table, which fib-kernel refuses and never retries: the " +
+		"external plugin that publishes the route must send its table-id, and `ze show plugin list` shows the plugins. " +
 		"Failed installs and replacements are parked for bounded exponential backoff retry and also retried " +
 		"when a later batch makes progress; the active warning clears once the route installs or withdraws " +
 		"cleanly. The subject names the route: the prefix alone in the main table, and the prefix with its " +
-		"table in any other. Inspect the kernel error with `ze show errors` and `ze show warnings`.",
+		"table in any other, `table 0` for a change that named none. Inspect the kernel error with `ze show errors` and `ze show warnings`.",
 	Examples: []string{exampleShowErrors, exampleShowWarnings, "ze show diagnostic " + reportCodeFIBSyncFailure},
 }
 
@@ -561,6 +563,38 @@ func (f *fibKernel) programRouteLocked(c *incomingChange, key routeKey, replayID
 	return op, nil
 }
 
+// refuseTablelessLocked reports a change that names no route table, which
+// reaches the kernel in no table. Nothing is parked for a retry, because the
+// same change is refused again. The warning of a refused install clears when the
+// same prefix is withdrawn without a table. Caller MUST hold f.mu.
+func (f *fibKernel) refuseTablelessLocked(c *incomingChange) {
+	key := changeKey(c)
+	op := opAdd
+	switch c.Action.Verb() {
+	case routeaction.VerbInstall:
+	case routeaction.VerbReplace:
+		op = opReplace
+	case routeaction.VerbRemove:
+		op = "delete"
+	case routeaction.VerbSkip:
+		// Nothing was asked for, so nothing is refused.
+		return
+	default:
+		panic("BUG: invalid normalized route verb")
+	}
+	logger().Error("fib-kernel: "+op+" route refused", "prefix", c.Prefix, "error", sysribevents.ErrNoTable, "code", reportCodeFIBSyncFailure)
+	if m := fibMetricsPtr.Load(); m != nil {
+		m.errors.With(op).Inc()
+	}
+	msg := "FIB " + op + " refused: " + sysribevents.ErrNoTable.Error()
+	if c.Action.Verb() != routeaction.VerbRemove {
+		f.raiseSyncFailure(op, key, msg)
+		return
+	}
+	report.RaiseError(reportSourceFIB, reportCodeFIBSyncFailure, key.String(), msg, syncFailureDetail(op, key))
+	report.ClearWarning(reportSourceFIB, reportCodeFIBSyncFailure, key.String())
+}
+
 // processEvent handles a single (system-rib, best-change) payload. The
 // sysrib publisher emits one event per family with the typed
 // *BestChangeBatch payload.
@@ -584,16 +618,16 @@ func (f *fibKernel) processEvent(batch *incomingBatch) {
 		if f.stopped.Load() {
 			return
 		}
-		// A copy, because the batch is the event's payload: other subscribers
-		// read it too. A change that names no table is for the main table, and
-		// from here on it says so, as the kernel's listing does: a change left
-		// at 0 would not own the route startup retained in table 254
-		// (ownsSlotLocked) and its exclusive add would meet EEXIST.
-		change := batch.Changes[i]
-		change.TableID = namedTable(change.TableID)
-		c := &change
+		// The batch is the event's payload and other subscribers read it, so
+		// nothing here edits c.
+		c := &batch.Changes[i]
 		if !c.Prefix.IsValid() {
 			logger().Warn("fib-kernel: skipping change with empty prefix")
+			continue
+		}
+		// A change with no action is logged by its own case below.
+		if c.TableID == 0 && c.Action.Verb() != routeaction.VerbSkip {
+			f.refuseTablelessLocked(c)
 			continue
 		}
 		key := changeKey(c)

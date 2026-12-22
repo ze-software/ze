@@ -199,7 +199,7 @@ func TestFibVPPMixedBatchRefusesSRv6AndProgramsPlainIP(t *testing.T) {
 
 			f.processEvent(&incomingBatch{Changes: []incomingChange{
 				{Action: routeaction.Add, Prefix: srv6Prefix, SRv6SID: sid, TableID: 1001},
-				{Action: routeaction.Add, Prefix: plainPrefix, NextHop: nh},
+				{Action: routeaction.Add, Prefix: plainPrefix, NextHop: nh, TableID: testMainTable},
 			}})
 
 			require.Len(t, ip.adds, 1, "plain IP route in same batch must still be programmed")
@@ -225,14 +225,14 @@ func TestFibVPPMixedBatchRefusesSRv6AndProgramsPlainIP(t *testing.T) {
 
 			// Refuse again, then replace with a plain IP route: clears the finding.
 			f.processEvent(&incomingBatch{Changes: []incomingChange{
-				{Action: routeaction.Add, Prefix: srv6Prefix, SRv6SID: sid},
+				{Action: routeaction.Add, Prefix: srv6Prefix, SRv6SID: sid, TableID: testMainTable},
 			}})
 			findings, err = answerDoctorCheck(srv6CheckName, f, nil)
 			require.NoError(t, err)
 			require.Len(t, findings, 1)
 
 			f.processEvent(&incomingBatch{Changes: []incomingChange{
-				{Action: routeaction.Update, Prefix: srv6Prefix, NextHop: nh},
+				{Action: routeaction.Update, Prefix: srv6Prefix, NextHop: nh, TableID: testMainTable},
 			}})
 			findings, err = answerDoctorCheck(srv6CheckName, f, nil)
 			require.NoError(t, err)
@@ -247,7 +247,7 @@ func TestFibVPPMixedBatchRefusesSRv6AndProgramsPlainIP(t *testing.T) {
 			require.Len(t, findings, 1)
 
 			f.processEvent(&incomingBatch{Changes: []incomingChange{
-				{Action: routeaction.Withdraw, Prefix: srv6Prefix},
+				{Action: routeaction.Withdraw, Prefix: srv6Prefix, TableID: 1001},
 			}})
 			findings, err = answerDoctorCheck(srv6CheckName, f, nil)
 			require.NoError(t, err)

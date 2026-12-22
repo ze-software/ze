@@ -123,6 +123,31 @@ func TestVPPSRv6SteeringPerTable(t *testing.T) {
 	assert.Empty(t, ch.policies)
 }
 
+// TestVPPSRv6WithdrawalWithoutTableIsSkipped withdraws a steered prefix without
+// naming its table, first when one table alone owns it, then when two do.
+//
+// VALIDATES: AC-17 -- the withdrawal removes nothing in either case, and the one
+// that names the table removes the steering.
+// PREVENTS: a search that picks a table for the message. Red before: the
+// withdrawal removed the steering of the one table that owned the prefix.
+func TestVPPSRv6WithdrawalWithoutTableIsSkipped(t *testing.T) {
+	ch := newSRv6Model(0, 7, testInstanceOne, testInstanceTwo)
+	f := openSRv6Writer(ch, newSRv6TestStore(t), 7)
+	f.processEvent(makeBatch(steerChange(steeredPrefix, testInstanceOne)))
+	want := map[srv6RouteKey]uint32{{prefix: steeredPrefix, table: testInstanceOne}: 7}
+	require.Equal(t, want, steering(t, ch))
+
+	f.processEvent(makeBatch(withdrawChange(steeredPrefix, 0)))
+	assert.Equal(t, want, steering(t, ch))
+
+	f.processEvent(makeBatch(steerChange(steeredPrefix, testInstanceTwo), withdrawChange(steeredPrefix, 0)))
+	want[srv6RouteKey{prefix: steeredPrefix, table: testInstanceTwo}] = 7
+	assert.Equal(t, want, steering(t, ch))
+
+	f.processEvent(makeBatch(withdrawChange(steeredPrefix, testInstanceOne), withdrawChange(steeredPrefix, testInstanceTwo)))
+	assert.Empty(t, ch.steers)
+}
+
 // TestVPPSRv6RefusesMissingTable steers into a table VPP does not hold, and
 // into one it holds for the other address family only.
 //

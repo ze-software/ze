@@ -88,9 +88,9 @@ enters `processEvent`, and every number it keeps after that is a VPP table:
 
 | Route table | VPP table |
 |-------------|-----------|
-| `254`, or no table named | the one `fib vpp table-id` names, 0 by default |
+| `254` | the one `fib vpp table-id` names, 0 by default |
 | `1000` to `1999` | the one with the same number |
-| any other | none: the change is refused, logged and reported by `ze show doctor` |
+| any other, or no table named | none: the change is refused and logged, and `ze show doctor` reports a refused announcement |
 
 Past the mapping, 0 is VPP table 0 and nothing else, and a configured 254 is VPP
 table 254. An add or a delete goes to exactly the table it names, and deleting
@@ -98,7 +98,8 @@ an absent route removes nothing.
 
 A route is also refused when its next hop names such a table. `ze show doctor`
 reports each refused route under `doctor-fib-vpp-route-refused`, until the route
-is withdrawn or announced with tables that map.
+is withdrawn or announced with tables that map. The finding of a route that named
+no table stays until it is withdrawn without one, or Ze restarts.
 
 The verify refuses `fib vpp table-id` inside `1000` to `1999`. Main routes there
 would share a VPP table with the network instance of that number.

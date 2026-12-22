@@ -11,7 +11,7 @@ const (
 	codeDoctorHoldsRoutes = "doctor-fib-dummy-holds-routes"
 
 	// codeDoctorInvalidChange reports that fib-dummy received a
-	// (system-rib, best-change) entry carrying an invalid prefix.
+	// (system-rib, best-change) entry with an invalid prefix or no route table.
 	codeDoctorInvalidChange = "doctor-fib-dummy-invalid-change"
 )
 
@@ -33,10 +33,11 @@ var holdsRoutesCodeMeta = diagnostic.CodeMeta{
 
 var invalidChangeCodeMeta = diagnostic.CodeMeta{
 	Code:  codeDoctorInvalidChange,
-	Title: "fib-dummy received a best-change entry with an invalid prefix",
-	Description: "A (system-rib, best-change) batch delivered a route change whose prefix is invalid. " +
-		"fib-dummy counts it in invalid-changes, holds it nowhere, and raises this warning once to surface " +
-		"a route-producer defect. Inspect the counter with `ze show fib dummy | counters` and active warnings " +
+	Title: "fib-dummy refused a best-change entry with an invalid prefix or no route table",
+	Description: "A (system-rib, best-change) batch delivered a route change whose prefix is invalid, or that " +
+		"names no route table. fib-dummy counts it in invalid-changes, holds it nowhere, and raises this warning once " +
+		"for each of the two reasons to surface a route-producer defect. The external plugin that publishes a route " +
+		"with no table must send its table-id, and `ze show plugin list` shows the plugins. Inspect the counter with `ze show fib dummy | counters` and active warnings " +
 		"with `ze show warnings`.",
 	Examples: []string{
 		"ze show fib dummy | counters",

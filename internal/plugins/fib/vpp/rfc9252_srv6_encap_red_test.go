@@ -314,7 +314,7 @@ func TestSRv6ConsumerLifecycle(t *testing.T) {
 	}
 	fib.processEvent(&incomingBatch{Changes: []incomingChange{
 		{Action: routeaction.Withdraw, Prefix: prefix, TableID: 1002},
-		{Action: routeaction.Withdraw, Prefix: v6}, // Sysrib omits table on withdrawal.
+		{Action: routeaction.Withdraw, Prefix: v6, TableID: 1002},
 	}})
 	if len(channel.policies) != 1 || len(channel.steers) != 1 {
 		t.Fatal("last shared reference did not release the old policy")
@@ -608,7 +608,7 @@ func TestSRv6RejectsInvalidSID(t *testing.T) {
 }
 
 // TestSRv6ConsumerUnknownActionAndAmbiguousTable preserves enum no-op behavior
-// and refuses a zero-table withdrawal when more than one table owns the prefix.
+// and refuses a withdrawal that names no table while two tables own the prefix.
 func TestSRv6ConsumerUnknownActionAndAmbiguousTable(t *testing.T) {
 	channel := newSRv6Model(1001, 1002)
 	fib := newFibVPP(&mockBackend{})
@@ -626,7 +626,7 @@ func TestSRv6ConsumerUnknownActionAndAmbiguousTable(t *testing.T) {
 		{Action: routeaction.Withdraw, Prefix: prefix},
 	}})
 	if len(channel.requests) != requests || len(channel.steers) != 2 {
-		t.Fatal("no-op action or ambiguous withdrawal changed forwarding")
+		t.Fatal("no-op action or table-less withdrawal changed forwarding")
 	}
 }
 

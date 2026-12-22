@@ -50,7 +50,7 @@ func TestRouteViewCandidateCompleteFrameBudget(t *testing.T) {
 	}
 	var authority routeViewAuthority
 	owner, opened := routeViewOpenTest(t, &authority, rib)
-	page, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{Session: opened.Session, Limit: 4096})
+	page, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{TableID: mainTable, Session: opened.Session, Limit: 4096})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestRouteViewCandidateCompleteFrameBudget(t *testing.T) {
 		t.Fatalf("large scan did not produce a useful bounded first page: count %d complete %t", len(page.Entries), page.Complete)
 	}
 	count := len(page.Entries)
-	next, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{Session: opened.Session, Snapshot: page.Snapshot, Cursor: page.Cursor, Limit: 4096})
+	next, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{TableID: mainTable, Session: opened.Session, Snapshot: page.Snapshot, Cursor: page.Cursor, Limit: 4096})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestRouteViewCandidateExpiration(t *testing.T) {
 	authority.maintenance = maintenance
 	owner, opened := routeViewOpenTest(t, &authority, rib)
 	routeViewReadTest(t, &authority, owner, opened.Session, 0, 4096)
-	page, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{Session: opened.Session, Limit: 1})
+	page, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{TableID: mainTable, Session: opened.Session, Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,10 +117,10 @@ func TestRouteViewCandidateExpiration(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{Session: opened.Session, Snapshot: page.Snapshot, Cursor: page.Cursor, Limit: 1}); err == nil {
+	if _, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{TableID: mainTable, Session: opened.Session, Snapshot: page.Snapshot, Cursor: page.Cursor, Limit: 1}); err == nil {
 		t.Fatal("expired snapshot cursor was accepted")
 	}
-	fresh, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{Session: opened.Session, Limit: 4096})
+	fresh, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{TableID: mainTable, Session: opened.Session, Limit: 4096})
 	if err != nil || !fresh.Complete || len(fresh.Entries) != 2 || fresh.Snapshot == page.Snapshot {
 		t.Fatalf("fresh control after expiration: %+v, %v", fresh, err)
 	}
@@ -146,7 +146,7 @@ func TestRouteViewHiddenCandidatesStayFresh(t *testing.T) {
 	var authority routeViewAuthority
 	owner, opened := routeViewOpenTest(t, &authority, rib)
 	selected := routeViewReadTest(t, &authority, owner, opened.Session, 0, 4096)
-	page, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{Session: opened.Session, Limit: 1})
+	page, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{TableID: mainTable, Session: opened.Session, Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,14 +163,14 @@ func TestRouteViewHiddenCandidatesStayFresh(t *testing.T) {
 	if rib.Revision() != revision {
 		t.Fatal("fixture did not produce a hidden-only edit")
 	}
-	next, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{Session: opened.Session, Snapshot: page.Snapshot, Cursor: page.Cursor, Limit: 1})
+	next, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{TableID: mainTable, Session: opened.Session, Snapshot: page.Snapshot, Cursor: page.Cursor, Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !next.Complete || routeViewCandidateEntry(t, next, 0).Paths[0].Metric != 1 {
 		t.Fatalf("mutation changed the pinned scan: %+v", next)
 	}
-	fresh, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{Session: opened.Session, Limit: 4096})
+	fresh, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{TableID: mainTable, Session: opened.Session, Limit: 4096})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestRouteViewCandidatePrefix4097Paths(t *testing.T) {
 	}
 	var authority routeViewAuthority
 	owner, opened := routeViewOpenTest(t, &authority, rib)
-	page, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{Session: opened.Session, Prefix: prefix, Limit: 1})
+	page, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{TableID: mainTable, Session: opened.Session, Prefix: prefix, Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,29 +229,29 @@ func TestRouteViewCandidateRefusalsPreservePin(t *testing.T) {
 	}
 	var authority routeViewAuthority
 	owner, opened := routeViewOpenTest(t, &authority, rib)
-	page, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{Session: opened.Session, Limit: 1})
+	page, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{TableID: mainTable, Session: opened.Session, Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, input := range []rpc.RouteViewCandidatesInput{
-		{Session: opened.Session, Limit: 0},
-		{Session: opened.Session, Limit: 4097},
-		{Session: opened.Session, Snapshot: "foreign", Cursor: page.Cursor, Limit: 1},
-		{Session: opened.Session, Snapshot: page.Snapshot, Cursor: page.Cursor + 1, Limit: 1},
-		{Session: opened.Session, Snapshot: page.Snapshot, Cursor: 0, Limit: 1},
-		{Session: opened.Session, Snapshot: page.Snapshot, Cursor: page.Cursor, Limit: 1, Prefix: netip.MustParsePrefix("203.0.113.0/24")},
-		{Session: opened.Session, Limit: 1, AFI: 65535, SAFI: 1},
-		{Session: opened.Session, Limit: 1, AFI: 1},
-		{Session: opened.Session, Limit: 1, AFI: 1, SAFI: 1, Prefix: netip.MustParsePrefix("2001:db8::/32")},
+		{TableID: mainTable, Session: opened.Session, Limit: 0},
+		{TableID: mainTable, Session: opened.Session, Limit: 4097},
+		{TableID: mainTable, Session: opened.Session, Snapshot: "foreign", Cursor: page.Cursor, Limit: 1},
+		{TableID: mainTable, Session: opened.Session, Snapshot: page.Snapshot, Cursor: page.Cursor + 1, Limit: 1},
+		{TableID: mainTable, Session: opened.Session, Snapshot: page.Snapshot, Cursor: 0, Limit: 1},
+		{TableID: mainTable, Session: opened.Session, Snapshot: page.Snapshot, Cursor: page.Cursor, Limit: 1, Prefix: netip.MustParsePrefix("203.0.113.0/24")},
+		{TableID: mainTable, Session: opened.Session, Limit: 1, AFI: 65535, SAFI: 1},
+		{TableID: mainTable, Session: opened.Session, Limit: 1, AFI: 1},
+		{TableID: mainTable, Session: opened.Session, Limit: 1, AFI: 1, SAFI: 1, Prefix: netip.MustParsePrefix("2001:db8::/32")},
 	} {
 		if _, err := authority.readCandidates(context.Background(), owner, input); err == nil {
 			t.Fatalf("invalid candidate request accepted: %+v", input)
 		}
 	}
-	if _, err := authority.readCandidates(context.Background(), routeViewOwner(), rpc.RouteViewCandidatesInput{Session: opened.Session, Limit: 1}); err == nil {
+	if _, err := authority.readCandidates(context.Background(), routeViewOwner(), rpc.RouteViewCandidatesInput{TableID: mainTable, Session: opened.Session, Limit: 1}); err == nil {
 		t.Fatal("foreign process read candidates")
 	}
-	next, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{Session: opened.Session, Snapshot: page.Snapshot, Cursor: page.Cursor, Limit: 1})
+	next, err := authority.readCandidates(context.Background(), owner, rpc.RouteViewCandidatesInput{TableID: mainTable, Session: opened.Session, Snapshot: page.Snapshot, Cursor: page.Cursor, Limit: 1})
 	if err != nil || !next.Complete || routeViewCandidateEntry(t, next, 0).Prefix != netip.MustParsePrefix("198.51.100.0/24") {
 		t.Fatalf("refusals mutated valid pin: %+v, %v", next, err)
 	}

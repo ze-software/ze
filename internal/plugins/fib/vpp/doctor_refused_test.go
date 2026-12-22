@@ -80,25 +80,29 @@ func TestFibVPPReportsARefusedRoute(t *testing.T) {
 // TestFibVPPRefusedRouteClears follows a refused route with a second change.
 //
 // VALIDATES: a finding goes when its route is withdrawn or announced with tables
-// that map, and an absent table and 254 are one route.
+// that map. A route that named no table is not the main table's: a change of one
+// leaves the finding of the other.
 // PREVENTS: a finding that outlives its cause, or one that a route of the same
 // prefix in another table, or an unknown action, clears.
 func TestFibVPPRefusedRouteClears(t *testing.T) {
 	refusedTable, refusedNextHop, unnamed := testChange(), testChange(), testChange()
 	refusedTable.TableID = 10
 	refusedNextHop.NextHopTableID = 2000
-	unnamed.TableID, unnamed.NextHopTableID = 0, 2000
-	withdrawn, instance, unknown := refusedTable, testChange(), refusedTable
+	unnamed.TableID = 0
+	withdrawn, instance, unknown, unnamedWithdrawn := refusedTable, testChange(), refusedTable, unnamed
 	withdrawn.Action = routeaction.Withdraw
 	instance.TableID = testInstanceOne
 	unknown.Action = routeaction.Unspecified
+	unnamedWithdrawn.Action = routeaction.Withdraw
 	for name, tc := range map[string]struct {
 		first, second incomingChange
 		left          int
 	}{
 		"withdrawn from its table":        {refusedTable, withdrawn, 0},
 		"announced with a valid next hop": {refusedNextHop, testChange(), 0},
-		"named no table, then 254":        {unnamed, testChange(), 0},
+		"named no table, then 254":        {unnamed, testChange(), 1},
+		"named no table, then withdrawn":  {unnamed, unnamedWithdrawn, 0},
+		"254, then withdrawn from none":   {refusedNextHop, unnamedWithdrawn, 1},
 		"accepted in another table":       {refusedTable, instance, 1},
 		"unknown action":                  {refusedTable, unknown, 1},
 	} {
@@ -183,7 +187,7 @@ func TestFibVPPRefusedRoutesAreBounded(t *testing.T) {
 func TestFibVPPChangeErrors(t *testing.T) {
 	refused, noStore := errors.New("VPP refused"), errors.New("no store")
 	changeOf := func(action routeaction.Action, edit func(*incomingChange)) *vppChange {
-		c := &vppChange{incomingChange: testChange(), routeTable: testMainTable, tableNamed: true}
+		c := &vppChange{incomingChange: testChange(), routeTable: testMainTable}
 		c.Action, c.TableID = action, 0
 		edit(&c.incomingChange)
 		return c

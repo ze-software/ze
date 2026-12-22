@@ -299,27 +299,6 @@ func (f *fibVPP) storeSRv6RefusalLocked(key srv6RouteKey, refusal srv6Refusal) {
 	f.srv6Refusals[key] = refusal
 }
 
-// clearSRv6RefusalOnWithdrawLocked clears a recorded refusal for key. A
-// withdrawal that named no table also clears a uniquely matching refused
-// prefix in another table. Caller MUST hold f.mu.
-func (f *fibVPP) clearSRv6RefusalOnWithdrawLocked(tableNamed bool, key srv6RouteKey) {
-	delete(f.srv6Refusals, key)
-	if tableNamed {
-		return
-	}
-	var matched srv6RouteKey
-	matches := 0
-	for k := range f.srv6Refusals {
-		if k.prefix == key.prefix {
-			matched = k
-			matches++
-		}
-	}
-	if matches == 1 {
-		delete(f.srv6Refusals, matched)
-	}
-}
-
 // handleSRv6WithoutStoreLocked handles an SRv6 change when no persistent daemon
 // store is configured, before processSRv6Change can touch b.store. It reports
 // whether the change is fully handled, so the caller applies nothing for it, and
@@ -333,7 +312,7 @@ func (f *fibVPP) handleSRv6WithoutStoreLocked(c *vppChange, storeErr error) (boo
 			"prefix", key.prefix, "table", key.table, "sid", c.SRv6SID, "error", storeErr, "code", codeSRv6Refused)
 		return true, storeErr
 	case routeaction.VerbRemove:
-		f.clearSRv6RefusalOnWithdrawLocked(c.tableNamed, key)
+		delete(f.srv6Refusals, key)
 		if _, installed := f.installed[key]; installed {
 			return false, nil
 		}
@@ -435,18 +414,14 @@ func (f *fibVPP) delOrdinaryRoute(key srv6RouteKey) error {
 	return f.backend.delRichRoute(key.prefix, key.table)
 }
 
-// delVPPRoute removes the route a withdrawal is for. One that named no table
-// finds it only from unambiguous owned identity.
+// delVPPRoute removes the route a withdrawal is for, from the table it names.
 func (f *fibVPP) delVPPRoute(c *vppChange) error {
-	key, err := f.withdrawalKey(c)
-	if err != nil {
-		return err
-	}
+	key := c.key()
 	if err := f.delOrdinaryRoute(key); err != nil {
 		return err
 	}
 	delete(f.installed, key)
-	f.clearSRv6RefusalOnWithdrawLocked(c.tableNamed, key)
+	delete(f.srv6Refusals, key)
 	return nil
 }
 
@@ -499,11 +474,10 @@ func (f *fibVPP) processEvent(batch *incomingBatch) {
 			continue
 		}
 		// A withdrawn route leaves its former table too, whatever VPP answered
-		// for the current one. A withdrawal that named no table removed the
-		// one route it found.
+		// for the current one.
 		applied := err == nil
 		if c.Action.Verb() == routeaction.VerbRemove {
-			applied = c.tableNamed
+			applied = true
 		}
 		if applied {
 			f.removeFormerMain(c.Prefix)
@@ -606,7 +580,7 @@ func (f *fibVPP) processMPLSChange(c *vppChange) error {
 			return err
 		}
 		delete(f.mplsInstalled, key)
-		f.clearSRv6RefusalOnWithdrawLocked(c.tableNamed, key)
+		delete(f.srv6Refusals, key)
 		if m := fibVPPMetricsPtr.Load(); m != nil {
 			m.routeRemovals.Inc()
 		}

@@ -1005,7 +1005,8 @@ backoff retry on its event-loop goroutine (up to 10 attempts, doubling from
 500ms to 30s) and also makes one immediate retry pass over earlier pending
 routes whenever another route in a later batch installs cleanly. Withdrawing a
 pending prefix cancels retry immediately, and a clean install, replace, retry,
-or withdraw clears the `fib-sync-failure` warning.
+or withdraw clears the `fib-sync-failure` warning. A change that names no route
+table is refused under the same code and is never parked.
 <!-- source: internal/plugins/fib/kernel/pending_retry.go -- runRetryLoop, retryDuePending, retryPendingAfterProgressLocked -->
 <!-- test: internal/plugins/fib/kernel/fibkernel_journal_fixes_test.go -- TestFIBKernelPendingInstallRetriesAndClearsSyncFailure, TestFIBKernelPendingInstallRetriedAfterCoveringRouteInSameBatch, TestFIBKernelPendingRetryIsBoundedByMaxAttempts, TestFIBKernelWithdrawClearsPendingInstallAndSyncFailure -->
 

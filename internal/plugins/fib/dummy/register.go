@@ -242,15 +242,21 @@ func runFIBDummyPlugin(conn net.Conn) int {
 	defer cancel()
 
 	f := newDummyFIB(time.Now().UTC())
-	f.onInvalidChange = func(_ string) {
-		logger().Warn("fib-dummy: received a system-rib best-change entry with an invalid prefix, so it was counted and held nowhere; inspect with `ze show fib dummy | counters`",
-			"code", codeDoctorInvalidChange)
+	f.onInvalidChange = func(reason string) {
 		issue := sdk.Issue{
 			Severity: rpc.ReportWarning,
 			Code:     codeDoctorInvalidChange,
 			Subject:  "best-change",
-			Message:  "fib-dummy received a system-rib best-change entry with an invalid prefix, so it was counted in invalid-changes and held nowhere",
+			Message:  "fib-dummy received a system-rib best-change entry with " + reason + ", so it was counted in invalid-changes and held nowhere",
 			Fix:      fixShowCounters,
+		}
+		if reason == reasonNoTable {
+			issue.Subject = "best-change table-id"
+			issue.Fix = sysribevents.ErrNoTable.Fix()
+			logger().Error("fib-dummy: route change refused", "error", sysribevents.ErrNoTable, "code", codeDoctorInvalidChange)
+		} else {
+			logger().Warn("fib-dummy: received a system-rib best-change entry with an invalid prefix, so it was counted and held nowhere; inspect with `ze show fib dummy | counters`",
+				"code", codeDoctorInvalidChange)
 		}
 		if err := p.RaiseIssue(ctx, issue); err != nil {
 			logger().Warn("fib-dummy: raise invalid-change warning failed",

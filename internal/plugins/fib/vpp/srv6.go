@@ -34,12 +34,7 @@ func (f *fibVPP) processSRv6Change(c *vppChange) error {
 		logger().Warn("fib-vpp: SRv6 change but no SRv6 backend configured", "prefix", c.Prefix)
 		return errNoSRv6Backend
 	}
-	key, err := f.withdrawalKey(c)
-	if err != nil {
-		f.recordSRv6RefusalLocked(c.key(), c.SRv6SID, err)
-		logger().Error("fib-vpp: SRv6 table selection failed", "prefix", c.Prefix, "error", err, "code", codeSRv6Refused)
-		return err
-	}
+	key := c.key()
 	defer f.syncSRv6Route(key)
 	switch c.Action.Verb() {
 	case routeaction.VerbInstall, routeaction.VerbReplace:
@@ -93,7 +88,7 @@ func (f *fibVPP) processSRv6Change(c *vppChange) error {
 			return err
 		}
 		delete(f.srv6Installed, key)
-		f.clearSRv6RefusalOnWithdrawLocked(c.tableNamed, key)
+		delete(f.srv6Refusals, key)
 		if m := fibVPPMetricsPtr.Load(); m != nil {
 			m.routeRemovals.Inc()
 		}
@@ -170,72 +165,15 @@ func (f *fibVPP) removeSRv6Fallback(key srv6RouteKey) error {
 }
 
 // hasSRv6Route reports whether this writer holds steering, or a fallback record,
-// for the route c is about. A withdrawal that named no table matches the prefix
-// in any table, and withdrawalKey then selects one.
+// for the route c is about.
 func (f *fibVPP) hasSRv6Route(c *vppChange) bool {
-	want := c.key()
-	backend, durable := f.srv6Backend.(*govppSRv6Backend)
-	if !c.searchesTable() {
-		if durable && backend.fallbacks[want] != nil {
-			return true
-		}
-		return f.srv6Installed[want]
-	}
-	if durable {
-		for key := range backend.fallbacks {
-			if key.prefix == want.prefix {
-				return true
-			}
-		}
-	}
-	for key := range f.srv6Installed {
-		if key.prefix == want.prefix {
+	key := c.key()
+	if backend, durable := f.srv6Backend.(*govppSRv6Backend); durable {
+		if backend.fallbacks[key] != nil {
 			return true
 		}
 	}
-	return false
-}
-
-// withdrawalKey answers the route c is about: the one of its prefix and VPP
-// table, unless c is a withdrawal that named no table. For that one, a unique
-// retained prefix gives the table; multiple tables are ambiguous and MUST NOT
-// be guessed.
-func (f *fibVPP) withdrawalKey(c *vppChange) (srv6RouteKey, error) {
-	key, prefix := c.key(), c.Prefix
-	if !c.searchesTable() {
-		return key, nil
-	}
-	found := false
-	for owned := range f.srv6Installed {
-		if owned.prefix != key.prefix {
-			continue
-		}
-		if found && owned != key {
-			return key, fmt.Errorf("SRv6 prefix %s is installed in multiple tables; table is required", prefix)
-		}
-		key, found = owned, true
-	}
-	for owned := range f.installed {
-		if owned.prefix != key.prefix {
-			continue
-		}
-		if found && owned != key {
-			return key, fmt.Errorf("VPP prefix %s is installed in multiple tables; table is required", prefix)
-		}
-		key, found = owned, true
-	}
-	if backend, ok := f.srv6Backend.(*govppSRv6Backend); ok {
-		for owned := range backend.fallbacks {
-			if owned.prefix != key.prefix {
-				continue
-			}
-			if found && owned != key {
-				return key, fmt.Errorf("VPP prefix %s is installed in multiple tables; table is required", prefix)
-			}
-			key, found = owned, true
-		}
-	}
-	return key, nil
+	return f.srv6Installed[key]
 }
 
 // restoreSRv6 imports durable-owned steering into the real consumer so a
@@ -393,7 +331,8 @@ func (b *govppSRv6Backend) takeOverSteering(route *srv6Route, routeTable uint32)
 
 // requireTable refuses to steer into a table VPP does not hold for the
 // prefix's family. VPP does not check: it uses the failed lookup as an index.
-// VPP always holds table 0, so that one is not asked for.
+// The table of key is a VPP table, so 0 is VPP table 0, which always exists and
+// is not asked for.
 func (b *govppSRv6Backend) requireTable(key srv6RouteKey) error {
 	if key.table == 0 {
 		return nil

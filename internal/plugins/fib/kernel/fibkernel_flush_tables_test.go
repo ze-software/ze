@@ -536,36 +536,33 @@ func TestFIBKernelWithdrawForgetsOneStaleRouteOfTwo(t *testing.T) {
 	}
 }
 
-// VALIDATES: a change that names the main table as 254, and one that names no
-// table, each own the main-table route startup retained, which the kernel
-// listing records as table 254: the change takes the slot by replace, installs,
-// and leaves nothing pending.
+// VALIDATES: a change that names the main table as 254 owns the main-table
+// route startup retained, which the kernel listing records as table 254: the
+// change takes the slot by replace, installs, and leaves nothing pending.
 // PREVENTS: the change's exclusive add meeting EEXIST on Ze's own route after
 // a restart, which left superseded priorities in the kernel
 // (TestKernelReplayFullPathCleansPriorities, evidence-nightly 2026-12-07).
 func TestFIBKernelMainTableNamedAs254OwnsItsRetainedRoute(t *testing.T) {
-	for _, table := range []uint32{0, 254} {
-		report.ResetForTest()
-		prefix := netip.MustParsePrefix("198.18.134.0/24")
-		main := installedRoute{prefix: prefix.String(), table: mainTableID}
-		backend := &slotBackend{mockBackend: newMockBackend(), occupied: map[installedRoute]bool{main: true}}
-		backend.zeRoutes = []installedRoute{main}
-		fib := newFIBKernel(backend)
-		fib.startupSweep()
-
-		fib.processEvent(makeSysribPayload([]incomingChange{
-			{Action: routeaction.Add, Prefix: prefix, NextHop: netip.MustParseAddr("192.168.34.1"), Protocol: "bgp", Metric: 71, TableID: table},
-		}))
-
-		if len(backend.replaced) != 1 || backend.replaced[0] != main {
-			t.Fatalf("table %d: replaces = %+v, want one replace of Ze's retained main-table route", table, backend.replaced)
-		}
-		if _, pending := fib.pending[mainRoute(prefix.String())]; pending {
-			t.Fatalf("table %d: the add of Ze's own retained route is pending, so it failed", table)
-		}
-		if got := fib.forwarding[mainRoute(prefix.String())].TableID; got != mainTableID {
-			t.Fatalf("table %d: forwarding records table %d, want the main table as 254", table, got)
-		}
-	}
 	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	prefix := netip.MustParsePrefix("198.18.134.0/24")
+	main := installedRoute{prefix: prefix.String(), table: mainTableID}
+	backend := &slotBackend{mockBackend: newMockBackend(), occupied: map[installedRoute]bool{main: true}}
+	backend.zeRoutes = []installedRoute{main}
+	fib := newFIBKernel(backend)
+	fib.startupSweep()
+
+	fib.processEvent(makeSysribPayload([]incomingChange{
+		{Action: routeaction.Add, Prefix: prefix, NextHop: netip.MustParseAddr("192.168.34.1"), Protocol: "bgp", Metric: 71, TableID: 254},
+	}))
+
+	if len(backend.replaced) != 1 || backend.replaced[0] != main {
+		t.Fatalf("replaces = %+v, want one replace of Ze's retained main-table route", backend.replaced)
+	}
+	if _, pending := fib.pending[mainRoute(prefix.String())]; pending {
+		t.Fatal("the add of Ze's own retained route is pending, so it failed")
+	}
+	if got := fib.forwarding[mainRoute(prefix.String())].TableID; got != mainTableID {
+		t.Fatalf("forwarding records table %d, want the main table as 254", got)
+	}
 }

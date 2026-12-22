@@ -205,7 +205,7 @@ func TestRouteViewRuntimePromotesSelectedMemberMetadata(t *testing.T) {
 		t.Fatalf("primary metadata control was not installed: %+v", control)
 	}
 	feed.pages <- rpc.RouteViewReadOutput{Session: "runtime-owner", Epoch: "daemon", Cursor: 6, Phase: rpc.RouteViewPhaseDelta, Complete: true,
-		Entries: []rpc.RouteViewEntry{{AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast), Prefix: cover, Action: rpc.RouteViewActionWithdraw}}}
+		Entries: []rpc.RouteViewEntry{{TableID: mainTable, AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast), Prefix: cover, Action: rpc.RouteViewActionWithdraw}}}
 	promoted := feed.awaitChange(t, ctx, prefix, false)
 	if promoted.Interface != "member" || promoted.Weight != 3 || !slices.Equal(promoted.Labels, []uint32{202}) || promoted.SRv6SID != secondSID {
 		t.Fatalf("promotion lost the selected member's own metadata: %+v", promoted)

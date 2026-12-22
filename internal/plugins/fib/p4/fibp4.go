@@ -94,15 +94,10 @@ func newFIBP4(backend p4Backend) *fibP4 {
 	}
 }
 
-// inMainTable reports whether a change is for the main route table, the only
-// one the P4 switch has a place for. A change that names no table is for it.
-func inMainTable(table uint32) bool {
-	return table == 0 || table == networkinstance.DefaultTableID
-}
-
 // processEvent handles a single (system-rib, best-change) payload received
 // via the typed BestChange handle. A route of a network instance is refused:
-// programmed by its prefix alone, it would replace the main table's route.
+// programmed by its prefix alone, it would replace the main table's route. So is
+// a change that names no table.
 func (f *fibP4) processEvent(batch *incomingBatch) {
 	if batch == nil {
 		return
@@ -120,7 +115,12 @@ func (f *fibP4) processEvent(batch *incomingBatch) {
 			logger().Warn("fib-p4: skipping change with empty prefix")
 			continue
 		}
-		if !inMainTable(c.TableID) {
+		if c.TableID == 0 {
+			f.refused.note(c)
+			logger().Error("fib-p4: route refused", "prefix", c.Prefix, "error", sysribevents.ErrNoTable, "code", codeRouteRefused)
+			continue
+		}
+		if c.TableID != networkinstance.DefaultTableID {
 			f.refused.note(c)
 			logger().Error("fib-p4: route refused: the P4 switch has one forwarding table and it holds "+
 				"the main table; use fib kernel or fib vpp for the routes of a network instance",

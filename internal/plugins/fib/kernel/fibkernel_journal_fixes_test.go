@@ -231,7 +231,7 @@ func TestFIBKernelTableMovePreservesOldRouteWhenNewTableAddFails(t *testing.T) {
 
 // VALIDATES: A plain (non-rich) routeBackend refuses nonzero TableID on
 // addChange, replaceChange, and delChange with an error naming the prefix and
-// table, while still accepting main-table (TableID 0) operations.
+// table, while still accepting main-table (TableID 254) operations.
 // PREVENTS: Silently programming or deleting a main-table route when a change
 // targeted a named routing table on a plain backend.
 func TestFIBKernelPlainBackendRefusesNonzeroTableOnAddReplaceDelete(t *testing.T) {
@@ -294,7 +294,7 @@ func TestFIBKernelPlainBackendRefusesNonzeroTableOnAddReplaceDelete(t *testing.T
 		t.Fatalf("plain backend deleted main-table routes %v for table 100", backend.deleted)
 	}
 
-	// Control: TableID 0 succeeds on add, replace, and delete.
+	// Control: the main table succeeds on add, replace, and delete.
 	clear(fib.installed)
 	clear(fib.forwarding)
 	fib.processEvent(makeSysribPayload([]incomingChange{

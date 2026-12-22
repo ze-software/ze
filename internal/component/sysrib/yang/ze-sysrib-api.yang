@@ -271,10 +271,11 @@ module ze-sysrib-api {
                 ordered-by user;
                 leaf table-id {
                     type zt:route-table-id;
+                    mandatory true;
                     description
                         "The route table that holds the route, 254 for the main
-                         table. The daemon names it on every entry. An entry
-                         that names none is the main table's.";
+                         table. The daemon names it on every entry, and a
+                         consumer refuses an entry that names none.";
                 }
                 uses family;
                 uses route-prefix;
@@ -304,7 +305,8 @@ module ze-sysrib-api {
             leaf prefix { type zt:ip-prefix; }
             leaf table-id {
                 type zt:route-table-id;
-                description "The one route table to scan. Absent, it is the main table.";
+                mandatory true;
+                description "The one route table to scan, 254 for the main table.";
             }
         }
         output {
@@ -409,7 +411,14 @@ module ze-sysrib-api {
                     uses path-mtu;
                     leaf distance { type uint8; }
                     leaf metric { type uint32; }
-                    leaf table-id { type zt:route-table-id; }
+                    leaf table-id {
+                        type zt:route-table-id;
+                        mandatory true;
+                        description
+                            "The route table the entry changes, 254 for the main
+                             table. The daemon refuses an entry that names none,
+                             a withdrawal included.";
+                    }
                     uses segment-id;
                     list ecmp-paths {
                         max-elements 128;

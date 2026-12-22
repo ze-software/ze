@@ -5824,13 +5824,14 @@ Every selected entry names in `table-id` the route table that holds the route,
 `254` for the main table, and one prefix in two tables is two entries. A path or
 an equal-cost next hop, selected or candidate, carries `next-hop-table-id` only
 when its next hop is looked up in a table other than the route's own. A candidate
-request reads the one table its `table-id` names, main when it is absent, each
+request reads the one table its `table-id` names, and is refused without one. Each
 candidate record names that table, and the page's `other-tables-total` counts the
 other tables that hold a route. A publication carries the same two keys on its entries, a
-withdrawal included. An entry with no `table-id` belongs to the main table, and
-a number no route table has is refused.
+withdrawal included. An entry with no `table-id`, or with a number no route
+table has, is refused.
 <!-- source: pkg/plugin/rpc/route_view.go -- RouteViewEntry, RouteViewCandidatesInput, RouteViewCandidatesOutput -->
-<!-- source: internal/component/sysrib/route_tables.go -- namedRouteTable -->
+<!-- source: internal/component/sysrib/route_view_output.go -- routeViewValidateOutputEntry -->
+<!-- source: internal/component/sysrib/route_view_candidates.go -- routeViewCandidateSelectorOf -->
 
 Selected and candidate pages contain at most 4096 records and must fit the
 complete RPC frame. Selected reads wait at most 1000 milliseconds. A read

@@ -394,8 +394,8 @@ func TestVPPOrdinaryMutationReplyClassification(t *testing.T) {
 // fallback the main table left in VPP table 0.
 //
 // VALIDATES: AC-25 -- the next main change installs the route in table 100 and
-// then removes the old one from exactly table 0, and the withdrawal that names
-// no table finds the route in table 100.
+// then removes the old one from exactly table 0, and the main withdrawal removes
+// the route from table 100.
 // PREVENTS: VPP table 0 read as the configured table.
 func TestSRv6FallbackLeavesFormerZeroTable(t *testing.T) {
 	store := &srRPCBoundedStore{files: make(map[string][]byte)}
@@ -412,7 +412,7 @@ func TestSRv6FallbackLeavesFormerZeroTable(t *testing.T) {
 	fib := newFibVPP(newGovppBackend(ipChannel, 100, testRouteSource(ipChannel)))
 	fib.srv6Backend, fib.srv6TableID = newGovppSRv6Backend(channel, 100, store), 100
 	for _, action := range []routeaction.Action{routeaction.Update, routeaction.Withdraw} {
-		fib.processEvent(&incomingBatch{Changes: []incomingChange{{Action: action, Prefix: prefix, NextHop: netip.MustParseAddr("198.51.100.2")}}})
+		fib.processEvent(&incomingBatch{Changes: []incomingChange{{Action: action, TableID: testMainTable, Prefix: prefix, NextHop: netip.MustParseAddr("198.51.100.2")}}})
 	}
 	want := []struct {
 		add   bool

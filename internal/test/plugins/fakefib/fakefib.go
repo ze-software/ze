@@ -151,8 +151,9 @@ func runEmit(args []string) (json.RawMessage, error) {
 		// any other attribute typed after it would be dropped unread, so it is
 		// refused rather than ignored.
 		change := sysribevents.BestChangeEntry{
-			Action: routeaction.Withdraw,
-			Prefix: prefix,
+			Action:  routeaction.Withdraw,
+			Prefix:  prefix,
+			TableID: 0, // table-id names it below, and a request without one is refused.
 		}
 		for i := 0; i < len(kvArgs); i += 2 {
 			if !strings.EqualFold(kvArgs[i], keyTableID) {
@@ -183,6 +184,7 @@ func runEmit(args []string) (json.RawMessage, error) {
 		Action:   routeaction.Add,
 		Prefix:   prefix,
 		Protocol: "fakefib",
+		TableID:  0, // table-id names it below, and a request without one is refused.
 	}
 
 	// The attributes are the keyword-only leaves of ze-fakefib-cmd.yang, which

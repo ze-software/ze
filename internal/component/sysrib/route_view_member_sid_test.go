@@ -45,13 +45,13 @@ func TestRouteViewRuntimeSelectedMemberSIDLossRecovery(t *testing.T) {
 		t.Fatalf("healthy primary SID control was not installed: %+v", primary)
 	}
 	feed.pages <- rpc.RouteViewReadOutput{Session: "runtime-owner", Epoch: "daemon", Cursor: 6, Phase: rpc.RouteViewPhaseDelta, Complete: true,
-		Entries: []rpc.RouteViewEntry{{AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast), Prefix: primaryCover, Action: rpc.RouteViewActionWithdraw}}}
+		Entries: []rpc.RouteViewEntry{{TableID: mainTable, AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast), Prefix: primaryCover, Action: rpc.RouteViewActionWithdraw}}}
 	control := feed.awaitChange(t, ctx, prefix, false)
 	if control.Interface != "member" || control.SRv6SID != memberSID || !slices.Equal(control.Labels, []uint32{202}) {
 		t.Fatalf("reachable member SID control was not promoted: %+v", control)
 	}
 	feed.pages <- rpc.RouteViewReadOutput{Session: "runtime-owner", Epoch: "daemon", Cursor: 7, Phase: rpc.RouteViewPhaseDelta, Complete: true,
-		Entries: []rpc.RouteViewEntry{{AFI: uint16(family.AFIIPv6), SAFI: uint8(family.SAFIUnicast), Prefix: memberCover, Action: rpc.RouteViewActionWithdraw}}}
+		Entries: []rpc.RouteViewEntry{{TableID: mainTable, AFI: uint16(family.AFIIPv6), SAFI: uint8(family.SAFIUnicast), Prefix: memberCover, Action: rpc.RouteViewActionWithdraw}}}
 	lost := feed.awaitChange(t, ctx, prefix, false)
 	if lost.Action != routeaction.Withdraw {
 		t.Fatalf("member SID lost coverage but retained forwarding: %+v", lost)

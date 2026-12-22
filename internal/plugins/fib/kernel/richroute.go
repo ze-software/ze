@@ -30,8 +30,9 @@ type RichRoute struct {
 	Distance uint8
 	Metric   uint32
 	// TableID is the kernel routing table. Every route processEvent programs
-	// names it, mainTableID for the main table. Zero also means the main table,
-	// for a caller that builds a route itself and names none.
+	// names it, mainTableID for the main table, because processEvent refuses a
+	// change with no table. buildRichRoute writes no table for zero, which the
+	// kernel reads as the main table. No message brings a zero here.
 	TableID uint32
 	Labels  []uint32
 	// PathMTU is a labeled path's frame budget, before MPLS encapsulation.

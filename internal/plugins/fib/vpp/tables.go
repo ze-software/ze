@@ -31,10 +31,6 @@ type vppChange struct {
 	// routeTable is the table the system RIB holds the route in: mainRouteTable
 	// or the table of a network instance.
 	routeTable uint32
-	// tableNamed is false for a change that named no table. It is then a
-	// change of the main table, and a withdrawal looks for the table that
-	// owns the prefix (withdrawalKey).
-	tableNamed bool
 }
 
 // key names the route the change is about in VPP.
@@ -42,21 +38,14 @@ func (c *vppChange) key() srv6RouteKey {
 	return srv6RouteKey{prefix: c.Prefix.Masked(), table: c.TableID}
 }
 
-// searchesTable reports whether c is a withdrawal that named no table, so the
-// table is the one that owns the prefix.
-func (c *vppChange) searchesTable() bool {
-	return !c.tableNamed && c.Action.Verb() == routeaction.VerbRemove
-}
-
 // vppChangeOf maps the table numbers of change to VPP tables. processEvent
 // calls it once for each change, so nothing after it sees a route table where
 // a VPP table belongs. The answer is a copy: other subscribers read the same
-// batch. A withdrawal sends no path, so its next-hop tables are not read.
+// batch. A withdrawal sends no path, so its next-hop tables are not read. A
+// change that names no route table is refused, a withdrawal included: this
+// writer guesses no table and searches for none.
 func (f *fibVPP) vppChangeOf(change *incomingChange) (vppChange, error) {
-	c := vppChange{incomingChange: *change, routeTable: change.TableID, tableNamed: change.TableID != 0}
-	if !c.tableNamed {
-		c.routeTable = mainRouteTable
-	}
+	c := vppChange{incomingChange: *change, routeTable: change.TableID}
 	var err error
 	if c.TableID, err = vppTableOf(c.routeTable, f.srv6TableID); err != nil {
 		return vppChange{}, err
@@ -82,6 +71,8 @@ func (f *fibVPP) vppChangeOf(change *incomingChange) (vppChange, error) {
 
 // lookupTableOf answers the VPP table a gateway is looked up in: the one of
 // nextHopTable when the entry names it, else own, the VPP table of the route.
+// Zero is the documented absence of NextHopTableID, the route's own table. It
+// says nothing about the table the route is in.
 func (f *fibVPP) lookupTableOf(nextHopTable, own uint32) (uint32, error) {
 	if nextHopTable == 0 {
 		return own, nil
@@ -127,8 +118,10 @@ func routeTableOf(vppTable, mainTable uint32) uint32 {
 	return vppTable
 }
 
-// recordedRouteTable reads the route table of an ownership record. A record
-// that names none was written before Ze recorded it, and is the main table's.
+// recordedRouteTable reads the route table of an ownership record. It is the one
+// place where a missing route table is the main table, and it reads no message:
+// an older Ze, which had SRv6 routes in the main table alone, wrote the record
+// without one.
 func recordedRouteTable(table uint32) uint32 {
 	if table == 0 {
 		return mainRouteTable

@@ -1,5 +1,5 @@
 // Design: docs/architecture/rib/unified-locrib.md -- the system RIB resolves, orders and publishes per route table.
-// Related: route_tables.go -- nhResolvers, gatewayTable, namedRouteTable
+// Related: route_tables.go -- nhResolvers, gatewayTable
 
 package sysrib
 
@@ -258,19 +258,18 @@ func TestSysRIBEveryEntryNamesItsTable(t *testing.T) {
 }
 
 // VALIDATES: spec-vrf-2 AC-13 for the cleanup withdraw: one prefix published in
-// two tables is two ledger rows, each withdrawn from its own table, and an
-// entry that named none is withdrawn from main.
+// two tables is two ledger rows, each withdrawn from its own table.
 // PREVENTS: a ledger keyed by prefix, which withdraws one of the two.
 func TestRouteViewCleanupWithdrawsFromEachTable(t *testing.T) {
 	var authority routeViewAuthority
 	owner, opened := routeViewOpenTest(t, &authority, locrib.NewRIB())
 	page := routeViewReadTest(t, &authority, owner, opened.Session, 0, 1)
 	bus := newTestEventBus()
-	unnamed, red := routeViewOutputBatch(), routeViewOutputBatch()
-	unnamed.Changes[0].TableID = 0
+	both, red := routeViewOutputBatch(), routeViewOutputBatch()
+	both.Changes[0].TableID = mainTable
 	red.Changes[0].TableID = redTable
-	unnamed.Changes = append(unnamed.Changes, red.Changes...)
-	_, err := authority.publish(t.Context(), owner, routeViewPublication{Session: opened.Session, Cursor: page.Cursor, Operation: 1, Batch: unnamed}, bus)
+	both.Changes = append(both.Changes, red.Changes...)
+	_, err := authority.publish(t.Context(), owner, routeViewPublication{Session: opened.Session, Cursor: page.Cursor, Operation: 1, Batch: both}, bus)
 	require.NoError(t, err)
 	_, err = authority.close(owner, opened.Session)
 	require.NoError(t, err)
@@ -353,7 +352,12 @@ func TestRouteViewCarriesTable(t *testing.T) {
 	require.Len(t, decoded.Entries[1].Path.ECMP, 1)
 	assert.Equal(t, mainTable, decoded.Entries[1].Path.ECMP[0].NextHopTableID)
 
-	for asked, want := range map[uint32]uint32{0: mainTable, mainTable: mainTable, redTable: redTable} {
+	_, err = authority.readCandidates(t.Context(), owner, rpc.RouteViewCandidatesInput{
+		Session: opened.Session, Limit: rpc.RouteViewRecordsMax})
+	requireRouteViewRefusal(t, err, "Candidate request names no route table",
+		`Add "table-id" to the request: 254 for the main table, or the number of a network instance table`)
+	for _, want := range []uint32{mainTable, redTable} {
+		asked := want
 		candidates, err := authority.readCandidates(t.Context(), owner, rpc.RouteViewCandidatesInput{
 			Session: opened.Session, Limit: rpc.RouteViewRecordsMax, TableID: asked})
 		require.NoError(t, err)
@@ -387,10 +391,12 @@ func TestRouteViewProjectionPerTable(t *testing.T) {
 	_, _, found := projection.TableLPM(blueTable, family.IPv4Unicast, address)
 	assert.False(t, found, "a table with no route covers nothing")
 
-	invalid := projectionEntry("192.0.2.0/24")
-	invalid.TableID = 7000
-	_, err = projectionFixture(t).Apply(projectionPage(2, rpc.RouteViewPhaseSnapshot, true, invalid))
-	require.Error(t, err)
+	for _, table := range []uint32{7000, 0} {
+		invalid := projectionEntry("192.0.2.0/24")
+		invalid.TableID = table
+		_, err = projectionFixture(t).Apply(projectionPage(2, rpc.RouteViewPhaseSnapshot, true, invalid))
+		require.ErrorContains(t, err, "is not a table a route can name", "table %d", table)
+	}
 }
 
 // VALIDATES: a publication that names a table no route can hold, for the route,
@@ -402,6 +408,7 @@ func TestRouteViewOutputRefusesInvalidTable(t *testing.T) {
 		refused bool
 	}{
 		"instance table":           {func(e *sysribevents.BestChangeEntry) { e.TableID, e.NextHopTableID = redTable, mainTable }, false},
+		"no table":                 {func(e *sysribevents.BestChangeEntry) { e.TableID = 0 }, true},
 		"invalid table":            {func(e *sysribevents.BestChangeEntry) { e.TableID = 7000 }, true},
 		"invalid next-hop table":   {func(e *sysribevents.BestChangeEntry) { e.NextHopTableID = 7000 }, true},
 		"invalid member's table":   {func(e *sysribevents.BestChangeEntry) { e.ECMPPaths[0].NextHopTableID = 7000 }, true},

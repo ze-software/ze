@@ -254,7 +254,7 @@ func (feed *routeViewRuntimeFeed) answer(request *rpc.Request) (any, error) {
 }
 
 func runtimeSelected(prefix netip.Prefix, path rpc.RouteViewPath) rpc.RouteViewEntry {
-	return rpc.RouteViewEntry{AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast), Prefix: prefix, Action: rpc.RouteViewActionAdd, Path: path}
+	return rpc.RouteViewEntry{TableID: mainTable, AFI: uint16(family.AFIIPv4), SAFI: uint8(family.SAFIUnicast), Prefix: prefix, Action: rpc.RouteViewActionAdd, Path: path}
 }
 
 func runtimeSnapshot(cursor uint64, complete bool, entries ...rpc.RouteViewEntry) rpc.RouteViewReadOutput {

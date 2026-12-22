@@ -39,21 +39,9 @@ func daemonRouteTables() routeTables {
 	return tables
 }
 
-// namedRouteTable answers the table a routing-view or published entry names,
-// and refuses one no route can name. An entry that names none belongs to the
-// main table: a sender written before the tables existed names none.
-func namedRouteTable(table uint32) (uint32, error) {
-	if table == 0 {
-		return networkinstance.DefaultTableID, nil
-	}
-	if err := networkinstance.ValidateRouteTable(table); err != nil {
-		return 0, err
-	}
-	return table, nil
-}
-
 // gatewayTable answers the table a next hop is looked up in: the one it names,
-// or its route's own when it names none.
+// or its route's own when it names none. Zero is the documented absence of a
+// NextHopTableID. It says nothing about the table the route is in.
 func gatewayTable(route, named uint32) uint32 {
 	if named == 0 {
 		return route

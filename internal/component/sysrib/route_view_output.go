@@ -261,10 +261,10 @@ func (output *routeViewOutput) withdraw(owner *process.Process) error {
 	return nil
 }
 
-// routeViewOutputKey is the ledger key of a validated entry. An entry that names
-// no table is the main table's (namedRouteTable).
+// routeViewOutputKey is the ledger key of a validated entry, which names its
+// table.
 func routeViewOutputKey(fam family.Family, entry *sysribevents.BestChangeEntry) prefixKey {
-	return prefixKey{table: gatewayTable(networkinstance.DefaultTableID, entry.TableID), family: fam, prefix: entry.Prefix}
+	return prefixKey{table: entry.TableID, family: fam, prefix: entry.Prefix}
 }
 
 func routeViewCloneOutputBatch(batch sysribevents.BestChangeBatch) sysribevents.BestChangeBatch {
@@ -381,7 +381,11 @@ func routeViewValidateOutputEntry(fam family.Family, entry *sysribevents.BestCha
 	default: // AFI is open at the plugin boundary.
 		return routeViewRefusal("Routing publication address family is unknown", "An unknown family cannot identify a forwarding prefix", routeViewOutputFix)
 	}
-	if _, err := namedRouteTable(entry.TableID); err != nil {
+	if entry.TableID == 0 {
+		return routeViewRefusal("Routing publication entry names no route table", "A published route belongs to exactly one table, and the daemon does not guess it",
+			`Add "table-id" to the entry: 254 for the main table, or the number of its network instance table`)
+	}
+	if err := networkinstance.ValidateRouteTable(entry.TableID); err != nil {
 		return opererr.Wrap(err, "Routing publication names a table outside the system RIB", "A published route belongs to the main table or to a network instance table", routeViewOutputFix)
 	}
 	if err := routeViewValidateNextHopTable(entry.NextHopTableID); err != nil {

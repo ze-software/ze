@@ -75,6 +75,7 @@ func routeViewOutputEntryBytes(entry *sysribevents.BestChangeEntry) int {
 	if entry.Metric != 0 {
 		n += routeViewOutputFieldBytes("metric", routeViewOutputUintBytes(uint64(entry.Metric)))
 	}
+	// The encoder leaves out a zero table (omitempty). Validation refuses the entry.
 	if entry.TableID != 0 {
 		n += routeViewOutputFieldBytes("table-id", routeViewOutputUintBytes(uint64(entry.TableID)))
 	}

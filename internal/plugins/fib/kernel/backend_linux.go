@@ -130,6 +130,8 @@ func ownedRouteKey(prefix string, tableID uint32) (*netlink.Route, error) {
 		Protocol: rtprotZE,
 		Scope:    netlink.SCOPE_NOWHERE,
 	}
+	// Zero comes from the plain delRoute, which removes main-table routes only,
+	// and never from a message. The kernel reads the absent table as main.
 	if tableID != 0 {
 		route.Table = int(tableID)
 	}
@@ -170,6 +172,8 @@ func (n *netlinkBackend) replaceRoute(prefix, nextHop string) error {
 // the new route is installed; unrelated protocols and tables stay untouched.
 func (n *netlinkBackend) replaceOwnedRoute(route *netlink.Route) error {
 	table := route.Table
+	// Zero comes from the plain replaceRoute, which writes main-table routes
+	// only, and never from a message. The listing needs the kernel's number.
 	if table == 0 {
 		table = unix.RT_TABLE_MAIN
 	}

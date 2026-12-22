@@ -56,11 +56,10 @@ func (p *selectedProjection) prepare(entry *rpc.RouteViewEntry, op *projectionOp
 	default: // AFI is open at the wire boundary.
 		return fmt.Errorf("routing view address family %d is unknown; reopen the system routing view", entry.AFI)
 	}
-	table, err := namedRouteTable(entry.TableID)
-	if err != nil {
+	if err := networkinstance.ValidateRouteTable(entry.TableID); err != nil {
 		return fmt.Errorf("routing view prefix %s: %w", entry.Prefix, err)
 	}
-	op.key = projectionKey{table: table, family: fam, prefix: entry.Prefix}
+	op.key = projectionKey{table: entry.TableID, family: fam, prefix: entry.Prefix}
 	switch entry.Action {
 	case rpc.RouteViewActionWithdraw:
 		if !reflect.DeepEqual(entry.Path, rpc.RouteViewPath{}) {

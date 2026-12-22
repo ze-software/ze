@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/internal/core/rib/routetype"
 )
@@ -43,6 +44,13 @@ const (
 	RouteTypeUnreachable = routetype.Unreachable
 	RouteTypeProhibit    = routetype.Prohibit
 )
+
+// ErrNoTable is why a FIB writer refuses an entry whose TableID is zero. The
+// system RIB names a table on every entry, so another plugin sent it.
+var ErrNoTable = opererr.New("the route change names no route table",
+	`a route belongs to exactly one table and Ze does not guess it, so the external plugin that publishes the route `+
+		`must send "table-id", 254 for the main table`,
+	"ze show plugin list")
 
 // ECMPPath is a single next-hop within an ECMP group.
 //
@@ -98,7 +106,8 @@ type BestChangeEntry struct {
 	// TableID is the table the route is in: 254 for the main table, or the
 	// table of a network instance. The system RIB names it on every entry, a
 	// withdrawal included: one prefix in two tables is two routes, and a route
-	// that leaves a table is withdrawn from that table.
+	// that leaves a table is withdrawn from that table. Zero names no table: a
+	// FIB writer refuses the entry (ErrNoTable), and so does the daemon.
 	TableID uint32 `json:"table-id,omitempty"`
 	// NextHopTableID is the table NextHop was looked up in, when that is not
 	// TableID. Zero means TableID.

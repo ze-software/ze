@@ -5,9 +5,9 @@
 //
 // The fib-p4-refused-routes check reports each route of a network instance that
 // fib-p4 refused, because the P4 switch has one forwarding table and it holds
-// the main table. It runs in the runtime phase through fib-p4's own doctor
-// callback, because the refusals live in fib-p4's process, which may be a
-// forked one.
+// the main table, and each route that named no table. It runs in the runtime
+// phase through fib-p4's own doctor callback, because the refusals live in
+// fib-p4's process, which may be a forked one.
 package fibp4
 
 import (
@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"slices"
 
+	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -25,7 +26,7 @@ const (
 	// refusedRoutesCheckName is the runtime doctor check fib-p4 answers itself.
 	refusedRoutesCheckName = "fib-p4-refused-routes"
 
-	// codeRouteRefused names a route outside the main table.
+	// codeRouteRefused names a route that does not name the main table.
 	codeRouteRefused = "doctor-fib-p4-route-refused"
 
 	// refusedFindingsMax bounds the refused routes one answer lists; the rest
@@ -52,12 +53,14 @@ var refusedRoutesCheckDecl = rpc.DoctorCheckDecl{
 // codeRouteRefused.
 var routeRefusedCodeMeta = diagnostic.CodeMeta{
 	Code:  codeRouteRefused,
-	Title: "fib-p4 refused a route of a network instance",
+	Title: "fib-p4 refused a route that does not name the main table",
 	Description: "The P4 switch has one forwarding table and it holds the main table, so fib-p4 takes the routes of the " +
 		"main table alone. This ERROR means a route of another table was announced, and fib-p4 did not program it: by its " +
 		"prefix alone it would replace the main table's route. Remedy: use a writer that keeps each table apart. In the " +
 		"configuration editor run `set fib kernel` and `delete fib p4`, then commit. When `interface backend` is `vpp`, " +
-		"run `set fib vpp` in place of `set fib kernel`. The finding also clears when the route is withdrawn.",
+		"run `set fib vpp` in place of `set fib kernel`. The finding also clears when the route is withdrawn. A route that " +
+		"names no table is refused too, because Ze does not guess it. Its remedy is in the external plugin that " +
+		"publishes the route, which must send its table-id: `ze show plugin list` shows the plugins.",
 	Examples: []string{showDoctor, "ze show fib p4", "ze show diagnostic doctor-fib-p4-route-refused"},
 }
 
@@ -105,24 +108,30 @@ func (r refusedRoutes) findings() []rpc.DoctorCheckDiagnostic {
 	var findings []rpc.DoctorCheckDiagnostic
 	for _, route := range routes[:shown] {
 		var tb textbuf.Buffer
-		tb.Str("fib-p4: route ").Str(route.prefix.String()).Str(" in route table ").Uint32(route.table).
+		tb.Str("fib-p4: route ").Str(route.prefix.String())
+		if route.table == 0 {
+			tb.Str(" was refused, so it is not programmed: ").Str(sysribevents.ErrNoTable.Problem())
+			findings = append(findings, routeRefusedFinding(tb.String(), sysribevents.ErrNoTable.Fix()))
+			continue
+		}
+		tb.Str(" in route table ").Uint32(route.table).
 			Str(" was refused, so it is not programmed: the P4 switch has one forwarding table and it holds the main table")
-		findings = append(findings, routeRefusedFinding(tb.String()))
+		findings = append(findings, routeRefusedFinding(tb.String(), routeRefusedFix))
 	}
 	if rest := len(routes) - shown; rest > 0 {
 		var tb textbuf.Buffer
 		tb.Str("fib-p4: ").Int(int64(rest)).Str(" more routes outside the main table were refused")
-		findings = append(findings, routeRefusedFinding(tb.String()))
+		findings = append(findings, routeRefusedFinding(tb.String(), routeRefusedFix))
 	}
 	return findings
 }
 
-// routeRefusedFinding is one codeRouteRefused error carrying message.
-func routeRefusedFinding(message string) rpc.DoctorCheckDiagnostic {
+// routeRefusedFinding is one codeRouteRefused error carrying message and fix.
+func routeRefusedFinding(message, fix string) rpc.DoctorCheckDiagnostic {
 	return rpc.DoctorCheckDiagnostic{
 		Code:     codeRouteRefused,
 		Severity: string(diagnostic.SeverityError),
 		Message:  message,
-		Fix:      routeRefusedFix,
+		Fix:      fix,
 	}
 }
