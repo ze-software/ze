@@ -1,18 +1,18 @@
 {
   "code": {
     "internal/plugins/fib/kernel/fibkernel.go::fibKernel.run": "a4abd7e03ca71c65",
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "d8b9088538d543c1",
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "9ef71c87ad221e32",
     "internal/plugins/fib/kernel/register.go::parseFIBConfig": "5d239669c5e02957"
   },
-  "note": "Re-judged against RFC 4724 Section 4.1 ('When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB') after commit e861e1c4a9 replaced context.WithCancel(context.Background()) + defer cancel() with t.Context() for sweepCtx in TestRFC4724RestartingSpeakerForwardingState (modernize/testingcontext lint fix). Read standards/rfc/full/rfc4724.txt Section 4.1, standards/rfc/short/rfc4724.md, and TestRFC4724RestartingSpeakerForwardingState in full. All assertions are unchanged: default FlushOnStop is false, fib.run(ctx, false, ready) deletes zero routes on shutdown and startupSweep retains surviving routes with zero deletes (positive), while explicit flush-on-stop=true flushes 198.51.100.0/24 on shutdown (negative).",
+  "note": "Re-judged 2026-12-22 against RFC 4724 Section 4.1 (\"When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB\") after fib-kernel began to own a route by prefix and table. startupSweep now records each listed route under routeKey{prefix, table} and still writes nothing to the kernel; run and parseFIBConfig keep their behaviour. TestRFC4724RestartingSpeakerForwardingState names table 254 in its changes and its kernel listing and keeps every assertion. Positive: the default FlushOnStop is false, run with it deletes nothing at stop, and startupSweep deletes nothing. Negative: flush-on-stop true deletes 198.51.100.0/24 at stop.",
   "requirement_sha": "2ddf81c616c9924e",
   "tests": {
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "47545d7bd6c0edc6",
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "47545d7bd6c0edc6"
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "39774ca644a90042",
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "39774ca644a90042"
   },
   "units": {
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "abec863e96585f3b",
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "abec863e96585f3b"
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "9c0c54e87344b0d0",
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "9c0c54e87344b0d0"
   },
   "verdict": "enforced"
 }

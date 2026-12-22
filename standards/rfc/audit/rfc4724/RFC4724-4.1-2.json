@@ -1,17 +1,19 @@
 {
   "code": {
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.processEvent": "2277a4e7f64cdb18",
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "d8b9088538d543c1"
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.processEvent": "0f727301eaa13a36",
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.recordInstalledLocked": "8c8ff93453b133a0",
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "9ef71c87ad221e32",
+    "internal/plugins/fib/kernel/routekey.go::changeKey": "b02d031b10cca4f2"
   },
-  "note": "Independent re-judgment 2026-12-20 against RFC 4724 Section 4.1 (\"When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB and MUST mark them as stale.\"). fibKernel.processEvent now works on a copy of each change with TableID normalised through forwardingTable (main table 254 read as 0, as startupSweep lists it), so a refreshed route owns its retained slot instead of meeting EEXIST; this makes the refresh that clears a stale mark reach the retained route. startupSweep is unchanged. TestRFC4724RestartingSpeakerForwardingState is unchanged: both surviving routes are retained and marked stale with zero deletes, the refreshed route loses its mark, a new route is never marked, and the sweep removes only the unrefreshed one.",
+  "note": "Re-judged 2026-12-22 against RFC 4724 Section 4.1 (\"... and MUST mark them as stale.\"). The stale mark moved from staleTables (tables per prefix) to staleRoutes (a count per prefix and table). startupSweep sets it under the table the kernel listed. processEvent builds its key from the table the change names, and recordInstalledLocked clears the mark under that key. Both sides use 254 for the main table; processEvent refuses table 0 and reports it, so a mark cannot be missed because one side wrote 0. The test's staleRoutes assertions replace the staleTables ones with the same strength: both surviving routes are marked and retained, the refreshed route loses its mark, and a new route never has one. A refresh keyed to another table leaves the mark set and turns the test red.",
   "requirement_sha": "b6752ce2c70f05c9",
   "tests": {
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "47545d7bd6c0edc6",
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "47545d7bd6c0edc6"
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "39774ca644a90042",
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "39774ca644a90042"
   },
   "units": {
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "abec863e96585f3b",
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "abec863e96585f3b"
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "9c0c54e87344b0d0",
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "9c0c54e87344b0d0"
   },
   "verdict": "enforced"
 }

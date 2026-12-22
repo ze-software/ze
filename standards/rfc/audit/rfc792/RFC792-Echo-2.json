@@ -2,7 +2,7 @@
   "note": "Re-judged 2026-10-30 (independent auditor) after the user-namespace conversion (d8427e4380): the TestGatewayICMPEchoReply unit gained only `if !userns.Enter(t) { return }` as its first statement and its build tag moved from integration&&linux to linux. userns.Enter (internal/test/userns/userns_linux.go) re-runs the one named test in a fresh user+net+mount namespace and returns false to the parent only when the child reported PASS or SKIP; a failing child, a non-zero exit, or a child that ran nothing calls t.Fatalf, so every assertion below the guard still fails the test when the behaviour breaks. Body otherwise byte-identical. RFC 792 Echo: Code \"0\". Fresh judgement: the reply's Code is asserted 0 and TestRFC792EchoRequestCode pins the request byte; single-polarity per the row. Enforced.",
   "requirement_sha": "2923f8d76b399c94",
   "tests": {
-    "internal/core/probe/icmp_test.go::TestRFC792EchoRequestCode": "1ffa9e977b9e7931",
+    "internal/core/probe/icmp_test.go::TestRFC792EchoRequestCode": "e93dddffe362f666",
     "internal/plugins/vrrp/rfc792_gateway_icmp_integration_linux_test.go::TestGatewayICMPEchoReply": "15d38c7c333b951a"
   },
   "units": {
