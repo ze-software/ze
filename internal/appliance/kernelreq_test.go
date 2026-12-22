@@ -165,6 +165,42 @@ func TestRuntimeFloorRequiresESP(t *testing.T) {
 	}
 }
 
+// VALIDATES: spec-vrf-3-linux-instances AC-9 -- the compiled floor refuses a runtime
+// kernel that lacks one of the three options of a named network instance, and names
+// the option.
+// Method: a manifest that asks for none of them, and a complete config with one
+// option off or modular at a time, so a floor that holds only one of them cannot pass.
+// PREVENTS: an appliance image whose kernel cannot make a VRF device, cannot send its
+// packets to its table, or tracks the connections of two instances as one.
+func TestRuntimeFloorRequiresVRF(t *testing.T) {
+	dir := t.TempDir()
+	manifest := filepath.Join(dir, "runtime.require")
+	if err := os.WriteFile(manifest, []byte("CONFIG_VETH\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(dir, "config")
+	full := completeRuntimeConfig("CONFIG_VETH")
+	if err := os.WriteFile(config, []byte(full), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	profile := kernelProfileResolution{Name: "runtime", Manifests: []string{manifest}}
+	if err := enforceKernelRequirements(profile, config, runtimeKernelRequirements); err != nil {
+		t.Fatalf("runtime floor on a complete config: %v", err)
+	}
+	for _, symbol := range []string{"CONFIG_NET_L3_MASTER_DEV", "CONFIG_NET_VRF", "CONFIG_NF_CONNTRACK_ZONES"} {
+		for _, answer := range []string{"# " + symbol + " is not set\n", symbol + "=m\n"} {
+			missing := strings.ReplaceAll(full, symbol+"=y\n", answer)
+			if err := os.WriteFile(config, []byte(missing), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			err := enforceKernelRequirements(profile, config, runtimeKernelRequirements)
+			if err == nil || !strings.Contains(err.Error(), symbol) {
+				t.Errorf("runtime floor error with %q = %v, want one that names %s", answer, err, symbol)
+			}
+		}
+	}
+}
+
 // runtimeVPNSymbols are the kernel symbols Ze's IPsec and WireGuard code needs
 // built in (spec-appliance-kernel-vpn-modules AC-2). The CRYPTO entries are the
 // symbols xfrmTransformKernel (internal/component/ike/dataplane) maps the XFRM

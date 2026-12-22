@@ -618,6 +618,16 @@ repair a kernel built without the action or psample.
 <!-- source: internal/plugins/flowexport/sampling/tc_linux.go -- SetupSampling, buildSampleFilter -->
 <!-- source: internal/plugins/flowexport/sampling/psample_linux.go -- NewPsampleReader -->
 
+Named network instances require three built-in options: `CONFIG_NET_VRF` for the
+VRF device, `CONFIG_NET_L3_MASTER_DEV` for the routing rule that sends its
+packets to its table, and `CONFIG_NF_CONNTRACK_ZONES` for a connection tracking
+zone per instance. The runtime fragment, manifest and compiled floor require
+all three. A runtime kernel built before they were added has none of them: it
+answers "operation not supported" to a new VRF device. The fragments are part of
+the cache key, so the next build makes a new kernel.
+<!-- source: internal/appliance/kernelreq.go -- runtimeKernelRequirements -->
+<!-- test: internal/appliance/kernelreq_test.go TestRuntimeFloorRequiresVRF -->
+
 Subscriber upload policing requires built-in `CONFIG_NET_ACT_POLICE`.
 `shaper.applyTC` hands the upload rate to the traffic backend, whose
 `ingressPolicerFilter` installs a police action on the shared ingress hook.

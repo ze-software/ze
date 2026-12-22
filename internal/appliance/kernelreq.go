@@ -66,6 +66,11 @@ var universalKernelRequirements = []string{
 // gokrazy mounts the persistent partition read-write, and its filesystem
 // carries the ext4 quota feature, so the runtime kernel pins quota support and
 // the vfsv1 quota format the same way the installer floor does.
+//
+// A named network instance is a VRF device (CONFIG_NET_VRF), its packets reach its
+// table through the l3mdev rule (CONFIG_NET_L3_MASTER_DEV), and its connections
+// have a tracking zone of their own (CONFIG_NF_CONNTRACK_ZONES). Nothing on the
+// appliance loads a module on demand, so each is built in.
 var runtimeKernelRequirements = []string{
 	"CONFIG_QUOTA",
 	"CONFIG_QFMT_V2",
@@ -102,6 +107,9 @@ var runtimeKernelRequirements = []string{
 	"CONFIG_MPLS_IP_MTU",
 	"CONFIG_PSTORE",
 	"CONFIG_PSTORE_RAM",
+	"CONFIG_NET_L3_MASTER_DEV",
+	"CONFIG_NET_VRF",
+	"CONFIG_NF_CONNTRACK_ZONES",
 }
 
 // reserveMemMinKernelMajor and reserveMemMinKernelMinor are the kernel that
