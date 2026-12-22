@@ -74,7 +74,7 @@ Publishing the site and the wiki is outside this spec.
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | Code-to-docs index | `internal/le/doc/index/codetodocs.go`, `AnchoredDocumentsByPath` | Maps a source file to the pages whose source links name it. The coverage gate, the read hooks, spec citation and design derivation all read this map | Extends the link reader and its validation to a second, separate population: the website-only and comparison pages, in Markdown and HTML. The existing map keeps its trees, so its other readers see no change |
-| Feature declaration | `features/<id>.md`, rows `Components`, `Page` and `Docs` | Ties code directories to a feature and a feature to its pages | Extends its use: these rows name the pages a closure answers for. No row is added |
+| Feature declaration | `features/<id>.md`, rows `Components`, `Page` and `Docs` | Ties code directories to a feature and a feature to its pages | Extends its use: these rows name the pages a closure answers for. No new kind of row is added |
 | News fragment gate | `internal/le/commit/newsfragment.go`, `newsFragmentRefusal` | Asks a closure for a fragment or a reason | Extends: a `no-news` reason names what changed, and a direct fix is asked too |
 | Page answers | `internal/le/commit/newspages.go`, `newsPageAnswers` | Declares the keys that name pages. Each key is owed, and each page named must be one the spec changed | Stays. `checked` sits beside it, because it is optional and names pages the spec did not change |
 | Commit check seam | `internal/le/commit/changecheck/changecheck.go`, `Register` | A package registers a check of what a commit adds | Does not carry this one: the answer is a keyword or a fragment that only the fragment gate holds. The detection of a changed command or setting is a leaf package the gate calls |
@@ -196,7 +196,7 @@ Publishing the site and the wiki is outside this spec.
 2. The paths give the features whose `Components` hold them, and the source links that name them.
 3. Features and links give public pages, each with its tie. Each feature's own declaration is listed too.
 4. The pages divide into two groups. **Owed**: the `Page` and `Docs` of the feature the fragment names, and each website-only or comparison page whose source link names a changed file, where the site publishes the page (`sitePages`). A `#section` in a `Page` row is removed first, because `sitePages` compares whole paths. Before a fragment exists, the command shows the pages of every feature it found and says which feature gives each. **To read**: every other page tied to the change, published or not, those whose link names a changed symbol first.
-5. The wiki pages that follow a `docs/` or `features/` page the work changed are added from the wiki's committed `HEAD`. Publication on the site plays no part, because the wiki follows unpublished pages too.
+5. The wiki pages that follow a `docs/` or `features/` page the work changed are added from the wiki's committed `HEAD`. Publication on the site plays no part, because the wiki follows unpublished pages too. A page the closure's own script changes counts as changed now, because it has no commit yet.
 6. The command prints all three. The closure gate refuses on the owed group only, and prints how many remain to read with the command that lists them.
 7. When the fragment names no feature, or one whose `Components` hold none of the change, the closure prints that, with the features that hold most of it. It is printed for the reviewer and refuses nothing.
 
@@ -240,7 +240,7 @@ repository, and it is listed because its writers and readers must agree.
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | Yes | The gate and the command call one function, so they cannot disagree |
+| No bypassed layers (data flows through the intended path) | Yes | The gate and the command call one function, so they agree once the closure's script has run (step 1) |
 | No unintended coupling (components stay isolated) | Yes | Everything is under `internal/le`; no shipped package changes |
 | No duplicated functionality (extends existing, does not recreate) | Yes | The Existing Mechanisms table |
 | Zero-copy preserved where applicable (refs, not copies) | N-A | No packet path |
@@ -288,8 +288,8 @@ repository, and it is listed because its writers and readers must agree.
 | AC-1 | `./le doc pages list` runs over a change to a feature that a user guide, a website-only page, a comparison and a wiki page describe | It lists all four and the feature's own declaration, each with what ties it to the change | A page with no declared tie stays unlisted, and the output says the list holds declared ties only |
 | AC-2 | The command runs where `../wiki` is absent | It lists this repository's pages and states that the wiki was not read | None: an empty wiki list would read as nothing owed |
 | AC-3 | A spec closes and every owed page was changed by its work or is named under `checked` | The closure is accepted, and prints how many further pages are tied to the change with the command that lists them | Pages to read never refuse a closure, because three in four needed no change when measured |
-| AC-4 | A spec closes with an owed page neither changed nor named | The refusal names each such page, what ties it, and the `checked` line to write | A fragment that names no feature, or the wrong one, is asked only about website-only and comparison pages. The closure prints the mismatch and the reviewer judges it, because the features that hold a spec's files number nine at the median and asking about them all would bury the answer |
-| AC-5 | A spec whose work changed a command or a setting, in a landed commit or in the closure's own script, closes with `no-news` | It is accepted when the reason names each changed YANG module and command, and otherwise refused with those names and the line to write | A spec that changed neither closes with any reason, as today. A reason that names them and is false passes, because only a reader can judge it |
+| AC-4 | A spec closes with a fragment, and an owed page is neither changed nor named. Or `checked` names a page the resulting tree does not hold | The refusal names each such page, what ties it, and the `checked` line to write | A fragment that names no feature, or the wrong one, is asked only about website-only and comparison pages. The closure prints the mismatch and the reviewer judges it, because the features that hold a spec's files number nine at the median and asking about them all would bury the answer |
+| AC-5 | A spec whose work changed a command or a setting, in a landed commit or in the closure's own script, closes with `no-news` | It is accepted when the reason names each changed YANG module and command, and otherwise refused with those names and the line to write | A spec that changed neither closes with any reason, as today. A reason that names them and is false passes, because only a reader can judge it. A `no-news` closure is not asked about owed pages, because it carries no fragment to answer in: the website-only and comparison pages tied to its change are printed for the reviewer |
 | AC-6 | A commit outside a spec changes a command or a setting | It is accepted with a fragment it adds or edits, or with a `no-news` reason that names what changed, and otherwise refused with both lines ready to copy. A direct fix with no journal row writes `change: <name>` | A commit that changes neither, and a commit attributed to an open spec, owe nothing: the closure answers for the second. Editing an unrelated fragment passes, because correcting an earlier fragment is a true answer and the gate cannot tell the two apart |
 | AC-7 | The finished gate is replayed over the closures and commits of the last month | The report gives how many it would have asked, and about how many pages. The median closure is asked about three pages or fewer | A closure above that is listed with its feature, because a declaration naming too many pages is then the thing to correct |
 | AC-8 | A closure leaves wiki pages behind | A `wiki=` line beside `site=` names each wiki page that follows a `docs/` or `features/` page this work changed and is behind it. It then counts every wiki page that is behind, and those that name no page. A wiki page is behind when a page it follows changed after both the wiki page's own last commit and the commit `.source-commit` names | A targeted wiki commit clears its own page, and a full sync clears every page, those it left unchanged included. No record is edited by hand |
@@ -358,7 +358,7 @@ N-A: no numeric input.
 | 3 | CLI command added/changed? | No | `le` commands are listed by `le help`, not by the operator reference |
 | 10 | Test infrastructure changed? | Yes | `docs/contributing/documentation-testing.md`: the index check reads the website pages |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/le-tooling.md`: the new packages and what each answers |
-| 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/contributing/committing.md` (the gate, `no-news`, the new keys), `docs/contributing/spec-workflow.md` (the closure's two commits, and what a split owes), `plan/journal/README.md` ("The Fix marker": a fix that changes a command or a setting is now asked), `website/changes/fragments/README.md` (when one is owed, and the front matter), and the help of `no-news` |
+| 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/contributing/committing.md` (the gate, `no-news`, the new keys), `docs/contributing/spec-workflow.md` (the closure's two commits, and what a split owes), `plan/journal/README.md` ("The Fix marker": a fix that changes a command or a setting is now asked), `website/changes/fragments/README.md` (when one is owed, and the front matter), `website/AI.md` (a page that describes a capability carries source links, and they are not published), and the help of `no-news` |
 
 Agent text changes too: `ai/rules/documentation.md` and the spec, close and
 review skills name the command.
@@ -457,6 +457,7 @@ All are descriptions of today's gate, and none is a decision of Thomas's.
 |-------------|---------------------|
 | The page command | `./le doc pages list spec <a closed spec's stem>` |
 | The replay | its report, pasted |
+| The website pages left without a source link | a list of each one and why it makes no claim about Ze's behavior, pasted and read by the reviewer (AC-9) |
 
 ### Security Review Checklist
 | Check | What to look for |
@@ -489,7 +490,7 @@ All are descriptions of today's gate, and none is a decision of Thomas's.
 ## Known Limitations
 - The gate proves that a page was answered for, never that it is right. That is the reviewer's work.
 - A page with no declared tie is not listed. The hand search in `ai/rules/documentation.md` stays for a subject no page declares.
-- Commits are attributed by the spec's exact name, as the closure review does it. Work landed under an earlier name of a renamed spec is not judged.
+- Commits are attributed by the spec's exact name, as the closure review does it. Work landed under an earlier name of a renamed spec, or under a spec later split into others, is not judged. Its author names those commits to `./le doc pages list commit` by hand.
 
 ## Checklist
 
