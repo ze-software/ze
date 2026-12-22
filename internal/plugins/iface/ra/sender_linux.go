@@ -1,5 +1,6 @@
 // Design: docs/features/interfaces.md -- Router Advertisement send loop (Linux)
 // Related: ifacera.go -- the counters this loop feeds
+// Related: wan_defaults.go -- follows the default routes behind the CE Router Lifetime
 //
 // The RFC 4861 timing helpers this loop calls are internal/core/ndp, shared
 // with the PPP subscriber sender.
@@ -15,7 +16,6 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net"
-	"net/netip"
 	"sync"
 	"time"
 
@@ -265,7 +265,7 @@ func (s *Sender) run(ctx context.Context, conn net.PacketConn, pc *ipv6.PacketCo
 		if len(adv.spec.WANs) == 0 {
 			return
 		}
-		unwatch = s.watchDefaultRoutes(defaults, routeChanges)
+		unwatch = s.watchDefaultRoutes(ctx, defaults, routeChanges)
 	}
 	watchWAN()
 	build := func() ndp.RAConfig {
@@ -386,10 +386,7 @@ func (s *Sender) run(ctx context.Context, conn net.PacketConn, pc *ipv6.PacketCo
 	}
 }
 
-const (
-	reportSourceIface  = "iface"
-	raSendReportWindow = time.Minute
-)
+const raSendReportWindow = time.Minute
 
 // raSendReporter rate-limits Router Advertisement send failures on one
 // interface: one WARN and report-bus raise per distinct failure condition until
@@ -545,39 +542,39 @@ func parseMAC(mac string) []byte {
 	return hw
 }
 
-// watchDefaultRoutes follows the main table's IPv6 default routes through the
-// shared route watcher, signals each change on changed, and returns the
-// function that ends the watch. The watcher lists existing routes only when
-// it subscribes, and the kernel or fib-kernel plugin may have started it long
-// before, so the routes present now are read once from the kernel.
-func (s *Sender) watchDefaultRoutes(defaults *wanDefaults, changed chan<- struct{}) func() {
-	notify := func() {
-		select {
-		case changed <- struct{}{}:
-		default:
-		}
-	}
-	w := routewatch.Global()
-	unregister := w.Register(func(ev routewatch.RouteEvent) {
-		if defaults.observe(ev) {
-			notify()
-		}
-	})
-	// Start runs once per process; a later call is a no-op.
-	w.Start(func(err error) {
-		s.log.Warn("iface-ra: route watcher error, the WAN default route state may be stale",
-			"iface", s.spec.Interface, "error", err)
-	})
-	existing, err := w.ListRoutes(netip.PrefixFrom(netip.IPv6Unspecified(), 0))
+// openDefaultsTable opens the main table for the routes of every protocol: a
+// default route counts whoever installed it, Ze included.
+func openDefaultsTable() (defaultsTable, error) {
+	table, err := routewatch.OpenMainTable(func(int) bool { return true })
 	if err != nil {
-		// Unknown is read as no default route: the Router Lifetime stays 0,
-		// the answer G-4 gives, until a route event says otherwise.
-		s.log.Warn("iface-ra: existing IPv6 default routes not read, Router Lifetime stays 0 until a default route event",
-			"iface", s.spec.Interface, "error", err)
+		return nil, err // Not table, which would make a non-nil interface.
 	}
-	defaults.seed(existing)
-	notify()
-	return unregister
+	return table, nil
+}
+
+// watchDefaultRoutes keeps defaults true to the main table's IPv6 default routes,
+// signals each change on changed, and returns the function that ends the watch and
+// waits for it. The caller MUST call that function.
+//
+// The call returns once the routes were read, reading them failed, or ctx ended.
+// Without that wait the first advertisement would carry Router Lifetime 0 while the
+// WAN has its default route, and hosts would drop Ze as their default router.
+func (s *Sender) watchDefaultRoutes(ctx context.Context, defaults *wanDefaults, changed chan<- struct{}) func() {
+	ctx, cancel := context.WithCancel(ctx)
+	answered := make(chan struct{}, 1)
+	f := &defaultsFollower{
+		lan: s.spec.Interface, log: s.log, open: openDefaultsTable, defaults: defaults,
+		changed: changed, answered: answered, done: make(chan struct{}),
+	}
+	go f.follow(ctx)
+	select {
+	case <-answered:
+	case <-ctx.Done():
+	}
+	return func() {
+		cancel()
+		<-f.done
+	}
 }
 
 // wanResolver answers whether a default route leaves through the device of a

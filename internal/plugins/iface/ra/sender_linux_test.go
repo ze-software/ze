@@ -155,7 +155,6 @@ func TestWANResolverWarnsOnceForAnUnresolvableWAN(t *testing.T) {
 	var out bytes.Buffer
 	resolver := newWANResolver("lan0", slog.New(slog.NewTextHandler(&out, nil)))
 	defaults := newWANDefaults()
-	defaults.seed(nil)
 
 	for range 3 {
 		if resolver.holdsDefault([]string{"zenowan0"}, defaults) {

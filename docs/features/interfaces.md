@@ -1420,8 +1420,37 @@ configured Router Lifetime whatever the WAN does. A WAN whose device Ze cannot
 resolve holds no default route, and Ze logs it at WARN, naming the LAN and the WAN,
 when it starts failing, and at INFO when it resolves again.
 
-<!-- source: internal/plugins/iface/ra/advertiser.go -- build, routerLifetime, urgent, wanDefaults -->
-<!-- source: internal/plugins/iface/ra/sender_linux.go -- wanResolver, holdsDefault -->
+Each CE unit follows the kernel's main table on a socket of its own, and learns the
+IPv6 default routes by reading that table. The sender waits for the first read, or for
+an error, before it advertises. Every member of a multipath default route counts for
+its WAN. A default route limited to a source prefix (`from S`) does not count.
+
+Ze reads the table again when an IPv6 default route is added, replaced or removed, when
+the kernel reports that it lost events, and after a link change if the kernel is set to
+drop IPv6 routes without an event. A default route that changes during a read makes Ze
+read once more, so a route removed at that moment is not kept. No other route calls for
+a read, so BGP changes in a full IPv6 table do not. The read begins at once, unless
+another one just ended: Ze then waits 100 ms, or nine times the duration of that read
+if this is longer, so reads take a tenth of the time at most.
+
+A read can pass over a route while other IPv6 routes are removed, as when a BGP peer
+withdraws a full table. Ze then drops a default route that the read did not find only if
+an event said that one through the same device was removed, and goes on reading until a
+read is complete. Until then, two mistakes are possible: a default route lost with no
+event is kept, and a WAN that lost one of its two default routes can count as having
+none.
+
+When the table cannot be opened or read, Ze logs it at WARN, naming the LAN, and tries
+again after a wait that doubles from one second to 32. Until a read succeeds, `ze doctor`
+shows the warning `doctor-iface-ra-default-routes` with the cause. Ze logs at INFO when a
+read succeeds again. The Router Lifetime is 0 until a first read succeeds. After that, Ze
+keeps the routes it last read until the next successful read.
+
+<!-- source: internal/plugins/iface/ra/advertiser.go -- build, routerLifetime, urgent -->
+<!-- source: internal/plugins/iface/ra/wan_defaults.go -- wanDefaults, settle, defaultsFollower, defaultsReader -->
+<!-- source: internal/plugins/iface/ra/sender_linux.go -- wanResolver, holdsDefault, watchDefaultRoutes -->
+<!-- source: internal/core/routewatch/maintable_linux.go -- MainTable, limitedToSource, hidesIPv6Losses -->
+<!-- test: internal/plugins/iface/ra/wan_defaults_test.go -- TestWANDefaultRemovedDuringARead, TestWANDefaultsWhenReadsMayMiss -->
 <!-- source: internal/component/iface/delegated_consumer.go -- runDelegationWorker, installDelegatedAddress -->
 
 <!-- source: internal/plugins/iface/ra/sender_linux.go -- openRASocket, run, sendFinal -->

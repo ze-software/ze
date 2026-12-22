@@ -1,5 +1,6 @@
 // Design: docs/features/interfaces.md -- Router Advertisement content and the CE Router Lifetime
 // Related: sender_linux.go -- the send loop that owns the socket and calls this
+// Related: wan_defaults.go -- whether a WAN holds a default route
 //
 // RFC: standards/rfc/short/rfc7084.md, standards/rfc/short/rfc9915.md
 
@@ -8,12 +9,10 @@ package ifacera
 import (
 	"net/netip"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/ndp"
-	"github.com/ze-software/ze/internal/core/routewatch"
 )
 
 // rdnssWithdrawnPerRA is the most resolvers one advertisement withdraws: the
@@ -44,10 +43,6 @@ const delegatedWithdrawnPerRA = 8
 // and hosts keep their addresses from that /64 until the Valid Lifetime last
 // advertised for it runs out.
 const retiringDelegatedMax = ndp.MaxInitialAdvertisements * delegatedWithdrawnPerRA
-
-// mainRouteTable is the kernel's main routing table (RT_TABLE_MAIN), where the
-// WAN default route lives, whether Router Discovery or the operator put it.
-const mainRouteTable = 254
 
 // advertiser decides what one sender's next advertisement carries. It holds no
 // socket and no timer: the send loop owns the I/O and calls it, and a test
@@ -333,99 +328,4 @@ func (a *advertiser) abandon() (dropped droppedWithdrawals) {
 	a.retiring = nil
 	a.retiringRDNSS = nil
 	return dropped
-}
-
-// defaultRouteKey identifies one IPv6 default route in the main table.
-type defaultRouteKey struct {
-	ifindex int
-	nextHop netip.Addr
-	metric  uint32
-}
-
-// wanDefaults is the set of IPv6 default routes in the main table, kept from
-// the shared route watcher. The watcher's goroutine writes it and the send
-// loop reads it. Bounded by the default routes the kernel holds. Safe for
-// concurrent use.
-type wanDefaults struct {
-	mu     sync.Mutex
-	routes map[defaultRouteKey]struct{}
-	// touched holds the routes an event named before the seed landed, so a
-	// seed read before a removal cannot put the removed route back. Nil once
-	// seeded.
-	touched map[defaultRouteKey]struct{}
-}
-
-func newWANDefaults() *wanDefaults {
-	return &wanDefaults{
-		routes:  make(map[defaultRouteKey]struct{}),
-		touched: make(map[defaultRouteKey]struct{}),
-	}
-}
-
-// isMainDefault reports whether ev names an IPv6 default route in the main table.
-func isMainDefault(ev routewatch.RouteEvent) bool {
-	if ev.TableID != mainRouteTable {
-		return false
-	}
-	if !ev.Prefix.Addr().Is6() {
-		return false
-	}
-	return ev.Prefix.Bits() == 0
-}
-
-// observe applies one route event and reports whether the set changed. It
-// does no I/O, so it is safe on the watcher's goroutine.
-func (w *wanDefaults) observe(ev routewatch.RouteEvent) bool {
-	if !isMainDefault(ev) {
-		return false
-	}
-	key := defaultRouteKey{ifindex: ev.OutIfindex, nextHop: ev.NextHop, metric: ev.Metric}
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.touched != nil {
-		w.touched[key] = struct{}{}
-	}
-	_, had := w.routes[key]
-	switch ev.Action {
-	case routewatch.ActionAdd:
-		w.routes[key] = struct{}{}
-		return !had
-	case routewatch.ActionRemove:
-		delete(w.routes, key)
-		return had
-	}
-	// The action set is open on the wire side: an unknown action changes nothing.
-	return false
-}
-
-// seed adds the default routes the kernel held when the sender started. The
-// watcher reports existing routes only when it subscribes, so a sender that
-// starts later reads them once. A route an event already named keeps the
-// event's verdict.
-func (w *wanDefaults) seed(existing []routewatch.RouteEvent) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	for _, ev := range existing {
-		if !isMainDefault(ev) {
-			continue
-		}
-		key := defaultRouteKey{ifindex: ev.OutIfindex, nextHop: ev.NextHop, metric: ev.Metric}
-		if _, named := w.touched[key]; named {
-			continue
-		}
-		w.routes[key] = struct{}{}
-	}
-	w.touched = nil
-}
-
-// holds reports whether a default route leaves through ifindex.
-func (w *wanDefaults) holds(ifindex int) bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	for key := range w.routes {
-		if key.ifindex == ifindex {
-			return true
-		}
-	}
-	return false
 }

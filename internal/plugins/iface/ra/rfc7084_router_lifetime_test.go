@@ -218,8 +218,8 @@ func TestRFC7084G5ImmediateZeroLifetime(t *testing.T) {
 
 // VALIDATES: RFC 7084 G-4 input W, spec A-5 and AC-14: a main-table ::/0
 // through the WAN device sets W, its removal clears it, a default through
-// another device or another table does not count, and a seed read before a
-// removal cannot restore the removed route.
+// another device or another table does not count, and a read that listed a route
+// before its removal cannot restore the removed route.
 // PREVENTS: Router Lifetime following a default route that is not the WAN's.
 func TestRFC7084G4RouterLifetimeFollowsWANDefault(t *testing.T) {
 	defaultRoute := func(ifindex int, table uint32, action routewatch.Action) routewatch.RouteEvent {
@@ -231,34 +231,61 @@ func TestRFC7084G4RouterLifetimeFollowsWANDefault(t *testing.T) {
 			Action:     action,
 		}
 	}
-	d := newWANDefaults()
-	d.seed(nil)
+	kernel := &testRoutes{}
+	watching(t, kernel, func(t *testing.T, w *watch) {
+		d := w.defaults
+		// change makes the kernel hold routes and tell of ev, and reports whether
+		// the sender was told of a change.
+		change := func(ev routewatch.RouteEvent, routes ...routewatch.RouteEvent) bool {
+			kernel.set(routes...)
+			kernel.sendEvent(ev)
+			elapse(time.Second)
+			return marked(w.changed)
+		}
+		wan := defaultRoute(7, mainRouteTable, routewatch.ActionAdd)
 
-	if !d.observe(defaultRoute(7, mainRouteTable, routewatch.ActionAdd)) {
-		t.Fatal("adding the WAN default must report a change")
-	}
-	if !d.holds(7) {
-		t.Fatal("W must hold through ifindex 7")
-	}
-	if d.holds(8) {
-		t.Fatal("a default through 7 says nothing about 8")
-	}
-	if d.observe(defaultRoute(8, 100, routewatch.ActionAdd)) || d.holds(8) {
-		t.Fatal("a default in another table is not the WAN default")
-	}
-	if d.observe(routewatch.RouteEvent{Prefix: netip.MustParsePrefix("2001:db8::/32"), TableID: mainRouteTable, OutIfindex: 8, Action: routewatch.ActionAdd}) {
-		t.Fatal("a non-default route is ignored")
-	}
-	if !d.observe(defaultRoute(7, mainRouteTable, routewatch.ActionRemove)) || d.holds(7) {
-		t.Fatal("removing the WAN default must clear W")
-	}
+		if !change(wan, wan) {
+			t.Fatal("adding the WAN default must report a change")
+		}
+		if !d.holds(7) {
+			t.Fatal("W must hold through ifindex 7")
+		}
+		if d.holds(8) {
+			t.Fatal("a default through 7 says nothing about 8")
+		}
+		// Each route that must not count is also in the read the WAN default then
+		// calls for, so that it is refused both as an event and as a listed route.
+		otherTable := defaultRoute(8, 100, routewatch.ActionAdd)
+		if change(otherTable, wan, otherTable) || d.holds(8) {
+			t.Fatal("a default in another table is not the WAN default")
+		}
+		if change(wan, wan, otherTable) || d.holds(8) {
+			t.Fatal("a listed default in another table is not the WAN default")
+		}
+		prefix := routewatch.RouteEvent{Prefix: netip.MustParsePrefix("2001:db8::/32"), TableID: mainRouteTable, OutIfindex: 8, Action: routewatch.ActionAdd}
+		if change(prefix, wan, prefix) || d.holds(8) {
+			t.Fatal("a non-default route is ignored")
+		}
+		if change(wan, wan, prefix) || d.holds(8) {
+			t.Fatal("a listed non-default route is ignored")
+		}
+		if !change(defaultRoute(7, mainRouteTable, routewatch.ActionRemove)) || d.holds(7) {
+			t.Fatal("removing the WAN default must clear W")
+		}
+	})
 
-	late := newWANDefaults()
-	late.observe(defaultRoute(9, mainRouteTable, routewatch.ActionRemove))
-	late.seed([]routewatch.RouteEvent{defaultRoute(9, mainRouteTable, routewatch.ActionAdd)})
-	if late.holds(9) {
-		t.Fatal("a seed read before a removal must not restore the route")
-	}
+	late := &testRoutes{answer: func(n int, h routewatch.TableHandler) {
+		if n == 0 {
+			h.RouteListed(defaultRoute(9, mainRouteTable, routewatch.ActionAdd))
+			h.RouteChanged(defaultRoute(9, mainRouteTable, routewatch.ActionRemove))
+		}
+		h.ReadEnded(false, nil)
+	}}
+	watching(t, late, func(t *testing.T, w *watch) {
+		if w.defaults.holds(9) {
+			t.Fatal("a read that listed the route before its removal must not restore it")
+		}
+	})
 }
 
 // VALIDATES: RFC 7084 L-3 (RFC7084-4.3-6) once the delegation ends: the

@@ -3816,14 +3816,18 @@ and messages other than NEWROUTE or DELROUTE. Registered consumers receive
 Each event carries the kernel table and priority so consumers can identify the
 affected route, and the output device's interface index (`OutIfindex`, from
 RTA_OIF) so a consumer can ask whether a route leaves through a given device.
-Two consumers share the process-wide watcher (`Global`), whose subscription lists
-the existing routes when it opens: `fib-kernel` (route recovery) and the
-`iface-ra` sender of a unit that numbers from a
-delegated prefix, which follows the main-table IPv6 default route through its
-WAN device for the RFC 7084 G-4 Router Lifetime and starts the watcher itself
-when no other consumer has. The `kernel` plugin (BGP redistribution) uses no watcher.
-It follows the main table on a socket of its own, a `MainTable`
-([Kernel Route Redistribution](#kernel-route-redistribution)). Late registration is supported: each event uses a
+`fib-kernel` (route recovery) uses the process-wide watcher (`Global`), whose
+subscription lists the existing routes when it opens. Two consumers use no watcher.
+Each follows the main table on a socket of its own, a `MainTable`:
+
+- The `kernel` plugin (BGP redistribution), described in
+  [Kernel Route Redistribution](#kernel-route-redistribution).
+- The `iface-ra` sender of a unit that numbers from a delegated prefix. It follows the
+  IPv6 default routes for the RFC 7084 G-4 Router Lifetime, and takes them from reads
+  alone: an event only calls for another read
+  ([Send loop](../features/interfaces.md#send-loop)).
+
+Late registration is supported: each event uses a
 snapshot of the handlers. A late consumer misses the routes the subscription
 listed when it opened, so `Watcher.ListRoutes` reads the routes for one prefix
 once from the kernel, in the watched namespace. On non-Linux, `subscribe()` blocks without delivering events.
@@ -3857,6 +3861,7 @@ callback MUST NOT call `Wait`: the receive goroutine waits on the callback, the 
 waits on the receive goroutine, and `Wait` waits on the drain.
 <!-- source: internal/core/routewatch/routewatch.go -- Watcher, Register, deliver -->
 <!-- source: internal/core/routewatch/routewatch_linux.go -- subscribe, keepSubscribed, subscribeOnce, stopping, subscribeSetupTries, reportSetupGaveUp, openSubscription, namespaceToEnter, ListRoutes -->
+<!-- source: internal/plugins/iface/ra/wan_defaults.go -- defaultsFollower, defaultsReader, openDefaultsTable -->
 <!-- source: internal/plugins/fib/kernel/monitor_linux.go -- the error callback that logs it -->
 
 ### FIB Kernel
