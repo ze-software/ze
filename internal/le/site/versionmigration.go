@@ -123,6 +123,30 @@ func retireOldPage(root *os.Root, name string) error {
 	return nil
 }
 
+// retiredDirectories answers the page directories of a collection whose name is
+// not live, under its current address and under both earlier ones. The seed can
+// still hold a page at an earlier address, and a page withdrawn before the
+// move has no replacement whose publication would retire it.
+func retiredDirectories(output, collection string, live map[string]bool) ([]string, error) {
+	var retired []string
+	for _, address := range []string{versionPath(collection), documentationBranch + "/" + collection, collection} {
+		root := filepath.Join(output, filepath.FromSlash(address))
+		entries, err := os.ReadDir(root)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range entries {
+			if entry.IsDir() && !live[entry.Name()] {
+				retired = append(retired, filepath.Join(root, entry.Name()))
+			}
+		}
+	}
+	return retired, nil
+}
+
 // retireAssetCopies removes only identical copies of a file the producer
 // just published. A different file at an old address may be unpublished work.
 func retireAssetCopies(output, published string) error {

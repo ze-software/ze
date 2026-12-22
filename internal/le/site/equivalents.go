@@ -539,16 +539,12 @@ func removeRetiredDetailPages(output string, rows []equivalentRow) error {
 	for index := range rows {
 		live[rows[index].Slug] = true
 	}
-	root := filepath.Join(output, filepath.FromSlash(versionPath(equivalentsDirectory)))
-	entries, err := os.ReadDir(root)
+	retired, err := retiredDirectories(output, equivalentsDirectory, live)
 	if err != nil {
 		return err
 	}
-	for _, entry := range entries {
-		if !entry.IsDir() || live[entry.Name()] {
-			continue
-		}
-		if err := os.RemoveAll(filepath.Join(root, entry.Name())); err != nil {
+	for _, directory := range retired {
+		if err := os.RemoveAll(directory); err != nil {
 			return err
 		}
 	}

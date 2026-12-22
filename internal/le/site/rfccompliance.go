@@ -413,19 +413,12 @@ func loadRequirementLedger(output string) (rfcLedger, error) {
 // that another producer, or an author, put there (independent review,
 // 2026-09-01).
 func removeRetiredRFCPages(output string, live map[string]bool) error {
-	root := filepath.Join(output, filepath.FromSlash(versionPath(rfcComplianceDirectory)))
-	directory, err := os.ReadDir(root)
-	if os.IsNotExist(err) {
-		return nil
-	}
+	retired, err := retiredDirectories(output, rfcComplianceDirectory, live)
 	if err != nil {
 		return err
 	}
-	for _, entry := range directory {
-		if !entry.IsDir() || live[entry.Name()] {
-			continue
-		}
-		page, err := os.ReadFile(filepath.Join(root, entry.Name(), pageIndexFile)) //nolint:gosec // a site build reads the artifact it was pointed at
+	for _, directory := range retired {
+		page, err := os.ReadFile(filepath.Join(directory, pageIndexFile)) //nolint:gosec // a site build reads the artifact it was pointed at
 		if err != nil {
 			// No page of ours to retire. On a real build the output is the
 			// published checkout, so a directory this producer never wrote is
@@ -436,7 +429,7 @@ func removeRetiredRFCPages(output string, live map[string]bool) error {
 		if !strings.Contains(string(page), rfcDetailMarker) {
 			continue
 		}
-		if err := os.RemoveAll(filepath.Join(root, entry.Name())); err != nil {
+		if err := os.RemoveAll(directory); err != nil {
 			return err
 		}
 	}

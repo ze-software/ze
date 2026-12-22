@@ -277,6 +277,41 @@ func TestARetiredCommandLosesItsDetailPage(t *testing.T) {
 	}
 }
 
+// VALIDATES: a command withdrawn before the documentation moved under
+// /release/master/ loses its page at each earlier address, and a neighboring
+// collection keeps its own pages.
+// PREVENTS: show system triage, renamed before the move, staying published at
+// its old address in every build seeded from the older site.
+func TestARetiredCommandLosesItsPageAtAnEarlierAddress(t *testing.T) {
+	paths := commandSurfacePaths(t)
+	write := func(directory string) string {
+		t.Helper()
+		full := filepath.Join(paths.Output, filepath.FromSlash(directory))
+		if err := os.MkdirAll(full, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(full, pageIndexFile), []byte("<html>old</html>"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return full
+	}
+	unversioned := write(equivalentsDirectory + "/show-retired")
+	preview := write(documentationBranch + "/" + equivalentsDirectory + "/show-retired")
+	neighbor := write("reference/glossary")
+
+	if _, err := renderCommandEquivalents(paths); err != nil {
+		t.Fatal(err)
+	}
+	for _, retired := range []string{unversioned, preview} {
+		if _, err := os.Stat(retired); !os.IsNotExist(err) {
+			t.Errorf("the page of a retired command survived at %s: %v", retired, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(neighbor, pageIndexFile)); err != nil {
+		t.Errorf("a page of another collection was removed: %v", err)
+	}
+}
+
 // VALIDATES: a curated intent naming a command the binary does not have stops
 // the build.
 //

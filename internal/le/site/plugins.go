@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"html"
 	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -586,19 +585,12 @@ func removeRetiredPluginPages(output string, entries []*pluginEntry) error {
 	for _, entry := range entries {
 		live[entry.Slug] = true
 	}
-	root := filepath.Join(output, filepath.FromSlash(versionPath(pluginsDirectory)))
-	directory, err := os.ReadDir(root)
-	if os.IsNotExist(err) {
-		return nil
-	}
+	retired, err := retiredDirectories(output, pluginsDirectory, live)
 	if err != nil {
 		return err
 	}
-	for _, entry := range directory {
-		if !entry.IsDir() || live[entry.Name()] {
-			continue
-		}
-		if err := os.RemoveAll(filepath.Join(root, entry.Name())); err != nil {
+	for _, directory := range retired {
+		if err := os.RemoveAll(directory); err != nil {
 			return err
 		}
 	}

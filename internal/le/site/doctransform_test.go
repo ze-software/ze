@@ -103,10 +103,11 @@ func TestEvidenceCleanupKeepsACharacterReferenceWhole(t *testing.T) {
 // reference/feature-status as ". /. /guides/rsvp-te/", an address that
 // resolves nowhere.
 func TestEvidenceCleanupKeepsALinkAddressWhole(t *testing.T) {
-	const cell = `<td>Interop runs against freeRouter, built by <code>test/interop-rsvpte/Dockerfile.freertr</code> ` +
-		`and driven through the <a href="../../guides/rsvp-te/">RSVP-TE guide</a>, outside the suites.</td>`
+	const cell = `<td>Interop runs against freeRouter, driven through the ` +
+		`<a href="../../guides/rsvp-te/" title="RSVP-TE ; setup">RSVP-TE guide</a>, outside the suites. ` +
+		`<code>test/interop-rsvpte/Dockerfile.freertr</code></td>`
 	got := relayoutEvidenceCells(cell)
-	if !strings.Contains(got, `<a href="../../guides/rsvp-te/">RSVP-TE guide</a>`) {
+	if !strings.Contains(got, `<a href="../../guides/rsvp-te/" title="RSVP-TE ; setup">RSVP-TE guide</a>`) {
 		t.Errorf("the cleanup changed the link:\n%s", got)
 	}
 	if !strings.Contains(got, `<span class="ev-src">`) {

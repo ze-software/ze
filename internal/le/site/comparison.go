@@ -57,10 +57,10 @@ type comparisonTableData struct {
 	Area     bool                `json:"area"`
 	Products []string            `json:"products"`
 	Notes    string              `json:"notes"`
-	Rows     []comparisonFinding `json:"rows"`
+	Rows     []comparisonFeature `json:"rows"`
 }
 
-type comparisonFinding struct {
+type comparisonFeature struct {
 	Area    string                    `json:"area"`
 	Feature string                    `json:"feature"`
 	Example string                    `json:"example"`
