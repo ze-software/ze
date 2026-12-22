@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
 )
 
@@ -17,6 +18,11 @@ import (
 // PREVENTS: two features sharing a guide sending readers back to the same card.
 func TestPublishedFeatureGuideNavigation(t *testing.T) {
 	base, ctx := markupBrowser(t)
+	// A headless window has no focus, and then :focus matches nothing even on
+	// the active element. The reader of this trip has the window in front.
+	if _, err := chromedp.Call(ctx, emulation.SetFocusEmulationEnabled, emulation.SetFocusEmulationEnabledParams{Enabled: true}); err != nil {
+		t.Fatalf("give the browser window focus: %v", err)
+	}
 	catalog := base + "/release/master/features/"
 	guide := base + "/release/master/guides/firewall/"
 	for _, route := range []struct{ card, heading string }{
