@@ -496,15 +496,16 @@ module ze-plugin-conf {
                     ze:help "Auth token (min 32 chars)";
                 }
 
-                leaf source-address {
-                    type zt:ip-address;
-                    description "Binds the outbound hub connection to this local IP address. Set it when the route to the
+                uses zt:source-address {
+                    refine source-address {
+                        description "Binds the outbound hub connection to this local IP address. Set it when the route to the
                         hub leaves an interface whose address the hub does not expect. One example is a hub that
                         accepts one management address only. The address MUST exist on this host, because the
                         connection fails when the kernel cannot bind it. With no value the kernel picks the source
                         address of the outgoing route. 'ze doctor' probes the hub through the same source address, so
                         its verdict matches what the daemon does.";
-                    ze:help "Source IP address for outbound hub connections.";
+                        ze:help "Source IP address for outbound hub connections.";
+                    }
                 }
 
                 leaf ca {

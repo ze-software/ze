@@ -135,7 +135,7 @@ module ze-bmp-conf {
                         ze:help "Collector TCP port";
                     }
 
-                    uses zt:collector-source-address;
+                    uses zt:source-address;
                 }
 
                 leaf route-monitoring-policy {

@@ -37,15 +37,16 @@ module ze-l2tp-auth-radius-conf {
                          server. A session is authorized by an Access-Accept, and the
                          Accounting-Request packets that follow report its traffic.";
             ze:help "Authenticate and account subscriber sessions against a RADIUS server.";
-            leaf source-address {
-                type zt:ipv4-address;
-                description "Ze binds the outbound RADIUS socket to this address, so every
+            uses zt:ipv4-source-address {
+                refine source-address {
+                    description "Ze binds the outbound RADIUS socket to this address, so every
                              request leaves with it. Ze also sends the address as
                              NAS-IP-Address, which is one of the two attributes RFC 2865
                              Section 4.1 accepts to name the NAS. With the leaf empty, the
                              kernel picks the source address and Ze names the NAS with
                              NAS-Identifier instead.";
-                ze:help "Source IPv4 address for outbound RADIUS packets.";
+                    ze:help "Source IPv4 address for outbound RADIUS packets.";
+                }
             }
             leaf nas-identifier {
                 type string;

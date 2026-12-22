@@ -38,12 +38,13 @@ module ze-irr-conf {
                 ze:help "IRR whois server hostname or host:port.";
             }
 
-            leaf source-address {
-                type zt:ip-address;
-                description "Ze binds the address on the whois connection only. When the
+            uses zt:source-address {
+                refine source-address {
+                    description "Ze binds the address on the whois connection only. When the
                              leaf is absent, the kernel picks the source address of the
                              route to the server.";
-                ze:help "Source IP address for outbound IRR whois connections.";
+                    ze:help "Source IP address for outbound IRR whois connections.";
+                }
             }
 
             leaf refresh-interval {

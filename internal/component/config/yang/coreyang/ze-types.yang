@@ -238,11 +238,23 @@ module ze-types {
         }
     }
 
-    grouping collector-source-address {
+    // A user states its own effect of the address in a refine of the
+    // description and ze:help. The leaf itself is declared here only.
+    grouping source-address {
         leaf source-address {
             type ip-address;
             description "Bind to this local IP address. Omit it to let the kernel choose the source.";
             ze:help "Local source IP address.";
+        }
+    }
+
+    // For a client that speaks IPv4 only. A refine cannot change a type
+    // (RFC 7950 Section 7.13.2), so the narrower leaf has its own grouping.
+    grouping ipv4-source-address {
+        leaf source-address {
+            type ipv4-address;
+            description "Bind to this local IPv4 address. Omit it to let the kernel choose the source.";
+            ze:help "Local source IPv4 address.";
         }
     }
 

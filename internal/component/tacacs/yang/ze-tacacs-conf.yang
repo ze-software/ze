@@ -103,15 +103,16 @@ module ze-tacacs-conf {
                     "Per-server connection timeout in seconds";
             }
 
-            leaf source-address {
-                type zt:ip-address;
-                description "Ze binds the local end of the outbound TCP connection to
+            uses zt:source-address {
+                refine source-address {
+                    description "Ze binds the local end of the outbound TCP connection to
                              this address. Use it where the TACACS+ server accepts
                              one address for this device, for example a loopback
                              address. Where the leaf is absent, the kernel picks the
                              address of the outgoing interface.";
-                ze:help
-                    "Source IP for outbound TACACS+ connections";
+                    ze:help
+                        "Source IP for outbound TACACS+ connections";
+                }
             }
 
             leaf authorization {

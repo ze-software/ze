@@ -37,7 +37,7 @@ module ze-flowexport-conf {
                 ze:help "Collector UDP port";
             }
 
-            uses zt:collector-source-address;
+            uses zt:source-address;
 
             leaf max-datagram-size {
                 type uint16 {

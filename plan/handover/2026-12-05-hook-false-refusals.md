@@ -16,7 +16,9 @@ is uncommitted in the working tree.
    while writing this handover. A probable further case on 2026-12-22, cause
    not traced: a python3 here-document (`<<'E'`) that rewrote
    `website/data/comparisons/bgp.json`, held `s.index('{',...)` and never named
-   tmp/spec-design/, was refused with "names it and holds `python3`".
+   tmp/spec-design/, was refused with "names it and holds `python3`". Another
+   session met the same refusal twice that day, on python3 here-documents that
+   listed test names and edited YANG text; its cause is not traced either.
 
 Met on 2026-12-22, not investigated: the check that forbids `/tmp` access.
 

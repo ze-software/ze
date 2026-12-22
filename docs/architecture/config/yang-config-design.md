@@ -2399,6 +2399,12 @@ from a shared grouping. A combined `"host:port"` string is never used.
 that may be a name. The two field names encode that difference on purpose.
 `host` is not used, and `ip` is not used for a remote target.
 
+The local address a service sends from is the leaf `source-address`, reached
+through `uses zt:source-address`. A service that sends over IPv4 alone uses
+`zt:ipv4-source-address`, which declares the same leaf with an IPv4 type,
+because a `refine` cannot change a type. A service writes what its own packets
+do with the address in a `refine` of `description` and `ze:help`.
+
 `refine` sets the per-service defaults for `ip` and `port`. The daemon, `ze
 doctor` and the editor read them from the schema; "Refining a grouping" in
 section 12 states what `refine` can change.

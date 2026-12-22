@@ -128,11 +128,12 @@ more-preferred cache is asked again when its own Retry Interval runs out, and ta
 over once it completes a full load.";
           ze:help "Cache selection order: a lower value is preferred.";
         }
-        leaf source-address {
-          type zt:ip-address;
-          description "Set this leaf when the RTR connection MUST leave the box from one
+        uses zt:source-address {
+          refine source-address {
+            description "Set this leaf when the RTR connection MUST leave the box from one
 specific local address.";
-          ze:help "Source IP address of an outbound RTR connection.";
+            ze:help "Source IP address of an outbound RTR connection.";
+          }
         }
         leaf trusted-network {
           type boolean;
