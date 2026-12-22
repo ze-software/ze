@@ -124,6 +124,12 @@ var wiringAllowlist = map[allowKey]bool{
 	{Path: templcheck, Name: "Report"}:                                        true,
 	{Path: templcheck, Name: "AssertTyped"}:                                   true,
 
+	// internal/test/userns runs a kernel test in a namespace of its own.
+	// EnterAsRoot serves the tests of settings that only real root sees, in the
+	// routewatch, router-advertisement and kernel route importer packages. It
+	// takes testing.T, so it can have no caller outside a test.
+	{Path: "internal/test/userns/userns_linux.go", Name: "EnterAsRoot"}: true,
+
 	// The emit-without-subscribe check (wiring_emit.go) reads the entries below.
 	// Each names a typed topic handle by the file and the variable that
 	// declares it. Each topic is a protocol notice published for any bus
