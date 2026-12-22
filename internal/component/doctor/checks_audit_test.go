@@ -43,3 +43,31 @@ func TestAuditRecordFailedRow(t *testing.T) {
 		t.Fatalf("check with no published log = %+v; want one warning saying it cannot tell", rows)
 	}
 }
+
+// TestAuditRecordFailedRowDuringAnUnfinishedMove proves the row says where the
+// refused logins of an older ze still are. Method: the row builder over a
+// failure that holds 60 of them.
+//
+// VALIDATES: the row names the count and the file that holds the old entries.
+// PREVENTS: a row that says entries still on disk exist in memory only.
+func TestAuditRecordFailedRowDuringAnUnfinishedMove(t *testing.T) {
+	failure := audit.WriteFailure{
+		Path:      "/etc/ze/ze.audit-refused.jsonl",
+		Err:       "write audit log: no space left on device",
+		Time:      time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC),
+		Failures:  1,
+		Surface:   audit.SSH,
+		Action:    audit.ActionAuthFail,
+		Unmoved:   60,
+		UnmovedIn: "/etc/ze/ze.audit.jsonl",
+	}
+	row := auditRecordFailedRow(&failure)
+	for _, want := range []string{"60 refused logins", "stay in /etc/ze/ze.audit.jsonl"} {
+		if !strings.Contains(row.Message, want) {
+			t.Errorf("message %q does not hold %q", row.Message, want)
+		}
+	}
+	if strings.Contains(row.Message, "those records exist in memory only") {
+		t.Errorf("message %q says entries on disk exist in memory only", row.Message)
+	}
+}

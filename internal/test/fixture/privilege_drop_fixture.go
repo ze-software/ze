@@ -188,10 +188,13 @@ func checkDropStore(ctx context.Context, account dropAccount) error {
 	if len(logs) == 0 {
 		return fmt.Errorf("no pending crash log under %s", pending)
 	}
-	// The audit log exists only once something was audited.
-	if err := checkOwner("cfg/running.audit.jsonl", account); err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			return err
+	// Each audit log exists only once something was written to it: the second
+	// holds refused logins alone.
+	for _, log := range []string{"cfg/running.audit.jsonl", "cfg/running.audit-refused.jsonl"} {
+		if err := checkOwner(log, account); err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
 		}
 	}
 	return reportDropped("first-start", account, pid, threads)

@@ -99,7 +99,7 @@ func extra1AuditPersistence(ctx context.Context, args []string) error {
 		return fmt.Errorf("wrong SSH password succeeded")
 	}
 	fmt.Fprintln(os.Stderr, "OK: wrong SSH password denied")
-	auditContents, err := os.ReadFile(filepath.Join(workDir, "audit-persistence.audit.jsonl")) //nolint:gosec // the path is the fixture's own scratch file
+	auditContents, err := os.ReadFile(filepath.Join(workDir, "audit-persistence.audit-refused.jsonl")) //nolint:gosec // the path is the fixture's own scratch file
 	if err != nil || !strings.Contains(string(auditContents), "auth-fail") {
 		daemon.stop()
 		return fmt.Errorf("audit file missing auth-fail before restart: %s: %w", auditContents, err)

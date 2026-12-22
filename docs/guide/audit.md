@@ -14,6 +14,7 @@ Ze keeps a local structured audit log for operator actions that change state or 
 | `data-key-change` | `delete data key` and `update data key` through the daemon on any surface, which `ze data rm` and `ze data write` also send while ze runs |
 | `data-config-import` | `update data config` through the daemon on any surface, which `ze data import` also sends while ze runs. The detail holds the name and the placeholder in place of the content |
 | `pki-private-key-export` | `show pki certificate bundle pem confirm \| limit name <name>` through the daemon on any surface. Records `success`, `denied` (authorization refusal or missing `confirm`), and `error` outcomes with redacted command detail and zero private-key bytes |
+| `session-start`, `session-end` | An interactive session a command opens through the daemon. The start record holds the session's details. The end record holds the exit status or signal, the duration, the byte counts and the reason it ended. Neither holds what was typed or shown |
 | `auth-fail` | SSH, web, REST, gRPC, gNMI (`gnmi`), looking glass (`looking-glass`), MCP. Records the attempted username for named-user logins and an empty actor for shared-secret refusals; password and secret bytes are never written to the audit log |
 
 Each entry has `timestamp`, `actor`, `remote-addr`, `surface`, `action`, `detail`, and `outcome` fields. `detail` carries the config diff for commit and discard records when Ze has one.
@@ -59,21 +60,69 @@ that user.
 
 ## Storage
 
-For a daemon started from a real config file, the audit log is stored next to that file as `<config-base>.audit.jsonl`. For stdin configs (`ze -`) and web-only test mode, Ze uses an in-memory audit log.
+For a daemon started from a real config file, the audit log is stored next to that file in two files, readable by the user Ze runs as and by no other:
 
-The in-memory query cache keeps the newest records up to the configured retention limit in code. The default is 10,000 entries, with accepted bounds from 100 to 100,000.
+| File | Holds | Keeps |
+|------|-------|-------|
+| `<config-base>.audit.jsonl` | Every record except refused logins | The newest 10,000 |
+| `<config-base>.audit-refused.jsonl` | Refused logins (`auth-fail`) | Up to 1,000 |
 
-Each record rewrites the file. When a write fails (a full disk, a directory ze
+For stdin configs (`ze -`) and web-only test mode, both are kept in memory only. `show audit` answers from both, in the order of the time each record carries. If the router's clock was set back, a record written later can therefore come before an older one. When two records carry the same time, a change comes before a refused login. No setting changes how many records are kept.
+
+A refused login is the one record a client can cause without logging in, so it has limits of its own. However many arrive, they never remove the record of who changed what.
+
+Ze lists at most 20 refused logins a minute for each surface (SSH, the web interface, gRPC and so on), from all clients of that surface together. It counts the rest in the `detail` of the last one listed for that surface, for example `25 more refused logins on this surface in the same minute are counted here and not listed`. When the file is full, Ze drops the oldest refused login of the surface that has the most. So many refused logins on one surface never hide those on another. A username longer than 128 bytes is cut, and the cut is marked with `...`.
+
+The count reaches the file with the next refused login that is listed, or with the first other record after its minute ends. If Ze stops before that, the refused logins listed are in the file and the count of the others is lost.
+
+Most interfaces also limit how many logins they check. After 10 refused logins in a minute, such an interface stops checking the credentials of that client. The limit does not hold everywhere:
+
+- SSH passwords, the web interface, gRPC, MCP and Prometheus never limit a client on the router itself (loopback). gNMI and the looking glass do.
+- REST has no such limit. It listens on loopback only.
+- A refused SSH public key is listed here and does not count towards the limit.
+- An MCP request with no bearer token, or with a refused OAuth token, does not count.
+
+This limit is for each interface, so a client can try the same account on each of them. Its minute starts with the first refused login and does not slide. A link-local IPv6 host has one limit for each address it uses. While no RADIUS or TACACS+ server answers, clients that share one address share the 10 logins that Ze checks at the same time.
+
+A request with no credential is listed as a refused login in gRPC, in gNMI, and in the looking glass with `auth-mode secret`. It does not count towards the limit in any of them. See [refused-login rate limiting](authentication.md#refused-login-rate-limiting).
+
+An older Ze kept refused logins in the first file with every other record. When Ze starts with such a file, it moves them to the second one and keeps up to 1,000 of them. The second file is safely on the disk before Ze takes them out of the first, so a restart in the middle loses none and lists none twice. If a write fails, Ze starts all the same, the old refused logins stay in the first file, and Ze tries the move again with each later record it writes.
+
+If you go back to an older Ze, it does not read the second file, so its `show audit` does not list the refused logins in it. The older Ze writes new refused logins to the first file, where they can again push out the record of a change. When this Ze starts again, it moves them to the second file.
+
+If Ze cannot read a line of the refused logins file, it keeps every line it can read and writes a new file. It keeps the damaged file as `<config-base>.audit-refused.jsonl.damaged-<time>`, where the time is when that file was last written, and never deletes it. The file keeps its first name too until the new one takes its place, so a restart in the middle loses nothing. The log and `show errors` name the damaged file under the code `doctor-audit-record-failed`.
+
+If Ze cannot read the refused logins file at all, for example because another user owns it, it has no line to keep, and `show audit` starts without the refused logins in it. If Ze also cannot keep that file under the second name, it leaves the file as it is and holds new refused logins in memory only, and `show doctor` reports the failure.
+
+The first file is different: if Ze cannot read a line of it, Ze does not start, so that no record of a change is lost without notice.
+
+The records are on the router, so an administrator who can write its files can also change them. Ze does not send audit records to another machine. Copy both files to one if you must keep them longer than these limits, or keep them out of an administrator's reach. For commands, [TACACS+ accounting](tacacs.md) sends a record to the TACACS+ server as each command runs.
+
+Each record that Ze lists rewrites its file. The first file is flushed to the
+disk each time, so a power cut does not empty it or cut it short. The refused
+logins file is not, so a power cut can lose or damage the last ones.
+
+When a write fails (a full disk, a directory ze
 cannot write), the action still goes ahead and the record stays in memory;
 `show doctor` reports `doctor-audit-record-failed` with the file, the error,
 the time and how many writes failed, whichever surface wrote. The next write
 that lands rewrites the file with every record still held, and the row clears.
+Each change tries both files again. A refused login that Ze lists also tries the
+first file again, at most once a minute after the first try.
+
+If the disk does not confirm a new file name, the file is in place and the row
+does not appear. `show errors` names the directory under the same code, because
+a power cut can then bring back an older file.
 
 <!-- source: cmd/ze/hub/audit.go -- defaultAuditPath and openAuditLog, which publishes the log -->
-<!-- source: internal/core/audit/audit.go -- retention bounds -->
+<!-- source: internal/core/audit/audit.go -- retention bounds, Log.Record -->
+<!-- source: internal/core/audit/refused.go -- refusedLogins.admit, refusedLogins.cut, refusedLogins.settle, refusedLoginsPath, boundActor -->
 <!-- source: internal/core/audit/write_outcome.go -- WriteFailure, PublishedWriteFailure -->
+<!-- source: internal/core/audit/query.go -- mergeByTime -->
 <!-- source: internal/component/doctor/checks_audit.go -- checkAuditRecordFailed -->
-<!-- source: internal/core/audit/store.go -- JSON-lines persistence -->
+<!-- source: internal/core/audit/store.go -- Open, recordFile.persist, recordFile.retrySpaced, syncDirectory -->
+<!-- source: internal/core/audit/move.go -- splitUnmoved, releaseUnmoved, endMove -->
+<!-- source: internal/core/audit/damaged.go -- keepDamaged, reportDamage -->
 
 ## Querying
 
@@ -81,10 +130,10 @@ Use `show audit` from the daemon CLI or `ze show audit` from the shell:
 
 ```
 ze show audit
-ze show audit | limit action config-commit
-ze show audit | limit actor alice
-ze show audit | limit surface web | first 20
-ze show audit | limit since 2026-05-24T10:00:00Z | limit until 2026-05-24T11:00:00Z
+ze show audit '|' limit action config-commit
+ze show audit '|' limit actor alice
+ze show audit '|' limit surface web '|' first 20
+ze show audit '|' limit since 2026-05-24T10:00:00Z '|' limit until 2026-05-24T11:00:00Z
 ```
 
 The response is structured data with `entries` and `count`. Filters can be combined. Time filters use RFC 3339 timestamps.
@@ -144,10 +193,10 @@ Examples:
 
 ```
 ze show fleet audit
-ze show fleet audit | limit device edge-01
-ze show fleet audit | limit type config.fetch
-ze show fleet audit | limit since 2026-11-28T00:00:00Z | limit until 2026-11-28T12:00:00Z
-ze show fleet audit | limit device edge-01 | json compact
+ze show fleet audit '|' limit device edge-01
+ze show fleet audit '|' limit type config.fetch
+ze show fleet audit '|' limit since 2026-11-28T00:00:00Z '|' limit until 2026-11-28T12:00:00Z
+ze show fleet audit '|' limit device edge-01 '|' json compact
 ```
 
 ### Per-Device Authorization
@@ -160,7 +209,7 @@ Filtering by a device the hub does not hold, when no row matches, is refused
 rather than answered with an empty list, and the refusal lists up to 16 of the
 devices the hub holds that the user may read. A denied device gets the same
 refusal as an unknown one. `ze show fleet audit edge-01` is the short form of
-`ze show fleet audit | limit device edge-01`.
+`ze show fleet audit '|' limit device edge-01`.
 <!-- source: internal/component/managed/cmd_audit.go -- handleFleetAudit -->
 <!-- source: internal/component/managed/cmd_devices.go -- unheldDeviceRefusal, unknownDeviceRefusal -->
 

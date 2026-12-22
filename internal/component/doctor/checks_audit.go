@@ -65,7 +65,13 @@ func auditRecordFailedRow(failure *audit.WriteFailure) diagnostic.Diagnostic {
 	message.Str("the audit log ").Str(failure.Path).Str(" could not be written: ").Str(failure.Err).
 		Str("; ").Int(int64(failure.Failures)).Str(" writes failed, the last at ").
 		Str(failure.Time.UTC().Format(time.RFC3339)).Str(" (").Str(failure.Surface).Str(" ").
-		Str(failure.Action).Str("), so those records exist in memory only")
+		Str(failure.Action).Str("), so ")
+	if failure.Unmoved > 0 {
+		message.Int(int64(failure.Unmoved)).Str(" refused logins recorded by an older ze stay in ").
+			Str(failure.UnmovedIn).Str(", and records made since ze started may exist in memory only")
+	} else {
+		message.Str("those records exist in memory only")
+	}
 	fix.Str("ls -ld ").Str(dir).Str(" && df -h ").Str(dir).
 		Str(", then make it writable by ze with free space; the next audited action rewrites the log")
 	return diagnostic.Diagnostic{

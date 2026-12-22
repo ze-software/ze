@@ -58,7 +58,7 @@ func TestLogKeepsLastWriteFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
-	if got := len(reopened.entries); got != 3 {
+	if got := len(reopened.Query(Filter{})); got != 3 {
 		t.Fatalf("the landed write persisted %d entries; want the 3 held in memory", got)
 	}
 }

@@ -1,6 +1,6 @@
 // Design: docs/guide/audit.md -- a failed audit write is reported by ze doctor
 // Related: audit.go -- Log.Record, which records the outcome of each write
-// Related: store.go -- persistLocked, the write that can fail
+// Related: store.go -- recordFile.persist, the write that can fail
 
 package audit
 
@@ -31,6 +31,11 @@ type WriteFailure struct {
 	// Surface and Action name the entry whose write failed most recently.
 	Surface string
 	Action  string
+	// Unmoved counts the refused logins of an older Ze that the file UnmovedIn
+	// still holds, because their move to their own file is not finished
+	// (move.go). They are on the disk. Zero when no move is owed.
+	Unmoved   int
+	UnmovedIn string
 }
 
 // published is the log the hub opened for the daemon, or nil.
@@ -55,29 +60,41 @@ func PublishedWriteFailure() (WriteFailure, bool, error) {
 }
 
 // WriteFailure answers the most recent failed write and true, or false when
-// the last write landed (or none failed). A write that lands persists every
-// entry the log holds, so it also restores what the failed writes missed,
-// which is why it clears the record. Safe for concurrent use.
+// the last write of both files landed (or none failed). A write that lands
+// persists every entry its file holds, so what the failed writes missed is
+// restored, which is why it clears the record. A change retries the file of
+// refused logins when that one stands failed (recordFile.retry), and a refused
+// login retries the file of changes (recordFile.retrySpaced). When both files
+// stand failed, the one that holds who changed what answers. Safe for
+// concurrent use.
 func (l *Log) WriteFailure() (WriteFailure, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.failure.Failures == 0 {
+	failure := l.changes.failure
+	if failure.Failures == 0 {
+		failure = l.refused.file.failure
+	}
+	if failure.Failures == 0 {
 		return WriteFailure{}, false
 	}
-	return l.failure, true
+	if l.unmovedOnDisk > 0 {
+		failure.Unmoved = l.unmovedOnDisk
+		failure.UnmovedIn = l.changes.path
+	}
+	return failure, true
 }
 
-// recordWriteLocked keeps the outcome of one write. Caller holds l.mu.
-func (l *Log) recordWriteLocked(entry *Entry, err error) {
+// recordWrite keeps the outcome of one write.
+func (f *recordFile) recordWrite(entry *Entry, err error) {
 	if err == nil {
-		l.failure = WriteFailure{}
+		f.failure = WriteFailure{}
 		return
 	}
-	l.failure = WriteFailure{
-		Path:     l.path,
+	f.failure = WriteFailure{
+		Path:     f.path,
 		Err:      err.Error(),
 		Time:     time.Now().UTC(),
-		Failures: l.failure.Failures + 1,
+		Failures: f.failure.Failures + 1,
 		Surface:  entry.Surface,
 		Action:   entry.Action,
 	}
