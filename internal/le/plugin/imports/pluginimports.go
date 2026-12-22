@@ -148,14 +148,17 @@ func pluginSearchRoots() []string {
 // The direct entry gates a registration import; the yang entry gates the config
 // schema. A feature without one of those packages never matches the
 // corresponding discovery list, so deriving both for every entry is safe.
-func loadFeatureTags(root string) (map[string]string, error) {
+//
+// It also answers each dependent tag's declared parent gates ("<tag> requires
+// <parent>"), which every constraint of that tag ANDs.
+func loadFeatureTags(root string) (tags map[string]string, requires map[string][]string, err error) {
 	rows, err := repofeaturetags.Gates(root)
 	if err != nil {
 		var tb textbuf.Buffer
-		return nil, errors.New(tb.Str("read ").Str(featureGatesManifest).Str(": ").Err(err).String())
+		return nil, nil, errors.New(tb.Str("read ").Str(featureGatesManifest).Str(": ").Err(err).String())
 	}
 
-	return gateTags(rows), nil
+	return gateTags(rows), repofeaturetags.RequiredGates(rows), nil
 }
 
 func gateTags(rows []repofeaturetags.Gate) map[string]string {
@@ -1039,6 +1042,9 @@ type imports struct {
 	ByTag map[string][]string
 	// Tags is the manifest, which the constraint of a nested package reads.
 	Tags map[string]string
+	// Requires is each dependent tag's declared parent gates (the manifest's
+	// "<tag> requires <parent>" lines), which every constraint of the tag ANDs.
+	Requires map[string][]string
 }
 
 // derive reads the tree into what the composition root owes.
@@ -1047,7 +1053,7 @@ func derive(root string) (imports, error) {
 	if err != nil {
 		return imports{}, err
 	}
-	tags, err := loadFeatureTags(root)
+	tags, requires, err := loadFeatureTags(root)
 	if err != nil {
 		return imports{}, err
 	}
@@ -1110,6 +1116,7 @@ func derive(root string) (imports, error) {
 		ServiceBlocks: filterTagged(tags, serviceBlocks, byTag),
 		ByTag:         byTag,
 		Tags:          tags,
+		Requires:      requires,
 	}, nil
 }
 
@@ -1228,13 +1235,13 @@ func ancestorTagsOfImport(tags map[string]string, importPath, tag string) []stri
 }
 
 // constraintForImport answers the //go:build expression gating one import of a
-// tag's group: the tag alone, or "<ancestor> && ... && <tag>" for a package
-// nested under one or more OTHER gates. The ancestors come first in sorted
-// order with the group's own tag last, so the expression is deterministic and
-// closed under every ancestor.
-func constraintForImport(tags map[string]string, importPath, tag string) string {
+// tag's group: the tag alone, or "<parent> && ... && <tag>" for a package
+// nested under one or more OTHER gates or of a tag the manifest declares
+// dependent. The parents come first in sorted order with the group's own tag
+// last, so the expression is deterministic and closed under every parent.
+func constraintForImport(tags map[string]string, requires map[string][]string, importPath, tag string) string {
 	var b textbuf.Buffer
-	for i, one := range requirementOfImport(tags, importPath, tag) {
+	for i, one := range requirementOfImport(tags, requires, importPath, tag) {
 		if i > 0 {
 			b.Str(" && ")
 		}
@@ -1245,11 +1252,24 @@ func constraintForImport(tags map[string]string, importPath, tag string) string 
 }
 
 // requirementOfImport answers every build tag that must be set for one import
-// of a tag's group to be linked: the ancestors in sorted order, then the tag
+// of a tag's group to be linked: the parents in sorted order, then the tag
 // itself. It is the term list constraintForImport joins, kept apart so that
 // GateIndex answers the same tags the //go:build line of the group file states.
-func requirementOfImport(tags map[string]string, importPath, tag string) []string {
-	return append(ancestorTagsOfImport(tags, importPath, tag), tag)
+//
+// A parent comes from either of two sources. The package path nests under
+// another gate's package (ze_bmp under ze_bgp), or the manifest declares the
+// tag dependent ("ze_exabgp requires ze_bgp"), which reaches a package that
+// nests under nothing. A tag both name is stated once.
+func requirementOfImport(tags map[string]string, requires map[string][]string, importPath, tag string) []string {
+	parents := ancestorTagsOfImport(tags, importPath, tag)
+	for _, declared := range requires[tag] {
+		if !slices.Contains(parents, declared) {
+			parents = append(parents, declared)
+		}
+	}
+	slices.Sort(parents)
+
+	return append(parents, tag)
 }
 
 // GateIndex is the manifest read once, answering which build tags link a
@@ -1258,23 +1278,25 @@ func requirementOfImport(tags map[string]string, importPath, tag string) []strin
 // caller MUST obtain it from LoadGateIndexForTest. Safe for concurrent use, because
 // nothing writes it after construction.
 type GateIndex struct {
-	tags map[string]string
+	tags     map[string]string
+	requires map[string][]string
 }
 
 // LoadGateIndexForTest reads feature-gates.txt under root into a GateIndex.
 func LoadGateIndexForTest(root string) (GateIndex, error) {
-	tags, err := loadFeatureTags(root)
+	tags, requires, err := loadFeatureTags(root)
 	if err != nil {
 		return GateIndex{}, err
 	}
 
-	return GateIndex{tags: tags}, nil
+	return GateIndex{tags: tags, requires: requires}, nil
 }
 
 // GateIndexFrom builds the same index from a manifest already parsed from one
-// committed snapshot. The private map retains no reference to the caller's rows.
+// committed snapshot. The tag map retains no reference to the caller's rows;
+// the declared parents share the rows' Requires lists, which nothing writes.
 func GateIndexFrom(rows []repofeaturetags.Gate) GateIndex {
-	return GateIndex{tags: gateTags(rows)}
+	return GateIndex{tags: gateTags(rows), requires: repofeaturetags.RequiredGates(rows)}
 }
 
 // Requirement answers the build tags that must all be set for the package pkg
@@ -1288,18 +1310,18 @@ func (g GateIndex) Requirement(pkg string) []string {
 		return nil
 	}
 
-	return requirementOfImport(g.tags, pkg, tag)
+	return requirementOfImport(g.tags, g.requires, pkg, tag)
 }
 
 // constraintGroups splits a tag's imports by their per-import constraint, and
 // answers the constraints in a deterministic order: the plain tag first, then
 // the compounds by name. A tag whose packages all share one constraint yields a
 // single group.
-func constraintGroups(tags map[string]string, tag string, imps []string) (order []string, byConstraint map[string][]string) {
+func constraintGroups(tags map[string]string, requires map[string][]string, tag string, imps []string) (order []string, byConstraint map[string][]string) {
 	byConstraint = map[string][]string{}
 
 	for _, imp := range imps {
-		c := constraintForImport(tags, imp, tag)
+		c := constraintForImport(tags, requires, imp, tag)
 		byConstraint[c] = append(byConstraint[c], imp)
 	}
 
@@ -1394,7 +1416,7 @@ func files(in imports) []generated {
 		imps := slices.Clone(in.ByTag[tag])
 		slices.Sort(imps)
 
-		order, groups := constraintGroups(in.Tags, tag, imps)
+		order, groups := constraintGroups(in.Tags, in.Requires, tag, imps)
 		for _, constraint := range order {
 			name := taggedGroupFileName(tag, constraint, len(order) == 1)
 			out = append(out, generated{

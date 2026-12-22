@@ -1,11 +1,12 @@
 // Design: ai/rules/plugins.md -- spec-feature-gate-12 Group B absent validation
 //
-//go:build !ze_tacacs && !ze_exabgp
+//go:build !ze_tacacs && (!ze_bgp || !ze_exabgp)
 
 package hub
 
-// VALIDATES: without the ze_tacacs / ze_exabgp build tags (the bare ze_core
-// lane) the TACACS+ and ExaBGP root commands are not registered and a tacacs
+// VALIDATES: without the ze_tacacs build tag, and without ExaBGP (ze_exabgp
+// off, or ze_bgp off, which feature-gates.txt declares ze_exabgp requires),
+// the TACACS+ and ExaBGP root commands are not registered and a tacacs
 // or retired exabgp config block is rejected as unknown -- while the rest of
 // the registries stay populated.
 // AAA fails closed by construction: the tacacs schema is gone, so a config

@@ -328,7 +328,7 @@ func runWiringCases(root string, edges Edges) ([]leroot.SelftestResult, error) {
 func runDisableableCases(root string, edges Edges) []leroot.SelftestResult {
 	gates := map[string]string{"internal/component/widget": "ze_widget"}
 	flagged := make(map[string]bool)
-	for _, violation := range disableableViolations(root, fixtureModule, edges, gates) {
+	for _, violation := range disableableViolations(root, fixtureModule, edges, gates, nil) {
 		flagged[violation.Importer] = true
 	}
 
@@ -438,7 +438,7 @@ func runManifestCases() ([]leroot.SelftestResult, error) {
 		return nil, err
 	}
 
-	gates, err := loadFeatureGates(root)
+	gates, _, err := loadFeatureGates(root)
 	if err != nil {
 		return nil, err
 	}

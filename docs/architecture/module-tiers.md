@@ -89,7 +89,10 @@ keeps its direct package and YANG imports behind the matching `ze_<feature>`
 build tag.
 
 `feature-gates.txt` at the repository root is the source of truth, declaring
-gates as `<tag> <pkg>` rows. `./le repo feature-tags update` updates the static
+gates as `<tag> <pkg>` rows, and a dependent gate whose packages nest under no
+package of its parent as a `<tag> requires <parent-tag>` row
+([feature-gates.md](plugin/feature-gates.md), "Dependent gates and dependent
+files"). `./le repo feature-tags update` updates the static
 consumers and `./le repo feature-tags check` refuses drift.
 
 ## What the gate enforces

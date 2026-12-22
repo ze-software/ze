@@ -201,7 +201,7 @@ func TestConstraintAndsEveryAncestorAndIsDeterministic(t *testing.T) {
 		{"independent", "example.com/m/internal/solo", "ze_solo", "ze_solo"},
 	}
 	for _, one := range cases {
-		if got := constraintForImport(nested, one.imp, one.tag); got != one.expect {
+		if got := constraintForImport(nested, nil, one.imp, one.tag); got != one.expect {
 			t.Errorf("%s: the constraint is %q, want %q", one.name, got, one.expect)
 		}
 	}
@@ -213,12 +213,12 @@ func TestConstraintAndsEveryAncestorAndIsDeterministic(t *testing.T) {
 	const tieImport = "example.com/m/seg/aaa/seg/bbb/leaf"
 	const tieWant = "ze_one && ze_two && ze_leaf"
 	for range 200 {
-		if got := constraintForImport(tie, tieImport, "ze_leaf"); got != tieWant {
+		if got := constraintForImport(tie, nil, tieImport, "ze_leaf"); got != tieWant {
 			t.Fatalf("the constraint is %q on one of 200 runs, want %q every time", got, tieWant)
 		}
 	}
 
-	order, groups := constraintGroups(tie, "ze_leaf", []string{tieImport})
+	order, groups := constraintGroups(tie, nil, "ze_leaf", []string{tieImport})
 	if strings.Join(order, "|") != tieWant {
 		t.Errorf("the group order is %v, want one group named %q", order, tieWant)
 	}
@@ -242,7 +242,7 @@ func TestAMixedTagSplitsAndKeepsTheHistoricName(t *testing.T) {
 		"m/internal/component/l2tp/plugins/authradius",
 	}
 
-	order, _ := constraintGroups(tags, "ze_radius", imports)
+	order, _ := constraintGroups(tags, nil, "ze_radius", imports)
 	if strings.Join(order, "|") != "ze_radius|ze_l2tp && ze_radius" {
 		t.Fatalf("the group order is %v, want the plain tag first", order)
 	}
@@ -254,6 +254,58 @@ func TestAMixedTagSplitsAndKeepsTheHistoricName(t *testing.T) {
 	}
 	if name := taggedGroupFileName("ze_lg", "ze_lg", true); name != "all_ze_lg.go" {
 		t.Errorf("a sole group is named %s, want all_ze_lg.go", name)
+	}
+}
+
+// VALIDATES: a tag the manifest declares dependent ("<tag> requires <parent>")
+// gets the parent in its generated //go:build line and in the GateIndex
+// answer, though its package nests under no other gate; a parent named by both
+// the path and the declaration is stated once.
+// PREVENTS: the ExaBGP shape, where a gate whose package sits outside the BGP
+// tree links with -tags ze_exabgp alone and fails at run time on every route
+// whose codec only ze_bgp registers.
+func TestADeclaredDependencyIsAndedIntoEveryReader(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module "+module+"\n\ngo 1.26\n")
+	write(t, root, "feature-gates.txt", strings.Join([]string{
+		"ze_engine  internal/plugins/engine",
+		"ze_wrapper internal/plugins/wrapper",
+		"ze_wrapper requires ze_engine",
+		"",
+	}, "\n"))
+	write(t, root, "internal/plugins/engine/register.go", "package engine\n")
+	write(t, root, "internal/plugins/wrapper/register.go", "package wrapper\n")
+	if err := os.MkdirAll(filepath.Join(root, allDir), 0o755); err != nil {
+		t.Fatalf("create the composition root: %v", err)
+	}
+
+	if _, code := runWrite(root); code != 0 {
+		t.Fatalf("write answered %d over a manifest with a dependency line, want 0", code)
+	}
+	wrapper := readFile(t, root, filepath.Join(allDir, "all_ze_wrapper.go"))
+	if !strings.Contains(wrapper, "\n//go:build ze_engine && ze_wrapper\n") {
+		t.Errorf("all_ze_wrapper.go does not AND the declared parent:\n%s", wrapper)
+	}
+	engine := readFile(t, root, filepath.Join(allDir, "all_ze_engine.go"))
+	if !strings.Contains(engine, "\n//go:build ze_engine\n") {
+		t.Errorf("the parent's own group changed its constraint:\n%s", engine)
+	}
+
+	gates, err := LoadGateIndexForTest(root)
+	if err != nil {
+		t.Fatalf("load the gate index: %v", err)
+	}
+	if got := gates.Requirement("internal/plugins/wrapper"); !slices.Equal(got, []string{"ze_engine", "ze_wrapper"}) {
+		t.Errorf("the index requires %v for the dependent package, want [ze_engine ze_wrapper]", got)
+	}
+	if got := gates.Requirement("internal/plugins/engine"); !slices.Equal(got, []string{"ze_engine"}) {
+		t.Errorf("the index requires %v for the parent package, want [ze_engine]", got)
+	}
+
+	nested := map[string]string{"internal/a": "ze_p", "internal/a/b": "ze_c"}
+	requires := map[string][]string{"ze_c": {"ze_p"}}
+	if got := constraintForImport(nested, requires, "m/internal/a/b", "ze_c"); got != "ze_p && ze_c" {
+		t.Errorf("a parent both nested and declared reads %q, want it stated once: \"ze_p && ze_c\"", got)
 	}
 }
 

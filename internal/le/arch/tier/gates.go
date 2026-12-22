@@ -713,23 +713,24 @@ func sortPairs(pairs []corePair) {
 // Disableable-feature direct imports
 // ---------------------------------------------------------------------------
 
-// loadFeatureGates answers the gated-package -> build-tag map.
+// loadFeatureGates answers the gated-package -> build-tag map, and each
+// dependent tag's declared parent gates ("<tag> requires <parent>").
 //
 // The manifest is the DISABLEABLE map: the package each //go:build ze_<tag>
 // guards. featuretags does the reading. A manifest that cannot be read stops
 // the gate, because a gate map that came back empty would find no violation
 // anywhere.
-func loadFeatureGates(tree string) (map[string]string, error) {
+func loadFeatureGates(tree string) (gates map[string]string, requires map[string][]string, err error) {
 	rows, err := repofeaturetags.Gates(tree)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	gates := make(map[string]string, len(rows))
+	gates = make(map[string]string, len(rows))
 	for _, row := range rows {
 		gates[row.Package] = row.Tag
 	}
-	return gates, nil
+	return gates, repofeaturetags.RequiredGates(rows), nil
 }
 
 // maxConstraintTags bounds the distinct non-target tag count evaluated by
@@ -845,15 +846,27 @@ func fileRequiresTag(tree, rel, tag string) bool {
 }
 
 // sameFeatureImporter reports whether a file is in ANY package with the same
-// tag.
+// tag, or in a package of a tag that requires it.
 //
 // Such an importer belongs to the feature and disappears with the imported
 // package when the tag is off. It cannot pin that package into a no-tag build.
 // A protocol's engine, transport, and cli packages can therefore import one
 // another.
-func sameFeatureImporter(importer, tag string, gates map[string]string) bool {
+//
+// A dependent feature counts the same way. "ze_exabgp requires ze_bgp" means
+// every build line linking a ze_exabgp package also requires ze_bgp, which
+// disableableViolations enforces on each outside importer. A file of
+// internal/exabgp/migration therefore disappears whenever ze_bgp is off, so
+// its import of a ze_bgp package pins nothing.
+func sameFeatureImporter(importer, tag string, gates map[string]string, requires map[string][]string) bool {
 	for pkg, other := range gates {
-		if other == tag && underDir(importer, pkg) {
+		if !underDir(importer, pkg) {
+			continue
+		}
+		if other == tag {
+			return true
+		}
+		if slices.Contains(requires[other], tag) {
 			return true
 		}
 	}
@@ -861,16 +874,22 @@ func sameFeatureImporter(importer, tag string, gates map[string]string) bool {
 }
 
 // disableableViolation is one always-on file directly importing a gated
-// package.
+// package. Requirement is every tag the importer's build line owes: the
+// package's declared parent gates, then its own tag.
 type disableableViolation struct {
-	Importer string
-	Package  string
-	Tag      string
+	Importer    string
+	Package     string
+	Requirement []string
 }
 
 // disableableViolations answers every always-on file that directly imports a
 // disableable feature package.
-func disableableViolations(tree, module string, edges Edges, gates map[string]string) []disableableViolation {
+//
+// An importer outside the feature must require the package's tag AND every
+// parent the manifest declares for that tag. Requiring the tag alone would
+// link a dependent feature into a build without its parent, which is the build
+// "ze_exabgp requires ze_bgp" exists to forbid.
+func disableableViolations(tree, module string, edges Edges, gates map[string]string, requires map[string][]string) []disableableViolation {
 	packages := make([]string, 0, len(gates))
 	for pkg := range gates {
 		packages = append(packages, pkg)
@@ -880,33 +899,48 @@ func disableableViolations(tree, module string, edges Edges, gates map[string]st
 	var out []disableableViolation
 	for _, pkg := range packages {
 		tag := gates[pkg]
+		requirement := append(slices.Clone(requires[tag]), tag)
 		var tb textbuf.Buffer
 		importPath := tb.Str(module).Byte('/').Str(pkg).String()
 		for _, importer := range edges[importPath] {
-			if sameFeatureImporter(importer, tag, gates) || strings.HasSuffix(importer, "_test.go") {
+			if sameFeatureImporter(importer, tag, gates, requires) {
+				continue
+			}
+			if strings.HasSuffix(importer, "_test.go") {
 				continue
 			}
 			if hasAnyPrefix(importer, DisableableNonProdPrefixes[:]) {
 				continue
 			}
-			if !fileRequiresTag(tree, importer, tag) {
-				out = append(out, disableableViolation{Importer: importer, Package: pkg, Tag: tag})
+			if !fileRequiresTags(tree, importer, requirement) {
+				out = append(out, disableableViolation{Importer: importer, Package: pkg, Requirement: requirement})
 			}
 		}
 	}
 	return out
 }
 
+// fileRequiresTags reports whether a file's build constraint requires every
+// tag in tags.
+func fileRequiresTags(tree, rel string, tags []string) bool {
+	for _, tag := range tags {
+		if !fileRequiresTag(tree, rel, tag) {
+			return false
+		}
+	}
+	return true
+}
+
 // disableableGate reports an always-on import of a compile-out-able feature. It
 // prints nothing when it passes, which is what the script did.
 func disableableGate(tree, module string, edges Edges) (CheckResult, error) {
-	gates, err := loadFeatureGates(tree)
+	gates, requires, err := loadFeatureGates(tree)
 	if err != nil {
 		return CheckResult{}, err
 	}
 
 	result := CheckResult{Name: "disableable-imports"}
-	violations := disableableViolations(tree, module, edges, gates)
+	violations := disableableViolations(tree, module, edges, gates, requires)
 	if len(violations) == 0 {
 		return result, nil
 	}
@@ -915,7 +949,7 @@ func disableableGate(tree, module string, edges Edges) (CheckResult, error) {
 	tb.Str("FAIL: disableable feature(s) imported by always-on code -- breaks compile-out:\n")
 	for _, violation := range violations {
 		tb.Str("  ").Str(violation.Importer).Str(" imports ").Str(violation.Package).
-			Str(" without //go:build ").Str(violation.Tag).Byte('\n')
+			Str(" without //go:build ").Str(strings.Join(violation.Requirement, " && ")).Byte('\n')
 	}
 	tb.Str("  Rule: a compile-out-able feature is reached ONLY via build-tag-gated registration (ai/rules/architecture.md). Gate the importer with //go:build <tag> or route it through the service construction registry.\n")
 	result.Diagnosis = tb.String()
@@ -979,7 +1013,7 @@ func parseGolangciBuildTags(tree string) (map[string]bool, error) {
 // is the one consumer that does not derive automatically. Keeping the two in
 // lock-step is what gives every //go:build ze_<feature> file lint coverage.
 func golangciDriftGate(tree string) (CheckResult, error) {
-	gates, err := loadFeatureGates(tree)
+	gates, _, err := loadFeatureGates(tree)
 	if err != nil {
 		return CheckResult{}, err
 	}

@@ -15,7 +15,7 @@ func TestSSHFeatureGateFeedsTierAudit(t *testing.T) {
 	if rootErr != nil {
 		t.Fatalf("resolve repository root: %v", rootErr)
 	}
-	gates, err := loadFeatureGates(root)
+	gates, _, err := loadFeatureGates(root)
 	if err != nil {
 		t.Fatalf("load %s: %v", FeatureGatesManifest, err)
 	}

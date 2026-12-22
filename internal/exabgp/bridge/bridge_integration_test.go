@@ -82,8 +82,9 @@ func setupTestBinaries(t *testing.T) {
 		}
 
 		testZePath = filepath.Join(testTmpDir, "ze")
-		// ze_exabgp links `ze exabgp plugin`, the command every test here runs.
-		if testSetupErr = buildTestBinary(ctx, projectRoot, "ze_core,ze_distro,ze_exabgp", testZePath); testSetupErr != nil {
+		// ze_exabgp links `ze exabgp plugin`, the command every test here runs,
+		// and feature-gates.txt declares that it requires ze_bgp.
+		if testSetupErr = buildTestBinary(ctx, projectRoot, "ze_core,ze_distro,ze_bgp,ze_exabgp", testZePath); testSetupErr != nil {
 			return
 		}
 		testZeTestPath = filepath.Join(testTmpDir, "le")

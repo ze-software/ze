@@ -978,7 +978,10 @@ flags, and packet forms all come from wire bytes — see "Three UPDATE members
 come from the wire bytes" in `docs/exabgp/exabgp-differences.md`). In
 non-`ze_bgp` builds, or when `bgp:update` is not admitted and a `--form`
 modifier asks for `packets` or `consolidate`, the wrapper requests `full`
-(`FormatFull`). When the endpoint receives neither UPDATEs nor packet forms, it
+(`FormatFull`). A `ze` binary links the wrapper only beside `ze_bgp`, because
+`feature-gates.txt` declares `ze_exabgp requires ze_bgp`, so the non-`ze_bgp`
+branch (`bridge_base64_stub.go`) is compiled only by a build of the bridge
+package itself without that tag. When the endpoint receives neither UPDATEs nor packet forms, it
 subscribes `parsed` so the engine does not encode wire bytes for nothing. The
 wrapper derives the header from the body length and the type. An OPERATIONAL
 message has no producer, so neither form is written for one.

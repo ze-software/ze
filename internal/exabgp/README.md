@@ -27,3 +27,10 @@ No root Go package; all packages live in subdirectories:
 - `migration` — Converts ExaBGP configuration files, environment files, and process stanzas into Ze configuration.
 - `migration/yang` — Generated YANG model glue (`exabgp` schema) used by ExaBGP config parsing and migration.
 - `topics` — Canonical mapping from ExaBGP log topic names to Ze logging subsystems.
+
+`bridge` and `migration` are gated `ze_exabgp` in `feature-gates.txt`, and
+`ze_exabgp requires ze_bgp`: both import BGP packages (`bgp/textparse`,
+`bgp/nlriconfig`) untagged, which `./le arch tier check` accepts because they
+belong to a feature that is only ever linked beside `ze_bgp`
+(`docs/architecture/plugin/feature-gates.md`, "Dependent gates and dependent
+files"). `topics` is an ungated leaf.

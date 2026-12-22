@@ -27,6 +27,10 @@
 # A MALFORMED line is refused by featuretags.Gates rather than here. Every Go
 # consumer and every gate stops on it, so the two readers agree over every
 # manifest the Go one accepts, and this one stays a walk a reader can check.
+#
+# A dependency line ("ze_exabgp requires ze_bgp") opens with a tag too, and
+# featuretags.Gates refuses one whose tag gates no package, so taking its
+# first field adds no tag the package rows do not already declare.
 feature_tags() {
 	if [ ! -r "$1" ]; then
 		echo "feature-tags: $1 is not readable, so this build would carry no feature at all" >&2

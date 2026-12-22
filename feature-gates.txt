@@ -36,7 +36,14 @@
 # generator gates both the direct package and its <pkg>/yang schema package when
 # either is discovered.
 #
+# A line "<tag> requires <parent-tag>" declares a DEPENDENT gate whose packages
+# do not nest under the parent's: every build line linking a <tag> package
+# also requires <parent-tag>. Both tags must gate a package on some line, and
+# the parent may not itself be dependent. A gate nested under another gate's
+# package path (ze_bmp under ze_bgp) needs no such line: the path says it.
+#
 # columns: <build-tag>   <gated-package>
+#      or: <build-tag>   requires   <parent-build-tag>
 ze_lg    internal/component/lg
 ze_ssh   internal/component/ssh
 ze_web   internal/component/web
@@ -168,12 +175,24 @@ ze_tacacs  internal/component/tacacs/cli
 
 # ze_exabgp -- the ExaBGP compatibility wrapper and the `ze exabgp` root
 # command. Gates internal/plugins/exabgp (dispatch root, via gated
-# cmd/ze/dispatch_exabgp.go, plus its `show exabgp migration` command schema).
-# ExaBGP config migration is `ze exabgp migrate`, so it is gated with it.
-# `ze config migrate` converts Ze's own older config forms, stays always-on in
-# component/config, and imports only the internal/exabgp/topics library leaf,
-# never this plugin.
+# cmd/ze/dispatch_exabgp.go, plus its `show exabgp migration` command schema)
+# and the two libraries only it reaches: internal/exabgp/bridge (the wrapper's
+# ExaBGP API translation) and internal/exabgp/migration (`ze exabgp migrate`).
+# internal/exabgp/topics stays ungated: it is a leaf migration imports.
+#
+# A DEPENDENT gate of ze_bgp, declared by the `requires` line below. Migration
+# builds configured routes through bgp/nlriconfig, whose family codecs only
+# the ze_bgp composition root registers, and the bridge parses route text
+# through bgp/textparse. A build with ze_exabgp and without ze_bgp compiled
+# and then refused every FlowSpec, VPLS, EVPN, MUP, MVPN or SR-Policy route at
+# run time, so the generator emits all_ze_exabgp.go guarded
+# //go:build ze_bgp && ze_exabgp, every hand-written ze_exabgp build line ANDs
+# ze_bgp, and ./le arch tier check refuses an importer that does not
+# (plan/records/ruling-exabgp-gate-depends-on-bgp.md).
 ze_exabgp  internal/plugins/exabgp
+ze_exabgp  internal/exabgp/bridge
+ze_exabgp  internal/exabgp/migration
+ze_exabgp  requires ze_bgp
 
 # ze_bfd -- the BFD engine (RFC 5880/5881/5883): root plugin, engine, session,
 # transport, auth, cmd, schema. The CLIENT CONTRACT stays always-on by design:
@@ -287,11 +306,15 @@ ze_bgp     internal/plugins/mrt
 # /yang sibling), plus bgp/{config,reactor,types,message,grmarker} -- packages
 # always-on code used to import, listed so dep_audit --check actively asserts
 # no always-on importer creeps back rather than relying on the nm proof alone.
+# bgp/nlriconfig and bgp/textparse are listed for the same reason: ExaBGP
+# migration and the ExaBGP bridge import them, which the tier check accepts
+# only because ze_exabgp requires ze_bgp (see the ze_exabgp block).
 ze_bgp   internal/component/bgp
 ze_bgp   internal/component/bgp/cli
 ze_bgp   internal/component/bgp/config
 ze_bgp   internal/component/bgp/grmarker
 ze_bgp   internal/component/bgp/message
+ze_bgp   internal/component/bgp/nlriconfig
 ze_bgp   internal/component/bgp/plugin
 ze_bgp   internal/component/bgp/plugins/adj_rib_in
 ze_bgp   internal/component/bgp/plugins/aigp
@@ -350,5 +373,6 @@ ze_bgp   internal/component/bgp/plugins/softver
 ze_bgp   internal/component/bgp/plugins/watchdog
 ze_bgp   internal/component/bgp/reactor
 ze_bgp   internal/component/bgp/reactor/filter
+ze_bgp   internal/component/bgp/textparse
 ze_bgp   internal/component/bgp/types
 ze_bgp   internal/plugins/flowspec-firewall

@@ -463,11 +463,69 @@ func TestTagRequiredEvaluatesBooleanBuildConstraints(t *testing.T) {
 // package whose line was skipped.
 func TestAMalformedFeatureGateLineIsRefused(t *testing.T) {
 	root := fixtureTree(t, map[string]string{FeatureGatesManifest: "ze_alpha\n"})
-	if _, err := loadFeatureGates(root); err == nil {
+	if _, _, err := loadFeatureGates(root); err == nil {
 		t.Fatal("a line naming a tag and no package was accepted")
 	}
-	if _, err := loadFeatureGates(t.TempDir()); err == nil {
+	if _, _, err := loadFeatureGates(t.TempDir()); err == nil {
 		t.Fatal("a tree with no manifest answered a gate map instead of an error")
+	}
+}
+
+// VALIDATES: a file of a dependent feature ("ze_wrapper requires ze_engine")
+// may import its parent's packages untagged, an always-on file may not, and an
+// outside importer of the dependent feature must require the parent as well
+// as the feature's own tag.
+// PREVENTS: the ExaBGP shape twice over. internal/exabgp importing a ze_bgp
+// package read as an always-on violation, and cmd/ze/dispatch_exabgp.go
+// passing with ze_exabgp alone, which links ExaBGP into a build without BGP.
+func TestADependentFeatureImportsItsParentAndOwesItOutside(t *testing.T) {
+	gated := func(constraint, pkg, imported string) string {
+		return "//go:build " + constraint + "\n\n" + blankImport(pkg, imported)
+	}
+	root := fixtureTree(t, map[string]string{
+		"go.mod": "module example.com/m\n",
+		FeatureGatesManifest: strings.Join([]string{
+			"ze_engine  internal/component/engine",
+			"ze_engine  internal/component/engine/codec",
+			"ze_wrapper internal/plugins/wrapper",
+			"ze_wrapper internal/wrapperlib",
+			"ze_wrapper requires ze_engine",
+			"",
+		}, "\n"),
+		"internal/wrapperlib/use.go":       blankImport("wrapperlib", "internal/component/engine/codec"),
+		"internal/plugins/wrapper/use.go":  blankImport("wrapper", "internal/wrapperlib"),
+		"internal/always/use.go":           blankImport("always", "internal/component/engine/codec"),
+		"cmd/app/dispatch_half.go":         gated("ze_wrapper", "main", "internal/plugins/wrapper"),
+		"cmd/app/dispatch_whole.go":        gated("ze_engine && ze_wrapper", "main", "internal/plugins/wrapper"),
+		"internal/component/engine/use.go": blankImport("engine", "internal/component/engine/codec"),
+	})
+	edges, err := collectEdges(root, fixtureModule)
+	if err != nil {
+		t.Fatalf("collecting edges: %v", err)
+	}
+	gates, requires, err := loadFeatureGates(root)
+	if err != nil {
+		t.Fatalf("loading the manifest: %v", err)
+	}
+	if !slices.Equal(requires["ze_wrapper"], []string{"ze_engine"}) {
+		t.Fatalf("the manifest's dependency reads %v, want ze_wrapper -> [ze_engine]", requires)
+	}
+
+	flagged := map[string][]string{}
+	for _, violation := range disableableViolations(root, fixtureModule, edges, gates, requires) {
+		flagged[violation.Importer] = violation.Requirement
+	}
+	want := map[string][]string{
+		"internal/always/use.go":   {"ze_engine"},
+		"cmd/app/dispatch_half.go": {"ze_engine", "ze_wrapper"},
+	}
+	if len(flagged) != len(want) {
+		t.Errorf("flagged %v, want exactly %v", flagged, want)
+	}
+	for importer, requirement := range want {
+		if !slices.Equal(flagged[importer], requirement) {
+			t.Errorf("%s: flagged as owing %v, want %v", importer, flagged[importer], requirement)
+		}
 	}
 }
 

@@ -39,7 +39,9 @@ func TestBuildTag_Gate12_AbsentBinaryDropsSymbols(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the ze binary (slow); skipped under -short")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	// Six links share this budget: bare core, BGP without BFD, and the four
+	// mixed lanes below.
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	repoRoot := filepath.Join("..", "..", "..")
 
@@ -77,11 +79,12 @@ func TestBuildTag_Gate12_AbsentBinaryDropsSymbols(t *testing.T) {
 		"internal/component/mpls",
 		"internal/plugins/mpls-cmd",
 		// Phase 3 (Group B). internal/exabgp is NOT a blanket needle: the
-		// topics + migration library leaves stay always-on for `ze config
-		// migrate`; only the bridge library and the plugin drop.
+		// topics leaf is not gated (feature-gates.txt); the plugin and the
+		// two libraries only it reaches, bridge and migration, drop.
 		"internal/component/tacacs",
 		"internal/plugins/exabgp",
 		"internal/exabgp/bridge",
+		"internal/exabgp/migration",
 		// Phase 4 (ze_bfd). Deliberately NOT the subtree prefix: bfd/api (the
 		// nil-able client seam) and bfd/packet (its State/Diag source) stay
 		// linked through always-on consumers (static, and ospf/bgp when on).
@@ -175,6 +178,12 @@ func TestBuildTag_Gate12_AbsentBinaryDropsSymbols(t *testing.T) {
 	// zero l2tp symbols. This is the only automated coverage of those lanes:
 	// the per-tag registration tests carry compound constraints and compile in
 	// neither mixed build.
+	//
+	// The ExaBGP lanes prove the declared dependency "ze_exabgp requires
+	// ze_bgp" (feature-gates.txt): ze_exabgp without ze_bgp links no ExaBGP
+	// code and no BGP engine (the config package is the sanity needle, as
+	// nothing ExaBGP may be present), and both tags together still link the
+	// plugin, so the compound constraint did not drop it outright.
 	mixed := []struct {
 		tags    string
 		name    string
@@ -183,6 +192,10 @@ func TestBuildTag_Gate12_AbsentBinaryDropsSymbols(t *testing.T) {
 	}{
 		{"ze_core,ze_l2tp", "ze-l2tp-noradius", "internal/component/l2tp.", []string{"internal/component/radius", "authradius"}},
 		{"ze_core,ze_radius", "ze-radius-nol2tp", "internal/component/radius.", []string{"internal/component/l2tp"}},
+		{"ze_core,ze_exabgp", "ze-exabgp-nobgp", "internal/component/config.", []string{
+			"internal/plugins/exabgp", "internal/exabgp/bridge", "internal/exabgp/migration", "internal/component/bgp/reactor",
+		}},
+		{"ze_core,ze_bgp,ze_exabgp", "ze-bgp-exabgp", "internal/plugins/exabgp.", nil},
 	}
 	for _, m := range mixed {
 		binM := filepath.Join(t.TempDir(), m.name)

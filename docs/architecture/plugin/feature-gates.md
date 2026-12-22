@@ -34,10 +34,23 @@ L2TP and PPPoE server consumers.
 <!-- source: internal/le/plugin/imports/pluginimports.go -- gateTags, tagFor -->
 <!-- source: feature-gates.txt -- ze_l2tp PPP package -->
 
+A second line shape declares a dependent gate whose packages do not nest under
+its parent's package tree:
+
+```
+ze_exabgp  requires ze_bgp
+```
+
+The format is `<build-tag> requires <parent-build-tag>`. "Dependent gates and
+dependent files" below says what every reader derives from it.
+<!-- source: internal/le/repo/featuretags/gates.go -- ParseGates, resolveDependencies -->
+
 ## Two readers, and everything else derives from them
 
 `internal/le/repo/featuretags` parses the manifest. `Gates` answers the `<tag> <pkg>`
-rows, `DaemonTags` answers the gate tags a daemon build carries, and
+rows, each carrying the parent gates a `<tag> requires <parent>` line declares
+for its tag (`Gate.Requires`; `RequiredGates` answers them per tag),
+`DaemonTags` answers the gate tags a daemon build carries, and
 `DaemonBuildTags` answers the `-tags` string for a named personality. No other
 Go file opens `feature-gates.txt`.
 
@@ -49,6 +62,8 @@ copy in the HEAD export it compiles, and `feature-tags` is one of the inputs
 whose git tree hash keys each build.
 `TestTheShellWalkAndTheGoReaderAnswerTheSameTags` holds the two readers to one
 answer, and `TestOnlyOneShellFileParsesTheFeatureManifest` refuses a third.
+The shell reader takes the first field of every `ze_` line, so a dependency
+line adds nothing to its answer: `Gates` refuses one whose tag gates no package.
 
 | Consumer | Role | Mechanism |
 |----------|------|-----------|
@@ -435,8 +450,8 @@ Two traps appear only at this scale:
 another gate's package tree and imports it can only be built when the parent
 gate is on. `ze_bmp` imports `bgp/message` and `bgp/types` and monitors the BGP
 RIB, so it exists only in a `ze_bgp` build. The generator detects the nesting
-per package (`parentTagOfImport`: the longest gated package of another tag that
-is a path-prefix of the import) and emits a compound constraint, so
+per package (`ancestorTagsOfImport`: every gated package of another tag that is
+a segment-aligned path-prefix of the import) and emits a compound constraint, so
 `all_ze_bmp.go` carries `//go:build ze_bgp && ze_bmp`. That is what makes
 `-tags ze_bmp` without `ze_bgp` drop BMP rather than drag the whole engine back
 in through BMP's blank import. The dependency is derived from the package path,
@@ -451,6 +466,37 @@ splits such a tag's group by per-package constraint: `all_ze_radius.go` carries
 the plain tag with the independent imports, and `all_ze_radius_ze_l2tp.go`
 carries `//go:build ze_l2tp && ze_radius` with the nested subset. A tag whose
 packages all share one constraint keeps the single `all_<tag>.go` file.
+
+**A dependent gate outside its parent's tree (`ze_exabgp`).** ExaBGP's packages
+(`internal/plugins/exabgp`, `internal/exabgp/bridge`,
+`internal/exabgp/migration`) nest under no BGP package, yet migration builds
+routes through `bgp/nlriconfig`, whose family codecs only the `ze_bgp`
+composition root registers, and the bridge parses route text through
+`bgp/textparse`. A `ze_exabgp` build without `ze_bgp` compiled and then refused
+every FlowSpec, VPLS, EVPN, MUP, MVPN or SR-Policy route at run time. No path
+says so, so the manifest does, once: `ze_exabgp requires ze_bgp`. Every reader
+derives the rest from that line.
+
+| Reader | What the dependency line makes it do |
+|--------|--------------------------------------|
+| `featuretags.ParseGates` | Copies the parent onto every row of the tag (`Gate.Requires`). It refuses a line whose tag or parent gates no package, a tag requiring itself, a repeated line, and a parent that is itself dependent: a build line ANDs the declared parents and nothing above them, so a chain would leave the grandparent out |
+| plugin-imports generator | ANDs the parent into every constraint of the tag, beside any path ancestors (`requirementOfImport`), so `all_ze_exabgp.go` carries `//go:build ze_bgp && ze_exabgp` |
+| `pluginimports.GateIndex` | `Requirement` answers the same tags, so the gated-plugin table names `ze_bgp` and `ze_exabgp` for the ExaBGP plugin |
+| `./le arch tier check` | A file in a package of the dependent tag is a same-feature importer of the parent's packages (`sameFeatureImporter`), so `internal/exabgp` imports `bgp/nlriconfig` and `bgp/textparse` untagged. An importer outside the feature must require the tag AND every declared parent (`fileRequiresTags`): `cmd/ze/dispatch_exabgp.go` carries `ze_core && ze_bgp && ze_exabgp`, and one tagged `ze_exabgp` alone is refused |
+
+The same-feature rule is sound only because of the second one: every build line
+that links a `ze_exabgp` package also requires `ze_bgp`, so an ExaBGP file
+never compiles in a build without BGP and cannot pin a BGP package into one.
+The hand-written build lines that link ExaBGP follow the dependency too: the
+dispatch root, the le grammar and YANG-contract imports, the interop lab's
+ExaBGP personality, and the Group B build-tag tests.
+`TestBuildTag_Gate12_AbsentBinaryDropsSymbols` links `ze_core,ze_exabgp` and
+refuses every ExaBGP and BGP-reactor symbol, then links
+`ze_core,ze_bgp,ze_exabgp` and requires the ExaBGP plugin.
+<!-- source: internal/le/repo/featuretags/gates.go -- ParseGates, resolveDependencies, RequiredGates -->
+<!-- source: internal/le/plugin/imports/pluginimports.go -- requirementOfImport, GateIndex.Requirement -->
+<!-- source: internal/le/arch/tier/gates.go -- sameFeatureImporter, disableableViolations, fileRequiresTags -->
+<!-- source: cmd/ze/hub/build_tag_gate12_absent_test.go -- TestBuildTag_Gate12_AbsentBinaryDropsSymbols -->
 
 **A dependent tag outside the manifest (`ze_fleet_ui`).** The fleet web
 interface, `internal/component/web/fleetui`, nests under the `ze_web` package

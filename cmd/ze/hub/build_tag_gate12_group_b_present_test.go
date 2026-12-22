@@ -1,6 +1,6 @@
 // Design: ai/rules/plugins.md -- spec-feature-gate-12 Group B present validation
 //
-//go:build ze_tacacs && ze_exabgp
+//go:build ze_tacacs && ze_bgp && ze_exabgp
 
 package hub
 
@@ -17,8 +17,10 @@ package hub
 // build_tag_gate12_absent_test.go; presence by the exabgp functional suite.
 //
 // VALIDATES: with the ze_tacacs and ze_exabgp build tags (default-on in
-// ZE_FEATURES) the tacacs config schema parses (its yang package reached the
-// composition root via the generated group files).
+// ZE_FEATURES; ze_exabgp links only beside ze_bgp, which feature-gates.txt
+// declares it requires, so this file carries ze_bgp too) the tacacs config
+// schema parses (its yang package reached the composition root via the
+// generated group files).
 // PREVENTS: a regression where a Group B tag is set but the generated group
 // files or the aaa/all gated sibling dropped.
 

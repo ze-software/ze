@@ -51,7 +51,7 @@ func writeManifest(t *testing.T, body string) string {
 // TestTheShellWalkAndTheGoReaderAnswerTheSameTags holds the two readers to one
 // answer. It reads the checkout's real manifest, and one carrying every shape
 // the parse must handle. Those shapes are a comment, a blank line, a repeated
-// tag, a line with no tag, and an order that is not sorted.
+// tag, a line with no tag, a dependency line, and an order that is not sorted.
 func TestTheShellWalkAndTheGoReaderAnswerTheSameTags(t *testing.T) {
 	checkout, err := lepath.Root()
 	if err != nil {
@@ -60,9 +60,10 @@ func TestTheShellWalkAndTheGoReaderAnswerTheSameTags(t *testing.T) {
 
 	roots := map[string]string{
 		"the checkout's own manifest": checkout,
-		"comments, blanks, repeats and an unsorted order": writeManifest(t, strings.Join([]string{
+		"comments, blanks, repeats, a dependency and an unsorted order": writeManifest(t, strings.Join([]string{
 			"# ze_comment internal/comment",
 			"",
+			"ze_web    requires ze_bgp",
 			"ze_web    internal/component/web",
 			"ze_bgp    internal/component/bgp",
 			"ze_bgp    internal/component/bgp/rib",
