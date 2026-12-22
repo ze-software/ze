@@ -1,5 +1,5 @@
 // Design: docs/architecture/ddos/cp-survival-5-detect-5-characterization.md -- Stage-2 characterization.
-// Related: doctor.go -- warns when neither flow source these queries use is configured.
+// Related: doctor.go -- warns when nothing these queries read is enabled.
 // Related: metrics.go -- per-family and fallback counters incremented here.
 // On the rate-trigger active transition the detector (off the onRates hot path)
 // resolves the victim prefix from trafficusage and emits the fast AttackDetected,
@@ -139,8 +139,9 @@ func (d *detector) characterizeAndEmit(gen uint64, ifaceName string, peakPps, pe
 // and only because the rate tick advances attackGen under d.mu but publishes the
 // matching Cleared under emitMu: a Cleared either got there first (the check
 // drops this emit) or waits for emitMu and lands AFTER. ddos-local is never left
-// with a drop and no matching Cleared -- a permanent stuck rule, since
-// max-mitigation-duration is not enforced there.
+// with a drop and no matching Cleared. Such a rule would block the victim after
+// the attack ended, until ddos-local's max-mitigation-duration cap removes it
+// (one hour by default), and for good where the operator set the cap to 0.
 //
 // What emitMu does NOT guarantee is that the flag can be set unconditionally
 // afterwards; markDetectedEmitted owns that, and it re-checks the generation.
@@ -476,8 +477,8 @@ func (d *detector) queryRecentFlows(ctx context.Context, victim netip.Prefix) ([
 // parseTopDestination picks the highest-byte destination from a
 // "show traffic usage | limit name <iface>" response (the single-interface
 // OBJECT shape) and returns it as a host prefix (/32 for IPv4, /128 for IPv6).
-// trafficusage records destinations in egress-ips and is IPv4-only today; IPv6
-// targets arrive from the flowexport tap. Malformed or empty input yields
+// trafficusage records IPv4 and IPv6 destinations in egress-ips, on each
+// interface whose track-ip is true. Malformed or empty input yields
 // ok=false, and the caller then widens the same pick box-wide via
 // parseTopDestinationAcrossInterfaces (the named {"interfaces": [...]} envelope).
 func parseTopDestination(data json.RawMessage) (netip.Prefix, bool) {

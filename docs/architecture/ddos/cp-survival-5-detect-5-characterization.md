@@ -15,17 +15,49 @@ was wired and inert: no mitigation ever installed.
 <!-- source: internal/plugins/ddos/detect/characterize.go -- characterizeTarget, parseTopDestination, dominantDestination -->
 
 The detector reaches trafficusage through `Plugin.DispatchCommand`, the
-engine-routed text RPC, with `show traffic-usage name <iface>`. A DirectBridge
-was planned and does not work: an out-of-process plugin reaches a sibling plugin
-through the engine command router.
+engine-routed text RPC, with `show traffic usage | limit name <iface>`. A
+DirectBridge was planned and does not work: an out-of-process plugin reaches a
+sibling plugin through the engine command router.
 
-The victim is the highest-byte destination, taken as a host prefix (/32 for IPv4,
-/128 for IPv6). trafficusage already ranks egress IPs by bytes, and `ddos-local`
-drops a single victim, so a heuristic aggregate buys nothing.
+The victim is the destination with the most bytes, taken as a host prefix (/32
+for IPv4, /128 for IPv6). `ddos-local` drops a single victim, so a heuristic
+aggregate buys nothing. trafficusage counts IPv4 and IPv6 addresses on each
+interface whose `track-ip` is true.
 
-trafficusage tracks both IPv4 and IPv6 egress IPs when `track-ip` is enabled.
-When trafficusage returns no destination, the victim resolves from the flow
-ring through `dominantDestination`.
+The pick is unreliable, for four reasons:
+
+- **Only the egress program counts destinations.** The ingress program keys the
+  source address. An address the router owns leaves by no interface, so
+  trafficusage never names it. A forwarded victim is counted on its exit
+  interface only. Loopback is the exception, because its traffic both leaves and
+  arrives there, so a test on `lo` does not show this.
+- **The attacked interface is asked first.** Its egress list holds what leaves it,
+  such as the router's own replies. The detector asks every interface
+  (`characterizeTargetBoxWide`) only when that list is empty, so unrelated
+  traffic can be taken for the victim.
+- **The bytes are totals since the programs were attached.** `Counts` gives the
+  content of the maps, not the bytes of the attack. A destination that was busy
+  for days can win.
+- **An interface that trafficusage does not monitor ends the search.** The command
+  answers an error, and the detector does not ask for the others. The doctor
+  checks are satisfied by any one listed interface, so they do not report it.
+
+When trafficusage names nobody, `dominantDestination` takes the victim from the
+recent-flow ring: the destination with the most packets inside
+`characterize-window`. Conntrack holds the destination of every tracked flow, so
+this can find an address the router owns. It does not correct a wrong victim,
+because `queryRecentFlows` limits the query to the address already chosen.
+
+A wrong victim is remote, so `ddos-local` installs nothing for it while
+`forward-mitigation` is false, the default, and the attack continues. With
+`forward-mitigation` true the FORWARD drop can hit an innocent address.
+`ddos-flowspec` in enforce can announce a rule for one from `onDetected`, with
+`blackhole-fallback` on a critical attack, and from `onCharacterized` at any
+severity. The spec `plan/post-release/features/spec-ddos-victim-address-wrong-or-missing.md`
+holds the defect.
+<!-- source: internal/plugins/ddos/detect/characterize.go -- characterizeTargetBoxWide, bestDestinationBytes, queryRecentFlows -->
+<!-- source: internal/plugins/trafficusage/program_linux.go -- buildCollectionSpec -->
+<!-- source: internal/plugins/ddos/local/responder.go -- hookForDirection -->
 
 The fallback is the pre-stage-2 behavior: an empty target and
 `FamilyGenericFlood`, used when the dispatch is nil, the source errors, or the
@@ -75,11 +107,13 @@ generation it belongs to, because `attackGen` moves under `d.mu`. Any state an
 emitter records after its fan-out re-checks the generation under `d.mu`.
 `markDetectedEmitted` is the only such write.
 
-The reason this matters: `ddos-local` parses and range-checks
-`max-mitigation-duration` and never enforces it. The only drop-removal path is
-`onCleared` calling `removeMitigation`. A stale `Detected` that lands after a
-`Cleared` therefore installs a drop that nothing removes. There is no timer
-backstop.
+The reason this matters: a stale `Detected` that lands after a `Cleared` installs a
+drop that its own `Cleared` no longer removes. `ddos-local` has a backstop: its
+worker removes a rule that has reached `max-mitigation-duration`, one hour by
+default. Until then the victim stays blocked for an attack that ended, and with
+the leaf at 0 there is no cap.
+<!-- source: internal/plugins/ddos/local/register.go -- startMaxDurationWorker -->
+<!-- source: internal/plugins/ddos/local/responder.go -- enforceMaxDuration, onCleared -->
 
 The first version of this guard checked the generation under `d.mu`, released it,
 then emitted. That is a TOCTOU hole, and adversarial review found it, not a test.
@@ -90,7 +124,8 @@ then emitted. That is a TOCTOU hole, and adversarial review found it, not a test
 <!-- source: internal/plugins/flowexport/recent.go -- bounded recent-flow ring, snapshot -->
 
 The classifier reads a bounded recent-flow ring that flowexport keeps, over the
-`show flow-recent [dst <prefix>]` RPC.
+`show flow recent | limit dst <prefix>` RPC, without the filter when no victim is
+known.
 
 - **The RPC filters by destination prefix, not by interface.** `ConntrackFlow`
   carries no ingress interface, because conntrack is host-global. The victim
@@ -130,6 +165,86 @@ re-registers the same nft table narrowed and with TCP flags.
 Announcing upstream blinds the box behind the filter, so the rule has to be right
 the first time. `onDetected` only engages the RTBH `blackhole-fallback`, and only
 on `critical` severity with the policy leaf set.
+
+A responder acts only on the events that reach it, so one in enforce beside a
+detector that is off never acts. Each responder reports that itself:
+`ddos-local-detector` (`doctor-ddos-local-no-detector`), and the FlowSpec check
+below (`doctor-ddos-flowspec-no-detector`). The fix turns the detector on together
+with the sources the responder needs, so that one paste does not lead to the next
+finding. Where the build or the data plane lets the responder do nothing even
+then, the fix removes it. The events stay inside one daemon, but any plugin of
+that daemon can publish them. The message says that the warning does not apply
+then.
+<!-- source: internal/plugins/ddos/local/doctor.go -- checkDetector, detectorRemedy -->
+<!-- source: internal/plugins/ddos/flowspec/doctor_flow_data.go -- detectorOffFinding, detectorOffRemedy -->
+<!-- source: internal/core/ddosevent/flowsource.go -- DetectorOffCause -->
+<!-- test: internal/plugins/ddos/local/doctor_test.go TestDetectorCheckOffersWhatTheBuildHas -->
+<!-- test: internal/plugins/ddos/flowspec/doctor_flow_data_build_test.go TestDetectorOffFixEndsEveryFinding -->
+
+The two responders need different sources of flow data, and each side
+reports its own gap in `ze doctor`. The detector's `ddos-detect-flow-source`
+check is satisfied by `traffic usage` with `track-ip`, which names a victim for
+the local drop, or by `flow-export conntrack`. `traffic usage` counts only when a
+listed interface that is not disabled has an effective `track-ip` of true: its
+own value, or the global one. That rule belongs to the traffic-usage plugin, and
+`ddosevent.TrafficUsageNamesVictim` restates it once for both checks, because a
+plugin does not import another. The FlowSpec responder's
+`ddos-flowspec-flow-data` check accepts `flow-export conntrack` only, because the
+characterized event is built from flow records and `traffic usage` holds none.
+Both checks read the `enabled` leaves: a container that is present and not
+enabled feeds nothing.
+
+The FlowSpec check words its message from `response-level` and
+`blackhole-fallback`. In `alert` nothing is ever announced, so the response level
+is the reason it gives. In `enforce` the fallback rule is promised only when
+`traffic usage` names a victim: the fallback acts on `AttackDetected`, whose
+target comes from `traffic usage` alone, and `announce` refuses a rule with no
+victim. A responder that conntrack feeds and whose fallback has no victim is
+reported under a code of its own, `doctor-ddos-flowspec-fallback-no-victim`,
+because its other rules are announced.
+
+With `characterize-enable` false the detector reads no flow record, so conntrack
+names no victim. The detector's check then accepts `traffic usage` alone, because
+`ddos-local` refuses a drop with no victim. The message names `ddos local` only
+when it is configured, and says what its `response-level` does: enforce refuses
+every drop, and alert, the default, only logs the attack.
+
+A fix holds only commands the operator can paste as they are.
+`ddosevent.TrafficUsageVictimFix` answers commands for the first listed
+interface that is not disabled, and none when there is no such interface. No
+command is complete without one: traffic-usage refuses `enabled true` with no
+interface, and a global `track-ip true` counts nothing. The fix is then the
+conntrack source, and the message asks for the interface. Where conntrack cannot
+help, the fix is `ze show interface`: a starved fallback whose other rules are
+fed, or a build without `flow-export`.
+
+A fix also names only commands the build has. Both checks ask the plugin
+registry. With one source missing they offer the other one's commands. The rules
+`ddos-flowspec` builds from flow data have one source, so without `flow-export`
+the message names its tag through `registry.BuiltWithoutAll`, unless `traffic
+usage` can still feed a starved fallback. A build with neither source refuses
+`ddos detect enabled true` (`ConfigNeeds`), and doctor stops at that refusal, so
+neither flow source check has a case for it. The no-detector checks do: they run
+while the detector is off.
+<!-- source: internal/plugins/ddos/detect/doctor.go -- flowSourceRemedy -->
+<!-- source: internal/plugins/ddos/flowspec/doctor_flow_data.go -- fallbackRemedy, remedyWithoutFlowExport -->
+<!-- source: internal/core/ddosevent/flowsource.go -- TrafficUsageVictimFix -->
+<!-- source: internal/plugins/trafficusage/config.go -- Validate -->
+<!-- test: internal/plugins/ddos/detect/doctor_build_test.go TestCheckFlowSourceOffersWhatTheBuildHas -->
+<!-- test: internal/plugins/ddos/flowspec/doctor_flow_data_build_test.go TestFlowDataCheckOffersWhatTheBuildHas -->
+
+On VPP neither source sees the forwarded traffic, and conntrack is refused at
+commit. Both checks ask `config.PrimaryDataPlaneIs` first. They say that Ze has
+no source of flow records there, and their fix turns the detector off or removes
+the responder. The detector's message adds that detection and its events continue,
+and that the command is for an operator who needs a response. It warns also when
+`traffic usage` names a victim, because the configuration does not say which
+interfaces the kernel sees.
+<!-- source: internal/component/config/primary_dataplane.go -- PrimaryDataPlaneIs -->
+<!-- source: internal/plugins/ddos/detect/doctor.go -- checkFlowSource -->
+<!-- source: internal/core/ddosevent/flowsource.go -- TrafficUsageNamesVictim -->
+<!-- source: internal/plugins/ddos/flowspec/doctor_flow_data.go -- flowDataCheck, checkFlowData, flowDataMessage -->
+<!-- test: internal/plugins/trafficusage/ddos_victim_rule_test.go TestDDoSVictimRuleMatchesParsedConfig -->
 
 Severity is derived, not stored: `ddosevent.GradeSeverity(peak, threshold)` grades
 1x, 2x and 5x to medium, high and critical from a ratio the detector already

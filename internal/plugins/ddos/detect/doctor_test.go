@@ -34,21 +34,175 @@ func TestCheckFlowSourceWarnsWhenNoSource(t *testing.T) {
 }
 
 func TestCheckFlowSourceSilentWithSource(t *testing.T) {
-	// traffic-usage present -> no warning.
+	// traffic usage enabled and counting per address -> no warning.
 	tu := enabledDetectTree()
-	tu.GetOrCreateContainer("traffic").GetOrCreateContainer("usage")
+	usage := tu.GetOrCreateContainer("traffic").GetOrCreateContainer("usage")
+	usage.Set("enabled", "true")
+	usage.Set("track-ip", "true")
+	usage.GetOrCreateContainer("interfaces").AddListEntry("interface", "eth0", config.NewTree())
 	assert.Empty(t, checkFlowSource(registry.DoctorCheckContext{Tree: tu}))
 
-	// flow-export present -> no warning.
+	// track-ip on one interface is enough.
+	perInterface := enabledDetectTree()
+	usage = perInterface.GetOrCreateContainer("traffic").GetOrCreateContainer("usage")
+	usage.Set("enabled", "true")
+	eth0 := config.NewTree()
+	eth0.Set("track-ip", "true")
+	usage.GetOrCreateContainer("interfaces").AddListEntry("interface", "eth0", eth0)
+	assert.Empty(t, checkFlowSource(registry.DoctorCheckContext{Tree: perInterface}))
+
+	// flow-export conntrack enabled -> no warning.
 	fe := enabledDetectTree()
-	fe.GetOrCreateContainer("flow-export")
+	fe.GetOrCreateContainer("flow-export").GetOrCreateContainer("conntrack").Set("enabled", "true")
 	assert.Empty(t, checkFlowSource(registry.DoctorCheckContext{Tree: fe}))
 }
 
+// TestCheckFlowSourceWarnsWhenSourceFeedsNothing drives each configuration that
+// names a flow source and enables none.
+// VALIDATES: a container that is present and feeds no flow data is reported.
+// PREVENTS: a `flow-export` with collectors only, or a `traffic usage` left at
+// its default false, silencing the warning.
+func TestCheckFlowSourceWarnsWhenSourceFeedsNothing(t *testing.T) {
+	cases := map[string]func(*config.Tree){
+		"traffic usage not enabled": func(tree *config.Tree) {
+			tree.GetOrCreateContainer("traffic").GetOrCreateContainer("usage").Set("track-ip", "true")
+		},
+		"traffic usage without track-ip": func(tree *config.Tree) {
+			tree.GetOrCreateContainer("traffic").GetOrCreateContainer("usage").Set("enabled", "true")
+		},
+		"only a disabled interface tracks addresses": func(tree *config.Tree) {
+			usage := tree.GetOrCreateContainer("traffic").GetOrCreateContainer("usage")
+			usage.Set("enabled", "true")
+			eth0 := config.NewTree()
+			eth0.Set("enabled", "false")
+			eth0.Set("track-ip", "true")
+			interfaces := usage.GetOrCreateContainer("interfaces")
+			interfaces.AddListEntry("interface", "eth0", eth0)
+			interfaces.AddListEntry("interface", "eth1", config.NewTree())
+		},
+		"every interface turns the global track-ip off": func(tree *config.Tree) {
+			usage := tree.GetOrCreateContainer("traffic").GetOrCreateContainer("usage")
+			usage.Set("enabled", "true")
+			usage.Set("track-ip", "true")
+			eth0 := config.NewTree()
+			eth0.Set("track-ip", "false")
+			usage.GetOrCreateContainer("interfaces").AddListEntry("interface", "eth0", eth0)
+		},
+		"flow-export without conntrack": func(tree *config.Tree) {
+			tree.GetOrCreateContainer("flow-export")
+		},
+		"conntrack not enabled": func(tree *config.Tree) {
+			tree.GetOrCreateContainer("flow-export").GetOrCreateContainer("conntrack").Set("enabled", "false")
+		},
+	}
+	for name, configure := range cases {
+		t.Run(name, func(t *testing.T) {
+			tree := enabledDetectTree()
+			configure(tree)
+			diags := checkFlowSource(registry.DoctorCheckContext{Tree: tree})
+			require.Len(t, diags, 1)
+			assert.Equal(t, "set flow-export conntrack enabled true", diags[0].Fix)
+			assert.Contains(t, diags[0].Message, "traffic usage enabled")
+			assert.NotContains(t, diags[0].Message, "traffic-usage")
+		})
+	}
+}
+
+// TestCheckFlowSourceWithCharacterizationOff drives characterize-enable=false
+// with nothing that names the victim.
+//
+// VALIDATES: the finding says what `ddos local` does in its response-level: it
+// refuses every drop in enforce, and only logs in alert, the default. Conntrack does
+// not silence it, because the detector reads no flow record then. With no
+// interface listed under traffic usage, the fix is the conntrack source with
+// characterization on, and the message asks for the interface. With one listed,
+// the fix is the traffic usage commands for it.
+// PREVENTS: a detector whose every responder is idle passing `ze doctor`, and a
+// fix with a placeholder in it.
+func TestCheckFlowSourceWithCharacterizationOff(t *testing.T) {
+	const askInterface = "list the interface to watch under `traffic usage interfaces interface`"
+	cases := map[string]struct {
+		configure func(*config.Tree)
+		fix       string
+		asks      bool
+	}{
+		"no source": {func(*config.Tree) {}, "set ddos detect characterize-enable true\nset flow-export conntrack enabled true", true},
+		"conntrack only": {func(tree *config.Tree) {
+			tree.GetOrCreateContainer("flow-export").GetOrCreateContainer("conntrack").Set("enabled", "true")
+		}, "set ddos detect characterize-enable true", true},
+		"interface listed": {listEth0, "set traffic usage enabled true\nset traffic usage interfaces interface eth0 track-ip true", false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			tree := enabledDetectTree()
+			tree.GetContainerPath(configRoot).Set("characterize-enable", "false")
+			tc.configure(tree)
+			diags := checkFlowSource(registry.DoctorCheckContext{Tree: tree})
+			require.Len(t, diags, 1)
+			assert.Equal(t, codeDoctorDDoSDetectNoFlowSource, diags[0].Code)
+			assert.Equal(t, "warning", diags[0].Severity)
+			assert.Equal(t, tc.fix, diags[0].Fix)
+			assert.Equal(t, tc.asks, strings.Contains(diags[0].Message, askInterface), diags[0].Message)
+			assert.Contains(t, diags[0].Message, "so no responder can act")
+			assert.NotContains(t, diags[0].Message, "ddos local", "the responder is not configured")
+
+			local := tree.GetOrCreateContainer("ddos").GetOrCreateContainer("local")
+			for _, level := range []string{"", "alert"} {
+				if level != "" {
+					local.Set("response-level", level)
+				}
+				diags = checkFlowSource(registry.DoctorCheckContext{Tree: tree})
+				require.Len(t, diags, 1)
+				assert.Contains(t, diags[0].Message, "`ddos local response-level` is alert, which only logs the attack")
+				assert.NotContains(t, diags[0].Message, "refuses every drop")
+			}
+
+			local.Set("response-level", "enforce")
+			diags = checkFlowSource(registry.DoctorCheckContext{Tree: tree})
+			require.Len(t, diags, 1)
+			assert.Contains(t, diags[0].Message, "`ddos local` refuses every drop")
+			assert.NotContains(t, diags[0].Message, "only logs")
+		})
+	}
+}
+
+// TestCheckFlowSourceOnVPP checks the data plane neither flow source can see.
+//
+// VALIDATES: under `interface backend vpp` the finding says Ze has no source of
+// flow records there and turns the detector off, also with traffic usage
+// counting addresses.
+// PREVENTS: a fix that the commit refuses, because conntrack is kernel-only.
+func TestCheckFlowSourceOnVPP(t *testing.T) {
+	bare := enabledDetectTree()
+	counting := enabledDetectTree()
+	usage := counting.GetOrCreateContainer("traffic").GetOrCreateContainer("usage")
+	usage.Set("enabled", "true")
+	usage.Set("track-ip", "true")
+	usage.GetOrCreateContainer("interfaces").AddListEntry("interface", "eth0", config.NewTree())
+	for name, tree := range map[string]*config.Tree{"no source": bare, "traffic usage": counting} {
+		t.Run(name, func(t *testing.T) {
+			tree.GetOrCreateContainer("interface").Set("backend", "vpp")
+			diags := checkFlowSource(registry.DoctorCheckContext{Tree: tree})
+			require.Len(t, diags, 1)
+			assert.Equal(t, codeDoctorDDoSDetectNoFlowSource, diags[0].Code)
+			assert.Equal(t, "set ddos detect enabled false", diags[0].Fix)
+			assert.Contains(t, diags[0].Message, "no source of flow records on VPP")
+			assert.Contains(t, diags[0].Message, "Detection continues")
+			assert.Contains(t, diags[0].Message, "for an operator who needs a response")
+		})
+	}
+}
+
 func TestCheckFlowSourceSilentWhenDisabled(t *testing.T) {
-	// characterize-enable=false -> no warning even with no source.
+	// characterize-enable=false -> no warning while traffic usage names the
+	// victim. Without it the detector warns
+	// (TestCheckFlowSourceWithCharacterizationOff).
 	off := enabledDetectTree()
 	off.GetContainerPath(configRoot).Set("characterize-enable", "false")
+	usage := off.GetOrCreateContainer("traffic").GetOrCreateContainer("usage")
+	usage.Set("enabled", "true")
+	usage.Set("track-ip", "true")
+	usage.GetOrCreateContainer("interfaces").AddListEntry("interface", "eth0", config.NewTree())
 	assert.Empty(t, checkFlowSource(registry.DoctorCheckContext{Tree: off}))
 
 	// detector not enabled -> no warning.

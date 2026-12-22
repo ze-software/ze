@@ -1,0 +1,162 @@
+# Test: `ze doctor` warns that `ddos flowspec` has no flow data, says what the
+#       responder still does, warns when only its fallback can never act, and
+#       stays silent once both sources feed it
+# VALIDATES: checkFlowData (internal/plugins/ddos/flowspec/doctor_flow_data.go)
+#            through the shipped binary and a parsed configuration file. In the
+#            default response-level the message names alert as the reason no rule
+#            is announced. In enforce with blackhole-fallback it promises that
+#            rule, because `traffic usage` names the victim. With conntrack and
+#            no `traffic usage` the fallback alone is reported.
+# PREVENTS: a FlowSpec responder that can announce nothing passing `ze doctor`,
+#           because `traffic usage` satisfies the detector's own check, a
+#           message that promises a rule alert mode never sends, and silence
+#           about a fallback that has no victim to act on.
+
+tmpfs=alert.conf:terminator=EOF_ALERT
+ddos {
+	detect {
+		enabled true
+	}
+	flowspec {
+		action discard
+		blackhole-fallback true
+	}
+}
+traffic {
+	usage {
+		enabled true
+		track-ip true
+		interfaces {
+			interface eth0 {
+			}
+		}
+	}
+}
+EOF_ALERT
+
+tmpfs=enforce.conf:terminator=EOF_ENFORCE
+ddos {
+	detect {
+		enabled true
+	}
+	flowspec {
+		action discard
+		response-level enforce
+		blackhole-fallback true
+	}
+}
+traffic {
+	usage {
+		enabled true
+		track-ip true
+		interfaces {
+			interface eth0 {
+			}
+		}
+	}
+}
+EOF_ENFORCE
+
+tmpfs=novictim.conf:terminator=EOF_NOVICTIM
+ddos {
+	detect {
+		enabled true
+	}
+	flowspec {
+		action discard
+		response-level enforce
+		blackhole-fallback true
+	}
+}
+flow-export {
+	conntrack {
+		enabled true
+	}
+}
+EOF_NOVICTIM
+
+tmpfs=fed.conf:terminator=EOF_FED
+ddos {
+	detect {
+		enabled true
+	}
+	flowspec {
+		action discard
+		response-level enforce
+		blackhole-fallback true
+	}
+}
+flow-export {
+	conntrack {
+		enabled true
+	}
+}
+traffic {
+	usage {
+		enabled true
+		track-ip true
+		interfaces {
+			interface eth0 {
+			}
+		}
+	}
+}
+EOF_FED
+
+# novictim.conf with an interface listed under traffic usage, which is not
+# enabled: the finding stays, and its fix is complete.
+tmpfs=listed.conf:terminator=EOF_LISTED
+ddos {
+	detect {
+		enabled true
+	}
+	flowspec {
+		action discard
+		response-level enforce
+		blackhole-fallback true
+	}
+}
+flow-export {
+	conntrack {
+		enabled true
+	}
+}
+traffic {
+	usage {
+		interfaces {
+			interface eth0 {
+			}
+		}
+	}
+}
+EOF_LISTED
+
+cmd=foreground:seq=1:exec=ze doctor config alert.conf | json
+expect=stdout:contains=doctor-ddos-flowspec-no-flow-data
+expect=stdout:contains=set ddos flowspec response-level enforce
+expect=stdout:contains=set flow-export conntrack enabled true
+reject=stdout:contains=only the blackhole-fallback rule
+
+cmd=foreground:seq=2:exec=ze doctor config enforce.conf | json
+expect=stdout:contains=doctor-ddos-flowspec-no-flow-data
+expect=stdout:contains=only the blackhole-fallback rule
+
+# No interface is listed, so no traffic usage command is complete: the message
+# asks for the interface, and the fix shows the names to choose from.
+cmd=foreground:seq=3:exec=ze doctor config novictim.conf | json
+expect=stdout:contains=doctor-ddos-flowspec-fallback-no-victim
+expect=stdout:contains=list the interface to watch under `traffic usage interfaces interface`
+expect=stdout:contains=ze show interface
+reject=stdout:contains=set traffic usage
+reject=stdout:contains=doctor-ddos-flowspec-no-flow-data
+
+cmd=foreground:seq=4:exec=ze doctor config fed.conf | json
+expect=stdout:contains=diagnostics
+reject=stdout:contains=doctor-ddos-flowspec-no-flow-data
+reject=stdout:contains=doctor-ddos-flowspec-fallback-no-victim
+
+cmd=foreground:seq=5:exec=ze doctor config listed.conf | json
+expect=stdout:contains=doctor-ddos-flowspec-fallback-no-victim
+expect=stdout:contains=set traffic usage enabled true
+expect=stdout:contains=set traffic usage interfaces interface eth0 track-ip true
+reject=stdout:contains=list the interface to watch

@@ -64,7 +64,7 @@ func init() {
 	// The plugin reads and writes its record through the SDK state calls, which
 	// the daemon answers only for a key the owning plugin was granted here.
 	statestore.RegisterPluginKeys(Name, announcementKey)
-	for _, check := range []diagnostic.DoctorCheck{orphanRecordCheck, stoppedRecordCheck} {
+	for _, check := range []diagnostic.DoctorCheck{orphanRecordCheck, stoppedRecordCheck, flowDataCheck} {
 		if err := diagnostic.RegisterDoctorCheck(check); err != nil {
 			panic("BUG: ddos-flowspec: doctor check registration failed: " + err.Error())
 		}

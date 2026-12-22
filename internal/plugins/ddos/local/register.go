@@ -58,6 +58,7 @@ func init() {
 		ConfigureEventBus: func(eb ze.EventBus) {
 			eventBusPtr.Store(&eb)
 		},
+		DoctorChecks: []registry.DoctorCheckDef{detectorCheck},
 		// The responder registers its drop rule in the daemon's firewall table
 		// registry (firewall.RegisterTables, firewall.ApplyAll).
 		RunsInProcessOnly: true,

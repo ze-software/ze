@@ -1,0 +1,64 @@
+# Test: `ze doctor` warns when `traffic usage` is enabled and counts addresses
+#       on no interface, and stays silent when one interface counts them
+# VALIDATES: checkFlowSource (internal/plugins/ddos/detect/doctor.go) through
+#            the shipped binary and a parsed configuration file: a disabled
+#            interface with `track-ip true`, and an interface that turns the
+#            global track-ip off, are no source of victim addresses.
+# PREVENTS: a detector that can name no victim passing `ze doctor`, because the
+#           `traffic usage` block is present and track-ip is written somewhere.
+#
+# The two configurations differ in one leaf, the track-ip of eth1.
+
+tmpfs=no-source.conf:terminator=EOF_NONE
+ddos {
+	detect {
+		enabled true
+	}
+}
+traffic {
+	usage {
+		enabled true
+		track-ip true
+		interfaces {
+			interface eth0 {
+				enabled false
+				track-ip true
+			}
+			interface eth1 {
+				track-ip false
+			}
+		}
+	}
+}
+EOF_NONE
+
+tmpfs=source.conf:terminator=EOF_SOURCE
+ddos {
+	detect {
+		enabled true
+	}
+}
+traffic {
+	usage {
+		enabled true
+		track-ip true
+		interfaces {
+			interface eth0 {
+				enabled false
+				track-ip true
+			}
+			interface eth1 {
+				track-ip true
+			}
+		}
+	}
+}
+EOF_SOURCE
+
+cmd=foreground:seq=1:exec=ze doctor config no-source.conf | json
+expect=stdout:contains=doctor-ddos-detect-no-flow-source
+expect=stdout:contains=set flow-export conntrack enabled true
+
+cmd=foreground:seq=2:exec=ze doctor config source.conf | json
+expect=stdout:contains=diagnostics
+reject=stdout:contains=doctor-ddos-detect-no-flow-source

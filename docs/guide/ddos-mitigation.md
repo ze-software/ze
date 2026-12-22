@@ -12,11 +12,14 @@ The system has four independent components, each enabled separately:
 | **Detector** | `ddos-detect` | Watches interface rates, learns a baseline, triggers when traffic exceeds the dynamic threshold |
 | **Local responder** | `ddos-local` | Installs an nftables drop rule on the host when an attack is detected |
 | **FlowSpec responder** | `ddos-flowspec` | Announces a surgical FlowSpec (or RTBH) rule upstream via BGP |
-| **Flowtriq reporter** | `ddos-flowtriq` | Reports incidents to the Flowtriq cloud API for dashboarding and server-driven mitigation |
+| **Flowtriq reporter** | `ddos-flowtriq` | Reports incidents to the Flowtriq cloud API. It only reports: it takes no mitigation command from Flowtriq |
 
 Each component subscribes to the detector's events independently. You can run
-any combination: detector alone (monitoring only), detector + local (on-host
-protection), detector + flowspec (upstream mitigation), or all four.
+the detector alone (monitoring only), detector + local (on-host protection),
+detector + flowspec (upstream mitigation), or all four. The other three do
+nothing without the detector of the same router. `ze doctor` warns when a
+responder in `enforce` has no enabled detector (see "A responder without a
+detector").
 
 ## Quick Start
 
@@ -53,13 +56,9 @@ ddos {
         response-level enforce
     }
 }
-traffic {
-    usage {
+flow-export {
+    conntrack {
         enabled true
-        track-ip true
-        interfaces {
-            interface eth0 { enabled true }
-        }
     }
 }
 ```
@@ -69,22 +68,85 @@ data, then emits the target so the local responder installs an nftables drop
 rule for it. The `ddos detect policy` `allow` rules prevent auto-mitigation from
 ever blocking management, DNS, or other critical prefixes.
 
-**Target identification needs a flow source.** The detector reads the attacked
-destination from `traffic-usage` (with `track-ip` enabled on the exposed
-interfaces). Without a reachable flow source-ipv4 the detector still fires but emits a
-generic signal with no target, and the local responder cannot install a targeted
-rule. The coarse rule matches the destination prefix; characterization (below)
-then narrows it in place to the attack's protocol, ports, and TCP flags.
-<!-- source: internal/plugins/ddos/detect/characterize.go -- characterizeTarget fills the victim DstPrefix from traffic-usage -->
+By default the local responder protects the addresses of the router itself. To
+drop an attack on a host behind the router too, set `ddos local
+forward-mitigation true` (see [Direction](#direction-local-vs-remote)).
+
+**Target identification needs a flow source.** The detector sees that an
+interface receives too much traffic. It reads the attacked address, the victim,
+from one of two sources. Without either, the detector still reports the attack
+with no victim, and no responder can act on it.
+
+- **`flow-export conntrack`** records the destination of each flow, so it can name
+  an address of the router and a host behind it. The detector takes the
+  destination with the most packets in the recent flows, so a destination with
+  more traffic than the attack can still be named instead. The kernel must track
+  connections and count their packets: load `nf_conntrack`, use a firewall rule
+  that reads the connection state, and set the sysctl
+  `net.netfilter.nf_conntrack_acct` to 1. The Ze appliance does this itself.
+- **`traffic usage`** with `track-ip` counts the destination of the packets that
+  LEAVE an interface. For packets that arrive it counts the source only. It
+  answers sooner than conntrack, and its answer can be missing or wrong, as the
+  next table shows.
+
+What `traffic usage` can name:
+
+| Attack | What the detector reads from `traffic usage` |
+|--------|----------------------------------------------|
+| On a host behind the router | The victim is counted on the interface the traffic leaves by. The detector asks the attacked interface first, and the other interfaces only when that one counted no destination. Other traffic that leaves the attacked interface is then taken for the victim |
+| On an address of the router | The victim is never counted, because the traffic leaves by no interface. The detector finds no victim, or takes the destination of other traffic, such as the replies of the router |
+| On an interface that `traffic usage` does not list | No victim. The detector does not try the other interfaces |
+
+The detector ranks the bytes counted since Ze attached its counters to the
+interface, not the bytes of the attack. A destination that was busy for days can
+win over one attacked for seconds.
+
+A wrong victim has these results in `response-level enforce`:
+
+| Responder | Result of a wrong victim |
+|-----------|--------------------------|
+| `ddos local`, `forward-mitigation false` (the default) | The wrong address is remote, so no drop is installed and the attack continues |
+| `ddos local`, `forward-mitigation true` | The traffic the router forwards to an innocent address can be dropped |
+| `ddos flowspec`, `blackhole-fallback true` | On a critical attack, a rule can be announced that discards the traffic to an innocent address |
+| `ddos flowspec`, with `flow-export conntrack` enabled too | A rule for an innocent address can be announced at any severity |
+
+Conntrack does not correct a wrong victim. When `traffic usage` names an
+address, the detector reads only the flows to that address.
+
+What to configure:
+
+- **The router's own addresses can be attacked.** Enable `flow-export conntrack`,
+  as in the example above, and do not set `track-ip` in `traffic usage`. The
+  detector then reads the victim from the recorded flows. Keep `ddos detect
+  characterize-enable` true, its default.
+- **You use `traffic usage` with `track-ip`.** List every interface of the router
+  under `traffic usage interfaces`: the ones an attack can arrive on, and the ones
+  the traffic leaves by. `ze doctor` does not report a missing one, because one
+  listed interface is enough for it.
+- **Protect the addresses that must never be blocked** with `ddos detect policy`
+  `allow` rules.
+
+The first drop matches the victim address. Characterization (below) then narrows
+it in place to the attack's protocol, ports and TCP flags. With conntrack alone
+there is no first drop: the drop goes in when characterization names the victim.
+<!-- source: internal/plugins/ddos/detect/characterize.go -- characterizeTarget, characterizeTargetBoxWide, bestDestinationBytes, queryRecentFlows, dominantDestination -->
+<!-- source: internal/plugins/trafficusage/program_linux.go -- buildCollectionSpec: ingress keys the source address, egress the destination -->
+<!-- source: internal/plugins/trafficusage/show.go -- handleShowTrafficUsage refuses an interface it does not monitor -->
+<!-- source: internal/plugins/ddos/local/responder.go -- hookForDirection, onCharacterized -->
+<!-- source: internal/plugins/ddos/flowspec/responder.go -- onDetected, onCharacterized -->
+<!-- source: internal/plugins/flowexport/conntrack_setup_appliance_linux.go -- ensureConntrackTracking -->
 
 The flow sources are the `traffic-usage` plugin (build tag `ze_trafficusage`)
 and `flow-export` (`ze_flowexport`). A build that carries neither refuses
 `ddos detect enabled true` at `ze config validate`, at commit, at daemon start
-and at SIGHUP reload, naming both tags as alternatives in its fix line. A build
-that carries either accepts it, and whether that source is configured stays the
+and at SIGHUP reload, naming both tags as alternatives in its fix line. `ze
+doctor` gives the same refusal as `doctor-config-parse`, and stops before the
+flow source checks.
+<!-- source: internal/component/doctor/doctor.go -- a configuration ReadConfig refuses ends the run -->
+A build that carries either accepts it, and whether that source is configured stays the
 `doctor-ddos-detect-no-flow-source` warning of `ze doctor`. Enabling detection
 starts no flow source: the source you configure (`flow-export` or
-`traffic-usage`) starts from its own config block, and one you do not
+`traffic usage`) starts from its own config block, and one you do not
 configure does not run.
 `anomaly detect enabled true` gets the same treatment, for the same two sources.
 
@@ -117,10 +179,10 @@ surgical rule and then narrow the local drop in place:
 - **generic-flood** -- no clear signature (includes fragment floods, which have no
   on-box conntrack signal): coarse destination-prefix drop.
 
-Both `traffic-usage` and the recent-flow ring handle IPv4 and IPv6, so IPv6
-victims resolve from either source. Characterization runs off the detection hot
+Both `traffic-usage` and the recent-flow ring handle IPv4 and IPv6.
+Characterization runs off the detection hot
 path with a bounded timeout and degrades to the coarse target when no flow
-source-ipv4 is reachable.
+source is reachable.
 <!-- source: internal/plugins/ddos/detect/characterize.go -- classifyFlows: family + narrowest VectorTuple from the recent-flow ring -->
 
 **Characterization refreshes the ring on demand.** The recent-flow ring is
@@ -159,7 +221,18 @@ events that follow carry the current rates and no severity.
 
 ### Upstream FlowSpec mitigation
 
+This setup needs a flow source, and `flow-export` with `conntrack` enabled is the
+one that works. The responder builds its rule from the protocol, ports and flags
+of recorded flows. `traffic usage` alone names a victim and records no flows, so
+with it alone no surgical rule is announced. No flow collector is needed.
+`ze doctor` reports a missing source as `doctor-ddos-flowspec-no-flow-data`.
+
 ```ze
+flow-export {
+    conntrack {
+        enabled true
+    }
+}
 ddos {
     detect {
         enabled true
@@ -199,7 +272,9 @@ signal without waiting for characterization -- the escape hatch when local
 filtering cannot hold the flood. Because the grade is fixed when the detector
 triggers, an attack that triggers below five times the threshold and then grows
 is not treated as `critical`, and blackhole-fallback does not fire for it. With
-characterization enabled, the characterized announcement still follows.
+characterization enabled, the characterized announcement still follows. The
+fallback takes its victim from `traffic usage`, which can name the wrong address:
+read "Target identification needs a flow source" above before you enable it.
 <!-- source: internal/plugins/ddos/flowspec/responder.go -- onCharacterized announces; onDetected blackholes only on critical + policy; onOngoing feeds only probeTick -->
 <!-- source: internal/plugins/ddos/detect/detector.go -- onAttackStart -->
 
@@ -214,8 +289,8 @@ run with no flows also counts in
 `ze_ddos_detect_characterize_fallback_total`. If you rely on FlowSpec for
 attacks below `critical`, keep `characterize-enable true` with a flow source
 configured. ddos local does not wait: it installs its coarse drop on the fast
-signal, so it still protects a victim it covers when characterization does not
-happen.
+signal when `traffic usage` names a victim it covers, so it still protects that
+victim when characterization does not happen.
 <!-- source: internal/plugins/ddos/flowspec/responder.go -- onDetected, onCharacterized -->
 <!-- source: internal/plugins/ddos/detect/characterize.go -- characterizeFromFlows returns on !CharacterizeEnable and on no flows (incFallback) -->
 <!-- source: internal/plugins/ddos/local/responder.go -- onDetected applies the coarse drop -->
@@ -279,8 +354,9 @@ ddos {
 
 Incidents are reported to the Flowtriq cloud API in real time: open on detection,
 update every few seconds with current rates, resolve when the attack ends. The
-Flowtriq dashboard provides historical analysis, alerting, and optional
-server-driven mitigation commands.
+Flowtriq dashboard then holds the incident history. The reporter only sends: Ze
+reads no mitigation command from Flowtriq, and `ddos-local` and `ddos-flowspec`
+are the two components that act on an attack.
 
 The reporter declares the detector's four events as bus receptions, as the
 FlowSpec responder does, and the daemon delivers them to it over the plugin
@@ -788,8 +864,27 @@ Detection works on both the Linux kernel dataplane and the VPP DPDK dataplane.
 VPP works, but it is not supported in the first release, which supports only
 the Linux kernel data plane.
 The VPP iface backend populates `InterfaceInfo.Stats` from VPP's stats segment,
-so `rate.go` computes RxPps/RxBps identically for both dataplanes. No
-VPP-specific detector code is needed.
+so `rate.go` computes RxPps/RxBps identically for both dataplanes.
+
+Ze has no source of flow records on VPP, so the detector sees that an attack
+happens and cannot name its victim. No responder can act on it. Both
+`flow-export conntrack` and `traffic usage` read the Linux kernel, which sees
+none of the traffic VPP forwards, and Ze refuses `flow-export conntrack enabled
+true` with `interface backend vpp`. `ze doctor` reports this under
+`doctor-ddos-detect-no-flow-source`, and under
+`doctor-ddos-flowspec-no-flow-data` when `ddos flowspec` is configured.
+
+Detection continues on VPP, and Ze still reports each attack and its events. Leave
+the detector on if those reports are enough. If you need a response, use another
+tool for it. You can then turn the detector off with `set ddos detect enabled
+false`, or remove the responder with `delete ddos flowspec`.
+
+The finding also appears when `traffic usage` counts addresses on an interface
+that the Linux kernel sees. The check reads the configuration only, and that does
+not say which of the listed interfaces the kernel sees.
+<!-- source: internal/plugins/ddos/detect/doctor.go -- checkFlowSource -->
+<!-- source: internal/plugins/ddos/flowspec/doctor_flow_data.go -- checkFlowData -->
+<!-- source: internal/component/config/primary_dataplane.go -- PrimaryDataPlaneIs -->
 
 ### Viewing DDoS state
 
@@ -823,14 +918,105 @@ while mitigation is being applied.
 
 ### Flow source and observability
 
+#### A responder without a detector
+
+A responder acts only on the attacks that are reported to it. The detector of the
+same router reports them, and the detector of another router does not reach it.
+`ze doctor` warns when `ddos detect enabled` is not true and a responder is told
+to act:
+
+| Configured | Code | Fix |
+|------------|------|-----|
+| `ddos local response-level enforce` | `doctor-ddos-local-no-detector` | `set ddos detect enabled true`, and the commands for a source that names the victim when none is enabled |
+| `ddos flowspec response-level enforce` | `doctor-ddos-flowspec-no-detector` | `set ddos detect enabled true`, and the commands for the sources its rules are built from when they are not enabled |
+
+When turning the detector on cannot help, the fix removes the responder with
+`delete ddos local` or `delete ddos flowspec`. That is the case on VPP, and in a
+build with neither `flow-export` nor `traffic usage`. For `ddos flowspec` it is
+also the case in a build without `flow-export`, unless `blackhole-fallback` is
+true. When a plugin is missing from the build, the message names its build tag.
+
+A responder in `alert`, the default, is not reported. The warning does not apply
+if another plugin on this router publishes the attack events.
+<!-- source: internal/plugins/ddos/local/doctor.go -- checkDetector, detectorRemedy -->
+<!-- source: internal/plugins/ddos/flowspec/doctor_flow_data.go -- detectorOffFinding, detectorOffRemedy -->
+
+#### Flow data for characterization
+
 Characterization needs an on-box flow source: `traffic usage` (`track-ip`) for the
-fast IPv4 target and/or `flow-export` (`conntrack`) for the classifier (proto,
+fast target and/or `flow-export` (`conntrack`) for the classifier (proto,
 ports, TCP flags, IPv6, top sources). If characterization is enabled with neither
-configured, `ze doctor` reports `doctor-ddos-detect-no-flow-source`. ddos local
-then degrades to a coarse generic-flood drop, and ddos-flowspec announces only a
-`critical` attack under `blackhole-fallback` (see "When characterization does
-not happen").
-<!-- source: internal/plugins/ddos/detect/doctor.go -- checkFlowSource -->
+enabled, `ze doctor` reports `doctor-ddos-detect-no-flow-source`. A block that is
+present but not enabled feeds nothing and counts as absent. `traffic usage`
+counts as a source when at least one interface it lists is not disabled and has
+`track-ip` true. An interface that does not set `track-ip` takes the value of
+`traffic usage track-ip`. With no source, the detector raises an attack that names
+no victim, so ddos local installs no drop and ddos-flowspec announces no rule.
+
+With `characterize-enable false` the detector reads no flow record, so only
+`traffic usage` can name the victim. Without it no responder can act: `ddos local`
+in `enforce` refuses every drop, and in `alert`, the default, it only logs the
+attack. `ze doctor` reports the same code, whether conntrack export is enabled or
+not. The fix depends on what `traffic usage interfaces` lists:
+
+- **An interface that is not disabled.** The fix is the `traffic usage` commands
+  for it.
+- **No such interface.** Ze cannot choose the interface for you, and it refuses
+  `traffic usage enabled true` without one. The fix is then `set ddos detect
+  characterize-enable true`, with `set flow-export conntrack enabled true` when
+  conntrack export is off. To keep characterization off, list the interface to
+  watch, commit, and run `ze doctor` again. It then prints the `traffic usage`
+  commands that are still needed.
+
+`ze doctor` offers only commands your build has. A build without `flow-export`
+gets the `traffic usage` commands, or `ze show interface` while no interface is
+listed. A build without `traffic usage` gets the conntrack commands. A build with
+neither never gets this finding, because it refuses `ddos detect enabled true`
+(see "Target identification needs a flow source").
+<!-- source: internal/plugins/ddos/detect/doctor.go -- checkFlowSource, flowSourceRemedy, localConsequence -->
+<!-- source: internal/core/ddosevent/flowsource.go -- TrafficUsageNamesVictim, TrafficUsageVictimFix -->
+
+`ddos flowspec` needs more than a target. Only `flow-export conntrack` gives it
+the protocol and ports of a rule, so with that source absent, or with
+`characterize-enable false`, `ze doctor` reports
+`doctor-ddos-flowspec-no-flow-data`, even when `traffic usage` is enabled. The
+message says what the responder does in your configuration:
+
+| `ddos flowspec` setting | What happens without flow data |
+|---|---|
+| `response-level alert` (the default) | No rule is announced, with or without flow data. The responder does not log the rule it would announce either. To announce rules, run `set ddos flowspec response-level enforce` as well. |
+| `response-level enforce` | No rule is announced for any attack. |
+| `response-level enforce` with `blackhole-fallback true`, and `traffic usage` counting addresses on an interface | Only the fallback rule is announced, and only for a `critical` attack. |
+| `response-level enforce` with `blackhole-fallback true`, and no such interface | No rule is announced for any attack. The fallback needs the victim address before characterization, and only `traffic usage` with `track-ip` gives it that early. |
+
+The fix is `set flow-export conntrack enabled true`, and
+`set ddos detect characterize-enable true` when characterization is off. In the
+last case of the table, the fix also holds the `traffic usage` commands when an
+interface is listed under `traffic usage interfaces`. With none listed, the
+message asks you to list the one to watch.
+
+With `flow-export conntrack` enabled and `response-level enforce`, the fallback
+still needs `traffic usage`. When `blackhole-fallback` is true and `traffic
+usage` names no victim, `ze doctor` reports
+`doctor-ddos-flowspec-fallback-no-victim`. The rules built from flow data are
+announced, and the fallback rule never is. When `eth0` is listed under `traffic
+usage interfaces`, these commands fix it:
+
+```ze
+set traffic usage enabled true
+set traffic usage interfaces interface eth0 track-ip true
+```
+
+With no interface listed, the fix is `ze show interface`, which shows the names
+to choose from. List the interface to watch, commit, and run `ze doctor` again.
+
+`ze doctor` offers only commands your build has:
+
+| The build has no | What `ze doctor` offers |
+|---|---|
+| `traffic usage` | `set ddos flowspec blackhole-fallback false` when only the fallback has no victim. The message names the build tag `ze_trafficusage`. |
+| `flow-export` | The `traffic usage` commands when they can make the fallback rule act. Otherwise `delete ddos flowspec`, and the message names the build tag `ze_flowexport`. Leave the responder on if the fallback rule already works and is enough for you. |
+<!-- source: internal/plugins/ddos/flowspec/doctor_flow_data.go -- checkFlowData, fallbackRemedy, remedyWithoutFlowExport -->
 
 Detection itself does not read the flow sources. Its input is the per-interface
 receive rate from the trafficstat rate feed. A rate feed that delivers nothing, or reports zero

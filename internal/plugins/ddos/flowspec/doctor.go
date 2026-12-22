@@ -75,7 +75,7 @@ var orphanRecordCheck = diagnostic.DoctorCheck{
 	Order:        761,
 	Component:    Name,
 	Dependencies: []string{"config-loaded"},
-	Platforms:    []string{"any"},
+	Platforms:    []string{anyPlatform},
 	Codes: []string{
 		codeDoctorDDoSFlowspecOrphanAnnouncement,
 		diagnostic.CodeDoctorStorageUnavailable,
@@ -333,7 +333,7 @@ var stoppedRecordCheck = diagnostic.DoctorCheck{
 	Order:        762,
 	Component:    Name,
 	Dependencies: []string{"plugin-state"},
-	Platforms:    []string{"any"},
+	Platforms:    []string{anyPlatform},
 	Codes: []string{
 		codeDoctorDDoSFlowspecOrphanAnnouncement,
 		diagnostic.CodeDoctorStorageUnavailable,
