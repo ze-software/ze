@@ -1,0 +1,120 @@
+# Test: does the installed offline validator refuse a NAT target that writes port
+# 0, or a colon with no port, rather than accept a rule without the port?
+# A unit test cannot establish the ze config validate command's registered
+# verifier path, exit status and rendered correction for a real config file.
+# VALIDATES: snat to and dnat to refuse both forms, naming the value and the fix,
+# and still accept a target with a real port.
+# PREVENTS: the rule being installed without the port the operator wrote.
+
+stdin=snat-zero:refused=config-plugin-verify:terminator=EOF_SNAT_ZERO
+firewall {
+    backend kernel;
+    table wan {
+        family ip;
+        chain nat {
+            type nat;
+            hook postrouting;
+            priority 100;
+            policy accept;
+            term translate {
+                when { protocol tcp; }
+                then { snat { to "10.0.0.1:0"; } }
+            }
+        }
+    }
+}
+EOF_SNAT_ZERO
+
+stdin=snat-empty:refused=config-plugin-verify:terminator=EOF_SNAT_EMPTY
+firewall {
+    backend kernel;
+    table wan {
+        family ip;
+        chain nat {
+            type nat;
+            hook postrouting;
+            priority 100;
+            policy accept;
+            term translate {
+                when { protocol tcp; }
+                then { snat { to "10.0.0.1:"; } }
+            }
+        }
+    }
+}
+EOF_SNAT_EMPTY
+
+stdin=dnat-zero:refused=config-plugin-verify:terminator=EOF_DNAT_ZERO
+firewall {
+    backend kernel;
+    table wan {
+        family ip;
+        chain nat {
+            type nat;
+            hook prerouting;
+            priority -100;
+            policy accept;
+            term translate {
+                when { protocol tcp; }
+                then { dnat { to "10.0.0.1:0"; } }
+            }
+        }
+    }
+}
+EOF_DNAT_ZERO
+
+stdin=dnat-empty:refused=config-plugin-verify:terminator=EOF_DNAT_EMPTY
+firewall {
+    backend kernel;
+    table wan {
+        family ip;
+        chain nat {
+            type nat;
+            hook prerouting;
+            priority -100;
+            policy accept;
+            term translate {
+                when { protocol tcp; }
+                then { dnat { to "10.0.0.1:"; } }
+            }
+        }
+    }
+}
+EOF_DNAT_EMPTY
+
+stdin=dnat-port:terminator=EOF_DNAT_PORT
+firewall {
+    backend kernel;
+    table wan {
+        family ip;
+        chain nat {
+            type nat;
+            hook prerouting;
+            priority -100;
+            policy accept;
+            term translate {
+                when { protocol tcp; }
+                then { dnat { to "10.0.0.1:80"; } }
+            }
+        }
+    }
+}
+EOF_DNAT_PORT
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=snat-zero:exit=1
+expect=stdout:contains=NAT target "10.0.0.1:0" has port 0
+expect=stdout:contains=fix: write 10.0.0.1 to translate the address alone
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=snat-empty:exit=1
+expect=stdout:contains=NAT target "10.0.0.1:" has no port after the colon
+expect=stdout:contains=fix: write 10.0.0.1 to translate the address alone
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=dnat-zero:exit=1
+expect=stdout:contains=NAT target "10.0.0.1:0" has port 0
+expect=stdout:contains=fix: write 10.0.0.1 to translate the address alone
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=dnat-empty:exit=1
+expect=stdout:contains=NAT target "10.0.0.1:" has no port after the colon
+expect=stdout:contains=fix: write 10.0.0.1 to translate the address alone
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=dnat-port:exit=0

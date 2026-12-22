@@ -1,0 +1,79 @@
+# Test: removing mtu puts a Linux device and its VLANs back to the MTU they had, across a daemon restart.
+#
+# Question: when Ze raises the MTU of a veth and its VLANs, saves the original
+# in ZeFS, and starts again in the same kernel boot with mtu removed, do the
+# kernel devices get their original MTU back?
+#
+# Why a unit test cannot decide this: the unit tests run against a fake backend.
+# Only a real kernel with a restarted daemon proves the state RPC grant for
+# meta/iface/original-mtu, the boot ID read, and the kernel's own VLAN MTU rules
+# together.
+#
+# VALIDATES: a removed mtu is restored on the device, on a VLAN that existed
+# before Ze, and on a VLAN Ze created.
+# PREVENTS: the removed mtu staying on the devices until reboot.
+#
+# KERNEL STATE THIS TEST OWNS: veth pair zemtu0/zemtu0p, VLANs zemtu0.100 and
+# zemtu0.200, original MTU 1600 (zemtu0.100: 1500), configured MTU 4000.
+
+option=storage:value=disk
+option=needs-linux:caps=net-admin
+option=timeout:value=60s
+
+tmpfs=mtu-set.conf:terminator=EOF_SET_CONF
+interface {
+	backend kernel
+
+	ethernet zemtu0 {
+		mtu 4000
+		unit 100 {
+			vlan-id 100
+		}
+		unit 200 {
+			vlan-id 200
+		}
+	}
+}
+EOF_SET_CONF
+
+tmpfs=mtu-removed.conf:terminator=EOF_REMOVED_CONF
+interface {
+	backend kernel
+
+	ethernet zemtu0 {
+		unit 100 {
+			vlan-id 100
+		}
+		unit 200 {
+			vlan-id 200
+		}
+	}
+}
+EOF_REMOVED_CONF
+
+cmd=foreground:seq=1:exec=ip link add zemtu0 mtu 1600 type veth peer name zemtu0p:exit=0
+cmd=foreground:seq=2:exec=ip link add link zemtu0 name zemtu0.100 mtu 1500 type vlan id 100:exit=0
+
+# The kernel apply ends before the daemon says it runs, so one read of each
+# device after that line judges what the daemon wrote.
+cmd=background:seq=3:name=ze1:exec=ze start mtu-set.conf:ready=Ze running.
+cmd=foreground:seq=4:exec=ip link show dev zemtu0:exit=0
+expect=stdout:contains=mtu 4000
+cmd=foreground:seq=5:exec=ip link show dev zemtu0.100:exit=0
+expect=stdout:contains=mtu 4000
+cmd=foreground:seq=6:exec=ip link show dev zemtu0.200:exit=0
+expect=stdout:contains=mtu 4000
+cmd=stop:seq=7:name=ze1:signal=term
+
+cmd=background:seq=8:name=ze2:exec=ze start mtu-removed.conf:ready=Ze running.
+cmd=foreground:seq=9:exec=ip link show dev zemtu0:exit=0
+expect=stdout:contains=mtu 1600
+cmd=foreground:seq=10:exec=ip link show dev zemtu0.100:exit=0
+expect=stdout:contains=mtu 1500
+cmd=foreground:seq=11:exec=ip link show dev zemtu0.200:exit=0
+expect=stdout:contains=mtu 1600
+cmd=stop:seq=12:name=ze2:signal=term
+
+cmd=foreground:seq=13:exec=ip link del zemtu0:exit=0
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
