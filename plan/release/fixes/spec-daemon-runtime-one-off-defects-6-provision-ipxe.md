@@ -10,7 +10,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-07 |
+| Updated | 2026-12-22 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -28,6 +28,8 @@ Validate each iPXE artifact in BOTH `stageArtifacts` (before copying from `cfg.I
 - On failure, return an actionable `*opererr.Error` (`ai/rules/user-facing-errors.md`) naming the exact placeholder file path, stating why PXE boot would fail (it is a placeholder text file, not a bootable iPXE image), and giving the exact fix command from `third_party/ipxe/README.md` to obtain real iPXE binaries.
 
 Note: `ze install remote` is an explicit operator provisioning CLI command, not `ze start` daemon boot, so refusing to stage a placeholder binary directly satisfies fail-closed operator safety without violating the 2026-11-26 "Ze always starts" daemon-boot rule.
+
+Added 2026-12-22 (`secret-echoed-to-the-client`, read, not run): `ze provision` requires `--ssh-password` with the clear password (`validateFlags`, `internal/plugins/provision/main.go`), so every local user can read it in the process list while the servers run, and the shell history keeps it. The operator must be able to give the password without putting it in the arguments (AC-4). Which input replaces it, and what happens to the flag, are not designed.
 
 ## Required Reading
 
@@ -125,6 +127,7 @@ No wire format, RPC payload, event schema, or external protocol changes in this 
 | AC-1 | Calling `stageArtifacts` with `cfg.IPXEDir` pointing to the 28-byte ASCII placeholder `ipxe.efi` or `ipxe.pxe` (`placeholder-shipped-as-the-real-artifact`, 2026-08-28) | `stageArtifacts` returns an `*opererr.Error` naming the placeholder file path, explaining why PXE firmware cannot boot it, and giving the fetch command from `third_party/ipxe/README.md`, leaving `tftpDir` free of the placeholder file | Kernel (`vmlinuz`) and initrd (`initrd.img.gz`) staging continue operating unchanged |
 | AC-2 | Calling `validateStaging` when a 28-byte placeholder `ipxe.efi` or `ipxe.pxe` is already present in `tftpDir` (`placeholder-shipped-as-the-real-artifact`, 2026-08-28) | `validateStaging` returns the same actionable `*opererr.Error` naming the staged placeholder file path, cause, and fetch command | None; pre-existing placeholder files in `tftpDir` are never accepted as valid bootloaders |
 | AC-3 | Calling `stageArtifacts` and `validateStaging` with a real PE `MZ` (`0x4d 0x5a`, >= 4096 bytes) `ipxe.efi` and a binary (>= 4096 bytes, non-ASCII placeholder) `ipxe.pxe` (`placeholder-shipped-as-the-real-artifact`, 2026-08-28) | Both `stageArtifacts` and `validateStaging` succeed with nil error and stage both binaries into `tftpDir` | Existing valid iPXE binaries already present in `tftpDir` remain untouched by `stageArtifacts` rather than being overwritten |
+| AC-4 | An operator runs `ze provision` and gives the target's admin password by the supported input (added 2026-12-22) | The password is in neither the process arguments nor the environment of any process while the servers run, and the installed target accepts it. `ze provision --help` and the examples show no command that carries a password | None: a clear password that another local user can read is the defect |
 
 ## 🧪 TDD Test Plan
 
@@ -184,6 +187,7 @@ none
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `placeholder-shipped-as-the-real-artifact` | 2026-08-28 | `tools/ipxe-binaries/ipxe.efi` |
+| `secret-echoed-to-the-client` | 2026-12-22 | AC-4: `ze provision --ssh-password` puts the clear password in the process list |
 
 ## Work Not Done
 

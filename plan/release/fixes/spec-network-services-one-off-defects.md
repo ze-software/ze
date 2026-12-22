@@ -19,7 +19,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 The 2026-10-23 journal sweep placed 44 rows spanning multiple unrelated subsystem doors into this spec. A full HEAD audit on 2026-11-26 found that ten items are already fixed in `main`, one row (`adoptedRefreshPeriod`) is already owned by `plan/post-release/features/spec-rsvp-refresh-timing.md`, and the remaining open work spans four distinct subsystem scopes. Per `ai/META-DECISIONS.md` (splitting specs whose edits need many subsystem doors into narrower child specs), this spec now owns the network-services plugin and DNS harness defects (`ai/doors/system-plugins.md`, `ai/doors/core.md`, `ai/doors/commands-cli.md`), while the forwarding, firewall/policy-route, and routing-protocol defects move to three focused sibling specs listed under `## Work Not Done` with zero duplicate AC or journal ownership.
 
-Specifically, this spec fixes eight open defects and proves the RFC 6891 behaviour its DNS work relies on (item 9):
+Specifically, this spec fixes nine open defects and proves the RFC 6891 behaviour its DNS work relies on (item 9):
 1. Flow export BGP enrichment (`internal/plugins/flowexport/enrichbgp.go`, `register.go`) requests no `ribevents.ReplayRequest` on start and declares no `Sends`, so enabling `enrichment bgp` via reload leaves pre-existing RIB prefixes unenriched until later best-path churn.
 2. DHCP server (`internal/plugins/dhcpserver/register.go`) and TFTP server (`internal/plugins/tftpserver/config_tx.go`, `register.go`) bind `listen-interface` entries only at configure/reload time and never bind an interface that appears after boot.
 3. DHCPv4 server range parsing (`internal/plugins/dhcpserver/config.go` `parseSingleRange`) accepts the subnet network address and (below `/31`) broadcast address, whereas `parseServerIdentifier` beside it refuses both via `isHostAddress`; rejecting invalid ranges at verify must preserve the "Ze always starts" start-time isolation invariant via `config.RegisterServiceBlock`.
@@ -29,6 +29,7 @@ Specifically, this spec fixes eight open defects and proves the RFC 6891 behavio
 7. `geodns` and `as112` `listener_up` gauges (`internal/plugins/geodns/server.go`, `internal/plugins/as112/server.go`) label by IP alone (`listen.Addr().String()`) instead of `listen.String()` (IP and port), colliding when two listeners share an IP on different ports.
 8. `dnsserver.Authoritative` (`internal/core/dnsserver/handler.go`) implements neither RFC 6891 Section 6.1.1 (an OPT in every reply to a query that carried one; FORMERR on more than one OPT RR) nor Section 6.1.3 (BADVERS on EDNS version > 0) nor Section 7 (an OPT in the minimal, the truncated and the OPT-processing FORMERR reply), unlike `dnsserver.Recursive` beside it. The obligations are rows of `standards/rfc/short/rfc6891.md`, written for this spec: `RFC6891-6.1.1-1`, `RFC6891-6.1.1-4`, `RFC6891-6.1.3-1`, `RFC6891-7-3`, `RFC6891-7-5`, `RFC6891-7-6` and `RFC6891-7-7` are `{gap}` rows this spec closes.
 9. `standards/rfc/short/rfc6891.md` is new and enrolled with its extraction walk (`standards/rfc/extraction/rfc6891.json`). Its gated rows with no annotation (`RFC6891-5-1`, `RFC6891-6.1.1-2`, `RFC6891-6.1.1-3`, `RFC6891-6.1.2-1` to `-3`, `RFC6891-6.1.3-2`, `RFC6891-6.2.3-1`, `RFC6891-6.2.3-2`, `RFC6891-6.2.6-1` to `-3`, `RFC6891-7-1`, `RFC6891-7-2`, `RFC6891-7-4`) are behaviour no tagged test proves today, so `./le rfc check` reports each as having no test and no annotation until this spec tags tests for it or records the classification its producer supports (AC-9).
+10. The DHCPv4 server ignores the client identifier, option 61, and keys each lease on the hardware address (`internal/plugins/dhcpserver/lease.go` `leaseTable`, `pool.go` `macToAddr`; `RFC2131-4.2-1`, MUST, `{gap}`). Recorded on 2026-12-22 from code reading and not designed yet: its acceptance criterion is owed at design. Proof: two clients that share a MAC and send different identifiers get two leases, and a client that keeps its identifier across a MAC change keeps its address.
 
 ## Work Not Done
 
@@ -366,6 +367,7 @@ none
 | `rfc-extension-not-implemented` | 2026-10-28 | dnsserver `Authoritative` answers no OPT and no BADVERS (RFC 6891 Section 6.1.3) |
 | `rfc-extension-not-implemented` | 2026-10-28 | dnsserver `Authoritative` answers a query with more than one OPT RR, no FORMERR (RFC 6891 Section 6.1.1) |
 | `guard-added-to-one-half-of-a-pair` | 2026-11-15 | AC-3: DHCPv4 server range may hold the subnet's network or broadcast address |
+| `rfc-extension-not-implemented` | 2026-12-22 | item 10: DHCPv4 server ignores the client identifier (RFC2131-4.2-1) |
 
 ## Rows found already fixed
 

@@ -110,6 +110,21 @@ what happens when the index changes hands between them.
 **Also moved in.** The undo of a removed dummy (`applyIfaceOperation`) calls
 `CreateDummy` alone, so the dummy has no LCP pair until the next apply.
 
+### Added on 2026-12-22: state VPP keeps for an index whose interface is gone
+
+Read in Ze and in the VPP v26.06 source, not run. That VPP gives the index to
+the new interface in these cases is inferred.
+
+`ReplaceMPLSInput` (`internal/plugins/iface/vpp/mplsinput.go`) and
+`ReplaceIPv4RPF` (`internal/plugins/iface/vpp/rpf.go`) read back what VPP holds
+and skip an interface that already reads as set. VPP keeps both records for a
+deleted index while it removes the feature itself. A tunnel whose settings
+changed is deleted and created again in one apply, before both calls. If the
+new tunnel gets the old index, Ze skips it: its labeled frames are dropped, or
+its source check is off and spoofed packets pass. Sending the same RPF mode
+again for the same table changes nothing in VPP, so the repair must turn the
+check off first.
+
 ## Required Reading
 
 ### Architecture Docs
@@ -237,6 +252,8 @@ what happens when the index changes hands between them.
 | AC-7 | A deletion report arrives for an index that a live interface of Ze's now has | The live interface keeps its name and is not announced down |
 | AC-8 | A deletion report was missed, and VPP has not used the index again | The next apply creates the interface again, or fails with an error that says how to recover |
 | AC-9 | A commit that removed a dummy with an LCP pair is rolled back | The dummy has its LCP pair again |
+| AC-10 | On a real VPP, a commit changes a tunnel that has MPLS input on, so the tunnel is deleted and created again, and VPP gives it the same index | A labeled frame that arrives on the new tunnel is forwarded. The test proves the index was reused, and is red without the repair |
+| AC-11 | The same, for a tunnel with `rpf-check` on IPv4 | A packet with a source that fails the check is dropped on the new tunnel. The test proves the index was reused, and is red without the repair |
 
 ## End-to-End User Stories
 
@@ -274,7 +291,7 @@ and `startVPPStub` in `internal/test/fixture/misc_fixture_vpp.go` starts
 `le test vpp stub`. Design the missing backend-mismatch evidence on the
 current fixture and backend seams. If a required operation is absent, name
 that operation in `plan/post-release/features/spec-finish-vpp-stub.md` before treating it as a
-dependency. Do not restore the retired Python helper. AC-1 through AC-9
+dependency. Do not restore the retired Python helper. AC-1 through AC-11
 still require proof, including no programming on a backend mismatch.
 
 ## Files to Modify
@@ -332,7 +349,7 @@ still require proof, including no programming on a backend mismatch.
 3. **Phase: accessor** -- record the producing backend on the binding and add the per-dataplane accessors, failing closed on mismatch and on a non-positive index. Keep the bare field for now.
 4. **Phase: migrate** -- move call sites to the accessor, one commit per site or per plugin, each with a test.
 5. **Phase: remove the bare field** -- only after every site is migrated, and only if R-4 clears.
-6. **Phase: reused index** -- settle A-4, then mark each interface Ze creates in VPP and check the mark at every use of its index (AC-6 to AC-9). The design may make this a spec of its own: it shares no code with the accessor.
+6. **Phase: reused index** -- settle A-4, then mark each interface Ze creates in VPP and check the mark at every use of its index (AC-6 to AC-9), and repair the two replace calls (AC-10, AC-11). The design may make this a spec of its own: it shares no code with the accessor.
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
@@ -375,6 +392,8 @@ still require proof, including no programming on a backend mismatch.
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `plan/journal/identifier-reused-after-its-owner-is-gone.md` | 2026-12-22 | iface vpp backend: `nameMap`, `handleEvent` (`monitor.go`) |
+| `plan/journal/identifier-reused-after-its-owner-is-gone.md` | 2026-12-22 | AC-10: iface vpp backend, `ReplaceMPLSInput` |
+| `plan/journal/identifier-reused-after-its-owner-is-gone.md` | 2026-12-22 | AC-11: iface vpp backend, `ReplaceIPv4RPF` |
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |

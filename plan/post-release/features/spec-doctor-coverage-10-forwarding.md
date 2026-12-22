@@ -301,7 +301,7 @@ Every row below holds for every check it names: the message states the cause in 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
 | AC-59 | `ze_` tables in the kernel the applied config does not want | a `runtime` firewall check calls `AuditTables` and declares `doctor-firewall-stale-table` (warning) naming each table; fix names the commit that re-applies the firewall | none |
-| AC-60 | A `ze_` table differs from config or vanished (`ze_vrrp` gone removes the RFC 9568 accept filter) | the same check declares `doctor-firewall-drift` (error) naming each table | none |
+| AC-60 | A `ze_` table differs from config, a chain with missing or changed rules included, or vanished (`ze_vrrp` gone removes the RFC 9568 accept filter) | the same check declares `doctor-firewall-drift` (error) naming each table | none |
 | AC-61 | The audit cannot run (tables applied, no backend, `ListTables` error, kernel call over 1 s) | `doctor-firewall-audit-failed` (error, runtime) with the audit error | none: a failed audit is never read as a clean one |
 | AC-62 | The dataplane reconcile failed or timed out, so the kernel ruleset is behind the table registry (owner tables, IRR and domain sets, copp, policy routes) | `doctor-firewall-apply-behind` (error, runtime) from the last `ApplyAll` error and the apply-timeout counter, naming the tables behind | none |
 | AC-63 | A table is held back because a rule names a set no owner registered | `doctor-firewall-table-held-back` (error, runtime) naming table and set, from the registry's held-back set | none |
@@ -561,6 +561,7 @@ Each package is sized for one agent of about 60 tool calls. Agents edit; every t
 | `plan/journal/validate-accepts-what-start-refuses.md` | 2026-11-10 | unit `sysctl-profile` unknown name commits |
 | `plan/journal/declared-format-contradicts-payload.md` | 2026-11-10 | `firewall-irr-data-freshness` `Codes` omits the oversized code |
 | `plan/journal/probe-inability-read-as-absence.md` | 2026-11-10 | `checkFirewallNftables` reads `/proc/modules` |
+| `plan/journal/check-cannot-see-the-change-it-looks-for.md` | 2026-12-22 | `AuditTables` compares chain counts, not rules (AC-60) |
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |

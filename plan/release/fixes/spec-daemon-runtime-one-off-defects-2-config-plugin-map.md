@@ -10,7 +10,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-07 |
+| Updated | 2026-12-22 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -23,6 +23,8 @@ Fix `TreeFromPluginMap` (`internal/component/config/plugin_map.go`) for unordere
 When `TreeFromPluginMap` receives a plugin config map whose keyed list container (such as `peer`) holds two or more active map entries and no `@<key>` (`configorder.OrderKey(key)`) order array, it populates `item.target.lists[key]` but populates `item.target.listOrder[key]` only when `ordered` is true OR `entries == 1`. Because `GetListOrdered` reads `listOrder[key]`, any downstream consumer (including the BGP reload pipeline) sees zero entries and returns a nil error instead of the configured entries or an error. The BGP reactor reaches this: `writePeerList` (`internal/component/bgp/reactor/reactor_api.go`) deletes the `@peer` key when the order it holds does not name every peer, and `reactor/operation.go` then rebuilds the running tree with `config.TreeFromPluginMap(a.GetConfigTree())`.
 
 When `!ordered` and `allMaps` is true and `entries >= 1`, collect the active map keys (skipping inactive member metadata and written-key records, the same two exclusions the entry count already applies), sort them deterministically with `slices.Sort`, and store them in `item.target.listOrder[key]`. When `@<key>` IS present (`ordered == true`), keep its explicit operator-defined order unchanged (and keep returning an error when `@<key>` is malformed or has no keyed list).
+
+Added 2026-12-22 (`membership-answered-by-a-scan-per-item`, read, not run or measured): each repeated `name value;` statement of a leaf-list makes `appendMembersLocked` (`internal/component/config/tree.go`) build the set of all members again and join the scalar mirror again, so N statements cost N squared. The load must grow in step with the number of statements (AC-4). `plan/release/fixes/spec-config-yang-list-key-leaf-list.md` deletes the skip of a repeated member, and the set with it, but not the join of the mirror.
 
 ## Required Reading
 
@@ -191,6 +193,7 @@ No wire format, RPC payload, event schema, or external protocol changes in this 
 | AC-1 | Calling `TreeFromPluginMap` on a plugin map with two or more active keyed-list entries and absent `@<key>` order metadata (`zero-value-as-valid-answer`, 2026-10-30) | `TreeFromPluginMap` populates `listOrder[key]` in deterministic ascending key order so `GetListOrdered(key)` returns every active entry in sorted order and excludes inactive metadata entries and written-key records | Inactive member metadata keys remain outside active `listOrder` and are restored through `restoreRunningMembers`, preserving inactive-config semantics |
 | AC-2 | Calling `TreeFromPluginMap` on a plugin map carrying explicit `@<key>` order metadata (`zero-value-as-valid-answer`, 2026-10-30) | `TreeFromPluginMap` preserves the exact declared entry sequence from `@<key>` in `GetListOrdered(key)` and returns a non-nil error for malformed `@<key>` entries | Single-entry unordered keyed lists continue populating `listOrder[key]` with that one key, matching existing behavior |
 | AC-3 | A running daemon with two configured BGP peers whose running peer list carries no `@peer`, then a peer operation that resolves its peer from the running tree | The operation finds the named configured peer and both peers stay listed by `show bgp peer` | None: a configured peer reported "is not running" because the list read empty is the defect |
+| AC-4 | A config writes one leaf-list as N repeated statements, and then as 10 N (added 2026-12-22) | The work grows in step with N: counted in the test (members visited), not timed. The members, their order, the handling of a repeated member and the scalar mirror stay as they are when this is implemented (today `Tree.AppendSlice` skips a repeated member with no message) | None |
 
 ## 🧪 TDD Test Plan
 
@@ -251,6 +254,7 @@ No wire format, RPC payload, event schema, or external protocol changes in this 
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `zero-value-as-valid-answer` | 2026-10-30 | `TreeFromPluginMap` unordered multi-entry list loads zero peers |
+| `membership-answered-by-a-scan-per-item` | 2026-12-22 | AC-4: `Tree.AppendSlice` builds the member set again for each statement |
 
 ## Work Not Done
 

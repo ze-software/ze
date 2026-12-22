@@ -19,12 +19,19 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 Split out of `plan/release/fixes/spec-network-services-one-off-defects.md` on 2026-11-26 so the firewall, VPP firewall backend, policy-route, and `test/firewall/*.ci` defects live in one focused release-fix spec with zero duplicate AC or journal ownership.
 
-This spec owns four open defects; the fifth, VPP-only, is post-release:
+This spec owns eight open defects; the one in item 1, VPP-only, is post-release:
 1. Moved 2026-11-28 (VPP is post-release, `ai/META-DECISIONS.md` Goal and scope): VPP firewall `bindAllACLs` 255-count wrap, now AC-1 of `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md`.
 2. Policy-route `from/protocol` YANG leaf (`internal/plugins/policyroute/yang/ze-policyroute-conf.yang`) is not gated by `TestParsedNamesMatchTheModel` (`internal/component/firewall/protocol_test.go`), unlike the firewall `protocol` leaf that shares `firewall.ianaProtocolNumbers`.
 3. Policy-route bare `interface "*"` (`internal/plugins/policyroute/config.go` `parseIfaceSpec`) strips `*` to leave an empty `Name`, passing config verify and then failing `firewall.ApplyAll` (`lowerIfaceMatch` returns `errInterfaceNameMustNotBeEmpty`) for every firewall table owner (`copp`, `ddos-local`, `flowspec-firewall`, operator `firewall {}`).
 4. Firewall `validateAction` (`internal/component/firewall/validate.go`) checks only that `Jump` and `Goto` targets exist in the table, accepting self-jumps, jump cycles (kernel `EMLINK`/`ELOOP`), and jumps/gotos to a base chain (kernel `EINVAL`) at `ze config validate` only to fail at kernel apply.
 5. Twelve `test/firewall/firewall-*.ci` functional tests place `expect=stderr:contains=firewall config applied` under the fixture `cmd=` instead of under the `ze` `cmd=`.
+
+Items 6 to 9 were recorded on 2026-12-22 from code reading and are not designed yet: their acceptance criteria and tests are owed at design.
+
+6. A policy-route next-hop table is not refilled after the kernel drops its default route on a link down and up, and the marked traffic falls through to the main table (`internal/plugins/policyroute/register.go` `applyPolicies`, `rules_diff.go`). Proof: a kernel integration test takes the link down and up and reads the table's route back.
+7. A policy `ip rule` that another program deletes is not reported, and a later commit does not put it back (`internal/plugins/policyroute/rules_diff.go` `policiesUnchanged`, `replaceRules`). Proof: a kernel integration test deletes the rule, applies again, and reads it back.
+8. `snat to` and `dnat to` accept `10.0.0.1:0` and `10.0.0.1:` and ignore the port (`internal/component/firewall/config.go` `parseNATSpec`). Proof: `ze config validate` refuses both, naming the value and the fix; the refusal is under the "Ze always starts" note below.
+9. Policy routing writes the whole packet mark, so a mark an earlier firewall rule set is lost (`internal/plugins/policyroute/translate.go` `buildActions`). Proof: a kernel integration test marks a packet in both, and the bits policy routing does not own survive.
 
 Note on "Ze always starts" (`docs/architecture/core-design.md`, 2026-11-26): the new verify-time refusals in AC-3 (`policyroute` `interface "*"`) and AC-4 (`firewall` invalid `Jump`/`Goto` targets) MUST refuse in `ze config validate` and config reload (`OnConfigVerify`), while at `ze start` (`LoadConfigForStart`) `policy/route[*]` and `firewall` register with `config.RegisterServiceBlock` so a bad policy route or firewall table is excluded with an ERROR log and `ze doctor` finding under its doctor code rather than preventing `ze start` from bringing up networking.
 
@@ -43,6 +50,7 @@ Note on "Ze always starts" (`docs/architecture/core-design.md`, 2026-11-26): the
 - [ ] `docs/architecture/core-design.md` (sections 14a, 14b; `## Design decisions` "Ze always starts")
 - [ ] `docs/architecture/firewall/fw-6-firewall-vpp.md` ("Read-merge-write ACL bindings")
 - [ ] `docs/architecture/policyroute/policy-routing.md`
+- [ ] `docs/architecture/firewall/README.md` ("Engine lifecycle and configuration pipeline"; the page of `internal/component/firewall/config.go`, item 8, whose verdict in `## Design documents` is owed at design)
 - [ ] `ai/rules/user-facing-errors.md`, `ai/rules/testing.md`
 
 ## Current Behavior (MANDATORY)
@@ -239,6 +247,10 @@ none
 | `one-members-bad-input-fails-every-member` | 2026-09-09 | firewall `ApplyAll` |
 | `validate-accepts-what-start-refuses` | 2026-10-27 | firewall `validateAction` self-jump, jump cycle, jump to base chain |
 | `test-against-broken-path` | 2026-10-27 | 12 `firewall-*.ci` assert `firewall config applied` under the fixture cmd |
+| `memo-suppresses-a-change-it-cannot-see` | 2026-12-22 | item 6: policy-route next-hop table not refilled after a link down and up |
+| `memo-suppresses-a-change-it-cannot-see` | 2026-12-22 | item 7: policy `ip rule` another program deleted |
+| `silent-fall-through` | 2026-12-22 | item 8: NAT target port 0 or empty |
+| `option-set-for-one-caller-changes-another` | 2026-12-22 | item 9: policy routing writes the whole packet mark |
 
 ## Checklist
 

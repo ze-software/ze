@@ -9,7 +9,7 @@
 | Scope | plugin |
 | Depends | - |
 | Phase | - |
-| Updated | 2026-11-28 |
+| Updated | 2026-12-22 |
 
 <!-- Scope drives which optional blocks below apply. Say which one this is, so
      an absent section reads as "inapplicable" rather than "skipped".
@@ -42,8 +42,8 @@ before design starts.** `third_party/vpp-linux-cp` vendors only the linux-cp
 plugin, so no vnet or ethernet source is present to confirm that VPP requires
 promiscuous mode for tagged frames. Settle it from upstream VPP source, or from
 a QEMU/VPP functional test that shows tagged frames dropped and then delivered
-once promiscuous mode is enabled. If the premise is false, close this spec and
-record why.
+once promiscuous mode is enabled. If the premise is false, record why and drop
+this part. The spec then closes when the QoS part below is done.
 
 Goal: settle the premise, then enable promiscuous mode on the parent whenever at
 least one VLAN sub-interface exists, and disable it again when the last one is
@@ -51,6 +51,14 @@ removed.
 
 Provenance: VyOS T9018 (`vpp: Auto-enable promiscuous mode for interfaces with
 VLANs`), which describes the same symptom as a connectivity bug.
+
+**Added 2026-12-22: QoS maps added to a VLAN that exists.** Read, not run. When a
+reload adds QoS maps to a VLAN created without them, `UpdateVLANQoSMap`
+(`internal/plugins/iface/vpp/ifacevpp.go`) programs the egress map and the mark
+only. The record of the arriving priority (`QosRecordEnableDisable`) is turned on
+by the create path alone (`enableVLANQoS`). The commit succeeds and the VLAN then
+behaves differently from one created with the same configuration (AC-2). The
+effect on traffic is inferred.
 
 ## Required Reading
 
@@ -153,6 +161,7 @@ VLANs`), which describes the same symptom as a connectivity bug.
 | AC ID | Input / Condition | Expected Behavior |
 |-------|-------------------|-------------------|
 | AC-1 | [what triggers the behavior] | [observable outcome] |
+| AC-2 | On a real VPP, a reload adds QoS maps to a VLAN unit created without them, and a later reload removes them | After the first, a frame leaves with the priority the maps give it, as on a VLAN created with those maps. After the second, VPP holds no record, map or mark for that VLAN. The test is red without the repair |
 
 ## End-to-End User Stories
 
@@ -316,6 +325,12 @@ VLANs`), which describes the same symptom as a connectivity bug.
 <!-- Deliberate scope boundaries. Anything here that is actually outstanding work
      needs a row in the deferral shard named in the metadata table. -->
 - [What was deliberately not done and why]
+
+## Owned journal rows
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| `guard-added-to-one-half-of-a-pair` | 2026-12-22 | AC-2: iface vpp backend, `UpdateVLANQoSMap` never turns the QoS record on |
 
 ## RFC Documentation (Scope: protocol)
 

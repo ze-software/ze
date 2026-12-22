@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-28 |
+| Updated | 2026-12-22 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -453,6 +453,8 @@ The labs under `internal/le/test/deployment/` write their own VPP config for a V
 | AC-25 | The local release build and the CI rebuild of a release that ships Ze's VPP (moved from `spec-release-build` AC-56, AC-9 and Q-12 on 2026-11-28) | Both read the bundle and the source archive of every LGPL component as inputs named by SHA-256 in a pin, fetched by digest from where N-9 says, and never build them. A fetched file whose digest differs refuses the build, naming both digests and the command that fetches again. Each source archive is a release asset listed in `checksums.txt`, and the CI rebuild compares the package bytes, bundle included | A release that ships no VPP reads none of these inputs, `spec-release-build` AC-56 |
 | AC-26 | The version listing and the removal of one version, on a host whose version directories carry Ze's VPP (moved from `spec-release-build` AC-40 and its listing fields on 2026-11-28) | The listing shows, for each version, the identity of the bundle in its `vpp/` (name, architecture, VPP version, source commit, patch digest) or that it holds none. Removing a version removes its `vpp/` with its `ze`, and no other version's files change | Each refusal of that spec's removal table stays as it is: a version a running daemon uses is refused whatever its `vpp/` holds |
 | AC-27 | Added 2026-12-18 for the `spec-vpp-edge-0-umbrella.md` set (Items B, C, D, E, F): VPP v26.06 bundle variants, plugins, patches, and vendored bindings | (1) The VPP v26.06 bundle includes `sflow_plugin.so` (for Child 2 `spec-vpp-edge-2-sampled-telemetry.md`). (2) Alongside generic `linux-amd64` and `linux-arm64`, the bundle builder produces a `linux-arm64-octeon10` variant built with `-DVPP_PLATFORM_NAME=octeon10` and SHA-256-pinned Marvell `octeon-roc` (selected by a hardware model's `vpp-platform: octeon10` in Child 4 `spec-vpp-edge-4-octeon10-platform.md`, keeping generic `linux-arm64` free of `octeon-roc`). (3) Once Gate G-5 passes, `third_party/vpp-patches-v26.06/` carries the Apache-2.0 flow-counter patch wiring `VNET_DEV_PORT_CFG_GET_RX_FLOW_COUNTER` in `src/drivers/octeon/flow.c` to `oct_flow_query()` and adding `flow_counter_get` + `flow_dump` to `src/vnet/flow/flow.api` (Child 5 `spec-vpp-edge-5-hw-drop-offload.md`). (4) The vendored VPP v26.06 GoVPP bindings (`AC-18`) additionally include the `dev`, `flow`, and `sflow` binapi packages | Generic `linux-amd64` and `linux-arm64` bundles remain free of `octeon-roc`, and every appliance image still carries a Ze VPP bundle with no opt-out flag |
+| AC-28 | Added 2026-12-22, read in the VPP v26.06 source, not run: a NIC whose driver reports a maximum MTU below its maximum receive length by an overhead VPP does not accept (`src/plugins/dpdk/device/init.c`) | The interface comes up on Ze's VPP, with an MTU no larger than the driver's maximum. When `rte_eth_dev_configure` refuses a device, the VPP log names the interface and that error. First reproduce the failure on such a NIC or a driver stub: that DPDK refuses the MTU is inferred | A NIC that starts today keeps its MTU |
+| AC-29 | Added 2026-12-22, read in the VPP v26.06 source, not run: a netlink overflow makes linux-cp read the kernel state again (`nl_route_process`, `src/plugins/linux-cp/lcp_nl.c`), and the address, neighbor or route dump ends with a receive error or too early | No address, neighbor or route that the kernel still holds leaves VPP, and the resync is tried again until each dump is complete. The test forces the receive error and is red on unpatched v26.06, where the sweep removes each entry the dump did not refresh | An address, neighbor or route the kernel no longer holds is removed once its dump is complete |
 
 ## End-to-End User Stories
 
@@ -756,6 +758,8 @@ Each phase edits the pages its changes make wrong before the next phase starts (
 ## Owned journal rows
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
+| `plan/journal/library-default-left-in-place.md` | 2026-12-22 | AC-28: VPP v26.06 dpdk plugin asks for an MTU above the NIC's maximum |
+| `plan/journal/discarded-error-becomes-destructive.md` | 2026-12-22 | AC-29: VPP v26.06 linux-cp resync sweeps after a failed dump |
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |

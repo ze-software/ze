@@ -19,7 +19,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 Split out of `plan/release/fixes/spec-network-services-one-off-defects.md` on 2026-11-26 so every forwarding-door (`ai/doors/forwarding.md`) interface, netlink monitor, DHCP client, VPP tunnel, traffic control, and kernel MPLS egress defect lives in one focused release-fix spec with zero duplicate AC or journal ownership.
 
-This spec owns 13 open defects across the `forwarding.md` door. Items 7 and 13 were VPP-only and moved post-release on 2026-11-28 (VPP is post-release by the owner's ruling of that day, `ai/META-DECISIONS.md`, Goal and scope); their numbers and AC ids are kept so the cross-references hold:
+This spec owns 20 open defects across the `forwarding.md` door. Items 7 and 13 were VPP-only and moved post-release on 2026-11-28 (VPP is post-release by the owner's ruling of that day, `ai/META-DECISIONS.md`, Goal and scope); their numbers and AC ids are kept so the cross-references hold:
 1. Interface route add ownership check (`internal/plugins/iface/netlink/manage_linux.go` `AddRoute`).
 2. Resolver link-event fan-out loss under burst (`internal/component/iface/resolve.go` `onLinkEvent`).
 3. Four remaining identity-default logical-name mapping sites (`internal/component/iface/address_owner.go`, `device_owner.go`, `internal/plugins/traffic/netlink/backend_linux.go`, `internal/plugins/iface/ra/doctor.go`).
@@ -35,6 +35,16 @@ This spec owns 13 open defects across the `forwarding.md` door. Items 7 and 13 w
 13. Moved: VPP GRE, IPIP and VXLAN tunnel create idempotency and `nameMap` cleanup is owed by `plan/post-release/features/spec-tunnel-outer-ttl-on-the-vpp-backend.md` (AC-1 there, with its journal row).
 14. `monitor system netlink` binding route/address event names to the event's link rather than post-hoc `LinkByIndex` after index reuse (`internal/component/iface/cmd/monitor_netlink_linux.go`).
 15. DHCPv4 client option 52 option overload (`RFC2131-4.1-7`, `RFC2131-4.1-15`) on DHCPOFFER and DHCPACK (`internal/plugins/iface/dhcp/dhcp_v4_exchange_linux.go`).
+
+Items 16 to 22 were recorded on 2026-12-22 from code reading and are not designed yet: their acceptance criteria, tests and declared subsystems (`internal/plugins/static/` and `internal/plugins/flowexport/sampling/` are new to this spec) are owed at design.
+
+16. A static route in a named table is not put back after the kernel drops it on a link down and up (`internal/plugins/static/inject.go` `applyRoutesLocked`, `link.go` `markDevice`). Proof: a kernel integration test takes the device down and up and reads the route back from its table.
+17. A mirror or a flow sampler on the tc ingress hook ends classification, so the sampler or the upload policer behind it never runs (`internal/plugins/iface/netlink/mirror_linux.go` `mirrorFilter`, `internal/plugins/flowexport/sampling/tc_linux.go` `buildSampleFilter`, `internal/plugins/traffic/netlink/policer_linux.go`). Proof: a kernel integration test sends traffic with all three installed, and each one's counter moves.
+18. Removing `mtu` leaves the old value on the device until reboot (`internal/component/iface/config_apply.go` `applyConfig`, `applyVLANMTU`). Proof: a kernel integration test removes the leaf on reload and reads back the MTU the device had before Ze changed it.
+19. The DHCPv4 client does not verify its lease when the link returns (`RFC2131-3.7-1`, SHOULD; `internal/plugins/iface/dhcp/dhcp_v4_linux.go` `holdV4`). Proof: after a link down and up, a test sees the client's INIT-REBOOT DHCPREQUEST before T1.
+20. A LAN address from a delegated prefix is not put back after a link down and up made outside Ze (`internal/component/iface/delegated_consumer.go` `applyDelegatedAddresses`, `static_ipv6.go` `restoreStaticIPv6`). Proof: a kernel integration test reads the address back with its remaining lifetimes, with no new delegation.
+21. DHCPv4 default-route failover compares a kernel name with a logical name (`internal/component/iface/register.go` `handleLinkDown`, `handleLinkUp`, `link_queue.go` `resyncCarrierState`), so an entry bound by `os-name` or `mac/match` keeps its route metric when the link drops. Proof: the failover test passes on an entry whose logical and kernel names differ.
+22. IPv6 `route-priority` keys `accept_ra_defrtr` and the priority map by the logical name (`internal/component/iface/register.go` `writtenRoutePriorities`, `suppressAcceptRaDefrtr`, `handleRouterDiscovered`), so on such an entry Ze deletes the kernel's default route and installs none. Proof: with differing names, a kernel integration test finds one `::/0` at the configured metric after a Router Advertisement.
 
 ## Work Not Done
 
@@ -430,6 +440,13 @@ none
 | `claim-outlives-the-evidence-it-cites` | 2026-10-19 | `TestDHCPv6PDLengthRequestsDelegatedPrefix` starts at `dHCPConfig`, not config |
 | `index-key-derived-from-mutable-field` | 2026-08-11 | AC-12: DHCPv4 teardown removes its default route at the configured metric after `handleLinkDown` moved it |
 | `identifier-reused-after-its-owner-is-gone` | 2026-08-18 | AC-14: netlink monitor names a late event for a deleted index after the index's new link |
+| `memo-suppresses-a-change-it-cannot-see` | 2026-12-22 | item 16: named-table static route not put back after a link down and up |
+| `memo-suppresses-a-change-it-cannot-see` | 2026-12-22 | item 20: delegated LAN address not put back after a link down and up |
+| `option-set-for-one-caller-changes-another` | 2026-12-22 | item 17: mirror and sampler end tc classification |
+| `removed-setting-keeps-its-kernel-value` | 2026-12-22 | item 18: removed `mtu` |
+| `rfc-extension-not-implemented` | 2026-12-22 | item 19: DHCPv4 client does not verify its lease when the link returns |
+| `identity-default-hides-a-mapping` | 2026-12-22 | item 21: DHCPv4 default-route failover |
+| `identity-default-hides-a-mapping` | 2026-12-22 | item 22: IPv6 `route-priority` |
 
 ## Disposition
 

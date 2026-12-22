@@ -10,7 +10,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | verify |
-| Updated | 2026-12-19 |
+| Updated | 2026-12-22 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -146,6 +146,7 @@ BFD `api.Service`, BGP-LS export, the durable store (boot count).
 | AC-30 | TI-LFA over a costed-out link (added 2026-12-18) | RFC 5286 Section 3.5, as quoted in AC-27: when the only link to the P-node costs 0xffff, or its far end does, the route has no TI-LFA backup |
 | AC-31 | OSPF Router ID change that loses an update of the flush (added 2026-12-21) | RFC 2328 Appendix C.1: "the router should flush its self-originated LSAs from the routing domain (see Section 14.1), or they will persist for up to MaxAge minutes." When a Full neighbor does not acknowledge an LSA of the flush, `reconcile` (`internal/plugins/ospf/instance.go`) sends it again under the old Router ID before it restarts the interfaces. The wait ends when every Full neighbor has acknowledged the flush, or when its budget ends. The budget allows one retransmission and fits the apply budget OSPF declares. A WARN then names each neighbor that did not acknowledge, and the LSAs it can keep until MaxAge. Unit: `TestRouterIDChangeResendsALostFlush`, for OSPFv2 and OSPFv3 |
 | AC-32 | IS-IS attached bit (added 2026-12-21) | RFC 1195 Section 3.10.1, for a level 1 only router: "if a given destination is not reachable within an area, level 1 routing will always route to a level 2 router". A level 1 only Ze installs a default route for IPv4 and for IPv6 toward the nearest router of its area whose level 1 LSP carries the ATT bit, and withdraws it when no such router is left. An L1L2 Ze sets the bit in its level 1 LSP while its level 2 reaches another area. Interop: a level 1 only Ze behind an L1L2 FRR reaches a prefix of another area, and the reverse |
+| AC-33 | IS-IS frame that arrived with a VLAN tag (added 2026-12-22) | A circuit on an untagged interface forms no adjacency from a Hello that arrived with a VLAN tag, also when the parent and its VLAN device share a MAC address. The circuit on that VLAN device forms it. `OpenCircuit` and `readLoop` (`internal/plugins/isis/transport/backend_linux.go`) never read the tag; the false adjacency is inferred, so a red test on a Linux kernel comes first. This feature needs the received tag, which A-4 of `plan/post-release/engineering/spec-dataplane-seams-4-control-packet-rx.md` says no feature does |
 
 ## 🧪 TDD Test Plan
 
@@ -180,6 +181,7 @@ BFD `api.Service`, BGP-LS export, the durable store (boot count).
 
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
+| `silent-fall-through` | 2026-12-22 | AC-33: IS-IS receive socket does not tell a tagged frame from an untagged one |
 | `mandatory-algorithm-absent` | 2026-12-21 | AC-32: IS-IS level 1 router ignores the attached bit, and Ze never sets it |
 | `key-omits-a-fact-the-builder-uses` | 2026-12-18 | AC-26: IS-IS next hop ignores the circuit of the first hop |
 | `key-omits-a-fact-the-builder-uses` | 2026-12-18 | AC-27: OSPFv3 reverse cost of parallel links |
