@@ -11,6 +11,7 @@ Ze includes an HTTPS web interface for configuration viewing, editing, and runti
 | Config editing | Set and delete leaf values with per-user draft sessions; account names follow the same validation as SSH and the console |
 | Inline diff | Review pending changes before committing |
 | Session authentication | Login page with session cookies; same user database as SSH |
+| Refused-login limit | 10 refused logins a minute for each remote client, sign-in form and Basic Auth together; past it Ze answers HTTP 429 with `Retry-After`. See [refused-login rate limiting](../guide/authentication.md#refused-login-rate-limiting) |
 | JSON API | Content negotiation via `Accept` header or `?format=json` query parameter; Basic Auth for API clients |
 | CLI bar | Integrated command bar with the same grammar as the SSH CLI (edit, set, delete, show, commit, discard) |
 | Terminal mode | Full terminal mode in the browser with scrollback and prompt |
@@ -38,7 +39,7 @@ the active value. The daemon and browser run locally during generation.
 <!-- source: cmd/ze/hub/service_tls.go -- listenerTLSMaterial: PKI store or self-signed, fail closed -->
 <!-- source: internal/component/web/decorator.go -- Decorator registry and interface -->
 <!-- source: internal/component/web/decorator_asn.go -- ASN name decorator via Team Cymru DNS -->
-<!-- source: internal/component/web/auth.go -- SessionStore, authMiddleware, loginHandler -->
+<!-- source: internal/component/web/auth.go -- SessionStore, SessionStore.checkLogin, authMiddleware, loginHandler -->
 <!-- source: internal/component/web/handler.go -- URL routing, content negotiation, three-tier scheme -->
 <!-- source: internal/component/web/handler_config.go -- Config view and edit handlers -->
 <!-- source: internal/component/web/handler_admin.go -- Admin command handlers -->

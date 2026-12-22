@@ -54,8 +54,8 @@ exclusion. Enabling the looking glass without `auth-mode` is refused by
 validation, commit, and reload and leaves only the looking glass down at start.
 Non-loopback looking-glass listeners in `secret` or `user` mode require TLS
 (no plain HTTP or no-store downgrade), while `open` mode serves HTTP or HTTPS
-including the RFC 8522 API. Both gNMI and looking glass enforce per-IP
-refused-login rate limiting (`ResourceExhausted` / HTTP 429 with `Retry-After`
+including the RFC 8522 API. Both gNMI and looking glass limit refused
+logins for each client, one IPv4 address or one IPv6 `/64` (`ResourceExhausted` / HTTP 429 with `Retry-After`
 and `Cache-Control: no-store`) with Prometheus counters
 (`ze_gnmi_login_refused_total`, `ze_lg_login_refused_total`), and reloads that
 change running auth or gNMI TLS settings are refused before apply with the

@@ -128,6 +128,8 @@ policy roots rather than maintaining another list.
 packages reserved for tests and development tooling.
 `internal/component/command/commandtest` builds validated test arguments
 and checks command payloads and declared answer shapes.
+`internal/core/authlimit/authlimittest` starts overlapping logins against a login
+surface, for the tests of the refused-login limit.
 `internal/core/certpath/certpathtest` serves certificate chains that `crypto/x509`
 accepts and Ze refuses, for the tests of a TLS client.
 `internal/le/interoplab/labtest` runs container labs;

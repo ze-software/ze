@@ -57,11 +57,18 @@ RFC 5709 or RFC 7474 digest and replay sequence.
 <!-- source: internal/plugins/ospf/auth_wiring.go -- installAuthHooks, signPacket, verifyPacket -->
 <!-- source: internal/plugins/ospf/dispatcher.go -- dispatcher.dispatch -->
 
-If the signer holds no durable boot count yet, or cannot reserve the next one at
-an RFC 7474 low-word wrap, it refuses transmission. Both IPv4 send paths discard
-its nil result and report a send error; neither sends an empty packet or the
-original unauthenticated payload. An interface without authentication still
-passes its original payload through the signer.
+The signer refuses transmission in three cases:
+
+- A digest key signs, and the signer holds no durable boot count yet or cannot
+  reserve the next one at an RFC 7474 low-word wrap.
+- No key of the chain has reached the start of its send-lifetime (RFC 7474
+  Section 4).
+- The interface asks for authentication and has no usable key.
+
+Both IPv4 send paths discard its nil result and report a send error; neither
+sends an empty packet or the original unauthenticated payload. An interface
+without authentication still passes its original payload through the signer.
+[`ospf-12-auth.md`](../ospf/ospf-12-auth.md) says when such an interface starts.
 <!-- source: internal/plugins/ospf/auth_keystore.go -- authStore.signKey -->
 <!-- source: internal/plugins/ospf/transport/transport.go -- SendPacket, SendPacketRouted -->
 

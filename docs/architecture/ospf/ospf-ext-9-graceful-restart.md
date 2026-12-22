@@ -215,8 +215,12 @@ the adjacency at Full for the grace period.
   Grace-LSA.
   A Grace-LSA that waited announces the seconds that are left of the restart and not
   the whole interval, so the help ends with the restart.
+  An interface whose keys all have a send-lifetime that starts later gets no Grace-LSA
+  in this pass, and the other interfaces do not wait for it. When a key may sign, that
+  interface sends its own Grace-LSA and then its first Hello, if the restart is not over
+  (`ospf-12-auth.md`).
   <!-- source: internal/plugins/ospf/instance.go -- openInterfaces, releaseHelloHold, graceLSAsMustWait, startHeldInterfaces -->
-  <!-- source: internal/plugins/ospf/gr_restarter.go -- maybeUnplannedRestart, originateUnplannedGraceLSAs, graceSecondsLeft, endRestart -->
+  <!-- source: internal/plugins/ospf/gr_restarter.go -- maybeUnplannedRestart, originateUnplannedGraceLSAs, announceLateInterfaces, graceSecondsLeft, endRestart -->
   <!-- test: internal/plugins/ospf/boot_count_test.go TestUnplannedGraceLSAsWaitForTheBootCount -->
   <!-- test: internal/plugins/ospf/boot_count_hold_test.go TestGraceEndStartsTheInterfacesThatSignNothing -->
   <!-- test: internal/plugins/ospf/boot_count_hold_test.go TestHelloDuringTheGraceHoldStartsNoExchange -->
@@ -246,7 +250,8 @@ the adjacency at Full for the grace period.
   `grOriginateGraceLSAs` returns one `graceOriginationResult` per walked
   non-passive interface (including refused originations, while `graceLSAs`
   counts installed entries only) with the installed instance header and the
-  pre-flood Full neighbor snapshot. `buildGraceWaitSet` admits a Full
+  pre-flood Full neighbor snapshot. An interface with no key that may sign yet has no
+  result, because no Grace-LSA can leave on it. `buildGraceWaitSet` admits a Full
   `(interface, router-id)` pair only when its interface installed a new instance,
   or holds the one an earlier preparation sent, and `LSDB.GraceQueued` holds that exact instance (`SameInstance`), logging
   unadmitted pairs; `waitGraceAcks` waits (RFC 3623 Section 2.1) until every
@@ -255,7 +260,7 @@ the adjacency at Full for the grace period.
   deadline ends (logging unacknowledged pairs). Engines without the restarter
   role run stop drain instead.
   <!-- source: internal/plugins/ospf/drain.go -- drainOSPFRestart, graceReasonForCause, buildGraceWaitSet, waitGraceAcks -->
-  <!-- source: internal/plugins/ospf/gr_restarter.go -- graceOriginationResult, grOriginateGraceLSAs, prepareRestart -->
+  <!-- source: internal/plugins/ospf/gr_restarter.go -- graceOriginationResult, grOriginateGraceLSAs, grOriginateGraceLSAsOn, prepareRestart -->
   <!-- source: internal/plugins/ospf/gr_preserve.go -- v6OriginateGraceLSA -->
 
 ## Traps

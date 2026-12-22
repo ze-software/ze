@@ -169,6 +169,11 @@ password, including when no configured key could be decoded. RFC 5304 and
 RFC 5310 define no ES-IS HMAC option; a crypto-only chain protects the IIH while
 the ISH retains its limited discovery role.
 
+A circuit whose key chain has no key valid now does no discovery. It sends no ISH
+when the chain has no password valid for sending, or when the IIH that follows
+cannot be signed. It accepts no ISH when no key is valid for receiving, also when
+the chain is crypto-only and the ISH carries no authentication.
+
 <!-- source: internal/plugins/isis/packet/ish.go -- ISH, DecodeISH -->
 <!-- source: internal/plugins/isis/ish_auth.go -- signISHPDU, verifyISHFrame -->
 
@@ -350,7 +355,12 @@ bytes, so anything that stores or advertises an own LSP's checksum reads it back
 from the encoded PDU (`packet.LSPChecksumOf`). A divergence there makes the CSNP
 this node sources advertise a value no receiver can reproduce, which clause
 7.3.16.2 turns into a purge of this node's own LSP.
-<!-- source: internal/plugins/isis/lsdb/origination.go -- RaiseSequenceFloor, encodeAndSign -->
+
+An LSP or a purge that the key chain cannot sign is not stored, not sent, and uses
+up no sequence number. The re-origination above a claim and the purge at the
+maximum sequence therefore wait until a key can sign
+([`isis-10-auth.md`](../isis/isis-10-auth.md)).
+<!-- source: internal/plugins/isis/lsdb/origination.go -- RaiseSequenceFloor, encodeAndSign, originateFragmentLocked -->
 <!-- source: internal/plugins/isis/lsdb/lsdb.go -- ownConflictResult -->
 <!-- source: internal/plugins/isis/lsdb/snp.go -- recordAckOnly, drainAckOnly -->
 <!-- source: internal/plugins/isis/own_lsp_conflict.go -- reoriginateAboveClaim -->

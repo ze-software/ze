@@ -14,6 +14,7 @@ package testonly
 // shipped file elsewhere never does.
 var Packages = [...]string{
 	"internal/component/command/commandtest",
+	"internal/core/authlimit/authlimittest",
 	"internal/core/certpath/certpathtest",
 	"internal/le/interoplab/labtest",
 	"internal/test/ext4fixture",
