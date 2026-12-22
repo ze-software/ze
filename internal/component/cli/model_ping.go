@@ -228,11 +228,12 @@ func isPipedPingMonitorCommand(input string) bool {
 }
 
 // parsePingMonitorArgs parses
-// `monitor ping [destination] <target> [interval <dur>] [timeout <dur>] [count <n>] [size <bytes>]`.
+// `monitor ping <destination> [interval <dur>] [timeout <dur>] [count <n>] [size <bytes>]`,
+// where the keyword destination can precede the value.
 //
 // count 0 streams until stopped; size 0 sends the engine's default payload.
 // Bounds here must match the offline parser (internal/component/ping/cmd/ping.go
-// parseMonitorPingArgs) so the command behaves identically with and without a
+// monitorPingArgsOf) so the command behaves identically with and without a
 // daemon; that parser owns the same limits.
 // pingMonitorArgs is the parsed form of a `monitor ping` invocation.
 type pingMonitorArgs struct {

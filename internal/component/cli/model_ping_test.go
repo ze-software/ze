@@ -114,7 +114,7 @@ func TestParsePingMonitorArgsCountAndSize(t *testing.T) {
 //
 // VALIDATES: count 1-100 and size 1-65507, rejecting outside.
 // PREVENTS: drift from the offline parser
-// (internal/component/ping/cmd/ping.go parseMonitorPingArgs), which enforces the
+// (internal/component/ping/cmd/ping.go monitorPingArgsOf), which enforces the
 // same limits. If these two disagree, `monitor ping` accepts different input
 // depending on whether a daemon is running.
 func TestParsePingMonitorArgsCountSizeBounds(t *testing.T) {
