@@ -301,6 +301,37 @@ func TestAdmissionWaitUsesResidualBudget(t *testing.T) {
 	require.NoError(t, <-readResult)
 }
 
+// stepAfterRead is a clock that moves on once, right after its first reading.
+type stepAfterRead struct {
+	*sim.FakeClock
+	once sync.Once
+	step time.Duration
+}
+
+func (c *stepAfterRead) Now() time.Time {
+	now := c.FakeClock.Now()
+	c.once.Do(func() { c.Add(c.step) })
+	return now
+}
+
+// VALIDATES: a deadline that passes in the middle of a check is reported as a
+// passed deadline.
+// PREVENTS: the same expiry answered with another error, depending on which of
+// two clock readings it falls between (TestAdmissionWaitUsesResidualBudget on a
+// loaded machine).
+func TestAdmissionCheckNamesTheDeadlineThatPassesDuringIt(t *testing.T) {
+	f := newAdmissionSession(t)
+	f.s.timers.SetHoldTime(10 * time.Second)
+	f.s.timers.StartHoldTimer()
+	receipt, err := f.s.PauseAdmission(admissionContext(t, f), time.Second)
+	require.NoError(t, err)
+	t.Cleanup(receipt.Release)
+	require.NoError(t, receipt.Check())
+	// The work deadline is 9 seconds away, and the HoldTimer has 10.
+	f.s.clock = &stepAfterRead{FakeClock: f.clock, step: 9 * time.Second}
+	require.ErrorIs(t, receipt.Check(), context.DeadlineExceeded)
+}
+
 // VALIDATES: Successful receipt expiration does not auto-resume a tentative policy;
 // outgoing keepalives continue and the original HoldTimer still ends the real Run.
 func TestAdmissionDoesNotExtendHoldTimer(t *testing.T) {

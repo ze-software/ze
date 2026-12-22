@@ -105,10 +105,18 @@ func (r *AdmissionReceipt) checkDeadline(deadline time.Time, reserve time.Durati
 		return err
 	}
 	budget := r.session.HoldBudget()
+	short := budget.State == fsm.HoldBudgetArmed && budget.Remaining <= reserve
+	// The deadline can pass between the check above and the budget read. The
+	// budget is then short because time ran out, and that is the answer.
+	if short || budget.State == fsm.HoldBudgetExpired {
+		if !r.session.clock.Now().Before(deadline) {
+			return context.DeadlineExceeded
+		}
+	}
 	if budget.State != fsm.HoldBudgetArmed && budget.State != fsm.HoldBudgetDisabled {
 		return fmt.Errorf("session HoldTimer no longer has a live budget (state %d)", budget.State)
 	}
-	if budget.State == fsm.HoldBudgetArmed && budget.Remaining <= reserve {
+	if short {
 		return fmt.Errorf("session budget no longer preserves %s for abort/resume", reserve)
 	}
 	return nil
