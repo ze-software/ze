@@ -1023,6 +1023,29 @@ On a Linux router an operator can now create a network instance and put interfac
 - The lockout check knows the far end of a session, not the interface it arrived on. With asymmetric routes it can miss a session's own interface.
 - After the last instance goes, a VRF device that another program creates has no l3mdev rule until the operator adds one, because the kernel adds it once for a namespace (R-8).
 
+## Open points of the second refusal
+
+The design judge refused this design a second time on 2026-12-22. **Every point below is open: the text above is the refused text, unchanged.** The judge found the core sound: the change of instance as moved addresses, the three operations, A-4 and A-5. The next agent confirms each point at its source, settles it everywhere it appears, and asks for a new judgment. No goal changes.
+
+**What the judge refused:**
+1. The table of readers and AC-17 miss the `source-address` of a BMP collector and of a flow-export collector, both of type `collector-source-address`. They belong with the RADIUS, TACACS+, IRR and RPKI source addresses. They also miss IPsec `vti bind`, which names an XFRM interface: refuse it on a member, as the umbrella's IPsec row does.
+2. *Subsystems changed* misses `internal/plugins/flowexport`, `internal/core/selfcert`, `internal/component/bgp/plugins/bmp` and the `events` package of the interface component. Add them, run `./le spec design documents` again, and answer each new row.
+3. The Facts row on sockets in `docs/architecture/iface/management.md` ("In Linux v7.3 a socket bound to a member of a VRF") is false for IPv6 neighbor discovery. The judge read that `vrf_ip6_rcv` leaves those packets on the member without the L3 slave flag. An unbound raw socket then receives them with `raw_l3mdev_accept` 0, and a socket bound to the VRF device does not. Add the exception to the fact, to its verdict row and to the survivors of AC-7.
+
+**End the class of points 1 and 2.** Both were readers or directories found by hand. Derive the list instead:
+- Take every leaf, leaf-list and list key of the YANG under `internal/`, `cmd/` and `pkg/` whose type or name holds an interface name, or a local, source, bind or listen address. Resolve typedefs and groupings to their users, imported ones included.
+- Compare it leaf by leaf with the table of readers.
+- Compare each directory that owns such a leaf, or that a *Changed* or *Refused* row names, with *Subsystems changed*.
+- Write in this spec how the list was derived, so that `TestInterfaceUsesCoverSchemaLeaves` can repeat it.
+
+**Also open:**
+- Existing Mechanisms, "End of a start": the static plugin uses `OnRoutingActivate`, not `OnAllPluginsReady`. The user of the second is the registration of the IKE engine.
+- `TestInterfaceUsesCoverSchemaLeaves`: its positive control must include `vti bind` and the container `public-address`.
+- State that `network` is a root the interface component reads and does not own. Otherwise `checkOperationRootCoverage` aborts a commit that changes both roots.
+- Facts: add a row that a change of master sends a link message (`rtnetlink_event`, `NETDEV_CHANGEUPPER`). Make A-4 and A-5 Facts rows once they are read in the v7.3 source, with the case of VXLAN over IPv4, where the mark of the inner packet steers the outer lookup.
+- Rule priorities: the umbrella's row on the `ip rule` layout reserves 1000 to 1019 in `ze-routing-table-conf.yang`, beside 30000, and applies the floor of 1020 only with an instance. This spec has the floor and not the reservation. Agree with the umbrella, or add a `departs` row with its reason. Agreeing refuses 1000 to 1019 on every router, so AC-6, AC-24, the table of rules and the boundary tests change with it.
+- A-7: the comment on `unimplementedVRFValidator` says that an unknown `vrf` leaf loads silently. State the fallback, a refusal that stays for the leaf, as the plan.
+
 ## Checklist
 
 ### Pre-Spec Verification (before the design is presented)
