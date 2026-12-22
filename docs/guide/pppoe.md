@@ -82,7 +82,8 @@ boot, reload and commit refuse any other name, and name the command that
 declares it: `set interface ethernet <name>`, or for a VLAN unit
 `set interface ethernet <parent> unit <vlan-id> vlan-id <vlan-id>`. An
 `ethernet` entry with no unit and no `mtu` only sets the port administratively
-up: Ze leaves its addresses and MTU alone. A PPPoE client's `source-interface` follows the same rule.
+up: Ze leaves its addresses and MTU alone, except that deleting an `mtu` gives
+the port back the MTU it had before Ze changed it. A PPPoE client's `source-interface` follows the same rule.
 <!-- source: internal/component/iface/interface_reference.go -- configuredInterfaceReference, checkConfiguredInterface -->
 <!-- source: internal/component/iface/config_apply.go -- desiredState, applyConfigPass -->
 
