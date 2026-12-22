@@ -420,6 +420,7 @@ func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch *bgptype
 				currentSource = acceptedSource
 			}
 			var result *rpc.UpdateRouteOutput
+			ownerAsked := false
 			if operation == rpc.OriginIntakeAnnounce {
 				result, err = a.offerOriginToPeer(ctx, producer, currentSource, builds[i], peer, owner)
 			} else {
@@ -433,7 +434,7 @@ func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch *bgptype
 				if identityErr != nil {
 					return originRails{}, identityErr
 				}
-				result, err = a.withdrawOriginFromPeer(ctx, producer, currentSource, identity, peer, owner)
+				result, ownerAsked, err = a.withdrawOriginFromPeer(ctx, producer, currentSource, identity, peer, owner)
 			}
 			if result != nil {
 				output.Admissions = append(output.Admissions, result.Admissions...)
@@ -453,9 +454,14 @@ func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch *bgptype
 				return originRails{}, err
 			}
 			if operation == rpc.OriginIntakeWithdraw {
-				// The owner answers that it took the withdrawal, and not what
-				// the peer was sent for it.
-				batch.Report.Row(peer.addrString).Decide(1)
+				row := batch.Report.Row(peer.addrString)
+				if ownerAsked {
+					// The owner answers that it took the withdrawal, and not
+					// what the peer was sent for it.
+					row.Decide(1)
+				} else {
+					row.NotOwed(1)
+				}
 			}
 		}
 	}
@@ -601,45 +607,48 @@ func (a *reactorAPIAdapter) offerIssuedOriginWithOffer(ctx context.Context, rece
 	return output, errors.Join(err, waitSourceReceiptWrites(cleanup, idle), withdrawOriginIntake(cleanup, owner, input))
 }
 
-func (a *reactorAPIAdapter) withdrawOriginFromPeer(ctx context.Context, producer originProducer, source *originSource, identity *originIdentity, peer *Peer, owner plugin.SelectedOwner) (*rpc.UpdateRouteOutput, error) {
+// withdrawOriginFromPeer withdraws from owner the route producer offered it for
+// peer. asked is false when producer offered none, so owner is not called: the
+// answer still counts the withdrawal as completed.
+func (a *reactorAPIAdapter) withdrawOriginFromPeer(ctx context.Context, producer originProducer, source *originSource, identity *originIdentity, peer *Peer, owner plugin.SelectedOwner) (output *rpc.UpdateRouteOutput, asked bool, err error) {
 	store := a.r.originReceipts
 	if store == nil {
-		return nil, errors.New("origin intake was declared but its engine domain has not started")
+		return nil, false, errors.New("origin intake was declared but its engine domain has not started")
 	}
 	record, err := store.originWithdrawal(ctx, producer, source, identity, peer, owner)
 	// The lookup names absence explicitly. This caller MUST keep the existing
 	// successful no-op count and MUST NOT suppress other admission failures.
 	if errors.Is(err, errOriginOriginalGone) {
-		return &rpc.UpdateRouteOutput{Withdrawn: 1}, nil
+		return &rpc.UpdateRouteOutput{Withdrawn: 1}, false, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	// Build/source values are immutable and retained by record. Registry lookup
 	// for portable encoding facts must happen outside the leaf issuer mutex.
 	input := originIntakeValue(producer, record.source, record.build, peer, record.id, rpc.OriginIntakeWithdraw)
 	operation, release, err := store.beginOriginCall(ctx, record, owner, true)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer release()
 	work, cancel := rpc.OriginIntakeCallContext(operation.ctx, &input)
 	defer cancel()
-	output, err := a.r.api.OriginIntake(work, owner, input)
+	output, err = a.r.api.OriginIntake(work, owner, input)
 	if err == nil {
 		err = work.Err()
 	}
 	if err != nil {
-		return output, err
+		return output, true, err
 	}
 	if err := rpc.ValidateOriginIntakeOutput(input, output); err != nil {
-		return nil, err
+		return nil, true, err
 	}
 	// A replacement admitted during the callback is a different obligation.
 
 	err = store.retireOriginReceipt(work, record.id)
 	if err != nil {
-		return output, fmt.Errorf("origin withdrawal did not join its final writers: %w", err)
+		return output, true, fmt.Errorf("origin withdrawal did not join its final writers: %w", err)
 	}
-	return output, nil
+	return output, true, nil
 }

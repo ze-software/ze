@@ -3207,7 +3207,7 @@ A `peers` row carries `address`, `name` when the peer has one, `state` and
 | `routes-withdrawn`, `updates-sent` | Withdrawals written to the peer, and the UPDATEs that carried them |
 | `withdrawals-waiting` | Queued for the peer, and sent later: the session is down, in its initial sync, or behind earlier changes |
 | `withdrawals-decided-by-rib` | Handed to the RIB, which decides what the peer is sent. The command does not know what that was |
-| `withdrawals-not-owed` | Not sent, because the session has advertised no route to the peer |
+| `withdrawals-not-owed` | Not sent, because there is nothing to withdraw: the session has advertised no route to the peer, or the caller announced no such route for it, and then the RIB is not asked |
 | `withdrawals-kept-by-rib` | Not sent, because the RIB's own route holds the prefix at the peer |
 | `withdrawals-lost` | Neither sent nor queued |
 
@@ -3254,7 +3254,7 @@ it and the ones after it are lost.
 <!-- source: internal/component/bgp/types/reactor.go -- EORReportReactor -->
 <!-- source: internal/component/bgp/reactor/peer_queued_withdraw.go -- buildWithdrawRun -->
 <!-- source: internal/component/bgp/reactor/origin_direct.go -- the route-kept outcome -->
-<!-- source: internal/component/bgp/reactor/origin_intake.go -- the rib-decides outcome -->
+<!-- source: internal/component/bgp/reactor/origin_intake.go -- the rib-decides outcome, and withdrawOriginFromPeer when the RIB is not asked -->
 <!-- source: internal/component/bgp/types/types.go -- PeerCommitResult -->
 <!-- source: internal/component/bgp/transaction/commit_manager.go -- CommitManager -->
 

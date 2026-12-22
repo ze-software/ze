@@ -612,8 +612,9 @@ func TestOriginRuntimeUnmatchedWithdrawalKeepsUsefulOriginal(t *testing.T) {
 		{name: "older accepted lineage", ctx: plugin.WithOriginRetirement(t.Context(), retirement), identity: value.originIdentity},
 	} {
 		t.Run(input.name, func(t *testing.T) {
-			result, err := f.api.withdrawOriginFromPeer(input.ctx, f.producer, f.source, input.identity, f.peer, f.owner)
+			result, asked, err := f.api.withdrawOriginFromPeer(input.ctx, f.producer, f.source, input.identity, f.peer, f.owner)
 			require.NoError(t, err)
+			require.False(t, asked, "the owner holds no such route to withdraw")
 			require.Equal(t, uint32(1), result.Withdrawn)
 			require.Zero(t, result.Announced)
 			require.Equal(t, before, f.conn.written(), "an unmatched withdrawal cannot change useful selected output")
@@ -625,7 +626,7 @@ func TestOriginRuntimeUnmatchedWithdrawalKeepsUsefulOriginal(t *testing.T) {
 	f.peer.settings.Bus = testBusNone()
 	f.peer.mu.Unlock()
 	originRevocationPublishGraph(t, f.selectedWriterFixture)
-	result, err := f.api.withdrawOriginFromPeer(t.Context(), f.producer, f.source, missing, f.peer, f.owner)
+	result, _, err := f.api.withdrawOriginFromPeer(t.Context(), f.producer, f.source, missing, f.peer, f.owner)
 	require.ErrorContains(t, err, "no current original Peer grant")
 	require.Nil(t, result, "a real admission failure is not a completed no-op")
 	require.Equal(t, before, f.conn.written())

@@ -75,8 +75,9 @@ const (
 	// forward queue, behind changes queued before it.
 	CommitReasonForwardsPending = "forwards-pending"
 
-	// CommitReasonNothingToWithdraw says the session has advertised no route to
-	// the peer, so there is none to withdraw (RFC 4271 Section 4.3).
+	// CommitReasonNothingToWithdraw says there is no route to withdraw: the
+	// session has advertised none to the peer (RFC 4271 Section 4.3), or the
+	// caller offered the RIB no such route for the peer.
 	CommitReasonNothingToWithdraw = "nothing-to-withdraw"
 
 	// CommitReasonRIBKeepsRoute says the RIB's own route holds the prefix at the

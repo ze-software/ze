@@ -375,11 +375,11 @@ the answer has one row per peer under `peers`, which counts the withdrawals sent
 waiting, left to the RIB and lost, and gives the `reasons`.
 
 ```json
-{"address": "192.0.2.2", "name": "upstream2", "state": "connecting",
+{"address": "192.0.2.2", "name": "upstream2", "state": "established",
  "routes-withdrawn": 0, "updates-sent": 0, "eor-sent": 0,
- "withdrawals-waiting": 1, "withdrawals-decided-by-rib": 0,
+ "withdrawals-waiting": 0, "withdrawals-decided-by-rib": 1,
  "withdrawals-not-owed": 0, "withdrawals-kept-by-rib": 0,
- "withdrawals-lost": 0, "reasons": ["not-established"]}
+ "withdrawals-lost": 0, "reasons": ["rib-decides"]}
 ```
 
 When an announcement or a withdrawal fails while it is sent, the command answers

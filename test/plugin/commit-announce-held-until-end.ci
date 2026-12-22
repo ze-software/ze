@@ -1,0 +1,89 @@
+# Test: request commit announce holds a route until the commit ends
+# QUESTION: does a held announcement stay off the wire until `end`, and for good after
+#           `rollback`? A unit test sees the reactor call, never the peer's socket.
+# VALIDATES: a rolled-back route never reaches the peer, and a held route reaches it only
+#            after `request commit end`, behind a route sent while the commit was open
+# PREVENTS: an announced route leaving while the commit is open, or staying advertised
+#           after a rollback
+
+# ze-peer expectations
+#
+# seq=1 is the End-of-RIB ze sends when peer1 finishes its initial sync. The
+# fixture waits on it before it opens the first commit.
+#
+# The fixture then, in this order:
+#   holds 10.56.0.0/24 in a commit and rolls it back
+#   holds 10.57.0.0/24 in a second commit
+#   sends 10.58.0.0/24 at once with `send bgp`, the second commit still open
+#   ends the second commit
+#
+# seq=2 is 10.58.0.0/24, the route sent at once. If a held route had left
+# early, 10.56.0.0/24 or 10.57.0.0/24 would stand here instead.
+# seq=3 is 10.57.0.0/24, released by `end`. 10.56.0.0/24 is never expected.
+#
+#   FF*16              marker
+#   0030               length 48
+#   02                 UPDATE
+#   0000               withdrawn routes length 0
+#   0015               total path attribute length 21
+#   40010100           ORIGIN igp
+#   400200             AS_PATH empty
+#   40030465016501     NEXT_HOP 101.1.101.1
+#   40050400000064     LOCAL_PREF 100
+#   180A3A00           prefix 10.58.0.0/24
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=20s
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003046501650140050400000064180A3A00
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003046501650140050400000064180A3900
+EOF_PEER
+
+# ze bgp configuration
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint commit-announce-test {
+		external {
+			run "le test fixture plugin/commit-announce-held-until-end";
+		}
+		encoding json;
+	}
+}
+
+bgp {
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 1
+				remote 1
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+
+	}
+}
+EOF_CONF
+
+# Process orchestration
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=20s
+expect=exit:code=0
+expect=stderr:contains=OK: held announcement left only at commit end

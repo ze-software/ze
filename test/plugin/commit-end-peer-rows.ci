@@ -1,0 +1,130 @@
+# Test: request commit end answers one row for each matched peer
+# QUESTION: does the answer an operator reads state what became of the withdrawal at an
+#           established peer and at a peer that is down? A unit test sees either the
+#           handler or the reactor, never the two joined by the daemon.
+# VALIDATES: `end` answers done with a row for each peer, in address order, each stating
+#            its session state, what became of the withdrawal and why, and the established
+#            peer is sent the withdrawal. `eor` answers error when nothing will send a
+#            peer its End-of-RIB, naming that peer and the reason and not the other peer
+# PREVENTS: a peer that is down failing `end`, a withdrawal counted as sent or as the
+#           RIB's when it is neither, an answer with no peer rows, and a loss that
+#           reaches a plugin as done
+
+# ze-peer expectations
+#
+# seq=1 is the End-of-RIB ze sends when peer1 finishes its initial sync.
+#
+# seq=2 is 10.55.0.0/24, which the fixture announces with `send bgp`: a peer that
+# was advertised nothing is sent no withdrawal (RFC 4271 Section 4.3).
+#   0030               length 48
+#   02                 UPDATE
+#   0000               withdrawn routes length 0
+#   0015               total path attribute length 21
+#   40010100           ORIGIN igp
+#   400200             AS_PATH empty
+#   40030465016501     NEXT_HOP 101.1.101.1
+#   40050400000064     LOCAL_PREF 100
+#   180A3700           prefix 10.55.0.0/24
+#
+# seq=3 is its withdrawal, sent by `request commit end`.
+#   001B               length 27
+#   02                 UPDATE
+#   0004               withdrawn routes length 4
+#   180A3700           prefix 10.55.0.0/24
+#   0000               total path attribute length 0
+#
+# seq=4 is 10.59.0.0/24, released by `request commit eor`: the message of seq=2
+# with the prefix 180A3B00. seq=5 is the End-of-RIB sent after it.
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=20s
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003046501650140050400000064180A3700
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001B020004180A37000000
+expect=bgp:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003046501650140050400000064180A3B00
+expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+# ze bgp configuration
+#
+# peer2 points at 127.0.0.2. ze-peer binds 127.0.0.1, so nothing accepts there
+# and peer2 never establishes. A commit started for every peer matches both.
+# manual-eor on peer2 means no session of its own sends an End-of-RIB, so the
+# one `request commit eor` cannot send it is lost.
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint commit-rows-test {
+		external {
+			run "le test fixture plugin/commit-end-peer-rows";
+		}
+		encoding json;
+	}
+}
+
+bgp {
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 1
+				remote 1
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+
+	}
+
+	peer peer2 {
+		connection {
+			remote {
+				ip 127.0.0.2
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 1
+				remote 1
+			}
+			router-id 1.2.3.5
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+			}
+		}
+		behavior {
+			group-updates disable
+			manual-eor true
+		}
+
+	}
+}
+EOF_CONF
+
+# Process orchestration
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=20s
+expect=exit:code=0
+expect=stderr:contains=OK: commit end answered one row per peer

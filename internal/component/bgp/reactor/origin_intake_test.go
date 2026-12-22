@@ -171,9 +171,26 @@ func TestOriginIntakeActualBatchEntryPoints(t *testing.T) {
 			require.Empty(t, f.conn.written())
 			original[3] = 2
 			require.Equal(t, byte(0), value.Route.Attributes[3], "provider borrowed caller wire storage")
-			output, err = f.api.WithdrawNLRIBatchResult(ctx, selector.ParseDefault(f.peer.addrString), batch, plugin.OperatorSender())
-			require.NoError(t, err)
-			require.Equal(t, uint32(1), output.Withdrawn)
+			// The second withdrawal finds the route gone, so the provider is not
+			// asked, and the row must not say it decides.
+			for _, want := range []struct {
+				decided, notOwed int
+				reason           string
+			}{
+				{decided: 1, reason: bgptypes.CommitReasonRIBDecides},
+				{notOwed: 1, reason: bgptypes.CommitReasonNothingToWithdraw},
+			} {
+				var report bgptypes.PeerReport
+				batch.Report = &report
+				output, err = f.api.WithdrawNLRIBatchResult(ctx, selector.ParseDefault(f.peer.addrString), batch, plugin.OperatorSender())
+				require.NoError(t, err)
+				require.Equal(t, uint32(1), output.Withdrawn)
+				row := report.Row(f.peer.addrString)
+				require.NotNil(t, row)
+				require.Equal(t, want.decided, row.RoutesDecidedByRIB)
+				require.Equal(t, want.notOwed, row.WithdrawalsNotOwed)
+				require.Equal(t, []string{want.reason}, row.Reasons)
+			}
 			require.Empty(t, accepted)
 			require.Empty(t, f.api.r.originReceipts.current)
 			require.Empty(t, f.conn.written(), "loser withdrawal erased another origin's output")

@@ -73,7 +73,6 @@ func init() {
 	Register("plugin/cli-summary-show", observe04(summaryShow04), StopsDaemon)
 	Register("plugin/commit-announce-held-until-end", observe04(commitAnnounceHeldUntilEnd04), StopsDaemon)
 	Register("plugin/commit-end-peer-rows", observe04(commitEndPeerRows04), StopsDaemon)
-	Register("plugin/commit-end-per-peer-report", observe04(commitEndPerPeerReport04), StopsDaemon)
 	Register("plugin/community-attributes-json", communityAttributes04, StopsDaemon)
 }
 
