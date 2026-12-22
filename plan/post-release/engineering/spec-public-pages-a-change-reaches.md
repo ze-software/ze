@@ -1,0 +1,518 @@
+# Spec: public-pages-a-change-reaches
+
+| Field | Value |
+|-------|-------|
+| Status | design |
+| Priority | P1 |
+| Subsystem | evidence |
+| Release reason | Release-independent tooling: it makes finished work account for the public pages it reaches. |
+| Scope | tooling |
+| Depends | - |
+| Phase | - |
+| Handoff | - |
+| Updated | 2026-12-22 |
+
+Recovery after compaction: `.claude/rules/post-compaction.md`.
+
+## Task
+
+Work that operators see can close while a public page still describes the old
+behavior. The rules now say which pages count (`ai/rules/documentation.md`),
+and nothing but an agent's own search finds them. This spec gives that search a
+tool, and makes a closure and a direct fix answer for the few pages that matter
+most.
+
+| Goal | What happens on 2026-12-22 |
+|------|----------------------------|
+| G-1: one command lists the public pages a change reaches | An author greps by hand. The code-to-docs index reads `docs/`, `ai/patterns/`, `features/` and `ai/doors/`, so no page under `website/` is ever listed |
+| G-2: a closure answers for the pages closest to its change | The gate judges the pages the fragment names. A page the author forgot is outside what it reads |
+| G-3: `no-news` cannot hide a changed command or setting | It answers for the whole closure, so the page questions are never asked |
+| G-4: a fix outside a spec answers for what operators see | No check asks. A fix with neither a spec nor a journal row cannot write a valid fragment, because the parser wants one of the two |
+| G-5: what the wiki lacks is known at each closure | The lag is known only from `.source-commit`, which a targeted wiki commit does not move |
+
+Publishing the site and the wiki is outside this spec.
+`spec-publish-the-regenerated-command-catalog` owns it.
+
+## Required Reading
+
+### Architecture Docs
+- [ ] `docs/architecture/le-tooling.md` - what a new `le` command owes
+  → Constraint: the package path equals the command path, and an area registers from `init()`
+- [ ] `docs/contributing/committing.md` - what `./le commit create` refuses, and the fragment gate
+  → Constraint: a gate reads the tree the commit produces, never the working tree
+- [ ] `docs/contributing/feature-maturity.md` - the feature declaration
+  → Decision: `Page` and `Docs` already name a feature's pages, so no second list is written
+- [ ] `website/changes/fragments/README.md` - the fragment format
+
+**Key insights:** (minimal context to resume after compaction)
+- A list derived from source links is a good reading list and a bad gate. The measurements are under Design Insights.
+- The wiki follows `docs/` and is synced with each update report, so what it lacks can be derived.
+
+## Current Behavior (MANDATORY)
+
+**Source files read:** (must read BEFORE you write this spec)
+- [ ] `internal/le/commit/newspages.go` - `newsClosurePagesProblem` judges `feature`, `pages` and `compare`; `sitePages` reads which pages the site publishes; `sitePendingReport` prints the `site=` line
+- [ ] `internal/le/commit/newsfragment.go` - `newsFragmentRefusal` asks a closure for a fragment or `no-news`, and refuses `no-news` on a commit that closes no spec; `newsMetadataProblems` wants exactly one of `spec` and `journal`
+- [ ] `internal/le/commit/designapproval.go` - `closureChangeSet` answers every path the closing spec's work touched
+- [ ] `internal/le/doc/index/codetodocs.go` - `anchorDirs` names the scanned trees, and `markdownFiles` takes `.md` files only
+- [ ] `internal/le/commit/changecheck/changecheck.go` - `Register` is the seam a check of a commit's own additions joins
+- [ ] `internal/le/yang/duplicates/statement.go` - `readModules` parses the shipped YANG into statements
+- [ ] `internal/le/site/wiki/index.go` - the wiki index reads the wiki's committed `HEAD`, never its working directory
+- [ ] `internal/le/site/doctransform.go` - `stripSourceComments` removes source links from published Markdown
+
+**Behavior to preserve:** (unless the user explicitly said to change it)
+- Every refusal the fragment gate makes about `feature`, `pages` and `compare`, and the `site=` line.
+- A fragment written before this work still parses.
+- Lint, tests, internal refactors and documentation owe no fragment.
+- Nothing here publishes: the site and the wiki are pushed on Thomas's order.
+
+**Behavior to change:** (only what the user asked for)
+- The five goals above.
+
+## Existing Mechanisms (MANDATORY)
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| Code-to-docs index | `internal/le/doc/index/codetodocs.go`, `AnchoredDocumentsByPath` | Maps a source file to the pages whose source links name it. The coverage gate, the read hooks, spec citation and design derivation all read this map | Extends the link reader and its validation to a second, separate population: the website-only and comparison pages, in Markdown and HTML. The existing map keeps its trees, so its other readers see no change |
+| Feature declaration | `features/<id>.md`, rows `Components`, `Page` and `Docs` | Ties code directories to a feature and a feature to its pages | Extends its use: these rows name the pages a closure answers for. No row is added |
+| News fragment gate | `internal/le/commit/newsfragment.go`, `newsFragmentRefusal` | Asks a closure for a fragment or a reason | Extends: a `no-news` reason names what changed, and a direct fix is asked too |
+| Page answers | `internal/le/commit/newspages.go`, `newsPageAnswers` | Declares the keys that name pages. Each key is owed, and each page named must be one the spec changed | Stays. `checked` sits beside it, because it is optional and names pages the spec did not change |
+| Commit check seam | `internal/le/commit/changecheck/changecheck.go`, `Register` | A package registers a check of what a commit adds | Does not carry this one: the answer is a keyword or a fragment that only the fragment gate holds. The detection of a changed command or setting is a leaf package the gate calls |
+| YANG statement parser | `internal/le/yang/duplicates/statement.go`, `readModules` | Parses the shipped modules of the working tree, so two spellings compare equal | Reuses its parser and canonical rendering over the two git versions of a carried module. The shipped packages come from `DaemonSchemaPackages`, as they do there |
+| Wiki index | `internal/le/site/wiki/index.go` | Reads wiki pages from the committed `HEAD` | Extends: also answers which `docs/` and `features/` pages each wiki page says it follows |
+| Site backlog | `internal/le/commit/newspages.go`, `sitePendingReport` | Prints what the published site lacks | Stays, and gains a `wiki=` line beside it |
+
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/le-tooling.md` | Design decisions | primary design document | "Publish development documentation under `release/master/`" | agrees | Nothing here builds or publishes documentation |
+| `docs/architecture/le-tooling.md` | Design decisions | primary design document | "Derive links from the same cards" | agrees | A feature's pages are read from its one declaration, and no second list is kept |
+| `docs/architecture/le-tooling.md` | Design decisions | primary design document | "Use the existing pre-publication site check" | agrees | The site check is untouched |
+| `docs/architecture/le-tooling.md` | Design decisions | primary design document | "Keep one check chain with zero duplicated policy" | agrees | The command and the gate answer from one function, on every harness |
+| `docs/architecture/le-tooling.md` | Boundaries and invariants | primary design document | "Package path equals command path." | agrees | `le doc pages` lives at the directory its name predicts |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "A commit fails when it configures a feature" | agrees | Router configuration checks. This work changes development tooling only |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "A configuration that holds such a mismatch is" | agrees | Router configuration checks, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "The VPP firewall verifier, not a YANG annotation" | agrees | Router configuration checks, untouched. This work adds no YANG annotation |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "Every data-plane selector names the plane it programs" | agrees | Router configuration, untouched: this work reads YANG and changes none |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "BGP egress next-hop rewriting belongs exclusively in the" | agrees | BGP export, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "Egress export chains configure next-hop rewriting through one" | agrees | BGP export, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are BGP engine" | agrees | BGP export, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "Within an export chain, explicit next-hop sets (`self`" | agrees | BGP export, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "Explicit next-hop addresses in `policy { statement <name> { rule <name> { set { next-hop <ip>; } } } }`" | agrees | BGP policy, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes" | agrees | BGP export, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "is published through one queryable implied-filter seam" | agrees | BGP filter display, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "Ze always starts. The configuration of one service" | agrees | Daemon start, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "The rule of 2026-11-23 above, that a configuration" | agrees | Daemon start, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "The two rows of 2026-11-26 above hold for" | agrees | Daemon start, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "Each plugin registers its own implied entry in" | agrees | Plugin failure handling, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "When a plugin whose `mandatory` value is `yes`" | agrees | Plugin failure handling, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "Keep existing plugin failure handling. This supersedes both" | agrees | Plugin failure handling, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`) reaches the" | agrees | BGP reactor, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "The two reactor commands that write to a" | agrees | BGP reactor, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "An incomplete BGP peer definition, an undecodable peer" | agrees | BGP peers, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "An accepted configuration commit retries every BGP neighbour" | agrees | BGP peers, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "A firewall term's `source-address` and `destination-address` are leaf-lists" | agrees | Firewall configuration, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "Table-0 MPLS ingress pushes flow through `locrib` and" | agrees | MPLS forwarding, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "Ze provides the built-in `admin` and `read-only` authorization" | agrees | Authorization, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "A BGP prefix-list entry may name an address" | agrees | BGP policy, untouched |
+| `docs/architecture/core-design.md` | Design decisions | design page of the doc index | "Ze accepts by default a second BGP session" | agrees | BGP sessions, untouched |
+| `docs/architecture/third_party/unkernel.md` | Design decisions | design page of the site directory's router lab tests | "a stripped arm64 archive that only the router lab downloads" | agrees | Release archives, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "we should use/store the hash of the" | agrees | The detection parses the two git versions and reads no compiled cache |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "A fresh download generates the built-in YANG" | agrees | The generated cache is neither read nor tracked |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "The interactive CLI and config editor follow" | agrees | Config editor, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "The settings a client gives feature X" | agrees | YANG ownership, untouched: this work reads YANG and changes none |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "BGP BFD leaves (`strict`, `hold-down`, `hold-time`): Move" | agrees | BFD configuration, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "BFD client grammar across BGP, OSPFv2/OSPFv3, and" | agrees | BFD configuration, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "A session editor (SSH, attached console) offers" | agrees | Config editor, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "The adoption offer is by identity (account" | agrees | Config editor, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "Adopting requires the `config set` permission, the" | agrees | Config editor, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "Only the sessions of the same user" | agrees | Config editor, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "The config editor's session verbs are verb" | agrees | Config editor, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "The allow and deny source lists of" | agrees | Service access lists, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "WireGuard, whose socket the kernel holds, offers" | agrees | Service access lists, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "`policy { address-group <name> }` is Ze's" | agrees | Policy groups, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "Refuse the commit: a deny, drop or" | agrees | Router configuration commits, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "One keyword, `none`, may stand alone in" | agrees | Address lists, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "A deny, drop or reject rule whose" | agrees | Address lists, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "The row above that begins" | agrees | Address lists, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "Every named definition a config references by" | agrees | Policy groups, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "An address group names each source of" | agrees | Policy groups, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "A list may name a defined empty" | agrees | Policy groups, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "Keep `address-group` with `cidr`, `port-group` with `port`" | agrees | Policy groups, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "A nonempty group with no address of" | agrees | Policy groups, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "The longest matching prefix wins across service" | agrees | Service access lists, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "Equal-length matches on both service lists deny" | agrees | Service access lists, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "A management access change that would lock" | agrees | Router configuration commits, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "Protect the entire `policy` root against data-plane" | agrees | Daemon start, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "Investigate chained set lookups and XFRM marks" | agrees | IPsec policy, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "An address group has at most one" | agrees | Policy groups, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "An address group `url` accepts HTTP and" | agrees | Policy groups, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "Use the group-level `invert yes` modifier for" | agrees | Policy groups, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "`invert yes` applies to `cidr`, `dns`, `url`" | agrees | Policy groups, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "The 2026-12-12 row above is narrowed under" | agrees | Policy groups, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "2-tuples stay separate from unary" | agrees | Policy groups, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "Add `external` as a 6th mutually exclusive" | agrees | Policy groups, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "The two 2026-12-18 rows above are superseded" | agrees | Policy groups, untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "When the same YANG structure or type" | agrees | This work adds no YANG. Factoring a shared grouping reads as a changed setting, and one sentence answers it (R-2) |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | source link of the site directory | "Use `tcp-mss` for the fixed MSS in" | agrees | Setting names, untouched |
+| `docs/architecture/third-party-credits.md` | Design decisions | source link of the site directory | "Credit what ships: Go's own library, the" | agrees | Credits, untouched: this work adds no dependency |
+| `docs/architecture/third-party-credits.md` | Design decisions | source link of the site directory | "Each credit carries name, version, licence, copyright" | agrees | Credits, untouched |
+| `docs/architecture/third-party-credits.md` | Design decisions | source link of the site directory | "The curated list stays `website/data/dependencies.json`, and the" | agrees | Credits, untouched |
+| `docs/architecture/third-party-credits.md` | Design decisions | source link of the site directory | "The appliance image's own contents are a" | agrees | Credits, untouched |
+| `docs/architecture/third-party-credits.md` | Design decisions | source link of the site directory | "The router's web interface gets no dedicated" | agrees | Credits, untouched |
+| `docs/architecture/third-party-credits.md` | Design decisions | source link of the site directory | "The commands are spelled `ze thanks` and" | agrees | Credits, untouched |
+| `docs/architecture/third-party-credits.md` | Design decisions | source link of the site directory | "The traffic-usage plugin is Ze's own code" | agrees | Credits, untouched |
+| `docs/architecture/third-party-credits.md` | Design decisions | source link of the site directory | "The root certificate data inside `golang.org/x/crypto/x509roots/fallback` is" | agrees | Credits, untouched |
+| `docs/architecture/third-party-credits.md` | Design decisions | source link of the site directory | "Where upstream does not state all of" | agrees | Credits, untouched |
+| `docs/architecture/third-party-credits.md` | Design decisions | source link of the site directory | "What the licence is matters more than" | agrees | Credits, untouched |
+| `docs/architecture/third-party-credits.md` | Design decisions | source link of the site directory | "`NOTICE` carries no per-work attribution: it points" | agrees | Credits, untouched |
+| `docs/architecture/fleet-interface.md` | Design decisions | source link of the site directory | "The proposed alarm defaults apply together. A" | agrees | Fleet interface, untouched |
+| `docs/architecture/fleet-interface.md` | Design decisions | source link of the site directory | "Thomas chose the following rule for Resource" | agrees | Fleet interface, untouched |
+| `docs/architecture/fleet-interface.md` | Design decisions | source link of the site directory | "When a critical alarm becomes visible again" | agrees | Fleet interface, untouched |
+| `docs/architecture/fleet-interface.md` | Design decisions | source link of the site directory | "For Force complete on a staged rollout" | agrees | Fleet interface, untouched |
+| `docs/architecture/fleet-interface.md` | Design decisions | source link of the site directory | "Thomas chose “Add the device Alarms tab”" | agrees | Fleet interface, untouched |
+| `docs/architecture/fleet-interface.md` | Design decisions | source link of the site directory | "Do not build the fleet interface in" | agrees | Fleet interface, untouched |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | source link of the site directory | "no daemon running, a command that parses a config starts each declared external program in query mode" | agrees | Plugin start, untouched |
+| `docs/architecture/testing/interop.md` | Design decisions | source link of the site directory | "Each Docker interop suite and scenario checks" | agrees | Interop tests, untouched |
+| `docs/architecture/testing/interop.md` | Design decisions | source link of the site directory | "End the historical 4.2 api-flow comparison when" | agrees | Interop tests, untouched |
+| `docs/architecture/testing/interop.md` | Design decisions | source link of the site directory | "Repair the scoped VPN helper startup race" | agrees | Interop tests, untouched |
+| `docs/contributing/spec-workflow.md` | Design decisions | design page of the commit gates | "only writes in a choice Thomas himself made" | agrees | Design approval is untouched |
+| `docs/contributing/committing.md` | What the command refuses | design page of the commit gates | "`no-news` on a commit that closes no spec states nothing and is refused" | departs | A commit outside a spec that changes a command or a setting may give `no-news`, and it then states something. On any other commit it is still refused |
+| `docs/contributing/committing.md` | The keywords | design page of the commit gates | "The reason a spec closure carries no news fragment" | departs | A direct fix that changes a command or a setting gives it too |
+| `docs/contributing/committing.md` | What the command refuses | design page of the commit gates | "written by this spec's work, or the closure gives" | departs | The closure still gives a reason. When its work changed a command or a setting, the reason names it |
+| `docs/contributing/committing.md` | What the command refuses | design page of the commit gates | "both of `spec` and `journal`; no `topic`" | departs | A fragment names exactly one of three: `spec`, `journal` or `change` |
+| `docs/contributing/committing.md` | What the command refuses | design page of the commit gates | "The gate does not judge whether a reason is true" | agrees | The gate checks that a reason names what changed. Whether the reason is true stays with the reviewer |
+| `docs/contributing/spec-workflow.md` | What each closure gate reads | design page of the commit gates | "which a commit that closes no spec refuses" | departs | A split still carries no `no-news`. The general statement beside it becomes narrower |
+
+## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
+
+### Entry Point
+- `./le doc pages list`, with a spec, a commit or a path as its subject.
+- `./le commit create`, for a closure and for a commit outside a spec.
+
+### Transformation Path
+1. The subject becomes a set of changed paths: the paths of a spec's attributed commits, of one commit, or under one directory. The closure gate passes `closureChangeSet`, which adds the earlier blocks of the closure's own script and the closure itself. Until that script has run, `list spec` cannot see those blocks, so the gate prints the owed pages in full and says that the command gives the whole reading list once the script has run.
+2. The paths give the features whose `Components` hold them, and the source links that name them.
+3. Features and links give public pages, each with its tie. Each feature's own declaration is listed too.
+4. The pages divide into two groups. **Owed**: the `Page` and `Docs` of the feature the fragment names, and each website-only or comparison page whose source link names a changed file, where the site publishes the page (`sitePages`). A `#section` in a `Page` row is removed first, because `sitePages` compares whole paths. Before a fragment exists, the command shows the pages of every feature it found and says which feature gives each. **To read**: every other page tied to the change, published or not, those whose link names a changed symbol first.
+5. The wiki pages that follow a `docs/` or `features/` page the work changed are added from the wiki's committed `HEAD`. Publication on the site plays no part, because the wiki follows unpublished pages too.
+6. The command prints all three. The closure gate refuses on the owed group only, and prints how many remain to read with the command that lists them.
+7. When the fragment names no feature, or one whose `Components` hold none of the change, the closure prints that, with the features that hold most of it. It is printed for the reviewer and refuses nothing.
+
+A changed command or setting is found by comparing two parses, before and
+after. For YANG the comparison is of statements, with descriptions, help text
+and revisions left out. For Go it is of the fields of a command or pipe
+declaration, with constants resolved in their package. A closure compares each
+landed commit attributed to the spec with its parent, and then the tree the
+closure's script produces with the `HEAD` it starts from, so work in the
+script's own first commit is judged. A direct fix compares its own two trees.
+A changed declaration whose name does not resolve counts as a change, and the
+reason names its file, because the name is not known.
+
+The derivation is a leaf package that takes the changed paths, the feature
+named and the published test as arguments. The commit gate and the command both
+call it, so neither imports the other's caller.
+
+### Boundaries Crossed
+| Boundary | How | Verified |
+|----------|-----|----------|
+| this checkout to `../wiki` | read-only git queries of its committed `HEAD` | No |
+
+### Changed-Wire Census
+
+No wire changes. The fragment's front matter is a file format of this
+repository, and it is listed because its writers and readers must agree.
+
+**Search evidence:** `newsKeys`, `ParseNewsFragment` and `website/changes/fragments` were searched over the tracked tree. The positive control is `found-by`, which the search finds in the parser, the weekly report and the format page.
+
+| Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
+|------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
+| Fragment front matter | writer | An agent, following `website/changes/fragments/README.md` and `ai/skills/ze-close.md` | The format table lists the keys | Two keys are added, `checked` and `change`. Old fragments are untouched |
+| Fragment front matter | reader | `internal/le/commit/newsfragment.go`, `parseNewsFragment` | `newsKeys` is the one list of accepted keys | Accepts the two keys |
+| Fragment front matter | reader | `internal/le/commit/weekly_source.go`, `weeklyReadFragments` | It reads through the same parser and prints each fragment's spec or journal row | Prints the `change` name where a fragment has neither |
+| Fragment front matter | reader | `internal/le/build/release/changelog.go`, through `ParseNewsFragment` | It uses neither identity key | No change |
+
+### Integration Points
+- `newsFragmentRefusal` - calls the detection and the page list.
+- `/ze-spec`, `/ze-close`, `/ze-review` and `ai/rules/documentation.md` - name the command beside the hand search.
+
+### Architectural Verification
+| Check | Holds? | Evidence |
+|-------|--------|----------|
+| No bypassed layers (data flows through the intended path) | Yes | The gate and the command call one function, so they cannot disagree |
+| No unintended coupling (components stay isolated) | Yes | Everything is under `internal/le`; no shipped package changes |
+| No duplicated functionality (extends existing, does not recreate) | Yes | The Existing Mechanisms table |
+| Zero-copy preserved where applicable (refs, not copies) | N-A | No packet path |
+| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | Yes | The command registers as an area. A new feature is found from its declaration |
+| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | Yes | `newsKeys` and `newsPageAnswers` are the declarations the parser and its refusals derive from |
+
+## Risks & Assumptions
+
+### Assumptions
+| ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
+|----|-----------|--------------------------------|----------|--------------|--------|
+| A-1 | The owed group stays near one unanswered page for a typical closure | 80 closures since 2026-11-20 naming a declared feature left a median of 1 and a mean of 1.38 declared pages unchanged, at most 11. Website-only pages are not in that count, because few carry a source link yet | The gate costs more than it finds | The replay of AC-7, run after the website pages carry source links | unvalidated |
+| A-2 | Few commits outside a spec change a command or a setting | A text search of the 2,040 since 2026-11-22 found 51 that change YANG structure, and at most 8 that change a Go command declaration | The gate interrupts ordinary fixes | The same replay | unvalidated |
+| A-3 | A source link in a website HTML page stays off the published page | `stripSourceComments` does it for Markdown | Links show in the page source of the site | `origin/gh-pages:labs/netlab/index.html` holds 17 lines with one, so HTML links are published today and AC-9 removes them | broken |
+| A-4 | Most wiki pages can name the page they follow | 105 of 181 name a `docs/` or `features/` page | The `wiki=` line stays partial | The next full wiki sync, which adds the missing notes | unvalidated |
+
+### Risks
+| ID | Risk | Early signal | Mitigation / fallback |
+|----|------|--------------|----------------------|
+| R-1 | Agents list pages under `checked` without reading them | A review finds a `checked` page that is wrong | The reviewer reads each `checked` page against the change (`ai/skills/ze-review.md`). No gate can judge it |
+| R-2 | Moving a definition between YANG modules, or changing one no operator reaches, reads as a changed setting | A refactor is asked for a reason | One `no-news` sentence naming the modules answers it, at a closure and in a direct fix, and the refusal prints the names |
+| R-3 | The gate slows every commit | Time of `./le commit create` on a commit with neither YANG nor a command declaration | Only carried files that hold one are parsed, so such a commit parses none |
+| R-4 | A command name built at run time changes unseen | A declared name that does not resolve to constants | A changed declaration that does not resolve is asked about by its file, never read as unchanged. A name built from a value changed elsewhere stays unseen |
+
+## Blast Radius
+
+| Question | Answer |
+|----------|--------|
+| What breaks if this is wrong? | A commit is refused that owed nothing, or a page is missed as it is today. No shipped binary changes |
+| How is it reverted? | One commit revert per phase. Fragments written meanwhile hold keys the older parser refuses, so the parser commit is reverted last |
+| Who else touches this path? | `spec-weekly-fragment-measure-verdict` reads fragments through the same parser |
+
+## Wiring Test (MANDATORY -- NOT deferrable)
+
+| Entry Point | → | Feature Code | Test |
+|-------------|---|--------------|------|
+| `./le doc pages list spec <stem>` | → | the page list | `TestPagesListAnswersThroughTheCommand` |
+| `./le commit create` closing a spec | → | the owed-page question in the fragment gate | `TestCreateRefusesAClosureThatLeavesAnOwedPageUnanswered` |
+| `./le commit create` outside a spec | → | the detection in the fragment gate | `TestCreateAsksAFixOutsideASpecThatChangesACommand` |
+
+## Acceptance Criteria
+
+| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
+|-------|-------------------|-------------------|-----------------------------|
+| AC-1 | `./le doc pages list` runs over a change to a feature that a user guide, a website-only page, a comparison and a wiki page describe | It lists all four and the feature's own declaration, each with what ties it to the change | A page with no declared tie stays unlisted, and the output says the list holds declared ties only |
+| AC-2 | The command runs where `../wiki` is absent | It lists this repository's pages and states that the wiki was not read | None: an empty wiki list would read as nothing owed |
+| AC-3 | A spec closes and every owed page was changed by its work or is named under `checked` | The closure is accepted, and prints how many further pages are tied to the change with the command that lists them | Pages to read never refuse a closure, because three in four needed no change when measured |
+| AC-4 | A spec closes with an owed page neither changed nor named | The refusal names each such page, what ties it, and the `checked` line to write | A fragment that names no feature, or the wrong one, is asked only about website-only and comparison pages. The closure prints the mismatch and the reviewer judges it, because the features that hold a spec's files number nine at the median and asking about them all would bury the answer |
+| AC-5 | A spec whose work changed a command or a setting, in a landed commit or in the closure's own script, closes with `no-news` | It is accepted when the reason names each changed YANG module and command, and otherwise refused with those names and the line to write | A spec that changed neither closes with any reason, as today. A reason that names them and is false passes, because only a reader can judge it |
+| AC-6 | A commit outside a spec changes a command or a setting | It is accepted with a fragment it adds or edits, or with a `no-news` reason that names what changed, and otherwise refused with both lines ready to copy. A direct fix with no journal row writes `change: <name>` | A commit that changes neither, and a commit attributed to an open spec, owe nothing: the closure answers for the second. Editing an unrelated fragment passes, because correcting an earlier fragment is a true answer and the gate cannot tell the two apart |
+| AC-7 | The finished gate is replayed over the closures and commits of the last month | The report gives how many it would have asked, and about how many pages. The median closure is asked about three pages or fewer | A closure above that is listed with its feature, because a declaration naming too many pages is then the thing to correct |
+| AC-8 | A closure leaves wiki pages behind | A `wiki=` line beside `site=` names each wiki page that follows a `docs/` or `features/` page this work changed and is behind it. It then counts every wiki page that is behind, and those that name no page. A wiki page is behind when a page it follows changed after both the wiki page's own last commit and the commit `.source-commit` names | A targeted wiki commit clears its own page, and a full sync clears every page, those it left unchanged included. No record is edited by hand |
+| AC-9 | A website-only or comparison page describes a Ze capability | It carries a source link that the page list reads and `./le doc index check` validates, and the published page shows none, in HTML as in Markdown. `website/AI.md`, `website/changes/` and `website/blog/` stay outside that population | A page that makes no claim about Ze's behavior, such as an index of links, carries none, because it has no source |
+
+## 🧪 TDD Test Plan
+
+### Unit Tests
+| Test | Validates | Status |
+|------|-----------|--------|
+| `TestPagesListAnswersThroughTheCommand` | AC-1 | planned |
+| `TestPagesListSaysTheWikiWasNotRead` | AC-2 | planned |
+| `TestCreateAcceptsAClosureThatAnswersEveryOwedPage` | AC-3 | planned |
+| `TestCreateRefusesAClosureThatLeavesAnOwedPageUnanswered` | AC-4 | planned |
+| `TestCreateOwesPagesTiedToTheClosuresOwnFirstCommit` | AC-4: the tied file is in an earlier block of the same script | planned |
+| `TestCreateOwesAPageDeclaredWithASection` | AC-4 | planned |
+| `TestCreatePrintsAFeatureThatHoldsNoneOfTheChange` | AC-4 | planned |
+| `TestNoNewsNamesEachChangedCommandAndModule` | AC-5 | planned |
+| `TestNoNewsJudgesTheClosuresOwnFirstCommit` | AC-5: the setting is added by an earlier block of the same script | planned |
+| `TestCoverageAndReadHooksIgnoreWebsiteLinks` | The existing map keeps its trees | planned |
+| `TestCreateAsksAFixOutsideASpecThatChangesACommand` | AC-6 | planned |
+| `TestCreateAsksNothingOfALintCommit` | AC-6 | planned |
+| `TestDetectionIgnoresProseAndSpelling` | AC-6: a reworded description, a moved line and a constant renamed with the same value change nothing | planned |
+| `TestDetectionReportsANameItCannotRead` | R-4 | planned |
+| `TestWikiLineNamesPagesBehindAndCountsTheUnjudged` | AC-8 | planned |
+| `TestWikiLineClearsAfterATargetedCommit` | AC-8 | planned |
+| `TestWikiLineClearsAPageAFullSyncLeftUnchanged` | AC-8 | planned |
+| `TestWebsiteSourceLinksAreIndexedAndNotPublished` | AC-9 | planned |
+
+### Boundary Tests (numeric inputs)
+N-A: no numeric input.
+
+### Functional Tests
+| Test | Location | End-User Scenario | Status |
+|------|----------|-------------------|--------|
+| The replay of AC-7 | run once in the main checkout, its report pasted at closure | What the gate would have asked of a month of real work | planned |
+
+## Subsystems changed
+- `internal/le/doc/index` - reads source links from the website pages
+- `internal/le/commit` - the owed-page question, the question to a direct fix, the two keys and the `wiki=` line
+- `internal/le/site/wiki` - which pages a wiki page follows
+- `internal/le/site` - the renderer strips source links from HTML pages
+- `internal/le/doc/pages` - new: the command, at the path its name predicts
+- `internal/le/doc/reach` - new: the derivation the command and the gate share
+- `internal/le/doc/surface` - new: which commands and settings a change touches
+
+### Integration Checklist
+| Integration Point | Applies? | File / reason |
+|-------------------|----------|---------------|
+| YANG schema (new RPCs/config) | No | Tooling reads YANG and adds none |
+| CLI commands/flags | Yes | `le doc pages list` |
+| CLI grammar (keyword before value) | Yes | `list spec <stem>`, `list commit <revision>`, `list path <directory>` |
+| Editor autocomplete | N-A | Not a configuration surface |
+| Functional test for new RPC/API | N-A | No RPC |
+| Pipe completeness | Yes | The action answers through the shared renderer |
+| Env var registration | No | None added |
+| Doctor check for runtime dependencies | N-A | Development tooling |
+| Doctor code per problem class | N-A | Development tooling |
+| Prometheus counters/metrics | N-A | Development tooling |
+| BGP family surface (new SAFI / capability / attribute) | N-A | No protocol |
+
+### Documentation Update Checklist (BLOCKING)
+| # | Question | Applies? | File to update |
+|---|----------|----------|---------------|
+| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | No | Development tooling has no declaration |
+| 3 | CLI command added/changed? | No | `le` commands are listed by `le help`, not by the operator reference |
+| 10 | Test infrastructure changed? | Yes | `docs/contributing/documentation-testing.md`: the index check reads the website pages |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/le-tooling.md`: the new packages and what each answers |
+| 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/contributing/committing.md` (the gate, `no-news`, the new keys), `docs/contributing/spec-workflow.md` (the closure's two commits, and what a split owes), `plan/journal/README.md` ("The Fix marker": a fix that changes a command or a setting is now asked), `website/changes/fragments/README.md` (when one is owed, and the front matter), and the help of `no-news` |
+
+Agent text changes too: `ai/rules/documentation.md` and the spec, close and
+review skills name the command.
+
+### Public Pages (BLOCKING when an operator sees the change)
+Operators see no change: this is development tooling. The website pages gain
+source links, which the published pages do not show.
+
+## Design presentation
+
+### What changes
+
+One command lists the public pages a change reaches. When a spec closes, the
+tooling asks about the few pages closest to the change, and shows the rest as
+reading. A fix made outside a spec is asked one question when it changes a
+command or a setting. Each closure prints which wiki pages are behind.
+
+### Before and after
+
+1. **A spec adds a container setting and forgets the container guide.**
+   Before: its fragment says `pages: none: no page covers this`, and it closes.
+   After: the closure is refused. It says that `docs/guide/containers.md` is a
+   page of the feature `containers`, and to update it or, when it is still
+   right, to write `checked: docs/guide/containers.md`.
+2. **A direct fix renames a command.**
+   Before: it lands, and nobody is asked anything.
+   After: the commit is refused until it carries a fragment, or a reason that
+   names the command, such as
+   `no-news "show system diagnostics: added this week and not yet released"`.
+3. **A lint commit.** Before and after: nothing is asked.
+4. **A spec closes with `no-news` after adding a setting.**
+   Before: accepted with any reason.
+   After: accepted when the reason names what changed, such as
+   `no-news "ze-bgp-conf: the leaf is described in the fragment of the parent spec"`.
+   A reason that leaves the module out is refused with its name.
+5. **A closure leaves the wiki behind.**
+   Before: only the website's backlog is printed.
+   After: a second line reads
+   `wiki=2 page(s) follow what this work changed: appliance.md, ze-install.md; 100 in all are older than a page they follow, and 76 name none`.
+6. **A direct fix with no journal entry writes its news.**
+   Before: the fragment is refused, because it must name a spec or a journal row.
+   After: it writes `change: rename-show-system-diagnostics` and is accepted.
+
+### Alternatives set aside
+
+| Alternative | Why set aside |
+|-------------|---------------|
+| Refuse a closure until every tied page is answered, as first planned | Measured over 102 closures: the pages tied to a changed file number 15 at the median, and one in six needed a change. Narrowing to the changed symbols gives 7, and one in four. A gate that is wrong three times in four teaches agents to paste answers |
+| A `wiki` line written in each fragment, as first planned | Which wiki pages are behind follows from the pages the work changed. A hand-written list would drift from that |
+| Also ask about the feature that holds most of the change | Measured over 81 closures: the median rises from 1 page to 3, and 39 closures are asked about more than three |
+| Accept a `no-news` that names another fragment | Any old fragment would satisfy it, and a true reason with no fragment to name would be refused, as the closure of `spec-show-rib-2-plugin-declaration` would have been |
+| Find pages by searching for words taken from the change | A new setting's name is on no page yet, and a common word such as `restart` is on most |
+| A list of owed pages kept in a file | Every session would edit it, and git already holds the answer |
+
+### Documents departed from
+
+All are descriptions of today's gate, and none is a decision of Thomas's.
+
+| Page and section | It says today | It says after this work |
+|------------------|---------------|-------------------------|
+| `docs/contributing/committing.md`, "What the command refuses" | `no-news` on a commit that closes no spec states nothing and is refused | A commit outside a spec that changes a command or a setting gives a fragment or `no-news`. On a commit that changes neither, `no-news` is refused |
+| `docs/contributing/committing.md`, "The keywords" | `no-news` is the reason a spec closure carries no fragment | It is that reason for a closure or for such a direct fix |
+| `docs/contributing/committing.md`, "What the command refuses" | A closure carries a fragment or any reason | The reason names each command and module the work changed |
+| `docs/contributing/committing.md`, "What the command refuses" | A fragment names a spec or a journal row | It names one of a spec, a journal row or a change |
+| `docs/contributing/spec-workflow.md`, "What each closure gate reads" | A commit that closes no spec refuses `no-news` | It refuses it unless it changes a command or a setting. A split still gives none |
+| `website/changes/fragments/README.md`, the table of when one is owed | No check enforces a fragment for a fix outside a spec | A fix that changes a command or a setting is asked for one or for a reason |
+| `website/changes/fragments/README.md`, the front matter table | `spec` or `journal`, one of the two | `spec`, `journal` or `change`, one of the three, and the optional `checked` |
+| `plan/journal/README.md`, "The Fix marker" | No check refuses a `fixed:` row without a fragment | It is refused when the fix changes a command or a setting and gives no reason |
+
+### Choices for Thomas
+
+| # | Choice | Options | Decision |
+|---|--------|---------|----------|
+| C-1 | How strict the closure is about pages tied to the change | (a) recommended: refuse only on the pages of the feature itself and the website-only and comparison pages tied to it, and show the rest as reading; (b) refuse on every tied page, as the plan given to Thomas in conversation on 2026-12-22 said | |
+
+## Implementation Steps
+
+1. **Phase: Wiring (MANDATORY FIRST)** -- register `le doc pages list`, with the three wiring tests failing
+2. **Phase: Website links** -- the index reads the website pages, and each page that describes a capability gains its source links (AC-9). It comes before the gate, so the gate starts with these pages in view
+3. **Phase: Page list** -- features, links and wiki, in their groups (AC-1, AC-2). `features/containers.md` gains the `Components` row that every other declaration has, or the command cannot find it
+4. **Phase: Detection** -- YANG statements and Go command declarations, before and after (R-2, R-4)
+5. **Phase: Gates** -- `checked`, `change`, `no-news`, and the question to a direct fix (AC-3 to AC-6), then the replay (AC-7)
+6. **Phase: Wiki line** -- AC-8
+7. **Phase: Agent text** -- the rule and the skills. Each phase above corrects the documentation page it makes wrong
+
+### Critical Review Checklist
+| Check | What to verify for this spec |
+|-------|------------------------------|
+| Correctness | The command and the gate answer from one function |
+| Honest absence | A missing wiki, an unreadable declaration and an unresolved command name are each reported as not read |
+| Cost | A commit with neither YANG nor a command declaration parses nothing new |
+| Operator errors | Each refusal ends with the line to write |
+
+### Deliverables Checklist
+| Deliverable | Verification method |
+|-------------|---------------------|
+| The page command | `./le doc pages list spec <a closed spec's stem>` |
+| The replay | its report, pasted |
+
+### Security Review Checklist
+| Check | What to look for |
+|-------|-----------------|
+| Input validation | A stem, revision or path reaches git as data, never as an option. A path stays inside the checkout. Wiki text is data |
+
+## Design Insights
+- Replay of 2026-12-22, over the 102 closures since 2026-11-20 that touched code and fewer than 400 paths, with the source links as they stood before each spec. These specs changed 399 existing published pages.
+
+| Tie | Pages listed | Of the 399 found | Median per closure |
+|-----|--------------|------------------|--------------------|
+| A link names a changed file | 2,188 | 343 | 15 |
+| A link names a changed symbol, or a changed YANG file | 1,238 | 303 | 7 |
+
+- The wiki, the same day: of 181 pages, 105 name a `docs/` or `features/` page they follow, and 100 of those are older than one of them. `../wiki/containers.md` is among the 100, through `features/containers.md` and an unpublished architecture page. A first trial that looked only at pages named by fragments missed it, which is why AC-8 starts from what the work changed. A closure since 2026-11-20 changed pages that 5 wiki pages follow at the median, and 48 at most.
+- Over the same closures the feature a fragment names held none of the change in 21 of 81, and one more fragment named no feature. That is the condition AC-4 prints. A feature is chosen by subject and its `Components` follow the code, so refusing would stop a quarter of the closures, some of them right.
+
+## Owned journal rows
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+
+## Key Design Decisions
+| Decision | Alternatives Considered | Rationale |
+|----------|------------------------|-----------|
+| `checked` takes page names and no reason | A reason per page | No gate can judge the reason, and the reviewer reads the page either way |
+| A third identity, `change`, for a fragment | Require a journal row for each direct fix | A journal row records a defect left open, and a direct fix leaves none |
+| A spec of its own | Keep it in `spec-publish-the-regenerated-command-catalog` | That spec's publications wait on Thomas's orders and would hold this work open, and its directories owe about a hundred verdicts on product decisions this work does not touch |
+
+## Known Limitations
+- The gate proves that a page was answered for, never that it is right. That is the reviewer's work.
+- A page with no declared tie is not listed. The hand search in `ai/rules/documentation.md` stays for a subject no page declares.
+- Commits are attributed by the spec's exact name, as the closure review does it. Work landed under an earlier name of a renamed spec is not judged.
+
+## Checklist
+
+### Pre-Spec Verification (before the design is presented)
+- [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
+- [ ] No code snippets
+- [ ] Current Behavior and Data Flow sections completed
+- [ ] AC-N rows carry testable assertions
+- [ ] Every assumption has a Basis and a validation method
+
+### Goal Gates (MUST pass)
+- [ ] AC-1..AC-9 all demonstrated
+- [ ] Wiring Test table complete
+- [ ] The targeted tests for what changed pass, run in the main checkout by the main thread
+- [ ] Every A-N confirmed or broken
+
+### TDD
+- [ ] Tests written
+- [ ] Tests FAIL (paste output)
+- [ ] Tests PASS (paste output)
+
+### Closure
+- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [ ] `/ze-review` gate clean
+- [ ] **Commit A:** code + tests + docs + edited spec
+- [ ] **Commit B:** `remove` this spec, in the same script
