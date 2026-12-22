@@ -230,4 +230,13 @@ cmd=foreground:seq=30:exec=ze cli -c "show rib bgp | adj-rib-in | count | json":
 expect=stdout:pattern="count": ?3
 reject=stderr:contains=Cannot reach the Adj-RIB-In
 
-cmd=stop:seq=31:name=daemon:signal=term
+# The website's command comparison pages give these two pipe forms for the
+# routes BGP considers for best path, over the whole table and for one prefix.
+cmd=foreground:seq=31:exec=ze cli -c "show rib | limit protocol bgp | candidates | count | json":exit=0
+expect=stdout:pattern="count": ?3
+cmd=foreground:seq=32:exec=ze cli -c "show rib | limit protocol bgp | limit exact 10.1.0.0/24 | candidates | json compact":exit=0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+reject=stdout:contains="prefix":"10.2.0.0/24"
+reject=stdout:contains="prefix":"10.3.0.0/24"
+
+cmd=stop:seq=33:name=daemon:signal=term
