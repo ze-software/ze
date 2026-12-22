@@ -29,11 +29,12 @@ the same drop, and the tunnel never establishes. strongSwan (the lab peer) and l
 implement RFC 7383, fragment at the IKE layer, and establish over the same
 path. That is a bug on the first release, hence `plan/immediate/`.
 
-The open ledger row is `rfc/short/rfc7296.md` RFC7296-2.1-1 ("Messages too
-large for path MTU should use IKEv2 fragmentation (RFC 7383)", SHOULD), which
-stays open until this spec lands. `rfc/full/rfc7383.txt` was fetched on
-2026-09-16; no `rfc/short/rfc7383.md` exists yet, and `/ze-rfc` writes it when
-this spec enters `design`.
+The open rows are in `standards/rfc/short/rfc7383.md`, which declares the RFC's
+requirements and is out of scope as a document until Thomas brings it in. Its
+row RFC7383-2.4-2 (SHOULD) carries the recommendation this spec first tracked
+as RFC7296-2.1-1. That row was retired on 2026-09-27, because RFC 7296 states no
+such obligation (`standards/rfc/corrections/rfc7296.md`). The RFC text is
+`standards/rfc/full/rfc7383.txt`.
 
 Two constraints inherited from spec-ike-padded-path-probe (closed 2026-09-16; the probe is on `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, "The padded path probe"):
 

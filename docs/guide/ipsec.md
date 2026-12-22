@@ -69,6 +69,10 @@ IPsec is configured under `vpn { ipsec { } }`. Named `ike-group` and `esp-group`
 IPsec programs Linux kernel XFRM states and policies only. Under `interface backend vpp`, any configuration holding `vpn ipsec` is refused at `ze config validate`, commit, reload, and daemon start (and reported by `ze doctor` under `doctor-dataplane-mismatch`), naming `vpn ipsec` with the fix `set interface backend kernel`. See [Features by Data Plane](dataplane-features.md).
 <!-- source: internal/component/config/dataplane_verdict.go -- evaluateDataPlaneVerdict -->
 
+Two settings are accepted and have no effect: `key-exchange ikev1` still runs
+IKEv2, and `close-action` is never read. Use a peer that speaks IKEv2.
+<!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- key-exchange, close-action -->
+
 ```ze-security-x509
 pki {
     ca my-ca {
@@ -112,6 +116,7 @@ vpn {
                 remote-address  198.51.100.1;
                 authentication {
                     mode           x509;
+                    remote-id      198.51.100.1;
                     certificate    my-cert;
                     ca-certificate my-ca;
                 }
@@ -121,6 +126,11 @@ vpn {
     }
 }
 ```
+
+Keep `remote-id` in every certificate peer. It ties the peer to one identity,
+which its certificate must carry: here the address `198.51.100.1` in the
+`subjectAltName`. Without it, any certificate that `my-ca` issued authenticates
+as this peer.
 
 Traffic selectors constrain which protected networks a peer negotiates.
 Route-based forwarding also needs a route through the bound XFRM interface.
@@ -220,7 +230,7 @@ come up.
 | Rekeying | On-wire CREATE_CHILD_SA rekeying for IKE and Child SAs, make-before-break installation, and collision handling |
 | MOBIKE, RFC 4555 | Tunnel-mode endpoint movement as initiator or responder, with authenticated return-routability checks; requires the Linux atomic XFRM state-migration API |
 | Denial-of-service | COOKIE challenge before a half-open slot is committed, and the INVALID_KE_PAYLOAD group retry |
-| Dataplane read-back | `show vpn ipsec dataplane` reads the kernel SAD and SPD, and a drift check compares them against the engine |
+| Dataplane read-back | `show vpn ipsec dataplane` reads the kernel SAD and SPD, and a drift check reports each Child SA the engine expects that the kernel does not hold. It does not check policies or report extra SAs |
 | Virtual IP pool | A `respond` peer with `virtual-ip-pool` is leased a unique inner address from the named `remote-access pool` in IKE_AUTH (RFC 7296 Section 2.19), and its Child SAs name that address |
 
 Prefer AES-GCM or ChaCha20-Poly1305 for new ESP deployments. `3des` and `sha1`
@@ -229,8 +239,9 @@ uses a 32-byte key plus a four-byte salt and a 16-byte tag. 3DES uses a 24-byte
 key including DES parity; SHA-1 integrity uses a 20-byte key and a 12-byte ICV.
 The fixed-size ciphers send no Key Length attribute. Linux XFRM and VPP have
 explicit algorithm mappings; an unavailable backend algorithm fails installation,
-never falls back to AES. Interoperability proof for both new combinations is
-pending the scoped two-role rekey runs.
+never falls back to AES. The strongSwan scenarios `esp-chacha20poly1305` and
+`esp-3des-sha1` prove both combinations with Ze as initiator and traffic in both
+directions. No strongSwan scenario covers their rekey.
 
 <!-- source: internal/component/ike/crypto/transform.go -- espOnlyEncryptionRegistry, espOnlyIntegrityRegistry -->
 <!-- source: internal/component/ike/crypto/keys.go -- encKeyMaterialLen, prepare3DESKey -->
@@ -356,7 +367,7 @@ with INTERNAL_ADDRESS_FAILURE; both keep the IKE SA. The address returns to the
 pool when the IKE SA ends, and the same peer gets it back on reconnect while it is
 free. `show vpn ipsec` lists it under `virtual-ip`. Admission of clients from
 unconfigured sources and the `eap-user` list are not served yet, so an `eap-user`
-authenticates nobody; `plan/post-release/features/spec-ipsec-remote-access.md` owns that.
+authenticates nobody.
 
 A peer bound to no pool keeps the inner source it proposes when its
 configuration names no remote traffic selector. Ze still never gives two peers
@@ -415,8 +426,7 @@ tunnel is refused. The warning lists, for each policy left, the command that
 removes it in the dataplane's own tool: `ip xfrm policy delete ...` on the Linux
 kernel, `vppctl ipsec policy del ...` on VPP. IKE cannot drive the VPP dataplane
 yet: the VPP backend refuses a policy that names no interface, and IKE names
-none, so the VPP command and the retry below apply once that support lands
-(`plan/post-release/features/spec-ipsec-vpp-policy-interface.md`). Ze tries the removal again each time a peer proposes a tunnel
+none, so the VPP command and the retry below apply once that support lands. Ze tries the removal again each time a peer proposes a tunnel
 and each time a configuration is committed, and releases the selectors as soon
 as the policies are gone. Running the listed commands lets the next proposal
 succeed, and restarting Ze is the last resort. The refusal names no
@@ -1876,8 +1886,7 @@ set vpn ipsec unmatched discard
 
 The default is `discard`, the entry RFC 4301 Section 4.4.1 asks for: "Every
 SPD SHOULD have a nominal, final entry that matches anything that is otherwise
-unmatched, and discards it." Until 2026-10-18 the default was `bypass`; the
-owner reversed that ruling (R27) to follow the RFC.
+unmatched, and discards it." Until 2026-10-18 the default was `bypass`.
 
 The catch-all also drops the router's own traffic wherever it crosses in
 the clear:
@@ -2842,7 +2851,7 @@ same fix applies to it: match UDP to port 4500 from the peer as well as ESP.
   peer's IKE ahead of the UDP drop, as the IKE SA needs anyway.
 
 <!-- source: internal/core/iprule/iprule.go -- IPsecSourceGuardPriority, the rules Ze adds behind the local rule -->
-<!-- source: internal/plugins/policyroute/translate.go -- buildActions, the fwmark rule priorities from 100 -->
+<!-- source: internal/plugins/policyroute/translate.go -- allocator.steer, the fwmark rule priorities from 10000 -->
 <!-- source: internal/plugins/fib/kernel/mplscontext_linux.go -- ensureMPLSSelector, the local rule kept at priority 0 -->
 <!-- source: internal/component/firewall/commit_observer.go -- CommitObserver, the hold's window -->
 <!-- source: internal/component/ike/dataplane/espform_program_linux.go -- espFormFastPathPorts -->
@@ -2866,8 +2875,7 @@ owns the replay window.
 Receiving both forms over an IPv6 outer header is a gap owed after the first release.
 Ze has no IPv6 IKE transport yet: the IKE listener opens IPv4 sockets only, so no Child SA
 has IPv6 outer addresses. An SA that asks for both forms over IPv6 is refused rather than
-installed with one form. `plan/post-release/features/spec-ike-ipv6-transport.md` owns the
-work. The fast path's program already holds an IPv6 rewrite, which nothing reaches yet,
+installed with one form. The fast path's program already holds an IPv6 rewrite, which nothing reaches yet,
 and it leaves alone an IPv6 header followed by an extension header and an IPv6 datagram
 whose checksum the network card already summed; no complete path serves those over IPv6
 either, since it reads IPv4 only. The form Ze SENDS is a separate decision and follows the NAT verdict alone: Ze
@@ -2981,8 +2989,7 @@ with a zero low octet: Type 5 is 1280, rather than 5. Ze understands that
 encoding, but refuses every specific MH Type at config verify and negotiation.
 The Linux receive-flow decoder does not fill the Type used by XFRM: an exact
 Type 5 policy drops even matching received and forwarded packets.
-`protocol 135` with `port any` remains usable. The wanted exact-Type kernel
-feature is tracked in `plan/post-release/kernel/spec-xfrm-ipv6-mh-selector.md`.
+`protocol 135` with `port any` remains usable.
 
 The VPP backend refuses constrained MH and UDP-Lite selectors because its SPD
 does not compare those fields. Linux supports UDP-Lite ports.
@@ -3507,8 +3514,9 @@ IKE peers. The scenarios cover:
 | MOBIKE | `mobike-initiator` and `mobike-responder` remove the mobile peer's original outer address, retain the same IKE and Child SPIs, and require encrypted traffic in both directions after migration |
 | Traffic selectors | Child SA rekey narrowing, an answer that narrows the initiator's proposal, ESN offered both ways, and a peer reload that narrows |
 
-There is no certificate-only (`mode x509`) scenario. The certificate paths are proven by
-unit tests and by the EAP-TLS scenarios, which authenticate both ends with certificates.
+The `x509-*` scenarios authenticate with certificates alone (`mode x509`): Ed25519 and
+Ed448 in both roles, RSA and ECDSA signatures, CRL revocation and extended key usage.
+The EAP-TLS scenarios also authenticate both ends with certificates.
 
 <!-- source: test/interop-ipsec/scenarios -- the strongSwan scenario directories -->
 
@@ -3579,5 +3587,4 @@ incoming packet never causes a DNS query.
 
 On a host with several addresses, the route-chosen source is also the address
 replies to an initiating peer leave from, which is not always the address the
-request reached (RFC 7296 Section 2.11; tracked by
-`plan/post-release/features/spec-rfcgate-1b-rfc7296-pilot-deferred-ike-source-address.md`).
+request reached (RFC 7296 Section 2.11).

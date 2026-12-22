@@ -123,7 +123,7 @@ strongSwan, traffic flows through the installed SA, and `show vpn ipsec sa` name
   → Constraint: functions added from 2026-09-24 quote the RFC sentence they implement; callers name the RFC section.
 
 ##### RFC Summaries (Scope: protocol)
-- [ ] `standards/rfc/short/rfc7634.md` - DOES NOT EXIST. Created in Phase 1 with `/ze-rfc` from `standards/rfc/full/rfc7634.txt` (fetched 2026-09-28).
+- [ ] `standards/rfc/short/rfc7634.md` - exists and is enrolled. This spec closes its `{gap}` row RFC7634-3-2 (IKE SA receiver padding).
   → Constraint: RFC 7634 Section 2: "The KEYMAT requested for each ChaCha20-Poly1305 key is 36 octets. The first 32 octets are the 256-bit ChaCha20 key, and the remaining 4 octets are used as the Salt value in the nonce."
   → Constraint: RFC 7634 Section 2: "A 32-bit Salt is prepended to the 64-bit IV to form the 96-bit nonce." This is exactly `ikeAEADNonce` (salt then IV), so the nonce builder needs no change.
   → Constraint: RFC 7634 Section 3: "36 octets are requested for each of SK_ei and SK_er, of which the first 32 form the key and the last 4 form the salt. No octets are requested for SK_ai and SK_ar."
