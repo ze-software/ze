@@ -1,0 +1,40 @@
+# Test: REST and gRPC API servers configured on an IPv6 address answer there.
+# Question: with `server main { ip ::1; }`, does the daemon open both API
+#           listeners and serve a client that connects over IPv6?
+# Why a unit test cannot decide it: a unit test reads the address text the
+# configuration yields. Only a running daemon proves that the management
+# listener guard accepts that text and that both servers bind and answer on it.
+# VALIDATES: an IPv6 API server address is written [::1]:port wherever it is used.
+# PREVENTS: the address passed without brackets (::1:8081), which no listener can
+#           parse, so the API server never starts.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=api6.conf:terminator=EOF_CONF
+environment {
+	api-server {
+		token "ipv6-listen-token";
+		rest {
+			enabled true;
+			server main { ip ::1; port $PORT; }
+		}
+		grpc {
+			enabled true;
+			server main { ip ::1; port $PORT2; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start api6.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+# gRPC: the server answers the HTTP/2 preface with its SETTINGS frame.
+cmd=foreground:seq=2:exec=le test fixture client/source-admitted tcp ::1 [::1]:$PORT2 h2-preface h2-settings:exit=0
+expect=stdout:contains=OK: ::1 admitted
+
+# REST: an authenticated request gets the command list. The runner sends HTTP checks
+# after every cmd= line, so nothing here stops the daemon first.
+http=wait:seq=1:url=http://[::1]:$PORT/api/v1/commands:status=200:contains=show version:header=Authorization: Bearer ipv6-listen-token:timeout=30s
