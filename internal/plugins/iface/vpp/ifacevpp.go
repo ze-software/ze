@@ -5,6 +5,7 @@
 // Detail: fib.go -- ListKernelRoutes via ip_route_v2_dump
 // Detail: neighbor.go -- ListNeighbors via ip_neighbor_dump
 // Detail: mtu.go -- SetMTU through the hardware link and protocol MTUs
+// Detail: qos_vlan.go -- UpdateVLANQoSMap, the QoS record, map and mark of a VLAN
 //
 // ifacevpp implements iface.Backend for VPP via GoVPP binary API.
 // Registered via iface.RegisterBackend("vpp", factory) in init().
@@ -24,7 +25,6 @@ import (
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/ip_types"
 	"go.fd.io/govpp/binapi/l2"
-	"go.fd.io/govpp/binapi/qos"
 
 	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
@@ -62,8 +62,8 @@ func init() {
 type vppBackendImpl struct {
 	// chMu guards ch and chReady.
 	chMu sync.Mutex
-	// qosMu serializes UpdateVLANQoSMap, whose egress-map update and mark
-	// request are two requests (R-17). Taken after resolveIndex.
+	// qosMu serializes installVLANQoS and clearNewVLANQoS, which each send
+	// several requests (R-17). Taken after resolveIndex.
 	qosMu    sync.Mutex
 	ch       api.Channel
 	chReady  bool // ch acquired (may be nil in tests that inject directly)
@@ -398,8 +398,11 @@ func (b *vppBackendImpl) CreateVLAN(spec iface.VLANSpec) error {
 		return errors.Join(fmt.Errorf("ifacevpp: %s mtu: %w", subName, err), b.DeleteInterface(subName))
 	}
 
+	if err := b.clearNewVLANQoS(subIdx); err != nil {
+		return errors.Join(fmt.Errorf("ifacevpp: %s qos: %w", subName, err), b.DeleteInterface(subName))
+	}
 	if len(spec.IngressQoSMap) > 0 || len(spec.EgressQoSMap) > 0 {
-		if err := b.enableVLANQoS(subIdx, spec); err != nil {
+		if err := b.installVLANQoS(subIdx, spec.IngressQoSMap, spec.EgressQoSMap); err != nil {
 			// Deleted for the reason the MTU step above deletes it: left
 			// behind, the existing interface would turn the failed create
 			// into a green commit with the QoS maps not applied.
@@ -407,173 +410,6 @@ func (b *vppBackendImpl) CreateVLAN(spec iface.VLANSpec) error {
 		}
 	}
 	b.emitCreated(subName, "vlan", subIdx)
-	return nil
-}
-
-// UpdateVLANQoSMap installs exactly the given maps on the sub-interface
-// (iface.Backend contract). Ingress must be identity (VPP qos-record copies
-// PCP verbatim), so only egress is programmed: a non-empty map writes a whole
-// 256-entry row, an omitted priority at PCP 0, and enables the mark; an empty
-// or nil map disables the mark. Safe for concurrent use: the two requests of
-// one call run under qosMu, so the installed maps are those of the call that
-// returned last.
-func (b *vppBackendImpl) UpdateVLANQoSMap(ifaceName string, ingress, egress map[uint32]uint32) error {
-	for pcp, prio := range ingress {
-		if pcp != prio {
-			return fmt.Errorf("ifacevpp: UpdateVLANQoSMap %q: ingress pcp %d -> priority %d: VPP only supports identity mapping", ifaceName, pcp, prio)
-		}
-	}
-	subIdx, err := b.resolveIndex(ifaceName)
-	if err != nil {
-		return fmt.Errorf("ifacevpp: UpdateVLANQoSMap %q: %w", ifaceName, err)
-	}
-	// Taken after resolveIndex, which can reach the lazy channel setup under
-	// chMu, so chMu is never nested inside qosMu.
-	b.qosMu.Lock()
-	defer b.qosMu.Unlock()
-	if len(egress) == 0 {
-		return b.disableVLANQoSMark(ifaceName, subIdx)
-	}
-	mapID := uint32(subIdx)
-	row := qos.QosEgressMapRow{Outputs: make([]byte, 256)}
-	for prio, pcp := range egress {
-		if prio < 256 && pcp < 256 {
-			row.Outputs[prio] = byte(pcp)
-		}
-	}
-	var emap qos.QosEgressMap
-	emap.ID = mapID
-	emap.Rows[qos.QOS_API_SOURCE_VLAN] = row
-
-	emReply := &qos.QosEgressMapUpdateReply{}
-	if err := b.ch.SendRequest(&qos.QosEgressMapUpdate{
-		Map: emap,
-	}).ReceiveReply(emReply); err != nil {
-		return fmt.Errorf("ifacevpp: UpdateVLANQoSMap %q egress-map: %w", ifaceName, err)
-	}
-	if emReply.Retval != 0 {
-		return fmt.Errorf("ifacevpp: UpdateVLANQoSMap %q egress-map retval=%d", ifaceName, emReply.Retval)
-	}
-
-	markReply := &qos.QosMarkEnableDisableReply{}
-	if err := b.ch.SendRequest(&qos.QosMarkEnableDisable{
-		Mark: qos.QosMark{
-			SwIfIndex:    uint32(subIdx),
-			MapID:        mapID,
-			OutputSource: qos.QOS_API_SOURCE_VLAN,
-		},
-		Enable: true,
-	}).ReceiveReply(markReply); err != nil {
-		return fmt.Errorf("ifacevpp: UpdateVLANQoSMap %q mark: %w", ifaceName, err)
-	}
-	if markReply.Retval != 0 {
-		return fmt.Errorf("ifacevpp: UpdateVLANQoSMap %q mark retval=%d", ifaceName, markReply.Retval)
-	}
-	return nil
-}
-
-// disableVLANQoSMark removes the egress mark from a sub-interface, which
-// leaves no egress map applied. A sub-interface with no mark enabled is
-// already in that state. VPP's qos_mark_disable (src/vnet/qos/qos_mark.c)
-// answers it with one of two codes: NO_MATCHING_INTERFACE when the index is
-// past the per-source config vector, VALUE_EXIST when the index has no map.
-// Both are accepted; any other nonzero retval fails the call. GoVPP's
-// channel ReceiveReply returns a nonzero Retval as an api.VPPApiError
-// (core/channel.go), so the code is read from that error. The caller MUST
-// hold qosMu.
-func (b *vppBackendImpl) disableVLANQoSMark(ifaceName string, subIdx interface_types.InterfaceIndex) error {
-	markReply := &qos.QosMarkEnableDisableReply{}
-	err := b.ch.SendRequest(&qos.QosMarkEnableDisable{
-		Mark: qos.QosMark{
-			SwIfIndex:    uint32(subIdx),
-			OutputSource: qos.QOS_API_SOURCE_VLAN,
-		},
-		Enable: false,
-	}).ReceiveReply(markReply)
-	var refused api.VPPApiError
-	if errors.As(err, &refused) && qosMarkAlreadyDisabled(refused) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("ifacevpp: UpdateVLANQoSMap %q mark disable: %w", ifaceName, err)
-	}
-	if retval := api.VPPApiError(markReply.Retval); retval != 0 && !qosMarkAlreadyDisabled(retval) {
-		return fmt.Errorf("ifacevpp: UpdateVLANQoSMap %q mark disable retval=%d", ifaceName, markReply.Retval)
-	}
-	return nil
-}
-
-// qosMarkAlreadyDisabled reports whether VPP refused a mark disable because
-// no mark was enabled on the index.
-func qosMarkAlreadyDisabled(code api.VPPApiError) bool {
-	// A predicate over VPP's open retval set: only these two refusals mean no
-	// mark is enabled, and every other code stays a real failure (false).
-	//exhaustive:ignore
-	switch code {
-	case api.NO_MATCHING_INTERFACE: // index past the config vector: no mark was ever enabled
-		return true
-	case api.VALUE_EXIST: // no map on this index: the mark is already disabled
-		return true
-	}
-	return false
-}
-
-// enableVLANQoS wires VPP's QoS record + egress-map + mark pipeline on a
-// VLAN sub-interface. "qos record" copies the ingress PCP verbatim into
-// internal QoS bits (identity only). The egress map translates internal
-// QoS values to transmitted PCP via the VLAN source row.
-func (b *vppBackendImpl) enableVLANQoS(subIdx interface_types.InterfaceIndex, spec iface.VLANSpec) error {
-	recReply := &qos.QosRecordEnableDisableReply{}
-	if err := b.ch.SendRequest(&qos.QosRecordEnableDisable{
-		Record: qos.QosRecord{
-			SwIfIndex:   subIdx,
-			InputSource: qos.QOS_API_SOURCE_VLAN,
-		},
-		Enable: true,
-	}).ReceiveReply(recReply); err != nil {
-		return fmt.Errorf("qos record enable: %w", err)
-	}
-	if recReply.Retval != 0 {
-		return fmt.Errorf("qos record enable retval=%d", recReply.Retval)
-	}
-
-	if len(spec.EgressQoSMap) > 0 {
-		mapID := uint32(subIdx)
-		row := qos.QosEgressMapRow{Outputs: make([]byte, 256)}
-		for prio, pcp := range spec.EgressQoSMap {
-			if prio < 256 && pcp < 256 {
-				row.Outputs[prio] = byte(pcp)
-			}
-		}
-		var emap qos.QosEgressMap
-		emap.ID = mapID
-		emap.Rows[qos.QOS_API_SOURCE_VLAN] = row
-
-		emReply := &qos.QosEgressMapUpdateReply{}
-		if err := b.ch.SendRequest(&qos.QosEgressMapUpdate{
-			Map: emap,
-		}).ReceiveReply(emReply); err != nil {
-			return fmt.Errorf("qos egress-map update: %w", err)
-		}
-		if emReply.Retval != 0 {
-			return fmt.Errorf("qos egress-map update retval=%d", emReply.Retval)
-		}
-
-		markReply := &qos.QosMarkEnableDisableReply{}
-		if err := b.ch.SendRequest(&qos.QosMarkEnableDisable{
-			Mark: qos.QosMark{
-				SwIfIndex:    uint32(subIdx),
-				MapID:        mapID,
-				OutputSource: qos.QOS_API_SOURCE_VLAN,
-			},
-			Enable: true,
-		}).ReceiveReply(markReply); err != nil {
-			return fmt.Errorf("qos mark enable: %w", err)
-		}
-		if markReply.Retval != 0 {
-			return fmt.Errorf("qos mark enable retval=%d", markReply.Retval)
-		}
-	}
 	return nil
 }
 

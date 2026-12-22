@@ -1676,17 +1676,18 @@ L2TP and PPPoE suites, so they reach the same check. A suite with no kernel
 module of its own, such as the FreeRADIUS admin-login suite, is checked too:
 the owner's rule is about the host, not about the scenario.
 
-The `vpp-iface` VLAN QoS scenario keeps one Ze daemon running through two
-SIGHUP reloads. A successful empty-map preflight establishes a fresh pool.
-VPP's own `show qos egress map` output must contain exactly one map, whose
-external ID is the VLAN index and whose mark refers to the first pool entry.
-Its output must first contain
-the full VLAN row with priorities 3 and 5 mapped to themselves, then only
-priority 3 after replacement. The next reload removes the egress map from
-config, and `show qos mark` must report no mark on the same existing VLAN
-interface. A failed CLI query, a changed interface index or an exited daemon
-cannot satisfy the proof. The signal targets the exact daemon command in the
-proof's private container, as the other VPP deployment scenarios do.
+The `vpp-iface` VLAN QoS scenario keeps one Ze daemon running through three
+SIGHUP reloads, on a VLAN created with no map. A successful empty-map preflight
+establishes a fresh pool. VPP's own `show qos egress map` output must contain
+exactly one map, whose external ID is the VLAN index and whose mark refers to
+the first pool entry. The first reload adds priorities 3 and 5 mapped to
+themselves, and the second leaves only priority 3: after each, the output must
+contain the full VLAN row and `show qos record` must name the VLAN. The third
+reload removes the map from config, and VPP must then report no record, map or
+mark on the same existing VLAN interface. The scenario reads VPP's state and
+captures no frame. A failed CLI query, a changed interface index or an exited
+daemon cannot satisfy the proof. The signal targets the exact daemon command in
+the proof's private container, as the other VPP deployment scenarios do.
 <!-- source: internal/le/test/deployment/vppifaceqos.go -- proveVLANQoSReload, awaitVLANQoS, qosVLANRow -->
 
 The `l2tp`, `vpp` and `vpp-iface` deployment proofs run no suite,

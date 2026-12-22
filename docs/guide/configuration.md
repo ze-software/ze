@@ -4211,10 +4211,12 @@ in `show interface` output as `ingress-qos-map` / `egress-qos-map`.
 verbatim into internal QoS bits, so ingress maps must be identity
 (pcp == priority for every entry, e.g. `pcp 6 { priority 6; }`). Non-identity
 ingress maps (e.g. `pcp 6 { priority 3; }`) are rejected at config validation.
-Egress maps are fully supported via VPP's `qos egress-map` + `qos mark`
-pipeline. Use the kernel backend if remapped ingress is required.
+An egress map on VPP translates only the priority of a packet that arrived on a
+VLAN that has a QoS map itself: a packet from an untagged port, or from a VLAN
+with no map, leaves with its priority unmarked. Use the kernel backend if
+remapped ingress is required.
 
-<!-- source: internal/plugins/iface/vpp/ifacevpp.go -- enableVLANQoS qos-record + egress-map + mark -->
+<!-- source: internal/plugins/iface/vpp/qos_vlan.go -- installVLANQoS -->
 <!-- source: internal/component/iface/config.go -- validateVPPQoSMaps identity check -->
 
 ### Class-of-Service Profiles

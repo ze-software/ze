@@ -1,5 +1,5 @@
 // Design: docs/architecture/testing/interop.md -- real VPP VLAN QoS reload proof
-// Related: internal/plugins/iface/vpp/ifacevpp.go -- UpdateVLANQoSMap
+// Related: internal/plugins/iface/vpp/qos_vlan.go -- UpdateVLANQoSMap
 
 package testdeployment
 
@@ -36,13 +36,16 @@ func vlanQoSConfig(mappings string) string {
 `).String()
 }
 
-// proveVLANQoSReload keeps one daemon alive through both SIGHUPs. Only VPP's
-// installed row and mark supply the verdict; a successful reload log cannot.
+// proveVLANQoSReload keeps one daemon alive through every SIGHUP. The VLAN is
+// created with no map, so the maps VPP holds later came from a reload. Only
+// VPP's installed record, row and mark supply the verdict; a successful reload
+// log cannot.
 func (v *vppIface) proveVLANQoSReload(container string, one *vppScenario) (ScenarioResult, error) {
 	result := ScenarioResult{Feature: one.feature, Outcome: OutcomeFail, Detail: one.missingDetail}
 	// No earlier scenario creates a QoS map, and this private container has no
-	// other map owner. No stage deletes a map, so the sole first allocation
-	// stays at pool index 0 (qos_egress_map_find_or_create in the pinned VPP).
+	// other map owner. Only the last stage deletes the map, so the sole first
+	// allocation stays at pool index 0 while a stage reads it
+	// (qos_egress_map_find_or_create in the pinned VPP).
 	maps, ok := v.vppctl(container, "show qos egress map")
 	if !ok {
 		return result, errors.New("VPP QoS map preflight query failed")
@@ -73,8 +76,7 @@ func (v *vppIface) proveVLANQoSReload(container string, one *vppScenario) (Scena
 	defer v.stopVPPProcess(daemon, seen)
 
 	var expected [256]byte
-	expected[3], expected[5] = 3, 5
-	name, index, evidence, err := v.awaitVLANQoS(container, daemon, "", 0, &expected, true)
+	name, index, evidence, err := v.awaitVLANQoS(container, daemon, "", 0, &expected, false)
 	if err != nil {
 		result.LogTail = seen.tailLines()
 		return result, err
@@ -82,13 +84,16 @@ func (v *vppIface) proveVLANQoSReload(container string, one *vppScenario) (Scena
 	result.Evidence = append(result.Evidence, "initial: "+evidence)
 	stages := []struct {
 		mappings string
+		pcp3     byte
+		pcp5     byte
 		marked   bool
 	}{
-		{mappings: "egress-qos-map 3 { pcp 3; }", marked: true},
+		{mappings: "egress-qos-map 3 { pcp 3; } egress-qos-map 5 { pcp 5; }", pcp3: 3, pcp5: 5, marked: true},
+		{mappings: "egress-qos-map 3 { pcp 3; }", pcp3: 3, marked: true},
 		{mappings: "", marked: false},
 	}
-	expected[5] = 0
 	for _, stage := range stages {
+		expected[3], expected[5] = stage.pcp3, stage.pcp5
 		if err := v.reloadVLANQoS(container, one.file, stage.mappings, daemon); err != nil {
 			return result, err
 		}
@@ -171,17 +176,21 @@ func (v *vppIface) vlanQoSMatches(container, name string, index uint32, expected
 	if !ok {
 		return false, mark, errors.New("VPP QoS mark query failed")
 	}
-	if !marked {
-		return strings.TrimSpace(mark) == "", "disabled mark: " + mark, nil
-	}
-	// The interface is visible before CreateVLAN finishes its map and mark
-	// requests. Successful empty mark output is pending startup, not a bad row.
-	if strings.TrimSpace(mark) == "" {
-		return false, "VLAN exists but has no mark yet", nil
+	record, ok := v.vppctl(container, "show qos record "+name)
+	if !ok {
+		return false, record, errors.New("VPP QoS record query failed")
 	}
 	row, ok := v.vppctl(container, "show qos egress map")
 	if !ok {
 		return false, row, errors.New("VPP QoS egress map query failed")
+	}
+	if !marked {
+		return strings.TrimSpace(record+mark+row) == "", "no record, map or mark expected: " + record + mark + row, nil
+	}
+	// A reload is visible before all its requests are done. A mark VPP does not
+	// hold yet is a pending reload, not a bad row.
+	if strings.TrimSpace(mark) == "" {
+		return false, "VLAN exists but has no mark yet", nil
 	}
 	if err := qosOnlyMap(row, index); err != nil {
 		return false, row, err
@@ -190,7 +199,10 @@ func (v *vppIface) vlanQoSMatches(container, name string, index uint32, expected
 	if err != nil {
 		return false, row, err
 	}
-	return actual == *expected && qosVLANMarked(mark, name), row + mark, nil
+	if actual != *expected {
+		return false, record + row + mark, nil
+	}
+	return qosVLANRecorded(record, name) && qosVLANMarked(mark, name), record + row + mark, nil
 }
 
 // qosVLANInterface reads VPP's Name/Idx table, never Ze's config or cache.
@@ -260,6 +272,20 @@ func qosVLANRow(output string) ([256]byte, error) {
 		return row, errors.New("VPP reported no VLAN QoS row")
 	}
 	return row, nil
+}
+
+// qosVLANRecorded reads qos_record_show_one_interface
+// (src/vnet/qos/qos_record.c): the interface's name, then one line per source
+// recorded, and nothing at all for an interface with no record.
+func qosVLANRecorded(output, name string) bool {
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	if len(lines) != 2 {
+		return false
+	}
+	if strings.TrimSpace(lines[0]) != name+":" {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(lines[1]), "vlan")
 }
 
 func qosVLANMarked(output, name string) bool {

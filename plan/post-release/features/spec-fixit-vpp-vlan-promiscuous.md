@@ -60,6 +60,16 @@ by the create path alone (`enableVLANQoS`). The commit succeeds and the VLAN the
 behaves differently from one created with the same configuration (AC-2). The
 effect on traffic is inferred.
 
+**Progress, 2026-12-22.** The code half of AC-2 is written: a create and a reload
+program the record, the egress map and the mark by one path (`installVLANQoS`,
+`internal/plugins/iface/vpp/qos_vlan.go`). A new VLAN first clears the mark and
+map VPP keeps for a deleted interface whose index it reuses, and a request VPP
+refuses puts the record back as it was. The unit tests run against a model of
+VPP's state (`qos_vlan_state_test.go`). AC-2 still owes two things: the
+`vlan-qos-reload` scenario of the `vpp-iface` deployment proof, rewritten to
+create the VLAN with no map and to read the record, has not run on a real VPP,
+and no test captures the priority of a frame that leaves.
+
 ## Required Reading
 
 <!-- NEVER tick [ ] to [x] -- these checkboxes are template markers, not progress.

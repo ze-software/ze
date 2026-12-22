@@ -2,7 +2,7 @@
 // it, on a VLAN being created and on one that already exists.
 //
 // VALIDATES: a VLAN whose QoS programming VPP refuses is deleted and the
-// create fails; UpdateVLANQoSMap returns a refused map or mark.
+// create fails; UpdateVLANQoSMap returns each refused QoS request.
 // PREVENTS: config-apply reading the half-created VLAN as one that already
 // existed and committing green with its QoS maps not applied.
 package ifacevpp
@@ -28,6 +28,7 @@ const (
 	qosStepEgressMap
 	qosStepMarkEnable
 	qosStepMarkDisable
+	qosStepMapDelete
 )
 
 // qosRefusingChannel is a parentChannel that refuses one QoS request: refused names
@@ -67,6 +68,8 @@ func (r *qosRefusingReqCtx) ReceiveReply(msg api.Message) error {
 	switch reply := msg.(type) {
 	case *qos.QosRecordEnableDisableReply:
 		reply.Retval = int32(api.INVALID_VALUE)
+	case *qos.QosEgressMapDeleteReply:
+		reply.Retval = int32(api.INVALID_VALUE)
 	case *qos.QosEgressMapUpdateReply:
 		reply.Retval = int32(api.INVALID_VALUE)
 	case *qos.QosMarkEnableDisableReply:
@@ -83,6 +86,8 @@ func (r *qosRefusingReqCtx) step() qosStep {
 		return qosStepRecord
 	case *qos.QosEgressMapUpdate:
 		return qosStepEgressMap
+	case *qos.QosEgressMapDelete:
+		return qosStepMapDelete
 	case *qos.QosMarkEnableDisable:
 		if req.Enable {
 			return qosStepMarkEnable
@@ -118,6 +123,8 @@ func TestVPPCreateVLANRemovesTheVLANWhenItsQoSFails(t *testing.T) {
 		{"qos record", qosStepRecord},
 		{"egress map", qosStepEgressMap},
 		{"egress mark", qosStepMarkEnable},
+		{"clear of a leftover mark", qosStepMarkDisable},
+		{"clear of a leftover map", qosStepMapDelete},
 	}
 	for _, s := range steps {
 		for _, retval := range []bool{false, true} {
@@ -179,17 +186,20 @@ func TestVPPCreateVLANKeepsTheVLANWhenItsQoSApplies(t *testing.T) {
 // config-apply takes when the VLAN already exists, fails when VPP refuses a
 // QoS request, so a reload that changed the maps cannot commit green with the
 // old ones installed. Method: update xe0.100 (index 7) with an egress map
-// while the stub refuses the map or the mark, and with no egress map while it
-// refuses the mark disable, by error and by retval.
+// while the stub refuses the record, the map or the mark, and with no egress
+// map while it refuses the mark disable or the map delete, by error and by
+// retval.
 func TestVPPUpdateVLANQoSMapReturnsARefusal(t *testing.T) {
 	steps := []struct {
 		name   string
 		step   qosStep
 		egress map[uint32]uint32
 	}{
+		{"qos record", qosStepRecord, map[uint32]uint32{0: 1}},
 		{"egress map", qosStepEgressMap, map[uint32]uint32{0: 1}},
 		{"egress mark", qosStepMarkEnable, map[uint32]uint32{0: 1}},
 		{"mark disable", qosStepMarkDisable, nil},
+		{"egress map delete", qosStepMapDelete, nil},
 	}
 	for _, s := range steps {
 		for _, retval := range []bool{false, true} {

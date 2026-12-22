@@ -46,9 +46,20 @@ each egress key the installed map holds and the call omits (`qosReplaceMaps`).
 `LinkModify` is sent a minimal `Vlan` carrying only the index, the name, the
 VLAN id and the two maps, so no other attribute of the fetched snapshot is
 re-sent. Calls are serialised under a package mutex held from the read to the
-write, because the cos RADIUS handler and an interface apply can overlap. The
-VPP backend writes a whole egress row, disables the mark for an empty egress
-map, and serialises its two requests under a backend mutex.
+write, because the cos RADIUS handler and an interface apply can overlap.
+
+The VPP backend programs three objects, by one path for a VLAN being created
+and one that exists: the record copies the arriving PCP into the packet, the
+egress map translates it, and the mark writes it into the tag of a frame that
+leaves. VPP marks only a packet that arrived on an interface whose record is on,
+so either map turns this VLAN's record on, and a packet that arrived on an
+interface with no map leaves with its priority unmarked. VPP counts the enables of a record, so the backend reads the state back and
+enables it once. The egress row is written whole. A call with no map leaves no
+record, map or mark, and a call that fails puts the record back as it was. VPP
+keeps the mark and map of a deleted interface and gives its index to the next
+one, so a new VLAN clears both before anything is installed. The requests are serialised under a backend mutex.
+
+<!-- source: internal/plugins/iface/vpp/qos_vlan.go -- UpdateVLANQoSMap, installVLANQoS, clearNewVLANQoS -->
 
 `show interface` reports the maps the kernel holds, not the maps the config
 asked for.

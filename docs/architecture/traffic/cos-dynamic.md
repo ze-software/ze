@@ -172,7 +172,7 @@ does not change the existing configuration or session event paths.
 
 <!-- source: internal/plugins/iface/netlink/show_linux.go -- linkToInfo -->
 <!-- source: internal/plugins/iface/vpp/query.go -- detailsToInfo -->
-<!-- source: internal/plugins/iface/vpp/ifacevpp.go -- UpdateVLANQoSMap -->
+<!-- source: internal/plugins/iface/vpp/qos_vlan.go -- UpdateVLANQoSMap -->
 
 ### Diagnose and retry failed cleanup
 
@@ -269,13 +269,13 @@ profile; cleanup does not remove another healthy user's policy.
 
 ## Traps
 
-<!-- source: internal/plugins/iface/vpp/ifacevpp.go -- enableVLANQoS, UpdateVLANQoSMap -->
+<!-- source: internal/plugins/iface/vpp/qos_vlan.go -- installVLANQoSMark, UpdateVLANQoSMap -->
 <!-- source: internal/component/l2tp/plugins/authradius/extract.go -- FindAllAttr for Filter-Id -->
 <!-- source: internal/component/l2tp/plugins/authradius/coa.go -- readCoAChange walks pkt.Attrs -->
 
 - **govpp binapi generates `[]byte` for a fixed-size `u8[256]` array.**
   `QosEgressMapRow.Outputs` must be explicitly allocated with
-  `make([]byte, 256)`. `enableVLANQoS` carried a latent nil-slice panic that
+  `make([]byte, 256)`. The first VPP QoS code carried a latent nil-slice panic that
   never fired, because no unit test exercised the VPP QoS path with a mock
   channel.
 - **A multi-valued attribute needs `FindAllAttr`.** `extractAuthMetadata` used

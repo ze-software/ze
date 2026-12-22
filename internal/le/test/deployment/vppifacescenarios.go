@@ -7,7 +7,7 @@
 //
 // This is a table because only the data differs between the initial-state features. Each
 // scenario writes a configuration, starts ze on it, polls one VPP query and
-// matches a needle. The QoS row additionally checks two reloads against the same running daemon.
+// matches a needle. The QoS row additionally checks three reloads against the same running daemon.
 //
 // LCP must stay off in the other five configurations. When it is enabled, ze
 // creates an lcp_itf_pair for every loopback. This fails the whole apply on a
@@ -197,11 +197,11 @@ var vppScenarios = []vppScenario{
 	{
 		feature:       "vlan-qos-reload",
 		file:          "qos.conf",
-		config:        vlanQoSConfig("egress-qos-map 3 { pcp 3; } egress-qos-map 5 { pcp 5; }"),
+		config:        vlanQoSConfig(""),
 		probe:         "show qos mark",
 		needles:       []string{"vlan"},
-		provenDetail:  "real VPP replaced the VLAN egress row and disabled its mark after two reloads",
-		missingDetail: "VLAN egress replacement or empty-map mark removal was not observed in real VPP",
+		provenDetail:  "real VPP recorded and marked a VLAN given its maps by a reload, replaced its row, and held none of them after the maps were removed",
+		missingDetail: "VLAN QoS maps added, replaced or removed by a reload were not observed in real VPP",
 		qosReload:     true,
 	},
 	{

@@ -66,6 +66,19 @@ func TestVLANQoSInterfaceAndMarkReadback(t *testing.T) {
 	}
 }
 
+// Only the VLAN's own record proves the arriving priority is read: another
+// source, another interface or no output at all does not.
+func TestVLANQoSRecordReadback(t *testing.T) {
+	if !qosVLANRecorded(" loop2.100:\n  vlan\n", "loop2.100") {
+		t.Fatal("valid VLAN record rejected")
+	}
+	for _, bad := range []string{"", "unknown input", "loop3.100:\n vlan", "loop2.100:\n ip", "loop2.100:\n ip\n vlan"} {
+		if qosVLANRecorded(bad, "loop2.100") {
+			t.Errorf("accepted wrong record %q", bad)
+		}
+	}
+}
+
 // The external row and internal mark must describe the same sole allocation.
 func TestVLANQoSRequiresTheOnlyMap(t *testing.T) {
 	if err := qosOnlyMap(" Map-ID:7\n vlan:[0]\n", 7); err != nil {

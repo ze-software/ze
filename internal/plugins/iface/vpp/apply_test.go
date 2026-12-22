@@ -2859,8 +2859,20 @@ func TestVPPUpdateVLANQoSMap(t *testing.T) {
 	if err := b.UpdateVLANQoSMap("xe0.100", nil, egress); err != nil {
 		t.Fatalf("UpdateVLANQoSMap: %v", err)
 	}
-	if len(ch.allRequests) != 2 {
-		t.Fatalf("expected 2 VPP requests (egress-map + mark), got %d", len(ch.allRequests))
+	if len(ch.allRequests) != 4 {
+		t.Fatalf("expected 4 VPP requests (record dump + record + egress-map + mark), got %d", len(ch.allRequests))
+	}
+	if _, ok := ch.allRequests[0].(*qos.QosRecordDump); !ok {
+		t.Fatalf("request 0 is %T, want the record dump", ch.allRequests[0])
+	}
+	if rec, ok := ch.allRequests[1].(*qos.QosRecordEnableDisable); !ok || !rec.Enable || rec.Record.SwIfIndex != 42 {
+		t.Fatalf("request 1 is %#v, want the record enabled on index 42", ch.allRequests[1])
+	}
+	if _, ok := ch.allRequests[2].(*qos.QosEgressMapUpdate); !ok {
+		t.Fatalf("request 2 is %T, want the egress-map update", ch.allRequests[2])
+	}
+	if mark, ok := ch.allRequests[3].(*qos.QosMarkEnableDisable); !ok || !mark.Enable {
+		t.Fatalf("request 3 is %#v, want an enabled mark", ch.allRequests[3])
 	}
 }
 
@@ -2935,12 +2947,15 @@ func TestVPPUpdateVLANQoSMapEmptyEgressDisablesMark(t *testing.T) {
 				t.Fatalf("UpdateVLANQoSMap: %v", err)
 			}
 			reqs := ch.recorded()
-			if len(reqs) != 1 {
-				t.Fatalf("expected 1 request (mark disable), got %d", len(reqs))
+			if len(reqs) != 2 {
+				t.Fatalf("expected 2 requests (mark disable + egress-map delete), got %d", len(reqs))
 			}
 			mark, ok := reqs[0].(*qos.QosMarkEnableDisable)
 			if !ok || mark.Enable || mark.Mark.SwIfIndex != 42 {
 				t.Fatalf("expected QosMarkEnableDisable{Enable:false, SwIfIndex:42}, got %#v", reqs[0])
+			}
+			if del, ok := reqs[1].(*qos.QosEgressMapDelete); !ok || del.ID != 42 {
+				t.Fatalf("expected QosEgressMapDelete{ID:42} after the mark, got %#v", reqs[1])
 			}
 		})
 	}
@@ -2950,12 +2965,15 @@ func TestVPPUpdateVLANQoSMapEmptyEgressDisablesMark(t *testing.T) {
 			t.Fatalf("UpdateVLANQoSMap: %v", err)
 		}
 		reqs := ch.recorded()
-		if len(reqs) != 2 {
-			t.Fatalf("expected egress-map + mark, got %d", len(reqs))
+		if len(reqs) != 3 {
+			t.Fatalf("expected record + egress-map + mark, got %d", len(reqs))
 		}
-		update, ok := reqs[0].(*qos.QosEgressMapUpdate)
+		if rec, ok := reqs[0].(*qos.QosRecordEnableDisable); !ok || !rec.Enable || rec.Record.SwIfIndex != 42 {
+			t.Fatalf("first request %#v, want the record enabled on index 42", reqs[0])
+		}
+		update, ok := reqs[1].(*qos.QosEgressMapUpdate)
 		if !ok {
-			t.Fatalf("first request %T, want QosEgressMapUpdate", reqs[0])
+			t.Fatalf("second request %T, want QosEgressMapUpdate", reqs[1])
 		}
 		row := update.Map.Rows[qos.QOS_API_SOURCE_VLAN].Outputs
 		for prio, pcp := range row {
@@ -2967,8 +2985,8 @@ func TestVPPUpdateVLANQoSMapEmptyEgressDisablesMark(t *testing.T) {
 				t.Fatalf("row[%d] = %d, want %d", prio, pcp, want)
 			}
 		}
-		if mark, ok := reqs[1].(*qos.QosMarkEnableDisable); !ok || !mark.Enable {
-			t.Fatalf("second request %#v, want an enabled mark", reqs[1])
+		if mark, ok := reqs[2].(*qos.QosMarkEnableDisable); !ok || !mark.Enable {
+			t.Fatalf("third request %#v, want an enabled mark", reqs[2])
 		}
 	})
 	t.Run("disable when no mark is enabled", func(t *testing.T) {
@@ -2987,7 +3005,8 @@ func TestVPPUpdateVLANQoSMapEmptyEgressDisablesMark(t *testing.T) {
 
 // TestVPPUpdateVLANQoSMapSerialised proves R-17 on VPP: the stub holds call
 // A after its QosEgressMapUpdate; call B issues no request until A's mark
-// reply returned, so the recorded requests are A's pair then B's pair.
+// reply returned, so the recorded requests are A's three (record, map, mark)
+// then B's three. The stub reports no record enabled, so each call sends one.
 func TestVPPUpdateVLANQoSMapSerialised(t *testing.T) {
 	ch := &qosChannel{holdEgress: make(chan struct{}), held: make(chan struct{}, 1)}
 	b := &vppBackendImpl{ch: ch, names: newNameMap()}
@@ -3000,8 +3019,8 @@ func TestVPPUpdateVLANQoSMapSerialised(t *testing.T) {
 	<-ch.held
 	go func() { doneB <- b.UpdateVLANQoSMap("xe0.100", nil, map[uint32]uint32{1: 1}) }()
 	time.Sleep(200 * time.Millisecond)
-	if n := len(ch.recorded()); n != 1 {
-		t.Errorf("call B issued a request while call A was held: %d requests recorded, want 1", n)
+	if n := len(ch.recorded()); n != 2 {
+		t.Errorf("call B issued a request while call A was held: %d requests recorded, want A's record and map", n)
 	}
 	close(ch.holdEgress)
 	if err := <-doneA; err != nil {
@@ -3011,19 +3030,19 @@ func TestVPPUpdateVLANQoSMapSerialised(t *testing.T) {
 		t.Fatalf("call B: %v", err)
 	}
 	reqs := ch.recorded()
-	if len(reqs) != 4 {
-		t.Fatalf("expected 4 requests, got %d", len(reqs))
+	if len(reqs) != 6 {
+		t.Fatalf("expected 6 requests, got %d", len(reqs))
 	}
-	first, ok := reqs[0].(*qos.QosEgressMapUpdate)
+	first, ok := reqs[1].(*qos.QosEgressMapUpdate)
 	if !ok || first.Map.Rows[qos.QOS_API_SOURCE_VLAN].Outputs[5] != 5 {
-		t.Fatalf("request 0 is not A's egress update: %#v", reqs[0])
+		t.Fatalf("request 1 is not A's egress update: %#v", reqs[1])
 	}
-	if _, ok := reqs[1].(*qos.QosMarkEnableDisable); !ok {
-		t.Fatalf("request 1 is not A's mark: %#v", reqs[1])
+	if _, ok := reqs[2].(*qos.QosMarkEnableDisable); !ok {
+		t.Fatalf("request 2 is not A's mark: %#v", reqs[2])
 	}
-	third, ok := reqs[2].(*qos.QosEgressMapUpdate)
-	if !ok || third.Map.Rows[qos.QOS_API_SOURCE_VLAN].Outputs[1] != 1 {
-		t.Fatalf("request 2 is not B's egress update: %#v", reqs[2])
+	second, ok := reqs[4].(*qos.QosEgressMapUpdate)
+	if !ok || second.Map.Rows[qos.QOS_API_SOURCE_VLAN].Outputs[1] != 1 {
+		t.Fatalf("request 4 is not B's egress update: %#v", reqs[4])
 	}
 }
 
