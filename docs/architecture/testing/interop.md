@@ -862,7 +862,7 @@ and reinstallation each have state and packet assertions.
 
 The same harness then switches to Ze-managed VPP. A test-only external plugin
 uses the existing `sdk.Plugin.EmitEvent` ingress to publish best-change entries
-for the same prefix in tenant tables 10 and 20. This is a separate producer
+for the same prefix in tenant tables 1001 and 1002. This is a separate producer
 contract from the BGP/sysrib path above, not a claim of BGP VRF configuration.
 Steering must use the tenant table while policy/outer lookup remains in backend
 table zero. The probe kills the real managed VPP child, requires a different PID

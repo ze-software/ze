@@ -22,7 +22,7 @@ const (
 func init() {
 	command.RegisterShape([]string{cmdShowMPLSForwarding}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowMPLSForwarding},
-		command.ColumnOrder{"in-label", "fec", "operation", "out-labels", "next-hop", "device"},
+		command.ColumnOrder{"in-label", "fec", "table-id", "operation", "out-labels", "next-hop", "device"},
 	)
 	command.RegisterAddressFields([]string{cmdShowMPLSForwarding}, "fec", "next-hop")
 	command.RegisterPipeFilters([]string{cmdShowMPLSForwarding},

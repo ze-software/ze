@@ -1,7 +1,7 @@
 # Test: fib-kernel receives route with table-id via sysrib EventBus
 #
 # Flow:
-# 1. fakefib emits sysrib BestChangeBatch with TableID=100
+# 1. fakefib emits sysrib BestChangeBatch with TableID=1001
 # 2. fib-kernel subscribes to (system-rib, best-change) and receives it
 # 3. hasRichFields detects TableID, dispatches to addRichRoute (Linux)
 #    or logs error (non-Linux unsupported backend)

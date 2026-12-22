@@ -54,6 +54,7 @@ func init() {
 			return Observe(ctx, n, &sdk.Registration{}, s)
 		}, StopsDaemon)
 	}
+	Register("plugin/fib-srv6-kernel-setup", staticSetup(srv6Link07, srv6PlainAddress07, srv6Address07))
 	Register("plugin/filter-irr", filterIRRDecision07, StopsDaemon)
 	Register("plugin/filter-irr-readmit", filterIRRReadmit07, StopsDaemon)
 	Register("plugin/filter-wire-irr-unresolved", filterIRRUnresolved07, StopsDaemon)

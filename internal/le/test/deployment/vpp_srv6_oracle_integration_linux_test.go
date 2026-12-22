@@ -92,22 +92,22 @@ func TestVPPSRv6StateOracle(t *testing.T) {
 		policies := []*sr.SrPoliciesDetails{{Bsid: bsid.As16(), IsEncap: true, NumSidLists: 1,
 			SidLists: []sr.Srv6SidList{{NumSids: 1, Sids: [16]ip_types.IP6Address{sid.As16()}}}}}
 		entries := []*sr.SrSteeringPolDetails{
-			{TrafficType: sr_types.SR_STEER_API_IPV4, Prefix: wirePrefix, Bsid: bsid.As16(), FibTable: 10},
-			{TrafficType: sr_types.SR_STEER_API_IPV4, Prefix: wirePrefix, Bsid: bsid.As16(), FibTable: 20},
+			{TrafficType: sr_types.SR_STEER_API_IPV4, Prefix: wirePrefix, Bsid: bsid.As16(), FibTable: 1001},
+			{TrafficType: sr_types.SR_STEER_API_IPV4, Prefix: wirePrefix, Bsid: bsid.As16(), FibTable: 1002},
 		}
 		want := map[vppSRv6RouteKey]netip.Addr{
-			{prefix: first, table: 10}: sid,
-			{prefix: first, table: 20}: sid,
+			{prefix: first, table: 1001}: sid,
+			{prefix: first, table: 1002}: sid,
 		}
 		if err := vppSRv6TablesMatch(policies, entries, want); err != nil {
 			t.Fatal("tenant-table positive control: ", err)
 		}
-		entries[1].FibTable = 10
+		entries[1].FibTable = 1001
 		if err := vppSRv6TablesMatch(policies, entries, want); err == nil {
 			t.Fatal("collapsing identical prefixes into one tenant table passed")
 		}
-		entries[1].FibTable = 20
-		policies[0].FibTable = 10
+		entries[1].FibTable = 1002
+		policies[0].FibTable = 1001
 		if err := vppSRv6TablesMatch(policies, entries, want); err == nil {
 			t.Fatal("moving the underlay lookup into a tenant table passed")
 		}

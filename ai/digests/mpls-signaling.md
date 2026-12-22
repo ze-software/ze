@@ -220,7 +220,8 @@ state.
     `ForwardingReaderFor`). Under `kernel`, `dumpMPLSRoutes` (`mpls/forwarding_linux.go`,
     registered in `mpls/register.go`) lists `netlink.FAMILY_MPLS` routes (swap/pop, keyed by
     `MPLSDst`) plus ze-owned (`rtprotZE`) IPv4/IPv6 routes carrying an `MPLSEncap` (push,
-    `pushEntryFromRoute`). Under `vpp`, `readMPLSForwarding` (`internal/plugins/fib/vpp/mplsforwarding.go`,
+    `pushEntryFromRoute`) from table 254 and tables 1000 to 1999, each push row naming its
+    table in `table-id`. Under `vpp`, `readMPLSForwarding` (`internal/plugins/fib/vpp/mplsforwarding.go`,
     registered in `register_mpls_forwarding.go`) dumps VPP MPLS table 0 (`dumpLabelForwarding`)
     and labeled IP routes (`dumpPushForwarding`) through its own GoVPP channel, returning an
     `opererr.Error` naming `ze doctor` when VPP is unreachable. Neither reader touches either

@@ -1,16 +1,26 @@
-# Test: fib-kernel receives SRv6-steered route via sysrib EventBus
+# Test: does fib-kernel program an SRv6 route, remove it, and program a plain
+#       route without encapsulation, from system-RIB changes?
 #
 # Flow:
-# 1. fakefib emits sysrib BestChangeBatch with SRv6SID=2001:db8::1
-# 2. fib-kernel subscribes to (system-rib, best-change) and receives it
-# 3. hasRichFields detects SRv6SID, dispatches to addRichRoute (Linux)
-#    or logs the event (non-Linux unsupported backend)
-# 4. Withdraw the route and verify cleanup
+# 1. the setup puts the networks of both gateways, fc00::1 and 192.168.1.1, on a
+#    dummy link, so the kernel accepts a route through either
+# 2. fakefib emits 2001:db8:100::/48 in table 254 with SRv6SID=2001:db8::1, and
+#    the fixture requires one proto 250 kernel entry encapsulated toward the SID
+# 3. fakefib withdraws it, and the fixture requires that no kernel entry is left
+# 4. fakefib emits 10.0.0.0/24 in table 254 with no SID, and the fixture requires
+#    one proto 250 kernel entry with no encapsulation
 #
-# VALIDATES: spec-fib-depth-4-srv6 AC-1 -- SRv6 SID dispatched to fib-kernel
+# VALIDATES: spec-fib-depth-4-srv6 AC-1 -- SRv6 SID installed as a seg6 encap
 # VALIDATES: spec-fib-depth-4-srv6 AC-3 -- SRv6 route withdrawn
 # VALIDATES: spec-fib-depth-4-srv6 AC-4 -- zero SID means no encap (plain route)
-# PREVENTS: SRv6SID field lost in sysrib -> fib-kernel event delivery
+# PREVENTS: SRv6SID field lost in sysrib -> fib-kernel event delivery, and a
+#           withdrawn SRv6 route left in the kernel. The kernel is read after
+#           each step: the daemon naming fib-kernel in its log holds with no
+#           route installed.
+#
+# WHY NOT A UNIT TEST: the change crosses the event bus into the daemon's
+# writer, and the kernel decides whether it accepts the encapsulation. The
+# kernel needs CONFIG_IPV6_SEG6_LWTUNNEL.
 #
 # This test programs a real kernel route through fib-kernel over netlink, so it
 # needs CAP_NET_ADMIN and not merely Linux. Unprivileged, the daemon logs
@@ -87,10 +97,13 @@ bgp {
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
-cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=15s
+cmd=foreground:seq=1:exec=le test fixture plugin/fib-srv6-kernel-setup
+cmd=background:seq=2:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=15s
 expect=exit:code=0
-expect=stderr:pattern=fib-kernel
+expect=stderr:contains=OK: kernel holds 2001:db8:100::/48 encap seg6
+expect=stderr:contains=OK: kernel holds no 2001:db8:100::/48
+expect=stderr:contains=OK: kernel holds 10.0.0.0/24 via 192.168.1.1
 reject=stderr:pattern=panic recovered
 reject=stderr:pattern=fatal error
 reject=stderr:pattern=ZE-OBSERVER-FAIL

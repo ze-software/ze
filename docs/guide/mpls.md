@@ -72,13 +72,15 @@ are in [VPP](vpp.md), row vpp-3.
 ## Inspecting the forwarding table
 
 ```
-ze show mpls forwarding              # all installed MPLS entries
-ze show mpls forwarding | first 500    # cap the response size
+ze show mpls forwarding                          # all installed MPLS entries
+ze cli -c "show mpls forwarding | first 500"     # cap the response size
 ```
 
 Each row reports the incoming label (`in-label`) or destination prefix (`fec`),
 the `operation` (`push`, `swap`, or `pop`), any outgoing `out-labels`, the
-`next-hop`, and the egress `device`. `show mpls forwarding` reads from the
+`next-hop`, and the egress `device`. Under `kernel`, a `push` row also names the
+route table of the prefix in `table-id`: 254 for the main table, 1000 to 1999
+for the table of a network instance. `show mpls forwarding` reads from the
 selected data plane's registered reader: the kernel AF_MPLS table and labeled IP
 routes under `kernel`, or VPP MPLS table 0 and VPP's labeled IP routes under
 `vpp`.

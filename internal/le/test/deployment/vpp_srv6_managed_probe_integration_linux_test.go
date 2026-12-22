@@ -93,8 +93,8 @@ func TestVPPSRv6ManagedProbe(t *testing.T) {
 	vppSRv6PGUnderlay(t)
 
 	prefix := netip.MustParsePrefix("10.94.3.0/24")
-	a := vppSRv6RouteKey{prefix: prefix, table: 10}
-	b := vppSRv6RouteKey{prefix: prefix, table: 20}
+	a := vppSRv6RouteKey{prefix: prefix, table: 1001}
+	b := vppSRv6RouteKey{prefix: prefix, table: 1002}
 	sidOne, sidTwo := netip.MustParseAddr(vppSRv6SIDOne), netip.MustParseAddr(vppSRv6SIDTwo)
 	want := map[vppSRv6RouteKey]netip.Addr{a: sidOne, b: sidTwo}
 	vppSRv6Publish(t, ctx, p, want, routeaction.Update, 0)

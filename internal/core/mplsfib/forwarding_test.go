@@ -2,6 +2,7 @@
 package mplsfib
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
 	"testing"
@@ -83,6 +84,34 @@ func TestLabelOperation(t *testing.T) {
 	for _, c := range cases {
 		if got := LabelOperation(c.out); got != c.want {
 			t.Errorf("LabelOperation(%v) = %q, want %q", c.out, got, c.want)
+		}
+	}
+}
+
+// TestForwardingEntryNamesTheTableOfAPushRow proves the shape of the rows
+// every data plane answers.
+//
+// VALIDATES: AC-30: a push row carries `table-id`, table 0 included, which is
+// VPP's default table, and a swap or pop row has no such key.
+// PREVENTS: `omitempty` hiding table 0, so a VPP push row reads as one that
+// names no table.
+func TestForwardingEntryNamesTheTableOfAPushRow(t *testing.T) {
+	vppDefault, instance := uint32(0), uint32(1001)
+	cases := []struct {
+		row  ForwardingEntry
+		want string
+	}{
+		{ForwardingEntry{FEC: "10.5.0.0/16", TableID: &vppDefault, Operation: "push"}, `{"fec":"10.5.0.0/16","table-id":0,"operation":"push"}`},
+		{ForwardingEntry{FEC: "10.5.0.0/16", TableID: &instance, Operation: "push"}, `{"fec":"10.5.0.0/16","table-id":1001,"operation":"push"}`},
+		{ForwardingEntry{InLabel: 100, Operation: "pop"}, `{"in-label":100,"operation":"pop"}`},
+	}
+	for _, tc := range cases {
+		got, err := json.Marshal(tc.row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != tc.want {
+			t.Errorf("row = %s, want %s", got, tc.want)
 		}
 	}
 }

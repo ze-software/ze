@@ -35,7 +35,7 @@ var fixture06DiscardRoutes = [][3]string{
 // nothing, because fib-kernel could drop the change and log its name.
 func fixture06FIBBlackhole(ctx context.Context, p *sdk.Plugin) error {
 	for _, route := range fixture06DiscardRoutes {
-		if err := fixture06DispatchDone(ctx, p, "request fakefib emit add ipv4/unicast "+route[1]+" routetype "+route[0]); err != nil {
+		if err := fixture06DispatchDone(ctx, p, "request fakefib emit add ipv4/unicast "+route[1]+" tableid 254 routetype "+route[0]); err != nil {
 			return err
 		}
 	}
@@ -302,7 +302,7 @@ const fixture06MPLSPushPrefix = "198.18.204.0/24"
 // system-RIB change carrying the label stack 100,200 makes fib-kernel install
 // an lwtunnel MPLS encap route, outer label first, via the gateway.
 func fixture06FIBMPLSKernel(ctx context.Context, p *sdk.Plugin) error {
-	if err := fixture06DispatchDone(ctx, p, "request fakefib emit add ipv4/unicast "+fixture06MPLSPushPrefix+" nexthop "+kernelStaticGateway+" labels 100,200"); err != nil {
+	if err := fixture06DispatchDone(ctx, p, "request fakefib emit add ipv4/unicast "+fixture06MPLSPushPrefix+" tableid 254 nexthop "+kernelStaticGateway+" labels 100,200"); err != nil {
 		return err
 	}
 	var entries []string

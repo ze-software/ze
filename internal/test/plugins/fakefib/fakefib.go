@@ -25,9 +25,17 @@ import (
 
 const Name = "fakefib"
 
+// usageLine is the grammar of the emit command, answered by its help and by a
+// line that is too short. A withdraw takes tableid and no other attribute.
+const usageLine = "request fakefib emit <add|withdraw> <family> <prefix> tableid <n> [nexthop <ip>] [routetype <blackhole|unreachable|prohibit>] [metric <n>] [labels <l1,l2,...>] [srv6-sid <ipv6>]"
+
+// keyTableID is the keyword that names the route's table.
+const keyTableID = "tableid"
+
 var (
+	errNoTable    = errors.New("fakefib: the line names no table: add 'tableid <n>', 254 for the main table")
 	errNoEventBus = errors.New("fakefib: no event bus")
-	errUsageEmit  = errors.New("usage: request fakefib emit <add|withdraw> <family> <prefix> [nexthop <ip>] [routetype <blackhole|unreachable|prohibit>] [metric <n>] [tableid <n>] [labels <l1,l2,...>] [srv6-sid <ipv6>]")
+	errUsageEmit  = errors.New("usage: " + usageLine)
 )
 
 var loggerPtr atomic.Pointer[slog.Logger]
@@ -102,6 +110,19 @@ func parseLabels(s string) ([]uint32, error) {
 	return labels, nil
 }
 
+// parseTableID reads the kernel number of a routing table. Zero names no table,
+// so it is refused like a line that carries no tableid.
+func parseTableID(s string) (uint32, error) {
+	n, err := strconv.ParseUint(s, 10, 32)
+	if err != nil {
+		return 0, fmt.Errorf("invalid tableid %q: %w", s, err)
+	}
+	if n == 0 {
+		return 0, errNoTable
+	}
+	return uint32(n), nil
+}
+
 func runEmit(args []string) (json.RawMessage, error) {
 	if len(args) < 3 {
 		return nil, errUsageEmit
@@ -120,15 +141,31 @@ func runEmit(args []string) (json.RawMessage, error) {
 		return nil, fmt.Errorf("invalid prefix %q: %w", raw, err)
 	}
 
+	kvArgs := args[3:]
+	if len(kvArgs)%2 != 0 {
+		return nil, fmt.Errorf("attribute %q has no value", kvArgs[len(kvArgs)-1])
+	}
+
 	if action == "withdraw" {
-		// A withdraw names the route alone: an attribute typed after it would
-		// be dropped unread, so it is refused rather than ignored.
-		if len(args) > 3 {
-			return nil, fmt.Errorf("withdraw takes no attribute, got %q", args[3])
-		}
+		// A withdraw names the route alone, which is its prefix and its table:
+		// any other attribute typed after it would be dropped unread, so it is
+		// refused rather than ignored.
 		change := sysribevents.BestChangeEntry{
 			Action: routeaction.Withdraw,
 			Prefix: prefix,
+		}
+		for i := 0; i < len(kvArgs); i += 2 {
+			if !strings.EqualFold(kvArgs[i], keyTableID) {
+				return nil, fmt.Errorf("withdraw takes no attribute but %s, got %q", keyTableID, kvArgs[i])
+			}
+			table, err := parseTableID(kvArgs[i+1])
+			if err != nil {
+				return nil, err
+			}
+			change.TableID = table
+		}
+		if change.TableID == 0 {
+			return nil, errNoTable
 		}
 		delivered, err := emitSysribChange(fam, change)
 		if err != nil {
@@ -148,10 +185,6 @@ func runEmit(args []string) (json.RawMessage, error) {
 		Protocol: "fakefib",
 	}
 
-	kvArgs := args[3:]
-	if len(kvArgs)%2 != 0 {
-		return nil, fmt.Errorf("attribute %q has no value", kvArgs[len(kvArgs)-1])
-	}
 	// The attributes are the keyword-only leaves of ze-fakefib-cmd.yang, which
 	// the dispatcher judged before forwarding them as typed: in any order, each
 	// keyword matched without regard to case, as the dispatcher's binder does.
@@ -177,12 +210,12 @@ func runEmit(args []string) (json.RawMessage, error) {
 				return nil, fmt.Errorf("invalid metric %q: %w", val, err)
 			}
 			change.Metric = uint32(n)
-		case "tableid":
-			n, err := strconv.ParseUint(val, 10, 32)
+		case keyTableID:
+			table, err := parseTableID(val)
 			if err != nil {
-				return nil, fmt.Errorf("invalid tableid %q: %w", val, err)
+				return nil, err
 			}
-			change.TableID = uint32(n)
+			change.TableID = table
 		case "labels":
 			labels, err := parseLabels(val)
 			if err != nil {
@@ -198,6 +231,9 @@ func runEmit(args []string) (json.RawMessage, error) {
 		default:
 			return nil, fmt.Errorf("unknown attribute %q", key)
 		}
+	}
+	if change.TableID == 0 {
+		return nil, errNoTable
 	}
 
 	delivered, err := emitSysribChange(fam, change)
@@ -219,7 +255,7 @@ func dispatchCommand(_, command string, args []string, _ string, _ []rpc.PipeOpe
 		return rpc.StatusDone, data, nil
 	}
 	if command == "show fakefib help" {
-		return rpc.StatusDone, map[string]any{"help": "request fakefib emit add|withdraw <family> <prefix> [nexthop <ip>] [routetype <blackhole|unreachable|prohibit>] [metric <n>] [tableid <n>] [labels <l1,l2,...>] [srv6-sid <ipv6>]"}, nil
+		return rpc.StatusDone, map[string]any{"help": usageLine}, nil
 	}
 	return rpc.StatusError, "", fmt.Errorf("unknown command: %s", command)
 }

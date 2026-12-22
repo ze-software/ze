@@ -2639,16 +2639,19 @@ route` for IP).
 
 ```
 ze show mpls forwarding                 # All installed MPLS forwarding entries
-ze show mpls forwarding | first 500       # Cap the response size
+ze show mpls forwarding '|' first 500     # Cap the response size
 ```
 
 Each entry reports the incoming label (`in-label`), the `operation`
 applied (`swap` when an outgoing label stack is programmed, `pop` for
 disposition / implicit-null), any `out-labels`, the `next-hop`, and the
-egress `device`. The table is the one used by the data plane that
+egress `device`. An IP route that pushes labels has `operation` `push`, its
+prefix in `fec`, and under `kernel` its route table in `table-id`: 254 for the
+main table, 1000 to 1999 for the table of a network instance. The kernel
+reader lists no labeled route of another table. The table is the one used by the data plane that
 `interface { backend }` selects: the kernel MPLS FIB under `kernel`, and
-VPP MPLS table 0 plus VPP's labeled IP routes under `vpp`. The rows have the
-same format on both. When the table cannot be read, the command fails and
+VPP MPLS table 0 plus VPP's labeled IP routes under `vpp`. The rows otherwise
+have the same format on both. When the table cannot be read, the command fails and
 says why. That happens on a non-Linux host (the error names the OS), when VPP
 is unreachable, or when the build has no reader for the selected data plane.
 The command never answers an empty table in place of a table it could not read.

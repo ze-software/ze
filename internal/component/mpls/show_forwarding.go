@@ -7,9 +7,9 @@
 // the data plane the accepted config selects at `interface { backend }`: the
 // swap and pop entries keyed by incoming label, AND the label-imposition
 // (push) routes, ordinary IP routes carrying a label stack and keyed by FEC
-// prefix (BGP labeled-unicast or an LDP/RSVP-TE ingress). It reads the data
-// plane itself rather than a daemon's in-memory view, so it reports the state
-// the packets meet, as `show route` does for IP.
+// prefix and route table (BGP labeled-unicast or an LDP/RSVP-TE ingress). It
+// reads the data plane itself rather than a daemon's in-memory view, so it
+// reports the state the packets meet, as `show route` does for IP.
 //
 // Each data plane's reader is registered by the code that owns that data
 // plane (mplsfib.RegisterForwardingReader): this package reads the kernel,

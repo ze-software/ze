@@ -30,15 +30,22 @@ const labelImplicitNull = 3
 // ForwardingEntry is one row of `show mpls forwarding`, the same shape on
 // every data plane so a script never asks which one is underneath. A swap or
 // pop entry is keyed by InLabel; a push entry is keyed by FEC (the IP prefix
-// whose traffic gets the label stack imposed) and has no InLabel. It is a
-// value type: a reader hands it across no pointer into its own state.
+// whose traffic gets the label stack imposed) and has no InLabel. A reader
+// hands it across no pointer into its own state.
+//
+// TableID is the IP routing table a push entry's FEC is in, by the number the
+// data plane gives it: the kernel's main table is 254, VPP's default is 0. A
+// reader MUST set it on every push row, 0 included, because one FEC can have a
+// row in several tables. It is nil on a swap or pop row: a label is looked up
+// in the label table, which is no IP routing table.
 type ForwardingEntry struct {
-	InLabel   int    `json:"in-label,omitempty"`
-	FEC       string `json:"fec,omitempty"`
-	Operation string `json:"operation"`
-	OutLabels []int  `json:"out-labels,omitempty"`
-	NextHop   string `json:"next-hop,omitempty"`
-	Device    string `json:"device,omitempty"`
+	InLabel   int     `json:"in-label,omitempty"`
+	FEC       string  `json:"fec,omitempty"`
+	TableID   *uint32 `json:"table-id,omitempty"`
+	Operation string  `json:"operation"`
+	OutLabels []int   `json:"out-labels,omitempty"`
+	NextHop   string  `json:"next-hop,omitempty"`
+	Device    string  `json:"device,omitempty"`
 }
 
 // ForwardingReader reads at most limit entries of one data plane's MPLS

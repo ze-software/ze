@@ -555,7 +555,14 @@ reader up by that name, so the command names no FIB plugin:
 | `kernel` | `internal/component/mpls` | The kernel AF_MPLS table (swap, pop), and the IP routes with `rtm_protocol` 250 that carry an MPLS encap (push) |
 | `vpp` | `fib-vpp` | VPP MPLS table 0 (swap, pop), and every IP table's routes whose path carries a label stack (push) |
 
-The rows have the same shape on both data planes. Under VPP, one Ze entry is
+A push row of the kernel reader names the route table of its IP route in
+`table-id`, 254 for the main table, because one prefix can be a labeled route in
+two tables at once. The reader lists the main table and the tables 1000 to 1999,
+which Ze gives to network instances, and leaves out a labeled route of any other
+table. Swap and pop rows carry no `table-id`: their label is looked up in the
+one kernel label table. The VPP reader does not name the table yet.
+
+The rows otherwise have the same shape on both data planes. Under VPP, one Ze entry is
 two VPP routes, one per value of the S bit, and the reader shows it as one row
 built from the S=1 route. An egress pop has no next hop, because its path is
 a lookup in an IP table. A path that fib-vpp writes names no interface, so its

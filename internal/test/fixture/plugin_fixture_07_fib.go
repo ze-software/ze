@@ -36,26 +36,114 @@ func fibRIBEvent07(ctx context.Context, p *sdk.Plugin) error {
 	return waitEOR07(ctx, p, 1)
 }
 
+// The addresses of the SRv6 kernel scenario. Its setup puts the network of each
+// gateway on one dummy link, so the kernel accepts both routes.
+const (
+	srv6Link07         = "zesrv6"
+	srv6Address07      = "fc00::2/64"
+	srv6PlainAddress07 = "192.168.1.2/24"
+	srv6Prefix07       = "2001:db8:100::/48"
+	srv6PlainPrefix07  = "10.0.0.0/24"
+)
+
+// srv6Step07 is one system-RIB change and what the kernel must then hold for
+// its prefix.
+type srv6Step07 struct {
+	command string
+	prefix  string
+	// wants lists the words of the one kernel entry. With none, the kernel must
+	// hold no entry for the prefix.
+	wants []string
+	// refuses is a word the entry must not hold, "" for none.
+	refuses string
+}
+
+// fibSRv6Kernel07 proves at the kernel that a system-RIB change with an SRv6
+// SID installs one route encapsulated toward the SID, that its withdrawal
+// removes the route, and that a change without a SID installs a plain route.
+// The kernel is read after each step, because the command answers when the
+// change is delivered and says nothing about the route.
 func fibSRv6Kernel07(ctx context.Context, p *sdk.Plugin) error {
-	commands := []string{
-		"request fakefib emit add ipv6/unicast 2001:db8:100::/48 nexthop fc00::1 srv6-sid 2001:db8::1",
-		"request fakefib emit withdraw ipv6/unicast 2001:db8:100::/48",
-		"request fakefib emit add ipv4/unicast 10.0.0.0/24 nexthop 192.168.1.1",
+	steps := []srv6Step07{
+		{
+			command: "request fakefib emit add ipv6/unicast 2001:db8:100::/48 tableid 254 nexthop fc00::1 srv6-sid 2001:db8::1",
+			prefix:  srv6Prefix07,
+			wants:   []string{" encap seg6 ", " [ 2001:db8::1 ] ", " via fc00::1 ", " proto 250 "},
+		},
+		{
+			command: "request fakefib emit withdraw ipv6/unicast 2001:db8:100::/48 tableid 254",
+			prefix:  srv6Prefix07,
+		},
+		{
+			command: "request fakefib emit add ipv4/unicast 10.0.0.0/24 tableid 254 nexthop 192.168.1.1",
+			prefix:  srv6PlainPrefix07,
+			wants:   []string{" via 192.168.1.1 ", " proto 250 "},
+			refuses: " encap ",
+		},
 	}
-	for _, command := range commands {
-		result := command07(ctx, p, command)
+	for _, step := range steps {
+		result := command07(ctx, p, step.command)
 		if result.status != statusDone {
-			return fmt.Errorf("%s: status=%s error=%w", command, result.status, result.err)
+			return fmt.Errorf("%s: status=%s error=%w", step.command, result.status, result.err)
 		}
-		timer := time.NewTimer(time.Second)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		case <-timer.C:
+		var held []string
+		var readErr error
+		matched := Poll(ctx, kernelPolls, 100*time.Millisecond, func() bool {
+			held, readErr = kernelRoutes07(ctx, step.prefix)
+			return readErr == nil && step.heldBy(held)
+		})
+		if readErr != nil {
+			return fmt.Errorf("after %q: read the kernel routes for %s: %w", step.command, step.prefix, readErr)
 		}
+		if !matched {
+			return fmt.Errorf("after %q: the kernel holds %q for %s, want one entry with %q and without %q (no entry when no word is listed)",
+				step.command, held, step.prefix, step.wants, step.refuses)
+		}
+		if len(held) == 0 {
+			fmt.Fprintln(os.Stderr, "OK: kernel holds no "+step.prefix)
+			continue
+		}
+		fmt.Fprintln(os.Stderr, "OK: kernel holds "+held[0])
 	}
 	return waitEOR07(ctx, p, 1)
+}
+
+// heldBy reports whether the kernel entries are what the step requires.
+func (s srv6Step07) heldBy(held []string) bool {
+	if len(s.wants) == 0 {
+		return len(held) == 0
+	}
+	if len(held) != 1 {
+		return false
+	}
+	for _, want := range s.wants {
+		if !strings.Contains(held[0], want) {
+			return false
+		}
+	}
+	return s.refuses == "" || !strings.Contains(held[0], s.refuses)
+}
+
+// kernelRoutes07 returns every kernel entry for exactly prefix across all
+// tables, as kernelEntries does, and also reads an IPv6 prefix. A read that
+// fails is an error and never an empty answer, because the SRv6 scenario reads
+// an empty answer as a withdrawn route.
+func kernelRoutes07(ctx context.Context, prefix string) ([]string, error) {
+	family := "-4"
+	if strings.Contains(prefix, ":") {
+		family = "-6"
+	}
+	out, err := netfilterCommandOutput(ctx, "ip", family, "-N", "route", "show", "table", "all", "exact", prefix)
+	if err != nil {
+		return nil, err
+	}
+	var entries []string
+	for line := range strings.SplitSeq(out, "\n") {
+		if fields := strings.Fields(line); len(fields) > 0 {
+			entries = append(entries, strings.Join(fields, " ")+" ")
+		}
+	}
+	return entries, nil
 }
 
 func fibSysRIB07(ctx context.Context, p *sdk.Plugin) error {
@@ -80,7 +168,7 @@ func fibSysRIB07(ctx context.Context, p *sdk.Plugin) error {
 }
 
 func fibTable07(ctx context.Context, p *sdk.Plugin) error {
-	result := command07(ctx, p, "request fakefib emit add ipv4/unicast 10.0.0.0/24 nexthop 192.168.1.1 tableid 100")
+	result := command07(ctx, p, "request fakefib emit add ipv4/unicast 10.0.0.0/24 nexthop 192.168.1.1 tableid 1001")
 	if result.status != statusDone {
 		return fmt.Errorf("fakefib table-id emit: status=%s error=%w", result.status, result.err)
 	}

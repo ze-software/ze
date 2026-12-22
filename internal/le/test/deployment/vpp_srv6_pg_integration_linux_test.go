@@ -31,13 +31,13 @@ import (
 func vppSRv6PGUnderlay(t *testing.T) {
 	t.Helper()
 	for _, command := range []string{
-		"ip table add 10",
-		"ip table add 20",
+		"ip table add 1001",
+		"ip table add 1002",
 		"create packet-generator interface pg0 hw-addr " + vppSRv6VPPMAC,
 		"create packet-generator interface pg1 hw-addr " + vppSRv6VPPMAC,
 		"create packet-generator interface pg2 hw-addr " + vppSRv6VPPMAC,
-		"set interface ip table pg0 10",
-		"set interface ip table pg1 20",
+		"set interface ip table pg0 1001",
+		"set interface ip table pg1 1002",
 		"set interface ip address pg0 192.0.2.1/24",
 		"set interface ip address pg1 192.0.2.1/24",
 		"set interface ip address pg2 " + vppSRv6Source + "/64",
@@ -50,8 +50,8 @@ func vppSRv6PGUnderlay(t *testing.T) {
 	} {
 		vppSRv6CLI(t, command)
 	}
-	vppSRv6CLI(t, "show ip fib table 10")
-	vppSRv6CLI(t, "show ip fib table 20")
+	vppSRv6CLI(t, "show ip fib table 1001")
+	vppSRv6CLI(t, "show ip fib table 1002")
 	vppSRv6CLI(t, "show ip6 fib table 0")
 }
 

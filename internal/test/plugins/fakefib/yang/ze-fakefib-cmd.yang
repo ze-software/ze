@@ -29,8 +29,9 @@ dispatcher refuses every word a command's model does not declare.";
                 ze:command "ze-test-fakefib:emit";
                 description "The action, the address family and the prefix come first, in that
 order. A route that is added may carry attributes after them, each after its
-keyword, in any order. A withdraw carries none. The answer carries 'delivered',
-the number of subscribers that received the batch.";
+keyword, in any order. Both name the route's table after 'tableid', and a line
+without it is refused. A withdraw carries no other attribute. The answer carries
+'delivered', the number of subscribers that received the batch.";
                 ze:help "Emit one synthetic system-RIB best change.";
 
                 leaf action {
@@ -79,7 +80,8 @@ the number of subscribers that received the batch.";
                 leaf tableid {
                     type uint32;
                     ze:keyword-only;
-                    description "The kernel routing table the route goes into. Absent, the main table.";
+                    description "The number of the routing table the route is in, 254 for the main table.
+The handler refuses a line without it.";
                     ze:help "Kernel table number";
                 }
                 leaf labels {

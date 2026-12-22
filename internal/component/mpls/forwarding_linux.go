@@ -15,14 +15,22 @@ import (
 	"fmt"
 
 	"github.com/vishvananda/netlink"
+	"golang.org/x/sys/unix"
 
+	"github.com/ze-software/ze/internal/core/iprule"
 	"github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/rtproto"
 )
 
 // rtprotZE is the rtm_protocol the fib-kernel plugin tags its routes with;
 // label-imposition (push) routes are ze-owned IP routes carrying an MPLS encap.
 const rtprotZE = rtproto.FIBKernel
+
+// ipRouteLister lists the kernel's IP routes of one family that match filter
+// in the attributes mask names. netlink.RouteListFiltered is the one the
+// command uses; a test hands routes of its own.
+type ipRouteLister func(family int, filter *netlink.Route, mask uint64) ([]netlink.Route, error)
 
 func dumpMPLSRoutes(limit int) ([]mplsfib.ForwardingEntry, error) {
 	links, lerr := netlink.LinkList()
@@ -65,8 +73,20 @@ func dumpMPLSRoutes(limit int) ([]mplsfib.ForwardingEntry, error) {
 	// IP tables: label-imposition (push) routes are ze-owned IP routes carrying
 	// an MPLS label encap (BGP labeled-unicast or LDP/RSVP-TE ingress). Without
 	// these, `show mpls forwarding` would omit every push entry.
+	return appendPushEntries(out, netlink.RouteListFiltered, idxName, limit)
+}
+
+// appendPushEntries adds the push rows of every route table to out, up to
+// limit rows in all, limit <= 0 meaning no cap.
+//
+// The bindings drop every table but main unless the mask holds
+// RT_FILTER_TABLE, and with that bit a filter table of RT_TABLE_UNSPEC matches
+// each one (vendor/github.com/vishvananda/netlink/route_linux.go,
+// RouteListFilteredIter).
+func appendPushEntries(out []mplsfib.ForwardingEntry, list ipRouteLister, idxName map[int]string, limit int) ([]mplsfib.ForwardingEntry, error) {
+	filter := &netlink.Route{Table: unix.RT_TABLE_UNSPEC, Protocol: rtprotZE}
 	for _, fam := range []int{netlink.FAMILY_V4, netlink.FAMILY_V6} {
-		ipRoutes, ierr := netlink.RouteList(nil, fam)
+		ipRoutes, ierr := list(fam, filter, netlink.RT_FILTER_TABLE|netlink.RT_FILTER_PROTOCOL)
 		if ierr != nil {
 			return nil, fmt.Errorf("mpls: ip route list: %w", ierr)
 		}
@@ -82,11 +102,31 @@ func dumpMPLSRoutes(limit int) ([]mplsfib.ForwardingEntry, error) {
 	return out, nil
 }
 
+// routeTable answers the number of the route table a kernel route is in, and
+// false for a table that holds no selected route: the main table and the
+// network-instance tables are the route tables. Ze's private label contexts
+// (RSVP-TE bypasses, selected by a packet mark) also carry protocol 250 and a
+// label stack, in tables of their own that no destination lookup reaches.
+func routeTable(table int) (uint32, bool) {
+	if table < 0 {
+		return 0, false
+	}
+	id := uint32(table) //nolint:gosec // netlink decodes a table from a uint32.
+	if id == networkinstance.DefaultTableID {
+		return id, true
+	}
+	return id, iprule.VRFTables.Contains(id)
+}
+
 // pushEntryFromRoute builds a "push" ForwardingEntry from a ze-owned IP route
 // carrying an MPLS label encap, or returns ok=false when r is not one (foreign
-// protocol, no prefix, or no MPLS encap).
+// protocol, no prefix, a table that is no route table, or no MPLS encap).
 func pushEntryFromRoute(r *netlink.Route, idxName map[int]string) (mplsfib.ForwardingEntry, bool) {
 	if r.Protocol != rtprotZE || r.Dst == nil {
+		return mplsfib.ForwardingEntry{}, false
+	}
+	table, ok := routeTable(r.Table)
+	if !ok {
 		return mplsfib.ForwardingEntry{}, false
 	}
 	enc, ok := r.Encap.(*netlink.MPLSEncap)
@@ -95,6 +135,7 @@ func pushEntryFromRoute(r *netlink.Route, idxName map[int]string) (mplsfib.Forwa
 	}
 	entry := mplsfib.ForwardingEntry{
 		FEC:       r.Dst.String(),
+		TableID:   &table,
 		Operation: "push",
 		OutLabels: enc.Labels,
 		Device:    idxName[r.LinkIndex],

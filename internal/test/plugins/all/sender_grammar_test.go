@@ -41,11 +41,11 @@ var fakeSenderLines = []senderLine{
 	{"request fakeas112 emit", []string{"add", "asn", "112"}},
 	{"request fakeas112 emit", []string{"del", "asn", "112"}},
 	{"request fakeas112 emit", []string{"add", "asn", "112", "community", "nopeer"}},
-	{"request fakefib emit", []string{"add", "ipv6/unicast", "2001:db8:100::/48", "nexthop", "fc00::1", "srv6-sid", "2001:db8::1"}},
-	{"request fakefib emit", []string{"withdraw", "ipv6/unicast", "2001:db8:100::/48"}},
-	{"request fakefib emit", []string{"add", "ipv4/unicast", "10.0.0.0/24", "nexthop", "192.168.1.1", "tableid", "100"}},
-	{"request fakefib emit", []string{"add", "ipv4/unicast", "198.18.201.0/24", "routetype", "blackhole"}},
-	{"request fakefib emit", []string{"add", "ipv4/unicast", "198.18.204.0/24", "nexthop", "192.0.2.1", "labels", "100,200"}},
+	{"request fakefib emit", []string{"add", "ipv6/unicast", "2001:db8:100::/48", "tableid", "254", "nexthop", "fc00::1", "srv6-sid", "2001:db8::1"}},
+	{"request fakefib emit", []string{"withdraw", "ipv6/unicast", "2001:db8:100::/48", "tableid", "254"}},
+	{"request fakefib emit", []string{"add", "ipv4/unicast", "10.0.0.0/24", "nexthop", "192.168.1.1", "tableid", "1001"}},
+	{"request fakefib emit", []string{"add", "ipv4/unicast", "198.18.201.0/24", "tableid", "254", "routetype", "blackhole"}},
+	{"request fakefib emit", []string{"add", "ipv4/unicast", "198.18.204.0/24", "tableid", "254", "nexthop", "192.0.2.1", "labels", "100,200"}},
 }
 
 // TestFakeSenderLinesValidateAtThePluginPath proves every line shape the
