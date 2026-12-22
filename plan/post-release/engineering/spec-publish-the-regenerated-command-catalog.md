@@ -3,14 +3,14 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P3 |
+| Priority | P1 |
 | Subsystem | evidence |
 | Release reason | Release-independent publish the regenerated command catalog work; historical findings do not establish a current product defect. |
-| Scope | docs |
+| Scope | tooling |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-19 |
+| Updated | 2026-12-22 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -29,7 +29,7 @@ a command-surface change can leave those checks red until publication catches up
 | `../wiki/command-catalog.md` | `./le cli catalog update file <catalog.md>` | the same 52 commands, and `show bgp rpki` is missing the `summary` pipe alias it now declares |
 
 `compareWebsiteCommandCatalog` and `compareWikiCommandCatalog`
-(`internal/le/docvalid/command_surfaces.go`) are the two checks that report it.
+(`internal/le/doc/yangcontract/command_surfaces.go`) are the two checks that report it.
 
 **Where it came from.** `spec-daemon-backed-command-catalog` (closed 2026-09-08,
 `plan/learned/007-declaration-on-the-registration.md`) made every catalog reader
@@ -48,6 +48,31 @@ schedules the regeneration. Either the publish becomes part of a command-surface
 spec's closure, or the two checks state plainly that they measure a sibling
 checkout rather than this tree. Deciding which is the work; running the two
 generators is the smaller half.
+
+### Public pages a change reaches, added on 2026-12-22
+
+Thomas asked for the specs and the completion rules to take the website, the
+docs and the wiki into account as well as they take the code, and accepted a
+plan that puts its tooling here. The rule text landed first:
+`ai/rules/documentation.md` names the pages, the templates carry a
+`### Public Pages` table, and the review and closure skills search for them.
+That text answers this spec's question for the wiki: `docs/` is its source, a
+closure names the wiki pages it leaves behind, and the wiki is synced with each
+update report. What remains is what prose cannot do.
+
+| Part | What happens on 2026-12-22 | What this spec makes happen |
+|------|----------------------------|-----------------------------|
+| Finding the pages | An author searches by hand. The code-to-docs index reads `docs/` only (`docsDir`, `internal/le/doc/index/codetodocs.go`), so no website-only page is ever listed. Most of those pages carry no source anchor | One command lists every page a change reaches: `docs/`, website-only, comparison and wiki. Website-only pages carry anchors the index reads |
+| The closure gate | It judges the pages the fragment names (`newsClosurePagesProblem`, `internal/le/commit/newspages.go`). A page the author forgot, and the truth of a `none` reason, are outside what it reads. It never mentions the wiki | It refuses a fragment that leaves a listed page of this repository unanswered, and takes a `wiki` answer naming the wiki pages left behind |
+| `no-news` | It answers for the whole closure, so the page questions are never asked | It is refused when the spec's work changed the configuration schema or a command, unless it names the fragment that covers the change |
+| A fix outside a spec | It owes a fragment when operators see it, and nothing checks (`website/changes/fragments/README.md`) | A commit outside a spec that changes the configuration schema or a command carries a fragment or a `no-news` reason. A commit that changes neither owes nothing |
+| What is owed | The `site=` line lists the changes the published site lacks (`sitePendingReport`). The wiki's lag is known only from `.source-commit`, which a targeted wiki commit does not move | The closure prints the wiki pages behind beside the `site=` line, derived from the fragments added since the last sync. Nothing is written to a ledger |
+
+Two wiki traps the design has to meet. On 2026-12-22, 117 of the 182 wiki pages
+carried an "Adapted from" note, and `../wiki/containers.md` carried none, so a
+mapping read from that note alone misses a page known to be wrong. A machine
+without the wiki checkout has no answer to give, and the command says so rather
+than printing an empty list.
 
 ### Owner publication handoff from GitHub integration
 
@@ -87,7 +112,7 @@ Owned journal rows.
 ## Current Behavior (MANDATORY)
 
 **Source files read:** (must read BEFORE you write this spec)
-- [ ] `internal/le/docvalid/command_surfaces.go` - `compareWebsiteCommandCatalog` and `compareWikiCommandCatalog` compare a published file in a sibling checkout against the live registries
+- [ ] `internal/le/doc/yangcontract/command_surfaces.go` - `compareWebsiteCommandCatalog` and `compareWikiCommandCatalog` compare a published file in a sibling checkout against the live registries
 
 **Behavior to preserve:** (unless the user explicitly said to change it)
 - Every per-command contract field the wiki carries survives a regeneration.
@@ -124,6 +149,12 @@ Owned journal rows.
 | AC-1 | `./le doc check all` runs over a checkout whose command surface just changed | it names neither `../gh-pages/data/cli-commands.json` nor `../wiki/command-catalog.md` |
 | AC-2 | Design is approved | Record the recurring publication responsibility: either publication belongs to command-surface closure, or the checks explicitly identify sibling-checkout drift and a separate publication owner and trigger are named. The decision preserves AC-1 and the requirement that both published artifacts match the live catalog |
 | AC-3 | Owner performs the inherited reviewed contribution-page publication | Record the exact approved artifact/source identity and observed Pages/live-byte confirmation, or the specific refusal requiring a fresh build/review. The 2026-11-16 owner handoff alone is never labeled deployment evidence |
+| AC-4 | The page command runs over a change to a feature that a user guide, a website-only page, a comparison and a wiki page describe | It lists all four, each with what ties it to the change. A page with no tie to the change stays off the list |
+| AC-5 | The page command runs where `../wiki` is absent | It lists the pages of this repository and states that the wiki was not read |
+| AC-6 | A spec closes with a fragment that answers for every page the command lists | The closure is accepted. When one listed page of this repository has no answer, the refusal names the page and the line to write |
+| AC-7 | A spec whose work changed the configuration schema or a command closes with `no-news` | It is accepted when the reason names the fragment that covers the change, and otherwise refused with that fix. A spec that changed neither closes with any truthful reason |
+| AC-8 | A commit outside a spec changes the configuration schema or a command | It is accepted with a fragment or a `no-news` reason, and otherwise refused with both choices. A lint, test or internal commit is accepted with neither |
+| AC-9 | A closure leaves wiki pages behind | Its output names them beside the `site=` line, and a later wiki sync clears them with no record edited by hand |
 
 ## 🧪 TDD Test Plan
 
@@ -147,7 +178,7 @@ Owned journal rows.
 
 ## Implementation Steps
 
-1. **Phase: design** -- decide whether the publish belongs in a command-surface spec's closure or whether the two checks state which tree they judge
+1. **Phase: design** -- decide whether the site publish belongs in a command-surface spec's closure or whether the two checks state which tree they judge, and design the page command and the gates of AC-4 to AC-9 as extensions of the doc index and the news-fragment gate
 
 ## Checklist
 
