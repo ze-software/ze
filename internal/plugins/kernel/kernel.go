@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/routewatch"
 	"github.com/ze-software/ze/internal/core/rtproto"
@@ -35,7 +36,16 @@ func newRouteObserver(bus ze.EventBus) *routeObserver {
 	}
 }
 
+// handleRouteEvent announces the main-table routes other programs install. The
+// watcher delivers its first listing of the existing routes and every later
+// change through here, so the filters below cover both.
 func (o *routeObserver) handleRouteEvent(ev routewatch.RouteEvent) {
+	// announced is keyed by prefix alone and a batch carries no table, so a
+	// route of another table would be announced as a main-table route, and its
+	// removal would withdraw the main-table one.
+	if ev.TableID != networkinstance.DefaultTableID {
+		return
+	}
 	if rtproto.IsZe(ev.Protocol) {
 		return
 	}

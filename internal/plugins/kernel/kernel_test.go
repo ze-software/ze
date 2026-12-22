@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/redistribute"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/routewatch"
 	"github.com/ze-software/ze/internal/core/rtproto"
@@ -88,6 +89,7 @@ func TestKernelRouteAdd(t *testing.T) {
 		Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
 		NextHop:  netip.MustParseAddr("192.168.1.1"),
 		Protocol: 16,
+		TableID:  networkinstance.DefaultTableID,
 		Metric:   100,
 		Action:   routewatch.ActionAdd,
 	})
@@ -112,12 +114,14 @@ func TestKernelRouteDelete(t *testing.T) {
 		Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
 		NextHop:  netip.MustParseAddr("192.168.1.1"),
 		Protocol: 16,
+		TableID:  networkinstance.DefaultTableID,
 		Action:   routewatch.ActionAdd,
 	})
 
 	obs.handleRouteEvent(routewatch.RouteEvent{
 		Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
 		Protocol: 16,
+		TableID:  networkinstance.DefaultTableID,
 		Action:   routewatch.ActionRemove,
 	})
 
@@ -134,6 +138,7 @@ func TestKernelRouteFilterKernel(t *testing.T) {
 	obs.handleRouteEvent(routewatch.RouteEvent{
 		Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
 		Protocol: rtprotKernel,
+		TableID:  networkinstance.DefaultTableID,
 		Action:   routewatch.ActionAdd,
 	})
 
@@ -149,6 +154,7 @@ func TestKernelRouteFilterRedirect(t *testing.T) {
 	obs.handleRouteEvent(routewatch.RouteEvent{
 		Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
 		Protocol: rtprotRedirect,
+		TableID:  networkinstance.DefaultTableID,
 		Action:   routewatch.ActionAdd,
 	})
 
@@ -161,7 +167,9 @@ func TestKernelRouteFilterZeOwned(t *testing.T) {
 	obs := newRouteObserver(bus)
 	external := routewatch.RouteEvent{
 		Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
-		Protocol: 16, Action: routewatch.ActionAdd,
+		Protocol: 16,
+		TableID:  networkinstance.DefaultTableID,
+		Action:   routewatch.ActionAdd,
 	}
 	obs.handleRouteEvent(external)
 
@@ -192,6 +200,7 @@ func TestKernelRouteSnapshot(t *testing.T) {
 		obs.handleRouteEvent(routewatch.RouteEvent{
 			Prefix:   netip.MustParsePrefix(p),
 			Protocol: 16,
+			TableID:  networkinstance.DefaultTableID,
 			Action:   routewatch.ActionAdd,
 		})
 	}
@@ -216,11 +225,13 @@ func TestKernelShutdownWithdraw(t *testing.T) {
 	obs.handleRouteEvent(routewatch.RouteEvent{
 		Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
 		Protocol: 16,
+		TableID:  networkinstance.DefaultTableID,
 		Action:   routewatch.ActionAdd,
 	})
 	obs.handleRouteEvent(routewatch.RouteEvent{
 		Prefix:   netip.MustParsePrefix("172.16.0.0/16"),
 		Protocol: 3,
+		TableID:  networkinstance.DefaultTableID,
 		Action:   routewatch.ActionAdd,
 	})
 

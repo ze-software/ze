@@ -1,6 +1,6 @@
 # Kernel Route Observer Plugin (internal/plugins/kernel)
 
-Observes externally-installed kernel routes (such as DHCP, PPP, or manual routes) via `internal/core/routewatch`, filtering out Ze-owned (`rtproto.IsZe`), kernel-direct, and redirect routes, and emits typed `redistevents.RouteChangeBatch` events on the EventBus for route redistribution. Does not install routes into the kernel FIB (`internal/plugins/fib/` owns FIB programming).
+Observes externally-installed kernel routes (such as DHCP, PPP, or manual routes) via `internal/core/routewatch`, taking only the routes of the main table (`networkinstance.DefaultTableID`), filtering out Ze-owned (`rtproto.IsZe`), kernel-direct, and redirect routes, and emits typed `redistevents.RouteChangeBatch` events on the EventBus for route redistribution. Does not install routes into the kernel FIB (`internal/plugins/fib/` owns FIB programming).
 
 ## Primary design document (read first)
 

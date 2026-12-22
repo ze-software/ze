@@ -514,7 +514,7 @@ token first.
 | `bgp`, `ibgp`, `ebgp` | the BGP engine | the Loc-RIB's best paths, all sessions or internal or external only. Each best path carries the class of the peer it was learned from, so `ebgp` moves only eBGP-learned paths and `ibgp` only iBGP-learned ones; a locally originated path has no peer class and moves through `bgp` alone |
 | `connected` | the connected plugin | prefixes of addresses reported by the active interface provider, except the unroutable ones below |
 | `static` | the static plugin | forward routes in the default table |
-| `kernel` | the kernel plugin | routes another program installed in the OS FIB |
+| `kernel` | the kernel plugin | routes another program installed in the main table of the OS FIB; a route in any other table is not imported <!-- source: internal/plugins/kernel/kernel.go -- handleRouteEvent --> |
 | `isis`, `ospf` | the IGP plugins | that protocol's SPF-selected routes |
 | `as112`, `l2tp` | those plugins | the covering prefixes and the per-session routes they own |
 | `ipsec` | the IKE engine | every remote traffic selector of each established Child SA, one route per selector: a Child SA that negotiated an IPv4 pair and an IPv6 pair contributes both prefixes, and withdraws both when it goes. A Child SA rekey that changes the set withdraws only the prefixes it dropped and announces only the ones it added; a prefix kept across the rekey is not withdrawn and re-announced <!-- source: internal/component/ike/engine/redistribute.go -- emitRouteAdd, emitRouteRemove, rekeyTunnelRoutes --> |
