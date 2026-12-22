@@ -50,6 +50,96 @@ func TestComparisonPagesExplainAIGeneratedClaims(t *testing.T) {
 	}
 }
 
+// readerPages answers the text of the guides, feature pages, use cases and blog
+// posts, keyed by repository path. A pattern that matches no file fails the
+// test, so a moved directory never reads as a clean one.
+func readerPages(t *testing.T) map[string]string {
+	t.Helper()
+	root, err := lepath.Root()
+	if err != nil {
+		t.Fatalf("resolve repository root: %v", err)
+	}
+	pages := make(map[string]string)
+	for _, pattern := range []string{
+		"docs/guide/*.md", "docs/features/*.md",
+		"website/use-cases/*/index.md", "website/blog/posts/*.md",
+	} {
+		files, err := filepath.Glob(filepath.Join(root, pattern))
+		if err != nil {
+			t.Fatalf("list %s: %v", pattern, err)
+		}
+		if len(files) == 0 {
+			t.Fatalf("%s matches no page", pattern)
+		}
+		for _, file := range files {
+			content, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatalf("read %s: %v", file, err)
+			}
+			page, err := filepath.Rel(root, file)
+			if err != nil {
+				t.Fatalf("name %s: %v", file, err)
+			}
+			pages[page] = string(content)
+		}
+	}
+	return pages
+}
+
+// VALIDATES: the pages speak of Intel-based hardware such as a mini PC.
+// PREVENTS: a page naming the processor of the machine Thomas tests on.
+func TestPagesDoNotNameTheTestHardware(t *testing.T) {
+	for page, content := range readerPages(t) {
+		if found := testHardwarePattern.FindString(content); found != "" {
+			t.Errorf("%s names %q: write \"Intel-based hardware, such as a mini PC\"", page, found)
+		}
+	}
+}
+
+// VALIDATES: a BGP example leaves out each plugin endpoint its configuration
+// loads by itself.
+// PREVENTS: a reader copying a bus section that changes nothing.
+func TestExamplesOmitEndpointsTheConfigurationImplies(t *testing.T) {
+	examples := 0
+	for page, content := range readerPages(t) {
+		for _, fence := range zeFencePattern.FindAllStringSubmatch(content, -1) {
+			example := fence[1]
+			if !bgpSectionPattern.MatchString(example) {
+				continue
+			}
+			examples++
+			for _, endpoint := range bareEndpointPattern.FindAllStringSubmatch(example, -1) {
+				plugin := endpoint[1]
+				// Only a reject-asn filter loads the path ASN plugin.
+				if plugin == "bgp-filter-path-asn" && !strings.Contains(example, "reject-asn") {
+					continue
+				}
+				if slices.Contains(impliedByBGPExamples, plugin) {
+					t.Errorf("%s declares the endpoint %s, which its configuration already loads: remove it",
+						page, plugin)
+				}
+			}
+		}
+	}
+	if examples == 0 {
+		t.Fatal("no BGP example found, so nothing was checked")
+	}
+}
+
+// impliedByBGPExamples names the plugins the BGP examples load without a bus
+// section. `ze show config source <file> '|' implied` answers it for one file.
+var impliedByBGPExamples = []string{
+	"bgp-rib", "bgp-adj-rib-in", "bgp-gr", "bgp-rs", "bgp-rpki", "bgp-role",
+	"bgp-filter-irr", "bgp-filter-path-asn",
+}
+
+var (
+	testHardwarePattern = regexp.MustCompile(`(?i)\bN100\b`)
+	zeFencePattern      = regexp.MustCompile("(?ms)^```ze\n(.*?)\n```")
+	bgpSectionPattern   = regexp.MustCompile(`(?m)^bgp \{`)
+	bareEndpointPattern = regexp.MustCompile(`endpoint\s+\S+\s*\{\s*internal\s+([a-z0-9-]+);?\s*\}`)
+)
+
 var (
 	cssCommentPattern   = regexp.MustCompile(`(?s)/\*.*?\*/`)
 	cssClassPattern     = regexp.MustCompile(`\.([A-Za-z_][A-Za-z0-9_-]*)`)
