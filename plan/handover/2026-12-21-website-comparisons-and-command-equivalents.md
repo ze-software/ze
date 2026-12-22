@@ -6,6 +6,8 @@
 
 On 2026-12-22 Thomas looked at the rendered pages and said "The website looks okay", then "once the website is updated, you can publish it". Asked whether to push `main` as well when the site is ready, after the pre-push check, he answered "lgtm".
 
+Later that day he said "we will rebuild the site for the weekly update until then it can stay as it is". The rebuild, the site check and the publication therefore belong to the next weekly update (`ze-weekly-update`). The agent's reading is that the push of `main` he agreed to, which was tied to the publication, waits with them.
+
 The site build reads the working tree, so it waits until no page describes uncommitted code. On 2026-12-22 that meant three changes of the IS-IS session (management logins, RADIUS and TACACS+ servers that stop answering, the disk installer) and Teraplane's router-id change.
 
 ### Landed on local main
