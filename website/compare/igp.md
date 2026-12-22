@@ -13,7 +13,7 @@ Treat a Ze feature as Experimental unless the [feature status page](../../refere
 <!-- comparison:review --> Each finding applies to the versions listed below.
 
 The OSPF evidence includes [FRR 10.7.1 for IPv4][ospf4] and
-[IPv6][ospf6], the [BIRD 2.19.2][bird2] and [3.3.2][bird3] manuals,
+[IPv6][ospf6], the [BIRD 2.19.2][bird2] and [3.4.1][bird3] manuals,
 and the [Ze OSPF guide][ze-ospf]. The IS-IS comparison uses the
 [FRR 10.7.1 manual][isisfr] and [Ze IS-IS guide][ze-isis].
 
@@ -27,9 +27,9 @@ freeRtr implements OSPF too, and it was not checked for this table.
 
 **Version basis.** Ze at commit [35f84e060](https://github.com/ze-software/ze/tree/35f84e060) (2026-09-01), with the cells for RFC 8362, 8666,
 8665, 5286, 7684, 3630 and 4577 checked again at [11481de3ea](https://github.com/ze-software/ze/tree/11481de3ea) (2026-12-21). FRR at release tag `frr-10.7.1`
-(2026-08-31). BIRD 2.19.2 and BIRD 3.3.2 (both 2026-07-30), which carry an
-identical OSPF standards list, so one column serves both. BIRD 2.20.1 and 3.4.1
-(both 2026-11-30) are newer, and this page does not cover them.
+(2026-08-31). BIRD 2.19.2 (2026-07-30) and BIRD 3.4.1 (2026-11-30), which carry an
+identical OSPF standards list, so one column serves both. BIRD 2.20.1
+(2026-11-30) is newer than 2.19.2, and this page does not cover it.
 
 **What each column asserts.** For Ze we describe the behavior we traced. For FRR and BIRD we list the command or source we found. Where the evidence is incomplete we say **Unclear**.
 
@@ -46,7 +46,7 @@ daemon was run, and no cell here claims interop.
 
 RFC 8666 carries segment identifiers in the Extended LSAs defined in RFC 8362.
 [FRR 10.7.1](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospf6d/ospf6_lsa.c#L175-L201) sends these types to the unknown LSA handler.
-[BIRD 2.19.2](https://bird.nic.cz/download/bird-2.19.2.tar.gz) and [3.3.2](https://bird.nic.cz/download/bird-3.3.2.tar.gz) accept them without decoding the segment identifiers.
+[BIRD 2.19.2](https://bird.nic.cz/download/bird-2.19.2.tar.gz) and [3.4.1](https://bird.nic.cz/download/bird-3.4.1.tar.gz) accept them without decoding the segment identifiers.
 We could not establish origination in either project. Ze originates three types.
 Its SPF calculation does not use received Extended LSAs.
 
@@ -78,7 +78,7 @@ chains for hitless rotation and sequence-number replay protection.
 ## IS-IS
 
 The IS-IS entries use Ze at [3451913435](https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/) (2026-12-21).
-We found no IS-IS chapter in the BIRD 2.19.2 or 3.3.2 manual.
+We found no IS-IS chapter in the BIRD 2.19.2 or 3.4.1 manual.
 This table therefore compares Ze with FRR. freeRtr implements IS-IS too, and it was
 not checked for this table.
 

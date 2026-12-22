@@ -36,7 +36,7 @@ The original comparison drew in part on [rustbgpd’s comparison](https://github
 | Project | Evidence used for this review |
 | --- | --- |
 | Ze | [3451913435][ze] (2026-12-21), pre-release. Most features are experimental. Check the [feature status](../../reference/feature-status/) before deployment. |
-| BIRD | [3.3.2][bird3] and [2.19.2][bird2] (both released 2026-07-30). The [release history][bird-date] dates 2.0.0 to December 2017 and 3.0.0 to December 2024. |
+| BIRD | [3.4.1][bird3] (released 2026-11-30) and [2.19.2][bird2] (released 2026-07-30). The [release history][bird-date] dates 2.0.0 to December 2017 and 3.0.0 to December 2024. |
 | FRR | Release 10.7.1 (2026-08-31): [BGP][frr], [route maps][frr-policy] and [BFD][frr-bfd] |
 | OpenBGPD | OpenBSD 7.8 (2025-10-22): [daemon][ob-daemon], [configuration][ob] and [control commands][ob-cli] |
 | GoBGP | Development commit [e7967171][go] (2026-10-22), after release 4.10.0. [CLI][go-cli-command-syntax] and [policy][go-policy] |
@@ -46,7 +46,7 @@ The original comparison drew in part on [rustbgpd’s comparison](https://github
 | rustbgpd | Development commit f1264993 (2026-12-21), after release 0.88.0: [feature tour][tour], [RFC notes][rust-rfc] and [limits][rust-limits] |
 | freeRtr | Commit ceb9f05b (2026-03-25): [project overview][free-os] and [recorded feature tests][free] |
 
-Newer versions existed on the review date: BIRD 2.20.1 and 3.4.1, GoBGP 4.12.0, OpenBSD 8.0 and portable OpenBGPD 9.3, and later commits of freeRtr. The tables do not cover them.
+Newer versions existed on the review date: BIRD 2.20.1, GoBGP 4.12.0, OpenBSD 8.0 and portable OpenBGPD 9.3, and later commits of freeRtr. The tables do not cover them.
 
 **Yes** means the documentation or implementation shows the named operation. **Partial** identifies a limited implementation.
 **No** applies to the operation, version and scope shown in the cell. A missing manual entry alone is inconclusive.
