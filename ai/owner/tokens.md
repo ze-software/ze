@@ -30,8 +30,9 @@ Reading and editing need no token.
   past your estimate.
 - A server token is the permission to do that work on the server, as
   `ai/owner/machines.md` describes, so Thomas is not asked again.
-- Build and test on the Mac. Use the server only when the work needs a Linux
-  host and a virtual machine on the Mac would be slow.
+- Develop, build and test on the Mac. Use the server only when the work needs a
+  Linux host and a virtual machine on the Mac would be slow: the server runs
+  Ze's kernel natively, which makes that work easier.
 - When no session manages tokens, ask Thomas which session does.
 
 ## Claude on the server
