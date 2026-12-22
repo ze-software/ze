@@ -17,9 +17,10 @@ import (
 // omit the port, the address, or both, and reads each service's extraction.
 //
 // VALIDATES: an omitted leaf takes the default the service's module refines, a
-// written one is kept, and an empty list yields the default endpoint.
+// written one is kept, and an empty list yields the default endpoint. The
+// address each service binds brackets an IPv6 host.
 // PREVENTS: a listener on an ephemeral port, or on an address the schema does
-// not state.
+// not state, and a REST or gRPC server that cannot bind an IPv6 address.
 func TestServerEntryTakesTheRefinedDefaults(t *testing.T) {
 	schema := listenerTestSchema(t)
 	listen := func(endpoints []ServerEndpoint) []string {
@@ -32,7 +33,7 @@ func TestServerEntryTakesTheRefinedDefaults(t *testing.T) {
 	apiListen := func(endpoints []APIListenConfig) []string {
 		var got []string
 		for _, endpoint := range endpoints {
-			got = append(got, endpoint.Host+":"+endpoint.Port)
+			got = append(got, endpoint.Listen())
 		}
 		return got
 	}
@@ -74,6 +75,7 @@ func TestServerEntryTakesTheRefinedDefaults(t *testing.T) {
 				{"server one { ip 192.0.2.1; }", "192.0.2.1:" + tc.port},
 				{"server one { port 4000; }", tc.host + ":4000"},
 				{"server one { ip 192.0.2.1; port 4000; }", "192.0.2.1:4000"},
+				{"server one { ip ::1; port 4000; }", "[::1]:4000"},
 			} {
 				tree, err := NewParser(schema).Parse("environment { " + tc.open + " enabled true; " + shape.servers + " " + tc.shut + " }")
 				require.NoError(t, err, shape.servers)

@@ -238,7 +238,8 @@ func (r *refiner) refineExtensions(refine *gyang.Refine, target *gyang.Entry) er
 		}
 		kept = append(kept, held)
 	}
-	target.Exts = append(kept, refine.Extensions...)
+	kept = append(kept, refine.Extensions...)
+	target.Exts = kept
 	return nil
 }
 
@@ -304,8 +305,7 @@ func insideOperation(entry *gyang.Entry) bool {
 		if entry.RPC != nil {
 			return true
 		}
-		switch entry.Kind {
-		case gyang.InputEntry, gyang.OutputEntry, gyang.NotificationEntry:
+		if slices.Contains([]gyang.EntryKind{gyang.InputEntry, gyang.OutputEntry, gyang.NotificationEntry}, entry.Kind) {
 			return true
 		}
 	}

@@ -130,6 +130,12 @@ func DisplayCommandWithSchema(input string, contextPath []string, schema *Schema
 	return redact.Command(input)
 }
 
+// The two verbs a configuration statement starts with.
+const (
+	verbSet    = "set"
+	verbDelete = "delete"
+)
+
 // holdsStatementVerb reports whether set or delete is a word of input, wherever
 // it stands: after another command, a line break or a quote.
 func holdsStatementVerb(input string) bool {
@@ -137,7 +143,7 @@ func holdsStatementVerb(input string) bool {
 		return r >= utf8.RuneSelf || !isNameByte(byte(r))
 	}) {
 		switch strings.ToLower(word) {
-		case "set", "delete":
+		case verbSet, verbDelete:
 			return true
 		}
 	}
@@ -331,7 +337,7 @@ func parseConfigStatementPrefix(input string, contextPath []string) (configState
 		// Typed accounting omits the selector value; command transcripts retain
 		// it. Neither form may hide an assignment from schema-based masking.
 		switch strings.ToLower(first.value) {
-		case "set", "delete", "config", "ze":
+		case verbSet, verbDelete, "config", "ze":
 		default:
 			first = next()
 		}
@@ -345,7 +351,7 @@ func parseConfigStatementPrefix(input string, contextPath []string) (configState
 		contextPath = nil
 		first = next()
 	}
-	isDelete := strings.EqualFold(first.value, "delete")
+	isDelete := strings.EqualFold(first.value, verbDelete)
 	if !isDelete && !strings.EqualFold(first.value, "set") {
 		return configStatement{}, false
 	}

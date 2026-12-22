@@ -1668,10 +1668,9 @@ type APIListenConfig struct {
 	Port string // Listen port
 }
 
-// Listen returns host:port.
+// Listen returns host:port, with an IPv6 host bracketed (ServerEndpoint.Listen).
 func (c APIListenConfig) Listen() string {
-	var tb textbuf.Buffer
-	return tb.Str(c.Host).Byte(':').Str(c.Port).String()
+	return ServerEndpoint(c).Listen()
 }
 
 // APIConfig holds parsed environment.api settings.
@@ -1800,7 +1799,7 @@ func extractAPIServerList(transport *Tree, listPath string) []APIListenConfig {
 	endpoints := extractServerList(transport, listPath)
 	out := make([]APIListenConfig, 0, len(endpoints))
 	for _, ep := range endpoints {
-		out = append(out, APIListenConfig{Host: ep.Host, Port: ep.Port})
+		out = append(out, APIListenConfig(ep))
 	}
 	return out
 }

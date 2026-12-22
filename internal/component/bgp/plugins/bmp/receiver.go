@@ -140,10 +140,10 @@ func parseReceiverConfig(data string, groups policygroup.Lookup) (*receiverConfi
 // refines. Joined without it, an omitted port bound an ephemeral one.
 func wantedListeners(cfg *receiverConfig) (map[string]string, error) {
 	if cfg == nil {
-		return nil, nil
+		return map[string]string{}, nil
 	}
 	if cfg.Enabled != yangTrue {
-		return nil, nil
+		return map[string]string{}, nil
 	}
 	wanted := make(map[string]string, len(cfg.Servers))
 	for name, srv := range cfg.Servers {
