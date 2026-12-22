@@ -15,8 +15,8 @@
     "internal/component/bgp/wireu/rfc4271_advertise_test.go::TestASPathSlotPrependOnlyWhenAdvertising#2": "774ddcc1c9e6b779",
     "internal/component/bgp/wireu/rfc4271_aspath_slot_test.go::TestASPathSlotPrependsBeforeALeadingASSet": "53283b51fb3c3b29",
     "internal/component/bgp/wireu/rfc4271_aspath_slot_test.go::TestASPathSlotStartsANewSegmentWhenTheLeadingOneIsFull": "53283b51fb3c3b29",
-    "internal/le/interoplab/bgp/check_rfc.go::checkRelayWithdrawalShape": "f011d1886f914560",
-    "internal/le/interoplab/bgp/check_rfc.go::checkRelayWithdrawalShape#2": "f011d1886f914560"
+    "internal/le/interoplab/bgp/check_rfc.go::checkRelayWithdrawalShape": "9906c73a6199a1c4",
+    "internal/le/interoplab/bgp/check_rfc.go::checkRelayWithdrawalShape#2": "9906c73a6199a1c4"
   },
   "units": {
     "internal/component/bgp/reactor/rfc4271_aspath_empty_test.go::TestForwardPresentEmptyASPath": "90e48db99cf5f525",

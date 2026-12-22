@@ -9,7 +9,7 @@
     "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers": "5fb7fd57e0a480c4",
     "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefOmittedForExternalPeers": "5fb7fd57e0a480c4",
     "internal/le/interoplab/bgp/check_local_pref_negative_test.go::TestLocalPrefExternalWireViolationRefused": "dfe20c37f01b7b9b",
-    "internal/le/interoplab/bgp/check_rfc.go::checkLocalPrefStrip": "f011d1886f914560",
+    "internal/le/interoplab/bgp/check_rfc.go::checkLocalPrefStrip": "9906c73a6199a1c4",
     "test/plugin/local-pref-strip-ebgp.ci": "9f58638438933533",
     "test/plugin/local-pref-strip-ebgp.ci#2": "9f58638438933533"
   },

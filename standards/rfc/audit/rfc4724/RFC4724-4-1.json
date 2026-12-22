@@ -11,7 +11,7 @@
     "internal/component/bgp/reactor/peer_initial_sync_test.go::TestRoutePushingBindingsCountBothRails": "ce06ce5aa8a36c50",
     "internal/component/bgp/reactor/rfc4724_rapid_reconnect_test.go::TestPredecessorSyncWritesNothingOnSuccessor": "1ef0f074ac620eba",
     "internal/component/bgp/reactor/rfc4724_reactor_b_test.go::TestRFC4724EndOfRIBNotSentBeforeTheInitialUpdateCompletes": "41a16348663403ff",
-    "internal/le/interoplab/bgp/check_rfc.go::checkNoFamilyEndOfRIB": "f011d1886f914560"
+    "internal/le/interoplab/bgp/check_rfc.go::checkNoFamilyEndOfRIB": "9906c73a6199a1c4"
   },
   "units": {
     "internal/component/bgp/message/rfc4724_eor_test.go::TestBuildEOR_IPv4Unicast": "7abbe50b86d5a9cc",

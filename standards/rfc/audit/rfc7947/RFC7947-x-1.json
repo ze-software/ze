@@ -6,7 +6,7 @@
     "internal/component/bgp/reactor/rfc7947_forward_rs_test.go::TestReactorForwardRSTransparent": "c5fb4ef7883380a3",
     "internal/component/bgp/reactor/rfc7947_reactor_api_relay_test.go::TestRelayStoredRoutePlainEBGPPrependsLocalAS": "c5211b8bbec8edbc",
     "internal/component/bgp/reactor/rfc7947_reactor_api_relay_test.go::TestRelayStoredRouteRSClientPreservesASPath": "c5211b8bbec8edbc",
-    "internal/le/interoplab/bgp/check_rfc.go::checkRouteServerASPath": "f011d1886f914560",
+    "internal/le/interoplab/bgp/check_rfc.go::checkRouteServerASPath": "9906c73a6199a1c4",
     "test/plugin/bgp-rs-relay-aspath-transparency.ci": "259d64c5d0f55ffa",
     "test/plugin/bgp-rs-relay-aspath-transparency.ci#2": "259d64c5d0f55ffa"
   },

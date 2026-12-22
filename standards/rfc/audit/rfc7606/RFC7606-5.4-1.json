@@ -13,7 +13,7 @@
     "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_typed_test.go::TestRFC7606Section54FiltersTreatAsWithdrawSynthesis": "587911a767e20aed",
     "internal/component/bgp/reactor/session_validation_nlritype_bypass_test.go::TestRFC7606Section54FiltersWhenTheAttributeWalkIsAbandoned": "ad0034779c703904",
     "internal/component/bgp/reactor/session_validation_nlritype_bypass_test.go::TestRFC7606Section54ReadsTypedNLRIUnderAddPath": "ad0034779c703904",
-    "internal/le/interoplab/bgp/check_rfc.go::checkRFC7606TypedNLRIDiscard": "f011d1886f914560",
+    "internal/le/interoplab/bgp/check_rfc.go::checkRFC7606TypedNLRIDiscard": "9906c73a6199a1c4",
     "test/plugin/rfc7606-54-bgpls-override-propagates.ci": "e6ca0060490a95d4",
     "test/plugin/rfc7606-54-discard-unrecognized-mup-nlri.ci": "a8ed5c217c2c9672",
     "test/plugin/rfc7606-54-discard-unrecognized-nlri.ci": "098ac67024d1a865"
