@@ -70,6 +70,23 @@ VPP's state (`qos_vlan_state_test.go`). AC-2 still owes two things: the
 create the VLAN with no map and to read the record, has not run on a real VPP,
 and no test captures the priority of a frame that leaves.
 
+**Added 2026-12-22: deleting a VLAN.** The review of the QoS repair led to two
+defects in what happens when a VLAN leaves, both read in Ze and in VPP v26.06 and
+not run on a VPP. A VLAN or dummy removed from the configuration was never
+deleted: the VPP backend listed them under VPP's own type words, and the
+reconcile deletes only a type Ze creates (AC-3). A VLAN on a dummy was deleted
+with `delete_loopback`, which VPP resolves to the parent, so the dummy went
+(AC-4). The code is written (`internal/plugins/iface/vpp/delete.go`,
+`vppInterfaceType`, and `pruneOrder` in the iface component) with unit tests on a
+model of VPP. Both criteria still owe their run on a real VPP.
+
+The review of that code found that Ze turned MPLS input off on the host TAP of
+an LCP pair at the next commit (AC-5). The code is written
+(`internal/plugins/iface/vpp/lcp_taps.go`, `ReplaceMPLSInput`): Ze reads the
+pairs and leaves their TAPs to VPP. A delete turns the interface's MPLS input off
+before it removes the pair, so VPP clears the TAP's count too. AC-5 owes its run
+on a real VPP.
+
 ## Required Reading
 
 <!-- NEVER tick [ ] to [x] -- these checkboxes are template markers, not progress.
@@ -172,6 +189,9 @@ and no test captures the priority of a frame that leaves.
 |-------|-------------------|-------------------|
 | AC-1 | [what triggers the behavior] | [observable outcome] |
 | AC-2 | On a real VPP, a reload adds QoS maps to a VLAN unit created without them, and a later reload removes them | After the first, a frame leaves with the priority the maps give it, as on a VLAN created with those maps. After the second, VPP holds no record, map or mark for that VLAN. The test is red without the repair |
+| AC-3 | On a real VPP, a commit removes a VLAN unit, and another removes a dummy with its VLAN units | VPP no longer holds the removed interfaces, and each commit succeeds. The test is red without the repair |
+| AC-4 | On a real VPP, a commit removes one VLAN unit of a dummy that has two | The dummy, its addresses and its other VLAN stay. The test is red without the repair |
+| AC-5 | On a real VPP, an interface has MPLS input and an LCP pair, and two commits follow that change neither. The interface is then deleted, and VPP gives the TAP's index to a new interface with MPLS input | After the commits, a labeled frame Linux sends through the TAP is still forwarded. The new interface forwards labeled frames. The test is red without the repair |
 
 ## End-to-End User Stories
 
@@ -341,6 +361,7 @@ and no test captures the priority of a frame that leaves.
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `guard-added-to-one-half-of-a-pair` | 2026-12-22 | AC-2: iface vpp backend, `UpdateVLANQoSMap` never turns the QoS record on |
+| `identifier-reused-after-its-owner-is-gone` | 2026-12-22 | AC-5: iface vpp backend, `ReplaceMPLSInput` and the host TAP of an LCP pair |
 
 ## RFC Documentation (Scope: protocol)
 

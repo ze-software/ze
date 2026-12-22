@@ -102,7 +102,7 @@ func KnownInterfaceTypes() []string {
 // A VLAN and a macvlan have no second word. CanonicalInterfaceType answers
 // "ethernet" for any link it does not know that has a MAC, and both carry one,
 // so they are answered before it is asked. A VLAN is told by its id too,
-// because the VPP backend gives its subinterface another link type.
+// for a backend that gives its subinterface another link type.
 func HasInterfaceType(info *InterfaceInfo, wanted string) bool {
 	if wanted == "" {
 		return false

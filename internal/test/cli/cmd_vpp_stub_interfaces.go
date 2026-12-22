@@ -42,7 +42,7 @@ type vppStubInterface struct {
 	addresses []ip_types.AddressWithPrefix
 }
 
-// mutate applies the four interface operations used by the functional suite.
+// mutate applies the interface operations used by the functional suite.
 // Generated decoders need a complete body: validate each size before decoding.
 func (table *vppStubInterfaceTable) mutate(name string, body []byte) (map[string]any, []byte, error) {
 	table.mu.Lock()
@@ -98,6 +98,23 @@ func (table *vppStubInterfaceTable) mutate(name string, body []byte) (map[string
 			delete(table.links, request.SwIfIndex)
 		} else {
 			reply.Retval = int32(api.INVALID_SW_IF_INDEX)
+		}
+		fields["sw_if_index"] = request.SwIfIndex
+		encoded, err := reply.Marshal(nil)
+		return fields, encoded, err
+	case "delete_subif":
+		var request interfaces.DeleteSubif
+		if len(body) < request.Size() {
+			return nil, nil, fmt.Errorf("short delete_subif body: %d", len(body))
+		}
+		if err := request.Unmarshal(body); err != nil {
+			return nil, nil, err
+		}
+		// This table holds loopbacks only, and VPP refuses this delete for
+		// every interface that is not a sub-interface.
+		reply := interfaces.DeleteSubifReply{Retval: int32(api.INVALID_SW_IF_INDEX)}
+		if _, exists := table.links[request.SwIfIndex]; exists {
+			reply.Retval = int32(api.INVALID_SUB_SW_IF_INDEX)
 		}
 		fields["sw_if_index"] = request.SwIfIndex
 		encoded, err := reply.Marshal(nil)

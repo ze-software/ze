@@ -63,7 +63,7 @@ func setupCoSTransaction(t *testing.T) (*cosHandler, *transactionMaps) {
 		return nil
 	}, discardCoSReportForTest)
 	h.readLink = func(string) (*iface.InterfaceInfo, error) {
-		return &iface.InterfaceInfo{Name: "eth0.42", Type: "vlan", IngressQoSMap: state.ingress, EgressQoSMap: state.egress}, nil
+		return &iface.InterfaceInfo{Name: "eth0.42", Type: "vlan", QoSMapsRead: true, IngressQoSMap: state.ingress, EgressQoSMap: state.egress}, nil
 	}
 	previous := dynamicHandler
 	dynamicHandler = h

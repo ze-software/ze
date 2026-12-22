@@ -421,12 +421,19 @@ const (
 	vppDevTypeIPIP      = "ipip"
 	vppDevTypeVxlan     = "vxlan"
 	vppDevTypeWireguard = "wireguard"
+	vppDevTypeLoopback  = "loopback"
 )
 
 // vppInterfaceType maps VPP's SwInterfaceDetails.InterfaceDevType string onto
 // the canonical link-type vocabulary iface.CanonicalInterfaceType recognizes
-// ("gre", "ipip", "vxlan", "wireguard"). Other device types keep d.Type.String().
+// ("gre", "ipip", "vxlan", "wireguard", "bond", "dummy"). Other device types
+// keep d.Type.String(). A sub-interface carries its parent's device type, so it
+// is answered "vlan" before that is read. The iface component deletes a removed
+// interface only when this word is one Ze creates.
 func vppInterfaceType(d *interfaces.SwInterfaceDetails) string {
+	if d.Type == interface_types.IF_API_TYPE_SUB {
+		return "vlan"
+	}
 	switch strings.ToLower(trimCString(d.InterfaceDevType)) {
 	case vppDevTypeGRE:
 		return vppDevTypeGRE
@@ -436,6 +443,9 @@ func vppInterfaceType(d *interfaces.SwInterfaceDetails) string {
 		return vppDevTypeVxlan
 	case vppDevTypeWireguard:
 		return vppDevTypeWireguard
+	case vppDevTypeLoopback:
+		// Ze makes a dummy as a VPP loopback (CreateDummy).
+		return iface.TypeDummy
 	case iface.TypeBond:
 		return iface.TypeBond
 	default:

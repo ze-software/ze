@@ -537,7 +537,10 @@ is the vpp component's own report.
 backend's whole-set `ReplaceMPLSInput`: the VPP backend creates table 0, reads
 the enabled set back with `MplsInterfaceDump`, enables only what VPP does not
 already report, and disables once an interface the set no longer names. The
-enable is reference-counted in VPP, which is why it is never sent twice. The
+enable is reference-counted in VPP, which is why it is never sent twice. VPP
+also reports the host TAP of an LCP pair as enabled, because linux-cp copies the
+interface's state to it, so the backend reads the pairs and never disables
+their TAPs. The
 kernel backend accepts the set and installs nothing, because the sysctl
 already enables the kernel.
 
@@ -545,6 +548,7 @@ already enables the kernel.
 <!-- source: internal/plugins/fib/vpp/mpls.go -- the two S routes, table 0, uniform labels -->
 <!-- source: internal/plugins/fib/vpp/register.go -- subscribeFibVPPLabels -->
 <!-- source: internal/plugins/iface/vpp/mplsinput.go -- ReplaceMPLSInput -->
+<!-- source: internal/plugins/iface/vpp/lcp_taps.go -- lcpHostTAPs -->
 
 ## Operator surface
 

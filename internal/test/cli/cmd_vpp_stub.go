@@ -389,7 +389,7 @@ func (state *vppStubState) handle(name string, contextID uint32, body []byte) ([
 		fields = map[string]any{"is_add": isAdd, "new_table_index": index}
 		replyBody = make([]byte, 8)
 		binary.BigEndian.PutUint32(replyBody[4:8], index)
-	case "create_loopback", "delete_loopback", "sw_interface_set_flags", "sw_interface_add_del_address":
+	case "create_loopback", "delete_loopback", "delete_subif", "sw_interface_set_flags", "sw_interface_add_del_address":
 		var err error
 		fields, replyBody, err = state.interfaces.mutate(name, body)
 		if err != nil {

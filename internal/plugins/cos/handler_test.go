@@ -82,7 +82,7 @@ func (m *mockBackend) readLink(name string) (*iface.InterfaceInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	profile := m.links[name]
-	return &iface.InterfaceInfo{Name: name, Type: "vlan",
+	return &iface.InterfaceInfo{Name: name, Type: "vlan", QoSMapsRead: true,
 		IngressQoSMap: maps.Clone(profile.IngressMap), EgressQoSMap: maps.Clone(profile.EgressMap)}, nil
 }
 

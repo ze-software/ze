@@ -69,7 +69,7 @@ func newSharedCoSTestOwner(t *testing.T) *sharedCoSTestOwner {
 			t.Fatalf("native read changed access: %s", name)
 		}
 		f.reads++
-		return &iface.InterfaceInfo{Name: name, Index: 317, Type: "vlan",
+		return &iface.InterfaceInfo{Name: name, Index: 317, Type: "vlan", QoSMapsRead: true,
 			IngressQoSMap: maps.Clone(f.installed.IngressMap), EgressQoSMap: maps.Clone(f.installed.EgressMap)}, nil
 	}
 	f.handler.captureTarget = captureModeledOriginalCoSTarget(f.handler)
@@ -141,6 +141,23 @@ func (f *sharedCoSTestOwner) command(operation string, session uint16, profile, 
 		f.t.Fatalf("transaction returned %T", data)
 	}
 	return result.Token, nil
+}
+
+// TestSharedAccessRefusesAVLANWhoseMapsWereNotRead proves the maps of a VLAN are
+// captured only from a backend that read them.
+// VALIDATES: a link named a VLAN with unread maps is refused, and one with read,
+// empty maps is accepted.
+// PREVENTS: VPP's unreported maps captured as empty, then written back when the
+// last subscriber leaves, which removes the VLAN's configured QoS.
+func TestSharedAccessRefusesAVLANWhoseMapsWereNotRead(t *testing.T) {
+	for _, read := range []bool{false, true} {
+		_, err := readSharedAccessMaps(func(name string) (*iface.InterfaceInfo, error) {
+			return &iface.InterfaceInfo{Name: name, Type: "vlan", QoSMapsRead: read}, nil
+		}, "xe0.100")
+		if (err == nil) != read {
+			t.Errorf("maps read %v: error = %v", read, err)
+		}
+	}
 }
 
 // One actual pre-first-write snapshot must survive aliases and both departures.

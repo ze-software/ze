@@ -44,7 +44,7 @@ func TestCoSLegacySharedCleanupKeepsAllCausesAndOtherProgress(t *testing.T) {
 		if !present {
 			return nil, fmt.Errorf("cleanup read an unrelated access %q", name)
 		}
-		return &iface.InterfaceInfo{Name: name, Index: 317, Type: "vlan",
+		return &iface.InterfaceInfo{Name: name, Index: 317, Type: "vlan", QoSMapsRead: true,
 			IngressQoSMap: maps.Clone(profile.IngressMap), EgressQoSMap: maps.Clone(profile.EgressMap)}, nil
 	}
 	for index, name := range names {

@@ -147,6 +147,14 @@ func (b *vppBackendImpl) reserveLCPHost(vppIface, hostName string) error {
 	return nil
 }
 
+// lcpHost returns the host name recorded for vppIface.
+func (b *vppBackendImpl) lcpHost(vppIface string) (string, bool) {
+	b.lcpMu.Lock()
+	defer b.lcpMu.Unlock()
+	hostName, ok := b.lcpHosts[vppIface]
+	return hostName, ok
+}
+
 // takeLCPHost removes and returns the host name recorded for vppIface.
 func (b *vppBackendImpl) takeLCPHost(vppIface string) (string, bool) {
 	b.lcpMu.Lock()

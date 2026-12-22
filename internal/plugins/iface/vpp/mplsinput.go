@@ -24,7 +24,13 @@ import (
 // enabled set is read back with mpls_interface_dump and an interface already
 // enabled is not enabled again, while one the set no longer names is disabled
 // once, including one enabled while ze was down.
+//
+// The host TAP of an LCP pair is left alone: linux-cp copies the interface's
+// state to it (lcp_mpls_sync_state_cb), and a disable sent for it would stop
+// labeled frames from Linux while the interface still accepts them.
 func (b *vppBackendImpl) ReplaceMPLSInput(interfaces []string) error {
+	b.inputMu.Lock()
+	defer b.inputMu.Unlock()
 	want := make([]interface_types.InterfaceIndex, 0, len(interfaces))
 	for _, name := range interfaces {
 		idx, err := b.resolveIndex(name)
@@ -45,8 +51,17 @@ func (b *vppBackendImpl) ReplaceMPLSInput(interfaces []string) error {
 	if err != nil {
 		return err
 	}
-	for _, idx := range enabled {
-		if slices.Contains(want, idx) {
+	retired := slices.DeleteFunc(slices.Clone(enabled), func(idx interface_types.InterfaceIndex) bool {
+		return slices.Contains(want, idx)
+	})
+	var taps []interface_types.InterfaceIndex
+	if len(retired) > 0 {
+		if taps, err = b.lcpHostTAPs(); err != nil {
+			return err
+		}
+	}
+	for _, idx := range retired {
+		if slices.Contains(taps, idx) {
 			continue
 		}
 		if err := b.setMPLSInput(idx, false); err != nil {

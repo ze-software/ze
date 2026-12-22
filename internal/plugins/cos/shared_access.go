@@ -134,7 +134,9 @@ func readSharedAccessMaps(read func(string) (*iface.InterfaceInfo, error), name 
 	if link == nil {
 		return coreCos.Profile{}, errors.New("the access interface backend returned no link")
 	}
-	if link.Type != "vlan" {
+	// Not the type: a backend can name the link a VLAN and leave its maps
+	// unread, and the empty maps restored later would wipe the configured ones.
+	if !link.QoSMapsRead {
 		return coreCos.Profile{}, fmt.Errorf("the interface backend does not report VLAN QoS maps for access interface %q", name)
 	}
 	profile := cloneSharedCoSMaps(coreCos.Profile{IngressMap: link.IngressQoSMap, EgressMap: link.EgressQoSMap})

@@ -242,6 +242,29 @@ func zeManageable(linkType string) bool {
 	return registeredKindManageable(linkType)
 }
 
+// pruneOrder returns the interfaces of current that Ze may delete and removed
+// names, every VLAN before every other type. A backend deletes a parent's VLANs
+// with the parent, and VPP then refuses the delete of a VLAN already gone.
+func pruneOrder(current map[string]string, removed map[string]bool) []string {
+	var vlans, others []string
+	for name, linkType := range current {
+		if !removed[name] {
+			continue
+		}
+		if !zeManageable(linkType) {
+			continue
+		}
+		if linkType == linkTypeVLAN {
+			vlans = append(vlans, name)
+			continue
+		}
+		others = append(others, name)
+	}
+	slices.Sort(vlans)
+	slices.Sort(others)
+	return append(vlans, others...)
+}
+
 // rememberPreviousManaged records the names Ze owned in the last successfully
 // applied config. Reconcile uses this runtime-only set as its deletion scope:
 // a manageable kernel link is eligible for deletion only if Ze managed it
@@ -1993,13 +2016,8 @@ func reconcileOnReadyWithJournal(cfg *ifaceConfig, b Backend, journal *sdk.Journ
 	// dummy/veth/bridge/tunnel devices just because their link type is manageable.
 	currentIfaces := currentIfaceSet(currentInfos)
 	removedManaged := removedManagedNames(cfg.previousManaged, managedNames)
-	for name, linkType := range currentIfaces {
-		if !zeManageable(linkType) {
-			continue
-		}
-		if !removedManaged[name] {
-			continue
-		}
+	for _, name := range pruneOrder(currentIfaces, removedManaged) {
+		linkType := currentIfaces[name]
 		if err := applyBackendStep(journal, func() error {
 			return b.DeleteInterface(name)
 		}, func() error {

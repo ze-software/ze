@@ -59,7 +59,13 @@ record, map or mark, and a call that fails puts the record back as it was. VPP
 keeps the mark and map of a deleted interface and gives its index to the next
 one, so a new VLAN clears both before anything is installed. The requests are serialised under a backend mutex.
 
+VPP keeps the MPLS input count and the IPv4 source-check mode of a deleted
+interface in the same way. Those two are turned off when Ze deletes the
+interface, because Ze reads them back to decide what to send, and a stale answer
+would leave the next interface on that index without them.
+
 <!-- source: internal/plugins/iface/vpp/qos_vlan.go -- UpdateVLANQoSMap, installVLANQoS, clearNewVLANQoS -->
+<!-- source: internal/plugins/iface/vpp/delete.go -- DeleteInterface, releaseInputFeatures -->
 
 `show interface` reports the maps the kernel holds, not the maps the config
 asked for.

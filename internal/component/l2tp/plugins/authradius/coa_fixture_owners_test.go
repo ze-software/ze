@@ -35,7 +35,7 @@ func (b *coaFixtureMaps) GetLink(name string) (*iface.InterfaceInfo, error) {
 	defer b.mu.Unlock()
 	link, found := b.links[name]
 	if !found {
-		link = &iface.InterfaceInfo{Name: name, OsName: name, Type: "vlan"}
+		link = &iface.InterfaceInfo{Name: name, OsName: name, Type: "vlan", QoSMapsRead: true}
 		b.links[name] = link
 	}
 	copy := *link
@@ -51,7 +51,7 @@ func (b *coaFixtureMaps) GetInterface(name string) (*iface.InterfaceInfo, error)
 func (b *coaFixtureMaps) UpdateVLANQoSMap(name string, ingress, egress map[uint32]uint32) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.links[name] = &iface.InterfaceInfo{Name: name, OsName: name, Type: "vlan",
+	b.links[name] = &iface.InterfaceInfo{Name: name, OsName: name, Type: "vlan", QoSMapsRead: true,
 		IngressQoSMap: maps.Clone(ingress), EgressQoSMap: maps.Clone(egress)}
 	if b.failWrites > 0 {
 		b.failWrites--

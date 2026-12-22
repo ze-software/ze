@@ -572,6 +572,21 @@ func TestReconcileOnReady_PrunesPreviouslyManagedInterface(t *testing.T) {
 	require.False(t, fb.deleted["dum0"], "configured interface should NOT be deleted")
 }
 
+// TestPruneOrderDeletesVLANsBeforeTheirParents proves the removed interfaces
+// are deleted VLANs first.
+//
+// VALIDATES: a commit removing a dummy and its VLAN deletes both.
+// PREVENTS: the parent going first and taking the VLAN with it, after which
+// VPP refuses the VLAN's own delete and the commit fails.
+func TestPruneOrderDeletesVLANsBeforeTheirParents(t *testing.T) {
+	current := map[string]string{
+		"dum0": TypeDummy, "dum0.100": linkTypeVLAN, "dum0.200": linkTypeVLAN,
+		"kept0": TypeDummy, "eth0": "device",
+	}
+	removed := map[string]bool{"dum0": true, "dum0.100": true, "dum0.200": true, "eth0": true}
+	require.Equal(t, []string{"dum0.100", "dum0.200", "dum0"}, pruneOrder(current, removed))
+}
+
 // TestParseTunnelGRE verifies that a gre case with all common leaves parses
 // into a TunnelSpec with the correct kind and fields.
 //

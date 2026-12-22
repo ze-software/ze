@@ -5,6 +5,7 @@
 // Detail: fib.go -- ListKernelRoutes via ip_route_v2_dump
 // Detail: neighbor.go -- ListNeighbors via ip_neighbor_dump
 // Detail: mtu.go -- SetMTU through the hardware link and protocol MTUs
+// Detail: delete.go -- DeleteInterface and the per-index state it releases
 // Detail: qos_vlan.go -- UpdateVLANQoSMap, the QoS record, map and mark of a VLAN
 //
 // ifacevpp implements iface.Backend for VPP via GoVPP binary API.
@@ -64,7 +65,12 @@ type vppBackendImpl struct {
 	chMu sync.Mutex
 	// qosMu serializes installVLANQoS and clearNewVLANQoS, which each send
 	// several requests (R-17). Taken after resolveIndex.
-	qosMu    sync.Mutex
+	qosMu sync.Mutex
+	// inputMu serializes DeleteInterface, ReplaceMPLSInput and ReplaceIPv4RPF.
+	// Each reads what VPP has turned on and then changes it, and an operator's
+	// delete can run beside an apply: a read made stale in between leaves a
+	// count on a freed index, or takes one below zero. Never taken under qosMu.
+	inputMu  sync.Mutex
 	ch       api.Channel
 	chReady  bool // ch acquired (may be nil in tests that inject directly)
 	populate sync.Once
@@ -423,51 +429,6 @@ func (b *vppBackendImpl) GetXFRMInfo(_ string) (iface.XFRMInfo, error) {
 
 // CreateWireguardDevice, ConfigureWireguardDevice, and GetWireguardDevice are
 // implemented in wireguard.go via the VPP wireguard plugin binary API.
-
-func (b *vppBackendImpl) DeleteInterface(name string) error {
-	// Remove any LCP shadow first, while the interface is still resolvable:
-	// the pair references the sw_if_index, so it must go before the interface
-	// itself. RemoveLCPPair is a no-op when no pair was recorded.
-	if err := b.RemoveLCPPair(name); err != nil {
-		return err
-	}
-	// Kind-specific teardown (tunnel, VXLAN, WireGuard, LCP) recorded at
-	// create time takes precedence: VPP has no generic delete-interface, so
-	// each netdev family is torn down with its own message.
-	if fn, ok := b.takeDeleter(name); ok {
-		if err := b.ensureChannel(); err != nil {
-			return err
-		}
-		if err := fn(); err != nil {
-			return err
-		}
-		b.names.Remove(name)
-		return nil
-	}
-	idx, err := b.resolveIndex(name)
-	if err != nil {
-		return err
-	}
-	// Try DeleteLoopback first (works for loopbacks).
-	req := &interfaces.DeleteLoopback{SwIfIndex: idx}
-	reply := &interfaces.DeleteLoopbackReply{}
-	err = b.ch.SendRequest(req).ReceiveReply(reply)
-	if err == nil && reply.Retval == 0 {
-		b.names.Remove(name)
-		return nil
-	}
-	// Fallback: try DeleteSubif (works for VLAN sub-interfaces).
-	subReq := &interfaces.DeleteSubif{SwIfIndex: idx}
-	subReply := &interfaces.DeleteSubifReply{}
-	if subErr := b.ch.SendRequest(subReq).ReceiveReply(subReply); subErr != nil {
-		return fmt.Errorf("ifacevpp: delete %s: loopback=%w, subif=%w", name, err, subErr)
-	}
-	if subReply.Retval != 0 {
-		return fmt.Errorf("ifacevpp: delete %s: subif retval=%d", name, subReply.Retval)
-	}
-	b.names.Remove(name)
-	return nil
-}
 
 // --- Address management ---
 

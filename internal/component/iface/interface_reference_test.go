@@ -185,7 +185,7 @@ func TestSupportedTypesAreTheSchemaKinds(t *testing.T) {
 }
 
 // TestHasInterfaceTypeTellsAVLANByItsID asks which words find a VLAN whose backend
-// reports another link type, as VPP does for its subinterface.
+// reports another link type than "vlan".
 //
 // VALIDATES: `vlan` and the link type reported both find it, and `ethernet` does not.
 // PREVENTS: a VLAN with its parent's MAC listed as a physical port, or missed by `vlan`.

@@ -79,7 +79,7 @@ func (target *creatorCoSTarget) readLink(name string) (*iface.InterfaceInfo, err
 	if err != nil {
 		return nil, err
 	}
-	return &iface.InterfaceInfo{Name: target.identity.Device, Index: target.identity.Index, Type: "vlan",
+	return &iface.InterfaceInfo{Name: target.identity.Device, Index: target.identity.Index, Type: "vlan", QoSMapsRead: true,
 		IngressQoSMap: maps.Clone(actual.Ingress), EgressQoSMap: maps.Clone(actual.Egress)}, nil
 }
 

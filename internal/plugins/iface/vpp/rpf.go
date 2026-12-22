@@ -57,6 +57,8 @@ func (b *vppBackendImpl) ReplaceIPv6RPF(checks []iface.RPFCheck) error {
 // so a check whose leaf or interface left the config while ze was down does
 // not survive the next apply. Transmit and IPv6 settings are not touched.
 func (b *vppBackendImpl) ReplaceIPv4RPF(checks []iface.RPFCheck) error {
+	b.inputMu.Lock()
+	defer b.inputMu.Unlock()
 	want, err := b.urpfWanted(checks)
 	if err != nil {
 		return err
@@ -64,8 +66,7 @@ func (b *vppBackendImpl) ReplaceIPv4RPF(checks []iface.RPFCheck) error {
 	if err := b.ensureChannel(); err != nil {
 		return err
 	}
-	if err := b.ch.CheckCompatiblity(&urpf.UrpfInterfaceDump{}, &urpf.UrpfInterfaceDetails{},
-		&urpf.UrpfUpdate{}, &urpf.UrpfUpdateReply{}); err != nil {
+	if err := b.urpfAvailable(); err != nil {
 		// A VPP without the plugin holds no uRPF check, so an empty set is
 		// already what it enforces. This is the answer for every config
 		// without an IPv4 rpf-check on an external VPP that lacks the plugin.
@@ -97,6 +98,13 @@ func (b *vppBackendImpl) ReplaceIPv4RPF(checks []iface.RPFCheck) error {
 		}
 	}
 	return nil
+}
+
+// urpfAvailable returns nil when VPP knows the urpf plugin's messages, and
+// GoVPP's error naming the missing ones when the plugin is not loaded.
+func (b *vppBackendImpl) urpfAvailable() error {
+	return b.ch.CheckCompatiblity(&urpf.UrpfInterfaceDump{}, &urpf.UrpfInterfaceDetails{},
+		&urpf.UrpfUpdate{}, &urpf.UrpfUpdateReply{})
 }
 
 // urpfWant is one check resolved to VPP's index and mode; name is the device

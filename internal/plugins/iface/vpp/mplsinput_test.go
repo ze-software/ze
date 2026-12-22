@@ -9,6 +9,7 @@ import (
 
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/interface_types"
+	"go.fd.io/govpp/binapi/lcp"
 	"go.fd.io/govpp/binapi/mpls"
 )
 
@@ -19,6 +20,8 @@ type mplsChannel struct {
 	enabled  []interface_types.InterfaceIndex
 	retval   int32
 	requests []api.Message
+	// compatErr is the answer to CheckCompatiblity.
+	compatErr error
 }
 
 var _ api.Channel = (*mplsChannel)(nil)
@@ -38,7 +41,7 @@ func (c *mplsChannel) SubscribeNotification(_ chan api.Message, _ api.Message) (
 }
 
 func (c *mplsChannel) SetReplyTimeout(time.Duration)          {}
-func (c *mplsChannel) CheckCompatiblity(...api.Message) error { return nil }
+func (c *mplsChannel) CheckCompatiblity(...api.Message) error { return c.compatErr }
 func (c *mplsChannel) Close()                                 {}
 
 type mplsReqCtx struct{ retval int32 }
@@ -75,6 +78,7 @@ func (m *mplsMultiCtx) ReceiveReply(msg api.Message) (bool, error) {
 // Method: the fake channel reports xe1 (2) and xe1.100 (3) enabled; the set
 // names xe0 (1) and xe1.
 func TestVPPReplaceMPLSInput(t *testing.T) {
+	openLCPDump(t, &lcp.LcpItfPairGetReply{Cursor: ^uint32(0)})
 	ch := &mplsChannel{enabled: []interface_types.InterfaceIndex{2, 3}}
 	b := &vppBackendImpl{ch: ch, names: newNameMap()}
 	b.names.Add("xe0", 1, "xe0")
@@ -108,6 +112,7 @@ func TestVPPReplaceMPLSInput(t *testing.T) {
 	}
 
 	// An empty set disables every enabled interface and creates no table.
+	openLCPDump(t, &lcp.LcpItfPairGetReply{Cursor: ^uint32(0)})
 	ch = &mplsChannel{enabled: []interface_types.InterfaceIndex{1}}
 	b.ch = ch
 	if err := b.ReplaceMPLSInput(nil); err != nil {
