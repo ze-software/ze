@@ -211,41 +211,41 @@ func TestHoldKeysByTable(t *testing.T) {
 				Prefix:   pfx,
 				NextHop:  netip.MustParseAddr("192.0.2.1"),
 				Protocol: "static",
-				TableID:  0,
+				TableID:  254,
 			},
 			{
 				Action:   routeaction.Add,
 				Prefix:   pfx,
 				NextHop:  netip.MustParseAddr("192.0.2.2"),
 				Protocol: "bgp",
-				TableID:  100,
+				TableID:  1001,
 			},
 		},
 	})
 
 	rows := f.routeRows()
 	require.Len(t, rows, 2)
-	assert.Equal(t, uint32(0), rows[0].Table)
+	assert.Equal(t, uint32(254), rows[0].Table)
 	assert.Equal(t, "192.0.2.1", rows[0].NextHop)
-	assert.Equal(t, uint32(100), rows[1].Table)
+	assert.Equal(t, uint32(1001), rows[1].Table)
 	assert.Equal(t, "192.0.2.2", rows[1].NextHop)
 	assert.Equal(t, 2, f.counters().RoutesHeld)
 
-	// Removing from table 100 leaves table 0 untouched.
+	// Removing from table 1001 leaves the main table untouched.
 	f.applyBatch(&sysribevents.BestChangeBatch{
 		Family: family.IPv4Unicast,
 		Changes: []sysribevents.BestChangeEntry{
 			{
 				Action:  routeaction.Withdraw,
 				Prefix:  pfx,
-				TableID: 100,
+				TableID: 1001,
 			},
 		},
 	})
 
 	rows = f.routeRows()
 	require.Len(t, rows, 1)
-	assert.Equal(t, uint32(0), rows[0].Table)
+	assert.Equal(t, uint32(254), rows[0].Table)
 	assert.Equal(t, 1, f.counters().RoutesHeld)
 }
 

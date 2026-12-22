@@ -214,7 +214,6 @@ interface {
 
 fib {
 %s	vpp {
-		enabled true;
 	}
 }
 `

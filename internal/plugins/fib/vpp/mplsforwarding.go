@@ -5,8 +5,10 @@
 //
 // `show mpls forwarding` reads the data plane the config selects. On VPP the
 // swap and pop entries fib-vpp writes live in MPLS table 0, and the label
-// pushes are IP routes whose path carries a label stack, in whichever IP
-// table fib.vpp.table-id names. This reader dumps both through its own GoVPP
+// pushes are IP routes whose path carries a label stack, in the VPP table of
+// their route: the one fib.vpp.table-id names for the main table, and the one
+// of its own number for a network instance. Each push row names its VPP table,
+// 0 included. This reader dumps both through its own GoVPP
 // channel, so it answers from what VPP holds, as the kernel reader answers
 // from AF_MPLS, and it needs nothing of the fib-vpp writer's in-memory state:
 // it answers the same whether fib-vpp runs in the daemon or forked.
@@ -150,15 +152,17 @@ func dumpLabelForwarding(ch api.Channel) ([]vppForwardingRow, error) {
 
 // dumpPushForwarding reads every IP table VPP holds and keeps the routes
 // whose first path carries a label stack: the label pushes addMPLSRoute
-// installs. All tables are read because the table fib.vpp.table-id names is
-// fib-vpp's config, which this reader does not hold.
+// installs. All tables are read because a push is in the VPP table of its
+// route, and one prefix can be labeled in several.
 func dumpPushForwarding(ch api.Channel) ([]vppForwardingRow, error) {
-	tables, err := dumpIPTables(ch)
+	tables, err := listIPTables(ch)
 	if err != nil {
-		return nil, err
+		return nil, opererr.Wrap(err, "the VPP MPLS forwarding table cannot be read: the IP table dump failed",
+			"VPP refused or dropped ip_table_dump, so the label pushes it holds are unknown", forwardingFix)
 	}
 	var rows []vppForwardingRow
 	for _, table := range tables {
+		tableID := table.TableID
 		dump := ch.SendMultiRequest(&ip.IPRouteDump{Table: table})
 		for {
 			details := &ip.IPRouteDetails{}
@@ -178,31 +182,13 @@ func dumpPushForwarding(ch api.Channel) ([]vppForwardingRow, error) {
 			if !ok {
 				continue
 			}
-			row := vppForwardingRow{entry: mplsfib.ForwardingEntry{FEC: prefix.String(), Operation: "push"}}
+			row := vppForwardingRow{entry: mplsfib.ForwardingEntry{FEC: prefix.String(), Operation: "push", TableID: &tableID}}
 			row.entry.OutLabels, row.entry.NextHop = pathLabelsAndNextHop(&route.Paths[0])
 			row.swIfIndex = route.Paths[0].SwIfIndex
 			rows = append(rows, row)
 		}
 	}
 	return rows, nil
-}
-
-// dumpIPTables lists the IPv4 and IPv6 tables VPP holds.
-func dumpIPTables(ch api.Channel) ([]ip.IPTable, error) {
-	dump := ch.SendMultiRequest(&ip.IPTableDump{})
-	var tables []ip.IPTable
-	for {
-		details := &ip.IPTableDetails{}
-		last, err := dump.ReceiveReply(details)
-		if err != nil {
-			return nil, opererr.Wrap(err, "the VPP MPLS forwarding table cannot be read: the IP table dump failed",
-				"VPP refused or dropped ip_table_dump, so the label pushes it holds are unknown", forwardingFix)
-		}
-		if last {
-			return tables, nil
-		}
-		tables = append(tables, details.Table)
-	}
 }
 
 // interfaceNames names the egress interface of every row whose path names

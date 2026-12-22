@@ -92,7 +92,6 @@ func (f *fibVPP) addLabelEntryLocked(e *mplsfib.Entry) error {
 			outLabels: e.OutLabels,
 			nextHop:   e.NextHop,
 			fec:       e.FEC,
-			ipTableID: f.ipTableID,
 		}
 		// RFC 3032 Section 2.1
 		if err := f.mplsBackend.addLabelRoutes(route); err != nil {

@@ -127,6 +127,8 @@ Local `ze doctor` queries the running daemon over SSH first under a 22-second ca
 | `doctor-wireguard-access-missing` | A WireGuard interface configures `allow-from` or `deny-from`, but the reserved `ze_wireguard_source_access` table, chain, term, or set enforcing that list is missing from the kernel firewall readback (or cannot be read). Fix: restart Ze or run `ze config validate` as reported <!-- source: internal/component/firewall/plugins/wireguard/doctor.go -- checkWireguardAccessTable, doctorWireguardAccessMissingCode --> |
 | `doctor-vpp-unreachable` | VPP API socket (Linux, post-release) |
 | `doctor-vpp-version` | VPP version compatibility (Linux, post-release) |
+| `doctor-fib-vpp-route-refused` | Inside the daemon only: `fib-vpp` refused a route whose table, or whose next hop's table, no route can name. Fix: restart Ze. If it returns, `ze show plugin list` shows the external plugins, one of which publishes the route (post-release) <!-- source: internal/plugins/fib/vpp/doctor_refused.go -- refusedRouteDoctorFindings --> |
+| `doctor-fib-p4-route-refused` | Inside the daemon only: `fib-p4` refused a route of a network instance, because it has one forwarding table. Fix: `set fib kernel`, `delete fib p4`, then commit <!-- source: internal/plugins/fib/p4/doctor_refused.go -- refusedRoutes.findings --> |
 | `doctor-module-missing` | Kernel modules (Linux) |
 | `doctor-platform-detect` | Platform detection failure |
 | `doctor-platform-unknown` | Unrecognized runtime platform |

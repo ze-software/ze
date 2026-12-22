@@ -3,6 +3,7 @@ package fibp4
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -10,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	fibp4yang "github.com/ze-software/ze/internal/plugins/fib/p4/yang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -116,18 +118,17 @@ func runFIBP4Plugin(conn net.Conn) int {
 			data := f.showInstalled()
 			return "done", data, nil
 		}
-		return "error", "", fmt.Errorf("unknown command: %s", command)
+		return "error", "", opererr.New("unknown command: "+command,
+			"the fib-p4 plugin serves "+cmdShowP4+" alone", "ze "+cmdShowP4)
+	})
+
+	p.OnDoctorCheck(func(name string) ([]rpc.DoctorCheckDiagnostic, error) {
+		return answerDoctorCheck(name, f)
 	})
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
-	err := p.Run(ctx, &sdk.Registration{
-		WantsConfig:  []string{"fib/p4"},
-		VerifyBudget: 1,
-		ApplyBudget:  1,
-		Commands:     commandDecls(),
-		Sends:        fibP4Sends(),
-	})
+	err := p.Run(ctx, engineRegistration())
 	if err != nil {
 		logger().Error("fib-p4 plugin failed", "error", err)
 		return 1
@@ -138,6 +139,32 @@ func runFIBP4Plugin(conn net.Conn) int {
 	}
 
 	return 0
+}
+
+// engineRegistration is the Stage 1 registration the runner sends: the config
+// it wants, the command it serves and the runtime doctor check it answers.
+func engineRegistration() *sdk.Registration {
+	return &sdk.Registration{
+		WantsConfig:  []string{"fib/p4"},
+		VerifyBudget: 1,
+		ApplyBudget:  1,
+		Commands:     commandDecls(),
+		Sends:        fibP4Sends(),
+		DoctorChecks: []rpc.DoctorCheckDecl{refusedRoutesCheckDecl},
+	}
+}
+
+// answerDoctorCheck answers the runtime doctor check named name from f, and
+// refuses a name fib-p4 did not declare.
+func answerDoctorCheck(name string, f *fibP4) ([]rpc.DoctorCheckDiagnostic, error) {
+	if name != refusedRoutesCheckName {
+		return nil, opererr.New("fib-p4 has no doctor check named "+name,
+			"it answers "+refusedRoutesCheckName+" alone", showDoctor)
+	}
+	f.mu.RLock()
+	refused := maps.Clone(f.refused)
+	f.mu.RUnlock()
+	return refused.findings(), nil
 }
 
 // commandDecls names the commands this plugin serves and states what each

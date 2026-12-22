@@ -34,8 +34,10 @@ const (
 
 // mplsBackend extends vppBackend with MPLS operations.
 type mplsBackend interface {
-	addMPLSRoute(prefix netip.Prefix, nextHop netip.Addr, labels []uint32) error
-	delMPLSRoute(prefix netip.Prefix, labels []uint32) error
+	// addMPLSRoute installs a labeled route in the VPP table it names, and
+	// delMPLSRoute removes the one of prefix from exactly tableID.
+	addMPLSRoute(r mplsPush) error
+	delMPLSRoute(prefix netip.Prefix, tableID uint32) error
 	// createMPLSTable creates MPLS table 0. VPP refuses a label route and an
 	// interface enable until it exists; creating it again is harmless.
 	createMPLSTable() error
@@ -50,6 +52,18 @@ type mplsBackend interface {
 	delLabelRoute(p labelPosition) error
 }
 
+// mplsPush is one labeled route: an IP route in VPP table tableID that imposes
+// labels toward nextHop, through device when it is named. nextHopTableID is the
+// VPP table nextHop is looked up in.
+type mplsPush struct {
+	prefix         netip.Prefix
+	nextHop        netip.Addr
+	device         string
+	labels         []uint32
+	tableID        uint32
+	nextHopTableID uint32
+}
+
 // labelPosition names one VPP label route: an in-label at one value of the
 // S bit. One Ze swap or pop entry is two of them.
 type labelPosition struct {
@@ -59,7 +73,9 @@ type labelPosition struct {
 
 // labelRoute is one swap or pop entry as VPP programs it. outLabels empty is a
 // pop; nextHop invalid is an egress pop, which looks the payload up in the IP
-// table of fec's family.
+// table of fec's family. ipTableID is the VPP table of the main route table,
+// where that lookup and the lookup of nextHop happen: label entries belong to
+// the default instance.
 type labelRoute struct {
 	inLabel   uint32
 	outLabels []uint32
@@ -86,7 +102,7 @@ func uniformLabels(path *fib_types.FibPath, labels []uint32) {
 // IP route fib-vpp installs (routesource.go).
 type govppMPLSBackend struct {
 	ch      api.Channel
-	tableID uint32
+	tableID uint32 // the VPP table of the main route table
 	source  *routeSource
 }
 
@@ -98,23 +114,26 @@ func newGovppMPLSBackend(ch api.Channel, tableID uint32, source *routeSource) *g
 }
 
 // addMPLSRoute programs a label push: IP route with MPLS label stack on the FibPath.
-func (b *govppMPLSBackend) addMPLSRoute(prefix netip.Prefix, nextHop netip.Addr, labels []uint32) error {
-	if err := mplsfib.ValidateOutLabels(labels); err != nil {
+func (b *govppMPLSBackend) addMPLSRoute(r mplsPush) error {
+	if err := mplsfib.ValidateOutLabels(r.labels); err != nil {
 		return err
 	}
-	path, err := gatewayPath(nextHop, prefix)
+	if !namesATarget(r.nextHop, r.device) {
+		return fmt.Errorf("fib/vpp: labeled route %v names no next-hop", r.prefix)
+	}
+	path, err := toFibPath(r.nextHop, r.device, 0, r.prefix, r.nextHopTableID)
 	if err != nil {
 		return err
 	}
 	// RFC 3032 Section 2.4.3
-	uniformLabels(&path, labels)
-	key := ipRouteKey{table: b.tableID, prefix: prefix}
+	uniformLabels(&path, r.labels)
+	key := ipRouteKey{table: r.tableID, prefix: r.prefix}
 	return b.source.sendRoute("mpls ip_route_add_del_v2", true, key, []fib_types.FibPath{path})
 }
 
 // delMPLSRoute removes a labeled IP route.
-func (b *govppMPLSBackend) delMPLSRoute(prefix netip.Prefix, _ []uint32) error {
-	key := ipRouteKey{table: b.tableID, prefix: prefix}
+func (b *govppMPLSBackend) delMPLSRoute(prefix netip.Prefix, tableID uint32) error {
+	key := ipRouteKey{table: tableID, prefix: prefix}
 	return b.source.sendRoute("mpls del ip_route_add_del_v2", false, key, nil)
 }
 
@@ -143,6 +162,7 @@ func (b *govppMPLSBackend) createMPLSTable() error {
 // two VPP routes. vl_api_mpls_route_add_del_t_handler takes mr_eos_proto as
 // the payload protocol of the S=1 route and MPLS for the S=0 one.
 func (b *govppMPLSBackend) addLabelRoutes(r labelRoute) error {
+	r.ipTableID = b.tableID
 	for _, eos := range [2]uint8{1, 0} {
 		route, err := labelRouteFor(r, eos)
 		if err != nil {
@@ -241,6 +261,9 @@ func labelPath(r labelRoute, eos uint8) (fib_types.FibPath, fib_types.FibPathNhP
 	path := fib_types.FibPath{Weight: defaultWeight(), SwIfIndex: noInterface}
 	if r.nextHop.IsValid() {
 		path.Proto, path.Nh.Address = nextHopAddress(r.nextHop)
+		// The path names no interface, so VPP looks the next hop up in the
+		// table the path names, and 0 there is VPP table 0.
+		path.TableID = r.ipTableID
 		uniformLabels(&path, swapOrPopStack(r.outLabels))
 		return path, path.Proto, nil
 	}
@@ -281,8 +304,9 @@ func swapOrPopStack(outLabels []uint32) []uint32 {
 
 // mockMPLSBackend is a test double for MPLS operations.
 type mockMPLSBackend struct {
-	pushes      []mplsPushOp
+	pushes      []mplsPush
 	delPushes   []netip.Prefix
+	delTables   []uint32 // the table of each entry of delPushes
 	tables      int
 	labelAdds   []labelRoute
 	labelDels   []uint32
@@ -296,30 +320,24 @@ type mockMPLSBackend struct {
 	positionDels []labelPosition
 }
 
-type mplsPushOp struct {
-	prefix  netip.Prefix
-	nextHop netip.Addr
-	labels  []uint32
-}
-
-func (m *mockMPLSBackend) addMPLSRoute(prefix netip.Prefix, nextHop netip.Addr, labels []uint32) error {
+func (m *mockMPLSBackend) addMPLSRoute(r mplsPush) error {
 	if m.err != nil {
 		return m.err
 	}
-	if err := mplsfib.ValidateOutLabels(labels); err != nil {
+	if err := mplsfib.ValidateOutLabels(r.labels); err != nil {
 		return err
 	}
-	cp := make([]uint32, len(labels))
-	copy(cp, labels)
-	m.pushes = append(m.pushes, mplsPushOp{prefix, nextHop, cp})
+	r.labels = append([]uint32(nil), r.labels...)
+	m.pushes = append(m.pushes, r)
 	return nil
 }
 
-func (m *mockMPLSBackend) delMPLSRoute(prefix netip.Prefix, _ []uint32) error {
+func (m *mockMPLSBackend) delMPLSRoute(prefix netip.Prefix, tableID uint32) error {
 	if m.err != nil {
 		return m.err
 	}
 	m.delPushes = append(m.delPushes, prefix)
+	m.delTables = append(m.delTables, tableID)
 	return nil
 }
 

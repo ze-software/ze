@@ -184,9 +184,9 @@ func TestFibVPPSweepRemovesStaleIPRoutes(t *testing.T) {
 	}
 
 	f.processEvent(makeBatch(
-		incomingChange{Action: routeaction.Update, Prefix: netip.MustParsePrefix("10.2.0.0/24"),
+		incomingChange{TableID: testMainTable, Action: routeaction.Update, Prefix: netip.MustParsePrefix("10.2.0.0/24"),
 			NextHop: netip.MustParseAddr("192.0.2.1")},
-		incomingChange{Action: routeaction.Update, Prefix: netip.MustParsePrefix("10.3.0.0/24"),
+		incomingChange{TableID: testMainTable, Action: routeaction.Update, Prefix: netip.MustParsePrefix("10.3.0.0/24"),
 			NextHop: netip.MustParseAddr("192.0.2.1"), Labels: []uint32{100}},
 	))
 
@@ -218,7 +218,7 @@ func TestFibVPPSweepSparesRouteWithdrawnAfterMark(t *testing.T) {
 	f := newStaleRouteWriter(ch)
 	prefix := netip.MustParsePrefix("10.1.0.0/24")
 	for _, action := range []routeaction.Action{routeaction.Update, routeaction.Withdraw} {
-		f.processEvent(makeBatch(incomingChange{Action: action, Prefix: prefix, NextHop: netip.MustParseAddr("192.0.2.1")}))
+		f.processEvent(makeBatch(incomingChange{TableID: testMainTable, Action: action, Prefix: prefix, NextHop: netip.MustParseAddr("192.0.2.1")}))
 	}
 	before := len(ch.requests)
 	f.sweepStaleRoutes()
@@ -274,7 +274,7 @@ func TestFibVPPStaleRouteRefusalReachesDoctor(t *testing.T) {
 	assert.Contains(t, findings[0].Message, "10.1.0.0/24")
 	assert.Contains(t, findings[0].Message, "retval=-6")
 
-	f.processEvent(makeBatch(incomingChange{Action: routeaction.Update,
+	f.processEvent(makeBatch(incomingChange{TableID: testMainTable, Action: routeaction.Update,
 		Prefix: netip.MustParsePrefix("10.1.0.0/24"), NextHop: netip.MustParseAddr("192.0.2.1")}))
 	assert.Empty(t, staleRouteDoctorFindings(f, nil), "the route is this run's once it is installed")
 }

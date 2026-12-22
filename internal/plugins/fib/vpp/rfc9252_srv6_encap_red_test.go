@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"go.fd.io/govpp/api"
+	"go.fd.io/govpp/binapi/ip"
 	"go.fd.io/govpp/binapi/ip_types"
 	"go.fd.io/govpp/binapi/sr"
 	"go.fd.io/govpp/binapi/sr_types"
@@ -28,6 +29,7 @@ import (
 // Not safe for concurrent use.
 type srModelChannel struct {
 	policies  map[ip_types.IP6Address]sr.SrPolicyAdd
+	tables    []ip.IPTable // what an ip_table_dump answers
 	steers    []sr.SrSteeringAddDel
 	requests  []string
 	fail      string
@@ -159,6 +161,17 @@ type srModelDump struct {
 
 func (r *srModelDump) ReceiveReply(reply api.Message) (bool, error) {
 	switch r.msg.(type) {
+	case *ip.IPTableDump:
+		out, ok := reply.(*ip.IPTableDetails)
+		if !ok {
+			return false, fmt.Errorf("IP table dump reply mismatch: %T", reply)
+		}
+		if r.index == len(r.ch.tables) {
+			return true, nil
+		}
+		out.Table = r.ch.tables[r.index]
+		r.index++
+		return false, nil
 	case *sr.SrPoliciesDump:
 		out, ok := reply.(*sr.SrPoliciesDetails)
 		if !ok {
@@ -258,7 +271,7 @@ func newSRv6TestStore(t *testing.T) storage.Storage {
 // TestSRv6ConsumerLifecycle drives the real event consumer, including multiple
 // tenant tables, shared policies, durable restart, replacement and withdrawal.
 func TestSRv6ConsumerLifecycle(t *testing.T) {
-	channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
+	channel := newSRv6Model(1001, 1002)
 	store := newSRv6TestStore(t)
 	fib := newFibVPP(&mockBackend{})
 	fib.srv6TableID = 7
@@ -268,9 +281,9 @@ func TestSRv6ConsumerLifecycle(t *testing.T) {
 	sid := netip.MustParseAddr("2001:db8:1::a")
 	replacement := netip.MustParseAddr("2001:db8:2::b")
 	changes := []incomingChange{
-		{Action: routeaction.Add, Prefix: prefix, SRv6SID: sid, TableID: 10},
-		{Action: routeaction.Add, Prefix: prefix, SRv6SID: sid, TableID: 20},
-		{Action: routeaction.Add, Prefix: v6, SRv6SID: sid, TableID: 20},
+		{Action: routeaction.Add, Prefix: prefix, SRv6SID: sid, TableID: 1001},
+		{Action: routeaction.Add, Prefix: prefix, SRv6SID: sid, TableID: 1002},
+		{Action: routeaction.Add, Prefix: v6, SRv6SID: sid, TableID: 1002},
 	}
 	fib.processEvent(&incomingBatch{Changes: changes})
 	if len(channel.policies) != 1 || len(channel.steers) != 3 {
@@ -294,20 +307,20 @@ func TestSRv6ConsumerLifecycle(t *testing.T) {
 		t.Error("restart replay duplicated an existing policy or steering entry")
 	}
 	fib.processEvent(&incomingBatch{Changes: []incomingChange{
-		{Action: routeaction.Update, Prefix: prefix, SRv6SID: replacement, TableID: 10},
+		{Action: routeaction.Update, Prefix: prefix, SRv6SID: replacement, TableID: 1001},
 	}})
 	if len(channel.policies) != 2 || len(channel.steers) != 3 {
 		t.Fatal("replacement removed a shared policy or another table's steering")
 	}
 	fib.processEvent(&incomingBatch{Changes: []incomingChange{
-		{Action: routeaction.Withdraw, Prefix: prefix, TableID: 20},
+		{Action: routeaction.Withdraw, Prefix: prefix, TableID: 1002},
 		{Action: routeaction.Withdraw, Prefix: v6}, // Sysrib omits table on withdrawal.
 	}})
 	if len(channel.policies) != 1 || len(channel.steers) != 1 {
 		t.Fatal("last shared reference did not release the old policy")
 	}
 	fib.processEvent(&incomingBatch{Changes: []incomingChange{
-		{Action: routeaction.Withdraw, Prefix: prefix, TableID: 10},
+		{Action: routeaction.Withdraw, Prefix: prefix, TableID: 1001},
 	}})
 	keys, err := store.ListKeys(srv6StatePrefix)
 	if err != nil {
@@ -364,7 +377,7 @@ func TestSRv6VPPRecreation(t *testing.T) {
 	fib := newFibVPP(&mockBackend{})
 	fib.srv6Backend = newGovppSRv6Backend(channel, 0, store)
 	batch := &incomingBatch{Changes: []incomingChange{{
-		Action: routeaction.Add, Prefix: netip.MustParsePrefix("192.0.2.0/24"),
+		Action: routeaction.Add, TableID: testMainTable, Prefix: netip.MustParsePrefix("192.0.2.0/24"),
 		SRv6SID: netip.MustParseAddr("2001:db8:1::a"),
 	}}}
 	fib.processEvent(batch)
@@ -597,19 +610,19 @@ func TestSRv6RejectsInvalidSID(t *testing.T) {
 // TestSRv6ConsumerUnknownActionAndAmbiguousTable preserves enum no-op behavior
 // and refuses a zero-table withdrawal when more than one table owns the prefix.
 func TestSRv6ConsumerUnknownActionAndAmbiguousTable(t *testing.T) {
-	channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
+	channel := newSRv6Model(1001, 1002)
 	fib := newFibVPP(&mockBackend{})
 	fib.srv6Backend = newGovppSRv6Backend(channel, 0, newSRv6TestStore(t))
 	prefix := netip.MustParsePrefix("192.0.2.0/24")
 	sid := netip.MustParseAddr("2001:db8:1::a")
 	fib.processEvent(&incomingBatch{Changes: []incomingChange{
-		{Action: routeaction.Add, Prefix: prefix, SRv6SID: sid, TableID: 10},
-		{Action: routeaction.Add, Prefix: prefix, SRv6SID: sid, TableID: 20},
+		{Action: routeaction.Add, Prefix: prefix, SRv6SID: sid, TableID: 1001},
+		{Action: routeaction.Add, Prefix: prefix, SRv6SID: sid, TableID: 1002},
 	}})
 	requests := len(channel.requests)
 	fib.processEvent(&incomingBatch{Changes: []incomingChange{
-		{Action: routeaction.Unspecified, Prefix: prefix, SRv6SID: sid, TableID: 10},
-		{Action: routeaction.Action(255), Prefix: prefix, SRv6SID: sid, TableID: 10},
+		{Action: routeaction.Unspecified, Prefix: prefix, SRv6SID: sid, TableID: 1001},
+		{Action: routeaction.Action(255), Prefix: prefix, SRv6SID: sid, TableID: 1001},
 		{Action: routeaction.Withdraw, Prefix: prefix},
 	}})
 	if len(channel.requests) != requests || len(channel.steers) != 2 {
@@ -664,10 +677,10 @@ func TestSRv6IPTransitions(t *testing.T) {
 	prefix := netip.MustParsePrefix("192.0.2.0/24")
 	nextHop := netip.MustParseAddr("198.51.100.1")
 	fib.processEvent(&incomingBatch{Changes: []incomingChange{{
-		Action: routeaction.Add, Prefix: prefix, NextHop: nextHop,
+		Action: routeaction.Add, TableID: testMainTable, Prefix: prefix, NextHop: nextHop,
 	}}})
 	fib.processEvent(&incomingBatch{Changes: []incomingChange{{
-		Action: routeaction.Update, Prefix: prefix, NextHop: nextHop,
+		Action: routeaction.Update, TableID: testMainTable, Prefix: prefix, NextHop: nextHop,
 		SRv6SID: netip.MustParseAddr("2001:db8:1::a"),
 	}}})
 	if len(ip.richDels) != 1 || len(fib.installed) != 0 || len(channel.steers) != 1 {
@@ -675,14 +688,14 @@ func TestSRv6IPTransitions(t *testing.T) {
 	}
 	ip.err = errors.New("injected IP replacement failure")
 	fib.processEvent(&incomingBatch{Changes: []incomingChange{{
-		Action: routeaction.Update, Prefix: prefix, NextHop: nextHop,
+		Action: routeaction.Update, TableID: testMainTable, Prefix: prefix, NextHop: nextHop,
 	}}})
 	if len(channel.steers) != 1 || len(channel.policies) != 1 {
 		t.Fatal("failed IP replacement removed SR forwarding")
 	}
 	ip.err = nil
 	fib.processEvent(&incomingBatch{Changes: []incomingChange{{
-		Action: routeaction.Update, Prefix: prefix, NextHop: nextHop,
+		Action: routeaction.Update, TableID: testMainTable, Prefix: prefix, NextHop: nextHop,
 	}}})
 	if len(channel.steers) != 0 || len(channel.policies) != 0 || len(ip.richReplaces) != 1 {
 		t.Fatal("SRv6-to-IP replacement failed to switch forwarding")

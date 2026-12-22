@@ -14,11 +14,14 @@ import (
 // inferred from a matching dump. VPP dumps expose the best FIB source, not an
 // API-source route hidden by SR steering. An unconfirmed mutation is ambiguous.
 type srv6Fallback struct {
-	Prefix    netip.Prefix `json:"prefix"`
-	Table     uint32       `json:"table"`
-	NextHop   string       `json:"next-hop"`
-	MPLS      bool         `json:"mpls"`
-	Confirmed bool         `json:"confirmed"`
+	Prefix netip.Prefix `json:"prefix"`
+	Table  uint32       `json:"table"` // the VPP table
+	// RouteTable is the route table that owns the route, read through
+	// recordedRouteTable: an older record names none.
+	RouteTable uint32 `json:"route-table,omitempty"`
+	NextHop    string `json:"next-hop"`
+	MPLS       bool   `json:"mpls"`
+	Confirmed  bool   `json:"confirmed"`
 }
 
 // reserveState MUST cover the entire transition, including temporary records,
@@ -78,7 +81,7 @@ func (f *fibVPP) checkpointSRv6Fallback(key srv6RouteKey, sid netip.Addr) error 
 		return nil
 	}
 	old, ordinary := f.installed[key]
-	mpls := key.table == f.srv6TableID && f.mplsInstalled[key.prefix.String()]
+	mpls := f.mplsInstalled[key]
 	growth := b.steeringGrowth(key, sid)
 	if (ordinary || mpls) && b.fallbacks[key] == nil {
 		growth++
@@ -93,14 +96,14 @@ func (f *fibVPP) checkpointSRv6Fallback(key srv6RouteKey, sid netip.Addr) error 
 		return nil
 	}
 	return b.saveFallback(&srv6Fallback{Prefix: key.prefix, Table: key.table,
-		NextHop: old.nextHop, MPLS: mpls, Confirmed: true})
+		RouteTable: routeTableOf(key.table, b.tableID), NextHop: old.nextHop, MPLS: mpls, Confirmed: true})
 }
 
 // beginSRv6Fallback persists intent before creating ordinary forwarding. Known
 // API rejection can roll intent back; uncertain transport results cannot.
 // The previous record is nil when no durable backend or prior record exists.
 // On success, the caller MUST pass it to finishSRv6Fallback for rollback.
-func (f *fibVPP) beginSRv6Fallback(c *incomingChange, key srv6RouteKey, previous **srv6Fallback) error {
+func (f *fibVPP) beginSRv6Fallback(c *vppChange, key srv6RouteKey, previous **srv6Fallback) error {
 	*previous = nil
 	b, ok := f.srv6Backend.(*govppSRv6Backend)
 	if !ok {
@@ -115,7 +118,7 @@ func (f *fibVPP) beginSRv6Fallback(c *incomingChange, key srv6RouteKey, previous
 		return err
 	}
 	pending := &srv6Fallback{Prefix: key.prefix, Table: key.table,
-		NextHop: c.NextHop.String(), MPLS: len(c.Labels) != 0}
+		RouteTable: routeTableOf(key.table, b.tableID), NextHop: c.NextHop.String(), MPLS: c.singlePathPush()}
 	return b.saveFallback(pending)
 }
 

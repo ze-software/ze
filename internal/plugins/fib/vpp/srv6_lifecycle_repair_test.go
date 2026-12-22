@@ -191,7 +191,7 @@ func TestSRv6RPCStateCapacityIncludesIPTransition(t *testing.T) {
 	}
 	requests := len(channel.requests)
 	fib.processEvent(&incomingBatch{Changes: []incomingChange{{
-		Action: routeaction.Update, Prefix: netip.MustParsePrefix("10.0.0.0/32"),
+		Action: routeaction.Update, TableID: testMainTable, Prefix: netip.MustParsePrefix("10.0.0.0/32"),
 		NextHop: netip.MustParseAddr("192.0.2.1"),
 	}}})
 	if len(ip.routes) != 0 || len(channel.requests) != requests || len(store.files) != rpc.StateListMax {
@@ -202,23 +202,23 @@ func TestSRv6RPCStateCapacityIncludesIPTransition(t *testing.T) {
 // TestSRv6IPTransitionKeepsTablesDistinct follows SR->IP for the same prefix in
 // two tables, then IP->SR and withdrawal in just one table.
 func TestSRv6IPTransitionKeepsTablesDistinct(t *testing.T) {
-	channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
+	channel := newSRv6Model(1001, 1002)
 	ip := &srIPModelBackend{routes: make(map[srv6RouteKey]vppRichRoute)}
 	fib := newFibVPP(ip)
 	fib.srv6Backend = newGovppSRv6Backend(channel, 0, newSRv6TestStore(t))
 	prefix := netip.MustParsePrefix("192.0.2.0/24")
 	sid := netip.MustParseAddr("2001:db8:1::a")
-	for _, table := range []uint32{10, 20} {
+	for _, table := range []uint32{1001, 1002} {
 		fib.processEvent(&incomingBatch{Changes: []incomingChange{{Action: routeaction.Add, Prefix: prefix, SRv6SID: sid, TableID: table}}})
 		fib.processEvent(&incomingBatch{Changes: []incomingChange{{Action: routeaction.Update, Prefix: prefix, NextHop: netip.MustParseAddr("198.51.100.1"), TableID: table}}})
 	}
-	fib.processEvent(&incomingBatch{Changes: []incomingChange{{Action: routeaction.Update, Prefix: prefix, SRv6SID: sid, TableID: 10}}})
-	fib.processEvent(&incomingBatch{Changes: []incomingChange{{Action: routeaction.Withdraw, Prefix: prefix, TableID: 10}}})
-	if _, stale := ip.routes[srv6RouteKey{prefix: prefix, table: 10}]; stale {
-		t.Fatal("withdrawal exposed stale ordinary forwarding in table 10")
+	fib.processEvent(&incomingBatch{Changes: []incomingChange{{Action: routeaction.Update, Prefix: prefix, SRv6SID: sid, TableID: 1001}}})
+	fib.processEvent(&incomingBatch{Changes: []incomingChange{{Action: routeaction.Withdraw, Prefix: prefix, TableID: 1001}}})
+	if _, stale := ip.routes[srv6RouteKey{prefix: prefix, table: 1001}]; stale {
+		t.Fatal("withdrawal exposed stale ordinary forwarding in table 1001")
 	}
-	if _, preserved := ip.routes[srv6RouteKey{prefix: prefix, table: 20}]; !preserved {
-		t.Fatal("table 10 transition removed table 20 forwarding")
+	if _, preserved := ip.routes[srv6RouteKey{prefix: prefix, table: 1002}]; !preserved {
+		t.Fatal("table 1001 transition removed table 1002 forwarding")
 	}
 }
 
@@ -227,13 +227,13 @@ func TestSRv6IPTransitionKeepsTablesDistinct(t *testing.T) {
 func TestSRv6InterruptedIPTransitionsRestoreOwnership(t *testing.T) {
 	for _, towardSR := range []bool{false, true} {
 		t.Run(fmt.Sprint(towardSR), func(t *testing.T) {
-			channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
+			channel := newSRv6Model(1001)
 			store := newSRv6TestStore(t)
 			ip := &srIPModelBackend{routes: make(map[srv6RouteKey]vppRichRoute)}
 			fib := newFibVPP(ip)
 			fib.srv6Backend = newGovppSRv6Backend(channel, 0, store)
 			prefix := netip.MustParsePrefix("192.0.2.0/24")
-			change := incomingChange{Action: routeaction.Add, Prefix: prefix, TableID: 10, NextHop: netip.MustParseAddr("198.51.100.1")}
+			change := incomingChange{Action: routeaction.Add, Prefix: prefix, TableID: 1001, NextHop: netip.MustParseAddr("198.51.100.1")}
 			if !towardSR {
 				change.SRv6SID = netip.MustParseAddr("2001:db8:1::a")
 			}
@@ -253,7 +253,7 @@ func TestSRv6InterruptedIPTransitionsRestoreOwnership(t *testing.T) {
 			ip.failDelete = false
 			restarted := newFibVPP(ip)
 			restarted.srv6Backend = newGovppSRv6Backend(channel, 0, store)
-			restarted.processEvent(&incomingBatch{Changes: []incomingChange{{Action: routeaction.Withdraw, Prefix: prefix, TableID: 10}}})
+			restarted.processEvent(&incomingBatch{Changes: []incomingChange{{Action: routeaction.Withdraw, Prefix: prefix, TableID: 1001}}})
 			if len(ip.routes) != 0 || len(channel.steers) != 0 || len(channel.policies) != 0 {
 				t.Fatalf("restart lost transition ownership: ip=%d steering=%d policies=%d", len(ip.routes), len(channel.steers), len(channel.policies))
 			}
@@ -295,7 +295,7 @@ func TestSRv6RPCStateCapacityReservesWholeTransition(t *testing.T) {
 	ip := &srIPModelBackend{routes: make(map[srv6RouteKey]vppRichRoute)}
 	fib := newFibVPP(ip)
 	fib.srv6Backend = newGovppSRv6Backend(channel, 0, store)
-	change := incomingChange{Action: routeaction.Add, Prefix: netip.MustParsePrefix("198.51.100.0/24"), NextHop: netip.MustParseAddr("192.0.2.1")}
+	change := incomingChange{Action: routeaction.Add, TableID: testMainTable, Prefix: netip.MustParsePrefix("198.51.100.0/24"), NextHop: netip.MustParseAddr("192.0.2.1")}
 	fib.processEvent(&incomingBatch{Changes: []incomingChange{change}})
 	requests, records := len(channel.requests), len(store.files)
 	change.Action, change.SRv6SID = routeaction.Update, netip.MustParseAddr("2001:db8:2::b")
@@ -311,12 +311,12 @@ func TestSRv6FallbackIntentAndUncertainReply(t *testing.T) {
 	for _, uncertain := range []bool{false, true} {
 		t.Run(fmt.Sprint(uncertain), func(t *testing.T) {
 			store := &srRPCBoundedStore{files: make(map[string][]byte)}
-			channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
+			channel := newSRv6Model(1001)
 			ip := &srIPModelBackend{routes: make(map[srv6RouteKey]vppRichRoute)}
 			fib := newFibVPP(ip)
 			fib.srv6Backend = newGovppSRv6Backend(channel, 0, store)
 			change := incomingChange{Action: routeaction.Add, Prefix: netip.MustParsePrefix("192.0.2.0/24"),
-				TableID: 10, NextHop: netip.MustParseAddr("198.51.100.1"), SRv6SID: netip.MustParseAddr("2001:db8:1::a")}
+				TableID: 1001, NextHop: netip.MustParseAddr("198.51.100.1"), SRv6SID: netip.MustParseAddr("2001:db8:1::a")}
 			fib.processEvent(&incomingBatch{Changes: []incomingChange{change}})
 			key := srv6RouteKey{prefix: change.Prefix, table: change.TableID}
 			ip.beforeAdd = func(route vppRichRoute) {
@@ -379,8 +379,8 @@ func TestVPPOrdinaryMutationReplyClassification(t *testing.T) {
 				ip.addRoute(prefix, nextHop),
 				ip.replaceRichRoute(vppRichRoute{Prefix: prefix, NextHop: nextHop}),
 				ip.delRichRoute(prefix, 0),
-				mpls.addMPLSRoute(prefix, nextHop, []uint32{100}),
-				mpls.delMPLSRoute(prefix, nil),
+				mpls.addMPLSRoute(mplsPush{prefix: prefix, nextHop: nextHop, labels: []uint32{100}}),
+				mpls.delMPLSRoute(prefix, 0),
 			} {
 				if err == nil || errors.Is(err, errVPPMutationUncertain) != uncertain {
 					t.Fatalf("incorrect VPP reply certainty classification: %v", err)
@@ -390,7 +390,14 @@ func TestVPPOrdinaryMutationReplyClassification(t *testing.T) {
 	}
 }
 
-func TestSRv6FallbackKeepsOriginalZeroTable(t *testing.T) {
+// TestSRv6FallbackLeavesFormerZeroTable restarts with table-id 100 over a
+// fallback the main table left in VPP table 0.
+//
+// VALIDATES: AC-25 -- the next main change installs the route in table 100 and
+// then removes the old one from exactly table 0, and the withdrawal that names
+// no table finds the route in table 100.
+// PREVENTS: VPP table 0 read as the configured table.
+func TestSRv6FallbackLeavesFormerZeroTable(t *testing.T) {
 	store := &srRPCBoundedStore{files: make(map[string][]byte)}
 	channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
 	owner := newGovppSRv6Backend(channel, 0, store)
@@ -406,9 +413,18 @@ func TestSRv6FallbackKeepsOriginalZeroTable(t *testing.T) {
 	fib.srv6Backend, fib.srv6TableID = newGovppSRv6Backend(channel, 100, store), 100
 	for _, action := range []routeaction.Action{routeaction.Update, routeaction.Withdraw} {
 		fib.processEvent(&incomingBatch{Changes: []incomingChange{{Action: action, Prefix: prefix, NextHop: netip.MustParseAddr("198.51.100.2")}}})
-		request, ok := ipChannel.lastRequest.(*ipapi.IPRouteAddDelV2)
-		if !ok || request.Route.TableID != 0 || request.IsAdd != (action == routeaction.Update) {
-			t.Fatalf("retained table zero was reinterpreted as configured table 100: %#v", ipChannel.lastRequest)
+	}
+	want := []struct {
+		add   bool
+		table uint32
+	}{{true, 100}, {false, 0}, {false, 100}}
+	if len(ipChannel.requests) != len(want) {
+		t.Fatalf("VPP received %d requests, want %d: %#v", len(ipChannel.requests), len(want), ipChannel.requests)
+	}
+	for i, step := range want {
+		request, ok := ipChannel.requests[i].(*ipapi.IPRouteAddDelV2)
+		if !ok || request.Route.TableID != step.table || request.IsAdd != step.add {
+			t.Fatalf("request %d = %#v, want add %t in table %d", i, ipChannel.requests[i], step.add, step.table)
 		}
 	}
 	if len(store.files) != 0 {
@@ -422,7 +438,7 @@ func TestSRv6FallbackFlushPreservesSteeringOnIPDeleteFailure(t *testing.T) {
 	ip := &srIPModelBackend{routes: make(map[srv6RouteKey]vppRichRoute)}
 	fib := newFibVPP(ip)
 	fib.srv6Backend = newGovppSRv6Backend(channel, 0, store)
-	change := incomingChange{Action: routeaction.Add, Prefix: netip.MustParsePrefix("192.0.2.0/24"), NextHop: netip.MustParseAddr("198.51.100.1")}
+	change := incomingChange{Action: routeaction.Add, TableID: testMainTable, Prefix: netip.MustParsePrefix("192.0.2.0/24"), NextHop: netip.MustParseAddr("198.51.100.1")}
 	fib.processEvent(&incomingBatch{Changes: []incomingChange{change}})
 	ip.failDelete = true
 	change.Action, change.SRv6SID = routeaction.Update, netip.MustParseAddr("2001:db8:1::a")
@@ -444,7 +460,7 @@ func TestSRv6FallbackFlushRetriesDurableRemoval(t *testing.T) {
 	ip := &srIPModelBackend{routes: make(map[srv6RouteKey]vppRichRoute)}
 	fib := newFibVPP(ip)
 	fib.srv6Backend = newGovppSRv6Backend(channel, 0, store)
-	change := incomingChange{Action: routeaction.Add, Prefix: netip.MustParsePrefix("192.0.2.0/24"), NextHop: netip.MustParseAddr("198.51.100.1")}
+	change := incomingChange{Action: routeaction.Add, TableID: testMainTable, Prefix: netip.MustParsePrefix("192.0.2.0/24"), NextHop: netip.MustParseAddr("198.51.100.1")}
 	fib.processEvent(&incomingBatch{Changes: []incomingChange{change}})
 	ip.failDelete = true
 	change.Action, change.SRv6SID = routeaction.Update, netip.MustParseAddr("2001:db8:1::a")

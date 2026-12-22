@@ -115,7 +115,7 @@ func vppFIBConfig(mpls bool) string {
     backend vpp;
 }
 fib {
-    vpp { enabled true; }
+    vpp { }
 }
 `)
 	return tb.String()
@@ -133,7 +133,7 @@ type vppStaticRoute struct {
 // the static block so a reload withdraws every previously programmed route.
 func vppStaticFIBConfig(routes []vppStaticRoute) string {
 	var tb textbuf.Buffer
-	tb.Str(vppExternalConfig).Str("interface {\n    backend vpp;\n}\nfib {\n    vpp { enabled true; }\n}\n")
+	tb.Str(vppExternalConfig).Str("interface {\n    backend vpp;\n}\nfib {\n    vpp { }\n}\n")
 	if len(routes) == 0 {
 		return tb.String()
 	}

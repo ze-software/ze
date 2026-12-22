@@ -26,7 +26,7 @@ Ze commits it under either `interface backend kernel` or `interface backend vpp`
 Ze refuses it beside any other `ProgramsFIB` plugin (config block, bus endpoint, or `--plugin`) under `doctor-dataplane-mismatch`.
 
 `fib-dummy` subscribes to `(system-rib, best-change)` and requests a system RIB replay at startup.
-It holds each selected route in memory keyed by `(table, prefix)`.
+It holds each selected route in memory keyed by `(table, prefix)`, with the main table as `254`.
 It counts installs, replaces, removals, and invalid changes, and writes no route to any forwarding table.
 
 `show fib dummy` answers a table with `table`, `prefix`, `protocol`, `route-type`, `next-hop`, `interface`, `paths`, and `programmed` (`no`).

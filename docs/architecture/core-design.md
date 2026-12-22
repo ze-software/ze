@@ -4254,14 +4254,28 @@ persistent daemon state store; SRv6 service routes require durable state and are
 refused and reported via the `fib-vpp-srv6` runtime doctor check when none is
 configured.
 
-When `BestChangeEntry` carries rich fields (route type, metric, table ID, or ECMP
-paths), the backend dispatches to `addRichRoute` which maps route types to VPP path
+`processEvent` maps the route table of each change to a VPP table once, with
+`vppChangeOf`. The main table, `254`, is the VPP table `fib vpp table-id` names. The
+table of a network instance is the VPP table of the same number. A route in any other
+table is refused and logged. Every number past that point is a VPP table. Labeled
+routes, like IP routes, are owned by prefix and VPP table.
+<!-- source: internal/plugins/fib/vpp/tables.go -- vppChangeOf, vppTableOf -->
+
+When `BestChangeEntry` carries rich fields (route type, metric, outgoing device,
+weight or ECMP paths), or its route or gateway is in a VPP table other than the main
+table's, the writer dispatches to `addRichRoute`. It maps route types to VPP path
 types (`FIB_API_PATH_TYPE_DROP`/`ICMP_UNREACH`/`ICMP_PROHIBIT`), propagates declared
-path weights to `FibPath.Weight`, attaches per-path uniform-mode label stacks, uses
-per-change table ID, and builds multi-path routes with `NPaths > 1`. The metric does
-not set the path weight.
+path weights to `FibPath.Weight`, attaches per-path uniform-mode label stacks,
+programs the VPP table of the change, and builds multi-path routes with `NPaths > 1`.
+The metric does not set the path weight.
+
+Two other writers read the same events. `fib-dummy` holds routes by table and prefix,
+and reads a change that names no table as one for `254`. `fib-p4` has one forwarding
+table, so it takes the changes of the main table and refuses the rest.
+<!-- source: internal/plugins/fib/dummy/fibdummy.go -- routeKey, namedTable -->
+<!-- source: internal/plugins/fib/p4/fibp4.go -- inMainTable, processEvent -->
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- processEvent, isSinglePathMPLS, processMPLSChange, hasRichFields -->
-<!-- source: internal/plugins/fib/vpp/backend.go -- vppRichRoute, addRichRoute, addRichRouteInTable, applyPathLabels, routeTypeToVPP, toFibPath -->
+<!-- source: internal/plugins/fib/vpp/backend.go -- vppRichRoute, addRichRoute, applyPathLabels, routeTypeToVPP, toFibPath -->
 <!-- source: internal/plugins/fib/vpp/routesource.go -- openRouteSource, sendRoute, markStale, sweepStaleRoutes -->
 <!-- source: internal/plugins/fib/vpp/mpls.go -- govppMPLSBackend, mplsBackend interface, createMPLSTable -->
 <!-- source: internal/plugins/fib/vpp/doctor_srv6.go -- srv6CheckDecl, srv6DoctorFindings -->

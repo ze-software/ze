@@ -126,7 +126,7 @@ func TestVPPFIBSourceNextHopsParsesECMPAndWithdrawal(t *testing.T) {
 // TestVPPStaticFIBConfigRendersRoutesAndOmitsEmptyStatic validates the config
 // generator shared by fib-ecmp and fib-stale-sweep.
 //
-// VALIDATES: fib { vpp { enabled true; } } is always emitted, multiple hops
+// VALIDATES: fib { vpp { } } is always emitted, multiple hops
 // render under table default next { ... }, and an empty route slice omits the
 // static block for reload withdrawal.
 // PREVENTS: malformed static config or leftover static blocks breaking reload
@@ -136,7 +136,7 @@ func TestVPPStaticFIBConfigRendersRoutesAndOmitsEmptyStatic(t *testing.T) {
 		{prefix: VPPECMPPrefix, nextHops: []string{VPPECMPNextHopA, VPPECMPNextHopB}},
 	})
 	for _, needle := range []string{
-		"fib {\n    vpp { enabled true; }\n}",
+		"fib {\n    vpp { }\n}",
 		"static {\n    table default {",
 		"route 10.28.0.0/24 {",
 		"hop 10.28.98.1 { }",
@@ -151,7 +151,7 @@ func TestVPPStaticFIBConfigRendersRoutesAndOmitsEmptyStatic(t *testing.T) {
 	if strings.Contains(empty, "static {") {
 		t.Fatalf("empty route config kept a static block:\n%s", empty)
 	}
-	if !strings.Contains(empty, "fib {\n    vpp { enabled true; }\n}") {
+	if !strings.Contains(empty, "fib {\n    vpp { }\n}") {
 		t.Fatalf("empty route config dropped fib-vpp:\n%s", empty)
 	}
 }

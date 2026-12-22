@@ -75,8 +75,10 @@ it does not reach a peer in this one.
 No additional configuration is needed for IBGP sessions or Linux FIB
 programming. A resolvable best-path Service SID selects ingress encapsulation.
 VPP still requires an IPv6 underlay route, encapsulation source, and the
-relevant tables. Its configured backend table selects policy and outer IPv6
-lookup; a nonzero per-route table override selects destination steering only.
+relevant tables. `fib vpp table-id` selects the policy and outer IPv6 lookup
+table for every route. A main route is steered in that VPP table, and a route of
+a network instance in the VPP table of the instance's number. Ze refuses an SRv6
+route whose VPP table does not exist.
 
 VPP ownership is durable in daemon state. Restore checks confirmed policy
 contents and steering references before mutation; foreign or ambiguous live
@@ -267,7 +269,9 @@ sysrib (defense-in-depth): stores srv6SID on protocolRoute, tracks SID for resol
   v
 FIB backend:
   Linux: netlink.SEG6Encap{Mode: encap, Segments: [SID]}
-  VPP:   sr.SrSteeringAddDel{BsidAddr: SID, TrafficType: IPv4/IPv6}
+  VPP:   sr.SrPolicyAdd{BsidAddr: local BSID, segment list: [SID]}
+         sr.SrSteeringAddDel{BsidAddr: local BSID, TrafficType: IPv4/IPv6}
+         (works, but is not supported in the first release)
 ```
 
 The egress side is a separate decision, taken once per destination peer:
@@ -407,13 +411,20 @@ prefix, the missing option, and `ze doctor`.
 
 ### VPP
 
-Routes with SRv6 SID are steered via VPP's SR policy infrastructure:
+VPP works, but it is not supported in the first release.
+
+Routes with an SRv6 SID use VPP's SR policies. Ze creates one encapsulation
+policy for each service SID, under a local binding SID (BSID) that Ze picks at
+random from `fd00::/8`. It then steers each prefix to that BSID. The BSID is
+never the service SID:
 
 ```
-sr_steering_add_del bsid=<SID> prefix=<prefix> traffic_type=IPv4|IPv6
+sr_policy_add bsid=<local BSID> segments=[<SID>] encap
+sr_steering_add_del bsid=<local BSID> prefix=<prefix> traffic_type=IPv4|IPv6
 ```
+<!-- source: internal/plugins/fib/vpp/srv6.go -- acquirePolicy, steer -->
 
-Implemented via GoVPP `sr.SrSteeringAddDel`. Requires `go.fd.io/govpp/binapi/sr`
+Implemented via GoVPP `sr.SrPolicyAdd` and `sr.SrSteeringAddDel`. Requires `go.fd.io/govpp/binapi/sr`
 (vendored). SRv6 steering takes precedence over both MPLS and plain routes in
 the VPP dispatch logic.
 
@@ -459,7 +470,8 @@ the VPP dispatch logic.
 
 - **Single Loc-RIB and FIB defense-in-depth under `ignore true`.** RFC 9252
   Section 5's multi-table selection rule ("if the SRv6 SID is reachable via more
-  than one forwarding table") awaits VRF forwarding-table plumbing. When an
+  than one forwarding table") is not implemented: the system RIB looks up every
+  Service SID in the main table, for a route of any table. When an
   operator configures `srv6-sid-resolvability { ignore true; }` without an
   underlay route covering the Service SID, BGP selects and propagates the route
   while `sysrib` continues withholding single-SID SEG6/VPP FIB installation

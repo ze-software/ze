@@ -59,6 +59,9 @@ type ECMPPath struct {
 	OnLink    bool       `json:"on-link,omitempty"`
 	Weight    uint8      `json:"weight,omitempty"`
 	Labels    []uint32   `json:"labels,omitempty"`
+	// NextHopTableID is the table NextHop was looked up in, when that is not
+	// the entry's own table. Zero means the entry's own.
+	NextHopTableID uint32 `json:"next-hop-table-id,omitempty"`
 }
 
 // MaxECMPPaths is the maximum number of paths in an ECMP group.
@@ -90,9 +93,17 @@ type BestChangeEntry struct {
 	// (1..255 for Ze-programmed routes). fib-kernel writes it as Linux's
 	// RTA_PRIORITY so Ze routes rank by distance and coexist with external
 	// defaults at metric 0 (IPv4) or 1024 (IPv6).
-	Distance  uint8      `json:"distance,omitempty"`
-	Metric    uint32     `json:"metric,omitempty"`
-	TableID   uint32     `json:"table-id,omitempty"`
+	Distance uint8  `json:"distance,omitempty"`
+	Metric   uint32 `json:"metric,omitempty"`
+	// TableID is the table the route is in: 254 for the main table, or the
+	// table of a network instance. The system RIB names it on every entry, a
+	// withdrawal included: one prefix in two tables is two routes, and a route
+	// that leaves a table is withdrawn from that table.
+	TableID uint32 `json:"table-id,omitempty"`
+	// NextHopTableID is the table NextHop was looked up in, when that is not
+	// TableID. Zero means TableID.
+	NextHopTableID uint32 `json:"next-hop-table-id,omitempty"`
+
 	SRv6SID   netip.Addr `json:"srv6-sid,omitzero"`
 	ECMPPaths []ECMPPath `json:"ecmp-paths,omitempty"`
 	// Backup carries pre-computed fast-reroute backup next-hop(s) (an IP FRR

@@ -114,25 +114,25 @@ func TestFibVPPPlainAndMPLSRoutesSucceedWithoutStore(t *testing.T) {
 
 			// Plain IP add, replace, remove.
 			f.processEvent(&incomingBatch{Changes: []incomingChange{
-				{Action: routeaction.Add, Prefix: p1, NextHop: nh1},
-				{Action: routeaction.Add, Prefix: p2, NextHop: nh1},
+				{Action: routeaction.Add, TableID: testMainTable, Prefix: p1, NextHop: nh1},
+				{Action: routeaction.Add, TableID: testMainTable, Prefix: p2, NextHop: nh1},
 			}})
 			require.Len(t, ip.adds, 2)
 
 			f.processEvent(&incomingBatch{Changes: []incomingChange{
-				{Action: routeaction.Update, Prefix: p1, NextHop: nh2},
+				{Action: routeaction.Update, TableID: testMainTable, Prefix: p1, NextHop: nh2},
 			}})
 			require.Len(t, ip.replaces, 1)
 
 			f.processEvent(&incomingBatch{Changes: []incomingChange{
-				{Action: routeaction.Withdraw, Prefix: p2},
+				{Action: routeaction.Withdraw, TableID: testMainTable, Prefix: p2},
 			}})
 			require.Len(t, ip.dels, 1)
 			assert.Equal(t, p2, ip.dels[0])
 
 			// MPLS push add and remove.
 			f.processEvent(&incomingBatch{Changes: []incomingChange{
-				{Action: routeaction.Add, Prefix: pMPLS, NextHop: nh1, Labels: []uint32{100}},
+				{Action: routeaction.Add, TableID: testMainTable, Prefix: pMPLS, NextHop: nh1, Labels: []uint32{100}},
 			}})
 			require.Len(t, mpls.pushes, 1)
 			assert.Equal(t, pMPLS, mpls.pushes[0].prefix)
@@ -140,8 +140,8 @@ func TestFibVPPPlainAndMPLSRoutesSucceedWithoutStore(t *testing.T) {
 			// Re-add another MPLS route so flushRoutes removes both plain IP and MPLS.
 			pMPLS2 := netip.MustParsePrefix("10.30.1.0/24")
 			f.processEvent(&incomingBatch{Changes: []incomingChange{
-				{Action: routeaction.Withdraw, Prefix: pMPLS, Labels: []uint32{100}},
-				{Action: routeaction.Add, Prefix: pMPLS2, NextHop: nh1, Labels: []uint32{200}},
+				{Action: routeaction.Withdraw, TableID: testMainTable, Prefix: pMPLS, Labels: []uint32{100}},
+				{Action: routeaction.Add, TableID: testMainTable, Prefix: pMPLS2, NextHop: nh1, Labels: []uint32{200}},
 			}})
 			require.Len(t, mpls.delPushes, 1)
 			assert.Equal(t, pMPLS, mpls.delPushes[0])
@@ -198,7 +198,7 @@ func TestFibVPPMixedBatchRefusesSRv6AndProgramsPlainIP(t *testing.T) {
 			nh := netip.MustParseAddr("192.0.2.1")
 
 			f.processEvent(&incomingBatch{Changes: []incomingChange{
-				{Action: routeaction.Add, Prefix: srv6Prefix, SRv6SID: sid, TableID: 10},
+				{Action: routeaction.Add, Prefix: srv6Prefix, SRv6SID: sid, TableID: 1001},
 				{Action: routeaction.Add, Prefix: plainPrefix, NextHop: nh},
 			}})
 
@@ -217,7 +217,7 @@ func TestFibVPPMixedBatchRefusesSRv6AndProgramsPlainIP(t *testing.T) {
 
 			// Withdrawing the SRv6 route clears the doctor finding.
 			f.processEvent(&incomingBatch{Changes: []incomingChange{
-				{Action: routeaction.Withdraw, Prefix: srv6Prefix, SRv6SID: sid, TableID: 10},
+				{Action: routeaction.Withdraw, Prefix: srv6Prefix, SRv6SID: sid, TableID: 1001},
 			}})
 			findings, err = answerDoctorCheck(srv6CheckName, f, nil)
 			require.NoError(t, err)
@@ -240,7 +240,7 @@ func TestFibVPPMixedBatchRefusesSRv6AndProgramsPlainIP(t *testing.T) {
 
 			// Refuse again, then withdraw without SID: also clears the finding.
 			f.processEvent(&incomingBatch{Changes: []incomingChange{
-				{Action: routeaction.Update, Prefix: srv6Prefix, SRv6SID: sid, TableID: 10},
+				{Action: routeaction.Update, Prefix: srv6Prefix, SRv6SID: sid, TableID: 1001},
 			}})
 			findings, err = answerDoctorCheck(srv6CheckName, f, nil)
 			require.NoError(t, err)
@@ -274,13 +274,13 @@ func TestFibVPPPlainToSRv6UpgradeWithNilStoreDoesNotPanic(t *testing.T) {
 	sid := netip.MustParseAddr("2001:db8:1::a")
 
 	f.processEvent(&incomingBatch{Changes: []incomingChange{
-		{Action: routeaction.Add, Prefix: prefix, NextHop: nh},
+		{Action: routeaction.Add, TableID: testMainTable, Prefix: prefix, NextHop: nh},
 	}})
 	require.Len(t, ip.routes, 1)
 
 	require.NotPanics(t, func() {
 		f.processEvent(&incomingBatch{Changes: []incomingChange{
-			{Action: routeaction.Update, Prefix: prefix, NextHop: nh, SRv6SID: sid},
+			{Action: routeaction.Update, TableID: testMainTable, Prefix: prefix, NextHop: nh, SRv6SID: sid},
 		}})
 	})
 	assert.Len(t, ip.routes, 1, "existing ordinary route must remain intact")
@@ -295,7 +295,7 @@ func TestFibVPPPlainToSRv6UpgradeWithNilStoreDoesNotPanic(t *testing.T) {
 	// Withdrawing the route with the SID still set removes the ordinary route
 	// and clears the doctor finding.
 	f.processEvent(&incomingBatch{Changes: []incomingChange{
-		{Action: routeaction.Withdraw, Prefix: prefix, SRv6SID: sid},
+		{Action: routeaction.Withdraw, TableID: testMainTable, Prefix: prefix, SRv6SID: sid},
 	}})
 	assert.Empty(t, ip.routes, "ordinary route must be withdrawn")
 	findings, err = answerDoctorCheck(srv6CheckName, f, nil)
@@ -328,7 +328,7 @@ func TestFibVPPSRv6CorruptAndUnconfirmedStillBlockMutations(t *testing.T) {
 		f.installed[existingKey] = installedRoute{nextHop: "192.0.2.1"}
 
 		f.processEvent(&incomingBatch{Changes: []incomingChange{
-			{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.20.0.0/24"), NextHop: netip.MustParseAddr("192.0.2.2")},
+			{Action: routeaction.Add, TableID: testMainTable, Prefix: netip.MustParsePrefix("10.20.0.0/24"), NextHop: netip.MustParseAddr("192.0.2.2")},
 		}})
 		assert.Empty(t, ip.adds, "corrupt state must block plain IP mutations")
 
@@ -347,7 +347,7 @@ func TestFibVPPSRv6CorruptAndUnconfirmedStillBlockMutations(t *testing.T) {
 		// Once the store recovers, the next event clears srv6RestoreErr.
 		store.err = nil
 		f.processEvent(&incomingBatch{Changes: []incomingChange{
-			{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.20.0.0/24"), NextHop: netip.MustParseAddr("192.0.2.2")},
+			{Action: routeaction.Add, TableID: testMainTable, Prefix: netip.MustParsePrefix("10.20.0.0/24"), NextHop: netip.MustParseAddr("192.0.2.2")},
 		}})
 		require.Len(t, ip.adds, 1)
 		findings, err = answerDoctorCheck(srv6CheckName, f, nil)
@@ -374,7 +374,7 @@ func TestFibVPPSRv6CorruptAndUnconfirmedStillBlockMutations(t *testing.T) {
 		f.installed[srv6RouteKey{prefix: prefix, table: 10}] = installedRoute{nextHop: "198.51.100.1"}
 
 		f.processEvent(&incomingBatch{Changes: []incomingChange{
-			{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.20.0.0/24"), NextHop: netip.MustParseAddr("192.0.2.2")},
+			{Action: routeaction.Add, TableID: testMainTable, Prefix: netip.MustParsePrefix("10.20.0.0/24"), NextHop: netip.MustParseAddr("192.0.2.2")},
 		}})
 		assert.Empty(t, ip.adds, "unconfirmed IP mutation must block mutations")
 
@@ -408,9 +408,9 @@ func TestFibVPPSRv6DoctorBoundsAndSortsRefusals(t *testing.T) {
 	changes := make([]incomingChange, 0, total)
 	// Insert in reverse table and prefix order to verify deterministic sorting.
 	for i := total - 1; i >= 0; i-- {
-		table := uint32(10)
+		table := uint32(1002)
 		if i < 2 {
-			table = 1
+			table = 1001
 		}
 		addr := netip.AddrFrom4([4]byte{10, 0, byte(i >> 8), byte(i)})
 		changes = append(changes, incomingChange{
@@ -425,9 +425,9 @@ func TestFibVPPSRv6DoctorBoundsAndSortsRefusals(t *testing.T) {
 	findings, err := answerDoctorCheck(srv6CheckName, f, nil)
 	require.NoError(t, err)
 	require.Len(t, findings, labelFindingsMax+1)
-	assert.Contains(t, findings[0].Message, "10.0.0.0/32 in IP table 1")
-	assert.Contains(t, findings[1].Message, "10.0.0.1/32 in IP table 1")
-	assert.Contains(t, findings[2].Message, "10.0.0.2/32 in IP table 10")
+	assert.Contains(t, findings[0].Message, "10.0.0.0/32 in IP table 1001")
+	assert.Contains(t, findings[1].Message, "10.0.0.1/32 in IP table 1001")
+	assert.Contains(t, findings[2].Message, "10.0.0.2/32 in IP table 1002")
 	last := findings[labelFindingsMax]
 	assert.Equal(t, codeSRv6Refused, last.Code)
 	assert.Contains(t, last.Message, "5 more SRv6 routes were refused")
@@ -458,7 +458,7 @@ func TestFibVPPSRv6DoctorWiringAndRuntimeRefusal(t *testing.T) {
 	sid := netip.MustParseAddr("2001:db8:1::a")
 	ch.fail = "sr_steering_add_del"
 	f.processEvent(&incomingBatch{Changes: []incomingChange{
-		{Action: routeaction.Add, Prefix: prefix, SRv6SID: sid},
+		{Action: routeaction.Add, TableID: testMainTable, Prefix: prefix, SRv6SID: sid},
 	}})
 
 	findings, err = answerDoctorCheck(srv6CheckName, f, nil)
@@ -469,7 +469,7 @@ func TestFibVPPSRv6DoctorWiringAndRuntimeRefusal(t *testing.T) {
 
 	// Retry succeeds and clears the finding.
 	f.processEvent(&incomingBatch{Changes: []incomingChange{
-		{Action: routeaction.Add, Prefix: prefix, SRv6SID: sid},
+		{Action: routeaction.Add, TableID: testMainTable, Prefix: prefix, SRv6SID: sid},
 	}})
 	findings, err = answerDoctorCheck(srv6CheckName, f, nil)
 	require.NoError(t, err)

@@ -13,7 +13,7 @@
 #
 # Flow: the compiled driver starts the VPP stub on a per-test Unix socket with
 # a JSONL request log, then ze with vpp.external, connected {}, dummy vpp-ecmp0
-# (10.0.0.2/24), bgp multipath, fib.vpp.enabled=true, and the observer plugin.
+# (10.0.0.2/24), bgp multipath, a fib vpp block, and the observer plugin.
 # The observer waits for bgp-rib, fib-vpp, and the 10.0.0.0/24 connected cover,
 # injects both BGP paths, verifies the 2-path stub entry, withdraws 10.0.0.11,
 # verifies the 1-path update for 10.0.0.12 with no delete between them, and

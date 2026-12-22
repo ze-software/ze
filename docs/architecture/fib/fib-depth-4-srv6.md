@@ -138,14 +138,28 @@ not accepted as the original policy. Failed API requests return errors;
 reconciliation checks the actual outcome where VPP exposes sufficient identity.
 
 VPP's policy `FibTable` selects both the binding-SID FIB and the **outer IPv6
-lookup table**. Ze uses the configured backend table for that underlay lookup.
-A route's nonzero table override selects only its destination steering table.
-The two tables must already exist in VPP. VPP's encapsulation source address
-and SID underlay reachability must also be configured; this path does not
-provision them. A zero-table withdrawal can recover a uniquely owned prefix's
-table. If the prefix exists in multiple tables, the withdrawal must identify
-one; Ze refuses to guess.
+lookup table**. Ze uses the VPP table of the main route table, the one
+`fib vpp table-id` names, for every new policy. The prefix is steered in the VPP
+table of its own route table: the same configured table for `254`, and the VPP
+table of the same number for a network instance
+(`docs/architecture/fib/fib-vpp-route-ownership.md`, "The VPP table of each route
+table"). So one policy serves one SID in every table.
 
+VPP does not check that it holds the table a steering request names. Before Ze
+steers into a table other than 0, it lists VPP's tables and refuses the route
+when the table is missing for the prefix's address family. The refusal is logged
+and `fib-vpp-srv6` reports it. Its fix is the command that creates the table,
+`vppctl ip table add <n>` or `vppctl ip6 table add <n>`, then a restart of Ze.
+VPP's encapsulation source address
+and SID underlay reachability must also be configured; this path does not
+provision them. A withdrawal that names no table can recover the table of a
+uniquely owned prefix. If the prefix exists in multiple tables, the withdrawal
+must identify one; Ze refuses to guess. A withdrawal that names a table never
+searches.
+
+<!-- source: internal/plugins/fib/vpp/tables.go -- vppChangeOf, routeTableOf -->
+<!-- test: internal/plugins/fib/vpp/tables_srv6_test.go TestVPPSRv6SteeringPerTable, TestVPPSRv6RefusesMissingTable -->
+<!-- test: internal/plugins/fib/vpp/tables_former_test.go TestVPPSRv6MissingTableFixNamesTheCommand -->
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- processEvent, flushRoutes -->
 <!-- source: internal/plugins/fib/vpp/srv6.go -- processSRv6Change, acquirePolicy, addSRv6Steer, delSRv6Steer -->
 
@@ -230,6 +244,37 @@ ownership, withdrawal, flush and installed-route output preserve table identity;
 the same prefix in another table is not overwritten. Retained table zero is an
 actual table identity, even if the configured default later changes.
 
+Each steering and fallback record also names its **route table** (`route-table`).
+A record that names none was written by an older Ze and is the main table's. After
+`fib vpp table-id` changes, the main table's records are still in its former VPP
+table. The next change of the main route for a prefix moves them: an announcement
+programs the new VPP table and then removes the former steering and fallback, and
+a withdrawal removes them too. The number of the VPP table decides nothing,
+because an older configuration could give main a VPP table that is an instance's
+today. An instance route for the same prefix and VPP table takes the record over.
+When its SID and policy are the same, Ze saves the record and sends VPP nothing.
+
+Steering of a main prefix that no message names stays in the former table, because
+a partial replay does not prove that the route is gone. `labelSweepDelay` after the
+writer asked for the replay, `fib-vpp-srv6` starts to report each one as a warning
+under `doctor-fib-vpp-srv6-former-table`. Before that it says nothing, because the
+replay can still move the steering. The finding names the prefix, the table and the
+fix: `vppctl sr steer del l3 <prefix> fib-table <n>`, then a restart of Ze. The
+restore after that restart finds no such steering in VPP and removes the record.
+A clean-up that failed is an error under `doctor-fib-vpp-srv6-refused` instead, and
+it says that VPP can still forward through what is left.
+<!-- source: internal/plugins/fib/vpp/tables.go -- finishReplayWindow, formerSteeringLocked, formerMainIsGone -->
+<!-- source: internal/plugins/fib/vpp/doctor_srv6.go -- srv6FormerTableFindings, codeSRv6FormerTable -->
+<!-- test: internal/plugins/fib/vpp/tables_former_test.go TestVPPSRv6SteeringLeftInFormerTableIsReported, TestVPPSRv6FormerTableWarningWaitsForTheReplay, TestVPPSRv6FailedFormerCleanupFinding, TestVPPInstanceTakesOverMainFallback -->
+
+Steering of an instance keeps its old policy, and so the old underlay table,
+until its route is announced again. Ze then moves it to a policy in the current
+table without a removal between, and the old policy goes with its last
+reference.
+<!-- source: internal/plugins/fib/vpp/tables.go -- removeFormerMain, markFormerMain, recordedRouteTable -->
+<!-- source: internal/plugins/fib/vpp/srv6.go -- takeOverSteering -->
+<!-- test: internal/plugins/fib/vpp/tables_srv6_test.go TestVPPSRv6FormerMainTableIsCleaned -->
+
 A known VPP rejection rolls back the IP intent without removing previous SR
 forwarding. Rollback restores the previous durable fallback record when one
 existed; otherwise it removes the new intent. Absence of a previous record is
@@ -246,8 +291,12 @@ Withdrawal and flush remove an owned ordinary fallback before removing SR
 steering; failed API or durable-record removal retains cleanup ownership and
 SR forwarding for retry. A completed SRv6-to-IP transition retains its fallback record so a
 later process restart still recognizes an explicit ordinary withdrawal.
-The existing MPLS backend supports only its configured table; a transition or
-restored MPLS fallback requiring another configured table is refused.
+A labeled route has the same transitions: its fallback is installed, restored and
+removed in the VPP table its record names, and a fallback of another table stops
+no other route. A labeled route of several equal-cost paths replaces steering as
+one multipath IP route, each member with its own labels, and its record is the one
+of an IP route.
+<!-- test: internal/plugins/fib/vpp/tables_srv6_test.go TestVPPSRv6LabeledFallbackPerTable, TestVPPSRv6ToLabeledECMPKeepsEveryPath -->
 
 <!-- source: internal/plugins/fib/vpp/srv6_state.go -- restore, loadState, sameSRv6Policy, errSRv6StoreUnavailable, isSRv6StoreUnavailable -->
 <!-- source: internal/plugins/fib/vpp/doctor_srv6.go -- srv6CheckDecl, srv6DoctorFindings, codeSRv6Refused -->
@@ -261,7 +310,7 @@ then installs every route. Meanwhile `show fib vpp` refuses with the cause
 instead of answering an empty list.
 <!-- source: internal/plugins/fib/vpp/register.go -- openFibVPPWriter, answerShowFibVPP -->
 <!-- source: internal/plugins/fib/vpp/srv6_fallback.go -- reserveState, checkpointSRv6Fallback, beginSRv6Fallback, finishSRv6Fallback -->
-<!-- source: internal/plugins/fib/vpp/backend.go -- addRichRouteInTable, delRouteInTable, errVPPMutationUncertain -->
+<!-- source: internal/plugins/fib/vpp/backend.go -- addRichRoute, delRichRoute, errVPPMutationUncertain -->
 
 The owner included policy installation and local binding-SID ownership in this
 pass on 2026-10-04, superseding the 2026-10-02 separate-scope decision.
@@ -302,6 +351,7 @@ input-to-FIB chain from the code before you trust a written status.
 | FRR reads the SRv6 L3 Service TLV of an EVPN Route Type 5 route, and its EVPN code holds no transposition of a SID. | https://github.com/FRRouting/frr f1ebf4328a bgpd/bgp_evpn.c bgp_evpn_type5_route_is_vpn | verified: read the function; a search of bgp_evpn.c for l3service, l2service and transpose_sid returned that one line | 2026-12-07 |
 | VPP v26.06 looks an encapsulated packet up in the IPv6 table its SRv6 policy names (`fib_table`), whatever table the steered prefix is in, and refuses with -13 a policy whose table it does not hold. | https://github.com/FDio/vpp v26.06 src/vnet/srv6/sr_policy_rewrite.c sr_policy_add, https://github.com/FDio/vpp v26.06 src/vnet/srv6/sr_policy_rewrite.c egress_fib_table | verified: read from source, not run | 2026-12-21 |
 | VPP v26.06 installs a steered prefix in the table the steering request names and does not check that it holds that table: the lookup of a missing table returns all ones, and the result goes to the route insertion as an index. | https://github.com/FDio/vpp v26.06 src/vnet/srv6/sr_steering.c sr_steering_policy, https://github.com/FDio/vpp v26.06 src/vnet/fib/ip4_fib.h ip4_fib_index_from_table_id | verified: read from source, not run | 2026-12-21 |
+| VPP v26.06 removes the steering of a prefix in one table with `sr steer del l3 <prefix> fib-table <n>`, and needs no policy in that command. | https://github.com/FDio/vpp v26.06 src/vnet/srv6/sr_steering.c sr_steer_policy_command_fn | verified: read from source, not run | 2026-12-22 |
 | The GoBGP API copies the Transposition Length and the Transposition Offset of an SRv6 SID Structure from the request as given. | https://github.com/osrg/gobgp e7967171 pkg/apiutil/attribute.go UnmarshalSubSubTLVs | verified: read the two assignments in UnmarshalSubSubTLVs | 2026-12-07 |
 | Linux v7.3 looks an encapsulated SRv6 packet up by the routing rules and the packet's mark when its encapsulation names no table: with no ingress device on the output path, and with the ingress device on the input path. | https://github.com/torvalds/linux v7.3 net/ipv6/seg6_iptunnel.c seg6_output_dst_lookup, https://github.com/torvalds/linux v7.3 net/ipv6/seg6_iptunnel.c seg6_input_route, https://github.com/torvalds/linux v7.3 net/ipv6/seg6_iptunnel.c seg6_init_flowi6 | verified: read from source, not run | 2026-12-21 |
 | Linux v7.3 keeps the route it found for an encapsulated SRv6 packet in the encapsulation, per CPU, and gives it to later packets without comparing their marks. | https://github.com/torvalds/linux v7.3 net/ipv6/seg6_iptunnel.c seg6_output_core, https://github.com/torvalds/linux v7.3 net/ipv6/seg6_iptunnel.c seg6_input_core | verified: read from source, not run | 2026-12-21 |

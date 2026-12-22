@@ -6,6 +6,7 @@ package fibvpp
 import (
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/replay"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 func TestFibVPPRegistered(t *testing.T) {
@@ -51,7 +53,7 @@ func TestSRv6SubscriptionResolvesCurrentWriter(t *testing.T) {
 	old.srv6Backend = newGovppSRv6Backend(channel, 0, store)
 	prefix := netip.MustParsePrefix("192.0.2.0/24")
 	old.processEvent(&incomingBatch{Changes: []incomingChange{{
-		Action: routeaction.Add, Prefix: prefix, SRv6SID: netip.MustParseAddr("2001:db8:1::a"),
+		Action: routeaction.Add, TableID: testMainTable, Prefix: prefix, SRv6SID: netip.MustParseAddr("2001:db8:1::a"),
 	}}})
 	if len(channel.steers) != 1 {
 		t.Fatal("fixture did not install the service route")
@@ -80,7 +82,7 @@ func TestSRv6SubscriptionResolvesCurrentWriter(t *testing.T) {
 	go func() {
 		close(started)
 		deliver(&incomingBatch{Changes: []incomingChange{{
-			Action: routeaction.Withdraw, Prefix: prefix,
+			Action: routeaction.Withdraw, TableID: testMainTable, Prefix: prefix,
 		}}})
 		// Delivery MUST signal completion after its final store access.
 		close(done)
@@ -111,7 +113,7 @@ func TestSRv6SubscriptionWaitsForPublication(t *testing.T) {
 	old.srv6Backend = newGovppSRv6Backend(channel, 0, store)
 	prefix := netip.MustParsePrefix("192.0.2.0/24")
 	old.processEvent(&incomingBatch{Changes: []incomingChange{{
-		Action: routeaction.Add, Prefix: prefix, SRv6SID: netip.MustParseAddr("2001:db8:1::a"),
+		Action: routeaction.Add, TableID: testMainTable, Prefix: prefix, SRv6SID: netip.MustParseAddr("2001:db8:1::a"),
 	}}})
 	if len(channel.steers) != 1 {
 		t.Fatal("fixture did not install the service route")
@@ -131,7 +133,7 @@ func TestSRv6SubscriptionWaitsForPublication(t *testing.T) {
 	go func() {
 		close(started)
 		deliver(&incomingBatch{Changes: []incomingChange{{
-			Action: routeaction.Withdraw, Prefix: prefix,
+			Action: routeaction.Withdraw, TableID: testMainTable, Prefix: prefix,
 		}}})
 		// Delivery MUST signal completion after its final store access.
 		close(done)
@@ -266,5 +268,62 @@ func TestFIBVPPReplaysLabelsOnWriterStopped(t *testing.T) {
 	}
 	if len(seenTokens) != 1 {
 		t.Fatalf("nil writer emitted replay request (total %d, want 1)", len(seenTokens))
+	}
+}
+
+// TestFibVPPConfigHoldsNoEnabledSwitch proves that the plugin refuses an
+// `enabled` value rather than accepting and ignoring it.
+//
+// VALIDATES: the vpp container is the switch, and `enabled false` never reads
+// as "stopped" while routes are programmed into VPP.
+// METHOD: the wrapped section the engine delivers, with and without the key.
+func TestFibVPPConfigHoldsNoEnabledSwitch(t *testing.T) {
+	if _, err := parseFibVPPConfigSection(`{"fib":{"vpp":{"enabled":"false"}}}`); err == nil {
+		t.Fatal("fib-vpp accepted `enabled`, which it does not act on")
+	}
+	cfg, err := parseFibVPPConfigSection(`{"fib":{"vpp":{"table-id":"7"}}}`)
+	if err != nil {
+		t.Fatalf("a section with table-id alone was refused: %v", err)
+	}
+	if cfg.tableID != 7 {
+		t.Fatalf("tableID = %d, want 7", cfg.tableID)
+	}
+}
+
+// TestFibVPPValidationRefusesWhatStartRefuses drives the verifier that
+// `ze config validate` calls and the parser the plugin starts with.
+//
+// VALIDATES: a leaf the writer does not implement is refused before commit,
+// with the words start uses: the leaf and the command that removes it.
+// PREVENTS: a commit accepting `fib vpp batch-size`, and the FIB writer then
+// refusing to start, so no route reaches VPP.
+func TestFibVPPValidationRefusesWhatStartRefuses(t *testing.T) {
+	reg := registry.Lookup("fib-vpp")
+	if reg == nil || reg.InProcessConfigVerifier == nil {
+		t.Fatal("fib-vpp registers no in-process config verifier")
+	}
+	section := func(data string) []sdk.ConfigSection {
+		return []sdk.ConfigSection{{Root: configRoot, Data: data}}
+	}
+	for _, leaf := range []string{"batch-size", "batch-interval-ms"} {
+		sections := section(`{"fib":{"vpp":{"` + leaf + `":"10"}}}`)
+		err := reg.InProcessConfigVerifier(sections)
+		if err == nil {
+			t.Errorf("validation accepted %s", leaf)
+			continue
+		}
+		for _, want := range []string{"fib vpp " + leaf + " is not implemented", "delete fib vpp " + leaf} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("refusal of %s = %q, want it to contain %q", leaf, err, want)
+			}
+		}
+		if _, _, startErr := parseFibVPPSections(sections); startErr == nil || startErr.Error() != err.Error() {
+			t.Errorf("start refuses %s with %v, validation with %v", leaf, startErr, err)
+		}
+	}
+	for _, data := range []string{`{"fib":{"vpp":{}}}`, `{"fib":{"vpp":{"table-id":"7"}}}`, `{}`} {
+		if err := reg.InProcessConfigVerifier(section(data)); err != nil {
+			t.Errorf("validation refused %s: %v", data, err)
+		}
 	}
 }

@@ -81,7 +81,6 @@ func vppECMPConfig(socket, logPath string) string {
 		Str("}\n").
 		Str("fib {\n").
 		Str("    vpp {\n").
-		Str("        enabled true;\n").
 		Str("    }\n").
 		Str("}\n")
 	return tb.String()

@@ -59,6 +59,7 @@ type srv6Policy struct {
 	refs      int
 }
 
+// srv6RouteKey names one route in VPP: its prefix and the VPP table it is in.
 type srv6RouteKey struct {
 	prefix netip.Prefix
 	table  uint32
@@ -67,11 +68,14 @@ type srv6RouteKey struct {
 // srv6Route records both sides before a steering update. Reconciliation accepts
 // only these identities; it never claims an unrelated steering entry.
 type srv6Route struct {
-	Prefix  netip.Prefix `json:"prefix"`
-	Table   uint32       `json:"table"`
-	Current netip.Addr   `json:"current"`
-	Next    netip.Addr   `json:"next"`
-	Pending bool         `json:"pending"`
+	Prefix netip.Prefix `json:"prefix"`
+	Table  uint32       `json:"table"` // the VPP table
+	// RouteTable is the route table that owns the steering, read through
+	// recordedRouteTable: an older record names none.
+	RouteTable uint32     `json:"route-table,omitempty"`
+	Current    netip.Addr `json:"current"`
+	Next       netip.Addr `json:"next"`
+	Pending    bool       `json:"pending"`
 }
 
 func srv6PolicyStateKey(bsid netip.Addr) string {
@@ -211,6 +215,7 @@ func (b *govppSRv6Backend) restore() error {
 			b.bySID[policy.SID] = policy
 		}
 	}
+	b.markFormerMain()
 	b.ready = true
 	return nil
 }

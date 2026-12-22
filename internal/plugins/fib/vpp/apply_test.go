@@ -13,21 +13,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/core/bgp/routeaction"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
-	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/metrics"
-
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/fib"
 	"go.fd.io/govpp/binapi/fib_types"
 	"go.fd.io/govpp/binapi/ip"
 	"go.fd.io/govpp/binapi/ip_types"
 	"go.fd.io/govpp/binapi/mpls"
+
+	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
+	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/metrics"
 )
 
 // --- shared fakes and helpers ---
@@ -227,7 +225,7 @@ func parseBatch(t *testing.T, payload string) *incomingBatch {
 func newFibVPPWithMPLS(ip vppBackend, mpls mplsBackend) *fibVPP {
 	return &fibVPP{
 		installed:     make(map[srv6RouteKey]installedRoute),
-		mplsInstalled: make(map[string]bool),
+		mplsInstalled: make(map[srv6RouteKey]bool),
 		backend:       ip,
 		mplsBackend:   mpls,
 	}
@@ -408,7 +406,7 @@ func TestProcessEventAdd(t *testing.T) {
 	mock := &mockBackend{}
 	f := newFibVPP(mock)
 
-	f.processEvent(parseBatch(t, `{"family":"ipv4/unicast","changes":[{"action":"add","prefix":"10.0.0.0/24","next-hop":"192.168.1.1","protocol":"bgp"}]}`))
+	f.processEvent(parseBatch(t, `{"family":"ipv4/unicast","changes":[{"action":"add","prefix":"10.0.0.0/24","next-hop":"192.168.1.1","protocol":"bgp","table-id":254}]}`))
 
 	if len(mock.adds) != 1 {
 		t.Fatalf("expected 1 add, got %d", len(mock.adds))
@@ -431,7 +429,7 @@ func TestProcessEventDel(t *testing.T) {
 	f := newFibVPP(mock)
 	f.installed[srv6RouteKey{prefix: netip.MustParsePrefix("10.0.0.0/24")}] = installedRoute{nextHop: "192.168.1.1"}
 
-	f.processEvent(parseBatch(t, `{"family":"ipv4/unicast","changes":[{"action":"withdraw","prefix":"10.0.0.0/24","protocol":"bgp"}]}`))
+	f.processEvent(parseBatch(t, `{"family":"ipv4/unicast","changes":[{"action":"withdraw","prefix":"10.0.0.0/24","protocol":"bgp","table-id":254}]}`))
 
 	if len(mock.dels) != 1 {
 		t.Fatalf("expected 1 del, got %d", len(mock.dels))
@@ -451,7 +449,7 @@ func TestProcessEventReplace(t *testing.T) {
 	f := newFibVPP(mock)
 	f.installed[srv6RouteKey{prefix: netip.MustParsePrefix("10.0.0.0/24")}] = installedRoute{nextHop: "192.168.1.1"}
 
-	f.processEvent(parseBatch(t, `{"family":"ipv4/unicast","changes":[{"action":"update","prefix":"10.0.0.0/24","next-hop":"192.168.2.2","protocol":"bgp"}]}`))
+	f.processEvent(parseBatch(t, `{"family":"ipv4/unicast","changes":[{"action":"update","prefix":"10.0.0.0/24","next-hop":"192.168.2.2","protocol":"bgp","table-id":254}]}`))
 
 	if len(mock.replaces) != 1 {
 		t.Fatalf("expected 1 replace, got %d", len(mock.replaces))
@@ -471,9 +469,9 @@ func TestProcessEventBatch(t *testing.T) {
 	f := newFibVPP(mock)
 
 	f.processEvent(parseBatch(t, `{"family":"ipv4/unicast","changes":[
-		{"action":"add","prefix":"10.0.0.0/24","next-hop":"1.1.1.1","protocol":"bgp"},
-		{"action":"add","prefix":"10.0.1.0/24","next-hop":"2.2.2.2","protocol":"bgp"},
-		{"action":"add","prefix":"10.0.2.0/24","next-hop":"3.3.3.3","protocol":"bgp"}
+		{"action":"add","prefix":"10.0.0.0/24","next-hop":"1.1.1.1","protocol":"bgp","table-id":254},
+		{"action":"add","prefix":"10.0.1.0/24","next-hop":"2.2.2.2","protocol":"bgp","table-id":254},
+		{"action":"add","prefix":"10.0.2.0/24","next-hop":"3.3.3.3","protocol":"bgp","table-id":254}
 	]}`))
 
 	if len(mock.adds) != 3 {
@@ -491,8 +489,8 @@ func TestProcessEventReplay(t *testing.T) {
 	f := newFibVPP(mock)
 
 	f.processEvent(parseBatch(t, `{"family":"ipv4/unicast","replay":true,"changes":[
-		{"action":"add","prefix":"10.0.0.0/24","next-hop":"1.1.1.1","protocol":"bgp"},
-		{"action":"add","prefix":"10.0.1.0/24","next-hop":"2.2.2.2","protocol":"bgp"}
+		{"action":"add","prefix":"10.0.0.0/24","next-hop":"1.1.1.1","protocol":"bgp","table-id":254},
+		{"action":"add","prefix":"10.0.1.0/24","next-hop":"2.2.2.2","protocol":"bgp","table-id":254}
 	]}`))
 
 	if len(mock.adds) != 2 {
@@ -506,7 +504,7 @@ func TestProcessEventIPv6(t *testing.T) {
 	mock := &mockBackend{}
 	f := newFibVPP(mock)
 
-	f.processEvent(parseBatch(t, `{"family":"ipv6/unicast","changes":[{"action":"add","prefix":"2001:db8::/32","next-hop":"fe80::1","protocol":"bgp"}]}`))
+	f.processEvent(parseBatch(t, `{"family":"ipv6/unicast","changes":[{"action":"add","prefix":"2001:db8::/32","next-hop":"fe80::1","protocol":"bgp","table-id":254}]}`))
 
 	if len(mock.adds) != 1 {
 		t.Fatalf("expected 1 add, got %d", len(mock.adds))
@@ -527,15 +525,15 @@ func TestInstalledMapTracking(t *testing.T) {
 
 	// Add two routes.
 	f.processEvent(parseBatch(t, `{"family":"ipv4/unicast","changes":[
-		{"action":"add","prefix":"10.0.0.0/24","next-hop":"1.1.1.1","protocol":"bgp"},
-		{"action":"add","prefix":"10.0.1.0/24","next-hop":"2.2.2.2","protocol":"bgp"}
+		{"action":"add","prefix":"10.0.0.0/24","next-hop":"1.1.1.1","protocol":"bgp","table-id":254},
+		{"action":"add","prefix":"10.0.1.0/24","next-hop":"2.2.2.2","protocol":"bgp","table-id":254}
 	]}`))
 	if len(f.installed) != 2 {
 		t.Fatalf("expected 2 installed, got %d", len(f.installed))
 	}
 
 	// Withdraw one.
-	f.processEvent(parseBatch(t, `{"family":"ipv4/unicast","changes":[{"action":"withdraw","prefix":"10.0.0.0/24","protocol":"bgp"}]}`))
+	f.processEvent(parseBatch(t, `{"family":"ipv4/unicast","changes":[{"action":"withdraw","prefix":"10.0.0.0/24","protocol":"bgp","table-id":254}]}`))
 	if len(f.installed) != 1 {
 		t.Fatalf("expected 1 installed after withdraw, got %d", len(f.installed))
 	}
@@ -564,8 +562,8 @@ func TestProcessEventBackendError(t *testing.T) {
 	f := newFibVPP(mock)
 
 	f.processEvent(parseBatch(t, `{"family":"ipv4/unicast","changes":[
-		{"action":"add","prefix":"10.0.0.0/24","next-hop":"1.1.1.1","protocol":"bgp"},
-		{"action":"add","prefix":"10.0.1.0/24","next-hop":"2.2.2.2","protocol":"bgp"}
+		{"action":"add","prefix":"10.0.0.0/24","next-hop":"1.1.1.1","protocol":"bgp","table-id":254},
+		{"action":"add","prefix":"10.0.1.0/24","next-hop":"2.2.2.2","protocol":"bgp","table-id":254}
 	]}`))
 
 	// Both adds attempted despite errors.
@@ -586,8 +584,8 @@ func TestFlushRoutes(t *testing.T) {
 
 	// Add routes.
 	f.processEvent(parseBatch(t, `{"family":"ipv4/unicast","changes":[
-		{"action":"add","prefix":"10.0.0.0/24","next-hop":"1.1.1.1","protocol":"bgp"},
-		{"action":"add","prefix":"10.0.1.0/24","next-hop":"2.2.2.2","protocol":"bgp"}
+		{"action":"add","prefix":"10.0.0.0/24","next-hop":"1.1.1.1","protocol":"bgp","table-id":254},
+		{"action":"add","prefix":"10.0.1.0/24","next-hop":"2.2.2.2","protocol":"bgp","table-id":254}
 	]}`))
 
 	f.flushRoutes()
@@ -606,7 +604,7 @@ func TestShowInstalled(t *testing.T) {
 	mock := &mockBackend{}
 	f := newFibVPP(mock)
 
-	f.processEvent(parseBatch(t, `{"family":"ipv4/unicast","changes":[{"action":"add","prefix":"10.0.0.0/24","next-hop":"1.1.1.1","protocol":"bgp"}]}`))
+	f.processEvent(parseBatch(t, `{"family":"ipv4/unicast","changes":[{"action":"add","prefix":"10.0.0.0/24","next-hop":"1.1.1.1","protocol":"bgp","table-id":254}]}`))
 
 	out := f.showInstalled()
 	if out == "[]" || out == "" {
@@ -627,6 +625,7 @@ func TestVPPMultiPath(t *testing.T) {
 				Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
 				NextHop:  netip.MustParseAddr("192.168.1.1"),
 				Protocol: "bgp",
+				TableID:  testMainTable,
 				ECMPPaths: []sysribevents.ECMPPath{
 					{NextHop: netip.MustParseAddr("192.168.1.2"), Weight: 1},
 					{NextHop: netip.MustParseAddr("192.168.1.3"), Weight: 1},
@@ -664,7 +663,7 @@ func TestVPPTable(t *testing.T) {
 				Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
 				NextHop:  netip.MustParseAddr("192.168.1.1"),
 				Protocol: "bgp",
-				TableID:  42,
+				TableID:  1001,
 				ECMPPaths: []sysribevents.ECMPPath{
 					{NextHop: netip.MustParseAddr("192.168.1.2"), Weight: 1},
 				},
@@ -676,8 +675,8 @@ func TestVPPTable(t *testing.T) {
 	if len(mock.richAdds) != 1 {
 		t.Fatalf("expected 1 rich add, got %d", len(mock.richAdds))
 	}
-	if mock.richAdds[0].tableID != 42 {
-		t.Errorf("tableID = %d, want 42", mock.richAdds[0].tableID)
+	if mock.richAdds[0].tableID != 1001 {
+		t.Errorf("tableID = %d, want 1001", mock.richAdds[0].tableID)
 	}
 }
 
@@ -704,6 +703,7 @@ func TestVPPRouteType(t *testing.T) {
 						Prefix:    netip.MustParsePrefix("10.0.0.0/24"),
 						Protocol:  "bgp",
 						RouteType: tt.routeType,
+						TableID:   testMainTable,
 					},
 				},
 			}
@@ -733,6 +733,7 @@ func TestVPPMetric(t *testing.T) {
 				NextHop:  netip.MustParseAddr("192.168.1.1"),
 				Protocol: "bgp",
 				Metric:   100,
+				TableID:  testMainTable,
 			},
 		},
 	}
@@ -759,7 +760,7 @@ func TestVPPTableSinglePath(t *testing.T) {
 				Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
 				NextHop:  netip.MustParseAddr("192.168.1.1"),
 				Protocol: "bgp",
-				TableID:  99,
+				TableID:  1001,
 			},
 		},
 	}
@@ -768,8 +769,8 @@ func TestVPPTableSinglePath(t *testing.T) {
 	if len(mock.richAdds) != 1 {
 		t.Fatalf("expected 1 rich add, got %d", len(mock.richAdds))
 	}
-	if mock.richAdds[0].tableID != 99 {
-		t.Errorf("tableID = %d, want 99", mock.richAdds[0].tableID)
+	if mock.richAdds[0].tableID != 1001 {
+		t.Errorf("tableID = %d, want 1001", mock.richAdds[0].tableID)
 	}
 	if len(mock.adds) != 0 {
 		t.Error("single-path with tableID should not use legacy addRoute")
@@ -780,7 +781,7 @@ func TestVPPTableSinglePath(t *testing.T) {
 func TestVPPTableDelete(t *testing.T) {
 	mock := &mockBackend{}
 	f := newFibVPP(mock)
-	f.installed[srv6RouteKey{prefix: netip.MustParsePrefix("10.0.0.0/24"), table: 99}] = installedRoute{nextHop: "192.168.1.1"}
+	f.installed[srv6RouteKey{prefix: netip.MustParsePrefix("10.0.0.0/24"), table: 1001}] = installedRoute{nextHop: "192.168.1.1"}
 
 	batch := &incomingBatch{
 		Family: family.IPv4Unicast,
@@ -789,7 +790,7 @@ func TestVPPTableDelete(t *testing.T) {
 				Action:   routeaction.Withdraw,
 				Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
 				Protocol: "bgp",
-				TableID:  99,
+				TableID:  1001,
 			},
 		},
 	}
@@ -798,8 +799,8 @@ func TestVPPTableDelete(t *testing.T) {
 	if len(mock.richDels) != 1 {
 		t.Fatalf("expected 1 rich del, got %d", len(mock.richDels))
 	}
-	if mock.richDels[0].tableID != 99 {
-		t.Errorf("tableID = %d, want 99", mock.richDels[0].tableID)
+	if mock.richDels[0].tableID != 1001 {
+		t.Errorf("tableID = %d, want 1001", mock.richDels[0].tableID)
 	}
 	if len(mock.dels) != 0 {
 		t.Error("withdraw with tableID should not use legacy delRoute")
@@ -849,6 +850,7 @@ func TestVPPRouteTypeUpdate(t *testing.T) {
 				Prefix:    netip.MustParsePrefix("10.0.0.0/24"),
 				Protocol:  "bgp",
 				RouteType: sysribevents.RouteTypeBlackhole,
+				TableID:   testMainTable,
 			},
 		},
 	}
@@ -875,6 +877,7 @@ func TestVPPSinglePathLegacy(t *testing.T) {
 				Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
 				NextHop:  netip.MustParseAddr("192.168.1.1"),
 				Protocol: "bgp",
+				TableID:  testMainTable,
 			},
 		},
 	}
@@ -904,6 +907,7 @@ func TestSRv6SteerAdd(t *testing.T) {
 			Prefix:  prefix,
 			NextHop: netip.MustParseAddr("192.0.2.1"),
 			SRv6SID: sid,
+			TableID: testMainTable,
 		}},
 	})
 
@@ -931,8 +935,9 @@ func TestSRv6SteerWithdraw(t *testing.T) {
 
 	f.processEvent(&sysribevents.BestChangeBatch{
 		Changes: []sysribevents.BestChangeEntry{{
-			Action: routeaction.Withdraw,
-			Prefix: prefix,
+			Action:  routeaction.Withdraw,
+			Prefix:  prefix,
+			TableID: testMainTable,
 		}},
 	})
 
@@ -961,6 +966,7 @@ func TestSRv6ZeroSIDSkipped(t *testing.T) {
 			Action:  routeaction.Add,
 			Prefix:  prefix,
 			NextHop: nh,
+			TableID: testMainTable,
 		}},
 	})
 
@@ -979,7 +985,7 @@ func TestMPLSPush(t *testing.T) {
 	pfx := netip.MustParsePrefix("10.0.0.0/24")
 	nh := netip.MustParseAddr("192.168.1.1")
 
-	err := mb.addMPLSRoute(pfx, nh, []uint32{100})
+	err := mb.addMPLSRoute(mplsPush{prefix: pfx, nextHop: nh, labels: []uint32{100}})
 	require.NoError(t, err)
 	require.Len(t, mb.pushes, 1)
 	assert.Equal(t, pfx, mb.pushes[0].prefix)
@@ -1048,7 +1054,7 @@ func TestMPLSDelete(t *testing.T) {
 	mb := &mockMPLSBackend{}
 	pfx := netip.MustParsePrefix("10.0.0.0/24")
 
-	err := mb.delMPLSRoute(pfx, nil)
+	err := mb.delMPLSRoute(pfx, 0)
 	require.NoError(t, err)
 	require.Len(t, mb.delPushes, 1)
 	assert.Equal(t, pfx, mb.delPushes[0])
@@ -1096,6 +1102,7 @@ func TestProcessEventWithLabels(t *testing.T) {
 				Prefix:  netip.MustParsePrefix("10.0.0.0/24"),
 				NextHop: netip.MustParseAddr("192.168.1.1"),
 				Labels:  []uint32{100},
+				TableID: testMainTable,
 			},
 		},
 	}
@@ -1117,6 +1124,7 @@ func TestProcessEventWithoutLabels(t *testing.T) {
 				Action:  routeaction.Add,
 				Prefix:  netip.MustParsePrefix("10.0.0.0/24"),
 				NextHop: netip.MustParseAddr("192.168.1.1"),
+				TableID: testMainTable,
 			},
 		},
 	}
@@ -1136,14 +1144,14 @@ func TestProcessEventWithdrawLabeled(t *testing.T) {
 
 	f.processEvent(&incomingBatch{
 		Changes: []incomingChange{
-			{Action: routeaction.Add, Prefix: pfx, NextHop: nh, Labels: []uint32{100}},
+			{TableID: testMainTable, Action: routeaction.Add, Prefix: pfx, NextHop: nh, Labels: []uint32{100}},
 		},
 	})
 	require.Len(t, mplsBack.pushes, 1)
 
 	f.processEvent(&incomingBatch{
 		Changes: []incomingChange{
-			{Action: routeaction.Withdraw, Prefix: pfx},
+			{TableID: testMainTable, Action: routeaction.Withdraw, Prefix: pfx},
 		},
 	})
 	require.Len(t, mplsBack.delPushes, 1)
@@ -1164,8 +1172,8 @@ func TestFibRouteCount(t *testing.T) {
 
 	// Add two routes.
 	fib.processEvent(makeBatch(
-		incomingChange{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1")},
-		incomingChange{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.1.0/24"), NextHop: netip.MustParseAddr("192.168.1.1")},
+		incomingChange{TableID: testMainTable, Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1")},
+		incomingChange{TableID: testMainTable, Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.1.0/24"), NextHop: netip.MustParseAddr("192.168.1.1")},
 	))
 
 	installed := reg.gauges["ze_fibvpp_routes_installed"]
@@ -1186,7 +1194,7 @@ func TestFibRouteCount(t *testing.T) {
 
 	// Update one route.
 	fib.processEvent(makeBatch(
-		incomingChange{Action: routeaction.Update, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.2")},
+		incomingChange{TableID: testMainTable, Action: routeaction.Update, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.2")},
 	))
 
 	updates := reg.counters["ze_fibvpp_route_updates_total"]
@@ -1203,7 +1211,7 @@ func TestFibRouteCount(t *testing.T) {
 
 	// Withdraw one route.
 	fib.processEvent(makeBatch(
-		incomingChange{Action: routeaction.Withdraw, Prefix: netip.MustParsePrefix("10.0.1.0/24")},
+		incomingChange{TableID: testMainTable, Action: routeaction.Withdraw, Prefix: netip.MustParsePrefix("10.0.1.0/24")},
 	))
 
 	removals := reg.counters["ze_fibvpp_route_removals_total"]

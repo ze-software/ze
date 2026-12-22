@@ -43,25 +43,25 @@ type srv6KernelRoute struct {
 	members  []string
 }
 
-// srv6KernelRoutes reads the routes one owner holds for prefix in table. It
+// srv6KernelRoutes reads the routes fib-kernel holds for prefix in table. It
 // decodes the kernel's own answer, because the netlink library leaves the SRv6
 // encapsulation of an equal-cost member out of what it lists. IPv6 can list the
 // members of one route apart, so entries of one priority are joined.
-func srv6KernelRoutes(t *testing.T, prefix netip.Prefix, table uint32, protocol uint8) []srv6KernelRoute {
+func srv6KernelRoutes(t *testing.T, prefix netip.Prefix, table uint32) []srv6KernelRoute {
 	t.Helper()
 	family := uint8(unix.AF_INET6)
 	if prefix.Addr().Is4() {
 		family = unix.AF_INET
 	}
 	request := nl.NewNetlinkRequest(unix.RTM_GETROUTE, unix.NLM_F_DUMP)
-	request.AddData(&nl.RtMsg{RtMsg: unix.RtMsg{Family: family}})
+	request.AddData(&nl.RtMsg{Family: family})
 	replies, err := request.Execute(unix.NETLINK_ROUTE, unix.RTM_NEWROUTE)
 	require.NoError(t, err)
 
 	byPriority := map[uint32][]string{}
 	for _, reply := range replies {
 		header := nl.DeserializeRtMsg(reply)
-		if header.Protocol != protocol || int(header.Dst_len) != prefix.Bits() {
+		if header.Protocol != rtprotZE || int(header.Dst_len) != prefix.Bits() {
 			continue
 		}
 		attrs := srv6RouteAttrs(t, reply[unix.SizeofRtMsg:])
@@ -200,16 +200,16 @@ func TestKernelSRv6DistanceChangeRetiresOldPriority(t *testing.T) {
 				entry.TableID = srv6RetireVRF
 				writer.processEvent(payload([]incomingChange{entry}))
 				require.Empty(t, report.Errors(0), "the installation raised FIB errors")
-				require.Equal(t, oldPriority, srv6KernelRoutes(t, prefix, srv6RetireMain, rtprotZE), "table 254 before the change")
-				require.Equal(t, oldPriority, srv6KernelRoutes(t, prefix, srv6RetireVRF, rtprotZE), "table 1001 before the change")
+				require.Equal(t, oldPriority, srv6KernelRoutes(t, prefix, srv6RetireMain), "table 254 before the change")
+				require.Equal(t, oldPriority, srv6KernelRoutes(t, prefix, srv6RetireVRF), "table 1001 before the change")
 
 				entry.Action = routeaction.Update
 				entry.Distance = srv6RetireNewDistance
 				writer.processEvent(payload([]incomingChange{entry}))
 
 				require.Empty(t, report.Errors(0), "the distance change raised FIB errors")
-				require.Equal(t, newPriority, srv6KernelRoutes(t, prefix, srv6RetireVRF, rtprotZE), "table 1001 after the change")
-				require.Equal(t, oldPriority, srv6KernelRoutes(t, prefix, srv6RetireMain, rtprotZE), "table 254 after the change")
+				require.Equal(t, newPriority, srv6KernelRoutes(t, prefix, srv6RetireVRF), "table 1001 after the change")
+				require.Equal(t, oldPriority, srv6KernelRoutes(t, prefix, srv6RetireMain), "table 254 after the change")
 				requireSRv6RetireForeignRoute(t, h, prefix)
 			})
 		})

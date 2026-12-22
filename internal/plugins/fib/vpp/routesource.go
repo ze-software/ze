@@ -182,7 +182,7 @@ func (s *routeSource) markStale() {
 // dumpRoutes lists every route this source contributes to, in every IPv4
 // and IPv6 table VPP holds.
 func (s *routeSource) dumpRoutes() ([]ipRouteKey, error) {
-	tables, err := s.dumpTables()
+	tables, err := listIPTables(s.ch)
 	if err != nil {
 		return nil, err
 	}
@@ -208,9 +208,9 @@ func (s *routeSource) dumpRoutes() ([]ipRouteKey, error) {
 	return keys, nil
 }
 
-// dumpTables lists VPP's IP tables, both families.
-func (s *routeSource) dumpTables() ([]ip.IPTable, error) {
-	dump := s.ch.SendMultiRequest(&ip.IPTableDump{})
+// listIPTables lists VPP's IP tables, both families.
+func listIPTables(ch api.Channel) ([]ip.IPTable, error) {
+	dump := ch.SendMultiRequest(&ip.IPTableDump{})
 	var tables []ip.IPTable
 	for {
 		details := &ip.IPTableDetails{}

@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"sync/atomic"
+
+	"go.fd.io/govpp/api"
 
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -60,7 +63,10 @@ func init() {
 		YANG:        fibvppyang.ZeFibVPPConf,
 		Sends:       fibVPPSends(),
 		RunEngine:   runFibVPPPlugin,
-		Commands:    commandDecls(),
+		// `ze config validate` runs no plugin, so the refusals of a start are
+		// judged in this process.
+		InProcessConfigVerifier: verifyFibVPPConfig,
+		Commands:                commandDecls(),
 		ConfigureEngineLogger: func(loggerName string) {
 			setFibVPPLogger(slogutil.Logger(loggerName))
 		},
@@ -86,7 +92,18 @@ func init() {
 	pluginserver.RegisterRPCs(showVPPRPC())
 }
 
+// writerOpener opens a writer that programs table through connector.
+// openFibVPPWriter is the one the plugin runs with.
+type writerOpener func(connector *vppcomp.Connector, table uint32, store srv6StateStore) (*fibVPP, error)
+
 func runFibVPPPlugin(conn net.Conn) int {
+	return runFibVPPWithOpener(conn, openFibVPPWriter)
+}
+
+// runFibVPPWithOpener runs the plugin on conn and opens each writer, at start
+// and each time VPP connects, through openWriter. Tests pass their own opener
+// to read the table a restart asks for without a VPP.
+func runFibVPPWithOpener(conn net.Conn, openWriter writerOpener) int {
 	lg := logger()
 	lg.Debug("fib-vpp plugin starting")
 
@@ -97,7 +114,11 @@ func runFibVPPPlugin(conn net.Conn) int {
 	// and the "show fib vpp" handler answers on another, so the state a
 	// reconnect rewrites is guarded. Safe for concurrent use.
 	var fibMu sync.Mutex
-	var tableID uint32
+	// tableID is the committed `fib vpp table-id`, which the next restart opens
+	// its writer with. It is atomic and fibMu does not guard it, because restart
+	// holds fibMu while VPP answers: a commit that waited for fibMu would pass
+	// the one-second apply budget and be rolled back.
+	var tableID atomic.Uint32
 	var fib *fibVPP
 	var unreachable error // why fib is nil after OnStarted; nil before it
 	var runCancel context.CancelFunc
@@ -135,47 +156,10 @@ func runFibVPPPlugin(conn net.Conn) int {
 		}
 	}()
 
-	p.OnConfigure(func(sections []sdk.ConfigSection) error {
-		for _, s := range sections {
-			if s.Root != configRoot {
-				continue
-			}
-			parsed, err := parseFibVPPConfigSection(s.Data)
-			if err != nil {
-				return fmt.Errorf("fib-vpp: parse config: %w", err)
-			}
-			fibMu.Lock()
-			tableID = parsed.tableID
-			fibMu.Unlock()
-		}
-		return nil
-	})
-
-	var activeJournal *sdk.Journal
-
-	p.OnConfigVerify(func(_ []sdk.ConfigSection) error {
-		return nil
-	})
-
-	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
-		j := sdk.NewJournal()
-		activeJournal = j
-		lg.Info("fib-vpp config applied via transaction")
-		return nil
-	})
-
-	p.OnConfigRollback(func(_ string) error {
-		j := activeJournal
-		activeJournal = nil
-		if j == nil {
-			return nil
-		}
-		if errs := j.Rollback(); len(errs) > 0 {
-			return fmt.Errorf("fib-vpp rollback: %d errors", len(errs))
-		}
-		lg.Info("fib-vpp config rolled back")
-		return nil
-	})
+	newFibVPPConfigTx(func(table uint32) {
+		tableID.Store(table)
+		lg.Info("fib-vpp: table-id stored, in use when VPP next connects", "table-id", table)
+	}).Register(p)
 
 	p.OnStarted(func(ctx context.Context) error {
 		// The plugin-lifetime subscription MUST precede restore and survive
@@ -209,7 +193,7 @@ func runFibVPPPlugin(conn net.Conn) int {
 			if runCancel != nil {
 				runCancel()
 			}
-			next, err := openFibVPPWriter(vppcomp.GetActiveConnector(), tableID, p.StateKeys(ctx))
+			next, err := openWriter(vppcomp.GetActiveConnector(), tableID.Load(), p.StateKeys(ctx))
 			if err != nil {
 				// No writer until VPP answers: the Connected and Reconnected
 				// events call restart again, and its replay then installs
@@ -263,13 +247,16 @@ func runFibVPPPlugin(conn net.Conn) int {
 			}
 			return "done", installed, nil
 		}
-		return "error", "", fmt.Errorf("unknown command: %s", command)
+		return "error", "", unknownCommand(command)
 	})
 
 	p.OnDoctorCheck(func(name string) ([]rpc.DoctorCheckDiagnostic, error) {
 		fibMu.Lock()
 		f, cause := fib, unreachable
 		fibMu.Unlock()
+		if name == tableIDCheckName {
+			return tableIDDoctorFindings(f, tableID.Load()), nil
+		}
 		return answerDoctorCheck(name, f, cause)
 	})
 
@@ -293,19 +280,25 @@ func engineRegistration() *sdk.Registration {
 		ApplyBudget:  1,
 		Commands:     commandDecls(),
 		Sends:        fibVPPSends(),
-		DoctorChecks: []rpc.DoctorCheckDecl{labelEntriesCheckDecl, staleRoutesCheckDecl, srv6CheckDecl},
+		DoctorChecks: []rpc.DoctorCheckDecl{
+			labelEntriesCheckDecl, staleRoutesCheckDecl, srv6CheckDecl, tableIDCheckDecl,
+			refusedRoutesCheckDecl,
+		},
 	}
 }
 
 // answerDoctorCheck answers the runtime doctor check named name from the
-// current writer f, or from unreachable, why there is none. A name fib-vpp
-// did not declare is refused by answerLabelDoctorCheck.
+// current writer f, or from unreachable, why there is none. The caller answers
+// tableIDCheckName itself, because that check also needs the committed table.
+// A name fib-vpp did not declare is refused by answerLabelDoctorCheck.
 func answerDoctorCheck(name string, f *fibVPP, unreachable error) ([]rpc.DoctorCheckDiagnostic, error) {
 	switch name {
 	case staleRoutesCheckName:
 		return staleRouteDoctorFindings(f, unreachable), nil
 	case srv6CheckName:
 		return srv6DoctorFindings(f), nil
+	case refusedRoutesCheckName:
+		return refusedRouteDoctorFindings(f), nil
 	default:
 		return answerLabelDoctorCheck(name, f)
 	}
@@ -343,6 +336,16 @@ func openFibVPPWriter(connector *vppcomp.Connector, table uint32, store srv6Stat
 		return nil, fmt.Errorf("fib-vpp: open a GoVPP channel: %w; run 'ze doctor' to see "+
 			"why VPP is not answering", err)
 	}
+	return openFibVPPWriterOn(ch, table, store)
+}
+
+// openFibVPPWriterOn is openFibVPPWriter on an open channel. It bounds every
+// reply on ch before the first request, so a VPP that goes silent fails the
+// open, or a route, instead of holding the lifecycle lock for ever
+// (reply_timeout.go). It owns ch: it closes it when it refuses, and the writer
+// it returns closes it otherwise.
+func openFibVPPWriterOn(ch api.Channel, table uint32, store srv6StateStore) (*fibVPP, error) {
+	ch.SetReplyTimeout(vppReplyTimeout())
 	routes, err := openRouteSource(ch)
 	if err != nil {
 		ch.Close()

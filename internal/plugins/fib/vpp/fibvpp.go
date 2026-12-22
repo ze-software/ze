@@ -1,5 +1,7 @@
 // Design: docs/research/vpp-deployment-reference.md -- VPP FIB route programming
 // Detail: backend.go -- GoVPP backend and mock for testing
+// Detail: tables.go -- the VPP table of each route table
+// Detail: doctor_refused.go -- reports the routes refused for the table they name
 //
 // fib-vpp subscribes to (system-rib, best-change) on the EventBus and programs
 // VPP's FIB directly via GoVPP binary API. Mirrors the fib-p4/fib-kernel pattern
@@ -23,8 +25,10 @@ import (
 
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/ze"
 )
 
@@ -37,6 +41,9 @@ var (
 	errFibVPPNoConnector = errors.New("fib-vpp: the vpp component is not running, so there is no " +
 		"GoVPP connection to program routes through; configure 'vpp { }' and run 'ze doctor' " +
 		"to see why VPP is not ready")
+	errActionUnknown = errors.New("fib-vpp: the change names no action this writer knows")
+	errNoMPLSBackend = errors.New("fib-vpp: the writer has no MPLS backend for a labeled route")
+	errNoSRv6Backend = errors.New("fib-vpp: the writer has no SRv6 backend for an SRv6 route")
 )
 
 // loggerPtr is the package-level logger, disabled by default.
@@ -73,12 +80,63 @@ func getEventBus() ze.EventBus {
 }
 
 // fibVPPConfig holds parsed fib/vpp config values.
-// batch-size and batch-interval-ms are accepted by the parser (YANG leaves
-// exist) but not consumed: sysRIB already delivers per-family batches and
-// VPP's ip_route_add_del_v2 is per-route, so cross-emission accumulation adds
+// batch-size and batch-interval-ms have YANG leaves but no implementation, so
+// parseFibVPPConfig refuses a section that writes either, at validation, at
+// commit and at start: sysRIB already delivers per-family batches and VPP's
+// ip_route_add_del_v2 is per-route, so cross-emission accumulation adds
 // complexity for zero benefit today.
 type fibVPPConfig struct {
 	tableID uint32
+}
+
+// newFibVPPConfigTx returns fib-vpp's side of the config transaction on the
+// SDK's one helper: start, a reload's apply and its rollback each hand
+// storeTable the table to use. storeTable MUST be safe beside the restart that
+// reads the value, and MUST NOT wait for that restart: it lasts as long as VPP
+// takes to answer, and an apply has one second. It opens no writer: the value
+// reaches VPP when the next writer opens, and until then the fib-vpp-table-id
+// doctor check reports the difference (doctor_table.go).
+func newFibVPPConfigTx(storeTable func(table uint32)) *sdk.ConfigTx[fibVPPConfig] {
+	return sdk.NewConfigTx(fibVPPConfig{}, parseFibVPPSections, func(cfg fibVPPConfig) error {
+		storeTable(cfg.tableID)
+		return nil
+	})
+}
+
+// parseFibVPPSections reads the fib/vpp section out of the ones the engine
+// delivers. It reports present false when none has that root: a route producer
+// loads the writer without the block, and a reload of other roots changes
+// nothing here. A removed block is delivered as `{}`, also while `fib kernel`
+// stays (config.BuildReloadSections), and means table 0, the default.
+// The config transaction and verifyFibVPPConfig both read through here, so a
+// configuration one refuses the other refuses with the same words.
+func parseFibVPPSections(sections []sdk.ConfigSection) (fibVPPConfig, bool, error) {
+	var cfg fibVPPConfig
+	present := false
+	for _, s := range sections {
+		if s.Root != configRoot {
+			continue
+		}
+		present = true
+		switch s.Data {
+		case "", "{}":
+			cfg = fibVPPConfig{}
+			continue
+		}
+		parsed, err := parseFibVPPConfigSection(s.Data)
+		if err != nil {
+			return fibVPPConfig{}, false, err
+		}
+		cfg = *parsed
+	}
+	return cfg, present, nil
+}
+
+// verifyFibVPPConfig refuses in `ze config validate` the configurations the
+// plugin refuses at commit and at start.
+func verifyFibVPPConfig(sections []sdk.ConfigSection) error {
+	_, _, err := parseFibVPPSections(sections)
+	return err
 }
 
 // parseFibVPPConfigSection parses a wrapped fib-vpp config section delivered
@@ -86,7 +144,7 @@ type fibVPPConfig struct {
 // the helper wraps the subtree as `{"fib":{"vpp":{...}}}`. This function
 // unwraps both levels and delegates to parseFibVPPConfig.
 //
-// Use this from the plugin OnConfigure callback. Use parseFibVPPConfig
+// parseFibVPPSections calls it for the plugin callbacks. Use parseFibVPPConfig
 // directly from tests or callers that already hold the inner subtree.
 func parseFibVPPConfigSection(data string) (*fibVPPConfig, error) {
 	var outer map[string]json.RawMessage
@@ -114,12 +172,15 @@ func parseFibVPPConfig(data string) (*fibVPPConfig, error) {
 	if err := json.Unmarshal([]byte(data), &raw); err != nil {
 		return nil, fmt.Errorf("fib-vpp config: %w", err)
 	}
-	known := map[string]bool{"enabled": true, "table-id": true}
-	deferred := map[string]bool{"batch-size": true, "batch-interval-ms": true}
-	for k := range raw {
-		if deferred[k] {
-			return nil, fmt.Errorf("fib-vpp config: %q is not yet implemented (deferred)", k)
+	for _, leaf := range []string{"batch-size", "batch-interval-ms"} {
+		if _, written := raw[leaf]; written {
+			return nil, opererr.New("fib vpp "+leaf+" is not implemented",
+				"Ze programs each route into VPP as it arrives, so the value would change nothing",
+				"delete fib vpp "+leaf)
 		}
+	}
+	known := map[string]bool{"table-id": true}
+	for k := range raw {
 		if !known[k] {
 			return nil, fmt.Errorf("fib-vpp config: unknown key %q", k)
 		}
@@ -133,6 +194,9 @@ func parseFibVPPConfig(data string) (*fibVPPConfig, error) {
 			return nil, fmt.Errorf("fib-vpp table-id: %w", err)
 		}
 		cfg.tableID = uint32(n)
+		if err := refuseInstanceTable(cfg.tableID); err != nil {
+			return nil, err
+		}
 	}
 	return cfg, nil
 }
@@ -152,16 +216,26 @@ type installedRoute struct {
 type srv6Refusal struct {
 	sid netip.Addr
 	err error
+	// former is true when err is a failed removal of what the main table left
+	// in a former VPP table (removeFormerMain), and no route was refused.
+	former bool
 }
 
-// fibVPP manages VPP FIB route programming.
+// fibVPP manages VPP FIB route programming. Every table number it keeps or
+// passes on is a VPP table (vppChangeOf).
 type fibVPP struct {
-	installed      map[srv6RouteKey]installedRoute // (prefix, table) -> ordinary state
-	mplsInstalled  map[string]bool                 // prefix -> true (MPLS labeled routes)
-	srv6Installed  map[srv6RouteKey]bool           // (prefix, table) -> owned SRv6 steering
+	installed     map[srv6RouteKey]installedRoute // (prefix, table) -> ordinary state
+	mplsInstalled map[srv6RouteKey]bool           // (prefix, table) -> owned labeled route
+	srv6Installed map[srv6RouteKey]bool           // (prefix, table) -> owned SRv6 steering
+	// srv6TableID is fib.vpp.table-id, the VPP table of the main route table:
+	// where its routes go, and where the outer IPv6 header of every SRv6
+	// policy is looked up.
 	srv6TableID    uint32
 	srv6RestoreErr error
 	srv6Refusals   map[srv6RouteKey]srv6Refusal
+	// tableRefusals holds each route vppChangeOf refused, for the
+	// fib-vpp-refused-routes doctor check (doctor_refused.go).
+	tableRefusals map[routeTableKey]tableRefusal
 	// labelOwners maps each swap/pop in-label this writer installed to the
 	// source that owns it.
 	labelOwners map[uint32]uint16
@@ -179,11 +253,14 @@ type fibVPP struct {
 	// writer minted when it opened; a replay batch carrying another token is
 	// another writer's. Set before the writer is published, then read only.
 	labelReplayToken uint64
-	// ipTableID is fib.vpp.table-id, the IP table an egress pop looks the
-	// popped packet up in.
+	// ipTableID is the fib.vpp.table-id this writer opened with, which the
+	// fib-vpp-table-id doctor check compares with the committed one.
 	ipTableID     uint32
 	pathMTUWarned bool
-	retired       bool // prevents an old subscription racing reconnect reconciliation
+	// replayOver is true once labelSweepDelay has passed since this writer asked
+	// for the replay (finishReplayWindow).
+	replayOver bool
+	retired    bool // prevents an old subscription racing reconnect reconciliation
 	// routes is the VPP FIB source this writer's IP routes and labeled pushes
 	// are installed under, and the record of what a previous writer left
 	// under it (routesource.go). nil for a writer over a mock backend, which
@@ -198,7 +275,7 @@ type fibVPP struct {
 func newFibVPP(backend vppBackend) *fibVPP {
 	return &fibVPP{
 		installed:     make(map[srv6RouteKey]installedRoute),
-		mplsInstalled: make(map[string]bool),
+		mplsInstalled: make(map[srv6RouteKey]bool),
 		srv6Installed: make(map[srv6RouteKey]bool),
 		srv6Refusals:  make(map[srv6RouteKey]srv6Refusal),
 		labelOwners:   make(map[uint32]uint16),
@@ -206,22 +283,28 @@ func newFibVPP(backend vppBackend) *fibVPP {
 	}
 }
 
-// recordSRv6RefusalLocked stores the refusal for (prefix, table) so
-// fib-vpp-srv6 reports it until a later install, replace, or withdrawal clears it.
+// recordSRv6RefusalLocked records why the route at key was refused.
 // Caller MUST hold f.mu.
 func (f *fibVPP) recordSRv6RefusalLocked(key srv6RouteKey, sid netip.Addr, err error) {
+	f.storeSRv6RefusalLocked(key, srv6Refusal{sid: sid, err: err})
+}
+
+// storeSRv6RefusalLocked stores refusal for (prefix, table) so fib-vpp-srv6
+// reports it until a later install, replace, or withdrawal clears it.
+// Caller MUST hold f.mu.
+func (f *fibVPP) storeSRv6RefusalLocked(key srv6RouteKey, refusal srv6Refusal) {
 	if f.srv6Refusals == nil {
 		f.srv6Refusals = make(map[srv6RouteKey]srv6Refusal)
 	}
-	f.srv6Refusals[key] = srv6Refusal{sid: sid, err: err}
+	f.srv6Refusals[key] = refusal
 }
 
-// clearSRv6RefusalOnWithdrawLocked clears a recorded refusal for key, and on a
-// zero-table withdrawal also clears a uniquely matching refused prefix in
-// another table. Caller MUST hold f.mu.
-func (f *fibVPP) clearSRv6RefusalOnWithdrawLocked(requestedTable uint32, key srv6RouteKey) {
+// clearSRv6RefusalOnWithdrawLocked clears a recorded refusal for key. A
+// withdrawal that named no table also clears a uniquely matching refused
+// prefix in another table. Caller MUST hold f.mu.
+func (f *fibVPP) clearSRv6RefusalOnWithdrawLocked(tableNamed bool, key srv6RouteKey) {
 	delete(f.srv6Refusals, key)
-	if requestedTable != 0 {
+	if tableNamed {
 		return
 	}
 	var matched srv6RouteKey
@@ -237,104 +320,134 @@ func (f *fibVPP) clearSRv6RefusalOnWithdrawLocked(requestedTable uint32, key srv
 	}
 }
 
-// refuseSRv6WithoutStoreLocked handles an SRv6 change when no persistent daemon
-// store is configured, before processSRv6Change can touch b.store. It returns
-// true when the change is fully handled and the caller should continue to the
-// next entry in the batch. Caller MUST hold f.mu.
-func (f *fibVPP) refuseSRv6WithoutStoreLocked(c *incomingChange, storeErr error) bool {
-	key, _ := f.srv6ChangeKey(c.Prefix, c.TableID, false) //nolint:errcheck // recoverTable=false cannot fail
+// handleSRv6WithoutStoreLocked handles an SRv6 change when no persistent daemon
+// store is configured, before processSRv6Change can touch b.store. It reports
+// whether the change is fully handled, so the caller applies nothing for it, and
+// then the error of a change that was not applied. Caller MUST hold f.mu.
+func (f *fibVPP) handleSRv6WithoutStoreLocked(c *vppChange, storeErr error) (bool, error) {
+	key := c.key()
 	switch c.Action.Verb() {
 	case routeaction.VerbInstall, routeaction.VerbReplace:
 		f.recordSRv6RefusalLocked(key, c.SRv6SID, storeErr)
 		logger().Error("fib-vpp: SRv6 service route refused because durable daemon state is unavailable; run 'ze init', then restart ze",
 			"prefix", key.prefix, "table", key.table, "sid", c.SRv6SID, "error", storeErr, "code", codeSRv6Refused)
-		return true
+		return true, storeErr
 	case routeaction.VerbRemove:
-		f.clearSRv6RefusalOnWithdrawLocked(c.TableID, key)
+		f.clearSRv6RefusalOnWithdrawLocked(c.tableNamed, key)
 		if _, installed := f.installed[key]; installed {
-			return false
+			return false, nil
 		}
-		if key.table == f.srv6TableID && f.mplsInstalled[key.prefix.String()] {
-			return false
-		}
-		return true
+		return !f.mplsInstalled[key], nil
 	case routeaction.VerbSkip:
 		// Unspecified and unknown actions do not change SRv6 forwarding.
-		return true
+		return true, errActionUnknown
 	default:
 		panic("BUG: invalid normalized route verb")
 	}
 }
 
 // hasRichFields reports whether a change carries attributes beyond prefix+next-hop.
-func hasRichFields(c *incomingChange) bool {
+func (f *fibVPP) hasRichFields(c *vppChange) bool {
+	// The plain backend writes the main table and looks the gateway up there.
+	if c.TableID != f.srv6TableID {
+		return true
+	}
+	if c.NextHopTableID != f.srv6TableID {
+		return true
+	}
 	// The outgoing device counts: the plain backend takes an address alone and
 	// has nowhere to put a device, so a route named by a device would reach VPP
 	// with no path at all.
-	return c.RouteType != 0 || c.Metric != 0 || c.TableID != 0 ||
+	return c.RouteType != 0 || c.Metric != 0 ||
 		c.Interface != "" || c.Weight != 0 || len(c.ECMPPaths) > 0
 }
 
-func changeToRichRoute(c *incomingChange) vppRichRoute {
+func changeToRichRoute(c *vppChange) vppRichRoute {
 	return vppRichRoute{
-		Prefix:    c.Prefix,
-		NextHop:   c.NextHop,
-		Interface: c.Interface,
-		Weight:    c.Weight,
-		Labels:    c.Labels,
-		RouteType: c.RouteType,
-		Metric:    c.Metric,
-		TableID:   c.TableID,
-		ECMPPaths: c.ECMPPaths,
+		Prefix:         c.Prefix,
+		NextHop:        c.NextHop,
+		Interface:      c.Interface,
+		Weight:         c.Weight,
+		Labels:         c.Labels,
+		RouteType:      c.RouteType,
+		Metric:         c.Metric,
+		TableID:        c.TableID,
+		NextHopTableID: c.NextHopTableID,
+		ECMPPaths:      c.ECMPPaths,
 	}
 }
 
-// isSinglePathMPLS reports whether c belongs to the single-path MPLS push
-// handler rather than the rich multipath IP route path. An entry carrying
-// ECMPPaths always takes the rich path so every member keeps its own next hop
-// and label stack.
-func (f *fibVPP) isSinglePathMPLS(c *incomingChange) bool {
+func changeToLabeledPush(c *vppChange) mplsPush {
+	return mplsPush{
+		prefix:         c.Prefix,
+		nextHop:        c.NextHop,
+		device:         c.Interface,
+		labels:         c.Labels,
+		tableID:        c.TableID,
+		nextHopTableID: c.NextHopTableID,
+	}
+}
+
+// singlePathPush reports whether c is one labeled path, which the MPLS push
+// handler programs. An entry carrying ECMPPaths always takes the rich path so
+// every member keeps its own next hop and label stack.
+func (c *vppChange) singlePathPush() bool {
 	if len(c.ECMPPaths) > 0 {
 		return false
 	}
-	if len(c.Labels) > 0 {
+	return len(c.Labels) > 0
+}
+
+// isSinglePathMPLS reports whether c belongs to the single-path MPLS push
+// handler rather than the rich multipath IP route path. That is one labeled
+// path, or an entry with no ECMP members over a labeled route this writer holds.
+func (f *fibVPP) isSinglePathMPLS(c *vppChange) bool {
+	if c.singlePathPush() {
 		return true
 	}
-	return f.mplsInstalled[c.Prefix.String()]
+	if len(c.ECMPPaths) > 0 {
+		return false
+	}
+	return f.mplsInstalled[c.key()]
 }
 
 // addVPPRoute dispatches to rich, multi-path, or single-path based on fields present.
-func (f *fibVPP) addVPPRoute(c *incomingChange) error {
-	if hasRichFields(c) {
+func (f *fibVPP) addVPPRoute(c *vppChange) error {
+	if f.hasRichFields(c) {
 		return f.backend.addRichRoute(changeToRichRoute(c))
 	}
 	return f.backend.addRoute(c.Prefix, c.NextHop)
 }
 
 // replaceVPPRoute dispatches to rich, multi-path, or single-path replace.
-func (f *fibVPP) replaceVPPRoute(c *incomingChange) error {
-	if hasRichFields(c) {
+func (f *fibVPP) replaceVPPRoute(c *vppChange) error {
+	if f.hasRichFields(c) {
 		return f.backend.replaceRichRoute(changeToRichRoute(c))
 	}
 	return f.backend.replaceRoute(c.Prefix, c.NextHop)
 }
 
-// delVPPRoute recovers an omitted table only from unambiguous owned identity.
-func (f *fibVPP) delVPPRoute(c *incomingChange) error {
-	key, err := f.srv6ChangeKey(c.Prefix, c.TableID, true)
+// delOrdinaryRoute removes the route at key from the VPP table key names.
+func (f *fibVPP) delOrdinaryRoute(key srv6RouteKey) error {
+	if key.table == f.srv6TableID {
+		return f.backend.delRoute(key.prefix)
+	}
+	return f.backend.delRichRoute(key.prefix, key.table)
+}
+
+// delVPPRoute removes the route a withdrawal is for. One that named no table
+// finds it only from unambiguous owned identity.
+func (f *fibVPP) delVPPRoute(c *vppChange) error {
+	key, err := f.withdrawalKey(c)
 	if err != nil {
 		return err
 	}
-	if key.table == 0 {
-		err = f.backend.delRoute(key.prefix)
-	} else {
-		err = f.backend.delRichRoute(key.prefix, key.table)
+	if err := f.delOrdinaryRoute(key); err != nil {
+		return err
 	}
-	if err == nil {
-		delete(f.installed, key)
-		f.clearSRv6RefusalOnWithdrawLocked(c.TableID, key)
-	}
-	return err
+	delete(f.installed, key)
+	f.clearSRv6RefusalOnWithdrawLocked(c.tableNamed, key)
+	return nil
 }
 
 // processEvent handles a single (system-rib, best-change) payload received
@@ -353,9 +466,15 @@ func (f *fibVPP) processEvent(batch *incomingBatch) {
 	var restoreErr error
 	storeUnavailable := false
 	for i := range batch.Changes {
-		c := &batch.Changes[i]
-		if !c.Prefix.IsValid() {
+		if !batch.Changes[i].Prefix.IsValid() {
 			logger().Warn("fib-vpp: skipping change with empty prefix")
+			continue
+		}
+		c, err := f.vppChangeOf(&batch.Changes[i])
+		f.noteTableVerdictLocked(&batch.Changes[i], err)
+		if err != nil {
+			logger().Error("fib-vpp: route refused", "prefix", batch.Changes[i].Prefix,
+				"table", batch.Changes[i].TableID, "error", err, "code", codeRouteRefused)
 			continue
 		}
 		if !storeUnavailable {
@@ -371,103 +490,130 @@ func (f *fibVPP) processEvent(batch *incomingBatch) {
 			}
 			f.srv6RestoreErr = nil
 		}
-		if storeUnavailable {
-			if c.SRv6SID.IsValid() {
-				if f.refuseSRv6WithoutStoreLocked(c, restoreErr) {
-					continue
-				}
-			}
-		} else {
-			if c.SRv6SID.IsValid() {
-				f.processSRv6Change(c)
-				continue
-			}
-			if f.hasSRv6Route(c.Prefix, c.TableID) {
-				f.processSRv6Change(c)
-				continue
-			}
+		// applyChange logged every other error where it happened.
+		err = f.applyChange(&c, restoreErr)
+		if errors.Is(err, errActionUnknown) {
+			logger().Warn("fib-vpp: skipping change with unspecified action", "prefix", c.Prefix)
 		}
-		if f.isSinglePathMPLS(c) {
-			f.processMPLSChange(c)
+		if c.routeTable != mainRouteTable {
 			continue
 		}
-		switch c.Action.Verb() {
-		case routeaction.VerbInstall:
-			if err := f.addVPPRoute(c); err != nil {
-				logger().Error("fib-vpp: add route failed", "prefix", c.Prefix, "error", err)
-				continue
-			}
-			key, _ := f.srv6ChangeKey(c.Prefix, c.TableID, false)
-			f.installed[key] = installedRoute{nextHop: c.NextHop.String()}
-			delete(f.mplsInstalled, c.Prefix.String())
-			delete(f.srv6Refusals, key)
-			if m := fibVPPMetricsPtr.Load(); m != nil {
-				m.routeInstalls.Inc()
-				m.routesInstalled.Set(float64(len(f.installed)))
-			}
-		case routeaction.VerbReplace:
-			if err := f.replaceVPPRoute(c); err != nil {
-				logger().Error("fib-vpp: replace route failed", "prefix", c.Prefix, "error", err)
-				continue
-			}
-			key, _ := f.srv6ChangeKey(c.Prefix, c.TableID, false)
-			f.installed[key] = installedRoute{nextHop: c.NextHop.String()}
-			delete(f.mplsInstalled, c.Prefix.String())
-			delete(f.srv6Refusals, key)
-			if m := fibVPPMetricsPtr.Load(); m != nil {
-				m.routeUpdates.Inc()
-			}
-		case routeaction.VerbRemove:
-			if err := f.delVPPRoute(c); err != nil {
-				logger().Error("fib-vpp: del route failed", "prefix", c.Prefix, "error", err)
-				continue
-			}
-			if m := fibVPPMetricsPtr.Load(); m != nil {
-				m.routeRemovals.Inc()
-				m.routesInstalled.Set(float64(len(f.installed)))
-			}
-		case routeaction.VerbSkip:
-			logger().Warn("fib-vpp: skipping change with unspecified action", "prefix", c.Prefix)
-		default:
-			panic("BUG: invalid normalized route verb")
+		// A withdrawn route leaves its former table too, whatever VPP answered
+		// for the current one. A withdrawal that named no table removed the
+		// one route it found.
+		applied := err == nil
+		if c.Action.Verb() == routeaction.VerbRemove {
+			applied = c.tableNamed
+		}
+		if applied {
+			f.removeFormerMain(c.Prefix)
 		}
 	}
 }
 
-// processMPLSChange handles a single best-change entry with MPLS labels.
-// Caller must hold f.mu.
-func (f *fibVPP) processMPLSChange(c *incomingChange) {
+// applyChange programs one change into VPP. A nil error means VPP now holds what
+// the change asks for. It logs each error it returns, apart from
+// errActionUnknown, which processEvent logs. storeErr is nil, or says why no
+// durable daemon state is available, and then only SRv6 routes are refused.
+// Caller MUST hold f.mu.
+func (f *fibVPP) applyChange(c *vppChange, storeErr error) error {
+	if storeErr != nil {
+		if c.SRv6SID.IsValid() {
+			handled, err := f.handleSRv6WithoutStoreLocked(c, storeErr)
+			if handled {
+				return err
+			}
+		}
+	} else {
+		if c.SRv6SID.IsValid() {
+			return f.processSRv6Change(c)
+		}
+		if f.hasSRv6Route(c) {
+			return f.processSRv6Change(c)
+		}
+	}
+	if f.isSinglePathMPLS(c) {
+		return f.processMPLSChange(c)
+	}
+	key := c.key()
+	switch c.Action.Verb() {
+	case routeaction.VerbInstall:
+		if err := f.addVPPRoute(c); err != nil {
+			logger().Error("fib-vpp: add route failed", "prefix", c.Prefix, "table", key.table, "error", err)
+			return err
+		}
+		f.installed[key] = installedRoute{nextHop: c.NextHop.String()}
+		delete(f.mplsInstalled, key)
+		delete(f.srv6Refusals, key)
+		if m := fibVPPMetricsPtr.Load(); m != nil {
+			m.routeInstalls.Inc()
+			m.routesInstalled.Set(float64(len(f.installed)))
+		}
+		return nil
+	case routeaction.VerbReplace:
+		if err := f.replaceVPPRoute(c); err != nil {
+			logger().Error("fib-vpp: replace route failed", "prefix", c.Prefix, "table", key.table, "error", err)
+			return err
+		}
+		f.installed[key] = installedRoute{nextHop: c.NextHop.String()}
+		delete(f.mplsInstalled, key)
+		delete(f.srv6Refusals, key)
+		if m := fibVPPMetricsPtr.Load(); m != nil {
+			m.routeUpdates.Inc()
+		}
+		return nil
+	case routeaction.VerbRemove:
+		if err := f.delVPPRoute(c); err != nil {
+			logger().Error("fib-vpp: del route failed", "prefix", c.Prefix, "table", key.table, "error", err)
+			return err
+		}
+		if m := fibVPPMetricsPtr.Load(); m != nil {
+			m.routeRemovals.Inc()
+			m.routesInstalled.Set(float64(len(f.installed)))
+		}
+		return nil
+	case routeaction.VerbSkip:
+		return errActionUnknown
+	default:
+		panic("BUG: invalid normalized route verb")
+	}
+}
+
+// processMPLSChange handles a single best-change entry with MPLS labels, under
+// the contract of applyChange. Caller must hold f.mu.
+func (f *fibVPP) processMPLSChange(c *vppChange) error {
 	if f.mplsBackend == nil {
 		logger().Warn("fib-vpp: MPLS change but no MPLS backend configured", "prefix", c.Prefix)
-		return
+		return errNoMPLSBackend
 	}
-	pfxStr := c.Prefix.String()
+	key := c.key()
 	switch c.Action.Verb() {
 	case routeaction.VerbInstall, routeaction.VerbReplace:
-		if err := f.mplsBackend.addMPLSRoute(c.Prefix, c.NextHop, c.Labels); err != nil {
-			logger().Error("fib-vpp: MPLS add failed", "prefix", c.Prefix, "error", err)
-			return
+		if err := f.mplsBackend.addMPLSRoute(changeToLabeledPush(c)); err != nil {
+			logger().Error("fib-vpp: MPLS add failed", "prefix", c.Prefix, "table", key.table, "error", err)
+			return err
 		}
-		f.mplsInstalled[pfxStr] = true
-		key, _ := f.srv6ChangeKey(c.Prefix, c.TableID, false) //nolint:errcheck // recoverTable=false cannot fail
+		f.mplsInstalled[key] = true
 		delete(f.installed, key)
 		delete(f.srv6Refusals, key)
 		if m := fibVPPMetricsPtr.Load(); m != nil {
 			m.routeInstalls.Inc()
 		}
+		return nil
 	case routeaction.VerbRemove:
-		if err := f.mplsBackend.delMPLSRoute(c.Prefix, c.Labels); err != nil {
-			logger().Error("fib-vpp: MPLS del failed", "prefix", c.Prefix, "error", err)
-			return
+		if err := f.mplsBackend.delMPLSRoute(key.prefix, key.table); err != nil {
+			logger().Error("fib-vpp: MPLS del failed", "prefix", c.Prefix, "table", key.table, "error", err)
+			return err
 		}
-		delete(f.mplsInstalled, pfxStr)
-		key, _ := f.srv6ChangeKey(c.Prefix, c.TableID, false) //nolint:errcheck // recoverTable=false cannot fail
-		f.clearSRv6RefusalOnWithdrawLocked(c.TableID, key)
+		delete(f.mplsInstalled, key)
+		f.clearSRv6RefusalOnWithdrawLocked(c.tableNamed, key)
 		if m := fibVPPMetricsPtr.Load(); m != nil {
 			m.routeRemovals.Inc()
 		}
+		return nil
 	case routeaction.VerbSkip:
 		// Unspecified and unknown actions do not change MPLS forwarding.
+		return errActionUnknown
 	default:
 		panic("BUG: invalid normalized route verb")
 	}
@@ -494,13 +640,7 @@ func (f *fibVPP) flushRoutes() {
 			}
 			continue
 		}
-		var err error
-		if key.table == 0 {
-			err = f.backend.delRoute(key.prefix)
-		} else {
-			err = f.backend.delRichRoute(key.prefix, key.table)
-		}
-		if err != nil {
+		if err := f.delOrdinaryRoute(key); err != nil {
 			logger().Warn("fib-vpp: flush del failed", "prefix", key.prefix, "table", key.table, "error", err)
 			continue
 		}
@@ -508,14 +648,9 @@ func (f *fibVPP) flushRoutes() {
 	}
 
 	if f.mplsBackend != nil {
-		for prefixStr := range f.mplsInstalled {
-			prefix, err := netip.ParsePrefix(prefixStr)
-			if err != nil {
-				continue
-			}
-			key := srv6RouteKey{prefix: prefix, table: f.srv6TableID}
+		for key := range f.mplsInstalled {
 			if err := f.removeSRv6Fallback(key); err != nil {
-				logger().Warn("fib-vpp: flush MPLS del failed", "prefix", prefixStr, "error", err)
+				logger().Warn("fib-vpp: flush MPLS del failed", "prefix", key.prefix, "table", key.table, "error", err)
 			}
 		}
 	}
@@ -527,7 +662,7 @@ func (f *fibVPP) flushRoutes() {
 			if _, remains := f.installed[key]; remains {
 				continue
 			}
-			if key.table == f.srv6TableID && f.mplsInstalled[key.prefix.String()] {
+			if f.mplsInstalled[key] {
 				continue
 			}
 			if err := f.srv6Backend.delSRv6Steer(key.prefix, key.table); err != nil {
@@ -543,7 +678,14 @@ func (f *fibVPP) flushRoutes() {
 	}
 }
 
-// showInstalled returns the currently installed routes as JSON.
+// unknownCommand is the answer to a command fib-vpp does not serve.
+func unknownCommand(command string) error {
+	return opererr.New("unknown command: "+command,
+		"the fib-vpp plugin serves "+cmdShowVPP+" alone", "ze "+cmdShowVPP)
+}
+
+// showInstalled returns the currently installed routes as JSON. Every row names
+// its VPP table, 0 included: one prefix can be in several.
 func (f *fibVPP) showInstalled() any {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
@@ -552,15 +694,15 @@ func (f *fibVPP) showInstalled() any {
 		Prefix  string `json:"prefix"`
 		NextHop string `json:"next-hop,omitempty"`
 		MPLS    bool   `json:"mpls,omitempty"`
-		TableID uint32 `json:"table-id,omitempty"`
+		TableID uint32 `json:"table-id"`
 	}
 
 	entries := make([]entry, 0, len(f.installed)+len(f.mplsInstalled))
 	for key, ir := range f.installed {
 		entries = append(entries, entry{Prefix: key.prefix.String(), NextHop: ir.nextHop, TableID: key.table})
 	}
-	for prefix := range f.mplsInstalled {
-		entries = append(entries, entry{Prefix: prefix, MPLS: true})
+	for key := range f.mplsInstalled {
+		entries = append(entries, entry{Prefix: key.prefix.String(), MPLS: true, TableID: key.table})
 	}
 
 	return entries
@@ -599,7 +741,8 @@ func (f *fibVPP) requestLabelReplay(eb ze.EventBus) {
 
 // run requests replay after the plugin has subscribed and restored ownership,
 // then, labelSweepDelay later unless ctx ends first, removes the leftover IP
-// routes, labeled pushes and label routes no source re-claimed. The caller
+// routes, labeled pushes and label routes no source re-claimed, and lets
+// fib-vpp-srv6 report the steering that stays in a former main table. The caller
 // MUST cancel ctx when retiring this worker.
 func (f *fibVPP) run(ctx context.Context, flushOnStop bool) {
 	eb := getEventBus()
@@ -627,6 +770,7 @@ func (f *fibVPP) run(ctx context.Context, flushOnStop bool) {
 	case <-sweep.C:
 		f.sweepStaleRoutes()
 		f.sweepStaleLabels()
+		f.finishReplayWindow()
 		<-ctx.Done()
 	}
 	sweep.Stop()

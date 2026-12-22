@@ -1,5 +1,5 @@
 // Design: docs/architecture/fib/fib-vpp-route-ownership.md -- VPP FIB ECMP wire-level assertions
-// Related: backend.go -- addRichRouteInTable and toFibPath render multipath FibPath slices
+// Related: backend.go -- addRichRoute and toFibPath render multipath FibPath slices
 // Related: routesource.go -- sendRoute encodes IPRouteAddDelV2 under fib-vpp's FIB source
 
 package fibvpp
@@ -59,6 +59,7 @@ func TestGovppBackendECMPMultipathWire(t *testing.T) {
 		f.processEvent(&incomingBatch{
 			Family: family.IPv4Unicast,
 			Changes: []incomingChange{{
+				TableID:  testMainTable,
 				Action:   routeaction.Add,
 				Prefix:   prefix,
 				NextHop:  nh1,
@@ -106,6 +107,7 @@ func TestGovppBackendECMPMultipathWire(t *testing.T) {
 		f.processEvent(&incomingBatch{
 			Family: family.IPv6Unicast,
 			Changes: []incomingChange{{
+				TableID:  testMainTable,
 				Action:   routeaction.Add,
 				Prefix:   prefix,
 				NextHop:  nh1,
@@ -149,6 +151,7 @@ func TestGovppBackendECMPMultipathWire(t *testing.T) {
 		f.processEvent(&incomingBatch{
 			Family: family.IPv4Unicast,
 			Changes: []incomingChange{{
+				TableID:  testMainTable,
 				Action:   routeaction.Add,
 				Prefix:   prefix,
 				NextHop:  nh1,
@@ -166,6 +169,7 @@ func TestGovppBackendECMPMultipathWire(t *testing.T) {
 		f.processEvent(&incomingBatch{
 			Family: family.IPv4Unicast,
 			Changes: []incomingChange{{
+				TableID:  testMainTable,
 				Action:   routeaction.Update,
 				Prefix:   prefix,
 				NextHop:  nh2,
@@ -189,6 +193,7 @@ func TestGovppBackendECMPMultipathWire(t *testing.T) {
 		f.processEvent(&incomingBatch{
 			Family: family.IPv4Unicast,
 			Changes: []incomingChange{{
+				TableID:  testMainTable,
 				Action:   routeaction.Update,
 				Prefix:   prefix,
 				NextHop:  nh3,
@@ -213,6 +218,7 @@ func TestGovppBackendECMPMultipathWire(t *testing.T) {
 		f.processEvent(&incomingBatch{
 			Family: family.IPv4Unicast,
 			Changes: []incomingChange{{
+				TableID:  testMainTable,
 				Action:   routeaction.Add,
 				Prefix:   prefix,
 				NextHop:  nh1,

@@ -171,6 +171,6 @@ bgp {
     backend vpp;
 }
 fib {
-    vpp { enabled true; }
+    vpp { }
 }
 `

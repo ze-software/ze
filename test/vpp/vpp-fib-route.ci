@@ -5,7 +5,7 @@
 #   2. ze-peer on a dynamic port with a send-route directive so it sends
 #      a BGP UPDATE for 10.20.0.0/24 next-hop 10.0.0.1 once ze establishes
 #      the session.
-#   3. ze with vpp.external=true and fib.vpp.enabled=true. Ze dials
+#   3. ze with vpp.external=true and a fib vpp block. Ze dials
 #      127.0.0.1:$PORT, receives the UPDATE, sysrib emits best-change,
 #      fib-vpp builds an ip_route_add_del_v2 request, stub logs it.
 # The driver polls the stub's JSONL log for ip_route_add_del_v2 is_add=true

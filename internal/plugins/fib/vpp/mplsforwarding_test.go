@@ -156,10 +156,11 @@ func TestVPPForwardingReadsTableZeroAndPushes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("readVPPForwarding: %v", err)
 	}
+	pushTable := uint32(7)
 	want := []mplsfib.ForwardingEntry{
 		{InLabel: 200, Operation: "swap", OutLabels: []int{201}, NextHop: "10.0.0.2", Device: "GigabitEthernet0/8/0"},
 		{InLabel: 300, Operation: "pop"},
-		{FEC: "198.51.100.0/24", Operation: "push", OutLabels: []int{500, 501}, NextHop: "10.0.0.3"},
+		{FEC: "198.51.100.0/24", Operation: "push", OutLabels: []int{500, 501}, NextHop: "10.0.0.3", TableID: &pushTable},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("rows:\n got %+v\nwant %+v", got, want)

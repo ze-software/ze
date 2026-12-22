@@ -51,7 +51,6 @@ traffic {
 }
 fib {
 	vpp {
-		enabled true;
 	}
 }
 EOF_MATCHED

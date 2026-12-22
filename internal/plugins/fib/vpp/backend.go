@@ -32,11 +32,17 @@ type vppRichRoute struct {
 	Labels    []uint32
 	RouteType sysribevents.RouteType
 	Metric    uint32
-	TableID   uint32
-	ECMPPaths []sysribevents.ECMPPath
+	// TableID is the VPP table the route goes in, and NextHopTableID the VPP
+	// table NextHop is looked up in, here and in each member of ECMPPaths.
+	// Zero is VPP table 0.
+	TableID        uint32
+	NextHopTableID uint32
+	ECMPPaths      []sysribevents.ECMPPath
 }
 
-// vppBackend abstracts VPP FIB programming via GoVPP.
+// vppBackend abstracts VPP FIB programming via GoVPP. addRoute, delRoute and
+// replaceRoute act on the VPP table of the main route table and look the
+// gateway up there. The others act on exactly the table they are given.
 type vppBackend interface {
 	addRoute(prefix netip.Prefix, nextHop netip.Addr) error
 	delRoute(prefix netip.Prefix) error
@@ -52,7 +58,7 @@ type vppBackend interface {
 // (routesource.go).
 type govppBackend struct {
 	ch      api.Channel
-	tableID uint32
+	tableID uint32 // the VPP table of the main route table
 	source  *routeSource
 }
 
@@ -76,25 +82,7 @@ func (b *govppBackend) replaceRoute(prefix netip.Prefix, nextHop netip.Addr) err
 	return b.routeAddDel(true, prefix, nextHop)
 }
 
-func (b *govppBackend) addRichRoute(r vppRichRoute) error {
-	tableID := r.TableID
-	if tableID == 0 {
-		tableID = b.tableID
-	}
-	return b.addRichRouteInTable(r, tableID)
-}
-
 func (b *govppBackend) delRichRoute(prefix netip.Prefix, tableID uint32) error {
-	tbl := b.tableID
-	if tableID != 0 {
-		tbl = tableID
-	}
-	return b.delRouteInTable(prefix, tbl)
-}
-
-// Owned identities keep their exact table, including table zero after a
-// configured-table change. The public route methods still apply defaults.
-func (b *govppBackend) delRouteInTable(prefix netip.Prefix, tableID uint32) error {
 	key := ipRouteKey{table: tableID, prefix: prefix}
 	return b.source.sendRoute("ip_route_add_del_v2 rich del", false, key, nil)
 }
@@ -103,7 +91,7 @@ func (b *govppBackend) replaceRichRoute(r vppRichRoute) error {
 	return b.addRichRoute(r)
 }
 
-func (b *govppBackend) addRichRouteInTable(r vppRichRoute, tableID uint32) error {
+func (b *govppBackend) addRichRoute(r vppRichRoute) error {
 	pathType := routeTypeToVPP(r.RouteType)
 
 	var paths []fib_types.FibPath
@@ -115,7 +103,7 @@ func (b *govppBackend) addRichRouteInTable(r vppRichRoute, tableID uint32) error
 	case len(r.ECMPPaths) > 0:
 		paths = make([]fib_types.FibPath, 0, len(r.ECMPPaths)+1)
 		if namesATarget(r.NextHop, r.Interface) {
-			p, err := toFibPath(r.NextHop, r.Interface, r.Weight, r.Prefix)
+			p, err := toFibPath(r.NextHop, r.Interface, r.Weight, r.Prefix, r.NextHopTableID)
 			if err != nil {
 				return err
 			}
@@ -129,7 +117,7 @@ func (b *govppBackend) addRichRouteInTable(r vppRichRoute, tableID uint32) error
 			if !namesATarget(ep.NextHop, ep.Interface) {
 				continue
 			}
-			p, err := toFibPath(ep.NextHop, ep.Interface, ep.Weight, r.Prefix)
+			p, err := toFibPath(ep.NextHop, ep.Interface, ep.Weight, r.Prefix, ep.NextHopTableID)
 			if err != nil {
 				return err
 			}
@@ -140,7 +128,7 @@ func (b *govppBackend) addRichRouteInTable(r vppRichRoute, tableID uint32) error
 			paths = append(paths, p)
 		}
 	case namesATarget(r.NextHop, r.Interface):
-		p, err := toFibPath(r.NextHop, r.Interface, r.Weight, r.Prefix)
+		p, err := toFibPath(r.NextHop, r.Interface, r.Weight, r.Prefix, r.NextHopTableID)
 		if err != nil {
 			return err
 		}
@@ -154,7 +142,7 @@ func (b *govppBackend) addRichRouteInTable(r vppRichRoute, tableID uint32) error
 	if len(paths) == 0 {
 		return fmt.Errorf("ip_route_add_del_v2 rich: no paths for prefix %v", r.Prefix)
 	}
-	key := ipRouteKey{table: tableID, prefix: r.Prefix}
+	key := ipRouteKey{table: r.TableID, prefix: r.Prefix}
 	return b.source.sendRoute("ip_route_add_del_v2 rich", true, key, paths)
 }
 
@@ -208,6 +196,7 @@ func (b *govppBackend) routeAddDel(isAdd bool, prefix netip.Prefix, nextHop neti
 	if err != nil {
 		return err
 	}
+	path.TableID = b.tableID
 	return b.source.sendRoute("ip_route_add_del_v2", true, key, []fib_types.FibPath{path})
 }
 
@@ -254,8 +243,11 @@ func namesATarget(nextHop netip.Addr, ifaceName string) bool {
 // absent next-hop would encode an IPv4 route as PROTO_IP6 with an all-zero IPv6
 // gateway (docs/architecture/static-routes.md).
 //
+// table is the VPP table nextHop is looked up in. VPP reads it only on a path
+// that names no interface, so a path with one leaves it out.
+//
 // REQUIRES: namesATarget reports true for (nextHop, ifaceName).
-func toFibPath(nextHop netip.Addr, ifaceName string, weight uint8, dst netip.Prefix) (fib_types.FibPath, error) {
+func toFibPath(nextHop netip.Addr, ifaceName string, weight uint8, dst netip.Prefix, table uint32) (fib_types.FibPath, error) {
 	// A path that names no device carries ~0: VPP reads sw_if_index 0 as
 	// local0 and makes the path attached to it (fib_path_create), where it
 	// resolves to nothing, instead of resolving the next hop recursively.
@@ -263,7 +255,9 @@ func toFibPath(nextHop netip.Addr, ifaceName string, weight uint8, dst netip.Pre
 	if path.Weight == 0 {
 		path.Weight = defaultWeight()
 	}
-	if ifaceName != "" {
+	if ifaceName == "" {
+		path.TableID = table
+	} else {
 		idx, err := iface.ResolveVPPIndex(ifaceName)
 		if err != nil {
 			return fib_types.FibPath{}, fmt.Errorf("fib/vpp: %w", err)
@@ -298,12 +292,13 @@ func nextHopAddress(nextHop netip.Addr) (fib_types.FibPathNhProto, ip_types.Addr
 // gatewayPath renders the one path of a plain route: a gateway address, no
 // device, no declared weight. It is the caller that has a next-hop by
 // construction; an invalid one is a programmer error the caller cannot recover
-// from, so it is reported rather than programmed as a path to nowhere.
+// from, so it is reported rather than programmed as a path to nowhere. The path
+// names VPP table 0: the caller MUST set the table the gateway is looked up in.
 func gatewayPath(nextHop netip.Addr, dst netip.Prefix) (fib_types.FibPath, error) {
 	if !namesATarget(nextHop, "") {
 		return fib_types.FibPath{}, fmt.Errorf("fib/vpp: route %v names no next-hop", dst)
 	}
-	return toFibPath(nextHop, "", 0, dst)
+	return toFibPath(nextHop, "", 0, dst, 0)
 }
 
 // richRouteOp records a rich route operation for test verification.

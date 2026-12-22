@@ -1,5 +1,6 @@
 // Design: docs/architecture/fib/README.md -- FIB P4 plugin
 // Detail: backend.go -- P4 backend interface and noop implementation
+// Detail: doctor_refused.go -- reports the routes the switch has no place for
 //
 // fib-p4 subscribes to (sysrib, best-change) on the EventBus and programs
 // a P4 switch via gRPC/P4Runtime. Cross-OS plugin (generic Go, no
@@ -16,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/ze"
@@ -72,23 +74,35 @@ type incomingBatch = sysribevents.BestChangeBatch
 // incomingChange aliases a single entry in an incoming batch.
 type incomingChange = sysribevents.BestChangeEntry
 
-// fibP4 manages P4 switch route programming.
+// fibP4 manages P4 switch route programming. The switch has one forwarding
+// table, which holds the main route table, so a prefix alone names a route.
 type fibP4 struct {
 	installed map[string]string // prefix -> next-hop
-	backend   p4Backend
-	mu        sync.RWMutex
-	stopped   bool
+	// refused holds each announced route processEvent refused for its table, for
+	// the fib-p4-refused-routes doctor check (doctor_refused.go).
+	refused refusedRoutes
+	backend p4Backend
+	mu      sync.RWMutex
+	stopped bool
 }
 
 func newFIBP4(backend p4Backend) *fibP4 {
 	return &fibP4{
 		installed: make(map[string]string),
+		refused:   make(refusedRoutes),
 		backend:   backend,
 	}
 }
 
+// inMainTable reports whether a change is for the main route table, the only
+// one the P4 switch has a place for. A change that names no table is for it.
+func inMainTable(table uint32) bool {
+	return table == 0 || table == networkinstance.DefaultTableID
+}
+
 // processEvent handles a single (system-rib, best-change) payload received
-// via the typed BestChange handle.
+// via the typed BestChange handle. A route of a network instance is refused:
+// programmed by its prefix alone, it would replace the main table's route.
 func (f *fibP4) processEvent(batch *incomingBatch) {
 	if batch == nil {
 		return
@@ -104,6 +118,13 @@ func (f *fibP4) processEvent(batch *incomingBatch) {
 		c := &batch.Changes[i]
 		if !c.Prefix.IsValid() {
 			logger().Warn("fib-p4: skipping change with empty prefix")
+			continue
+		}
+		if !inMainTable(c.TableID) {
+			f.refused.note(c)
+			logger().Error("fib-p4: route refused: the P4 switch has one forwarding table and it holds "+
+				"the main table; use fib kernel or fib vpp for the routes of a network instance",
+				"prefix", c.Prefix, "table", c.TableID, "code", codeRouteRefused)
 			continue
 		}
 		switch c.Action.Verb() {

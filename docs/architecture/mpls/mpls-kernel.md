@@ -383,7 +383,11 @@ One swap or pop entry becomes two VPP routes, one per value of the S bit
 | Pop with neither next hop nor FEC | refused, naming RFC 3032 Section 2.2 | refused |
 
 Every label path is sent with `sw_if_index` ~0 (no interface): VPP treats any
-other value as an attached next hop on that interface, and 0 is `local0`.
+other value as an attached next hop on that interface, and 0 is `local0`. VPP
+looks the next hop of such a path up in the IP table the path names, so a swap
+and a pop via N name the one `fib.vpp.table-id` names, as an egress pop does.
+Label entries belong to the default network instance, whose routes are there.
+<!-- test: internal/plugins/fib/vpp/tables_test.go TestVPPLabelSwapPathNamesMainTable -->
 Every imposed label is uniform mode, so VPP copies the TTL rather than writing
 a fixed one; the labeled best-change push uses uniform mode too. In VPP v26.06
 the uniform disposition is inserted only for attached-next-hop and lookup
@@ -560,7 +564,9 @@ A push row of the kernel reader names the route table of its IP route in
 two tables at once. The reader lists the main table and the tables 1000 to 1999,
 which Ze gives to network instances, and leaves out a labeled route of any other
 table. Swap and pop rows carry no `table-id`: their label is looked up in the
-one kernel label table. The VPP reader does not name the table yet.
+one kernel label table. The VPP reader names the VPP table in `table-id`, 0
+included: the one `fib vpp table-id` names for the main table.
+<!-- test: internal/plugins/fib/vpp/tables_test.go TestMPLSForwardingRowsNameTheTable -->
 
 The rows otherwise have the same shape on both data planes. Under VPP, one Ze entry is
 two VPP routes, one per value of the S bit, and the reader shows it as one row

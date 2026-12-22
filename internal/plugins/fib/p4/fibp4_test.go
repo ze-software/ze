@@ -14,6 +14,9 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 )
 
+// testMainTable is the system RIB's number for the main table.
+const testMainTable = 254
+
 // mockBackend records P4 route operations for testing.
 type mockBackend struct {
 	mu       sync.Mutex
@@ -68,7 +71,7 @@ func TestFIBP4Install(t *testing.T) {
 	f := newFIBP4(backend)
 
 	payload := makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{TableID: testMainTable, Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
 	})
 	f.processEvent(payload)
 
@@ -83,11 +86,11 @@ func TestFIBP4Remove(t *testing.T) {
 	f := newFIBP4(backend)
 
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{TableID: testMainTable, Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
 	}))
 
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Withdraw, Prefix: netip.MustParsePrefix("10.0.0.0/24")},
+		{TableID: testMainTable, Action: routeaction.Withdraw, Prefix: netip.MustParsePrefix("10.0.0.0/24")},
 	}))
 
 	assert.Contains(t, backend.deleted, "10.0.0.0/24")
@@ -101,11 +104,11 @@ func TestFIBP4Replace(t *testing.T) {
 	f := newFIBP4(backend)
 
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{TableID: testMainTable, Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
 	}))
 
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Update, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.2.1"), Protocol: "static"},
+		{TableID: testMainTable, Action: routeaction.Update, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.2.1"), Protocol: "static"},
 	}))
 
 	assert.Equal(t, "192.168.2.1", backend.replaced["10.0.0.0/24"])
@@ -119,8 +122,8 @@ func TestFIBP4FlushOnStop(t *testing.T) {
 	f := newFIBP4(backend)
 
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("172.16.0.0/16"), NextHop: netip.MustParseAddr("192.168.1.2"), Protocol: "static"},
+		{TableID: testMainTable, Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{TableID: testMainTable, Action: routeaction.Add, Prefix: netip.MustParsePrefix("172.16.0.0/16"), NextHop: netip.MustParseAddr("192.168.1.2"), Protocol: "static"},
 	}))
 
 	f.flushRoutes()
@@ -139,12 +142,12 @@ func TestFIBP4StoppedIgnoresLateEvent(t *testing.T) {
 	f := newFIBP4(backend)
 
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{TableID: testMainTable, Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
 	}))
 	f.stop(true)
 
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.1.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.2"), Protocol: "bgp"},
+		{TableID: testMainTable, Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.1.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.2"), Protocol: "bgp"},
 	}))
 
 	assert.NotContains(t, backend.added, "10.1.0.0/24")
@@ -158,7 +161,7 @@ func TestFIBP4ShowInstalled(t *testing.T) {
 	f := newFIBP4(backend)
 
 	f.processEvent(makeSysribPayload([]incomingChange{
-		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+		{TableID: testMainTable, Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
 	}))
 
 	raw, err := json.Marshal(f.showInstalled())

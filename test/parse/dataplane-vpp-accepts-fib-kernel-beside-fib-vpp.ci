@@ -16,7 +16,6 @@ fib {
 	kernel {
 	}
 	vpp {
-		enabled true;
 	}
 }
 EOF_CONF

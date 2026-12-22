@@ -2,6 +2,8 @@
 // Related: doctor_label.go -- the fib-vpp-label-entries check and its code
 // Related: doctor_route.go -- the fib-vpp-stale-routes check and its code
 // Related: doctor_srv6.go -- the fib-vpp-srv6 check and its code
+// Related: doctor_table.go -- the fib-vpp-table-id check and its code
+// Related: doctor_refused.go -- the fib-vpp-refused-routes check and its code
 
 package fibvpp
 
@@ -12,14 +14,17 @@ import "github.com/ze-software/ze/internal/core/diagnostic"
 const exampleShowDoctor = "ze show doctor"
 
 // init registers the explanation of each code the fib-vpp-label-entries,
-// fib-vpp-stale-routes, and fib-vpp-srv6 checks report, so `ze show diagnostic`
-// describes it.
+// fib-vpp-stale-routes, fib-vpp-srv6, fib-vpp-table-id and
+// fib-vpp-refused-routes checks report, so `ze show diagnostic` describes it.
 func init() {
 	for _, meta := range []diagnostic.CodeMeta{
 		pathMTUCodeMeta,
 		staleLabelCodeMeta,
 		staleRouteCodeMeta,
 		srv6RefusedCodeMeta,
+		srv6FormerTableCodeMeta,
+		tableIDCodeMeta,
+		routeRefusedCodeMeta,
 	} {
 		if err := diagnostic.Register(meta); err != nil {
 			panic("BUG: fib-vpp: doctor code registration refused: " + err.Error())

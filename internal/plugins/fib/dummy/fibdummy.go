@@ -14,13 +14,24 @@ import (
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// routeKey identifies one held route by its forwarding table and masked prefix.
+// routeKey identifies one held route by its route table and masked prefix. The
+// same prefix in two tables is two routes. table comes from namedTable.
 type routeKey struct {
 	table  uint32
 	prefix netip.Prefix
+}
+
+// namedTable answers the table a change is for. A change that names no table is
+// for the main table, networkinstance.DefaultTableID.
+func namedTable(table uint32) uint32 {
+	if table == 0 {
+		return networkinstance.DefaultTableID
+	}
+	return table
 }
 
 // heldRoute stores the scalar attributes of one system-RIB route held in memory
@@ -115,7 +126,7 @@ func (f *dummyFIB) applyBatch(batch *sysribevents.BestChangeBatch) {
 			continue
 		}
 		key := routeKey{
-			table:  c.TableID,
+			table:  namedTable(c.TableID),
 			prefix: c.Prefix.Masked(),
 		}
 		switch c.Action.Verb() {

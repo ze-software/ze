@@ -119,5 +119,5 @@ vpp {
     stats { segment-size 16M; socket-path /run/vpp/stats.sock; }
 }
 interface { backend vpp; }
-fib { vpp { enabled true; } }
+fib { vpp { } }
 `

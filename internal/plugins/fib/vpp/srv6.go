@@ -1,5 +1,6 @@
 // Design: docs/architecture/fib/fib-depth-4-srv6.md -- VPP SRv6 policy and steering lifecycle.
 // Related: srv6_state.go -- durable ownership and reconnect reconciliation.
+// Related: tables.go -- the route table a VPP table holds, and a former main table.
 // Related: fibvpp.go -- processEvent dispatches service routes to this backend.
 
 package fibvpp
@@ -16,6 +17,8 @@ import (
 	"go.fd.io/govpp/binapi/sr_types"
 
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // srv6Backend extends fibVPP with SRv6 SR steering operations.
@@ -24,19 +27,18 @@ type srv6Backend interface {
 	delSRv6Steer(prefix netip.Prefix, tableID uint32) error
 }
 
-// processSRv6Change handles a single best-change entry with SRv6 SID.
-// Caller MUST hold f.mu.
-func (f *fibVPP) processSRv6Change(c *incomingChange) {
+// processSRv6Change handles a single best-change entry with SRv6 SID, under the
+// contract of applyChange. Caller MUST hold f.mu.
+func (f *fibVPP) processSRv6Change(c *vppChange) error {
 	if f.srv6Backend == nil {
 		logger().Warn("fib-vpp: SRv6 change but no SRv6 backend configured", "prefix", c.Prefix)
-		return
+		return errNoSRv6Backend
 	}
-	key, err := f.srv6ChangeKey(c.Prefix, c.TableID, !c.SRv6SID.IsValid())
+	key, err := f.withdrawalKey(c)
 	if err != nil {
-		refusalKey := srv6RouteKey{prefix: c.Prefix.Masked(), table: c.TableID}
-		f.recordSRv6RefusalLocked(refusalKey, c.SRv6SID, err)
+		f.recordSRv6RefusalLocked(c.key(), c.SRv6SID, err)
 		logger().Error("fib-vpp: SRv6 table selection failed", "prefix", c.Prefix, "error", err, "code", codeSRv6Refused)
-		return
+		return err
 	}
 	defer f.syncSRv6Route(key)
 	switch c.Action.Verb() {
@@ -47,78 +49,81 @@ func (f *fibVPP) processSRv6Change(c *incomingChange) {
 			if err := f.replaceSRv6WithIP(c, key); err != nil {
 				f.recordSRv6RefusalLocked(key, c.SRv6SID, err)
 				logger().Error("fib-vpp: SRv6 to IP replacement failed", "prefix", key.prefix, "table", key.table, "error", err, "code", codeSRv6Refused)
-				return
+				return err
 			}
 			if err := f.srv6Backend.delSRv6Steer(key.prefix, key.table); err != nil {
 				f.recordSRv6RefusalLocked(key, c.SRv6SID, err)
 				logger().Error("fib-vpp: SRv6 to IP cleanup failed", "prefix", key.prefix, "table", key.table, "error", err, "code", codeSRv6Refused)
-				return
+				return err
 			}
 			delete(f.srv6Installed, key)
 			delete(f.srv6Refusals, key)
-			return
+			return nil
 		}
 		if err := f.checkpointSRv6Fallback(key, c.SRv6SID); err != nil {
 			f.recordSRv6RefusalLocked(key, c.SRv6SID, err)
 			logger().Error("fib-vpp: IP to SRv6 ownership checkpoint failed", "prefix", key.prefix, "table", key.table, "sid", c.SRv6SID, "error", err, "code", codeSRv6Refused)
-			return
+			return err
 		}
 		if err := f.srv6Backend.addSRv6Steer(key.prefix, c.SRv6SID, key.table); err != nil {
 			f.recordSRv6RefusalLocked(key, c.SRv6SID, err)
 			logger().Error("fib-vpp: SRv6 steer failed", "prefix", c.Prefix, "table", key.table, "sid", c.SRv6SID, "error", err, "code", codeSRv6Refused)
-			return
+			return err
 		}
 		f.srv6Installed[key] = true
 		if err := f.removeSRv6Fallback(key); err != nil {
 			f.recordSRv6RefusalLocked(key, c.SRv6SID, err)
 			logger().Error("fib-vpp: replaced IP cleanup failed", "prefix", key.prefix, "table", key.table, "sid", c.SRv6SID, "error", err, "code", codeSRv6Refused)
-			return
+			return err
 		}
 		delete(f.srv6Refusals, key)
 		if m := fibVPPMetricsPtr.Load(); m != nil {
 			m.routeInstalls.Inc()
 		}
+		return nil
 	case routeaction.VerbRemove:
 		if err := f.removeSRv6Fallback(key); err != nil {
 			f.recordSRv6RefusalLocked(key, c.SRv6SID, err)
 			logger().Error("fib-vpp: withdrawal IP cleanup failed", "prefix", key.prefix, "table", key.table, "error", err, "code", codeSRv6Refused)
-			return
+			return err
 		}
 		if err := f.srv6Backend.delSRv6Steer(key.prefix, key.table); err != nil {
 			f.recordSRv6RefusalLocked(key, c.SRv6SID, err)
 			logger().Error("fib-vpp: SRv6 steer del failed", "prefix", c.Prefix, "table", key.table, "error", err, "code", codeSRv6Refused)
-			return
+			return err
 		}
 		delete(f.srv6Installed, key)
-		f.clearSRv6RefusalOnWithdrawLocked(c.TableID, key)
+		f.clearSRv6RefusalOnWithdrawLocked(c.tableNamed, key)
 		if m := fibVPPMetricsPtr.Load(); m != nil {
 			m.routeRemovals.Inc()
 		}
+		return nil
 	case routeaction.VerbSkip:
 		// Unspecified and unknown actions do not change SRv6 forwarding.
+		return errActionUnknown
 	default:
 		panic("BUG: invalid normalized route verb")
 	}
 }
 
 // replaceSRv6WithIP MUST install ordinary forwarding before steering is
-// removed. The existing MPLS backend supports only its configured table.
-func (f *fibVPP) replaceSRv6WithIP(c *incomingChange, key srv6RouteKey) error {
-	if len(c.Labels) > 0 {
+// removed. A labeled route and an IP route both go in the table of key. Labeled
+// equal-cost paths are an IP route here: the push carries one path only.
+func (f *fibVPP) replaceSRv6WithIP(c *vppChange, key srv6RouteKey) error {
+	if c.singlePathPush() {
 		if f.mplsBackend == nil {
 			return errors.New("SRv6 replacement requires an MPLS backend")
-		}
-		if key.table != f.srv6TableID {
-			return errors.New("MPLS replacement requires the configured VPP table")
 		}
 		var old *srv6Fallback
 		if err := f.beginSRv6Fallback(c, key, &old); err != nil {
 			return err
 		}
-		if err := f.finishSRv6Fallback(key, old, f.mplsBackend.addMPLSRoute(key.prefix, c.NextHop, c.Labels)); err != nil {
+		push := changeToLabeledPush(c)
+		push.prefix = key.prefix
+		if err := f.finishSRv6Fallback(key, old, f.mplsBackend.addMPLSRoute(push)); err != nil {
 			return err
 		}
-		f.mplsInstalled[key.prefix.String()] = true
+		f.mplsInstalled[key] = true
 		delete(f.installed, key)
 		return nil
 	}
@@ -127,20 +132,12 @@ func (f *fibVPP) replaceSRv6WithIP(c *incomingChange, key srv6RouteKey) error {
 		return err
 	}
 	route := changeToRichRoute(c)
-	route.Prefix, route.TableID = key.prefix, key.table
-	var mutationErr error
-	if backend, ok := f.backend.(*govppBackend); ok {
-		mutationErr = backend.addRichRouteInTable(route, key.table)
-	} else {
-		mutationErr = f.backend.replaceRichRoute(route)
-	}
-	if err := f.finishSRv6Fallback(key, old, mutationErr); err != nil {
+	route.Prefix = key.prefix
+	if err := f.finishSRv6Fallback(key, old, f.backend.replaceRichRoute(route)); err != nil {
 		return err
 	}
 	f.installed[key] = installedRoute{nextHop: c.NextHop.String()}
-	if key.table == f.srv6TableID {
-		delete(f.mplsInstalled, key.prefix.String())
-	}
+	delete(f.mplsInstalled, key)
 	return nil
 }
 
@@ -149,21 +146,15 @@ func (f *fibVPP) replaceSRv6WithIP(c *incomingChange, key srv6RouteKey) error {
 // would become visible again after the service route leaves.
 func (f *fibVPP) removeSRv6Fallback(key srv6RouteKey) error {
 	if _, found := f.installed[key]; found {
-		var err error
-		if backend, ok := f.backend.(*govppBackend); ok {
-			err = backend.delRouteInTable(key.prefix, key.table)
-		} else {
-			err = f.backend.delRichRoute(key.prefix, key.table)
-		}
-		if err != nil {
+		if err := f.backend.delRichRoute(key.prefix, key.table); err != nil {
 			return err
 		}
 	}
-	if key.table == f.srv6TableID && f.mplsInstalled[key.prefix.String()] {
+	if f.mplsInstalled[key] {
 		if f.mplsBackend == nil {
 			return errors.New("SRv6 cleanup requires the previous MPLS backend")
 		}
-		if err := f.mplsBackend.delMPLSRoute(key.prefix, nil); err != nil {
+		if err := f.mplsBackend.delMPLSRoute(key.prefix, key.table); err != nil {
 			return err
 		}
 	}
@@ -174,45 +165,44 @@ func (f *fibVPP) removeSRv6Fallback(key srv6RouteKey) error {
 	}
 	// Keep cleanup ownership until durable removal succeeds as well.
 	delete(f.installed, key)
-	if key.table == f.srv6TableID {
-		delete(f.mplsInstalled, key.prefix.String())
-	}
+	delete(f.mplsInstalled, key)
 	return nil
 }
 
-func (f *fibVPP) hasSRv6Route(prefix netip.Prefix, table uint32) bool {
-	prefix = prefix.Masked()
-	if table != 0 {
-		key := srv6RouteKey{prefix: prefix, table: table}
-		if backend, ok := f.srv6Backend.(*govppSRv6Backend); ok && backend.fallbacks[key] != nil {
+// hasSRv6Route reports whether this writer holds steering, or a fallback record,
+// for the route c is about. A withdrawal that named no table matches the prefix
+// in any table, and withdrawalKey then selects one.
+func (f *fibVPP) hasSRv6Route(c *vppChange) bool {
+	want := c.key()
+	backend, durable := f.srv6Backend.(*govppSRv6Backend)
+	if !c.searchesTable() {
+		if durable && backend.fallbacks[want] != nil {
 			return true
 		}
-		return f.srv6Installed[key]
+		return f.srv6Installed[want]
 	}
-	if backend, ok := f.srv6Backend.(*govppSRv6Backend); ok {
+	if durable {
 		for key := range backend.fallbacks {
-			if key.prefix == prefix {
+			if key.prefix == want.prefix {
 				return true
 			}
 		}
 	}
 	for key := range f.srv6Installed {
-		if key.prefix == prefix {
+		if key.prefix == want.prefix {
 			return true
 		}
 	}
 	return false
 }
 
-// Zero-table withdrawals from sysrib omit the original table. A unique retained
-// prefix recovers it; multiple tables are ambiguous and MUST NOT be guessed.
-func (f *fibVPP) srv6ChangeKey(prefix netip.Prefix, table uint32, recoverTable bool) (srv6RouteKey, error) {
-	key := srv6RouteKey{prefix: prefix.Masked(), table: table}
-	if table != 0 {
-		return key, nil
-	}
-	key.table = f.srv6TableID
-	if !recoverTable {
+// withdrawalKey answers the route c is about: the one of its prefix and VPP
+// table, unless c is a withdrawal that named no table. For that one, a unique
+// retained prefix gives the table; multiple tables are ambiguous and MUST NOT
+// be guessed.
+func (f *fibVPP) withdrawalKey(c *vppChange) (srv6RouteKey, error) {
+	key, prefix := c.key(), c.Prefix
+	if !c.searchesTable() {
 		return key, nil
 	}
 	found := false
@@ -267,11 +257,7 @@ func (f *fibVPP) restoreSRv6() error {
 	}
 	for key, fallback := range backend.fallbacks {
 		if fallback.MPLS {
-			if key.table != f.srv6TableID {
-				backend.ready = false
-				return errors.New("retained MPLS fallback requires its original configured VPP table")
-			}
-			f.mplsInstalled[key.prefix.String()] = true
+			f.mplsInstalled[key] = true
 		} else {
 			f.installed[key] = installedRoute{nextHop: fallback.NextHop}
 		}
@@ -299,7 +285,9 @@ func (f *fibVPP) syncSRv6Route(key srv6RouteKey) {
 // A policy MUST outlive every steering reference; delSRv6Steer releases the
 // policy only after its last steering entry has been removed.
 type govppSRv6Backend struct {
-	ch        api.Channel
+	ch api.Channel
+	// tableID is the VPP table of the main route table. Every new policy looks
+	// its outer IPv6 header up there, whatever table it is steered from.
 	tableID   uint32
 	store     srv6StateStore
 	ready     bool
@@ -307,13 +295,17 @@ type govppSRv6Backend struct {
 	bySID     map[netip.Addr]*srv6Policy
 	routes    map[srv6RouteKey]*srv6Route
 	fallbacks map[srv6RouteKey]*srv6Fallback
+	// formerMain holds the prefixes whose main-table route has a record in
+	// another VPP table than tableID (removeFormerMain).
+	formerMain map[netip.Prefix]bool
 }
 
 func newGovppSRv6Backend(ch api.Channel, tableID uint32, store srv6StateStore) *govppSRv6Backend {
 	return &govppSRv6Backend{ch: ch, tableID: tableID, store: store}
 }
 
-// addSRv6Steer MUST acquire a policy before installing a steering reference.
+// addSRv6Steer steers prefix in VPP table tableID. It MUST acquire a policy
+// before installing a steering reference.
 // RFC 9252 Section 1: "The ingress PE encapsulates the payload in an outer IPv6
 // header where the destination address is the SRv6 Service SID provided by the
 // egress PE.".
@@ -336,15 +328,19 @@ func (b *govppSRv6Backend) addSRv6Steer(prefix netip.Prefix, sid netip.Addr, tab
 	if err := b.restore(); err != nil {
 		return err
 	}
-	key := b.routeKey(prefix, tableID)
+	key := srv6RouteKey{prefix: prefix.Masked(), table: tableID}
+	routeTable := routeTableOf(tableID, b.tableID)
 	previous := b.routes[key]
 	if err := b.checkSteeringOwner(key, previous); err != nil {
 		return err
 	}
 	if previous != nil {
 		if b.policies[previous.Current].SID == sid && b.policies[previous.Current].Table == b.tableID {
-			return nil
+			return b.takeOverSteering(previous, routeTable)
 		}
+	}
+	if err := b.requireTable(key); err != nil {
+		return err
 	}
 	if err := b.reserveState(b.steeringGrowth(key, sid)); err != nil {
 		return err
@@ -353,7 +349,7 @@ func (b *govppSRv6Backend) addSRv6Steer(prefix netip.Prefix, sid netip.Addr, tab
 	if err != nil {
 		return b.recoverError(err)
 	}
-	next := srv6Route{Prefix: key.prefix, Table: key.table, Next: policy.BSID, Pending: true}
+	next := srv6Route{Prefix: key.prefix, Table: key.table, RouteTable: routeTable, Next: policy.BSID, Pending: true}
 	if previous != nil {
 		next.Current = previous.Current
 	}
@@ -379,16 +375,71 @@ func (b *govppSRv6Backend) addSRv6Steer(prefix netip.Prefix, sid netip.Addr, tab
 	return nil
 }
 
-// delSRv6Steer MUST remove steering before releasing the last policy reference.
+// takeOverSteering records routeTable as the owner of steering VPP already
+// holds as the new route wants it. VPP is sent nothing. Without the record, a
+// later clean-up for the previous owner would remove the new owner's steering.
+func (b *govppSRv6Backend) takeOverSteering(route *srv6Route, routeTable uint32) error {
+	if recordedRouteTable(route.RouteTable) == routeTable {
+		return nil
+	}
+	next := *route
+	next.RouteTable = routeTable
+	if err := b.saveRoute(&next); err != nil {
+		return b.recoverError(err)
+	}
+	*route = next
+	return nil
+}
+
+// requireTable refuses to steer into a table VPP does not hold for the
+// prefix's family. VPP does not check: it uses the failed lookup as an index.
+// VPP always holds table 0, so that one is not asked for.
+func (b *govppSRv6Backend) requireTable(key srv6RouteKey) error {
+	if key.table == 0 {
+		return nil
+	}
+	tables, err := listIPTables(b.ch)
+	if err != nil {
+		return err
+	}
+	isIP6 := key.prefix.Addr().Is6()
+	for i := range tables {
+		if tables[i].TableID == key.table && tables[i].IsIP6 == isIP6 {
+			return nil
+		}
+	}
+	family, create := "IPv4", "ip table add "
+	if isIP6 {
+		family, create = "IPv6", "ip6 table add "
+	}
+	// String empties its buffer, so each text is read once.
+	var problemText, createText, fixText textbuf.Buffer
+	problem := problemText.Str("VPP holds no ").Str(family).Str(" table ").Uint32(key.table).String()
+	command := createText.Str("vppctl ").Str(create).Uint32(key.table).String()
+	fix := fixText.Str("run '").Str(command).Str("', then restart Ze to program the route again").String()
+	return &missingTableError{problem: problem, create: command, error: opererr.New(problem,
+		"VPP does not check the table of an SRv6 steering request, so a missing one can crash it", fix)}
+}
+
+// missingTableError is the refusal to steer into a table VPP does not hold.
+// problem is its first line and create the command that makes the table, both
+// for the doctor finding, which words its own fix.
+type missingTableError struct {
+	error
+	problem string
+	create  string
+}
+
+func (e *missingTableError) Unwrap() error { return e.error }
+
+// delSRv6Steer removes the steering of prefix from exactly tableID. It MUST
+// remove steering before releasing the last policy reference.
 // Unknown routes are not ours to delete, even if another writer uses the prefix.
 func (b *govppSRv6Backend) delSRv6Steer(prefix netip.Prefix, tableID uint32) error {
 	if err := b.restore(); err != nil {
 		return err
 	}
 	key := srv6RouteKey{prefix: prefix.Masked(), table: tableID}
-	if b.routes[key] == nil {
-		key = b.routeKey(prefix, tableID)
-	}
 	route := b.routes[key]
 	if route == nil {
 		return nil
@@ -414,13 +465,6 @@ func (b *govppSRv6Backend) delSRv6Steer(prefix netip.Prefix, tableID uint32) err
 		return b.recoverError(err)
 	}
 	return nil
-}
-
-func (b *govppSRv6Backend) routeKey(prefix netip.Prefix, tableID uint32) srv6RouteKey {
-	if tableID == 0 {
-		tableID = b.tableID
-	}
-	return srv6RouteKey{prefix: prefix.Masked(), table: tableID}
 }
 
 func (b *govppSRv6Backend) steer(route *srv6Route, bsid netip.Addr, remove bool) error {

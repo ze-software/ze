@@ -244,7 +244,7 @@ func vppRouteConfig(socket string, mpls, observer bool) string {
 	if observer {
 		busBlock = "bus { endpoint bgp-rib { internal bgp-rib; } endpoint lookup-test { external { run \"le test fixture vpp/vpp-fib-route-lookup-observer\"; } encoding json; } }\n"
 	}
-	fib := "\nfib { vpp { enabled true; } }\n"
+	fib := "\nfib { vpp { } }\n"
 	access := "interface { backend vpp; }"
 	vppExtra := ""
 	// Both programming scripts advertise next-hop 10.0.0.1. Selection needs

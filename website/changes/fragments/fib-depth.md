@@ -49,7 +49,7 @@ feature: route-installation
   system RIB without requiring an explicit `interface { }` block.
 
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- processEvent, isSinglePathMPLS -->
-<!-- source: internal/plugins/fib/vpp/backend.go -- addRichRouteInTable, applyPathLabels -->
+<!-- source: internal/plugins/fib/vpp/backend.go -- addRichRoute, applyPathLabels -->
 <!-- source: internal/plugins/fib/vpp/doctor_srv6.go -- srv6CheckDecl, srv6DoctorFindings -->
 <!-- source: internal/plugins/fib/vpp/routesource.go -- openRouteSource, sweepStaleRoutes -->
 <!-- source: internal/plugins/fib/vpp/mplsentry.go -- handleMPLSEntry -->
