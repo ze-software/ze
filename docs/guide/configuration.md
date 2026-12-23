@@ -5562,20 +5562,135 @@ environment {
 | `enabled` | boolean | `false` | Enable NTP time synchronization. |
 | `interval` | uint32 | `3600` | Sync interval in seconds. Range: 60-86400. |
 | `max-step` | uint32 | `3600` | Maximum accepted NTP clock step in seconds. `0` explicitly allows unlimited steps. |
-| `persist-path` | string | `/perm/ze/timefile` | A non-empty value enables recovered-time persistence in the daemon's selected store; it does not choose a loose file. |
+| `slew-threshold` | uint32 | `128` | Largest offset, in milliseconds, that Ze corrects gradually. Ze steps the clock for a larger one. Range: 0-1000. `0` always steps. |
 | `server <name>.address` | string | (none) | NTP server hostname or IP address. Configured servers take priority over DHCP option 42 servers. |
 
 NTP responses are validated and timestamps outside years 2020-2100 are
 rejected. `max-step` is checked before `settimeofday`; responses whose clock
 offset exceeds the cap are rejected and logged.
 
-After a successful sync, Ze publishes the last-known time under
-`meta/ntp/last-time` in the selected `database/` tree. On startup it restores
-the system clock from that value before querying a server. Explicit-file
-startup uses the tree beside the file, with no `ze.config.dir` pin.
+Each round uses only the servers that answered in that round, and prefers the
+lowest stratum, then the smallest offset. After a round that corrected the
+clock, Ze waits `interval`. When no server replies, at startup or later, Ze asks
+again sooner:
+
+1. A burst: eight queries to each silent server, 2 seconds apart plus the time
+   the queries take.
+2. Then 24 rounds, one every 16 seconds, the shortest poll interval RFC 5905
+   allows.
+3. Then each wait is twice the one before, up to `interval`. Until the first
+   synchronization the longest wait is 256 seconds, or `interval` when that is
+   shorter, so a router that starts before its uplink does not keep a wrong
+   clock for long.
+
+A server that replies with something Ze cannot use, such as a server with no
+time of its own, gets no burst. When every server does so, each wait is twice
+the one before, at least 16 seconds and at most the longest wait above. After a
+synchronization, that wait is `interval`.
+
+A server can ask for fewer queries with the kiss code RATE. Each RATE makes Ze
+wait twice as long before it asks that server again, at least 16 seconds and at
+most about 36 hours. It doubles the interval of that server, or the last wait
+between two rounds when that was longer. The interval of a server that has given a
+usable time is `interval`. The other servers keep their waits. A usable reply sets
+the wait back to `interval`. Neither a silent server, a new lease nor a
+configuration reload shortens this wait, and `show system ntp peers` keeps the
+refusal as the last error of the server.
+
+The wait also lasts when a commit removes the `ntp` block and a later one adds it
+again. A restart of Ze ends it. When NTP runs as a separate process, so does the
+removal of the block.
+
+Ze waits at most 4 seconds for the name of a server to resolve, and then at most
+4 seconds for its reply.
+<!-- source: internal/plugins/ntp/pace.go -- serverPace, rateExceeded -->
+<!-- source: internal/plugins/ntp/session.go -- clientSession.resume -->
+<!-- source: internal/plugins/ntp/query.go -- queryWithin -->
+
+When somebody changes the system clock while Ze waits for a reply, Ze does not use
+that reply and asks again.
+<!-- source: internal/plugins/ntp/query.go -- steppedBetween -->
+
+A reply whose receive and transmit times cannot both be right is refused, such
+as one that leaves the receive time empty. Ze does not read these times in a
+packet that carries a kiss code.
+<!-- source: internal/plugins/ntp/reply.go -- serverTimesAgree -->
+<!-- source: internal/plugins/ntp/query.go -- kissTimes -->
+
+Two `server` entries with the same address count as one server.
+<!-- source: internal/plugins/ntp/ntp.go -- parseNTPConfig -->
+
+One lost reply does not change the status. `show system ntp` keeps `synced`
+true, with the last source, while Ze repeats the query. It reports false when
+the burst ends with no answer, about one minute after the first lost reply when
+there is one server. It reports false at once in three cases:
+
+- That last source sent a reply Ze could not use, and no other server helped.
+- The offset of the server Ze selected is larger than `max-step`.
+- Ze could not set the clock.
+
+Ze leaves the clock alone in all these cases.
+<!-- source: internal/plugins/ntp/poll.go -- pollSchedule -->
+<!-- source: internal/plugins/ntp/ntp.go -- run, doSync, publishUnanswered -->
+
+Each interface unit has its own list of the NTP servers its DHCP lease named,
+and Ze asks the servers of all the lists. When a new or renewed lease names other
+servers, they replace the list of that unit, and Ze asks the servers that are new
+at once. A renewal that names the same servers changes nothing. A lease that
+names none, or one that ends, leaves the list of its unit in place until Ze
+restarts or a commit removes the `ntp` block.
+
+When NTP runs as a separate process, it does not learn servers from DHCP. Name
+them with `server`. Ze logs a warning when there is none.
+
+Before the first synchronization a new lease also makes Ze start again with a
+burst, to configured servers too, because the uplink has just come up.
+
+A configuration reload keeps the lists, and so does a commit that disables NTP
+and a later one that enables it. Ze also reads the leases that arrive in between.
+After a reload or a new lease, Ze still leaves 16 seconds between two queries to
+one server, so `show system ntp` can report `synced` false for that time after a
+reload.
+<!-- source: internal/plugins/ntp/learned.go -- learnedServers -->
+<!-- source: internal/plugins/ntp/ntp.go -- waitForRound, roundOwed -->
+<!-- source: internal/plugins/ntp/session.go -- clientSession -->
+
+For a gradual correction, Ze reads the remaining adjustment back from the
+kernel. When the kernel is not applying it, Ze logs that and steps the clock.
+<!-- source: internal/plugins/ntp/clock_linux.go -- slewClock, setClock -->
+
+Ze saves the time after each synchronization, and once more when it stops. A
+commit that disables NTP saves no time, and neither does a later stop. At a
+stop it does not save what the system clock reads, because somebody can have set
+that clock wrong. It takes the time of the last synchronization, or the saved time
+it read at its start when no server has corrected the clock since, and adds the
+time it has run since then. When it has neither, it saves nothing. Time that the
+machine spent suspended is not counted, so the saved time is then too early by
+that much. Ze writes the time under `meta/ntp/last-time` in the selected
+`database/` tree.
+
+When Ze starts with NTP enabled, it sets the system clock to that value before it
+queries a server, but only when the clock is behind it. Ze never moves the clock back to
+a saved time, and it does this once: a later change of the `ntp` block does not
+repeat it. When Ze started with no `ntp` block, the commit that adds one with NTP
+enabled is that first start. When NTP runs as a separate process, each start of that
+process is one. When the saved time cannot be read, Ze logs a warning with the code
+`doctor-ntp-time-persist-failed`. Explicit-file startup uses the tree beside the
+file, with no `ze.config.dir` pin.
+<!-- source: internal/plugins/ntp/ntp.go -- restoreSavedTime -->
+<!-- source: internal/plugins/ntp/session.go -- takeRestore, trustedNow -->
+<!-- source: internal/plugins/ntp/register.go -- saveFinalTime -->
+
+`max-step` also limits the first synchronization. A router with no hardware
+clock starts from its saved time, so if it was off for longer than `max-step`,
+Ze refuses every answer, logs "offset exceeds max-step" and does not
+synchronize. Set `max-step 0` on such a router; it removes the limit for every
+round, not only the first.
+<!-- source: internal/plugins/ntp/ntp.go -- doSync, decideClockAction -->
 
 The native restart fixture performs an NTP exchange with its own loopback UDP
-server, then restarts Ze without a server and checks the restored system clock.
+server, sets the clock back, then restarts Ze without a server and checks the
+restored system clock.
 It changes the clock and therefore belongs in a disposable QEMU guest. With
 the guest's `ze` and `le test` binaries on `PATH`, its explicit action from a
 scratch directory is:

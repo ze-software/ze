@@ -1,9 +1,14 @@
 // Design: docs/features/interfaces.md -- NTP client plugin
+// Related: poll.go -- how long the worker waits between two rounds
+// Related: pace.go -- when one server may be asked again
+// Related: learned.go -- the servers DHCP named
+// Related: session.go -- what goes from one worker to the next
+// Related: query.go -- how one server is asked
 
 // Package ntp implements a lightweight NTP client plugin for ze.
 // It queries configured NTP servers, sets the system clock via
 // Settimeofday, writes to the hardware RTC when available, and
-// persists time to disk for recovery on devices without RTC.
+// persists time in the managed store for recovery on devices without RTC.
 //
 // The plugin subscribes to DHCP lease events to discover NTP servers
 // via option 42. Configured servers take priority over DHCP-discovered ones.
@@ -16,7 +21,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
-	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,10 +30,8 @@ import (
 
 	"github.com/beevik/ntp"
 
-	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
-	"github.com/ze-software/ze/internal/core/events"
-	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/report"
 	ntpevents "github.com/ze-software/ze/internal/plugins/ntp/events"
 	"github.com/ze-software/ze/pkg/ze"
@@ -41,14 +44,20 @@ const (
 	subjectRTCDevice      = "/dev/rtc0"
 	subjectLastTime       = "last-time"
 	subjectDHCPLeaseEvent = "dhcp-lease-event"
+	subjectNoServerSource = "server"
 
 	dhcpEventWarnInterval = time.Minute
 	minRaiseRetryWindow   = time.Minute
+
+	// slewThresholdMsMax is the largest slew-threshold the configuration takes,
+	// and so the largest offset Ze ever asks the kernel to slew.
+	slewThresholdMsMax = 1000
 )
 
 var (
 	errEmptyServerAddress                    = errors.New("empty server address")
 	errServerAddressContainsControlCharacter = errors.New("server address contains control character")
+	errServerUnsynchronized                  = errors.New(lastErrorUnsynchronized)
 )
 
 // loggerPtr is the package-level logger, disabled by default.
@@ -60,10 +69,14 @@ var loggerPtr atomic.Pointer[slog.Logger]
 // Settimeofday. Matches the radiusAdminProbe seam convention in the radius
 // component. Production code leaves them at their real implementations.
 var (
-	ntpQueryFn  = ntp.Query
+	ntpQueryFn  = queryServer
 	setClockFn  = setClock
 	slewClockFn = slewClock
 	setRTCFn    = setRTC
+
+	// clientClock is the clock a new worker and the plugin's list of learned
+	// servers start with.
+	clientClock clock.Clock = clock.RealClock{}
 )
 
 // ntpConfig holds the parsed NTP configuration.
@@ -73,13 +86,6 @@ type ntpConfig struct {
 	IntervalSec     int // sync interval in seconds (default 3600)
 	MaxStepSec      int // max accepted clock step in seconds; 0 means unlimited
 	SlewThresholdMs int // max offset in ms for slew (Adjtimex); 0 = always step
-	// PersistPath is vestigial/back-compat. The last-known time now persists in the
-	// daemon's managed store (database/) via the plugin SDK state RPCs
-	// (p.StateGet/p.StatePut), not this path; the value no longer designates a
-	// file. A non-empty value still enables time persistence (the default), so
-	// the YANG leaf stays parsed and validated.
-	// TODO: consider deprecating the persist-path YANG leaf.
-	PersistPath string
 }
 
 // defaultConfig returns an ntpConfig with sensible defaults.
@@ -89,7 +95,6 @@ func defaultConfig() ntpConfig {
 		IntervalSec:     3600,
 		MaxStepSec:      3600,
 		SlewThresholdMs: 128,
-		PersistPath:     "/perm/ze/timefile",
 	}
 }
 
@@ -103,21 +108,24 @@ type ntpWarningRun struct {
 
 // syncWorker is the long-lived NTP sync goroutine.
 type syncWorker struct {
-	cfg             ntpConfig
-	stop            chan struct{}
-	stopOnce        sync.Once // requestStop closes stop once
-	done            chan struct{}
-	ready           <-chan struct{}   // closed on SDK OnStarted; nil in direct unit tests
-	state           stateClient       // daemon state RPC client (*sdk.Plugin); nil in unit tests without state
-	issues          *issuequeue.Queue // report-bus queue over *sdk.Plugin; nil in unit tests without publisher
-	mu              sync.Mutex
-	dhcpSrv         []string    // DHCP-discovered servers (lower priority)
-	dhcpEventWarned time.Time   // last rate-limited malformed DHCP event WARN/raise (guarded by mu)
-	eventBus        ze.EventBus // for emitting clock-synced event
-	synced          atomic.Bool // true after first successful NTP sync
-	peers           map[string]*serverState
-	rtcWarn         ntpWarningRun
-	persistWarn     ntpWarningRun
+	cfg         ntpConfig
+	stop        chan struct{}
+	stopOnce    sync.Once // requestStop closes stop once
+	done        chan struct{}
+	ready       <-chan struct{}   // closed on SDK OnStarted; nil in direct unit tests
+	state       stateClient       // daemon state RPC client (*sdk.Plugin); nil in unit tests without state
+	issues      *issuequeue.Queue // report-bus queue over *sdk.Plugin; nil in unit tests without publisher
+	eventBus    ze.EventBus       // for emitting clock-synced event
+	synced      atomic.Bool       // true after first successful NTP sync
+	clock       clock.Clock       // every timer and time read of the worker; a test replaces it before start
+	source      string            // the server a published "synced" rests on; empty while not synced
+	session     *clientSession    // what outlives this worker; the plugin replaces it before start
+	list        []string          // the servers the last round read; never edited
+	leases      uint64            // the number of new leases the last round read
+	poll        pollSchedule
+	peers       map[string]*serverState
+	rtcWarn     ntpWarningRun
+	persistWarn ntpWarningRun
 }
 
 // lastErrorUnsynchronized is the last-error of a server whose reply carries
@@ -130,7 +138,7 @@ const lastErrorUnsynchronized = "server is not synchronized (leap indicator alar
 // indicator and answers "kiss of death received" for such a reply, which
 // sends the operator after a refusal that never happened. A stratum 0 reply
 // that carries a printable kiss code is a real kiss-o'-death packet, and
-// Validate keeps naming it.
+// acceptReply (reply.go) keeps naming it.
 //
 // RFC 5905 Section 7.3: "3     | unknown (clock unsynchronized)".
 // RFC 5905 Section 7.3: "For packet stratum 0 (unspecified or invalid), this
@@ -151,6 +159,9 @@ func newSyncWorker(cfg ntpConfig, eb ze.EventBus) *syncWorker {
 		stop:     make(chan struct{}),
 		done:     make(chan struct{}),
 		eventBus: eb,
+		clock:    clientClock,
+		session:  newClientSession(),
+		poll:     newPollSchedule(time.Duration(cfg.IntervalSec) * time.Second),
 		peers:    make(map[string]*serverState),
 	}
 }
@@ -161,9 +172,9 @@ func (w *syncWorker) start() {
 }
 
 // requestStop signals the worker to stop and does not wait for it. The worker
-// ends within one in-flight ntp.Query (about 5 seconds). It is safe to call
-// more than once; the caller MUST call stopAndWait afterwards to join the
-// worker.
+// ends within one in-flight query (at most 8 seconds, query.go) or one state call
+// (stateCallTimeout), whichever it is in. It is safe to call more than once; the
+// caller MUST call stopAndWait afterwards to join the worker.
 func (w *syncWorker) requestStop() {
 	w.stopOnce.Do(func() { close(w.stop) })
 }
@@ -200,124 +211,279 @@ func (w *syncWorker) run() {
 		}
 	}
 
-	// Phase 1: restore saved time (rough clock for devices without RTC).
-	// A non-empty persist-path enables persistence; the store location is the
-	// daemon's managed zefs store, not the (vestigial) path value.
-	if w.cfg.PersistPath != "" {
-		if t, err := loadTime(context.Background(), w.state); err == nil {
-			if err := setClock(t); err != nil { //nolint:staticcheck // SA4023 holds only on darwin: the !linux stub always errors, the linux implementation can return nil
-				logger.Warn("ntp: restore clock failed", "err", err)
-			} else {
-				logger.Info("ntp: clock restored from saved time", "time", t)
-			}
-		}
+	if w.session.takeRestore() {
+		w.restoreSavedTime(logger)
 	}
 
-	// Phase 2: initial sync (retry every 1s until success).
-	for {
-		if w.isStopped() {
-			return
-		}
-		if w.doSync(logger) {
-			break
-		}
-		if !w.sleepOrStop(time.Second) {
-			return
-		}
-	}
+	// An earlier worker can have asked a server a moment ago.
+	w.session.pace.spaceNextRound()
+	w.poll.settled = w.session.synchronized.Load()
 
-	// Phase 3: periodic sync at configured interval.
-	interval := time.Duration(w.cfg.IntervalSec) * time.Second
-	for {
-		if !w.sleepOrStop(interval) {
-			return
-		}
+	// One loop for the whole life of the worker: doSync tells w.poll how the
+	// round went, and waitForRound waits what w.poll and the pace say.
+	for !w.isStopped() {
 		w.doSync(logger)
+		if !w.waitForRound() {
+			return
+		}
 	}
 }
 
-// doSync queries all NTP servers, updates per-server state, selects the
-// best server, and adjusts the clock. Returns true if the clock was set.
+// restoreSavedTime gives a router without a hardware clock a rough time before
+// its first synchronization. The saved time is in the daemon's managed store
+// (persist.go).
+//
+// It moves the clock only forward: Ze saves only a time that came from a server,
+// or from an earlier save, carried forward (clientSession.trustedNow, which says
+// how far off that can be). Time has passed since the save, so a clock that is
+// later is taken as the better one. The caller asks for it only at the first start
+// of the process (clientSession.takeRestore). At a reload the clock has kept
+// running, and an operator can have corrected it by hand since the save.
+func (w *syncWorker) restoreSavedTime(logger *slog.Logger) {
+	saved, err := loadTime(context.Background(), w.state)
+	if errors.Is(err, errNoSavedTime) {
+		logger.Debug("ntp: no saved time to restore", "err", err)
+		return
+	}
+	if err != nil {
+		w.reportUnreadableTime(logger, err)
+		return
+	}
+	now := w.clock.Now()
+	// Ze trusts the saved time whether or not the clock needs it, so a stop can save
+	// it again, carried forward. That time is too early after a suspend, and by as
+	// long as the machine was off. Otherwise it is off by at most the last slew and
+	// the drift of the local clock.
+	w.session.trust(saved, now)
+	if !saved.After(now) {
+		logger.Info("ntp: the clock is not behind the saved time and is left alone", "saved", saved, "clock", now)
+		return
+	}
+	if err := setClockFn(saved); err != nil {
+		logger.Warn("ntp: restore clock failed", "err", err)
+		return
+	}
+	logger.Info("ntp: clock restored from saved time", "time", saved)
+}
+
+// reportUnreadableTime tells the operator that a time was saved and could not be
+// read. The next synchronization writes a new one.
+func (w *syncWorker) reportUnreadableTime(logger *slog.Logger, cause error) {
+	const problem = "NTP could not read the saved time, so the clock was not restored; a router without a hardware clock keeps a wrong time until its first synchronization"
+	failed := func(err error) {
+		logger.Warn("NTP could not deliver the saved-time report to the daemon; check daemon health",
+			"code", codeDoctorNTPTimePersistFailed, "error", err, "fix", fixShowDoctor)
+	}
+	queued := w.issues.RaiseError(codeDoctorNTPTimePersistFailed, subjectLastTime,
+		report.FitMessage(problem+". Cause: "+cause.Error()), fixShowDoctor, failed)
+	logger.Warn(problem,
+		"code", codeDoctorNTPTimePersistFailed, "error", cause, "fix", fixShowDoctor, issuequeue.Outcome(queued))
+}
+
+// readServers returns the servers Ze asks now, and the number of new leases DHCP
+// announced. The configured servers come first in priority: with one of them, the
+// servers DHCP named are not asked. The caller MUST NOT edit the slice.
+func (w *syncWorker) readServers() ([]string, uint64) {
+	learned, leases := w.session.learned.snapshot()
+	if len(w.cfg.Servers) > 0 {
+		return w.cfg.Servers, leases
+	}
+	return learned, leases
+}
+
+// roundOwed reports whether the news from DHCP calls for a round before the
+// schedule does. It compares with what the last round read, so a signal for
+// something that round has seen already owes nothing.
+//
+// A new lease owes one only until a server has corrected the clock. The uplink
+// has just come up, and a server that was silent a moment ago can answer now.
+func (w *syncWorker) roundOwed() bool {
+	servers, leases := w.readServers()
+	if !slices.Equal(servers, w.list) {
+		return true
+	}
+	return leases != w.leases && !w.session.synchronized.Load()
+}
+
+// waitForRound waits until the next round is due, or until DHCP changes the
+// servers Ze asks. New servers are asked at once, and they get a burst of their
+// own if they do not reply. A server Ze has just asked waits for pollIntervalMin
+// even then. It returns false when the worker must stop.
+//
+// The wait is the one of the schedule, or longer when every server must be left
+// alone for longer.
+func (w *syncWorker) waitForRound() bool {
+	wait := max(w.poll.wait, w.session.pace.untilDue(w.list, w.clock.Now()))
+	timer := w.clock.NewTimer(wait)
+	defer timer.Stop()
+	for {
+		select {
+		case <-timer.C():
+			return true
+		case <-w.session.learned.news:
+			if !w.roundOwed() {
+				continue
+			}
+			w.poll.restart()
+			w.session.pace.spaceNextRound()
+			return true
+		case <-w.stop:
+			return false
+		}
+	}
+}
+
+// doSync queries the NTP servers that may be asked now, updates per-server
+// state, selects the best of the servers that answered in this round, and
+// adjusts the clock. It reports the outcome to w.poll, which decides the wait
+// before the next round. Returns true if the clock was adjusted.
 func (w *syncWorker) doSync(logger *slog.Logger) bool {
-	servers := w.servers()
+	servers, leases := w.readServers()
+	w.list, w.leases = servers, leases
+	w.dropDepartedPeers(servers)
+	w.session.pace.forget(servers, w.clock.Now())
 	if len(servers) == 0 {
+		w.poll.noServer()
+		w.publishState(false, "", 0, 0)
 		logger.Warn("ntp: no servers configured")
 		return false
 	}
 
-	// Anti-thundering-herd jitter: 0-250ms random delay.
-	// RFC 5905 recommends randomizing client requests.
+	// Jitter of 0 to 250 ms, so that routers started together do not query one
+	// server at the same instant. This is Ze's own choice: no RFC 5905 section
+	// asks for it, and only the example code of its Appendix A randomizes a poll.
 	jitter := time.Duration(rand.IntN(250)) * time.Millisecond //nolint:gosec // jitter, not security
 	if !w.sleepOrStop(jitter) {
 		return false
 	}
 
-	// Query all servers and update per-server state. Check the stop channel
+	// Query the servers and update per-server state. Check the stop channel
 	// before each server so a reload or shutdown that lands mid-sync waits out
-	// at most one in-flight query (~one query timeout), not
-	// len(servers) x timeout. ntp.Query has no context/cancel, so stop-checks
+	// at most one in-flight query (query.go bounds it), not
+	// len(servers) x that. The query has no context/cancel, so stop-checks
 	// between the serial per-server queries are the bound (see startup-resilience
-	// spec, FIX 1). Returning false here is the normal "did not sync" signal:
-	// phase 2 then exits via sleepOrStop(stop) and phase 3 ignores the result.
-	now := time.Now()
+	// spec, FIX 1). Returning false here is the normal "did not sync" signal,
+	// and the worker loop then sees the stop.
+	now := w.clock.Now()
+	inBurst := w.poll.inBurst()
+	pace := w.session.pace
+	asked, silent := false, false
+	answered := make([]serverState, 0, len(servers))
 	for _, addr := range servers {
 		if w.isStopped() {
 			return false
 		}
 		ps := w.getOrCreatePeer(addr)
+		// A burst is for a server that does not reply. One that asked Ze to slow
+		// down, or that has no time of its own, must not get a query every two
+		// seconds because another server is silent, so doSync skips it there.
+		if inBurst && ps.refused {
+			continue
+		}
+		// RFC 5905 Section 7.4: a server that said RATE is left alone for its own
+		// interval (pace.go). A worker that replaced another one has not seen the
+		// RATE itself, so the state it shows says why the server is not asked.
+		if !pace.due(addr, w.clock.Now()) {
+			if pace.isSlowed(addr) {
+				ps.refused = true
+				ps.LastError = ntp.ErrKissOfDeath.Error()
+			}
+			continue
+		}
+		asked = true
 		ps.LastQuery = now
+		sent := w.clock.Now()
 
 		resp, err := ntpQueryFn(addr)
+		replied := w.clock.Now() // or the moment Ze stopped waiting
+		if err == nil && !isRateKiss(resp) && steppedBetween(sent, replied) {
+			err = errClockSteppedInQuery
+		}
 		if err != nil {
+			pace.unanswered(addr, replied)
+			if !ps.refused {
+				silent = true
+			}
 			ps.Reach = reachShift(ps.Reach, false)
 			ps.LastError = err.Error()
 			logger.Warn("ntp: query failed", "server", addr, "err", err)
 			continue
 		}
 
-		if resp.Time.Year() < 2020 || resp.Time.Year() > 2100 {
-			ps.Reach = reachShift(ps.Reach, false)
-			ps.LastError = "absurd timestamp year " + strconv.Itoa(resp.Time.Year())
-			logger.Warn("ntp: response rejected (absurd timestamp)", "server", addr, "year", resp.Time.Year())
-			continue
-		}
-
-		// RFC 5905 Section 7.3: the leap indicator alarm is checked before
-		// Validate, which tests stratum 0 first and names this reply a kiss
-		// of death.
-		if serverUnsynchronized(resp) {
-			ps.Reach = reachShift(ps.Reach, false)
-			ps.LastError = lastErrorUnsynchronized
-			logger.Warn("ntp: server is not synchronized", "server", addr, "stratum", resp.Stratum)
-			continue
-		}
-
-		if err := resp.Validate(); err != nil {
+		// RFC 5905 Sections 7.3 and 7.4: the leap indicator and the kiss code
+		// are judged before the time in the reply is read.
+		if err := acceptReply(resp); err != nil {
+			if isRateKiss(resp) {
+				pace.rateExceeded(addr, replied, w.poll.wait)
+			} else {
+				pace.unanswered(addr, replied)
+			}
+			ps.refused = true
 			ps.Reach = reachShift(ps.Reach, false)
 			ps.LastError = err.Error()
 			logger.Warn("ntp: response validation failed", "server", addr, "err", err)
 			continue
 		}
 
+		pace.answered(addr, replied, w.poll.interval)
+		ps.refused = false
 		ps.Reach = reachShift(ps.Reach, true)
 		ps.Offset = resp.ClockOffset
+		ps.reading = replied
 		ps.RTT = resp.RTT
 		ps.Stratum = resp.Stratum
 		ps.RootDelay = resp.RootDelay
 		ps.RootDispersion = resp.RootDispersion
 		ps.LastSuccess = now
 		ps.LastError = ""
+		answered = append(answered, *ps)
 	}
 
-	// Select best server and adjust clock.
-	peerSlice := w.peerSlice()
-	best := selectBestServer(peerSlice)
+	// A stop that arrived during the last query ends the round here. Setting the
+	// clock would also save the time, which can take another stateCallTimeout, and
+	// the reload that waits for this worker has no room for both (ApplyBudget in
+	// runNTPPlugin).
+	if w.isStopped() {
+		return false
+	}
+
+	// Each offset is right for the clock as it was when that reply arrived, and
+	// the queries that followed can have taken seconds. When somebody stepped the
+	// clock in between, the old offset would move it to a wrong time. So all the
+	// offsets are brought to one reading before Ze compares them, and before it
+	// decides between a slew, a step and a refusal.
+	reading := w.clock.Now()
+	for i := range answered {
+		ps := w.peers[answered[i].Address] // the status shows this offset too
+		ps.readAt(reading)
+		answered[i] = *ps
+	}
+
+	// Select among the servers that answered in this round, and no other. A
+	// sample kept from an earlier round was measured before the clock was
+	// adjusted, so applying it again moves a correct clock to a wrong time:
+	// a server that stopped answering after a +500 s step would step the clock
+	// by another +500 s in each round until its reach register emptied. With no
+	// usable answer the clock is left alone.
+	best := selectBestServer(answered)
 	if best == nil {
-		w.publishState(false, "", 0, 0)
+		w.publishUnanswered()
+		if !asked {
+			// It is too soon to ask any of them: waitForRound waits until it is not.
+			logger.Debug("ntp: every server was asked a moment ago or asked for fewer queries")
+			return false
+		}
+		if silent {
+			w.poll.silent()
+		} else {
+			w.poll.refused()
+		}
 		logger.Warn("ntp: no reachable servers")
 		return false
 	}
 
+	// Until the clock is corrected below, this round is one that did not help.
+	w.poll.refused()
 	action := decideClockAction(best.Offset, w.cfg.SlewThresholdMs, w.cfg.MaxStepSec)
 	if action == actionReject {
 		logger.Warn("ntp: offset exceeds max-step",
@@ -326,12 +492,13 @@ func (w *syncWorker) doSync(logger *slog.Logger) bool {
 		return false
 	}
 
-	clockTime := time.Now().Add(best.Offset)
+	clockTime := reading.Add(best.Offset)
 	if action == actionSlew {
 		if err := slewClockFn(best.Offset); err != nil {
 			logger.Warn("ntp: slew failed, falling back to step", "server", best.Address, "err", err)
 			if err := setClockFn(clockTime); err != nil {
 				logger.Warn("ntp: set clock failed", "server", best.Address, "err", err)
+				w.publishState(false, best.Address, 0, best.Stratum)
 				return false
 			}
 			logger.Info("ntp: clock stepped (slew fallback)", "server", best.Address, "offset", best.Offset)
@@ -341,11 +508,15 @@ func (w *syncWorker) doSync(logger *slog.Logger) bool {
 	} else {
 		if err := setClockFn(clockTime); err != nil {
 			logger.Warn("ntp: set clock failed", "server", best.Address, "err", err)
+			w.publishState(false, best.Address, 0, best.Stratum)
 			return false
 		}
 		logger.Info("ntp: clock stepped", "server", best.Address, "offset", best.Offset)
 	}
 
+	w.poll.synced()
+	w.session.synchronized.Store(true)
+	w.session.trust(clockTime, reading)
 	w.publishState(true, best.Address, best.Offset, best.Stratum)
 
 	// Emit clock-synced event once after first successful NTP sync.
@@ -371,15 +542,11 @@ func (w *syncWorker) doSync(logger *slog.Logger) bool {
 		w.clearRTCFailure(logger)
 	}
 
-	// Persist time to the daemon's managed zefs store via the SDK state RPC
-	// (persist-path is vestigial: a non-empty value enables persistence, but
-	// the location is the managed zefs store).
-	if w.cfg.PersistPath != "" {
-		if err := saveTime(context.Background(), w.state, clockTime); err != nil {
-			w.observePersistFailure(logger, err)
-		} else {
-			w.clearPersistFailure(logger)
-		}
+	// Persist time to the daemon's managed store via the SDK state RPC.
+	if err := saveTime(context.Background(), w.state, clockTime); err != nil {
+		w.observePersistFailure(logger, err)
+	} else {
+		w.clearPersistFailure(logger)
 	}
 
 	return true
@@ -397,7 +564,7 @@ func (w *syncWorker) raiseRetryWindow() time.Duration {
 }
 
 func (w *syncWorker) observeRTCFailure(logger *slog.Logger, cause error) {
-	now := time.Now()
+	now := w.clock.Now()
 	w.rtcWarn.failures++
 	msg := report.FitMessage("NTP synchronized the system clock, but writing the synced time to /dev/rtc0 failed; hardware clock drift will persist across reboots until the RTC device is writable. Cause: " + cause.Error())
 	if w.rtcWarn.failures == 1 {
@@ -447,7 +614,7 @@ func (w *syncWorker) clearRTCFailure(logger *slog.Logger) {
 }
 
 func (w *syncWorker) observePersistFailure(logger *slog.Logger, cause error) {
-	now := time.Now()
+	now := w.clock.Now()
 	w.persistWarn.failures++
 	msg := report.FitMessage("NTP synchronized the system clock, but writing the last-known timestamp to the daemon state store failed; devices without a battery-backed RTC will boot with a stale timestamp. Cause: " + cause.Error())
 	if w.persistWarn.failures == 1 {
@@ -506,6 +673,17 @@ func (w *syncWorker) getOrCreatePeer(addr string) *serverState {
 	return ps
 }
 
+// dropDepartedPeers forgets the sample and the status of every server that
+// servers does not name, so the status shows only the servers Ze asks. Only the
+// pace of such a server is kept, for as long as it must be left alone.
+func (w *syncWorker) dropDepartedPeers(servers []string) {
+	for addr := range w.peers {
+		if !slices.Contains(servers, addr) {
+			delete(w.peers, addr)
+		}
+	}
+}
+
 // peerSlice returns a snapshot of all peer states as a slice.
 func (w *syncWorker) peerSlice() []serverState {
 	out := make([]serverState, 0, len(w.peers))
@@ -515,8 +693,46 @@ func (w *syncWorker) peerSlice() []serverState {
 	return out
 }
 
-// publishState stores a syncState snapshot for the show handlers.
+// publishState records the result of a round for the show handlers: synced when
+// the round corrected the clock from source.
 func (w *syncWorker) publishState(synced bool, source string, offset time.Duration, stratum uint8) {
+	w.source = ""
+	if synced {
+		w.source = source
+		w.session.lastSync = w.clock.Now()
+	}
+	w.storeSnapshot(synced, source, offset, stratum)
+}
+
+// publishUnanswered records a round in which no server gave a usable reply. One
+// lost packet does not make the clock wrong, and neither does a server Ze did not
+// ask, so the status stays synchronized while the server the clock was set from
+// is still reachable. A burst of silent rounds empties its register.
+//
+// RFC 5905 Section 9.2: "If the register contains any nonzero bits, the server
+// is considered reachable; otherwise, it is unreachable."
+//
+// A server that replied and gave no usable time is not silent, so the status
+// does not rest on it.
+func (w *syncWorker) publishUnanswered() {
+	ps, ok := w.peers[w.source]
+	if !ok {
+		w.publishState(false, "", 0, 0)
+		return
+	}
+	if ps.refused {
+		w.publishState(false, "", 0, 0)
+		return
+	}
+	if ps.Reach == 0 {
+		w.publishState(false, "", 0, 0)
+		return
+	}
+	w.storeSnapshot(true, ps.Address, ps.Offset, ps.Stratum)
+}
+
+// storeSnapshot stores a syncState snapshot for the show handlers.
+func (w *syncWorker) storeSnapshot(synced bool, source string, offset time.Duration, stratum uint8) {
 	st := &syncState{
 		Enabled:      w.cfg.Enabled,
 		Synced:       synced,
@@ -526,9 +742,9 @@ func (w *syncWorker) publishState(synced bool, source string, offset time.Durati
 		PollInterval: w.cfg.IntervalSec,
 		Servers:      w.peerSlice(),
 	}
-	if synced {
-		st.LastSync = time.Now()
-	}
+	// The last synchronization stays visible when a later round fails, so the
+	// operator sees how long the clock has run on its own.
+	st.LastSync = w.session.lastSync
 	storeState(st)
 }
 
@@ -567,24 +783,6 @@ func decideClockAction(offset time.Duration, slewThresholdMs, maxStepSec int) cl
 	return actionStep
 }
 
-// servers returns the effective server list: configured servers first,
-// then DHCP-discovered servers as fallback.
-func (w *syncWorker) servers() []string {
-	if len(w.cfg.Servers) > 0 {
-		return w.cfg.Servers
-	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.dhcpSrv
-}
-
-// addDHCPServers adds NTP servers discovered from a DHCP lease.
-func (w *syncWorker) addDHCPServers(servers []string) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.dhcpSrv = servers
-}
-
 // isStopped checks whether the stop channel has been closed.
 // Non-blocking check used in loop conditions, not a silent ignore.
 func (w *syncWorker) isStopped() bool {
@@ -597,50 +795,13 @@ func (w *syncWorker) isStopped() bool {
 }
 
 func (w *syncWorker) sleepOrStop(d time.Duration) bool {
-	timer := time.NewTimer(d)
+	timer := w.clock.NewTimer(d)
 	defer timer.Stop()
 	select {
-	case <-timer.C:
+	case <-timer.C():
 		return true
 	case <-w.stop:
 		return false
-	}
-}
-
-func (w *syncWorker) dhcpEventWarnDue() bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	now := time.Now()
-	if !w.dhcpEventWarned.IsZero() {
-		if now.Sub(w.dhcpEventWarned) < dhcpEventWarnInterval {
-			return false
-		}
-	}
-	w.dhcpEventWarned = now
-	return true
-}
-
-// handleDHCPEvent processes a DHCP lease event to extract NTP servers.
-func (w *syncWorker) handleDHCPEvent(data string) {
-	var payload iface.DHCPPayload
-	if err := json.Unmarshal([]byte(data), &payload); err != nil {
-		if !w.dhcpEventWarnDue() {
-			return
-		}
-		log := loggerPtr.Load()
-		msg := report.FitMessage("NTP could not decode a DHCP lease event payload on the event bus; NTP servers advertised via DHCP option 42 in that event were ignored. Cause: " + err.Error())
-		failed := func(rErr error) {
-			log.Warn("NTP could not deliver the malformed DHCP-event report to the daemon; check daemon health",
-				"code", codeDoctorNTPDHCPEventMalformed, "error", rErr, "fix", fixShowSystemNTP)
-		}
-		qErr := w.issues.RaiseError(codeDoctorNTPDHCPEventMalformed, subjectDHCPLeaseEvent, msg, fixShowSystemNTP, failed)
-		log.Warn("NTP could not decode a DHCP lease event payload; DHCP option 42 NTP servers in that event were ignored",
-			"code", codeDoctorNTPDHCPEventMalformed, "error", err, "fix", fixShowSystemNTP, issuequeue.Outcome(qErr))
-		return
-	}
-	if len(payload.NTPServers) > 0 {
-		loggerPtr.Load().Info("ntp: received NTP servers from DHCP", "servers", payload.NTPServers)
-		w.addDHCPServers(payload.NTPServers)
 	}
 }
 
@@ -658,6 +819,7 @@ func parseNTPConfig(data string) (ntpConfig, error) {
 		return cfg, nil
 	}
 	ntpMap, ok := envMap["ntp"].(map[string]any)
+	// refuse-by-default: guards runNTPPlugin -- a configuration with no ntp block is a disabled client
 	if !ok {
 		return cfg, nil
 	}
@@ -686,16 +848,13 @@ func parseNTPConfig(data string) (ntpConfig, error) {
 		if err != nil {
 			return cfg, fmt.Errorf("ntp config: slew-threshold: %w", err)
 		}
-		if ms < 0 || ms > 1000 {
-			return cfg, fmt.Errorf("ntp config: slew-threshold %d out of range 0..1000", ms)
+		if ms < 0 {
+			return cfg, fmt.Errorf("ntp config: slew-threshold %d out of range 0..%d", ms, slewThresholdMsMax)
+		}
+		if ms > slewThresholdMsMax {
+			return cfg, fmt.Errorf("ntp config: slew-threshold %d out of range 0..%d", ms, slewThresholdMsMax)
 		}
 		cfg.SlewThresholdMs = ms
-	}
-	if v, ok := ntpMap["persist-path"].(string); ok && v != "" {
-		if err := validatePersistPath(v); err != nil {
-			return cfg, fmt.Errorf("ntp config: persist-path: %w", err)
-		}
-		cfg.PersistPath = v
 	}
 
 	if serverMap, ok := ntpMap["server"].(map[string]any); ok {
@@ -708,27 +867,16 @@ func parseNTPConfig(data string) (ntpConfig, error) {
 				if err := validateServerAddress(addr); err != nil {
 					return cfg, fmt.Errorf("ntp config: server %q: %w", name, err)
 				}
+				// Two entries can name one address. Each round asks a server once.
+				if slices.Contains(cfg.Servers, addr) {
+					continue
+				}
 				cfg.Servers = append(cfg.Servers, addr)
 			}
 		}
 	}
 
 	return cfg, nil
-}
-
-// validatePersistPath rejects path traversal and non-absolute paths.
-func validatePersistPath(path string) error {
-	if path == "" {
-		return nil
-	}
-	if !filepath.IsAbs(path) {
-		return fmt.Errorf("must be absolute path, got %q", path)
-	}
-	cleaned := filepath.Clean(path)
-	if cleaned != path {
-		return fmt.Errorf("path contains traversal or redundant separators: %q", path)
-	}
-	return nil
 }
 
 // validateServerAddress rejects obviously invalid server addresses.
@@ -748,9 +896,4 @@ func validateServerAddress(addr string) error {
 		}
 	}
 	return nil
-}
-
-// subscribeDHCP sets up the event bus subscription for DHCP lease events.
-func subscribeDHCP(eb ze.EventBus, w *syncWorker) func() {
-	return eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventDHCPAcquired, events.AsString(w.handleDHCPEvent))
 }

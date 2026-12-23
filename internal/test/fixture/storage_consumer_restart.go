@@ -345,10 +345,15 @@ func storageDDoSRestart(ctx context.Context, dir string) error {
 	return nil
 }
 
+// storageNTPClockBehind is how far storageNTPRestart puts the clock back before
+// the second start. It is far above the 15 seconds the final check allows, so a
+// clock nobody restored fails that check.
+const storageNTPClockBehind = 10 * time.Minute
+
 // NTP really sets the clock; never run this against the developer host. The
 // explicit opt-in guards the bare command. The suite carrier passes it and
 // gates on CAP_SYS_TIME instead, so only a process that can set the clock runs.
-func storageNTPRestart(ctx context.Context, dir string) error {
+func storageNTPRestart(ctx context.Context, dir string) (err error) {
 	if os.Getenv("ZE_STORAGE_CLOCK_TEST") != "1" {
 		return fmt.Errorf("NTP restart changes the system clock; run in disposable QEMU with ZE_STORAGE_CLOCK_TEST=1")
 	}
@@ -373,6 +378,19 @@ func storageNTPRestart(ctx context.Context, dir string) error {
 	}
 	first.stop()
 	_ = conn.Close()
+	// NTP moves the clock only forward, to a saved time that is later. Put the
+	// clock back, as a router without a hardware clock finds it after a restart,
+	// so that the restore has work to do and only it can bring the time back.
+	right := time.Now()
+	if setErr := setFixtureClock(right.Add(-storageNTPClockBehind)); setErr != nil {
+		return fmt.Errorf("put the clock behind the saved time: %w", setErr)
+	}
+	defer func() {
+		// time.Since counts on the monotonic clock, which a clock change leaves alone.
+		if setErr := setFixtureClock(right.Add(time.Since(right))); setErr != nil && err == nil {
+			err = fmt.Errorf("give the guest its own time back: %w", setErr)
+		}
+	}()
 	// No server on restart: only the consumer's saved-time branch can set time.
 	config = strings.Replace(resolveRIRConfig(""), "environment {", "environment { ntp { enabled true; interval 86400; }", 1)
 	second, _, err := storageConsumerDaemon(ctx, dir, config, "second.log")

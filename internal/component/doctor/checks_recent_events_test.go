@@ -53,7 +53,7 @@ func TestDoctorRecentEventsRowsFromReportRing(t *testing.T) {
 	readyBefore := readyOf(RunRuntimeChecks(nil, nil))
 
 	errorCode := codeDoctorDiskSpace
-	warningCode := codeDoctorClockSkew
+	warningCode := codeDoctorListenerSetUnknown
 	report.RaiseError(recentEventsFixtureSource, errorCode, "peer-a", "first failure")
 	report.RaiseError(recentEventsFixtureSource, errorCode, "peer-a", "second failure")
 	report.RaiseWarning(recentEventsFixtureSource, warningCode, "clock", "clock drifts")
@@ -276,13 +276,13 @@ func TestRecentEventsRendersRaiseFix(t *testing.T) {
 	const errorFix = "ze config edit plugin"
 	const warningFix = "ze show plugin list"
 	report.RaiseErrorFix(recentEventsFixtureSource, codeDoctorDiskSpace, "disk", "full", errorFix)
-	report.RaiseWarningFix(recentEventsFixtureSource, codeDoctorClockSkew, "clock", "drifts", warningFix)
+	report.RaiseWarningFix(recentEventsFixtureSource, codeDoctorListenerSetUnknown, "clock", "drifts", warningFix)
 	report.RaiseWarning(recentEventsFixtureSource, codeDoctorRandomSeed, "seed", "low entropy")
 
 	diags := checkRecentEvents(diagnostic.DoctorCheckContext{})
 	for _, want := range []struct{ code, fix string }{
 		{codeDoctorDiskSpace, errorFix},
-		{codeDoctorClockSkew, warningFix},
+		{codeDoctorListenerSetUnknown, warningFix},
 		{codeDoctorRandomSeed, recentEventsFixWarnings},
 	} {
 		rows := rowsWithCode(diags, want.code)

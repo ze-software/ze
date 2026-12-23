@@ -1434,9 +1434,17 @@ as data.
 ## Probe the role the service actually plays
 
 NTP is a client in ze, not a server. The reachability check sends an SNTP
-probe over UDP to each configured server, matching the daemon's own clock-skew
-probe. A TCP connect would hit a closed port and report a false failure. Doctor
-does bind UDP/123 separately, for the NTP listener check.
+probe over UDP to each configured server. A TCP connect would hit a closed port
+and report a false failure. Doctor does bind UDP/123 separately, for the NTP
+listener check.
+
+The clock-skew check reads the time in a reply, so the NTP plugin owns it too
+and judges the reply with `acceptReply`, the function the client uses. A reply
+the client would refuse (a kiss code, a leap alarm, a stratum above 15, another
+mode, or an origin timestamp Ze did not send) gives no finding. A build without
+`ze_ntp` has no clock-skew check.
+<!-- source: internal/plugins/ntp/doctor_clock_skew.go -- checkClockSkew -->
+<!-- source: internal/plugins/ntp/reply.go -- acceptReply -->
 
 Injectable function variables (`httpHead`, `probeWritable`,
 `ntpServerReachable`) isolate the probes in tests, which matches the existing

@@ -1,0 +1,114 @@
+// Design: docs/guide/configuration.md -- NTP Client: how long Ze waits for one server
+// Related: ntp.go -- syncWorker.doSync, which asks each server through queryServer
+// Related: doctor_clock_skew.go -- the doctor check, which asks through queryWithin
+
+package ntp
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"net"
+	"time"
+
+	"github.com/beevik/ntp"
+)
+
+// Where the fields kissTimes reads and writes stand in an NTP packet.
+//
+//	octet  1       Stratum
+//	octets 32-39   Receive Timestamp
+//	octets 40-47   Transmit Timestamp
+//
+// RFC 5905 Section 7.3, Figure 8.
+const (
+	packetStratum  = 1
+	packetReceive  = 32
+	packetTransmit = 40
+)
+
+// discardedTime is the timestamp kissTimes writes. It is not zero, because the
+// library refuses an empty transmit time. It is a moment of the year 2036.
+const discardedTime = 1
+
+// kissTimes is a query extension that discards the two times of a server in a
+// packet with stratum 0. The library refuses a reply whose transmit time is empty
+// or earlier than its receive time, and it does so before anyone can read the
+// kiss code. A server that said RATE then looks silent, and a silent server gets
+// a burst. The library checks the length, the mode and the origin timestamp after
+// this, and acceptReply refuses every reply with stratum 0.
+//
+// RFC 5905 Section 7.4: "The Receive Timestamp and the Transmit Timestamp (set by the server)
+// are undefined when in a KoD packet and MUST NOT be relied upon to
+// have valid values and MUST be discarded."
+type kissTimes struct{}
+
+func (kissTimes) ProcessQuery(*bytes.Buffer) error { return nil }
+
+func (kissTimes) ProcessResponse(reply []byte) error {
+	if len(reply) < sntpPacketLen {
+		return nil // the library refuses it
+	}
+	if reply[packetStratum] != 0 {
+		return nil
+	}
+	binary.BigEndian.PutUint64(reply[packetReceive:], discardedTime)
+	binary.BigEndian.PutUint64(reply[packetTransmit:], discardedTime)
+	return nil
+}
+
+// queryPartTimeout bounds each of the two parts of one query: resolving the name
+// of the server, and waiting for its reply. A query thus ends within twice this,
+// and the ApplyBudget in runNTPPlugin leaves room for one of them.
+const queryPartTimeout = 4 * time.Second
+
+// clockStepSlack is how far the system clock and the monotonic clock may differ
+// over one query before Ze says that somebody stepped the system clock.
+const clockStepSlack = 10 * time.Millisecond
+
+// errClockSteppedInQuery is the last-error of a query during which the system
+// clock was stepped. Ze asks again, as after a lost reply.
+var errClockSteppedInQuery = errors.New("the system clock was changed while Ze waited for the reply, so the offset cannot be computed; Ze asks again")
+
+// steppedBetween reports whether the system clock was stepped between two readings
+// of one clock. The library reads the system clock when it sends and when the reply
+// arrives, and it takes the offset from both. A step in between puts half of itself
+// into the offset. serverTimesAgree does not see a forward step, because the wait
+// looks longer. A slew moves both clocks together and is no step.
+//
+// On Linux the monotonic clock stands still during a suspend, so a suspend looks
+// like a step.
+func steppedBetween(sent, replied time.Time) bool {
+	// Round(0) drops the monotonic parts, so Sub compares what the two times say.
+	wall := replied.Round(0).Sub(sent.Round(0))
+	return absDuration(wall-replied.Sub(sent)) > clockStepSlack
+}
+
+// queryServer asks one server for the time.
+func queryServer(address string) (*ntp.Response, error) {
+	return queryWithin(address, queryPartTimeout)
+}
+
+// queryWithin asks one server for the time. partTimeout bounds the name
+// resolution and then, on its own, the wait for the reply.
+//
+// The library's own dialer resolves a name with no time limit. Like it, this one
+// prefers IPv4: a host can have an IPv6 route that leads nowhere, and a UDP
+// socket does not show that when it opens.
+func queryWithin(address string, partTimeout time.Duration) (*ntp.Response, error) {
+	return ntp.QueryWithOptions(address, ntp.QueryOptions{
+		Timeout: partTimeout,
+		// RFC 5905 Section 7.4: the times of a kiss-o'-death are discarded unread.
+		Extensions: []ntp.Extension{kissTimes{}},
+		Dialer: func(_, remoteAddress string) (net.Conn, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), partTimeout)
+			defer cancel()
+			var dialer net.Dialer
+			if conn, err := dialer.DialContext(ctx, "udp4", remoteAddress); err == nil {
+				return conn, nil
+			}
+			return dialer.DialContext(ctx, "udp", remoteAddress)
+		},
+	})
+}

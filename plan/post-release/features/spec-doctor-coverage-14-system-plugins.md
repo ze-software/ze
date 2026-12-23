@@ -338,7 +338,7 @@ AC-1 moved to `plan/post-release/engineering/spec-system-plugins-in-process-only
 | AC-57 | The client is enabled with no server configured and none learned from DHCP | `doctor-ntp-no-servers` (error): local from the config with no DHCP client, runtime from `syncWorker` | none |
 | AC-58 | The NTP initial sync keeps failing | each server's first failure and each change of its error Warn with the code of AC-56; repeats are kept in `serverState`; "no servers configured" Warns once; journal row `warning-repeated-on-every-retry` (NTP) closes `fixed:` | none |
 | AC-59 | The best server's offset exceeds `max-step` | `doctor-ntp-offset-rejected` (error, runtime) naming offset, server and `max-step` | none |
-| AC-60 | Saving the time to zefs fails with `persist-path` set | extends the existing `doctor-ntp-time-persist-failed` (Behavior to preserve; already a Warn line once per failure run, a retried raise and a clear on recovery): the worker keeps the last persist error and its time, and the NTP runtime check declares the code and reports it (warning) while the failure run lasts, naming that error; no second code is added | none |
+| AC-60 | Saving the time to zefs fails | extends the existing `doctor-ntp-time-persist-failed` (Behavior to preserve; already a Warn line once per failure run, a retried raise and a clear on recovery): the worker keeps the last persist error and its time, and the NTP runtime check declares the code and reports it (warning) while the failure run lasts, naming that error; no second code is added | none |
 
 ### Static, redistribute
 

@@ -57,7 +57,7 @@ This skeleton tracks the gap; it is NOT ready to implement.
 **Source files read:**
 - [ ] `internal/plugins/ntp/ntp.go` - client-only: imports `github.com/beevik/ntp` (ntp.go), queries upstream via `ntp.Query(addr)` (ntp.go); on no reachable upstream it publishes unsynced and retries. No listener.
 - [ ] `internal/plugins/ntp/clock_linux.go` - disciplines the local clock (`Settimeofday`/`Adjtimex`); purely the consumer side.
-- [ ] `internal/plugins/ntp/yang/ze-ntp-conf.yang` - config exposes upstream `server` list, `interval`, `max-step`, `slew-threshold`, `persist-path`; no `local`/`stratum`/`listen`/server-mode leaf.
+- [ ] `internal/plugins/ntp/yang/ze-ntp-conf.yang` - config exposes upstream `server` list, `interval`, `max-step`, `slew-threshold`; no `local`/`stratum`/`listen`/server-mode leaf.
 
 **Behavior to preserve:**
 - The existing client behaviour (upstream query + clock discipline) is unchanged; server mode is additive and off by default.

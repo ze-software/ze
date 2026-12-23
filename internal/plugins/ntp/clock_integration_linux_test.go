@@ -13,6 +13,7 @@ package ntp
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -20,7 +21,7 @@ import (
 func TestSetRTCNoDevice(t *testing.T) {
 	// setRTC must not fail when /dev/rtc0 is absent (the common QEMU case) so
 	// the sync loop stays healthy on RTC-less hardware.
-	if err := setRTC(currentTime()); err != nil {
+	if err := setRTC(time.Now()); err != nil {
 		if errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
 			t.Skipf("setRTC needs privileges here: %v", err)
 		}

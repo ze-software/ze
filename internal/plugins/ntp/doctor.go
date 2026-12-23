@@ -2,12 +2,13 @@
 // Overview: register.go -- the init() that installs the registrations below
 // Related: doctor_linux.go, doctor_other.go -- the CAP_SYS_TIME probe, per platform
 // Related: ntp.go -- the client that queries the servers this check probes
+// Detail: doctor_clock_skew.go -- the check that compares the clock with a server
 //
-// Both checks lived in internal/component/doctor and the runner reached each
-// one by writing its name out. Each reads `environment { ntp }`, the block this
-// plugin's YANG declares (ai/patterns/registration.md, "Doctor Check
-// Registry"), so they are owned here now and dropping this plugin drops them
-// with it:
+// These checks lived in internal/component/doctor. Each depends on NTP, which
+// this plugin owns (ai/patterns/registration.md, "Doctor Check Registry"), so
+// they are owned here now and dropping this plugin drops them with it. The two
+// in this file read `environment { ntp }`, the block this plugin's YANG
+// declares:
 //
 //   - client: an enabled client whose servers all fail an SNTP probe cannot
 //     synchronize. A DISABLED client is a finding too, on the platforms where
@@ -70,8 +71,18 @@ var ntpServerReachable = probeNTPServer
 // Orders 2190 and 2195 reproduce the sequence the doctor runner printed before
 // the checks moved onto the registry: both ran after the AS112 coordination
 // checks (2150-2180, internal/component/doctor/doctor_checks.go) and before
-// the RPKI cache check (2200, bgp/plugins/rpki/doctor.go), client first.
+// the RPKI cache check (2200, bgp/plugins/rpki/doctor.go), client first. Order
+// 2100 is the one the clock-skew check held in the doctor component.
 var ntpDoctorChecks = []diagnostic.DoctorCheck{{
+	Name:         "clock-skew",
+	Phase:        diagnostic.DoctorPhasePostConfig,
+	Order:        2100,
+	Component:    doctorComponentNTP,
+	Dependencies: []string{"clock"},
+	Platforms:    []string{diagnostic.DoctorPlatformAny},
+	Codes:        []string{codeClockSkew},
+	Check:        checkClockSkew,
+}, {
 	Name:         "ntp-client",
 	Phase:        diagnostic.DoctorPhasePostConfig,
 	Order:        2190,
@@ -198,8 +209,8 @@ func clockNoSyncMessage(platform *host.PlatformInfo) string {
 
 // probeNTPServer sends one SNTP client request to addr and reports whether
 // anything came back. It reads no timestamp: the question is reachability,
-// and the clock-skew check (internal/component/doctor) is the one that reads
-// the answer.
+// and the clock-skew check (doctor_clock_skew.go) is the one that reads the
+// answer.
 func probeNTPServer(addr string, timeout time.Duration) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()

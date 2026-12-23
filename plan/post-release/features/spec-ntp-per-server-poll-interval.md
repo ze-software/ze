@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-08 |
+| Updated | 2026-12-22 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -23,10 +23,10 @@ queries every server in the same round, so the operator cannot set a poll
 interval per server.
 
 This spec adds a per-server minimum and maximum poll exponent, as RFC 5905
-defines them, and schedules each server on its own poll timer. It also gives
-`plan/post-release/features/spec-ntp-client-kiss-of-death.md` the per-server
-poll state its RATE handling (its AC-3) needs: a RATE kiss lengthens that
-server's interval, bounded by the maximum this spec configures.
+defines them, and schedules each server on its own poll timer. A RATE kiss
+already lengthens the interval of one server (`serverPace`, and AC-3 of
+`plan/post-release/features/spec-ntp-client-kiss-of-death.md`); this spec bounds
+it by the maximum it configures.
 
 VyOS reference: T8882 `44d216875` (`~/Code/github.com/vyos/vyos-1x`) added
 `minpoll`, `maxpoll`, `presend` and `extfield-f323` per server. VyOS accepts
@@ -50,12 +50,16 @@ this spec.
 ## Current Behavior (MANDATORY)
 
 **Source files read:**
-- [ ] `internal/plugins/ntp/ntp.go` - `syncWorker.run`: phase 2 retries every second until a sync succeeds, phase 3 sleeps `IntervalSec` then calls `doSync`; `doSync` queries every server in turn with `ntpQueryFn`, keeps `serverState` per address (reach register, last query, last error)
-- [ ] `internal/plugins/ntp/yang/ze-ntp-conf.yang` - `environment ntp { enabled; interval 60..86400; max-step; slew-threshold; persist-path; server <name> { address; } }`
+- [ ] `internal/plugins/ntp/ntp.go` - `syncWorker.run` is one loop: `doSync`, then the wait `pollSchedule` gives. `doSync` queries every server in turn with `ntpQueryFn`, and keeps `serverState` per address (reach register, last query, last error, whether its last reply was refused). In a burst it skips a server whose last reply it refused. A changed DHCP server list restarts the schedule and wakes the worker at once
+- [ ] `internal/plugins/ntp/poll.go` - `pollSchedule`, one schedule for all servers. After a synchronization the wait is `interval`. When a server is silent and none helped: eight rounds 2 s apart, then 24 rounds at 16 s, then each wait doubles up to `interval`. When servers replied and the clock was not corrected: no burst, and the wait doubles from 16 s up to `interval`. Before the first synchronization both back-offs end at 256 s
+- [ ] `internal/plugins/ntp/pace.go` - `serverPace`, which holds one server back from the rounds: a RATE sets that server's interval to twice the longer of the interval itself and the last wait between two rounds, at least 16 s and at most 2^17 s, and a round that is not on the schedule leaves 16 s since the server's last query. It is the per-server state this spec extends
+- [ ] `internal/plugins/ntp/yang/ze-ntp-conf.yang` - `environment ntp { enabled; interval 60..86400; max-step; slew-threshold; server <name> { address; } }`
 
 **Behavior to preserve:**
 - The global `interval` stays the default for a server that sets no exponents
-- The initial sync retry, the step and slew rules, the absurd-year check
+- For a silent server, at startup and later: the burst, the 16 s polls, then the back-off
+- No burst for a server that replies with something Ze cannot use
+- The step and slew rules, the absurd-year check
 
 **Behavior to change:**
 - Each server polls on its own interval between its configured minimum and maximum
@@ -65,9 +69,10 @@ this spec.
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | Sync worker | `internal/plugins/ntp/ntp.go` `syncWorker.run`, `doSync` | One goroutine, one global timer, all servers per round | Extends: the same worker keeps one timer per server; no goroutine per server (`ai/rules/goroutine-lifecycle.md`) |
+| Poll schedule | `internal/plugins/ntp/poll.go` `pollSchedule` | Decides the wait before the next round, once for all servers | Extends: each server gets its own schedule, so a silent server no longer sets the pace of the others |
 | Per-server state | `internal/plugins/ntp/ntp.go` `serverState`, `getOrCreatePeer` | Reach, last query, last error | Extends: adds the current poll exponent and next due time |
-| Kiss-o'-Death spec | `plan/post-release/features/spec-ntp-client-kiss-of-death.md` | Plans RATE handling that lengthens one server's interval | Shares the per-server interval this spec adds; whichever lands first adds the state |
-| DHCP-learned servers | `internal/plugins/ntp/ntp.go` `addDHCPServers` | Servers from DHCP option 42 | Extends: they take the default exponents |
+| Kiss-o'-Death spec | `plan/post-release/features/spec-ntp-client-kiss-of-death.md` | Describes the RATE handling that `serverPace` does: it lengthens one server's interval | Extends: this spec adds the configured maximum to the interval `serverPace` holds |
+| DHCP-learned servers | `internal/plugins/ntp/learned.go` `learnedServers` | Servers from DHCP option 42, one list for each interface unit | Extends: they take the default exponents |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 

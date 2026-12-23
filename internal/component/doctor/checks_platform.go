@@ -1,6 +1,5 @@
 // Design: docs/features/ai-first.md — system readiness checks for agent tooling
 // Related: doctor.go — readiness check runner and output contract
-// Related: checks_storage.go — platformMismatch consumer for NTP persist-path
 
 // Platform checks: runtime platform resolution and the judgement over the
 // resolved platform. The systemd service unit check is owned by
@@ -128,16 +127,5 @@ func forcedPlatformInfo(name string) (*host.PlatformInfo, error) {
 	default:
 		var tb textbuf.Buffer
 		return nil, errors.New(tb.Str("unknown forced platform: ").Str(name).String())
-	}
-}
-
-func platformMismatch(message, path, expected, actual string) diagnostic.Diagnostic {
-	return diagnostic.Diagnostic{
-		Code:     "doctor-config-platform-mismatch",
-		Severity: diagnostic.SeverityWarning,
-		Message:  message,
-		Path:     path,
-		Expected: expected,
-		Actual:   actual,
 	}
 }

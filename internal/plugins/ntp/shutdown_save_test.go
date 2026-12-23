@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -32,19 +33,17 @@ func (s *ntpStopStore) StatePut(_ context.Context, key string, _ []byte) error {
 func TestNTPFinalSaveFailureStillStopsWorker(t *testing.T) {
 	cause := errors.New("managed store is read-only")
 	for _, current := range []struct {
-		name        string
-		persistPath string
-		cause       error
-		wantWrites  int
+		name  string
+		cause error
 	}{
-		{name: "write refused", persistPath: "/perm/ze/timefile", cause: cause, wantWrites: 1},
-		{name: "write accepted", persistPath: "/perm/ze/timefile", wantWrites: 1},
-		{name: "persistence disabled"},
+		{name: "write refused", cause: cause},
+		{name: "write accepted"},
 	} {
 		t.Run(current.name, func(t *testing.T) {
 			store := &ntpStopStore{cause: current.cause}
-			worker := newSyncWorker(ntpConfig{PersistPath: current.persistPath}, nil)
+			worker := newSyncWorker(ntpConfig{}, nil)
 			worker.state = store
+			worker.session.trust(testNow, time.Now()) // the final save needs a time Ze trusts
 			// A completed worker still requires the stop signal and join protocol.
 			// This fixture starts no synchronization or clock adjustment loop.
 			close(worker.done)
@@ -66,10 +65,10 @@ func TestNTPFinalSaveFailureStillStopsWorker(t *testing.T) {
 			default:
 				t.Error("shutdown did not stop the worker")
 			}
-			if len(store.keys) != current.wantWrites {
-				t.Fatalf("managed-store writes=%v, want %d", store.keys, current.wantWrites)
+			if len(store.keys) != 1 {
+				t.Fatalf("managed-store writes=%v, want 1", store.keys)
 			}
-			if current.wantWrites == 1 && store.keys[0] != zefs.KeyNTPLastTime.Pattern {
+			if store.keys[0] != zefs.KeyNTPLastTime.Pattern {
 				t.Errorf("saved key=%q, want NTP last-time key", store.keys[0])
 			}
 		})

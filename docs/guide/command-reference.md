@@ -3102,8 +3102,8 @@ ze show system ntp peers     # One row for each configured NTP server
 
 | Command | Answer |
 |---------|--------|
-| `show system ntp` | `enabled`, `synced`, `source`, `offset`, `stratum` and `poll-interval`. `last-sync` is present once a synchronization has happened. With NTP off, the answer is `enabled` false alone |
-| `show system ntp peers` | `peers`, one row for each server, and `count`. A row holds `address`, `offset`, `rtt`, `stratum` and `reach`, then `last-query` and `last-error` when they exist. With NTP off, `peers` is empty and `count` is 0 |
+| `show system ntp` | `enabled`, `synced`, `source`, `offset`, `stratum` and `poll-interval`. `synced` is true after a round that corrected the clock, and stays true while Ze repeats a query that got no reply. It is false when that burst of eight queries ends with no answer, when Ze could not use the replies, or when the clock could not be set. `poll-interval` is the configured `interval`; Ze waits less than that after a round with no reply ([NTP Client](configuration.md#ntp-client)). `last-sync` is present once a synchronization has happened, and stays when a later round fails. With NTP off, the answer is `enabled` false alone |
+| `show system ntp peers` | `peers`, one row for each server, and `count`. A row holds `address`, `offset`, `rtt`, `stratum` and `reach`, then `last-query` and `last-error` when they exist. The `offset` of a server that stopped answering is its last one, and Ze no longer uses it. With NTP off, `peers` is empty and `count` is 0 |
 
 Before the NTP client has recorded a first state, both commands return an error
 rather than an empty answer. To configure the client, see

@@ -295,11 +295,16 @@ func TestSyncWorkerServersConfigPriority(t *testing.T) {
 		Servers: []string{"configured.ntp.org"},
 	}
 	w := newSyncWorker(cfg, nil)
-	w.addDHCPServers([]string{"dhcp.ntp.org"})
+	learn(w, "dhcp.ntp.org")
 
 	// Configured servers should win.
-	servers := w.servers()
+	servers, _ := w.readServers()
 	assert.Equal(t, []string{"configured.ntp.org"}, servers)
+}
+
+// learn gives w the servers of one lease, as a renewal on eth0 unit 0 would.
+func learn(w *syncWorker, servers ...string) {
+	w.session.learned.record(leaseUnit{name: "eth0", unit: "0"}, servers, false)
 }
 
 // TestSyncWorkerServersDHCPFallback verifies DHCP servers used when
@@ -314,9 +319,9 @@ func TestSyncWorkerServersDHCPFallback(t *testing.T) {
 		Servers: nil, // no configured servers
 	}
 	w := newSyncWorker(cfg, nil)
-	w.addDHCPServers([]string{"dhcp1.ntp.org", "dhcp2.ntp.org"})
+	learn(w, "dhcp1.ntp.org", "dhcp2.ntp.org")
 
-	servers := w.servers()
+	servers, _ := w.readServers()
 	assert.Equal(t, []string{"dhcp1.ntp.org", "dhcp2.ntp.org"}, servers)
 }
 
@@ -329,7 +334,7 @@ func TestSyncWorkerNoServers(t *testing.T) {
 	cfg := ntpConfig{Enabled: true}
 	w := newSyncWorker(cfg, nil)
 
-	servers := w.servers()
+	servers, _ := w.readServers()
 	assert.Empty(t, servers)
 }
 
@@ -344,11 +349,10 @@ func TestHandleDHCPEvent(t *testing.T) {
 
 	// Simulate a DHCP lease event with NTP servers.
 	data := `{"name":"eth0","unit":"default","address":"10.0.0.5","prefix-length":24,"ntp-servers":["192.168.1.1","192.168.1.2"]}`
-	w.handleDHCPEvent(data)
+	w.session.learned.handleLease(data, true)
 
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	assert.Equal(t, []string{"192.168.1.1", "192.168.1.2"}, w.dhcpSrv)
+	servers, _ := w.readServers()
+	assert.Equal(t, []string{"192.168.1.1", "192.168.1.2"}, servers)
 }
 
 // TestShowSystemNTPWiring verifies that the show system ntp handler
@@ -1053,8 +1057,6 @@ func TestNTPUnsynchronisedNotKissOfDeath(t *testing.T) {
 			w := newSyncWorker(ntpConfig{Enabled: true, Servers: []string{"srv"}}, nil)
 			assert.False(t, w.doSync(loggerPtr.Load()), "doSync synced from a rejected reply")
 
-			w.mu.Lock()
-			defer w.mu.Unlock()
 			ps, ok := w.peers["srv"]
 			require.True(t, ok, "doSync recorded no state for the server")
 			assert.Equal(t, tc.lastError, ps.LastError)
@@ -1235,8 +1237,9 @@ func TestNTPPostSyncAndDHCPEventErrorsAreWarnedAndRaised(t *testing.T) {
 
 	// Malformed DHCP lease events are warned and raised once per minute window.
 	logBuf.Reset()
+	w.session.learned.issues = func() *issuequeue.Queue { return q }
 	for range 3 {
-		w.handleDHCPEvent("{not-valid-json")
+		w.session.learned.handleLease("{not-valid-json", false)
 	}
 	q.Flush()
 	dhcpLines := strings.Split(strings.TrimSpace(logBuf.String()), "\n")

@@ -2,10 +2,20 @@
 # VALIDATES: AC-11 writable file destination checks emit doctor-write-destination.
 
 tmpfs=writable.conf:terminator=EOF_CONF
+system {
+    dns {
+        resolv-conf-path /nonexistent-ze-doctor-test/resolv.conf
+    }
+    # Every system probes this one. Ze's own system does not probe the DNS path.
+    archive local-backup {
+        location file:///nonexistent-ze-doctor-test/archive
+    }
+}
+# NTP is enabled so the exit code is not set by doctor-clock-no-sync, an ERROR
+# on Ze's own system (clockNoSyncSeverity, internal/plugins/ntp/doctor.go).
 environment {
     ntp {
         enabled true
-        persist-path /nonexistent-ze-doctor-test/timefile
     }
 }
 EOF_CONF
@@ -13,3 +23,4 @@ EOF_CONF
 cmd=foreground:seq=1:exec=ze doctor config writable.conf | json
 expect=exit:code=0
 expect=stdout:contains=doctor-write-destination
+expect=stdout:contains=file location not writable

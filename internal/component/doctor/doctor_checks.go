@@ -106,15 +106,6 @@ var doctorOwnedChecks = []diagnostic.DoctorCheck{{
 	Codes:        []string{codeDoctorDiskSpace},
 	Check:        doctorCheckDiskSpace,
 }, {
-	Name:         "clock-skew",
-	Phase:        diagnostic.DoctorPhasePostConfig,
-	Order:        2100,
-	Component:    doctorOwnComponent,
-	Dependencies: []string{"clock"},
-	Platforms:    []string{diagnostic.DoctorPlatformAny},
-	Codes:        []string{codeDoctorClockSkew},
-	Check:        doctorCheckClockSkew,
-}, {
 	// The four AS112 coordination checks read BGP config and AS112 config
 	// together. Neither side may hold them: the as112 plugin must not read BGP
 	// config and BGP must not spell AS112 (checks_as112_coordination.go names
@@ -250,10 +241,6 @@ func doctorCheckKernelModules(ctx diagnostic.DoctorCheckContext) []diagnostic.Di
 
 func doctorCheckDiskSpace(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	return checkDiskSpace()
-}
-
-func doctorCheckClockSkew(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	return checkClockSkew()
 }
 
 func doctorCheckAS112WatchdogWithdraw(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {

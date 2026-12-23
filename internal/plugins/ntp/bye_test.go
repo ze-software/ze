@@ -47,8 +47,9 @@ func (s *byeStore) StatePut(ctx context.Context, key string, _ []byte) error {
 // called, which closes done as the real loop does on its way out.
 func queryBlockedWorker(t *testing.T, store stateClient) (*syncWorker, func()) {
 	t.Helper()
-	worker := newSyncWorker(ntpConfig{PersistPath: "/perm/ze/timefile"}, nil)
+	worker := newSyncWorker(ntpConfig{}, nil)
 	worker.state = store
+	worker.session.trust(time.Now(), time.Now()) // the final save needs a time Ze trusts
 	var once sync.Once
 	release := func() { once.Do(func() { close(worker.done) }) }
 	t.Cleanup(release)
@@ -75,7 +76,7 @@ func leave(t *testing.T, worker *syncWorker) (refused bool) {
 //
 // VALIDATES: the bye saves the last-known time, signals the worker and answers
 // without waiting for it.
-// PREVENTS: a bye that waits out an in-flight ntp.Query (about 5 seconds) past
+// PREVENTS: a bye that waits out an in-flight ntp.Query (up to 8 seconds) past
 // pluginRemovalGrace, which refuses the reload that removed ntp.
 func TestByeAnswersWhileTheWorkerIsInAQuery(t *testing.T) {
 	store := &byeStore{}

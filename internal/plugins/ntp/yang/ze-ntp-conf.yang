@@ -50,19 +50,11 @@ a step of any size.";
                     range "0..1000";
                 }
                 default 128;
-                description "Ze corrects an offset up to this threshold with Adjtimex, which slews
-the clock gradually. Ze corrects a larger offset with Settimeofday, which steps the
-clock. A value of 0 disables the slew, so Ze always steps the clock.";
+                description "The range is 0 to 1000 milliseconds, and the default is 128. Ze
+corrects an offset up to this value gradually, which is a slew. Ze sets the clock at once,
+which is a step, when the offset is larger or when the kernel refuses the slew. A value
+of 0 disables the slew, so Ze always steps the clock.";
                 ze:help "Maximum offset in milliseconds for a gradual clock slew.";
-            }
-
-            leaf persist-path {
-                type string;
-                default "/perm/ze/timefile";
-                description "Ze writes the current time to this file at shutdown, and reads it
-at startup. The stored time gives the clock a sane value before the first NTP answer
-arrives.";
-                ze:help "Path of the file that holds the time across a restart.";
             }
 
             list server {

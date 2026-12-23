@@ -233,14 +233,22 @@ func runNTPPlugin(conn net.Conn) int {
 		worker       *syncWorker
 		unsubscribe  func()
 		drainRefusal *opererr.Error
-		// leaving is the worker a bye told to stop and did not wait for. The
-		// shutdown below joins it after Run returns.
+		// leaving is the worker a drain or a bye told to stop and did not wait
+		// for. The shutdown below joins it after Run returns.
 		leaving     *syncWorker
 		startedOnce sync.Once
 		started     atomic.Bool
 	)
 	startedCh := make(chan struct{})
 
+	// session is what each worker leaves to the next: a reload replaces the worker.
+	// It stays empty until startWorker takes what an earlier NTP plugin of this
+	// process left: a plugin changes nothing shared before Ze accepts it.
+	session := newClientSession()
+	session.learned.issues = ensureIssues
+
+	// takeWorker gives the caller the worker to end, and the function that ends
+	// the DHCP subscriptions. Each is nil when there is nothing to end.
 	takeWorker := func() (*syncWorker, func()) {
 		workerMu.Lock()
 		defer workerMu.Unlock()
@@ -255,15 +263,22 @@ func runNTPPlugin(conn net.Conn) int {
 		workerMu.Lock()
 		defer workerMu.Unlock()
 
+		// A configuration arrives only after Stage 1, so Ze has accepted the plugin.
+		session.resume()
+
+		// The plugin listens to DHCP from its first configuration until it ends,
+		// with a worker or without: a lease that arrives while NTP is disabled is
+		// not announced again when NTP is enabled.
+		eb := getEventBus()
+		if unsubscribe == nil && eb != nil {
+			unsubscribe = session.learned.subscribe(eb)
+		}
 		if worker != nil {
 			worker.stopAndWait()
 			worker = nil
 		}
-		if unsubscribe != nil {
-			unsubscribe()
-			unsubscribe = nil
-		}
 		if !cfg.Enabled {
+			session.restoreDue = false
 			log.Debug("ntp: disabled in config")
 			storeState(&syncState{Enabled: cfg.Enabled})
 			return
@@ -272,18 +287,17 @@ func runNTPPlugin(conn net.Conn) int {
 		// Clearing the old snapshot makes the asynchronous first publication
 		// an explicit unknown, rather than a stale enabled or disabled answer.
 		storeState(nil)
-		worker = newSyncWorker(cfg, getEventBus())
+		if eb == nil && len(cfg.Servers) == 0 {
+			warnNoServerSource(ensureIssues())
+		}
+		worker = newSyncWorker(cfg, eb)
+		worker.session = session
 		worker.state = p
 		worker.issues = ensureIssues()
 		worker.ready = startedCh
 		worker.start()
 		log.Info("ntp: sync worker started",
 			"servers", cfg.Servers, "interval", cfg.IntervalSec)
-
-		eb := getEventBus()
-		if eb != nil {
-			unsubscribe = subscribeDHCP(eb, worker)
-		}
 	}
 
 	// pending holds the candidate between the verify and the apply phase.
@@ -298,6 +312,9 @@ func runNTPPlugin(conn net.Conn) int {
 			if err != nil {
 				return fmt.Errorf("ntp: %w", err)
 			}
+			// This is the first configuration, never a reload: a reload comes
+			// through OnConfigApply.
+			session.restoreDue = true
 			startWorker(cfg)
 			return nil
 		}
@@ -344,16 +361,22 @@ func runNTPPlugin(conn net.Conn) int {
 	})
 
 	// Persist the final clock snapshot while the daemon RPC transport is still
-	// open (works identically for internal and external plugin processes).
+	// open (works identically for internal and external plugin processes). The
+	// worker can be inside a query for longer than DrainBudget, so the drain tells
+	// it to stop and does not wait, as the bye below does.
 	p.OnDrain(func(drainCtx context.Context, _ rpc.DrainInput) error {
 		w, unsub := takeWorker()
 		if unsub != nil {
 			unsub()
 		}
-		if refusal := finishNTPWorkerContext(drainCtx, w); refusal != nil {
-			workerMu.Lock()
+		refusal := signalNTPWorker(drainCtx, w)
+		workerMu.Lock()
+		defer workerMu.Unlock()
+		if w != nil {
+			leaving = w
+		}
+		if refusal != nil {
 			drainRefusal = refusal
-			workerMu.Unlock()
 			return refusal
 		}
 		return nil
@@ -363,7 +386,7 @@ func runNTPPlugin(conn net.Conn) int {
 	// the reload when it is late, so the bye does only what fits: it saves the
 	// last-known time under byeSaveBudget, while the connection is still open,
 	// and tells the worker to stop. It does not wait for the worker, which can
-	// be inside an ntp.Query for about 5 seconds: Run returns once the bye is
+	// be inside a query for up to 8 seconds (query.go): Run returns once the bye is
 	// answered, and the join below runs then. A save that did not land is the
 	// plugin's refusal at exit, never the removal's.
 	p.OnBye(func(_ string) error {
@@ -376,7 +399,9 @@ func runNTPPlugin(conn net.Conn) int {
 		}
 		refusal := leaveNTPWorker(context.Background(), w)
 		workerMu.Lock()
-		leaving = w
+		if w != nil { // a drain before this bye took the worker already
+			leaving = w
+		}
 		if refusal != nil {
 			drainRefusal = refusal
 		}
@@ -393,16 +418,17 @@ func runNTPPlugin(conn net.Conn) int {
 		VerifyBudget: 2,
 		// ApplyBudget in seconds (orchestrator sums per-tier maxima). The
 		// worst-case OnConfigApply cost is the synchronous worker handoff:
-		// stopAndWait now returns within one in-flight ntp.Query (~5s, library
-		// default) plus up to 250ms jitter and goroutine handoff. 10s leaves
-		// comfortable headroom over that residual one-query wait while dead
-		// servers keep the phase-2 retry loop busy (startup-resilience FIX 1).
+		// stopAndWait returns within one in-flight query, which is at most twice
+		// queryPartTimeout (8 s): name resolution, then the reply. A worker that is
+		// in a state call instead ends within stateCallTimeout (5 s), and doSync
+		// starts none after a stop. Goroutine handoff comes on top
+		// (startup-resilience FIX 1).
 		ApplyBudget: 10,
 		DrainBudget: 5,
 	})
 
 	// Shutdown: save time (when not already saved during OnDrain/OnBye), stop
-	// the worker, and join the worker a bye signaled.
+	// the worker, and join the worker a drain or a bye signaled.
 	w, unsub := takeWorker()
 	if unsub != nil {
 		unsub()
@@ -419,11 +445,12 @@ func runNTPPlugin(conn net.Conn) int {
 	left := leaving
 	workerMu.Unlock()
 	if left != nil {
-		// The bye saved the time and signaled this worker; its in-flight query
+		// The time is saved and the worker is signaled; its in-flight query
 		// is waited out here, where no answer is owed to the engine.
 		left.stopAndWait()
 	}
 	workerMu.Lock()
+	session.end() // every worker is joined
 	if shutdownErr == nil {
 		shutdownErr = drainRefusal
 	}
@@ -444,6 +471,22 @@ func runNTPPlugin(conn net.Conn) int {
 
 	log.Info("ntp plugin stopped")
 	return 0
+}
+
+// warnNoServerSource reports an enabled client that can learn no server: DHCP lease
+// events exist only on the daemon's event bus, which a separate process has not.
+func warnNoServerSource(issues *issuequeue.Queue) {
+	const (
+		problem = "NTP runs as a separate process, so it cannot learn servers from DHCP, and no server is configured: it will never set the clock"
+		fix     = "set environment ntp server <name> address <address>"
+	)
+	log := loggerPtr.Load()
+	failed := func(err error) {
+		log.Warn("NTP could not deliver the no-server report to the daemon; check daemon health",
+			"code", codeDoctorNTPNoServerSource, "error", err, "fix", fixShowDoctor)
+	}
+	queued := issues.RaiseError(codeDoctorNTPNoServerSource, subjectNoServerSource, problem, fix, failed)
+	log.Warn(problem, "code", codeDoctorNTPNoServerSource, "fix", fix, issuequeue.Outcome(queued))
 }
 
 // finishNTPWorker stops the worker even when its final managed-store write
@@ -478,32 +521,38 @@ const byeSaveBudget = 400 * time.Millisecond
 // (rpc.MuxConn) or, for a plugin in the daemon, is the return of a direct
 // call (DirectBridge).
 func leaveNTPWorker(ctx context.Context, worker *syncWorker) *opererr.Error {
+	saveCtx, cancel := context.WithTimeout(ctx, byeSaveBudget)
+	defer cancel()
+	return signalNTPWorker(saveCtx, worker)
+}
+
+// signalNTPWorker saves the last-known time and tells the worker to stop, without
+// waiting for it. The caller MUST join the worker with stopAndWait later. A nil
+// worker has nothing to save.
+func signalNTPWorker(ctx context.Context, worker *syncWorker) *opererr.Error {
 	if worker == nil {
 		return nil
 	}
 	defer worker.requestStop()
-	saveCtx, cancel := context.WithTimeout(ctx, byeSaveBudget)
-	defer cancel()
-	return saveFinalTime(saveCtx, worker)
+	return saveFinalTime(ctx, worker)
 }
 
-// saveFinalTime writes the last-known time for a worker that is ending.
-// persist-path enables the final save; the managed store owns its location.
+// saveFinalTime writes the last-known time to the managed store for a worker
+// that is ending: the newest time Ze has reason to trust, carried forward. It does
+// not save what the system clock reads. That can be any time, and the next start
+// moves the clock forward to a saved time, so a wrong one would come back after the
+// operator corrected it. With no time to trust it writes nothing.
 func saveFinalTime(ctx context.Context, worker *syncWorker) *opererr.Error {
-	if worker.cfg.PersistPath == "" {
+	last, ok := worker.session.trustedNow(worker.clock.Now())
+	if !ok {
 		return nil
 	}
-	if err := saveTime(ctx, worker.state, currentTime()); err != nil {
+	if err := saveTime(ctx, worker.state, last); err != nil {
 		return opererr.Wrap(err, "NTP shutdown could not save the last-known time",
 			"The managed state store refused the write, so the next boot cannot rely on a fresh saved clock. Inspect the store and restore write access before restarting NTP.",
 			"ze show doctor")
 	}
 	return nil
-}
-
-// currentTime returns the current system time.
-func currentTime() time.Time {
-	return time.Now()
 }
 
 // ntpSyncInfo reads the NTP owner's runtime answer, including when that owner

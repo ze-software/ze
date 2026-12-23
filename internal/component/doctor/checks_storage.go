@@ -1,12 +1,11 @@
 // Design: docs/features/ai-first.md — system readiness checks for agent tooling
 // Design: docs/architecture/resolve.md -- skip resolv-conf-path writability probe on gokrazy
 // Related: doctor.go — readiness check runner and output contract
-// Related: checks_platform.go — platformMismatch helper used by checkNTPPersistPath
 
 // Storage checks: blob store integrity, free disk space, and writability of
-// every config-declared file destination (NTP persist-path, BFD persist-dir,
-// resolv.conf parent, file:// archives). Self-update Ze home writability is
-// checked by internal/component/config/system (doctor-ze-home-not-writable).
+// every config-declared file destination (BFD persist-dir, resolv.conf parent,
+// file:// archives). Self-update Ze home writability is checked by
+// internal/component/config/system (doctor-ze-home-not-writable).
 
 package doctor
 
@@ -26,9 +25,6 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/zefs"
 )
-
-// defaultNTPPersistPath is the gokrazy default for environment/ntp persist-path.
-const defaultNTPPersistPath = "/perm/ze/timefile"
 
 func checkStoreIntegrity(configDir string) []diagnostic.Diagnostic {
 	if configDir == "" {
@@ -191,23 +187,6 @@ func checkWritableDestinations(tree *config.Tree, platform *host.PlatformInfo) [
 	var tb textbuf.Buffer
 	var diags []diagnostic.Diagnostic
 
-	if ntp := getContainerPath(tree, "environment", "ntp"); configEnabled(ntp, false) {
-		persistPath := valueOrDefault(ntp, "persist-path", defaultNTPPersistPath)
-		if persistPath != "" {
-			diags = append(diags, checkNTPPersistPath(persistPath, platform)...)
-			dir := filepath.Dir(persistPath)
-			if err := probeWritable(dir); err != nil {
-				diags = append(diags, diagnostic.Diagnostic{
-					Code:     codeDoctorWriteDestination,
-					Fix:      "chmod u+w " + dir,
-					Severity: diagnostic.SeverityWarning,
-					Message:  tb.Reset().Str("NTP persist-path parent not writable: ").Str(dir).String(),
-					Path:     persistPath,
-				})
-			}
-		}
-	}
-
 	if bfd := tree.GetContainer("bfd"); bfd != nil {
 		if persistDir, ok := bfd.Get("persist-dir"); ok && persistDir != "" {
 			if err := probeWritable(persistDir); err != nil {
@@ -265,19 +244,4 @@ func checkWritableDestinations(tree *config.Tree, platform *host.PlatformInfo) [
 	}
 
 	return diags
-}
-
-func checkNTPPersistPath(persistPath string, platform *host.PlatformInfo) []diagnostic.Diagnostic {
-	if platform == nil || persistPath == "" || !strings.HasPrefix(persistPath, "/perm/") {
-		return nil
-	}
-	if platform.Type == host.PlatformGokrazy || platform.Type == host.PlatformUnknown || platform.Type == host.PlatformDarwin {
-		return nil
-	}
-	return []diagnostic.Diagnostic{platformMismatch(
-		"NTP persist-path uses gokrazy /perm storage on "+platform.Type.String(),
-		"environment/ntp/persist-path",
-		"non-/perm writable path for "+platform.Type.String(),
-		persistPath,
-	)}
 }

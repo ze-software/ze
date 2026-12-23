@@ -114,8 +114,8 @@ func syncFrom(t *testing.T, address string) (bool, []time.Time, *syncState) {
 		stepped = append(stepped, at)
 		return nil
 	}
-	// SlewThresholdMs 0 steps through setClockFn rather than adjtimex, and an
-	// empty PersistPath writes no state store.
+	// SlewThresholdMs 0 steps through setClockFn rather than adjtimex, and a
+	// worker with no state client saves nothing.
 	worker := newSyncWorker(ntpConfig{Enabled: true, Servers: []string{address}, IntervalSec: 3600}, nil)
 	synced := worker.doSync(slog.New(slog.NewTextHandler(t.Output(), nil)))
 	return synced, stepped, loadState()
@@ -127,9 +127,9 @@ func serverNamed(t *testing.T, state *syncState, address string) serverState {
 	if state == nil {
 		t.Fatal("doSync published no state")
 	}
-	for _, server := range state.Servers {
-		if server.Address == address {
-			return server
+	for i := range state.Servers {
+		if state.Servers[i].Address == address {
+			return state.Servers[i]
 		}
 	}
 	t.Fatalf("published state %+v holds no server %s", state.Servers, address)

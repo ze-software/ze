@@ -568,23 +568,6 @@ func testPlatform(platformType host.PlatformType) *host.PlatformInfo {
 	return &host.PlatformInfo{Type: platformType}
 }
 
-func ntpTree(enabled bool) *config.Tree {
-	tree := config.NewTree()
-	envTree := tree.GetOrCreateContainer("environment")
-	ntp := envTree.GetOrCreateContainer("ntp")
-	if enabled {
-		ntp.Set("enabled", "true")
-	}
-	return tree
-}
-
-func ntpPersistTree(path string) *config.Tree {
-	tree := ntpTree(true)
-	ntp := getContainerPath(tree, "environment", "ntp")
-	ntp.Set("persist-path", path)
-	return tree
-}
-
 func withWritableProbe(t *testing.T, fn func(string) error) {
 	t.Helper()
 	oldProbeWritable := probeWritable
@@ -653,33 +636,15 @@ func TestCheckPlatformJudgesTheResolvedPlatform(t *testing.T) {
 	assert.Empty(t, checkPlatform(diagnostic.DoctorCheckContext{}))
 }
 
-func TestCheckPersistPathMismatchSystemd(t *testing.T) {
-	// VALIDATES: AC-8 /perm/ze/timefile on systemd emits doctor-config-platform-mismatch.
-	// PREVENTS: gokrazy persistence defaults being silently used on standard Linux.
-	withWritableProbe(t, func(string) error { return nil })
-
-	diags := checkWritableDestinations(ntpPersistTree("/perm/ze/timefile"), testPlatform(host.PlatformSystemd))
-
-	requireDiag(t, diags, "doctor-config-platform-mismatch", diagnostic.SeverityWarning)
-}
-
-func TestCheckPersistPathMatchGokrazy(t *testing.T) {
-	// VALIDATES: AC-9 /perm/ze/timefile on gokrazy emits no mismatch diagnostic.
-	// PREVENTS: appliance defaults being reported as wrong on appliances.
-	withWritableProbe(t, func(string) error { return nil })
-
-	diags := checkWritableDestinations(ntpPersistTree("/perm/ze/timefile"), testPlatform(host.PlatformGokrazy))
-
-	assertNoDiagCode(t, diags, "doctor-config-platform-mismatch")
-}
-
 func TestCheckCoherenceNilPlatform(t *testing.T) {
 	// VALIDATES: AC-15 nil platform preserves current behavior without new coherence diagnostics.
 	// PREVENTS: platform detection failures from crashing or inventing platform-specific warnings.
 	withWritableProbe(t, func(string) error { return nil })
+	tree := config.NewTree()
+	tree.GetOrCreateContainer("system").GetOrCreateContainer("dns").Set("resolv-conf-path", "/etc/resolv.conf")
 
 	var diags []diagnostic.Diagnostic
-	diags = append(diags, checkWritableDestinations(ntpPersistTree("/perm/ze/timefile"), nil)...)
+	diags = append(diags, checkWritableDestinations(tree, nil)...)
 	diags = append(diags, checkMachineID(nil, nil)...)
 	diags = append(diags, checkRandomSeed(nil)...)
 
@@ -902,20 +867,17 @@ func TestDoctorWritableDestinations(t *testing.T) {
 	probeWritable = func(string) error { return errors.New("no such directory") }
 
 	tree := config.NewTree()
-	env := tree.GetOrCreateContainer("environment")
-	ntp := env.GetOrCreateContainer("ntp")
-	ntp.Set("enabled", "true")
-	ntp.Set("persist-path", "/perm/ze/timefile")
 	bfd := tree.GetOrCreateContainer("bfd")
 	bfd.Set("persist-dir", "/perm/bfd")
+	tree.GetOrCreateContainer("system").GetOrCreateContainer("dns").Set("resolv-conf-path", "/run/ze/resolv.conf")
 
 	diags := checkWritableDestinations(tree, nil)
-	var codes []string
+	var paths []string
 	for i := range diags {
-		codes = append(codes, diags[i].Code)
+		assert.Equal(t, "doctor-write-destination", diags[i].Code)
+		paths = append(paths, diags[i].Path)
 	}
-	assert.Contains(t, codes, "doctor-write-destination")
-	assert.GreaterOrEqual(t, len(diags), 2, "expected at least NTP persist + BFD persist diagnostics")
+	assert.ElementsMatch(t, []string{"/perm/bfd", "/run/ze/resolv.conf"}, paths)
 }
 
 func TestDoctorWritableDestinations_DNSResolvConf(t *testing.T) {
@@ -1060,7 +1022,6 @@ var doctorDependencyCovered = map[string]string{
 	"external/update-check":    "doctor-update-check-unreachable",
 	"external/archive-http":    "doctor-archive-unreachable",
 	"external/dns":             "doctor-dns-resolver",
-	"writable/ntp-persist":     "doctor-write-destination",
 	"writable/bfd-persist":     "doctor-write-destination",
 	"writable/dns-resolv":      "doctor-write-destination",
 	"writable/archive-file":    "doctor-write-destination",
@@ -1337,7 +1298,7 @@ func TestDoctorDependencyInventory(t *testing.T) {
 		}
 	}
 
-	const expectedTotal = 66
+	const expectedTotal = 65
 	total := len(doctorDependencyCovered) + len(doctorDependencyExcluded)
 	assert.Equal(t, expectedTotal, total,
 		"dependency inventory changed; update covered or excluded map (got %d)", total)

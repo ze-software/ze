@@ -16,7 +16,6 @@ const (
 	codeDoctorListenerSetUnknown                   = "doctor-listener-set-unknown"
 	codeDoctorDiskSpace                            = "doctor-disk-space"
 	codeDoctorRuntimeNotChecked                    = "doctor-runtime-not-checked"
-	codeDoctorClockSkew                            = "doctor-clock-skew"
 	codeDoctorAS112WatchdogMissingWithdraw         = "doctor-as112-watchdog-missing-withdraw"
 	codeDoctorAS112GlobalOriginUncoordinated       = "doctor-as112-global-origin-uncoordinated"
 	codeDoctorAS112RedistributeOriginUncoordinated = "doctor-as112-redistribute-origin-uncoordinated"
@@ -108,12 +107,6 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "Runtime checks did not run",
 		Description: "Some doctor checks read the live state of the running daemon (the runtime phase). This ze doctor answered in its own process, because no daemon answered it: the daemon is not running, or the SSH login to it failed. Those checks did not run, so this answer says nothing about the daemon's live state. Start the daemon with ze start, then run show doctor from an account that can log in to it.",
 		Examples:    []string{"ze start", "ze show doctor"},
-	},
-	{
-		Code:        codeDoctorClockSkew,
-		Title:       "System clock skewed",
-		Description: "The system clock differs from NTP by more than 5 minutes. TLS validation, BGP timers, and log correlation may be affected.",
-		Examples:    []string{exampleDoctorJSON},
 	},
 	{
 		Code:        codeDoctorAS112WatchdogMissingWithdraw,

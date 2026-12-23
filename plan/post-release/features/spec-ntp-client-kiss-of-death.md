@@ -7,25 +7,35 @@
 | Priority | P3 |
 | Subsystem | services |
 | Release reason | RFC 5905 is optional in the fttx-edge profile, so its Kiss-o'-Death handling is post-release work; the NTP client still ships and still owes it |
-| RFC gaps | RFC5905-2-1, RFC5905-2-2, RFC5905-7.4-1, RFC5905-7.4-2, RFC5905-7.4-3, RFC5905-7.4-4, RFC5905-7.4-5, RFC5905-11.2.3-1 |
+| RFC gaps | RFC5905-2-1, RFC5905-2-2, RFC5905-7.4-1, RFC5905-7.4-2, RFC5905-7.4-3, RFC5905-7.4-4, RFC5905-11.2.3-1 |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-10-26 |
+| Updated | 2026-12-22 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Ze's NTP client acts on no kiss code: `serverUnsynchronized` reads the code only
-to tell an unsynchronized server from a kiss-of-death packet. `syncWorker.doSync`
-(`internal/plugins/ntp/ntp.go`) reads `resp.Time`, derived from the
-transmit timestamp, for its absurd-year check before `resp.Validate` refuses a
-stratum-0 packet as a generic error. A server answering DENY or RSTR stays in
-the list and is queried every round, and RATE never changes polling. Until the
-first successful sync a round starts about every second (`syncWorker.run`), so a
-server that answers DENY, RSTR or RATE before then is still queried about every
-second; after it, every `IntervalSec`.
+Ze's NTP client acts on one kiss code, RATE. `acceptReply`
+(`internal/plugins/ntp/reply.go`) refuses a kiss-of-death packet before it reads
+the packet's time, and names it without its code. A server answering DENY or
+RSTR stays in the list and is still queried.
+
+Ze already slows down for a server whose reply it refuses, whatever the code
+(`doSync` in `internal/plugins/ntp/ntp.go`, `pollSchedule` in
+`internal/plugins/ntp/poll.go`). Such a reply starts no burst, and a burst for
+another, silent server skips the refusing one. When every reply is refused, each
+wait is twice the one before, from 16 seconds up to `interval`, or up to 256
+seconds before the first synchronization.
+
+RATE also lengthens the interval of the server that sent it, whatever the other
+servers do (`serverPace.rateExceeded` in `internal/plugins/ntp/pace.go`). Each
+RATE sets that interval to twice the longer of two values: the interval itself,
+and the last wait between two rounds. The result is at least 16 seconds and at
+most 2^17 seconds. It lasts through reloads and list changes, until a usable
+reply. What is left of RATE for this spec is the tagged test and
+its discrimination record.
 
 RFC 5905 text, `rfc/full/rfc5905.txt` Section 7.4:
 
@@ -41,10 +51,10 @@ does, and quotes the deciding function. The 2026-10-19 row in
 `error-answered-with-another-errors-code.md` (unsynchronised chrony, no kiss
 code) is a separate occurrence on the same function.
 
-RATE needs a poll interval per server, which Ze does not have.
-`plan/post-release/features/spec-ntp-per-server-poll-interval.md` adds it with
-configured RFC 5905 minimum and maximum exponents; RATE lengthens the interval
-within that maximum. Whichever spec lands first adds the per-server poll state.
+RATE needs a poll interval per server, and `serverPace` holds one. An operator
+cannot configure it yet: `plan/post-release/features/spec-ntp-per-server-poll-interval.md`
+adds configured RFC 5905 minimum and maximum exponents, and RATE then lengthens
+the interval within that maximum.
 
 ### The full NTPv4 client
 
@@ -74,8 +84,12 @@ and quotes the deciding functions.
 
 ## Current Behavior (MANDATORY)
 
-**Source files read:** (2026-10-26; design re-reads before any decision)
-- [ ] `internal/plugins/ntp/ntp.go` - `doSync` queries each server in turn, applies the absurd-year check on `resp.Time`, then `resp.Validate`; `run` uses the fixed `IntervalSec`
+**Source files read:** (2026-12-22; design re-reads before any decision)
+- [ ] `internal/plugins/ntp/ntp.go` - `doSync` queries each server in turn and passes each reply to `acceptReply`; it marks a server whose reply it refused (`serverState.refused`) and reports the round to `pollSchedule`; `run` waits what the schedule gives
+- [ ] `internal/plugins/ntp/reply.go` - `acceptReply` judges the leap indicator and the kiss code before it reads the time in the reply
+- [ ] `internal/plugins/ntp/poll.go` - `pollSchedule.refused` doubles the wait from 16 seconds up to `interval`; one schedule serves every server
+- [ ] `internal/plugins/ntp/pace.go` - `serverPace` holds one server back from the rounds; `rateExceeded` lengthens the interval of a server that said RATE, and `isRateKiss` recognizes that code
+- [ ] `internal/plugins/ntp/query.go` - `queryServer` asks one server; `kissTimes` discards the two server times of a stratum 0 packet before the library judges them, so a kiss with empty times is not read as silence
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -118,7 +132,7 @@ Scoped evidence: `./le test unit` over `internal/plugins/ntp/`.
 
 ## Files to Modify
 - `internal/plugins/ntp/ntp.go` - kiss-code inspection, demobilize, back-off
-- `rfc/short/rfc5905.md` - remove the five `{gap}` annotations
+- `rfc/short/rfc5905.md` - remove the four `{gap}` annotations of Section 7.4
 
 ## Implementation Steps
 

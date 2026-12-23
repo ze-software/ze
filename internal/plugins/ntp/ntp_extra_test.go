@@ -1,9 +1,9 @@
 // VALIDATES: the NTP config/validation/state helpers that existing tests only
-// reach indirectly — defaultConfig values, validatePersistPath and
-// validateServerAddress rejection rules, absDuration, the peer map accessors
+// reach indirectly — defaultConfig values, validateServerAddress
+// rejection rules, absDuration, the peer map accessors
 // (getOrCreatePeer/peerSlice), publishState -> loadState round-trip,
 // verifyNTPConfig section routing, and ntpSyncInfo enrichment gating.
-// PREVENTS: a default drifting silently, a traversal/control-char address slipping
+// PREVENTS: a default drifting silently, a control-char address slipping
 // through validation, a peer snapshot aliasing the live map, or show-date
 // enrichment leaking NTP fields while disabled.
 
@@ -30,29 +30,6 @@ func TestDefaultConfig(t *testing.T) {
 	}
 	if c.SlewThresholdMs != 128 {
 		t.Errorf("SlewThresholdMs = %d, want 128", c.SlewThresholdMs)
-	}
-	if c.PersistPath != "/perm/ze/timefile" {
-		t.Errorf("PersistPath = %q, want /perm/ze/timefile", c.PersistPath)
-	}
-}
-
-func TestValidatePersistPath(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		path    string
-		wantErr bool
-	}{
-		{"empty ok", "", false},
-		{"clean absolute", "/perm/ze/timefile", false},
-		{"relative", "perm/ze/timefile", true},
-		{"traversal", "/perm/../etc/passwd", true},
-		{"redundant separators", "/perm//ze/timefile", true},
-		{"trailing slash", "/perm/ze/", true},
-	} {
-		err := validatePersistPath(tc.path)
-		if (err != nil) != tc.wantErr {
-			t.Errorf("%s: validatePersistPath(%q) err = %v, wantErr = %v", tc.name, tc.path, err, tc.wantErr)
-		}
 	}
 }
 

@@ -9,6 +9,7 @@ const (
 	codeDoctorNTPRTCWriteFailed        = "doctor-ntp-rtc-write-failed"
 	codeDoctorNTPTimePersistFailed     = "doctor-ntp-time-persist-failed"
 	codeDoctorNTPDHCPEventMalformed    = "doctor-ntp-dhcp-event-malformed"
+	codeDoctorNTPNoServerSource        = "doctor-ntp-no-server-source"
 
 	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowWarnings   = "ze show warnings"
@@ -18,6 +19,12 @@ const (
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
 var doctorDiagnosticCodes = []diagnostic.CodeMeta{
+	{
+		Code:        codeClockSkew,
+		Title:       "System clock skewed",
+		Description: "The system clock differs from NTP by more than 5 minutes. TLS validation, BGP timers, and log correlation may be affected.",
+		Examples:    []string{exampleDoctorJSON, exampleShowDiagPrefix + codeClockSkew},
+	},
 	{
 		Code:        codeClockNoSync,
 		Title:       "No clock synchronization configured",
@@ -60,6 +67,12 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "The NTP client could not decode a DHCP lease event payload on the event bus, so NTP servers advertised via DHCP option 42 in that event were ignored. Check interface DHCP client logs and event bus integrity with `ze show system ntp` and `ze show doctor`.",
 		Examples:    []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorNTPDHCPEventMalformed},
 	},
+	{
+		Code:        codeDoctorNTPNoServerSource,
+		Title:       "NTP has no way to learn a server",
+		Description: "The NTP client is enabled and runs as a separate process, where it receives no DHCP lease events, and no server is configured. It never sets the clock. Add a server with `set environment ntp server <name> address <address>`.",
+		Examples:    []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorNTPNoServerSource},
+	},
 }
 
 // doctorEventCodes declares the transient report-bus event codes this package raises.
@@ -68,6 +81,7 @@ var doctorEventCodes = []diagnostic.EventCode{
 	{Code: codeDoctorNTPRTCWriteFailed},
 	{Code: codeDoctorNTPTimePersistFailed},
 	{Code: codeDoctorNTPDHCPEventMalformed},
+	{Code: codeDoctorNTPNoServerSource},
 }
 
 func init() {
