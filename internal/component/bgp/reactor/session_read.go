@@ -146,7 +146,11 @@ func (s *Session) readFrame(conn net.Conn, bufReader *bufio.Reader) (receivedFra
 func (s *Session) headerReadFailed(err error) error {
 	// Handle connection close: EOF or connection reset by peer.
 	// Clean close does not increment wireReadErrors (not an error).
-	if errors.Is(err, io.EOF) || isConnectionReset(err) {
+	closed := errors.Is(err, io.EOF)
+	if isConnectionReset(err) {
+		closed = true
+	}
+	if closed {
 		s.handleConnectionClose()
 		return ErrConnectionClosed
 	}
