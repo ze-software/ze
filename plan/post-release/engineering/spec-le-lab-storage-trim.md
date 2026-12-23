@@ -196,7 +196,7 @@ trim, lab owner labels or image eviction), and the producers named below.
 |----------|--------|
 | What breaks if this is wrong? | A lab or QEMU run loses its directory or image and fails; a lab image rebuilds |
 | How is it reverted? | Single commit revert; the daemon configuration change needs a docker-host image rebuild |
-| Who else touches this path? | `spec-lab-docker-cleanup-and-go-test-containers` (labels, orphan sweep), `spec-le-build-cache-cap` (store trim cadence) |
+| Who else touches this path? | `spec-lab-docker-cleanup-and-go-test-containers` (labels, orphan sweep), the store trim and `./le scratch relieve` in `internal/le/scratch` (store trim cadence) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 

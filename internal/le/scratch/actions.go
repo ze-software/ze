@@ -28,22 +28,21 @@ var actions = leaction.New(area,
 		" be created, the golangci-lint cache at cache/golangci-lint-cache, the Staticcheck matrix" +
 		" cache at cache/staticcheck-matrix, and one row for each cache.stale-* copy the link repair" +
 		" renamed aside, removed whole once it is older than the floor." +
-		" By default it removes only the entries older than the store trim's 90-minute floor, so it is safe" +
-		" while other sessions build: an entry is safe for 30 minutes after Go last looked it up (Go refreshes" +
-		" an entry's mtime at most hourly; the floor is 90 minutes), and a build that later misses an older" +
-		" entry recompiles it rather than failing." +
+		" By default it removes only the entries no running build may still open: older than 65 minutes before" +
+		" the oldest running build started, or than 90 minutes when that is less, the floor the store trim" +
+		" keeps. A build that later misses an older entry recompiles it rather than failing." +
 		" `" + everythingMode + "` empties every cache outright, and refuses, naming each process, while any" +
 		" go, compile, link, vet, staticcheck, golangci-lint or test binary runs, or a le job or verify run" +
 		" holds a slot; a build that starts while the empty runs is not seen. Both modes drop a patched GOROOT under cache/stdpatch whose toolchain links dangle," +
 		" and a staging directory a killed tree build left. Both modes also prune the job registry," +
-		" tmp/.ze-jobs, of its dead files older than that 90-minute floor: a result receipt or a log whose entry" +
+		" tmp/.ze-jobs, of its dead files older than that floor: a result receipt or a log whose entry" +
 		" is gone, and the entry, log and waiter record of a process that is not running. Run it when unrelated packages fail to build," +
 		" when a linker says `no space left on device`, or when a whole suite goes red at once, after" +
 		" `./le scratch trim`. Read free space with `df -h` on the cache path, never with `stat -f`," +
 		" which is a format flag on macOS and prints the path back" +
 		" (plan/journal/full-disk-false-red.md)",
 		Writes:     true,
-		Parameters: []leaction.Parameter{{Keyword: everythingMode, Kind: leaction.KindSwitch, Help: "empty every cache, not only entries over 90 minutes old"}},
+		Parameters: []leaction.Parameter{{Keyword: everythingMode, Kind: leaction.KindSwitch, Help: "empty every cache, not only what no running build uses"}},
 		AnswerArgs: runCacheClean},
 	leaction.Action{Verb: storeTrimVerb, Summary: "trim the build stores this checkout fills now", Why: "bound the build stores this checkout fills, now, without waiting for" +
 		" the hourly automatic trim every le invocation starts as a detached child" +
@@ -57,7 +56,8 @@ var actions = leaction.New(area,
 	leaction.Action{Verb: relieveVerb, Does: "clean", Summary: "free the cache disk when it runs low, for a scheduled job", Why: "read the free space of the disk that holds" +
 		" the build caches, and do nothing while it is at least `" + belowKeyword + "`. Under it, run the least costly step that" +
 		" is enough: the store trim, then `./le scratch clean`, then `./le scratch clean " + everythingMode + "`, which" +
-		" waits for the next run while any build may be reading a cache. A scheduled job runs this one command, so" +
+		" waits for the next run while any build may be reading a cache, unless less than 5G is free: the oldest" +
+		" Go cache entries over 30 minutes old then go, builds or not. A scheduled job runs this one command, so" +
 		" what may be removed is decided here and never in the schedule",
 		Writes: true,
 		Parameters: []leaction.Parameter{{Keyword: belowKeyword, Kind: leaction.KindLabel, Value: "size", Requirement: leaction.Required,

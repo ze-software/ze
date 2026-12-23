@@ -22,7 +22,7 @@ func bashCacheEmpty(ctx context) *verdict {
 	}
 	return &verdict{2, red + bold + "✘ BLOCKED: go clean -cache empties the build cache every session shares" + reset + "\n" +
 		"  -- Every other session then compiles the whole tree again, and a build running now fails.\n" +
-		"  -- To free space: ./le scratch trim, then ./le scratch clean (removes only entries older than 90 minutes)\n" +
+		"  -- To free space: ./le scratch trim, then ./le scratch clean (removes only entries no running build may still open)\n" +
 		"  -- To rerun a test Go answered from its cache: add -count=1 to that go test"}
 }
 

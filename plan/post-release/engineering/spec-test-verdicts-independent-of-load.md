@@ -55,7 +55,7 @@ admission holds a run until the memory and disk it needs are free.
 - [ ] `plan/post-release/engineering/spec-fixit-sleeps-qemu-bulk.md` - blind holds in the Linux-gated tests
   -> Decision: its groups A and B become users of the barrier API this spec adds; that spec stays the owner of those fixtures.
 - [ ] `plan/learned/047-native-action-job-admission.md` - admission rollout to every native action (`spec-native-action-job-admission`, closed; central admission landed in `d903972072`)
-- [ ] `plan/post-release/engineering/spec-le-build-cache-cap.md` - the Go build-cache size cap
+- [ ] `docs/contributing/running-commands.md`, "When the disk is full" - the Go build-cache size cap
   -> Decision: the cap bounds one writer; this spec adds the admission check that refuses to start a run into a full disk, for every writer.
 
 ## Current Behavior (MANDATORY)

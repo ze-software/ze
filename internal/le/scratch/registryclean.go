@@ -45,6 +45,7 @@ const absentRegistrySkip = "does not exist, so it holds nothing to clean"
 // could not be removed. Either makes the run exit 1.
 type RegistryClean struct {
 	Path         string         `json:"path"`
+	Floor        string         `json:"floor"`
 	Removed      int64          `json:"removed,omitempty"`
 	FilesRemoved int            `json:"files-removed,omitempty"`
 	FilesKept    int            `json:"files-kept,omitempty"`
@@ -66,7 +67,7 @@ type RegistryKept struct {
 // It reads the clock, the floor and the process scanner of the pass, so a
 // test replaces each one.
 func cleanJobRegistry(ctx context.Context, root string, pass cleanPass) *RegistryClean {
-	row := &RegistryClean{Path: filepath.Join(root, filepath.FromSlash(job.JobsDir))}
+	row := &RegistryClean{Path: filepath.Join(root, filepath.FromSlash(job.JobsDir)), Floor: pass.entries.floor.String()}
 
 	pruned, err := job.Prune(ctx, root, job.PrunePolicy{Now: pass.entries.now, Age: pass.entries.floor, Scan: pass.scan})
 	if err != nil {
@@ -128,7 +129,7 @@ func (row RegistryClean) line() string {
 	}
 
 	line.PadRight(row.Path, 48).Str(" removed ").Str(mebibytes(row.Removed)).Str(" (").
-		Int(int64(row.FilesRemoved)).Str(" dead files older than ").Str(cacheEntryAgeFloor.String()).
+		Int(int64(row.FilesRemoved)).Str(" dead files older than ").Str(row.Floor).
 		Str("), kept ").Int(int64(row.FilesKept)).Str(" files")
 	for index, kept := range row.Kept {
 		if index == 0 {

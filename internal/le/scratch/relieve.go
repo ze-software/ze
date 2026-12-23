@@ -41,6 +41,7 @@ type ReliefReport struct {
 	Trim       *trimReport  `json:"trim,omitempty"`
 	Clean      *CleanReport `json:"clean,omitempty"`
 	Empty      *CleanReport `json:"empty,omitempty"`
+	Urgent     *UrgentTrim  `json:"urgent,omitempty"`
 	Short      string       `json:"short,omitempty"`
 	Skipped    string       `json:"skipped,omitempty"`
 	Error      string       `json:"error,omitempty"`
@@ -67,6 +68,9 @@ func (r ReliefReport) Text() string {
 	if r.Empty != nil {
 		text.Str("step 3, empty the caches:\n").Str(r.Empty.Text())
 	}
+	if r.Urgent != nil {
+		text.Str("step 4, remove the oldest entries under the running builds:\n").Str(r.Urgent.Text())
+	}
 	if r.Error != "" {
 		return text.Str("ERROR ").Str(r.Error).Byte('\n').String()
 	}
@@ -79,9 +83,10 @@ func (r ReliefReport) Text() string {
 
 // reliefPass is what one relief calls. A test replaces each one.
 type reliefPass struct {
-	free  func(path string) (uint64, error)
-	trim  func() (trimReport, int)
-	clean func(cleanMode) (CleanReport, int)
+	free   func(path string) (uint64, error)
+	trim   func() (trimReport, int)
+	clean  func(cleanMode) (CleanReport, int)
+	urgent func(need int64) UrgentTrim
 }
 
 // runRelieve is `le scratch relieve below <size>`.
@@ -107,9 +112,10 @@ func runRelieve(arguments leaction.Arguments) (any, int) {
 	}
 	manager := New(root, os.Environ())
 	return relieve(gotoolchain.GoCache(root), below, reliefPass{
-		free:  diskspace.Free,
-		trim:  func() (trimReport, int) { return trimStores(root, env.Get(storeTrimEntry.Key)) },
-		clean: manager.CleanCaches,
+		free:   diskspace.Free,
+		trim:   func() (trimReport, int) { return trimStores(root, env.Get(storeTrimEntry.Key)) },
+		clean:  manager.CleanCaches,
+		urgent: manager.urgentTrim,
 	})
 }
 
@@ -125,6 +131,9 @@ func runRelieve(arguments leaction.Arguments) (any, int) {
 //     the next scheduled run tries again. That refusal is one look at the
 //     process table, so a build started during the empty can still lose an
 //     entry.
+//  4. When a running build stopped step 3 and less than urgentFree is left:
+//     the oldest Go cache entries past urgentEntryAge, builds or not, until
+//     the device has below free.
 //
 // It answers 1 when a step failed, or when the device is still short and le
 // has nothing left worth removing. Waiting for a running build is neither:
@@ -180,6 +189,21 @@ func relieve(path string, below int64, pass reliefPass) (ReliefReport, int) {
 	report.Empty = &emptied
 	if len(emptied.Users) != 0 {
 		report.Short = "a running build may be reading the caches, so they were not emptied; the next run tries again"
+		if report.FreeAfter >= urgentFree {
+			return report, code
+		}
+		urgent := pass.urgent(below - report.FreeAfter)
+		report.Urgent = &urgent
+		roomy = enough()
+		if report.Error != "" {
+			return report, 1
+		}
+		if urgent.Error != "" {
+			return report, 1
+		}
+		if roomy {
+			report.Short = ""
+		}
 		return report, code
 	}
 	code = max(code, emptyCode)

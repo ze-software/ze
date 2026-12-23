@@ -1244,8 +1244,10 @@ A test binary removes its own temp dirs when it ends, and the go command its
 `go-build*` work directory, so what stays under `~/.cache/zt` is what a killed
 command left. The hourly store trim removes those on its `test-temp` row (see
 "When the disk is full"), and `./le scratch trim` does the same on demand: a
-`go-build*` entry more than 2 hours old, and any other entry more than 6 hours
-old. A work directory's mtime moves each time a package build starts or ends,
+`go-build*` entry that no running build can own, and any other entry more than 6
+hours old. The command that made a work directory started before the directory
+last changed, so the trim removes one that last changed 30 minutes or more before
+the oldest running build started, and any more than 2 hours old. A work directory's mtime moves each time a package build starts or ends,
 so 2 hours is safe while packages build. Once a test binary or a `go run`
 program runs, its work directory gets no new child and the program still
 executes from it (a fuzz coordinator, and every test that re-executes its own
@@ -1275,20 +1277,35 @@ and the row stays green.
 `cache/go-cache/...: no such file or directory`, or `cache entry not found`, on
 files that are there, is a cache entry removed under a running build (owner,
 2026-08-31). Sessions share this checkout and they share the build caches. Both
-cleaners, the store trim and `./le scratch clean` by default, remove only
-entries older than 90 minutes. An entry is safe for 30 minutes after Go last
-looked it up: Go refreshes an entry's mtime when it uses one, but at most once
-an hour, and the floor is 90 minutes. An entry a build last looked up more than
-30 minutes ago can be removed, and the build's next lookup misses and
-recompiles it rather than failing. So a cleaner can cause this error only for a
-single go command that looked an entry up and had not opened it 30 minutes
-later; a single retry clears that, because the retry repopulates what it needs.
-The floor was three hours until 2026-12-07, when a busy machine wrote more in
-three hours than the budget of that day, 20G, held (see "Design decisions").
-<!-- source: internal/le/scratch/cachetrim.go -- cacheEntryAgeFloor -->
+cleaners, the store trim and `./le scratch clean` by default, keep the entries a
+running build may still open, and remove an entry only when it is older than an
+age floor worked out from the builds that run:
+
+| What runs | The floor |
+|-----------|-----------|
+| no build | 65 minutes |
+| a build started 10 minutes ago, and nothing older | 75 minutes |
+| a build started 25 minutes ago or more | 90 minutes, the most it can be |
+| the process table, the job registry or a start time cannot be read | 90 minutes |
+
+The 65 minutes come from Go: it refreshes an entry's mtime when it uses one,
+unless the mtime is under an hour old. So an entry a build uses has an mtime at
+most an hour before that build started, and five minutes cover the measurement.
+A build is any process `scratch clean all` refuses on (below), or a guest or a
+container. The cleaner reads each mtime again just before it removes the entry,
+so a build that starts meanwhile keeps what it uses. The budget line and the
+`scratch clean` rows print the floor, and an unmet budget names the build that
+set it.
+
+The floor stops at 90 minutes, or one long build would keep everything the
+others wrote. So a cleaner can still cause this error for a single go command
+that opens an entry more than 30 minutes after it looked it up; run that command
+again, which repopulates what it needs.
+<!-- source: internal/le/scratch/cachefloor.go -- cacheFloorNow, cacheEntryUnseen, workDirSpare -->
+<!-- source: internal/le/scratch/cachetrim.go -- cacheEntryAgeFloor, refreshed -->
 <!-- source: internal/le/scratch/cacheclean.go -- cleanOldCacheEntries -->
 
-The floor and the hourly refresh are both fixed: `cacheEntryAgeFloor` in le,
+The longest floor and the hourly refresh are both fixed: `cacheEntryAgeFloor` in le,
 `mtimeInterval` in Go's `cmd/go/internal/cache`. <!-- doc-links: ignore (Go toolchain source, outside this repository) -->
 
 The full empty, `./le scratch clean all`, is the cause that does not
@@ -1436,11 +1453,9 @@ building against these caches while you read this:
 1. `./le scratch trim` trims the caches to their budgets now (see below).
 2. `./le scratch clean` cleans every cache, and the job registry's dead
    files (the `jobs` row below). By default it removes every
-   cache entry older than 90 minutes, the store trim's floor, and keeps the
-   younger ones. It is safe while other sessions build: an entry is safe for 30
-   minutes after Go last looked it up (Go refreshes an entry's mtime at most
-   hourly; the floor is 90 minutes), and a build that later misses an older
-   entry recompiles it.
+   cache entry older than the age floor, 65 to 90 minutes, and keeps the
+   younger ones. It is safe while other sessions build ("When another session
+   cleans the cache under you").
 3. `./le scratch clean all` empties every cache outright. Use it only when no
    build runs: it refuses, and exits 1, while it sees any `go`, `compile`,
    `link`, `vet`, `asm`, `cgo`, `cover`, `staticcheck`, `golangci-lint` or
@@ -1484,7 +1499,7 @@ search), the row is an error naming that path and nothing cleans it, because
 le cannot tell whether it is the checkout cache.
 <!-- source: internal/le/scratch/target.go -- SameDirectory -->
 A stale
-copy is removed whole once the repair stamp in its name is older than the 90-minute
+copy is removed whole once the repair stamp in its name is older than the age
 floor, and kept whole before that, because a build already running when the
 repair moved `cache/` aside may still read it. A name with no stamp is refused
 rather than given a guessed age.
@@ -1508,7 +1523,7 @@ The last row is the job registry, `tmp/.ze-jobs/`. It is not a cache, and
 scratch clean is still what cleans it, because no job and no waiter removes a
 file another process wrote: every finished job leaves its result receipt, and
 a killed one leaves its entry, its log and its waiter record. Both modes
-remove the dead files older than the 90-minute floor, and nothing else:
+remove the dead files older than the age floor, and nothing else:
 
 - a result receipt, or a log, whose entry is gone, so its job has ended
 - an entry whose process is not running, with the log beside it, when neither
@@ -1584,7 +1599,7 @@ calls included, waits for the walk. The child trims:
 | checkout and bootstrap, as ONE union | `ze.le.store.go-cache-budget` | `40G`, one total across the two |
 | lint | `ze.le.store.lint-cache-budget` | `10G` |
 | staticcheck | `ze.le.store.staticcheck-cache-budget` | `5G` |
-| each `cache.stale-*` copy | none: removed whole once its repair stamp is past the 90-minute floor | - |
+| each `cache.stale-*` copy | none: removed whole once its repair stamp is past the age floor | - |
 
 Each pass removes `-a` and `-d` entries from the 256 two-hex-digit
 subdirectories, oldest mtime first, until the total is at or under the budget.
@@ -1593,9 +1608,9 @@ is under 40G on its own can still lose its coldest entries to the others' use.
 The Staticcheck pass does the same across its two caches, and its own daily
 trim, which keeps five days, still runs when a matrix run closes the cache.
 Nothing else in a cache directory is touched, and no `go clean` runs. No entry
-younger than 90 minutes is removed, whatever the budget: when that is what
-stands between the cache and its budget, the report says the budget is unmet
-and how many bytes the floor kept. An entry a peer removed first counts as gone
+younger than the age floor is removed, whatever the budget: when that is what
+stands between the cache and its budget, the report says the budget is unmet,
+how many bytes the floor kept and which build set it. An entry a peer removed first counts as gone
 but not as removed by this run. The ambient cache is not le's, and Go's own
 five-day trim keeps it: its row names the path and is a skip. On a host where
 `go env -w GOCACHE` names the shared cache, the machine default IS the checkout
@@ -1721,10 +1736,10 @@ because le found the base unusable or because le did not start the command:
 
 Other programs keep files in both, so these rows judge only a directory you own
 whose name is `go-build` followed by digits, and never open, count or remove
-anything else. The rule is the one above: more than 2 hours old, named by no
-running process, and nothing removed when the process table cannot be read. A
+anything else. The rule is the one above: no running build can own it, no running
+process names it, and nothing is removed when the process table cannot be read. A
 work directory you asked Go to keep falls under it too, so copy one elsewhere
-to keep it longer. A directory an earlier row trims is a skip that names that
+to keep it longer than 30 minutes. A directory an earlier row trims is a skip that names that
 row. On 2026-12-23 the Mac held 35G of these leftovers, 30G of them in an
 exported `GOTMPDIR`: its `~/.cache` is a link that makes the base too long, and
 no row looked where Go had fallen back to.
@@ -1747,8 +1762,9 @@ space again after each, and stops at the first one that is enough:
 | Step | What it runs | While builds run |
 |------|--------------|------------------|
 | 1 | the store trim, as `./le scratch trim` | safe |
-| 2 | `./le scratch clean`: cache entries older than 90 minutes | safe |
+| 2 | `./le scratch clean`: cache entries no running build may still open | safe |
 | 3 | `./le scratch clean all`: every cache, when that reaches the size or at least doubles the free space | refused, and left to the next run |
+| 4 | only when a build stopped step 3 and less than 5 GiB is free: Go cache entries over 30 minutes old, oldest first, until the disk has the size asked for | a build can lose an entry and must be run again |
 
 It exits 1 when a step fails, or when the disk is still short and le has nothing
 left worth removing. A step 3 refused for a running build exits 0 and says what
@@ -1758,6 +1774,15 @@ Step 3 makes the next build of every session a cold one, so a disk that other
 files fill does not lose its caches for a room they cannot give. The refusal is
 one look at the process table: a build that starts while the caches are being
 emptied can still fail with `cache entry not found`, and is run again.
+
+Step 4 exists because several sessions leave no moment without a build. On
+2026-12-23 step 3 was refused at 10G and at 2.7G free, and the disk reached 1G,
+where every build fails. A step 4 that costs one build a rerun is the better
+loss. The limit cannot be "not read for 30 minutes": macOS does not record a
+read, and Go refreshes the time of an entry it uses at most once an hour, so
+above 5 GiB the age floor holds. Run the job at normal priority: the Mac's first
+one ran as a launchd `Background` process, and one relief took half an hour.
+<!-- source: internal/le/scratch/urgenttrim.go -- urgentTrim, urgentFree, urgentEntryAge -->
 
 The schedule holds the time and the size, and le holds every rule about what may
 be removed. A job that deletes from these caches by its own rules is a second
@@ -2865,7 +2890,7 @@ That record is what the `waiters` rows read.
 
 The files under `tmp/.ze-jobs/` are the registry itself. Dead entries and old
 result receipts remain there until `./le scratch clean` runs, which removes
-the dead ones older than its 90-minute floor (see "When the disk is full"). Their
+the dead ones older than its age floor (see "When the disk is full"). Their
 presence alone does not prove that
 work is running, which is why the report judges each one against the process
 table. The registry is not a lock, and there is no

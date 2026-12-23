@@ -28,6 +28,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/le/job"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 	"github.com/ze-software/ze/internal/le/procscan"
@@ -681,7 +682,12 @@ func trimStoresWith(root, automatic string, scan func() ([]procscan.Process, err
 	// (machineCacheIsCheckoutSkip) rather than claim the directory is left to Go.
 	ambient, ambientErr := ambientGoCache(ctx)
 	targets := cleanTargets(root, ambient)
-	pass := cachePass{now: time.Now(), floor: cacheEntryAgeFloor, remove: removeCacheEntry, run: storeTrimRun}
+	now := time.Now()
+	floor := cacheFloorNow(root, now, floorReader{
+		scope: scope, scan: scan, holders: job.Holders, startedAt: procscan.StartTime, lookup: procscan.Lookup,
+		self: []int{os.Getpid(), os.Getppid()},
+	})
+	pass := cachePass{now: now, floor: floor.age, why: floor.why, remove: removeCacheEntry, run: storeTrimRun}
 	report.Budgets, report.Stores = trimCaches(ctx, targets, readBudget, pass)
 	if ambientErr != nil {
 		for index := range report.Stores {
@@ -694,6 +700,7 @@ func trimStoresWith(root, automatic string, scan func() ([]procscan.Process, err
 	// entry by the processes using it: the liveness stores, and the temp
 	// rows, which keep a go-build work directory a running process names.
 	liveness := newLivenessPass(root, scan, scope)
+	liveness.workDirAge = floor.workDir
 	report.Stores = append(report.Stores, livenessStores(ctx, root, liveness)...)
 	testTemp := testTempRow()
 	trimTestTemp(ctx, &testTemp, liveness)

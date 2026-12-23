@@ -6,15 +6,11 @@
 //
 // This file cleans the five build caches a Ze checkout fills, and the stale
 // copies the link repair left, and reports the disk space each one returned. By default it removes only the entries older
-// than cacheEntryAgeFloor (90 minutes), the floor the store trim keeps: other
-// sessions build against these caches all the time, and an entry is safe for
-// 30 minutes after Go last looked it up, because Go refreshes an entry's mtime
-// when it uses one but at most once an hour (cache.(*DiskCache).used), so the
-// 90-minute floor leaves 30 minutes of margin. An entry a build last looked up
-// more than 30 minutes ago can still be removed, and that build recompiles it
-// on its next miss rather than failing; a single go command that opens an
-// entry more than 30 minutes after it looked it up fails once and needs a
-// rerun.
+// than the age floor the store trim keeps (cachefloor.go): other sessions build
+// against these caches all the time, and the floor keeps what their running
+// builds may still open. It never exceeds cacheEntryAgeFloor (90 minutes), so a
+// single go command that opens an entry more than 30 minutes after it looked
+// it up can fail once and needs a rerun.
 // Emptying them outright under a running build failed it with
 // "cache entry not found" or "no such file", a red that names no cause (the
 // staticcheck matrix, 2026-10-21, plan/journal/gate-verdict-depends-on-the-machine.md).
@@ -130,8 +126,8 @@ type cleanMode uint8
 const (
 	// unspecifiedClean is the zero value and never a valid mode.
 	unspecifiedClean cleanMode = iota
-	// cleanOldEntries removes the entries older than cacheEntryAgeFloor, which
-	// no running build can be about to read. It is the default.
+	// cleanOldEntries removes the entries older than the age floor, which
+	// keeps what a running build may read (cacheFloorNow). It is the default.
 	cleanOldEntries
 	// cleanEverything empties every cache, and runs only when no process is
 	// seen that may be using one (cacheUsers). It is the `all` keyword.
@@ -176,6 +172,7 @@ type CacheClean struct {
 	Removed        int64  `json:"removed,omitempty"`
 	EntriesRemoved int    `json:"entries-removed,omitempty"`
 	KeptYoung      int64  `json:"kept-young,omitempty"`
+	Floor          string `json:"floor,omitempty"`
 	Skipped        string `json:"skipped,omitempty"`
 	Error          string `json:"error,omitempty"`
 
@@ -300,7 +297,7 @@ func (cache CacheClean) measured(line *textbuf.Buffer) {
 	line.PadRight(cache.Path, 48)
 	if cache.Removed != 0 || cache.KeptYoung != 0 || cache.EntriesRemoved != 0 {
 		line.Str(" removed ").Str(gibibytes(cache.Removed)).Str(" (").Int(int64(cache.EntriesRemoved)).
-			Str(" entries), kept ").Str(gibibytes(cache.KeptYoung)).Str(" younger than ").Str(cacheEntryAgeFloor.String()).Byte(',')
+			Str(" entries), kept ").Str(gibibytes(cache.KeptYoung)).Str(" younger than ").Str(cache.Floor).Byte(',')
 	}
 	line.Str(" freed ").Str(gibibytes(cache.Freed)).
 		Str(", free ").Str(gibibytes(int64(cache.FreeAfter))) //nolint:gosec // a free-space count never exceeds the signed range on any device this runs on
@@ -382,11 +379,17 @@ func judgePatchedTree(path string, entry os.DirEntry, now time.Time) PatchedTree
 // cache is resolved from this manager's environment (cacheTarget), the same
 // answer a verify worktree's cache/ link reaches.
 func (m *Manager) CleanCaches(mode cleanMode) (CleanReport, int) {
+	self := []int{os.Getpid(), os.Getppid()}
+	now := time.Now()
+	floor := cacheFloorNow(m.Root, now, floorReader{
+		scope: procscan.CheckoutProcessScope, scan: procscan.Scan, holders: job.Holders,
+		startedAt: procscan.StartTime, lookup: procscan.Lookup, self: self,
+	})
 	return m.cleanCaches(mode, cleanPass{
 		scan:    procscan.Scan,
 		holders: job.Holders,
-		self:    []int{os.Getpid(), os.Getppid()},
-		entries: cachePass{now: time.Now(), floor: cacheEntryAgeFloor, remove: removeCacheEntry, run: cacheCleanRun},
+		self:    self,
+		entries: cachePass{now: now, floor: floor.age, why: floor.why, remove: removeCacheEntry, run: cacheCleanRun},
 	})
 }
 
@@ -754,9 +757,9 @@ func measureClean(name, path string, empty func() error) CacheClean {
 // floor, oldest first, with the store trim's walk and removal, and measures
 // the device before and after. It is the store trim with a budget of zero: the
 // floor alone decides, so an entry a running build may be about to read stays
-// (cacheEntryAgeFloor). A cache that does not exist holds nothing to clean.
+// (cacheFloorNow). A cache that does not exist holds nothing to clean.
 func cleanOldCacheEntries(ctx context.Context, target cleanTarget, pass cachePass) CacheClean {
-	cache := CacheClean{Name: target.name, Path: target.path}
+	cache := CacheClean{Name: target.name, Path: target.path, Floor: pass.floor.String()}
 	if _, err := os.Lstat(target.path); errors.Is(err, os.ErrNotExist) {
 		cache.Skipped = absentStoreSkip
 		return cache
@@ -903,7 +906,7 @@ func mebibytes(bytes int64) string {
 // younger one is kept and reported as kept young. The free space is read on
 // the directory holding the copy, which outlives its removal.
 func cleanStaleCopy(target cleanTarget, pass cachePass) CacheClean {
-	cache := CacheClean{Name: target.name, Path: target.path}
+	cache := CacheClean{Name: target.name, Path: target.path, Floor: pass.floor.String()}
 	holder := filepath.Dir(target.path)
 	before, err := diskspace.Free(holder)
 	if err != nil {

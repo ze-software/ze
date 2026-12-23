@@ -96,6 +96,10 @@ type livenessPass struct {
 	judge     func([]procscan.Process) (session.Judgement, error)
 	startedAt func(pid int) time.Time
 	remove    func(path string) error
+
+	// workDirAge is the floor of a go-build* directory in this pass
+	// (cacheFloorNow). Zero means no pass worked it out: goBuildIdleAge holds.
+	workDirAge time.Duration
 }
 
 // processesUnseen answers why this pass cannot tell which process uses an
@@ -733,7 +737,8 @@ func testTempRow() StoreTrim {
 }
 
 // trimTestTemp removes each entry under the test temp base older than its
-// floor: goBuildIdleAge for a go-build* work directory, testTempIdleAge for
+// floor: goBuildIdleAge for a go-build* work directory, or less when every
+// running build is younger than it (cacheFloorNow), and testTempIdleAge for
 // anything else, a t.TempDir() parent above all. No session owns an entry:
 // the base is per user and shared by every checkout and session, so age
 // judges it, and a run still writing an entry is younger than the floor. A
@@ -794,6 +799,9 @@ func trimTempEntries(ctx context.Context, row *StoreTrim, pass *livenessPass, sh
 		workDir := strings.HasPrefix(entry.Name(), goBuildPrefix)
 		if workDir {
 			floor = goBuildIdleAge
+			if pass.workDirAge != 0 {
+				floor = pass.workDirAge
+			}
 		}
 		old := olderThan(info.ModTime(), pass.now, floor)
 		if old && workDir {

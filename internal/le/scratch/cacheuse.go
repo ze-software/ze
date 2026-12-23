@@ -53,11 +53,11 @@ const testBinarySuffix = ".test"
 const commandShownMax = 160
 
 // oldEntriesInstead names the default mode as the command to run instead of a
-// refused full empty, with the floor it keeps.
+// refused full empty, with what it keeps.
 func oldEntriesInstead(why string) string {
 	var text textbuf.Buffer
-	return text.Str("run `./le scratch clean`, which removes only cache entries older than the ").
-		Str(cacheEntryAgeFloor.String()).Str(" floor and ").Str(why).Byte('.').String()
+	return text.Str("run `./le scratch clean`, which removes only the cache entries no running build may still open and ").
+		Str(why).Byte('.').String()
 }
 
 // refuseFullEmpty answers why a full empty must not run now, and the processes

@@ -1,6 +1,7 @@
 // Design: docs/contributing/running-commands.md -- "When the disk is full", the store trim
 // Overview: storetrim.go -- the trigger, the report and the scratch trim action
 // Related: cacheclean.go -- the store list the trim shares with scratch clean
+// Related: cachefloor.go -- how old an entry must be before it may go
 //
 // This file trims the Go-format caches: the Go build caches as ONE union
 // against one total (owner decision D-1), and the golangci-lint cache against
@@ -12,9 +13,9 @@
 // `go clean`: `go clean -cache` empties everything and fails when a peer
 // writes while it walks (plan/journal/full-disk-false-red.md, 2026-09-04). Go
 // refreshes an entry's mtime on use at most once an hour, so oldest mtime
-// first is least recently used to within an hour, and an entry younger than
-// the age floor is never removed, because a build that used it within the
-// last 30 minutes refreshed it past the floor (spec R-1).
+// first is least recently used to within an hour. An entry younger than the age
+// floor is never removed, because a running build may still open it
+// (cachefloor.go).
 //
 // An -a entry and the -d entry it names are judged apart, each by its own
 // mtime, exactly as Go's own Trim judges them (cmd/go/internal/cache,
@@ -46,13 +47,12 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// cacheEntryAgeFloor is the age below which no cache entry is removed,
-// whatever the budget. The owner set it to 90 minutes on 2026-12-07, in place
-// of the three hours of decision D-3 (docs/contributing/running-commands.md,
-// "Design decisions"): at three hours a busy machine wrote 25-45G that no
-// trim could touch, so that day's 20G budget could not hold. Go refreshes an entry's
-// mtime when it uses one, but at most once an hour, so an entry older than
-// the floor was last looked up at least 30 minutes ago.
+// cacheEntryAgeFloor is the most the age floor of a cache entry can be
+// (cacheFloorNow), however long the oldest running build has run: past it, a
+// busy machine writes more than the disk holds. The owner set 90 minutes on
+// 2026-12-07 (docs/contributing/running-commands.md, "Design decisions"). The
+// known cost is a go command that opens an entry more than 30 minutes after it
+// looked it up: it can fail once, and is run again.
 const cacheEntryAgeFloor = 90 * time.Minute
 
 // statBlockBytes is the unit of st_blocks, which POSIX fixes at 512 bytes.
@@ -88,6 +88,7 @@ const (
 type cachePass struct {
 	now    time.Time
 	floor  time.Duration
+	why    string // why the floor is that long, for the report
 	remove func(path string, directory bool) error
 	run    trimRun
 }
@@ -272,7 +273,7 @@ func collectGroup(ctx context.Context, targets []cleanTarget, group budgetGroup,
 // floor, because every entry after it in mtime order is younger still, and
 // the budget line then says how many bytes the floor kept (AC-4).
 //
-// An entry that is already gone (ENOENT: a peer trim or Go's own trim got
+// An entry a build used since the walk is kept. One that is already gone (ENOENT: a peer trim or Go's own trim got
 // there first) counts as freed, not as removed by this run. A directory entry
 // that gains a file while it is removed (ENOTEMPTY) is a live writer, which
 // is contention and not failure, and the next trim retries it (AC-17).
@@ -294,12 +295,15 @@ func removeOldest(ctx context.Context, entries []cacheEntry, pass cachePass, lin
 			break
 		}
 		if pass.now.Sub(entry.modified) < pass.floor {
-			line.Unmet = youngerThanFloor(entries[position:], pass.floor)
+			line.Unmet = youngerThanFloor(entries[position:], pass)
 			break
 		}
 		if ctx.Err() != nil {
 			line.Error = pass.run.limitReached("while removing entries, and stopped")
 			break
+		}
+		if refreshed(entry) {
+			continue
 		}
 		err := pass.remove(entry.path, entry.directory)
 		switch {
@@ -329,6 +333,14 @@ func removeOldest(ctx context.Context, entries []cacheEntry, pass cachePass, lin
 	}
 }
 
+// refreshed answers whether a go command used the entry after the walk read its
+// mtime. An entry that is gone, or that cannot be read, was not: its removal
+// then answers for it.
+func refreshed(entry cacheEntry) bool {
+	info, err := os.Lstat(entry.path)
+	return err == nil && info.ModTime().After(entry.modified)
+}
+
 // compareEntryAge orders entries oldest mtime first, and by path between
 // equal mtimes so a run is reproducible.
 func compareEntryAge(first, second cacheEntry) int {
@@ -340,14 +352,18 @@ func compareEntryAge(first, second cacheEntry) int {
 
 // youngerThanFloor says how many bytes the floor kept, over entries that are
 // all younger than it.
-func youngerThanFloor(young []cacheEntry, floor time.Duration) string {
+func youngerThanFloor(young []cacheEntry, pass cachePass) string {
 	var bytes int64
 	for _, entry := range young {
 		bytes += entry.bytes
 	}
 	var text textbuf.Buffer
-	return text.Int(bytes).Str(" bytes (").Str(gibibytes(bytes)).Str(") are younger than the ").
-		Str(floor.String()).Str(" floor, which no trim removes").String()
+	text.Int(bytes).Str(" bytes (").Str(gibibytes(bytes)).Str(") are younger than the ").
+		Str(pass.floor.String()).Str(" floor, which no trim removes")
+	if pass.why != "" {
+		text.Str("; ").Str(pass.why)
+	}
+	return text.String()
 }
 
 // walkGoFormatCache answers every -a and -d entry in the 256 two-hex-digit

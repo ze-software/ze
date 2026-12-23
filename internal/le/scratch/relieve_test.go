@@ -15,28 +15,32 @@ import (
 // running build exits 0 and says it will be tried again, while one refused
 // because the process table could not be read exits 1 and never says the caches
 // are gone; caches too small to matter are left alone, and a failed step 2 rules
-// nothing out; a device still short after every step exits 1; a failed reading stops the relief.
+// nothing out; under 5G free, a refusal for a running build is
+// followed by the urgent removal of exactly what is missing; a device still short after every step exits 1; a failed reading stops the relief.
 // PREVENTS: a schedule emptying a cache that a cheaper step had already made
 // room beside, and a relief that ran out of things to remove reading as done.
 func TestRelieveStopsAtTheFirstStepThatIsEnough(t *testing.T) {
-	const below = 30
+	const below = 30 << 30
 	busy := CleanReport{Refusal: "a build runs", Users: []CacheUser{{PID: 7, Command: "go build"}}}
 	blind := CleanReport{Refusal: "the process table could not be read"}
 	for _, tc := range []struct {
 		name   string
-		free   []uint64 // one reading each time the device is read
-		young  int64    // what step 2 keeps in the caches
+		free   []uint64 // one reading in GiB each time the device is read
+		young  int64    // what step 2 keeps in the caches, in GiB
 		failed bool     // step 2 fails
 		empty  CleanReport
 		steps  []string
 		code   int
 		short  string
+		need   int64 // what the urgent step is asked for, in GiB
 	}{
 		{name: "room", free: []uint64{30}},
 		{name: "the trim is enough", free: []uint64{29, 30}, steps: []string{"trim"}},
 		{name: "old entries are enough", free: []uint64{5, 10, 31}, steps: []string{"trim", "old"}},
 		{name: "the empty is enough", free: []uint64{5, 6, 7, 40}, young: 23, steps: []string{"trim", "old", everythingMode}},
 		{name: "a build runs", free: []uint64{5, 6, 7}, young: 33, empty: busy, steps: []string{"trim", "old", everythingMode}, short: "next run"},
+		{name: "a build runs and the disk is almost full", free: []uint64{5, 5, 4, 31}, young: 33, empty: busy, steps: []string{"trim", "old", everythingMode, "urgent"}, need: 26},
+		{name: "still short after the urgent step", free: []uint64{5, 5, 4, 9}, young: 33, empty: busy, steps: []string{"trim", "old", everythingMode, "urgent"}, need: 26, short: "next run"},
 		{name: "processes unreadable", free: []uint64{5, 6, 7, 7}, young: 33, empty: blind, steps: []string{"trim", "old", everythingMode}, code: 1, short: "not all emptied"},
 		{name: "nothing left", free: []uint64{5, 6, 7, 15}, young: 8, steps: []string{"trim", "old", everythingMode}, code: 1, short: "nothing left"},
 		{name: "caches too small to matter", free: []uint64{5, 6, 7}, young: 6, steps: []string{"trim", "old"}, code: 1, short: "too little"},
@@ -54,7 +58,7 @@ func TestRelieveStopsAtTheFirstStepThatIsEnough(t *testing.T) {
 					}
 					reading := readings[0]
 					readings = readings[1:]
-					return reading, nil
+					return reading << 30, nil
 				},
 				trim: func() (trimReport, int) {
 					steps = append(steps, "trim")
@@ -66,11 +70,18 @@ func TestRelieveStopsAtTheFirstStepThatIsEnough(t *testing.T) {
 						return tc.empty, tc.empty.verdict()
 					}
 					steps = append(steps, "old")
-					kept := CleanReport{Caches: []CacheClean{{Name: checkoutCache, KeptYoung: tc.young}}}
+					kept := CleanReport{Caches: []CacheClean{{Name: checkoutCache, KeptYoung: tc.young << 30}}}
 					if tc.failed {
 						kept.Caches[0].Error = "walk failed"
 					}
 					return kept, kept.verdict()
+				},
+				urgent: func(need int64) UrgentTrim {
+					steps = append(steps, "urgent")
+					if need != tc.need<<30 {
+						t.Errorf("asked to remove %d bytes, want %d GiB", need, tc.need)
+					}
+					return UrgentTrim{}
 				},
 			})
 			if !slices.Equal(steps, tc.steps) {

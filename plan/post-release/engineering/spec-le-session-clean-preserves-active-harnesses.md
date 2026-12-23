@@ -147,7 +147,7 @@ or a retention marker. Do not create a second owner format without that census.
 |----------|--------|
 | What breaks if this is wrong? | Active sessions lose files, or dead directories fill the disk |
 | How is it reverted? | Design must describe restoration through normal reviewed changes. Never delete evidence to undo a failed repair |
-| Who else touches this path? | Concurrent sessions, `spec-le-build-cache-cap.md`, and `spec-le-lab-storage-trim.md` share trim producers |
+| Who else touches this path? | Concurrent sessions, the store trim and `./le scratch relieve` in `internal/le/scratch`, and `spec-le-lab-storage-trim.md` share trim producers |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
