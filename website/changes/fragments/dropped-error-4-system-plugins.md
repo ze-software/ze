@@ -27,7 +27,7 @@ The 15 new doctor event codes are:
 - Flow export: `doctor-flowexport-conntrack-destroy-unavailable` (standing warning, cleared when the listener opens or the worker stops) and `doctor-flowexport-sampling-teardown-failed`.
 - Image server: `doctor-imageserver-zefs-cleanup-failed`.
 - NTP: `doctor-ntp-clock-synced-emit-failed`, `doctor-ntp-rtc-write-failed` (standing warning, cleared on recovery or worker stop), `doctor-ntp-time-persist-failed` (standing warning, cleared on recovery or worker stop), and `doctor-ntp-dhcp-event-malformed`.
-- TFTP server: `doctor-tftp-interface-resolve-fallback` (standing warning, cleared on clean apply, rollback, or stop), `doctor-tftp-transfer-dial-failed`, and `doctor-tftp-file-read-failed`.
+- TFTP server: `doctor-tftp-interface-unresolved` (standing warning, cleared when the interface is served or removed from the configuration, or when the server stops), `doctor-tftp-transfer-dial-failed`, and `doctor-tftp-file-read-failed`.
 - VRRP: `doctor-vrrp-state-event-emit-failed`.
 
 Expected platform conditions stay quiet without false alerts:

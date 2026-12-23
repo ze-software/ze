@@ -21,7 +21,7 @@ stdin=ze-dhcp:terminator=EOF_CONF
 service {
     dhcp-server {
         enabled true
-        listen-interface ze-no-such-iface0
+        listen-interface ze-no-such-if0
         shared-network install {
             subnet 198.19.255.0/24 {
                 range pool1 {

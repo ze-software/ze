@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // imageDirWithImage returns a directory holding one .img, which is what
@@ -55,7 +57,7 @@ func TestListenTargetsKeepsEveryEntry(t *testing.T) {
 	name, want := firstIPv4Interface(t)
 
 	log, buf := captureServerLog()
-	targets, _ := listenTargets([]string{name, "ze-no-such-iface0", name}, log, false)
+	targets, _ := listenTargets([]string{name, "ze-no-such-if0", name}, log, false)
 
 	if len(targets) != 2 {
 		t.Fatalf("listenTargets returned %d targets, want 2: %v", len(targets), targets)
@@ -68,23 +70,36 @@ func TestListenTargetsKeepsEveryEntry(t *testing.T) {
 			t.Errorf("target %d ip = %q, want %q", i, target.ip, want)
 		}
 	}
-	if !strings.Contains(buf.String(), "ze-no-such-iface0") {
+	if !strings.Contains(buf.String(), "ze-no-such-if0") {
 		t.Errorf("log does not name the unresolvable interface:\n%s", buf.String())
 	}
 }
 
-// TestListenTargetsWithNoNameBindsEveryAddress pins the documented default: a
-// configuration naming no interface binds the port on every address of the
-// host, which is one target with an empty address.
-func TestListenTargetsWithNoNameBindsEveryAddress(t *testing.T) {
-	log, _ := captureServerLog()
-	targets, _ := listenTargets(nil, log, false)
-
-	if len(targets) != 1 {
-		t.Fatalf("listenTargets(nil) returned %d targets, want 1: %v", len(targets), targets)
+// TestNoInterfaceBindsNothing proves the plugin itself has no wildcard bind
+// left: an enabled config that names no interface, which the validators refuse
+// before it gets here, binds no listener at boot or on a reload.
+func TestNoInterfaceBindsNothing(t *testing.T) {
+	origServe := imageServeTarget
+	t.Cleanup(func() { imageServeTarget = origServe })
+	var bound []listenTarget
+	imageServeTarget = func(_ imageConfig, _ string, target listenTarget, _ *sourceaccess.Counters) (*http.Server, *sourceaccess.Listener, error) {
+		bound = append(bound, target)
+		return &http.Server{ReadHeaderTimeout: time.Second}, nil, nil
 	}
-	if targets[0].ip != "" {
-		t.Errorf("target ip = %q, want the empty wildcard address", targets[0].ip)
+
+	log, _ := captureServerLog()
+	cfg := imageConfig{Enabled: true, ImageDirectory: imageDirWithImage(t), ListenPort: 8080}
+	for _, strict := range []bool{false, true} {
+		servers, err := bindImage(cfg, "", nil, log, strict)
+		if err != nil {
+			t.Fatalf("bindImage strict=%v: %v", strict, err)
+		}
+		if len(servers) != 0 {
+			t.Errorf("bindImage strict=%v returned %d listeners, want none", strict, len(servers))
+		}
+	}
+	if len(bound) != 0 {
+		t.Errorf("bound %v for a config that names no interface", bound)
 	}
 }
 

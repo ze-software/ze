@@ -22,7 +22,7 @@ stdin=ze-bgp:terminator=EOF_CONF
 service {
 	dhcp-server {
 		enabled true
-		listen-interface ze-no-such-iface0
+		listen-interface ze-no-such-if0
 		shared-network lan {
 			subnet 198.19.1.0/24 {
 				range pool1 {
@@ -43,7 +43,7 @@ tmpfs=config2.conf:terminator=EOF_CONF2
 service {
 	dhcp-server {
 		enabled true
-		listen-interface ze-no-such-iface0
+		listen-interface ze-no-such-if0
 		shared-network lan {
 			subnet 198.19.1.0/24 {
 				range pool1 {

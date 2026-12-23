@@ -20,7 +20,7 @@ stdin=ze-tftp:terminator=EOF_CONF
 service {
     tftp-server {
         enabled true
-        listen-interface ze-no-such-iface0
+        listen-interface ze-no-such-if0
         root-directory /var/lib/tftp
         max-transfers 10
     }
@@ -40,4 +40,7 @@ cmd=background:seq=1:exec=ze -:stdin=ze-tftp
 # not serving".
 await=stderr:contains=no interfaces bound
 expect=stderr:contains=no interfaces bound
+# The absent device is also a standing warning, which names its own fix.
+expect=stderr:contains=doctor-tftp-interface-unresolved
+expect=stderr:contains=delete service tftp-server listen-interface ze-no-such-if0
 reject=stderr:pattern=tftpserver: started

@@ -416,8 +416,11 @@ func TestCheckListeners_ServicePorts(t *testing.T) {
 	service := tree.GetOrCreateContainer("service")
 	tftp := service.GetOrCreateContainer("tftp-server")
 	tftp.Set("enabled", "true")
+	tftp.SetSlice("listen-interface", []string{"eth0"})
 	image := service.GetOrCreateContainer("image-server")
 	image.Set("enabled", "true")
+	image.SetSlice("listen-interface", []string{"eth0"})
+	useImageDevices(t, map[string]string{"eth0": "192.0.2.1"})
 	env := tree.GetOrCreateContainer("environment")
 	ntp := env.GetOrCreateContainer("ntp")
 	ntp.Set("enabled", "true")
@@ -1154,7 +1157,7 @@ var listenerProbeNetworks = map[string][]string{
 }
 
 // goExtractorListeners names the listener/ inventory rows that come from a
-// hand-written extractor in checks_listener.go rather than from a ze:listener in
+// hand-written extractor in checks_listener*.go rather than from a ze:listener in
 // the schema. No registry produces them, so this is the one place they are
 // listed, and it is what lets the schema own every other row: a listener/ row in
 // neither this set nor the schema is a row nothing exercises.
@@ -1167,13 +1170,13 @@ var goExtractorListeners = map[string]bool{
 	"listener/bgp":          true, // extractBGPListeners
 	"listener/bfd":          true, // extractBFDListeners
 	"listener/ipsec":        true, // extractIPsecListeners
-	"listener/tftp":         true, // extractTFTPListeners
-	"listener/image-server": true, // extractImageListeners
+	"listener/tftp":         true, // tftpListeners
+	"listener/image-server": true, // imageListeners
 	"listener/ntp":          true, // extractNTPListeners
 }
 
 // goExtractorListenerTree turns on every service the Go extractors in
-// checks_listener.go read, in one config. They live under separate containers, so
+// checks_listener*.go read, in one config. They live under separate containers, so
 // one tree drives all of them and no service masks another.
 func goExtractorListenerTree() *config.Tree {
 	tree := config.NewTree()
@@ -1198,8 +1201,12 @@ func goExtractorListenerTree() *config.Tree {
 	ipsec.GetOrCreateContainer("site-to-site").AddListEntry("peer", "s1", ipsecPeer)
 
 	svc := tree.GetOrCreateContainer("service")
-	svc.GetOrCreateContainer("tftp-server").Set("enabled", "true")
-	svc.GetOrCreateContainer("image-server").Set("enabled", "true")
+	tftp := svc.GetOrCreateContainer("tftp-server")
+	tftp.Set("enabled", "true")
+	tftp.SetSlice("listen-interface", []string{"eth0"})
+	image := svc.GetOrCreateContainer("image-server")
+	image.Set("enabled", "true")
+	image.SetSlice("listen-interface", []string{"eth0"})
 	tree.GetOrCreateContainer("environment").GetOrCreateContainer("ntp").Set("enabled", "true")
 
 	return tree
@@ -1209,7 +1216,7 @@ func goExtractorListenerTree() *config.Tree {
 // name to the extractor that produces it.
 //
 // The schema owns every other listener row, so those cannot go stale. These six
-// are hand-written on both sides -- an extractor in checks_listener.go and a name
+// are hand-written on both sides -- an extractor in checks_listener*.go and a name
 // here -- and nothing connected them: deleting extractBFDListeners left
 // listener/bfd sitting in the inventory and in the skip set, claiming a probe
 // that no longer ran, and both inventory loops stepped over it.
@@ -1218,10 +1225,12 @@ func goExtractorListenerTree() *config.Tree {
 // PREVENTS: an inventory row outliving the code that produces its endpoint, in
 // the one corner the schema cannot police.
 func TestGoExtractorListenersStillProduceProbes(t *testing.T) {
+	useImageDevices(t, map[string]string{"eth0": "192.0.2.1"})
 	tree := goExtractorListenerTree()
 	services := map[string]bool{}
-	all, err := collectAllListeners(tree)
+	all, unresolved, err := collectAllListeners(tree)
 	require.NoError(t, err, "the schema-discovered listener set must be derivable")
+	require.Empty(t, unresolved, "every interface this config names has an address")
 	for _, l := range all {
 		// Endpoint names carry a list key for some services ("bgp" does not, but
 		// a schema listener would); take the leading word.
@@ -1271,7 +1280,7 @@ func TestDoctorDependencyInventory(t *testing.T) {
 	// is compared against, so it only reacts to an edit of those maps. It stays
 	// as the conscious-handling ratchet for the rows no registry produces --
 	// external, writable, module, and the protocol listeners that come from the
-	// Go extractors in checks_listener.go rather than from the schema.
+	// Go extractors in checks_listener*.go rather than from the schema.
 	schema, err := config.YANGSchema()
 	require.NoError(t, err, "doctor probes schema-discovered listeners, so the schema must load")
 	schemaListeners := map[string]bool{}

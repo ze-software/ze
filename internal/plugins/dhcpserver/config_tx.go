@@ -16,9 +16,10 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// parseDHCPSections reads the service section of one delivery. present is
-// false when the delivery carries no service section. It changes no state, so
-// it is also the static verifier (verifyDHCPConfig).
+// parseDHCPSections reads the service section of one delivery and refuses a
+// config the server cannot run. present is false when the delivery carries no
+// service section. It changes no state, so validateDHCPServerTree runs it too,
+// and answers its refusals before the plugin starts.
 func parseDHCPSections(sections []sdk.ConfigSection) (serverConfig, bool, error) {
 	for _, s := range sections {
 		if s.Root != configRootService {
@@ -28,9 +29,28 @@ func parseDHCPSections(sections []sdk.ConfigSection) (serverConfig, bool, error)
 		if err != nil {
 			return serverConfig{}, true, fmt.Errorf("dhcpserver: %w", err)
 		}
+		if err := verifyConfig(cfg); err != nil {
+			return serverConfig{}, true, err
+		}
 		return cfg, true, nil
 	}
 	return serverConfig{}, false, nil
+}
+
+// decodeDHCPSections refuses a delivery whose service section does not decode.
+// It is the static verifier (verifyDHCPConfig), and says no more than that:
+// validateDHCPServerTree answers what the decoded section gets wrong.
+func decodeDHCPSections(sections []sdk.ConfigSection) error {
+	for _, s := range sections {
+		if s.Root != configRootService {
+			continue
+		}
+		if _, err := decodeConfig(s.Data); err != nil {
+			return fmt.Errorf("dhcpserver: %w", err)
+		}
+		return nil
+	}
+	return nil
 }
 
 // dhcpServer is the running DHCP server: one handler, with its pool and lease

@@ -19,13 +19,13 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// imageSections returns a service section with image-server enabled on every
-// address with imageDir and a tftp-server sibling carrying description, so two
+// imageSections returns a service section with image-server enabled on eth0
+// with imageDir and a tftp-server sibling carrying description, so two
 // calls that differ only in description differ only outside image-server's
 // subtree.
 func imageSections(imageDir, description string) []sdk.ConfigSection {
 	return []sdk.ConfigSection{{Root: configRootService, Data: `{"service":{"image-server":{"enabled":"true",` +
-		`"image-directory":"` + imageDir + `"},"tftp-server":{"description":"` + description + `"}}}`}}
+		`"listen-interface":["eth0"],"image-directory":"` + imageDir + `"},"tftp-server":{"description":"` + description + `"}}}`}}
 }
 
 // newTestImageConfigTx returns a transaction whose bind is a stub: each

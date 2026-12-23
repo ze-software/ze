@@ -53,9 +53,7 @@ func newMux(cfg imageConfig, zefsPath, serverAddr string) *http.ServeMux {
 		mux.HandleFunc("/install/image/", logRequest(h.serveImage))
 	}
 	if cfg.BootDirectory != "" {
-		if serverAddr != "" {
-			mux.HandleFunc("/install/boot/boot.ipxe", logRequest(h.serveBootIPXE))
-		}
+		mux.HandleFunc("/install/boot/boot.ipxe", logRequest(h.serveBootIPXE))
 		mux.HandleFunc("/install/boot/", logRequest(h.serveBoot))
 	}
 	if zefsPath != "" {

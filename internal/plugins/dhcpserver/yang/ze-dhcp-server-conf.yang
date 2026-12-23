@@ -10,10 +10,12 @@ module ze-dhcp-server-conf {
         "DHCP server configuration for Ze (RFC 2131/2132).
          Every address leaf is IPv4: this server speaks DHCPv4 only, and the
          reply builder narrows each address it sends to four bytes. The
-         ze:validate annotations declare that family in the model. They do not
-         enforce it today, because ValidateCustomSections walks a fixed list of
-         top-level sections and `service` is not one of them, so parseSubnet in
-         the plugin is what refuses an IPv6 address.";
+         ze:validate annotations declare that family in the model, and the
+         plugin's own parser refuses an IPv6 address too.";
+
+    revision 2026-12-22 {
+        description "Require listen-interface when the DHCP server is enabled.";
+    }
 
     revision 2026-01-01 {
         description "Initial revision";
@@ -32,16 +34,19 @@ module ze-dhcp-server-conf {
                 type boolean;
                 default false;
                 description "Enable the DHCP server. Left false, the plugin still parses and validates the config, and it
-                    binds no socket and builds no handler. A commit that sets it true rebuilds one handler for each
-                    subnet and binds the listeners again.";
+                    binds no socket and builds no handler. Set true, Ze refuses the config unless listen-interface
+                    names an interface. A commit that sets it true rebuilds one handler for each subnet and binds
+                    the listeners again.";
                 ze:help "Enable DHCP server";
             }
 
             leaf-list listen-interface {
                 type string;
-                description "Interfaces to serve DHCP on. Ze binds one UDP listener for each name in the list. A name that
-                    fails to bind is logged as an error and skipped. When no name binds, the server logs that it is
-                    not serving and answers nothing.";
+                description "Interfaces to serve DHCP on. Ze binds one UDP listener for each name in the list. Name one
+                    interface or several. Ze refuses the config when the server is enabled and no interface is
+                    named. A daemon that starts with such a config runs and leaves only the DHCP server stopped. At
+                    start, a name that fails to bind is logged as an error and skipped. When no name binds, the
+                    server logs that it is not serving and answers nothing.";
                 ze:help "Interfaces to serve DHCP on";
             }
 

@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -32,6 +33,7 @@ import (
 
 const (
 	configRootService       = "service"
+	dhcpServiceBlock        = "service/dhcp-server"
 	fixShowInterface        = "ze show interface"
 	subjectListenerFallback = "dhcp-listener"
 )
@@ -95,6 +97,12 @@ func init() {
 		}
 	}
 	reg.ConfigureMetrics = configureMetrics
+	if err := config.RegisterServiceBlock(dhcpServiceBlock, "dhcp-server"); err != nil {
+		panic("BUG: dhcpserver: service block registration failed: " + err.Error())
+	}
+	if err := config.RegisterScopedTreeValidator("dhcp-server", dhcpServiceBlock, validateDHCPServerTree); err != nil {
+		panic("BUG: dhcpserver: tree validator registration failed: " + err.Error())
+	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: dhcpserver: registration failed: " + err.Error())
 	}
@@ -107,9 +115,11 @@ func init() {
 	}
 }
 
+// verifyDHCPConfig is the static verifier: it answers a section that does not
+// decode. validateDHCPServerTree answers the rest, so a validate that runs
+// both prints each refusal once.
 func verifyDHCPConfig(sections []sdk.ConfigSection) error {
-	_, _, err := parseDHCPSections(sections)
-	return err
+	return decodeDHCPSections(sections)
 }
 
 func runDHCPServerPlugin(conn net.Conn) int {
@@ -354,9 +364,14 @@ type dhcpListener struct {
 // another kernel device, so it is resolved before SO_BINDTODEVICE sees it, the
 // way VRRP resolves each group's parent (internal/plugins/vrrp/groups.go,
 // parentDevice). A resolution that fails is refused and never falls back to the
-// logical name: that name may belong to another device.
+// logical name: that name may belong to another device. A device name longer
+// than Linux allows is refused too, because the kernel would cut it to the name
+// of another device (iface.LongListenDevice).
 func listenInterface(name string) (dhcpListener, error) {
 	device, err := dhcpResolveDevice(name)
+	if long := iface.LongListenDevice(device, err); long != nil {
+		return dhcpListener{}, long
+	}
 	if err != nil {
 		return dhcpListener{}, fmt.Errorf("%w: %w", errListenSelector, err)
 	}

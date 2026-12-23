@@ -78,8 +78,9 @@ func TestTFTPConfigVerify(t *testing.T) {
 		wantErr bool
 	}{
 		{"disabled no root", tftpConfig{Enabled: false}, false},
-		{"enabled with root", tftpConfig{Enabled: true, RootDirectory: "/tmp"}, false},
-		{"enabled no root", tftpConfig{Enabled: true}, true},
+		{"enabled with root", tftpConfig{Enabled: true, ListenInterfaces: []string{"eth0"}, RootDirectory: "/tmp"}, false},
+		{"enabled no root", tftpConfig{Enabled: true, ListenInterfaces: []string{"eth0"}}, true},
+		{"enabled no interface", tftpConfig{Enabled: true, RootDirectory: "/tmp"}, true},
 	}
 
 	for _, tc := range tests {

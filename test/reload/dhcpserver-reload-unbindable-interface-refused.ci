@@ -1,7 +1,7 @@
 # Test: a reload that moves the DHCP server onto an interface that cannot be
 #       bound is refused, and the server keeps serving the config it ran.
 # Initial config: dhcp-server on lo, one subnet.
-# After SIGHUP:   listen-interface is ze-no-such-iface0, a device that does not
+# After SIGHUP:   listen-interface is ze-no-such-if0, a device that does not
 #                 exist.
 # Expected: dhcpserver's apply cannot bind the new interface, binds lo again
 #           and returns an error that names the interface and the fix, so the
@@ -47,7 +47,7 @@ tmpfs=config2.conf:terminator=EOF_CONF2
 service {
 	dhcp-server {
 		enabled true
-		listen-interface ze-no-such-iface0
+		listen-interface ze-no-such-if0
 		shared-network lan {
 			subnet 198.19.1.0/24 {
 				range pool1 {
@@ -64,7 +64,7 @@ cmd=background:seq=1:exec=le test fixture reload/tx-protocol-sighup-trigger
 cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=20s
 await=stderr:contains=reload error:then=stop
 expect=stderr:pattern=dhcpserver: config applied.*subnets-kept=0 subnets-restarted=1
-expect=stderr:pattern=cannot listen on interface .ze-no-such-iface0.
+expect=stderr:pattern=cannot listen on interface .ze-no-such-if0.
 expect=stderr:contains=Fix: name an interface that exists in service dhcp-server listen-interface
 reject=stderr:pattern=dhcpserver: config applied.*subnets-kept=1
 reject=stderr:pattern=panic

@@ -207,6 +207,9 @@ table is empty, so every name would pass through. It calls
 `SelectedNetDevice`, which reads `os-name` and `mac match` from the config tree
 (mac match wins) and is the same helper the ethernet check uses, so both
 report an unmatched selector as a warning and an ambiguous one as an error.
+A VLAN unit named `<entry>.<vlan-id>` is the VLAN on the device its entry
+selects, as in the daemon, and the unit is found by its `vlan-id`, never by its
+own name.
 The selector table lives in the daemon's process, so the plugin refuses to start
 as an external process, as VRRP does.
 
@@ -214,6 +217,30 @@ as an external process, as VRRP does.
 <!-- source: internal/plugins/dhcpserver/config_tx.go -- restore -->
 <!-- source: internal/plugins/dhcpserver/doctor.go -- checkDHCPInterfaces -->
 <!-- source: internal/component/iface/doctor_selector.go -- SelectedNetDevice, selectedNetDevice -->
+
+The TFTP and image servers follow the same rule through `ListenDevice`, which
+calls `ResolveDevice` and turns a failed resolution into a refusal with its fix.
+The TFTP server binds its socket to the device it answers. The image server
+binds the first IPv4 address of that device. Neither falls back to the logical
+name: at boot the interface is not served and the others are, and a reload is
+refused. A restore after a failed reload uses the device or address served
+before and resolves nothing again. `ze doctor` reads their selectors with
+`SelectedNetDevice`, and both plugins run in process only.
+
+`ListenDevice` gives each cause its own reason and fix. The selector is blamed
+only when the host was read and the selector names no present device or several.
+A failed interface listing, or no loaded backend, says that the selector can be
+correct. A device name longer than 15 bytes is refused, because Linux cuts an
+`SO_BINDTODEVICE` name without an error and binds the device that carries the
+shorter name. The DHCP server asks `LongListenDevice` for the same length check.
+
+<!-- source: internal/component/iface/listen_device.go -- ListenDevice, LongListenDevice, listenLookupError -->
+<!-- test: internal/component/iface/listen_device_test.go -- TestListenDeviceRefusesALongDeviceName, TestListenDeviceBlamesTheLookup -->
+<!-- test: internal/component/iface/doctor_selector_test.go -- TestSelectedNetDeviceResolvesVLANUnits -->
+<!-- source: internal/plugins/tftpserver/config_tx.go -- listenInterface, tftpServer.restore -->
+<!-- source: internal/plugins/imageserver/register.go -- resolveInterfaceIPv4 -->
+<!-- source: internal/plugins/imageserver/config_tx.go -- imageServer.restore -->
+<!-- source: internal/component/doctor/checks_listener_image.go -- namedInterfaceListeners -->
 
 PPPoE clients resolve `source-interface` through `pppoe.ResolveInterface`
 into one `InterfaceBinding` with the kernel device, ifindex, MAC and MTU.

@@ -1,5 +1,5 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- doctor diagnostic codes owned by internal/plugins/tftpserver.
-// Related: config_tx.go -- listenInterface resolve-fallback warning site
+// Related: config_tx.go -- warnUnresolved, the unresolved-interface warning site
 // Related: handler.go -- runTransfer dial-failure warning site
 // Related: window_send.go -- sendWindow file-read-failure warning site
 
@@ -8,9 +8,9 @@ package tftpserver
 import "github.com/ze-software/ze/internal/core/diagnostic"
 
 const (
-	codeDoctorTFTPInterfaceResolveFallback = "doctor-tftp-interface-resolve-fallback"
-	codeDoctorTFTPTransferDialFailed       = "doctor-tftp-transfer-dial-failed"
-	codeDoctorTFTPFileReadFailed           = "doctor-tftp-file-read-failed"
+	codeDoctorTFTPInterfaceUnresolved = "doctor-tftp-interface-unresolved"
+	codeDoctorTFTPTransferDialFailed  = "doctor-tftp-transfer-dial-failed"
+	codeDoctorTFTPFileReadFailed      = "doctor-tftp-file-read-failed"
 
 	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowWarnings   = "ze show warnings"
@@ -18,16 +18,22 @@ const (
 	exampleShowDiagPrefix = "ze show diagnostic "
 )
 
+// codeTFTPListen is the code ze doctor gives a TFTP listener that cannot bind:
+// its listener check reads the selector from the config
+// (internal/component/doctor).
+const codeTFTPListen = "doctor-tftp-listen"
+
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
 var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
-		Code:  codeDoctorTFTPInterfaceResolveFallback,
-		Title: "TFTP server could not resolve a logical listen interface",
-		Description: "The TFTP server could not resolve a configured listen-interface through the interface resolver " +
-			"and fell back to binding the literal interface name. If an os-name or mac-match selector maps the logical " +
-			"interface to a different kernel device, the listener may bind the wrong device or fail. Check interface " +
-			"selectors with `ze show interface` and `ze show doctor`.",
-		Examples: []string{exampleDoctorJSON, exampleShowWarnings, exampleShowDiagPrefix + codeDoctorTFTPInterfaceResolveFallback},
+		Code:  codeDoctorTFTPInterfaceUnresolved,
+		Title: "TFTP server does not serve an interface that stands for no device it can bind",
+		Description: "When ze started, a listen-interface was absent, its device name was longer than Linux allows, its " +
+			"os-name or mac match selector named no present device or a MAC address that several devices carry, or ze " +
+			"could not look the selector up. The TFTP server binds no other device in its place, so it does not serve " +
+			"that interface. The warning names the cause and its fix. Restart ze after the fix, unless you changed " +
+			"service tftp-server: that commit binds again. `ze show interface` lists the devices.",
+		Examples: []string{exampleDoctorJSON, exampleShowWarnings, exampleShowDiagPrefix + codeDoctorTFTPInterfaceUnresolved},
 	},
 	{
 		Code:  codeDoctorTFTPTransferDialFailed,
@@ -49,7 +55,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 
 // doctorEventCodes declares the transient report-bus event codes this package raises.
 var doctorEventCodes = []diagnostic.EventCode{
-	{Code: codeDoctorTFTPInterfaceResolveFallback},
+	{Code: codeDoctorTFTPInterfaceUnresolved},
 	{Code: codeDoctorTFTPTransferDialFailed},
 	{Code: codeDoctorTFTPFileReadFailed},
 }

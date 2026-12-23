@@ -68,7 +68,7 @@ interface {
 	if tree == nil {
 		t.Fatalf("doctor did not load the test config: %+v", local)
 	}
-	listeners, err := collectAllListeners(tree)
+	listeners, _, err := collectAllListeners(tree)
 	if err != nil || len(listeners) != 2 {
 		t.Fatalf("doctor did not find both configured listeners: %+v (%v)", listeners, err)
 	}

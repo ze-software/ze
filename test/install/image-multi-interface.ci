@@ -19,8 +19,8 @@ stdin=ze-image:terminator=EOF_CONF
 service {
     image-server {
         enabled true
-        listen-interface ze-no-such-iface0
-        listen-interface ze-no-such-iface1
+        listen-interface ze-no-such-if0
+        listen-interface ze-no-such-if1
         listen-port 18081
         image-directory build/pxe/images
         boot-directory build/pxe/boot
@@ -36,7 +36,7 @@ cmd=background:seq=1:exec=ze -:stdin=ze-image
 # Producer: imageserver/register.go startServer, "imageserver: no interfaces
 # bound; server not serving", logged after listenTargets reported every entry.
 await=stderr:contains=no interfaces bound
-expect=stderr:contains=ze-no-such-iface0
-expect=stderr:contains=ze-no-such-iface1
+expect=stderr:contains=ze-no-such-if0
+expect=stderr:contains=ze-no-such-if1
 expect=stderr:contains=imageserver: no interfaces bound
 reject=stderr:pattern=imageserver: started

@@ -1320,8 +1320,9 @@ func (p *tftpStubPublisher) clearedByCode(code string) int {
 // TestTFTPServerSideErrorsAreWarnedAndRaised verifies AC-2 and AC-3 for all
 // three TFTP server-side Answer-2 sites: transfer dial failure (rate-limited
 // RaiseError), file-read failure in sendWindow (rate-limited RaiseError), and
-// non-ErrNoBackendLoaded interface resolve fallback (RaiseWarning +
-// ClearWarning on clean apply, silent on iface.ErrNoBackendLoaded).
+// a listen interface whose selector names no single device, which stays unbound
+// (RaiseWarning + ClearWarning on clean apply, silent for a name with no
+// selector).
 //
 // VALIDATES: spec-dropped-error-4-system-plugins AC-2, AC-3 (tftpserver).
 // PREVENTS: TFTP server-side dial, file-read, and interface-resolution errors
@@ -1471,5 +1472,10 @@ func TestTFTPServerSideErrorsAreWarnedAndRaised(t *testing.T) {
 		}
 	})
 
-	t.Run("interface-resolve-fallback", testTFTPInterfaceResolveFallbackWarnAndRaise)
+	t.Run("interface-unresolved", func(t *testing.T) {
+		// A host that holds only eth0, so the selector of lan is what names no
+		// device. With no backend, ze blames the missing backend instead.
+		useSelectorHost(t, map[string]string{"eth0": "02:00:5e:00:53:99"})
+		testTFTPInterfaceUnresolvedWarnAndRaise(t)
+	})
 }

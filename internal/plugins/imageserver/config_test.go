@@ -119,6 +119,9 @@ func TestVerifyImageConfig(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			// Every case names an interface, so a refusal here is about the
+			// leaf the case sets. listen_interface_test.go covers none named.
+			tc.cfg.ListenInterfaces = []string{"eth0"}
 			err := verifyConfig(tc.cfg)
 			if tc.wantErr && err == nil {
 				t.Error("expected error")
@@ -175,6 +178,8 @@ func TestParseConfigReadsTheReformatLeaf(t *testing.T) {
 			if cfg.Reformat != tc.want {
 				t.Fatalf("Reformat = %q, want %q", cfg.Reformat, tc.want)
 			}
+			// An enabled server must name an interface; this test is about reformat.
+			cfg.ListenInterfaces = []string{"eth0"}
 			if err := verifyConfig(cfg); err != nil {
 				t.Fatalf("verifyConfig: %v", err)
 			}

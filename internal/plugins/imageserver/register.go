@@ -4,6 +4,7 @@ package imageserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -20,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/version"
@@ -40,6 +42,9 @@ func init() {
 
 	if err := config.RegisterServiceBlock(configPathImageServer, imageServerServiceName); err != nil {
 		panic("BUG: imageserver: service block registration: " + err.Error())
+	}
+	if err := config.RegisterScopedTreeValidator(imageServerServiceName, configPathImageServer, validateImageServerTree); err != nil {
+		panic("BUG: imageserver: tree validator registration: " + err.Error())
 	}
 
 	// StartAfter: the server binds each listen-interface in its Stage 2
@@ -73,8 +78,11 @@ func init() {
 	}
 }
 
+// verifyImageConfig is the static verifier. It leaves the refusals of
+// verifyConfig to the tree validator (validateImageServerTree), which runs in
+// the same validate and commit, so each refusal prints once.
 func verifyImageConfig(sections []sdk.ConfigSection) error {
-	_, _, err := parseImageSections(sections)
+	_, _, err := readImageSections(sections)
 	return err
 }
 
@@ -135,8 +143,7 @@ func runImageServerPlugin(conn net.Conn) int {
 
 // listenTarget is one address the image server binds, with the listen-interface
 // entry the operator wrote for it so a failure names the interface rather than
-// the address alone. An empty iface is the "no interface named" case, whose
-// empty ip binds every address of the host.
+// the address alone. Neither field is ever empty.
 type listenTarget struct {
 	iface string
 	ip    string
@@ -189,27 +196,37 @@ func bindImage(cfg imageConfig, zefsPath string, counts *sourceaccess.Counters, 
 // an operator who runs the three services for one PXE install gets all of them
 // on the interfaces named. Not strict, an entry that does not resolve is
 // reported and skipped, so one wrong name does not stop the interfaces that do
-// resolve; strict, it is the error. With no entry at all the result is one
-// target with an empty address, which binds every address of the host.
+// resolve; strict, it is the error. No entry gives no target.
 func listenTargets(names []string, log *slog.Logger, strict bool) ([]listenTarget, error) {
-	if len(names) == 0 {
-		return []listenTarget{{}}, nil
-	}
-
 	targets := make([]listenTarget, 0, len(names))
 	for _, name := range names {
 		ip, err := imageResolveIPv4(name)
-		if err != nil && strict {
-			return nil, unboundImageInterface(name, err)
-		}
-		if err != nil {
-			log.Error("imageserver: resolve interface failed", "interface", name, "error", err)
+		if err == nil {
+			targets = append(targets, listenTarget{iface: name, ip: ip})
 			continue
 		}
-		targets = append(targets, listenTarget{iface: name, ip: ip})
+		refusal, noDevice := errors.AsType[*opererr.Error](err)
+		switch {
+		case noDevice && strict:
+			return nil, refusal
+		case noDevice:
+			// A commit that corrects only the interface section leaves the
+			// image server's config as it was, so no install follows it.
+			log.Error("imageserver: resolve interface failed", "code", codeImageListen, "interface", name,
+				"error", refusal.Unwrap(), "fix", refusal.Fix()+", then restart ze unless you changed service image-server")
+		case strict:
+			return nil, unboundImageInterface(name, err)
+		default:
+			log.Error("imageserver: resolve interface failed", "code", codeImageListen,
+				"interface", name, "error", err, "fix", "run ze doctor, correct what it reports, then restart ze")
+		}
 	}
 	return targets, nil
 }
+
+// codeImageListen is the code ze doctor gives the same interface: its listener
+// check reads the selector from the config (internal/component/doctor).
+const codeImageListen = "doctor-image-listen"
 
 // imageListener is one bound HTTP server, its source-access listener gate,
 // and the target it serves, which a refused reload binds again.
@@ -251,14 +268,8 @@ func startTargetsWithCounters(cfg imageConfig, zefsPath string, targets []listen
 }
 
 // unboundImageInterface is the reload error for a listen-interface the image
-// server cannot resolve or bind. An empty name is the "no interface named"
-// target, which binds every address of the host.
+// server cannot resolve or bind.
 func unboundImageInterface(name string, err error) error {
-	if name == "" {
-		return fmt.Errorf("imageserver: cannot listen on every address: %w. "+
-			"The image server does not take this config.\n"+
-			"Fix: free the listen-port under service image-server, or choose another one", err)
-	}
 	return fmt.Errorf("imageserver: cannot listen on interface %q: %w. "+
 		"The image server does not take this config.\n"+
 		"Fix: name an interface that exists and has an IPv4 address in service image-server listen-interface, or remove %q from it", name, err, name)
@@ -307,24 +318,28 @@ func serveTarget(cfg imageConfig, zefsPath string, target listenTarget, counts *
 	return srv, saLn, nil
 }
 
-// listenAddr joins a bind address and a port. An empty ip yields ":port", which
-// binds every address of the host.
+// listenAddr joins a bind address and a port. The caller MUST NOT pass an
+// empty ip: ":port" binds every address of the host.
 func listenAddr(ip string, port int) string {
 	return net.JoinHostPort(ip, strconv.Itoa(port))
 }
 
 // resolveInterfaceIPv4 returns the first IPv4 address of the logical interface,
-// resolved through the shared iface resolver so the image server bind address
-// honors the os-name / mac-match selectors instead of assuming name == kernel
-// device.
+// or the *opererr.Error of an os-name or mac match selector that names no
+// single present device: the image server has no login, so it never listens on
+// a device the operator did not choose.
 func resolveInterfaceIPv4(ifaceName string) (string, error) {
+	device, err := iface.ListenDevice(imageServerServiceName, ifaceName)
+	if err != nil {
+		return "", err
+	}
 	addrs, err := iface.Addresses(ifaceName)
 	if err != nil {
 		// The iface backend may not be loaded -- the install/provision path
 		// configures the interface directly via netlink without starting the
-		// iface component. Fall back to a direct kernel lookup by the
-		// configured name, which is the os device in that case.
-		return interfaceIPv4Direct(ifaceName)
+		// iface component. The kernel then answers for the device resolved
+		// above, never for the configured name.
+		return interfaceIPv4Direct(device)
 	}
 	for _, a := range addrs {
 		if a.Family == "ipv4" {

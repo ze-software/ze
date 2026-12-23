@@ -3,7 +3,6 @@
 package tftpserver
 
 import (
-	"errors"
 	"log/slog"
 	"net"
 	"sync"
@@ -22,8 +21,9 @@ import (
 )
 
 const (
-	configRootService = "service"
-	tftpServiceBlock  = "service/tftp-server"
+	configRootService     = "service"
+	tftpServiceBlock      = "service/tftp-server"
+	tftpServerServiceName = "tftp-server"
 )
 
 var loggerPtr atomic.Pointer[slog.Logger]
@@ -46,8 +46,8 @@ func init() {
 		StartAfter:              []string{"interface"},
 		InProcessConfigVerifier: verifyTFTPConfig,
 		RunEngine:               runTFTPServerPlugin,
-		// The listeners bind the device iface.Resolve answers, from the selector
-		// table and backend the interface plugin holds in the daemon.
+		// The listeners bind the device iface.ListenDevice answers, from the
+		// selector table and backend the interface plugin holds in the daemon.
 		RunsInProcessOnly: true,
 	}
 	reg.ConfigureEngineLogger = func(loggerName string) {
@@ -63,13 +63,19 @@ func init() {
 	if err := config.RegisterServiceBlock(tftpServiceBlock, "tftp-server"); err != nil {
 		panic("BUG: tftpserver: service block registration failed: " + err.Error())
 	}
+	if err := config.RegisterScopedTreeValidator("tftp-server", tftpServiceBlock, validateTFTPServerTree); err != nil {
+		panic("BUG: tftpserver: tree validator registration failed: " + err.Error())
+	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: tftpserver: registration failed: " + err.Error())
 	}
 }
 
+// verifyTFTPConfig is the static verifier: it answers what the sections do not
+// decode or parse. validateTFTPServerTree answers the rest, so a validate that
+// runs both prints each refusal once.
 func verifyTFTPConfig(sections []sdk.ConfigSection) error {
-	_, _, err := parseTFTPSections(sections)
+	_, _, err := readTFTPSections(sections)
 	return err
 }
 
@@ -139,24 +145,10 @@ func closeLogged(c closer, log *slog.Logger, what string) {
 	}
 }
 
-// bindDeviceFor resolves a logical interface name to its kernel device for
-// SO_BINDTODEVICE. It is best-effort, mirroring iface.ResolveDevice: when the iface
-// backend is not loaded -- the install/provision path configures the interface
-// directly via netlink without starting the iface component -- it returns the
-// name verbatim (and the resolve error, so the caller can log the fallback).
-// The returned name is the kernel device in that case.
+// bindDeviceFor answers the kernel device the listener of ifName binds with
+// SO_BINDTODEVICE, or the *opererr.Error of a selector that names no single
+// present device, and then no device: TFTP has no login, so the server never
+// listens on a device the operator did not choose.
 func bindDeviceFor(ifName string) (string, error) {
-	b, err := iface.Resolve(ifName)
-	if err == nil && b.OsName != "" {
-		return b.OsName, nil
-	}
-	return ifName, err
-}
-
-// isNoBackendLoaded reports whether err indicates that no iface backend is
-// active. It inspects the returned sentinel error rather than calling
-// iface.GetBackend(), which is forbidden across plugin boundaries and reads
-// nil in a forked plugin process.
-func isNoBackendLoaded(err error) bool {
-	return errors.Is(err, iface.ErrNoBackendLoaded)
+	return iface.ListenDevice(tftpServerServiceName, ifName)
 }

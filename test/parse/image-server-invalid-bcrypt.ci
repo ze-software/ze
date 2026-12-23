@@ -6,6 +6,7 @@ stdin=config:terminator=EOF_CONF
 service {
     image-server {
         enabled true
+        listen-interface eth0
         image-directory /var/lib/images
         ssh-username admin
         ssh-password-hash "secret"

@@ -2,10 +2,12 @@
 // Related: doctor_linux.go -- checkEthernetInterfaces and netDevicesWithAddress, the sysfs side
 // Related: doctor_selector_other.go -- netDevicesWithAddress where there is no sysfs
 // Related: config_apply.go -- bindDevices, the apply-path binding this mirrors
+// Related: resolve.go -- selectedUnitMap and unitDeviceFor, the VLAN unit binding this mirrors
 
 package iface
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -25,13 +27,61 @@ import (
 // read there. A name with no ethernet entry, or an entry with neither
 // selector, IS its own kernel device.
 //
+// A VLAN unit, named <entry>.<vlan-id>, is the device <entry's device>.<vlan-id>,
+// as unitDeviceFor (resolve.go) answers it in the daemon. An entry that carries
+// the whole name wins over a unit, as in selectedUnitMap.
+//
 // tree MUST be non-nil.
 func SelectedNetDevice(tree *config.Tree, name string) (string, *diagnostic.Diagnostic) {
-	var entry *config.Tree
-	if ifaceBlock := tree.GetContainer(configRootInterface); ifaceBlock != nil {
-		entry = ifaceBlock.GetList("ethernet")[name]
+	ifaceBlock := tree.GetContainer(configRootInterface)
+	if ifaceBlock == nil {
+		return name, nil
 	}
-	return selectedNetDevice(name, entry)
+	entries := ifaceBlock.GetList("ethernet")
+	if entry, declared := entries[name]; declared {
+		return selectedNetDevice(name, entry)
+	}
+	parent, unit, isUnit := configuredVLANUnit(entries, name)
+	if !isUnit {
+		return name, nil
+	}
+	device, selector := selectedNetDevice(parent, entries[parent])
+	if selector != nil {
+		return "", selector
+	}
+	return unitOSName(device, &unit), nil
+}
+
+// configuredVLANUnit finds the ethernet entry and the VLAN unit that name, as
+// <entry>.<vlan-id>, refers to. The unit is matched on its vlan-id leaf, never
+// on its own name: unit isp with vlan-id 100 of entry lan is lan.100.
+func configuredVLANUnit(entries map[string]*config.Tree, name string) (parent string, unit unitEntry, found bool) {
+	parent, _, hasUnit := strings.CutLast(name, ".")
+	if !hasUnit {
+		return "", unitEntry{}, false
+	}
+	entry := entries[parent]
+	if entry == nil {
+		return "", unitEntry{}, false
+	}
+	for label, configured := range entry.GetList("unit") {
+		if configured == nil {
+			continue
+		}
+		written, _ := configured.Get("vlan-id")
+		vlanID, err := strconv.Atoi(written)
+		if err != nil {
+			continue // no vlan-id, or one the config parse refuses
+		}
+		if vlanID <= 0 {
+			continue
+		}
+		unit = unitEntry{Label: label, VLANID: vlanID}
+		if unitOSName(parent, &unit) == name {
+			return parent, unit, true
+		}
+	}
+	return "", unitEntry{}, false
 }
 
 // selectedNetDevice returns the kernel device an ethernet entry configures, or

@@ -407,105 +407,100 @@ func TestReloadOfTransferValuesKeepsTransfers(t *testing.T) {
 	}
 }
 
-// testTFTPInterfaceResolveFallbackWarnAndRaise is driven by
+// testTFTPInterfaceUnresolvedWarnAndRaise is driven by
 // TestTFTPServerSideErrorsAreWarnedAndRaised.
 //
 // VALIDATES: spec-dropped-error-4-system-plugins AC-2, AC-3 (tftpserver
-// listenInterface): iface.ErrNoBackendLoaded stays quiet while any other
-// resolve error warns, raises ReportWarning, and clears on clean apply.
-// PREVENTS: real interface-resolution failures hiding at Debug, or false
-// warnings on the backendless provisioning path.
-func testTFTPInterfaceResolveFallbackWarnAndRaise(t *testing.T) {
-	origBind := tftpBindDeviceFor
-	t.Cleanup(func() { tftpBindDeviceFor = origBind })
+// listenInterface): a name with no selector stays quiet on a host that has the
+// interface, while a selector that names no device leaves the interface unbound at
+// boot, warns, raises ReportWarning with its fix, and clears on clean apply.
+// PREVENTS: an interface that is not served hiding at Debug, a false warning for
+// an interface that is served, and a refused reload that raises a warning
+// for a config that does not run or clears the one that still stands.
+func testTFTPInterfaceUnresolvedWarnAndRaise(t *testing.T) {
+	t.Cleanup(iface.SetResolverMappingForConsumerTest(map[string]string{"lan": "enp1s0"}))
+	const code = codeDoctorTFTPInterfaceUnresolved
 
-	tx, srv, buf, refused := newTestTFTPConfigTxRefusing(t)
+	tx, srv, buf, _ := newTestTFTPConfigTxRefusing(t)
 	pub := &tftpStubPublisher{}
 	q := issuequeue.Start(pub)
 	t.Cleanup(q.Stop)
 	srv.issues = q
 
-	// 1. ErrNoBackendLoaded (install/provision path) must stay quiet.
-	tftpBindDeviceFor = func(ifName string) (string, error) {
-		return ifName, iface.ErrNoBackendLoaded
-	}
-	if err := tx.Configure(tftpSectionsOn("eth0", "/srv/tftp")); err != nil {
-		t.Fatalf("configure with ErrNoBackendLoaded: %v", err)
+	// 1. A name with no selector must stay quiet. TestPlainNameWithNoBackendStaysQuiet
+	// holds the same for the provisioning path, where no backend is loaded.
+	if err := srv.configureAtBoot(tx, tftpSectionsOn("eth0", "/srv/tftp")); err != nil {
+		t.Fatalf("configure with eth0: %v", err)
 	}
 	q.Flush()
-	if strings.Contains(buf.String(), codeDoctorTFTPInterfaceResolveFallback) {
-		t.Fatalf("ErrNoBackendLoaded must not warn:\n%s", buf.String())
+	if len(srv.listeners) != 1 {
+		t.Fatalf("%d listeners, want eth0's 1", len(srv.listeners))
 	}
-	if got := len(pub.raisedByCode(codeDoctorTFTPInterfaceResolveFallback)); got != 0 {
-		t.Fatalf("ErrNoBackendLoaded raised %d issues, want 0", got)
+	if strings.Contains(buf.String(), code) {
+		t.Fatalf("a name with no selector must not warn:\n%s", buf.String())
+	}
+	if got := len(pub.raisedByCode(code)); got != 0 {
+		t.Fatalf("a name with no selector raised %d issues, want 0", got)
 	}
 
-	// 2. Any other resolve error must WARN and raise ReportWarning.
+	// 2. At boot an unresolved selector must bind nothing, WARN and raise
+	// ReportWarning.
 	buf.Reset()
-	tftpBindDeviceFor = func(ifName string) (string, error) {
-		return ifName, errors.New("selector matched multiple devices")
-	}
-	if err := tx.Verify(tftpSectionsOn("eth0", "/srv/tftp2")); err != nil {
-		t.Fatalf("verify with resolve error: %v", err)
-	}
-	if err := tx.Apply(); err != nil {
-		t.Fatalf("apply with resolve error: %v", err)
+	if err := srv.configureAtBoot(tx, tftpSectionsOn("lan", "/srv/tftp2")); err != nil {
+		t.Fatalf("boot with an unresolved selector: %v", err)
 	}
 	q.Flush()
+	if len(srv.listeners) != 0 {
+		t.Fatalf("%d listeners serve an unresolved interface, want none", len(srv.listeners))
+	}
 
 	warnOut := buf.String()
-	for _, want := range []string{"level=WARN", codeDoctorTFTPInterfaceResolveFallback, "report=queued"} {
+	for _, want := range []string{"level=WARN", code, "report=queued", "set interface ethernet lan mac match"} {
 		if !strings.Contains(warnOut, want) {
 			t.Errorf("WARN log missing %q:\n%s", want, warnOut)
 		}
 	}
-	raised := pub.raisedByCode(codeDoctorTFTPInterfaceResolveFallback)
+	raised := pub.raisedByCode(code)
 	if len(raised) != 1 {
 		t.Fatalf("raised issues = %d, want 1", len(raised))
 	}
 	if raised[0].Severity != rpc.ReportWarning {
 		t.Errorf("severity = %q, want %q", raised[0].Severity, rpc.ReportWarning)
 	}
-	if raised[0].Subject != "eth0" {
-		t.Errorf("subject = %q, want eth0", raised[0].Subject)
+	if raised[0].Subject != "lan" {
+		t.Errorf("subject = %q, want lan", raised[0].Subject)
 	}
-	if raised[0].Fix == "" {
-		t.Error("raised issue has empty Fix")
+	for _, want := range []string{"set interface ethernet lan mac match", "delete service tftp-server listen-interface lan", "restart ze"} {
+		if !strings.Contains(raised[0].Fix, want) {
+			t.Errorf("raised fix %q does not say %q", raised[0].Fix, want)
+		}
 	}
 
-	// 3. Clean apply clears the active warning.
-	tftpBindDeviceFor = func(ifName string) (string, error) {
-		return "enp1s0", nil
+	// 3. A refused reload raises nothing of its own, and the interface the boot
+	// left unbound keeps its warning.
+	if err := tx.Verify(tftpSectionsOn("lan", "/srv/tftp3")); err != nil {
+		t.Fatalf("verify refused reload: %v", err)
 	}
-	if err := tx.Verify(tftpSectionsOn("eth0", "/srv/tftp3")); err != nil {
+	if err := tx.Apply(); err == nil {
+		t.Fatal("a reload onto an unresolved interface succeeded")
+	}
+	q.Flush()
+	if got := len(pub.raisedByCode(code)); got != 1 {
+		t.Errorf("raised issues after a refused reload = %d, want the boot's 1", got)
+	}
+	if got := pub.clearedByCode(code); got != 0 {
+		t.Errorf("a refused reload cleared %d warnings, want 0", got)
+	}
+
+	// 4. Clean apply clears the active warning.
+	if err := tx.Verify(tftpSectionsOn("eth0", "/srv/tftp4")); err != nil {
 		t.Fatalf("verify clean apply: %v", err)
 	}
 	if err := tx.Apply(); err != nil {
 		t.Fatalf("apply clean: %v", err)
 	}
 	q.Flush()
-	clearsAfterClean := pub.clearedByCode(codeDoctorTFTPInterfaceResolveFallback)
-	if clearsAfterClean < 1 {
-		t.Errorf("clear count after clean apply = %d, want >= 1", clearsAfterClean)
-	}
-
-	// 4. A rejected strict reload whose candidate interface triggers a resolve
-	// warning must clear that warning on rollback so it does not leak.
-	refused["eth-bad"] = true
-	tftpBindDeviceFor = func(ifName string) (string, error) {
-		if ifName == "eth-bad" {
-			return ifName, errors.New("selector matched no device")
-		}
-		return "enp1s0", nil
-	}
-	if err := tx.Verify(tftpSectionsOn("eth-bad", "/srv/tftp4")); err != nil {
-		t.Fatalf("verify rejected reload: %v", err)
-	}
-	if err := tx.Apply(); err == nil {
-		t.Fatal("expected strict reload with refused device to fail")
-	}
-	q.Flush()
-	if got := pub.clearedByCode(codeDoctorTFTPInterfaceResolveFallback); got <= clearsAfterClean {
-		t.Errorf("clear count after rejected reload rollback = %d, want > %d (eth-bad warning leaked)", got, clearsAfterClean)
+	if got := pub.clearedByCode(code); got != 1 {
+		t.Errorf("clear count after clean apply = %d, want 1", got)
 	}
 }

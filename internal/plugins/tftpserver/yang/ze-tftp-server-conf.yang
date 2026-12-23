@@ -8,6 +8,10 @@ module ze-tftp-server-conf {
 
     description "TFTP server configuration for Ze (RFC 1350)";
 
+    revision 2026-12-22 {
+        description "Require listen-interface when the TFTP server is enabled.";
+    }
+
     revision 2026-12-14 {
         description "Add source access lists for TFTP requests.";
     }
@@ -33,18 +37,21 @@ module ze-tftp-server-conf {
                 type boolean;
                 default false;
                 description "The default is false. When the leaf is true, Ze refuses the
-                             configuration unless root-directory names a directory. A
-                             configuration that names no listen-interface binds no socket, and
-                             Ze then logs that the server does not serve.";
+                             configuration unless listen-interface names an interface and
+                             root-directory names a directory.";
                 ze:help "Enable TFTP server";
             }
 
             leaf-list listen-interface {
                 type string;
                 description "Ze opens one UDP socket for each interface of this list and binds
-                             the socket to that interface with SO_BINDTODEVICE. A logical
-                             interface name is resolved to its kernel device first. An interface
-                             that fails to bind is logged, and the others keep their socket.";
+                             the socket to that interface with SO_BINDTODEVICE. Name one
+                             interface or several. Ze refuses the configuration when the server
+                             is enabled and no interface is named. A daemon that starts with such
+                             a configuration runs and leaves only the TFTP server stopped. A
+                             logical interface name is resolved to its kernel device first. At
+                             start, an interface that fails to bind is logged, and the others
+                             keep their socket.";
                 ze:help "Interfaces to serve TFTP on";
             }
 

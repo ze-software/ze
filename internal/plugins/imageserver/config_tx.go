@@ -47,10 +47,27 @@ var (
 	removeAllFn   = os.RemoveAll
 )
 
-// parseImageSections reads service and policy sections in either order.
+// parseImageSections is readImageSections with verifyConfig over the result,
+// so the running plugin never installs a config the tree validator refuses
+// (validateImageServerTree), whatever delivered it.
+func parseImageSections(sections []sdk.ConfigSection) (imageConfig, bool, error) {
+	cfg, present, err := readImageSections(sections)
+	if err != nil {
+		return imageConfig{}, present, err
+	}
+	if !present {
+		return imageConfig{}, false, nil
+	}
+	if err := verifyConfig(cfg); err != nil {
+		return imageConfig{}, true, err
+	}
+	return cfg, true, nil
+}
+
+// readImageSections reads service and policy sections in either order.
 // present is false when the delivery carries no service section. It changes
 // no state, so it is also the static verifier (verifyImageConfig).
-func parseImageSections(sections []sdk.ConfigSection) (imageConfig, bool, error) {
+func readImageSections(sections []sdk.ConfigSection) (imageConfig, bool, error) {
 	var service map[string]any
 	var groups policygroup.Lookup
 	var present bool
@@ -80,9 +97,6 @@ func parseImageSections(sections []sdk.ConfigSection) (imageConfig, bool, error)
 	cfg, err := parseConfigMap(service, groups)
 	if err != nil {
 		return imageConfig{}, true, fmt.Errorf("imageserver: %w", err)
-	}
-	if err := verifyConfig(cfg); err != nil {
-		return imageConfig{}, true, err
 	}
 	return cfg, true, nil
 }
@@ -121,8 +135,7 @@ func (s *imageServer) onlySourceAccessChange(cfg imageConfig) bool {
 	if !cfg.Enabled {
 		return false
 	}
-	expectedListeners := max(len(s.running.ListenInterfaces), 1)
-	if len(s.httpServers) != expectedListeners {
+	if len(s.httpServers) != len(s.running.ListenInterfaces) {
 		return false
 	}
 	return s.running.equalWithoutAccess(cfg)
@@ -232,13 +245,8 @@ func (s *imageServer) restore(served []imageListener, cause error) error {
 		sdk.RunningConfigLostListenerFix)
 }
 
-// lostImageTarget names a served target restore could not bind again. An
-// empty interface is the "no interface named" target, which binds every
-// address of the host.
+// lostImageTarget names a served target restore could not bind again.
 func lostImageTarget(target listenTarget, port int, err error) error {
-	if target.iface == "" {
-		return fmt.Errorf("every address (%s): %w", listenAddr(target.ip, port), err)
-	}
 	return fmt.Errorf("interface %q (%s): %w", target.iface, listenAddr(target.ip, port), err)
 }
 

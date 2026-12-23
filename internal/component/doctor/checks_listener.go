@@ -1,6 +1,8 @@
 // Design: docs/features/ai-first.md — system readiness checks for agent tooling
 // Related: doctor_checks.go — the registration the runner reaches checkListeners through
 // Related: checks_helpers.go — shared config-tree navigation helpers
+// Related: checks_listener_image.go — the endpoints of a server that names its interfaces, one for each
+// Related: probe_device_linux.go — the probe of a socket bound to a device
 
 // Listener readiness checks: collect every configured listen endpoint
 // (schema-discovered plus protocol-specific extractors) and probe that the
@@ -56,6 +58,10 @@ type serviceListener struct {
 	port     string
 	code     string
 	severity diagnostic.Severity
+	// device is the kernel device of a service that binds a UDP socket to one
+	// device rather than to an address of it, and empty for every other
+	// service. The probe then binds the device too.
+	device string
 	// freebind is set for a service that binds with IP_FREEBIND
 	// (config.RegisterListenerFreebind): on Linux its address may be absent
 	// from the host and still bind, so probeListener binds it with
@@ -112,28 +118,34 @@ func collectSchemaListeners(tree *config.Tree) ([]serviceListener, error) {
 // collectSchemaListeners). The extractor half does not depend on the schema, so
 // it is returned either way and the caller still probes it.
 //
+// The findings name each configured interface that gives no endpoint to probe.
+//
 // Separated from checkListeners so the set can be inspected without binding
 // sockets. The dependency inventory (doctor_test.go) reads it to prove each row
 // it claims is produced by live code.
-func collectAllListeners(tree *config.Tree) ([]serviceListener, error) {
+func collectAllListeners(tree *config.Tree) ([]serviceListener, []diagnostic.Diagnostic, error) {
 	listeners, schemaErr := collectSchemaListeners(tree)
 	listeners = append(listeners, extractBGPListeners(tree)...)
 	listeners = append(listeners, extractBFDListeners(tree)...)
 	listeners = append(listeners, extractIPsecListeners(tree)...)
-	listeners = append(listeners, extractTFTPListeners(tree)...)
-	listeners = append(listeners, extractImageListeners(tree)...)
+	bootFiles, unresolved := tftpListeners(tree)
+	listeners = append(listeners, bootFiles...)
+	images, unresolvedImages := imageListeners(tree)
+	listeners = append(listeners, images...)
+	unresolved = append(unresolved, unresolvedImages...)
 	listeners = append(listeners, extractNTPListeners(tree)...)
-	return dedupeListeners(listeners), schemaErr
+	return dedupeListeners(listeners), unresolved, schemaErr
 }
 
 func checkListeners(tree *config.Tree, daemonConfig bool) []diagnostic.Diagnostic {
 	var tb textbuf.Buffer
 	var diags []diagnostic.Diagnostic
 
-	listeners, schemaErr := collectAllListeners(tree)
+	listeners, unresolved, schemaErr := collectAllListeners(tree)
 	if schemaErr != nil {
 		diags = append(diags, listenerSetUnknown(schemaErr))
 	}
+	diags = append(diags, unresolved...)
 	for _, l := range listeners {
 		err := listenerProbe(l)
 		if err == nil {
@@ -176,7 +188,11 @@ func listenerProbeFinding(tb *textbuf.Buffer, l serviceListener, err error) diag
 			Fix: "ze config validate",
 		}
 	}
-	refusal := network.ListenError(network.ListenSite{Network: l.network, Endpoint: endpoint, Owner: l.service}, err)
+	owner := l.service
+	if l.device != "" {
+		owner = tb.Reset().Str(l.service).Str(" on device ").Str(l.device).String()
+	}
+	refusal := network.ListenError(network.ListenSite{Network: l.network, Endpoint: endpoint, Owner: owner}, err)
 	tb.Reset().Str(refusal.Problem()).Str(": ").Str(refusal.Why()).Str(": ").Err(err)
 	if network.IsPortPermissionRefusal(err) {
 		tb.Str(". The probe measured process ").Int(int64(os.Getpid())).Str(" (uid ").Int(int64(os.Getuid())).
@@ -223,6 +239,9 @@ func probeListener(l serviceListener) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
+	if l.device != "" {
+		return bindDeviceProbe(ctx, addr, l.device)
+	}
 	return bindProbe(ctx, l.network, addr, l.freebind)
 }
 
@@ -264,7 +283,8 @@ func dedupeListeners(listeners []serviceListener) []serviceListener {
 		if l.severity == "" {
 			l.severity = diagnostic.SeverityWarning
 		}
-		key := tb.Reset().Str(l.service).Byte(0).Str(l.network).Byte(0).Str(l.host).Byte(0).Str(l.port).Byte(0).Str(l.code).String()
+		key := tb.Reset().Str(l.service).Byte(0).Str(l.network).Byte(0).Str(l.host).Byte(0).Str(l.port).Byte(0).Str(l.code).
+			Byte(0).Str(l.device).String()
 		if seen[key] {
 			continue
 		}
@@ -337,20 +357,28 @@ func extractIPsecListeners(tree *config.Tree) []serviceListener {
 	}
 }
 
-func extractTFTPListeners(tree *config.Tree) []serviceListener {
-	tftp := getContainerPath(tree, "service", "tftp-server")
-	if !configEnabled(tftp, false) {
-		return nil
-	}
-	return []serviceListener{udpListener("tftp", "69", codeDoctorTFTPListen)}
-}
-
-func extractImageListeners(tree *config.Tree) []serviceListener {
-	image := getContainerPath(tree, "service", "image-server")
-	if !configEnabled(image, false) {
-		return nil
-	}
-	return []serviceListener{tcpListener("image-server", "0.0.0.0", valueOrDefault(image, "listen-port", "80"), codeDoctorImageListen)}
+// tftpListeners returns one endpoint for each listen-interface of an enabled
+// TFTP server: port 69 on the kernel device, which is what the server binds. It
+// binds no address, so a device that holds only IPv6 addresses, or none yet, is
+// an endpoint like any other, and only a device this host does not have gives a
+// finding.
+func tftpListeners(tree *config.Tree) ([]serviceListener, []diagnostic.Diagnostic) {
+	return namedInterfaceListeners(tree, interfaceServer{
+		block:   "tftp-server",
+		subject: "the TFTP server",
+		code:    codeDoctorTFTPListen,
+		advice: "Clients on that network cannot fetch a boot file. " +
+			"Create the interface, or name another interface in its place",
+		endpoint: func(_ *config.Tree, device string) (serviceListener, error) {
+			_, err := imageDeviceIPv4(device)
+			if err != nil && !errors.Is(err, errNoIPv4Address) {
+				return serviceListener{}, err
+			}
+			l := udpListener("tftp", "69", codeDoctorTFTPListen)
+			l.device = device
+			return l, nil
+		},
+	})
 }
 
 func extractNTPListeners(tree *config.Tree) []serviceListener {

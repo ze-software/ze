@@ -4,7 +4,6 @@ package imageserver
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -15,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/installarg"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/rescueauth"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
@@ -174,18 +174,31 @@ func verifyConfig(cfg imageConfig) error {
 	if !cfg.Enabled {
 		return nil
 	}
+	if len(cfg.ListenInterfaces) == 0 {
+		return errNoListenInterface()
+	}
 	if cfg.ImageDirectory == "" && cfg.BootDirectory == "" {
-		return errors.New("image-server: at least one of image-directory or boot-directory is required when enabled")
+		return opererr.New("image-server: at least one of image-directory or boot-directory is required when enabled",
+			"the image server serves the files of these directories, so with neither there is no file to serve",
+			"set service image-server image-directory <directory>")
 	}
 	// SSH credentials drive the /install/database.zefs endpoint; requiring both
 	// or neither prevents a half-configured state that silently 404s the
 	// endpoint with no indication the credential pair is incomplete.
 	if (cfg.SSHUsername == "") != (cfg.SSHPasswordHash == "") {
-		return errors.New("image-server: ssh-username and ssh-password-hash must both be set or both empty")
+		fix := "set service image-server ssh-password-hash <hash>"
+		if cfg.SSHUsername == "" {
+			fix = "set service image-server ssh-username <name>"
+		}
+		return opererr.New("image-server: ssh-username and ssh-password-hash must both be set or both empty",
+			"the pair is the first administrator of the installed machine, and one without the other cannot log in. "+
+				"`ze passwd` prints the hash of a password", fix)
 	}
 	if cfg.SSHPasswordHash != "" {
 		if _, err := bcrypt.Cost([]byte(cfg.SSHPasswordHash)); err != nil {
-			return fmt.Errorf("image-server: ssh-password-hash is not a valid bcrypt hash: %w", err)
+			return opererr.Wrap(err, "image-server: ssh-password-hash is not a valid bcrypt hash",
+				"no password can match it, so nobody could log in to the installed machine. `ze passwd` prints the hash of a password",
+				"set service image-server ssh-password-hash <hash>")
 		}
 	}
 	if cfg.RescueAuth != "" {

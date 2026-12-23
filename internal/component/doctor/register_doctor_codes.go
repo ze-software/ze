@@ -168,7 +168,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeDoctorImageListen,
 		Title:       "Image server listener unavailable",
-		Description: "The image server is configured but its HTTP listener port could not be bound.",
+		Description: "The image server cannot listen on an interface it names: the interface is absent or has no IPv4 address, or its HTTP port could not be bound.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-image-listen"},
 	},
 	{

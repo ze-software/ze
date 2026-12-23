@@ -12,15 +12,18 @@ import (
 	"slices"
 	"strconv"
 	"sync/atomic"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -70,10 +73,28 @@ func (l *tftpWarnLimiter) allow() bool {
 	}
 }
 
-// parseTFTPSections reads service and policy sections in either order.
-// present is false when the delivery carries no service section. It changes
-// no state, so it is also the static verifier (verifyTFTPConfig).
+// parseTFTPSections reads a delivery and refuses a config the server cannot
+// run (verifyConfig). The plugin's transaction runs it at boot and on every
+// reload, so a delivery that no config validator saw is refused too.
 func parseTFTPSections(sections []sdk.ConfigSection) (tftpConfig, bool, error) {
+	cfg, present, err := readTFTPSections(sections)
+	if err != nil {
+		return tftpConfig{}, present, err
+	}
+	if !present {
+		return tftpConfig{}, false, nil
+	}
+	if err := verifyConfig(cfg); err != nil {
+		return tftpConfig{}, true, err
+	}
+	return cfg, true, nil
+}
+
+// readTFTPSections reads service and policy sections in either order.
+// present is false when the delivery carries no service section. It changes
+// no state, so it is also the static verifier (verifyTFTPConfig). It does not
+// run verifyConfig: validateTFTPServerTree answers those refusals.
+func readTFTPSections(sections []sdk.ConfigSection) (tftpConfig, bool, error) {
 	var service map[string]any
 	var groups policygroup.Lookup
 	var present bool
@@ -103,9 +124,6 @@ func parseTFTPSections(sections []sdk.ConfigSection) (tftpConfig, bool, error) {
 	cfg, err := parseConfigMap(service, groups)
 	if err != nil {
 		return tftpConfig{}, true, fmt.Errorf("tftpserver: %w", err)
-	}
-	if err := verifyConfig(cfg); err != nil {
-		return tftpConfig{}, true, err
 	}
 	return cfg, true, nil
 }
@@ -224,22 +242,14 @@ func (s *tftpServer) install(cfg tftpConfig) error {
 	s.access.Store(accessPolicyOf(cfg))
 	generation := newTransferGeneration()
 	sem := make(chan struct{}, cfg.MaxTransfers)
-	listeners, warnedIfaces, err := bindTFTP(generation, cfg, sem, &s.limits, &s.access, &s.counters, s.log, s.issues, &s.dialLimiter, &s.readLimiter, !s.boot)
+	listeners, unresolved, err := bindTFTP(generation, cfg, sem, &s.limits, &s.access, &s.counters, s.log, s.issues, &s.dialLimiter, &s.readLimiter, !s.boot)
 	if err != nil {
-		if len(warnedIfaces) > 0 {
-			if s.resolveWarned == nil {
-				s.resolveWarned = make(map[string]struct{}, len(warnedIfaces))
-			}
-			for ifName := range warnedIfaces {
-				s.resolveWarned[ifName] = struct{}{}
-			}
-		}
 		generation.end(s.log)
 		s.limits.Store(limitsOf(s.running))
 		s.access.Store(accessPolicyOf(s.running))
 		return s.restore(served, err)
 	}
-	s.reconcileResolveWarnings(warnedIfaces)
+	s.reconcileResolveWarnings(unresolved)
 	s.endTransfers()
 	s.running, s.listeners, s.sem, s.generation = cfg, listeners, sem, generation
 	if !cfg.Enabled {
@@ -262,27 +272,24 @@ func (s *tftpServer) configureAtBoot(tx *sdk.ConfigTx[tftpConfig], sections []sd
 
 // restore binds again, one by one under the running generation and
 // semaphore, the listeners that served before an install whose own listeners
-// failed with cause, and answers the error install returns. A listener that
-// binds serves again, so losing one interface does not close the others.
+// failed with cause, and answers the error install returns. Each binds the
+// device it was bound to, with no new resolve: the selector can name another
+// device by now, which the running config never served. A listener that binds
+// serves again, so losing one interface does not close the others.
 // When one cannot be bound, the running config is no longer what runs: the
 // error wraps sdk.ErrRunningConfigLost and names each interface lost and
 // why, and never says the running config was kept.
 func (s *tftpServer) restore(served []tftpListener, cause error) error {
 	var lost []error
-	warnedIfaces := make(map[string]struct{})
 	for _, previous := range served {
-		conn, warned, err := listenInterface(previous.iface, s.log, s.issues)
-		if warned {
-			warnedIfaces[previous.iface] = struct{}{}
-		}
+		conn, err := tftpListen(previous.device)
 		if err != nil {
 			lost = append(lost, fmt.Errorf("interface %q: %w", previous.iface, err))
 			continue
 		}
-		s.listeners = append(s.listeners, tftpListener{iface: previous.iface, conn: conn})
+		s.listeners = append(s.listeners, tftpListener{iface: previous.iface, device: previous.device, conn: conn})
 		go serveLimitedWithIssues(s.generation, conn, s.running.RootDirectory, s.sem, &s.limits, &s.access, &s.counters, s.log, s.issues, &s.dialLimiter, &s.readLimiter)
 	}
-	s.reconcileResolveWarnings(warnedIfaces)
 	if len(lost) == 0 {
 		return cause
 	}
@@ -292,8 +299,10 @@ func (s *tftpServer) restore(served []tftpListener, cause error) error {
 		sdk.RunningConfigLostListenerFix)
 }
 
-// reconcileResolveWarnings clears any standing interface-resolve-fallback
-// warning for interfaces that resolved cleanly or are no longer configured.
+// reconcileResolveWarnings clears the standing unresolved-interface warning of
+// each interface that active does not hold: it is served now, or is no longer
+// configured. A refused install does not call it, so an interface the boot left
+// unbound keeps its warning.
 func (s *tftpServer) reconcileResolveWarnings(active map[string]struct{}) {
 	if s.issues != nil {
 		for ifName := range s.resolveWarned {
@@ -302,58 +311,70 @@ func (s *tftpServer) reconcileResolveWarnings(active map[string]struct{}) {
 			}
 			subject := fitSubject(ifName, subjectIfaceFallback)
 			failed := func(rErr error) {
-				s.log.Warn("TFTP server could not clear the interface-resolve warning on the daemon; check daemon health",
-					"code", codeDoctorTFTPInterfaceResolveFallback, "interface", ifName, "error", rErr, "fix", fixShowInterface)
+				s.log.Warn("TFTP server could not clear the unresolved-interface warning on the daemon; check daemon health",
+					"code", codeDoctorTFTPInterfaceUnresolved, "interface", ifName, "error", rErr, "fix", fixShowInterface)
 			}
-			if cErr := s.issues.ClearWarning(codeDoctorTFTPInterfaceResolveFallback, subject, failed); cErr != nil {
-				s.log.Warn("TFTP server could not queue the interface-resolve warning clear; stale warning may persist",
-					"code", codeDoctorTFTPInterfaceResolveFallback, "interface", ifName, "fix", fixShowInterface, issuequeue.Outcome(cErr))
+			if cErr := s.issues.ClearWarning(codeDoctorTFTPInterfaceUnresolved, subject, failed); cErr != nil {
+				s.log.Warn("TFTP server could not queue the unresolved-interface warning clear; stale warning may persist",
+					"code", codeDoctorTFTPInterfaceUnresolved, "interface", ifName, "fix", fixShowInterface, issuequeue.Outcome(cErr))
 			}
 		}
 	}
 	s.resolveWarned = active
 }
 
-// tftpListener is one bound listener and the interface it serves, which a
-// refused reload binds again.
+// tftpListener is one bound listener, the listen-interface it serves and the
+// kernel device it is bound to, which a refused reload binds again.
 type tftpListener struct {
-	iface string
-	conn  *net.UDPConn
+	iface  string
+	device string
+	conn   *net.UDPConn
 }
 
-// listenInterface binds the TFTP listener of one logical interface. It
-// resolves the name to its kernel device so SO_BINDTODEVICE binds the right
-// interface when name != os device (os-name / mac-match selectors).
-// Best-effort: when no iface backend is loaded -- the install/provision path
-// configures the interface directly via netlink without starting the iface
-// component -- bindDeviceFor returns the name verbatim, which is the kernel
-// device in that case. Any other resolution error warns and raises a standing
-// warning on issues.
-func listenInterface(ifName string, log *slog.Logger, issues *issuequeue.Queue) (*net.UDPConn, bool, error) {
-	device, rerr := tftpBindDeviceFor(ifName)
-	warned := false
-	if rerr != nil {
-		if isNoBackendLoaded(rerr) {
-			// refuse-by-default: guards bindTFTP -- no iface backend loaded on install/provision path; tftpListen validates and bindTFTP reports bind failure
-			log.Debug("tftpserver: iface backend unavailable, binding by name",
-				"interface", ifName, "device", device, "error", rerr)
-		} else {
-			warned = true
-			subject := fitSubject(ifName, subjectIfaceFallback)
-			msg := report.FitMessage("TFTP server could not resolve logical listen interface " + ifName +
-				" and fell back to binding the literal interface name; if an os-name or mac-match selector maps it to another device, the listener may bind the wrong device. Cause: " + rerr.Error())
-			failed := func(qFail error) {
-				log.Warn("TFTP server could not deliver the interface-resolve warning to the daemon; check daemon health",
-					"code", codeDoctorTFTPInterfaceResolveFallback, "interface", ifName, "error", qFail, "fix", fixShowInterface)
-			}
-			qErr := issues.RaiseWarning(codeDoctorTFTPInterfaceResolveFallback, subject, msg, fixShowInterface, failed)
-			log.Warn("TFTP server could not resolve logical listen interface; fell back to binding the literal interface name",
-				"code", codeDoctorTFTPInterfaceResolveFallback, "interface", ifName, "device", device,
-				"error", rerr, "fix", fixShowInterface, issuequeue.Outcome(qErr))
-		}
+// listenInterface resolves one listen-interface to its kernel device and binds
+// it. A refusal of iface.ListenDevice is a *opererr.Error, the only error here
+// of that type, and nothing is bound. A device this host does not have is
+// syscall.ENODEV from the bind.
+func listenInterface(name string) (tftpListener, error) {
+	device, err := tftpBindDeviceFor(name)
+	if err != nil {
+		return tftpListener{}, err
 	}
 	conn, err := tftpListen(device)
-	return conn, warned, err
+	if err != nil {
+		return tftpListener{}, err
+	}
+	return tftpListener{iface: name, device: device, conn: conn}, nil
+}
+
+// absentInterface explains a listen-interface whose device the host does not
+// have, for warnUnresolved.
+func absentInterface(name string, cause error) *opererr.Error {
+	var problem, fix textbuf.Buffer
+	return opererr.Wrap(cause,
+		problem.Str("service tftp-server cannot listen on interface ").Quoted(name).String(),
+		"this host had no such interface when ze started. `ze show interface` lists the devices",
+		fix.Str("delete service tftp-server listen-interface ").Str(name).Str(", or create the interface").String())
+}
+
+// warnUnresolved reports an interface the boot leaves unbound because it stands
+// for no device ze can bind, in the log and as a standing warning on issues,
+// which reconcileResolveWarnings clears.
+func warnUnresolved(name string, refusal *opererr.Error, log *slog.Logger, issues *issuequeue.Queue) {
+	// A commit that corrects only the interface section leaves the TFTP config
+	// as it was, so no install follows it and the interface stays unbound.
+	fix := refusal.Fix() + ", then restart ze unless you changed service tftp-server"
+	var tb textbuf.Buffer
+	msg := report.FitMessage(tb.Str(refusal.Problem()).Str(": ").Str(refusal.Why()).
+		Str(". The TFTP server does not serve it. Cause: ").Err(refusal.Unwrap()).String())
+	failed := func(qFail error) {
+		log.Warn("TFTP server could not deliver the unresolved-interface warning to the daemon; check daemon health",
+			"code", codeDoctorTFTPInterfaceUnresolved, "interface", name, "error", qFail, "fix", fixShowInterface)
+	}
+	qErr := issues.RaiseWarning(codeDoctorTFTPInterfaceUnresolved, fitSubject(name, subjectIfaceFallback), msg, fix, failed)
+	log.Warn("TFTP server does not serve a listen interface",
+		"code", codeDoctorTFTPInterfaceUnresolved, "interface", name, "why", refusal.Why(),
+		"error", refusal.Unwrap(), "fix", fix, issuequeue.Outcome(qErr))
 }
 
 // bindTFTP binds a listener on every interface of cfg and serves each under
@@ -364,39 +385,52 @@ func listenInterface(ifName string, log *slog.Logger, issues *issuequeue.Queue) 
 // naming the interface and the fix. Boot is not strict: it has no previous
 // config to keep, and a configure error at boot fails the plugin and aborts
 // the whole daemon start, so a failed interface is logged and the others
-// serve. A device ze's own `interface {}` config creates exists by then,
-// because the server starts after the interface plugin (StartAfter in init);
-// a device that appears later is served only after the next reload.
+// serve. One that stands for no device ze can bind, by its selector, its
+// length or its absence, is reported as a standing warning (warnUnresolved)
+// and answered in the second result. A device ze's own `interface {}` config
+// creates exists by then, because the server starts after the interface plugin
+// (StartAfter in init); a device that appears later is served only after the
+// next reload that changes this service.
 func bindTFTP(generation *transferGeneration, cfg tftpConfig, sem chan struct{}, limits *atomic.Pointer[transferLimits], access *atomic.Pointer[sourceaccess.Policy], counters *sourceaccess.Counters, log *slog.Logger, issues *issuequeue.Queue, dialLimiter, readLimiter *tftpWarnLimiter, strict bool) ([]tftpListener, map[string]struct{}, error) {
 	if !cfg.Enabled {
 		return nil, nil, nil
 	}
 	var listeners []tftpListener
-	warnedIfaces := make(map[string]struct{})
+	unresolved := make(map[string]struct{})
 	for _, ifName := range cfg.ListenInterfaces {
-		ln, warned, err := listenInterface(ifName, log, issues)
-		if warned {
-			warnedIfaces[ifName] = struct{}{}
-		}
-		if err != nil && !strict {
-			log.Error("tftpserver: listen failed", "interface", ifName, "error", err)
+		ln, err := listenInterface(ifName)
+		if err == nil {
+			listeners = append(listeners, ln)
 			continue
 		}
-		if err != nil {
+		refusal, noDevice := errors.AsType[*opererr.Error](err)
+		if strict {
 			for _, bound := range listeners {
 				closeLogged(bound.conn, log, "udp listener")
 			}
-			return nil, warnedIfaces, fmt.Errorf("tftpserver: cannot listen on interface %q: %w. "+
+			if noDevice {
+				return nil, nil, refusal
+			}
+			return nil, nil, fmt.Errorf("tftpserver: cannot listen on interface %q: %w. "+
 				"The TFTP server does not take this config.\n"+
 				"Fix: name an interface that exists in service tftp-server listen-interface, or remove %q from it", ifName, err, ifName)
 		}
-		listeners = append(listeners, tftpListener{iface: ifName, conn: ln})
+		if errors.Is(err, syscall.ENODEV) {
+			refusal, noDevice = absentInterface(ifName, err), true
+		}
+		if noDevice {
+			unresolved[ifName] = struct{}{}
+			warnUnresolved(ifName, refusal, log, issues)
+			continue
+		}
+		log.Error("tftpserver: listen failed", "code", codeTFTPListen, "interface", ifName, "error", err,
+			"fix", "run ze doctor, correct what it reports, then restart ze")
 	}
 
 	if len(listeners) == 0 {
 		log.Error("tftpserver: no interfaces bound; server not serving",
 			"interfaces", cfg.ListenInterfaces)
-		return nil, warnedIfaces, nil
+		return nil, unresolved, nil
 	}
 	for _, ln := range listeners {
 		go serveLimitedWithIssues(generation, ln.conn, cfg.RootDirectory, sem, limits, access, counters, log, issues, dialLimiter, readLimiter)
@@ -408,7 +442,7 @@ func bindTFTP(generation *transferGeneration, cfg tftpConfig, sem chan struct{},
 		"max-transfers", cfg.MaxTransfers,
 		"timeout", cfg.Timeout,
 		"max-windowsize", cfg.MaxWindowsize)
-	return listeners, warnedIfaces, nil
+	return listeners, unresolved, nil
 }
 
 // closeListeners closes every listener, which ends its serve loop.

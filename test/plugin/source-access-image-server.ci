@@ -17,10 +17,14 @@ tmpfs=img-dir/test.img:terminator=EOF_IMG
 source-access-image-payload
 EOF_IMG
 
+# The loopback interface is lo on Linux and lo0 on macOS. At start the server
+# logs the name this host does not have and serves on the other one.
 tmpfs=img.conf:terminator=EOF_CONF
 service {
 	image-server {
 		enabled true;
+		listen-interface lo;
+		listen-interface lo0;
 		listen-port $PORT;
 		image-directory img-dir;
 		allow-from [ 127.0.0.1 ];

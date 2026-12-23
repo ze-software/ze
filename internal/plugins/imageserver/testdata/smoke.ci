@@ -32,6 +32,10 @@ environment {
 service {
 	image-server {
 		enabled true;
+		# Loopback is lo on Linux and lo0 on macOS: the server logs the name
+		# this host does not have and serves on the other one.
+		listen-interface lo;
+		listen-interface lo0;
 		listen-port $PORT2;
 		image-directory img-root;
 	}

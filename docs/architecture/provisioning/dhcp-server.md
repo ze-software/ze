@@ -20,6 +20,18 @@ options. It also carries the PXE options the provisioning path needs.
   addresses to PPP sessions. DHCP needs static-mapping exclusion, MAC-to-address
   tracking, reservation on INIT-REBOOT, and a way to mark an address
   unavailable. Sharing would couple two unrelated domains.
+- **An enabled server names its interfaces.** DHCP has no login, so the
+  operator says where it listens: `listen-interface` takes one name or
+  several, and there is no default. An enabled server that names none is
+  refused, with the command that fixes it, by `ze config validate`, a commit
+  and a reload. A start leaves out only this block, reports it under
+  `doctor-service-not-started` and runs everything else. The scoped tree
+  validator `validateDHCPServerTree` answers that refusal and every other one
+  the plugin's parser makes (a range outside its subnet, an IPv6 prefix, a
+  static mapping outside its subnet), because a start runs it before any
+  plugin; a refusal from the plugin's own configure would stop the daemon. The
+  static verifier only decodes the section, so a validate prints each refusal
+  once.
 - **One socket per listen interface, serving one segment per request.** Each
   interface gets one UDP socket, bound with `SO_BINDTODEVICE` on Linux. A
   `listen-interface` names a logical interface, which an `os-name` or
@@ -27,7 +39,9 @@ options. It also carries the PXE options the provisioning path needs.
   server resolves it through `iface.ResolveDevice` first and binds the socket,
   and writes reply neighbor entries, on the kernel device that answers, the
   way VRRP binds each group's parent. A name whose selector answers no single
-  device is refused, never bound by its logical name, and a refused reload
+  device is refused, never bound by its logical name, and so is a device name
+  over 15 bytes, which Linux would cut to the name of another device
+  (`iface.LongListenDevice`). A refused reload
   keeps the device each previous listener was bound to. The `ze doctor`
   listen-interface check runs in the CLI process, where that resolver table
   is empty, so it reads the selector from the config tree through
@@ -124,6 +138,8 @@ options. It also carries the PXE options the provisioning path needs.
   whether VPP's linux-cp pair carries that frame unchanged to the wire has not
   been proven by a VPP lab run.
 
+<!-- source: internal/plugins/dhcpserver/listen_interface.go -- validateDHCPServerTree, errNoListenInterface -->
+<!-- test: internal/plugins/dhcpserver/listen_interface_test.go -- TestDHCPServerRefusals, TestStartLeavesOutRefusedDHCPServer -->
 <!-- source: internal/plugins/dhcpserver/socket_linux.go -- SO_BINDTODEVICE binding -->
 <!-- source: internal/plugins/dhcpserver/socket_other.go -- the non-Linux fallback -->
 <!-- source: internal/plugins/dhcpserver/register.go -- listenInterface, the iface.ResolveDevice step before the bind -->
@@ -233,6 +249,7 @@ the interface plugin (`StartAfter: ["interface"]`). An interface that appears
 later, by hotplug for example, is not bound until the next reload.
 <!-- source: internal/plugins/dhcpserver/config_tx.go -- dhcpServer.install, buildHandlers, sameAddressPlan, dhcpServer.restore; pkg/plugin/sdk/config_tx.go -- ConfigTx.Apply, ConfigTx.Rollback -->
 <!-- source: internal/plugins/dhcpserver/register.go -- bindListeners -->
+<!-- source: test/install/dhcp-zero-listener.ci -- no false "started" when no interface binds -->
 
 ## Traps
 
@@ -286,10 +303,11 @@ their own: each must sit inside the subnet prefix, and `netip.Prefix.Contains`
 is false across families. An IPv4-mapped IPv6 spelling is refused with the rest,
 which is what `config.IPv4AddressValidator` accepts for every other module.
 
-The YANG module carries `ze:validate "ipv4-address"` on the same leaves. That
-annotation declares the family. It does not enforce it, because
-`ValidateCustomSections` walks a fixed list of top-level sections and `service`
-is not one of them.
+The YANG module carries `ze:validate "ipv4-address"` on the same leaves, and
+`ValidateCustomSections` walks `service`. A validate, a commit and a reload
+stop at the tree validator's answer, so the operator reads the refusal once. A
+start collects both checks, so the one block it leaves out can name two causes.
+<!-- source: internal/component/config/validate_sections.go -- ValidateCustomSections, validatedSections -->
 
 **The zero-value address panics.** Converting `netip.Addr{}` to four bytes
 panics, which is why every pool mutation guards the empty-pool case. The first

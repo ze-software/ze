@@ -560,34 +560,6 @@ func TestServeDynamicBootIPXENoBootDir(t *testing.T) {
 	}
 }
 
-func TestServeDynamicBootIPXENoServerAddr(t *testing.T) {
-	t.Parallel()
-
-	imageDir := t.TempDir()
-	bootDir := t.TempDir()
-
-	if err := os.WriteFile(filepath.Join(imageDir, "ze.img"), []byte("IMG"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	cfg := imageConfig{
-		Enabled:        true,
-		ImageDirectory: imageDir,
-		BootDirectory:  bootDir,
-		ListenPort:     80,
-	}
-	mux := newMux(cfg, "", "")
-	ts := httptest.NewServer(mux)
-	defer ts.Close()
-
-	resp := testGet(t, ts.URL+"/install/boot/boot.ipxe")
-	defer closeBody(t, resp)
-
-	if resp.StatusCode != http.StatusNotFound {
-		t.Errorf("status = %d, want 404 when serverAddr is empty (no dynamic boot.ipxe)", resp.StatusCode)
-	}
-}
-
 func TestServeDynamicBootIPXEStaticOverride(t *testing.T) {
 	t.Parallel()
 

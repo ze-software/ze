@@ -4,12 +4,12 @@ package tftpserver
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strconv"
 
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/tftp"
@@ -146,12 +146,18 @@ func rangedLeaf(tftpMap map[string]any, name string, defaultValue, low, high int
 	return n, nil
 }
 
+// verifyConfig refuses a parsed config the server cannot run.
 func verifyConfig(cfg tftpConfig) error {
 	if !cfg.Enabled {
 		return nil
 	}
+	if len(cfg.ListenInterfaces) == 0 {
+		return errNoListenInterface()
+	}
 	if cfg.RootDirectory == "" {
-		return errors.New("tftp-server: root-directory is required when enabled")
+		return opererr.New("tftp-server: root-directory is required when enabled",
+			"the TFTP server serves the files of this directory, so without it there is no file to serve",
+			"set service tftp-server root-directory <directory>")
 	}
 	return nil
 }

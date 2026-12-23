@@ -8,6 +8,11 @@
 #       ze binds neither UDP port for it, so doctor probes neither (owner
 #       decision 6, 2026-08-14; the gate reached this file in 4e25253540,
 #       2026-09-05). The config this test carried predates that gate.
+#
+# NOTE: lo is the loopback interface on Linux, where the image server's probe
+#       runs on its address and is forced to fail. macOS has no lo, so doctor
+#       reports the interface itself, under the same code and severity
+#       (`imageListeners`, internal/component/doctor/checks_listener_image.go).
 
 option=env:var=ze.test.doctor.listener-fail-code:value=doctor-bfd-port,doctor-ipsec-listen,doctor-tftp-listen,doctor-image-listen,doctor-ntp-listen
 option=env:var=ze.test.doctor.modules-file:value=modules.ok
@@ -54,10 +59,12 @@ vpn {
 service {
     tftp-server {
         enabled true
+        listen-interface lo
         root-directory /var/lib/tftp
     }
     image-server {
         enabled true
+        listen-interface lo
         listen-port 8080
         image-directory /var/lib/images
     }

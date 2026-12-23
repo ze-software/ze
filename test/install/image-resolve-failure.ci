@@ -17,7 +17,7 @@ stdin=ze-image:terminator=EOF_CONF
 service {
     image-server {
         enabled true
-        listen-interface ze-no-such-iface0
+        listen-interface ze-no-such-if0
         listen-port 18080
         image-directory build/pxe/images
         boot-directory build/pxe/boot

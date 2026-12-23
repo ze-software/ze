@@ -966,7 +966,48 @@ plugins:
 - **imageserver** bound to the provisioning interface with SSH credentials
 
 The same provisioning setup can be achieved by writing the config
-manually and running `ze <config-file>`.
+manually and running `ze start <config-file>`.
+
+Each of the three services must name the interfaces it listens on when it is
+enabled. Name one interface, or repeat `listen-interface` for each network. This
+image server serves two install networks:
+
+```
+service {
+    image-server {
+        enabled true
+        listen-interface eth1
+        listen-interface eth2
+        image-directory /srv/images
+    }
+}
+```
+
+The image server answers without a login and can serve a password hash, so it
+never listens on an interface you did not name. An `allow-from` list does not
+replace `listen-interface`.
+
+If an enabled image server names no interface, `ze config validate`, a commit
+and a reload refuse the configuration. `ze start` still starts Ze, but leaves
+the image server stopped. The log and `ze doctor` then give the command to run:
+
+```
+set service image-server listen-interface <interface>
+```
+
+`ze doctor` also warns, under `doctor-image-listen`, about a named interface
+that does not exist or has no IPv4 address.
+
+You can tie an interface name to one card with `os-name` or `mac match`. When
+that names no present card, or several, the image server does not serve the
+interface and never uses another card in its place. If this happens when Ze
+starts, the other interfaces are served, and the log and `ze doctor` give the
+fix. Correct the interface, then restart Ze. A reload that changes the image
+server is refused until the interface is correct.
+<!-- source: internal/component/iface/listen_device.go -- ListenDevice -->
+<!-- source: internal/plugins/imageserver/register.go -- resolveInterfaceIPv4, bindImage -->
+<!-- source: internal/plugins/imageserver/listen_interface.go -- validateImageServerTree, errNoListenInterface -->
+<!-- source: internal/component/doctor/checks_listener_image.go -- imageListeners -->
 
 ### Watching Provisioning Activity
 

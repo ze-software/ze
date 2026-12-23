@@ -9,6 +9,10 @@ module ze-image-server-conf {
 
     description "Image server configuration for Ze provisioning";
 
+    revision 2026-12-22 {
+        description "Require listen-interface when the image server is enabled.";
+    }
+
     revision 2026-12-21 {
         description "Add reformat leaf under service image-server (accept, refuse, ask; default refuse).";
     }
@@ -33,9 +37,10 @@ module ze-image-server-conf {
                 type boolean;
                 default false;
                 description "The default is false. When the leaf is true, Ze refuses the
-                             configuration unless image-directory or boot-directory names a
-                             directory. The plugin binds the port when the configuration is
-                             applied, and a bind that fails is reported in the log.";
+                             configuration unless listen-interface names an interface, and
+                             unless image-directory or boot-directory names a directory. The
+                             plugin binds the port when the configuration is applied, and a
+                             bind that fails is reported in the log.";
                 ze:help "Enable image server";
             }
 
@@ -43,12 +48,14 @@ module ze-image-server-conf {
                 type string;
                 description "Ze resolves the IPv4 address of EVERY interface named here and binds
                     listen-port on each one, as the TFTP server and the DHCP server do with the same
-                    leaf. With no interface named, Ze binds the port on every address of the host. An
-                    interface that does not resolve is named in the log and skipped, and the interfaces
-                    that do resolve still serve. When no interface binds at all, Ze logs 'no interfaces
-                    bound' and the image server serves nothing. Ze builds /install/boot/boot.ipxe only
-                    for a listener bound to an interface address, and the script names the address the
-                    client reached.";
+                    leaf. Name one interface or several. The image server answers without a login, so
+                    Ze refuses the configuration when the server is enabled and no interface is named,
+                    and allow-from does not replace the interface. A daemon that starts with such a
+                    configuration runs and leaves only the image server stopped. At start, an
+                    interface that does not resolve is named in the log and skipped, and the
+                    interfaces that do resolve still serve. When no interface binds at all, Ze logs
+                    'no interfaces bound' and the image server serves nothing. The script at
+                    /install/boot/boot.ipxe names the address the client reached.";
                 ze:help "Interfaces to serve on";
             }
 
@@ -56,8 +63,7 @@ module ze-image-server-conf {
                 type zt:port;
                 default 80;
                 description "The default is 80 and the range is 1 to 65535. Ze binds this port
-                             on the IPv4 address of each listen-interface. With no interface
-                             named, Ze binds the port on every address of the host.";
+                             on the IPv4 address of each listen-interface.";
                 ze:help "HTTP listen port";
             }
 

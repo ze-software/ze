@@ -80,12 +80,32 @@ type staticMapping struct {
 	IP   netip.Addr
 }
 
+// decodeConfig decodes the text of one service section.
+func decodeConfig(data string) (map[string]any, error) {
+	var root map[string]any
+	if err := json.Unmarshal([]byte(data), &root); err != nil {
+		return nil, fmt.Errorf("dhcp-server config: unmarshal: %w", err)
+	}
+	return root, nil
+}
+
+// verifyConfig refuses a parsed config the server cannot run.
+func verifyConfig(cfg serverConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	if len(cfg.ListenInterfaces) == 0 {
+		return errNoListenInterface()
+	}
+	return nil
+}
+
 func parseConfig(data string) (serverConfig, error) {
 	var cfg serverConfig
 
-	var root map[string]any
-	if err := json.Unmarshal([]byte(data), &root); err != nil {
-		return cfg, fmt.Errorf("dhcp-server config: unmarshal: %w", err)
+	root, err := decodeConfig(data)
+	if err != nil {
+		return cfg, err
 	}
 
 	svcMap, ok := root["service"].(map[string]any)
