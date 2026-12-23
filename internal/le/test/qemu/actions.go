@@ -252,6 +252,19 @@ var actions = leaction.New(area,
 		AnswerArgs: runDockerLabHere,
 	},
 	leaction.Action{
+		Verb:    debianGuestVerb,
+		Does:    doesRun,
+		Summary: "test Ze's module loading on Debian 13's own kernel",
+		Why: "boot Debian 13 with Debian's v6.12 kernel, the one guest that does not run Ze's, and answer two questions:" +
+			" does ze find the VRF driver absent, load it with `ze kernel module load` and then find it present, and does" +
+			" the named policy routing test pass there. The image is pinned by SHA-512 and cached under ~/.cache/ze/debian-image." +
+			" Another kernel, a skipped test and a name that selects no test are failures",
+		// admitQEMURun holds the qemu-run slot, as for the run action above.
+		AdmitsItself: true,
+		Parameters:   debianGuestParameters,
+		AnswerArgs:   runDebianGuestHere,
+	},
+	leaction.Action{
 		Verb:    "pppoe-accel",
 		Does:    doesRun,
 		Summary: "test the PPPoE client against accel-ppp in netns",

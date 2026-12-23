@@ -1,6 +1,7 @@
 // Design: docs/architecture/testing/qemu-integration.md -- Docker labs on the docker-host image
 // Detail: cidata.go -- the cidata volume the guest reads at boot
 // Related: run.go -- the QEMU acceleration, firmware and VM records this boot reuses
+// Related: debianguest.go -- the Debian guest, which boots through prepareGuest and dockerLabBoot
 // Related: ../../setup/docker/host/actions.go -- CachedImage, the image this boot runs
 // Related: ../../setup/docker/kernel/dockerkernel.go -- `setup docker kernel check`, run by the host le
 //
@@ -172,19 +173,28 @@ func (g dockerLabGuest) cidataFiles() []cidataFile {
 	}
 }
 
-// dockerLabVM is one boot of the docker-host image.
+// dockerLabVM is one boot of the docker-host image, or of Debian's
+// (debianguest.go).
 type dockerLabVM struct {
+	// name and system are the action and the image, for the progress lines.
+	name        string
+	system      string
 	goarch      string
 	accelerator string
 	// firmware is the arm64 UEFI firmware; amd64 boots SeaBIOS, QEMU's own.
 	firmware string
 	image    string
-	cidata   string
-	console  string
-	memory   string
-	cpus     string
-	sshPort  int
-	shares   []dockerLabShare
+	// imageFormat is QEMU's name for the format of image; empty is raw.
+	imageFormat string
+	cidata      string
+	console     string
+	// serialConsole writes the first serial port to console, for an image whose
+	// kernel has no virtio console.
+	serialConsole bool
+	memory        string
+	cpus          string
+	sshPort       int
+	shares        []dockerLabShare
 	// kernel and cmdline are supplied only by the checked command branch.
 	kernel  string
 	cmdline string
@@ -210,7 +220,11 @@ func (vm dockerLabVM) argv() []string {
 		argv = append(argv, "-machine", b.Str("q35,accel=").Str(vm.accelerator).String(), "-cpu", "max")
 	}
 	b.Reset()
-	image := b.Str("file=").Str(vm.image).Str(",format=raw,if=virtio,snapshot=on").String()
+	format := vm.imageFormat
+	if format == "" {
+		format = "raw"
+	}
+	image := b.Str("file=").Str(vm.image).Str(",format=").Str(format).Str(",if=virtio,snapshot=on").String()
 	b.Reset()
 	cidata := b.Str("file=").Str(vm.cidata).Str(",format=raw,if=virtio,readonly=on").String()
 	b.Reset()
@@ -221,9 +235,14 @@ func (vm dockerLabVM) argv() []string {
 		"-smp", vm.cpus, "-m", vm.memory,
 		"-drive", image, "-drive", cidata,
 		"-netdev", forward, "-device", "virtio-net-pci,netdev=net0",
-		"-display", "none", "-monitor", "none", "-serial", "none",
-		"-device", "virtio-serial-pci", "-chardev", console, "-device", "virtconsole,chardev=console0",
+		"-display", "none", "-monitor", "none",
 	)
+	if vm.serialConsole {
+		argv = append(argv, "-chardev", console, "-serial", "chardev:console0")
+	} else {
+		argv = append(argv, "-serial", "none",
+			"-device", "virtio-serial-pci", "-chardev", console, "-device", "virtconsole,chardev=console0")
+	}
 	if vm.kernel != "" {
 		argv = append(argv, "-kernel", vm.kernel, "-append", vm.cmdline)
 	}
@@ -524,12 +543,42 @@ func dockerLabSocketBase(getenv func(string) string) (string, string) {
 	return "TMPDIR", "/tmp"
 }
 
-// dockerLabPrepare answers the VM to boot and the run's directory under the
-// checkout's tmp/qemu, holding the run's ssh key, the cidata volume and QEMU's
-// diagnostics. The caller MUST remove the directory when it is not empty,
-// error or not.
+// guestSeed is what differs between the guests prepareGuest makes ready.
+type guestSeed struct {
+	// name is the action. It starts the names of the run's directory, its
+	// console, its ssh key and its instance.
+	name string
+	// system names the image in the progress lines.
+	system string
+	image  string
+	// shares answers the 9p exports; nil exports nothing.
+	shares func() ([]dockerLabShare, error)
+	// cidata answers the files of the cidata volume.
+	cidata func(instanceID, publicKey string, shares []dockerLabShare) []cidataFile
+}
+
+// dockerLabPrepare is prepareGuest for the docker-host image.
 func (r *Run) dockerLabPrepare(ctx context.Context, image, bootPreparation string) (dockerLabVM, string, error) {
-	vm := dockerLabVM{goarch: r.ops.GOARCH, image: image, memory: r.Options.Memory, cpus: r.Options.CPUs}
+	return r.prepareGuest(ctx, guestSeed{
+		name: dockerLabVerb, system: "the docker-host image", image: image, shares: r.dockerLabShares,
+		cidata: func(instanceID, publicKey string, shares []dockerLabShare) []cidataFile {
+			return dockerLabGuest{
+				instanceID: instanceID, publicKey: publicKey, shares: shares,
+				bootPreparation: bootPreparation, command: r.Options.Kernel != "",
+			}.cidataFiles()
+		},
+	})
+}
+
+// prepareGuest answers the VM to boot for seed, and the run's directory under
+// the checkout's tmp/qemu, holding the run's ssh key, the cidata volume and
+// QEMU's diagnostics. The caller MUST remove the directory when it is not empty,
+// error or not.
+func (r *Run) prepareGuest(ctx context.Context, seed guestSeed) (dockerLabVM, string, error) {
+	vm := dockerLabVM{
+		name: seed.name, system: seed.system,
+		goarch: r.ops.GOARCH, image: seed.image, memory: r.Options.Memory, cpus: r.Options.CPUs,
+	}
 	if _, err := r.ops.Look(runQEMUBinary(vm.goarch)); err != nil {
 		return vm, "", fmt.Errorf("missing required command %s: install QEMU (brew install qemu, apt-get install qemu-system): %w",
 			runQEMUBinary(vm.goarch), err)
@@ -548,20 +597,22 @@ func (r *Run) dockerLabPrepare(ctx context.Context, image, bootPreparation strin
 			return vm, "", err
 		}
 	}
-	if vm.shares, err = r.dockerLabShares(); err != nil {
-		return vm, "", err
+	if seed.shares != nil {
+		if vm.shares, err = seed.shares(); err != nil {
+			return vm, "", err
+		}
 	}
 	parent := r.vmRecordDir()
 	if err := r.ops.FS.MkdirAll(parent, 0o750); err != nil {
 		return vm, "", fmt.Errorf("create %s: %w", parent, err)
 	}
-	dir, err := r.ops.FS.MkdirTemp(parent, "docker-lab-")
+	dir, err := r.ops.FS.MkdirTemp(parent, seed.name+"-")
 	if err != nil {
-		return vm, "", fmt.Errorf("create the docker-lab directory under %s: %w", parent, err)
+		return vm, "", fmt.Errorf("create the %s directory under %s: %w", seed.name, parent, err)
 	}
 	key := filepath.Join(dir, "id_ed25519")
 	generated, err := r.runCommand(ctx, commandSpec{
-		Name: "ssh-keygen", Args: []string{"-q", "-t", "ed25519", "-N", "", "-C", "ze-docker-lab", "-f", key},
+		Name: "ssh-keygen", Args: []string{"-q", "-t", "ed25519", "-N", "", "-C", "ze-" + seed.name, "-f", key},
 		Env: r.ops.Environ(), Stdin: strings.NewReader(""),
 	})
 	if err != nil {
@@ -575,17 +626,12 @@ func (r *Run) dockerLabPrepare(ctx context.Context, image, bootPreparation strin
 		return vm, dir, fmt.Errorf("read the run's ssh key: %w", err)
 	}
 	var id textbuf.Buffer
-	guest := dockerLabGuest{
-		instanceID: id.Str("docker-lab-").Int(int64(os.Getpid())).Byte('-').Int(r.ops.Now().Unix()).String(),
-		publicKey:  strings.TrimSpace(string(public)), shares: vm.shares,
-		bootPreparation: bootPreparation,
-		command:         r.Options.Kernel != "",
-	}
+	instanceID := id.Str(seed.name).Byte('-').Int(int64(os.Getpid())).Byte('-').Int(r.ops.Now().Unix()).String()
 	vm.cidata = filepath.Join(dir, "cidata.iso")
-	if err := writeCidataISO(vm.cidata, guest.cidataFiles()); err != nil {
+	if err := writeCidataISO(vm.cidata, seed.cidata(instanceID, strings.TrimSpace(string(public)), vm.shares)); err != nil {
 		return vm, dir, err
 	}
-	console, err := r.ops.FS.CreateTemp(parent, "docker-lab-console-*.log")
+	console, err := r.ops.FS.CreateTemp(parent, seed.name+"-console-*.log")
 	if err != nil {
 		return vm, dir, fmt.Errorf("reserve the guest console under %s: %w", parent, err)
 	}
@@ -657,7 +703,7 @@ func (r *Run) dockerLabBoot(vm dockerLabVM, dir string) (func(), error) {
 	}
 	argv := vm.argv()
 	var b textbuf.Buffer
-	fmt.Fprintln(os.Stderr, b.Str("Booting the docker-host image under ").Str(vm.accelerator). //nolint:errcheck // progress output
+	fmt.Fprintln(os.Stderr, b.Str("Booting ").Str(vm.system).Str(" under ").Str(vm.accelerator). //nolint:errcheck // progress output
 													Str(" (ssh forwarded on 127.0.0.1:").Int(int64(vm.sshPort)).Str(", console ").Str(vm.console).Str(")...").String())
 	command := exec.Command(argv[0], argv[1:]...) //nolint:gosec,noctx // argv is dockerLabVM.argv's; stopVM owns the stop
 	command.SysProcAttr = childProcAttr()
@@ -677,8 +723,8 @@ func (r *Run) dockerLabBoot(vm dockerLabVM, dir string) (func(), error) {
 	return func() {
 		stopVM(command)
 		removeRecord()
-		errorLog.Close()                                   //nolint:errcheck // the VM is stopped
-		fmt.Fprintln(os.Stderr, "docker-lab: VM stopped.") //nolint:errcheck // progress output
+		errorLog.Close()                                 //nolint:errcheck // the VM is stopped
+		fmt.Fprintln(os.Stderr, vm.name+": VM stopped.") //nolint:errcheck // progress output
 	}, nil
 }
 
@@ -773,6 +819,27 @@ func (s dockerLabSession) remote(ctx context.Context, command string, stdout io.
 	})
 }
 
+// send copies the host file local to remotePath in the guest, executable.
+func (s dockerLabSession) send(ctx context.Context, local, remotePath string) error {
+	file, err := s.run.ops.FS.Open(local)
+	if err != nil {
+		return fmt.Errorf("open %s to copy it into the guest: %w", local, err)
+	}
+	defer file.Close() //nolint:errcheck // read-only
+	target := shellQuote(remotePath)
+	result, err := s.run.runCommand(ctx, commandSpec{
+		Name: sshProgram, Args: append(s.args(), "cat > "+target+" && chmod 0755 "+target), Env: s.run.ops.Environ(),
+		Stdin: file, OwnGroup: true,
+	})
+	if err != nil {
+		return fmt.Errorf("copy %s into the guest: %w", local, err)
+	}
+	if result.Code != 0 {
+		return fmt.Errorf("copy %s into the guest: ssh exited %d: %s", local, result.Code, strings.TrimSpace(result.Stderr))
+	}
+	return nil
+}
+
 // waitReady waits up to boot for the guest's sshd, then a bounded time for
 // its dockerd to answer.
 func (s dockerLabSession) waitReady(ctx context.Context, boot time.Duration) error {
@@ -802,7 +869,7 @@ func (s dockerLabSession) waitSSH(ctx context.Context, boot time.Duration) error
 			break
 		}
 		if !s.run.ops.Now().Before(deadline) {
-			return fmt.Errorf("the docker-host guest's sshd did not answer within %s", boot)
+			return fmt.Errorf("the guest's sshd did not answer within %s", boot)
 		}
 		if err := s.run.ops.Sleep(ctx, sshPollInterval); err != nil {
 			return err
@@ -896,33 +963,42 @@ func GuestZeRel(goarch string) string {
 // ctx is the calling verb's signal root: a done ctx ends the wait for a slot
 // and the build (RunContext).
 func BuildLinuxZe(ctx context.Context, root, goarch string) (string, error) {
-	toolchain, err := gotoolchain.New(root)
-	if err != nil {
-		return "", err
-	}
 	tags, err := repofeaturetags.DaemonBuildTags(root, repofeaturetags.DaemonBase)
 	if err != nil {
 		return "", err
 	}
+	output := filepath.Join(root, GuestZeRel(goarch))
+	argv := []string{"go", goCommandBuild, tagsFlag, tags, "-o", output, zeMainPackage}
+	if err := crossBuildGuest(ctx, root, goarch, "qemu-build-ze", "the linux ze", argv); err != nil {
+		return "", err
+	}
+	return output, nil
+}
+
+// crossBuildGuest runs argv, a go command that writes a linux binary for
+// goarch, through job admission under label. what names the binary in the error.
+func crossBuildGuest(ctx context.Context, root, goarch, label, what string, argv []string) error {
+	toolchain, err := gotoolchain.New(root)
+	if err != nil {
+		return err
+	}
 	admission, err := job.NewIn(root)
 	if err != nil {
-		return "", err
+		return err
 	}
 	admission.Out = os.Stderr
 
-	output := filepath.Join(root, GuestZeRel(goarch))
 	environment := append(toolchain.EnvironmentContext(ctx, gotoolchain.EnvOptions{GOOS: guestOS, GOARCH: goarch}),
 		linuxle.Overrides(goarch)...)
-	argv := []string{"go", goCommandBuild, tagsFlag, tags, "-o", output, zeMainPackage}
-	if _, code := admission.RunContext(ctx, "qemu-build-ze", argv, root, environment); code != 0 {
+	if _, code := admission.RunContext(ctx, label, argv, root, environment); code != 0 {
 		if err := ctx.Err(); err != nil {
 			// The root ended the build or the wait for its slot: say so, and
 			// not the code, which reads as a failed compile.
-			return "", fmt.Errorf("build the linux ze for linux/%s: stopped by an interrupt or SIGTERM: %w", goarch, err)
+			return fmt.Errorf("build %s for linux/%s: stopped by an interrupt or SIGTERM: %w", what, goarch, err)
 		}
-		return "", fmt.Errorf("build the linux ze for linux/%s exited %d", goarch, code)
+		return fmt.Errorf("build %s for linux/%s exited %d", what, goarch, code)
 	}
-	return output, nil
+	return nil
 }
 
 // dockerLabEnvironment answers the NAME=value assignments of the `env` value,

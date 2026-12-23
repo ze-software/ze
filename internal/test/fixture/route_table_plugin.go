@@ -37,6 +37,7 @@ type tableRoute struct {
 	NextHop        string `json:"next-hop,omitempty"`
 	NextHopTableID uint32 `json:"next-hop-table-id,omitempty"`
 	Interface      string `json:"interface,omitempty"`
+	SRv6SID        string `json:"srv6-sid,omitempty"`
 }
 
 // tableRouteBatch is the input both route operations take.

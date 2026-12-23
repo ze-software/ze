@@ -26,8 +26,8 @@ const runJobLabel = "qemu-run"
 // a test can name a child without depending on where the test binary runs.
 var runSelf = os.Executable
 
-// admitQEMURun admits one guest run, `test qemu run` or the `docker-lab` harness
-// branch, through the host's job registry and answers its code.
+// admitQEMURun admits one guest run, `test qemu run`, the `docker-lab` harness
+// branch or `debian-guest`, through the host's job registry and answers its code.
 //
 // The host holds the slot, never the guest. The guest sees the host's registry
 // through /workspace but not the host's processes, so a guest le that admitted

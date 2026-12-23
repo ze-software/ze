@@ -10,6 +10,7 @@ func init() {
 	Register("plugin/fib-vrf-table", routeTableDriver, StopsDaemon)
 	Register("plugin/route-install-no-table", noTableDriver, StopsDaemon)
 	Register("plugin/fib-vrf-nexthop-table", nextHopTableDriver, StopsDaemon)
+	Register("plugin/fib-srv6-instance-table", srv6TableDriver, StopsDaemon)
 	Register("plugin/fib-vrf-table-sweep-setup", sweepSetupDriver)
 	Register("plugin/fib-vrf-table-sweep-seed", sweepSeedDriver, StopsDaemon)
 	Register("plugin/fib-vrf-table-sweep-leftover", sweepLeftoverDriver)

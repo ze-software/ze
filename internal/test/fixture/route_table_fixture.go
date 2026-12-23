@@ -219,7 +219,11 @@ func addDummyLinks(ctx context.Context, links []dummyLink) (func(), error) {
 // kernelTables reads every kernel route for prefix and answers the route lines
 // by table. `ip` leaves the table out of a line only for the main table.
 func kernelTables(ctx context.Context, prefix string) (map[uint32][]string, error) {
-	output, err := netfilterCommandOutput(ctx, "ip", "-N", "route", "show", ipKeywordTable, "all", "exact", prefix)
+	family := "-4"
+	if strings.Contains(prefix, ":") {
+		family = "-6"
+	}
+	output, err := netfilterCommandOutput(ctx, "ip", family, "-N", "route", "show", ipKeywordTable, "all", "exact", prefix)
 	if err != nil {
 		return nil, fmt.Errorf("list the kernel routes of %s: %w", prefix, err)
 	}
