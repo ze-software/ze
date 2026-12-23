@@ -605,14 +605,17 @@ const (
 	fieldEstablished = "established"
 	// fieldResult and fieldBFDUp are the other two log fields the native
 	// speaker's oracle prints, read by every bfd-strict scenario.
-	fieldResult    = "result"
-	fieldBFDUp     = "bfd-up"
-	fieldRoutesIn  = "routes-in"
-	fieldRPKI      = "rpki"
-	fieldState     = "state"
-	fieldPeerState = "peer-state"
-	fieldStatus    = "status"
-	fieldTypes     = "types"
+	fieldResult = "result"
+	fieldBFDUp  = "bfd-up"
+	// fieldCaptureComplete says that the speaker's one connection lasted for the
+	// whole run.
+	fieldCaptureComplete = "capture-complete"
+	fieldRoutesIn        = "routes-in"
+	fieldRPKI            = "rpki"
+	fieldState           = "state"
+	fieldPeerState       = "peer-state"
+	fieldStatus          = "status"
+	fieldTypes           = "types"
 
 	logValueYes = "yes"
 )
@@ -639,7 +642,10 @@ const (
 	// bfdStateUpJSON and bfdRefcountTwoJSON read `show bfd`: the
 	// session state, and the two clients sharing one session (RFC 5882
 	// Section 4.4). zeShowBFDSessions is the command that prints both.
-	bfdStateUpJSON                      = `"state": "up"`
+	bfdStateUpJSON = `"state": "up"`
+	// bfdStateAdminDownJSON is the same field for a session that ze itself shut
+	// down (packet.State.String spells it).
+	bfdStateAdminDownJSON               = `"state": "admin-down"`
 	bfdRefcountTwoJSON                  = `"refcount": 2`
 	zeShowBFDSessions                   = "show bfd"
 	speakerOracleNoUnrecognizedEVPNType = "no-unrecognized-evpn-type"

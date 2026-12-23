@@ -59,9 +59,9 @@ const (
 // bfdResponder answers a single-hop BFD session from the interop speaker's
 // container. One session, one peer, no authentication.
 //
-// Concurrency: `up` and `upAt` are read by the BGP half of the speaker while
-// the responder's own loop writes them, so both are atomic. Every other field
-// belongs to the run loop.
+// Concurrency: `up`, `upAt`, `silenceEndedAt` and `firstSentAt` are read by the
+// BGP half of the speaker while the responder's own loop writes them, so they are
+// atomic. Every other field belongs to the run loop.
 type bfdResponder struct {
 	// peer is the address the BGP peer runs on, which for a single-hop
 	// session is the same address the BFD packets go to.
@@ -72,6 +72,12 @@ type bfdResponder struct {
 	// asserts in: while nothing answers, ze's BFD session cannot leave
 	// Down, so ze must be holding its BGP session.
 	delay time.Duration
+
+	// adminDown makes this end say AdminDown after the silent window, and
+	// nothing else: a neighbor whose operator switched BFD off. receive has no
+	// arm for that state, so no packet moves it (RFC 5880 Section 6.8.6: "If
+	// bfd.SessionState is AdminDown", "Discard the packet").
+	adminDown bool
 
 	// discriminator is this end's My Discriminator. RFC 5880 Section 6.8.6
 	// refuses a packet whose My Discriminator is zero, so it is never zero.
@@ -105,6 +111,12 @@ type bfdResponder struct {
 	// do is release while this end is SILENT: with nothing answering, ze's own
 	// bfd.SessionState cannot leave Down at all.
 	silenceEndedAt atomic.Int64
+
+	// firstSentAt is when this end sent the first packet that the socket took, as
+	// Unix nanoseconds, and zero while it sent none. It is later than
+	// silenceEndedAt by about one transmit interval. The time is taken before the
+	// send, so an answer to that packet is never earlier.
+	firstSentAt atomic.Int64
 }
 
 // newBFDResponder builds a responder for one peer.
@@ -311,6 +323,9 @@ func (r *bfdResponder) run(stop <-chan struct{}) []string {
 		}
 		notes = append(notes, "bfd-silence-ended: yes")
 	}
+	if r.adminDown {
+		r.state = bfdStateAdminDown
+	}
 	r.silenceEndedAt.Store(time.Now().UnixNano())
 
 	transmit := time.NewTicker(bfdTransmitInterval)
@@ -325,9 +340,11 @@ func (r *bfdResponder) run(stop <-chan struct{}) []string {
 			}
 			r.receive(packet)
 		case <-transmit.C:
+			sending := time.Now().UnixNano()
 			if _, err := sender.WriteToUDP(r.encodeControl(r.state, r.remote), target); err != nil {
 				return append(notes, "bfd-error: send: "+err.Error())
 			}
+			r.firstSentAt.CompareAndSwap(0, sending)
 		}
 	}
 }

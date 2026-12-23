@@ -1160,6 +1160,41 @@ var scenarioOperations = map[string][]operation{
 			fieldResult: speakerResultPass, fieldEstablished: logValueYes, fieldBFDUp: logValueYes,
 		}},
 	},
+	// bgp-bfd-strict-admindown-speaker is the RFC 5882 Section 4.1 release: the
+	// speaker is silent, then sends BFD AdminDown while ze waits in OpenSent.
+	// `bfd-up: no` shows that only the neighbor's AdminDown can have released the
+	// wait, and that field exists only when the responder ran. The oracle requires
+	// ze's OPEN inside the silence and its KEEPALIVE after the first AdminDown
+	// (judgeBFDAdminDown). `capture-complete: yes` says ze kept the session.
+	// `established: yes` says only that the speaker read one KEEPALIVE, which a ze
+	// that ran its keepalive timer in OpenSent would send too, so ze itself must
+	// report Established.
+	"bgp-bfd-strict-admindown-speaker": {
+		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp peer"), contains: []string{peerStateEstablishedJSON}, timeout: 90 * time.Second},
+		{kind: opWaitLogFields, peer: peerSpeaker, timeout: 150 * time.Second, fields: map[string]string{
+			fieldResult: speakerResultPass, fieldEstablished: logValueYes, fieldBFDUp: "no",
+			fieldCaptureComplete: logValueYes,
+		}},
+	},
+	// bgp-bfd-shutdown-lifted-speaker lifts ze's own BFD shutdown under an
+	// Established session (RFC 5882 Section 3.3). Before the reload, `show bfd` must
+	// name AdminDown and two clients. Without that the reload could lift nothing, or
+	// lift a session the BGP peer does not use, and the run would still pass. The
+	// peer and the pinned entry are the only clients, so a count of two means one
+	// session. A reload then brings BFD up, and `capture-complete: yes` says the
+	// speaker's one connection lasted to the end: a close sends a NOTIFICATION,
+	// which ends the capture early.
+	"bgp-bfd-shutdown-lifted-speaker": {
+		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp peer"), contains: []string{peerStateEstablishedJSON}, timeout: 90 * time.Second},
+		{kind: opRequireContains, peer: "ze", command: zeCommand(zeShowBFDSessions), contains: []string{bfdStateAdminDownJSON, bfdRefcountTwoJSON}},
+		{kind: opExec, peer: "ze", command: []string{"sh", "-c", "cp " + zeMountedReloadConfig + " " + zeRunningConfig}},
+		{kind: opSignal, peer: "ze", argument: signalHUP},
+		{kind: opWaitContains, peer: "ze", command: zeCommand(zeShowBFDSessions), contains: []string{bfdStateUpJSON}, timeout: 60 * time.Second},
+		{kind: opRequireContains, peer: "ze", command: zeCommand("show bgp peer"), contains: []string{peerStateEstablishedJSON}},
+		{kind: opWaitLogFields, peer: peerSpeaker, timeout: 150 * time.Second, fields: map[string]string{
+			fieldResult: speakerResultPass, fieldCaptureComplete: logValueYes, fieldBFDUp: logValueYes,
+		}},
+	},
 	"bgp-bfd-strict-speaker": {
 		{kind: opWaitLogFields, peer: peerSpeaker, timeout: 150 * time.Second, fields: map[string]string{
 			fieldResult: speakerResultPass, fieldEstablished: logValueYes, fieldBFDUp: logValueYes,

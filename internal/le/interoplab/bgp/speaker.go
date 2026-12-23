@@ -241,6 +241,7 @@ type speakerOptions struct {
 	addPath          bool
 	bfdStrict        bool
 	bfdDelay         time.Duration
+	bfdAdminDown     bool
 	relayPeer        string
 	relayExtended    bool
 	relayTransparent bool
@@ -277,6 +278,8 @@ func parseSpeakerOptions(args []string) (speakerOptions, error) {
 		"advertise BGP capability 74 and answer BFD (draft-ietf-idr-bgp-bfd-strict-mode)")
 	bfdDelay := flags.Float64("bfd-delay", 0,
 		"seconds to stay silent before answering BFD, which is the window ze must hold its BGP session for")
+	flags.BoolVar(&options.bfdAdminDown, "bfd-admin-down", false,
+		"with --bfd-strict, send BFD AdminDown after --bfd-delay instead of answering (RFC 5882 Section 4.1)")
 	flags.StringVar(&options.relayPeer, "relay-peer", "", "FRR address for OPEN-only capability relay")
 	flags.BoolVar(&options.relayExtended, "relay-extended", false, "deliver capability 6 to Ze")
 	flags.BoolVar(&options.relayTransparent, "relay-transparent", false, "forward original OPEN and all subsequent frames unchanged")
@@ -441,6 +444,7 @@ func runSpeakerSession(options speakerOptions, verdict *speakerVerdict) error {
 	bfdNotes := make(chan []string, 1)
 	if options.bfdStrict {
 		responder = newBFDResponder(net.ParseIP(options.peerAddress()), options.bfdDelay)
+		responder.adminDown = options.bfdAdminDown
 		go runBFDResponder(responder, stopBFD, bfdNotes)
 		defer func() {
 			close(stopBFD)
@@ -475,7 +479,7 @@ func runSpeakerSession(options speakerOptions, verdict *speakerVerdict) error {
 	nextKeepalive := time.Now().Add(time.Duration(options.holdTime) * time.Second / 3)
 	established, routes := false, 0
 	sawOpen := false
-	var firstKeepalive time.Time
+	var zeOpen, firstKeepalive time.Time
 	captureComplete := false
 	for {
 		if !time.Now().Before(deadline) {
@@ -521,6 +525,7 @@ func runSpeakerSession(options speakerOptions, verdict *speakerVerdict) error {
 			// OpenSentConfirmedBfdUpPending sub-state, which is the harder of
 			// the two release paths and the one no other test reaches.
 			sawOpen = true
+			zeOpen = time.Now()
 			_, err = connection.Write(speakerKeepalive())
 		case bgpKeepalive:
 			if !sawOpen {
@@ -590,7 +595,11 @@ func runSpeakerSession(options speakerOptions, verdict *speakerVerdict) error {
 		verdict.notes = append(verdict.notes, "ze-open: no")
 	}
 	if responder != nil {
-		applyBFDStrictOracle(responder, firstKeepalive, verdict)
+		if responder.adminDown {
+			judgeBFDAdminDown(responder, zeOpen, firstKeepalive, verdict)
+		} else {
+			applyBFDStrictOracle(responder, firstKeepalive, verdict)
+		}
 	}
 	if verdict.plugin == speakerOracleNoUnrecognizedEVPNType {
 		verdict.notes = append(verdict.notes, fmt.Sprintf("evpn-nlri: %d", verdict.evpnNLRI))
