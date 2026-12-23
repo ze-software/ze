@@ -1,0 +1,42 @@
+# Test: ze appliance model list prints generic and every model file it finds
+# VALIDATES: spec-onie-1-hardware-model AC-5, AC-10 -- the list is the scan of
+#            deploy/appliance/models under the working directory. generic states
+#            no architecture and prints `any`; each file's row prints its own.
+# PREVENTS: a model that needs a code edit to be listed, and a model file that
+#           is dropped from the list with no word.
+
+tmpfs=deploy/appliance/models/basalt-9.model:terminator=EOF_BASALT
+{
+  "description": "Rack box used by this test",
+  "arch": "amd64"
+}
+EOF_BASALT
+
+tmpfs=deploy/appliance/models/quartz-2.model:terminator=EOF_QUARTZ
+{
+  "description": "Desk board used by this test",
+  "arch": "arm64"
+}
+EOF_QUARTZ
+
+# Kept outside the model directory until step 2 adds it.
+tmpfs=next/marble-4.model:terminator=EOF_MARBLE
+{
+  "description": "Box added after the first list",
+  "arch": "arm64"
+}
+EOF_MARBLE
+
+cmd=foreground:seq=1:exec=ze appliance model list:exit=0
+expect=stdout:pattern=(?m)^generic +any +\S
+expect=stdout:pattern=(?m)^basalt-9 +amd64 +Rack box used by this test$
+expect=stdout:pattern=(?m)^quartz-2 +arm64 +Desk board used by this test$
+reject=stdout:contains=marble-4
+
+cmd=foreground:seq=2:exec=cp next/marble-4.model deploy/appliance/models/marble-4.model:exit=0
+
+cmd=foreground:seq=3:exec=ze appliance model list:exit=0
+expect=stdout:pattern=(?m)^generic +any +\S
+expect=stdout:pattern=(?m)^basalt-9 +amd64 +Rack box used by this test$
+expect=stdout:pattern=(?m)^marble-4 +arm64 +Box added after the first list$
+expect=stdout:pattern=(?m)^quartz-2 +arm64 +Desk board used by this test$

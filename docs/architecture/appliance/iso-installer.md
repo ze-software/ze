@@ -182,6 +182,27 @@ run `ze appliance iso --keep-staging` first.
 dedicated regex accepts `[a-zA-Z0-9._-]+` only, so spaces, quotes, and shell
 metacharacters cannot reach the bootloader.
 
+**A console value holds a comma, so it has its own rule.** The serial console a
+hardware model states is a device, one comma, then the options, as Linux writes
+it after `console=`:
+
+| Part | Accepted |
+|------|----------|
+| Device | `ttyS0` to `ttyS7`, and on an `arm64` model also `ttyAMA0` to `ttyAMA13` |
+| Speed | 9600, 19200, 38400, 57600 or 115200 |
+| Parity and bits | Nothing, which means `n8`, or one of `n8`, `n7`, `e8`, `e7`, `o8` and `o7` |
+
+An accepted value therefore holds letters, digits and one comma, and stays one
+word for both parsers. The rule is narrower than what the kernel reads, because
+the kernel takes many other forms as another setting or another port with no
+error (`gokrazy-build-pins.md`, "Facts"). The registry applies it when it reads
+the model file (`kernel-profiles.md`, "The hardware model registry").
+`ze appliance iso` does not read a model: it writes one fixed serial console for
+each architecture, `ttyS0,115200n8` or `ttyAMA0,115200n8`.
+<!-- source: internal/appliance/modelconsole.go -- parseSerialConsole, consolePorts, consoleSpeeds, consoleFrames -->
+<!-- source: internal/appliance/modelreg.go -- checkModelKeysAgree -->
+<!-- source: internal/appliance/cmd_iso.go -- isoKernelConsoleArgs -->
+
 **PXE and ISO share one initrd binary and diverge at the source branch.** A
 change to a shared function, disk detection or checksum validation among them,
 must be tested in both modes.

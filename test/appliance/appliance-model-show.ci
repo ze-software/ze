@@ -1,0 +1,72 @@
+# Test: ze appliance model show prints every fact of one model
+# VALIDATES: spec-onie-1-hardware-model AC-10 -- one line for each fact a model
+#            file states, and `default` for the console of a model that states
+#            none. AC-25 -- a name no file has is refused with the command that
+#            lists the known ones.
+# PREVENTS: a stated fact that show leaves out, and an unknown name that reads
+#           as a model with no facts.
+
+# The profile basalt-9 names, so its file is valid in this directory.
+tmpfs=deploy/kernel/installer/testrig.config:terminator=EOF_PROFILE
+CONFIG_EXT4_FS=y
+EOF_PROFILE
+
+tmpfs=deploy/kernel/installer/testrig.require:terminator=EOF_REQUIRE
+CONFIG_EXT4_FS
+EOF_REQUIRE
+
+tmpfs=deploy/appliance/models/basalt-9.model:terminator=EOF_BASALT
+{
+  "description": "Rack box used by this test",
+  "arch": "amd64",
+  "kernel-profile": "testrig",
+  "firmware": ["bios", "uefi"],
+  "drivers": [
+    {"symbol": "BLK_DEV_NVME", "kind": "boot-critical"},
+    {"symbol": "IGC", "kind": "nic"}
+  ],
+  "onie-platforms": ["x86_64-acme_basalt9-r0", "x86_64-acme_basalt9-r1"],
+  "console": "ttyS1,57600e7",
+  "bios-version": "3.21.0-9",
+  "vpp-platform": "basaltnp"
+}
+EOF_BASALT
+
+# States no console, and holds the one key basalt-9 cannot: a dtb needs u-boot.
+tmpfs=deploy/appliance/models/quartz-2.model:terminator=EOF_QUARTZ
+{
+  "description": "Desk board used by this test",
+  "arch": "arm64",
+  "firmware": ["u-boot"],
+  "dtb": "quartz-2.dtb"
+}
+EOF_QUARTZ
+
+cmd=foreground:seq=1:exec=ze appliance model show basalt-9:exit=0
+expect=stdout:pattern=(?m)^name: +basalt-9$
+expect=stdout:pattern=(?m)^description: +Rack box used by this test$
+expect=stdout:pattern=(?m)^arch: +amd64$
+expect=stdout:pattern=(?m)^kernel-profile: +testrig$
+expect=stdout:pattern=(?m)^console: +ttyS1,57600e7$
+expect=stdout:pattern=(?m)^firmware: +bios, uefi$
+expect=stdout:pattern=(?m)^driver: +BLK_DEV_NVME \(boot-critical\)$
+expect=stdout:pattern=(?m)^driver: +IGC \(nic\)$
+expect=stdout:pattern=(?m)^onie-platform: +x86_64-acme_basalt9-r0$
+expect=stdout:pattern=(?m)^onie-platform: +x86_64-acme_basalt9-r1$
+expect=stdout:pattern=(?m)^vpp-platform: +basaltnp$
+expect=stdout:pattern=(?m)^bios-version: +3\.21\.0-9$
+reject=stdout:pattern=(?m)^dtb:
+
+cmd=foreground:seq=2:exec=ze appliance model show quartz-2:exit=0
+expect=stdout:pattern=(?m)^name: +quartz-2$
+expect=stdout:pattern=(?m)^description: +Desk board used by this test$
+expect=stdout:pattern=(?m)^arch: +arm64$
+expect=stdout:pattern=(?m)^console: +default$
+expect=stdout:pattern=(?m)^firmware: +u-boot$
+expect=stdout:pattern=(?m)^dtb: +quartz-2\.dtb$
+reject=stdout:pattern=(?m)^(kernel-profile|driver|onie-platform|vpp-platform|bios-version):
+
+cmd=foreground:seq=3:exec=ze appliance model show granite-7:exit=1
+expect=stderr:contains=granite-7
+expect=stderr:contains=generic, basalt-9, quartz-2
+expect=stderr:pattern=fix: \./bin/ze-host appliance model list\n?$

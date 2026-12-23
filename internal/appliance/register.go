@@ -29,6 +29,7 @@ func subcommands() string {
 
 func init() {
 	cmdKey = runKey
+	cmdModel = runModel
 	cmdSign = runSign
 
 	registry.MustRegisterRootHandler("appliance", func(_ *registry.RuntimeContext, args []string) int {

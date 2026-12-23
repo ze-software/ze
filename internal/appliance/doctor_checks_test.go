@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/updatesig"
 )
 
@@ -417,6 +418,134 @@ func TestDoctorGoToolchainReportsAnOldGo(t *testing.T) {
 		if len(diags) != 1 || diags[0].Code != "doctor-appliance-go-toolchain" || !strings.Contains(diags[0].Message, "older than go 1.27.0") {
 			t.Errorf("go %s: got %+v, want the old-go diagnostic", tc.have, diags)
 		}
+	}
+}
+
+// runModelDoctorCheck runs the hardware model check as ze doctor finds it, in
+// the registry and at its phase, so a check that is not registered fails here.
+func runModelDoctorCheck(t *testing.T) []diagnostic.Diagnostic {
+	t.Helper()
+	for _, check := range diagnostic.DoctorChecksForPhase(diagnostic.DoctorPhasePreConfig) {
+		if check.Name == "appliance-model" {
+			return check.Check(diagnostic.DoctorCheckContext{})
+		}
+	}
+	t.Fatal("no pre-config doctor check is registered as appliance-model")
+	return nil
+}
+
+// writeModelFiles writes each file, keyed by its name, into the model directory
+// under the working directory. The caller MUST have changed to a scratch
+// directory: the tracked model directory is a live registry.
+func writeModelFiles(t *testing.T, files map[string]string) {
+	t.Helper()
+	if err := os.MkdirAll(modelDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(modelDir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// wantModelDiagnostic checks that a finding is the model code's warning and
+// gives the operator what the command gives for the same refusal: its text, and
+// its fix.
+func wantModelDiagnostic(t *testing.T, got diagnostic.Diagnostic, refusal *opererr.Error) {
+	t.Helper()
+	if got.Code != "doctor-appliance-model" {
+		t.Errorf("code = %q, want doctor-appliance-model", got.Code)
+	}
+	if got.Severity != diagnostic.SeverityWarning {
+		t.Errorf("severity = %q, want warning", got.Severity)
+	}
+	if got.Fix != "./bin/ze-host appliance model list" {
+		t.Errorf("fix = %q, want ./bin/ze-host appliance model list", got.Fix)
+	}
+	if text := got.Message + "\nfix: " + got.Fix; text != refusal.Error() {
+		t.Errorf("the finding reads:\n%s\nwant the text of the command:\n%s", text, refusal.Error())
+	}
+}
+
+// TestDoctorModelCheckReportsAMalformedFile verifies AC-9 on the doctor side:
+// each malformed model file is one warning that names the file, the key and the
+// accepted form, and the well-formed file beside them is not reported.
+//
+// VALIDATES: ze doctor reports a malformed hardware model file as the command does.
+// PREVENTS: a finding that says a file is wrong and not which key or what it takes.
+func TestDoctorModelCheckReportsAMalformedFile(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeModelFiles(t, map[string]string{
+		"basalt-9.model": `{"description": "Rack box used by this test", "arch": "mips"}`,
+		"flint-3.model":  `{"description": "Desk board used by this test", "arch": "amd64"}`,
+		"quartz-2.model": `{"description": "Wall box used by this test", "arch": "amd64", "console": "ttyS0"}`,
+	})
+
+	diags := runModelDoctorCheck(t)
+	scan := scanModels()
+	if len(scan.malformed) != 2 {
+		t.Fatalf("the registry refused %d files, want basalt-9 and quartz-2", len(scan.malformed))
+	}
+	if len(diags) != 2 {
+		t.Fatalf("got %d diagnostics, want one for each malformed file: %+v", len(diags), diags)
+	}
+	for i, want := range [][]string{
+		{"basalt-9.model", "arch", "amd64", "arm64"},
+		{"quartz-2.model", "console", "ttyS", "115200"},
+	} {
+		wantModelDiagnostic(t, diags[i], scan.malformed[i].refusal)
+		for _, part := range want {
+			if !strings.Contains(diags[i].Message, part) {
+				t.Errorf("message does not name %q:\n%s", part, diags[i].Message)
+			}
+		}
+	}
+}
+
+// TestDoctorModelCheckWithoutDirectory verifies AC-18: a host with no model
+// directory, such as one that only downloads artifacts, gets no finding.
+//
+// VALIDATES: an absent model directory is not a problem.
+// PREVENTS: a warning on every host that runs ze doctor outside the source tree.
+func TestDoctorModelCheckWithoutDirectory(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	if diags := runModelDoctorCheck(t); len(diags) != 0 {
+		t.Errorf("a host with no model directory was reported: %+v", diags)
+	}
+}
+
+// TestDoctorModelCheckUnreadableDirectory verifies AC-26 on the doctor side: a
+// model directory that exists and cannot be read is one warning, under a code
+// that ze show diagnostic explains. A regular file in its place fails the read
+// for every user, root included, where a permission bit does not.
+//
+// VALIDATES: a check that cannot look says so.
+// PREVENTS: an unreadable model directory reported as a host with no models.
+func TestDoctorModelCheckUnreadableDirectory(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll(filepath.Dir(modelDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(modelDir, []byte("not a directory\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	diags := runModelDoctorCheck(t)
+	if len(diags) != 1 {
+		t.Fatalf("got %d diagnostics, want 1: %+v", len(diags), diags)
+	}
+	if !strings.Contains(diags[0].Message, modelDir) {
+		t.Errorf("message does not name %s:\n%s", modelDir, diags[0].Message)
+	}
+	scan := scanModels()
+	if scan.unreadable == nil {
+		t.Fatal("the registry read a model directory that is a regular file")
+	}
+	wantModelDiagnostic(t, diags[0], scan.unreadable)
+	if diagnostic.Lookup("doctor-appliance-model") == nil {
+		t.Error("doctor-appliance-model has no registered explanation")
 	}
 }
 

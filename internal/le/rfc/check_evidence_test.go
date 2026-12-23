@@ -289,6 +289,45 @@ func TestLowerLayerNamesItsLayerPath(t *testing.T) {
 	}
 }
 
+// VALIDATES: a linux: layer path tells a kernel config whose files cannot be
+// resolved from one whose resolved fragment cannot be read, each by its own
+// whole refusal: what failed, the system's reason and what to restore.
+// METHOD: a checkout holding no fragment, through layerPathGap; and
+// builtInKernelOptions over a list whose second file is gone, because the
+// resolution reads every fragment before it answers the list, so no fixed
+// checkout reaches the second refusal.
+func TestKernelOptionsRefusalKeepsItsTwoTexts(t *testing.T) {
+	t.Run("cannot resolve", func(t *testing.T) {
+		bare := t.TempDir()
+		want := "cannot resolve Ze's runtime kernel config (base config fragment " +
+			filepath.Join(bare, filepath.FromSlash("deploy/kernel/runtime/kernel.config")) +
+			" not found), so no linux: layer path can be checked against it; restore the fragments under deploy/kernel/runtime from git"
+		refusal, refused := newEvidenceReader(bare).layerPathGap("linux:CONFIG_IPV6")
+		if !refused {
+			t.Fatal("a checkout with no kernel config was not refused")
+		}
+		if refusal != want {
+			t.Errorf("the refusal is\n%s\nwant\n%s", refusal, want)
+		}
+	})
+
+	t.Run("cannot read", func(t *testing.T) {
+		tree := t.TempDir()
+		writeFixtureFiles(t, tree, map[string]string{filepath.FromSlash("deploy/kernel/runtime/kernel.config"): "CONFIG_IPV6=y\n"})
+		present := filepath.Join(tree, filepath.FromSlash("deploy/kernel/runtime/kernel.config"))
+		gone := filepath.Join(tree, filepath.FromSlash("deploy/kernel/runtime/runtime.config"))
+		want := "cannot read deploy/kernel/runtime/runtime.config (open " + gone +
+			": no such file or directory), so no linux: layer path can be checked against Ze's kernel config; restore the file from git"
+		options, refusal := builtInKernelOptions(tree, []string{present, gone})
+		if refusal != want {
+			t.Errorf("the refusal is\n%s\nwant\n%s", refusal, want)
+		}
+		if options != nil {
+			t.Errorf("options %v were answered beside the refusal, want none", options)
+		}
+	})
+}
+
 // VALIDATES: goListLinked lists what the shipped ze links over this checkout:
 // a standard package cmd/ze imports is in the set and one no flavor imports
 // is not, a vendored module ze links is in the set and one only the lint tool

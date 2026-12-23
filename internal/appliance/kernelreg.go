@@ -55,6 +55,117 @@ func RuntimeKernelLayers(tree string) (fragments, manifests []string, err error)
 	return resolved.Fragments, resolved.Manifests, nil
 }
 
+const (
+	// kernelSymbolPrefix opens the name of every kernel option in a fragment.
+	kernelSymbolPrefix = "CONFIG_"
+
+	// kernelUnsetSuffix closes kconfig's `# CONFIG_<name> is not set` line,
+	// which unsets an option a line before it set.
+	kernelUnsetSuffix = " is not set"
+)
+
+// kernelSymbolRe tells an unset line's option name from a sentence that ends
+// in the same words.
+var kernelSymbolRe = regexp.MustCompile(`^` + kernelSymbolPrefix + `[A-Z0-9_]+$`)
+
+// kernelOptionState is what the last line that names an option asks for.
+type kernelOptionState uint8
+
+const (
+	// kernelOptionUnspecified is the state of an option no fragment names. The
+	// reader never stores it.
+	kernelOptionUnspecified kernelOptionState = iota //nolint:unused // Zero value reserved as Unspecified; the reader never names it.
+	// kernelOptionBuiltIn is an option set to y.
+	kernelOptionBuiltIn
+	// kernelOptionLoadable is an option set to m.
+	kernelOptionLoadable
+	// kernelOptionUnset is an option a `# CONFIG_<name> is not set` line names.
+	kernelOptionUnset
+	// kernelOptionOther is an option set to any other value: n, a string or a
+	// number.
+	kernelOptionOther
+)
+
+// KernelOption is what the runtime kernel's fragments ask of one kernel
+// option. The zero value is an option no fragment names.
+type KernelOption struct {
+	state kernelOptionState
+	// value is the text after the `=`, as written. It is empty for an unset
+	// option.
+	value string
+	// fragment is the path of the file whose line gave the state.
+	fragment string
+}
+
+// BuiltIn answers whether the fragments ask for the option at =y.
+func (o KernelOption) BuiltIn() bool {
+	return o.state == kernelOptionBuiltIn
+}
+
+// RuntimeKernelOptions answers what fragments ask of each kernel option they
+// name, keyed CONFIG_<name>. It is the one reader of the runtime fragments'
+// values, and fragments is the list RuntimeKernelLayers answers. The files are
+// read in the order given and the last line that names an option wins, as in
+// the build, so an include overrides every profile fragment. An option no
+// fragment names is absent from the answer.
+//
+// It reads what the build is asked for. A built kernel can still differ,
+// because defconfig supplies options no fragment names and kconfig drops one
+// whose dependencies are unmet.
+//
+// A fragment that cannot be read is an error, which wraps the *fs.PathError of
+// the read, and then no option is answered.
+func RuntimeKernelOptions(fragments []string) (map[string]KernelOption, error) {
+	options := map[string]KernelOption{}
+	for _, fragment := range fragments {
+		raw, err := os.ReadFile(fragment) //nolint:gosec // the caller passes the builder's own fragment list, not input
+		if err != nil {
+			return nil, fmt.Errorf("read runtime kernel fragment: %w", err)
+		}
+		for line := range strings.SplitSeq(string(raw), "\n") {
+			symbol, option, named := parseKernelOptionLine(line)
+			if !named {
+				continue
+			}
+			option.fragment = fragment
+			options[symbol] = option
+		}
+	}
+	return options, nil
+}
+
+// parseKernelOptionLine answers the option one fragment line names and what the
+// line asks of it. named is false for a line that sets and unsets nothing.
+func parseKernelOptionLine(line string) (symbol string, option KernelOption, named bool) {
+	line = strings.TrimSpace(line)
+	if unset, disabled := strings.CutSuffix(line, kernelUnsetSuffix); disabled {
+		name, commented := strings.CutPrefix(unset, "# ")
+		if !commented {
+			return "", KernelOption{}, false
+		}
+		if !kernelSymbolRe.MatchString(name) {
+			return "", KernelOption{}, false
+		}
+		return name, KernelOption{state: kernelOptionUnset}, true
+	}
+
+	symbol, value, assigned := strings.Cut(line, "=")
+	if !assigned {
+		return "", KernelOption{}, false
+	}
+	if !strings.HasPrefix(symbol, kernelSymbolPrefix) {
+		return "", KernelOption{}, false
+	}
+	switch value {
+	case "y":
+		return symbol, KernelOption{state: kernelOptionBuiltIn, value: value}, true
+	case "m":
+		return symbol, KernelOption{state: kernelOptionLoadable, value: value}, true
+	default:
+		return symbol, KernelOption{state: kernelOptionOther, value: value}, true
+	}
+}
+
 func kernelSourcePath(root, name string) string {
 	if filepath.IsAbs(name) {
 		return name

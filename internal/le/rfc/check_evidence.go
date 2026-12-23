@@ -1,12 +1,19 @@
 // Design: docs/contributing/rfc-conformance-gates.md -- the exclusion evidence ratchet
 // Related: summary.go -- parseNotApplicable, parseLowerLayer, parseFeatureDeclined: the payloads it judges
-// Related: check_evidence_linked.go -- linkedPackages, what a go: or vendor/ layer path is held to
-// Related: internal/appliance/kernelreg.go -- RuntimeKernelLayers, the kernel config a linux: layer path is held to
+// Detail: check_evidence_linked.go -- linkedPackages, what a go: or vendor/ layer path is held to
+// Detail: check_evidence_prior.go -- what the checks of a row HEAD^ held judge against
+// The kernel config a linux: layer path is held to comes from appliance.RuntimeKernelLayers and appliance.RuntimeKernelOptions.
 // Related: check_quote.go -- the row quote rule, whose section matcher it shares
 // Related: check_baseline.go -- baselineLevels, the HEAD^ fingerprints it compares
+// Related: check_conditional.go -- the conditional quotes featureShapeGap routes there
+// Related: keyword_register.go -- a reader of wordIndex, the whole-word matcher
+// Related: notapplicable_roles.go -- a reader of containsWords and wordIndex
+// Related: quote_sentences.go -- the whole sentence roleQuoteGap holds a quote to
 package rfc
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -428,7 +435,7 @@ type evidenceReader struct {
 	linkedRefusal string
 
 	kernelRead      bool
-	kernelOptions   map[string]bool // option name to built in (=y)
+	kernelOptions   map[string]bool // options the kernel config builds in (=y)
 	kernelRequired  map[string]bool // options a .require manifest lists
 	kernelManifests []string        // the manifests read, in build order
 	kernelRefusal   string
@@ -660,13 +667,13 @@ func goToolIgnores(segment string) bool {
 	return segment == goTestdataDir || strings.HasPrefix(segment, "_") || strings.HasPrefix(segment, ".")
 }
 
-// enabledKernelOptions answers every option Ze's runtime kernel config sets,
-// mapped to whether it is built in, and records the options the require
-// manifests list. The fragments and manifests, and their order, are the
-// builder's own (appliance.RuntimeKernelLayers): a later fragment overrides
-// an earlier one, an include overrides both, and a `# ze-base:` profile is
-// read where the builder reads it. A fragment or manifest that cannot be
-// read is a refusal: the option cannot be told absent from unreadable.
+// enabledKernelOptions answers the options Ze's runtime kernel config builds in
+// (=y), and records the options the require manifests list. The fragments and
+// manifests, and their order, are the builder's own
+// (appliance.RuntimeKernelLayers): a later fragment overrides an earlier one,
+// an include overrides both, and a `# ze-base:` profile is read where the
+// builder reads it. A fragment or manifest that cannot be read is a refusal:
+// the option cannot be told absent from unreadable.
 func (reader *evidenceReader) enabledKernelOptions() (map[string]bool, string) {
 	if reader.kernelRead {
 		return reader.kernelOptions, reader.kernelRefusal
@@ -678,12 +685,10 @@ func (reader *evidenceReader) enabledKernelOptions() (map[string]bool, string) {
 			"), so no linux: layer path can be checked against it; restore the fragments under deploy/kernel/runtime from git"
 		return nil, reader.kernelRefusal
 	}
-	options := map[string]bool{}
-	for _, fragment := range fragments {
-		if refusal := readKernelFragment(reader.tree, fragment, options); refusal != "" {
-			reader.kernelRefusal = refusal
-			return nil, refusal
-		}
+	options, refusal := builtInKernelOptions(reader.tree, fragments)
+	if refusal != "" {
+		reader.kernelRefusal = refusal
+		return nil, refusal
 	}
 	required := map[string]bool{}
 	for _, manifest := range manifests {
@@ -699,34 +704,27 @@ func (reader *evidenceReader) enabledKernelOptions() (map[string]bool, string) {
 	return options, ""
 }
 
-// kernelUnsetSuffix closes kconfig's `# CONFIG_<name> is not set` line, which
-// disables an option a fragment before it set.
-const kernelUnsetSuffix = " is not set"
-
-// readKernelFragment records each `CONFIG_<name>=<value>` line of one config
-// fragment into options, and each `# CONFIG_<name> is not set` line as
-// disabled, or answers a refusal naming the file when it cannot be read.
-func readKernelFragment(tree, path string, options map[string]bool) string {
-	raw, err := os.ReadFile(path) //nolint:gosec // the path is the builder's resolution of the checkout's own kernel config, not input
+// builtInKernelOptions answers the options fragments build in (=y) once every
+// fragment is read, or a refusal naming the file, relative to tree, that cannot
+// be read. RuntimeKernelLayers reads each fragment before it answers the list,
+// so the refusal is for a file that changed since.
+func builtInKernelOptions(tree string, fragments []string) (map[string]bool, string) {
+	options, err := appliance.RuntimeKernelOptions(fragments)
 	if err != nil {
-		return "cannot read " + relTo(tree, path) + " (" + err.Error() +
+		unread, cause := "a fragment of Ze's runtime kernel config", err
+		if failed, ok := errors.AsType[*fs.PathError](err); ok {
+			unread, cause = relTo(tree, failed.Path), failed
+		}
+		return nil, "cannot read " + unread + " (" + cause.Error() +
 			"), so no linux: layer path can be checked against Ze's kernel config; restore the file from git"
 	}
-	for line := range strings.SplitSeq(string(raw), "\n") {
-		line = strings.TrimSpace(line)
-		if unset, disabled := strings.CutSuffix(line, kernelUnsetSuffix); disabled {
-			if name, commented := strings.CutPrefix(unset, "# "); commented && kernelOptionRE.MatchString(name) {
-				options[name] = false
-			}
-			continue
+	builtIn := map[string]bool{}
+	for name, option := range options {
+		if option.BuiltIn() {
+			builtIn[name] = true
 		}
-		name, value, assigned := strings.Cut(line, "=")
-		if !assigned || !strings.HasPrefix(name, "CONFIG_") {
-			continue
-		}
-		options[name] = value == "y"
 	}
-	return ""
+	return builtIn, ""
 }
 
 // readKernelRequire records each option one require manifest lists, written

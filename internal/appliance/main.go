@@ -72,6 +72,7 @@ func applianceCommands() []applianceCommandInfo {
 		{Key: "import", Usage: "import <archive>", Desc: "Import appliance from encrypted archive", Handler: cmdImport},
 		{Key: "kernel", Usage: "kernel [options] [<name>]", Desc: "Download or build the installer kernel", Handler: cmdKernel},
 		{Key: "initrd", Usage: "initrd", Desc: "Download or build the installer initrd", Handler: cmdInitrd},
+		{Key: "model", Usage: "model <list|show> [<name>]", Desc: "List the hardware models, or show one", Handler: cmdModel},
 	}
 }
 
@@ -193,6 +194,7 @@ var (
 	cmdInitrd      = stub
 	cmdKey         = stub
 	cmdSign        = stub
+	cmdModel       = stub
 )
 
 func usage() {

@@ -13,7 +13,7 @@
 | Source revision | Linux v7.3, commit c03c1a14507dfaf8b856c2608f9ac216021fc222 |
 | Source capture | verbatim |
 | Enrolment | enrolled |
-| Enrolment reason | The appliance builder writes the serial `console=` argument of every image and of the ISO installer, and a hardware model states that value (plan/post-release/features/spec-onie-1-hardware-model.md). The document writes one lowercase "must", which the extraction walk maps; the other rows state the option's form in indicative prose and are declared unsourced. No Ze code checks a console value against this form yet, so each row is a gap. |
+| Enrolment reason | The appliance builder writes the serial `console=` argument of every image and of the ISO installer, and a hardware model states that value (plan/post-release/features/spec-onie-1-hardware-model.md). The document writes one lowercase "must", which the extraction walk maps; the other rows state the option's form in indicative prose and are declared unsourced. `parseSerialConsole` (internal/appliance/modelconsole.go) checks the console value of a hardware model against rows x-1 to x-5. No test asserts row x-6 yet, so that row is a gap. |
 | Implementation | ze |
 | Implementation reason | Ze's Go writes the value the kernel reads: `isoKernelConsoleArgs` (internal/appliance/cmd_iso.go) writes the ISO installer's `console=` arguments, and the image's comes from the instance config's `SerialConsole`, which the vendored gokrazy packer writes into `/cmdline.txt`. The Linux serial core and its 8250 driver are the other side of the contract, the reader at boot, and are not Ze's code. |
 | Support | drafts |
@@ -65,9 +65,9 @@ no capitalised RFC 2119 keyword. Each row quotes the sentence that states a
 part of the option Ze writes, at MUST, as the efivarfs summary does for its
 file layout.
 
-- [ ] [LINUX-SERIAL-CONSOLE-x-1] [MUST] The format of this option is:: console=device,options (§x) {gap: no Ze code checks a console value against this form yet; the model console rule of plan/post-release/features/spec-onie-1-hardware-model.md (AC-24) is planned to}
-- [ ] [LINUX-SERIAL-CONSOLE-x-2] [MUST] ttyX for any other virtual console ttySx for a serial port (§x) {gap: no Ze code checks that a console value names a serial port yet; the model console rule of plan/post-release/features/spec-onie-1-hardware-model.md (AC-24) is planned to}
-- [ ] [LINUX-SERIAL-CONSOLE-x-3] [MUST] For the serial port this defines the baudrate/parity/bits/flow control of the port, in the format BBBBPNF, where BBBB is the speed, P is parity (n/o/e), N is number of bits, and F is flow control ('r' for RTS). (§x) {gap: no Ze code checks a console value's options against this form yet; the model console rule of plan/post-release/features/spec-onie-1-hardware-model.md (AC-24) is planned to}
-- [ ] [LINUX-SERIAL-CONSOLE-x-4] [MUST] and F is flow control ('r' for RTS). Default is 9600n8. (§x) {gap: no Ze code reads a console value whose options are left out as this default yet; the model console rule of plan/post-release/features/spec-onie-1-hardware-model.md (AC-24) is planned to}
-- [ ] [LINUX-SERIAL-CONSOLE-x-5] [MUST] The maximum baudrate is 115200. (§x) {gap: no Ze code refuses a console speed above 115200 yet; the model console rule of plan/post-release/features/spec-onie-1-hardware-model.md (AC-24) is planned to}
+- [ ] [LINUX-SERIAL-CONSOLE-x-1] [MUST] The format of this option is:: console=device,options (§x)
+- [ ] [LINUX-SERIAL-CONSOLE-x-2] [MUST] ttyX for any other virtual console ttySx for a serial port (§x)
+- [ ] [LINUX-SERIAL-CONSOLE-x-3] [MUST] For the serial port this defines the baudrate/parity/bits/flow control of the port, in the format BBBBPNF, where BBBB is the speed, P is parity (n/o/e), N is number of bits, and F is flow control ('r' for RTS). (§x)
+- [ ] [LINUX-SERIAL-CONSOLE-x-4] [MUST] and F is flow control ('r' for RTS). Default is 9600n8. (§x) {single-polarity: positive; a default says what an omitted part means, and no stated value can contradict it (internal/appliance/modelconsole.go parseSerialConsole)}
+- [ ] [LINUX-SERIAL-CONSOLE-x-5] [MUST] The maximum baudrate is 115200. (§x)
 - [ ] [LINUX-SERIAL-CONSOLE-x-6] [MUST] You must compile serial support into the kernel and not as a module. (§x) {gap: deploy/kernel/runtime/kernel.config and deploy/kernel/installer/kernel.config set CONFIG_SERIAL_8250=y and CONFIG_SERIAL_8250_CONSOLE=y, and no require manifest or test asserts either; the test planned by plan/post-release/features/spec-onie-1-hardware-model.md (TestShippedKernelsBuildTheSerialConsoleIn) is to}

@@ -25,7 +25,7 @@ Owns Ze's deployment, appliance packaging, container, kernel build, and lab asse
 | Package | Responsibility |
 |---------|----------------|
 | `kernel/builder` | Standalone `ze-kernel-builder` Go CLI invoking `internal/appliance/kernelbuilder` to build appliance kernels in Docker |
-| `appliance` | Gokrazy appliance definitions (`ze/`, `docker-host/`) with `config.json` and default `ze.conf` (non-Go) |
+| `appliance` | Gokrazy appliance definitions (`ze/`, `docker-host/`) with `config.json` and default `ze.conf`, and the hardware model files (`models/`, format in `models/README.md`) (non-Go) |
 | `docker` | Production, runtime, and lab Dockerfiles, compose setup, and lab image tag tests |
 | `etc` | Default `/etc/ze/ze.conf` configuration template (non-Go) |
 | `github-notifier` | Systemd service, timer, and guard scripts for GitHub notification delivery (non-Go) |

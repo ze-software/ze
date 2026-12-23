@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/updatesig"
 )
@@ -122,6 +123,16 @@ func applianceDoctorChecks() []diagnostic.DoctorCheck {
 			Platforms:    []string{diagnostic.DoctorPlatformAny},
 			Codes:        []string{codeApplianceNoSigningKey},
 			Check:        checkApplianceSigningKeys,
+		},
+		{
+			Name:         "appliance-model",
+			Phase:        diagnostic.DoctorPhasePreConfig,
+			Order:        808,
+			Component:    componentAppliance,
+			Dependencies: []string{"filesystem"},
+			Platforms:    []string{diagnostic.DoctorPlatformAny},
+			Codes:        []string{codeApplianceModel},
+			Check:        checkHardwareModels,
 		},
 	}
 }
@@ -388,4 +399,40 @@ func checkApplianceSigningKeys(_ diagnostic.DoctorCheckContext) []diagnostic.Dia
 		})
 	}
 	return diags
+}
+
+// checkHardwareModels reports each malformed hardware model file, or the model
+// directory that cannot be read. A host with no model directory gets no
+// finding: one that only downloads artifacts has none.
+func checkHardwareModels(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
+	scan := scanModels()
+	if scan.absent {
+		return nil
+	}
+	if scan.unreadable != nil {
+		return []diagnostic.Diagnostic{hardwareModelDiagnostic(scan.unreadable)}
+	}
+	diags := make([]diagnostic.Diagnostic, 0, len(scan.malformed))
+	for i := range scan.malformed {
+		diags = append(diags, hardwareModelDiagnostic(scan.malformed[i].refusal))
+	}
+	return diags
+}
+
+// hardwareModelDiagnostic gives the refusal the registry built, in the words
+// `appliance model list` prints. The accepted form of a key is in the reason,
+// and the text report of ze doctor draws no Help, so the reason goes in the
+// message.
+func hardwareModelDiagnostic(refusal *opererr.Error) diagnostic.Diagnostic {
+	var message textbuf.Buffer
+	message.Str(refusal.Problem()).Byte('\n').Str(refusal.Why())
+	if cause := refusal.Unwrap(); cause != nil {
+		message.Str(": ").Err(cause)
+	}
+	return diagnostic.Diagnostic{
+		Code:     codeApplianceModel,
+		Severity: diagnostic.SeverityWarning,
+		Message:  message.String(),
+		Fix:      refusal.Fix(),
+	}
 }

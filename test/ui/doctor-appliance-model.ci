@@ -1,0 +1,38 @@
+# Test: ze doctor reports a malformed hardware model file through its user entry point
+# VALIDATES: spec-onie-1-hardware-model AC-9 -- the appliance-model doctor check is
+# registered in ze and runs under `ze doctor`. It names the file, the key and
+# the command that reads the file again, and the well-formed model beside it is
+# not reported.
+# PREVENTS: a check that only its unit test reaches, and a bad model file the
+# operator learns of only when a build cannot find the model.
+
+tmpfs=doctor-model.conf:terminator=EOF_CONF
+environment {
+    ntp {
+        enabled true
+    }
+}
+EOF_CONF
+
+tmpfs=deploy/appliance/models/basalt-9.model:terminator=EOF_BASALT
+{
+  "description": "Rack box used by this test",
+  "arch": "amd64"
+}
+EOF_BASALT
+
+tmpfs=deploy/appliance/models/quartz-2.model:terminator=EOF_QUARTZ
+{
+  "description": "Desk board used by this test",
+  "arch": "arm64",
+  "colour": "grey"
+}
+EOF_QUARTZ
+
+cmd=foreground:seq=1:exec=ze doctor config doctor-model.conf | json
+expect=exit:code=0
+expect=stdout:contains=doctor-appliance-model
+expect=stdout:contains=quartz-2.model
+expect=stdout:contains=colour
+expect=stdout:contains=./bin/ze-host appliance model list
+reject=stdout:contains=basalt-9
