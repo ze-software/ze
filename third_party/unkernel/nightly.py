@@ -151,6 +151,11 @@ ZE_DOWNLOADS = {
 ZE_LAB_ARCHIVE = "ze-linux-arm64-lab.tar.gz"
 ZE_LAB_ARCH = "arm64"
 ZE_MEMBER = "ze"
+# The installed paths a preview archive stores its files at. The lab archive
+# holds the version's own files at its root, where the launcher of every
+# published lab image unpacks ze from, and leaves the host launcher out.
+ZE_LAUNCHER_PATH = "usr/local/bin/ze"
+ZE_VERSION_FILE = re.compile(r"^usr/local/lib/ze/\d{2}\.\d{2}\.\d{2}/([^/]+)$")
 ZE_LAB_CONFIGS = "ze-lab-configs.tar.gz"
 # Where publish-ze finds llvm-strip: the --bindir of this llvm-config, the way
 # publish-router-lab reads LLVM's version (LAB_TOOLCHAIN).
@@ -856,21 +861,31 @@ def check_lab_strip(bundle, binary, stripped):
 
 
 def write_lab_archive(source, checked_sha256, stripped, target):
-    """Write the lab archive: the members of the arm64 archive in their order,
-    every one unchanged but ze, which is the stripped copy."""
+    """Write the lab archive: the version's files of the arm64 archive in their
+    order, at the archive's root, every one unchanged but ze, which is the
+    stripped copy."""
 
     def unfit(detail):
         refuse(
             f"{source} cannot carry the lab's Ze: {detail}.",
-            f"{ZE_LAB_ARCHIVE} is the {ZE_LAB_ARCH} archive with only its {ZE_MEMBER} replaced by the stripped copy of the checked binary.",
+            f"{ZE_LAB_ARCHIVE} holds the version's files of the {ZE_LAB_ARCH} archive with only its {ZE_MEMBER} replaced by the stripped copy of the checked binary.",
             f"./le build preview check path {os.path.dirname(source)}",
         )
 
     with tarfile.open(source, "r:gz") as archive:
-        members = archive.getmembers()
+        members = []
+        for stored in archive.getmembers():
+            if stored.name == ZE_LAUNCHER_PATH:
+                continue
+            version_file = ZE_VERSION_FILE.match(stored.name)
+            if version_file is None:
+                unfit(f"its member {stored.name} is neither the launcher nor a file of the version")
+            placed = copy.copy(stored)
+            placed.name = version_file.group(1)
+            members.append(placed)
         found = [member.name for member in members].count(ZE_MEMBER)
         if found != 1:
-            unfit(f"it holds {found} members named {ZE_MEMBER}, want one")
+            unfit(f"it holds {found} programs named {ZE_MEMBER}, want one")
         with open(target, "wb") as raw:
             with gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=9, mtime=0) as packed:
                 with tarfile.open(fileobj=packed, mode="w", format=tarfile.USTAR_FORMAT) as lab:
@@ -973,12 +988,12 @@ def ze_index(build):
             )
         installs.append(
             "<pre><code>"
-            f"curl -fLO {DEFAULT_BASE_URL}{ZE_PROJECT}/{CHECKSUMS}\n"
-            f"curl -fLO {DEFAULT_BASE_URL}{ZE_PROJECT}/{name}\n"
-            f"sha256sum --check --ignore-missing {CHECKSUMS}\n"
-            f"tar -xzf {name}\n"
-            "./ze version\n"
-            "sudo ./ze install"
+            f"curl -fLO {DEFAULT_BASE_URL}{ZE_PROJECT}/{CHECKSUMS} &amp;&amp;\n"
+            f"curl -fLO {DEFAULT_BASE_URL}{ZE_PROJECT}/{name} &amp;&amp;\n"
+            f"sha256sum --check --ignore-missing {CHECKSUMS} &amp;&amp;\n"
+            f"sudo tar -C / -xzf {name} &amp;&amp;\n"
+            f"/{ZE_LAUNCHER_PATH} version &amp;&amp;\n"
+            f"sudo /{ZE_LAUNCHER_PATH} install"
             "</code></pre>\n"
             f"<p>Downloaded on another computer? Copy both files to the Linux machine first, for example"
             f" <code>scp {CHECKSUMS} {name} server:</code>, then run the last four commands there.</p>\n"
@@ -1000,13 +1015,18 @@ def ze_index(build):
         + ze_download_cards(files)
         + '<h2 id="verify-and-install">Verify and install</h2>\n'
         f'<p>Choose one set of commands below. Check your download against <a href="{CHECKSUMS}">{CHECKSUMS}</a>'
-        " before installing. Each archive holds <code>ze</code>, its licence and a README with"
-        " the installation steps. Review the initial configuration and set up authentication before you open"
+        f" before installing. Each archive unpacks at <code>/</code>: it places the launcher <code>/{ZE_LAUNCHER_PATH}</code>"
+        " and a directory for this version under <code>/usr/local/lib/ze/</code>, which also holds the licence and a README"
+        " with the installation, update and removal steps. The installer sets up the service and copies no program,"
+        " so extract the archive first. A nightly has no signature, so <code>ze install release</code> refuses it:"
+        " to update, run the same commands with the newer archive. A version with another number stays installed"
+        " beside the new one, a build with the same number replaces the one you have, and the launcher starts the newest."
+        " Review the initial configuration and set up authentication before you open"
         " management access.</p>\n"
         + "".join(installs)
         + '<h2 id="router-lab-files">The router lab\'s files</h2>\n'
         f"<p><code>{ZE_LAB_ARCHIVE}</code> is the homepage router lab's copy of <code>{ZE_ARCHIVES[1][1]}</code>:"
-        f" the same members, its <code>{ZE_MEMBER}</code> stripped of its symbol table, the symbol names"
+        f" the version's files without the launcher, its <code>{ZE_MEMBER}</code> stripped of its symbol table, the symbol names"
         " and the debug sections, which the program never loads. Only the router lab downloads it; it is not the download to install.</p>\n"
         f"<p><code>{ZE_LAB_CONFIGS}</code> holds the two configs the homepage router lab runs.</p>\n"
         '<h2 id="files">Every file</h2>\n'

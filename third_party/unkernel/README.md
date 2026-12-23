@@ -78,7 +78,8 @@ name or address. The launcher declares that host name and Ze's directory
 `ze` once, at its top. It waits for the guest's DHCP lease, then downloads
 `SHA256SUMS`, `ze-linux-arm64-lab.tar.gz` and `ze-lab-configs.tar.gz` from
 `http://nightly.ze-software.net/ze/` with BusyBox `wget`. The Ze archive is
-the router lab's own: the preview's arm64 archive with its `ze` stripped of
+the router lab's own: the version's files of the preview's arm64 archive, at
+the archive's root and without the host launcher, with `ze` stripped of
 the symbol table (`.symtab`), its string table (`.strtab`) and the debug
 sections, which the program never loads (the section-name table `.shstrtab`
 stays), by `publish-ze` ("Publish the nightly site", below). The
@@ -360,7 +361,7 @@ directory behind. A command refuses a site that already holds its project.
 | `index.html`, `index.json` | One Projects row per project from its `build.json`. The HTML page links to each Linux archive and Debian package and to `ze/#verify-and-install`. It shows a day-based `nightly-YY.WW.D` version for `router-lab` and 10-character short commit links. The JSON keeps the raw `build.json` `version` and full 40-character `commit` |
 | `ze/ze-linux-amd64.tar.gz`, `ze/ze-linux-arm64.tar.gz` | The preview bundle's archives, byte for byte, under fixed names |
 | `ze/ze-linux-amd64.deb`, `ze/ze-linux-arm64.deb` | The preview bundle's unsigned Debian and Ubuntu packages, byte for byte, under fixed names |
-| `ze/ze-linux-arm64-lab.tar.gz` | The router lab's Ze: the arm64 archive's members with the same names and in the same order, each byte for byte but `ze`, which is the bundle's checked arm64 binary stripped by `llvm-strip --strip-all`. Only the router lab downloads it; it is not the download to install |
+| `ze/ze-linux-arm64-lab.tar.gz` | The router lab's Ze: the version's files of the arm64 archive (`LICENSE`, `README.md`, `ze`), at the archive's root and without the launcher, each byte for byte but `ze`, which is the bundle's checked arm64 binary stripped by `llvm-strip --strip-all`. Only the router lab downloads it; it is not the download to install |
 | `ze/ze-lab-configs.tar.gz` | The two lab configs, `etc/ze-lab/Ze1/ze.conf` and `etc/ze-lab/Ze2/ze.conf` (mode 600, owner root), for the launcher to unpack at the guest's root |
 | `ze/preview-manifest.json` | The bundle's `manifest.json`, byte for byte, `"published": false` included |
 | `router-lab/<build12>/` | The SDK (`web.mjs`, `web/`, `core/`), `unkernel-base.wasm`, `LICENSE`, `LICENSE-MIT`, `THIRD-PARTY.md`, `LICENSE-BusyBox`, `LICENSE-strace`, `NOTICE-strace` and `SOURCE.md`. `<build12>` is the first twelve digits of the lab build identity |
@@ -447,7 +448,8 @@ smaller, whose program header table differs, that changes a loaded byte
 other than the ELF header's `e_shoff`, `e_shnum` and `e_shstrndx`, or that
 changes or drops a section carrying the alloc flag that has bytes in the file
 (`.bss` and `.noptrbss` are `SHT_NOBITS` and have none). It refuses an arm64
-archive whose `ze` is not that binary. A refusal writes no `ze/` directory.
+archive whose `ze` is not that binary, or that holds anything other than the
+launcher and the version's files. A refusal writes no `ze/` directory.
 
 `publish-router-lab` reads the lab build's `dist/`: the SDK, the image and
 its record `unkernel-base.json`, whose `labIdentity` names the build
