@@ -797,7 +797,9 @@ negotiated.
 ## Security Model
 
 - Default binding is `127.0.0.1`. `bind-remote` is the opt-in for anything else.
-- Authentication runs on every request, in all four modes.
+- Authentication runs on every request, in all three modes. No mode accepts a
+  request without a credential, and with no credential configured Ze opens no
+  MCP listener, on loopback either.
 - Origin allowlist defaults to loopback-shaped origins. A bad Origin is 403.
 - `application/json` content-type is required on POST to defeat browser
   `text/plain` form CSRF.
@@ -811,6 +813,15 @@ negotiated.
 There is no session cap, session TTL, or session lifetime bound, because there
 is no session to bound. The bounds that survive are per request (body size) and
 per principal (concurrent tasks, retained terminal tasks, task TTL).
+
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| MCP gives no access to a caller that did not log in. Thomas said (transcribed): "MCP without a login should be access nothing. It's a security issue." That this ends `auth-mode none`, on loopback too, and refuses a listener with no credential configured is the main session's reading. | An MCP request answered without a credential, a mode or flag that turns the credential check off, and read-only access as the fallback for a caller with no login | plan/handover/2026-12-22-documentation-fixes.md | 2026-12-22 |
+<!-- source: internal/component/mcp/yang/ze-mcp-conf.yang -- auth-mode -->
+<!-- source: cmd/ze/hub/mgmt_guard.go -- filterMgmtListener -->
+<!-- source: internal/core/network/exposure.go -- Exposure -->
 
 ## History
 
