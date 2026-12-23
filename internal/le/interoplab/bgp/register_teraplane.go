@@ -32,6 +32,7 @@ func (e teraplaneExchange) operations() []operation {
 	send := func(update string) operation {
 		return operation{kind: opExec, peer: "ze", command: zeCommand("send bgp " + e.teraplaneAddress + " update text " + update)}
 	}
+	// enumeration: exempt (these are the words of Teraplane's own teractl command, not Ze's CLI verbs)
 	return []operation{
 		session,
 		send(e.announce + e.zeKept),

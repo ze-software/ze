@@ -104,6 +104,7 @@ var retiredSelectorNetlinkWords = [...]string{
 	"group",
 }
 
+// enumeration: exempt (these are the words that follow nft in prose about nft(8), for O-5 and O-7, not Ze CLI verbs)
 var retiredSelectorNFTWords = [...]string{
 	"table", "chain", "rule", "ruleset", "set", "expression", retiredKindCommand,
 	"program", "binary", "tool", "list", "map", "element", "counter",

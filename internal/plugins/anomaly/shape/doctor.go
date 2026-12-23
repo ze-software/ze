@@ -41,6 +41,7 @@ func checkFirewall(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagnostic 
 
 // The registration names of the plugins checkDetector offers commands of. The
 // responder imports neither.
+// enumeration: exempt (these are the plugins this check chose to offer commands of, and one a build left out is absent from the registry, so no lookup can supply its name)
 const (
 	detectorPlugin   = "anomaly-detect"
 	flowExportPlugin = "flow-export"

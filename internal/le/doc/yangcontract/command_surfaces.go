@@ -65,6 +65,11 @@ const (
 	answerShapeNotDeclared = "not declared"
 	absentValueNone        = "none"
 
+	// A document that answers a yes-or-no question in a table cell writes this
+	// word for yes: a required argument, a host-side feature, a compared
+	// feature that Ze has.
+	affirmativeCell = "yes"
+
 	// The primary Markdown mirror's command table opens with this header cell;
 	// the pipe-operator guide on the same page is a table too, and its rows
 	// open with an operator name in a code span, so the header is what tells
@@ -1237,7 +1242,7 @@ func validateGeneratedWikiCommandSurface(
 		for _, arg := range command.Args {
 			required := ""
 			if arg.Mandatory {
-				required = "yes"
+				required = affirmativeCell
 			}
 			rendered.Reset().Str("| ").
 				Str(markdownCodeLiteral(commandMarkdownTableValue(arg.Name))).Str(" | ").

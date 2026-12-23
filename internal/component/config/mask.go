@@ -131,6 +131,7 @@ func DisplayCommandWithSchema(input string, contextPath []string, schema *Schema
 }
 
 // The two verbs a configuration statement starts with.
+// enumeration: exempt (these are the two words the configuration grammar starts a statement with, chosen here so its secret is masked, not the CLI verb vocabulary)
 const (
 	verbSet    = "set"
 	verbDelete = "delete"

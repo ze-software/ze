@@ -20,6 +20,7 @@ const vppDataPlane = "vpp"
 // The registration names of the plugins this check offers commands of. The
 // responder hears the detector and reads neither flow source: the detector
 // does, and declares the edges.
+// enumeration: exempt (these are the plugins this check chose to offer commands of, and one a build left out is absent from the registry, so no lookup can supply its name)
 const (
 	detectorPlugin     = "ddos-detect"
 	flowExportPlugin   = "flow-export"

@@ -445,7 +445,6 @@ func writeFIBSection(tb *textbuf.Buffer, primary declaredSelectorRow, writers []
 		Str("the fix.\n\n").
 		Str("| Plugin | Config block | Data plane | Host-side | Behavior |\n").
 		Str("|--------|--------------|------------|-----------|----------|\n")
-	const dataplaneYes = "yes"
 	for _, w := range writers {
 		planeCell := absentValueNone
 		if w.dataPlane != "" {
@@ -453,7 +452,7 @@ func writeFIBSection(tb *textbuf.Buffer, primary declaredSelectorRow, writers []
 		}
 		hostCell := "no"
 		if w.hostSide {
-			hostCell = dataplaneYes
+			hostCell = affirmativeCell
 		}
 		behavior := fibWriterBehavior(w)
 		tb.Str(dataPlaneRowPrefix).
@@ -523,11 +522,10 @@ func writeFixedFeaturesSection(
 		Str("act only on packets punted to Linux, not on packets forwarded by VPP.\n\n").
 		Str("| Owner | Config path | Supported planes | Host-side | Active when | Why |\n").
 		Str("|-------|-------------|------------------|-----------|-------------|-----|\n")
-	const dataplaneYes = "yes"
 	for _, f := range features {
 		hostCell := "no"
 		if f.hostSide {
-			hostCell = dataplaneYes
+			hostCell = affirmativeCell
 		}
 		tb.Str(dataPlaneRowPrefix).
 			Str(codeSpan(f.owner)).Str(dataPlaneTableSeparator).

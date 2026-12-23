@@ -416,7 +416,7 @@ func (c *checker) checkComparisonData(familyNames []string) []Issue {
 // status is a qualified answer the registry cannot settle.
 func familyClaimIssues(file string, line int, feature, status string, names []string) []Issue {
 	claim := strings.ToLower(strings.TrimSpace(status))
-	if claim != "yes" && claim != "no" {
+	if claim != affirmativeCell && claim != "no" {
 		return nil
 	}
 	label := strings.ToLower(strings.TrimSpace(feature))
@@ -433,7 +433,7 @@ func familyClaimIssues(file string, line int, feature, status string, names []st
 	}
 	regFamily := fam.String()
 	inRegistry := slices.Contains(names, regFamily)
-	if claim == "yes" && !inRegistry {
+	if claim == affirmativeCell && !inRegistry {
 		return []Issue{{File: file, Line: line, Message: tb.Str("claims Ze has ").Quoted(feature).Str(" but ").Quoted(regFamily).Str(" not in registry").String()}}
 	}
 	if claim == "no" && inRegistry {

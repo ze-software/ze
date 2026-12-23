@@ -24,9 +24,10 @@ func sharedRouterIDReactor(t *testing.T, policy SharedRouterIDPolicy) *Reactor {
 func sharedRouterIDWarnings(t *testing.T) []string {
 	t.Helper()
 	var peers []string
-	for _, issue := range report.Warnings() {
-		if issue.Code == codeDoctorBGPRouterIDShared {
-			peers = append(peers, issue.Subject)
+	warnings := report.Warnings()
+	for i := range warnings {
+		if warnings[i].Code == codeDoctorBGPRouterIDShared {
+			peers = append(peers, warnings[i].Subject)
 		}
 	}
 	return peers
