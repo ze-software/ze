@@ -58,6 +58,10 @@ routing {
 The same prefix can appear in different tables independently.
 Routes in non-default tables are not redistributed into BGP.
 
+Static routes work in the default instance only. Ze refuses a route in any table whose next
+hop or `local interface` names an interface of a named [network instance](network-instances.md).
+<!-- source: internal/plugins/static/register_interface_use.go -- init -->
+
 `static filter import` and `rib filter import` apply only to main-table
 routes. Named-table routes bypass the Loc-RIB and go directly to their
 configured backend, so neither import attachment filters them. Use a
@@ -359,7 +363,10 @@ static {
 ```
 
 - `description`: operator note (not programmed to kernel)
-- `metric`: kernel route priority (lower is preferred)
+- `metric`: route metric (lower is preferred). In a named table it is the kernel
+  route priority. In the main table the kernel priority is the route's
+  [administrative distance](#administrative-distance), and the metric only
+  decides between routes of equal distance
 - `tag`: opaque value for route policy matching in redistribute
 
 The tag is not programmed to the kernel, because Linux has no route tag

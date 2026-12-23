@@ -120,18 +120,22 @@ What `flush-on-shutdown false` keeps:
 | Producer | After an orderly stop | At the next start |
 |----------|-----------------------|-------------------|
 | firewall tables, `control-plane-protection` | The tables stay | Each table the configuration still names is replaced; one it no longer names stays |
-| `policy-routes` | The `ze_pr` table, its ip rules and the routes of its next-hop tables stay | Ze moves from them to what the configuration says, and removes the rules it no longer asks for. With no policy in the configuration, all of it stays |
+| `policy-routes` | The `ze_pr` table, its ip rules and the routes of its next-hop tables stay | Ze moves from them to what the configuration says, and removes the rules it no longer asks for. With no policy in the configuration, it removes all of it |
 | `ddos-local` | No promise: its drop rule can stay or go | It is cleared, because an attack response does not outlive the process that installed it |
 
 The last one is on purpose, so do not use one-shot mode to keep a DDoS drop; see
 [DDoS mitigation](ddos-mitigation.md). Deleting a producer's configuration and
 reloading always removes what it installed, whatever this option says.
 
-If you delete the configuration of the firewall, of `control-plane-protection` or of
-policy routing while ze is stopped, nothing clears what its last run left. Start ze with
-that configuration, delete it, and reload.
-<!-- source: internal/plugins/policyroute/register.go -- withdrawOnStop -->
-<!-- source: internal/plugins/policyroute/rules_linux.go -- linuxRuleManager.leftBehind -->
+If you delete the configuration of the firewall or of `control-plane-protection` while ze
+is stopped, nothing clears the tables its last run left. Start ze with that
+configuration, delete it, and reload. Policy routing needs no such step: each start with
+no policy removes what an earlier run left, also after a crash, and logs a warning with
+the code `doctor-policy-route-left`
+([What stays after a stop or a crash](policy-routing.md#what-stays-after-a-stop-or-a-crash)).
+<!-- source: internal/plugins/policyroute/installer.go -- policyState.stop -->
+<!-- source: internal/plugins/policyroute/rules_linux.go -- linuxRuleManager.held -->
+<!-- source: internal/plugins/policyroute/left.go -- policyState.removeLeftAtStart -->
 <!-- source: internal/plugins/ddos/local/register.go -- stopResponder, clearStaleDropRule -->
 
 ### The reconcile deadline
@@ -306,18 +310,28 @@ dropping a packet GTSM classifies as Unknown.
 A link-local peer is on one interface, so its terms also match that input
 interface, and their names end with it: `dangerous-fe80--1-listen_eth0`. A peer
 with the same address on another interface has terms of its own, or none.
-<!-- source: internal/component/gtsm/gtsm.go -- fromLink -->
 
-A session source inside a wider GTSM range on the same port (a static peer,
-or a dynamic group whose range is longer) owns its own SYNs, because the
-listener gives the connection to that session. It gets a
+A dynamic group with a `local ip` gets connections at that address only, so its
+terms also match that destination, and their names end with it:
+`dangerous-10-3-0-0-24-listen__to-192-0-2-1`. When that address is link-local,
+the terms also match its interface, and the name ends with
+`__to-fe80--a_eth0`. With `local ip auto` or a wildcard address, the terms match
+every destination.
+
+A listen port other than 179 is in the names too, as in
+`dangerous-10-3-0-0-24-listen-1790`. Two dynamic groups with one range on two
+listen ports each have their own terms.
+<!-- source: internal/component/gtsm/gtsm.go -- fromLink, toLocal, nameOnPort -->
+
+A dynamic group whose range is inside a wider GTSM range on the same port owns
+its own SYNs, because the listener gives the connection to that group. It gets a
 `claimed-<source>-listen` term that accepts its TCP to the listen port, after
 its own drop term when it has a floor and before the wider range's drop, so
 the range never judges it by the range's floor. The accept ends only the
 `ze_gtsm` chain; every other table still sees the packet. A prefix two
-sources share is judged only by the one the listener picks: a static peer
-before a group range of the same address, and the first of two groups whose
-ranges are the same prefix.
+groups share at one local address and listen port is judged only by the one the listener picks,
+the first of the two. At two local addresses or on two ports, each group has its own terms.
+A single peer is never inside a range: that configuration is refused.
 <!-- source: internal/component/gtsm/gtsm.go -- claimTerm, narrowestFirst -->
 <!-- source: internal/component/bgp/reactor/gtsm.go -- gtsmRangesLocked -->
 
@@ -1443,6 +1457,11 @@ firewall {
 Note: `all-ping` and `broadcast-ping` have inverted semantics because the
 underlying sysctl controls "ignore" behavior.
 
+On a router that is the last router of an MPLS label path,
+`source-validation strict` drops the IPv4 packets that arrive with a label.
+`ze doctor` reports it, and [MPLS](mpls.md) says how to keep strict filtering
+on the other interfaces.
+
 ## IRR Prefix-List Filtering
 
 <!-- source: internal/component/firewall/plugins/irr/irr.go -- firewall-irr plugin entry point -->
@@ -2497,8 +2516,8 @@ with the same index could then have no limit.
 | Command | Description |
 |---------|-------------|
 | `show firewall ruleset \| limit name <name>` | Display the live firewall ruleset, per-term counters, and sets (with live occupancy and elements for `dynamic` and `external` sets) for a table (`kernel` backend) |
-| `show firewall group` | List applied named sets with live `count` and `kernel-set` for `dynamic` and `external` sets. `\| limit name <name>` shows static or live kernel elements (including `(source, destination)` pairs and remaining `expires`) (`kernel` backend) |
-| `show firewall trace table <name> ...` | Evaluate a synthetic packet read-only against applied firewall rules (`kernel` and `vpp` backends) |
+| `show firewall group` | List applied named sets with live `count` and `kernel-set` for `dynamic` and `external` sets. `\| limit name <name>` shows static or live kernel elements (including remaining `expires`) (`kernel` backend) |
+| `show firewall trace <table> ...` | Evaluate a synthetic packet read-only against applied firewall rules (`kernel` and `vpp` backends) |
 | `show system conntrack` | Show the kernel connection tracking table (`kernel` backend) |
 | `show firewall irr` | Show the IRR list the firewall enforces for each reference |
 | `show firewall irr prefix \| limit name <name>` | List the prefixes enforced for an ASN or AS-SET |

@@ -13,6 +13,7 @@ Parent: [Ze Documentation](../README.md)
 | Build a route server at an IXP | [Route Reflection](route-reflection.md) |
 | Monitor BGP sessions in real time | [Monitoring](monitoring.md) |
 | Validate routes against RPKI | [RPKI Origin Validation](rpki.md) |
+| Keep two networks apart on one router (VRF) | [Network instances](network-instances.md) |
 | Filter customer BGP routes from IRR data | [IRR BGP Import Filtering](irr-filtering.md) |
 | Restart without dropping routes | [Graceful Restart](graceful-restart.md) |
 | Back up config on commit or a schedule | [Config Archive](config-archive.md) |

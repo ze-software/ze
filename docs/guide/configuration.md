@@ -465,7 +465,7 @@ references to static CIDR `policy address-group` definitions through the shared
 
 | Config path | Shape | Behavior |
 |-------------|-------|----------|
-| `bgp group <name> connection remote range` | leaf-list | Expands `@group` through `config.BGPRemoteRanges` for dynamic BGP peer admission, bus participants, GTSM, and CoPP neighbor derivation. A dynamic group with `none`, a group holding `none`, or an empty complement stays a valid dormant template admitting zero peers, while an absent `range` is refused |
+| `bgp group <name> connection remote range` | leaf-list | Expands `@group` through `config.BGPRemoteRanges` for dynamic BGP peer admission, bus participants, GTSM, and CoPP neighbor derivation. A dynamic group with `none`, a group holding `none`, or an empty complement stays a valid dormant template admitting zero peers, while an absent `range` is refused. A range that contains the address of a single peer is refused: see [BGP peering](bgp-peering.md) <!-- source: internal/component/config/bgp_peer_in_range.go -- BGPPeersInRanges --> |
 | `bgp [group [peer]] blackhole prefixes` | leaf-list | Resolves `@group` at each inheritance level before cumulative merging across RIB, RPKI, community filtering, announcement, and diagnostic readers. `none` or an empty complement adds zero authorizations and creates no default `65535:666` agreement |
 | `policy prefix-list <name> entry <entry> prefix` | scalar leaf | Expands each member of `@group` (in IPv4 and IPv6, including `invert yes` complements) with that entry's `ge` and `le` bounds. Refuses the candidate if any member fails the bounds or if `ge > le` |
 | `policy statement <name> rule <rule> when prefix <member>` | list key | Expands each `@group` key with its own `ge` and `le` bounds. Literal `none` is refused as a key, while `@group` holding `none` or an empty complement stays present as a false condition |
@@ -1019,16 +1019,17 @@ Peers are keyed by name (`peer <name> { }`) where the name must start with a let
 | Setting | Description | Required |
 |---------|-------------|----------|
 | `connection { remote { ip; } }` | Peer IP address | Yes |
-| `connection { local { ip; } }` | Local bind address (`auto` selects the source address) | No (default: `auto`) |
+| `connection { local { ip; } }` | Local bind address, or `auto` to let the kernel choose the source address | Yes (or inherited) |
 | `session { asn { local; remote; } }` | Local and peer AS numbers | Yes (`local` can be inherited) |
 | `session { router-id; }` | Peer or group override of the global `bgp router-id` | Yes (or inherited) |
 | `description` | Human-readable description | No |
-| `timer { }` | Timer container: `receive-hold-time` (seconds, 0 or 3-65535, default 90), `send-hold-time` (seconds, 0 or 480-65535, default 0, and a non-zero value must be greater than `receive-hold-time` per RFC 9687 Section 4.4), `connect-retry` (seconds, default 120), `delay-open` (seconds, 0..240, default 0/off) | No |
+| `timer { }` | Timer container: `receive-hold-time` (seconds, 0 or 3-65535, default 90), `send-hold-time` (seconds, 0 or 480-65535, default 0, and a non-zero value must be greater than `receive-hold-time` per RFC 9687 Section 4.4), `connect-retry` (seconds, default 120, dynamic peers only: how long Ze keeps a disconnected one), `delay-open` (seconds, 0..240, default 0/off) | No |
 | `connection { remote { connect; } }` | Initiate outbound TCP connections: `true` or `false` (default: true) | No |
 | `connection { local { accept; } }` | Accept inbound TCP connections: `true` or `false` (default: true) | No |
 | `connection { remote { port; } }` | Port Ze dials to reach the peer | No (default: 179) |
 | `connection { local { port; } }` | Port Ze listens on for this peer, on a listener of its own. Ze binds no source port on an outbound connection, so the value applies to the listener alone | No (default: 179) |
-| `connection { md5 { password; } }` | TCP MD5 authentication | No |
+| `connection { md5 { password; } }` | TCP MD5 authentication. At most 80 octets | No |
+| `connection { ttl { max; } }` | TTL security (RFC 5082 GTSM), as a hop count: Ze sends with TTL 255 and refuses a packet that arrives with less than 256 minus the value. `1` accepts a directly connected peer only. Not together with `set` or `min`. See [TTL security and the path to a peer](bgp-peering.md#ttl-security-and-the-path-to-a-peer) | No |
 | `connection { ttl { min; } }` | Minimum TTL for incoming packets | No |
 | `connection { ttl { set; } }` | TTL for outgoing packets | No |
 | `behavior { group-updates true; }` | Enable/disable UPDATE grouping | No (default: enable) |
@@ -1138,9 +1139,14 @@ messages as usual. Ze sends no UPDATE and no End-of-RIB marker until the hold
 ends. RFC 4724 Section 4.1 prescribes the same deferral for a speaker that has
 restarted, and requires the configurable upper bound `max-delay` supplies.
 
-Keep `max-delay` below the Restart Time Ze advertises in its graceful-restart
-capability. A neighbor whose own restart timer expires first discards the routes
-it was holding for Ze, which is the outcome the hold exists to avoid.
+Some neighbors also limit how long they keep stale routes after the session is
+back (RFC 4724 Section 4.2 allows such a timer, and RFC 8538 Section 4.1 requires
+an implementation to support one). Keep `max-delay` below that limit. A neighbor
+that runs Ze removes the routes still stale five seconds after the Restart Time,
+counted from the loss of the session, so there the restart and `max-delay`
+together must take less than that.
+<!-- source: internal/component/bgp/plugins/rib/rib_source_commands.go -- markPhysicalSourceCommand -->
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- grTimerMargin -->
 
 <!-- source: internal/component/bgp/config/update_delay.go -- ParseUpdateDelay -->
 <!-- source: internal/component/bgp/reactor/update_delay.go -- updateDelayHold -->
@@ -1926,9 +1932,10 @@ withdrawals never reach consumers, so neither may change the installed count.
 
 A session stopped by a prefix limit does not come back on its own. Peer
 commands report `state: idle` and `peer-state: idle-hold`. `ze show warnings`
-names the family that stopped it, and the log says `peer held down`. To
-recreate the peer, raise that family's `maximum` and commit, or delete and add
-the peer.
+names the family that stopped it, and the log says `peer held down`. If the
+neighbor connects meanwhile, Ze answers with a Cease / Connection Rejected
+NOTIFICATION and closes the connection. To recreate the peer, raise that
+family's `maximum` and commit, or delete and add the peer.
 
 This is the default because a peer that reconnects into the same limit exceeds
 it again and flaps. To ask for the reconnect anyway:
@@ -2887,7 +2894,7 @@ bgp {
 | `set/as-path-prepend` | uint8 | 1-32 | Prepend local AS N times. On an import filter chain, attaching a statement with `as-path-prepend` to a route-server client (`session { rs-client true; }`, RFC 7947 Section 2.2.2.1) or to a peer with `session { asn { local-options [ no-prepend ]; } }` is refused at config load (export chains remain allowed). In an export filter it is not applied toward an internal peer (peer AS equals local AS, or the configured migration AS, RFC 7705 Section 4.2): RFC 4271 Section 5.1.2 forbids modifying the AS_PATH of a route advertised to one, so the route leaves with its AS_PATH unchanged and the rest of the rule still applies |
 | `set/community-add`, `community-remove` | leaf-list (string) | `ASN:VAL` or well-known names | Add or remove standard communities (RFC 1997) |
 | `set/large-community-add`, `large-community-remove` | leaf-list (string) | `GA:LD1:LD2` | Add or remove large communities (RFC 8092) |
-| `set/extended-community-add`, `extended-community-remove` | leaf-list (string) | `target:ASN:NN`, `origin:ASN:NN`, or 16-hex-digit | Add or remove extended communities (RFC 4360) |
+| `set/extended-community-add`, `extended-community-remove` | leaf-list (string) | `target:ASN:NN`, `origin:ASN:NN`, or 16-hex-digit | Add or remove extended communities (RFC 4360). An export filter can add a non-transitive community (first octet with bit `0x40` set) for an external peer, except `0x43/0x00`, which needs `send-origin-validation-state true`. One that a received route already carried is still removed there, even when the filter adds the same value (RFC 4360 Section 6), except between two route-server clients (`rs-client true`, RFC 7947 Section 2.2.4) |
 | `increment`/`decrement` | `local-preference`, `med`, `aigp` | 1-4294967295 | Saturating add or 0-floored subtract (mutually exclusive with `set` on the same attribute in the same rule) |
 
 `increment` and `decrement` compute from the value the route carries. When the
@@ -3511,8 +3518,67 @@ and reload. Confirm that `service0` is absent from `ze show interface`.
 | `bond` | Aggregate links, optionally with [LACP](#bond-interfaces-link-aggregation-and-lacp). |
 | `dummy` | Host service addresses on a virtual device. |
 | `loopback` | Configure the loopback interface without a list key. |
+| `cross-connect` | Connect two ports inside the router, to [join two network instances](#join-two-network-instances). |
 
-<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- ethernet, veth, bridge, bond, dummy, loopback definitions -->
+<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- ethernet, veth, bridge, bond, dummy, loopback, cross-connect definitions -->
+
+### Join two network instances
+
+A `cross-connect` is a cable inside the router: a packet that enters one port leaves the
+other. Each port is an interface with its own units. Put one port in each of two network
+instances, and the two instances have a link between them. This needs Linux and the
+`kernel` backend.
+
+```ze
+interface {
+    backend kernel
+    cross-connect red-blue {
+        mtu 1500
+        port rb-red {
+            unit 0 {
+                ipv4 {
+                    address [ 192.0.2.1/30 ]
+                }
+            }
+        }
+        port rb-blue {
+            unit 0 {
+                ipv4 {
+                    address [ 192.0.2.2/30 ]
+                }
+            }
+        }
+    }
+}
+network {
+    instance red {
+        table 1001
+        interface [ rb-red ]
+    }
+    instance blue {
+        table 1002
+        interface [ rb-blue ]
+    }
+}
+```
+
+After the commit, `ze show interface rb-red` shows the port. Other settings name a port as
+they name any interface, and a VLAN unit on it is `rb-red.<vlan-id>`. No setting can name
+the entry `red-blue`. A port that no instance lists is in the default instance, and both
+ports can be in the same one.
+
+- Each instance reaches the addresses of the link. Static routes and routing protocols do
+  not run in a named instance in this version, so they cannot send other networks over it.
+- `mtu` belongs to the pair and applies to both ports.
+- A cross-connect has exactly two ports. When you give one of them another name, Ze deletes
+  the pair and makes a new one, so both ports are down for a moment.
+- Ze takes over a veth pair that already has both names. When some other device has the name
+  of a port, Ze refuses the commit and prints the command that removes the device.
+- If you change the name of a port in the file while Ze is stopped, the old pair is still
+  there at the next start. Ze leaves it alone and reports the same command.
+<!-- source: internal/component/iface/register_kind_cross_connect.go -- parseCrossConnect -->
+<!-- source: internal/component/iface/cross_connect_apply.go -- applyCrossConnects, refuseHeldPorts -->
+<!-- test: internal/component/iface/cross_connect_apply_test.go TestCrossConnectJoinsInstances, TestCrossConnectPortsAreMadeAgain, TestVerifyRefusesHalfACrossConnect, TestStartRefusesHalfAPair -->
 
 ### Logical Name and the `os-name` Selector
 
@@ -3794,11 +3860,8 @@ is part of the `interface-l2` YANG grouping, not `interface-common`).
 
 Define link aggregation interfaces under `interface bond <name>`. The Linux
 kernel backend, verification rules, reload logic, doctor checks, and Prometheus
-gauges are implemented with unit tests and
-`test/plugin/iface-bond-member-refused.ci`. QEMU runtime verification on the
-rebuilt runtime kernel with `CONFIG_BONDING=y` remains pending, and VPP bond
-support (`backend vpp`) is planned after the first release and is not
-implemented yet.
+gauges are implemented, and QEMU tests prove them on Ze's runtime kernel. Bonds
+on VPP (`backend vpp`) work too, but VPP is not supported in the first release.
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- list bond -->
 <!-- source: internal/plugins/iface/netlink/bond_linux.go -- CreateBond, UpdateBond, BondAddMember, BondDelMember -->
 
@@ -3892,14 +3955,15 @@ For `traffic/control` today the gate enforces only the "no backend configured"
 case (non-Linux startup, or an explicit empty `backend` leaf). It has no
 per-feature annotations for kernel-specific qdiscs and filter types yet.
 
-Example: the `bridge`, `tunnel`, `wireguard`, `veth`, and `mirror` nodes are
-annotated `ze:backend "kernel"`. Selecting `backend vpp` while using any of
-them produces a diagnostic naming the YANG path, the active backend, and the
-list of backends that DO implement the feature:
+Example: the `bridge` and `veth` nodes are annotated `ze:backend "kernel"`.
+Selecting `backend vpp` while using either produces a diagnostic naming the YANG
+path, the active backend, and the list of backends that DO implement the
+feature. The `wireguard` and `mirror` nodes, and the `gre`, `gretap`, `ipip` and
+`vxlan` tunnel encapsulations, are accepted on both backends:
 
 ```
 /interface/bridge: feature not supported by backend "vpp" (supported: kernel)
-/interface/tunnel: feature not supported by backend "vpp" (supported: kernel)
+/interface/veth: feature not supported by backend "vpp" (supported: kernel)
 ```
 
 Fix: change `backend` back to `kernel` (the default on Linux), or remove the
@@ -3972,16 +4036,18 @@ session and its later LCP renegotiations.
 
 The `ipv6cp restart-timer` leaf controls IPv6CP retries separately from IPCP.
 It accepts 100 to 60000 milliseconds and defaults to 3000. IPv6CP stops after
-ten unanswered requests while IPv4 can continue. Changes apply to the next
-session, including later renegotiations on that session.
+ten unanswered requests, while IPv4 can continue. From the tenth Configure-Nak
+in one negotiation, a Configure-Nak no longer renews that count, and the timer
+sends each next request. Changes apply to the next session, including later renegotiations
+on that session.
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- pppoe-client ipv6cp -->
-<!-- source: internal/component/l2tp/pppoeclient/ipv6cp_client.go -- newClientIPv6CP, tick -->
+<!-- source: internal/component/l2tp/pppoeclient/ipv6cp_client.go -- newClientIPv6CP, tick, receiveNak -->
 
 Two more blocks tune dead-peer detection and the redial hold-off of each client.
 `keepalive interval` (1 to 3600 seconds, default 10) is the time between two
 LCP Echo-Requests, and `keepalive failures` (1 to 255, default 3) ends the
-session on that many unanswered requests in a row; any Echo-Reply resets the
-count. `reconnect delay-min` (1 to 3600 seconds, default 1) is the wait before
+session one interval after that many unanswered requests in a row; an Echo-Reply
+with the access concentrator's Magic-Number resets the count. `reconnect delay-min` (1 to 3600 seconds, default 1) is the wait before
 the first redial, doubled for each further failure up to `reconnect delay-max`
 (1 to 3600 seconds, default 60). A session that comes up resets the wait.
 `ze config validate` refuses a value outside its range, and a `delay-max`
@@ -4495,6 +4561,29 @@ default route (RFC 7084 G-4). The PPPoE guide has the example
 See [Interface Management](../features/interfaces.md#ipv6-router-advertisements)
 for the send loop, the counters, and the RFC references.
 
+## Network instances
+
+A network instance, also called a VRF, is a set of interfaces with a routing table of its
+own. It needs Linux with VRF support and the `kernel` backend:
+
+```ze
+network {
+    instance red {
+        table 1001
+        interface [ eth1 ]
+    }
+}
+```
+
+`table` is a number from 1000 to 1999 that no other instance uses. Each interface has to be in
+this configuration, and can be in one instance only. An interface that no instance lists is in
+the instance `default`, where BGP, the other protocols and the services of the router run.
+
+[Network instances](network-instances.md) has a full example, what a commit does to the traffic
+of an interface that moves, what runs in the default instance only, and what Ze refuses.
+<!-- source: internal/plugins/networkinstance/yang/ze-network-instance-conf.yang -- container network, list instance -->
+<!-- source: internal/core/networkinstance/validate.go -- ValidateTableID -->
+
 ## Storage SMART Management
 
 Ze can monitor disk health via direct ATA/NVMe ioctls (no `smartctl` binary needed).
@@ -4716,7 +4805,65 @@ The sysctl plugin uses three-layer precedence: config values (above) are authori
 and override both transient values (`set sysctl` from CLI) and plugin defaults
 (e.g., fib-kernel declaring forwarding=1). See the
 [command reference](command-reference.md#sysctl-kernel-tunables) for CLI usage.
-<!-- source: internal/component/sysctl/sysctl.go -- parseSysctlConfig, applyConfig -->
+
+When you remove a setting and commit, the key goes back to its transient value,
+then to the plugin default, then to the value the kernel had before Ze wrote it.
+Once that last value is back, Ze no longer manages the key: a value you set by hand
+later stays when Ze stops. A commit writes only the keys whose value changes.
+
+A setting can name an interface that is not there, for example
+`net.ipv4.conf.eth5.rp_filter` with no `eth5`. The commit is accepted, the router boots, and
+every other setting is applied. Ze logs one warning that names the key, and `ze doctor`
+reports `doctor-sysctl-not-applied` for as long as the setting waits. Ze writes the value when
+the interface comes, and again when it goes away and comes back. Ze hears of a new interface
+through its `interface` section. In a config without that section, the value is written at the
+next start, or at the next commit that changes `sysctl`.
+
+A commit is refused when it adds or changes a setting whose key no interface has, such as
+`net.ipv4.conf.eth5.rp_fitler`, or whose key is missing from the kernel itself, or whose value
+Ze or the kernel refuses. At a start none of these stops the router: Ze reports the setting in
+the same way, does not write it, and applies the others. When a later commit without that
+setting is rolled back, the setting comes back and waits again.
+
+An integer can be written in the ways Linux reads it, for example `0x1`. Linux takes any
+integer for `net.ipv4.ip_forward`, so `2` is accepted there, and any value but 0 means on. A
+value with more than one number for a key that has one, such as `net.ipv4.ip_forward "1 2"`, is
+refused at a commit and waits at a start, although Linux takes its first number.
+
+Linux has some values under two names. A layer that holds one name holds the other too.
+
+| Name | The same value |
+|------|----------------|
+| `net.ipv4.ip_forward` | `net.ipv4.conf.all.forwarding` |
+| `net.ipv4.neigh.<iface>.retrans_time` | `net.ipv4.neigh.<iface>.retrans_time_ms` |
+| `net.ipv4.neigh.<iface>.base_reachable_time` | `net.ipv4.neigh.<iface>.base_reachable_time_ms` |
+| `net.ipv4.neigh.<iface>.unres_qlen` | `net.ipv4.neigh.<iface>.unres_qlen_bytes` |
+| `net.ipv6.route.gc_min_interval` | `net.ipv6.route.gc_min_interval_ms` |
+
+The neighbor names exist under `net.ipv6.neigh` too. A commit with two values for one of these is
+refused, and the refusal gives the command that removes one. Except for the first row, the two
+names count in different units, so a commit cannot have both. A router that starts with such a saved config takes
+one setting, by the first of these rules that decides, and reports the other under
+`doctor-sysctl-not-applied`:
+
+1. a value that Ze accepts, before one that it refuses;
+2. a value that is not 0, before 0;
+3. the name in the second column of the table.
+
+Ze writes nothing when the kernel has the value already, so a restart of Ze does not stop
+forwarding. When you change `net.ipv6.conf.all.forwarding` from 1 to 0 beside
+`net.ipv6.conf.all.force_forwarding 1`, Linux clears the forced forwarding of every interface,
+and Ze turns it on again at once. IPv6 packets can be lost in that moment.
+
+A setting under `net.ipv4.conf.default` is also the value of each interface whose own key was
+never written, because Linux copies it there. The same holds for `net.ipv4.neigh.default` and
+`net.ipv6.neigh.default`. An interface that has a setting of its own keeps it.
+<!-- source: internal/component/sysctl/sysctl.go -- parseSysctlConfig, applyConfig, settle -->
+<!-- source: internal/component/sysctl/absent_settings.go -- refusal -->
+<!-- source: internal/component/sysctl/names.go -- goesBefore, refuseTwoNames -->
+<!-- source: internal/component/sysctl/write.go -- put, clearedDevices -->
+<!-- source: internal/component/sysctl/waiting.go -- startWaiting, allStarted, deviceCreated -->
+<!-- source: internal/component/sysctl/operation.go -- decomposeSysctl -->
 <!-- source: internal/component/sysctl/yang/ze-sysctl-conf.yang -- sysctl container -->
 
 ### Sysctl Profiles
@@ -4745,7 +4892,13 @@ interface {
 ```
 
 Profiles emit as defaults: explicit `sysctl { setting ... }` config overrides them.
-Multiple profiles per unit are composable; last wins on key overlap.
+Multiple profiles per unit are composable; last wins on key overlap. A leaf of the unit wins over
+its profiles: a unit with `ipv4 forwarding false` and the `router` profile does not forward IPv4.
+Units with no `vlan-id` share one interface. When two of them set one value, the unit whose name
+sorts last wins.
+
+A commit that keeps a profile or a leaf leaves its value in the kernel. When you remove it, or the
+unit, the kernel gets back the value from before Ze, unless something else in the config sets it.
 
 User-defined profiles are declared in the `sysctl` config block:
 
@@ -4764,7 +4917,8 @@ sysctl {
 
 The `<iface>` placeholder is substituted with the actual interface name at apply time.
 <!-- source: internal/core/sysctl/profiles.go -- ProfileDef, builtinProfiles, ResolveProfileSettings -->
-<!-- source: internal/component/iface/config_sysctl.go -- applySysctlProfiles -->
+<!-- source: internal/component/iface/config_sysctl.go -- applySysctlProfiles, applyDeviceSysctls, unitsByDevice -->
+<!-- test: internal/component/iface/config_sysctl_apply_test.go -- TestCommitWithdrawsWhatTheConfigNoLongerNames -->
 
 ## Connection Tracking (Conntrack)
 
@@ -5477,7 +5631,7 @@ Check every 5 minutes, no spread, no maintenance window, restart as soon as stag
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
 | `url` | string | (none) | HTTPS URL serving a signed binary update manifest JSON envelope. HTTP allowed only for localhost. |
-| `trusted-key` | leaf-list string | (none) | Up to 16 plain OpenSSH `ssh-ed25519` public key lines used to verify update statements. When configured, replaces compiled-in Ze release keys. |
+| `trusted-key` | leaf-list string | (none) | Up to 16 plain OpenSSH `ecdsa-sha2-nistp384` or `ssh-mldsa-87` public key lines used to verify update statements. Configure at least one: current builds contain no Ze release key, so Ze refuses every update without it. When configured, replaces compiled-in Ze release keys. |
 | `interval` | uint32 | `86400` | Check interval in seconds. Range: 60-604800. |
 | `auto-apply` | boolean | `false` | When true, automatically download, verify, and stage updates. When false, only check and report. |
 | `spread` | uint32 | `3600` | Maximum random delay in seconds before downloading after a new version is detected. Prevents thundering herd. 0 disables. Range: 0-86400. |
@@ -5488,7 +5642,7 @@ Check every 5 minutes, no spread, no maintenance window, restart as soon as stag
 
 When `auto-apply` is false (default), ze only verifies signed manifests for new versions and reports via `show system update` (including `signing-key-fingerprint`) and `show warnings`. No binary is downloaded.
 
-Every update path — passive checks, `auto-apply`, and manual `update system firmware download` / `apply` — verifies an OpenSSH `ssh-ed25519` SSHSIG signature over the signed statement before accepting or downloading a binary. Unsigned or untrusted manifests are refused and reported under `doctor-update-signature-invalid`.
+Every update path — passive checks, `auto-apply`, and manual `update system firmware download` / `apply` — verifies an OpenSSH SSHSIG signature (`ecdsa-sha2-nistp384` or `ssh-mldsa-87`) over the signed statement before accepting or downloading a binary. Unsigned or untrusted manifests are refused and reported under `doctor-update-signature-invalid`.
 
 See the [Self-Update Guide](self-update.md) for server setup and fleet deployment details.
 
@@ -5764,8 +5918,8 @@ service {
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| `enabled` | boolean | `false` | Enable DHCP server. |
-| `listen-interface` | leaf-list | (none) | Interfaces to serve DHCP on. |
+| `enabled` | boolean | `false` | Enable DHCP server. `listen-interface` is then required. |
+| `listen-interface` | leaf-list | (none) | Interfaces to serve DHCP on, one or several. An enabled server that names none is refused. If Ze starts with such a config, only the DHCP server stays stopped. |
 | `shared-network <name>` | list | (none) | The subnets of one physical segment (see "Several subnets on one interface"). |
 | `subnet <prefix>` | IPv4 prefix | (none) | Subnet with address pool and options. |
 | `range <name>` | list | (none) | Named dynamic address pool. Multiple ranges per subnet for disjoint pools. |
@@ -5912,8 +6066,8 @@ service {
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| `enabled` | boolean | `false` | Serve TFTP. `root-directory` is then required. |
-| `listen-interface` | list of interfaces | (none) | One UDP socket per interface, bound with `SO_BINDTODEVICE`. |
+| `enabled` | boolean | `false` | Serve TFTP. `listen-interface` and `root-directory` are then required. |
+| `listen-interface` | list of interfaces | (none) | Interfaces to serve TFTP on, one or several: one UDP socket each, bound with `SO_BINDTODEVICE`. An enabled server that names none is refused. If Ze starts with such a config, only the TFTP server stays stopped. |
 | `root-directory` | string | (none) | The directory files are served from. A path that leaves it is refused. |
 | `max-transfers` | 1-1000 | `10` | Transfers at once, across every listener. Over the limit a request gets the error "service unavailable". |
 | `max-windowsize` | 1-65535 blocks | `64` | The largest RFC 7440 window granted. A client gets the smaller of its request and this value; `1` turns windowed sending off. |
@@ -5930,6 +6084,19 @@ while an interface it names is still missing it is refused and rolled back, a
 `timeout` or `max-windowsize` change included, and the running server goes on
 as it was.
 
+You can tie an interface name to one card with `os-name` or `mac match`. When
+that names no present card, or several, the TFTP server does not serve the
+interface and never uses another card in its place. The same holds for an
+interface the host does not have, and for one whose device name is longer than
+15 characters, the most Linux allows: a VLAN such as `enp129s0f0np0.1000` is too
+long. If this happens when Ze starts, the other interfaces are served, and
+`ze show warnings` names the interface and the fix, and `ze doctor` names the
+interface. Correct the interface, then restart Ze. No restart is needed when the correction is a change to
+`service tftp-server`. A reload of the TFTP settings is refused until every
+interface it names is correct.
+
+<!-- source: internal/component/iface/listen_device.go -- ListenDevice -->
+<!-- source: internal/plugins/tftpserver/config_tx.go -- listenInterface, warnUnresolved -->
 <!-- source: internal/plugins/tftpserver/yang/ze-tftp-server-conf.yang -- TFTP server config schema -->
 <!-- source: internal/plugins/tftpserver/config.go -- parseConfig, rangedLeaf -->
 <!-- source: internal/plugins/tftpserver/config_tx.go -- tftpServer.install, tftpServer.onlyLimitsChange -->

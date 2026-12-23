@@ -69,6 +69,11 @@ IPsec is configured under `vpn { ipsec { } }`. Named `ike-group` and `esp-group`
 IPsec programs Linux kernel XFRM states and policies only. Under `interface backend vpp`, any configuration holding `vpn ipsec` is refused at `ze config validate`, commit, reload, and daemon start (and reported by `ze doctor` under `doctor-dataplane-mismatch`), naming `vpn ipsec` with the fix `set interface backend kernel`. See [Features by Data Plane](dataplane-features.md).
 <!-- source: internal/component/config/dataplane_verdict.go -- evaluateDataPlaneVerdict -->
 
+IPsec runs in the default instance only. Ze refuses an `interface` or a `vti bind` that names
+an interface of a named [network instance](network-instances.md), and a peer `local-address`
+that only such an interface has.
+<!-- source: internal/component/ike/ipsec/register_interface_use.go -- init -->
+
 Two settings are accepted and have no effect: `key-exchange ikev1` still runs
 IKEv2, and `close-action` is never read. Use a peer that speaks IKEv2.
 <!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- key-exchange, close-action -->
@@ -645,9 +650,8 @@ entry that holds no CA certificate, and the list on a peer whose mode is not
 <!-- source: internal/core/eap/client_chain.go -- clientChainVerifier.verify -->
 <!-- source: internal/component/ike/engine/responder_eap.go -- eapTLSServerConfig reads intermediate-certificate -->
 
-Ze refuses a config that names no `ca-certificate` at commit and at reload. It
-does NOT refuse it under `ze config validate`, which reads the schema and does
-not run a plugin's config verifier.
+Ze refuses a config that names no `ca-certificate` at commit, at reload and
+under `ze config validate`.
 
 <!-- source: internal/component/ike/ipsec/validate.go -- ValidatePKIRefs -->
 <!-- source: internal/component/ike/engine/config.go -- validateIPsecSections is the ike plugin's OnConfigVerify body -->

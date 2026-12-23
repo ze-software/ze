@@ -28,6 +28,7 @@ addresses, or report-bus warnings.
 | **Interface Types** | Ethernet (physical) | have | |
 | | Dummy (virtual) | have | |
 | | Veth pairs | have | |
+| | Cross-connect (a pair of connected ports) | have | <!-- source: internal/component/iface/cross_connect_apply.go -- applyCrossConnects --> |
 | | Bridge (basic) | have | |
 | | VLAN 802.1Q | have | |
 | | VLAN 802.1p QoS maps (ingress/egress PCP-priority) | have | |
@@ -40,7 +41,7 @@ addresses, or report-bus warnings.
 | | ERSPAN | missing | lower |
 | | WireGuard (declarative peers, `$9$`-encoded keys) | have | |
 | | MACsec | missing | lower |
-| | MACVLAN | missing | lower |
+| | MACVLAN | partial | Ze creates the MACVLAN device a VRRP group needs. There is no MACVLAN interface to configure |
 | | Geneve | missing | lower |
 | | PPPoE client (`pppoe-client`; the session device carries the configured name, so routes, firewall and NAT name it directly) | have | <!-- source: internal/component/l2tp/ppp/kernel/devppp_linux.go -- DevPPPSetup --> |
 | | L2TPv3 | missing | lower |
@@ -60,7 +61,7 @@ addresses, or report-bus warnings.
 | | DAD-aware monitoring | have | |
 | | MAC address set/get | have | |
 | | Gratuitous ARP on add | missing | medium |
-| | Neighbor table (ARP/NDP) | missing | lower |
+| | Neighbor table (ARP/NDP) | have | Read with `show neighbor`. Static entries are not configurable |
 | **DHCP** | DHCPv4 (RFC 2131, full DORA) | have | |
 | | DHCPv6 (SARR, IA_NA, IA_PD) | have | |
 | | Concurrent v4+v6 | have | |
@@ -105,7 +106,7 @@ addresses, or report-bus warnings.
 | | Proxy ARP | have | |
 | | ARP announce / ARP ignore | have | |
 | | RPF / source validation (IPv4 `rp_filter` sysctl, plus VPP uRPF on backend vpp; IPv6 nftables fib lookup in `ip6 ze_iface_rpf`, kernel backend only) | have | See "Reverse-path check" |
-| | TCP MSS clamping (v4+v6) | missing | medium |
+| | TCP MSS clamping (v4+v6) | have | Firewall actions `tcp-mss` and `tcp-mss-clamp-to-pmtu`, not an interface leaf. See the [firewall guide](../guide/firewall.md) |
 | | Directed broadcast | missing | lower |
 | **IPv6 Extended** | EUI-64 address generation | missing | medium |
 | | DAD configuration (messages, accept) | missing | medium |
@@ -120,9 +121,9 @@ addresses, or report-bus warnings.
 | **Traffic Mirroring** | Ingress/egress via tc mirred | have | |
 | | Idempotent setup/cleanup | have | |
 | | Traffic redirect (vs mirror) | missing | lower |
-| **Traffic Control** | QoS / shaping | missing | lower |
-| | Policing | missing | lower |
-| | Queuing disciplines | missing | lower |
+| **Traffic Control** | QoS / shaping | have | Configured under `traffic control`, not under `interface`. See [traffic control](../guide/traffic-control.md) |
+| | Policing | partial | VPP class policers, under `traffic control`. The kernel backend shapes and has no policer |
+| | Queuing disciplines | have | HTB, HFSC, FQ, TBF, netem and others, under `traffic control` |
 | **Migration** | Make-before-break 5-phase | have | |
 | | BGP readiness signaling | have | |
 | | Per-phase rollback | have | |
@@ -142,18 +143,18 @@ addresses, or report-bus warnings.
 | | MII monitoring | have | `miimon`, `up-delay`, `down-delay` on kernel (`7.3.0-ze` QEMU) <!-- source: internal/component/iface/config_bond_verify.go -- verifyBondDelayMultiple --> |
 | | Min active links | have | `min-links` on kernel (`7.3.0-ze` QEMU) and checked by `doctor-iface-bond-degraded` <!-- source: internal/component/iface/doctor_bond.go -- evaluateBondHealth --> |
 | | Member management | have | Unified Phase 2a release-before-enslave, admin-down before `LinkSetMaster`, enslaved-member skips on kernel; VPP detach/reattach, recreate, role guards, and `OnDrain` withdrawal <!-- source: internal/component/iface/config_bond_apply.go -- releaseRemovedAggregatorMembers, enslaveBondMembers, drainActiveBonds --> |
-| **VRF** | YANG leaf exists | partial | high |
-| | Route table isolation | missing | high |
-| | Per-VRF address assignment | missing | high |
-| | VRF-aware DHCP | missing | medium |
+| **VRF** | Network instances (`network instance`) | have | On Linux with the kernel backend. Protocols, static routes and services run in the default instance only. See [Network instances](../guide/network-instances.md) <!-- source: internal/plugins/networkinstance/validate.go -- validateNetworkInstanceTree --> |
+| | Route table isolation | have | Each instance has a kernel table of its own, with its connected routes and the default route of its PPPoE session or IPv6 router. The router uses no DNS server learned there <!-- source: internal/component/iface/instance_route.go -- tableFor, InDefaultInstance --> |
+| | Per-VRF address assignment | have | The addresses of an interface go with it into its instance <!-- source: internal/component/iface/instance_place.go -- placeInterfaces --> |
+| | VRF-aware DHCP | missing | medium: a DHCP client on an interface of an instance is refused <!-- source: internal/component/iface/register_interface_use.go -- dhcpClientUses --> |
 | **Gateway Redundancy** | VRRP / keepalived | have | |
 | | Virtual MAC | have | |
 | | State monitoring/failover | missing | medium |
 | **Physical Layer** | Speed / duplex / autoneg | missing | medium |
-| | Hardware offload (GRO/GSO/TSO/LRO) | missing | medium |
+| | Hardware offload (GRO/GSO/TSO/LRO) | have | `offload` on an ethernet interface, kernel backend |
 | | Ring buffer sizing | missing | lower |
-| | RPS / RFS | missing | lower |
-| | ethtool integration | missing | medium |
+| | RPS / RFS | have | `offload rps` and `offload rfs`, kernel backend |
+| | ethtool integration | partial | Offload features only |
 | **Security** | 802.1X / EAPoL | missing | lower |
 | | Storm control | missing | lower |
 | **Configuration** | YANG model (all types + units) | have | |
@@ -167,7 +168,7 @@ addresses, or report-bus warnings.
 | | systemd-networkd | missing | lower |
 | **Quality** | Context-wrapped errors | have | |
 | | Panic recovery | have | |
-| | 14 test files (unit + integration) | have | |
+| | Unit and integration tests | have | |
 
 <!-- source: internal/component/iface/backend.go — Backend interface, RegisterBackend, LoadBackend -->
 <!-- source: internal/component/iface/dispatch.go — package-level functions delegating to backend -->
@@ -232,7 +233,20 @@ address read cannot make a present device read as absent. Only the backend's
 not open, ENOBUFS, a dump interrupted on every retry) fails the commit, naming
 the device and `ze show interface | limit name <name> | extensive`, rather than reading as absent and
 creating a present device again. A device that existed is kept,
-and the undo of a failed apply leaves it in place. A create that fails for a
+and the undo of a failed apply leaves it in place. Once the commit is accepted, a
+device that the config names is Ze's, whoever made it: a Docker bridge that the
+config names is deleted by the commit that removes it from the config. The end of a
+`commit confirmed` window leaves what was there before the window, but for what
+somebody removed in the window
+([a config that comes back](../architecture/config/apply-ordering.md#a-config-that-comes-back)). Ze refuses a
+device that another component of Ze made, and a WireGuard device whose keys, port or
+peers are not those of the config
+([what a refused commit leaves](../architecture/config/apply-ordering.md#phases-2-and-5-for-bgp)).
+<!-- source: internal/component/iface/adopted.go -- refuseTakeOver, refuseOwnedDevices --> A commit that gives a name to
+another kind of interface deletes the old device and makes the new one; the changes that
+no commit can make are refused with the command to type
+([a config that comes back](../architecture/config/apply-ordering.md#a-config-that-comes-back)).
+<!-- source: internal/component/iface/name_takeover.go -- takenNames, refuseKindChange --> A create that fails for a
 device that did not exist fails the commit, even when the backend left a
 partial device behind, and the undo deletes only the devices the apply created.
 
@@ -445,13 +459,17 @@ address order (Junos `preferred-source-address`).
 The commit is refused when the unit also sets `address` or enables `dhcp`, when
 the donor is not in the config, is disabled, is itself unnumbered or holds no
 IPv4 address, when `unnumbered-source` names an address the donor does not
-hold, and when `unnumbered-source` is set without `unnumbered`.
+hold, and when `unnumbered-source` is set without `unnumbered`. It is refused
+too when the unit and the interface that lends the address are in two network
+instances. The loopback is always in the default one.
+<!-- source: internal/component/iface/instance_pairs.go -- instancePlaces.refuseDonor -->
 
 The /32 is a copy of the donor's address, so Ze keeps it only while the donor
 holds that address on a device that is up. When the donor goes down or loses
 the address, Ze removes the /32 from the unnumbered unit; when the donor
 recovers, Ze installs it again. Every interface link or address event, and
-every config apply, re-checks this. A protocol on the unit sees the address go:
+every config apply, re-checks this. While a reload is open, the check waits for
+its end. A protocol on the unit sees the address go:
 OSPF takes the link out of service until the address returns.
 
 <!-- source: internal/component/iface/unnumbered.go -- parseIPv4Unnumbered, resolveUnnumbered, pickDonorAddress -->
@@ -532,7 +550,10 @@ entries, written after the SSH listener the CLI reaches the daemon through. The
 (netlink sockets on Linux, stdlib on other platforms) and classifies each by Ze type: ethernet,
 bond, bridge, veth, dummy, tunnel, wireguard, xfrm, or loopback. On Linux, the netlink link
 `device` type maps to ethernet (except `lo`, which maps to loopback). Results are sorted by type
-then name. A tunnel or a bond is discovered and gets no generated entry.
+then name. A tunnel or a bond is discovered and gets no generated entry. A VRF device is
+discovered as an ethernet interface. `show interface | limit type` knows it as `vrf`.
+<!-- source: internal/component/iface/discover.go -- DiscoverInterfaces, infoToZeType -->
+<!-- test: internal/component/iface/discover_vrf_test.go TestVRFInterfaceType -->
 
 A managed client (`ze init --managed`) and an appliance seed (`ze init --seed`) skip
 discovery and write no initial config: the managed client takes its first config from
@@ -1127,6 +1148,24 @@ interface {
 <!-- source: internal/component/iface/register.go -- BootHoldRoots -->
 <!-- source: internal/component/iface/config_apply.go -- applyConfig, indexWireguardSpecs, wireguardSpecEqual -->
 
+### Packet mark of the tunnel
+
+`fwmark` marks the encapsulated packets the tunnel sends, and 0 sets no mark. Ze
+refuses a mark from 327680 to 393215 (`0x50000` to `0x5ffff`), which policy
+routing uses, and one from 1509949440 to 1510014975 (`0x5a000000` to
+`0x5a00ffff`), which the MPLS bypass uses. The kernel would look such a packet up
+in the table of a policy or a bypass, and the tunnel could lose its peer. The
+refusal holds on every router, whether or not it has a policy. Correct it with
+another mark:
+
+```
+set interface wireguard wg0 fwmark 16
+```
+
+<!-- source: internal/component/iface/wireguard_mark.go -- checkWireguardMark -->
+<!-- source: internal/core/iprule/marks.go -- PolicyRouteMarks, MPLSContextMarks -->
+<!-- test: internal/component/iface/wireguard_mark_test.go TestWireguardMarkRefused -->
+
 ### Allowed IPs and policy address groups
 
 Each peer's `allowed-ips` leaf-list uses `policy:address-member`, accepting
@@ -1450,7 +1489,7 @@ A unit with `ipv6 delegated-prefix <wan>` is in the CE role. Its advertisement
 carries the unit's /64 with the L and A flags, and a Route Information option
 (RFC 4191) for the whole delegated prefix. Both carry the lifetimes that remain of
 the delegation at the moment of each send, so they never outlive it (RFC 9915
-Section 6.3). Its Router Lifetime is the configured value only while the main table
+Section 6.3). Its Router Lifetime is the configured value only while its routing table
 holds an IPv6 default route through the WAN device and the unit advertises a prefix;
 otherwise it is 0 (RFC 7084 G-4 and L-4). When either is lost after a non-zero
 Router Lifetime went out, an advertisement with Router Lifetime 0 leaves at once
@@ -1462,8 +1501,10 @@ configured Router Lifetime whatever the WAN does. A WAN whose device Ze cannot
 resolve holds no default route, and Ze logs it at WARN, naming the LAN and the WAN,
 when it starts failing, and at INFO when it resolves again.
 
-Each CE unit follows the kernel's main table on a socket of its own, and learns the
-IPv6 default routes by reading that table. The sender waits for the first read, or for
+Each CE unit follows one kernel routing table on a socket of its own, and learns the
+IPv6 default routes by reading it. That is the table of the network instance the unit is
+in, or the main table when it is in none, and a unit that moves goes to the other table
+without a restart. The `unreachable` default route of an instance does not count. The sender waits for the first read, or for
 an error, before it advertises. Every member of a multipath default route counts for
 its WAN. A default route limited to a source prefix (`from S`) does not count.
 
@@ -1489,8 +1530,8 @@ read succeeds again. The Router Lifetime is 0 until a first read succeeds. After
 keeps the routes it last read until the next successful read.
 
 <!-- source: internal/plugins/iface/ra/advertiser.go -- build, routerLifetime, urgent -->
-<!-- source: internal/plugins/iface/ra/wan_defaults.go -- wanDefaults, settle, defaultsFollower, defaultsReader -->
-<!-- source: internal/plugins/iface/ra/sender_linux.go -- wanResolver, holdsDefault, watchDefaultRoutes -->
+<!-- source: internal/plugins/iface/ra/wan_defaults.go -- wanDefaults, settle, defaultsWatch, defaultsFollower, defaultsReader -->
+<!-- source: internal/plugins/iface/ra/sender_linux.go -- wanResolver, holdsDefault, openDefaultsTable -->
 <!-- source: internal/core/routewatch/maintable_linux.go -- MainTable, limitedToSource, hidesIPv6Losses -->
 <!-- test: internal/plugins/iface/ra/wan_defaults_test.go -- TestWANDefaultRemovedDuringARead, TestWANDefaultsWhenReadsMayMiss -->
 <!-- source: internal/component/iface/delegated_consumer.go -- runDelegationWorker, installDelegatedAddress -->
@@ -1549,6 +1590,13 @@ it. The reconcile pass reads ownership back from the kernel rather than remember
 history, so orphan cleanup works across restarts and crashes -- the one
 structural difference from the address registry (which must track its own stale
 interfaces because an address carries no owner).
+
+**A name that the config takes.** When a `commit confirmed` window ends and the earlier
+config has the name of a macvlan that was registered in the window, iface deletes the
+macvlan. The pass leaves that registration alone until its owner registers or unregisters the
+name again, which it does when its own config is back.
+<!-- source: internal/component/iface/device_owner.go -- yieldOwnedMacvlan, resumeOwnedMacvlan, remakeOwnedMacvlan -->
+<!-- test: internal/component/iface/name_takeover_test.go TestARevertTakesTheNameOfAnOwnedMacvlan -->
 
 **Reconcile ordering.** The device pass runs inside the same reconcile as
 addresses, BEFORE the address loops: registered devices are created (or
@@ -1666,12 +1714,16 @@ macvlans.
 | `interface/created` | First RTM_NEWLINK for an index | name, unit, type, index, mtu |
 | `interface/up` | OperUp or OperUnknown+IFF_UP | name, unit, index |
 | `interface/down` | Other oper states or RTM_DELLINK | name, unit, index; deletion also carries type and mtu |
-| `interface/addr-added` | Usable address added, initial netlink dump, or retained address replay | name, unit, index, address, prefix-length, family, origin |
-| `interface/addr-removed` | Address removed, or its interface deleted | name, unit, index, address, prefix-length, family, origin |
+| `interface/addr-added` | Usable address of the default network instance added, initial netlink dump, or retained address replay | name, unit, index, address, prefix-length, family, origin |
+| `interface/addr-removed` | Such an address removed, its interface deleted, or its interface moved to a named instance | name, unit, index, address, prefix-length, family, origin |
+| `interface/instance-addr-added` | The same for an interface in a named network instance | the fields of `addr-added`, table-id |
+| `interface/instance-addr-removed` | The same for an interface in a named network instance | the fields of `addr-removed`, table-id |
 | `interface/address-replay-request` | Consumer requests the active monitor's current usable addresses | none |
 | `interface/dhcp-acquired` | DHCPv4 ACK | name, unit, address, prefix-length, router, dns, lease-time |
 | `interface/dhcp-renewed` | Renewal success | name, unit, address, prefix-length, router, dns, lease-time |
 | `interface/dhcp-expired` | Lease timeout | name, unit, address, prefix-length, router, dns, lease-time |
+| `interface/dhcp-replay-request` | Consumer requests the leases the DHCP clients hold | none |
+| `interface/dhcp-held` | Answer to that request, once for each lease held | the fields of the last `dhcp-acquired` or `dhcp-renewed` event |
 
 <!-- source: internal/core/iface/events/events.go -- interface event names -->
 <!-- source: internal/plugins/iface/netlink/monitor_linux.go -- event payloads -->
@@ -1679,8 +1731,9 @@ macvlans.
 The netlink monitor starts after the boot-time apply has assigned the
 configured addresses, and a netlink subscription delivers only changes. It
 therefore asks the kernel for every existing address on the subscribed socket
-when it starts, and announces each as `interface/addr-added` before any later
-change. Without that dump no consumer heard of an address that predated the
+when it starts, and announces each before any later change: as
+`interface/addr-added`, or as `interface/instance-addr-added` when its interface
+is in a named network instance. Without that dump no consumer heard of an address that predated the
 monitor: `connected` published no prefix for it, so the system RIB could not
 prove a static gateway inside it, and a multipath group that also names a
 device-only next-hop dropped that gateway. A consumer can meet the same address
@@ -1705,10 +1758,45 @@ has read the link. The monitor then asks the kernel for that link by index and
 announces the address under its name, so the address is not lost; the link's
 own update still announces `interface/created` and its state afterwards. An
 address whose link the kernel no longer holds is not announced, since its link
-deletion follows. Any other failure of that lookup leaves the address
-unannounced until it changes, so the monitor logs it at WARN and raises a
+deletion follows.
+
+The same race hides a network instance: the first address of an interface that
+has just joined one can arrive before the message of the join. So on a router
+with an instance the monitor asks the kernel for the interface of every added
+address, and for its master. A router with no instance is asked nothing for an
+interface the monitor knows. That a router has an instance is one fact of the
+process, set once and never cleared: the monitor sets it when it first sees a VRF
+device with Ze's mark, and the code that makes such a device must set it before it
+makes one. Once it has a complete list of the links, the monitor also tells the
+process that it watches them, so other readers of addresses learn "no instance" with
+no request to the kernel. It takes that back when it stops or can have missed a link
+message. An address read before the first instance is known is announced in the default instance, and
+the message of the join moves it. An interface whose master is a VRF device with Ze's mark, and that device itself, are
+in the instance, and their addresses go out as `instance-addr-added` with its
+table. A VRF device without the mark is no instance. The monitor remembers the
+table it announced each address in, and a removal names that table.
+
+The kernel sends no address message when an interface gets another master and
+keeps its addresses. The monitor learns it from the link message, and announces
+each address it holds as removed from the old table and added to the new one. A
+link message can be older than the last lookup, so one that disagrees with a held
+address is checked against the kernel first.
+<!-- source: internal/plugins/iface/netlink/monitor_instance_linux.go -- readLinkPlace, followLink, followMembers -->
+<!-- source: internal/core/vrfnet/links_linux.go -- InstanceTable -->
+<!-- source: internal/core/vrfnet/inuse.go -- MarkInUse, InUse, Watching -->
+<!-- test: internal/plugins/iface/netlink/monitor_instance_linux_test.go TestAddressEventsOfMember -->
+
+A lookup can also fail because the kernel did not answer. An address of an
+interface the monitor knows is then announced all the same, in the instance the
+monitor last knew it to be in: where it already announced that address, or else
+where the link messages placed the interface. The monitor logs that at WARN and raises a
+`doctor-iface-netlink-read` error, at most once a minute, and a
+later link message moves the address if its place was wrong. Only an address of an
+interface the monitor has no name for stays unannounced until it changes. The
+monitor logs it at WARN and raises a
 `doctor-iface-address-unattributed` error naming the address, the index and
 the kernel's error, with the commands that add the address again.
+<!-- test: internal/plugins/iface/netlink/monitor_lookup_linux_test.go TestAddressOfKnownLinkSurvivesFailedLookup -->
 <!-- source: internal/plugins/iface/netlink/monitor_linux.go -- resolveAddrLink, handleAddrUpdate -->
 <!-- source: internal/plugins/iface/netlink/monitor_report_linux.go -- reportAddressUnattributed -->
 <!-- source: internal/plugins/connected/connected.go -- routeObserver.prefixes, handleAddrAdded, handleAddrRemoved -->
@@ -1726,7 +1814,7 @@ event since the request.
 
 A late subscriber emits `interface/address-replay-request` after subscribing
 to the address events. The active monitor publishes its retained addresses as
-ordinary `addr-added` events. Replay and live changes share one publication
+ordinary `addr-added` and `instance-addr-added` events. Replay and live changes share one publication
 order, so a removed address cannot return from an older snapshot. Requests
 coalesce while a replay is pending. A request starts no backend and has no
 answer when the interface provider is inactive.
@@ -1783,15 +1871,17 @@ BGP does not read `interface/addr-added` or `interface/addr-removed` either,
 for the same reason: it needs address changes with or without an `interface`
 block. The kernel backend package registers a watcher of the kernel address
 table in `internal/core/network` (`network.RegisterAddressWatcher`) at init,
-whichever backend is active, with its own netlink subscription to address
-changes. The BGP reactor opens the watch when it starts, re-reads the table on
+whichever backend is active, with its own netlink subscriptions to address and
+link changes. On a router with a network instance, a link message signals when the
+interface has another master, or became or stopped being the device of an instance. The BGP reactor opens the watch when it starts, re-reads the table on
 each signal, starts a listener for a passive peer's local address that
 appeared, on the port that peer listens on, stops it when the address goes
 away, and re-settles RFC 2545 Section 3's
 common-subnet condition. On a platform with no kernel backend the watch
 cannot start, and BGP logs a warning that names the cause. Other consumers
 (OSPF, the unnumbered donor, the connected-route plugin) still read the bus
-topics.
+topics. The unnumbered donor and the connected-route plugin read both pairs; OSPF
+reads the pair of the default instance.
 
 <!-- source: internal/core/network/addresses.go -- RegisterAddressWatcher, WatchAddresses -->
 <!-- source: internal/plugins/iface/netlink/address_watch_linux.go -- watchKernelAddresses -->
@@ -1865,13 +1955,13 @@ caveat.
 |---|---|---|---|---|
 | **Lifecycle** | `CreateDummy` | real | real (CreateLoopback) | err |
 | | `CreateVeth` | real | err (VPP uses memif/TAP) | err |
-| | `CreateBridge` | real | real (BridgeDomainAddDelV2) | err |
+| | `CreateBridge` | real | real (BridgeDomainAddDelV2) [3] | err |
 | | `CreateVLAN` | real | real (CreateVlanSubif) | err |
-| | `CreateTunnel` | real [1] | err (pending GoVPP tunnel API) | err |
+| | `CreateTunnel` | real [1] | real for gre, gretap, ipip and vxlan; err for the other kinds | err |
 | | `GetTunnelInfo` | real (rtnetlink) | real (GRE, GRETap, IPIP, VXLAN) | err | <!-- source: internal/component/iface/backend.go -- Backend.GetTunnelInfo; internal/plugins/iface/netlink/tunnel_linux.go -- GetTunnelInfo; internal/plugins/iface/vpp/tunnel.go -- GetTunnelInfo -->
-| | `CreateWireguardDevice` | real (rtnetlink) | err (requires VPP wg plugin) | err |
-| | `ConfigureWireguardDevice` | real (wgctrl) | err (requires VPP wg plugin) | err |
-| | `GetWireguardDevice` | real (wgctrl) | err (requires VPP wg plugin) | err |
+| | `CreateWireguardDevice` | real (rtnetlink) | real (VPP wireguard plugin) | err |
+| | `ConfigureWireguardDevice` | real (wgctrl) | real (VPP wireguard plugin) | err |
+| | `GetWireguardDevice` | real (wgctrl) | real (VPP wireguard plugin) | err |
 | | `CreateXFRM` | real (rtnetlink) | err (XFRM is Linux kernel only) | err |
 | | `GetXFRMInfo` | real (rtnetlink+xfrm) | err (XFRM is Linux kernel only) | err |
 | | `DeleteInterface` | real | real (DeleteLoopback/DeleteSubif) | err |
@@ -1884,18 +1974,18 @@ caveat.
 | | `RemoveRoute` | real | err (use fib-vpp plugin) | err |
 | | `ListRoutes` | real | err (use fib-vpp plugin) | err |
 | | `RouteLookup` | real (netlink route RouteGet) | real (IPRouteLookupV2 LPM) | err |
-| | `ListKernelRoutes` | real | err [3] | err |
+| | `ListKernelRoutes` | real | real (dump of the VPP FIB) | err |
 | **Link state** | `SetAdminUp` | real | real (SwInterfaceSetFlags) | err |
 | | `SetAdminDown` | real | real (SwInterfaceSetFlags) | err |
 | **Properties** | `SetMTU` | real | real (HwInterfaceSetMtu, then SwInterfaceSetMtu) | err |
 | | `SetMACAddress` | real | real (SwInterfaceSetMacAddress) | err |
 | | `GetMACAddress` | real | real (via SwInterfaceDump) | err |
-| | `GetStats` | real | err (pending GoVPP stats API) | err |
-| | `ResetCounters` | real [4] | err (pending sw_interface_clear_stats) | err |
+| | `GetStats` | real | real (VPP stats segment) | err |
+| | `ResetCounters` | real [4] | real (SwInterfaceClearStats) | err |
 | **Query** | `ListInterfaces` | real | real (SwInterfaceDump, IPAddressDump per family; no DAD state) | real (net.Interfaces) |
 | | `GetInterface` | real | real (SwInterfaceDump, IPAddressDump per family; no DAD state) | real (net.InterfaceByName) |
 | | `GetLink` | real (no address dump; ENODEV is not-found) | real (SwInterfaceDump, no address dump) | real (net.Interfaces) |
-| | `ListNeighbors` | real | err (pending ip_neighbor_dump) | err |
+| | `ListNeighbors` | real | real (neighbor dump) | err |
 | **Bridge** | `BridgeAddPort` | real | real (SwInterfaceSetL2Bridge) | err |
 | | `BridgeDelPort` | real | real (SwInterfaceSetL2Bridge) | err |
 | | `BridgeSetSTP` | real (rtnetlink IFLA_BR_STP_STATE; works with a read-only /sys) | err (VPP STP varies by version) | err |
@@ -1905,10 +1995,12 @@ caveat.
 | **Monitor** | `StartMonitor` | real (netlink multicast) | real (WantInterfaceEvents) | err |
 | | `StopMonitor` | real | real | no-op |
 | | `Close` | real | real | no-op |
+| **Network instances** | `InstanceBackend` (optional) | real (VRF devices, rules and routes; needs `CONFIG_NET_VRF`) | absent | absent |
+<!-- source: internal/component/iface/instance_backend.go -- InstanceBackend -->
 
 [1] `CreateTunnel` rejects an unknown kind with `unsupported tunnel kind
 <k>`. Valid kinds are gre, gretap, ip6gre, ip6gretap, ipip, sit, ip6tnl,
-ipip6.
+ipip6, vxlan.
 
 [2] VPP has no kernel-style address lifetimes. The VPP backend ignores
 the `validLft`/`preferredLft` arguments and installs the address without
@@ -1916,9 +2008,9 @@ an expiry, matching the exact-or-reject rule only when the operator does
 not actually need DHCP lease-aware behaviour on VPP. DHCP runs against
 the kernel backend today.
 
-[3] On VPP the kernel FIB is not authoritative; the VPP backend rejects
-`ListKernelRoutes` rather than return misleading data. A VPP FIB dump via
-`ip_route_v2_dump` is the correct replacement and is not yet wired.
+[3] The VPP backend implements bridge domains, but no configuration reaches them:
+the `interface bridge` list is accepted for the kernel backend alone.
+<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- list bridge, ze:backend -->
 
 [4] Linux netlink API has no generic counter-reset syscall. The kernel
 backend returns `iface.ErrCountersNotResettable` and the dispatch layer
@@ -2068,9 +2160,9 @@ stub backend described below.
 
 ### VPP (opt-in, via GoVPP)
 
-Selected by the `backend vpp` leaf. 17 methods drive the VPP binary API
-through GoVPP; 16 return `errNotSupported` with a string naming the
-missing GoVPP call or the plugin gap. The channel to VPP is acquired
+Selected by the `backend vpp` leaf. It works but is not supported in the first
+release. Most methods drive the VPP binary API through GoVPP; the ones marked
+`err` in the table above return `errNotSupported` with a string naming the reason. The channel to VPP is acquired
 lazily on first method call; before the first successful acquire, every
 method returns `iface.ErrBackendNotReady`.
 
@@ -2085,11 +2177,31 @@ first replaces the deferred apply. Any other error still fails the apply. A
 deferred apply that then fails is logged as a warning that names the error and
 the fix, and stays deferred, so the next commit is measured against what the
 dataplane was last told. Nothing retries it on a timer: only a VPP restart
-(`vppevents.EventReconnected`) or the next commit does. After a VPP restart,
-`vppevents.EventReconnected` reloads the backend to drop the dead channel and
-its name map, then performs a deferred apply or reconciles the addresses.
+(`vppevents.EventReconnected`) or the next commit does.
 
-<!-- source: internal/component/iface/config_apply.go -- applyConfig, applyOwedConfig, reconcileOnVPPConnected, reconcileOnVPPReady -->
+After a VPP restart, `vppevents.EventReconnected` reloads the backend to drop the
+dead channel and its name map. A new VPP process holds none of the interfaces Ze
+made, so Ze then applies the whole interface config as at boot: loopbacks,
+tunnels, LCP pairs, MTU, admin state and addresses. When the same VPP process
+answers again after a lost API connection, everything is still there, and Ze
+performs a deferred apply or reconciles the addresses. When it cannot tell which
+of the two happened, it applies everything. A commit in progress ends first.
+
+If VPP does not take the config back, the error is logged and
+`ze show doctor` reports `doctor-iface-vpp-restore` with the fix. The next apply
+that succeeds clears it. The same finding reports a config that was committed before
+VPP connected and that VPP then refuses.
+<!-- source: internal/component/iface/config_apply.go -- reconcileOnVPPEvent, clearRestoreFailure -->
+
+The firewall, the traffic control and the static routes in named tables follow:
+each is applied again once this pass has ended, even when it failed, because the
+interfaces that exist still need their filters. `iface.FollowDataplaneRestored`
+is how they wait for it.
+
+<!-- source: internal/component/iface/config_apply.go -- applyConfig, applyOwedConfig, reconcileOnVPPConnected, reconcileOnVPPReady, dataplaneRestarted -->
+<!-- source: internal/component/iface/restored.go -- FollowDataplaneRestored, notifyDataplaneRestored -->
+<!-- source: internal/plugins/iface/vpp/ifacevpp.go -- DataplaneRestarted -->
+<!-- test: internal/plugins/iface/vpp/restored_test.go TestDataplaneRestartedWhenTheProcessIsUnknown, TestClosedBackendRefusesACall -->
 
 An MTU on a NIC goes to its link first (`hw_interface_set_mtu`), which hands
 the frame size to the driver, so a NIC that takes no larger frame refuses it and

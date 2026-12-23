@@ -1541,12 +1541,10 @@ verifier so an interface cannot reference an undeclared area.
 
 ### network (network instances)
 
-`network` holds the network instances (VRFs) of the router. **This version of Ze
-refuses every named instance.** Each router runs one instance, `default`, in the
-kernel main table (254), and no config declares it. An empty `network { }` block
-and a config with no `network` block are both accepted.
-
-The grammar of a named instance is defined, so that a refusal names the mistake:
+`network` holds the named network instances (VRFs) of the router. Each router runs
+the instance `default` in the kernel main table (254), and no config declares it. An
+empty `network { }` block and a config with no `network` block are both accepted.
+The user section is [Network instances](../../guide/network-instances.md).
 
 ```
 network {
@@ -1563,24 +1561,60 @@ network {
 | `table` | Mandatory, 1000 to 1999, and used by one instance only |
 | `interface` | Interfaces this config declares. An interface belongs to one instance only |
 
-A block that breaks a rule is refused for that rule. A correct one is refused
-with `network instance <name>: named network instances are not supported in this
-version of Ze`. Any other key inside an instance (`bgp`, `ospf`, `isis`,
+A block that breaks a rule is refused for that rule. A correct one is accepted on
+Linux with the kernel data plane. On another system the last check of the block
+refuses it with `network instance <name>: network instances need Linux`. The `vpp`
+backend is refused too. On a Linux kernel without VRF support, the refusal names
+the missing option, `CONFIG_NET_VRF`. Any other key inside an instance (`bgp`, `ospf`, `isis`,
 `static`, `import`, `route-distinguisher`, `route-target`) is an unknown field,
 and the refusal names the two keys an instance accepts, `interface` and `table`.
+
+A service or protocol of the default instance cannot use an interface of a named
+one. These uses are refused on every system, with the path of the
+setting, the interface and its instance:
+
+- A listen address of an enabled service that only interfaces of named instances
+  hold, such as `environment web server main ip`. The address passes when an
+  interface of the default instance, or the loopback, holds it too. A wildcard
+  passes, and so does an address that no interface of the config holds.
+- An interface or a local address in a setting that its feature registered.
+  An interface is found by its configured name and by its device: with
+  `ethernet wan { os-name eth0; }` in an instance, `eth0`, `eth0*` and a
+  `policy interface-group` that holds `eth0` are refused. A `mac match` selects
+  its device on the running router, so no check of a config knows the device.
+  Such an interface is found by its configured name alone, and a setting that
+  names its device is accepted.
+
+A feature that runs in a named instance is judged the other way round: a BFD
+`single-hop-session` with `vrf red` is refused on an interface outside `red`.
+<!-- source: internal/core/networkinstance/interface_use.go -- InterfaceUse.InInstance, ValidateInterfaceUses -->
+- An interface that the address of a server names after a `%`, such as `eth0` in
+  `environment log destination "[fe80::1%eth0]:514"`, or after `%25` in a URL.
+
+A unit has no setting `vrf`. A config that writes one is refused, and the message
+says to write `network instance <name> interface <interface>`.
+<!-- source: internal/component/iface/register_unit_vrf.go -- unitVRFLeaf -->
 
 `ze config validate` prints the problem, the reason and the fix of a refused
 instance. `show config validation <file> | json` reports it under the code
 `config-network-instance`, with the reason in `help` and the correction in
-`fix`, and `ze show diagnostic config-network-instance` explains the code. A
+`fix`, and `ze show diagnostic config-network-instance` explains the code. A correct
+instance on a system that is not Linux has the code `config-host-backend`, because
+that verdict is about the host and not about the file. A
 value outside its length, characters or range has the YANG code of
 that check (`config-yang-length`, `config-yang-pattern`, `config-yang-range`),
 and an unknown field has `config-parse`.
-<!-- source: internal/plugins/networkinstance/validate.go -- refusedInstance, codeConfigNetworkInstance -->
+<!-- source: internal/plugins/networkinstance/validate.go -- refusedInstance, systemRefusal, codeConfigNetworkInstance, codeConfigOtherSystem -->
+<!-- source: internal/plugins/networkinstance/dataplane.go -- networkInstanceDataPlane -->
 <!-- test: internal/component/config/cli/cmd_validate_network_instance_test.go TestValidationNamesTheRefusedNetworkInstance -->
 <!-- source: internal/plugins/networkinstance/yang/ze-network-instance-conf.yang -- container network, list instance -->
-<!-- source: internal/plugins/networkinstance/validate.go -- validateNetworkInstanceTree -->
+<!-- source: internal/plugins/networkinstance/validate.go -- validateNetworkInstanceTree, listenAddressUse -->
 <!-- source: internal/core/networkinstance/validate.go -- ValidateName, ValidateTableID, ValidateInterfaceCollisions -->
+<!-- source: internal/core/networkinstance/interface_use.go -- ValidateInterfaceUses -->
+<!-- source: internal/core/networkinstance/server_zone.go -- ServerInterfaceUse -->
+<!-- test: internal/component/config/register_syslog_zone_test.go TestInterfaceUsesSyslogServer -->
+<!-- source: internal/core/networkinstance/devices.go -- InterfaceDevices -->
+<!-- source: internal/plugins/iface/netlink/register_link_requirements_linux.go -- networkInstanceInUse -->
 
 ### filter import (Loc-RIB attachments)
 
@@ -1753,6 +1787,39 @@ bgp {
 | CLI usage | `peer <name> <command>` selects the peer |
 <!-- source: internal/component/bgp/config/resolve.go -- validatePeerName -->
 
+#### A single peer and a dynamic group's range
+
+An address belongs to one peer or to one dynamic group. `config.BGPPeersInRanges`
+finds every single peer whose address is inside a dynamic group's range, and
+every door asks it:
+
+| Door | Answer |
+|------|--------|
+| `ze config validate`, the editor and the commit check of the web and API writers | Refused. The editor puts the refusal on the peer's line |
+| Commit, reload | Refused, and the running configuration stays |
+| `ze start` | The build of the peers leaves out the peer and every group whose range holds it, and logs an error with code `doctor-bgp-peer-in-dynamic-range`. The rebuild before the peers start is the strict one a reload uses, so the daemon then exits with the refusal, as it does for a peer and a group that share a name |
+| `create bgp peer` | Refused when a running group's range contains the address |
+| A commit or reload whose range contains the address of a peer `create bgp peer` added | Refused. The peer keeps its session |
+| The same range in a configuration that comes back: the revert or the abort of a confirmed commit, the compensation of a rejected reload, the undo of a commit that failed partway | Accepted, because an earlier configuration always comes back. The reactor removes the created peer with Cease, Peer De-configured, and reports `doctor-bgp-created-peer-removed`. The peer stays removed, also when the return itself fails and is undone; the report gives the command that creates it again |
+
+The check reads the resolved prefixes of the range, so an `@group` and its
+`invert yes` count as the addresses they stand for. It compares as the reactor
+admits a connection: an IPv4-mapped address as its IPv4 address, and a
+link-local address without its zone. A peer with no address (none written, or
+`ip dynamic`) is not judged here; it is refused for that. A peer written inside
+a dynamic group is judged against that group's own range too.
+<!-- source: internal/component/config/bgp_peer_in_range.go -- BGPPeersInRanges, BGPRangeHolding -->
+<!-- source: internal/component/bgp/config/resolve_left_out.go -- leftOutOfStart -->
+<!-- source: internal/component/bgp/reactor/reload_tree.go -- RebuildRunningPeers -->
+<!-- source: internal/component/bgp/reactor/created_peer_in_range.go -- createdPeerInRangeLocked, refuseRangesOverCreatedPeersLocked, yieldCreatedPeersLocked -->
+
+The plugin server says which reload brings an earlier configuration back:
+`beginConfigReturn` brackets a reload whose origin is not a commit, and every
+compensation. The undo of the reactor's own dynamic step needs no such word: it
+restores the group set it recorded.
+<!-- source: internal/component/plugin/server/reload_compensation.go -- beginConfigReturn -->
+<!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- reconcileDynamicGroupsJournaled -->
+
 ### bgp
 
 Container for all BGP-related configuration (peers, groups, global settings).
@@ -1846,7 +1913,11 @@ before it is installed.
 
 Shared listeners retain the incoming peer's interface zone during address
 lookup. The same link-local address on another interface does not select that
-configured peer. An interface name and its numeric index identify the same
+configured peer. A link-local `remote ip` with no zone is on the interface of
+`local ip`: `fe80::1` with the local address `fe80::2%eth1` gets the connections
+of `fe80::1` on `eth1` alone. The duplicate check of the configuration reads it the
+same way, so that peer and one at `fe80::1%eth1` are refused as a duplicate remote IP,
+whatever their remote ports. An interface name and its numeric index identify the same
 physical TCP endpoint. Ze compares those aliases without rewriting the configured
 peer key; an interface whose name is numeric takes precedence over a numeric
 index, as it does when Go opens the socket. Local listener declarations retain
@@ -1862,8 +1933,10 @@ peer retains the socket until no possible claimant remains. Different addresses
 or listen ports need no interface lookup. The read failure appears in
 `ze doctor` under `doctor-bgp-transport-scope-unknown`; inspect the reported
 access failure and run `ze show interface | summary`.
-<!-- source: internal/component/bgp/reactor/transport_scope.go -- sameTransportAddress, transportZoneIndex, listenerForAddressPort -->
+<!-- source: internal/component/bgp/reactor/transport_scope.go -- sameTransportAddress, scopedPeerAddress, peerIsAt, transportZoneIndex, listenerForAddressPort -->
 <!-- source: internal/component/bgp/reactor/register_transport_scope.go -- doctorTransportScopes, transportScopeDiagnostic -->
+<!-- source: internal/component/bgp/types/port.go -- NeighborAddress -->
+<!-- source: internal/component/bgp/config/resolve.go -- checkDuplicateRemoteIPs, scopedRemoteIP -->
 <!-- source: internal/component/bgp/reactor/reactor_connection.go -- listenerClaimants, listenerPeerKey -->
 <!-- source: internal/component/bgp/reactor/reactor_peers.go -- doRemovePeer -->
 
@@ -1926,7 +1999,7 @@ valid leaf.
 | Keyword | Type | Description |
 |---------|------|-------------|
 | `description` | string | Peer description |
-| `timer { receive-hold-time; send-hold-time; connect-retry; }` | container | Timer settings (defaults: 90s, 0/auto, 120s). A non-zero `send-hold-time` must be greater than `receive-hold-time` (RFC 9687 Section 4.4) |
+| `timer { receive-hold-time; send-hold-time; connect-retry; }` | container | Timer settings (defaults: 90s, 0/auto, 120s). `connect-retry` applies to dynamic peers alone: it is how long Ze keeps a disconnected one. A non-zero `send-hold-time` must be greater than `receive-hold-time` (RFC 9687 Section 4.4) |
 | `rib { adj { in; out; } out { ... } }` | container | RIB configuration (adj-rib-in/out, outbound batching) |
 | `bus { receive { ... } send { ... } }` | container | Optional bus filter overrides (augmented onto participant nodes by `ze-plugin-conf.yang`) |
 | `update { ... }` | container | Route announcements |
@@ -2905,6 +2978,7 @@ Ze defines custom extensions in `ze-extensions.yang` that control config parsing
 | A deactivated list entry never shares its key with another entry of the same list. Every entry is addressed by the key the operator wrote, so a refusal, a fix line and a typed path all name it the same way. The parser refuses a file that writes `inactive: peer edge { }` beside `peer edge { }`, and the editor and every other door refuse the command that would create such a pair, naming both entries and the fix (rename one, or delete the deactivated one). The lists that hold several entries under one key by design keep doing so: a list the schema declares a sequence (`ze:ordered`), a keyless list with a display key, a list whose only child is its `content` leaf, and an inline list whose entries differ in `path-information`. Repeated members of a leaf-list are values, not entries, and keep their own rule. Thomas, shown that two entries under one key need generated addresses (`edge#1`) that no operator wrote, ruled (voice-transcribed): "we should simply forbid to have an inactive peer (or other key) with the same name as an active key", and, on two deactivated entries under one key: "how can you have two inactive peer with the same name if you could not have the active name to make inactive" | A deactivated entry and another entry, active or deactivated, under one key in any other list. A generated storage key (`edge#1`) for such a pair, and any translation of a refusal from one key to another | plan/release/fixes/spec-editor-refusal-names-the-active-entry.md | 2026-12-05 |
 | `ze config edit -f` refuses a config name the folder's store holds as a stored config, before the editor opens, and its fix names `ze config edit <name>`, which edits the stored config through the daemon. A loose file, a folder with no store, and a loose file whose history the store keeps stay editable with `-f`. Asked what `-f` does with such a name, whose saves wrote the loose file into the stored config's rollback history, Thomas answered (voice-transcribed): "make -f refuse". | `-f` opening the editor on a name the store holds as a stored config. A loose file's content written into the rollback history of the stored config of the same name | plan/records/ruling-session-adoption-and-file-mode-stored-name.md | 2026-12-08 |
 | `connection md5` of a BGP peer, a group and a dynamic group holds `password` alone. The password of a configured peer is always bound to the peer's own address, `remote ip`, so a neighbor that connects from another address is configured with that address as `remote ip`. The leaf `connection md5 ip`, which bound the password to another address, is removed before the first release. The reason is RFC 2385 Section 2.0: the digest covers the addresses of the connection, so a password bound to another address than the neighbor's signs nothing. Asked whether the leaf should stay, with its removal recommended, Thomas answered yes | A setting that binds a TCP-MD5 password to an address the neighbor does not connect from. Code that converts `connection md5 ip`, or answers it in any other way than an unknown key | plan/records/ruling-bgp-md5-password-bound-to-the-peer-address.md | 2026-12-18 |
+| A BGP configuration where the address of a single peer is inside the `range` of a dynamic group is refused: an address belongs to the peer or to the group, never to both. Before, the peer kept its own settings inside the range. Thomas ruled (voice-transcribed): "We should never allow a single peer within a peer group", and, shown that reading of his words, its example and its cost (the range is split around the address): "And correct, we should prevent that situation. So we need to have stronger validation to prevent the situation". The reason is that a peer Ze does not run was otherwise admitted by the group, without its own password and filters. The agent's reading: a peer and a group in different network instances do not overlap, and a peer written inside a group without a `range` stays allowed | A single peer whose address is inside a dynamic group's range in the same network instance, from a file, an editor, an API or a command that creates a peer. A warning in place of the refusal | docs/architecture/config/syntax.md | 2026-12-23 |
 
 ---
 

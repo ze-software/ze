@@ -43,6 +43,14 @@ to match nobody. `source-port` and `destination-port` stay scalar leaves of
 `policy:port-member` that accept a port, range, comma-separated list, or
 `@<name>` referencing a `policy port-group`.
 
+The prefixes and hosts you write in one list must be all IPv4 or all IPv6. Ze refuses
+`source-address [ 192.0.2.0/24 2001:db8::/32 ]` at commit and in `ze config validate`. To
+match both families in one rule, put the prefixes in a `policy address-group` and write
+`source-address @<name>`. You can also write one rule for each family.
+<!-- source: internal/component/firewall/address_list.go -- ParseAddressList, refuseMixedAddressFamily -->
+<!-- source: internal/component/firewall/policy_group.go -- ResolveAddressLeaf -->
+<!-- test: internal/plugins/policyroute/groups_test.go TestPolicyMixedLiteralFamiliesRefused, TestPolicyRouteGroupSets -->
+
 Because nftables resolves a set only inside its own table, Ze builds the
 referenced group sets (`pg4_<name>`, `pg6_<name>`, `pgp_<name>`,
 `pgh_<sha256-hex>`, and `pg4__empty`/`pg6__empty`) directly inside the
@@ -62,13 +70,14 @@ A commit whose resolved policies come out the same as the installed ones
 re-applies nothing: a commit that changes only a policy group no policy route
 names, or leaves a referenced group's resolved membership unchanged, leaves
 `ze_pr`, the ip rules and the routes alone. When the policies did change, Ze
-installs the new ip rules before it removes the old ones, and leaves identical
-rules in place. Marks and automatic table numbers are allocated again when the
-policies change. An edit that shifts the allocation order can therefore change
-another policy’s mark or table. If installation fails, Ze reports the error
-and attempts to restore the previous state.
+installs the new ip rules and routes, then changes `ze_pr`, then removes the old
+rules and routes, and leaves identical ones in place. A table or next hop that the
+old and the new policies both use keeps its mark and its automatic table number.
+If installation fails, Ze reports the error, and the previous policies stay in
+force.
 <!-- source: internal/plugins/policyroute/rules_diff.go -- policiesUnchanged, replaceRules -->
-<!-- source: internal/plugins/policyroute/register.go -- applyPolicies -->
+<!-- source: internal/plugins/policyroute/installer.go -- policyState.apply -->
+<!-- source: internal/plugins/policyroute/marks.go -- newAllocatorOver -->
 
 The commit is refused, naming the leaf and the group with a repair command,
 when no policy group of the expected kind exists under that name, when a group
@@ -176,6 +185,23 @@ matches every PPP session interface, which is how the kernel names Ze's
 L2TP LNS sessions), and each entry keeps its own wildcard state, so one
 list mixes `eth1` and `ppp*`. A VyOS `l2tp*` match converts to `ppp*`.
 
+Write the name that the interface has in your configuration. If `ethernet wan` has `os-name
+eth0` or a `mac match`, a policy on `wan` takes the packets of that device, and a policy on
+`wan.100` those of its VLAN 100. `ze show policy routes` answers `wan`.
+
+If no card fits the selector yet, the policy takes no packet of that interface. It starts to
+work within 5 seconds after the card comes, with no commit.
+
+A pattern is different: the kernel compares it with the names of its own devices. `eth*`
+matches `eth0` even if you call it `wan`, and `wan*` does not.
+<!-- source: internal/plugins/policyroute/device.go -- bindDevices, policyState.rebind -->
+<!-- test: internal/plugins/policyroute/device_test.go TestPolicyMatchesTheDeviceOfItsInterface, TestPolicyFollowsItsInterfaceToAnotherDevice -->
+
+The names of a policy and of each of its rules have at most 247 bytes together, and a few
+bytes less when the policy names several interfaces. Ze refuses longer names at commit and
+says how many bytes fit, because the kernel takes no longer name for an nftables rule.
+<!-- source: internal/plugins/policyroute/hold.go -- checkRuleNames -->
+
 To match every ingress interface, omit `interface`. A bare `*` reaches
 the nftables backend as an empty interface name and prevents the shared
 firewall ruleset from being applied.
@@ -226,12 +252,93 @@ that carries nothing reads zero while its siblings climb.
 
 A policy that names no interface matches every ingress interface.
 
-<!-- source: internal/plugins/policyroute/translate.go -- ruleTerms, termName -->
-<!-- source: internal/plugins/firewall/nft/backend_linux.go -- addChainRules, mergeRuleCounters -->
-
 The `order` leaf still decides which rule runs first. The nftables rules
 of one policy rule stay together, in the order the interfaces are
 listed.
+<!-- source: internal/plugins/policyroute/translate.go -- ruleTerms, termName -->
+<!-- source: internal/plugins/firewall/nft/backend_linux.go -- addChainRules, mergeRuleCounters -->
+
+### Interfaces of a network instance
+
+A policy also works on an interface of a [network instance](network-instances.md).
+As soon as an instance lists an interface, Ze checks every policy of the router that has a
+rule with `table` or `next-hop`:
+
+- The policy must name its interfaces. Ze refuses a policy with no `interface`, and a
+  pattern such as `eth*` that matches an interface or the device of an instance. Delete
+  the pattern, then set each interface by its name.
+- Neither a pattern nor a name may match the device that `os-name` gives an interface of the
+  instance. If interface `wan` has `os-name eth0`, set `wan` and not `eth0`. The same holds
+  for the device that `mac match` finds.
+- The policy must not name the device of the instance, which has the name of the instance.
+  Every packet of the instance passes that device.
+- A `next-hop` rule serves one instance. Write one policy for each instance.
+
+Rules with `accept`, `drop` or only `tcp-mss` have no such limit.
+
+With `mac match` the card can come after the commit. If the pattern or the device name in
+another policy then fits the card, Ze leaves its packets out of that policy, and your policy on
+`wan` works. `ze show doctor` reports `doctor-policy-route-member` with the policy, the
+interface and the change to make. For a policy `lan` on `eth*` that is `delete policy route lan
+interface eth*`, then `set policy route lan interface wan`. Later commits pass while the finding
+is there.
+<!-- source: internal/plugins/policyroute/placement.go -- takenMembers -->
+<!-- source: internal/plugins/policyroute/register_doctor_codes.go -- policyState.checkMembers -->
+
+A packet for an address of the router itself is not steered, whatever the rule matches:
+Ze leaves out the addresses of the instance, their broadcast addresses and IPv6
+multicast. Ze follows address changes with no commit. If it cannot,
+`ze show doctor` reports `doctor-policy-route-guard-addresses` with the reason. Ze tries
+again every 5 seconds, so the finding goes by itself once the cause is gone. If it stays,
+compare the addresses of the instance with the sets `member4_<instance>` and
+`member6_<instance>` of `ze_pr` in `ze show firewall ruleset`.
+<!-- source: internal/plugins/policyroute/placement.go -- checkNamedInterfaces, instanceOf -->
+<!-- source: internal/plugins/policyroute/guard.go -- guardChain, guardSets -->
+<!-- source: internal/plugins/policyroute/register_doctor_codes.go -- policyState.checkGuards -->
+
+If the kernel has an interface in another instance than your configuration says when Ze
+installs the policy, Ze drops the packets of that interface that a `table` or `next-hop` rule
+matches. The policy would send them by the wrong routes. An interface that you move by hand
+after that gets no drop. `ze show doctor` reports `doctor-policy-route-held` with the
+interface, the policy, both instances and what to do, for example
+`ip link set dev eth1 nomaster`. The drop ends by itself within 5 seconds once the interface
+is in its place, with no commit. If a commit did not end, Ze looks again 10 minutes after it
+began. The next commit of a policy route can end the drop sooner.
+<!-- source: internal/plugins/policyroute/register_doctor_codes.go -- policyState.checkHeld -->
+
+### A commit that moves an interface
+
+A commit moves an interface when it changes its network instance, or the table of that
+instance. If a `table` or `next-hop` rule matches packets of the interface, Ze drops those
+packets from before the move until the new policy is installed. The rule would otherwise send
+them by the routes of the wrong instance.
+
+- The drop has the same match as the rule. With `protocol tcp` and `destination-port 443`,
+  only that traffic is lost.
+- A rule with a broad match drops nearly everything that arrives on the interface, also the
+  packets for the router itself. An SSH session through it stops, a BFD session over it goes
+  down, and the router finds no new IPv6 neighbor there. ARP and IPv6 multicast still pass.
+- The drop lasts as long as the commit. If the commit fails, it lasts until the interface is
+  back in its place, and then the old policy works again.
+- A policy on another interface drops nothing. If its next hop is behind the interface that
+  moves, or behind a VLAN unit that stops with it, its packets follow the ordinary routes of
+  their own instance until the interface is up and Ze has written the route again.
+
+`request data restore path <file> config` cannot move such an interface when the file also
+holds saved filter inputs, such as the prefix list of an IRR filter, and changes the firewall
+or the policies. Ze refuses it before anything moves. Commit the change of network instance
+first, and then restore.
+
+If policy routing stops during such a commit and Ze cannot drop the packets,
+`doctor-policy-route-held` reports it at once with the reason. Ze tries again every 5 seconds.
+
+If the commit gives an interface a new `mac match`, Ze does not know the new device before
+the move, so it drops nothing for that device. Ze checks the device against your policies when
+it installs them, and refuses the commit if a policy of the default instance takes it.
+<!-- source: internal/plugins/policyroute/hold.go -- heldTables, holdTerms, holdChain -->
+<!-- source: internal/plugins/policyroute/hold_state.go -- policyState.hold, policyState.release, holdQueued -->
+<!-- source: internal/plugins/policyroute/operation.go -- decomposePolicyOperations, policyOperations -->
+<!-- test: internal/plugins/policyroute/operation_test.go TestHeldPolicyStaysWhenInterfaceIsNotBack, TestPolicyHoldRefusedDuringRestore -->
 
 ## Match criteria (when block)
 
@@ -308,9 +415,50 @@ the kernel routing table. Ze allocates a table from range 2000-2999,
 adds a default route via the specified next-hop, and creates the fwmark
 and ip rule. Multiple rules targeting the same next-hop share a single
 auto-allocated table. The table and routes are cleaned up on config
-reload or shutdown. With `firewall { flush-on-shutdown false; }` a shutdown
-leaves them, with the nftables table and the ip rules, and the next start
-reconciles them ([Clean-shutdown teardown](firewall.md#clean-shutdown-teardown)).
+reload or shutdown. The next hop is an IPv4 address: Ze refuses an IPv6 one.
+<!-- source: internal/plugins/policyroute/config.go -- parsePolicyAction -->
+
+A configuration can name at most 500 different next hops, because a commit needs
+the tables of the old and the new policies at once. Ze refuses the commit above
+that. Use fewer next hops, or send some rules to a table with
+`then { table 100; }`.
+<!-- source: internal/plugins/policyroute/marks.go -- nextHopsMax, checkLimits -->
+
+A next hop can be behind an interface that is down, missing or without its
+address. When the next hop is in an IPv4 prefix that the `interface` block
+configures, Ze accepts the commit, and the packets of the rule take the ordinary
+routes for that time. Ze writes the route when the interface is up with its
+address, also after a later loss of the link, with no commit. Until then
+`ze show doctor` reports `doctor-policy-route-next-hop` and names the next hop and
+the interface. Ze follows interfaces only when the configuration has an `interface`
+block. Ze refuses a commit whose next hop it cannot reach for any other reason.
+<!-- source: internal/plugins/policyroute/installer.go -- installWriter.owe, policyState.repair -->
+<!-- source: internal/plugins/policyroute/register_doctor_codes.go -- policyState.checkNextHopRoutes -->
+
+On an interface of a network instance, Ze reaches the next hop only through an interface
+of that instance: the one whose configured IPv4 prefix holds the next hop. With several,
+the longest prefix wins, then the first name. Ze refuses the commit when no prefix of the
+instance holds the next hop, or when the next hop is an address of the router. The same
+next hop in two instances counts as two.
+<!-- source: internal/plugins/policyroute/placement.go -- memberTo -->
+
+### What stays after a stop or a crash
+
+A crash leaves the nftables table, the ip rules and the routes in the kernel, and so
+does a shutdown with `firewall { flush-on-shutdown false; }`
+([Clean-shutdown teardown](firewall.md#clean-shutdown-teardown)). They go on acting on
+packets. What the next start does depends on its configuration:
+
+- With a policy, Ze installs it and then removes the earlier rules and routes.
+- With no policy, Ze removes the table, the rules and the routes, and logs a warning
+  with the code `doctor-policy-route-left` that names them.
+
+If something cannot be removed, `ze show doctor` names it, with the reason and the
+command that deletes it.
+
+Do not start a second Ze with no policy in the network namespace of a Ze that has one:
+it removes the policy routing of the first, which stays without it until its restart.
+<!-- source: internal/plugins/policyroute/left.go -- policyState.removeLeftAtStart -->
 
 ## Rule ordering
 
@@ -350,16 +498,16 @@ Ze reserves these ranges to prevent collisions:
 |-------|-------|---------|
 | Tables 1-252 and 256-999 | user | Explicit table IDs in config |
 | Tables 253-255 | kernel | default (253), main (254), local (255) |
-| Tables 1000-1999 | ze VRF | Reserved for VRFs |
+| Tables 1000-1999 | ze network instances | One table for each [network instance](network-instances.md) |
 | Tables 2000-2999 | ze policy-routing | Auto-allocated next-hop tables |
 | Tables 3000-3999 | ze IPsec | IPv6 tunnel-source guard tables |
 | Tables 4000 and above | user | Explicit table IDs in config |
-| Priority 30000 | ze IPsec | IPsec source-guard `ip rule` (`IPsecSourceGuardPriority`) |
+| Rule priorities | several | See [Routing rule priorities](#routing-rule-priorities) |
 | fwmarks 0x50000-0x5FFFF | ze policy-routing | Packet marks for table steering |
+| fwmarks 0x5A000000-0x5A00FFFF | ze MPLS | Packet marks of the MPLS bypass |
 
 <!-- source: internal/core/iprule/iprule.go -- ZeTableRanges -->
-<!-- source: internal/core/iprule/priorities.go -- IPsecSourceGuardPriority -->
-<!-- source: internal/core/iprule/marks.go -- PolicyRouteMarks -->
+<!-- source: internal/core/iprule/marks.go -- PolicyRouteMarks, MPLSContextMarks -->
 <!-- source: internal/plugins/policyroute/yang/ze-policyroute-conf.yang -- leaf table -->
 <!-- source: internal/plugins/policyroute/marks.go — autoTableBase/autoTableMax 2000-2999 -->
 
@@ -369,27 +517,96 @@ Linux reads its routing rules from the lowest priority to the highest, and uses
 the first matching rule whose table has a route for the packet. These rules
 share that order:
 
-| Priority | Owner | What the rule does |
-|----------|-------|--------------------|
-| 0 | kernel | Delivers packets for the router's own addresses |
-| 1 and 2 | ze MPLS | Sends marked packets into a label-switched path. Present once Ze needs one |
-| From 100 upward | ze policy-routing | Sends the packets that a `policy route` rule marked to its table. Each rule with a `table` or `next-hop` action takes the next number |
-| 30000 | ze IPsec | Keeps traffic from an IPv6 tunnel address inside its tunnel |
-| 32766 and 32767 | kernel | The main table, then the default table |
+| Priority | Owner | What the rule does | Can you use it |
+|----------|-------|--------------------|----------------|
+| 0, or 1001 with a network instance | kernel at 0, ze at 1001 | Delivers packets for the router's own addresses | No |
+| 100 to 999 | ze policy-routing | Sends the packets that a `policy route` rule marked on an interface of a network instance to its table | No |
+| 1000 | kernel | Sends the packets of a network instance to the table of that instance | No |
+| 1010 | ze MPLS | Sends the packets of an MPLS bypass to its label-switched path. Present once Ze needs one | No |
+| 1011 | ze MPLS | Answers "unreachable" to the packets of a bypass that is gone | No |
+| 1100 to 9999 | you | Your own `routing rule` entries, before the policies | Yes |
+| 10000 to 19999 | ze policy-routing | Sends the packets that a `policy route` rule marked on any other interface to its table | No |
+| 20000 to 29999 | you | Your own `routing rule` entries, after the policies | Yes |
+| 30000 | ze IPsec | Keeps traffic from an IPv6 tunnel address inside its tunnel | No |
+| 30001 to 32765 | you | Your own `routing rule` entries, after the IPsec rule | Yes |
+| 32766 | kernel | The main table | No |
+| 32767 | kernel | The default table | No |
 
-Ze accepts any priority from 1 to 32765 for your own `routing rule` entries, and
-refuses 30000 alone. So avoid the other numbers in the table yourself:
+Give your own rules a priority of 1100 to 9999, or 20000 to 32765 but not 30000. Ze
+refuses any other number. Two of your rules in one address family cannot have the same
+number.
 
-- Use 20000 to 29999 for a rule that runs after the policies.
-- Do not use 1 or 2, or a number that a policy holds. Linux runs two rules of the
-  same priority in the order they were added, which can change at a restart.
+**Which range to use.** There are two because the policies sit between them. For the
+policies the choice changes nothing: Ze refuses a mark that a policy uses, so no packet
+matches both your rule and a policy. The number decides two things:
+
+- Whether your rule comes before the IPsec rule at 30000. That rule ends the lookup for
+  a packet sent from an IPv6 tunnel address. With `priority 20000`, a marked packet from
+  such an address goes to your table. With `priority 30001`, it stays in the tunnel.
+- Which of two rules of yours comes first when a packet matches both. A rule for
+  `mark 0x20001` at 1100, and one for `mark 0x20000` with `mark-mask 0x20000` at 1200,
+  both match the mark 0x20001. The packet uses the table of the first, and the table of
+  the second only when the first has no route for it.
+
+**Which marks to use.** Ze puts marks of its own on packets: `0x50000-0x5ffff` for the
+policies and `0x5a000000-0x5a00ffff` for the MPLS bypass. A rule must not match any of
+them:
+
+- With no `mark-mask`, use any mark outside these two ranges, such as `mark 0x1`.
+- With a `mark-mask`, include a bit that none of Ze's marks has: bit 17, 19 to 24, 26,
+  29, 31. Bit 17 is 0x20000, so `mark 0x20010` with `mark-mask 0x200ff` is accepted.
+  `mark 0x10` with `mark-mask 0xff` is refused, because it also matches 0x50010.
+
+Do not give a packet one of Ze's marks with another program either. A policy that uses the
+mark would then steer the packet. The firewall of Ze
+[refuses such a mark](firewall.md#marks-ze-keeps-for-itself).
+
+**Packets of a network instance.** They never reach your rules, because the lookup ends in
+the table of the instance, at 1000. So Ze refuses an `input-interface` that names a network
+instance. Use a `policy route` that names the interfaces of the instance.
+
+**Packets of a VRF device that you made by hand.** The table of the device comes first here
+too. The MPLS bypass, the policies and your rules act only on a packet that this table has no
+route for. `ze show doctor` lists your rules and those of the bypass under
+`doctor-instance-rules`, and a policy on such an interface under `doctor-instance-member`. To
+put a policy first,
+[configure the device as a network instance](network-instances.md#a-vrf-device-that-you-made-by-hand).
+
+**Limits.** Each table or next hop that a policy sends to is a destination, and takes one
+priority. The policies of the default instance can use 10,000 different destinations, and those
+on interfaces of network instances 900 in all. Many rules that send to one table count once, but
+the table counts again for rules that send other address families there.
+
+**Rules you add with `ip rule`.** The MPLS bypass needs its two places. Ze sets up no new
+bypass while a rule that is not its own, and that does not select on a mark, has a
+priority below 1012. A plain rule for the table `local` at 0 or 1001 does not count. The log then says `mpls push install failed`, with
+`conflicts with existing rule at priority 500`. Move that rule to 1012 or above.
+
+**After an update from an older Ze.** Older versions accepted any priority from 1 to
+32765 but 30000, and a mask such as `0x1`. If Ze now refuses your configuration, change
+the priority to one of your ranges. For a refused mark, delete `mark-mask`, or add a free
+bit to the mark, to the mask, and to the firewall rule that sets the mark. The older MPLS
+rules had the priorities 1 and 2. If you update without a reboot they can stay in the
+kernel, so reboot, or delete them once:
+
+```
+ip rule del priority 1
+ip rule del priority 2
+ip -6 rule del priority 1
+ip -6 rule del priority 2
+```
 
 `ip rule show` and `ip -6 rule show` list the rules that the kernel holds.
 
-<!-- source: internal/plugins/fib/kernel/mplscontext_linux.go -- mplsContextPriority, mplsGuardPriority -->
+<!-- source: internal/core/iprule/priorities.go -- RuleLayout, OperatorPriority -->
+<!-- source: internal/plugins/policyroute/marks.go -- destination, checkLimits -->
+<!-- source: internal/component/iface/doctor_instance.go -- judgeRules, reportPolicyBehind -->
+<!-- source: internal/core/iprule/marks.go -- ZeMarkRanges, ReservedMark, FreeMarkBitsText -->
+<!-- source: internal/plugins/fib/kernel/mplscontext_linux.go -- ensureMPLSSelector, checkMPLSSelectorRules -->
 <!-- source: internal/plugins/policyroute/translate.go -- translate, buildActions -->
-<!-- source: internal/plugins/routingtable/rule.go -- routingRulePriorityMin, routingRulePriorityMax -->
+<!-- source: internal/plugins/routingtable/rule_ranges.go -- checkOperatorPriority, checkOperatorMark, checkInputInstances -->
 <!-- source: internal/component/ike/engine/source_guard.go -- IPsecSourceGuardPriority -->
+<!-- test: internal/plugins/routingtable/rule_ranges_test.go TestRulePriorityTextsAgree, TestOperatorRulePriorities -->
 
 Ze rejects table ID 0, the kernel tables 253-255 and the reserved tables
 1000-3999 in both `policy route` rules and named `routing table` entries.
@@ -431,36 +648,34 @@ routing {
         priority 20000
         family ipv4
         mark 0x1
-        mark-mask 0x1
         table tproxy
     }
     rule tproxy-v6 {
         priority 20000
         family ipv6
         mark 0x1
-        mark-mask 0x1
         table tproxy
     }
 }
 ```
 
-- `priority`: integer `1..32765` (after kernel local table `0` and before kernel
-  main table `32766`). Priority `30000` is reserved for the IPsec source-guard
-  rule and refused. Priorities must be unique within the same address family
-  (the same priority may be used once in `ipv4` and once in `ipv6`).
-  [Routing rule priorities](#routing-rule-priorities) says which numbers Ze uses
-  itself and which to choose.
+- `priority`: 1100 to 9999, or 20000 to 32765 but not 30000. Ze refuses any other
+  number. Two rules of one address family cannot have the same number, but an `ipv4`
+  rule and an `ipv6` rule can.
+  [Routing rule priorities](#routing-rule-priorities) says who uses the other numbers
+  and which of the two ranges to choose.
 - `family`: `ipv4` or `ipv6`.
 - `mark`: non-zero 32-bit packet mark in hexadecimal (`0x1`) or decimal (`1`).
-  Marks overlapping the `policy route` reserved range `0x50000..0x5FFFF` are
-  refused.
+  Ze refuses a mark that, with its `mark-mask`, can match a mark of Ze's own:
+  `0x50000-0x5ffff` for the policies and `0x5a000000-0x5a00ffff` for the MPLS bypass.
 - `mark-mask`: optional non-zero 32-bit bitmask (hex or decimal); defaults to
   `0xffffffff` when omitted. `mark` and `mark-mask` must share at least one set
   bit (`(mark & mark-mask) != 0`), because Linux `fib_rule_match` evaluates
   `(mark ^ flowi_mark) & mark_mask == 0` and disjoint bits would match unmarked
-  packets (`0x0`).
+  packets (`0x0`). A mask of low bits alone, such as `0xff`, is refused:
+  [Routing rule priorities](#routing-rule-priorities) lists the bits that are free.
 - `input-interface`: optional Linux ingress device name (`iif`, 1 to 15
-  characters, no whitespace or slashes).
+  characters, no whitespace or slashes). It cannot name a network instance.
 - `table`: name of a configured `routing { table <name> }` entry. Deleting a
   routing table still referenced by a `routing { rule <name> }` entry is refused.
 - Data plane: `routing { rule ... }` programs Linux kernel `ip rule` entries only and is
@@ -506,6 +721,14 @@ Term names follow the pattern `<policy>-<rule>` (and `<policy>-<rule>_v6` for
 the IPv6 twin of a dual-family rule, with `-<N>` per interface when several
 interfaces are listed). Referenced policy groups become table-local sets
 (`pg4_`, `pg6_`, `pgp_`, `pgh_`, `pg4__empty`, `pg6__empty`) inside `ze_pr`.
+
+When a rule has `table` or `next-hop`, the table starts with a rule that jumps to the
+chain `arrival`. It clears the mark of a packet that comes back into the router, so the
+policies judge it again. For an interface of a network instance the mark is set in a
+chain `guard-<N>`, which first returns the packets for the router: the sets
+`member4_<instance>` and `member6_<instance>` hold its addresses.
+<!-- source: internal/plugins/policyroute/guard.go -- arrivalRule, guardChain, guardSets -->
+
 The table is managed through the firewall backend, sharing the same Apply
 reconciliation used by the firewall component.
 <!-- source: internal/plugins/policyroute/translate.go -- policyRoutingTable, translate, translatePolicy, ruleTerms -->

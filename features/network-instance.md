@@ -5,18 +5,24 @@
 | Field | Value |
 |-------|-------|
 | Name | Network instances |
+| Page | docs/guide/network-instances.md |
 | Kind | daemon |
 | Subsystem | config-cli |
-| Scope | future |
+| Scope | partial |
+| Scope gaps | routing protocols, static routes and services in a named instance, DHCP client in a named instance, firewall rules on an interface of a named instance, VPP data plane |
+| Level | experimental |
 | Components | internal/core/networkinstance, internal/plugins/networkinstance |
-| Docs | docs/architecture/cli/command-namespacing.md |
-| Doc review | 2026-12-21: read the VRF section of docs/architecture/cli/command-namespacing.md against the network-instance YANG modules |
+| Real-path tests | test/parse/ni-config-refusals.ci, test/reload/network-instance-reload.ci |
+| Docs | docs/guide/network-instances.md, docs/guide/policy-routing.md, docs/architecture/cli/command-namespacing.md |
+| Doc review | 2026-12-22: compared docs/guide/network-instances.md and docs/architecture/cli/command-namespacing.md with the config check (`validateNetworkInstanceTree`), the data-plane check, the registered interface uses and `show network instance`. No functional test creates an instance yet: the two listed tests prove the refusals and the row of `default` |
 
 ## Description
 
-A network instance (VRF) gives a set of interfaces a routing table of its own. Ze runs one, `default`, in the kernel main table, and cannot run a named one. The configuration grammar `network { instance <name> { table <id>; interface [ ... ]; } }` exists, and Ze refuses every config that declares an instance.
+A network instance (VRF) gives a set of interfaces a routing table of its own. Every router runs `default`, in the kernel main table. On Linux with the kernel data plane, `network { instance <name> { table <id>; interface [ ... ]; } }` adds a named one, so two networks on one router stay apart and can use the same addresses. Ze refuses a named instance on VPP, on another system and on a kernel without VRF support.
+
+An instance holds connected networks, a default route learned from an IPv6 router or a PPPoE session, policy routing, BFD sessions, and links to other instances (`interface cross-connect`). Static routes, routing protocols, firewall rules and the services of the router work in the default instance only, and Ze refuses one that uses an interface of a named instance.
 <!-- source: internal/plugins/networkinstance/validate.go -- validateNetworkInstanceTree -->
 <!-- source: internal/core/networkinstance/registry.go -- NewRegistry, DefaultName, DefaultTableID -->
 
-`show network instance` lists the instances with their kernel table. It answers `default` on every router, with or without a `network` block.
-<!-- source: internal/plugins/networkinstance/cmd_show.go -- forwardShowNetworkInstance, handleShowNetworkInstance -->
+`show network instance` lists the instances with their kernel table and their interfaces. It answers `default` on every router, with or without a `network` block, and lists there every configured interface that no instance has, except the loopback.
+<!-- source: internal/plugins/networkinstance/cmd_show.go -- forwardShowNetworkInstance, instanceView.rows -->
