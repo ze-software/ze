@@ -599,10 +599,20 @@ type HubServerConfig struct {
 	Certificate string
 }
 
-// Address returns "host:port" for net.Listen.
-func (s HubServerConfig) Address() string {
-	var b textbuf.Buffer
-	return b.Reset().Str(s.Host).Byte(':').Uint16(s.Port).String()
+// Address returns "host:port" for net.Listen, an IPv6 host in brackets.
+func (s HubServerConfig) Address() string { return hubHostPort(s.Host, s.Port) }
+
+// hubHostPort joins the host and the port of a hub block. An IPv6 host gets the
+// brackets that keep its colons apart from the port. The address of a client
+// block can hold them already, so a written pair is removed first. The zone of
+// a link-local address stays inside the brackets.
+func hubHostPort(host string, port uint16) string {
+	if inner, opened := strings.CutPrefix(host, "["); opened {
+		if bare, closed := strings.CutSuffix(inner, "]"); closed {
+			host = bare
+		}
+	}
+	return textbuf.HostPort(host, port)
 }
 
 // HubClientConfig holds a hub-level client block (outbound connection).
@@ -618,11 +628,8 @@ type HubClientConfig struct {
 	CA string
 }
 
-// Address returns "host:port" for net.Dial.
-func (c HubClientConfig) Address() string {
-	var b textbuf.Buffer
-	return b.Reset().Str(c.Host).Byte(':').Uint16(c.Port).String()
-}
+// Address returns "host:port" for net.Dial, an IPv6 host in brackets.
+func (c HubClientConfig) Address() string { return hubHostPort(c.Host, c.Port) }
 
 // HubHistoryConfig holds hub-side fleet metric sampling and history storage
 // settings extracted from: bus { hub { history { ... } } }.
