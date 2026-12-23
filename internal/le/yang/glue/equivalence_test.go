@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/yang-config-design.md -- modules compiled at build time.
 // Related: compiled.go -- the compiled declarations shared by all six subsets.
+// Related: equivalence_refine_test.go -- the refines the text oracle applies.
 
 package yangglue
 
@@ -188,6 +189,8 @@ func assertExternalJoinEqualsResolve(t *testing.T, defaultFiles, ifaceFiles []*s
 }
 
 // resolveTextOracle runs the whole-set oracle without using the emitter or linker.
+// goyang drops every refine statement, so applyTextRefines applies them here,
+// apart from the compiler's own step.
 func resolveTextOracle(files []*sourceFile) (*gyang.Modules, error) {
 	modules := gyang.NewModules()
 	for _, source := range files {
@@ -196,6 +199,9 @@ func resolveTextOracle(files []*sourceFile) (*gyang.Modules, error) {
 		}
 	}
 	if err := errors.Join(modules.Process()...); err != nil {
+		return nil, err
+	}
+	if err := applyTextRefines(modules); err != nil {
 		return nil, err
 	}
 	return modules, nil
