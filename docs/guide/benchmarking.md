@@ -66,8 +66,8 @@ Three encoding modes measure different code paths through the DUT:
 
 ### Multi-Iteration
 
-By default, `le perf send` executes 5 iterations with 1 warmup run. The warmup
-run is discarded, and outliers beyond 2 standard deviations from the median
+By default, `le perf send` executes 1 warmup run, then 5 measured iterations.
+The warmup run is discarded, and outliers beyond 2 standard deviations from the median
 convergence time are removed (minimum 3 iterations kept). Final results report
 median and standard deviation across the kept iterations.
 
@@ -75,7 +75,7 @@ median and standard deviation across the kept iterations.
 
 | Flag | Default | Purpose |
 |------|---------|---------|
-| `--repeat` | `5` | Total iterations (including warmup) |
+| `--repeat` | `5` | Measured iterations. Warmup iterations run in addition |
 | `--warmup-runs` | `1` | Warmup iterations discarded from results |
 | `--iter-delay` | `3s` | Pause between iterations for clean separation |
 
@@ -155,6 +155,7 @@ DUT_ROUTES=10000 DUT_REPEAT=5 ./le perf run step test dut ze
 ./le perf record history
 
 # The release evidence gate: measure ze, append the result, fail on a regression.
+# The first recorded run has nothing to be compared with, and the answer says so.
 ./le perf record evidence
 ```
 <!-- source: internal/le/perf/actions.go -- runParameters -->
@@ -297,8 +298,9 @@ before starting the pass and refuses a missing or malformed identity. This
 identifies the measured image artifact even when an existing image is reused;
 it is not a claim that the binary equals the checkout's current HEAD. Other
 DUTs keep their existing version behavior. The first genuine entry recorded by
-`le perf record evidence` establishes a baseline: without an earlier entry,
-`le perf track --check` has no before-and-after comparison to make.
+`le perf record evidence` establishes a baseline. That command records it,
+exits 0 and says that no comparison was possible. `le perf track --check` exits
+1 on a history with one run, because it cannot detect a regression yet.
 <!-- source: internal/test/perfrunner/run.go -- Runner.zeBinaryVersion, Runner.runPerf -->
 <!-- source: internal/le/perf/bench.go -- Bench.EvidenceRecord -->
 <!-- source: internal/perf/regression.go -- CheckHistory -->
@@ -435,7 +437,11 @@ most recent entry against the previous one using stddev-aware thresholds:
 
 <!-- source: internal/perf/regression.go -- CheckRegression and CheckHistory -->
 
-Exit code 0 means no regression. Exit code 1 means a regression was detected.
+Exit code 0 means two runs were compared and no regression was found. Exit
+code 1 means a regression was detected, or that there were fewer than two runs
+to compare. In the second case the message says that the check cannot detect a
+regression yet. `--last 1` leaves one run, so it is refused the same way.
+<!-- source: internal/perf/cli/cmd_track.go -- cmdTrack -->
 
 Regressions are flagged when a metric exceeds its threshold percentage AND the
 delta exceeds the combined standard deviation of the two measurements. This
@@ -496,7 +502,7 @@ The JSON result object contains these key fields:
 | `routes-lost` | count | Difference between sent and received |
 | `pass` | name | `live-forwarding` or `rib-propagation` (see "Passes"); absent in a result written before the field existed |
 | `config-dir` | path | DUT configuration directory (`test/perf/configs` when absent or default; overlay path when run under `PERF_CONFIGS_DIR`) |
-| `repeat` | count | Total iterations run |
+| `repeat` | count | Measured iterations run, warmup excluded |
 | `repeat-kept` | count | Iterations kept after outlier removal |
 
 Raw result readers and writers preserve convergence presence: absent/null input

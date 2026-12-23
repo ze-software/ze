@@ -9,6 +9,8 @@ import (
 	"os"
 
 	"github.com/ze-software/ze/internal/core/cliio"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/perf"
 	"github.com/ze-software/ze/internal/perf/report"
 )
@@ -18,7 +20,7 @@ func cmdTrack(args []string) int {
 
 	md := fs.Bool("md", true, "Markdown output (default)")
 	html := fs.Bool("html", false, "HTML output")
-	check := fs.Bool("check", false, "Check for regressions (exit non-zero on regression)")
+	check := fs.Bool("check", false, "Compare the newest two runs (exit non-zero on a regression, or with fewer than two runs)")
 	last := fs.Int("last", 0, "Display/check last N entries (0 = all); validate every raw entry first")
 	thresholdConvergence := fs.Int("threshold-convergence", 20, "Convergence regression threshold (%)")
 	thresholdThroughput := fs.Int("threshold-throughput", 20, "Throughput regression threshold (%)")
@@ -82,6 +84,18 @@ func cmdTrack(args []string) int {
 	}
 
 	if *check {
+		// One run has nothing to be compared with. Answering "no regressions"
+		// over it would report a comparison that did not happen.
+		if len(results) < 2 {
+			var why, line textbuf.Buffer
+			why.Str("It compares the newest run with the run before it, and it has one run to read from ").Str(files[0]).
+				Str(". Record another run on the machine that recorded this one, or give --last 2 or more")
+			line.Str("error: ").Err(opererr.New("The performance check cannot detect a regression yet",
+				why.String(), "./le perf record evidence")).Byte('\n').StdErr() //nolint:errcheck // CLI output
+
+			return 1
+		}
+
 		thresholds := perf.Thresholds{
 			ConvergencePct: *thresholdConvergence,
 			ThroughputPct:  *thresholdThroughput,

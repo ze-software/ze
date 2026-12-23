@@ -18,9 +18,11 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 	perfcli "github.com/ze-software/ze/internal/perf/cli"
+	"github.com/ze-software/ze/internal/test/perfrunner"
 )
 
 // The verbs that run the benchmark program. Each one forwards the words after
@@ -50,7 +52,7 @@ var programVerbs = map[string]string{
 // runParameters is the grammar of `perf run`: the DUT selection of perf-bench
 // run and the step selection that replaced the retired perf-run program's --build and --test.
 var runParameters = []leaction.Parameter{
-	{Keyword: dutKeyword, Kind: leaction.KindList, Help: "the DUTs to measure, comma-separated", Value: "names", Requirement: leaction.Optional},
+	{Keyword: dutKeyword, Kind: leaction.KindString, Help: "the DUTs to measure, separated by spaces in one quoted value", Value: "names", Requirement: leaction.Optional},
 	{Keyword: stepKeyword, Kind: leaction.KindEnum, Help: "run only the build step or only the test step", Value: "step", Values: []string{stepBuild, stepTest},
 		ValueHelp: map[string]string{
 			stepBuild: "build the DUT images and measure nothing",
@@ -72,7 +74,8 @@ var actions = leaction.New(area,
 			" `history` instead appends every result of the last measurement to its DUT's committed" +
 			" NDJSON history under " + historyDir + ", then records the run; `evidence` is the release" +
 			" gate: measure the ze DUT, append its result to the committed history, and exit non-zero" +
-			" when that history shows a regression",
+			" when that history shows a regression. The first run has nothing to be compared with:" +
+			" it is recorded, and the answer says that no comparison was made",
 		Writes: true,
 		Parameters: []leaction.Parameter{{
 			Kind: leaction.KindEnum, Value: recordTarget, Requirement: leaction.Optional,
@@ -158,7 +161,7 @@ var actions = leaction.New(area,
 		Verb:    trackVerb,
 		Summary: "report a benchmark history's trend",
 		Why: "read a benchmark history and report its trend; `--check <history>` exits" +
-			" non-zero on a regression",
+			" non-zero on a regression, or when the history holds fewer than two runs to compare",
 		AnswerWords: func(words []string) (any, int) { return runProgram(trackVerb, words) },
 	},
 )
@@ -228,10 +231,30 @@ func recordHere() (any, int) {
 	return run.Record()
 }
 
-// runHere runs the steps and measures the DUTs the invocation named, over this
-// checkout. A step value it does not know answers 2, before any work starts.
-func runHere(args leaction.Arguments) (any, int) {
+// errNoDUTNamed refuses a dut keyword whose value holds no name.
+var errNoDUTNamed = opererr.New("The dut keyword names no DUT",
+	"Its value is empty, and an empty value is not read as every DUT. Name one or several,"+
+		" or leave the keyword out to measure every DUT", "./le perf run dut \"ze bird\"")
+
+// runSelection reads the steps and the DUTs a run was given. Only an absent dut
+// keyword selects every DUT: an unset shell variable quoted after `dut` would
+// otherwise start the whole suite.
+func runSelection(args leaction.Arguments) (perfrunner.Steps, []string, error) {
 	steps, err := stepsOf(args)
+	if err != nil {
+		return perfrunner.Steps{}, nil, err
+	}
+	duts := splitDUTs(args.One(dutKeyword))
+	if args.Has(dutKeyword) && len(duts) == 0 {
+		return perfrunner.Steps{}, nil, errNoDUTNamed
+	}
+	return steps, duts, nil
+}
+
+// runHere runs the steps and measures the DUTs the invocation named, over this
+// checkout. A selection runSelection refuses answers 2 before any work starts.
+func runHere(args leaction.Arguments) (any, int) {
+	steps, duts, err := runSelection(args)
 	if err != nil {
 		leaction.ReportError(err)
 		return RunReport{Action: runVerb, Error: err.Error(), Code: 2}, 2
@@ -242,7 +265,7 @@ func runHere(args leaction.Arguments) (any, int) {
 		return RunReport{Action: runVerb, Error: err.Error(), Code: 1}, 1
 	}
 	return signalRooted(func(ctx context.Context) (any, int) {
-		return bench.Run(ctx, steps, splitDUTs(args.One(dutKeyword)))
+		return bench.Run(ctx, steps, duts)
 	})
 }
 

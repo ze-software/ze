@@ -66,6 +66,18 @@ func TestPerfRunAcceptsRunnerOptionsAsKeywords(t *testing.T) {
 		t.Fatalf("the refusal %q does not name the value", stderr)
 	}
 
+	// A dut value that names no DUT exits 2 from the entry point, before any
+	// image is built. Only an absent keyword selects every DUT.
+	for _, value := range []string{"", " "} {
+		stderr = captureStderr(t, func() { _, code = Answer([]string{runVerb, dutKeyword, value}) })
+		if code != 2 {
+			t.Fatalf("`perf run dut %q` exited %d, want 2", value, code)
+		}
+		if !strings.Contains(stderr, "names no DUT") {
+			t.Fatalf("the refusal %q does not say that no DUT was named", stderr)
+		}
+	}
+
 	// An unknown DUT is refused by validateDUTs, as RunCLI refused it.
 	bench, rec := fixtureBench(t)
 	if _, code := bench.Run(t.Context(), bothSteps(), []string{"zebra"}); code != 1 || len(rec.steps) != 0 {

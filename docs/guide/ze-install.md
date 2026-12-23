@@ -313,7 +313,7 @@ Environment=ZE_CONFIG_DIR=<config-dir>
 Environment=XDG_RUNTIME_DIR=/run/ze
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_BPF
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_BPF
-# Host tuning may need CAP_SYS_NICE. Future VRF/netns support may need CAP_SYS_ADMIN.
+# Host tuning may need CAP_SYS_NICE. Future support for network namespaces may need CAP_SYS_ADMIN.
 # Add those capabilities only when the configured feature requires them.
 NoNewPrivileges=true
 ProtectSystem=true

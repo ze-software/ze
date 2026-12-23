@@ -9,7 +9,7 @@ and fleet deployment.
 The self-update feature extends ze's periodic version check (which only reports
 availability) to a full signed update cycle:
 
-1. **Check & verify manifest:** fetch the signed JSON manifest from a configured URL, verify the OpenSSH `ssh-ed25519` SSHSIG signature against trusted keys under namespace `ze-update@ze-software.net`, and verify OS, arch, build flavor, and strictly newer release order (`YY.WW.DR`: ISO week-year, ISO week, ISO weekday, release within the day)
+1. **Check & verify manifest:** fetch the signed JSON manifest from a configured URL, verify the OpenSSH SSHSIG signature against trusted keys under namespace `ze-update@ze-software.net`, and verify OS, arch, build flavor, and strictly newer release order (`YY.WW.DR`: ISO week-year, ISO week, ISO weekday, release within the day)
 2. **Download:** fetch the signed release `.tar.gz` archive into a dot-prefixed temporary file in the Ze home (`<prefix>/lib/ze/`), stopping immediately if the body exceeds the signed statement size (capped at 500 MB)
 3. **Verify:** compute streaming SHA-256 during download and compare against the signed statement digest (and re-hash the held archive again right before unpacking after any maintenance-window wait)
 4. **Stage:** unpack only the members under `usr/local/lib/ze/<release>/` (or `lib/ze/<release>/`) into a dot-prefixed staging directory inside the Ze home — skipping the archive's launcher member and refusing path traversal, links, devices, FIFOs, or setuid/setgid bits — verify `<staging>/ze version`, and atomically rename the staging directory to `<prefix>/lib/ze/<release>/` beside the running version
@@ -34,9 +34,16 @@ ze update serve --archive /path/to/ze_26.50.31_linux_amd64.tar.gz --listen :8080
 Before starting, sign the release archive on the build host so `<archive>.statement` and
 `<archive>.statement.sig` sit beside it:
 
+```bash
+ssh-keygen -t ecdsa -b 384 -N "" -f ./ze-update-key
+./bin/ze-host appliance sign binary /path/to/ze_26.50.31_linux_amd64.tar.gz version 26.50.31 key ./ze-update-key
 ```
-ze appliance sign binary /path/to/ze_26.50.31_linux_amd64.tar.gz version 26.50.31
-```
+
+Create the key once and keep `ze-update-key` private. The line in
+`ze-update-key.pub` is the `trusted-key` value for each device. Without `key`,
+the command signs through your SSH agent. `./bin/ze-host` is the build-host
+command, which `./le build host-driver` builds.
+<!-- source: internal/appliance/cmd_sign.go -- runSignBinary, loadBinarySigner -->
 
 When `--archive` is omitted, `ze update serve` looks for `<executable>.tar.gz`
 first and falls back to `<executable>`. If either `.statement` or `.statement.sig`
@@ -107,9 +114,10 @@ Any HTTPS server returning the signed manifest JSON envelope works:
 }
 ```
 
-The `statement` field is the base64-encoded exact JSON bytes signed under
-OpenSSH SSHSIG namespace `ze-update@ze-software.net` with SHA-512 and an
-`ssh-ed25519` key:
+The `statement` field contains the exact signed JSON bytes encoded in base64.
+Ze verifies the OpenSSH SSHSIG signature in the `ze-update@ze-software.net`
+namespace with SHA-512 and an `ecdsa-sha2-nistp384` or `ssh-mldsa-87` key.
+The decoded statement looks like this.
 
 ```json
 {
@@ -141,18 +149,26 @@ name a binary on another host in `download-url`.
 
 ## Client Configuration
 
-Configure `trusted-key` with one or more `ssh-ed25519` OpenSSH public key lines
-(up to 16) when running your own update server or pinning keys. When at least
-one `trusted-key` is configured, it replaces the compiled-in Ze release keys
-rather than adding to them.
+When running your own update server or pinning keys, configure up to 16
+`trusted-key` entries. Each entry takes one OpenSSH public key line of type
+`ecdsa-sha2-nistp384` or `ssh-mldsa-87`. Ze refuses other key types,
+`ssh-ed25519` included. In every example, replace the entire quoted value with
+your signing key's public line.
+
+**Configure at least one `trusted-key`.** Current builds contain no Ze release
+key, so Ze refuses every update until you do. Once a build does contain release
+keys, your `trusted-key` entries replace them.
+<!-- source: pkg/updatesig/releasekeys/keys.go -- compiledKeys, Keys -->
+<!-- source: internal/component/config/validators_update.go -- UpdateTrustedKeyValidator -->
+<!-- source: pkg/updatesig/verify.go -- ParsePublicKey, SupportedKeyTypesSummary -->
 
 ### Check-only (default)
 
-```
+```ze-guide-update
 system {
     update-check {
         url https://update.example.com/version.json
-        trusted-key "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... ops@example.com"
+        trusted-key "ecdsa-sha2-nistp384 <base64> ops@example.com"
     }
 }
 ```
@@ -162,11 +178,11 @@ Daily signed check, report via `show system update` (including
 
 ### Fleet (automated with scheduling)
 
-```
+```ze-guide-update
 system {
     update-check {
         url https://update.example.com/version.json
-        trusted-key "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... ops@example.com"
+        trusted-key "ecdsa-sha2-nistp384 <base64> ops@example.com"
         interval 3600
         auto-apply true
         spread 1800
@@ -187,10 +203,11 @@ restart at 03:00.
 
 ### Lab (immediate)
 
-```ze
+```ze-guide-update
 system {
     update-check {
         url https://update.example.com/version.json
+        trusted-key "ecdsa-sha2-nistp384 <base64> ops@example.com"
         interval 300
         auto-apply true
         spread 0
@@ -220,7 +237,7 @@ update system firmware check       # Trigger immediate version check
 update system firmware download    # Download now (bypass spread, window)
 update system firmware apply       # Full cycle: download+verify+stage+restart
 update system firmware restart     # Restart into staged version
-update system firmware rollback    # Restore previous version
+update system firmware rollback    # Print the rollback commands; changes nothing
 ```
 
 Manual commands bypass spread and maintenance window. `apply` and `download`
@@ -284,8 +301,8 @@ can reach the target release.
 |---------|-------|
 | "not configured" | No `url` in `update-check` config |
 | "sent no signature" | Server manifest lacks `statement` or `signature`; sign with `ze appliance sign binary <path> version <v>` |
-| "which this router does not trust" | Signing key fingerprint is not in `trusted-key` (or compiled-in release keys); add it with `set system update-check trusted-key "<key line>"` |
-| "no update key is trusted" | Neither `trusted-key` nor compiled-in release keys are present; configure `set system update-check trusted-key "<key line>"` |
+| "which this router does not trust" | Signing key fingerprint is not in `trusted-key`; add it with `set system update-check trusted-key "<key line>"` |
+| "no update key is trusted" | No `trusted-key` is configured, and current builds contain no release key; configure `set system update-check trusted-key "<key line>"` |
 | "not newer than the running" | Signed release is equal to or older than the running version; use `update system firmware rollback` for the three-step rollback procedure |
 | "waiting for spread" | Spread delay not elapsed; wait or use `update system firmware download` |
 | "waiting for maintenance window" | Outside configured window; wait or use `update system firmware apply` |

@@ -35,6 +35,7 @@ import (
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 	"github.com/ze-software/ze/internal/le/linuxle"
 	"github.com/ze-software/ze/internal/perf"
+	perfreport "github.com/ze-software/ze/internal/perf/report"
 	"github.com/ze-software/ze/internal/test/perfrunner"
 )
 
@@ -96,6 +97,10 @@ type RunReport struct {
 	Appended []string `json:"appended,omitempty"`
 	// Checked is the history file the regression check read.
 	Checked string `json:"checked,omitempty"`
+	// Uncompared is the history file that holds one run, so the regression
+	// check had nothing to compare it with and did not run. The run is
+	// recorded all the same. Never set together with Checked.
+	Uncompared string `json:"uncompared,omitempty"`
 	// Recorded is the SHA written as "perf ran here", which clears the nudge.
 	Recorded string `json:"recorded,omitempty"`
 	// Error explains the step that failed.
@@ -128,6 +133,10 @@ func (r RunReport) Text() string {
 	}
 	if r.Checked != "" {
 		tb.Str("no regression in ").Str(r.Checked).Str("; ")
+	}
+	if r.Uncompared != "" {
+		tb.Str("no comparison was possible, because this is the only run in ").Str(r.Uncompared).
+			Str(", so a regression cannot be detected until a second run is recorded; ")
 	}
 	return tb.Str("recorded ").Str(r.Recorded).Byte('\n').String()
 }
@@ -371,7 +380,10 @@ func (b *Bench) HistoryRecord() (RunReport, int) {
 
 // EvidenceRecord measures the ze DUT, appends its result to the committed
 // history, and fails when that history shows a regression. It is the release
-// evidence gate the retired ze-evidence-perf-record target carried. An overlay
+// evidence gate the retired ze-evidence-perf-record target carried. The first
+// run of a history has nothing to be compared with, so it is recorded and the
+// report says that no comparison was made: `perf track --check` refuses such a
+// history, and that refusal is not a regression. An overlay
 // configuration (PERF_CONFIGS_DIR) or an overlay result is refused before any
 // history line is written.
 func (b *Bench) EvidenceRecord(ctx context.Context) (RunReport, int) {
@@ -389,22 +401,62 @@ func (b *Bench) EvidenceRecord(ctx context.Context) (RunReport, int) {
 	if err != nil {
 		return fail(evidenceVerb, 1, err)
 	}
-	code := b.Command(checkAction, b.checkArgv(), b.Root, b.Toolchain.Environment(gotoolchain.EnvOptions{}))
-	if code != 0 {
-		return fail(evidenceVerb, code, errRegression)
+	report := RunReport{
+		Action:      evidenceVerb,
+		Benchmarked: []string{zeDUT},
+		Appended:    appended,
+		Writes:      true,
+	}
+	history := b.historyFile(zeDUT)
+	runs, err := recordedRuns(history)
+	if err != nil {
+		return fail(evidenceVerb, 1, err)
+	}
+	if runs < 2 {
+		report.Uncompared = history
+	} else {
+		code := b.Command(checkAction, b.checkArgv(), b.Root, b.Toolchain.Environment(gotoolchain.EnvOptions{}))
+		if code != 0 {
+			return fail(evidenceVerb, code, errRegression)
+		}
+		report.Checked = history
 	}
 	marker, markerCode := b.runner().Record()
 	if markerCode != 0 {
 		return fail(evidenceVerb, markerCode, markerError(marker))
 	}
-	return RunReport{
-		Action:      evidenceVerb,
-		Benchmarked: []string{zeDUT},
-		Appended:    appended,
-		Checked:     b.historyFile(zeDUT),
-		Recorded:    marker.Recorded,
-		Writes:      true,
-	}, 0
+	report.Recorded = marker.Recorded
+	return report, 0
+}
+
+// recordedRuns answers how many runs a history holds, the one just appended
+// included. It applies the validation the regression check applies, so a first
+// run that no later run could be compared with is an error here, never a
+// recorded success.
+func recordedRuns(history string) (int, error) {
+	raw, err := os.ReadFile(history) // #nosec G304 -- a history file this area owns
+	if err != nil {
+		return 0, unusableHistory(err, history)
+	}
+	results, err := perf.ReadNDJSON(bytes.NewReader(raw))
+	if err != nil {
+		return 0, unusableHistory(err, history)
+	}
+	if err := perfreport.ValidateResults(results); err != nil {
+		return 0, unusableHistory(err, history)
+	}
+	return len(results), nil
+}
+
+// unusableHistory builds the operator error for a history no run can be
+// compared in. The benchmark appends the run before this is known, so the text
+// says to remove the bad line first.
+func unusableHistory(cause error, history string) error {
+	var problem textbuf.Buffer
+	problem.Str("The recorded runs in ").Str(history).Str(" cannot be compared")
+	return opererr.Wrap(cause, problem.String(),
+		"The regression check refuses the whole history while one line of it is unusable. "+
+			"Remove that line, then measure again", "./le perf record evidence")
 }
 
 // bothSteps is a run with no step keyword: build the images, then measure.

@@ -24,7 +24,7 @@ environment {
         backend stderr          # output destination
         bgp.reactor debug      # subsystem-specific override
         bgp.routes info        # another override
-        plugin.relay warn      # plugin stderr relay level
+        relay warn              # plugin stderr relay level
     }
 }
 ```
@@ -40,11 +40,11 @@ Environment variables take precedence over the config file:
 export ZE_LOG=debug
 
 # Set per-subsystem level
-export ZE_LOG_BGP_FSM=debug
+export ZE_LOG_BGP_REACTOR_PEER=debug
 export ZE_LOG_PLUGIN=info
 
 # All notation forms are equivalent:
-ze.log.bgp.fsm    ZE_LOG_BGP_FSM    ze_log_bgp_fsm
+ze.log.bgp.reactor.peer    ZE_LOG_BGP_REACTOR_PEER    ze_log_bgp_reactor_peer
 ```
 <!-- source: internal/core/slogutil/slogutil.go -- ze.log, ze.log.<subsystem> env var registration -->
 
@@ -59,7 +59,7 @@ ze -d example.conf             # shorthand for ze.log=debug + ze.log.relay=debug
 Change log levels on a running daemon without restart:
 
 ```bash
-ze cli -c "request log level bgp.fsm debug"
+ze cli -c "request log level bgp.reactor.peer debug"
 ze cli -c "request log level bgp.reactor info"
 ze cli -c "request log level bgp.reactor disabled"   # silence one subsystem
 ze cli -c "show log levels"                          # show current levels
@@ -86,11 +86,11 @@ level (`docs/architecture/diagnostics/crash-capture.md`, "Recovered panics").
 
 ```bash
 ze show log recent
-ze show log recent | limit level err | first 50
-ze show log recent | limit component bgp.reactor
-ze show log recent | limit operation <id>
-ze show log recent | limit plugin <name>
-ze show log recent | limit level warn | limit plugin <name> | limit operation <id>
+ze show log recent '|' limit level err '|' first 50
+ze show log recent '|' limit component bgp.reactor
+ze show log recent '|' limit operation <id>
+ze show log recent '|' limit plugin <name>
+ze show log recent '|' limit level warn '|' limit plugin <name> '|' limit operation <id>
 ```
 
 Narrow results with `| limit level <debug|info|warn|err>`, `| limit component <name>`, `| first <N>`, `| limit operation <id>`, and `| limit plugin <name>`. The `| limit plugin <name>` and `| limit operation <id>` pipes compose on the same command line. When an external plugin RPC fails or times out, `| limit plugin <name>` returns a non-lethal host snapshot (`fallback: true`, `fallback-reason`, Linux `/proc/<pid>` stats, and up to 32 `stderr-tail` lines) and sends no signal to the plugin process.
@@ -110,10 +110,10 @@ When a message emits again after Ze suppresses repeats, it carries `suppressed=<
 
 Most specific wins, environment beats config:
 
-1. Environment variable `ZE_LOG_BGP_FSM` (most specific)
-2. Environment variable `ZE_LOG_BGP` (parent)
+1. Environment variable `ZE_LOG_BGP_REACTOR_PEER` (most specific)
+2. Environment variable `ZE_LOG_BGP_REACTOR`, then `ZE_LOG_BGP` (parents)
 3. Environment variable `ZE_LOG` (base)
-4. Config file `bgp.fsm debug` (most specific)
+4. Config file `bgp.reactor.peer debug` (most specific)
 5. Config file `level warn` (base)
 6. Default: `warn`
 
@@ -201,11 +201,18 @@ subsystem keeps the facility of the next shorter name.
 External plugins (forked processes) write to stderr. Ze captures this output and relays it through the logging system tagged with subsystem `plugin.relay`.
 
 ```bash
-export ZE_LOG_PLUGIN_RELAY=debug      # see all plugin stderr
-export ZE_LOG_PLUGIN_RELAY=disabled   # silence plugin output
+# See all plugin stderr: both levels must let debug through
+export ZE_LOG_RELAY=debug
+export ZE_LOG_PLUGIN_RELAY=debug
+
+# Silence plugin output
+export ZE_LOG_RELAY=disabled
 ```
 
-Default relay level: `warn`.
+`ze.log.relay` (config leaf `relay`) sets which plugin lines Ze relays. Its
+default is `warn`. The level of the `plugin.relay` subsystem then applies to the
+relayed lines, as it does for any other subsystem.
+<!-- source: internal/core/slogutil/slogutil.go -- RelayLevel -->
 <!-- source: internal/component/plugin/process/process.go -- stderrLogger -->
 
 The relay keeps the LAST line a plugin wrote. Ze attaches a parent-owned pipe to
@@ -246,7 +253,7 @@ Setting a parent level applies to all children. `ze.log.bgp=debug` enables debug
 
 ## Subsystems
 
-Run `ze env` to see the full list with descriptions. Below is the complete inventory:
+Run `ze env` to see the full list with descriptions. The table below lists common subsystems:
 
 | Subsystem | Description |
 |-----------|-------------|

@@ -315,8 +315,10 @@ func TestHistoryRecordRefusesAFileThatIsNotAResult(t *testing.T) {
 // chain, whose steps are the release evidence this gate produces.
 func TestEvidenceRecordMeasuresZeAppendsAndChecks(t *testing.T) {
 	bench, rec := fixtureBench(t)
-	// The runner writes the result; the fake measurement stands in for it.
+	// The runner writes the result; the fake measurement stands in for it. An
+	// earlier run is on file, so the check has two runs to compare.
 	writeResult(t, bench, zeDUT, sampleResult)
+	recordEarlierRun(t, bench)
 
 	report, code := bench.EvidenceRecord(t.Context())
 	if code != 0 {
@@ -337,6 +339,71 @@ func TestEvidenceRecordMeasuresZeAppendsAndChecks(t *testing.T) {
 	if report.Checked != bench.historyFile(zeDUT) || report.Recorded == "" {
 		t.Fatalf("report = %+v, want the history it checked and the marker it wrote", report)
 	}
+	if report.Uncompared != "" {
+		t.Fatalf("report = %+v, want no claim that nothing was compared", report)
+	}
+}
+
+// recordEarlierRun puts the result on disk into the history as a run an
+// earlier session recorded.
+func recordEarlierRun(t *testing.T, bench *Bench) {
+	t.Helper()
+	if report, code := bench.HistoryRecord(); code != 0 {
+		t.Fatalf("recording the earlier run answered %d: %s", code, report.Error)
+	}
+}
+
+// VALIDATES: recording the first run of an empty history succeeds, writes the
+// run and the marker, and says that no comparison was possible.
+// METHOD: the regression check seam answers 1, as `perf track --check` does
+// over one run, so a chain that asks it still ends red.
+// PREVENTS: a recorded first run reported as a regression, and one reported as
+// free of regressions although nothing was compared.
+func TestEvidenceRecordOfTheFirstRunSucceedsWithoutAComparison(t *testing.T) {
+	bench, rec := fixtureBench(t)
+	rec.checkRC = 1
+	writeResult(t, bench, zeDUT, sampleResult)
+
+	report, code := bench.EvidenceRecord(t.Context())
+	if code != 0 {
+		t.Fatalf("recording the first run answered %d: %s", code, report.Error)
+	}
+	raw, err := os.ReadFile(bench.historyFile(zeDUT))
+	if err != nil {
+		t.Fatalf("history: %v", err)
+	}
+	if got := strings.Count(string(raw), "\n"); got != 1 {
+		t.Fatalf("the history holds %d lines, want the first run", got)
+	}
+	if report.Checked != "" {
+		t.Errorf("report = %+v, want no history reported as checked", report)
+	}
+	if report.Uncompared != bench.historyFile(zeDUT) || report.Recorded == "" {
+		t.Errorf("report = %+v, want the uncompared history and the marker", report)
+	}
+	text := report.Text()
+	if !strings.Contains(text, "no comparison was possible") {
+		t.Errorf("the prose does not say that nothing was compared: %q", text)
+	}
+	if strings.Contains(text, "no regression in") {
+		t.Errorf("the prose reports a comparison that did not run: %q", text)
+	}
+}
+
+// VALIDATES: a first run that lost routes fails the record, naming the loss.
+// PREVENTS: a history no later run can be compared in, reported as recorded
+// evidence because the regression check was not asked.
+func TestEvidenceRecordRefusesAFirstRunNothingCanBeComparedWith(t *testing.T) {
+	bench, _ := fixtureBench(t)
+	writeResult(t, bench, zeDUT, strings.Replace(sampleResult, "{", `{"routes-lost": 7,`, 1))
+
+	report, code := bench.EvidenceRecord(t.Context())
+	if code != 1 {
+		t.Fatalf("EvidenceRecord answered %d, want 1", code)
+	}
+	if !strings.Contains(report.Error, "lost 7 routes") {
+		t.Fatalf("error = %q, want the lost routes named", report.Error)
+	}
 }
 
 // TestEvidenceRecordFailsOnARegression is why the gate exists.
@@ -344,6 +411,7 @@ func TestEvidenceRecordFailsOnARegression(t *testing.T) {
 	bench, rec := fixtureBench(t)
 	rec.checkRC = 1
 	writeResult(t, bench, zeDUT, sampleResult)
+	recordEarlierRun(t, bench)
 
 	report, code := bench.EvidenceRecord(t.Context())
 	if code != 1 {
